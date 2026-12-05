@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -160,20 +161,21 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		)
 	}
 
-	metadata := h.singleMetadata(&flagValue)
-
 	// the encoding of the value that the flag set made when it was loaded, in place of the value
 	enc := flagset.Capabilities().Values
 
 	// a pointer: the encoder calls the streaming method of the result only on a value that it can address
-	return writeJSON(w, http.StatusOK, &model.OFREPEvaluateSuccessResponse{
+	response := &model.OFREPEvaluateSuccessResponse{
 		Key: flagKey,
 		Value: helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason,
 			ofrepValue(flagValue.Reason, flagValue.Value)),
 		Reason:   ofrepReason(flagValue.Reason),
 		Variant:  flagValue.VariationType,
-		Metadata: metadata,
-	})
+		Metadata: nil,
+	}
+	h.setSingleMetadata(response, &flagValue)
+
+	return writeJSON(w, http.StatusOK, response)
 }
 
 // BulkEvaluate is the entry point to evaluate in bulk flags using the OpenFeature Remote Evaluation Protocol.
@@ -238,13 +240,31 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
 const cacheableKeys = 2
 
-// singleMetadata is the metadata of the answer to a single evaluation. A flag with no metadata of its own gives a
+// setSingleMetadata sets the metadata of the answer to a single evaluation. A flag with no metadata of its own gives a
 // [model.RelayMetadata]: the keys of the relay are fields, no map is built. The map of any other result can be shared
 // by every answer of its flag, so the keys that this answer adds go into a copy of it, made only when there is a key
 // to add.
-func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) model.OFREPMetadata {
+func (h *EvaluateCtrl) setSingleMetadata(
+	response *model.OFREPEvaluateSuccessResponse, flagValue *coremodel.RawVarResult,
+) {
 	if name, relayOnly := relayKeysOnly(flagValue.Metadata); relayOnly {
-		return h.relayMetadata(flagValue, name)
+		meta := model.RelayMetadata{
+			EvaluatedRuleName: name,
+			LegacyCacheable:   flagValue.Cacheable,
+			Cacheable:         flagValue.Cacheable && !h.legacyMetadataOnly,
+			SegmentStatus:     model.SegmentStatusNone,
+		}
+
+		if !h.legacyMetadataOnly {
+			meta.SegmentStatus = reportedStatus(flagValue.SegmentStatus)
+		}
+
+		// an answer with no key has no "metadata" member, as the map of a flag with no metadata does not
+		if !meta.Empty() {
+			response.Metadata = meta
+		}
+
+		return
 	}
 
 	metadata := flagValue.Metadata
@@ -266,28 +286,23 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) model.O
 		owned = true
 	}
 
-	return model.MapMetadata(documentMetadata(metadata, owned))
+	response.Metadata = model.MapMetadata(documentMetadata(metadata, owned))
 }
 
-// relayMetadata is the metadata of an answer of a flag that has no metadata of its own, and, at most, the name of the
-// rule that gave the answer. It is nil when the answer has no key.
-func (h *EvaluateCtrl) relayMetadata(flagValue *coremodel.RawVarResult, ruleName string) model.OFREPMetadata {
-	meta := model.RelayMetadata{
-		EvaluatedRuleName: ruleName,
-		LegacyCacheable:   flagValue.Cacheable,
-		Cacheable:         flagValue.Cacheable && !h.legacyMetadataOnly,
-		SegmentStatus:     "",
+// reportedStatus is the status of the segment lookups for the metadata of an answer: none when they were healthy or
+// there was none.
+func reportedStatus(status segment.Status) model.SegmentStatus {
+	switch status {
+	case segment.StatusStale:
+		return model.SegmentStatusStale
+	case segment.StatusNotConfigured:
+		return model.SegmentStatusNotConfigured
+	case segment.StatusStoreError:
+		return model.SegmentStatusStoreError
+	case segment.StatusNone, segment.StatusHealthy:
 	}
 
-	if !h.legacyMetadataOnly && flagValue.SegmentStatus.Reported() {
-		meta.SegmentStatus = flagValue.SegmentStatus.String()
-	}
-
-	if meta.Empty() {
-		return nil
-	}
-
-	return meta
+	return model.SegmentStatusNone
 }
 
 // relayKeysOnly reports whether the metadata of a result holds no key but, at most, the name of the rule that gave the

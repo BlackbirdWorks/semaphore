@@ -24,23 +24,51 @@ type RelayMetadata struct {
 	LegacyCacheable bool `json:"gofeatureflag_cacheable,omitzero"`
 	// Cacheable is the key "semaphore_cacheable".
 	Cacheable bool `json:"semaphore_cacheable,omitzero"`
-	// SegmentStatus is the key "semaphore_segmentStatus": STALE, NOT_CONFIGURED or STORE_ERROR.
-	SegmentStatus string `json:"semaphore_segmentStatus,omitzero"`
+	// SegmentStatus is the key "semaphore_segmentStatus": STALE, NOT_CONFIGURED or STORE_ERROR. It is a number that
+	// writes its name, which keeps the struct free of a second string.
+	SegmentStatus SegmentStatus `json:"semaphore_segmentStatus,omitzero"`
 }
-
-func (RelayMetadata) sealedOFREPMetadata() {}
 
 // Empty reports whether no key is set.
 func (m RelayMetadata) Empty() bool { return m == RelayMetadata{} }
+
+func (RelayMetadata) sealedOFREPMetadata() {}
+
+// SegmentStatus is the health of the segment lookups of an answer, for the keys of [RelayMetadata].
+type SegmentStatus uint8
+
+// The statuses that an answer reports; the zero value reports none.
+const (
+	SegmentStatusNone SegmentStatus = iota
+	SegmentStatusStale
+	SegmentStatusNotConfigured
+	SegmentStatusStoreError
+)
+
+// MarshalText gives the name of the status, as the map of an answer holds it.
+func (s SegmentStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case SegmentStatusStale:
+		return []byte("STALE"), nil
+	case SegmentStatusNotConfigured:
+		return []byte("NOT_CONFIGURED"), nil
+	case SegmentStatusStoreError:
+		return []byte("STORE_ERROR"), nil
+	case SegmentStatusNone:
+		return []byte(""), nil
+	}
+
+	return []byte(""), nil
+}
 
 // MapMetadata is the metadata of a flag that has metadata of its own, with the keys of the relay added: the map is
 // the one the evaluation gave (shared and read-only) or a copy of it.
 type MapMetadata map[string]any
 
-func (MapMetadata) sealedOFREPMetadata() {}
-
 // Empty reports whether the map has no key.
 func (m MapMetadata) Empty() bool { return len(m) == 0 }
+
+func (MapMetadata) sealedOFREPMetadata() {}
 
 // isEmptyMetadata reports whether a result has no metadata to write.
 func isEmptyMetadata(m OFREPMetadata) bool { return m == nil || m.Empty() }
@@ -48,11 +76,11 @@ func isEmptyMetadata(m OFREPMetadata) bool { return m == nil || m.Empty() }
 // TransformSchema gives the "metadata" member the schema that it has when it is a map: an object with any keys. The
 // schema generator reads an interface as any value, which would say less than the encoding writes (huma calls it on
 // the type when it builds the schema of the result).
-func (*OFREPEvaluateSuccessResponse) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
-	if prop, ok := s.Properties["metadata"]; ok && prop != nil {
+func (*OFREPEvaluateSuccessResponse) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
+	if prop, ok := schema.Properties["metadata"]; ok && prop != nil {
 		prop.Type = huma.TypeObject
 		prop.AdditionalProperties = &huma.Schema{}
 	}
 
-	return s
+	return schema
 }
