@@ -3,6 +3,7 @@ package filebatch_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -333,4 +334,45 @@ func TestWriter_Write_ParquetUsageRoundTrip(t *testing.T) {
 	}
 
 	assert.Equal(t, want, got)
+}
+
+// Without a template of the operator a usage batch is named flag-usage-... and written with the usage CSV template; a
+// feature batch keeps its own. The writer chooses both from the first event.
+func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		events       []exporter.ExportableEvent
+		wantPrefix   string
+		wantFirstCSV string
+	}{
+		{
+			name: "usage", events: usageEvents(), wantPrefix: "flag-usage-",
+			wantFirstCSV: "usage;tenant;flag-a;5;",
+		},
+		{
+			name: "feature", events: featureEvents(), wantPrefix: "flag-variation-",
+			wantFirstCSV: "feature;anonymousUser;abcd;1617970547;random-key;",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writer := filebatch.Writer{OutputDir: dir, Format: formatCSV}
+
+			require.NoError(t, writer.Write(tt.events))
+
+			files, err := filepath.Glob(filepath.Join(dir, tt.wantPrefix+"*"+suffixCSV))
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+
+			content, err := os.ReadFile(files[0])
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(string(content), tt.wantFirstCSV), string(content))
+		})
+	}
 }

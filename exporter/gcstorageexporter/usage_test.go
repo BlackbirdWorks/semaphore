@@ -72,6 +72,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 
 			for name, body := range handler.objects {
 				assert.True(t, strings.HasSuffix(name, tt.wantSuffix), name)
+				assert.Contains(t, name, "flag-usage-", "usage objects have the default name of usage files")
 
 				if tt.wantParquet {
 					assert.True(t, strings.HasPrefix(body, "PAR1"))

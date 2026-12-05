@@ -16,6 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
+	"github.com/blackbirdworks/semaphore/exporter/gcstorageexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
@@ -599,6 +601,62 @@ func TestBuilder_UsageEveryKind(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, defs, 1)
 			assert.Equal(t, events.EventTypeUsage, defs[0].EventType)
+		})
+	}
+}
+
+// A usage exporter writes files named flag-usage-..., the feature ones keep flag-variation-..., and a name of the
+// operator wins over both.
+func TestBuilder_UsageFileName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		entry     bootstrap.Exporter
+		wantNamed string
+	}{
+		{
+			name:      "file, usage",
+			entry:     bootstrap.Exporter{Kind: bootstrap.ExporterFile, OutputDir: "/o", EventType: events.EventTypeUsage},
+			wantNamed: exporter.DefaultUsageFilenameTemplate,
+		},
+		{
+			name:      "google storage, usage",
+			entry:     bootstrap.Exporter{Kind: bootstrap.ExporterGoogleStorage, Bucket: "b", EventType: events.EventTypeUsage},
+			wantNamed: exporter.DefaultUsageFilenameTemplate,
+		},
+		{
+			name:      "file, feature events",
+			entry:     bootstrap.Exporter{Kind: bootstrap.ExporterFile, OutputDir: "/o"},
+			wantNamed: exporter.DefaultFilenameTemplate,
+		},
+		{
+			name: "file, usage, name of the operator",
+			entry: bootstrap.Exporter{
+				Kind: bootstrap.ExporterFile, OutputDir: "/o", EventType: events.EventTypeUsage, Filename: "mine.{{ .Format}}",
+			},
+			wantNamed: "mine.{{ .Format}}",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			defs, err := events.Builder{}.Exporters(context.Background(), events.Specs{
+				Exporters: map[string]bootstrap.Exporter{"e": tt.entry},
+			})
+			require.NoError(t, err)
+			require.Len(t, defs, 1)
+
+			switch built := defs[0].Inner.Unseal().(type) {
+			case *fileexporter.Exporter:
+				assert.Equal(t, tt.wantNamed, built.Filename)
+			case *gcstorageexporter.Exporter:
+				assert.Equal(t, tt.wantNamed, built.Filename)
+			default:
+				require.Failf(t, "unexpected exporter", "%T", built)
+			}
 		})
 	}
 }

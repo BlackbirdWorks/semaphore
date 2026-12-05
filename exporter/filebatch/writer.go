@@ -57,8 +57,11 @@ func (f *Writer) Write(events []exporter.ExportableEvent) error {
 	// Parse the template only once
 	f.initTemplates.Do(func() {
 		defaultCSV := exporter.DefaultCsvTemplate
+		defaultName := exporter.DefaultFilenameTemplate
+
 		if len(events) > 0 {
 			defaultCSV = exporter.DefaultCsvTemplateFor(events[0])
+			defaultName = exporter.DefaultFilenameTemplateFor(events[0])
 		}
 
 		f.parsedCSVTemplate = exporter.ParseTemplate(
@@ -69,7 +72,7 @@ func (f *Writer) Write(events []exporter.ExportableEvent) error {
 		f.filenameTemplate = exporter.ParseTemplate(
 			"filenameFormat",
 			f.Filename,
-			exporter.DefaultFilenameTemplate,
+			defaultName,
 		)
 	})
 

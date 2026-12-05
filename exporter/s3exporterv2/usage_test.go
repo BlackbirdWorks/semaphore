@@ -58,6 +58,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 			got := fake.all()
 			require.Len(t, got, 1)
 			assert.True(t, strings.HasSuffix(got[0].path, tt.wantSuffix), got[0].path)
+			assert.Contains(t, got[0].path, "/flag-usage-", "usage objects have the default name of usage files")
 
 			if tt.wantParquet {
 				assert.True(t, strings.HasPrefix(got[0].body, "PAR1"))

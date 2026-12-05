@@ -37,6 +37,20 @@ func DefaultCsvTemplateFor(event ExportableEvent) string {
 // DefaultFilenameTemplate is the template of the file name of an exported file.
 const DefaultFilenameTemplate = "flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
 
+// DefaultUsageFilenameTemplate is the template of the file name of an exported file of usage records. It has its own
+// prefix, so that the usage files and the feature files of one bucket or directory are told apart by name.
+const DefaultUsageFilenameTemplate = "flag-usage-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
+
+// DefaultFilenameTemplateFor returns the default file name template for the kind of event: usage records have their
+// own, every other event the one of the evaluation events.
+func DefaultFilenameTemplateFor(event ExportableEvent) string {
+	if _, ok := event.(*UsageEvent); ok {
+		return DefaultUsageFilenameTemplate
+	}
+
+	return DefaultFilenameTemplate
+}
+
 // ParseTemplate is parsing the template given by the config or use the default template.
 func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Template {
 	if templateToParse == "" {

@@ -54,7 +54,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 
 			require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))
 
-			files, err := filepath.Glob(filepath.Join(dir, "flag-variation-*"))
+			files, err := filepath.Glob(filepath.Join(dir, "flag-usage-*"))
 			require.NoError(t, err)
 			require.Len(t, files, 1)
 			assert.Equal(t, tt.wantExt, filepath.Ext(files[0]))
