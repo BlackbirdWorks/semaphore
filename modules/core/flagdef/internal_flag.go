@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -73,6 +74,10 @@ type InternalFlag struct {
 
 	// Metadata is a field containing information about your flag such as an issue tracker link, a description, etc ...
 	Metadata *map[string]any `json:"metadata,omitzero" toml:"metadata,omitempty" yaml:"metadata,omitempty"`
+
+	// SpanAttributes (optional) adds request headers and flag metadata keys to the spans of the evaluations of this
+	// flag, to the ones that the bootstrap configuration names. It never removes any of them.
+	SpanAttributes *spanattr.AttributeLists `json:"spanAttributes,omitzero" yaml:"spanAttributes,omitempty"`
 }
 
 // Value is returning the Value associate to the flag.
@@ -254,6 +259,11 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 	// Validate that we have a default Rule
 	if f.GetDefaultRule() == nil {
 		return errMissingDefaultRule
+	}
+
+	err = f.SpanAttributes.Check()
+	if err != nil {
+		return fmt.Errorf("spanAttributes: %w", err)
 	}
 
 	// Retained before the rules are validated, so the parses made by the validation

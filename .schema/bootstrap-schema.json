@@ -31,6 +31,24 @@
                 }
             ]
         },
+        "AttributeLists": {
+            "properties": {
+                "requestHeaders": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "flagMetadata": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Auth": {
             "properties": {
                 "adminKeys": {
@@ -3179,6 +3197,9 @@
                         "parentbased_traceidratio",
                         ""
                     ]
+                },
+                "spanAttributes": {
+                    "$ref": "#/$defs/AttributeLists"
                 }
             },
             "additionalProperties": false,

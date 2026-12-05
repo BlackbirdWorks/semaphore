@@ -160,6 +160,8 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		)
 	}
 
+	helper.SpanFlagAttributes(span, flagset, flagKey, r, flagValue.Metadata)
+
 	metadata := h.singleMetadata(&flagValue)
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value
@@ -219,6 +221,9 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 
 		flagset = fresh
 	}
+
+	// the span of a request that answers many flags has the request headers of the bootstrap, whatever the answer
+	helper.SpanRequestHeaders(span, flagset, r)
 
 	flagList := evalCtx.ExtractProtectedFields().FlagList
 

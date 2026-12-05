@@ -1,6 +1,24 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$defs": {
+        "AttributeLists": {
+            "properties": {
+                "requestHeaders": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "flagMetadata": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "DTO": {
             "properties": {
                 "trackEvents": {
@@ -54,6 +72,9 @@
                     "type": "object",
                     "title": "metadata",
                     "description": "A field containing information about your flag such as an issue tracker link a description etc..."
+                },
+                "spanAttributes": {
+                    "$ref": "#/$defs/AttributeLists"
                 }
             },
             "additionalProperties": false,
@@ -228,6 +249,9 @@
                 },
                 "metadata": {
                     "type": "object"
+                },
+                "spanAttributes": {
+                    "$ref": "#/$defs/AttributeLists"
                 },
                 "date": {
                     "type": "string",

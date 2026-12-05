@@ -18,6 +18,19 @@ type Flag struct { //nolint:govet // fieldalignment: the field order is the wire
 	ScheduledRollout []ScheduledStep  `json:"scheduledRollout,omitempty" yaml:"scheduledRollout,omitempty"`
 	Experimentation  *Experimentation `json:"experimentation,omitzero"   yaml:"experimentation,omitempty"`
 	Metadata         map[string]any   `json:"metadata,omitempty"         yaml:"metadata,omitempty"`
+	SpanAttributes   *SpanAttributes  `json:"spanAttributes,omitzero"    yaml:"spanAttributes,omitempty"`
+}
+
+// SpanAttributes are the entries that a flag adds to what the bootstrap configuration puts on the evaluation spans of
+// the flag. A flag only adds: it can not remove an entry of the bootstrap. Credential headers (authorization,
+// proxy-authorization, cookie, set-cookie, x-api-key) are refused, and so are wildcards and names that are not HTTP
+// header names; a flag that names one is invalid.
+type SpanAttributes struct {
+	// RequestHeaders are request headers; each goes on the span as http.request.header.<lowercase name>.
+	RequestHeaders []string `json:"requestHeaders,omitempty" yaml:"requestHeaders,omitempty"`
+	// FlagMetadata are keys of the metadata of the flag; each goes on the span as flagEvaluation.metadata.<key> when
+	// its value is a string, a boolean or a number.
+	FlagMetadata []string `json:"flagMetadata,omitempty" yaml:"flagMetadata,omitempty"`
 }
 
 // ScheduledStep updates fields of a flag at a date. The flag fields are the optional fields of Flag that the

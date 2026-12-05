@@ -28,7 +28,8 @@ func (f *InternalFlag) SameDefinition(other *InternalFlag) bool {
 		reflect.DeepEqual(f.TrackEvents, other.TrackEvents) &&
 		reflect.DeepEqual(f.Disable, other.Disable) &&
 		reflect.DeepEqual(f.Version, other.Version) &&
-		reflect.DeepEqual(f.Metadata, other.Metadata)
+		reflect.DeepEqual(f.Metadata, other.Metadata) &&
+		reflect.DeepEqual(f.SpanAttributes, other.SpanAttributes)
 }
 
 func sameRules(left, right *[]Rule) bool {
