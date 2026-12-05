@@ -1807,9 +1807,9 @@
           }
         },
         "required": [
+          "period",
           "flags",
           "granularity",
-          "period",
           "partial"
         ],
         "type": "object"
@@ -1844,11 +1844,11 @@
           }
         },
         "required": [
+          "period",
           "counts",
           "flagSet",
           "exporter",
           "resolution",
-          "period",
           "partial"
         ],
         "type": "object"
@@ -2177,12 +2177,12 @@
             }
           },
           {
-            "description": "Name of the valkey exporter entry to read. Default: the first by name.",
+            "description": "Exporter entry to read. Default: the first by name.",
             "explode": false,
             "in": "query",
             "name": "exporter",
             "schema": {
-              "description": "Name of the valkey exporter entry to read. Default: the first by name.",
+              "description": "Exporter entry to read. Default: the first by name.",
               "type": "string"
             }
           },
@@ -2197,12 +2197,12 @@
             }
           },
           {
-            "description": "Flags to read (repeat the parameter). Absent: every flag the store has seen in the period.",
+            "description": "Flags to read (repeat it). Absent: every flag seen.",
             "explode": false,
             "in": "query",
             "name": "keys",
             "schema": {
-              "description": "Flags to read (repeat the parameter). Absent: every flag the store has seen in the period.",
+              "description": "Flags to read (repeat it). Absent: every flag seen.",
               "items": {
                 "type": "string"
               },
@@ -2312,12 +2312,12 @@
             }
           },
           {
-            "description": "Name of the valkey exporter entry to read. Default: the first by name.",
+            "description": "Exporter entry to read. Default: the first by name.",
             "explode": false,
             "in": "query",
             "name": "exporter",
             "schema": {
-              "description": "Name of the valkey exporter entry to read. Default: the first by name.",
+              "description": "Exporter entry to read. Default: the first by name.",
               "type": "string"
             }
           },
@@ -2411,12 +2411,12 @@
         "operationId": "usageLastUsed",
         "parameters": [
           {
-            "description": "Name of the valkey exporter entry to read. Default: the first by name.",
+            "description": "Exporter entry to read. Default: the first by name.",
             "explode": false,
             "in": "query",
             "name": "exporter",
             "schema": {
-              "description": "Name of the valkey exporter entry to read. Default: the first by name.",
+              "description": "Exporter entry to read. Default: the first by name.",
               "type": "string"
             }
           },
@@ -2431,12 +2431,12 @@
             }
           },
           {
-            "description": "Flags to read (repeat the parameter). Absent: every flag in the store.",
+            "description": "Flags to read (repeat it). Absent: all in the store.",
             "explode": false,
             "in": "query",
             "name": "keys",
             "schema": {
-              "description": "Flags to read (repeat the parameter). Absent: every flag in the store.",
+              "description": "Flags to read (repeat it). Absent: all in the store.",
               "items": {
                 "type": "string"
               },
@@ -2526,12 +2526,12 @@
             }
           },
           {
-            "description": "Name of the valkey exporter entry to read. Default: the first by name.",
+            "description": "Exporter entry to read. Default: the first by name.",
             "explode": false,
             "in": "query",
             "name": "exporter",
             "schema": {
-              "description": "Name of the valkey exporter entry to read. Default: the first by name.",
+              "description": "Exporter entry to read. Default: the first by name.",
               "type": "string"
             }
           },

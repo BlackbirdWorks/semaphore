@@ -37,9 +37,9 @@ type UsageSource struct {
 // that is down when the relay starts does not stop the relay, and the next request dials again.
 type lazyReader struct {
 	source   *UsageSource
-	identity string
 	client   valkey.Client
 	reader   *usage.Reader
+	identity string
 	mu       sync.Mutex
 }
 

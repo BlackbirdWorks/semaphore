@@ -116,11 +116,11 @@ type ExporterDef struct {
 	Identity string
 	// Config is what [exporter.NewManager] takes. Its Exporter counts what is exported.
 	Config exporter.Config
+	// Usage is how to read back what the exporter writes; nil for an exporter that has no store.
+	Usage *UsageSource
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
-	// Usage is how to read back what the exporter writes; nil for an exporter that has no store.
-	Usage *UsageSource
 }
 
 // Exporters builds the exporters of the specs, sorted by name. It returns every failing entry, each as an

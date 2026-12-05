@@ -55,11 +55,11 @@ type Runtime struct {
 	Dispatcher    *Dispatcher
 	Notifications *Notifications
 	usage         *UsageEmitter
-	builder       Builder
-	// reloadMu serialises the reloads.
-	reloadMu sync.Mutex
 	// readers are the readers of the usage stores of the exporters now running.
 	readers atomic.Pointer[usageReaders]
+	builder Builder
+	// reloadMu serialises the reloads.
+	reloadMu sync.Mutex
 }
 
 // NewRuntime returns a runtime with no exporter and no notifier.
