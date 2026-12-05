@@ -57,13 +57,16 @@ func TestReadings_OfTheMachine(t *testing.T) {
 
 	assert.Equal(t, time.UTC, clock.Now().Location())
 
-	// the same readings as the defaults, pinned again: it changes nothing for the tests that run in parallel
+	// the same readings as the defaults, pinned again. This is the only test of the package that reads the clock or pins
+// it in this process (the others run in a process of their own), so that the write of the hooks has no reader to race
+// with.
 	clock.Pin(func() time.Time { return time.Now().UTC() }, time.Now)
 
 	start := clock.Start()
 
 	assert.WithinDuration(t, time.Now(), clock.Mono(), time.Minute)
 	assert.GreaterOrEqual(t, clock.Since(start), time.Duration(0))
+	assert.False(t, start.IsZero())
 }
 
 // A mark that was never started has measured nothing: Since is 0 for it, not the time since the year 1.
@@ -74,5 +77,4 @@ func TestSince_ZeroMarkIsZero(t *testing.T) {
 
 	assert.True(t, zero.IsZero())
 	assert.Zero(t, clock.Since(zero))
-	assert.False(t, clock.Start().IsZero())
 }
