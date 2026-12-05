@@ -91,12 +91,33 @@ func (sum *summary) addObjects(objects map[string]*flagruntime.ObjectStatus) {
 		}
 
 		if obj.State != flagruntime.ObjectOK {
-			if !obj.Since.IsZero() && (sum.oldestNotOK.IsZero() || obj.Since.Before(sum.oldestNotOK)) {
+			if olderNotOK(obj, sum) {
 				sum.oldestNotOK, sum.oldestNotOKAt = obj.Since, obj.SinceAt
 			}
 
 			sum.badObject = append(sum.badObject, unhealthy{name: name, state: state})
 		}
+	}
+}
+
+// olderNotOK tells if obj, which is not ok, has been so for longer than the oldest one noted so far. The age that the
+// metric reports is the elapsed time since the mark, so the marks decide, not the dates (a step of the system clock
+// between two objects must not change the choice). An object with a mark is older than one without (only a status
+// written by hand has none); two objects without a mark are compared by their dates.
+func olderNotOK(obj *flagruntime.ObjectStatus, sum *summary) bool {
+	if obj.Since.IsZero() {
+		return false
+	}
+
+	switch {
+	case sum.oldestNotOK.IsZero():
+		return true
+	case obj.SinceAt.IsZero() != sum.oldestNotOKAt.IsZero():
+		return !obj.SinceAt.IsZero()
+	case obj.SinceAt.IsZero():
+		return clock.Since(obj.SinceAt) > clock.Since(sum.oldestNotOKAt)
+	default:
+		return clock.Since(obj.SinceAt) > clock.Since(sum.oldestNotOKAt)
 	}
 }
 
