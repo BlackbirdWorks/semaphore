@@ -171,6 +171,8 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	// pointers: the encoder calls the streaming method of the result only on a value that it can address
 	relay, metadata := h.singleMetadata(&flagValue)
 	if relay != nil {
+		h.metrics.IncTypedMetadataAnswer()
+
 		return writeJSON(w, http.StatusOK, &model.OFREPEvaluateRelayResponse{
 			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: relay,
 		})

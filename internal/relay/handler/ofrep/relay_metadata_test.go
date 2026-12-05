@@ -155,3 +155,76 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 		})
 	}
 }
+
+// counterValue is the value of the counter family of the registry that has this name, 0 when it has no sample.
+func counterValue(t *testing.T, metrics *metric.Metrics, name string) float64 {
+	t.Helper()
+
+	families, err := metrics.Registry.Gather()
+	require.NoError(t, err)
+
+	for _, family := range families {
+		if family.GetName() == name && len(family.GetMetric()) > 0 {
+			return family.GetMetric()[0].GetCounter().GetValue()
+		}
+	}
+
+	return 0
+}
+
+// The answer of a flag with no metadata of its own, that has a key of the relay to add, is sent from the typed
+// response (the answers counted by semaphore_ofrep_typed_metadata_answers_total); the answer of a flag with metadata
+// of its own, and an answer with nothing to add, are sent from the map and not counted.
+func TestEvaluate_TypedMetadataAnswersAreCounted(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		metadata  map[string]any
+		name      string
+		status    segment.Status
+		wantTyped float64
+		cacheable bool
+	}{
+		{name: "no metadata, cacheable", cacheable: true, wantTyped: 1},
+		{name: "rule name only, cacheable", metadata: map[string]any{keyRuleName: ruleVIP}, cacheable: true, wantTyped: 1},
+		{
+			name: "rule name only, stale segment lookups", metadata: map[string]any{keyRuleName: ruleVIP},
+			status: segment.StatusStale, wantTyped: 1,
+		},
+		{name: "nothing to add", metadata: map[string]any{keyRuleName: ruleVIP}, wantTyped: 0},
+		{name: "own metadata, cacheable", metadata: map[string]any{metaTeam: metaCore}, cacheable: true, wantTyped: 0},
+		{
+			name: "own metadata and a rule name, cacheable", cacheable: true,
+			metadata: map[string]any{metaTeam: metaCore, keyRuleName: ruleVIP},
+		},
+		{name: "own metadata, stale", metadata: map[string]any{metaTeam: metaCore}, status: segment.StatusStale},
+	}
+
+	for i := range tests {
+		tt := &tests[i]
+
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			set := &metadataFlagSet{result: coremodel.RawVarResult{
+				Reason: reasonStatic, Value: true, VariationType: "v1",
+				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status,
+			}}
+			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
+				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.SetPathValue("flagKey", "f")
+
+			rec := httptest.NewRecorder()
+			require.NoError(t, ctrl.Evaluate(rec, req))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			assert.InDelta(t, tt.wantTyped, counterValue(t, metrics, "semaphore_ofrep_typed_metadata_answers_total"), 0)
+		})
+	}
+}
