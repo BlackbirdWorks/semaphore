@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/usage/v1"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
 // TestUsageOps_RealValkeyEqualsPublicReader runs the whole path against a real server: evaluations on the main port,

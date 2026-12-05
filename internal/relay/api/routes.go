@@ -25,7 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-	"github.com/blackbirdworks/semaphore/usage/v1"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
 // routeSet is the router of one listener and the huma API that describes and serves its operations.

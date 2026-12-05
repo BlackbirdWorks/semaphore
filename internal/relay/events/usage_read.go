@@ -10,7 +10,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/usage/v1"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
 var (

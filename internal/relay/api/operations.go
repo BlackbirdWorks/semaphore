@@ -593,7 +593,7 @@ const usageWindowDoc = "The period is `[from, to)` in UTC: `from` and `to` are R
 	"whole days), its `resolution` (`hour`, `mixed` or `day`) and `partial`: true when the retention of the exporter " +
 	"says a bucket of the period may have expired, so a count can be too low. With `granularity` (`hour` or `day`) it " +
 	"also carries a zero-filled series. The counters are those of the exporter entry of `kind: valkey` named by " +
-	"`exporter`, the first by name when absent; the answers are the ones of the public `usage/v1` package. " +
+	"`exporter`, the first by name when absent; the answers are the ones of the public `sdk/v1/usage` package. " +
 	"Only an admin key may call it."
 
 func usageErrors() []int {

@@ -9,8 +9,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
-	"github.com/blackbirdworks/semaphore/usage/v1"
 )
 
 // exampleReader writes a little usage with the relay's exporter and returns a reader on the same store. A real control

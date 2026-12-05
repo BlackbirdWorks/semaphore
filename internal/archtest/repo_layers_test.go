@@ -148,7 +148,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: pkgObjStore, Layer: layerPort},
 
 		// the public reader of the usage counts and the one definition of their keys: the exporter and the ops API use it
-		{Path: "usage/...", Layer: layerSupport},
+		{Path: "sdk/...", Layer: layerSupport},
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
 		{Path: "internal/relay/requestlog", Layer: layerSupport},

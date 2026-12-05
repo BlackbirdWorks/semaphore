@@ -11,7 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/usage/v1"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
 // The paging of the list of unused flags.

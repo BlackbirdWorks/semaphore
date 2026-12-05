@@ -3,7 +3,7 @@ package service
 import (
 	"errors"
 
-	"github.com/blackbirdworks/semaphore/usage/v1"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
 var (

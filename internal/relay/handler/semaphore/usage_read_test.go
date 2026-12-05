@@ -17,8 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
-	"github.com/blackbirdworks/semaphore/usage/v1"
 )
 
 // usageSet is the flag set of the records.

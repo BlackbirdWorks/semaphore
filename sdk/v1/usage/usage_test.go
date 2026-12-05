@@ -15,8 +15,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
-	"github.com/blackbirdworks/semaphore/usage/v1"
 )
 
 const (
