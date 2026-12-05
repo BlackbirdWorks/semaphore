@@ -74,10 +74,12 @@
                 },
                 "ttl": {
                     "type": "string",
+                    "pattern": "^\\+?(?=.*[1-9])(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$",
                     "description": "TTL is how long a member is cached, a duration such as \"30s\"."
                 },
                 "negativeTtl": {
                     "type": "string",
+                    "pattern": "^\\+?(?=.*[1-9])(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$",
                     "description": "NegativeTTL is how long a non-member is cached, a duration such as \"5s\"."
                 },
                 "enabled": {

@@ -762,8 +762,8 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
 | `resolver.maxIdBytes` | integer | `512` | 1 or more |
 | `resolver.default.normalize` | string | `none` | `none`, `trimLower`; applies to `lookup` segments only |
-| `lru.ttl` | string | `30s` | a positive duration such as `30s`; how long a member is cached |
-| `lru.negativeTtl` | string | `5s` | a positive duration; how long a non-member is cached |
+| `lru.ttl` | duration | `30s` | a positive duration such as `30s`; how long a member is cached |
+| `lru.negativeTtl` | duration | `5s` | a positive duration; how long a non-member is cached |
 | `lru.maxEntries` | integer | `10000` | 1 or more |
 | `lru.shards` | integer | `16` | 1 or more |
 | `resolver.default.breakerFailures` | integer | `5` | 1 or more |

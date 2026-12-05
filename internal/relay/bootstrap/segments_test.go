@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -279,8 +280,8 @@ func TestSegmentDefaults(t *testing.T) {
 	assert.Equal(t, bootstrap.DefaultSegmentMaxOverdue, *res.MaxOverdue)
 	assert.Equal(t, bootstrap.DefaultSegmentMaxIDBytes, *res.MaxIDBytes)
 	assert.Equal(t, bootstrap.NormalizeNone, res.Default.Normalize)
-	assert.Equal(t, bootstrap.DefaultSegmentTTL.String(), *got.LRU.TTL)
-	assert.Equal(t, bootstrap.DefaultSegmentNegativeTTL.String(), *got.LRU.NegativeTTL)
+	assert.Equal(t, flagspec.Duration(bootstrap.DefaultSegmentTTL), *got.LRU.TTL)
+	assert.Equal(t, flagspec.Duration(bootstrap.DefaultSegmentNegativeTTL), *got.LRU.NegativeTTL)
 	assert.Equal(t, bootstrap.DefaultSegmentMaxEntries, *got.LRU.MaxEntries)
 	assert.Equal(t, bootstrap.DefaultSegmentShards, *got.LRU.Shards)
 	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentBreakerCooldown), *res.Default.BreakerCooldown)
@@ -659,15 +660,11 @@ func TestSegmentsLRU(t *testing.T) {
 			got := cfg.EffectiveLRU()
 			require.NotNil(t, got.TTL)
 
-			ttl, err := time.ParseDuration(*got.TTL)
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantTTL, ttl)
+			assert.Equal(t, tt.wantTTL, got.TTL.Std())
 
 			require.NotNil(t, got.NegativeTTL)
 
-			negative, err := time.ParseDuration(*got.NegativeTTL)
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantNegative, negative)
+			assert.Equal(t, tt.wantNegative, got.NegativeTTL.Std())
 
 			require.NotNil(t, got.MaxEntries)
 			require.NotNil(t, got.Shards)

@@ -275,9 +275,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `segments` | object |  |  | restart |  |  |
 | `segments.lru` | object |  |  | restart |  |  |
 | `segments.lru.maxEntries` | integer |  |  | restart | at least 1 |  |
-| `segments.lru.negativeTtl` | string |  |  | restart |  |  |
+| `segments.lru.negativeTtl` | duration |  |  | restart |  |  |
 | `segments.lru.shards` | integer |  |  | restart | at least 1 |  |
-| `segments.lru.ttl` | string |  |  | restart |  |  |
+| `segments.lru.ttl` | duration |  |  | restart |  |  |
 | `segments.resolver` | object |  |  | restart |  |  |
 | `segments.resolver.callTimeout` | duration |  |  | restart |  |  |
 | `segments.resolver.default` | object |  |  | restart |  |  |

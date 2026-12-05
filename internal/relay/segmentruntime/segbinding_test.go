@@ -1643,7 +1643,7 @@ func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 	t.Parallel()
 
 	source := newGateSource(
-		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
+		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, snapName: {memberAlice}}),
 	)
 	doc := segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
 		"    version: {key: v, interval: 1s}\n" +
@@ -1670,11 +1670,13 @@ func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 
 // A slow read of a version does not keep a snapshot set of the same connection waiting: the sets are refreshed first,
 // so they are loaded and answer while the read is still in the store.
+const snapName = "snap"
+
 func TestSlowVersionReadDoesNotStaleTheSnapshotSets(t *testing.T) {
 	t.Parallel()
 
 	source := newGateSource(
-		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
+		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, snapName: {memberAlice}}),
 	)
 	source.vgates[audienceSegmentName] = make(chan struct{})
 
@@ -1700,7 +1702,7 @@ func TestSlowVersionReadDoesNotStaleTheSnapshotSets(t *testing.T) {
 	tick.step(t, 1)
 	source.awaitBlocked(t, audienceSegmentName) // the read of the version is in the store, held
 
-	state, status, ok := rig.holder.Load().FlagSets["a"].Segments.Catalog.Answer("snap", memberAlice)
+	state, status, ok := rig.holder.Load().FlagSets["a"].Segments.Catalog.Answer(snapName, memberAlice)
 
 	assert.True(t, ok)
 	assert.Equal(t, segment.Member, state, "the set was loaded before the slow read began")
@@ -1811,7 +1813,7 @@ func TestBindingWakesAtTheEarliestDeadline(t *testing.T) {
 	t.Parallel()
 
 	source := newGateSource(
-		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
+		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, snapName: {memberAlice}}),
 	)
 	doc := segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
 		"    version: {key: v, interval: 2s}\n" +

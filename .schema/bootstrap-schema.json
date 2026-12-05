@@ -2174,10 +2174,10 @@
                     "minimum": 1
                 },
                 "ttl": {
-                    "type": "string"
+                    "$ref": "#/$defs/Duration"
                 },
                 "negativeTtl": {
-                    "type": "string"
+                    "$ref": "#/$defs/Duration"
                 }
             },
             "additionalProperties": false,

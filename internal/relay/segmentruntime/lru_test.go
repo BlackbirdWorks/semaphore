@@ -141,7 +141,12 @@ func TestEnv_LRUSettingsPerKey(t *testing.T) {
 		{
 			name: "segments.lru gives every key",
 			top: &flagspec.LRUSettings{
-				TTL: new("1m"), NegativeTTL: new("2s"), MaxEntries: &thousand, Shards: &two,
+				TTL: new(
+					flagspec.Duration(1 * time.Minute),
+				),
+				NegativeTTL: new(flagspec.Duration(2 * time.Second)),
+				MaxEntries:  &thousand,
+				Shards:      &two,
 			},
 			want: settings{ttl: time.Minute, negative: 2 * time.Second, entries: 1000, shards: 2},
 		},
@@ -158,8 +163,13 @@ func TestEnv_LRUSettingsPerKey(t *testing.T) {
 			want: settings{ttl: defaults.ttl, negative: defaults.negative, entries: 3, shards: 3},
 		},
 		{
-			name: "a segment key beats segments.lru, the other keys come from it", lru: "{ttl: 7m}",
-			top:  &flagspec.LRUSettings{TTL: new("1m"), NegativeTTL: new("2s"), MaxEntries: &thousand},
+			name: "a segment key beats segments.lru, the other keys come from it",
+			lru:  "{ttl: 7m}",
+			top: &flagspec.LRUSettings{
+				TTL:         new(flagspec.Duration(1 * time.Minute)),
+				NegativeTTL: new(flagspec.Duration(2 * time.Second)),
+				MaxEntries:  &thousand,
+			},
 			want: settings{ttl: 7 * time.Minute, negative: 2 * time.Second, entries: 1000, shards: 16},
 		},
 		{name: "disabled", lru: lruDisabled, want: settings{

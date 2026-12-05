@@ -632,9 +632,25 @@ func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, 
 	return nil
 }
 
+// walkDuration checks a [Duration]: a string such as "30s", above zero.
+func (w *walker) walkDuration(path *pathElem, node *yaml.Node) error {
+	var duration Duration
+
+	err := duration.UnmarshalYAML(node)
+	if err != nil {
+		return w.fail(path, node, err.Error())
+	}
+
+	return nil
+}
+
 func (w *walker) walkScalar(path *pathElem, node *yaml.Node, typ reflect.Type) error {
 	if node.Kind != yaml.ScalarNode {
 		return w.fail(path, node, "expected a scalar value")
+	}
+
+	if typ == reflect.TypeFor[Duration]() {
+		return w.walkDuration(path, node)
 	}
 
 	switch typ.Kind() { //nolint:exhaustive // the other kinds are not part of the format

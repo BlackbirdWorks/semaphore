@@ -96,12 +96,16 @@ const (
 	SegmentMissingUnknown	= "unknown"
 )
 const DefaultMaxObjects = 20000
+const DurationPattern = `^\+?(?=.*[1-9])(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$`
 const NoIndex = -1
 func (*DecodeError) Is(target error) bool
 func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error
 func (*KindError) Is(target error) bool
 func (*UnsupportedVersionError) Is(target error) bool
 func (*ValidationError) Is(target error) bool
+func (d *Duration) UnmarshalYAML(node *"gopkg.in/yaml.v3".Node) error
+func (d Duration) MarshalText() ([]byte, error)
+func (d Duration) Std() "time".Duration
 func (e *DecodeError) Error() string
 func (e *FieldError) Error() string
 func (e *KindError) Error() string
@@ -160,6 +164,7 @@ type Document struct {
 
 	Objects	[]Object	`json:"objects" yaml:"objects"`
 }
+type Duration "time".Duration
 type EntryKind string
 type Experimentation struct {
 	Start	*"time".Time	`json:"start,omitempty" yaml:"start,omitempty"`
@@ -237,9 +242,9 @@ type LRUSettings struct {
 
 	Shards	*int	`json:"shards,omitempty" jsonschema:"minimum=1" yaml:"shards,omitempty"`
 
-	TTL	*string	`json:"ttl,omitempty" yaml:"ttl,omitempty"`
+	TTL	*Duration	`json:"ttl,omitempty" yaml:"ttl,omitempty"`
 
-	NegativeTTL	*string	`json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
+	NegativeTTL	*Duration	`json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
 }
 type MemberList []string
 type Object struct {
@@ -361,6 +366,7 @@ var (
 
 	ErrDecode	= "errors".New("flagspec: decode")
 )
+var ErrInvalidDuration = "errors".New("expected a positive duration such as \"30s\"")
 
 ## flagspec/flagcheck
 func (*Error) Is(target error) bool

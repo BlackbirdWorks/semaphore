@@ -3,6 +3,7 @@ package flagspec_test
 import (
 	jsonv2 "encoding/json/v2"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,9 @@ const (
 	lruPath      = "segments[0].lru"
 	wantMapping  = "expected a mapping"
 	wantAtLeast1 = "must be at least 1"
+	wantAbove0   = "must be above 0"
+	wantDuration = "positive duration"
+	pathLRUTTL   = "segments[0].lru.ttl"
 	wantDisabled = "disabled"
 )
 
@@ -42,14 +46,19 @@ func TestUnmarshalSegments_LRU(t *testing.T) {
 		},
 		{
 			name: "a partial mapping", doc: lruHead + "{ttl: 5m, maxEntries: 500}}\n",
-			wantLRU: &flagspec.SegmentLRU{TTL: new("5m"), MaxEntries: new(500)},
+			wantLRU: &flagspec.SegmentLRU{TTL: new(flagspec.Duration(5 * time.Minute)), MaxEntries: new(500)},
 		},
 		{
 			name: "every key",
 			doc:  lruHead + "{ttl: 5m, negativeTtl: 2s, maxEntries: 500, shards: 4, enabled: true}}\n",
 			wantLRU: &flagspec.SegmentLRU{
-				TTL: new("5m"), NegativeTTL: new("2s"), MaxEntries: new(500), Shards: new(4),
-				Enabled: new(true),
+				TTL: new(
+					flagspec.Duration(5 * time.Minute),
+				),
+				NegativeTTL: new(flagspec.Duration(2 * time.Second)),
+				MaxEntries:  new(500),
+				Shards:      new(4),
+				Enabled:     new(true),
 			},
 		},
 		{
@@ -61,6 +70,18 @@ func TestUnmarshalSegments_LRU(t *testing.T) {
 		{name: "false is a type error", doc: lruHead + "false}\n", wantErrText: wantMapping},
 		{name: "a list", doc: lruHead + "[a]}\n", wantErrText: wantMapping},
 		{name: "a key that is a word", doc: lruHead + "{maxEntries: lots}}\n", wantErrText: "integer"},
+		{
+			name: "a ttl that is no duration is a type error", doc: lruHead + "{ttl: long}}\n",
+			wantErrText: wantDuration, wantPath: pathLRUTTL,
+		},
+		{
+			name: "a ttl that is a number", doc: lruHead + "{ttl: 30}}\n",
+			wantErrText: wantDuration, wantPath: pathLRUTTL,
+		},
+		{
+			name: "a negative ttl", doc: lruHead + "{negativeTtl: -5s}}\n",
+			wantErrText: wantDuration, wantPath: "segments[0].lru.negativeTtl",
+		},
 		{
 			name: "an unknown key is an error", doc: lruHead + "{ttl: 5m, bogus: 1}}\n",
 			wantErrText: "unknown key", wantPath: "segments[0].lru.bogus",
@@ -106,7 +127,7 @@ func TestUnmarshalSegments_LRUJSON(t *testing.T) {
 		{name: wantDisabled, lru: `{"enabled":false}`, wantLRU: &flagspec.SegmentLRU{Enabled: new(false)}},
 		{
 			name: "a mapping", lru: `{"ttl":"5m","shards":2}`,
-			wantLRU: &flagspec.SegmentLRU{TTL: new("5m"), Shards: new(2)},
+			wantLRU: &flagspec.SegmentLRU{TTL: new(flagspec.Duration(5 * time.Minute)), Shards: new(2)},
 		},
 		{name: "a word", lru: `"off"`, wantErr: true},
 		{name: "a boolean", lru: `false`, wantErr: true},
@@ -152,7 +173,7 @@ func TestSegmentLRU_Disabled(t *testing.T) {
 		{name: wantDisabled, lru: &flagspec.SegmentLRU{Enabled: new(false)}, want: true},
 		{
 			name: "disabled with other keys",
-			lru:  &flagspec.SegmentLRU{Enabled: new(false), TTL: new("1s")}, want: true,
+			lru:  &flagspec.SegmentLRU{Enabled: new(false), TTL: new(flagspec.Duration(1 * time.Second))}, want: true,
 		},
 	}
 
@@ -177,21 +198,19 @@ func TestLRUSettings_Problems(t *testing.T) {
 		{
 			name: "any size is allowed",
 			settings: flagspec.LRUSettings{
-				TTL: new("9000h"), NegativeTTL: new("1ns"), MaxEntries: new(1 << 40), Shards: new(1 << 30),
+				TTL: new(
+					flagspec.Duration(9000 * time.Hour),
+				),
+				NegativeTTL: new(flagspec.Duration(1 * time.Nanosecond)),
+				MaxEntries:  new(1 << 40),
+				Shards:      new(1 << 30),
 			},
 		},
 		{
 			name:     "a ttl of zero",
-			settings: flagspec.LRUSettings{TTL: new("0s")},
+			settings: flagspec.LRUSettings{TTL: new(flagspec.Duration(0))},
 			wantProblems: []flagspec.LRUProblem{
-				{Key: flagspec.LRUKeyTTL, Reason: "must be above 0"},
-			},
-		},
-		{
-			name:     "a negative ttl that is no duration",
-			settings: flagspec.LRUSettings{NegativeTTL: new("soon")},
-			wantProblems: []flagspec.LRUProblem{
-				{Key: flagspec.LRUKeyNegativeTTL, Reason: "is not a duration such as 30s"},
+				{Key: flagspec.LRUKeyTTL, Reason: wantAbove0},
 			},
 		},
 		{
@@ -228,13 +247,18 @@ func TestValidateSegments_LRU(t *testing.T) {
 	}{
 		{name: "disabled is valid", segment: lookup(&flagspec.SegmentLRU{Enabled: new(false)})},
 		{name: "a full mapping is valid", segment: lookup(&flagspec.SegmentLRU{
-			TTL: new("1h"), NegativeTTL: new("1s"), MaxEntries: new(5), Shards: new(1000),
+			TTL: new(
+				flagspec.Duration(1 * time.Hour),
+			),
+			NegativeTTL: new(flagspec.Duration(1 * time.Second)),
+			MaxEntries:  new(5),
+			Shards:      new(1000),
 		})},
 		{
 			name: "a negative ttl below zero", segment: lookup(&flagspec.SegmentLRU{
-				NegativeTTL: new("-5s"),
+				NegativeTTL: new(flagspec.Duration(-5 * time.Second)),
 			}),
-			wantPath: "segments[0].lru.negativeTtl", wantText: "must be above 0",
+			wantPath: "segments[0].lru.negativeTtl", wantText: wantAbove0,
 		},
 		{
 			name: "shards below one", segment: lookup(&flagspec.SegmentLRU{

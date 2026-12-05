@@ -1,7 +1,5 @@
 package flagspec
 
-import "time"
-
 // LRUSettings are the settings of the cache of lookup segments: the bootstrap file gives them once for every segment
 // (segments.lru) and a segment overrides the keys it writes. A key that is left out is inherited: from the bootstrap
 // file, then from the built-in default (30s, 5s, 10000, 16). The same rules hold at both places, see
@@ -12,9 +10,9 @@ type LRUSettings struct {
 	// Shards is the number of locks of the cache, 1 or more; more shards than entries have no effect.
 	Shards *int `json:"shards,omitempty" jsonschema:"minimum=1" yaml:"shards,omitempty"`
 	// TTL is how long a member is cached, a duration such as "30s".
-	TTL *string `json:"ttl,omitempty" yaml:"ttl,omitempty"`
+	TTL *Duration `json:"ttl,omitempty" yaml:"ttl,omitempty"`
 	// NegativeTTL is how long a non-member is cached, a duration such as "5s".
-	NegativeTTL *string `json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
+	NegativeTTL *Duration `json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
 }
 
 // SegmentLRU is the cache of one lookup segment: the settings of [LRUSettings], and Enabled, which is only for a
@@ -45,25 +43,17 @@ type LRUProblem struct {
 	Reason string
 }
 
-// Problems checks the settings: a duration is written as "30s" and is above zero, maxEntries and shards are 1 or
-// more. There is no upper bound: the operator chooses the size. A key that is not written is not checked.
+// Problems checks the settings that decoding cannot refuse (a value built in Go): a duration is above zero, maxEntries
+// and shards are 1 or more. There is no upper bound: the operator chooses the size. A key that is not written is not
+// checked.
 func (l *LRUSettings) Problems() []LRUProblem {
 	var problems []LRUProblem
 
 	for _, field := range []struct {
-		text *string
-		key  string
+		value *Duration
+		key   string
 	}{{l.TTL, LRUKeyTTL}, {l.NegativeTTL, LRUKeyNegativeTTL}} {
-		if field.text == nil {
-			continue
-		}
-
-		value, err := time.ParseDuration(*field.text)
-
-		switch {
-		case err != nil:
-			problems = append(problems, LRUProblem{Key: field.key, Reason: "is not a duration such as 30s"})
-		case value <= 0:
+		if field.value != nil && *field.value <= 0 {
 			problems = append(problems, LRUProblem{Key: field.key, Reason: "must be above 0"})
 		}
 	}

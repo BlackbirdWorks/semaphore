@@ -3,6 +3,7 @@ package flagspec_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -68,7 +69,7 @@ func TestValidateSegments(t *testing.T) {
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
 				s.Mode, s.Layout, s.Key, s.MissingKey, s.OnError = segLookup, segKeys, "staff:", "unknown", "notMember"
 				s.Version = &flagspec.SegmentVersion{Key: "staff:version", Interval: "1s"}
-				s.LRU = &flagspec.SegmentLRU{MaxEntries: new(100), TTL: new("30s")}
+				s.LRU = &flagspec.SegmentLRU{MaxEntries: new(100), TTL: new(flagspec.Duration(30 * time.Second))}
 			})},
 		},
 		{
@@ -190,12 +191,14 @@ func TestValidateSegments(t *testing.T) {
 			wantText: "is longer than 512",
 		},
 		{
-			name: "a ttl that is not a duration",
+			name: "a ttl of zero",
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{TTL: new("long")}
+				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{
+					TTL: new(flagspec.Duration(0)),
+				}
 			})},
-			wantPath: "segments[0].lru.ttl",
-			wantText: "is not a duration",
+			wantPath: pathLRUTTL,
+			wantText: wantAbove0,
 		},
 		{
 			name: "cache entries of zero",

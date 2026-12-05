@@ -103,18 +103,13 @@ func durationOr(p *bootstrap.Duration) time.Duration {
 	return time.Duration(*p)
 }
 
-// durationOver is the duration that text spells, or fallback when it is not written (the definition was validated).
-func durationOver(text *string, fallback time.Duration) time.Duration {
-	if text == nil {
+// durationOver is the duration that is written, or fallback when it is not.
+func durationOver(written *flagspec.Duration, fallback time.Duration) time.Duration {
+	if written == nil {
 		return fallback
 	}
 
-	parsed, err := time.ParseDuration(*text)
-	if err != nil {
-		return fallback
-	}
-
-	return parsed
+	return written.Std()
 }
 
 func intOr(p *int) int {

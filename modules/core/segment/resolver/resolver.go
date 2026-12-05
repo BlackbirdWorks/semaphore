@@ -122,7 +122,7 @@ func (s *segState) normalize(id string) (string, Reason) {
 type Resolver struct {
 	observer      Observer
 	stopErr       error
-	inner         atomic.Pointer[segment.Provider]
+	inner         atomic.Pointer[providerRef]
 	drained       chan struct{}
 	states        atomic.Pointer[map[string]*segState]
 	stopDone      chan struct{}
@@ -166,9 +166,6 @@ func (r *Resolver) Capabilities() segment.Capabilities {
 // [segment.Existencer]) stays a separate read.
 func (r *Resolver) AtomicExistence() bool { return segment.HasAtomicExistence(r.store()) }
 
-// store is the provider that the resolver asks now: the one it was made with, or the one of the last reconfiguration.
-func (r *Resolver) store() segment.Provider { return *r.inner.Load() }
-
 // New returns a Resolver in front of inner.
 func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 	if inner == nil {
@@ -196,7 +193,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 		res.timeout = DefaultCallTimeout
 	}
 
-	res.inner.Store(&inner)
+	res.inner.Store(&providerRef{Provider: inner})
 	res.shutdownGrace = orDuration(opts.ShutdownGrace, DefaultShutdownGrace)
 
 	if res.maxID == 0 {
@@ -214,7 +211,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 
 	states := make(map[string]*segState, len(opts.Segments))
 	for name, seg := range opts.Segments {
-		states[name] = newSegState(name, seg)
+		states[name] = newSegState(name, &seg)
 	}
 
 	res.states.Store(&states)
@@ -255,19 +252,19 @@ func (r *Resolver) PrepareReconfigure(inner segment.Provider, segments map[strin
 				continue
 			}
 
-			next[name] = newSegState(name, seg)
+			next[name] = newSegState(name, &seg)
 		}
 
 		if inner != nil {
-			r.inner.Store(&inner)
+			r.inner.Store(&providerRef{Provider: inner})
 		}
 
 		r.states.Store(&next)
 	}, nil
 }
 
-func newSegState(name string, opts SegmentOptions) *segState {
-	opts = opts.withDefaults()
+func newSegState(name string, given *SegmentOptions) *segState {
+	opts := given.withDefaults()
 	sst := &segState{name: name, opts: opts, flights: make(map[string]*flight)}
 
 	if !opts.NoCache {
@@ -757,6 +754,12 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 	}
 }
 
+// store is the provider that the resolver asks now: the one it was made with, or the one of the last reconfiguration.
+func (r *Resolver) store() *providerRef { return r.inner.Load() }
+
+// providerRef holds the provider of a resolver, so that it can be swapped atomically.
+type providerRef struct{ segment.Provider }
+
 // state returns the state of a segment, and creates it with the default settings the first time a segment that
 // the options do not name is looked up.
 func (r *Resolver) state(name string) *segState {
@@ -775,7 +778,7 @@ func (r *Resolver) state(name string) *segState {
 	next := make(map[string]*segState, len(current)+1)
 	maps.Copy(next, current)
 
-	sst := newSegState(name, r.opts.Default)
+	sst := newSegState(name, &r.opts.Default)
 	next[name] = sst
 	r.states.Store(&next)
 

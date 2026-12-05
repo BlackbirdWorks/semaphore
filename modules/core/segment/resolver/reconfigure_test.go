@@ -2,6 +2,7 @@ package resolver_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ import (
 func reconfigure(res *resolver.Resolver, next map[string]resolver.SegmentOptions) error {
 	apply, err := res.PrepareReconfigure(nil, next)
 	if err != nil {
-		return err
+		return fmt.Errorf("prepare: %w", err)
 	}
 
 	apply()

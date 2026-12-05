@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,12 +35,7 @@ func lifeSeg(name, extra string) string {
 }
 
 func lifeDoc(segs ...string) string {
-	out := segHeader
-	for _, seg := range segs {
-		out += seg
-	}
-
-	return out
+	return segHeader + strings.Join(segs, "")
 }
 
 func lifeSource() *segmenttest.MemorySource {
@@ -397,24 +394,19 @@ func TestLifetime_ReloadsWhileLookupsRun(t *testing.T) {
 
 // liveView is the view that the lookups use: the reload swaps it, as the engine swaps its runtime.
 type liveView struct {
-	mu   sync.RWMutex
-	view *segmentruntime.View
+	view atomic.Pointer[segmentruntime.View]
 }
 
-func newLiveView(view *segmentruntime.View) *liveView { return &liveView{view: view} }
+func newLiveView(view *segmentruntime.View) *liveView {
+	l := &liveView{}
+	l.view.Store(view)
 
-func (l *liveView) get() *segmentruntime.View {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-
-	return l.view
+	return l
 }
 
-func (l *liveView) set(view *segmentruntime.View) {
-	l.mu.Lock()
-	l.view = view
-	l.mu.Unlock()
-}
+func (l *liveView) get() *segmentruntime.View { return l.view.Load() }
+
+func (l *liveView) set(view *segmentruntime.View) { l.view.Store(view) }
 
 // A candidate of an older generation than the last one that was committed does not put the running state back.
 func TestLifetime_AStaleCommitIsIgnored(t *testing.T) {

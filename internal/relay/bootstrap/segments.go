@@ -89,8 +89,8 @@ func (s *Segments) applyDefaults() {
 }
 
 func applyLRUDefaults(lru *flagspec.LRUSettings) {
-	lru.TTL = orDefault(lru.TTL, DefaultSegmentTTL.String())
-	lru.NegativeTTL = orDefault(lru.NegativeTTL, DefaultSegmentNegativeTTL.String())
+	lru.TTL = orDefault(lru.TTL, flagspec.Duration(DefaultSegmentTTL))
+	lru.NegativeTTL = orDefault(lru.NegativeTTL, flagspec.Duration(DefaultSegmentNegativeTTL))
 	lru.MaxEntries = orDefault(lru.MaxEntries, DefaultSegmentMaxEntries)
 	lru.Shards = orDefault(lru.Shards, DefaultSegmentShards)
 }

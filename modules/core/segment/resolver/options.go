@@ -51,6 +51,9 @@ var (
 type SegmentOptions struct {
 	// Normalize is applied to the ids. Empty means NormalizeNone.
 	Normalize Normalization
+	// Identity says what the segment is (its definition). A segment that is reconfigured with another Identity is a new
+	// object: an empty cache, a new breaker, no version. Empty is the same identity for every call.
+	Identity string
 	// TTL is how long a Member is cached. Zero means DefaultTTL.
 	TTL time.Duration
 	// NegativeTTL is how long a NotMember is cached. Zero means DefaultNegativeTTL.
@@ -69,15 +72,12 @@ type SegmentOptions struct {
 	NoCache bool
 	// NoBreaker turns the breaker of the segment off.
 	NoBreaker bool
-	// Identity says what the segment is (its definition). A segment that is reconfigured with another Identity is a new
-	// object: an empty cache, a new breaker, no version. Empty is the same identity for every call.
-	Identity string
 	// Versioned makes [Resolver.RefreshVersions] ask for the version of the segment. Without it the segment has no
 	// version and only the time-to-live applies.
 	Versioned bool
 }
 
-func (o SegmentOptions) validate(name string) error {
+func (o *SegmentOptions) validate(name string) error {
 	if !segment.ValidName(name) {
 		return fmt.Errorf("%w: %w: %q", ErrInvalidOptions, errBadName, name)
 	}
@@ -97,20 +97,22 @@ func (o SegmentOptions) validate(name string) error {
 }
 
 // withDefaults returns the options with every zero field set to its default.
-func (o SegmentOptions) withDefaults() SegmentOptions {
-	if o.Normalize == "" {
-		o.Normalize = NormalizeNone
+func (o *SegmentOptions) withDefaults() SegmentOptions {
+	out := *o
+
+	if out.Normalize == "" {
+		out.Normalize = NormalizeNone
 	}
 
-	o.TTL = orDuration(o.TTL, DefaultTTL)
-	o.NegativeTTL = orDuration(o.NegativeTTL, DefaultNegativeTTL)
-	o.BreakerCooldown = orDuration(o.BreakerCooldown, DefaultBreakerCooldown)
-	o.MaxEntries = orInt(o.MaxEntries, DefaultMaxEntries)
+	out.TTL = orDuration(out.TTL, DefaultTTL)
+	out.NegativeTTL = orDuration(out.NegativeTTL, DefaultNegativeTTL)
+	out.BreakerCooldown = orDuration(out.BreakerCooldown, DefaultBreakerCooldown)
+	out.MaxEntries = orInt(out.MaxEntries, DefaultMaxEntries)
 	// more shards than entries do nothing: the cache has at most one shard for each entry
-	o.Shards = min(orInt(o.Shards, DefaultShards), o.MaxEntries)
-	o.BreakerFailures = orInt(o.BreakerFailures, DefaultBreakerFailures)
+	out.Shards = min(orInt(out.Shards, DefaultShards), out.MaxEntries)
+	out.BreakerFailures = orInt(out.BreakerFailures, DefaultBreakerFailures)
 
-	return o
+	return out
 }
 
 func orDuration(v, fallback time.Duration) time.Duration {
