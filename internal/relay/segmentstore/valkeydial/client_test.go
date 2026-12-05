@@ -1,10 +1,14 @@
 package valkeydial_test
 
 import (
+	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
@@ -91,4 +95,80 @@ func TestDialer_Lazy(t *testing.T) {
 		bootstrap.LoadOptions{}, tracing.Providers{})
 	_, err = bad()
 	require.Error(t, err)
+}
+
+// A server that is loading is retried a few times when the connection retries, then its answer comes back: the store
+// reports a server error that a later poll retries, never a timeout that hides the answer.
+func TestDialer_LoadingServer(t *testing.T) {
+	t.Parallel()
+
+	const loading = "-LOADING Redis is loading the dataset in memory\r\n"
+
+	tests := []struct {
+		name         string
+		settings     string
+		loadingTimes int
+		wantLoading  bool
+		wantReads    int
+	}{
+		{
+			name: "loading for ever", settings: suiteSettings + ", retry: true", loadingTimes: -1,
+			wantLoading: true, wantReads: 3,
+		},
+		{
+			name: "loading twice, then the value", settings: suiteSettings + ", retry: true", loadingTimes: 2,
+			wantReads: 3,
+		},
+		{
+			name: "no retry: the answer at once", settings: suiteSettings, loadingTimes: -1,
+			wantLoading: true, wantReads: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, map[string]string{"k": "v"})
+
+			conn := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+tt.settings)
+
+			client, err := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
+			require.NoError(t, err)
+
+			t.Cleanup(client.Close)
+
+			if tt.loadingTimes < 0 {
+				stub.FailCommand("get", loading)
+			} else {
+				stub.FailCommandTimes("get", loading, tt.loadingTimes)
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+
+			value, err := client.Do(ctx, client.B().Get().Key("k").Build()).ToString()
+
+			require.NoError(t, ctx.Err(), "the answer came back before the deadline")
+
+			if tt.wantLoading {
+				reply, isReply := valkey.IsValkeyErr(err)
+				require.True(t, isReply, "the server error, not a timeout")
+				assert.True(t, reply.IsLoading())
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, "v", value)
+			}
+
+			reads := 0
+
+			for _, args := range stub.Commands() {
+				if strings.EqualFold(args[0], "get") {
+					reads++
+				}
+			}
+
+			assert.Equal(t, tt.wantReads, reads)
+		})
+	}
 }

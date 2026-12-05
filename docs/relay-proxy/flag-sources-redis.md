@@ -202,7 +202,8 @@ flagSets:
   timeouts, at least 1s), which the flag source uses unless `timeouts.io` is set.
 - With the default `retry: false`, a read that was cancelled while it waited can leave a connection that the next read
   finds cut: that read fails once and the poll that follows reads again. `retry: true` lets valkey-go send it again, and
-  also makes it keep trying while the server is loading, until the deadline of the read.
+  also makes it try again while the server answers `LOADING`: three more times with a short backoff, then the answer
+  of the server comes back and the poll fails with the class `error` (not a timeout), tried again at the next poll.
 - A `valkey` connection has no `db` (the database is 0), `cluster`, `maxRetries` or `poolSize`.
 
 Verified against a real Valkey 8 and a real Redis 7 (the `docker` tests: the conformance suites, the layout of GO
@@ -257,7 +258,7 @@ The kind-specific parts:
     `PoolSize`, `DialTimeout`, `ReadTimeout` and `WriteTimeout` (`maxRetries`, `poolSize`, `timeouts.*`) for `redis`;
     `AlwaysPipelining`, `BlockingPipeline`, `DisableRetry`, `ForceSingleClient`, `ConnWriteTimeout` and
     `Dialer.Timeout` (`pipelining`, `blockingPipeline`, `retry`, `forceSingleClient`, `timeouts.io`,
-    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` is fixed by the relay.
+    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` and, for `valkey`, `RetryDelay` (the bound on `LOADING` above) are fixed by the relay.
   - Credentials: every key that carries one (`Password`, `Username`, `AuthCredentialsFn`, the credential providers,
     sentinel credentials). An inline secret in the bootstrap file stays impossible: use `password`, a secret reference.
   - Changes where or how it connects, or the topology: `Sentinel` and `Standalone` (valkey), `MasterName`,

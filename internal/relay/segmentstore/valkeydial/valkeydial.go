@@ -108,6 +108,7 @@ func ClientPolicy() optyaml.Policy {
 			"TLSConfig":         "use tls",
 			"ForceSingleClient": "use forceSingleClient",
 			"DisableRetry":      "use retry",
+			"RetryDelay":        "the relay bounds the retry of a server that is loading",
 			"AlwaysPipelining":  "use pipelining",
 			"BlockingPipeline":  "use blockingPipeline",
 			"ConnWriteTimeout":  "use timeouts.io",
@@ -181,6 +182,7 @@ func ClientOption(
 		DisableRetry:     !conn.Retry,
 		AlwaysPipelining: conn.Pipelining == bootstrap.PipeliningAlways,
 		BlockingPipeline: conn.BlockingPipeline,
+		RetryDelay:       retryDelay,
 	}
 	if opt.BlockingPipeline == 0 {
 		opt.BlockingPipeline = math.MaxInt // a batch of any size stays on the shared connection
@@ -204,6 +206,26 @@ func ClientOption(
 	}
 
 	return opt, timeout, nil
+}
+
+// The retry delay of the connection: the library retries a server that answers LOADING until the deadline of the call,
+// and the store would then report a timeout instead of the answer of the server. A loading server is retried
+// loadingAttempts times, then its answer is returned (the store maps it to a retryable error); any other retryable
+// failure waits an exponential backoff of at most one second, as the library does.
+const (
+	loadingAttempts = 3
+	maxRetryDelay   = time.Second
+	maxBackoffShift = 20
+)
+
+// retryDelay is [valkey.ClientOption.RetryDelay] of every connection. A negative delay means no retry. It only runs
+// when the retry of the connection is on, and the client section cannot set it (a function has no YAML form).
+func retryDelay(attempts int, _ valkey.Completed, err error) time.Duration {
+	if reply, ok := valkey.IsValkeyErr(err); ok && reply.IsLoading() && attempts >= loadingAttempts {
+		return -1
+	}
+
+	return min(maxRetryDelay, time.Duration(1<<min(maxBackoffShift, attempts))*time.Microsecond)
 }
 
 func dial(

@@ -107,6 +107,7 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 		{"pipelining", `alwaysPipelining: true`, "refused: use pipelining"},
 		{"blocking pipeline", `blockingPipeline: 3`, "refused: use blockingPipeline"},
 		{"retry", `disableRetry: false`, "refused: use retry"},
+		{"retry delay", `retryDelay: 1s`, "refused: the relay bounds the retry of a server that is loading"},
 		{"single client", `forceSingleClient: true`, "refused: use forceSingleClient"},
 		{"io timeout", `connWriteTimeout: 2s`, "refused: use timeouts.io"},
 		{
