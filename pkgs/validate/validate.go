@@ -1,0 +1,164 @@
+package validate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/go-playground/validator/v10"
+)
+
+// ErrValidation is the class of the errors of this package that are not a violation: a value that cannot be
+// validated at all (not a struct), or a rule that cannot be registered.
+var ErrValidation = errors.New("validation setup failed")
+
+// Violation is one broken rule.
+type Violation struct {
+	// Path is the path of the key, such as "connections.main.sentinel.addresses[1]". Empty is the validated value
+	// itself (the prefix of the call).
+	Path string
+	// Tag is the rule that failed: a tag of the library (required, min, oneof) or a registered one.
+	Tag string
+	// Param is the parameter of the rule (the 1 of min=1), possibly empty.
+	Param string
+	// Detail says what is expected, in words, made from the Tag and the Param. It never holds a value of the input.
+	Detail string
+}
+
+// Validator checks structs. It is safe for concurrent use once its rules are registered.
+type Validator struct {
+	engine   *validator.Validate
+	messages map[string]string
+}
+
+// New returns a Validator with the generic rules of the package: hostport, nocreds, nospace, noblank, printable,
+// httpurl and nouserinfo.
+func New() (*Validator, error) {
+	engine := validator.New(validator.WithRequiredStructEnabled())
+	engine.RegisterTagNameFunc(func(field reflect.StructField) string {
+		name, _ := keyOf(field)
+
+		return name
+	})
+
+	checker := &Validator{engine: engine, messages: baseMessages()}
+
+	for _, rule := range builtinRules() {
+		err := checker.Tag(rule.name, rule.message, rule.check)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return checker, nil
+}
+
+// Tag registers the rule name: check reports whether the field is valid. message says what is expected and may use
+// {param} for the parameter of the tag. A tag on a pointer sees the value it points to.
+func (v *Validator) Tag(name, message string, check func(ctx context.Context, field reflect.Value) bool) error {
+	err := v.engine.RegisterValidationCtx(name, func(ctx context.Context, level validator.FieldLevel) bool {
+		return check(ctx, level.Field())
+	})
+	if err != nil {
+		return fmt.Errorf("%w: tag %q: %w", ErrValidation, name, err)
+	}
+
+	v.messages[name] = message
+
+	return nil
+}
+
+// Message sets the text of a rule that a struct-level function reports (see [Struct]); {param} stands for the
+// parameter of the report.
+func (v *Validator) Message(tag, message string) {
+	v.messages[tag] = message
+}
+
+// Type registers a conversion: the rules of a field of one of the sample types see the converted value. It lets a
+// named type be checked as the type it stands for, for example a duration type with min=1s.
+func (v *Validator) Type(convert func(reflect.Value) any, samples ...any) {
+	v.engine.RegisterCustomTypeFunc(func(field reflect.Value) any { return convert(field) }, samples...)
+}
+
+// Report records that the rule tag failed at the key field of the struct under check. A field may be a path below
+// the struct, such as "flagFiles[1].key".
+type Report func(field, tag, param string)
+
+// Struct registers a rule that runs on every value of type T, for a rule that tags cannot say (two fields that
+// exclude each other, a duplicate in a list). check calls report for each problem it finds. Register the message of
+// each reported tag with [Validator.Message].
+func Struct[T any](v *Validator, check func(ctx context.Context, value T, report Report)) {
+	var sample T
+
+	v.engine.RegisterStructValidationCtx(func(ctx context.Context, level validator.StructLevel) {
+		value, ok := level.Current().Interface().(T)
+		if !ok {
+			return
+		}
+
+		check(ctx, value, func(field, tag, param string) {
+			level.ReportError(nil, field, field, tag, param)
+		})
+	}, sample)
+}
+
+// Validate checks value (a struct or a pointer to one) and returns every violation, in the order the library finds
+// them. prefix is put in front of every path: the path of the value in the document. ctx reaches the rules.
+func (v *Validator) Validate(ctx context.Context, prefix string, value any) (violations []Violation, err error) {
+	// the library panics for a tag that nobody registered: a mistake of the code, reported as an error
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			violations, err = nil, fmt.Errorf("%w: %v", ErrValidation, recovered)
+		}
+	}()
+
+	err = v.engine.StructCtx(ctx, value)
+	if err == nil {
+		return nil, nil
+	}
+
+	var list validator.ValidationErrors
+	if !errors.As(err, &list) {
+		return nil, fmt.Errorf("%w: %w", ErrValidation, err)
+	}
+
+	root := reflect.TypeOf(value)
+	out := make([]Violation, 0, len(list))
+
+	for _, item := range list {
+		out = append(out, Violation{
+			Path:   join(prefix, relativePath(root, item.Namespace())),
+			Tag:    item.Tag(),
+			Param:  item.Param(),
+			Detail: v.detail(item.Tag(), item.Param()),
+		})
+	}
+
+	return out, nil
+}
+
+// detail makes the text of a rule from its tag and parameter.
+func (v *Validator) detail(tag, param string) string {
+	text, ok := v.messages[tag]
+	if !ok {
+		return "rule " + tag
+	}
+
+	return strings.ReplaceAll(text, "{param}", param)
+}
+
+// join puts a relative path behind a prefix.
+func join(prefix, rel string) string {
+	switch {
+	case prefix == "":
+		return strings.TrimPrefix(rel, ".")
+	case rel == "":
+		return prefix
+	case strings.HasPrefix(rel, "["):
+		return prefix + rel
+	}
+
+	return prefix + "." + strings.TrimPrefix(rel, ".")
+}
