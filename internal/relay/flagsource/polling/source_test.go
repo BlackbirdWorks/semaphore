@@ -383,8 +383,8 @@ func TestSource_RefreshAndNudge(t *testing.T) {
 	assert.Equal(t, polling.DefaultPollInterval, <-sched.waits)
 	assert.Equal(t, uint64(3), src.Stats().Passes)
 
-	// a source that waits after a failed pass drops a nudge, so a notification never makes it poll a failing store;
-	// a refresh still runs
+	// a source that waits after a failed pass takes a nudge too (the nudge is the evidence of a change), see
+	// TestSource_Nudge_IsBoundedWhileBackingOff for the floor between two of them; a refresh runs as well
 	store.mu.Lock()
 	store.failList, store.failErr = true, errDown
 	store.mu.Unlock()
@@ -392,7 +392,8 @@ func TestSource_RefreshAndNudge(t *testing.T) {
 	require.Error(t, src.Refresh(t.Context()))
 	<-sched.waits
 
-	assert.False(t, src.Nudge())
+	assert.True(t, src.Nudge())
+	<-sched.waits
 
 	run.stop(t)
 }

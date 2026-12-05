@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -116,6 +117,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	// the core releases the stores of the connections themselves, once; the limit only wraps them
 	c.collectStores(built.stores)
 	c.watched, c.configMaps = built.watched, built.configMaps
+	c.mongoWatched, c.mongos = built.mongoWatched, built.mongos
 	c.warnInsecure(ctx)
 
 	c.limits = limitRequests(cfg, built.stores, built.listers, now)
@@ -192,7 +194,7 @@ func (c *Core) newEngine(
 
 	segmentKinds := deps.SegmentKinds
 	if segmentKinds == nil {
-		segmentKinds = []segmentstore.Kind{redisdial.New(), valkeydial.New()}
+		segmentKinds = []segmentstore.Kind{redisdial.New(), valkeydial.New(), mongodial.New()}
 	}
 
 	kinds, err := segmentstore.NewKinds(segmentKinds...)

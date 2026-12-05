@@ -221,6 +221,7 @@ export default withMermaid({
             items: [
               { text: 'Redis', link: '/configure-flags/segments-redis' },
               { text: 'Valkey', link: '/configure-flags/segments-valkey' },
+              { text: 'MongoDB', link: '/configure-flags/segments-mongodb' },
             ],
           },
           { text: 'Custom Bucketing', link: '/configure-flags/custom-bucketing' },

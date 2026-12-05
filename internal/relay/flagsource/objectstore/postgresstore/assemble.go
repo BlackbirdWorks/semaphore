@@ -4,19 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
+	"fmt"
 	"log/slog"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
-
-// memberOverhead is what a member adds to the document at the least besides its name and value: the two quotes of the
-// name and the colon. The count never goes over the size of the document, so a read stops early only for a file that
-// is over the limit.
-const memberOverhead = 3
 
 // flagSet is the answer of one read: the virtual flag file, and what was left out of it.
 type flagSet struct {
@@ -31,17 +25,14 @@ type flagSet struct {
 // the names in order and every definition in the canonical form of RFC 8785, so that the same rows give the same bytes
 // whatever the order they were read in (the SHA-256 of the file is its ETag).
 type builder struct {
-	flags    map[string]jsontext.Value
-	sizes    map[string]int64
-	limit    int64
-	total    int64
+	file     *storekit.FlagFile
 	rows     int
 	notFlag  int
 	replaced int
 }
 
 func newBuilder(limit int64) *builder {
-	return &builder{flags: map[string]jsontext.Value{}, sizes: map[string]int64{}, limit: limit}
+	return &builder{file: storekit.NewFlagFile(limit)}
 }
 
 // skip counts a row without a name.
@@ -65,23 +56,17 @@ func (b *builder) add(name string, config []byte) error {
 		return nil
 	}
 
-	if old, again := b.flags[name]; again {
+	if old, again := b.file.Definition(name); again {
 		b.replaced++
 
 		if bytes.Compare(old, definition) >= 0 {
 			return nil
 		}
-
-		b.total -= b.sizes[name]
 	}
 
-	size := int64(len(name)+len(definition)) + memberOverhead
-
-	b.flags[name], b.sizes[name] = definition, size
-	b.total += size
-
-	if b.total > b.limit {
-		return objectstore.ErrTooLarge
+	err := b.file.Put(name, definition)
+	if err != nil {
+		return fmt.Errorf("postgresql flag file: %w", err)
 	}
 
 	return nil
@@ -102,7 +87,7 @@ func canonicalObject(config []byte) (jsontext.Value, bool) {
 
 // finish writes the flag set file.
 func (b *builder) finish() (*flagSet, error) {
-	body, err := json.Marshal(b.flags, jsonkit.Wire())
+	body, err := b.file.Marshal()
 	if err != nil {
 		return nil, &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
 	}

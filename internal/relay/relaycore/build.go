@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/filestore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
@@ -55,6 +56,9 @@ type builtStores struct {
 	watched map[string]*configmapstore.Store
 	// configMaps are all the ConfigMap stores, whether their watch is on or not.
 	configMaps map[string]*configmapstore.Store
+	// mongos are all the MongoDB stores, whether their watch is on or not; mongoWatched the ones whose watch is on.
+	mongos       map[string]*mongostore.Store
+	mongoWatched map[string]*mongostore.Store
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
@@ -71,6 +75,9 @@ func objectStores(
 		watched: make(map[string]*configmapstore.Store),
 
 		configMaps: make(map[string]*configmapstore.Store),
+
+		mongos:       make(map[string]*mongostore.Store),
+		mongoWatched: make(map[string]*mongostore.Store),
 	}
 	set := &storeSetting{opts: opts, factory: factory, providers: providers, now: now, built: built}
 
@@ -249,7 +256,11 @@ func addDatabaseStore(
 			return true, fmt.Errorf("%w", err)
 		}
 
-		set.built.stores[name] = store
+		set.built.stores[name], set.built.mongos[name] = store, store
+
+		if conn.Mongo.WatchEnabled() {
+			set.built.mongoWatched[name] = store
+		}
 	default:
 		return false, nil
 	}

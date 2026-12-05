@@ -32,6 +32,11 @@ type SnapshotFixture struct {
 	// Missing is what a segment that does not exist means for the holders of the suite: the default (empty) is
 	// segment.MissingNotMember, segment.MissingUnknown is the opt-in.
 	Missing segment.MissingKey
+	// KeepsGone is true for a store that reports a segment that is not there as a failure of the read, not as
+	// [segment.ErrSegmentMissing]: what was loaded stays served and the read is tried again (a MongoDB collection
+	// that is dropped: the database answers the same for it as for an empty one, so it is no proof that the members
+	// were removed). Seeding a segment again brings it back.
+	KeepsGone bool
 	// NoEmptySet is true for a store that cannot hold an empty segment (a Redis set does not exist without a
 	// member): seeding no member then removes the segment, and the suite expects it to be missing.
 	NoEmptySet bool
@@ -276,7 +281,7 @@ func snapEmptyVsMissing(t caseT, fix SnapshotFixture) {
 	}
 
 	ids, err = collect(fix.Source, "ghost")
-	require.ErrorIs(t, err, segment.ErrSegmentMissing, "a missing segment is reported as missing")
+	assertMissing(t, fix, err, "a missing segment is reported as missing")
 	assert.Empty(t, ids, "a missing segment yields no member")
 
 	items := 0
@@ -284,10 +289,25 @@ func snapEmptyVsMissing(t caseT, fix SnapshotFixture) {
 	for _, streamErr := range fix.Source.Members(context.Background(), "ghost") {
 		items++
 
-		require.ErrorIs(t, streamErr, segment.ErrSegmentMissing)
+		assertMissing(t, fix, streamErr, "the stream of a missing segment ends with its error")
 	}
 
 	assert.Equal(t, 1, items, "the stream ends with its error: nothing is yielded after it")
+}
+
+// assertMissing checks the error of a segment that is not in the store: [segment.ErrSegmentMissing], or for a store
+// that keeps what was loaded (KeepsGone) a failure that is none of it.
+func assertMissing(t caseT, fix SnapshotFixture, err error, msg string) {
+	t.Helper()
+
+	if fix.KeepsGone {
+		require.Error(t, err, msg)
+		require.NotErrorIs(t, err, segment.ErrSegmentMissing, msg)
+
+		return
+	}
+
+	require.ErrorIs(t, err, segment.ErrSegmentMissing, msg)
 }
 
 func snapStreamsMembers(t caseT, fix SnapshotFixture) {
@@ -510,6 +530,15 @@ func snapNeverLoaded(t caseT, fix SnapshotFixture) {
 	assert.Equal(t, segment.Unknown, holder.Lookup("a"), "before any pull the answer is Unknown")
 
 	err := holder.Refresh(context.Background())
+
+	if fix.KeepsGone {
+		assertMissing(t, fix, err, "a segment that was never there is a failed read")
+		assert.Equal(t, snapshot.ClassRead, holder.Status().LastError)
+		assert.Equal(t, segment.Unknown, holder.Lookup("a"), "nothing was loaded: the answer is Unknown")
+
+		return
+	}
+
 	require.ErrorIs(t, err, segment.ErrSegmentMissing)
 
 	status := holder.Status()
@@ -567,6 +596,20 @@ func snapGone(t caseT, fix SnapshotFixture) {
 	require.Equal(t, segment.Member, holder.Lookup("m1"))
 
 	require.NoError(t, remove("alpha"))
+
+	if fix.KeepsGone {
+		assertMissing(t, fix, holder.Refresh(ctx), "the segment is gone: the read fails")
+		assert.Equal(t, snapshot.ClassRead, holder.Status().LastError)
+		assert.Equal(t, segment.Member, holder.Lookup("m1"), "what was loaded stays served")
+
+		require.NoError(t, fix.Seed("alpha", idsOf("n", snapSmall)))
+		require.NoError(t, holder.Refresh(ctx))
+		assert.Equal(t, segment.Member, holder.Lookup("n1"), "the segment is back")
+		assert.Equal(t, snapshot.ClassNone, holder.Status().LastError)
+
+		return
+	}
+
 	require.ErrorIs(t, holder.Refresh(ctx), segment.ErrSegmentMissing, "the store answered: the segment is gone")
 
 	status := holder.Status()

@@ -110,6 +110,15 @@
           "lastReload": {
             "$ref": "#/components/schemas/ReloadInfo"
           },
+          "mongodbWatches": {
+            "items": {
+              "$ref": "#/components/schemas/MongoDBWatchInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "objects": {
             "items": {
               "$ref": "#/components/schemas/ObjectInfo"
@@ -991,6 +1000,47 @@
         },
         "required": [
           "flags"
+        ],
+        "type": "object"
+      },
+      "MongoDBWatchInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "events": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "received": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "streams": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection",
+          "state",
+          "events",
+          "streams",
+          "received"
         ],
         "type": "object"
       },

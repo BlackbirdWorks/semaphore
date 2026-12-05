@@ -2,24 +2,13 @@ package mongostore
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/auth"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-)
-
-// The error codes of the server that mean the credentials or the permission are refused (see the MongoDB error
-// codes): UserNotFound, Unauthorized, AuthenticationFailed, RoleNotFound and AuthorizationFailed in a mongos.
-const (
-	codeUserNotFound  = 11
-	codeUnauthorized  = 13
-	codeAuthFailed    = 18
-	codeRoleNotFound  = 31
-	codeAtlasAuthFail = 8000
+	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 )
 
 // classify maps the error of a command to the results of [objectstore.ObjectStore]. A context that has ended is its own
@@ -32,7 +21,7 @@ func classify(ctx context.Context, err error) error {
 		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
 	}
 
-	if refused(err) {
+	if mongoclient.Refused(err) {
 		return &objectstore.FetchError{Err: ErrAccessRefused, Reason: objectstore.ReasonDenied}
 	}
 
@@ -43,23 +32,4 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	return &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
-}
-
-// refused tells an error of authentication or authorisation.
-func refused(err error) bool {
-	if _, isAuth := errors.AsType[*auth.Error](err); isAuth {
-		return true
-	}
-
-	command, isCommand := errors.AsType[mongo.CommandError](err)
-	if !isCommand {
-		return false
-	}
-
-	switch command.Code {
-	case codeUserNotFound, codeUnauthorized, codeAuthFailed, codeRoleNotFound, codeAtlasAuthFail:
-		return true
-	}
-
-	return false
 }

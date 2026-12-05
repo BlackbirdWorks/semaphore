@@ -73,7 +73,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.kubeconfig` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
 | `connections.<name>.namespace` | string | yes |  | restart | matches `\S` | Only for `kubernetesConfigMap`. |
 | `connections.<name>.tokenFile` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
-| `connections.<name>.watch` | boolean |  | `true` | restart |  | Only for `kubernetesConfigMap`. |
+| `connections.<name>.watch` | boolean |  | `true` | restart |  | Only for `kubernetesConfigMap`, `mongodb`. |
 | `connections.<name>.addresses` | list of string |  |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |

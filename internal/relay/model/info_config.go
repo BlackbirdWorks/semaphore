@@ -13,6 +13,9 @@ type ConfigInfo struct {
 	// KubernetesWatches are the watches of the kubernetesConfigMap connections: whether a change of the ConfigMap is
 	// told at once or only found by the polling, and why; left out when no connection has a watch.
 	KubernetesWatches []KubernetesWatchInfo `json:"kubernetesWatches,omitempty"`
+	// MongoDBWatches are the change streams of the mongodb connections: whether a change of a collection is told at
+	// once or only found by the polling, and why; left out when no connection is a mongodb connection.
+	MongoDBWatches []MongoDBWatchInfo `json:"mongodbWatches,omitempty"`
 	// EventAccelerator is the state of the event accelerator (S3 notifications through SQS); absent
 	// when the file does not configure it. A queue that is down shows here and never makes the relay not ready.
 	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitzero"`

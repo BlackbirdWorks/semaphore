@@ -42,6 +42,7 @@ const (
 	maxBatchWrite      = 100_000
 	maxWireVersion     = 17
 	sessionMinutes     = 30
+	codeInternal       = 1
 	codeBadValue       = 2
 	codeUnauthorized   = 13
 	codeAuthFailed     = 18
@@ -75,6 +76,9 @@ const (
 	FaultUnauthorized
 	// FaultShutdown answers with the error "InterruptedAtShutdown" (code 11600): a failure that may pass.
 	FaultShutdown
+	// FaultError answers with the error "InternalError" (code 1): a failure of the command that the driver does not take
+	// for a server that is down (the server stays selectable).
+	FaultError
 	// FaultDrop closes the connection without an answer.
 	FaultDrop
 )
@@ -91,6 +95,7 @@ type Server struct {
 	user     string
 	commands []string
 	conns    []net.Conn
+	changes  changeLog
 	wg       sync.WaitGroup
 	nextID   int64
 	fault    Fault
@@ -176,6 +181,8 @@ func (s *Server) Set(database, collection string, docs ...bson.D) {
 	if docs == nil {
 		s.data[database+"."+collection] = []bson.D{}
 	}
+
+	s.emitLocked(database, collection, operationUpdate)
 }
 
 // Drop removes the collection.
@@ -184,6 +191,7 @@ func (s *Server) Drop(database, collection string) {
 	defer s.mu.Unlock()
 
 	delete(s.data, database+"."+collection)
+	s.emitLocked(database, collection, operationDrop)
 }
 
 // Inject makes the data commands fail the way the fault says until it is called again with [FaultNone].
@@ -441,13 +449,21 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 	case "ping", "endSessions":
 		return ok(), true
 	case "killCursors":
+		s.mu.Lock()
+		hold := s.hold
+		s.mu.Unlock()
+
+		if hold != nil && hold(ctx) != nil {
+			return nil, false
+		}
+
 		return s.killCursors(msg.command), true
 	case "saslStart":
 		reply, accepted := s.login(msg.command)
 		sess.loggedIn = accepted
 
 		return reply, true
-	case commandFind, commandGet, commandList:
+	case commandFind, commandGet, commandList, commandAggregate:
 		return s.answerData(ctx, sess, name, msg.command)
 	}
 
@@ -502,24 +518,24 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 		return nil, false
 	}
 
-	switch fault {
-	case FaultUnauthorized:
-		return failure(
-			codeUnauthorized,
-			"Unauthorized",
-			"not authorized on "+database+" to execute command { "+name+": ... }",
-		), true
-	case FaultShutdown:
-		return failure(codeShutdown, "InterruptedAtShutdown", "interrupted at shutdown"), true
-	case FaultDrop:
-		return nil, false
-	case FaultNone:
+	faulted, keep, failed := faultReply(fault, name, database)
+	if failed {
+		return faulted, keep
+	}
+
+	if name == commandGet {
+		reply, isStream := s.streamMore(ctx, command)
+		if isStream {
+			return reply, true
+		}
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	switch name {
+	case commandAggregate:
+		return s.aggregate(database, command), true
 	case commandFind:
 		return s.find(database, collection, command), true
 	case commandGet:
@@ -527,6 +543,24 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 	}
 
 	return s.listCollections(database, command), true
+}
+
+// faultReply is the answer of a command that the fault fails; failed is false when the fault lets the command through.
+func faultReply(fault Fault, name, database string) (bson.D, bool, bool) {
+	switch fault {
+	case FaultUnauthorized:
+		return failure(codeUnauthorized, "Unauthorized",
+			"not authorized on "+database+" to execute command { "+name+": ... }"), true, true
+	case FaultShutdown:
+		return failure(codeShutdown, "InterruptedAtShutdown", "interrupted at shutdown"), true, true
+	case FaultError:
+		return failure(codeInternal, "InternalError", "internal error"), true, true
+	case FaultDrop:
+		return nil, false, true
+	case FaultNone:
+	}
+
+	return nil, true, false
 }
 
 func record(name, database, collection string) string {
@@ -565,7 +599,7 @@ func (s *Server) killCursors(command bson.Raw) bson.D {
 func (s *Server) find(database, collection string, command bson.Raw) bson.D {
 	namespace := database + "." + collection
 
-	docs := slices.Clone(s.data[namespace])
+	docs := matching(s.data[namespace], command)
 
 	if direction, isInt := intValue(command.Lookup("sort", "_id")); isInt && direction != 0 {
 		slices.SortStableFunc(docs, func(a, b bson.D) int { return compareID(a, b) * direction })
@@ -610,7 +644,7 @@ func (s *Server) batch(key, namespace string, docs []bson.D, size int) bson.D {
 		s.cursors[id] = &cursor{namespace: namespace, rest: rest}
 	}
 
-	return ok(bson.E{Key: "cursor", Value: bson.D{
+	return ok(bson.E{Key: fieldCursor, Value: bson.D{
 		{Key: key, Value: bson.A(toA(docs))}, {Key: "id", Value: id}, {Key: "ns", Value: namespace},
 	}})
 }
@@ -622,6 +656,42 @@ func toA(docs []bson.D) []any {
 	}
 
 	return out
+}
+
+// matching are the documents that the filter of the find accepts: every field of the filter equals the field of the
+// document (the only filter the stores send is an equality), and the limit of the command cuts the list.
+func matching(all []bson.D, command bson.Raw) []bson.D {
+	filter, hasFilter := command.Lookup("filter").DocumentOK()
+	out := make([]bson.D, 0, len(all))
+
+	for _, doc := range all {
+		if !hasFilter || accepts(doc, filter) {
+			out = append(out, doc)
+		}
+	}
+
+	return out
+}
+
+func accepts(doc bson.D, filter bson.Raw) bool {
+	raw, err := bson.Marshal(doc)
+	if err != nil {
+		return false
+	}
+
+	elements, err := filter.Elements()
+	if err != nil {
+		return false
+	}
+
+	for _, want := range elements {
+		got, lookupErr := bson.Raw(raw).LookupErr(want.Key())
+		if lookupErr != nil || got.Type != want.Value().Type || !bytes.Equal(got.Value, want.Value().Value) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // listCollections answers with the collection that the filter names (the only filter the store sends is a name).
@@ -637,7 +707,7 @@ func (s *Server) listCollections(database string, command bson.Raw) bson.D {
 		}
 	}
 
-	return ok(bson.E{Key: "cursor", Value: bson.D{
+	return ok(bson.E{Key: fieldCursor, Value: bson.D{
 		{Key: "firstBatch", Value: bson.A(toA(names))},
 		{Key: "id", Value: int64(0)},
 		{Key: "ns", Value: database + ".$cmd.listCollections"},

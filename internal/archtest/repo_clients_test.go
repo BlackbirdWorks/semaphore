@@ -88,6 +88,9 @@ func clientAllowList() []clientAllowed {
 			Count:  1,
 			Reason: reasonSegments,
 		},
+		reasoned("internal/relay/segmentstore/mongodial/mongodial.go", clientMongo, 1,
+			"left untraced for now, by decision of the owner: the stock instrumentation of driver v2 is not released "+
+				"(opentelemetry-go-contrib#10497); the dialer is the one place that builds the client of the segments"),
 		{
 			File:   "internal/relay/segmentstore/valkeydial/valkeydial.go",
 			Kind:   clientValkey,

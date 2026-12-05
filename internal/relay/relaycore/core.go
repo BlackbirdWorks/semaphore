@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -89,6 +90,8 @@ type Status struct {
 	CacheDirDisabled string `json:"cacheDirDisabled,omitempty"`
 	// KubernetesWatches are the watches of the kubernetesConfigMap connections, in name order.
 	KubernetesWatches []KubernetesWatchStatus `json:"kubernetesWatches,omitempty"`
+	// MongoDBWatches are the watches of the mongodb connections, in name order.
+	MongoDBWatches []MongoDBWatchStatus `json:"mongodbWatches,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
 	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
 	// Reloads counts the rounds of the engine by outcome since the core was built.
@@ -184,6 +187,9 @@ type Core struct {
 	watched map[string]*configmapstore.Store
 	// configMaps are all the ConfigMap stores, by connection name.
 	configMaps map[string]*configmapstore.Store
+	// mongos are all the MongoDB stores by connection name, mongoWatched the ones whose watch is on.
+	mongos       map[string]*mongostore.Store
+	mongoWatched map[string]*mongostore.Store
 	// limits are the request limits of the connections that have one, by connection name.
 	limits map[string]*ratelimit.Store
 	log    *slog.Logger
@@ -270,6 +276,7 @@ func (c *Core) Status() Status {
 	return Status{
 		FlagSources:   FlagSourcesStatus{Source: c.src.Stats(), Data: c.data.Status()},
 		RequestLimits: c.requestLimits(), KubernetesWatches: c.kubernetesWatches(),
+		MongoDBWatches:   c.mongoDBWatches(),
 		Accelerator:      c.acceleratorStatus(),
 		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),

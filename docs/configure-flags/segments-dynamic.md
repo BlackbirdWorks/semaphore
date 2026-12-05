@@ -211,6 +211,7 @@ work, the other dynamic ones too), and the flag set is served, on the first load
 - Pick `valkey` for a Valkey store with many concurrent calls.
 - Pick `redis` when the store sits behind a proxy you do not trust, when you need the script form of the atomic check (`script`).
 - Both have the same data model, layouts (`set` and `keys`), answers and failure classes and are read-only.
+- A `mongodb` connection serves the `snapshot` mode only, see [MongoDB](segments-mongodb.md).
 
 ## Configure in the relay
 
@@ -276,6 +277,7 @@ segments:
 
 - [Segments - dynamic: Redis](segments-redis.md): the data model, loading members, the missing key rule (shared by both types).
 - [Segments - dynamic: Valkey](segments-valkey.md): the settings and limits of the `valkey` type.
+- [Segments - dynamic: MongoDB](segments-mongodb.md): a collection for each segment, the `snapshot` mode.
 - [Segment stores in the Go module](../go-module/segment-stores.md): the Go options, for embedding the engine.
 
 ## Security
