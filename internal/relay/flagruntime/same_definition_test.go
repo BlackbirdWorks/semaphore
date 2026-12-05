@@ -244,6 +244,14 @@ func reloadRows() []definitionRow {
 			},
 		},
 		{
+			field: "InternalFlag.SpanAttributes", name: "span attributes",
+			old:  definitionFlag(partVars, partDefault, "  spanAttributes: {requestHeaders: [x-a]}"),
+			next: definitionFlag(partVars, partDefault, "  spanAttributes: {requestHeaders: [x-b]}"),
+			check: func(a *assert.Assertions, _ *flagdef.Service, f *flagdef.InternalFlag) {
+				a.Equal([]string{"x-b"}, f.SpanAttributes.RequestHeaders)
+			},
+		},
+		{
 			field: "Rule.Name", name: "the name of a rule",
 			old:  definitionFlag(partVars, partDefault, ruleLines(queryRule("r", proRuleQuery, "a"))),
 			next: definitionFlag(partVars, partDefault, ruleLines(queryRule("renamed", proRuleQuery, "a"))),
@@ -480,6 +488,10 @@ func stepRows() []stepRow {
 		{
 			field: "InternalFlag.Metadata", name: "the step does not apply it",
 			flag: definitionFlag(partVars, partDefault, stepLines(step("metadata: {owner: team-b}"))),
+		},
+		{
+			field: "InternalFlag.SpanAttributes", name: "the step does not apply it",
+			flag: definitionFlag(partVars, partDefault, stepLines(step("spanAttributes: {requestHeaders: [x-a]}"))),
 		},
 		{
 			field: "Rule.Name", name: "the name is the key of the rule that a step edits: a new name adds a rule",

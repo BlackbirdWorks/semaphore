@@ -90,7 +90,7 @@ func TestListsCheck(t *testing.T) {
 	require.ErrorIs(t, err, spanattr.ErrRefusedHeader)
 	require.ErrorIs(t, err, spanattr.ErrInvalidHeader)
 	require.ErrorIs(t, err, spanattr.ErrInvalidKey)
-	assert.Contains(t, err.Error(), `requestHeaders[1] hdrCookie`)
+	assert.Contains(t, err.Error(), `requestHeaders[1] "Cookie"`)
 	assert.Contains(t, err.Error(), `requestHeaders[2] "*"`)
 	assert.Contains(t, err.Error(), `flagMetadata[1] ""`)
 }
