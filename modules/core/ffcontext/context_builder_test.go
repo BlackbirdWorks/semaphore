@@ -143,3 +143,37 @@ func TestNewEvaluationContext(t *testing.T) {
 		})
 	}
 }
+
+func TestAdoptEvaluationContext(t *testing.T) {
+	t.Parallel()
+
+	adopted := map[string]any{"plan": "pro"}
+
+	tests := []struct {
+		attributes map[string]any
+		wantCustom map[string]any
+		name       string
+		key        string
+	}{
+		{name: "the map is the attributes", key: randomTargetingKey, attributes: adopted, wantCustom: adopted},
+		{name: "a nil map is empty", key: "k", attributes: nil, wantCustom: map[string]any{}},
+		{name: "no key", key: "", attributes: map[string]any{}, wantCustom: map[string]any{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := ffcontext.AdoptEvaluationContext(tt.key, tt.attributes)
+
+			assert.Equal(t, tt.key, got.GetKey())
+			assert.Equal(t, tt.wantCustom, got.GetCustom())
+			assert.False(t, got.IsAnonymous())
+		})
+	}
+
+	// nothing is copied: the context reads the map where it is
+	adopted["later"] = 1
+	got := ffcontext.AdoptEvaluationContext("k", adopted)
+	assert.Equal(t, 1, got.GetCustom()["later"])
+}

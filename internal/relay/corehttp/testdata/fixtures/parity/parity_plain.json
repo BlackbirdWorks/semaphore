@@ -1,0 +1,892 @@
+{
+  "contexts": {
+    "[000]": "0e2fab9e4bd42428ba25779049a3386d86bdf60616924ca7547a6d514c14e920",
+    "[001]": "a571f3a31563d7704535605202baa4109ff76a12cca79a078d225d9e1c72186e",
+    "[002]": "53bc7a720eefa0569f47d251b5be7248542b56464b5ca4fccd0b450cb3d08ece",
+    "[003]": "0306a78ec5bf9f4b8448748bef5f927474536e1a2f296665f2733dfcb8247dea",
+    "[004]": "d07ccfcb18c1c8602a76a618e507b23df763fb6fc2313c010351c5e7ecd8a7dc",
+    "[005]": "fafdb47c573feb2e38f1dbd5cc7c72575353bd3697202be7a4b2f73c95736a63",
+    "[006]": "ebe90a42be23c74058982bd648b6e648d02e92e2fd2f799c73da0a51c9714f91",
+    "[007]": "77da5ede7970c581396417b37c3331ab7bc5124ce8d638b49bb4d4c8d58d4847",
+    "[008]": "d0a7fd066465e843765edc2502f32ed9d13316284a309b14a78403165d7b0559",
+    "[009]": "dd105fd608c8973aead83b6b60b91dc058f4ebba2d287794effce569ed06e1d3",
+    "[010]": "b6531459380371c0af4f90b7446b39a3fe3b6ab5949fe500883eee330d99b208",
+    "[011]": "eb9d49e1db25d3a1b6165571e1991cb2266ea043365bfd900d8751aebc8e679d",
+    "[012]": "ecc047aa16454152419be6ba8dc566ab0f6ea8c29e902bedb5d697ee47f6b66b",
+    "[013]": "7a253183b779d0665f7c636105b8b8687571a92561c1c8e887375a1c67820787",
+    "[014]": "a6d6dd8ba490e46c1cce0e6fea7fc3c71dce6cdb26c13961b1a718dfdd4e4696",
+    "[015]": "43ba667bcd1b4e27b563e41a01240dd6e5a7a4fc275bfc9da7aec2f0e8a1e8d1",
+    "[016]": "2b2a20440c33adf46a27cce65d90b11feadc64a98103e4b89f91d31d59ef832c",
+    "[017]": "d87237d7ae13f92d3111a5977a0df828fdab6fc5cf2e1dffdf36619631442bc8",
+    "[018]": "33b69a31fda3df096ac4376b5a7f0a5edb22c6421cf23c75f6a9c8fe4504717f",
+    "[019]": "3835a01c1b9e08943764eb766f6560131873e35827678aec847a8bad69ea5dd8",
+    "[020]": "ab02aeb82d538b7af3cc19e6acde84532ff764a3f5237048e4a1a7b59a820947",
+    "[021]": "8cdf5b46eb64233e71556b67d83c2b321538c20e3a4c194a9538bb8d7473994d",
+    "[022]": "f1674b3110231290f318948ac77e1de77f3c6921f72038c1f8f0de0695e8559a",
+    "[023]": "580f890a96f7377eec30a1b6c0ff093f1eb3be74ae8523e4d3ff8839fb0607f2",
+    "[024]": "03bc20aced40ae932b642460652a4fbf7096b94d56ee0b35e9d24bded4c591d3",
+    "[025]": "c1a19fd59879d8aac6c738f724fb6453793752915eeb8d11512c11ae05b24688",
+    "[026]": "1b85c6f57dc2cb6c4fe04e4e2a4c0d0ff455c70e9e917b77a28d8432f50bfbc6",
+    "[027]": "da84e867f013c5482b63be75f0e757ccac095cb6915cbf1f6ef3750a5d959c40",
+    "[028]": "a086602fda730fd08266ac5bf0b9745a824558c28a37332ec24d24d416ee1464",
+    "[029]": "41dcaaf8589c00b6bf3df949b0c0b29098fc477e6fceef8600bc2f6ff2159e09",
+    "[030]": "db99d8303ec39954e60dc73792443df695fe42f6389e2309e08e04b0cc4966e4",
+    "[031]": "ba3e52f1191f504e0fcf7dbfe4327999ace2e9c3e1a3aa1612a5f9b6bd61f521",
+    "[032]": "7d8650a0e1e3e7044ec579f429856ad54bcc16c140eca548fc7ff752a1361198",
+    "[033]": "40bb5cf1b950ce1a2226c221ddebc8f6ac2a610cebc165798f5de6f62dd4b0e3",
+    "[034]": "ac54dc9e6e890db8847462d8541929f12b895276f69364365a31079c2483af48",
+    "[035]": "596dfe83e1233649ea62d71251ab2e299b8bbbcb4231f5d6ff2ee1b64ac49ca8",
+    "[036]": "a041f880abec232081ac970845e97003cac89757185fe4384c68df034eee4058",
+    "[037]": "f445e4c0ac836ae952499ba3b0f80a1b8febcba35f6bfbb329123f036afc0b71",
+    "[038]": "460cf83d601abf00d800e9a35c0ea93ce96a648a039b4e23ed30439280b52e66",
+    "[039]": "365b50fdeaa95c5585357bb29b2609d2c8406cf85c91cbf80a8986eb410fa86c",
+    "[040]": "6d2e7a86aa92abcc455f5c310d0dc60e5bef97db450c481b22e28c6a82fca30a",
+    "[041]": "25bd3c4533bbfa3ea330b0263753c851eb0e28a686171641061a92cdb4cd3559",
+    "[042]": "53b4e7f190fbeeb9fad49a8ac49b844a911b9122ef7b7ee0f1cf4ad939867643",
+    "[043]": "c40aee128fcfb746ebe4e9419907eee0e4b7aa1cb000942778a94d97e3b72ff7",
+    "[044]": "75b5596ea5d67a0202e7cf6d58c29c0b6a38e57db3a5e1a80cb44c4aac4ce6a7",
+    "[045]": "04b6c82dd16592df006b43f3ee1c542993b8591cdde145aea22e73801a9726c5",
+    "[046]": "003c40c1aa9893c83694724cd4987dee73242a0823ecff7d1309b7d16cae9e1c",
+    "[047]": "e35df6957a21edb06ad8112bed7d1b2d2bf6ea1cb523f843d705e3caf6f01b9c",
+    "[048]": "e77e8101cd33f7fe5802204d1fae078452cfeacea54a50da27235ea0044a4131",
+    "[049]": "b5cb9ba264321e43831e1882465cd472d72ca6a7be344d2e9b66359fb9e0f10a",
+    "[050]": "eb9d341aa1751247370d7e9c0e6b07b7fabae3a9d7f918da87136ad567e30a34",
+    "[051]": "706df1ad2de6c9262bc32adf7fa04e35a3478e726feb7c9477c3b4617cecb8f5",
+    "[052]": "f608aaad1f962df04bb2c3494b75d43ec9d8852fe0f29f072dc2af040ac262c9",
+    "[053]": "8ded06a8c9c982fb6a0d91fbaa1c49c2cbb92a8d47aa230c7b84fbd07c2dcfa2",
+    "[054]": "dae05f1b3ebaac512e7e51cf8997cefca30d25738dfbfc42da65653695ffee0a",
+    "[055]": "8586fda4bca8bd29200ce4f3a09369f2603ab0b3cf252fe237bc9776372b8fa3",
+    "[056]": "0168e4004df7eea1ef39d0888593fee1a651b8312bd0b137e50cfcedfe54a90c",
+    "[057]": "d5df1e84a58aa14b9ac3033b6570b2e6d532c6476dc0321dceaeb0ccae425f48",
+    "[058]": "c4909ac9501e67678dd6bbfee089ac49f8607219951d1da8c5fe03ab21f137fb",
+    "[059]": "dd477b89c3684e188ea85cba3b212a3175b9239db7b5a5707ee67b8e777d1327",
+    "[060]": "f445e4c0ac836ae952499ba3b0f80a1b8febcba35f6bfbb329123f036afc0b71",
+    "[061]": "6b0e2f7a023b958107809c1b054c0513d909c9ee4fe0f6413fef18ac4dfe8396",
+    "[062]": "dc2e8028fbf6d04d51c931b6ca2cc371d2a3acb4f895683ca385ac8999e0fc50",
+    "[063]": "42b6e7ab6fb43d3881e1966a5a4a670d5394bd1b29e26dc20b5058072ba51f22",
+    "[064]": "33b69a31fda3df096ac4376b5a7f0a5edb22c6421cf23c75f6a9c8fe4504717f",
+    "[065]": "19889bb90c7fd26b8ccb99ecc155c056015c2229f8e375a50a44e23a7d73c670",
+    "[066]": "93c605180a2b95ac15ab9544c78e99c4aaf10f1de9fd9a70d10bfa7b05c1504a",
+    "[067]": "8107d87f6532102f4ad141d6af7ceb354972a2a0020d754100ffe2a7ec933f46",
+    "[068]": "26f25aedffb13b39673a65c254fcf78a8595081d628070062a135190261544ed",
+    "[069]": "879c48e6beba503a717bcef91e206c05da8a45e4daf7d0b5900a557402e5eb25",
+    "[070]": "4d48f39345f5424b54cf1de085c327e650b12ff3ad6107534c79070314f52aa6",
+    "[071]": "f874904c7c7ee7f08876fe5f94f91ee95e618b44c72cdd0b0d0adfe380735b27",
+    "[072]": "7d5a1100919f92fd4494d7bc855079cc78d6f703e0bc29552a8281669ae24187",
+    "[073]": "edb236b391bf20e9792f8ba00317ae3b5e98cac10e7b682a02c92d4e1f7d1379",
+    "[074]": "3c05b333cad30b3aa12baf0c168d5486edb89d31f487bc4880dd790e8eadc314",
+    "[075]": "9efa30f6bc5689b809f92d3d3f18501a8462411a5a2fbeaf31cef18a52a1c776",
+    "[076]": "f3f04c03b2c1e723bcf35232615412afccbd61ec3ff187318a4624317e0af12a",
+    "[077]": "3f07e5e71e6202ab59b15ab3a6fd6005e48949d76ad693bac14a0d5d4fc00524",
+    "[078]": "3848feb9aa710c955015871965adc9c54281f8b9e7f44ff24053a3006acf9e5c",
+    "[079]": "326d7109b701cfc762d33cce52446c9ee27723b342033e3a46be33cf40ec419e",
+    "[080]": "4c023659864578a71d9a607c619ab029e93608a4b61bb07de2c5a0355683f125",
+    "[081]": "e238b99f509fb53be0f6dea2b1135155410225a7e4c73e452d624ee9008d6511",
+    "[082]": "35ec88f6fbeef2629b0b54300a850867f6e144581ae8778a222a2a08f89b99f0",
+    "[083]": "34e975404175045a49d668694a3d46f9f54fbd32ab11d7773d6a920ba4b7359d",
+    "[084]": "6b0e2f7a023b958107809c1b054c0513d909c9ee4fe0f6413fef18ac4dfe8396",
+    "[085]": "3c317e133da685156384888f47142b12117e0582e7ede406f1c8462d083da341",
+    "[086]": "6e2f6d2f996262340b191837ad90f862700a832c7109ed916baaed4ccc308df6",
+    "[087]": "53bdf068eb50a681597776922a1a6a1cefe479fcc988994ad31547ab6b5a0c67",
+    "[088]": "f440229c42c92b3770e73143ed53687c9d323c2e7eb22e2355ca0f4ff8ee517a",
+    "[089]": "c37aa8b7e6f78c45653c3a379407fb6ab5e6e9c3a838d36e635afe09bc93c795",
+    "[090]": "1f6cde9a79bca72a02692c12c28cb9fbffc6ef7a5139ce4c72b1d1f2cc374703",
+    "[091]": "f3b1b598638b2646b5fe307dee36c768fb89f326b0ae0d500b9ea8a1e1aeee64",
+    "[092]": "274ded3d9ca2b5759a95f76ba3fea3e53daf30978110539e2eccfbff880fd063",
+    "[093]": "d03c417611ff882ae58d7a50b24b53349398ce52d6857c65bc1cc771ec1fea34",
+    "[094]": "7e5dff528bddf3ad5ba3adf57c2acfd5f92e9754e18ce10c872a1ffb056ef0a1",
+    "[095]": "368b312004ae887501eba3b5cf624baf302aec3f8e6d39812c4f533bc54b0fe0",
+    "[096]": "dc80add42df1a34265052f2c9d81e93f99585787edde3e010f791b16b40e3113",
+    "[097]": "3c05b333cad30b3aa12baf0c168d5486edb89d31f487bc4880dd790e8eadc314",
+    "[098]": "95c7ad4e65a9b5429af5ba37b2b31f1dc02bb1ce59941b73bdfaf9e8710558e8",
+    "[099]": "72cf206b91e69fd4f8da155034c74e9b596c45cf57b7bef08c347e19c543ac06",
+    "[100]": "3ddb02694bedec6ace1dde785def66ddeb9b4b82c79794dc5f0808b6163f79f9",
+    "[101]": "2bb432bc8f90d93ff252f5aa51e90ff909c517eed77fb73da7d9fb3e78bc775e",
+    "[102]": "fd163f348e73a2ebd0ac5ff56664f99069e1fc215f1d51a97a15919af961a0e9",
+    "[103]": "f4f2107ea065ae17eac9235b7029ff402186ff68e837f0a9f21d443bc46335c1",
+    "[104]": "7cab72feb2f94853fbcf9c895c359fef36ee919ac4211689bfdada196d1eec30",
+    "[105]": "5648a90ad0e5ce40bdeef0f4bf6fd85e76f5e8ef27359e0dd60c76f81ef7fcff",
+    "[106]": "f106e89d582d2ca9ff9c04927228d1640c38fbe753c6cac0b8a157ee031f4ee9",
+    "[107]": "6b0e2f7a023b958107809c1b054c0513d909c9ee4fe0f6413fef18ac4dfe8396",
+    "[108]": "30646f69e49c41013c0fa804352dcc27beaf16637793073dbf42d2205f1a203e",
+    "[109]": "3d38f140bc6d82762ce4fb8860c3b8053c3f675aa484b2621e301e35dfeccee8",
+    "[110]": "c10d6bcd2ec8429c7e3babd880067cda21cf7bdfe989e805041bbc16db8304d6",
+    "[111]": "9d359b1f5aa5e28762b499626e8dba82c3cb7dc45742db237df0b94cb6c9dbb3",
+    "[112]": "e7e1abcdd3875d38d2891463c3820739eeb688041f41c0035fc12d11497140f7",
+    "[113]": "23bd5af4422fc92bc2717958dd377df2d81d148d97f71232a46c1c8d837cf86a",
+    "[114]": "8e2d4c9dcf9723818935ede99fd0b6553df56d0c1f27a1d6978ed524d48fb673",
+    "[115]": "ac3481eaeb736161c084882d3272f643a25b334d2111163db2e588bad4f9d4de",
+    "[116]": "56d2c1ac1dc0ed64455c1eac34c7ee46abef62356dcf9e5fb798e6871c1a6554",
+    "[117]": "43c7c981ae96b3e567d87352a67c34307b3ed38cc7d8ce9d4f55c9535df35a65",
+    "[118]": "75a41097619e512eac64a0d838f8cbc034743e5cb38943943001ca6b8f70c0c4",
+    "[119]": "8f6212cb48a3d7a482ef0c834dc6920af4e29d67417a073b1d978246456a4b06",
+    "[120]": "e14d118c1905ed59fa0606e252c0e74ae1169fb5191c0993339e4a2aa81516ef",
+    "[121]": "9d188b4eee9840778ece62f745f9a64383480a82234f7bf4c7656dd912813546",
+    "[122]": "b3149b3d91f34d0f31d617e59747bf65114459daf94f600d6667a65042bc8684",
+    "[123]": "44445a2262c94377b5a57139aa0a0690dd63e6e91ebae7ab8e40bdeded172ebd",
+    "[124]": "4f9a146debf7598f8e8ebf6f922f7db1666d582f83bd2ac462fb925215d0e992",
+    "[125]": "b72eaa0923453bb7c6ebd8704a183ed366d5e5340762c13643cd80d7790dea78",
+    "[126]": "39f532542ff7faf6d660f58c220ce4d9e1743b2fa1acc92f1f53558be27354d5",
+    "[127]": "2fb7df515c8a29da0c515ddedff2add2b400dda79bb10a79b4d0d3d0742f162d",
+    "[128]": "f2502aaaa5cb5cf66b72525cf166868c5933924e0dab3ea187574f97fff5e991",
+    "[129]": "5c2498679d05e5bfd7bb21db80c60fe30a0927e5f596e2ed979909d592e7d083",
+    "[130]": "38020e9b5e29748673194121e6f66093f2d040da043b25d275c7e5411741487b",
+    "[131]": "408132c2f338954472961d4179e2d8bc0f75614dd0f6991068737739c4e8c88b",
+    "[132]": "67dc353c11447aed7f33896d8906ffe726de4524663e60f7846f1e6488e99380",
+    "[133]": "6ea529bec7a2d952fc47b4b2275bc2dd98d6c9dccb64802d85b6b0b3e125572a",
+    "[134]": "0837d4c8009bcbf300b93509f407571ea18080c9ddf4919e52fb630ff24c93e4",
+    "[135]": "53cf3c8f67cf32d0c78efd87884139c94bdcbbd37ae288f14390e00dec93a938",
+    "[136]": "0cc1fd6c9c1d10861c2af564f493d27f1df5a53bb847c5d436677b9f208ff766",
+    "[137]": "93756ef14ee50bc233f5c6e0a489a25c08a2da0c5f38f5e39ba40380ad9c3166",
+    "[138]": "8e7ff4e921614dc7496df7c9c79f0231f076689a869bbf38a07c0b39a3100817",
+    "[139]": "83bb0477572a2df26b240ff5c55daf516c38dfe0c69fcdd823dc57acbccd09a3",
+    "[140]": "9313cf9cd83f82169348da4aa7c08b53345c1e392b32dfec70afb0723877524d",
+    "[141]": "9b3d725b7c77c13d04304d5187798b411197f9c57a9817838639a8a1cedd62b7",
+    "[142]": "9304a9e9759954637c5867498c3199c529900a114120c1f7b5438a1a6cb077db",
+    "[143]": "a9ad3f4c1c806d58e41365d18bd6f4165fe98cd38662be5dc8f7f4e5ccda9f0c",
+    "[144]": "936690637a34023d4c19385b2e822358ede119ab78597ade8c9b468d51c7e582",
+    "[145]": "299e25ed0b949b6d456994f1e7b34e3cc56d157f9e6dd1959d6622e6c049d90c",
+    "[146]": "fafe5cfa1e56d38bf81404d24f2ba74f49bd3c46b5b26f8b1b3533713ba04b24",
+    "[147]": "1d1704ff2aa029b8d25b33a8c30215dec213d357e9bf25905fec0b32ae64687e",
+    "[148]": "b72eaa0923453bb7c6ebd8704a183ed366d5e5340762c13643cd80d7790dea78",
+    "[149]": "887fa350ca04a84cf476d337682df9d0cccd58b6e67acd0f745f42a902bf5b0f"
+  },
+  "bodies": {
+    "[000] ofrep bulk": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\"}\n",
+      "status": 400
+    },
+    "[000] ofrep q-big": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-big\"}\n",
+      "status": 400
+    },
+    "[000] ofrep q-in": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-in\"}\n",
+      "status": 400
+    },
+    "[000] ofrep q-nest": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-nest\"}\n",
+      "status": 400
+    },
+    "[000] ofrep q-num": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-num\"}\n",
+      "status": 400
+    },
+    "[000] ofrep q-pr": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-pr\"}\n",
+      "status": 400
+    },
+    "[000] ofrep q-tier": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-tier\"}\n",
+      "status": 400
+    },
+    "[000] v1 q-big": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[000] v1 q-in": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[000] v1 q-nest": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[000] v1 q-num": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[000] v1 q-pr": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[000] v1 q-tier": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"off\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true,\"metadata\":{\"team\":\"core\"}}\n",
+      "status": 200
+    },
+    "[001] ofrep jl-key": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"jl-key\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"off\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[001] ofrep jl-tier": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"jl-tier\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"off\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[001] ofrep q-anon": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-anon\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[001] ofrep q-bool": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-bool\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[001] ofrep q-key": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-key\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[001] ofrep q-str": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-str\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[001] v1 jl-key": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"off\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[001] v1 jl-tier": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"off\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[001] v1 q-anon": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[001] v1 q-bool": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[001] v1 q-key": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[001] v1 q-str": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"miss\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"miss\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[002] ofrep pct-attr": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: pct-attr\",\"reason\":\"ERROR\",\"key\":\"pct-attr\"}\n",
+      "status": 400
+    },
+    "[002] ofrep pct-key": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: pct-key\",\"reason\":\"ERROR\",\"key\":\"pct-key\"}\n",
+      "status": 400
+    },
+    "[002] ofrep pct-rule": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: pct-rule\",\"reason\":\"ERROR\",\"key\":\"pct-rule\"}\n",
+      "status": 400
+    },
+    "[002] ofrep seg-attr": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"seg-attr\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"off\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[002] ofrep seg-json": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"seg-json\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"off\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[002] ofrep seg-key": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"seg-key\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"off\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[002] v1 pct-attr": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"impossible to find bucketingKey in context: nested key not found: team\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[002] v1 pct-key": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[002] v1 pct-rule": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"impossible to find bucketingKey in context: nested key not found: team\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[002] v1 seg-attr": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"off\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[002] v1 seg-json": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"off\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[002] v1 seg-key": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"off\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":false,\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[003] ofrep experiment-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: experiment-flag\",\"reason\":\"ERROR\",\"key\":\"experiment-flag\"}\n",
+      "status": 400
+    },
+    "[003] ofrep experiment-over-flag": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"experiment-over-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"}\n",
+      "status": 200
+    },
+    "[003] ofrep progressive-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: progressive-flag\",\"reason\":\"ERROR\",\"key\":\"progressive-flag\"}\n",
+      "status": 400
+    },
+    "[003] ofrep q-tier": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-tier\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"off\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n",
+      "status": 200
+    },
+    "[003] ofrep scheduled-flag": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"scheduled-flag\",\"value\":\"new\",\"reason\":\"SPLIT\",\"variant\":\"new\"}\n",
+      "status": 200
+    },
+    "[003] ofrep static-flag": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"static-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[003] v1 experiment-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"impossible to find bucketingKey in context: nested key not found: team\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[003] v1 experiment-over-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":false,\"version\":\"\",\"reason\":\"DISABLED\",\"errorCode\":\"\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[003] v1 progressive-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"impossible to find bucketingKey in context: nested key not found: team\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[003] v1 scheduled-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"new\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":\"new\",\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[003] v1 static-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"a\",\"failed\":false,\"version\":\"\",\"reason\":\"STATIC\",\"errorCode\":\"\",\"value\":\"alpha\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[004] ofrep q-big": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-big\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] ofrep q-in": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-in\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"ns\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] ofrep q-nest": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-nest\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] ofrep q-num": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-num\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"five\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] ofrep q-pr": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-pr\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] v1 q-in": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"ns\"}}\n",
+      "status": 200
+    },
+    "[004] v1 q-num": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"five\"}}\n",
+      "status": 200
+    },
+    "[005] ofrep jl-key": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"jl-key\"}\n",
+      "status": 400
+    },
+    "[005] ofrep jl-tier": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"jl-tier\"}\n",
+      "status": 400
+    },
+    "[005] ofrep q-anon": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"q-anon\"}\n",
+      "status": 400
+    },
+    "[005] ofrep q-bool": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"q-bool\"}\n",
+      "status": 400
+    },
+    "[005] ofrep q-str": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"q-str\"}\n",
+      "status": 400
+    },
+    "[005] ofrep seg-key": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"seg-key\"}\n",
+      "status": 400
+    },
+    "[005] v1 jl-key": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \"/evaluationContext/custom/opt\"",
+      "status": 200
+    },
+    "[005] v1 jl-tier": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \"/evaluationContext/custom/opt\"",
+      "status": 200
+    },
+    "[005] v1 q-anon": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \"/evaluationContext/custom/opt\"",
+      "status": 200
+    },
+    "[005] v1 q-bool": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \"/evaluationContext/custom/opt\"",
+      "status": 200
+    },
+    "[005] v1 q-str": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \"/evaluationContext/custom/opt\"",
+      "status": 200
+    },
+    "[005] v1 seg-key": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \"/evaluationContext/custom/opt\"",
+      "status": 200
+    },
+    "[006] ofrep pct-key": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"pct-key\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[006] v1 pct-key": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"a\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":\"a\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[007] ofrep experiment-over-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: experiment-over-flag\",\"reason\":\"ERROR\",\"key\":\"experiment-over-flag\"}\n",
+      "status": 400
+    },
+    "[007] ofrep q-num": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-num\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[007] ofrep scheduled-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: scheduled-flag\",\"reason\":\"ERROR\",\"key\":\"scheduled-flag\"}\n",
+      "status": 400
+    },
+    "[007] v1 experiment-over-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[007] v1 scheduled-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":true,\"version\":\"\",\"reason\":\"ERROR\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[008] ofrep q-big": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-big\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"huge\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[008] ofrep q-in": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-in\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[008] v1 q-big": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"huge\"}}\n",
+      "status": 200
+    },
+    "[009] ofrep jl-key": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"jl-key\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"jlk\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[009] ofrep seg-key": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"seg-key\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"beta\"}}\n",
+      "status": 200
+    },
+    "[009] v1 jl-key": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"on\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":true,\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"jlk\"}}\n",
+      "status": 200
+    },
+    "[009] v1 seg-key": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"on\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":true,\"cacheable\":false,\"metadata\":{\"evaluatedRuleName\":\"beta\"}}\n",
+      "status": 200
+    },
+    "[010] ofrep seg-json": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"seg-json\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"segj\"}}\n",
+      "status": 200
+    },
+    "[010] v1 seg-json": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"on\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":true,\"cacheable\":false,\"metadata\":{\"evaluatedRuleName\":\"segj\"}}\n",
+      "status": 200
+    },
+    "[012] ofrep q-key": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/日本\\\"\",\"reason\":\"ERROR\",\"key\":\"q-key\"}\n",
+      "status": 400
+    },
+    "[012] v1 q-in": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \"/evaluationContext/custom/日本\"",
+      "status": 200
+    },
+    "[012] v1 q-key": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \"/evaluationContext/custom/日本\"",
+      "status": 200
+    },
+    "[012] v1 q-nest": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \"/evaluationContext/custom/日本\"",
+      "status": 200
+    },
+    "[012] v1 q-pr": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \"/evaluationContext/custom/日本\"",
+      "status": 200
+    },
+    "[014] ofrep experiment-flag": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"experiment-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"}\n",
+      "status": 200
+    },
+    "[014] ofrep pct-attr": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"pct-attr\",\"value\":\"c\",\"reason\":\"SPLIT\",\"variant\":\"c\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[014] ofrep pct-rule": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"pct-rule\",\"value\":\"a\",\"reason\":\"STATIC\",\"variant\":\"a\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[014] ofrep progressive-flag": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"progressive-flag\",\"value\":\"b\",\"reason\":\"SPLIT\",\"variant\":\"b\"}\n",
+      "status": 200
+    },
+    "[014] v1 experiment-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"SdkDefault\",\"failed\":false,\"version\":\"\",\"reason\":\"DISABLED\",\"errorCode\":\"\",\"value\":false,\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[014] v1 pct-attr": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"c\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":\"c\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[014] v1 pct-rule": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"a\",\"failed\":false,\"version\":\"\",\"reason\":\"DEFAULT\",\"errorCode\":\"\",\"value\":\"a\",\"cacheable\":true}\n",
+      "status": 200
+    },
+    "[014] v1 progressive-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"b\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":\"b\",\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[017] ofrep pct-key": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \\\"/context/obj\\\"\",\"reason\":\"ERROR\",\"key\":\"pct-key\"}\n",
+      "status": 400
+    },
+    "[017] ofrep seg-attr": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \\\"/context/obj\\\"\",\"reason\":\"ERROR\",\"key\":\"seg-attr\"}\n",
+      "status": 400
+    },
+    "[017] ofrep seg-json": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \\\"/context/obj\\\"\",\"reason\":\"ERROR\",\"key\":\"seg-json\"}\n",
+      "status": 400
+    },
+    "[017] v1 pct-key": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \"/evaluationContext/custom/obj\"",
+      "status": 200
+    },
+    "[017] v1 seg-attr": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \"/evaluationContext/custom/obj\"",
+      "status": 200
+    },
+    "[017] v1 seg-json": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \"/evaluationContext/custom/obj\"",
+      "status": 200
+    },
+    "[022] ofrep scheduled-flag": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"scheduled-flag\",\"value\":\"old\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"old\",\"metadata\":{\"evaluatedRuleName\":\"vip\"}}\n",
+      "status": 200
+    },
+    "[022] v1 scheduled-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"old\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"old\",\"cacheable\":false,\"metadata\":{\"evaluatedRuleName\":\"vip\"}}\n",
+      "status": 200
+    },
+    "[031] v1 q-big": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \"/evaluationContext/custom/obj\"",
+      "status": 200
+    },
+    "[032] ofrep q-bool": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-bool\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"on\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[032] v1 q-bool": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"on\"}}\n",
+      "status": 200
+    },
+    "[034] ofrep experiment-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \\\"/context/on\\\"\",\"reason\":\"ERROR\",\"key\":\"experiment-flag\"}\n",
+      "status": 400
+    },
+    "[034] ofrep experiment-over-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \\\"/context/on\\\"\",\"reason\":\"ERROR\",\"key\":\"experiment-over-flag\"}\n",
+      "status": 400
+    },
+    "[034] ofrep static-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \\\"/context/on\\\"\",\"reason\":\"ERROR\",\"key\":\"static-flag\"}\n",
+      "status": 400
+    },
+    "[034] v1 experiment-flag": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \"/evaluationContext/custom/on\"",
+      "status": 200
+    },
+    "[034] v1 experiment-over-flag": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \"/evaluationContext/custom/on\"",
+      "status": 200
+    },
+    "[034] v1 q-num": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \"/evaluationContext/custom/on\"",
+      "status": 200
+    },
+    "[034] v1 q-tier": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \"/evaluationContext/custom/on\"",
+      "status": 200
+    },
+    "[034] v1 static-flag": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \"/evaluationContext/custom/on\"",
+      "status": 200
+    },
+    "[036] ofrep seg-attr": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"seg-attr\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"teamseg\"}}\n",
+      "status": 200
+    },
+    "[036] v1 seg-attr": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"on\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":true,\"cacheable\":false,\"metadata\":{\"evaluatedRuleName\":\"teamseg\"}}\n",
+      "status": 200
+    },
+    "[039] ofrep q-pr": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-pr\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"present\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[039] v1 q-pr": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"present\"}}\n",
+      "status": 200
+    },
+    "[045] ofrep pct-rule": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \\\"/context/tier\\\"\",\"reason\":\"ERROR\",\"key\":\"pct-rule\"}\n",
+      "status": 400
+    },
+    "[045] ofrep progressive-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \\\"/context/tier\\\"\",\"reason\":\"ERROR\",\"key\":\"progressive-flag\"}\n",
+      "status": 400
+    },
+    "[045] ofrep scheduled-flag": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \\\"/context/tier\\\"\",\"reason\":\"ERROR\",\"key\":\"scheduled-flag\"}\n",
+      "status": 400
+    },
+    "[045] v1 pct-rule": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \"/evaluationContext/custom/tier\"",
+      "status": 200
+    },
+    "[045] v1 progressive-flag": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \"/evaluationContext/custom/tier\"",
+      "status": 200
+    },
+    "[045] v1 scheduled-flag": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \"/evaluationContext/custom/tier\"",
+      "status": 200
+    },
+    "[048] ofrep pct-attr": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/tier\\\"\",\"reason\":\"ERROR\",\"key\":\"pct-attr\"}\n",
+      "status": 400
+    },
+    "[048] v1 pct-attr": {
+      "contentType": "",
+      "body": " | error: reading the request of the flag evaluation: code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \"/evaluationContext/custom/tier\"",
+      "status": 200
+    },
+    "[049] ofrep experiment-flag": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"experiment-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"}\n",
+      "status": 200
+    },
+    "[049] v1 experiment-flag": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"a\",\"failed\":false,\"version\":\"\",\"reason\":\"SPLIT\",\"errorCode\":\"\",\"value\":\"a\",\"cacheable\":false}\n",
+      "status": 200
+    },
+    "[054] ofrep q-key": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-key\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"tk\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[054] v1 q-key": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"tk\"}}\n",
+      "status": 200
+    },
+    "[058] ofrep q-anon": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-anon\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"anon\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[058] v1 q-anon": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"anon\"}}\n",
+      "status": 200
+    },
+    "[062] ofrep q-str": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-str\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"str\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[062] v1 q-str": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"str\"}}\n",
+      "status": 200
+    },
+    "[080] ofrep q-tier": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-tier\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n",
+      "status": 200
+    },
+    "[080] v1 q-tier": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"on\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":true,\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}}\n",
+      "status": 200
+    },
+    "[093] ofrep jl-tier": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"jl-tier\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"jl\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[093] v1 jl-tier": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"on\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":true,\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"jl\"}}\n",
+      "status": 200
+    },
+    "[138] ofrep q-nest": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"q-nest\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"deeper\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[138] v1 q-nest": {
+      "contentType": "application/json",
+      "body": "{\"trackEvents\":true,\"variationType\":\"hit\",\"failed\":false,\"version\":\"\",\"reason\":\"TARGETING_MATCH\",\"errorCode\":\"\",\"value\":\"hit\",\"cacheable\":true,\"metadata\":{\"evaluatedRuleName\":\"deeper\"}}\n",
+      "status": 200
+    }
+  },
+  "events": {
+    "sha256": "77c73d22d2e863dde2bb6dff46a218206ad89f8dc50e5aea219f0c91edd0ca62",
+    "first": [
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-big\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-big\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-in\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-in\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-num\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-num\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-pr\",\"variation\":\"hit\",\"value\":\"hit\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-pr\",\"variation\":\"hit\",\"value\":\"hit\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-tier\",\"variation\":\"off\",\"value\":false,\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"q-tier\",\"variation\":\"off\",\"value\":false,\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"static-flag\",\"variation\":\"a\",\"value\":\"alpha\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"\",\"creationDate\":0,\"key\":\"static-flag\",\"variation\":\"a\",\"value\":\"alpha\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"jl-key\",\"variation\":\"on\",\"value\":true,\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"jl-key\",\"variation\":\"on\",\"value\":true,\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"jl-tier\",\"variation\":\"off\",\"value\":false,\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"jl-tier\",\"variation\":\"off\",\"value\":false,\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"pct-attr\",\"variation\":\"SdkDefault\",\"value\":false,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"pct-attr\",\"variation\":\"SdkDefault\",\"value\":null,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"pct-key\",\"variation\":\"a\",\"value\":\"a\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"pct-key\",\"variation\":\"a\",\"value\":\"a\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"pct-rule\",\"variation\":\"SdkDefault\",\"value\":false,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"pct-rule\",\"variation\":\"SdkDefault\",\"value\":null,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"progressive-flag\",\"variation\":\"SdkDefault\",\"value\":false,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"progressive-flag\",\"variation\":\"SdkDefault\",\"value\":null,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u2\",\"creationDate\":0,\"key\":\"q-anon\",\"variation\":\"hit\",\"value\":\"hit\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}"
+    ],
+    "count": 1464
+  }
+}

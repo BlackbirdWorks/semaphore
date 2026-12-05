@@ -1,0 +1,285 @@
+{
+  "contexts": {
+    "[000] {\"context\":null}": "405c6f24c8067817fe3f6f8a7570ae9782441804f55333211e209b9143bf7201",
+    "[001] {}": "405c6f24c8067817fe3f6f8a7570ae9782441804f55333211e209b9143bf7201",
+    "[002] {\"context\":\"x\"}": "6f57b7d6419f12eb5d0e2ff55af0cdb00f584d8b6e4c630750dc3b5a00654298",
+    "[003] {\"context\":[]}": "4d653deab77e65c4cb8cc5289f4cc574ed6641559074af66d106924a99e9310b",
+    "[004] {\"context\":{}}": "279cb94dbf9d5d390cdbc5bd283d9aa44d3fba7a8fe44bf16927db4443da18c3",
+    "[005] []": "01b834ea0f12234fc762f2d9aecf03affac6361bb2c9d3648f8f28b4b4efee36",
+    "[006] null": "405c6f24c8067817fe3f6f8a7570ae9782441804f55333211e209b9143bf7201",
+    "[007] {\"context\":{\"targetingKey\":\"u1\",\"n\":5,\"big\":5,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":5}},\"tags\":[\"x\",5]}}": "18cf92cd6f416dcf5cd9e79e70142157eac4150408eeb32f34c01b3335ee842e",
+    "[008] {\"context\":{\"n\":5}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[009] {\"context\":{\"targetingKey\":\"u1\",\"n\":5.0,\"big\":5.0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":5.0}},\"tags\":[\"x\",5.0]}}": "18cf92cd6f416dcf5cd9e79e70142157eac4150408eeb32f34c01b3335ee842e",
+    "[010] {\"context\":{\"n\":5.0}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[011] {\"context\":{\"targetingKey\":\"u1\",\"n\":5e0,\"big\":5e0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":5e0}},\"tags\":[\"x\",5e0]}}": "18cf92cd6f416dcf5cd9e79e70142157eac4150408eeb32f34c01b3335ee842e",
+    "[012] {\"context\":{\"n\":5e0}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[013] {\"context\":{\"targetingKey\":\"u1\",\"n\":5E0,\"big\":5E0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":5E0}},\"tags\":[\"x\",5E0]}}": "18cf92cd6f416dcf5cd9e79e70142157eac4150408eeb32f34c01b3335ee842e",
+    "[014] {\"context\":{\"n\":5E0}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[015] {\"context\":{\"targetingKey\":\"u1\",\"n\":0.5e1,\"big\":0.5e1,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":0.5e1}},\"tags\":[\"x\",0.5e1]}}": "18cf92cd6f416dcf5cd9e79e70142157eac4150408eeb32f34c01b3335ee842e",
+    "[016] {\"context\":{\"n\":0.5e1}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[017] {\"context\":{\"targetingKey\":\"u1\",\"n\":1000,\"big\":1000,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1000}},\"tags\":[\"x\",1000]}}": "fad11c4b2cb75a271ae10c21e4947494d4590c788b712ff2296de7d5f75bcaf0",
+    "[018] {\"context\":{\"n\":1000}}": "c7e5ed1bebfbbb3752534b107604dcba6c0791b3af02d279de21f0a4bb831641",
+    "[019] {\"context\":{\"targetingKey\":\"u1\",\"n\":1e3,\"big\":1e3,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1e3}},\"tags\":[\"x\",1e3]}}": "fad11c4b2cb75a271ae10c21e4947494d4590c788b712ff2296de7d5f75bcaf0",
+    "[020] {\"context\":{\"n\":1e3}}": "c7e5ed1bebfbbb3752534b107604dcba6c0791b3af02d279de21f0a4bb831641",
+    "[021] {\"context\":{\"targetingKey\":\"u1\",\"n\":1.0e3,\"big\":1.0e3,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1.0e3}},\"tags\":[\"x\",1.0e3]}}": "fad11c4b2cb75a271ae10c21e4947494d4590c788b712ff2296de7d5f75bcaf0",
+    "[022] {\"context\":{\"n\":1.0e3}}": "c7e5ed1bebfbbb3752534b107604dcba6c0791b3af02d279de21f0a4bb831641",
+    "[023] {\"context\":{\"targetingKey\":\"u1\",\"n\":1000.0,\"big\":1000.0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1000.0}},\"tags\":[\"x\",1000.0]}}": "fad11c4b2cb75a271ae10c21e4947494d4590c788b712ff2296de7d5f75bcaf0",
+    "[024] {\"context\":{\"n\":1000.0}}": "c7e5ed1bebfbbb3752534b107604dcba6c0791b3af02d279de21f0a4bb831641",
+    "[025] {\"context\":{\"targetingKey\":\"u1\",\"n\":1,\"big\":1,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1}},\"tags\":[\"x\",1]}}": "b035bc90bde6f4cb5b40b6dbb23860314da732c9257ed14fd034411ce91c2be9",
+    "[026] {\"context\":{\"n\":1}}": "36afd81cbe4b0d0a62db7fd524f13e6c54012faa78f008800162ea3162c51855",
+    "[027] {\"context\":{\"targetingKey\":\"u1\",\"n\":1.0,\"big\":1.0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1.0}},\"tags\":[\"x\",1.0]}}": "b035bc90bde6f4cb5b40b6dbb23860314da732c9257ed14fd034411ce91c2be9",
+    "[028] {\"context\":{\"n\":1.0}}": "36afd81cbe4b0d0a62db7fd524f13e6c54012faa78f008800162ea3162c51855",
+    "[029] {\"context\":{\"targetingKey\":\"u1\",\"n\":0,\"big\":0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":0}},\"tags\":[\"x\",0]}}": "58e4ad4374054e1895215282d7ad3d8ccdb587f43be88552b75caf604a37dcad",
+    "[030] {\"context\":{\"n\":0}}": "850fe30038d24aac4613c22fcc5f6ef68fb812c5f95c7a9497188581b0008804",
+    "[031] {\"context\":{\"targetingKey\":\"u1\",\"n\":-0,\"big\":-0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":-0}},\"tags\":[\"x\",-0]}}": "58e4ad4374054e1895215282d7ad3d8ccdb587f43be88552b75caf604a37dcad",
+    "[032] {\"context\":{\"n\":-0}}": "850fe30038d24aac4613c22fcc5f6ef68fb812c5f95c7a9497188581b0008804",
+    "[033] {\"context\":{\"targetingKey\":\"u1\",\"n\":-0.0,\"big\":-0.0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":-0.0}},\"tags\":[\"x\",-0.0]}}": "58e4ad4374054e1895215282d7ad3d8ccdb587f43be88552b75caf604a37dcad",
+    "[034] {\"context\":{\"n\":-0.0}}": "850fe30038d24aac4613c22fcc5f6ef68fb812c5f95c7a9497188581b0008804",
+    "[035] {\"context\":{\"targetingKey\":\"u1\",\"n\":5.5,\"big\":5.5,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":5.5}},\"tags\":[\"x\",5.5]}}": "ff4cca7871c9f07a606e5d825bcd717a60ef42b046a4ad792451c69b22f3b201",
+    "[036] {\"context\":{\"n\":5.5}}": "5c6c867120bae04012fc371e02767c0bb1e6e1e72c258099a30007128a2aba37",
+    "[037] {\"context\":{\"targetingKey\":\"u1\",\"n\":4.5,\"big\":4.5,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":4.5}},\"tags\":[\"x\",4.5]}}": "58e4ad4374054e1895215282d7ad3d8ccdb587f43be88552b75caf604a37dcad",
+    "[038] {\"context\":{\"n\":4.5}}": "850fe30038d24aac4613c22fcc5f6ef68fb812c5f95c7a9497188581b0008804",
+    "[039] {\"context\":{\"targetingKey\":\"u1\",\"n\":6,\"big\":6,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":6}},\"tags\":[\"x\",6]}}": "1252da489d57232b65d58a2d5a5587ffd0c8bbe0f502015559a05afa36e059cb",
+    "[040] {\"context\":{\"n\":6}}": "0bb518c2067902c8e2086eab87e1c6c97468bd74e1d71f9366c297cd3690d937",
+    "[041] {\"context\":{\"targetingKey\":\"u1\",\"n\":6.0,\"big\":6.0,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":6.0}},\"tags\":[\"x\",6.0]}}": "1252da489d57232b65d58a2d5a5587ffd0c8bbe0f502015559a05afa36e059cb",
+    "[042] {\"context\":{\"n\":6.0}}": "0bb518c2067902c8e2086eab87e1c6c97468bd74e1d71f9366c297cd3690d937",
+    "[043] {\"context\":{\"targetingKey\":\"u1\",\"n\":5.999999999999999,\"big\":5.999999999999999,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":5.999999999999999}},\"tags\":[\"x\",5.999999999999999]}}": "ff4cca7871c9f07a606e5d825bcd717a60ef42b046a4ad792451c69b22f3b201",
+    "[044] {\"context\":{\"n\":5.999999999999999}}": "5c6c867120bae04012fc371e02767c0bb1e6e1e72c258099a30007128a2aba37",
+    "[045] {\"context\":{\"targetingKey\":\"u1\",\"n\":5.0000000000000001,\"big\":5.0000000000000001,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":5.0000000000000001}},\"tags\":[\"x\",5.0000000000000001]}}": "18cf92cd6f416dcf5cd9e79e70142157eac4150408eeb32f34c01b3335ee842e",
+    "[046] {\"context\":{\"n\":5.0000000000000001}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[047] {\"context\":{\"targetingKey\":\"u1\",\"n\":9007199254740992,\"big\":9007199254740992,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":9007199254740992}},\"tags\":[\"x\",9007199254740992]}}": "1252da489d57232b65d58a2d5a5587ffd0c8bbe0f502015559a05afa36e059cb",
+    "[048] {\"context\":{\"n\":9007199254740992}}": "0bb518c2067902c8e2086eab87e1c6c97468bd74e1d71f9366c297cd3690d937",
+    "[049] {\"context\":{\"targetingKey\":\"u1\",\"n\":9007199254740993,\"big\":9007199254740993,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":9007199254740993}},\"tags\":[\"x\",9007199254740993]}}": "1252da489d57232b65d58a2d5a5587ffd0c8bbe0f502015559a05afa36e059cb",
+    "[050] {\"context\":{\"n\":9007199254740993}}": "0bb518c2067902c8e2086eab87e1c6c97468bd74e1d71f9366c297cd3690d937",
+    "[051] {\"context\":{\"targetingKey\":\"u1\",\"n\":9007199254740994,\"big\":9007199254740994,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":9007199254740994}},\"tags\":[\"x\",9007199254740994]}}": "1252da489d57232b65d58a2d5a5587ffd0c8bbe0f502015559a05afa36e059cb",
+    "[052] {\"context\":{\"n\":9007199254740994}}": "0bb518c2067902c8e2086eab87e1c6c97468bd74e1d71f9366c297cd3690d937",
+    "[053] {\"context\":{\"targetingKey\":\"u1\",\"n\":1e15,\"big\":1e15,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1e15}},\"tags\":[\"x\",1e15]}}": "1252da489d57232b65d58a2d5a5587ffd0c8bbe0f502015559a05afa36e059cb",
+    "[054] {\"context\":{\"n\":1e15}}": "0bb518c2067902c8e2086eab87e1c6c97468bd74e1d71f9366c297cd3690d937",
+    "[055] {\"context\":{\"targetingKey\":\"u1\",\"n\":1e16,\"big\":1e16,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1e16}},\"tags\":[\"x\",1e16]}}": "bed550758a6f1a3a3a13c8705a263bdcbca2058b7b8abe981809158e1d7e164c",
+    "[056] {\"context\":{\"n\":1e16}}": "c9278c448d1514507a3c9b652e2649a8d9ef86d89194ceee6bceed8c72f795ed",
+    "[057] {\"context\":{\"targetingKey\":\"u1\",\"n\":1e30,\"big\":1e30,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1e30}},\"tags\":[\"x\",1e30]}}": "b98f2466cf115a15e70ab3dcab247e676eafd22dd5da423496172a178f172071",
+    "[058] {\"context\":{\"n\":1e30}}": "6f24f3f3af193f434e7af06c140b00eef500b8f9a1d50d579b80be4109625ae6",
+    "[059] {\"context\":{\"targetingKey\":\"u1\",\"n\":1e300,\"big\":1e300,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1e300}},\"tags\":[\"x\",1e300]}}": "b98f2466cf115a15e70ab3dcab247e676eafd22dd5da423496172a178f172071",
+    "[060] {\"context\":{\"n\":1e300}}": "6f24f3f3af193f434e7af06c140b00eef500b8f9a1d50d579b80be4109625ae6",
+    "[061] {\"context\":{\"targetingKey\":\"u1\",\"n\":1e308,\"big\":1e308,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1e308}},\"tags\":[\"x\",1e308]}}": "b98f2466cf115a15e70ab3dcab247e676eafd22dd5da423496172a178f172071",
+    "[062] {\"context\":{\"n\":1e308}}": "6f24f3f3af193f434e7af06c140b00eef500b8f9a1d50d579b80be4109625ae6",
+    "[063] {\"context\":{\"targetingKey\":\"u1\",\"n\":-1e308,\"big\":-1e308,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":-1e308}},\"tags\":[\"x\",-1e308]}}": "58e4ad4374054e1895215282d7ad3d8ccdb587f43be88552b75caf604a37dcad",
+    "[064] {\"context\":{\"n\":-1e308}}": "850fe30038d24aac4613c22fcc5f6ef68fb812c5f95c7a9497188581b0008804",
+    "[065] {\"context\":{\"targetingKey\":\"u1\",\"n\":1e400,\"big\":1e400,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":1e400}},\"tags\":[\"x\",1e400]}}": "e2bae5d465a2c897eefc5c301fbbf7d6b1863bda4e6595fb21c54b2658ef487d",
+    "[066] {\"context\":{\"n\":1e400}}": "3f91908a38c02d48b28e366456a208b2975329a3002b0c856bb31e3401626353",
+    "[067] {\"context\":{\"targetingKey\":\"u1\",\"n\":-5,\"big\":-5,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":-5}},\"tags\":[\"x\",-5]}}": "58e4ad4374054e1895215282d7ad3d8ccdb587f43be88552b75caf604a37dcad",
+    "[068] {\"context\":{\"n\":-5}}": "850fe30038d24aac4613c22fcc5f6ef68fb812c5f95c7a9497188581b0008804",
+    "[069] {\"context\":{\"targetingKey\":\"u1\",\"n\":\"5\",\"big\":\"5\",\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":\"5\"}},\"tags\":[\"x\",\"5\"]}}": "c4e54428e50ccc20eb7fd22ee82c83b67245c737bf4e83355b259c446dab4655",
+    "[070] {\"context\":{\"n\":\"5\"}}": "4514a5a9a71a137a09bd8e304c6d99f29d680b6470eeb8194ae07c3d3b92e90e",
+    "[071] {\"context\":{\"targetingKey\":\"u1\",\"n\":\"5.0\",\"big\":\"5.0\",\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":\"5.0\"}},\"tags\":[\"x\",\"5.0\"]}}": "87841662898fe7ef2fd86b24571dee57544f425196b136923ab577c25cdcaa87",
+    "[072] {\"context\":{\"n\":\"5.0\"}}": "1ec2e6202596c08f44bb897994344e13e03506720ea07ab3f219a02b745eefa0",
+    "[073] {\"context\":{\"targetingKey\":\"u1\",\"n\":\"1e3\",\"big\":\"1e3\",\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":\"1e3\"}},\"tags\":[\"x\",\"1e3\"]}}": "a776e6ee9b4db8988f0db0e75930ce9123d5b19cc8da4308b6a7a930a1d508f7",
+    "[074] {\"context\":{\"n\":\"1e3\"}}": "4f533d812d794ebea5852b15ecb743ed2f1fb9f2090452fe2834f2763711aee4",
+    "[075] {\"context\":{\"targetingKey\":\"u1\",\"n\":null,\"big\":null,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":null}},\"tags\":[\"x\",null]}}": "ade8c9e69602a592c8fd3796a55e77580f159417fa82f7d4a1482013ccbf04e8",
+    "[076] {\"context\":{\"n\":null}}": "cac0fe0d1d96f9d7aa80aa4facd9653a4135b1aba6a623873c9a7c19f3c57ffb",
+    "[077] {\"context\":{\"targetingKey\":\"u1\",\"n\":true,\"big\":true,\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":true}},\"tags\":[\"x\",true]}}": "11f9c637325bce6ea62b1f284124c9f8f9ebf1064fdbe18cb14fb4d9c5420867",
+    "[078] {\"context\":{\"n\":true}}": "cac0fe0d1d96f9d7aa80aa4facd9653a4135b1aba6a623873c9a7c19f3c57ffb",
+    "[079] {\"context\":{\"targetingKey\":\"u1\",\"n\":[5],\"big\":[5],\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":[5]}},\"tags\":[\"x\",[5]]}}": "0a8793460e605eeb9cb2cfb2deaf915e53064e30e61fc18f6287de05582322d0",
+    "[080] {\"context\":{\"n\":[5]}}": "a134709a3f8b3ce2a198570ebb446433a7ecc09665cdb416179c5acb3e32a1ab",
+    "[081] {\"context\":{\"targetingKey\":\"u1\",\"n\":{\"v\":5},\"big\":{\"v\":5},\"obj\":{\"plan\":\"pro\",\"a\":{\"b\":{\"v\":5}}},\"tags\":[\"x\",{\"v\":5}]}}": "0a8793460e605eeb9cb2cfb2deaf915e53064e30e61fc18f6287de05582322d0",
+    "[082] {\"context\":{\"n\":{\"v\":5}}}": "a134709a3f8b3ce2a198570ebb446433a7ecc09665cdb416179c5acb3e32a1ab",
+    "[083] {\"context\":{\"targetingKey\":\"u9\",\"key\":\"u1\",\"anonymous\":\"u1\",\"gofeatureflag\":\"u1\"}}": "6e393cd92264880e34506372a154219a35e12bd7e7b86d624a7124eef3edc97b",
+    "[084] {\"context\":{\"key\":\"u1\",\"targetingKey\":\"u1\",\"n\":5}}": "17b956f87c7a225a2224270f16fd0e4f8679643ad83a23255703caa8dd35a97b",
+    "[085] {\"context\":{\"targetingKey\":\"x\",\"anonymous\":\"u1\",\"semaphore\":\"u1\",\"obj\":\"u1\"}}": "6e55c8902e0d28b67072fc9fe88d6abd25b1222047e9edbdd228e1071de3983f",
+    "[086] {\"context\":{\"targetingKey\":\"u9\",\"key\":\"x\",\"anonymous\":\"x\",\"gofeatureflag\":\"x\"}}": "6e393cd92264880e34506372a154219a35e12bd7e7b86d624a7124eef3edc97b",
+    "[087] {\"context\":{\"key\":\"x\",\"targetingKey\":\"x\",\"n\":5}}": "56ea211a2fe41339389359cb707753eccfd0655ee02564b13a9f7c2a12fe7497",
+    "[088] {\"context\":{\"targetingKey\":\"x\",\"anonymous\":\"x\",\"semaphore\":\"x\",\"obj\":\"x\"}}": "6e55c8902e0d28b67072fc9fe88d6abd25b1222047e9edbdd228e1071de3983f",
+    "[089] {\"context\":{\"targetingKey\":\"u9\",\"key\":5,\"anonymous\":5,\"gofeatureflag\":5}}": "6e393cd92264880e34506372a154219a35e12bd7e7b86d624a7124eef3edc97b",
+    "[090] {\"context\":{\"key\":5,\"targetingKey\":5,\"n\":5}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[091] {\"context\":{\"targetingKey\":\"x\",\"anonymous\":5,\"semaphore\":5,\"obj\":5}}": "6e55c8902e0d28b67072fc9fe88d6abd25b1222047e9edbdd228e1071de3983f",
+    "[092] {\"context\":{\"targetingKey\":\"u9\",\"key\":5.0,\"anonymous\":5.0,\"gofeatureflag\":5.0}}": "6e393cd92264880e34506372a154219a35e12bd7e7b86d624a7124eef3edc97b",
+    "[093] {\"context\":{\"key\":5.0,\"targetingKey\":5.0,\"n\":5}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[094] {\"context\":{\"targetingKey\":\"x\",\"anonymous\":5.0,\"semaphore\":5.0,\"obj\":5.0}}": "6e55c8902e0d28b67072fc9fe88d6abd25b1222047e9edbdd228e1071de3983f",
+    "[095] {\"context\":{\"targetingKey\":\"u9\",\"key\":null,\"anonymous\":null,\"gofeatureflag\":null}}": "279cb94dbf9d5d390cdbc5bd283d9aa44d3fba7a8fe44bf16927db4443da18c3",
+    "[096] {\"context\":{\"key\":null,\"targetingKey\":null,\"n\":5}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[097] {\"context\":{\"targetingKey\":\"x\",\"anonymous\":null,\"semaphore\":null,\"obj\":null}}": "6e55c8902e0d28b67072fc9fe88d6abd25b1222047e9edbdd228e1071de3983f",
+    "[098] {\"context\":{\"targetingKey\":\"u9\",\"key\":true,\"anonymous\":true,\"gofeatureflag\":true}}": "b5aeb543de0de818d0cdb94c7b410abe3291ac5fad718dd720c5fc6028323349",
+    "[099] {\"context\":{\"key\":true,\"targetingKey\":true,\"n\":5}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[100] {\"context\":{\"targetingKey\":\"x\",\"anonymous\":true,\"semaphore\":true,\"obj\":true}}": "6e55c8902e0d28b67072fc9fe88d6abd25b1222047e9edbdd228e1071de3983f",
+    "[101] {\"context\":{\"targetingKey\":\"u9\",\"key\":{\"a\":1},\"anonymous\":{\"a\":1},\"gofeatureflag\":{\"a\":1}}}": "6e393cd92264880e34506372a154219a35e12bd7e7b86d624a7124eef3edc97b",
+    "[102] {\"context\":{\"key\":{\"a\":1},\"targetingKey\":{\"a\":1},\"n\":5}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[103] {\"context\":{\"targetingKey\":\"x\",\"anonymous\":{\"a\":1},\"semaphore\":{\"a\":1},\"obj\":{\"a\":1}}}": "6e55c8902e0d28b67072fc9fe88d6abd25b1222047e9edbdd228e1071de3983f",
+    "[104] {\"context\":{\"targetingKey\":\"u9\",\"key\":\"\",\"anonymous\":\"\",\"gofeatureflag\":\"\"}}": "6e393cd92264880e34506372a154219a35e12bd7e7b86d624a7124eef3edc97b",
+    "[105] {\"context\":{\"key\":\"\",\"targetingKey\":\"\",\"n\":5}}": "9e0248cf169112689afbfc478fc882820c97dd7a5c18cb810ba3a874274d2e18",
+    "[106] {\"context\":{\"targetingKey\":\"x\",\"anonymous\":\"\",\"semaphore\":\"\",\"obj\":\"\"}}": "6e55c8902e0d28b67072fc9fe88d6abd25b1222047e9edbdd228e1071de3983f"
+  },
+  "bodies": {
+    "[000] {\"context\":null} ofrep bulk": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep j-eq": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"j-eq\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep j-in": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"j-in\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep j-lt": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"j-lt\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-big": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-big\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-bucket": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-bucket\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-bucket-big": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-bucket-big\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-eq": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-eq\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-gt": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-gt\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-in": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-in\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-key": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-key\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-lt": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-lt\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-nest": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-nest\"}\n",
+      "status": 400
+    },
+    "[000] {\"context\":null} ofrep n-str": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"n-str\"}\n",
+      "status": 400
+    },
+    "[004] {\"context\":{}} ofrep bulk": {
+      "etag": "\"1123-5e71b611fbf9d32324ec2c41acf1193fb77205d7\"",
+      "contentType": "application/json",
+      "body": "{\"flags\":[{\"key\":\"j-eq\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"j-in\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"j-lt\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"lt\"}},{\"key\":\"n-big\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"n-bucket\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"impossible to find bucketingKey in context: nested key not found: n\"},{\"key\":\"n-bucket-big\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"impossible to find bucketingKey in context: nested key not found: big\"},{\"key\":\"n-eq\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"n-gt\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"n-in\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"n-key\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"n-lt\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"n-nest\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"},{\"key\":\"n-str\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\"}]}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep j-eq": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"j-eq\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep j-in": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"j-in\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep j-lt": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"j-lt\",\"value\":\"hit\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"hit\",\"metadata\":{\"evaluatedRuleName\":\"lt\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep n-big": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"n-big\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep n-bucket": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: n-bucket\",\"reason\":\"ERROR\",\"key\":\"n-bucket\"}\n",
+      "status": 400
+    },
+    "[004] {\"context\":{}} ofrep n-bucket-big": {
+      "contentType": "application/json",
+      "body": "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: n-bucket-big\",\"reason\":\"ERROR\",\"key\":\"n-bucket-big\"}\n",
+      "status": 400
+    },
+    "[004] {\"context\":{}} ofrep n-eq": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"n-eq\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep n-gt": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"n-gt\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep n-in": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"n-in\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep n-key": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"n-key\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep n-lt": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"n-lt\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep n-nest": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"n-nest\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    },
+    "[004] {\"context\":{}} ofrep n-str": {
+      "contentType": "application/json",
+      "body": "{\"key\":\"n-str\",\"value\":\"miss\",\"reason\":\"STATIC\",\"variant\":\"miss\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n",
+      "status": 200
+    }
+  },
+  "events": {
+    "sha256": "83effc9554292b96168dbeb1a4f4974aa7c005c816e6501c2298ded48eeb95ab",
+    "first": [
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"j-eq\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"j-eq\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"j-in\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"j-in\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"j-lt\",\"variation\":\"hit\",\"value\":\"hit\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"j-lt\",\"variation\":\"hit\",\"value\":\"hit\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-big\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-big\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-bucket\",\"variation\":\"SdkDefault\",\"value\":false,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-bucket\",\"variation\":\"SdkDefault\",\"value\":false,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-bucket-big\",\"variation\":\"SdkDefault\",\"value\":false,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-bucket-big\",\"variation\":\"SdkDefault\",\"value\":false,\"default\":true,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-eq\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-eq\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-gt\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-gt\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-in\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-in\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-key\",\"variation\":\"hit\",\"value\":\"hit\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-key\",\"variation\":\"hit\",\"value\":\"hit\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-lt\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-lt\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-nest\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-nest\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}",
+      "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"u1\",\"creationDate\":0,\"key\":\"n-str\",\"variation\":\"miss\",\"value\":\"miss\",\"default\":false,\"version\":\"\",\"source\":\"SERVER\"}"
+    ],
+    "count": 2639
+  }
+}

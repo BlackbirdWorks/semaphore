@@ -41,9 +41,12 @@ type PreparedContext struct {
 	attrs map[string]any
 	// over is the private copy of the attributes made by the writes, nil until the first write.
 	over atomic.Pointer[overlayContext]
+	// src is the attribute source of the queries over attrs, made once for every flag of the request.
+	src attributeSource
 	// writing serialises the writers.
 	writing sync.Mutex
 	once    sync.Once
+	srcOnce sync.Once
 }
 
 var _ ffcontext.Context = (*PreparedContext)(nil)
@@ -243,4 +246,18 @@ func (p *PreparedContext) baseAttributes() map[string]any {
 	})
 
 	return p.attrs
+}
+
+// querySource is the attribute source of the queries over the map of this value: one for every flag of the request
+// while nothing was written to the value, a new one after a write.
+func (p *PreparedContext) querySource() *attributeSource {
+	if over := p.over.Load(); over != nil {
+		return &attributeSource{custom: over.attributes(), direct: true}
+	}
+
+	p.srcOnce.Do(func() {
+		p.src = attributeSource{custom: p.baseAttributes(), direct: true}
+	})
+
+	return &p.src
 }
