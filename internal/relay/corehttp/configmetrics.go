@@ -2,6 +2,7 @@ package corehttp
 
 import (
 	"strconv"
+	"time"
 
 	prom "github.com/prometheus/client_golang/prometheus"
 
@@ -209,7 +210,7 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 	gauge(c.lastSuccess, last)
 
 	if sync := status.FlagSources.Source.LastPass; !sync.IsZero() {
-		gauge(c.age, max(0, clock.Now().Sub(sync).Seconds()))
+		gauge(c.age, ageSeconds(status.FlagSources.Source.LastPassAt, sync))
 	}
 
 	gauge(c.pending, pending)
@@ -303,9 +304,23 @@ func (c *ConfigCollector) collectRejected(out chan<- prom.Metric, reloads *relay
 	}
 
 	oldest := 0.0
+
 	if !sum.oldestNotOK.IsZero() {
-		oldest = max(0, clock.Now().Sub(sum.oldestNotOK).Seconds())
+		oldest = ageSeconds(sum.oldestNotOKAt, sum.oldestNotOK)
 	}
 
 	gauge(c.objectAge, oldest)
+}
+
+// ageSeconds is the age of a state that the status publishes as a date: the elapsed time since its mark, which a step
+// of the system clock does not change. A status that carries no mark (one a test wrote by hand) falls back to the
+// difference of its date and the current date, never negative.
+func ageSeconds(mark clock.Mark, date time.Time) float64 {
+	if mark.IsZero() {
+		today := clock.Now()
+
+		return max(0, today.Sub(date).Seconds())
+	}
+
+	return clock.Since(mark).Seconds()
 }

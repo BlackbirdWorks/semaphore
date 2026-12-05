@@ -1,12 +1,18 @@
 package flagruntime
 
-import "time"
+import (
+	"time"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
 
 // ObjectStatus is the status of one source object.
 type ObjectStatus struct {
 	// Since is the time the object left the state ok, as this process saw it (the clock of the build that first
 	// saw it not ok); zero for an object that is ok.
 	Since time.Time `json:"since,omitzero"`
+	// SinceAt is the elapsed-time mark of Since, for the age of the state; it is never published.
+	SinceAt clock.Mark `json:"-"`
 	// Name is the object name.
 	Name string `json:"name"`
 	// Kind is the object kind.

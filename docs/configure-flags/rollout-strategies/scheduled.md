@@ -58,10 +58,10 @@ Write every date with a time zone, in RFC 3339 form: `2030-01-01T12:00:00Z` or `
 |---|---|
 | JSON, or a quoted YAML or TOML value | RFC 3339 with a time zone. Nothing else is read. |
 | Unquoted YAML | RFC 3339, and also `2030-01-01 12:00:00` or `2030-01-01`, read as UTC. |
-| Unquoted TOML | A TOML date-time. Without an offset it is read in the local time zone of the relay process: always give an offset. |
+| Unquoted TOML | A TOML date-time or date. Without an offset it is read as UTC, on every server (GO Feature Flag reads it in the time zone of the server). |
 
 - A date that is not read (for example `2030-01-01T12:00:00` in YAML or JSON, with no zone) makes the relay reject the whole flag set file.
-- Why: the date decoders are the ones of GO Feature Flag, so a date form that is read there is read here, in the same zone. A progressive rollout without dates, or whose end date is not after its initial date, loads in the relay and in GO Feature Flag alike, and each evaluation of that flag fails with `error in the progressive rollout, missing params`. The relay does not refuse such a rollout either: it counts it in the `warnings` of the flag file in `/info`, so fix the dates when that count is not zero.
+- Why: the date decoders are the ones of GO Feature Flag, so a date form that is read there is read here, with one difference: a TOML date without an offset is UTC here. A progressive rollout without dates, or whose end date is not after its initial date, loads in the relay and in GO Feature Flag alike, and each evaluation of that flag fails with `error in the progressive rollout, missing params`. The relay does not refuse such a rollout either: it counts it in the `warnings` of the flag file in `/info`, so fix the dates when that count is not zero.
 - For a YAML file the rejection message of the relay gives the line of the problem. `semaphore-cli lint` shows the decoder error.
 
 ## When the change reaches your clients

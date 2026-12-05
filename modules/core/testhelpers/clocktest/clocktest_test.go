@@ -79,3 +79,32 @@ func TestFreezeStepping_ClockIsStrictlyIncreasingAndUnique(t *testing.T) {
 		})
 	}
 }
+
+func TestFreezeStepping_ReadingsShareOneCounter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		step func()
+		name string
+	}{
+		{name: "dates step the elapsed reading", step: func() { clock.Now() }},
+		{name: "elapsed reads step the dates", step: func() { clock.Mono() }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			const reads = 1000
+
+			mono := clock.Mono()
+			date := clock.Now()
+
+			for range reads {
+				tt.step()
+			}
+
+			assert.GreaterOrEqual(t, clock.Mono().Sub(mono), reads*testStep, "the elapsed reading moved")
+			assert.GreaterOrEqual(t, clock.Now().Sub(date), reads*testStep, "the dates moved")
+		})
+	}
+}

@@ -70,6 +70,7 @@ type SSEBroker struct {
 	keyed         map[*keyedClient]struct{}
 	done          chan struct{}
 	now           func() time.Time
+	base          time.Time // the reading of now when the broker was made: the pace of the warn line counts from it
 	activeStreams map[string]int
 	hub           *sseHub
 	onSubscribe   atomic.Pointer[func(streamID string)]
@@ -102,6 +103,7 @@ func NewSSEBroker(opts ...Option) *SSEBroker {
 		hasher:        newKeyHasher(),
 		writeTimeout:  cfg.writeTimeout,
 		now:           cfg.now,
+		base:          cfg.now(),
 		done:          make(chan struct{}),
 		log:           cfg.log,
 		limiter:       cfg.limiter,
@@ -416,7 +418,7 @@ func (s *SSEBroker) resumeStateFailed(ctx context.Context) {
 		s.limiter.resumeStateErrors.Add(1)
 	}
 
-	count, due := s.resumeLine.note(s.now())
+	count, due := s.resumeLine.note(s.now().Sub(s.base))
 	if !due {
 		return
 	}

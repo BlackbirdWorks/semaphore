@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/filestore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/testhelpers/zonetest"
 )
 
 const (
@@ -350,4 +352,28 @@ func TestFileStore_Get_MarkerIsTheListingMarker(t *testing.T) {
 		assert.NotEmpty(t, obj.Marker)
 		assert.Equal(t, page.Entries[0].Marker, obj.Marker)
 	}
+}
+
+// The modification time of an object is UTC, whatever the zone of the machine: it reaches the status of a flag set.
+func TestFileStore_ModifiedIsUTC(t *testing.T) {
+	t.Parallel()
+
+	zonetest.Each(t, func(t *testing.T) {
+		t.Helper()
+
+		dir := t.TempDir()
+		writeTree(t, dir, map[string]string{fileA: helloBody})
+
+		store := newFileStoreAt(t, dir)
+
+		obj := mustGetFile(t, store, fileA, "")
+		assert.Equal(t, time.UTC, obj.Modified.Location())
+
+		entries := listEntries(t, store)
+		require.NotEmpty(t, entries)
+
+		for _, entry := range entries {
+			assert.Equal(t, time.UTC, entry.Modified.Location(), entry.Key)
+		}
+	})
 }

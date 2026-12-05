@@ -85,7 +85,7 @@ type Round struct {
 func SyncRound(
 	ctx context.Context, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
 ) Round {
-	started := clock.Now()
+	started := clock.Start()
 	round := runRound(ctx, store, target, src, opts)
 
 	if round.Outcome == OutcomeFailed && ctx.Err() != nil {
@@ -93,7 +93,7 @@ func SyncRound(
 	}
 
 	if opts.Log != nil {
-		logRound(logctx.With(ctx, logctx.Component(opts.Log, componentSegmentSync)), &round, clock.Now().Sub(started))
+		logRound(logctx.With(ctx, logctx.Component(opts.Log, componentSegmentSync)), &round, clock.Since(started))
 	}
 
 	return round

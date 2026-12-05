@@ -209,10 +209,10 @@ func (d *decodeError) dateFacts() string {
 	return decodeFacts(d.format, d.err)
 }
 
-// dateForms are the dates that the loader reads in TOML: an unquoted offset date-time, a local date-time (read in
-// the time zone of the relay) or a local date; a quoted string is not read.
+// dateForms are the dates that the loader reads in TOML: an unquoted offset date-time, a local date-time (read as
+// UTC) or a local date (read as UTC); a quoted string is not read.
 const dateForms = "an unquoted TOML date-time such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 " +
-	"(a date-time without an offset is read in the local time zone of the process)"
+	"(a date-time without an offset is read as UTC)"
 
 var (
 	yamlLine   = regexp.MustCompile(`^line (\d+):`)
