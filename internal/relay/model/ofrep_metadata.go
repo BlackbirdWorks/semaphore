@@ -9,7 +9,7 @@ import (
 
 var errUnknownSegmentStatus = errors.New("unknown segment status")
 
-// The metadata member of an OFREP evaluation result holds one of two dynamic values: a [RelayMetadata] for a flag that
+// The metadata member of an OFREP evaluation result holds one of two dynamic values: a *[RelayMetadata] for a flag that
 // has no metadata of its own (the common case), or the map[string]any of a flag that has (shared and read-only, or a
 // copy with the keys of the relay added). The member is an any, not an interface of this package: the stock encoder
 // finds the encoder of a plain map in its cache without an allocation, and a named map type costs it one.
@@ -66,7 +66,7 @@ func isEmptyMetadata(m any) bool {
 	switch typed := m.(type) {
 	case nil:
 		return true
-	case RelayMetadata:
+	case *RelayMetadata:
 		return typed.Empty()
 	case map[string]any:
 		return len(typed) == 0

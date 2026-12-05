@@ -56,7 +56,7 @@ func TestRelayMetadata_SameBytesAsMap(t *testing.T) {
 			t.Parallel()
 
 			typed := &model.OFREPEvaluateSuccessResponse{
-				Key: "k", Value: true, Reason: reasonStatic, Variant: "A", Metadata: meta,
+				Key: "k", Value: true, Reason: reasonStatic, Variant: "A", Metadata: &meta,
 			}
 			mapped := &model.OFREPEvaluateSuccessResponse{
 				Key: "k", Value: true, Reason: reasonStatic, Variant: "A", Metadata: asMap,

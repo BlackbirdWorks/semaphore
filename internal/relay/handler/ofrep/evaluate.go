@@ -261,7 +261,7 @@ func (h *EvaluateCtrl) setSingleMetadata(
 
 		// an answer with no key has no "metadata" member, as the map of a flag with no metadata does not
 		if !meta.Empty() {
-			response.Metadata = meta
+			response.Metadata = &meta
 		}
 
 		return
