@@ -84,7 +84,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		encodeValues(enc, allFlags.GetFlags())
 	}
 
-	werr := helper.WriteJSON(w, http.StatusOK, allFlags)
+	werr := helper.WriteJSONSized(w, http.StatusOK, allFlags, len(allFlags.GetFlags()))
 	if werr != nil {
 		return fmt.Errorf("writing the response of all flags: %w", werr)
 	}

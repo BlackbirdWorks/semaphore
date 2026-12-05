@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -287,4 +288,69 @@ func TestWriteJSON_ConnectionClosed(t *testing.T) {
 
 	err := helper.WriteJSON(failingWriter{header: http.Header{}}, http.StatusOK, map[string]int{"a": 1})
 	require.ErrorIs(t, err, errWriteFailed)
+}
+
+func TestWriteJSONSized(t *testing.T) {
+	t.Parallel()
+
+	body := map[string][]int{"a": {1, 2, 3}, "b": nil, "<&>": {4}}
+
+	plain := httptest.NewRecorder()
+	require.NoError(t, helper.WriteJSON(plain, http.StatusOK, body))
+
+	// the count only sizes the buffer: whatever it is, the bytes sent are the bytes of WriteJSON
+	for _, flags := range []int{-1, 0, 1, 1000, 1 << 40} {
+		t.Run("flags="+strconv.Itoa(flags), func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+
+			require.NoError(t, helper.WriteJSONSized(rec, http.StatusOK, body, flags))
+			assert.Equal(t, plain.Body.String(), rec.Body.String())
+			assert.Equal(t, plain.Header(), rec.Header())
+			assert.Equal(t, plain.Code, rec.Code)
+		})
+	}
+}
+
+func TestWriteJSONSized_Failures(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	err := helper.WriteJSONSized(rec, http.StatusOK, make(chan int), 1)
+	require.ErrorContains(t, err, "encoding the JSON response")
+
+	err = helper.WriteJSONSized(failingWriter{header: http.Header{}}, http.StatusOK, map[string]int{"a": 1}, 1)
+	require.ErrorIs(t, err, errWriteFailed)
+}
+
+func TestSizedBuffer(t *testing.T) {
+	t.Parallel()
+
+	const capped = 2 << 20
+
+	tests := []struct {
+		name    string
+		flags   int
+		wantMin int
+		wantMax int
+	}{
+		{name: "negative", flags: -3, wantMax: 0},
+		{name: "none", flags: 0, wantMax: 0},
+		{name: "one", flags: 1, wantMin: 1, wantMax: 128},
+		{name: "hundred", flags: 100, wantMin: 6400, wantMax: 8192},
+		// a count that a client could make large never makes a large buffer
+		{name: "huge", flags: 1 << 40, wantMin: 1 << 20, wantMax: capped},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			buf := helper.SizedBuffer(tt.flags)
+
+			assert.Zero(t, buf.Len())
+			assert.GreaterOrEqual(t, buf.Cap(), tt.wantMin)
+			assert.LessOrEqual(t, buf.Cap(), tt.wantMax)
+		})
+	}
 }

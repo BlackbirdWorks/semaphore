@@ -1,7 +1,6 @@
 package ofrep
 
 import (
-	"bytes"
 	"fmt"
 	"net/http"
 
@@ -115,7 +114,7 @@ func (h *EvaluateCtrl) writeTagged(
 	remember bool,
 	response *model.OFREPBulkEvaluateSuccessResponse,
 ) error {
-	buf := new(bytes.Buffer)
+	buf := helper.SizedBuffer(len(response.Flags))
 
 	err := jsonkit.MarshalWrite(buf, response)
 	if err != nil {

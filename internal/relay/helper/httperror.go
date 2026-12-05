@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -147,6 +148,51 @@ func WriteJSON(w http.ResponseWriter, code int, body any) error {
 	}
 
 	_, err = w.Write(data)
+	if err != nil {
+		return fmt.Errorf("writing the JSON response: %w", err)
+	}
+
+	return nil
+}
+
+const (
+	// flagBodyBytes is the least that the encoded answer of one flag takes (its key, its value, its reason and its
+	// variant), about 64 bytes, and the encoder keeps a quarter of what it wrote free in the buffer it writes to: the
+	// capacity per flag is both. A flag never takes less, so the capacity never exceeds what the answer needs.
+	flagBodyBytes = 80
+	// maxSizedBytes caps the capacity taken from a count: a set of flags that is larger still gets the room it needs,
+	// by the growth of the buffer.
+	maxSizedBytes = 1 << 20
+)
+
+// SizedBuffer returns an empty buffer of this request for the answer of flags flags: its capacity is the least that
+// the flags take once encoded, so the encoder fills it without growing it in steps (64, 128, 256 ...). flags is the
+// number of flags that were evaluated, never a number that the client sent, and the capacity is capped.
+func SizedBuffer(flags int) *bytes.Buffer {
+	buf := new(bytes.Buffer)
+	buf.Grow(min(max(flags, 0), maxSizedBytes/flagBodyBytes) * flagBodyBytes)
+
+	return buf
+}
+
+// WriteJSONSized is [WriteJSON] for the answer of flags flags: it encodes into a buffer that has the capacity of the
+// least that they take (see [SizedBuffer]), where [WriteJSON] copies the encoding and grows the copy to add the
+// newline. The bytes sent are the same.
+func WriteJSONSized(w http.ResponseWriter, code int, body any, flags int) error {
+	h := w.Header()
+	h.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	w.WriteHeader(code)
+
+	buf := SizedBuffer(flags)
+
+	err := jsonkit.MarshalWrite(buf, body)
+	if err != nil {
+		return fmt.Errorf("encoding the JSON response: %w", err)
+	}
+
+	buf.WriteByte('\n')
+
+	_, err = w.Write(buf.Bytes())
 	if err != nil {
 		return fmt.Errorf("writing the JSON response: %w", err)
 	}
