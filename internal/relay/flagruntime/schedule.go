@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -216,9 +217,12 @@ func (e *Engine) takeScheduled() {
 				continue
 			}
 
+			e.servedBefore(&diff, item.set, item.from)
+
 			change.Diff = diff
+			// the newer of the tick and the clock: a swap that is queued with the stamp of now must not be taken back
 			change.Config = &ConfigIdentity{
-				ModifiedAt: set.ModifiedAt, ETag: set.ConfigETag(), Stamp: set.Stamp(item.to),
+				ModifiedAt: set.ModifiedAt, ETag: set.ConfigETag(), Stamp: set.Stamp(laterOf(item.to, clock.Now())),
 			}
 		}
 
@@ -234,6 +238,35 @@ func (e *Engine) takeScheduled() {
 
 		compose(&queued.change, &change)
 		e.settle(queued)
+	}
+}
+
+// laterOf is the later of two times.
+func laterOf(one, other time.Time) time.Time {
+	if other.After(one) {
+		return other
+	}
+
+	return one
+}
+
+// servedBefore puts, as the Before of each update of diff, the flag as the flag set that was replaced served it at the
+// start of the window, when that set has the flag: a window that a swap fell into is one change that starts from what
+// was served before the swap, not from the new definition at the start of the window.
+func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.Time) {
+	for key, update := range diff.Updated {
+		previous, present := old.Flags[key]
+		if !present {
+			continue
+		}
+
+		served, err := previous.EffectiveAt(e.svc, from)
+		if err != nil {
+			continue
+		}
+
+		update.Before = timedFlag{Flag: served, at: from}
+		diff.Updated[key] = update
 	}
 }
 

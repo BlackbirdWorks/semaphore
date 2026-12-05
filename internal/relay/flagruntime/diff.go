@@ -3,6 +3,7 @@ package flagruntime
 import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -254,5 +255,29 @@ func compose(first, second *Change) {
 	first.Diff = states.diff()
 	first.Removed = second.Removed
 	first.Generation, first.Snapshot = second.Generation, second.Snapshot
-	first.Config = second.Config
+	first.Config = newerConfig(first.Config, second.Config)
+}
+
+// newerConfig is the configuration of a composed change: the later one, with the newer of the two stamps when both name
+// the same configuration. A stamp is the date of the newest boundary that has passed, so a change that was computed
+// for an earlier time must not take back the stamp of a later one.
+func newerConfig(first, second *ConfigIdentity) *ConfigIdentity {
+	if first == nil || second == nil || first.ETag != second.ETag || stampTime(first.Stamp) <= stampTime(second.Stamp) {
+		return second
+	}
+
+	kept := *second
+	kept.Stamp = first.Stamp
+
+	return &kept
+}
+
+// stampTime is the date of a stamp in nanoseconds, zero for no stamp (or one that is no stamp).
+func stampTime(stamp string) int64 {
+	nanos, err := strconv.ParseInt(stamp, stampBase, 64)
+	if err != nil {
+		return 0
+	}
+
+	return nanos
 }
