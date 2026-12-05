@@ -299,7 +299,7 @@ const lateReleaseBound = 5 * time.Second
 // own interval is due (100ms is the shortest interval of a definition).
 const segmentVersionTick = 100 * time.Millisecond
 
-// runWatches starts the watch of every ConfigMap connection that has one: a change of the ConfigMap asks the change
+// runWatches starts the watch of every ConfigMap and mongodb connection that has one: a change of the ConfigMap asks the change
 // source for a pass at once (the pass reads the ConfigMap, so the watch carries no state and the polling stays the
 // safety net). The watches end with ctx, and [sync.WaitGroup.Wait] of the caller joins them.
 func (c *Core) runWatches(ctx context.Context, loops *sync.WaitGroup) {
@@ -307,6 +307,12 @@ func (c *Core) runWatches(ctx context.Context, loops *sync.WaitGroup) {
 
 	for _, name := range slices.Sorted(maps.Keys(c.watched)) {
 		store := c.watched[name]
+
+		loops.Go(func() { store.Watch(ctx, func() { c.src.Nudge() }) })
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(c.mongoWatched)) {
+		store := c.mongoWatched[name]
 
 		loops.Go(func() { store.Watch(ctx, func() { c.src.Nudge() }) })
 	}

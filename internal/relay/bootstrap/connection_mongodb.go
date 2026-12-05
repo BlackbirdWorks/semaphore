@@ -24,7 +24,14 @@ type MongoDBConnection struct {
 	Database string `json:"database,omitempty" yaml:"database,omitempty"`
 	// URI is the connection string, as a secret reference: it holds the user and the password.
 	URI Secret `json:"uri,omitzero" yaml:"uri,omitempty"`
+	// Watch turns the change stream on the database on (the default) or off. With it a change of a collection is read
+	// at once; the polling of the flag sources stays the safety net either way. It needs a replica set (or Atlas) and
+	// the changeStream privilege; a standalone server is one warning and the polling alone.
+	Watch *bool `json:"watch,omitempty" jsonschema:"default=true" yaml:"watch,omitempty"`
 }
+
+// WatchEnabled tells whether the change stream runs: on unless watch is set to false.
+func (m *MongoDBConnection) WatchEnabled() bool { return m.Watch == nil || *m.Watch }
 
 func (m *MongoDBConnection) applyDefaults() {
 	if m.TLS == nil {

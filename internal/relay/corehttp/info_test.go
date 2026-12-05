@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -363,6 +364,44 @@ func TestInfo_KubernetesWatches(t *testing.T) {
 
 			got := infoOfStatus(t, &relaycore.Status{KubernetesWatches: tt.watches})
 			assert.Equal(t, tt.want, got.KubernetesWatches)
+		})
+	}
+}
+
+// A mongodb connection shows the state of its change stream, and why it does not watch.
+func TestInfo_MongoDBWatches(t *testing.T) {
+	t.Parallel()
+
+	since := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	tests := []struct {
+		name    string
+		watches []relaycore.MongoDBWatchStatus
+		want    []model.MongoDBWatchInfo
+	}{
+		{name: "no connection"},
+		{
+			name: "one that watches and one on a standalone server",
+			watches: []relaycore.MongoDBWatchStatus{
+				{Connection: "a", Watch: mongostore.WatchStatus{
+					State: mongostore.WatchWatching, Since: since, Events: 4, Streams: 2,
+				}},
+				{Connection: "b", Watch: mongostore.WatchStatus{
+					State: mongostore.WatchNotAvailable, Reason: mongostore.WatchReasonStandalone, Since: since,
+				}},
+			},
+			want: []model.MongoDBWatchInfo{
+				{Connection: "a", State: "watching", Since: since, Events: 4, Streams: 2},
+				{Connection: "b", State: "not-available", Reason: "standalone", Since: since},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := infoOfStatus(t, &relaycore.Status{MongoDBWatches: tt.watches})
+			assert.Equal(t, tt.want, got.MongoDBWatches)
 		})
 	}
 }

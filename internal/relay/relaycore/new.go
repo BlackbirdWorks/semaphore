@@ -116,6 +116,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	// the core releases the stores of the connections themselves, once; the limit only wraps them
 	c.collectStores(built.stores)
 	c.watched, c.configMaps = built.watched, built.configMaps
+	c.mongoWatched, c.mongos = built.mongoWatched, built.mongos
 	c.warnInsecure(ctx)
 
 	c.limits = limitRequests(cfg, built.stores, built.listers, now)
