@@ -1,6 +1,10 @@
 package storetest
 
-import "github.com/stretchr/testify/require"
+import (
+	"strings"
+
+	"github.com/stretchr/testify/require"
+)
 
 // allCases are the cases of the contract: the core ones, then the ones that probe what a reader may send.
 func allCases() []contractCase {
@@ -8,6 +12,9 @@ func allCases() []contractCase {
 		{name: "etag-never-issued-returns-the-object", run: caseForeignETag},
 	}...)
 }
+
+// longTag is the length of the long foreign tag: 4 KiB, more than any ETag that a store issues.
+const longTag = 4096
 
 // caseForeignETag: a reader that sends an ETag which the store never issued (a token of another store, a weak form, a
 // quoted one, a very long one) gets the object whole. The tag is not an error of the request and it is not a match:
@@ -28,6 +35,7 @@ func caseForeignETag(t TB, fixture Fixture) {
 		`"never-issued"`,
 		`W/"never-issued"`,
 		"0",
+		`"` + strings.Repeat("a", longTag) + `"`,
 	}
 
 	for _, etag := range foreign {
