@@ -3,6 +3,7 @@ package mongofake_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -188,4 +189,110 @@ func errorAs(err error) (mongo.CommandError, bool) {
 	command, isCommand := errors.AsType[mongo.CommandError](err)
 
 	return command, isCommand
+}
+
+// pipelineOf is the pipeline of the flag source: the events of the collections it reads, and the ones that end a stream.
+func pipelineOf(names ...string) mongo.Pipeline {
+	list := bson.A{}
+	for _, name := range names {
+		list = append(list, name)
+	}
+
+	return mongo.Pipeline{{{Key: "$match", Value: bson.D{{Key: "$or", Value: bson.A{
+		bson.D{{Key: "ns.coll", Value: bson.D{{Key: "$in", Value: list}}}},
+		bson.D{{Key: "to.coll", Value: bson.D{{Key: "$in", Value: list}}}},
+		bson.D{{Key: "operationType", Value: bson.D{{Key: "$in", Value: bson.A{opInvalid, "dropDatabase"}}}}},
+	}}}}}}
+}
+
+func TestMongoFakeServer_ChangeStream_Pipeline(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.EnableChangeStreams()
+
+	client := connect(t, srv.URI(), nil)
+
+	stream, err := client.Database(database).Watch(t.Context(), pipelineOf(collection),
+		options.ChangeStream().SetMaxAwaitTime(time.Second))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stream.Close(t.Context()) })
+
+	for range 5 {
+		srv.Emit(database, "other", opInsert)
+	}
+
+	srv.Set(database, "staged", bson.D{{Key: fieldID, Value: 1}})
+	srv.Rename(database, "staged", collection)
+
+	require.True(t, stream.Next(t.Context()))
+	assert.Equal(t, "rename", operation(t, stream))
+
+	target, _ := stream.Current.Lookup("to", "coll").StringValueOK()
+	assert.Equal(t, collection, target)
+	assert.Equal(t, 1, srv.EventsDelivered(), "the events of the other collections stay on the server")
+
+	srv.Emit(database, collection, opInsert)
+	require.True(t, stream.Next(t.Context()))
+	assert.Equal(t, opInsert, operation(t, stream))
+	assert.Equal(t, 2, srv.EventsDelivered())
+}
+
+func TestMongoFakeServer_ChangeStream_Ends(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		endAtOnce bool
+	}{
+		{name: "the streams are ended"},
+		{name: "a stream ends at its first read", endAtOnce: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+			srv.EnableChangeStreams()
+			srv.EndStreamsAtOnce(tt.endAtOnce)
+
+			client := connect(t, srv.URI(), nil)
+
+			stream, err := client.Database(database).Watch(t.Context(), mongo.Pipeline{},
+				options.ChangeStream().SetMaxAwaitTime(time.Second))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = stream.Close(t.Context()) })
+
+			if !tt.endAtOnce {
+				// the first read answers with the batch that the stream was opened with
+				require.False(t, stream.TryNext(t.Context()))
+				srv.EndStreams()
+			}
+
+			require.False(t, stream.TryNext(t.Context()))
+			assert.Zero(t, stream.ID(), "the cursor is closed")
+			assert.NoError(t, stream.Err())
+		})
+	}
+}
+
+// A read that waits its time and finds no event answers with an empty batch.
+func TestMongoFakeServer_ChangeStream_Timeout(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.EnableChangeStreams()
+
+	client := connect(t, srv.URI(), nil)
+
+	stream, err := client.Database(database).Watch(t.Context(), mongo.Pipeline{},
+		options.ChangeStream().SetMaxAwaitTime(10*time.Millisecond))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = stream.Close(t.Context()) })
+
+	require.False(t, stream.TryNext(t.Context()))
+	require.False(t, stream.TryNext(t.Context()))
+	require.NoError(t, stream.Err())
+	assert.NotZero(t, stream.ID(), "the stream is open")
 }

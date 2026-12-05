@@ -175,5 +175,5 @@ func TestE2E_SegmentsMongoDBReal(t *testing.T) {
 
 	writeReal(5, "user", "carol")
 	gate.tickUntil(t, "the set is current", func() bool { return !isStale() })
-	assert.True(t, isMember())
+	gate.tickUntil(t, "the member is served from the new set", isMember)
 }

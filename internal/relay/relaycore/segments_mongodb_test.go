@@ -137,5 +137,5 @@ func TestE2E_SegmentsMongoDB(t *testing.T) {
 	// the collection is back: the set is current again
 	writeSegment(srv, 5, "user", "carol")
 	gate.tickUntil(t, "the set is current", func() bool { return !isStale() })
-	assert.True(t, isMember())
+	gate.tickUntil(t, "the member is served from the new set", isMember)
 }
