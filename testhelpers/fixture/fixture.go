@@ -77,8 +77,8 @@ func YAML[T any](tb testing.TB, fsys embed.FS, name string) *T {
 // the wrong type with "cannot" or with "unable to", chosen at random once for each process, and a fixture always says
 // "json: cannot". [Assert] normalises what it compares; a test that hashes or records text before it reaches
 // [Assert] must call Normalize first, with this one rule.
-func Normalize[T ~string | ~[]byte](text T) T {
-	return T(strings.ReplaceAll(string(text), "json: unable to ", "json: cannot "))
+func Normalize(text string) string {
+	return strings.ReplaceAll(text, "json: unable to ", "json: cannot ")
 }
 
 // Assert compares got with the fixture name. With UPDATE_FIXTURES set in the environment it writes got to the file
@@ -90,7 +90,7 @@ func Normalize[T ~string | ~[]byte](text T) T {
 func Assert[T ~string | ~[]byte](tb testing.TB, fsys embed.FS, name string, got T) {
 	tb.Helper()
 
-	got = Normalize(got)
+	got = T(Normalize(string(got)))
 
 	if os.Getenv(UpdateEnv) != "" {
 		file := filepath.Join(filepath.FromSlash(Dir), filepath.FromSlash(name))

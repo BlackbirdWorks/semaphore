@@ -85,8 +85,8 @@ func evalCtxBenchFifty() string {
 	return out.String()
 }
 
-// maxEventInMemory is how many events the in-memory exporter of the benchmarks keeps before it flushes them in bulk: the
-// default of the exporters of GO Feature Flag.
+// maxEventInMemory is how many events the in-memory exporter of the benchmarks keeps before it flushes them in bulk:
+// the default of the exporters of GO Feature Flag.
 const maxEventInMemory = 100000
 
 // deliveryDeadline bounds the wait of a benchmark for the events of its loop; a benchmark that is not delivered
@@ -196,11 +196,12 @@ func (c eventCheck) end(b *testing.B) {
 	for manager.received.Load()-c.received < int64(b.N) {
 		status := c.rig.rig.core.Status().Events
 		if status.Queue.Dropped.Total() != c.dropped {
-			b.Fatalf("the dispatcher dropped events: %+v", status.Queue.Dropped)
+			require.Failf(b, "the benchmark is not valid", "the dispatcher dropped events: %+v", status.Queue.Dropped)
 		}
 
 		if time.Now().After(deadline) {
-			b.Fatalf("the exporter received %d of %d events", manager.received.Load()-c.received, b.N)
+			require.Failf(b, "the benchmark is not valid", "the exporter received %d of %d events",
+				manager.received.Load()-c.received, b.N)
 		}
 
 		runtime.Gosched()

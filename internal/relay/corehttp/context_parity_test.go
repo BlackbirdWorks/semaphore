@@ -403,7 +403,10 @@ func (l *parityLog) add(group, label, kind string, rec *httptest.ResponseRecorde
 		l.digests[group] = digest
 	}
 
-	l.answers[group] = append(l.answers[group], fmt.Sprintf("%s: status %d, etag %q: %s", label, rec.Code, answer.ETag, body))
+	l.answers[group] = append(
+		l.answers[group],
+		fmt.Sprintf("%s: status %d, etag %q: %s", label, rec.Code, answer.ETag, body),
+	)
 
 	text, _ := jsonv2.Marshal(answer, jsonkit.Wire())
 	_, _ = digest.Write(append([]byte(label+"\n"), text...))
@@ -456,12 +459,13 @@ func (l *parityLog) check(t *testing.T, name string, events []string) {
 				continue
 			}
 
-			t.Errorf("the first context that differs from the golden file %s is %s; answers of this run:\n%s",
+			assert.Fail(t, "the parity corpus differs from the golden file",
+				"the first context that differs from %s is %s; answers of this run:\n%s",
 				name, group, strings.Join(l.answers[group], "\n"))
 
 			for key, rec := range want.Bodies {
 				if strings.HasPrefix(key, group+" ") {
-					t.Errorf("golden answer %q: status %d, etag %q: %s", key, rec.Status, rec.ETag, rec.Body)
+					assert.Fail(t, "golden answer", "%q: status %d, etag %q: %s", key, rec.Status, rec.ETag, rec.Body)
 				}
 			}
 
