@@ -259,7 +259,8 @@ func loadingBound(conn *bootstrap.ValkeyConnection) time.Duration {
 // the retry of the connection is on, and the client section cannot set it (a function has no YAML form).
 func retryDelayFor(bound time.Duration) valkey.RetryDelayFn {
 	return func(attempts int, _ valkey.Completed, err error) time.Duration {
-		if reply, isReply := valkey.IsValkeyErr(err); isReply && reply.IsLoading() {
+		reply, isReply := valkey.IsValkeyErr(err)
+		if isReply && reply.IsLoading() {
 			var waited time.Duration
 
 			for failure := 1; failure < attempts; failure++ {

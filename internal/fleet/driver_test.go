@@ -1034,12 +1034,13 @@ func (group *watchers) check(ctx context.Context, t *testing.T, base string) {
 // hasPastDate reports whether a flag of the set, as served after the reload, has a date that has passed at the instant
 // of the run: a step that was applied, a window or a progressive rollout that started. Such a flag set has a stamp.
 func hasPastDate(set *fleet.Set) bool {
+	past := []fleet.Shape{
+		fleet.ShapeStepApplied, fleet.ShapeRampInside, fleet.ShapeRampAfter, fleet.ShapeWindowIn, fleet.ShapeWindowOut,
+	}
+
 	for i := range set.Flags {
-		switch set.Flags[i].Def(2).Shape {
-		case fleet.ShapeStepApplied, fleet.ShapeRampInside, fleet.ShapeRampAfter, fleet.ShapeWindowIn,
-			fleet.ShapeWindowOut:
+		if slices.Contains(past, set.Flags[i].Def(2).Shape) {
 			return true
-		default:
 		}
 	}
 

@@ -172,7 +172,7 @@ func TestDialer_LoadingServer(t *testing.T) {
 			}
 
 			if tt.wantMoreReads > 0 {
-				assert.GreaterOrEqual(t, reads, tt.wantMoreReads, "a loading server is retried before its answer comes back")
+				assert.GreaterOrEqual(t, reads, tt.wantMoreReads, "a loading server is retried first")
 			} else {
 				assert.Equal(t, tt.wantReads, reads)
 			}
