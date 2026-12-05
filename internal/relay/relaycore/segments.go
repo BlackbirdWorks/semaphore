@@ -24,8 +24,27 @@ type SegmentsStatus struct {
 // SegmentSetHealth is the number of served dynamic segments of a flag set that are healthy and that have a store
 // error.
 type SegmentSetHealth struct {
-	Healthy    int `json:"healthy"`
-	StoreError int `json:"storeError"`
+	// Lookups is the state of each lookup segment of the set: its cache as it runs, its version and its breaker.
+	Lookups    map[string]SegmentLookupState `json:"lookups,omitempty"`
+	Healthy    int                           `json:"healthy"`
+	StoreError int                           `json:"storeError"`
+}
+
+// SegmentLookupState is the live state of the object of one lookup segment (its cache, version and breaker).
+type SegmentLookupState struct {
+	// Version is the version that cached answers must match, empty when none was learned.
+	Version string `json:"version,omitempty"`
+	// Breaker is the state of the breaker: closed, open or half-open.
+	Breaker string `json:"breaker"`
+	// Entries is the number of cached answers.
+	Entries int `json:"entries"`
+	// MaxEntries and Shards are the settings of the cache as it runs.
+	MaxEntries int `json:"maxEntries"`
+	Shards     int `json:"shards"`
+	// Failures is the number of consecutive failed calls counted by a closed breaker.
+	Failures int `json:"failures"`
+	// CacheOff is true for a segment without a cache.
+	CacheOff bool `json:"cacheOff,omitempty"`
 }
 
 // segmentsStatus reads the live state: the connections, the views of the runtime that is served and the counters.
@@ -53,7 +72,29 @@ func (c *Core) segmentsStatus() SegmentsStatus {
 		}
 
 		healthy, failing := set.Segments.View.Health()
-		out.Sets[name] = SegmentSetHealth{Healthy: healthy, StoreError: failing}
+		out.Sets[name] = SegmentSetHealth{
+			Healthy:    healthy,
+			StoreError: failing,
+			Lookups:    lookupStates(set.Segments.View),
+		}
+	}
+
+	return out
+}
+
+// lookupStates is the state of the lookup segments of a view, nil when it has none.
+func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
+	var out map[string]SegmentLookupState
+
+	for name, status := range view.LookupStatus() {
+		if out == nil {
+			out = map[string]SegmentLookupState{}
+		}
+
+		out[name] = SegmentLookupState{
+			Version: status.Version, Breaker: status.Breaker.String(), Entries: status.Entries,
+			MaxEntries: status.MaxEntries, Shards: status.Shards, Failures: status.Failures, CacheOff: status.CacheOff,
+		}
 	}
 
 	return out

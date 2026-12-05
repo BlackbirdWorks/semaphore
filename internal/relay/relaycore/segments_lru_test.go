@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -78,14 +79,17 @@ func TestSegments_LRUFromTheBootstrap(t *testing.T) {
 	harness.settle(t)
 	harness.awaitGeneration(t, 1)
 
+	got := harness.core.Status().Segments.Sets["one"].Lookups["beta"]
+	assert.Equal(t, relaycore.SegmentLookupState{Breaker: "closed", MaxEntries: 123, Shards: 3}, got,
+		"segments.lru gives the entries and shards, as /info shows them")
+
+	// the ttls are not part of the status: the cache answers with them, so they are read from the view
 	set, _ := harness.core.Holder().Load().Route("key-one")
 	require.NotNil(t, set)
 	require.NotNil(t, set.Segments)
 	require.NotNil(t, set.Segments.View)
 
-	got := set.Segments.View.LookupStatus()["beta"]
-	assert.Equal(t, 7*time.Minute, got.TTL, "segments.lru gives the ttl")
-	assert.Equal(t, 9*time.Second, got.NegativeTTL, "the segment gives the negative ttl")
-	assert.Equal(t, 123, got.MaxEntries)
-	assert.Equal(t, 3, got.Shards)
+	view := set.Segments.View.LookupStatus()["beta"]
+	assert.Equal(t, 7*time.Minute, view.TTL, "segments.lru gives the ttl")
+	assert.Equal(t, 9*time.Second, view.NegativeTTL, "the segment gives the negative ttl")
 }

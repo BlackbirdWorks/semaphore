@@ -83,6 +83,15 @@ func TestUnmarshalSegments_LRU(t *testing.T) {
 			wantErrText: wantDuration, wantPath: "segments[0].lru.negativeTtl",
 		},
 		{
+			name: "enabled: false does not excuse an invalid value", doc: lruHead + "{enabled: false, ttl: long}}\n",
+			wantErrText: wantDuration, wantPath: pathLRUTTL,
+		},
+		{
+			name: "enabled: false does not excuse an unknown key", doc: lruHead + "{enabled: false, bogus: 1}}\n",
+			wantErrText: "unknown key", wantPath: "segments[0].lru.bogus",
+		},
+		{name: "null is no settings at all", doc: lruHead + "null}\n"},
+		{
 			name: "an unknown key is an error", doc: lruHead + "{ttl: 5m, bogus: 1}}\n",
 			wantErrText: "unknown key", wantPath: "segments[0].lru.bogus",
 		},

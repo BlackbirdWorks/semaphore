@@ -16,7 +16,8 @@ type LRUSettings struct {
 }
 
 // SegmentLRU is the cache of one lookup segment: the settings of [LRUSettings], and Enabled, which is only for a
-// segment. `enabled: false` means the segment is never cached (the other keys are then ignored).
+// segment. `enabled: false` means the segment is never cached. The other keys are then not used, but they are still
+// checked: an invalid value or an unknown key beside `enabled: false` is an error, as it is without it.
 type SegmentLRU struct {
 	LRUSettings `yaml:",inline"`
 

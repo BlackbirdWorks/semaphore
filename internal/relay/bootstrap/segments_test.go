@@ -634,6 +634,11 @@ func TestSegmentsLRU(t *testing.T) {
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
 		{
+			name: "null is the same as left out", lru: "lru: null", wantTTL: bootstrap.DefaultSegmentTTL,
+			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
+			wantShards: bootstrap.DefaultSegmentShards,
+		},
+		{
 			name: "every key", lru: "lru: {ttl: 1m, negativeTtl: 2s, maxEntries: 50, shards: 2}",
 			wantTTL: time.Minute, wantNegative: 2 * time.Second, wantEntries: 50, wantShards: 2,
 		},
