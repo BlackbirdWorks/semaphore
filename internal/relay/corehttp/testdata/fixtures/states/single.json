@@ -1,0 +1,74 @@
+{
+  "[user-1|vip] ofrep bulk": {
+    "etag": "\"77-5fc788abc11994f8fd902b3819cdab24b249deef\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"only-flag\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk list": {
+    "etag": "\"77-5fc788abc11994f8fd902b3819cdab24b249deef\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"only-flag\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"only-flag\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"only-flag\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk": {
+    "etag": "\"77-5fc788abc11994f8fd902b3819cdab24b249deef\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"only-flag\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk list": {
+    "etag": "\"77-5fc788abc11994f8fd902b3819cdab24b249deef\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"only-flag\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"only-flag\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"only-flag\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk": {
+    "etag": "\"77-5fc788abc11994f8fd902b3819cdab24b249deef\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"only-flag\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk list": {
+    "etag": "\"77-5fc788abc11994f8fd902b3819cdab24b249deef\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"only-flag\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[|] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"only-flag\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"only-flag\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  }
+}

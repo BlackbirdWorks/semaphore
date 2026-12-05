@@ -9,7 +9,7 @@ import (
 )
 
 // flagStates are the states of the flags as the all flags answer holds them (see [AllFlags.MarshalJSONTo]).
-type flagStates map[string]FlagState
+type flagStates map[string]*FlagState
 
 // MarshalJSONTo is the streaming method that encoding/json calls (in the Go versions that build it on
 // encoding/json/v2). A map that holds a state whose value is a stored encoding is written entry by entry, that state
@@ -51,7 +51,7 @@ func (s flagStates) MarshalJSONTo(enc *jsontext.Encoder) error {
 			return fmt.Errorf("writing the flag states: %w", err)
 		}
 
-		err = encodeState(enc, s, key)
+		err = encodeState(enc, key, s[key])
 		if err != nil {
 			return err
 		}
@@ -66,16 +66,11 @@ func (s flagStates) MarshalJSONTo(enc *jsontext.Encoder) error {
 }
 
 // encodeState writes the state of a flag: a state whose value is a stored encoding as an object written key by key,
-// any other as it always was. The copy that the usual way takes the address of is made only there, so that the stored
-// form allocates nothing for it.
-func encodeState(enc *jsontext.Encoder, states flagStates, key string) error {
-	state := states[key]
-
+// any other as it always was, from the state itself (no copy).
+func encodeState(enc *jsontext.Encoder, key string, state *FlagState) error {
 	value, ok := state.Value.(EncodedValue)
 	if !ok || !value.Held() {
-		plain := state
-
-		err := jsonv2.MarshalEncode(enc, &plain)
+		err := jsonv2.MarshalEncode(enc, state)
 		if err != nil {
 			return fmt.Errorf("encoding the state of %q: %w", key, err)
 		}

@@ -1,0 +1,80 @@
+{
+  "[user-1|vip] ofrep bulk": {
+    "etag": "\"6329-796898eb20a691056f3b4e8727380ce1ab642555\"",
+    "contentType": "application/json",
+    "sha256": "a6aad504fcfe288c07282c58906a4e1f524f34dc167f7ee304e3420047af9656",
+    "length": 6329,
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk list": {
+    "etag": "\"207-a03d720a491e96ec86556b86edaca78158e1d48e\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"A\"},{\"key\":\"flag-2\",\"value\":false,\"reason\":\"SPLIT\",\"variant\":\"B\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "sha256": "60903cc88c0b93bdbe9390a40b4fdec6038fcf87a3e028d4113afc322fdb509e",
+    "length": 12174,
+    "status": 200
+  },
+  "[user-1|vip] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"flag-0\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"flag-1\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"TARGETING_MATCH\"},\"flag-2\":{\"value\":false,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"SPLIT\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk": {
+    "etag": "\"6314-a06b5f1a91f42b3b9cdf7c472522344528b20d9d\"",
+    "contentType": "application/json",
+    "sha256": "0e59a66c12f011eabc8ef223969a13292a4b1e3a22086c7287c0e49f0510b52c",
+    "length": 6314,
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk list": {
+    "etag": "\"198-9df53f6965c44c67797a77d2771d9bc1a6029e10\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"flag-2\",\"value\":true,\"reason\":\"SPLIT\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "sha256": "9373853575fe376b20cbd89b2f87bc3a0cd70d388e6b738649f117b4b11a2078",
+    "length": 12160,
+    "status": 200
+  },
+  "[user-2|basic] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"flag-0\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"flag-1\":{\"value\":false,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"flag-2\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"SPLIT\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk": {
+    "etag": "\"8480-810873d2fc9e9cea3b9bc2b37fd9345720d3718f\"",
+    "contentType": "application/json",
+    "sha256": "1758660f53b8be063b413c4e27205221b511d85f2b9e0adad8751588cbdda085",
+    "length": 8480,
+    "status": 200
+  },
+  "[|] ofrep bulk list": {
+    "etag": "\"264-87d57251ebc2849802978077a463088f6999f12e\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"flag-2\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"}]}\n",
+    "status": 200
+  },
+  "[|] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "sha256": "cc76c70f74c97f5c44a93695342a6d523dde97414b91e11925228959f58434bb",
+    "length": 14261,
+    "status": 200
+  },
+  "[|] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"flag-0\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"flag-1\":{\"value\":false,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"flag-2\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":false,\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"reason\":\"ERROR\"}},\"valid\":false}\n",
+    "status": 200
+  }
+}

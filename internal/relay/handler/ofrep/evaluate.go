@@ -350,7 +350,7 @@ func (h *EvaluateCtrl) bulkFlagsSorted(
 	enc := flagset.Capabilities().Values
 
 	for key, val := range states.GetFlags() {
-		flags = append(flags, h.bulkItem(enc, key, &val))
+		flags = append(flags, h.bulkItem(enc, key, val))
 	}
 
 	slices.SortFunc(flags, func(a, b model.OFREPFlagBulkEvaluateSuccessResponse) int {

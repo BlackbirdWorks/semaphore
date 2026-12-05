@@ -85,7 +85,7 @@ func TestEvaluator_BulkEqualsEachFlagAlone(t *testing.T) {
 				assert.Equal(t, want.Reason, got.Reason, key)
 				assert.Equal(t, want.ErrorCode, got.ErrorCode, key)
 				wantEach := each.states[key]
-				assertSameState(t, key, &got, &wantEach)
+				assertSameState(t, key, got, &wantEach)
 			}
 
 			assert.Equal(t, true, flags[tt.wantOn].Value, tt.wantOn)
