@@ -15,9 +15,9 @@ import (
 type HTTPTLS struct {
 	// CABundleFile is a PEM file of certificate authorities. An http, github, gitlab or bitbucket connection trusts
 	// them in addition to the system roots; a kubernetesConfigMap connection trusts them instead of the system roots.
-	CABundleFile string `json:"caBundleFile,omitempty" yaml:"caBundleFile,omitempty"`
+	CABundleFile string `json:"caBundleFile,omitempty" rule:"-" yaml:"caBundleFile,omitempty"`
 	// MinVersion is the lowest TLS version the connection accepts: 1.2 (default) or 1.3.
-	MinVersion string `json:"minVersion,omitempty" jsonschema:"enum=1.2,enum=1.3,default=1.2" yaml:"minVersion,omitempty"`
+	MinVersion string `json:"minVersion,omitempty" rule:"oneof=1.2 1.3" yaml:"minVersion,omitempty"`
 }
 
 // HTTPTimeouts are the timeouts of an http connection. Each one bounds one phase; Request bounds the whole Get.

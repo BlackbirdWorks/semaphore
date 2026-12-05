@@ -18,6 +18,9 @@ func ruleRoots() []reflect.Type {
 		reflect.TypeFor[Segments](),
 		reflect.TypeFor[Observability](),
 		reflect.TypeFor[Retry](),
+		reflect.TypeFor[KubernetesConfigMapConnection](),
+		reflect.TypeFor[GoogleStorageConnection](),
+		reflect.TypeFor[AzureBlobStorageConnection](),
 	}
 }
 
@@ -29,6 +32,11 @@ func applyRules(root *jsonschema.Schema) {
 
 	for _, typ := range ruleRoots() {
 		applyRulesOf(root, typ, seen)
+	}
+
+	// the tag stays short: the default of the lowest TLS version is set here
+	if prop, ok := root.Definitions["HTTPTLS"].Properties.Get("minVersion"); ok {
+		prop.Default = TLSVersion12
 	}
 }
 

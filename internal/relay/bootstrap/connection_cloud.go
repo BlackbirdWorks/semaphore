@@ -2,19 +2,16 @@ package bootstrap
 
 import (
 	"reflect"
-	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
 // CloudTimeouts are the timeouts of a googleStorage or azureBlobStorage connection.
 type CloudTimeouts struct {
 	// Request bounds one Get from the request to the last byte of the body. Defaults to 30s, at most 10m.
-	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitempty" rule:"omitempty,max=10m" yaml:"request,omitempty"`
 }
 
 // CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, kubernetesConfigMap,
@@ -197,15 +194,17 @@ type GoogleStorageConnection struct {
 	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
 	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
 	// docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" rule:"-" yaml:"client,omitempty"`
 
-	Timeouts *CloudTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
-	Type     string         `json:"type"              jsonschema:"enum=googleStorage" yaml:"type"`
-	Bucket   string         `json:"bucket,omitempty"  yaml:"bucket,omitempty"`
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" rule:"omitempty" yaml:"timeouts,omitempty"`
+
+	Type string `json:"type" jsonschema:"enum=googleStorage" rule:"-" yaml:"type"`
+
+	Bucket string `json:"bucket,omitempty" rule:"notblank" yaml:"bucket,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
-	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
+	Prefix string `json:"prefix,omitempty" rule:"cloudpath" yaml:"prefix,omitempty"`
 	// Endpoint overrides the JSON API address, for an emulator: https, or http for a loopback host.
-	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
+	Endpoint string `json:"endpoint,omitempty" rule:"-" yaml:"endpoint,omitempty"`
 	// CredentialsJSON is the key file of a service account, as a secret reference. Without it the ambient credentials
 	// of the environment are used (application default credentials), or none when endpoint is set.
 	CredentialsJSON Secret `json:"credentialsJson,omitzero" yaml:"credentialsJson,omitempty"`
@@ -221,17 +220,19 @@ type AzureBlobStorageConnection struct {
 	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
 	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
 	// docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" rule:"-" yaml:"client,omitempty"`
 
-	Timeouts    *CloudTimeouts `json:"timeouts,omitzero"     yaml:"timeouts,omitempty"`
-	Type        string         `json:"type"                  jsonschema:"enum=azureBlobStorage" yaml:"type"`
-	AccountName string         `json:"accountName,omitempty" yaml:"accountName,omitempty"`
-	Container   string         `json:"container,omitempty"   yaml:"container,omitempty"`
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" rule:"omitempty" yaml:"timeouts,omitempty"`
+
+	Type string `json:"type" jsonschema:"enum=azureBlobStorage" rule:"-" yaml:"type"`
+
+	AccountName string `json:"accountName,omitempty" rule:"notblank" yaml:"accountName,omitempty"`
+	Container   string `json:"container,omitempty"   rule:"notblank" yaml:"container,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
-	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
+	Prefix string `json:"prefix,omitempty" rule:"cloudpath" yaml:"prefix,omitempty"`
 	// Endpoint overrides the address of the blob service, for an emulator or a private endpoint: https, or http for a
 	// loopback host. Default https://<accountName>.blob.core.windows.net.
-	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
+	Endpoint string `json:"endpoint,omitempty" rule:"-" yaml:"endpoint,omitempty"`
 	// AccountKey is the shared key of the account, as a secret reference. Without it the default Azure credential chain
 	// of the environment is used.
 	AccountKey Secret `json:"accountKey,omitzero" yaml:"accountKey,omitempty"`
@@ -250,45 +251,6 @@ func (t *CloudTimeouts) applyDefaults() *CloudTimeouts {
 func (g *GoogleStorageConnection) applyDefaults() { g.Timeouts = g.Timeouts.applyDefaults() }
 
 func (a *AzureBlobStorageConnection) applyDefaults() { a.Timeouts = a.Timeouts.applyDefaults() }
-
-// validateCloud checks the settings the two connection types share.
-func validateCloud(val *validator, path, prefix, endpoint string, timeouts *CloudTimeouts, key Secret, keyName string) {
-	if !storekit.ValidCloudPrefix(prefix) {
-		val.failf(path+".prefix", ErrInvalidValue, "expected a clean relative path")
-	}
-
-	if endpoint != "" {
-		err := storekit.ValidCloudEndpoint(endpoint)
-		if err != nil {
-			// the message names the rule, never the URL
-			val.failf(path+".endpoint", ErrInvalidValue, "%s",
-				strings.TrimPrefix(err.Error(), objectstore.ErrInvalidConfig.Error()+": "))
-		}
-	}
-
-	if timeouts != nil && timeouts.Request != nil &&
-		time.Duration(*timeouts.Request) > storekit.MaxCloudRequestTimeout {
-		val.failf(
-			path+".timeouts.request",
-			ErrInvalidValue,
-			"expected at most %s",
-			storekit.MaxCloudRequestTimeout,
-		)
-	}
-
-	val.secret(path+"."+keyName, key)
-}
-
-func (g *GoogleStorageConnection) validate(val *validator, path string) {
-	val.require(path+".bucket", strings.TrimSpace(g.Bucket) != "", "")
-	validateCloud(val, path, g.Prefix, g.Endpoint, g.Timeouts, g.CredentialsJSON, "credentialsJson")
-}
-
-func (a *AzureBlobStorageConnection) validate(val *validator, path string) {
-	val.require(path+".accountName", strings.TrimSpace(a.AccountName) != "", "")
-	val.require(path+".container", strings.TrimSpace(a.Container) != "", "")
-	validateCloud(val, path, a.Prefix, a.Endpoint, a.Timeouts, a.AccountKey, "accountKey")
-}
 
 // storageVariant is the Go type of the settings of a googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb or
 // postgresql connection.
@@ -370,11 +332,11 @@ func (c *CloudConnection) applyDefaults() {
 func (c *CloudConnection) validateStorage(val *validator, path string) bool {
 	switch {
 	case c.GoogleStorage() != nil:
-		c.Google.validate(val, path)
+		val.tagged(path, c.Google)
 	case c.AzureBlobStorage() != nil:
-		c.Azure.validate(val, path)
+		val.tagged(path, c.Azure)
 	case c.KubernetesConfigMap() != nil:
-		c.ConfigMap.validate(val, path)
+		val.tagged(path, c.ConfigMap)
 	case c.MongoDB() != nil:
 		c.Mongo.validate(val, path)
 	case c.PostgreSQL() != nil:

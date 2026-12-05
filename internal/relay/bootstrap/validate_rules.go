@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
@@ -34,6 +35,15 @@ const (
 	tagEnvName           = "env_name"
 	tagMaxLabelsMin      = "max_segment_labels_min"
 	tagMaxLabelsNeed     = "max_segment_labels_needs_series"
+	tagEndpointProblem   = "endpoint_problem"
+	tagContextNoConfig   = "context_without_kubeconfig"
+	tagServiceAuth       = "service_account_auth"
+	tagServiceCA         = "service_account_ca"
+	tagKubeconfigServer  = "kubeconfig_names_server"
+	tagKubeconfigAuth    = "kubeconfig_auth"
+	tagKubeconfigCA      = "kubeconfig_ca"
+	tagKubeconfigTLS13   = "kubeconfig_tls_floor"
+	tagNotBlank          = "notblank"
 	tagCloudKeyJSON      = "cloudkeyjson"
 	tagCloudPrefix       = "cloudprefix"
 )
@@ -73,6 +83,14 @@ func customRules() []customRule {
 		{ErrInvalidSecret, tagEnvName, "not a valid environment variable name"},
 		{ErrInvalidValue, tagMaxLabelsMin, "expected at least 1"},
 		{ErrInvalidValue, tagMaxLabelsNeed, "needs observability.metrics.perSegmentLabels: true"},
+		{ErrInvalidValue, tagEndpointProblem, "{param}"},
+		{ErrNotAllowed, tagContextNoConfig, "a context belongs to a kubeconfig file: set kubeconfig"},
+		{ErrNotAllowed, tagServiceAuth, "a service account brings its own token: set endpoint to use a token file"},
+		{ErrNotAllowed, tagServiceCA, "a service account brings its own CA: set endpoint to use a CA bundle"},
+		{ErrNotAllowed, tagKubeconfigServer, "the kubeconfig file names the API server: set endpoint or kubeconfig"},
+		{ErrNotAllowed, tagKubeconfigAuth, "the kubeconfig file brings its own credentials"},
+		{ErrNotAllowed, tagKubeconfigCA, "the kubeconfig file brings its own CA"},
+		{ErrNotAllowed, tagKubeconfigTLS13, "a kubeconfig client keeps the TLS 1.2 floor of client-go"},
 		{ErrInvalidValue, tagCloudKeyJSON, "expected a clean relative key that ends in .json"},
 		{ErrInvalidValue, tagCloudPrefix, "expected a prefix without control characters, at most " +
 			strconv.Itoa(storekit.MaxCloudKeyBytes) + " bytes"},
@@ -82,7 +100,7 @@ func customRules() []customRule {
 // sentinelOf returns the sentinel error of a rule that failed: a missing value for required and filled, the sentinel
 // of a custom rule, and an invalid value for every other tag (min, max, oneof, hostport).
 func sentinelOf(tag string) error {
-	if tag == "required" || tag == "filled" {
+	if tag == "required" || tag == "filled" || tag == tagNotBlank {
 		return ErrMissingValue
 	}
 
@@ -108,6 +126,10 @@ func newRules() (*validate.Validator, error) {
 	err = errors.Join(
 		rules.Tag(tagCloudKeyJSON, "", cloudKeyJSON),
 		rules.Tag(tagCloudPrefix, "", cloudPrefix),
+		rules.Tag(tagNotBlank, "", notBlank),
+		rules.Tag("kubenamespace", "expected a Kubernetes namespace name", onName(storekit.ValidKubeNamespace)),
+		rules.Tag("kubename", "expected a Kubernetes ConfigMap name", onName(storekit.ValidKubeName)),
+		rules.Tag("cloudpath", "expected a clean relative path", onName(storekit.ValidCloudPrefix)),
 	)
 	if err != nil {
 		return nil, err
@@ -123,8 +145,18 @@ func newRules() (*validate.Validator, error) {
 	validate.Struct(rules, redisRule)
 	validate.Struct(rules, valkeyRule)
 	validate.Struct(rules, metricsRule)
+	validate.Struct(rules, googleRule)
+	validate.Struct(rules, azureRule)
+	validate.Struct(rules, configMapRule)
 
 	return rules, nil
+}
+
+func notBlank(field reflect.Value, _ string) bool { return strings.TrimSpace(field.String()) != "" }
+
+// onName makes a rule of a check on a string.
+func onName(check func(string) bool) func(reflect.Value, string) bool {
+	return func(field reflect.Value, _ string) bool { return check(field.String()) }
 }
 
 func cloudKeyJSON(field reflect.Value, _ string) bool {
@@ -329,5 +361,66 @@ func metricsRule(metrics *Metrics, report validate.Report) {
 		report("maxSegmentLabels", tagMaxLabelsMin, "")
 	case metrics.MaxSegmentLabels > 0 && !metrics.PerSegmentLabels:
 		report("maxSegmentLabels", tagMaxLabelsNeed, "")
+	}
+}
+
+// reportEndpoint reports an endpoint that the object stores do not accept. The text names the rule, never the URL.
+func reportEndpoint(endpoint string, report validate.Report) {
+	if endpoint == "" {
+		return
+	}
+
+	err := storekit.ValidCloudEndpoint(endpoint)
+	if err != nil {
+		report(
+			keyEndpoint,
+			tagEndpointProblem,
+			strings.TrimPrefix(err.Error(), objectstore.ErrInvalidConfig.Error()+": "),
+		)
+	}
+}
+
+const keyEndpoint = "endpoint"
+
+func googleRule(conn *GoogleStorageConnection, report validate.Report) {
+	reportEndpoint(conn.Endpoint, report)
+}
+
+func azureRule(conn *AzureBlobStorageConnection, report validate.Report) {
+	reportEndpoint(conn.Endpoint, report)
+}
+
+// configMapRule: the way to reach the cluster is a kubeconfig file, an endpoint, or the service account of the pod, and
+// each way refuses the settings that belong to another.
+func configMapRule(conn *KubernetesConfigMapConnection, report validate.Report) {
+	caBundle := conn.TLS != nil && conn.TLS.CABundleFile != ""
+
+	switch {
+	case conn.Kubeconfig != "":
+		if conn.Endpoint != "" {
+			report(keyEndpoint, tagKubeconfigServer, "")
+		} else if conn.TokenFile != "" {
+			report("tokenFile", tagKubeconfigAuth, "")
+		}
+
+		if caBundle {
+			report("tls.caBundleFile", tagKubeconfigCA, "")
+		}
+
+		if conn.TLS != nil && conn.TLS.MinVersion == TLSVersion13 {
+			report("tls.minVersion", tagKubeconfigTLS13, "")
+		}
+	case conn.Context != "":
+		report("context", tagContextNoConfig, "")
+	case conn.Endpoint != "":
+		reportEndpoint(conn.Endpoint, report)
+	default:
+		if conn.TokenFile != "" {
+			report("tokenFile", tagServiceAuth, "")
+		}
+
+		if caBundle {
+			report("tls.caBundleFile", tagServiceCA, "")
+		}
 	}
 }

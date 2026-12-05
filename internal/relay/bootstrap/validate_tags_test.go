@@ -25,6 +25,9 @@ func taggedRoots() []reflect.Type {
 		reflect.TypeFor[bootstrap.Segments](),
 		reflect.TypeFor[bootstrap.Observability](),
 		reflect.TypeFor[bootstrap.Retry](),
+		reflect.TypeFor[bootstrap.KubernetesConfigMapConnection](),
+		reflect.TypeFor[bootstrap.GoogleStorageConnection](),
+		reflect.TypeFor[bootstrap.AzureBlobStorageConnection](),
 	}
 }
 
