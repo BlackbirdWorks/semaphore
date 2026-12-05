@@ -14,10 +14,12 @@ import (
 func NoSniff() Func {
 	// one slice of one element, the same for every response: no allocation (see [VersionHeader]).
 	value := []string{protocol.NoSniff}[:1:1]
+	// the canonical form of the name, found once
+	name := http.CanonicalHeaderKey(protocol.HeaderContentTypeOptions)
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header()[http.CanonicalHeaderKey(protocol.HeaderContentTypeOptions)] = value
+			w.Header()[name] = value
 
 			next.ServeHTTP(w, r)
 		})
