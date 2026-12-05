@@ -17,21 +17,27 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
 // usageSet is the flag set of the records.
-const (
-	usageSet    = "tenant"
-	usageJune15 = "2099-06-15"
-)
+const usageSet = "tenant"
 
-func usageNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
+// usageNow is the clock of the usage tests: a day after the static instant of the package (clocktest.Instant). The
+// other instants and the dates of the requests are offsets of it.
+func usageNow() time.Time { return clocktest.Instant().Add(24 * time.Hour) }
 
+// usageAt is the instant at hour and minute on the day before usageNow, in UTC.
 func usageAt(hour, minute int) time.Time {
-	return time.Date(2099, 6, 15, hour, minute, 0, 0, time.UTC)
+	return usageNow().Truncate(24 * time.Hour).Add(
+		-24*time.Hour + time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute)
 }
+
+// usageDay is the date of the day before usageNow as a request writes it, and usageToday the date of usageNow.
+func usageDay() string   { return usageAt(0, 0).Format(time.DateOnly) }
+func usageToday() string { return usageNow().Format(time.DateOnly) }
 
 // usageReaders gives one reader, or the error of the lookup.
 type usageReaders struct {
@@ -114,7 +120,11 @@ func TestUsageRead_Answers(t *testing.T) {
 	ctrl := semaphore.NewUsageRead(
 		usageReaders{reader: reader}, usageFlags{usageSet: {"f", "g", "never"}}, usageNow)
 
-	window := semaphore.UsageWindow{From: "2099-06-15T09:00:00", To: "2099-06-15T11:00:00Z", Granularity: "hour"}
+	window := semaphore.UsageWindow{
+		From:        usageAt(9, 0).Format("2006-01-02T15:04:05"),
+		To:          usageAt(11, 0).Format(time.RFC3339),
+		Granularity: "hour",
+	}
 
 	t.Run("many flags with a series", func(t *testing.T) {
 		t.Parallel()
@@ -183,7 +193,7 @@ func TestUsageRead_Answers(t *testing.T) {
 	t.Run("unused pages: never seen first, then oldest", func(t *testing.T) {
 		t.Parallel()
 
-		req := &semaphore.UsageUnusedInput{FlagSet: usageSet, Since: "2099-06-16", Limit: 2}
+		req := &semaphore.UsageUnusedInput{FlagSet: usageSet, Since: usageToday(), Limit: 2}
 		first, err := ctrl.Unused(t.Context(), req)
 		require.NoError(t, err)
 		require.Len(t, first.Body.Flags, 2)
@@ -209,9 +219,9 @@ func TestUsageRead_Errors(t *testing.T) {
 	_, reader := usageStore(t)
 	flags := usageFlags{usageSet: {"f"}}
 	good := usageReaders{reader: reader}
-	weekly := semaphore.UsageWindow{From: usageJune15, Granularity: "week"}
-	fromJune15 := semaphore.UsageWindow{From: usageJune15}
-	backwards := semaphore.UsageWindow{From: usageJune15, To: "2099-06-14"}
+	weekly := semaphore.UsageWindow{From: usageDay(), Granularity: "week"}
+	fromJune15 := semaphore.UsageWindow{From: usageDay()}
+	backwards := semaphore.UsageWindow{From: usageDay(), To: usageAt(0, 0).Add(-24 * time.Hour).Format(time.DateOnly)}
 	store := fmt.Errorf("dial tcp 10.9.8.7:6379 secret-address: %w", io.ErrClosedPipe)
 
 	tests := []struct {
@@ -255,7 +265,7 @@ func TestUsageRead_Errors(t *testing.T) {
 			return failure(err)
 		}},
 		{name: "unknown flag set", readers: good, want: http.StatusNotFound, call: func(c *semaphore.UsageRead) error {
-			_, err := c.Unused(t.Context(), &semaphore.UsageUnusedInput{FlagSet: "nope", Since: "2099-06-16"})
+			_, err := c.Unused(t.Context(), &semaphore.UsageUnusedInput{FlagSet: "nope", Since: usageToday()})
 
 			return failure(err)
 		}},
