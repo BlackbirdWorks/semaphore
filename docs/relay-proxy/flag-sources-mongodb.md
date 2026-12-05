@@ -239,12 +239,13 @@ A refused or failed read keeps the last good flags and the relay tries again at 
 
 ## What was verified
 
-- Against a real MongoDB 7.0 in a container (the tests with the `docker` tag, and the commands of this page, run
-  by hand with the relay), on a standalone server and on a single-node replica set: the change stream (a change read at
-  once with a long poll interval, a stream that is killed and resumes, a collection that is dropped and made again, a
-  standalone server that has no stream), the flags served through OFREP, a changed flag, a document without a name, a role that is
-  revoked, a wrong password, a collection that is not there, many batches, the role of one collection, and a flag file
-  that is the same as what the GO Feature Flag retriever of this repository reads (the `_id` aside).
+- Against a real MongoDB in a container (the tests with the `docker` tag, and the commands of this page, run by hand
+  with the relay): the flags served through OFREP, a changed flag, a document without a name, a role that is revoked,
+  a wrong password, a collection that is not there, many batches, the role of one collection, and a flag file that is
+  the same as what the GO Feature Flag retriever of this repository reads (the `_id` aside).
+- Against a real MongoDB 9.0 as a single-node replica set and as a standalone server (the tests with the `docker`
+  tag): the change stream (a change read at once, with no poll involved, in a few milliseconds; a stream that the server
+  cuts and that opens again; a collection that is dropped and made again) and a standalone server that has no stream.
 - Against a fake server that speaks the MongoDB protocol (the tests without a tag): the lost connection, a server that
   fails, the request timeout, TLS with a CA bundle and the lowest TLS version, and the relay with the stream and the
   flag sets.

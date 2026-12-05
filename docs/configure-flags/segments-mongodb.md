@@ -103,7 +103,7 @@ flags only: the segments are found by the version poll.
 
 ## What was verified
 
-- Against a real MongoDB 7.0 single-node replica set in a container (the tests with the `docker` tag): the members, a
+- Against a real MongoDB 9.0 server in a container (the tests with the `docker` tag): the members, a
   changed version, a dropped and a created collection, and the shared conformance suites of the snapshot mode.
 - Against a fake server that speaks the MongoDB protocol (the tests without a tag): the same conformance suites, the
   failures of the server and the refusal of a user.
