@@ -35,13 +35,21 @@ func With(ctx context.Context, logger *slog.Logger) context.Context {
 	return context.WithValue(ctx, ctxKey{}, logger)
 }
 
+// Lookup returns the logger that ctx carries ([With] stored it) and whether there is one: unlike [From] it does not
+// fall back to [slog.Default], so that a caller that knows another source of loggers (the request logger of the relay)
+// can ask it when ctx carries none.
+func Lookup(ctx context.Context) (*slog.Logger, bool) {
+	logger, ok := ctx.Value(ctxKey{}).(*slog.Logger)
+
+	return logger, ok && logger != nil
+}
+
 // From returns the logger that ctx carries (the same pointer that [With] stored), or [slog.Default] when it
 // carries none.
 func From(ctx context.Context) *slog.Logger {
-	logger, ok := ctx.Value(ctxKey{}).(*slog.Logger)
-	if !ok || logger == nil {
-		return slog.Default()
+	if logger, ok := Lookup(ctx); ok {
+		return logger
 	}
 
-	return logger
+	return slog.Default()
 }

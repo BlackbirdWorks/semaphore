@@ -15,8 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -104,7 +104,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		return nil, fmt.Errorf("getting the flag set of the evaluation data: %w", httpErr)
 	}
 
-	logger := logctx.From(ctx)
+	logger := requestlog.From(ctx)
 
 	var counterTracking, counterEvaluation int
 	// notIngested counts the events that did not reach the exporters of a flag set that tells (the v2 core): the

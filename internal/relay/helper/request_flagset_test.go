@@ -16,7 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -153,7 +152,7 @@ func TestRequestFlagSetName(t *testing.T) {
 			var served *http.Request
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-			logging.Handler(requestlog.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r })),
+			logging.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r }),
 				logging.WithLogger(logger)).
 				ServeHTTP(httptest.NewRecorder(), req)
 
@@ -170,7 +169,7 @@ func TestRequestFlagSetName(t *testing.T) {
 			assert.Equal(t, tt.wantErr, err != nil)
 
 			// the name is added to the logs of the request, once, however it was resolved.
-			logctx.From(ctx).InfoContext(ctx, "probe")
+			requestlog.From(ctx).InfoContext(ctx, "probe")
 			require.Equal(t, 1, logs.Len())
 
 			var logged []any
