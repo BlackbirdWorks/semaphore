@@ -67,10 +67,10 @@ func (f *InternalFlag) resolveRules(svc *Service, evaluators []*parser.Evaluator
 func (r *Rule) evaluateResolved(res *ResolvedQuery, queryCtx *queryContext) bool {
 	if ev := res.evaluator.Load(); ev != nil {
 		if ev.HasSegments() {
-			return r.evaluateNikunjySegments(ev, res.trimmed, queryCtx)
+			return r.evaluateNikunjySegments(ev, res.raw, queryCtx)
 		}
 
-		return evaluateNikunjy(ev, res.trimmed, queryCtx)
+		return evaluateNikunjy(ev, res.raw, queryCtx)
 	}
 
 	if res.segments {

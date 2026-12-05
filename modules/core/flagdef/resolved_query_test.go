@@ -264,6 +264,17 @@ func TestInternalFlag_ResolvedQueryIsDerived(t *testing.T) {
 	assert.True(t, (*flagdef.ResolvedQuery)(nil).Equal(nil))
 
 	copied := validated.DeepCopy()
+
+	svc.Close()
+
+	stats := svc.Stats()
+	for i := range *copied.Rules {
+		evaluateRuleOf(svc, &(*copied.Rules)[i], resolvedContexts()[1])
+	}
+
+	assert.Equal(t, stats, svc.Stats(), "a copy keeps its resolved queries: evaluating it parses and compiles nothing")
+
+	svc = flagdef.NewService()
 	for i := range *copied.Rules {
 		assert.Equal(t,
 			evaluateRuleOf(svc, &(*validated.Rules)[i], resolvedContexts()[1]),

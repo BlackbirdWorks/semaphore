@@ -6,6 +6,10 @@ import "reflect"
 // steps that a configuration sets is deeply equal. The data that validating a flag derives from its queries
 // (Rule.Resolved) is left out: it belongs to the Service that validated the flag, and follows from Rule.Query. Two
 // flags that were not validated by the same Service say the same when their definitions are equal.
+//
+// The order of the rules and of the scheduled steps is part of the definition (the first rule that matches wins, the
+// steps apply in order). A pointer to a nil list and a pointer to an empty list are the same (reflect.DeepEqual
+// tells them apart): both have no rules, and a list is read by its length.
 func (f *InternalFlag) SameDefinition(other *InternalFlag) bool {
 	if f == other {
 		return true

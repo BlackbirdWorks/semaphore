@@ -39,15 +39,41 @@ func TestInternalFlag_SameDefinition(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		change func(f *flagdef.InternalFlag)
-		name   string
-		want   bool
+		// prepare changes the flag that is compared with, before change changes the other (nil for none).
+		prepare func(f *flagdef.InternalFlag)
+		change  func(f *flagdef.InternalFlag)
+		name    string
+		want    bool
 	}{
 		{name: "no change", change: func(*flagdef.InternalFlag) {}, want: true},
 		{name: "variations", change: func(f *flagdef.InternalFlag) { (*f.Variations)["on"] = new(any(1)) }},
 		{name: "bucketing key", change: func(f *flagdef.InternalFlag) { f.BucketingKey = new("elsewhere") }},
 		{name: "no rules", change: func(f *flagdef.InternalFlag) { f.Rules = nil }},
 		{name: "more rules", change: func(f *flagdef.InternalFlag) { *f.Rules = append(*f.Rules, flagdef.Rule{}) }},
+		{
+			name: "rules reordered",
+			prepare: func(f *flagdef.InternalFlag) {
+				f.Rules = &[]flagdef.Rule{{Name: new("first")}, {Name: new("second")}}
+			},
+			change: func(f *flagdef.InternalFlag) {
+				f.Rules = &[]flagdef.Rule{{Name: new("second")}, {Name: new("first")}}
+			},
+		},
+		{
+			name: "steps reordered",
+			prepare: func(f *flagdef.InternalFlag) {
+				f.Scheduled = &[]flagdef.ScheduledStep{{Version: new("one")}, {Version: new("two")}}
+			},
+			change: func(f *flagdef.InternalFlag) {
+				f.Scheduled = &[]flagdef.ScheduledStep{{Version: new("two")}, {Version: new("one")}}
+			},
+		},
+		{
+			name:    "a pointer to a nil list and a pointer to an empty list are the same",
+			prepare: func(f *flagdef.InternalFlag) { f.Rules = new([]flagdef.Rule) },
+			change:  func(f *flagdef.InternalFlag) { f.Rules = &[]flagdef.Rule{} },
+			want:    true,
+		},
 		{name: "rule name", change: func(f *flagdef.InternalFlag) { (*f.Rules)[0].Name = new("x") }},
 		{name: "rule query", change: func(f *flagdef.InternalFlag) { (*f.Rules)[0].Query = new("plan pr") }},
 		{name: "rule variation", change: func(f *flagdef.InternalFlag) { (*f.Rules)[0].VariationResult = new("off") }},
@@ -76,10 +102,14 @@ func TestInternalFlag_SameDefinition(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			changed := baseDefinition()
+			left, changed := baseDefinition(), baseDefinition()
+			if tt.prepare != nil {
+				tt.prepare(left)
+			}
+
 			tt.change(changed)
 
-			assert.Equal(t, tt.want, baseDefinition().SameDefinition(changed))
+			assert.Equal(t, tt.want, left.SameDefinition(changed))
 		})
 	}
 }
