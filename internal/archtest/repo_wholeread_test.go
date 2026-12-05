@@ -13,12 +13,14 @@ import (
 )
 
 // wholeReadCalls returns the calls of an imported package that read a whole file or copy a whole stream with no limit:
-// [os.ReadFile], [io/ioutil.ReadFile], [io.Copy] and [io.CopyBuffer]. [io.ReadAll] has its own rule (see
+// [os.ReadFile], [io/ioutil.ReadFile], [io/fs.ReadFile], [io.Copy] and [io.CopyBuffer]. [io.ReadAtLeast] reads into a
+// buffer of the caller, so its size is bounded by that buffer and it is not watched. [io.ReadAll] has its own rule (see
 // TestReadAll_Repository). A method named ReadFrom (the reader of a [bytes.Buffer]) is counted on any receiver.
 func wholeReadCalls() map[string]map[string]bool {
 	return map[string]map[string]bool{
 		"os":        {"ReadFile": true},
 		"io/ioutil": {"ReadFile": true},
+		"io/fs":     {"ReadFile": true},
 		"io":        {"Copy": true, "CopyBuffer": true},
 	}
 }
@@ -155,6 +157,10 @@ func TestWholeReadCount(t *testing.T) {
 			name: "io.CopyBuffer",
 			src:  "package p\nimport \"io\"\nfunc f() { _, _ = io.CopyBuffer(nil, nil, nil) }",
 			want: 1,
+		},
+		{
+			name: "fs.ReadFile",
+			src:  "package p\nimport \"io/fs\"\nfunc f(d fs.FS) { _, _ = fs.ReadFile(d, \"x\") }", want: 1,
 		},
 		{name: "an aliased import", src: "package p\nimport o \"os\"\nfunc f() { _, _ = o.ReadFile(\"x\") }", want: 1},
 		{name: "ReadFrom on a buffer", src: "package p\nfunc f(b B) { _, _ = b.ReadFrom(nil) }", want: 1},
