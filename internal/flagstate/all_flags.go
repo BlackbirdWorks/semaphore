@@ -44,10 +44,11 @@ func NewAllFlagsSized(size int) AllFlags {
 func (a *AllFlags) AddFlag(flagKey string, state *FlagState) {
 	if len(a.slab) == cap(a.slab) {
 		// a block that is full is left to the states that point into it, and a new one is made
-		a.slab = make([]FlagState, 0, max(minSlab, 2*len(a.slab)))
+		a.slab = make([]FlagState, 0, max(minSlab, len(a.slab)+len(a.slab)))
 	}
 
 	a.slab = append(a.slab, *state)
+
 	a.flags[flagKey] = &a.slab[len(a.slab)-1]
 	if a.valid && state.Failed {
 		a.valid = false

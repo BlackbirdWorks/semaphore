@@ -83,7 +83,8 @@ func TestAllFlags_AddFlagKeepsACopy(t *testing.T) {
 			t.Parallel()
 
 			all := tt.all
-			state := flagstate.FlagState{}
+
+			var state flagstate.FlagState
 
 			for i := range count {
 				state.Value = i
@@ -102,7 +103,10 @@ func TestAllFlags_AddFlagKeepsACopy(t *testing.T) {
 				assert.Equal(t, int64(i), got.Timestamp)
 			}
 
-			all.AddFlag("A", &flagstate.FlagState{Value: "again"})
+			var again flagstate.FlagState
+
+			again.Value = "again"
+			all.AddFlag("A", &again)
 
 			assert.Len(t, all.GetFlags(), count)
 			assert.Equal(t, "again", all.GetFlags()["A"].Value)

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"path"
-	"strings"
+	"slices"
 	"sync"
 	"testing"
 
@@ -20,6 +20,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+const (
+	// statesUser and statesOtherTier name the contexts of the fixtures.
+	statesUser      = "user-1"
+	statesOtherTier = "basic"
+)
+
 // statesExtraYAML are flags that the other sets lack: numbers above 2^53 and exponents as the whole value, text with
 // escapes and non-ASCII, metadata of several kinds, and the two settings of trackEvents.
 const statesExtraYAML = `
@@ -30,7 +36,7 @@ exp-flag:
   variations: {A: 1e21, B: 0.5}
   defaultRule: {variation: A}
 unicode-flag:
-  variations: {A: "héllo 日本 \U0001F600 <&>   \"q\"", B: "b"}
+  variations: {A: "h\u00e9llo \u65e5\u672c \U0001F600 <&>\u2028\"q\"", B: "b"}
   defaultRule: {variation: A}
 meta-flag:
   trackEvents: false
@@ -57,17 +63,19 @@ type statesAnswer struct {
 	Status int    `json:"status"`
 }
 
-func compactAnswer(a answer, compact bool) statesAnswer {
-	out := statesAnswer{ETag: a.etag, ContentType: a.contentType, Status: a.status}
+func compactAnswer(got answer, compact bool) statesAnswer {
+	out := statesAnswer{
+		ETag: got.etag, ContentType: got.contentType, Status: got.status, Body: "", Digest: "", Length: 0,
+	}
 
 	if !compact {
-		out.Body = a.body
+		out.Body = got.body
 
 		return out
 	}
 
-	sum := sha256.Sum256([]byte(a.body))
-	out.Digest, out.Length = hex.EncodeToString(sum[:]), len(a.body)
+	sum := sha256.Sum256([]byte(got.body))
+	out.Digest, out.Length = hex.EncodeToString(sum[:]), len(got.body)
 
 	return out
 }
@@ -91,13 +99,16 @@ func TestStatesWire_SameBytesAsMain(t *testing.T) {
 		{name: "rich", want: "rich.json", yaml: richFlagsYAML, raw: true},
 		{name: "extra", want: "extra.json", yaml: statesExtraYAML},
 		{name: "generated", want: "generated.json", yaml: genYAML},
-		{name: "one", want: "one.json", yaml: "only-flag:\n  variations: {A: true, B: false}\n  defaultRule: {variation: A}\n"},
+		{
+			name: "single", want: "single.json",
+			yaml: "only-flag:\n  variations: {A: true, B: false}\n  defaultRule: {variation: A}\n",
+		},
 		{name: "empty", want: "empty.json", yaml: "{}\n"},
 		{name: "many-100", want: "many-100.json", yaml: loadtest.ManyFlagsYAML(100), compact: true},
 		{name: "many-1000", want: "many-1000.json", yaml: loadtest.ManyFlagsYAML(1000), compact: true},
 	}
 
-	contexts := []evalContext{{key: "user-1", tier: tierVIP}, {key: "user-2", tier: "basic"}, {}}
+	contexts := []evalContext{{key: statesUser, tier: tierVIP}, {key: "user-2", tier: statesOtherTier}, {}}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,7 +120,7 @@ func TestStatesWire_SameBytesAsMain(t *testing.T) {
 
 			list := flags[:min(len(flags), 3)]
 			if len(flags) > 0 {
-				list = append(list[:len(list):len(list)], "no-such-flag")
+				list = append(slices.Clip(list), "no-such-flag")
 			}
 
 			got := map[string]statesAnswer{}
@@ -138,7 +149,7 @@ func TestStatesWire_SameBytesAsMain(t *testing.T) {
 			require.NoError(t, err)
 
 			fixture.Assert(t, fixturesFS, path.Join("states", tt.want), append(raw, '\n'))
-			require.False(t, strings.Contains(string(raw), `"status": 500`), "no answer is an error")
+			require.NotContains(t, string(raw), `"status": 500`, "no answer is an error")
 		})
 	}
 }
@@ -156,20 +167,21 @@ func TestStatesWire_ConcurrentRequests(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{flags: richFlagsYAML, raw: true})
 	ends := newEndpoints(corehttp.NewAdapter(rig.source))
-	user := evalContext{key: "user-1", tier: tierVIP}
+	user := evalContext{key: statesUser, tier: tierVIP}
 
-	ask := func() (bulk, all answer) {
+	ask := func() (answer, answer, error) {
 		rec := httptest.NewRecorder()
 		ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, user.ofrep(nil)))
-		bulk = record(rec)
+		bulk := record(rec)
 
 		rec = httptest.NewRecorder()
-		assert.NoError(t, ends.all.Handler(rec, postBody(t, pathAllFlags, user.v1(nil))))
+		err := ends.all.Handler(rec, postBody(t, pathAllFlags, user.v1(nil)))
 
-		return bulk, record(rec)
+		return bulk, record(rec), err
 	}
 
-	wantBulk, wantAll := ask()
+	wantBulk, wantAll, err := ask()
+	require.NoError(t, err)
 	require.NotEmpty(t, wantBulk.body)
 	require.NotEmpty(t, wantAll.body)
 
@@ -178,10 +190,9 @@ func TestStatesWire_ConcurrentRequests(t *testing.T) {
 	for range workers {
 		group.Go(func() {
 			for range requests {
-				bulk, all := ask()
+				bulk, all, askErr := ask()
 
-				assert.Equal(t, wantBulk, bulk)
-				assert.Equal(t, wantAll, all)
+				assert.Equal(t, []any{wantBulk, wantAll, error(nil)}, []any{bulk, all, askErr})
 			}
 		})
 	}
