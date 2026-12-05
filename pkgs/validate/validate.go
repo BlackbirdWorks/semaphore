@@ -1,7 +1,6 @@
 package validate
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -65,9 +64,9 @@ func New() (*Validator, error) {
 
 // Tag registers the rule name: check reports whether the field is valid. message says what is expected and may use
 // {param} for the parameter of the tag. A tag on a pointer sees the value it points to.
-func (v *Validator) Tag(name, message string, check func(ctx context.Context, field reflect.Value) bool) error {
-	err := v.engine.RegisterValidationCtx(name, func(ctx context.Context, level validator.FieldLevel) bool {
-		return check(ctx, level.Field())
+func (v *Validator) Tag(name, message string, check func(field reflect.Value) bool) error {
+	err := v.engine.RegisterValidation(name, func(level validator.FieldLevel) bool {
+		return check(level.Field())
 	})
 	if err != nil {
 		return fmt.Errorf("%w: tag %q: %w", ErrValidation, name, err)
@@ -97,25 +96,25 @@ type Report func(field, tag, param string)
 // Struct registers a rule that runs on every value of type T, for a rule that tags cannot say (two fields that
 // exclude each other, a duplicate in a list). check calls report for each problem it finds. Register the message of
 // each reported tag with [Validator.Message].
-func Struct[T any](v *Validator, check func(ctx context.Context, value *T, report Report)) {
+func Struct[T any](v *Validator, check func(value *T, report Report)) {
 	var sample T
 
-	v.engine.RegisterStructValidationCtx(func(ctx context.Context, level validator.StructLevel) {
+	v.engine.RegisterStructValidation(func(level validator.StructLevel) {
 		value, ok := reflect.TypeAssert[T](level.Current())
 		if !ok {
 			return
 		}
 
-		check(ctx, &value, func(field, tag, param string) {
+		check(&value, func(field, tag, param string) {
 			level.ReportError(nil, field, field, tag, param)
 		})
 	}, sample)
 }
 
 // Validate checks value (a struct or a pointer to one) and returns every violation, in the order the library finds
-// them. prefix is put in front of every path: the path of the value in the document. ctx reaches the rules.
-func (v *Validator) Validate(ctx context.Context, prefix string, value any) ([]Violation, error) {
-	list, err := v.run(ctx, value)
+// them. prefix is put in front of every path: the path of the value in the document.
+func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
+	list, err := v.run(value)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +136,7 @@ func (v *Validator) Validate(ctx context.Context, prefix string, value any) ([]V
 
 // run checks value and returns the problems it found. The library panics for a tag that nobody registered, a mistake of
 // the code: that is an error here, like any other failure that is no problem of the value.
-func (v *Validator) run(ctx context.Context, value any) (validator.ValidationErrors, error) {
+func (v *Validator) run(value any) (validator.ValidationErrors, error) {
 	var (
 		found  validator.ValidationErrors
 		failed error
@@ -150,7 +149,7 @@ func (v *Validator) run(ctx context.Context, value any) (validator.ValidationErr
 			}
 		}()
 
-		err := v.engine.StructCtx(ctx, value)
+		err := v.engine.Struct(value)
 		if err != nil && !errors.As(err, &found) {
 			failed = fmt.Errorf("%w: %w", ErrValidation, err)
 		}

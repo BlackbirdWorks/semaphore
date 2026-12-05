@@ -1,7 +1,6 @@
 package validate
 
 import (
-	"context"
 	"net"
 	"net/url"
 	"reflect"
@@ -14,7 +13,7 @@ import (
 const maxPort = 65535
 
 type rule struct {
-	check   func(ctx context.Context, field reflect.Value) bool
+	check   func(field reflect.Value) bool
 	name    string
 	message string
 }
@@ -58,7 +57,7 @@ func builtinRules() []rule {
 
 // filled accepts a list, a map or a string that is not empty: required lets an empty list pass. Any other kind
 // passes (use required for it).
-func filled(_ context.Context, field reflect.Value) bool {
+func filled(field reflect.Value) bool {
 	kind := field.Kind()
 	if kind == reflect.Slice || kind == reflect.Map || kind == reflect.Array || kind == reflect.String {
 		return field.Len() > 0
@@ -68,8 +67,8 @@ func filled(_ context.Context, field reflect.Value) bool {
 }
 
 // onString makes a rule of a check on a string; a field of another kind fails the rule.
-func onString(check func(string) bool) func(context.Context, reflect.Value) bool {
-	return func(_ context.Context, field reflect.Value) bool {
+func onString(check func(string) bool) func(reflect.Value) bool {
+	return func(field reflect.Value) bool {
 		return field.Kind() == reflect.String && check(field.String())
 	}
 }

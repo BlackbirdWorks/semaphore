@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -96,12 +95,9 @@ func sentinelOf(tag string) error {
 	return ErrInvalidValue
 }
 
-// optionsKey carries the [LoadOptions] to the rules.
-type optionsKey struct{}
-
 // newRules builds the validator of the bootstrap file: the generic rules of pkgs/validate, the rules of this package
 // and the struct-level rules.
-func newRules() (*validate.Validator, error) {
+func newRules(opts LoadOptions) (*validate.Validator, error) {
 	rules, err := validate.New()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrRules, err)
@@ -121,7 +117,7 @@ func newRules() (*validate.Validator, error) {
 		rules.Message(rule.tag, rule.message)
 	}
 
-	validate.Struct(rules, secretRule)
+	validate.Struct(rules, secretRule(opts.AllowInlineSecrets))
 	validate.Struct(rules, tlsRule)
 	validate.Struct(rules, sentinelRule)
 	validate.Struct(rules, redisRule)
@@ -131,13 +127,13 @@ func newRules() (*validate.Validator, error) {
 	return rules, nil
 }
 
-func cloudKeyJSON(_ context.Context, field reflect.Value) bool {
+func cloudKeyJSON(field reflect.Value) bool {
 	key := field.String()
 
 	return storekit.ValidCloudKey(key) && strings.HasSuffix(strings.ToLower(key), ".json")
 }
 
-func cloudPrefix(_ context.Context, field reflect.Value) bool {
+func cloudPrefix(field reflect.Value) bool {
 	prefix := field.String()
 
 	return len(prefix) <= storekit.MaxCloudKeyBytes && !strings.ContainsFunc(prefix, unicode.IsControl)
@@ -145,9 +141,7 @@ func cloudPrefix(_ context.Context, field reflect.Value) bool {
 
 // tagged checks a struct with its tags and records every violation like a hand-written check does.
 func (v *validator) tagged(path string, value any) {
-	ctx := context.WithValue(context.Background(), optionsKey{}, v.opts)
-
-	violations, err := v.rules.Validate(ctx, path, value)
+	violations, err := v.rules.Validate(path, value)
 	if err != nil {
 		v.errs = append(v.errs, &Error{Path: path, Err: ErrRules, Detail: err.Error()})
 
@@ -180,17 +174,19 @@ type secretProblem struct {
 	tag string
 }
 
-func secretRule(ctx context.Context, secret *Secret, report validate.Report) {
-	opts, _ := ctx.Value(optionsKey{}).(LoadOptions)
-
-	problem := secretFault(secret, opts.AllowInlineSecrets)
-	if problem.tag != "" {
-		report(problem.key, problem.tag, "")
+// secretRule checks a secret: a plain value only when the options allow it, a reference to a variable only by a
+// valid variable name.
+func secretRule(allowInline bool) func(*Secret, validate.Report) {
+	return func(secret *Secret, report validate.Report) {
+		problem := secretFault(secret, allowInline)
+		if problem.tag != "" {
+			report(problem.key, problem.tag, "")
+		}
 	}
 }
 
 // tlsRule: the details of TLS are for a connection that has TLS on.
-func tlsRule(_ context.Context, tlsCfg *StoreTLS, report validate.Report) {
+func tlsRule(tlsCfg *StoreTLS, report validate.Report) {
 	if tlsCfg.Enable {
 		return
 	}
@@ -210,7 +206,7 @@ const (
 )
 
 // sentinelRule: no address twice.
-func sentinelRule(_ context.Context, sentinel *StoreSentinel, report validate.Report) {
+func sentinelRule(sentinel *StoreSentinel, report validate.Report) {
 	reportDuplicateAddresses("addresses", sentinel.Addresses, report)
 }
 
@@ -250,7 +246,7 @@ func storeShape(addresses []string, sentinel *StoreSentinel, report validate.Rep
 	}
 }
 
-func redisRule(_ context.Context, conn *RedisConnection, report validate.Report) {
+func redisRule(conn *RedisConnection, report validate.Report) {
 	if conn.Sentinel.IsSet() && conn.Cluster {
 		report("cluster", tagSentinelCluster, "")
 	}
@@ -265,7 +261,7 @@ func redisRule(_ context.Context, conn *RedisConnection, report validate.Report)
 	reportDuplicateFlagFiles(conn.FlagFiles, report)
 }
 
-func valkeyRule(_ context.Context, conn *ValkeyConnection, report validate.Report) {
+func valkeyRule(conn *ValkeyConnection, report validate.Report) {
 	if conn.Sentinel.IsSet() && conn.ForceSingleClient {
 		report("forceSingleClient", tagSentinelSingle, "")
 	}
@@ -295,7 +291,7 @@ func valkeyRule(_ context.Context, conn *ValkeyConnection, report validate.Repor
 }
 
 // metricsRule: the cap of the segment labels is a positive number, and it needs the series it caps.
-func metricsRule(_ context.Context, metrics *Metrics, report validate.Report) {
+func metricsRule(metrics *Metrics, report validate.Report) {
 	switch {
 	case metrics.MaxSegmentLabels < 0:
 		report("maxSegmentLabels", tagMaxLabelsMin, "")

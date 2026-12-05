@@ -1,7 +1,6 @@
 package validate_test
 
 import (
-	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -78,7 +77,7 @@ func TestNew_Filled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := newValidator(t).Validate(context.Background(), "", &tt.value)
+			got, err := newValidator(t).Validate("", &tt.value)
 			require.NoError(t, err)
 
 			var paths []string
@@ -167,7 +166,7 @@ func TestValidator_Validate_Paths(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := newValidator(t).Validate(context.Background(), "doc", &tt.value)
+			got, err := newValidator(t).Validate("doc", &tt.value)
 			require.NoError(t, err)
 
 			var paths, tags []string
@@ -212,7 +211,7 @@ func TestValidator_Validate_Detail(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := newValidator(t).Validate(context.Background(), "", &tt.value)
+			got, err := newValidator(t).Validate("", &tt.value)
 			require.NoError(t, err)
 			require.Len(t, got, 1)
 
@@ -274,7 +273,7 @@ func TestNew_Rules(t *testing.T) {
 			value := reflect.New(typ)
 			value.Elem().Field(0).SetString(tt.value)
 
-			got, err := newValidator(t).Validate(context.Background(), "p", value.Interface())
+			got, err := newValidator(t).Validate("p", value.Interface())
 			require.NoError(t, err)
 
 			if tt.wantPass {
@@ -300,36 +299,41 @@ type holder struct {
 	Items []pair `rule:"dive" yaml:"items"`
 }
 
-// A struct-level rule reports at any key below the struct, and reads the context of the call.
-func TestStruct(t *testing.T) {
-	t.Parallel()
-
-	type ctxKey struct{}
+// pairChecker is a validator whose struct-level rule on pair is strict about the number of names when asked to.
+func pairChecker(t *testing.T, strict bool) *validate.Validator {
+	t.Helper()
 
 	checker := newValidator(t)
 
-	validate.Struct(checker, func(ctx context.Context, value *pair, report validate.Report) {
+	validate.Struct(checker, func(value *pair, report validate.Report) {
 		if value.Min > value.Max {
 			report("min", "above_max", "")
 		}
 
-		if strict, _ := ctx.Value(ctxKey{}).(bool); strict && len(value.Names) > 1 {
+		if strict && len(value.Names) > 1 {
 			report("names[1]", "strict_names", "1")
 		}
 	})
 	checker.Message("above_max", "expected at most max")
 	checker.Message("strict_names", "at most {param} name")
 
+	return checker
+}
+
+// A struct-level rule reports at any key below the struct, whatever its depth in the document.
+func TestStruct(t *testing.T) {
+	t.Parallel()
+
 	value := holder{Items: []pair{{Min: 1, Max: 2, Names: []string{"a", "b"}}, {Min: 3, Max: 2}}}
 
-	lax, err := checker.Validate(context.Background(), "h", &value)
+	lax, err := pairChecker(t, false).Validate("h", &value)
 	require.NoError(t, err)
 	require.Len(t, lax, 1)
 	assert.Equal(t, "h.items[1].min", lax[0].Path)
 	assert.Equal(t, "above_max", lax[0].Tag)
 	assert.Equal(t, "expected at most max", lax[0].Detail)
 
-	strict, err := checker.Validate(context.WithValue(context.Background(), ctxKey{}, true), "h", &value)
+	strict, err := pairChecker(t, true).Validate("h", &value)
 	require.NoError(t, err)
 	require.Len(t, strict, 2)
 	assert.Equal(t, "h.items[0].names[1]", strict[0].Path)
@@ -342,13 +346,13 @@ func TestValidator_Errors(t *testing.T) {
 
 	checker := newValidator(t)
 
-	err := checker.Tag("", "x", func(context.Context, reflect.Value) bool { return true })
+	err := checker.Tag("", "x", func(reflect.Value) bool { return true })
 	require.ErrorIs(t, err, validate.ErrValidation)
 
-	_, err = checker.Validate(context.Background(), "", 42)
+	_, err = checker.Validate("", 42)
 	require.ErrorIs(t, err, validate.ErrValidation)
 
-	got, err := checker.Validate(context.Background(), "", &struct {
+	got, err := checker.Validate("", &struct {
 		Unknown string `rule:"nosuchtag"`
 	}{})
 	assert.Empty(t, got)
