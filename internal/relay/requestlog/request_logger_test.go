@@ -583,7 +583,8 @@ func TestRequestLogger_OnePerRequestUnderConcurrency(t *testing.T) {
 			wg.Wait()
 		}), logging.WithLogger(service))
 
-		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil))
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil)
+		handler.ServeHTTP(httptest.NewRecorder(), req)
 	}
 
 	for round := range seen {

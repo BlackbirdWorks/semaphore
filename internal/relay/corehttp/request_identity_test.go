@@ -25,6 +25,8 @@ import (
 const (
 	identityRequestID = "req-identity-1"
 	identityTraceID   = "4bf92f3577b34da6a3ce929d0e0e4736"
+	identityKeyName   = "X-API-Key"
+	identityWrongKey  = "wrong-key-0000"
 	pathSingleBool    = "/ofrep/v1/evaluate/flags/bool-flag"
 )
 
@@ -38,15 +40,15 @@ type identityRequest struct {
 }
 
 func identityRequests(tag string) []identityRequest {
-	key := map[string]string{"X-API-Key": tenantKey}
-	withTag := map[string]string{"X-API-Key": tenantKey, "If-None-Match": tag}
+	key := map[string]string{identityKeyName: tenantKey}
+	withTag := map[string]string{identityKeyName: tenantKey, "If-None-Match": tag}
 
 	return []identityRequest{
 		{name: "single evaluation", method: http.MethodPost, path: pathSingleBool, body: plainBody, headers: key},
 		{name: "bulk 200", method: http.MethodPost, path: pathOFREPBulk, body: plainBody, headers: key},
 		{name: "bulk 304", method: http.MethodPost, path: pathOFREPBulk, body: plainBody, headers: withTag},
 		{name: "wrong key", method: http.MethodPost, path: pathSingleBool, body: plainBody,
-			headers: map[string]string{"X-API-Key": "wrong-key-0000"}},
+			headers: map[string]string{identityKeyName: identityWrongKey}},
 		{name: "missing key", method: http.MethodPost, path: pathSingleBool, body: plainBody},
 		{name: "bad body", method: http.MethodPost, path: pathSingleBool, body: "{", headers: key},
 		{name: "unknown flag", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/nope", body: plainBody,
@@ -89,14 +91,14 @@ func identityRender(logs []slogutil.Entry, spans []sdktrace.ReadOnlySpan) string
 		fmt.Fprintf(&out, "span %q kind=%s parent=%s trace=%t", span.Name(), span.SpanKind(), parent,
 			span.SpanContext().TraceID().String() == identityTraceID)
 
-		for _, kv := range span.Attributes() {
-			if volatile(string(kv.Key)) {
-				fmt.Fprintf(&out, " %s=<volatile>", kv.Key)
+		for _, attr := range span.Attributes() {
+			if volatile(string(attr.Key)) {
+				fmt.Fprintf(&out, " %s=<volatile>", attr.Key)
 
 				continue
 			}
 
-			fmt.Fprintf(&out, " %s=%v", kv.Key, kv.Value.Emit())
+			fmt.Fprintf(&out, " %s=%v", attr.Key, attr.Value.String())
 		}
 
 		out.WriteString("\n")
@@ -181,7 +183,7 @@ func TestRequestIdentity(t *testing.T) {
 	}
 
 	first := send(&identityRequest{method: http.MethodPost, path: pathOFREPBulk, body: plainBody,
-		headers: map[string]string{"X-API-Key": tenantKey}})
+		headers: map[string]string{identityKeyName: tenantKey}})
 	tag := first.Header().Get("ETag")
 	require.NotEmpty(t, tag)
 

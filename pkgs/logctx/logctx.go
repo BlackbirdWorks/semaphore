@@ -38,8 +38,8 @@ func With(ctx context.Context, logger *slog.Logger) context.Context {
 }
 
 // From returns the logger that ctx carries (the same pointer that [With] stored). A context of a request served
-// behind the logging middleware carries the logger of the request without [With]: it is built the first time it is asked
-// for and is the same for the whole request ([logging.FromContext]). Otherwise it is [slog.Default].
+// behind the logging middleware carries the logger of the request without [With]: it is built the first time it is
+// asked for and is the same for the whole request ([logging.FromContext]). Otherwise it is [slog.Default].
 func From(ctx context.Context) *slog.Logger {
 	logger, ok := ctx.Value(ctxKey{}).(*slog.Logger)
 	if !ok || logger == nil {
