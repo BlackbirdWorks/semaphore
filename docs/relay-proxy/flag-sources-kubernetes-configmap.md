@@ -122,9 +122,10 @@ A watch on the ConfigMap tells the relay of a change at once. It is a hint, neve
   A failed watch, a `403` and an API server that is down remove nothing either.
 - The watch does not count against `maxRequestsPerSecond`: it is one long request.
 - A change asks the change source for a pass of every flag source, not only of this ConfigMap's (the change source has
-  no per-connection nudge yet). A source whose last pass failed is not asked: a notification never makes the relay
-  call a store that is failing. A ConfigMap that changes often (any key bumps its version) therefore costs extra passes
+  no per-connection nudge yet). A ConfigMap that changes often (any key bumps its version) therefore costs extra passes
   on your other sources; set `watch: false` there.
+- A source whose last pass failed (it waits before its next try) is woken by a change too, at most once in a second, and
+  a flag file that was missing is looked for again at once. A pass that fails again makes the wait longer, as before.
 - The watch runs for every `kubernetesConfigMap` connection with `watch` on, also one that no flag set names yet.
 - Newest wins on the reads too: a read that answers an older `resourceVersion` of the same ConfigMap (same `uid`) than the
   last one applied is refused (a retryable failure, the last good state is kept, counted as `staleReads` in `/info`).

@@ -150,7 +150,8 @@ func (s *Source) SetDefault(def *flagsource.SetFile) bool {
 	return changed
 }
 
-// Nudge implements [flagsource.Source]: it asks for a pass now, of every place that is not waiting after a failed pass.
+// Nudge implements [flagsource.Source]: it asks for a pass now, of every place. A nudge is the evidence of a change, so
+// a place that waits after a failed pass is woken too (see [lane.nudged]).
 func (s *Source) Nudge() bool {
 	s.mu.Lock()
 	targets := s.targets()
@@ -159,13 +160,9 @@ func (s *Source) Nudge() bool {
 	taken := false
 
 	for _, one := range targets {
-		if one.backing.Load() {
-			continue
+		if one.nudged() {
+			taken = true
 		}
-
-		one.wake()
-
-		taken = true
 	}
 
 	return taken

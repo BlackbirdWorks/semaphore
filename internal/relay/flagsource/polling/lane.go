@@ -96,6 +96,10 @@ type lane struct {
 	// context, not with a read that hangs.
 	delivering uint64
 	backing    atomic.Bool
+	// forced is the time (unix nanoseconds) of the last nudge that woke the lane while it waited after a failed pass.
+	forced atomic.Int64
+	// clearMisses asks the next pass to forget the backoff of the flag files that were missing.
+	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
 	causesMu sync.Mutex
@@ -128,6 +132,32 @@ func (s *lane) label() string {
 	}
 
 	return s.scope.String()
+}
+
+// nudgeFloor is the shortest time between two passes that a nudge starts in a lane that waits after a failed pass: a
+// stream of events cannot defeat the backoff of a store that fails.
+const nudgeFloor = time.Second
+
+// nudged asks for a pass now on behalf of a nudge (an event that says something changed), and tells whether the lane
+// takes it. The pass reads again the flag files that were missing, whatever their backoff says. A lane that waits after
+// a failed pass is woken too, at most once in [nudgeFloor]: the pass that fails again grows the backoff from where it
+// was, as the pass of the schedule does.
+func (s *lane) nudged() bool {
+	if s.backing.Load() {
+		now := s.now().UnixNano()
+
+		last := s.forced.Load()
+		if last != 0 && now-last < int64(nudgeFloor) {
+			return false
+		}
+
+		s.forced.Store(now)
+	}
+
+	s.clearMisses.Store(true)
+	s.wake()
+
+	return true
 }
 
 func (s *lane) wake() {
@@ -245,6 +275,10 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	default:
 	}
 	s.mu.Unlock()
+
+	if s.clearMisses.Swap(false) {
+		clear(s.misses)
+	}
 
 	err := s.pass(ctx, out, causes)
 
