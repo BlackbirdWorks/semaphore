@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -13,7 +14,7 @@ import (
 const maxPort = 65535
 
 type rule struct {
-	check   func(field reflect.Value) bool
+	check   func(field reflect.Value, param string) bool
 	name    string
 	message string
 }
@@ -43,6 +44,8 @@ func builtinRules() []rule {
 			message: "expected an http or https URL or host:port, without credentials",
 		},
 		{name: "nocreds", message: "credentials in the address are not allowed", check: onString(noCredentials)},
+		{name: "addrspace", message: "expected host:port without white space", check: onString(noSpace)},
+		{name: "between", message: "", check: between},
 		{name: "nospace", message: "expected no white space", check: onString(noSpace)},
 		{name: "noblank", message: "expected no white space", check: onString(noBlank)},
 		{name: "printable", message: "expected a name without white space", check: onString(printable)},
@@ -57,7 +60,7 @@ func builtinRules() []rule {
 
 // filled accepts a list, a map or a string that is not empty: required lets an empty list pass. Any other kind
 // passes (use required for it).
-func filled(field reflect.Value) bool {
+func filled(field reflect.Value, _ string) bool {
 	kind := field.Kind()
 	if kind == reflect.Slice || kind == reflect.Map || kind == reflect.Array || kind == reflect.String {
 		return field.Len() > 0
@@ -66,9 +69,31 @@ func filled(field reflect.Value) bool {
 	return true
 }
 
+// between accepts a number or a duration from the low to the high end of the parameter, both included: between=1s:1m
+// or between=0:20. A field of another kind, or a parameter that is no pair of the kind, fails.
+func between(field reflect.Value, param string) bool {
+	low, high, found := strings.Cut(param, ":")
+	if !found {
+		return false
+	}
+
+	if field.Type() == reflect.TypeFor[time.Duration]() {
+		lowDuration, lowErr := time.ParseDuration(low)
+		highDuration, highErr := time.ParseDuration(high)
+		value := time.Duration(field.Int())
+
+		return lowErr == nil && highErr == nil && value >= lowDuration && value <= highDuration
+	}
+
+	lowNumber, lowErr := strconv.ParseInt(low, 10, 64)
+	highNumber, highErr := strconv.ParseInt(high, 10, 64)
+
+	return field.CanInt() && lowErr == nil && highErr == nil && field.Int() >= lowNumber && field.Int() <= highNumber
+}
+
 // onString makes a rule of a check on a string; a field of another kind fails the rule.
-func onString(check func(string) bool) func(reflect.Value) bool {
-	return func(field reflect.Value) bool {
+func onString(check func(string) bool) func(reflect.Value, string) bool {
+	return func(field reflect.Value, _ string) bool {
 		return field.Kind() == reflect.String && check(field.String())
 	}
 }

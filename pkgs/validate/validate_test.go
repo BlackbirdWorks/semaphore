@@ -346,7 +346,7 @@ func TestValidator_Errors(t *testing.T) {
 
 	checker := newValidator(t)
 
-	err := checker.Tag("", "x", func(reflect.Value) bool { return true })
+	err := checker.Tag("", "x", func(reflect.Value, string) bool { return true })
 	require.ErrorIs(t, err, validate.ErrValidation)
 
 	_, err = checker.Validate("", 42)
@@ -357,4 +357,59 @@ func TestValidator_Errors(t *testing.T) {
 	}{})
 	assert.Empty(t, got)
 	require.ErrorIs(t, err, validate.ErrValidation)
+}
+
+type ranged struct {
+	Span  *span `rule:"omitempty,between=1s:1m" yaml:"span"`
+	Count int   `rule:"between=0:20"            yaml:"count"`
+	Bad   int   `rule:"between=x"               yaml:"bad"`
+}
+
+// between states both ends of a range, for a duration and for a number.
+func TestNew_Between(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		wantPath   string
+		wantDetail string
+		value      ranged
+	}{
+		{
+			name:       "inside, and a malformed pair fails",
+			value:      ranged{Span: new(span(time.Second)), Count: 20},
+			wantPath:   "r.bad",
+			wantDetail: "expected an integer from x to ",
+		},
+		{
+			name:       "a duration below",
+			value:      ranged{Span: new(span(time.Millisecond))},
+			wantPath:   "r.span",
+			wantDetail: "expected a duration from 1s to 1m",
+		},
+		{
+			name:       "a duration above",
+			value:      ranged{Span: new(span(time.Hour))},
+			wantPath:   "r.span",
+			wantDetail: "expected a duration from 1s to 1m",
+		},
+		{
+			name:       "a number above",
+			value:      ranged{Count: 21},
+			wantPath:   "r.count",
+			wantDetail: "expected an integer from 0 to 20",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newValidator(t).Validate("r", &tt.value)
+			require.NoError(t, err)
+			require.NotEmpty(t, got)
+			assert.Equal(t, tt.wantPath, got[0].Path)
+			assert.Equal(t, tt.wantDetail, got[0].Detail)
+		})
+	}
 }

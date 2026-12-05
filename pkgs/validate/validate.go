@@ -62,11 +62,12 @@ func New() (*Validator, error) {
 	return checker, nil
 }
 
-// Tag registers the rule name: check reports whether the field is valid. message says what is expected and may use
+// Tag registers the rule name: check reports whether the field is valid for the parameter of the tag (the 1s:1m of
+// between=1s:1m, empty when there is none). message says what is expected and may use
 // {param} for the parameter of the tag. A tag on a pointer sees the value it points to.
-func (v *Validator) Tag(name, message string, check func(field reflect.Value) bool) error {
+func (v *Validator) Tag(name, message string, check func(field reflect.Value, param string) bool) error {
 	err := v.engine.RegisterValidation(name, func(level validator.FieldLevel) bool {
-		return check(level.Field())
+		return check(level.Field(), level.Param())
 	})
 	if err != nil {
 		return fmt.Errorf("%w: tag %q: %w", ErrValidation, name, err)
@@ -160,6 +161,15 @@ func (v *Validator) run(value any) (validator.ValidationErrors, error) {
 
 // detail makes the text of a rule from its tag and parameter.
 func (v *Validator) detail(tag, param string, kind reflect.Type) string {
+	if tag == "between" {
+		low, high, _ := strings.Cut(param, ":")
+		if kind == reflect.TypeFor[time.Duration]() {
+			return "expected a duration from " + low + " to " + high
+		}
+
+		return "expected an integer from " + low + " to " + high
+	}
+
 	if kind == reflect.TypeFor[time.Duration]() {
 		switch tag {
 		case "min":

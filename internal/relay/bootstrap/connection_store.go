@@ -26,7 +26,7 @@ type ValkeyTimeouts struct {
 	// IO is the read and write timeout of each connection (valkey-go `ConnWriteTimeout`), from 1s to 1m, and not
 	// below lookupTimeout. It also bounds the handshake that opens a connection (together with the connect timeout).
 	// Unset means ten lookup timeouts, at least 1s.
-	IO *Duration `json:"io,omitempty" rule:"omitempty,min=1s,max=1m" yaml:"io,omitempty"`
+	IO *Duration `json:"io,omitempty" rule:"omitempty,between=1s:1m" yaml:"io,omitempty"`
 }
 
 // RedisConnection is a connection of type redis: a store of dynamic segments and of flag set files and flag files,
@@ -64,7 +64,7 @@ type RedisConnection struct {
 	// cluster. Reads and writes go to the master.
 	Sentinel StoreSentinel `json:"sentinel,omitzero" rule:"omitempty" yaml:"sentinel,omitempty"`
 	// Addresses are host:port. One address is a single node; several are a cluster.
-	Addresses []string `json:"addresses,omitempty" rule:"dive,nospace,nocreds,hostport" yaml:"addresses,omitempty"`
+	Addresses []string `json:"addresses,omitempty" rule:"dive,addrspace,nocreds,hostport" yaml:"addresses,omitempty"`
 	// DB is the database number. It does not apply to a cluster.
 	DB int `json:"db,omitzero" rule:"min=0" yaml:"db,omitempty"`
 	// Cluster makes a single address a cluster (a configuration endpoint). Several addresses are a cluster already.
@@ -115,7 +115,7 @@ type ValkeyConnection struct {
 	// writes go to the master.
 	Sentinel StoreSentinel `json:"sentinel,omitzero" rule:"omitempty" yaml:"sentinel,omitempty"`
 	// Addresses are host:port. valkey-go finds out whether they are a cluster.
-	Addresses []string `json:"addresses,omitempty" rule:"dive,nospace,nocreds,hostport" yaml:"addresses,omitempty"`
+	Addresses []string `json:"addresses,omitempty" rule:"dive,addrspace,nocreds,hostport" yaml:"addresses,omitempty"`
 	// DB is the database number. It does not apply to a cluster.
 	DB int `json:"db,omitzero" rule:"min=0" yaml:"db,omitempty"`
 	// BlockingPipeline is the number of commands of one call from which valkey-go uses a dedicated connection.

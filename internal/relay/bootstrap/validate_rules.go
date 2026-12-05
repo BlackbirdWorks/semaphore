@@ -97,7 +97,7 @@ func sentinelOf(tag string) error {
 
 // newRules builds the validator of the bootstrap file: the generic rules of pkgs/validate, the rules of this package
 // and the struct-level rules.
-func newRules(opts LoadOptions) (*validate.Validator, error) {
+func newRules() (*validate.Validator, error) {
 	rules, err := validate.New()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrRules, err)
@@ -117,7 +117,7 @@ func newRules(opts LoadOptions) (*validate.Validator, error) {
 		rules.Message(rule.tag, rule.message)
 	}
 
-	validate.Struct(rules, secretRule(opts.AllowInlineSecrets))
+	validate.Struct(rules, secretRule)
 	validate.Struct(rules, tlsRule)
 	validate.Struct(rules, sentinelRule)
 	validate.Struct(rules, redisRule)
@@ -127,13 +127,13 @@ func newRules(opts LoadOptions) (*validate.Validator, error) {
 	return rules, nil
 }
 
-func cloudKeyJSON(field reflect.Value) bool {
+func cloudKeyJSON(field reflect.Value, _ string) bool {
 	key := field.String()
 
 	return storekit.ValidCloudKey(key) && strings.HasSuffix(strings.ToLower(key), ".json")
 }
 
-func cloudPrefix(field reflect.Value) bool {
+func cloudPrefix(field reflect.Value, _ string) bool {
 	prefix := field.String()
 
 	return len(prefix) <= storekit.MaxCloudKeyBytes && !strings.ContainsFunc(prefix, unicode.IsControl)
@@ -148,9 +148,38 @@ func (v *validator) tagged(path string, value any) {
 		return
 	}
 
-	for _, item := range violations {
+	for _, item := range v.reported(violations) {
 		v.failf(item.Path, sentinelOf(item.Tag), "%s", item.Detail)
 	}
+}
+
+// reported puts the violations in the order an operator reads them and leaves out what the options or another
+// violation make noise: the plain-value rules of secrets follow the option, and a section that is refused as a whole
+// (a sentinel next to addresses) reports the conflict first and none of its own problems.
+func (v *validator) reported(violations []validate.Violation) []validate.Violation {
+	var first, rest []validate.Violation
+
+	refused := ""
+
+	for _, item := range violations {
+		if item.Tag == tagSentinelAddresses {
+			refused = strings.TrimSuffix(item.Path, "addresses") + "sentinel."
+		}
+	}
+
+	for _, item := range violations {
+		switch {
+		case item.Tag == tagInlineSecret && v.opts.AllowInlineSecrets:
+		case item.Tag == tagEmptySecret && !v.opts.AllowInlineSecrets:
+		case refused != "" && strings.HasPrefix(item.Path, refused):
+		case item.Tag == tagSentinelAddresses:
+			first = append(first, item)
+		default:
+			rest = append(rest, item)
+		}
+	}
+
+	return append(first, rest...)
 }
 
 // secretFault says which rule a secret breaks: the key to report at (empty for the secret itself) and the tag, or an
@@ -174,14 +203,17 @@ type secretProblem struct {
 	tag string
 }
 
-// secretRule checks a secret: a plain value only when the options allow it, a reference to a variable only by a
-// valid variable name.
-func secretRule(allowInline bool) func(*Secret, validate.Report) {
-	return func(secret *Secret, report validate.Report) {
-		problem := secretFault(secret, allowInline)
-		if problem.tag != "" {
-			report(problem.key, problem.tag, "")
-		}
+// secretRule checks a secret. A plain value is always reported (the rules hold no state of a run):
+// [validator.tagged] drops that report when the options allow inline secrets, and drops the empty report when they do
+// not.
+func secretRule(secret *Secret, report validate.Report) {
+	problem := secretFault(secret, false)
+	if problem.tag != "" {
+		report(problem.key, problem.tag, "")
+	}
+
+	if secret.kind == secretInline && secret.value == "" {
+		report("", tagEmptySecret, "")
 	}
 }
 
