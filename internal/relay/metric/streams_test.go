@@ -111,6 +111,7 @@ func TestNewWebsocketBroadcast(t *testing.T) {
 	reg := prom.NewPedanticRegistry()
 	stats := stream.WebsocketStats{
 		Writes: 40, WriteTimeouts: 2, WriteErrors: 1, QueueFull: 3, CapDeferred: 7, Pending: 5, Writers: 4,
+		FlagSets: 6, Visited: 90,
 	}
 
 	_, err := metric.NewWebsocketBroadcast(reg, func() stream.WebsocketStats { return stats })
@@ -148,6 +149,8 @@ func TestNewWebsocketBroadcast(t *testing.T) {
 		"semaphore_streams_websocket_pending_messages":           5,
 		"semaphore_streams_websocket_writers":                    4,
 		"semaphore_streams_websocket_writes_deferred_total":      7,
+		"semaphore_streams_websocket_flagsets":                   6,
+		"semaphore_streams_websocket_broadcast_visited_total":    90,
 	}, got)
 
 	_, err = metric.NewWebsocketBroadcast(reg, func() stream.WebsocketStats { return stats })
