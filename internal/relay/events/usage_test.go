@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 // usageEpoch() is the start of the first window of the tests.
@@ -119,48 +120,54 @@ func usageDoc1(key string, count int, last, start, end time.Time) map[string]any
 func TestRuntime_UsageRecords(t *testing.T) {
 	t.Parallel()
 
-	base := t.TempDir()
-	featuresDir, trackingDir, usageDir := filepath.Join(base, "f"), filepath.Join(base, "t"), filepath.Join(base, "u")
+	// the ledger measures a window as elapsed time of the package clock, which steps at every read of any parallel test: a
+	// child process of its own keeps the window ends the test sets
+	clocktest.Isolated(t, func(t *testing.T, _ *clocktest.Control) {
+		t.Helper()
 
-	exporters := strings.NewReplacer("%F%", featuresDir, "%T%", trackingDir, "%U%", usageDir).Replace(
-		"  features: {kind: file, outputDir: %F%, format: json, flushInterval: 1h}\n" +
-			"  tracked: {kind: file, outputDir: %T%, format: json, flushInterval: 1h, eventType: tracking}\n" +
-			"  usage: {kind: file, outputDir: %U%, format: json, flushInterval: 1h, eventType: usage}\n")
+		base := t.TempDir()
+		featuresDir, trackingDir, usageDir := filepath.Join(base, "f"), filepath.Join(base, "t"), filepath.Join(base, "u")
 
-	rig := newUsageRuntime(t, exporters, 0)
-	require.NoError(t, rig.runtime.Start(context.Background(), nil))
+		exporters := strings.NewReplacer("%F%", featuresDir, "%T%", trackingDir, "%U%", usageDir).Replace(
+			"  features: {kind: file, outputDir: %F%, format: json, flushInterval: 1h}\n" +
+				"  tracked: {kind: file, outputDir: %T%, format: json, flushInterval: 1h, eventType: tracking}\n" +
+				"  usage: {kind: file, outputDir: %U%, format: json, flushInterval: 1h, eventType: usage}\n")
 
-	assert.True(t, rig.ledger.Enabled(), "an exporter of usage records turns the counting on")
+		rig := newUsageRuntime(t, exporters, 0)
+		require.NoError(t, rig.runtime.Start(context.Background(), nil))
 
-	set := rig.ledger.Retain("tenant", 3, slices.Values([]string{"a", "b", "c"}))
+		assert.True(t, rig.ledger.Enabled(), "an exporter of usage records turns the counting on")
 
-	// window 1: a twice (the last at +7 s), b once through a whole answer
-	rig.clk.Set(usageEpoch().Add(3 * time.Second))
-	set.CountList([]string{"a"})
-	rig.clk.Set(usageEpoch().Add(7 * time.Second))
-	set.CountList([]string{"a", "b"})
-	rig.endWindow(t, usageEpoch().Add(time.Minute))
+		set := rig.ledger.Retain("tenant", 3, slices.Values([]string{"a", "b", "c"}))
 
-	// window 2: only c
-	rig.clk.Set(usageEpoch().Add(90 * time.Second))
-	set.CountList([]string{"c"})
-	rig.endWindow(t, usageEpoch().Add(2*time.Minute))
+		// window 1: a twice (the last at +7 s), b once through a whole answer
+		rig.clk.Set(usageEpoch().Add(3 * time.Second))
+		set.CountList([]string{"a"})
+		rig.clk.Set(usageEpoch().Add(7 * time.Second))
+		set.CountList([]string{"a", "b"})
+		rig.endWindow(t, usageEpoch().Add(time.Minute))
 
-	assert.Equal(t, usage.Stats{Flags: 3, Drains: 2, Queued: 3, Enabled: true}, rig.ledger.Stats())
+		// window 2: only c
+		rig.clk.Set(usageEpoch().Add(90 * time.Second))
+		set.CountList([]string{"c"})
+		rig.endWindow(t, usageEpoch().Add(2*time.Minute))
 
-	_, err := rig.runtime.Shutdown(bounded(t))
-	require.NoError(t, err)
+		assert.Equal(t, usage.Stats{Flags: 3, Drains: 2, Queued: 3, Enabled: true}, rig.ledger.Stats())
 
-	minute, two := usageEpoch().Add(time.Minute), usageEpoch().Add(2*time.Minute)
+		_, err := rig.runtime.Shutdown(bounded(t))
+		require.NoError(t, err)
 
-	assert.Equal(t, []map[string]any{
-		usageDoc1("a", 2, usageEpoch().Add(7*time.Second), usageEpoch(), minute),
-		usageDoc1("b", 1, usageEpoch().Add(7*time.Second), usageEpoch(), minute),
-		usageDoc1("c", 1, usageEpoch().Add(90*time.Second), minute, two),
-	}, usageLines(t, usageDir), "one record for each flag used in the window, none for a flag that was not")
+		minute, two := usageEpoch().Add(time.Minute), usageEpoch().Add(2*time.Minute)
 
-	assert.Empty(t, lines(t, featuresDir), "a feature exporter takes no usage record")
-	assert.Empty(t, lines(t, trackingDir), "a tracking exporter takes no usage record")
+		assert.Equal(t, []map[string]any{
+			usageDoc1("a", 2, usageEpoch().Add(7*time.Second), usageEpoch(), minute),
+			usageDoc1("b", 1, usageEpoch().Add(7*time.Second), usageEpoch(), minute),
+			usageDoc1("c", 1, usageEpoch().Add(90*time.Second), minute, two),
+		}, usageLines(t, usageDir), "one record for each flag used in the window, none for a flag that was not")
+
+		assert.Empty(t, lines(t, featuresDir), "a feature exporter takes no usage record")
+		assert.Empty(t, lines(t, trackingDir), "a tracking exporter takes no usage record")
+	})
 }
 
 // A usage exporter takes the usage records and no feature event: its stream holds one kind.
@@ -227,38 +234,44 @@ func TestRuntime_UsageWithoutAnExporter(t *testing.T) {
 func TestRuntime_UsageFlushedOnShutdown(t *testing.T) {
 	t.Parallel()
 
-	usageDir := filepath.Join(t.TempDir(), "u")
-	rig := newUsageRuntime(
-		t,
-		"  usage: {kind: file, outputDir: "+usageDir+", format: json, flushInterval: 1h, eventType: usage}\n",
-		0,
-	)
-	require.NoError(t, rig.runtime.Start(context.Background(), nil))
+	// the ledger measures a window as elapsed time of the package clock, which steps at every read of any parallel test: a
+	// child process of its own keeps the window ends the test sets
+	clocktest.Isolated(t, func(t *testing.T, _ *clocktest.Control) {
+		t.Helper()
 
-	set := rig.ledger.Retain("tenant", 2, slices.Values([]string{"a", "b"}))
+		usageDir := filepath.Join(t.TempDir(), "u")
+		rig := newUsageRuntime(
+			t,
+			"  usage: {kind: file, outputDir: "+usageDir+", format: json, flushInterval: 1h, eventType: usage}\n",
+			0,
+		)
+		require.NoError(t, rig.runtime.Start(context.Background(), nil))
 
-	rig.clk.Set(usageEpoch().Add(5 * time.Second))
-	set.CountAll()
-	set.CountAll()
-	set.Count("a")
+		set := rig.ledger.Retain("tenant", 2, slices.Values([]string{"a", "b"}))
 
-	rig.clk.Set(usageEpoch().Add(10 * time.Second))
+		rig.clk.Set(usageEpoch().Add(5 * time.Second))
+		set.CountAll()
+		set.CountAll()
+		set.Count("a")
 
-	_, err := rig.runtime.DrainEvents(bounded(t))
-	require.NoError(t, err)
+		rig.clk.Set(usageEpoch().Add(10 * time.Second))
 
-	end := usageEpoch().Add(10 * time.Second)
+		_, err := rig.runtime.DrainEvents(bounded(t))
+		require.NoError(t, err)
 
-	assert.Equal(t, []map[string]any{
-		usageDoc1("a", 3, usageEpoch().Add(5*time.Second), usageEpoch(), end),
-		usageDoc1("b", 2, usageEpoch().Add(5*time.Second), usageEpoch(), end),
-	}, usageLines(t, usageDir))
+		end := usageEpoch().Add(10 * time.Second)
 
-	// a second drain finds nothing new
-	_, err = rig.runtime.Shutdown(bounded(t))
-	require.NoError(t, err)
+		assert.Equal(t, []map[string]any{
+			usageDoc1("a", 3, usageEpoch().Add(5*time.Second), usageEpoch(), end),
+			usageDoc1("b", 2, usageEpoch().Add(5*time.Second), usageEpoch(), end),
+		}, usageLines(t, usageDir))
 
-	assert.Len(t, usageLines(t, usageDir), 2)
+		// a second drain finds nothing new
+		_, err = rig.runtime.Shutdown(bounded(t))
+		require.NoError(t, err)
+
+		assert.Len(t, usageLines(t, usageDir), 2)
+	})
 }
 
 // A queue that refuses a record keeps its count in the ledger: the drop is counted like every other drop of the queue,
@@ -291,56 +304,62 @@ func TestRuntime_UsageRefusedByAFullQueue(t *testing.T) {
 func TestUsageEmitter_Flush(t *testing.T) {
 	t.Parallel()
 
-	clk := newUsageClock()
-	ledger := usage.NewLedger(clk.Now)
-	ledger.SetEnabled(true)
+	// the ledger measures a window as elapsed time of the package clock, which steps at every read of any parallel test: a
+	// child process of its own keeps the window ends the test sets
+	clocktest.Isolated(t, func(t *testing.T, _ *clocktest.Control) {
+		t.Helper()
 
-	var (
-		taken   []*exporter.UsageEvent
-		refuse  = true
-		collect = func(event events.Event) bool {
-			if refuse {
-				return false
+		clk := newUsageClock()
+		ledger := usage.NewLedger(clk.Now)
+		ledger.SetEnabled(true)
+
+		var (
+			taken   []*exporter.UsageEvent
+			refuse  = true
+			collect = func(event events.Event) bool {
+				if refuse {
+					return false
+				}
+
+				record, ok := event.(*exporter.UsageEvent)
+				require.True(t, ok)
+
+				taken = append(taken, record)
+
+				return true
 			}
+		)
 
-			record, ok := event.(*exporter.UsageEvent)
-			require.True(t, ok)
+		emitter := events.NewUsageEmitter(&events.UsageEmitterConfig{Ledger: ledger, Collect: collect, Now: clk.Now})
+		set := ledger.Retain("tenant", 2, slices.Values([]string{"a", "b"}))
 
-			taken = append(taken, record)
+		clk.Set(usageEpoch().Add(10 * time.Second))
+		set.CountList([]string{"a", "b"})
+		clk.Set(usageEpoch().Add(time.Minute))
+		emitter.Flush()
 
-			return true
-		}
-	)
+		assert.Empty(t, taken)
+		assert.Equal(t, usage.Stats{Flags: 2, Pending: 2, Drains: 1, Deferred: 2, Enabled: true}, emitter.Stats())
 
-	emitter := events.NewUsageEmitter(&events.UsageEmitterConfig{Ledger: ledger, Collect: collect, Now: clk.Now})
-	set := ledger.Retain("tenant", 2, slices.Values([]string{"a", "b"}))
+		refuse = false
 
-	clk.Set(usageEpoch().Add(10 * time.Second))
-	set.CountList([]string{"a", "b"})
-	clk.Set(usageEpoch().Add(time.Minute))
-	emitter.Flush()
+		clk.Set(usageEpoch().Add(70 * time.Second))
+		set.CountList([]string{"a"})
+		clk.Set(usageEpoch().Add(2 * time.Minute))
+		emitter.Flush()
 
-	assert.Empty(t, taken)
-	assert.Equal(t, usage.Stats{Flags: 2, Pending: 2, Drains: 1, Deferred: 2, Enabled: true}, emitter.Stats())
+		require.Len(t, taken, 2)
+		assert.Equal(t, exporter.NewUsageEvent("tenant", "a", 2, usageEpoch().Add(70*time.Second), usageEpoch(),
+			usageEpoch().Add(2*time.Minute)), taken[0], "the count of both windows, from the start of the first")
+		assert.Equal(t, exporter.NewUsageEvent("tenant", "b", 1, usageEpoch().Add(10*time.Second), usageEpoch(),
+			usageEpoch().Add(2*time.Minute)), taken[1])
+		assert.Equal(t, usage.Stats{Flags: 2, Drains: 2, Queued: 2, Deferred: 2, Enabled: true}, emitter.Stats())
 
-	refuse = false
-
-	clk.Set(usageEpoch().Add(70 * time.Second))
-	set.CountList([]string{"a"})
-	clk.Set(usageEpoch().Add(2 * time.Minute))
-	emitter.Flush()
-
-	require.Len(t, taken, 2)
-	assert.Equal(t, exporter.NewUsageEvent("tenant", "a", 2, usageEpoch().Add(70*time.Second), usageEpoch(),
-		usageEpoch().Add(2*time.Minute)), taken[0], "the count of both windows, from the start of the first")
-	assert.Equal(t, exporter.NewUsageEvent("tenant", "b", 1, usageEpoch().Add(10*time.Second), usageEpoch(),
-		usageEpoch().Add(2*time.Minute)), taken[1])
-	assert.Equal(t, usage.Stats{Flags: 2, Drains: 2, Queued: 2, Deferred: 2, Enabled: true}, emitter.Stats())
-
-	// nothing was used since: the next window is empty
-	clk.Set(usageEpoch().Add(3 * time.Minute))
-	emitter.Flush()
-	assert.Len(t, taken, 2)
+		// nothing was used since: the next window is empty
+		clk.Set(usageEpoch().Add(3 * time.Minute))
+		emitter.Flush()
+		assert.Len(t, taken, 2)
+	})
 }
 
 // The window of the emitter is the shortest flush interval of the exporters of usage records, and none turns the
@@ -364,26 +383,32 @@ func TestUsageEmitter_SetWindow(t *testing.T) {
 func TestCollector_Usage(t *testing.T) {
 	t.Parallel()
 
-	usageDir := filepath.Join(t.TempDir(), "u")
-	rig := newUsageRuntime(
-		t,
-		"  usage: {kind: file, outputDir: "+usageDir+", format: json, flushInterval: 1h, eventType: usage}\n",
-		0,
-	)
-	require.NoError(t, rig.runtime.Start(context.Background(), nil))
+	// the ledger measures a window as elapsed time of the package clock, which steps at every read of any parallel test: a
+	// child process of its own keeps the window ends the test sets
+	clocktest.Isolated(t, func(t *testing.T, _ *clocktest.Control) {
+		t.Helper()
 
-	set := rig.ledger.Retain("tenant", 3, slices.Values([]string{"a", "b", "c"}))
-	set.CountList([]string{"a", "b"})
+		usageDir := filepath.Join(t.TempDir(), "u")
+		rig := newUsageRuntime(
+			t,
+			"  usage: {kind: file, outputDir: "+usageDir+", format: json, flushInterval: 1h, eventType: usage}\n",
+			0,
+		)
+		require.NoError(t, rig.runtime.Start(context.Background(), nil))
 
-	got := gather(t, rig.runtime)
-	assert.Equal(t, 2, find(t, got["semaphore_usage_flags_pending"], nil).value)
+		set := rig.ledger.Retain("tenant", 3, slices.Values([]string{"a", "b", "c"}))
+		set.CountList([]string{"a", "b"})
 
-	rig.endWindow(t, usageEpoch().Add(time.Minute))
+		got := gather(t, rig.runtime)
+		assert.Equal(t, 2, find(t, got["semaphore_usage_flags_pending"], nil).value)
 
-	got = gather(t, rig.runtime)
-	assert.Equal(t, 0, find(t, got["semaphore_usage_flags_pending"], nil).value)
-	assert.Equal(t, 2, find(t, got["semaphore_usage_records_total"], map[string]string{labelResult: "queued"}).value)
-	assert.Equal(t, 0, find(t, got["semaphore_usage_records_total"], map[string]string{labelResult: "deferred"}).value)
+		rig.endWindow(t, usageEpoch().Add(time.Minute))
+
+		got = gather(t, rig.runtime)
+		assert.Equal(t, 0, find(t, got["semaphore_usage_flags_pending"], nil).value)
+		assert.Equal(t, 2, find(t, got["semaphore_usage_records_total"], map[string]string{labelResult: "queued"}).value)
+		assert.Equal(t, 0, find(t, got["semaphore_usage_records_total"], map[string]string{labelResult: "deferred"}).value)
+	})
 }
 
 // A usage entry is built with the fields of a usage record: a template that reads a feature field is refused, and so is
@@ -482,30 +507,36 @@ func TestUsageEmitter_StartAndStop(t *testing.T) {
 func TestRuntime_UsageDefaultCSV(t *testing.T) {
 	t.Parallel()
 
-	dir := filepath.Join(t.TempDir(), "u")
-	rig := newUsageRuntime(t,
-		"  usage: {kind: file, outputDir: "+dir+", format: csv, flushInterval: 1h, eventType: usage}\n", 0)
-	require.NoError(t, rig.runtime.Start(context.Background(), nil))
+	// the ledger measures a window as elapsed time of the package clock, which steps at every read of any parallel test: a
+	// child process of its own keeps the window ends the test sets
+	clocktest.Isolated(t, func(t *testing.T, _ *clocktest.Control) {
+		t.Helper()
 
-	set := rig.ledger.Retain("tenant", 1, slices.Values([]string{"a"}))
+		dir := filepath.Join(t.TempDir(), "u")
+		rig := newUsageRuntime(t,
+			"  usage: {kind: file, outputDir: "+dir+", format: csv, flushInterval: 1h, eventType: usage}\n", 0)
+		require.NoError(t, rig.runtime.Start(context.Background(), nil))
 
-	rig.clk.Set(usageEpoch().Add(5 * time.Second))
-	set.CountAll()
-	set.CountAll()
-	rig.endWindow(t, usageEpoch().Add(time.Minute))
+		set := rig.ledger.Retain("tenant", 1, slices.Values([]string{"a"}))
 
-	_, err := rig.runtime.Shutdown(bounded(t))
-	require.NoError(t, err)
+		rig.clk.Set(usageEpoch().Add(5 * time.Second))
+		set.CountAll()
+		set.CountAll()
+		rig.endWindow(t, usageEpoch().Add(time.Minute))
 
-	files, err := filepath.Glob(filepath.Join(dir, "*.csv"))
-	require.NoError(t, err)
-	require.Len(t, files, 1)
+		_, err := rig.runtime.Shutdown(bounded(t))
+		require.NoError(t, err)
 
-	content, err := os.ReadFile(files[0])
-	require.NoError(t, err)
+		files, err := filepath.Glob(filepath.Join(dir, "*.csv"))
+		require.NoError(t, err)
+		require.Len(t, files, 1)
 
-	assert.Equal(t, "usage;tenant;a;2;2026-12-09T10:00:05.000Z;2026-12-09T10:00:00.000Z;2026-12-09T10:01:00.000Z\n",
-		string(content))
+		content, err := os.ReadFile(files[0])
+		require.NoError(t, err)
+
+		assert.Equal(t, "usage;tenant;a;2;2026-12-09T10:00:05.000Z;2026-12-09T10:00:00.000Z;2026-12-09T10:01:00.000Z\n",
+			string(content))
+	})
 }
 
 // Every kind of exporter takes eventType usage and builds with the default of its kind, except the one that has nothing
