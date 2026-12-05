@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
+	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -477,10 +478,9 @@ func TestPostgresStore_Get_Failures(t *testing.T) {
 	t.Run("a server that is not there", func(t *testing.T) {
 		t.Parallel()
 
+		// an address that nobody serves for the whole test: a closed server could give its port to another test
 		srv := pgfake.New(t)
-		uri := srv.URI(reader, readerPW)
-
-		srv.Close()
+		uri := strings.Replace(srv.URI(reader, readerPW), srv.Host(), cutoff.Address(t), 1)
 
 		_, err := read(t.Context(), storeOn(t, uri, nil), keyFlags, "")
 		require.ErrorIs(t, err, postgresstore.ErrUnavailable)

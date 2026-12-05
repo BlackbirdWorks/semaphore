@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 )
 
 const planted = "planted-secret-token-3f9a"
@@ -48,11 +49,12 @@ func TestConfigMapStore_NoTokenInOutput(t *testing.T) {
 			api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
 			api.Fail(tt.status)
 
+			base := srv.URL
 			if tt.closed {
-				srv.Close()
+				base = "http://" + cutoff.Address(t)
 			}
 
-			store := storeOn(t, srv.URL, func(c *configmapstore.Config) {
+			store := storeOn(t, base, func(c *configmapstore.Config) {
 				c.TokenFile = writeFile(t, t.TempDir(), "token", planted)
 			})
 
@@ -68,7 +70,7 @@ func TestConfigMapStore_NoTokenInOutput(t *testing.T) {
 			out := fmt.Sprintf("%v|%+v|%#v|%s|%v|%+v|%#v|%s", err, err, err, err, store, store, store, &logs)
 
 			assert.NotContains(t, out, planted)
-			assert.NotContains(t, out, srv.URL, "no address")
+			assert.NotContains(t, out, base, "no address")
 
 			if !tt.closed {
 				assert.Equal(t, 1, countRequests(api.Requests(), "Bearer "+planted), "the token was sent to the server")
