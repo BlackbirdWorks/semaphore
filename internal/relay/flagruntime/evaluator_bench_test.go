@@ -146,8 +146,9 @@ func BenchmarkAllFlags(b *testing.B) {
 	})
 }
 
-// BenchmarkNestedMetadata is a flag whose metadata holds objects and arrays: version 1 and the runtime both hand out
-// the containers of the table, so they cost the same.
+// BenchmarkNestedMetadata is a flag whose metadata holds objects and arrays: the runtime (the relay) hands out the
+// containers of the table, which it only reads, and version 1 (the library) hands its caller a deep copy, which is
+// the cost of the row.
 func BenchmarkNestedMetadata(b *testing.B) {
 	data := readFile(b, shapesFile)
 	legacy := versionOne(b, shapesFile, nil, "", nil)

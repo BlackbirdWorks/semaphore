@@ -65,6 +65,50 @@ jsonlogic:
   defaultRule: {name: default, variation: miss}
 `
 
+// evalCtxBenchMetadataFlags are two flags with metadata of their own: meta-5 has five keys and one named rule, so its
+// answers share the maps that are built at reload; meta-50 has fifty keys and twenty named rules (the last matches),
+// which is over the bound of the shared maps (flagdef.maxSharedOutcomeEntries), so its answer builds its map as before.
+func evalCtxBenchMetadataFlags() string {
+	var out strings.Builder
+
+	keys := func(n int) string {
+		var kv strings.Builder
+
+		for i := range n {
+			if i > 0 {
+				kv.WriteString(", ")
+			}
+
+			fmt.Fprintf(&kv, "k%d: value-%d", i, i)
+		}
+
+		return kv.String()
+	}
+
+	fmt.Fprintf(&out, `
+meta-5:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: vip, query: 'tier eq "vip"', variation: hit}
+  defaultRule: {name: default, variation: miss}
+  metadata: {%s}
+meta-50:
+  variations: {hit: hit, miss: miss}
+  targeting:
+`, keys(5))
+
+	for i := 1; i < 20; i++ {
+		fmt.Fprintf(&out, "    - {name: r%d, query: 'tier eq \"t%d\"', variation: hit}\n", i, i)
+	}
+
+	fmt.Fprintf(&out, `    - {name: r20, query: 'tier eq "vip"', variation: hit}
+  defaultRule: {name: default, variation: miss}
+  metadata: {%s}
+`, keys(50))
+
+	return out.String()
+}
+
 // evalCtxBenchAttributes are the attributes of the context of the requests.
 const evalCtxBenchAttributes = `"tier":"vip","n":5,"team":"eu"`
 
@@ -142,7 +186,7 @@ func newEventRig(b *testing.B, configured bool) *eventRig {
 		return manager
 	}
 
-	out.rig = buildV2(b, &v2Options{flags: evalCtxBenchFlagsYAML, noExporters: !configured}, newManager)
+	out.rig = buildV2(b, &v2Options{flags: evalCtxBenchFlagsYAML + evalCtxBenchMetadataFlags(), noExporters: !configured}, newManager)
 	out.rig.segments = map[string][]byte{paritySegments: []byte(parityBetaSegments)}
 	out.rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{paritySegments},
@@ -246,7 +290,9 @@ func BenchmarkEvaluationContext(b *testing.B) {
 	rig := newEventRig(b, true)
 	ends := rig.ends
 
-	flags := []string{"static", "one-rule", "ten-rules", "fifty-attributes", "segment", "percentage", "jsonlogic"}
+	flags := []string{
+		"static", "one-rule", "ten-rules", "fifty-attributes", "segment", "percentage", "jsonlogic", "meta-5", "meta-50",
+	}
 
 	for _, flag := range flags {
 		attributes := evalCtxBenchAttributes

@@ -107,5 +107,7 @@ func evaluateFlag[T model.JSONType](
 		Cacheable:     resolutionDetails.Cacheable,
 		Metadata:      metadata,
 		SegmentStatus: resolutionDetails.SegmentStatus,
+		// the relay entry point says which maps it can write into; the library hands out maps that are the caller's
+		MetadataOwned: !owned && !resolutionDetails.MetadataShared && metadata != nil,
 	}, nil
 }

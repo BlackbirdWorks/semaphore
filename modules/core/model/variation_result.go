@@ -29,6 +29,10 @@ type VariationResult[T JSONType] struct {
 	Metadata      map[string]any           `json:"metadata,omitempty"`
 	// SegmentStatus is the health of the segment lookups of the evaluation. It is not part of the JSON output.
 	SegmentStatus segment.Status `json:"-"`
+	// MetadataOwned is true when Metadata is a map that belongs to this result alone (a caller that wants to add or
+	// delete a key may write into it); false when it may be shared with other results, which is read-only. It is not part
+	// of the JSON output.
+	MetadataOwned bool `json:"-"`
 }
 
 // ToJSONStr converts the VariationResult to a JSON string.
@@ -56,4 +60,8 @@ type RawVarResult struct { //nolint:govet // fieldalignment: field order is the 
 	Metadata      map[string]any           `json:"metadata,omitempty"`
 	// SegmentStatus is the health of the segment lookups of the evaluation. It is not part of the JSON output.
 	SegmentStatus segment.Status `json:"-"`
+	// MetadataOwned is true when Metadata is a map that belongs to this result alone (a caller that wants to add or
+	// delete a key may write into it); false when it may be shared with other results, which is read-only. It is not part
+	// of the JSON output.
+	MetadataOwned bool `json:"-"`
 }

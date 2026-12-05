@@ -228,3 +228,47 @@ func TestEvaluate_TypedMetadataAnswersAreCounted(t *testing.T) {
 		})
 	}
 }
+
+// A result whose map belongs to it alone (MetadataOwned) gets the keys of the relay in place, as the answer of a flag
+// over the bound of the shared maps always did; the body is the one of a shared map, which is copied first.
+func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		owned       bool
+		wantWritten bool
+	}{
+		{name: "shared map", owned: false, wantWritten: false},
+		{name: "owned map", owned: true, wantWritten: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			metadata := map[string]any{metaTeam: metaCore}
+			set := &metadataFlagSet{result: coremodel.RawVarResult{
+				Reason: reasonStatic, Value: true, VariationType: "v1", Cacheable: true,
+				Metadata: metadata, MetadataOwned: tt.owned,
+			}}
+			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, &metric.Metrics{}, ofrep.EventStream{})
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
+				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.SetPathValue("flagKey", "f")
+
+			rec := httptest.NewRecorder()
+			require.NoError(t, ctrl.Evaluate(rec, req))
+
+			var body struct {
+				Metadata map[string]any `json:"metadata"`
+			}
+
+			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+			assert.Equal(t, map[string]any{metaTeam: metaCore, keyCacheable: true, keyLegacy: true}, body.Metadata)
+			assert.Equal(t, tt.wantWritten, metadata[keyCacheable] == true)
+		})
+	}
+}

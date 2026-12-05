@@ -267,12 +267,16 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) (*model
 		}, nil
 	}
 
+	// the map of a result that its flag does not share belongs to the answer: the keys go into it, as before the maps
+	// were shared; a shared map is copied first
 	metadata := flagValue.Metadata
-	owned := false
+	owned := flagValue.MetadataOwned
 
 	if flagValue.Cacheable {
-		metadata = flagstate.CopyMetadata(metadata, cacheableKeys)
-		owned = true
+		if !owned {
+			metadata = flagstate.CopyMetadata(metadata, cacheableKeys)
+			owned = true
+		}
 
 		if !h.legacyMetadataOnly {
 			metadata[MetadataCacheable] = true
