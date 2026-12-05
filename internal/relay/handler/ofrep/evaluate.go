@@ -235,15 +235,18 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	return h.writeTagged(w, r, key, memoizable && ctx.Err() == nil, &response)
 }
 
-// singleMetadata is the metadata of the answer to a single evaluation. It is a map the engine made for this evaluation
-// (never the flag's own, which the other evaluations and the configuration endpoint read), so the cacheable keys are
-// added to it without a copy: the hot path must not allocate more.
+// cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
+const cacheableKeys = 2
+
+// singleMetadata is the metadata of the answer to a single evaluation. The map of the result can be shared by every
+// answer of its flag, so the keys that this answer adds go into a copy of it, made only when there is a key to add.
 func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[string]any {
 	metadata := flagValue.Metadata
+	owned := false
+
 	if flagValue.Cacheable {
-		if metadata == nil {
-			metadata = make(map[string]any)
-		}
+		metadata = flagstate.CopyMetadata(metadata, cacheableKeys)
+		owned = true
 
 		if !h.legacyMetadataOnly {
 			metadata[MetadataCacheable] = true
@@ -252,11 +255,12 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[str
 		metadata[LegacyMetadataCacheable] = true
 	}
 
-	if !h.legacyMetadataOnly {
+	if !h.legacyMetadataOnly && flagValue.SegmentStatus.Reported() {
 		metadata = flagstate.WithSegmentStatus(metadata, flagValue.SegmentStatus)
+		owned = true
 	}
 
-	return documentMetadata(metadata, true)
+	return documentMetadata(metadata, owned)
 }
 
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.

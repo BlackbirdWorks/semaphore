@@ -1,6 +1,7 @@
 package flagstate
 
 import (
+	"maps"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -28,28 +29,35 @@ type FlagState struct { //nolint:govet // fieldalignment: field order is the key
 const MetadataSegmentStatus = "semaphore_segmentStatus"
 
 // MetadataWithStatus is the metadata of the state as it is sent: the metadata itself when the segment lookups were
-// healthy or there was none, else the metadata with MetadataSegmentStatus set. The map is the one that the evaluation
-// made for this state (the engine clones the metadata of the flag for each evaluation, see constructMetadata), so the
-// key is written into it: no second copy. A state that is built from a map that is shared must not be given a status.
+// healthy or there was none, else a copy of the metadata with MetadataSegmentStatus set (the map of a state can be shared
+// by the states of its flag).
 func (f *FlagState) MetadataWithStatus() map[string]any {
 	return WithSegmentStatus(f.Metadata, f.SegmentStatus)
 }
 
 // WithSegmentStatus adds the MetadataSegmentStatus key to the metadata of an evaluation whose segment lookups were
 // not healthy (STALE, NOT_CONFIGURED or STORE_ERROR). A healthy evaluation, and one with no segment, get the
-// metadata back untouched: no copy, no allocation. The map belongs to the evaluation, so the key is added to it.
+// metadata back untouched: no copy, no allocation. The map of an answer can be shared by every answer of its flag
+// (see CopyMetadata), so a reported status is written into a copy.
 func WithSegmentStatus(metadata map[string]any, status segment.Status) map[string]any {
 	if !status.Reported() {
 		return metadata
 	}
 
-	if metadata == nil {
-		metadata = make(map[string]any, 1)
-	}
-
+	metadata = CopyMetadata(metadata, 1)
 	metadata[MetadataSegmentStatus] = statusValue(status)
 
 	return metadata
+}
+
+// CopyMetadata returns a new map with the entries of the metadata and room for extra more, never nil. The metadata of
+// an answer is shared (the compiled flag builds it once), so a writer adds to a copy, never to the answer's map. The
+// values are not copied: the containers inside are shared and read-only.
+func CopyMetadata(metadata map[string]any, extra int) map[string]any {
+	out := make(map[string]any, len(metadata)+extra)
+	maps.Copy(out, metadata)
+
+	return out
 }
 
 // FromFlagEvaluation builds the state of a flag evaluated now.
