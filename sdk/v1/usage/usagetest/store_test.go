@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
@@ -26,7 +27,7 @@ func TestStore_FailWith(t *testing.T) {
 	t.Parallel()
 
 	store := usagetest.NewStore()
-	start := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	start := clocktest.Instant().Add(-3 * time.Hour)
 
 	store.FailWith(assert.AnError)
 
@@ -49,7 +50,7 @@ func TestStore_ConcurrentUse(t *testing.T) {
 	t.Parallel()
 
 	store := usagetest.NewStore()
-	start := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	start := clocktest.Instant().Add(-3 * time.Hour)
 
 	var wg sync.WaitGroup
 

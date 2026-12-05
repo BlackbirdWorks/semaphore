@@ -57,7 +57,7 @@ type fakeServer struct {
 func newFake(t *testing.T) fakeServer {
 	t.Helper()
 
-	fake := valkeyfake.Start(t, func() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) })
+	fake := valkeyfake.Start(t, now)
 
 	client, err := valkeygo.NewClient(valkeygo.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
@@ -117,7 +117,7 @@ func TestStore_Prefix(t *testing.T) {
 	keys, err := layout.New("other:prefix")
 	require.NoError(t, err)
 
-	moment := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	moment := day(nowDay-1, 9)
 	seeder{tb: t, client: client, keys: keys}.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment, 4)
 
 	got, err := store.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(time.Hour), []string{"f"})
@@ -136,7 +136,7 @@ func TestStore_BadResolution(t *testing.T) {
 	t.Parallel()
 
 	store, _ := newStore(t)
-	moment := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	moment := day(nowDay-1, 9)
 
 	_, err := store.Counts(t.Context(), "s", usage.Resolution(9), moment, moment.Add(time.Hour), nil)
 	require.ErrorIs(t, err, adapter.ErrBadResolution)
@@ -146,7 +146,7 @@ func TestStore_Big(t *testing.T) {
 	t.Parallel()
 
 	store, seed := newStore(t)
-	moment := time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC)
+	moment := day(nowDay-1, 0)
 
 	// more flags than one HMGET chunk and more buckets than one scan window
 	const flags = 1100
@@ -177,7 +177,7 @@ func TestStore_Big(t *testing.T) {
 func TestStore_StoreFaults(t *testing.T) {
 	t.Parallel()
 
-	moment := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	moment := day(nowDay-1, 9)
 
 	calls := map[string]func(store usage.Store) error{
 		"counts named": func(s usage.Store) error {

@@ -98,8 +98,6 @@ func TestRoundTrip_Real(t *testing.T) {
 func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	t.Helper()
 
-	now := func() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
-	day := func(d, hour int) time.Time { return time.Date(2099, 6, d, hour, 0, 0, 0, time.UTC) }
 	rec := func(set, key string, count int64, used time.Time) exporter.ExportableEvent {
 		return exporter.NewUsageEvent(set, key, count, used, used.Add(-time.Minute), used)
 	}
@@ -115,10 +113,10 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{
-		rec(realSet, "checkout", 5, day(15, 9)),
-		rec(realSet, "checkout", 7, day(15, 10)),
-		rec(realSet, "legacy", 3, day(15, 9)),
-		rec("other", "beta", 100, day(16, 2)),
+		rec(realSet, "checkout", 5, day(nowDay-1, 9)),
+		rec(realSet, "checkout", 7, day(nowDay-1, 10)),
+		rec(realSet, "legacy", 3, day(nowDay-1, 9)),
+		rec("other", "beta", 100, day(nowDay, 2)),
 	}))
 
 	client, err := valkeygo.NewClient(srv.ValkeyOption())
@@ -127,7 +125,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 
 	reader := usage.NewValkey(client, usage.WithKeyPrefix(prefixOf(t)), usage.WithClock(now))
 
-	totals, err := reader.FlagsFrom(t.Context(), day(15, 0),
+	totals, err := reader.FlagsFrom(t.Context(), day(nowDay-1, 0),
 		usage.FlagSet{Name: realSet}, usage.Flag{FlagSet: "other", Key: "beta"})
 	require.NoError(t, err)
 	require.Len(t, totals, 3)
@@ -137,7 +135,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	last, err := reader.LastUsed(t.Context(),
 		usage.Flag{FlagSet: realSet, Key: "checkout"}, usage.Flag{FlagSet: realSet, Key: realGhost})
 	require.NoError(t, err)
-	assert.Equal(t, day(15, 10), last[0].At)
+	assert.Equal(t, day(nowDay-1, 10), last[0].At)
 	assert.False(t, last[1].Seen)
 
 	never, err := reader.NeverUsed(t.Context(),
@@ -145,7 +143,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	require.NoError(t, err)
 	assert.Equal(t, []usage.Flag{{FlagSet: realSet, Key: realGhost}}, never)
 
-	page, err := reader.UnusedSince(t.Context(), usage.FlagSet{Name: realSet}, day(16, 0), usage.Page{})
+	page, err := reader.UnusedSince(t.Context(), usage.FlagSet{Name: realSet}, day(nowDay, 0), usage.Page{})
 	require.NoError(t, err)
 	assert.Len(t, page.Flags, 2)
 }

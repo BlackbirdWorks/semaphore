@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
@@ -60,12 +61,20 @@ func (c *counting) Scan(ctx context.Context, set string, before time.Time, page 
 	return got, nil
 }
 
-func at(day, hour, minute int) time.Time {
-	return time.Date(2099, 6, day, hour, minute, 0, 0, time.UTC)
-}
+// nowDay is the day of the month that [now] falls on: the first argument of [at] counts days like it.
+const nowDay = 16
 
-// now is the clock of every test: 2099-06-16 12:00 UTC.
-func now() time.Time { return at(16, 12, 0) }
+// now is the clock of every test and the one instant the others derive from: a day after the static instant of the
+// tests (clocktest.Instant), so that it is noon, with a whole day behind it.
+func now() time.Time { return clocktest.Instant().Add(24 * time.Hour) }
+
+// at is the instant on the given day of the month (nowDay is the day of now), hour and minute, in UTC.
+func at(day, hour, minute int) time.Time {
+	midnight := now().Truncate(24 * time.Hour)
+
+	return midnight.Add(time.Duration(day-nowDay)*24*time.Hour + time.Duration(hour)*time.Hour +
+		time.Duration(minute)*time.Minute)
+}
 
 type rig struct {
 	store  *usagetest.Store
@@ -368,7 +377,7 @@ func TestClient_SeriesAndRetention(t *testing.T) {
 func TestClient_BucketChoice(t *testing.T) {
 	t.Parallel()
 
-	// now is 2099-06-16 12:00; with 48 h of hourly retention an hour ends expired at or before 06-14 12:00.
+	// now is noon on nowDay; with 48 h of hourly retention an hour ends expired at or before noon two days earlier.
 	rows := []struct {
 		name       string
 		from, to   time.Time
@@ -377,8 +386,10 @@ func TestClient_BucketChoice(t *testing.T) {
 		want       int64
 	}{
 		{"inside the hourly retention", at(15, 9, 30), at(15, 11, 0), usage.ResolutionHour, false, 7},
-		{"whole days in the middle come from daily buckets", at(14, 13, 0), at(16, 6, 0),
-			usage.ResolutionMixed, false, 11},
+		{
+			"whole days in the middle come from daily buckets", at(14, 13, 0), at(16, 6, 0),
+			usage.ResolutionMixed, false, 11,
+		},
 		{"first hour expired: daily buckets answer", at(14, 11, 30), at(15, 0, 0), usage.ResolutionDay, false, 3},
 		{"just inside the boundary", at(14, 12, 0), at(14, 13, 0), usage.ResolutionHour, false, 0},
 	}

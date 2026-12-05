@@ -3,7 +3,6 @@ package usage_test
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/valkey-io/valkey-go"
 
@@ -12,8 +11,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
-
-func exampleNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
 
 // exampleEnv is a Valkey client and the function that closes everything behind it.
 type exampleEnv struct {
@@ -25,7 +22,7 @@ type exampleEnv struct {
 // control plane has its own client and never runs the exporter.
 func exampleClient() exampleEnv {
 	ctx := context.Background()
-	store, _ := valkeyfake.New(ctx, exampleNow)
+	store, _ := valkeyfake.New(ctx, now)
 	dial := func() (valkey.Client, error) {
 		return valkey.NewClient(valkey.ClientOption{
 			InitAddress: []string{store.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
@@ -36,7 +33,7 @@ func exampleClient() exampleEnv {
 		Dial:            dial,
 		HourlyRetention: valkeyexporter.DefaultHourlyRetention,
 		DailyRetention:  valkeyexporter.DefaultDailyRetention,
-		Now:             exampleNow,
+		Now:             now,
 	}
 
 	for _, rec := range roundTripRecords() {
@@ -59,8 +56,8 @@ func ExampleNewValkey() {
 	client := env.client
 
 	ctx := context.Background()
-	reader := usage.NewValkey(client, usage.WithClock(exampleNow))
-	since := time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC)
+	reader := usage.NewValkey(client, usage.WithClock(now))
+	since := at(nowDay-1, 0, 0)
 
 	checkout := usage.Flag{FlagSet: setDefault, Key: keyCheckout}
 
@@ -84,18 +81,18 @@ func ExampleClient_UnusedSince() {
 
 	client := env.client
 
-	reader := usage.NewValkey(client, usage.WithClock(exampleNow))
+	reader := usage.NewValkey(client, usage.WithClock(now))
 
 	page, _ := reader.UnusedSince(context.Background(), usage.FlagSet{Name: setDefault},
-		time.Date(2099, 6, 16, 0, 0, 0, 0, time.UTC), usage.Page{Limit: 10})
+		at(nowDay, 0, 0), usage.Page{Limit: 10})
 	for _, entry := range page.Flags {
-		fmt.Println(entry.Flag.Key, entry.At.Format(time.RFC3339))
+		fmt.Println(entry.Flag.Key, now().Sub(entry.At))
 	}
 
 	never, _ := reader.NeverUsed(context.Background(), usage.Flag{FlagSet: setDefault, Key: keyCheckout},
 		usage.Flag{FlagSet: "default", Key: "brand-new"})
 	fmt.Println(never)
 	// Output:
-	// legacy 2099-06-15T09:00:00Z
+	// legacy 27h0m0s
 	// [{default brand-new}]
 }

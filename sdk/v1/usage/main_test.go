@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 	_ "time/tzdata" // the zone below does not depend on the zone files of the machine
+
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 // machineZone is the zone of the process for this package: UTC plus five and a half hours, a zone whose offset is not
@@ -17,5 +19,6 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 
+	clocktest.Freeze()
 	m.Run()
 }
