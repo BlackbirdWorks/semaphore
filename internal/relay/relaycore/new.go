@@ -169,6 +169,11 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 func (c *Core) newEngine(
 	ctx context.Context, cfg *bootstrap.Config, deps *Deps, hooks flagruntime.Hooks,
 ) (*flagruntime.Engine, error) {
+	c.scheduleWait, c.tracing, c.now = deps.ScheduleWait, deps.Tracing, deps.Now
+	if c.now == nil {
+		c.now = clock.Now
+	}
+
 	c.segWait = deps.SegmentWait
 	if c.segWait == nil {
 		c.segWait = ctxwait.Sleep

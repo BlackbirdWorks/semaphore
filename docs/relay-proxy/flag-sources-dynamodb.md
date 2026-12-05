@@ -69,8 +69,8 @@ flags:
 - Make `flag` the only key of the table (the partition key, no sort key). Any other key attribute of the table would be
   part of the definition of every flag.
 - An item without a `flag` attribute, or with one that is not a string, is left out. **A left-out item means that flag
-  is not served.** The relay logs it at every poll (see [If it does not work](#if-it-does-not-work)); the other flags
-  are served.
+  is not served.** The relay logs it once when it appears and again when the number of items changes (also when none is left out any more), not at every poll (see
+  [If it does not work](#if-it-does-not-work)); the other flags are served.
 - Two items with the same `flag` (possible only with a sort key): the one whose definition is greater as JSON text is
   used, and the relay logs it. The definition that is not used still counts toward the size limit. The answer never
   depends on the order of the scan.

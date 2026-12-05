@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
@@ -136,7 +135,7 @@ func startPhase(ctx context.Context, cfg *Config, wait Waiter, rnd func() float6
 		return true
 	}
 
-	phase := time.Duration(Clamp(rnd()) * float64(cfg.StartSpread))
+	phase := time.Duration(jitter.Clamp(rnd()) * float64(cfg.StartSpread))
 
 	return phase <= 0 || wait(ctx, phase, nil) == nil
 }
@@ -169,22 +168,10 @@ func next(cfg *Config, rnd func() float64, failures int) time.Duration {
 	wait := interval
 
 	if cfg.Spread > 0 {
-		wait = interval * (1 + cfg.Spread*(2*Clamp(rnd())-1))
+		wait = interval * (1 + cfg.Spread*(2*jitter.Clamp(rnd())-1))
 	}
 
 	upper := time.Duration(interval * (1 + cfg.Spread))
 
 	return min(max(time.Duration(wait), cfg.MinWait), max(upper, cfg.MinWait))
-}
-
-// Clamp returns v in [0, 1): a NaN or a negative value is 0, and a value of 1 or more is the largest value below 1.
-func Clamp(value float64) float64 {
-	switch {
-	case math.IsNaN(value) || value < 0:
-		return 0
-	case value >= 1:
-		return math.Nextafter(1, 0)
-	}
-
-	return value
 }

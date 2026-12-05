@@ -491,7 +491,7 @@ func (h *EvaluateCtrl) countEvaluation(ctx context.Context, flagKey string, code
 
 // MaxBodyBytes is the size of the largest request body of an evaluation. An evaluation context is a few hundred
 // bytes, a bulk request with a list of flag keys a few kilobytes.
-const MaxBodyBytes = 1 << 20
+const MaxBodyBytes = helper.MaxBodyBytes
 
 // ErrBodyTooLarge is the error of a request body larger than MaxBodyBytes.
 var ErrBodyTooLarge = errors.New("the request body is too large")

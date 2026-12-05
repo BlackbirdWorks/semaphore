@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
@@ -235,10 +236,21 @@ func (b *builder) finish() ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
-// report logs what the file leaves out of the table, once for every state that is served (an unchanged table is
-// answered before this). It names the connection and the table, and counts; nothing of an item.
-func (b *builder) report(ctx context.Context, connection, table string) {
+// report logs what the file leaves out of the table, once when it appears or when a count changes (the poll of an
+// unchanged table logs nothing). It names the connection and the table, and counts; nothing of an item.
+func (b *builder) report(ctx context.Context, seen *storekit.LeftOut, connection, table string) {
 	logger := logctx.From(ctx)
+
+	switch seen.Observe(table, b.notFlag, b.replaced) {
+	case storekit.LeftOutSame:
+		return
+	case storekit.LeftOutCleared:
+		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb table: no items are left out any more",
+			slog.String("connection", connection), slog.String("table", table))
+
+		return
+	case storekit.LeftOutChanged:
+	}
 
 	if b.notFlag > 0 {
 		logger.LogAttrs(ctx, slog.LevelError,

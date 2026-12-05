@@ -216,7 +216,7 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 		handoff      int
 		sent         int
 		wantOverflow uint64
-		wantQueued   int64
+		wantQueued   uint64
 	}{
 		// the manager holds the first event (BatchSize 1) and the hand-off the next ones
 		{
@@ -282,7 +282,7 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			assert.Equal(t, uint64(max(tt.sent, 0)), slowStatus.Handed)
 			assert.Equal(t, tt.wantOverflow, slowStatus.Dropped.Overflow, "the drops are the slow exporter's")
 			assert.Equal(t, tt.wantQueued, slowStatus.Queued)
-			assert.EqualValues(t, tt.wantQueued, slowStatus.Waiting, "the gated manager took nothing: all of it waits")
+			assert.Equal(t, tt.wantQueued, slowStatus.Waiting, "the gated manager took nothing: all of it waits")
 			assert.Zero(t, status.Queue.Dropped.QueueFull, "nothing was dropped from the shared channel")
 			assertExporterAccounting(t, &status, "while the slow exporter is gated")
 

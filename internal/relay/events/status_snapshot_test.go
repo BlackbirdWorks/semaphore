@@ -72,13 +72,11 @@ func snapshotViolation(status *events.ExporterStatus, limit int) string {
 		status.Dropped.RetryExhausted
 
 	switch {
-	case status.Queued < 0:
-		return fmt.Sprintf("queued is negative: %+v", *status)
-	case status.Handed != gone+uint64(status.Queued):
+	case status.Handed != gone+status.Queued:
 		return fmt.Sprintf("handed != exported + dropped + queued: %+v", *status)
-	case status.Waiting > uint64(status.Queued):
+	case status.Waiting > status.Queued:
 		return fmt.Sprintf("waiting is above queued: %+v", *status)
-	case uint64(status.Queued)-status.Waiting > uint64(max(limit, 0)):
+	case status.Queued-status.Waiting > uint64(max(limit, 0)):
 		return fmt.Sprintf("the queue reads above its limit %d: %+v", limit, *status)
 	}
 

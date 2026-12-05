@@ -708,15 +708,6 @@ func (*InternalFlag) requiresBucketingCheck(requiresBucketing bool, key string) 
 	return "", nil
 }
 
-// DateFromContextOrDefault returns the current date of ctx, or defaultDate when ctx has none.
-func DateFromContextOrDefault(ctx ffcontext.Context, defaultDate time.Time) time.Time {
-	if ctx == nil || ctx.ExtractProtectedFields().CurrentDateTime == nil {
-		return defaultDate
-	}
-
-	return *ctx.ExtractProtectedFields().CurrentDateTime
-}
-
 // detachedMetadata returns a copy of the metadata of the flag: the flag is the cached one (or a memoized flag
 // built from it), both are shared by concurrent evaluations, and the caller owns what it receives.
 func (f *InternalFlag) detachedMetadata() map[string]any {

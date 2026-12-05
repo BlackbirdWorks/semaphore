@@ -112,23 +112,27 @@ func WithSegments(env *segmentruntime.Env) Option {
 // is bounded by the number of flag sets, and no name is lost. Events still in the pending table when Run returns
 // are dropped, and the channel is closed.
 type Engine struct {
-	stores     segmentruntime.Stores
-	segEnv     *segmentruntime.Env
-	hooks      Hooks
-	builder    *Builder
-	announced  map[string]struct{}
-	content    chan *Content
-	boot       chan *bootstrap.Config
-	changes    chan Change
-	queue      *pendingQueue
-	roundDone  atomic.Pointer[chan struct{}]
-	logger     *slog.Logger
-	last       atomic.Pointer[RoundResult]
-	running    map[string]runningObject
-	cur        *Runtime
-	rejected   *Reload
-	baseline   *bootstrap.Config
-	holder     *Holder
+	stores    segmentruntime.Stores
+	segEnv    *segmentruntime.Env
+	hooks     Hooks
+	builder   *Builder
+	announced map[string]struct{}
+	content   chan *Content
+	boot      chan *bootstrap.Config
+	changes   chan Change
+	// sched holds the changes of the schedule ticks that the loop of the engine has not taken yet.
+	sched     *schedule
+	queue     *pendingQueue
+	roundDone atomic.Pointer[chan struct{}]
+	logger    *slog.Logger
+	last      atomic.Pointer[RoundResult]
+	running   map[string]runningObject
+	cur       *Runtime
+	rejected  *Reload
+	baseline  *bootstrap.Config
+	holder    *Holder
+	// svc builds the flags as they are served at a date, for the schedule ticks.
+	svc        *flagdef.Service
 	decided    atomic.Pointer[decision]
 	secrets    bootstrap.LoadOptions
 	roundStart time.Time
@@ -159,6 +163,7 @@ func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts .
 	logger = logctx.Component(nilguard.LoggerOrDiscard(logger), componentEngine)
 
 	eng := &Engine{
+		svc:       svc,
 		logger:    logger,
 		holder:    holder,
 		content:   make(chan *Content, 1),
@@ -174,6 +179,7 @@ func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts .
 	}
 
 	eng.changes = make(chan Change, eng.changeBuf)
+	eng.sched = &schedule{wake: make(chan struct{}, 1)}
 	eng.builder = NewBuilder(svc, BuilderOptions{
 		OnParse: eng.hooks.OnParse, WithdrawnCap: eng.withdrawnCap, SegmentStores: eng.stores, Segments: eng.segEnv,
 	})
@@ -329,6 +335,8 @@ func (e *Engine) Run(ctx context.Context) {
 			e.round(ctx, content, cfg)
 		case out <- head:
 			e.delivered(front)
+		case <-e.sched.wake:
+			e.takeScheduled()
 		}
 	}
 }
@@ -812,6 +820,9 @@ func validateObject(name string, obj *Object) error {
 // Every step is O(1) besides the diff of the flag set. It returns the number of flag sets whose change is left
 // waiting (see [RoundResult.Events]).
 func (e *Engine) enqueue(built *Built, next *Runtime) (int, reloadStats) {
+	// the steps that fell in the window of this round go first: the change of the swap merges into them
+	e.takeScheduled()
+
 	queuedEvents := 0
 
 	var stats reloadStats
@@ -822,7 +833,9 @@ func (e *Engine) enqueue(built *Built, next *Runtime) (int, reloadStats) {
 		change := Change{
 			FlagSet: item.Name, Diff: diffFlagSets(item.Old, item.New), Removed: item.New.State == StateWithdrawn,
 			Generation: next.Generation, Snapshot: next.Snapshot,
-			Config: &ConfigIdentity{ModifiedAt: item.New.ModifiedAt, ETag: item.New.ConfigETag()},
+			Config: &ConfigIdentity{
+				ModifiedAt: item.New.ModifiedAt, ETag: item.New.ConfigETag(), Stamp: item.New.Stamp(clock.Now()),
+			},
 		}
 
 		stats.tally(item, &change.Diff)

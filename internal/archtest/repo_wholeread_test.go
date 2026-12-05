@@ -116,12 +116,6 @@ func wholeReadAllowList() []readAllAllowed {
 			File: "exporter/gcstorageexporter/exporter.go", Count: 1,
 			Reason: "uploads a temporary file that the exporter wrote: from a file to the writer of the object",
 		},
-		{
-			File:  "internal/relay/helper/bind.go",
-			Count: 1,
-			Reason: "FINDING: the body of an evaluation request is read into the memory of that request with no limit " +
-				"(like GO Feature Flag); a limit is the owner's decision",
-		},
 	}
 }
 

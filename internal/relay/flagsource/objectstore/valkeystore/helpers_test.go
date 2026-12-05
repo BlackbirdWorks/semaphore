@@ -195,3 +195,19 @@ func storeWith(
 
 	return store
 }
+
+// slotsReply is the CLUSTER SLOTS answer of one primary at addr that holds the given ranges of slots.
+func slotsReply(addr string, ranges [][2]int) string {
+	host, port, _ := net.SplitHostPort(addr)
+
+	var out strings.Builder
+
+	fmt.Fprintf(&out, "*%d\r\n", len(ranges))
+
+	for _, span := range ranges {
+		fmt.Fprintf(&out, "*3\r\n:%d\r\n:%d\r\n", span[0], span[1])
+		fmt.Fprintf(&out, "*3\r\n$%d\r\n%s\r\n:%s\r\n$4\r\nnode\r\n", len(host), host, port)
+	}
+
+	return out.String()
+}

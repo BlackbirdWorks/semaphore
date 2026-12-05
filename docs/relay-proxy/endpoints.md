@@ -79,6 +79,8 @@ Three endpoints send an `ETag` with a `200` and answer `304` with no body to a r
 | `POST /v1/flag/configuration` | what the body is made of: the flags it lists and the enrichment of the flag set. It does not change with the members of a segment or with a flag the request does not list | Answers `304` with `Last-Modified`. It builds no body. |
 | `POST /ofrep/v1/evaluate/flags` | the bytes of the body | See [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation). |
 
+The JSON body of an evaluation request (the OFREP and `/v1` evaluation endpoints, `POST /v1/allflags`) is at most 1 MiB. A larger body gets a `413`, whether or not its length is announced, and the relay does not read the rest of it.
+
 The flag change and configuration answers are not built for a request that holds the tag. A flag set that cannot tell its tag before it builds the body (an enrichment that has no JSON form, for the configuration) sends no `ETag`.
 
 ## OpenAPI documentation

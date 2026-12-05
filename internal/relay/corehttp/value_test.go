@@ -70,6 +70,8 @@ func (p plainSet) ConfigModified() time.Time { return p.versioned.ConfigModified
 
 func (p plainSet) ConfigSnapshot() uint64 { return p.versioned.ConfigSnapshot() }
 
+func (p plainSet) ConfigStamp() string { return p.versioned.ConfigStamp() }
+
 const (
 	richFlagsYAML = `
 obj-flag:

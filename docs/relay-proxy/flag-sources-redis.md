@@ -149,7 +149,7 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
 - Redis keeps no time for a key, so the relay has none for a flag set file (its modification time is left empty). Changes
   are found by content, so every edit is served.
 - With a cluster (`cluster: true`, or several `addresses`) every master is scanned and each pipeline goes to the node of
-  each key. GO Feature Flag has no cluster support. Verified against a stub cluster only: no real Redis Cluster was run.
+  each key. A listing that does not cover all 16384 slots fails (see the cluster notes below). GO Feature Flag has no cluster support. Verified against a stub cluster only: no real Redis Cluster was run.
 - Redis Sentinel is not supported by the connection.
 - A `type: valkey` connection is a flag source too: see [Valkey](#valkey).
 
@@ -193,7 +193,9 @@ flagSets:
   commands, the limits, the answers and the table above are the same. The valkey connection takes `flagFiles` and
   `maxRequestsPerSecond` like the redis one.
 - **A cluster** (valkey-go finds out whether the addresses are one) is scanned on every primary, and the reads go to
-  the node of each key. A listing that reaches no primary (a cluster in a failover) fails and is tried again at the next
+  the node of each key. A listing fails when the cluster does not name a primary for every one of its 16384 slots, as
+  with a shard that has no primary or that is down for good: the flags keep what they served, and the listing is tried
+  again at each poll. A listing that reaches no primary (a cluster in a failover) fails and is tried again at the next
   poll: the flag sets keep what they served, they are never taken as deleted.
 - `keyPrefix` and `atomic` are settings of the segments: a flag source does not use them. `lookupTimeout` is the
   segments' lookup bound, but it also sets the default read and write timeout of the connection's client (ten lookup

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -109,10 +110,21 @@ func (b *builder) finish() (*flagSet, error) {
 	return &flagSet{body: body, notFlag: b.notFlag, replaced: b.replaced}, nil
 }
 
-// report logs what the file leaves out of the table, once for every state that is served (an unchanged table is
-// answered before this). It names the table and counts; nothing of a row.
-func (f *flagSet) report(ctx context.Context, table string) {
+// report logs what the file leaves out of the table, once when it appears or when a count changes (the poll of an
+// unchanged table logs nothing). It names the table and counts; nothing of a row.
+func (f *flagSet) report(ctx context.Context, seen *storekit.LeftOut, table string) {
 	logger := logctx.From(ctx)
+
+	switch seen.Observe(table, f.notFlag, f.replaced) {
+	case storekit.LeftOutSame:
+		return
+	case storekit.LeftOutCleared:
+		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: no rows are left out any more",
+			slog.String("table", table))
+
+		return
+	case storekit.LeftOutChanged:
+	}
 
 	if f.notFlag > 0 {
 		logger.LogAttrs(ctx, slog.LevelError,

@@ -112,6 +112,7 @@ type Config struct {
 type Store struct {
 	pool    *pgxpool.Pool
 	logger  *slog.Logger
+	leftOut storekit.LeftOut
 	columns Columns
 	closing ctxwait.Group
 	timeout time.Duration
@@ -302,7 +303,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	set.report(logctx.With(ctx, s.logger), key.Table)
+	set.report(logctx.With(ctx, s.logger), &s.leftOut, key.Table)
 
 	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
 }
