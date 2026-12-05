@@ -16,6 +16,10 @@ type rule struct {
 	check   func(field reflect.Value, param string) bool
 	name    string
 	message string
+	// parts makes the rule an alias of these rules, run in order: the first that fails is the one that is reported.
+	parts string
+	// inner is true for a rule that only a [rule.parts] names: no tag of a struct uses it, so the linter need not know it.
+	inner bool
 }
 
 // The tags of the library whose texts and ranges this package knows.
@@ -48,7 +52,9 @@ func Tags() []string {
 	names := make([]string, 0, len(rules))
 
 	for _, rule := range rules {
-		names = append(names, rule.name)
+		if !rule.inner {
+			names = append(names, rule.name)
+		}
 	}
 
 	return names
@@ -58,10 +64,17 @@ func builtinRules() []rule {
 	return []rule{
 		{name: "filled", message: "", check: filled},
 		{name: "hostport", message: "expected host:port", check: onString(hostPort)},
+		{name: "endpoint", parts: "endpointurl,endpointurlcreds,endpointaddrcreds,endpointaddr"},
+		{name: "endpointurl", message: "expected an http or https URL", check: onString(urlForm), inner: true},
 		{
-			name: "endpoint", check: onString(endpoint),
-			message: "expected an http or https URL or host:port, without credentials",
+			name: "endpointurlcreds", message: "credentials in the URL are not allowed, use a secret reference",
+			check: onString(urlWithoutCredentials), inner: true,
 		},
+		{
+			name: "endpointaddrcreds", message: "credentials in the address are not allowed",
+			check: onString(addressWithoutCredentials), inner: true,
+		},
+		{name: "endpointaddr", message: "expected host:port", check: onString(addressForm), inner: true},
 		{name: "noblank", message: "expected no white space", check: onString(noBlank)},
 		{name: "nospace", message: "expected no white space", check: onString(noSpace)},
 		{name: "printable", message: "expected a name without white space", check: onString(printable)},
@@ -98,14 +111,20 @@ func hostPort(value string) bool {
 	return err == nil && number >= 1 && number <= maxPort
 }
 
-// endpoint accepts an http or https URL without credentials, or a host:port without credentials.
-func endpoint(value string) bool {
-	if strings.Contains(value, "://") {
-		return httpURL(value) && noUserInfo(value)
-	}
+// isURL reports whether an endpoint is written as a URL (it has a scheme) and not as host:port.
+func isURL(value string) bool { return strings.Contains(value, "://") }
 
-	return noCredentials(value) && hostPort(value)
-}
+// urlForm: a URL is an http or https URL with a host; a host:port passes.
+func urlForm(value string) bool { return !isURL(value) || httpURL(value) }
+
+// urlWithoutCredentials: a URL carries no user name or password; a host:port passes.
+func urlWithoutCredentials(value string) bool { return !isURL(value) || noUserInfo(value) }
+
+// addressWithoutCredentials: a host:port carries no credentials; a URL passes.
+func addressWithoutCredentials(value string) bool { return isURL(value) || noCredentials(value) }
+
+// addressForm: a host:port has a host and a port; a URL passes.
+func addressForm(value string) bool { return isURL(value) || hostPort(value) }
 
 // plainPort reports whether a port is written as digits only, with no sign and no leading zero.
 func plainPort(port string) bool {

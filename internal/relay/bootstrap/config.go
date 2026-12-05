@@ -7,10 +7,10 @@ const Version = 2
 //
 //nolint:govet // the field order is the order of the effective print
 type Config struct {
-	Connections map[string]Connection `json:"connections,omitempty" yaml:"connections,omitempty"`
-	Exporters   map[string]Exporter   `json:"exporters,omitempty"   yaml:"exporters,omitempty"`
-	Notifiers   map[string]Notifier   `json:"notifiers,omitempty"   yaml:"notifiers,omitempty"`
-	CacheDir    string                `json:"cacheDir,omitempty"    validate:"-"                 yaml:"cacheDir,omitempty"`
+	Connections map[string]Connection `json:"connections,omitempty" validate:"-" yaml:"connections,omitempty"`
+	Exporters   map[string]Exporter   `json:"exporters,omitempty"   validate:"-" yaml:"exporters,omitempty"`
+	Notifiers   map[string]Notifier   `json:"notifiers,omitempty"   validate:"-" yaml:"notifiers,omitempty"`
+	CacheDir    string                `json:"cacheDir,omitempty"    validate:"-" yaml:"cacheDir,omitempty"`
 	// StartTimeout bounds the start of everything that must come up before the relay is ready: every flag source, and
 	// the segment stores. It is one deadline from the start of the process, handed to each component as the deadline
 	// of its set-up call, not a time for each. Every flag set is served as soon as its own source has loaded; when the
@@ -55,7 +55,7 @@ type Server struct {
 	UnixSocketMode string `json:"unixSocketMode,omitempty" jsonschema:"default=0660" yaml:"unixSocketMode,omitempty"`
 
 	// Listeners are the addresses the relay listens on.
-	Listeners []Listener `json:"listeners,omitempty" yaml:"listeners,omitempty"`
+	Listeners []Listener `json:"listeners,omitempty" validate:"-" yaml:"listeners,omitempty"`
 	// Shutdown tunes the stop of the relay after SIGTERM or SIGINT.
 	Shutdown Shutdown `json:"shutdown,omitzero" yaml:"shutdown,omitempty"`
 	// Ops tunes the ops listener.
@@ -88,7 +88,7 @@ type Listener struct {
 // Auth holds the admin API keys.
 type Auth struct {
 	// AdminKeys are plain strings or secret references. They are never printed.
-	AdminKeys []AdminKey `json:"adminKeys,omitempty" yaml:"adminKeys,omitempty"`
+	AdminKeys []AdminKey `json:"adminKeys,omitempty" validate:"-" yaml:"adminKeys,omitempty"`
 }
 
 // Evaluation is how the relay evaluates flags.

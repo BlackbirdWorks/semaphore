@@ -56,6 +56,12 @@ func New() *Validator {
 	checker := &Validator{engine: engine, messages: baseMessages()}
 
 	for _, rule := range builtinRules() {
+		if rule.parts != "" {
+			checker.Alias(rule.name, rule.parts)
+
+			continue
+		}
+
 		checker.Tag(rule.name, rule.message, rule.check)
 	}
 
@@ -133,7 +139,7 @@ func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
 		return nil, err
 	}
 
-	root := reflect.TypeOf(value)
+	root := reflect.ValueOf(value)
 	out := make([]Violation, 0, len(list))
 
 	for _, item := range list {
@@ -147,7 +153,7 @@ func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
 		})
 	}
 
-	slices.SortStableFunc(out, func(a, b Violation) int { return cmp.Compare(a.Path, b.Path) })
+	slices.SortStableFunc(out, func(a, b Violation) int { return comparePaths(a.Path, b.Path) })
 
 	return out, nil
 }
@@ -251,4 +257,44 @@ func join(prefix, rel string) string {
 	}
 
 	return prefix + "." + strings.TrimPrefix(rel, ".")
+}
+
+// comparePaths orders two paths by their text, except that an index in brackets counts as a number: addresses[2]
+// comes before addresses[12].
+func comparePaths(left, right string) int {
+	for x, y := 0, 0; x < len(left) && y < len(right); {
+		if x > 0 && y > 0 && left[x-1] == '[' && right[y-1] == '[' && isDigit(left[x]) && isDigit(right[y]) {
+			endLeft, endRight := digitsEnd(left, x), digitsEnd(right, y)
+			numLeft, numRight := strings.TrimLeft(left[x:endLeft], "0"), strings.TrimLeft(right[y:endRight], "0")
+
+			// a longer run of digits (without the zeros before them) is a bigger number
+			if order := cmp.Or(cmp.Compare(len(numLeft), len(numRight)), cmp.Compare(numLeft, numRight)); order != 0 {
+				return order
+			}
+
+			x, y = endLeft, endRight
+
+			continue
+		}
+
+		if left[x] != right[y] {
+			return cmp.Compare(left[x], right[y])
+		}
+
+		x++
+		y++
+	}
+
+	return cmp.Compare(len(left), len(right))
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// digitsEnd is the index after the run of digits that starts at from.
+func digitsEnd(text string, from int) int {
+	for from < len(text) && isDigit(text[from]) {
+		from++
+	}
+
+	return from
 }

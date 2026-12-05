@@ -1,6 +1,7 @@
 package validate_test
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -230,9 +231,10 @@ func TestNew_Rules(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		tag      string
-		value    string
-		wantPass bool
+		tag        string
+		value      string
+		wantDetail string
+		wantPass   bool
 	}{
 		{tag: tagHostport, value: "example.com:80", wantPass: true},
 		{tag: tagHostport, value: "[::1]:6379", wantPass: true},
@@ -244,10 +246,13 @@ func TestNew_Rules(t *testing.T) {
 		{tag: tagHostport, value: "h"},
 		{tag: tagEndpoint, value: "collector:4317", wantPass: true},
 		{tag: tagEndpoint, value: "https://collector:4318/v1", wantPass: true},
-		{tag: tagEndpoint, value: "collector:04317"},
-		{tag: tagEndpoint, value: "u@collector:4317"},
-		{tag: tagEndpoint, value: "ftp://collector"},
-		{tag: tagEndpoint, value: "https://u:p@collector"},
+		{tag: tagEndpoint, value: "collector:04317", wantDetail: "expected host:port"},
+		{tag: tagEndpoint, value: "u@collector:4317", wantDetail: "credentials in the address are not allowed"},
+		{tag: tagEndpoint, value: "ftp://collector", wantDetail: "expected an http or https URL"},
+		{
+			tag: tagEndpoint, value: "https://u:p@collector",
+			wantDetail: "credentials in the URL are not allowed, use a secret reference",
+		},
 		{tag: "excludes=@", value: "h:1", wantPass: true},
 		{tag: "excludes=@", value: "u@h:1"},
 		{tag: tagNoBlank, value: "a\u00a0b", wantPass: true},
@@ -283,7 +288,13 @@ func TestNew_Rules(t *testing.T) {
 			require.Len(t, got, 1)
 
 			wantTag, _, _ := strings.Cut(tt.tag, "=")
-			assert.Equal(t, wantTag, got[0].Tag)
+			if wantTag == tagEndpoint {
+				assert.True(t, strings.HasPrefix(got[0].Tag, tagEndpoint), "the part of the alias that failed")
+				assert.Equal(t, tt.wantDetail, got[0].Detail)
+			} else {
+				assert.Equal(t, wantTag, got[0].Tag)
+			}
+
 			assert.Equal(t, "p.value", got[0].Path)
 		})
 	}
@@ -527,6 +538,18 @@ func TestValidator_Validate_KeysWithBrackets(t *testing.T) {
 		{key: "a[0]", want: "m.entries.a[0].name"},
 		{key: "[x]", want: "m.entries.[x].name"},
 		{key: "plain", want: "m.entries.plain.name"},
+		{key: "a].b", want: "m.entries.a].b.name"},
+		{key: "x[y].z", want: "m.entries.x[y].z.name"},
+		{key: "a.b", want: "m.entries.a.b.name"},
+		{key: "]", want: "m.entries.].name"},
+		{key: "[", want: "m.entries.[.name"},
+		{key: "[]", want: "m.entries.[].name"},
+		{key: ".", want: "m.entries...name"},
+		{key: "..", want: "m.entries....name"},
+		{key: "", want: "m.entries..name"},
+		{key: `a"x`, want: `m.entries.a"x.name`},
+		{key: "é\u00a0", want: "m.entries.é\u00a0.name"},
+		{key: "a].b].c", want: "m.entries.a].b].c.name"},
 	}
 
 	for _, tt := range tests {
@@ -539,6 +562,48 @@ func TestValidator_Validate_KeysWithBrackets(t *testing.T) {
 			assert.Equal(t, tt.want, got[0].Path)
 		})
 	}
+}
+
+type entryList struct {
+	Items []entry `validate:"dive" yaml:"items"`
+}
+
+// A list index is ordered as a number: [2] comes before [12], whatever the number of digits.
+func TestValidator_Validate_ListIndexesAreNumeric(t *testing.T) {
+	t.Parallel()
+
+	list := make([]entry, 13)
+	value := &entryList{Items: list}
+
+	got, err := newValidator(t).Validate("p", value)
+	require.NoError(t, err)
+
+	paths := make([]string, 0, len(got))
+	for _, violation := range got {
+		paths = append(paths, violation.Path)
+	}
+
+	want := make([]string, 0, len(list))
+	for i := range list {
+		want = append(want, fmt.Sprintf("p.items[%d].name", i))
+	}
+
+	assert.Equal(t, want, paths)
+}
+
+// Two keys of one map, one of them the beginning of the other with brackets, are each named by their own key.
+func TestValidator_Validate_KeysThatContainOtherKeys(t *testing.T) {
+	t.Parallel()
+
+	got, err := newValidator(t).Validate("m", &mapped{Entries: map[string]entry{"a": {}, "a].b": {}, "a]": {}}})
+	require.NoError(t, err)
+
+	paths := make([]string, 0, len(got))
+	for _, violation := range got {
+		paths = append(paths, violation.Path)
+	}
+
+	assert.Equal(t, []string{"m.entries.a.name", "m.entries.a].b.name", "m.entries.a].name"}, paths)
 }
 
 type aliased struct {

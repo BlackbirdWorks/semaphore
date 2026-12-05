@@ -18,7 +18,7 @@ type FlagSets struct {
 	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitzero" yaml:"eventAccelerator,omitempty"`
 	// Sources are the places to look: a connection and a key prefix. Every YAML or JSON object below a prefix is a
 	// flag set file.
-	Sources []FlagSetSource `json:"sources" yaml:"sources"`
+	Sources []FlagSetSource `json:"sources" validate:"-" yaml:"sources"`
 }
 
 // DefaultFlagSet is the flag set that the bootstrap file defines itself, named `default`: the plain form for one bucket
@@ -26,9 +26,9 @@ type FlagSets struct {
 type DefaultFlagSet struct {
 	// Sources are the flag files of the flag set: each entry is one object (key) or every object below a prefix. A
 	// later file wins on a duplicate flag key.
-	Sources []FlagEntry `json:"sources" yaml:"sources"`
+	Sources []FlagEntry `json:"sources" validate:"-" yaml:"sources"`
 	// Segments are the segments files of the flag set, with the same entry shape.
-	Segments []FlagEntry `json:"segments,omitempty" yaml:"segments,omitempty"`
+	Segments []FlagEntry `json:"segments,omitempty" validate:"-" yaml:"segments,omitempty"`
 	// APIKeys are the keys of the clients of the flag set; with none the flag set is public.
 	APIKeys []string `json:"apiKeys,omitempty" validate:"-" yaml:"apiKeys,omitempty"`
 }

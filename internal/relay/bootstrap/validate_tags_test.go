@@ -50,12 +50,35 @@ func unmarkedFields() []string {
 	}
 }
 
+// holdsStructs reports whether a field is a slice, an array or a map (behind pointers) of structs: the library goes
+// into the elements only for the tag dive, so such a field needs a tag (dive, or - for a check by hand).
+func holdsStructs(typ reflect.Type) bool {
+	for typ.Kind() == reflect.Pointer {
+		typ = typ.Elem()
+	}
+
+	if typ.Kind() != reflect.Slice && typ.Kind() != reflect.Array && typ.Kind() != reflect.Map {
+		return false
+	}
+
+	_, isStruct := elemStruct(typ)
+
+	return isStruct
+}
+
 func elemStruct(typ reflect.Type) (reflect.Type, bool) {
-	for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
+	for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Array ||
+		typ.Kind() == reflect.Map {
 		typ = typ.Elem()
 	}
 
 	return typ, typ.Kind() == reflect.Struct && typ != reflect.TypeFor[time.Time]()
+}
+
+// needsMark reports whether a field without a tag needs one: a list or a map of structs always (the library does not
+// go into it without dive), any other field unless it is a struct that is walked itself or one of the unmarked ones.
+func needsMark(name string, typ reflect.Type, isStruct bool) bool {
+	return holdsStructs(typ) || !isStruct && !slices.Contains(unmarkedFields(), name)
 }
 
 // untagged lists the fields (Type.Field) of typ and of the structs below it that have a yaml key and neither a
@@ -89,7 +112,7 @@ func untagged(typ reflect.Type, seen map[reflect.Type]bool) []string {
 			missing = append(missing, untagged(child, seen)...)
 		}
 
-		if !inline && !tagged && !isStruct && !slices.Contains(unmarkedFields(), typ.Name()+"."+field.Name) {
+		if !inline && !tagged && needsMark(typ.Name()+"."+field.Name, field.Type, isStruct) {
 			missing = append(missing, typ.Name()+"."+field.Name)
 		}
 	}
@@ -109,6 +132,16 @@ type (
 		Inner  forgottenStruct   `yaml:"inner"`
 		Hidden string            `yaml:"-"`
 		Items  []forgottenStruct `validate:"dive" yaml:"items"`
+	}
+	// the library goes into a list or a map of structs only for the tag dive.
+	noDiveStruct struct {
+		List    []markedStruct            `yaml:"list"`
+		Map     map[string]markedStruct   `yaml:"map"`
+		Pointer *[]markedStruct           `yaml:"pointer"`
+		Array   [2]markedStruct           `yaml:"array"`
+		Marked  []markedStruct            `validate:"-"    yaml:"marked"`
+		Dived   map[string]*markedStruct  `validate:"dive" yaml:"dived"`
+		Strings []string                  `validate:"-"    yaml:"strings"`
 	}
 )
 
@@ -133,6 +166,10 @@ func TestValidateTags_EveryFieldHasARule(t *testing.T) {
 		{
 			name: "a nested struct is walked, a hidden field is not", root: reflect.TypeFor[nestedStruct](),
 			wantMissing: []string{"forgottenStruct.Name"},
+		},
+		{
+			name: "a list or a map of structs without dive or a mark", root: reflect.TypeFor[noDiveStruct](),
+			wantMissing: []string{"noDiveStruct.List", "noDiveStruct.Map", "noDiveStruct.Pointer", "noDiveStruct.Array"},
 		},
 	}...)
 
@@ -222,13 +259,17 @@ func TestValidateTags_SchemaAgrees(t *testing.T) {
 	})
 }
 
+// isIntKind reports whether a type is a plain integer: a named type such as a duration is checked by its own bounds.
+func isIntKind(typ reflect.Type) bool {
+	return typ == reflect.TypeFor[int]() || typ == reflect.TypeFor[int32]() || typ == reflect.TypeFor[int64]()
+}
+
 // fieldGaps lists the rules of one field that the schema property of the same name does not say.
 func fieldGaps(defs schemaDefs, typeName string, field *reflect.StructField) []string {
 	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 	prop := defs[typeName].Properties[name]
 	where := typeName + "." + field.Name
-	number := field.Type.Kind() == reflect.Int || field.Type.Kind() == reflect.Int32 ||
-		field.Type.Kind() == reflect.Pointer && field.Type.Elem().Kind() == reflect.Int
+	number := isIntKind(field.Type) || field.Type.Kind() == reflect.Pointer && isIntKind(field.Type.Elem())
 
 	var gaps []string
 

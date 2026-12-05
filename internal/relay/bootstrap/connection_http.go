@@ -48,7 +48,7 @@ type HTTPConnection struct {
 	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	// Headers are sent with every request, for example Authorization. Each value is a secret reference.
-	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
+	Headers map[string]Secret `json:"headers,omitempty" validate:"-" yaml:"headers,omitempty"`
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.
 	// Default 3, 0 follows none.
 	MaxRedirects *int `json:"maxRedirects,omitempty" validate:"omitempty,min=0,max=10" yaml:"maxRedirects,omitempty"`
