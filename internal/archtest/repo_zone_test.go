@@ -131,16 +131,77 @@ func clockMisuse(t *testing.T, path string, src any) int {
 	require.NoError(t, err)
 
 	count := 0
+	called := map[ast.Expr]bool{}
 
 	ast.Inspect(file, func(node ast.Node) bool {
-		if call, ok := node.(*ast.CallExpr); ok && misusesClock(call, path) {
-			count++
+		switch node := node.(type) {
+		case *ast.CallExpr:
+			called[node.Fun] = true
+
+			if misusesClock(node, path) {
+				count++
+			}
+		case *ast.BinaryExpr:
+			if clockEpochArithmetic(node) {
+				count++
+			}
+		case *ast.SelectorExpr:
+			if !called[node] && isTimePackage(node.X, clockPackage()) && node.Sel.Name == "Now" &&
+				!clockValueAllowed(path) {
+				count++
+			}
 		}
 
 		return true
 	})
 
 	return count
+}
+
+// clockPackage is the name that the clock package is imported as.
+func clockPackage() map[string]bool { return map[string]bool{"clock": true} }
+
+// clockValueAllowed lists the files that may pass clock.Now as a function value (a constructor or a field that reads
+// the date later), each with the reason. A component that is given clock.Now must read dates only: stamps, or a
+// comparison with a date of a file, a header or a token. Its windows, pacing, backoff, TTL and deadlines read
+// clock.Mono (or clock.Start and clock.Since), and a component that has both takes the one clock of a test for both.
+func clockValueAllowed(path string) bool {
+	allowed := map[string]string{
+		// the schedule tick compares the date of now with the dates of the flag file: a date by nature
+		"internal/relay/relaycore/new.go": "schedule ticks",
+		// the date of the stamps of the flag data (lastApplied, lastError); no window is computed from it
+		"internal/relay/flagdata/consumer.go": "stamps",
+		// the date of the stamps of a pass (lastPass, errors); the nudge floor reads elapsed time (Source.elapsed)
+		"internal/relay/flagsource/polling/source.go": "stamps",
+		// the date of the certificate is compared with its NotBefore and NotAfter; the interval reads elapsed time
+		"internal/relay/tlscert/tlscert.go": "certificate dates",
+	}
+
+	for suffix := range allowed {
+		if strings.HasSuffix(filepath.ToSlash(path), suffix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// clockEpochArithmetic tells if the expression does arithmetic or a comparison on the epoch reading of a date of the
+// clock (`clock.Now().UnixNano() - last`): a window or an interval counted on dates, which a step of the system clock
+// changes. A stamp (the value alone, or its argument to Store) is no arithmetic.
+func clockEpochArithmetic(expr *ast.BinaryExpr) bool {
+	epoch := func(operand ast.Expr) bool {
+		call, ok := operand.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+
+		return ok && isClockCall(sel.X, "Now") && strings.HasPrefix(sel.Sel.Name, "Unix")
+	}
+
+	return epoch(expr.X) || epoch(expr.Y)
 }
 
 // isClockCall tells if the expression is a call of the named function of the clock package.
@@ -152,7 +213,7 @@ func isClockCall(expr ast.Expr, name string) bool {
 
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 
-	return ok && isTimePackage(sel.X, map[string]bool{"clock": true}) && sel.Sel.Name == name
+	return ok && isTimePackage(sel.X, clockPackage()) && sel.Sel.Name == name
 }
 
 // misusesClock tells if the call computes a duration from a date of the clock, or pins the clock outside clocktest.
@@ -170,7 +231,7 @@ func misusesClock(call *ast.CallExpr, path string) bool {
 	case "Since":
 		return slices.ContainsFunc(call.Args, isNow)
 	case "Pin":
-		return isTimePackage(sel.X, map[string]bool{"clock": true}) &&
+		return isTimePackage(sel.X, clockPackage()) &&
 			!strings.Contains(filepath.ToSlash(path), "testhelpers/clocktest/")
 	}
 
@@ -191,6 +252,12 @@ func TestClockMisuse_Detects(t *testing.T) {
 		{name: "date as argument", body: `_ = start.Sub(clock.Now())`, want: 1},
 		{name: "time.Since of a date", body: `_ = time.Since(clock.Now())`, want: 1},
 		{name: "pin", body: `clock.Pin(nil, nil)`, want: 1},
+		{name: "epoch arithmetic", body: `_ = clock.Now().UnixNano() - last`, want: 1},
+		{name: "epoch compared", body: `_ = clock.Now().Unix() < due`, want: 1},
+		{name: "epoch as a value", body: `last.Store(clock.Now().UnixNano())`, want: 0},
+		{name: "date function as a value", body: `use(clock.Now)`, want: 1},
+		{name: "elapsed function as a value", body: `use(clock.Mono)`, want: 0},
+		{name: "date call", body: `_ = clock.Now()`, want: 0},
 	}
 
 	for _, tt := range tests {
@@ -204,7 +271,11 @@ func TestClockMisuse_Detects(t *testing.T) {
 }
 
 // TestClockMisuse_Repository fails when non-test code computes a duration from clock.Now (a date, which a step of the
-// system clock changes: use clock.Start and clock.Since, or clock.Mono for a bound of the process) or pins the clock.
+// system clock changes: use clock.Start and clock.Since, or clock.Mono for a bound of the process), does arithmetic on
+// the epoch reading of clock.Now, passes clock.Now as a function value outside the allow list of clockValueAllowed, or
+// pins the clock. It cannot see a date that went through a variable or a field before it was used for a window
+// (`now := clock.Now(); ... now.Add(wait)`), nor an injected `now` function that a caller wires to clock.Now in a file
+// of the allow list: those are checked by reading, and by the wall-step tests of each component.
 // A difference of two dates that is a date by nature (the age of a published stamp) is written from a variable of the
 // stamp, not from a call of clock.Now, and says so in a comment.
 func TestClockMisuse_Repository(t *testing.T) {

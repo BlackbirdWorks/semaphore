@@ -64,14 +64,17 @@ func TestNewSelfSigned_RetryIgnoresASteppedSystemClock(t *testing.T) {
 		handshake := func() { _, _ = store.TLSConfig(tls.VersionTLS12).GetCertificate(&tls.ClientHelloInfo{}) }
 
 		hosts[0] = "badé.example" // the generator can not build the certificate any more
+
 		control.StepWall(tlscert.Validity - tlscert.RenewBefore + 2*time.Hour)
 		handshake()
 		require.Equal(t, int64(1), failures.Load())
 
 		handshake()
+
 		require.Equal(t, int64(1), failures.Load(), "no new try inside the wait")
 
 		hosts[0] = extraHost
+
 		control.StepWall(-time.Hour)
 		control.StepElapsed(2 * time.Minute)
 		handshake()

@@ -90,6 +90,8 @@ func (p *logPace) note(elapsed time.Duration) (uint64, bool) {
 // ([Limiter.Acquire]) for as long as it is open and gives it back ([Slot.Release]); a refusal reads and writes atomics
 // only: it takes no lock and allocates nothing. The zero value is not usable, build it with [NewLimiter].
 type Limiter struct {
+	// base is the elapsed time at which the limiter was made: the pace of the line counts from it.
+	base   time.Time
 	jitter func() float64
 	log    *slog.Logger
 	// slots are the open streams that [Limiter.Drain] can close.
@@ -98,8 +100,6 @@ type Limiter struct {
 	retryAfter [][]string
 	refused    [transports][reasons]atomic.Uint64
 	open       [transports]atomic.Int64
-	// base is the elapsed time at which the limiter was made: the pace of the line counts from it.
-	base time.Time
 	// refusals is the pace of the line about refusals.
 	refusals logPace
 	// stale counts, by transport, the change events that a client did not get because it already had a newer one (see

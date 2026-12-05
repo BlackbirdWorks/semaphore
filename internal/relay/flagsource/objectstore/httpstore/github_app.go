@@ -80,7 +80,8 @@ type GitHubAppTokens struct {
 
 // NewGitHubAppTokens checks the App settings and returns the source of installation tokens for the API address
 // (the endpoint of the contents API: https://api.github.com or https://host/api/v3). now nil means the clock of the
-// module: dates from [clock.Now] and the pacing of the exchanges from [clock.Mono]; a clock that is set is read for both. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
+// module: dates from [clock.Now] and the pacing of the exchanges from [clock.Mono]; a clock that is set is read for
+// both. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
 func NewGitHubAppTokens(
 	appID, install int64, privateKey storekit.Secret, endpoint string, now func() time.Time,
 ) (*GitHubAppTokens, error) {
@@ -99,24 +100,6 @@ func NewGitHubAppTokens(
 	}
 
 	return &GitHubAppTokens{key: key, now: now, address: address, appID: appID}, nil
-}
-
-// date is the current date.
-func (t *GitHubAppTokens) date() time.Time {
-	if t.now != nil {
-		return t.now()
-	}
-
-	return clock.Now()
-}
-
-// elapsed is the time of the pacing of the exchanges: elapsed time, which a step of the system clock does not change.
-func (t *GitHubAppTokens) elapsed() time.Time {
-	if t.now != nil {
-		return t.now()
-	}
-
-	return clock.Mono()
 }
 
 // tokenFlight is the exchange that is in progress. done is closed when it ended; err is its result; started is the
@@ -215,6 +198,24 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 			return "", fmt.Errorf("%w", storekit.Interrupted(ctx.Err()))
 		}
 	}
+}
+
+// date is the current date.
+func (t *GitHubAppTokens) date() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+
+	return clock.Now()
+}
+
+// elapsed is the time of the pacing of the exchanges: elapsed time, which a step of the system clock does not change.
+func (t *GitHubAppTokens) elapsed() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+
+	return clock.Mono()
 }
 
 // withoutExchange answers while no new exchange may start: the token that is still valid, else the error of the last
