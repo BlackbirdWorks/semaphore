@@ -161,7 +161,9 @@ type wsClient struct {
 	floor, newest uint64
 	head          int
 	size          int
-	mu            sync.Mutex
+	// slot is the place of the client in the slice of its flag set in the index: guarded by indexMu.
+	slot int
+	mu   sync.Mutex
 	// scheduled is set while the client is in the run queue or a writer serves it: it is there at most once, so
 	// the writes to one connection are serial and in the order of the broadcasts.
 	scheduled bool
@@ -192,22 +194,26 @@ type wsEntry struct {
 // times out, or that has [WebsocketQueueDepth] messages waiting, is closed and removed: it reconnects, which is the
 // recovery of the protocol.
 //
-// Lock order: mutex (the registry), then indexMu (the clients of each flag set), then the lock of a client, which a
+// Lock order: mutex (the registry), then indexMu (the clients of each flag set; its write lock is the only one that
+// changes the slices and the slots, so a broadcast under its read lock walks a slice that nobody changes), then the lock of a client, which a
 // broadcast takes under the read lock of indexMu to queue its message; runMu is taken after the client lock is
 // released, never under indexMu. The client lock can be held only for a few field updates (a writer releases it
 // before it writes to the connection), so a broadcast under indexMu never waits for the network. Never take mutex or
 // indexMu while holding a client lock or runMu.
 type WebsocketBroker struct {
-	sets               map[string]*flagsetRun
-	anonymous          map[WebsocketConnector]struct{}
-	keyed              map[WebsocketConnector]uint64
-	mutex              *sync.RWMutex
-	closed             chan struct{}
-	ready              *sync.Cond
-	log                *slog.Logger
-	limiter            *Limiter
-	clients            map[WebsocketConnector]*wsClient
-	index              map[string]map[*wsClient]struct{}
+	sets      map[string]*flagsetRun
+	anonymous map[WebsocketConnector]struct{}
+	keyed     map[WebsocketConnector]uint64
+	mutex     *sync.RWMutex
+	closed    chan struct{}
+	ready     *sync.Cond
+	log       *slog.Logger
+	limiter   *Limiter
+	clients   map[WebsocketConnector]*wsClient
+	// index holds the clients of each flag set as a slice: a broadcast looks the set up once and walks the slice. A
+	// client knows its place in it (wsClient.slot), so a removal is a swap with the last client. The slices and the
+	// slots are read under the read lock of indexMu and written only under its write lock.
+	index              map[string][]*wsClient
 	waiters            []chan struct{}
 	writers            ctxwait.Group
 	closers            ctxwait.Group
@@ -244,7 +250,7 @@ func NewWebsocketBroker(opts ...Option) *WebsocketBroker {
 	svc := &WebsocketBroker{
 		clients:            map[WebsocketConnector]*wsClient{},
 		sets:               map[string]*flagsetRun{},
-		index:              map[string]map[*wsClient]struct{}{},
+		index:              map[string][]*wsClient{},
 		anonymous:          map[WebsocketConnector]struct{}{},
 		keyed:              map[WebsocketConnector]uint64{},
 		hasher:             newKeyHasher(),
@@ -300,7 +306,7 @@ func (w *WebsocketBroker) BroadcastChange(flagsetName string, snapshot uint64, d
 
 	var visited uint64
 
-	for client := range w.index[flagsetName] {
+	for _, client := range w.index[flagsetName] {
 		visited++
 
 		if !w.enqueue(client, entry) {
@@ -660,13 +666,10 @@ func (w *WebsocketBroker) addLocked(client *wsClient) {
 	w.indexMu.Lock()
 	defer w.indexMu.Unlock()
 
+	// the writers of the index hold the write lock: no broadcast walks the slice while it grows
 	set := w.index[client.flagset]
-	if set == nil {
-		set = map[*wsClient]struct{}{}
-		w.index[client.flagset] = set
-	}
-
-	set[client] = struct{}{}
+	client.slot = len(set)
+	w.index[client.flagset] = append(set, client)
 
 	if previous != nil {
 		w.dropIndexedLocked(previous)
@@ -692,11 +695,25 @@ func (w *WebsocketBroker) unindexLocked(client *wsClient) {
 func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
 	set := w.index[client.flagset]
 
-	delete(set, client)
-
-	if len(set) == 0 {
-		delete(w.index, client.flagset)
+	// a client that is not in the index (it left before) is not touched: the place must hold this very client
+	slot := client.slot
+	if slot >= len(set) || set[slot] != client {
+		return
 	}
+
+	// the last client takes the place of the one that leaves; the freed place is cleared so it holds no client
+	last := len(set) - 1
+	set[slot] = set[last]
+	set[slot].slot = slot
+	set[last] = nil
+
+	if last == 0 {
+		delete(w.index, client.flagset)
+
+		return
+	}
+
+	w.index[client.flagset] = set[:last]
 }
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
