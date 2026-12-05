@@ -447,3 +447,39 @@ func TestRunResumesTheChangeStreamOverH2(t *testing.T) {
 		require.FailNow(t, "the shutdown did not end the stream")
 	}
 }
+
+// A relay that is started (or rebuilt) after a scheduled step took effect tells the id of the configuration with the
+// stamp of the step, so a client that was away across the step and holds the plain id of the configuration (the one
+// it was told before the step) gets the catch-up; a client that holds the id with the stamp is up to date.
+func TestRunResumesAfterAScheduledStepWithThePlainID(t *testing.T) {
+	t.Parallel()
+
+	relay := startResumeRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+
+	// the step is dated before the (frozen) clock of the tests: it has taken effect when the relay serves the file
+	stepped := flagYAML(1) +
+		"  scheduledRollout:\n    - date: 2025-06-15T11:00:00Z\n      defaultRule:\n        variation: v\n"
+
+	relay.rig.store.publishDocs(
+		publicSets(openSet), map[string]string{flagsObject: stepped, openObject: flagYAML(100)},
+	)
+	relay.sync()
+
+	stampedID := stateID(t, relay.rig.url, tenantKey)
+
+	plainID, stamp, stamped := strings.Cut(stampedID, "~")
+	require.True(t, stamped, "the id carries the stamp of the step that has taken effect: %q", stampedID)
+	require.NotEmpty(t, plainID)
+	require.NotEmpty(t, stamp)
+
+	behind := dialResume(t, testclient.New(t), relay.rig.url, tenantKey, plainID)
+	behind.awaitConnected(t)
+	assert.Equal(t, stampedID, behind.next(t).id, "the client with the plain id gets the catch-up of the step")
+
+	current := dialResume(t, testclient.New(t), relay.rig.url, tenantKey, stampedID)
+	current.awaitConnected(t)
+
+	// the sentinel ends the list: a client that is up to date is told nothing before the next change
+	relay.publish(2, 100)
+	assert.NotEqual(t, stampedID, current.nextNot(t, "").id, "nothing was told before the next change")
+}

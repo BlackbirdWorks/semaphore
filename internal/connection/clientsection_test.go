@@ -411,3 +411,20 @@ func TestFactory_Set_ClientSectionWithEndpoint(t *testing.T) {
 		}
 	}
 }
+
+// A key that picks another endpoint of the service set to false changes nothing, so it can stand next to the endpoint
+// of the connection.
+func TestFactory_Set_ClientSectionFalseWithEndpoint(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{"useDualStackEndpoint", keyFIPS, keyAccelerate} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+
+			spec := clientS3(map[string]any{key: false})
+			spec.Common.Endpoint = testEndpoint
+
+			require.NoError(t, connection.New().Set("c", spec))
+		})
+	}
+}
