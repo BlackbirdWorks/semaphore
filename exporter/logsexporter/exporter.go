@@ -31,6 +31,11 @@ func (f *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
+	// an empty batch must not choose the default template: the first event decides it
+	if len(events) == 0 {
+		return nil
+	}
+
 	logger := logctx.From(ctx)
 
 	f.initTemplates.Do(func() {

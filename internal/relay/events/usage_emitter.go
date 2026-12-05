@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -79,6 +80,10 @@ func (e *UsageEmitter) Flush() {
 	queued := 0
 
 	records := e.ledger.Drain(e.date())
+
+	// the records that were refused before carry the start of their first window: they go first, so that a queue that
+	// has room for part of the batch does not serve the same flags every window
+	slices.SortStableFunc(records, func(a, b usage.Record) int { return a.Start.Compare(b.Start) })
 
 	for i := range records {
 		if e.collect(records[i].Event()) {

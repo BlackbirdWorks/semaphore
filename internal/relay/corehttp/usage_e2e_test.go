@@ -617,7 +617,13 @@ func (u *usageRig) serveMixed(tb testing.TB, kind int, list, tag string) {
 
 	rec := httptest.NewRecorder()
 	u.handler.ServeHTTP(rec, req)
-	assert.Contains(tb, []int{http.StatusOK, http.StatusNotModified}, rec.Code)
+	want := http.StatusOK
+	if kind == 0 {
+		// the request holds the tag of the answer: it is the 304 that counts here
+		want = http.StatusNotModified
+	}
+
+	assert.Equal(tb, want, rec.Code)
 }
 
 // addMixed adds what a request of the kind of serveMixed counts: the two flags of the list, every flag, or one flag.
@@ -650,6 +656,7 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 
 	tag := header.Get("ETag")
+	require.NotEmpty(t, tag, "the warm-up answer has a tag")
 
 	var (
 		serving sync.WaitGroup

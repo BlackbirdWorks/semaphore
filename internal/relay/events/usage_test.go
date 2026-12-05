@@ -660,3 +660,44 @@ func TestBuilder_UsageFileName(t *testing.T) {
 		})
 	}
 }
+
+// A queue that has room for one record a window serves every flag in turn: the record that was refused carries the start
+// of its first window and goes first in the next one.
+func TestUsageEmitter_Flush_RefusedRecordsGoFirst(t *testing.T) {
+	t.Parallel()
+
+	clk := newUsageClock()
+	ledger := usage.NewLedger(clk.Now)
+	ledger.SetEnabled(true)
+
+	var served []string
+
+	room := 1
+	collect := func(event events.Event) bool {
+		record, ok := event.(*exporter.UsageEvent)
+		require.True(t, ok)
+
+		if room == 0 {
+			return false
+		}
+
+		room--
+
+		served = append(served, record.Key)
+
+		return true
+	}
+
+	emitter := events.NewUsageEmitter(&events.UsageEmitterConfig{Ledger: ledger, Collect: collect, Now: clk.Now})
+	set := ledger.Retain("tenant", 2, slices.Values([]string{"a", "z"}))
+
+	for window := 1; window <= 2; window++ {
+		set.CountList([]string{"a", "z"})
+		clk.Set(usageEpoch().Add(time.Duration(window) * time.Minute))
+
+		room = 1
+		emitter.Flush()
+	}
+
+	assert.Equal(t, []string{"a", "z"}, served, "z is not behind a again in the second window")
+}

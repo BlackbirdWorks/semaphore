@@ -213,8 +213,6 @@ func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []No
 		return ReloadReport{}, err
 	}
 
-	r.syncUsage(expDefs)
-
 	// both drain waits start now, each with its deadline measured from the swap, and run at the same time: neither
 	// side's wait delays the other's cut
 	expCtx, cancelExp := r.Dispatcher.newDrainContext(ctx, r.Dispatcher.longestDrainOf(set.leavingExporters))
@@ -254,6 +252,9 @@ func (r *Runtime) swapBoth(ctx context.Context, expDefs []ExporterDef, notDefs [
 
 	out.report.Exporters, out.leavingExporters = r.Dispatcher.swapSetLocked(ctx, expDefs)
 	out.report.Notifiers, out.leavingNotifiers = r.Notifications.swapSetLocked(ctx, notDefs)
+
+	// in the same locked step as the swap, so that two overlapping reloads set the window in the order of the sets
+	r.syncUsage(expDefs)
 
 	return out, nil
 }

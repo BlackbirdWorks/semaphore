@@ -65,3 +65,17 @@ func TestExporter_Export_Usage(t *testing.T) {
 		})
 	}
 }
+
+// An empty batch does not choose the template: the usage records that come after it are formatted as usage records.
+func TestExporter_Export_EmptyBatchFirst(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := slogutil.NewObserver(slog.LevelInfo)
+	ctx := logctx.With(t.Context(), logger)
+	exp := &logsexporter.Exporter{}
+
+	require.NoError(t, exp.Export(ctx, nil))
+	require.NoError(t, exp.Export(ctx, usagefixture.Records()))
+
+	assert.Equal(t, 2, logs.FilterMessage("usage record").Len())
+}
