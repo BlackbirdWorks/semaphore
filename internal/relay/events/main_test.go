@@ -10,6 +10,6 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	clocktest.FreezeStepping(clockStep)
+	clocktest.Freeze()
 	os.Exit(exitAfterLeakCheck(m.Run()))
 }
