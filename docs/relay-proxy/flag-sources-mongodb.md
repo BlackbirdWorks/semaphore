@@ -102,7 +102,9 @@ flagSets:
   `db.tmp.renameCollection("checkout", true)`) is a change of it, and so is the rename of it away.
 - The poll goes on either way. If the stream is down, a change reaches the relay at the next poll.
 - A flag file that was dropped, or that failed to be read, waits for the next try of the relay. An event wakes it at once
-  (at most once in a second), and a flag file that was missing is looked for again at once.
+  (at most once in a second; the time between two such wake-ups doubles with each failed one in a row, up to the longest
+  wait after a failure, and is a second again after a pass that works), and a flag file that was missing is looked for
+  again at once.
 - A new stream resumes where the last one ended. The position is kept in memory only, nothing is written to disk.
 - When the stream cannot resume (MongoDB no longer has the history, the database was dropped or renamed), the relay
   starts a new one at the current state and reads at once, because it cannot know what changed in between.

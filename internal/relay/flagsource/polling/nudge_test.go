@@ -151,3 +151,62 @@ func TestSource_Nudge_ClearsTheBackoffOfMissingFiles(t *testing.T) {
 
 	run.stop(t)
 }
+
+// The floor between two nudges that wake a failing place doubles with each pass in a row that a nudge started and that
+// failed, and goes back to a second when a pass works: a healthy stream cannot hold a revoked store at one pass a
+// second for ever. The wait after a failure is the backoff of the schedule, unchanged.
+func TestSource_Nudge_FloorGrowsWithFailedForcedPasses(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	clock := newNudgeClock()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	failing(store, true)
+
+	src := newSource(t, store, func(c *polling.Config) {
+		c.Scheduler, c.DisableJitter, c.PollInterval, c.Now = sched, true, nudgeInterval, clock.now
+		c.BackoffMax = time.Hour
+	})
+
+	run := start(t, src)
+
+	assert.Equal(t, 2*nudgeInterval, <-sched.waits, "the first pass failed")
+
+	// the floors after one, two and three failed passes that a nudge started: 1 s, 2 s, 4 s
+	floors := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+
+	require.True(t, src.Nudge(), "the first nudge wakes the place")
+	assert.Equal(t, 4*nudgeInterval, <-sched.waits)
+
+	for i, floor := range floors {
+		clock.advance(floor - time.Nanosecond)
+		assert.False(t, src.Nudge(), "inside the floor of %s", floor)
+
+		clock.advance(time.Nanosecond)
+		require.True(t, src.Nudge(), "at the floor of %s", floor)
+
+		assert.Equal(t, time.Duration(1<<(i+3))*nudgeInterval, <-sched.waits, "the backoff of the schedule grows as before")
+	}
+
+	// a pass that works: the floor is a second again
+	failing(store, false)
+	clock.advance(8 * time.Second)
+
+	require.True(t, src.Nudge())
+	assert.Equal(t, nudgeInterval, <-sched.waits, "the pass worked: the interval")
+
+	failing(store, true)
+	require.Error(t, src.Refresh(t.Context()))
+	<-sched.waits
+
+	clock.advance(8 * time.Second)
+
+	require.True(t, src.Nudge())
+	<-sched.waits
+
+	clock.advance(time.Second)
+	assert.True(t, src.Nudge(), "one failed forced pass after a success: the floor is a second")
+	<-sched.waits
+
+	run.stop(t)
+}

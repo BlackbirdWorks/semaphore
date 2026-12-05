@@ -125,7 +125,9 @@ A watch on the ConfigMap tells the relay of a change at once. It is a hint, neve
   no per-connection nudge yet). A ConfigMap that changes often (any key bumps its version) therefore costs extra passes
   on your other sources; set `watch: false` there.
 - A source whose last pass failed (it waits before its next try) is woken by a change too, at most once in a second, and
-  a flag file that was missing is looked for again at once. A pass that fails again makes the wait longer, as before.
+  a flag file that was missing is looked for again at once. A pass that fails again makes the wait longer, as before,
+  and the time between two such wake-ups doubles with each failed one in a row (up to the longest wait after a failure)
+  and is a second again after a pass that works.
 - The watch runs for every `kubernetesConfigMap` connection with `watch` on, also one that no flag set names yet.
 - Newest wins on the reads too: a read that answers an older `resourceVersion` of the same ConfigMap (same `uid`) than the
   last one applied is refused (a retryable failure, the last good state is kept, counted as `staleReads` in `/info`).
