@@ -681,3 +681,102 @@ func TestUsageEmitter_Flush_RefusedRecordsGoFirst(t *testing.T) {
 
 	assert.Equal(t, []string{"a", "z"}, served, "z is not behind a again in the second window")
 }
+
+// A reload that removes the last exporter of usage records ends the open window first: the counts reach the exporter
+// that leaves, once, with the window ending at the reload. The counts of the time with no such exporter are not
+// counted, and an exporter that is added later starts a window of its own.
+func TestRuntime_UsageWindowEndsWhenTheLastExporterLeaves(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	first, second, other := filepath.Join(root, "first"), filepath.Join(root, "second"), filepath.Join(root, "other")
+
+	usageExporter := func(dir string) string {
+		return "  usage: {kind: file, outputDir: " + dir + ", format: json, flushInterval: 1h, eventType: usage}\n"
+	}
+	rig := newUsageRuntime(t, usageExporter(first), 0)
+	require.NoError(t, rig.runtime.Start(context.Background(), nil))
+
+	reload := func(exporters string) {
+		cfg, _ := parseDoc(t, usageDoc+exporters, nil)
+		_, err := rig.runtime.Reload(context.Background(), events.SpecsFrom(cfg))
+		require.NoError(t, err)
+	}
+
+	set := rig.ledger.Retain("tenant", 2, slices.Values([]string{"a", "b"}))
+
+	// counts of the first window, then a reload to an exporter of feature events only
+	rig.clk.Set(usageEpoch().Add(5 * time.Second))
+	set.CountAll()
+	set.CountAll()
+	set.Count("a")
+
+	rig.clk.Set(usageEpoch().Add(10 * time.Second))
+	reload("  features: {kind: file, outputDir: " + other + ", format: json, flushInterval: 1h}\n")
+
+	end := usageEpoch().Add(10 * time.Second)
+
+	assert.Equal(t, []map[string]any{
+		usageDoc1("a", 3, usageEpoch().Add(5*time.Second), usageEpoch(), end),
+		usageDoc1("b", 2, usageEpoch().Add(5*time.Second), usageEpoch(), end),
+	}, usageLines(t, first), "the counts reached the exporter that left, with the window ended by the reload")
+	assert.False(t, rig.ledger.Enabled())
+	assert.Zero(t, rig.ledger.Stats().Pending)
+
+	// answers served with no exporter of usage records are not counted
+	rig.clk.Set(usageEpoch().Add(20 * time.Second))
+	set.CountAll()
+
+	// a new exporter starts a window at the reload and gets nothing from before it
+	rig.clk.Set(usageEpoch().Add(30 * time.Second))
+	reload(usageExporter(second))
+
+	rig.clk.Set(usageEpoch().Add(40 * time.Second))
+	set.Count("b")
+
+	_, err := rig.runtime.Shutdown(bounded(t))
+	require.NoError(t, err)
+
+	assert.Len(t, usageLines(t, first), 2, "nothing reached the first exporter twice")
+	assert.Equal(t, []map[string]any{
+		usageDoc1("b", 1, usageEpoch().Add(40*time.Second), usageEpoch().Add(30*time.Second),
+			usageEpoch().Add(40*time.Second)),
+	}, usageLines(t, second))
+}
+
+// A reload that replaces an exporter of usage records by another one does not end the window: its counts go to the
+// new exporter, and the old one gets nothing.
+func TestRuntime_UsageWindowContinuesWhenTheExporterIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	first, second := filepath.Join(root, "first"), filepath.Join(root, "second")
+
+	usageExporter := func(dir string) string {
+		return "  usage: {kind: file, outputDir: " + dir + ", format: json, flushInterval: 1h, eventType: usage}\n"
+	}
+	rig := newUsageRuntime(t, usageExporter(first), 0)
+	require.NoError(t, rig.runtime.Start(context.Background(), nil))
+
+	set := rig.ledger.Retain("tenant", 1, slices.Values([]string{"a"}))
+
+	rig.clk.Set(usageEpoch().Add(5 * time.Second))
+	set.Count("a")
+
+	rig.clk.Set(usageEpoch().Add(10 * time.Second))
+
+	cfg, _ := parseDoc(t, usageDoc+usageExporter(second), nil)
+	_, err := rig.runtime.Reload(context.Background(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+
+	assert.Empty(t, usageLines(t, first))
+
+	rig.clk.Set(usageEpoch().Add(20 * time.Second))
+
+	_, err = rig.runtime.Shutdown(bounded(t))
+	require.NoError(t, err)
+
+	assert.Equal(t, []map[string]any{
+		usageDoc1("a", 1, usageEpoch().Add(5*time.Second), usageEpoch(), usageEpoch().Add(20*time.Second)),
+	}, usageLines(t, second))
+}
