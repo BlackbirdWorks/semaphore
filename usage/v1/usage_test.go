@@ -162,6 +162,16 @@ func runTotal(t *testing.T, maker envMaker) {
 			wantTotal: 18, wantFrom: at(15, 0, 0), wantTo: at(16, 0, 0), wantRes: usage.ResolutionDay,
 		},
 		{
+			name:       "machine zone same instants",
+			from:       time.Unix(at(15, 0, 0).Unix(), 0),
+			to:         time.Unix(at(16, 0, 0).Unix(), 0),
+			hourlyKeep: hourly,
+			wantTotal:  18,
+			wantFrom:   at(15, 0, 0),
+			wantTo:     at(16, 0, 0),
+			wantRes:    usage.ResolutionDay,
+		},
+		{
 			name: "hourly off rounds to days", from: at(14, 23, 30), to: at(16, 0, 30), hourlyKeep: 0,
 			opts:      []usage.Option{usage.WithHourlyRetention(0)},
 			wantTotal: 36, wantFrom: at(14, 0, 0), wantTo: at(17, 0, 0), wantRes: usage.ResolutionDay,
@@ -702,4 +712,12 @@ func TestLayout(t *testing.T) {
 		dayBucket,
 	)
 	assert.Equal(t, "semaphore:usage:{100%25}:last", layout.LastKey("100%"))
+}
+
+// TestMachineZone guards the setting of TestMain: [time.Unix] gives local times, and they are not UTC.
+func TestMachineZone(t *testing.T) {
+	t.Parallel()
+
+	_, offset := time.Unix(at(15, 0, 0).Unix(), 0).Zone()
+	assert.Equal(t, 5*3600+1800, offset)
 }
