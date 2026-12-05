@@ -57,13 +57,10 @@ func writeSegment(srv *mongofake.Server, version int, ids ...string) {
 	srv.Set(mongoDB, "versions", bson.D{{Key: "_id", Value: "beta"}, {Key: "version", Value: strconv.Itoa(version)}})
 }
 
-// A dynamic segment on a mongodb connection: the members are served, a change of the version is read, and a collection
-// that is dropped keeps the members that were loaded (the status says so) until it is back.
-func TestE2E_SegmentsMongoDB(t *testing.T) {
-	t.Parallel()
-
-	srv := mongofake.New(t)
-	writeSegment(srv, 1, "user")
+// segmentsRelay starts a relay whose flag set uses the segment beta of a mongodb connection at the URI; the loop of the
+// version keys is stepped by the gate.
+func segmentsRelay(t *testing.T, uri string) (*rig, segmentGate) {
+	t.Helper()
 
 	dir := t.TempDir()
 	put := filePut(t, dir)
@@ -74,7 +71,7 @@ func TestE2E_SegmentsMongoDB(t *testing.T) {
 		"segments:\n  - {key: segments/s.yaml}\n"))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: srv.URI()})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: uri})
 	deps, harness := newDeps(t, opts)
 	gate := segmentGate{ticks: make(chan struct{})}
 	deps.SegmentWait = gate.wait
@@ -85,6 +82,19 @@ func TestE2E_SegmentsMongoDB(t *testing.T) {
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
 	harness.awaitGeneration(t, 1)
+
+	return harness, gate
+}
+
+// A dynamic segment on a mongodb connection: the members are served, a change of the version is read, and a collection
+// that is dropped keeps the members that were loaded (the status says so) until it is back.
+func TestE2E_SegmentsMongoDB(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	writeSegment(srv, 1, "user")
+
+	harness, gate := segmentsRelay(t, srv.URI())
 
 	isMember := func() bool {
 		got, _ := harness.value("key-one")

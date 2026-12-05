@@ -34,7 +34,14 @@ const (
 func connection(t *testing.T, extra string) (*bootstrap.Connection, bootstrap.LoadOptions) {
 	t.Helper()
 
-	doc := "version: 2\nconnections:\n  db:\n    type: mongodb\n    database: " + database + "\n" +
+	return connectionIn(t, database, extra)
+}
+
+// connectionIn is the connection of the tests on another database.
+func connectionIn(t *testing.T, db, extra string) (*bootstrap.Connection, bootstrap.LoadOptions) {
+	t.Helper()
+
+	doc := "version: 2\nconnections:\n  db:\n    type: mongodb\n    database: " + db + "\n" +
 		"    uri: {fromEnv: " + uriEnv + "}\n" + extra
 	opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { return "", name == "" }}
 
@@ -50,7 +57,14 @@ func connection(t *testing.T, extra string) (*bootstrap.Connection, bootstrap.Lo
 func dialOn(t *testing.T, uri, extra string) (segmentstore.Handle, error) {
 	t.Helper()
 
-	conn, opts := connection(t, extra)
+	return dialIn(t, uri, database, extra)
+}
+
+// dialIn dials the connection of the tests on a database of the server.
+func dialIn(t *testing.T, uri, db, extra string) (segmentstore.Handle, error) {
+	t.Helper()
+
+	conn, opts := connectionIn(t, db, extra)
 	opts.LookupEnv = func(name string) (string, bool) { return uri, name == uriEnv }
 
 	plan := mongodial.New().Plan(conn, segmentstore.Env{Secrets: opts})

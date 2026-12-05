@@ -36,8 +36,15 @@ func flagDoc(value int) bson.D {
 func mongoRelay(t *testing.T, srv *mongofake.Server, extra string) *rig {
 	t.Helper()
 
+	return mongoRelayAt(t, srv.URI(), extra)
+}
+
+// mongoRelayAt is [mongoRelay] on a server at the URI.
+func mongoRelayAt(t *testing.T, uri, extra string) *rig {
+	t.Helper()
+
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: srv.URI()})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: uri})
 	doc := "version: 2\nconnections:\n  mongo:\n    type: mongodb\n    database: " + mongoDB + "\n" +
 		"    uri: {fromEnv: " + mongoURIEnv + "}\n" + extra +
 		"flags:\n  sources:\n    - {connection: mongo, key: a.json}\n" +
