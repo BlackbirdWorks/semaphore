@@ -2,6 +2,7 @@ package childtest_test
 
 import (
 	"bytes"
+	"flag"
 	"os"
 	"os/exec"
 	"testing"
@@ -22,6 +23,15 @@ const (
 	modeSkip  = "skip"
 	modeFail  = "fail"
 	modePanic = "panic"
+	// modeMultilineSkip skips with a reason of three lines.
+	modeMultilineSkip = "multiline-skip"
+	// modeExit ends the child with status 0 before the test reports anything.
+	modeExit = "exit"
+	// modeCoverDir fails the child unless it was given the coverage directory that wantCoverDirEnv names.
+	modeCoverDir = "coverdir"
+
+	// wantCoverDirEnv is the directory that the parent of the fixture was given for its coverage counters.
+	wantCoverDirEnv = "SEMAPHORE_CHILDTEST_COVERDIR"
 )
 
 // TestFixture is the test that [childtest.Run] runs again. It does nothing unless TestRun starts it: it then runs
@@ -47,6 +57,13 @@ func TestFixture(t *testing.T) {
 		require.Fail(t, "the body failed")
 	case modePanic:
 		panic("the body panicked")
+	case modeMultilineSkip:
+		t.Skip("first line of the reason\nsecond line\nthird line")
+	case modeExit:
+		os.Exit(0)
+	case modeCoverDir:
+		got := flag.Lookup("test.gocoverdir").Value.String()
+		require.Equal(t, os.Getenv(wantCoverDirEnv), got, "the child writes its counters where the parent does")
 	}
 }
 
@@ -61,12 +78,26 @@ func TestRun_ReportsWhatTheChildDid(t *testing.T) {
 		wantOutput []string
 		wantAbsent []string
 		wantFailed bool
+		// coverDir is the coverage directory that the process of the parent is given: the child must get the same.
+		coverDir string
 	}{
 		{name: "pass", mode: modePass, wantOutput: []string{"--- PASS: TestFixture"}},
 		{
 			name: "skip", mode: modeSkip,
 			wantOutput: []string{"--- SKIP: TestFixture", "the child skipped: the body cannot run here"},
 			wantAbsent: []string{"--- PASS: TestFixture"},
+		},
+		{
+			name: "multiline skip", mode: modeMultilineSkip,
+			wantOutput: []string{"the child skipped: first line of the reason\n        second line\n        third line"},
+		},
+		{
+			name: "exit with no report", mode: modeExit, wantFailed: true,
+			wantOutput: []string{"did not run the body"}, wantAbsent: []string{"\n--- PASS: TestFixture"},
+		},
+		{
+			name: "the coverage directory of the parent", mode: modeCoverDir,
+			wantOutput: []string{"--- PASS: TestFixture"}, coverDir: "set",
 		},
 		{
 			name: "fail", mode: modeFail, wantFailed: true,
@@ -84,6 +115,13 @@ func TestRun_ReportsWhatTheChildDid(t *testing.T) {
 
 			cmd := exec.CommandContext(t.Context(), "/proc/self/exe", "-test.run=^TestFixture$", "-test.v")
 			cmd.Env = append(os.Environ(), outerEnv+"="+tt.mode, "GOCOVERDIR="+t.TempDir())
+
+			// only a binary built with coverage takes the flag: without it the row checks that the child gets none
+			if tt.coverDir != "" && testing.CoverMode() != "" {
+				dir := t.TempDir()
+				cmd.Args = append(cmd.Args, "-test.gocoverdir="+dir)
+				cmd.Env = append(cmd.Env, wantCoverDirEnv+"="+dir)
+			}
 
 			var out bytes.Buffer
 

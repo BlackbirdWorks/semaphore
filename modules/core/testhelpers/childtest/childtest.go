@@ -5,6 +5,7 @@ package childtest
 
 import (
 	"bytes"
+	"flag"
 	"os"
 	"os/exec"
 	"regexp"
@@ -30,7 +31,18 @@ func Run(t *testing.T, env ...string) {
 
 	cmd := exec.CommandContext(t.Context(), selfExe)
 	cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$", "-test.v")
-	cmd.Env = append(append(os.Environ(), env...), "GOCOVERDIR="+t.TempDir())
+	coverDir := t.TempDir()
+
+	// a run with coverage gives the child the directory of the parent for its counters: go test merges what the
+	// children wrote into the profile. The child gets no profile file of its own, so it never overwrites the one of
+	// the parent, and the files of parallel children have different names.
+	if dir := parentCoverDir(); dir != "" {
+		coverDir = dir
+
+		cmd.Args = append(cmd.Args, "-test.gocoverdir="+dir)
+	}
+
+	cmd.Env = append(append(os.Environ(), env...), "GOCOVERDIR="+coverDir)
 
 	var out bytes.Buffer
 
@@ -41,10 +53,25 @@ func Run(t *testing.T, env ...string) {
 	if skipped {
 		t.Skip(reason)
 	}
+
+	// a child that exits 0 without running the body (a pattern that matches no test, an os.Exit) proved nothing
+	require.Contains(t, "\n"+out.String(), "\n--- PASS: "+function+" ",
+		"the child exited 0 but did not report that the test passed: it did not run the body")
+}
+
+// parentCoverDir is the directory in which this test binary writes its coverage counters, empty when the run has no
+// coverage.
+func parentCoverDir() string {
+	if flagValue := flag.Lookup("test.gocoverdir"); flagValue != nil {
+		return flagValue.Value.String()
+	}
+
+	return ""
 }
 
 // skipped tells whether the output of the child says that the top-level test function skipped, and why: the verbose
-// output prints the reason (the log lines of the test) just before the "--- SKIP" line of the test.
+// output prints the reason (the log lines of the test: the first line of each message has the file and line, the
+// following lines of a multiline message are only indented) just before the "--- SKIP" line of the test.
 func skipped(output, function string) (string, bool) {
 	lines := strings.Split(output, "\n")
 	header := "--- SKIP: " + function + " "
@@ -56,17 +83,26 @@ func skipped(output, function string) (string, bool) {
 
 		var reasons []string
 
-		for j := i - 1; j >= 0; j-- {
-			match := skipReason.FindStringSubmatch(lines[j])
-			if match == nil {
-				break
+		for j := i - 1; j >= 0 && logLine(lines[j]); j-- {
+			text := strings.TrimPrefix(lines[j], continuationIndent)
+			if match := skipReason.FindStringSubmatch(lines[j]); match != nil {
+				text = match[1]
 			}
 
-			reasons = append([]string{match[1]}, reasons...)
+			reasons = append([]string{text}, reasons...)
 		}
 
-		return "the child skipped: " + strings.Join(reasons, " "), true
+		return "the child skipped: " + strings.Join(reasons, "\n"), true
 	}
 
 	return "", false
+}
+
+// continuationIndent is the indent of the lines after the first line of a multiline log message.
+const continuationIndent = "        "
+
+// logLine tells if the line is a line of the log output of a test: indented, and not the line of a test or a subtest.
+func logLine(line string) bool {
+	return strings.HasPrefix(line, "    ") && !strings.HasPrefix(strings.TrimSpace(line), "--- ") &&
+		!strings.HasPrefix(strings.TrimSpace(line), "=== ")
 }
