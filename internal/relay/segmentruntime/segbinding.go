@@ -517,7 +517,11 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, versionOperation)
 		pass := span.SpanContext()
-		call, cancel := context.WithTimeout(spanCtx, b.lookupInterval)
+		// The interval says when the next read is due, not how long this one may take: every store call is bound by
+		// the timeout of its store (the one a request lookup gets), and this deadline only ends a pass that a store
+		// ignores. A read cut at the interval would time out on a store whose round trip reaches it, and the
+		// connection that the lookups share with it would fail those lookups too.
+		call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
 		err := b.res.RefreshVersions(call, b.versioner)
 
 		cancel()

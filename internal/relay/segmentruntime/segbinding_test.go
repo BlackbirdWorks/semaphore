@@ -1618,9 +1618,11 @@ func TestRefusedSnapshotDoesNotTakeTheLookupsDown(t *testing.T) {
 	assert.False(t, served, "the refused snapshot is answered by no one")
 }
 
-// The version read of a lookup has the budget of its own interval, not the shortest interval of the binding: a
-// snapshot that is read every second does not cut the two seconds of a lookup.
-func TestLookupVersionBudgetIsItsOwnInterval(t *testing.T) {
+// The deadline of a version read does not depend on an interval: a poll interval says when the next read is due, and
+// a read cut at it would time out on a store whose round trip reaches the interval and fail the lookups that share the
+// connection. The read of a lookup with an interval of two seconds and the pull of a snapshot with one second share
+// the deadline of a pass (the pull timeout), the store call being bound by the timeout of its store.
+func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 	t.Parallel()
 
 	source := newGateSource(
@@ -1642,11 +1644,11 @@ func TestLookupVersionBudgetIsItsOwnInterval(t *testing.T) {
 
 	tick.joined(t, 1)
 
-	// both reads happen in one pass, a moment apart: the deadlines differ by the difference of the budgets
+	// both reads happen in one pass, a moment apart: the deadlines differ by that moment, not by the intervals (one
+	// second, which the budget of the interval gave)
 	gap := source.firstDeadline("snap").Sub(source.firstDeadline(audienceSegmentName))
 
-	assert.Greater(t, gap, 500*time.Millisecond)
-	assert.Less(t, gap, 1500*time.Millisecond)
+	assert.Less(t, gap.Abs(), 500*time.Millisecond)
 }
 
 // gateBinder binds one gate source as provider, versioner and source of the members.

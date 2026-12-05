@@ -33,7 +33,7 @@ func TestColdStart_FirstRequestsOnAHealthyStore(t *testing.T) {
 	started := time.Now()
 	r := startRig(t, &rigOptions{
 		address: backend.address, settings: "forceSingleClient: true", resolver: chaosResolver(5),
-		flags: chaosFlags, segments: chaosSegmentsEvery(versionEvery),
+		flags: chaosFlags, segments: chaosSegments,
 	})
 
 	require.Eventually(t, func() bool {

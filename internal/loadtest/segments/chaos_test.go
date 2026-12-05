@@ -43,22 +43,11 @@ const (
     - {name: snap, query: 'targetingKey in segment("snap")', variation: on}
   defaultRule: {name: default, variation: off}
 `
-	// versionEvery is how often the tests poll the version keys: quickly, so that a change is seen at once.
-	versionEvery = "100ms"
-	// slowVersionEvery is the poll interval of the test that adds latency. The deadline of a version read is its
-	// interval (and at most the lookup timeout), and the connection of the default pipelining mode serves one deadline
-	// at a time: a read that passes its deadline fails the connection and with it the lookup that waits on it. The
-	// interval must therefore be above the round trip that the test adds (100 ms), or every read times out.
-	slowVersionEvery = "1s"
-)
-
-// chaosSegmentsEvery is the segments of the tests with the version keys polled every interval.
-func chaosSegmentsEvery(interval string) string {
-	return "  - {name: aud, connection: audiences, mode: lookup, key: aud, " +
-		"version: {key: aud-version, interval: " + interval + "}}\n" +
+	chaosSegments = "  - {name: aud, connection: audiences, mode: lookup, key: aud, " +
+		"version: {key: aud-version, interval: 100ms}}\n" +
 		"  - {name: snap, connection: audiences, mode: snapshot, key: snap, " +
-		"version: {key: snap-version, interval: " + interval + "}}\n"
-}
+		"version: {key: snap-version, interval: 100ms}}\n"
+)
 
 // chaosResolver: answers are cached for five minutes (so a cached answer outlives every test), the call deadline is
 // 1 s, and the breaker opens after 3 failures and tries again after 500 ms; the pause and latency tests raise the
@@ -82,13 +71,6 @@ type chaos struct {
 func startChaos(t *testing.T, breakerFailures int) *chaos {
 	t.Helper()
 
-	return startChaosEvery(t, breakerFailures, versionEvery)
-}
-
-// startChaosEvery is startChaos with the version keys polled every interval.
-func startChaosEvery(t *testing.T, breakerFailures int, interval string) *chaos {
-	t.Helper()
-
 	backend := startStore(t)
 	backend.add(t, "aud", "alice")
 	backend.add(t, "snap", "alice", "bob")
@@ -99,8 +81,7 @@ func startChaosEvery(t *testing.T, breakerFailures int, interval string) *chaos 
 
 	env := &chaos{store: backend, proxy: proxy}
 	env.rig = startRig(t, &rigOptions{
-		address: proxy.Addr(), resolver: chaosResolver(breakerFailures), flags: chaosFlags,
-		segments: chaosSegmentsEvery(interval),
+		address: proxy.Addr(), resolver: chaosResolver(breakerFailures), flags: chaosFlags, segments: chaosSegments,
 	})
 
 	env.awaitAnswer(t, lookupFlag, "alice", rowHealthy+": lookup member", isMember)
@@ -310,7 +291,7 @@ func TestChaos_PauseStore(t *testing.T) {
 func TestChaos_AddedLatencyAndCut(t *testing.T) {
 	t.Setenv(serialMarker, "1") // serial: time is the measure
 
-	env := startChaosEvery(t, 1_000_000, slowVersionEvery)
+	env := startChaos(t, 1_000_000)
 
 	labels := map[string]string{"connection": connName}
 
@@ -359,9 +340,10 @@ func TestChaos_AddedLatencyAndCut(t *testing.T) {
 		got, took, err := env.timed(lookupFlag, env.key())
 		require.NoError(t, err)
 		assert.True(t, isStoreErr(got), "%s: %+v", rowGoneUncached, got)
-		// no lower bound on took: the connection serves one deadline at a time, so a version read that passes its own
-		// deadline fails the lookup that waits behind it before the lookup's own deadline. The promise is the upper
-		// bound, and the counter below proves that each lookup ended as a store failure.
+		// The promise is an answer or STORE_ERROR within the lookup timeout. It does not promise a failure at the
+		// deadline of this lookup and not before: in the default pipelining mode the calls of one connection share the
+		// earliest deadline, so a lookup can fail with the call that it waits behind. The counter below proves that
+		// each lookup ended as a store failure.
 		assert.LessOrEqual(t, took, evalBound, "%s", rowGoneUncached)
 	}
 
@@ -399,8 +381,7 @@ func TestChaos_StoreDownAtStart(t *testing.T) {
 	proxy.SetRefuse(true)
 
 	r := startRig(t, &rigOptions{
-		address: proxy.Addr(), resolver: chaosResolver(3), flags: chaosFlags,
-		segments: chaosSegmentsEvery(versionEvery),
+		address: proxy.Addr(), resolver: chaosResolver(3), flags: chaosFlags, segments: chaosSegments,
 	})
 
 	r.awaitAnswer(t, lookupFlag, "alice", rowGoneUncached+": never connected", isStoreErr)
