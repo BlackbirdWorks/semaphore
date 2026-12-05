@@ -516,10 +516,14 @@ func TestPostgresStore_Close(t *testing.T) {
 
 	_, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
-	assert.Equal(t, 1, srv.Connections())
+
+	// The server counts every TCP connection that it accepts. That is at least the one of the read, and can be more:
+	// the pool may open another one, and the driver opens one more for the cancel request of a statement whose context
+	// ends while it runs. How many is no part of the contract; what Close promises is that none stays open.
+	assert.GreaterOrEqual(t, srv.Connections(), 1, "the read opened a connection")
 
 	require.NoError(t, store.Close(context.Background()))
-	require.NoError(t, srv.AwaitNoConnections(t.Context()), "the pool closes its connections")
+	require.NoError(t, srv.AwaitNoConnections(t.Context()), "the pool closes every connection that the server saw")
 	require.NoError(t, store.Close(context.Background()), "a second close is harmless")
 }
 
