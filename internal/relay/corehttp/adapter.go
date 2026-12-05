@@ -210,8 +210,10 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 
 	if a.holder.Load() == current {
 		// the series of the new views are held before those of the views that go: a flag that stays keeps its series
+		before := &viewsByName{table: prev}
+
 		for _, made := range views {
-			made.attach(a.metrics, prev)
+			made.attach(a.metrics, before)
 		}
 
 		a.table.Store(&viewTable{rt: current, views: views})
@@ -513,19 +515,40 @@ func (v *view) HasFlag(key string) bool {
 // DropNotPublic counts events refused for a flag that is not public.
 func (v *view) DropNotPublic(count int) { v.adapter.drop(count) }
 
+// viewsByName finds the views of the table that a reload replaces by the name of their flag set. The index is made
+// by the first lookup (one map for the views of the table) and never when no new view needs one: a reload that keeps
+// every flag set as it was has no new view, and costs nothing here.
+type viewsByName struct {
+	table  *viewTable
+	byName map[string]*view
+}
+
+// named returns the view of the flag set of that name, nil when there is none. A nil index finds nothing.
+func (i *viewsByName) named(name string) *view {
+	if i == nil {
+		return nil
+	}
+
+	if i.byName == nil {
+		i.byName = make(map[string]*view, len(i.table.viewsOf()))
+
+		for _, old := range i.table.viewsOf() {
+			i.byName[old.set.Name] = old
+		}
+	}
+
+	return i.byName[name]
+}
+
 // attach resolves the series of the flags of the view, once. A view made for a flag set of the same name as one of the
 // table it replaces, with the same flag names, takes over the series of that view: nothing is retained or released for
 // a reload that did not add or remove a flag.
-func (v *view) attach(metrics *metric.Metrics, prev *viewTable) {
+func (v *view) attach(metrics *metric.Metrics, before *viewsByName) {
 	if metrics == nil || v.series.Load() != nil {
 		return
 	}
 
-	for _, old := range prev.viewsOf() {
-		if old.set.Name != v.set.Name {
-			continue
-		}
-
+	if old := before.named(v.set.Name); old != nil {
 		if held := old.series.Load(); held.Holds(len(v.set.Flags), maps.Keys(v.set.Flags)) {
 			v.series.Store(held)
 
