@@ -429,6 +429,8 @@ type usageOptions struct {
 	ticks chan time.Time
 	// flushInterval is the flushInterval of the exporter of usage records, empty for the default.
 	flushInterval string
+	// more is more lines of the exporters block, indented by two spaces.
+	more string
 }
 
 // newV2With is [newV2] with options.

@@ -48,7 +48,7 @@ func (o *usageOptions) exporters() string {
 		line += ", flushInterval: " + o.flushInterval
 	}
 
-	return line + "}\n"
+	return line + "}\n" + o.more
 }
 
 // tune sets the clock and the ticks of the windows in the dependencies of the core; nothing for no options.
