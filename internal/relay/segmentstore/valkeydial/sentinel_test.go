@@ -96,7 +96,10 @@ func TestClientOption_Sentinel_TopologyRefreshIsNotSettable(t *testing.T) {
 			wantErr: "use sentinel",
 		},
 		{name: "the master set", client: "sentinel: {masterSet: other}", wantErr: "use sentinel"},
-		{name: "the refresh interval of a cluster does not apply", client: "clusterOption: {shardsRefreshInterval: 1h}"},
+		{
+			name:   "the refresh interval of a cluster does not apply",
+			client: "clusterOption: {shardsRefreshInterval: 1h}",
+		},
 		{name: "the connection lifetime", client: "connLifetime: 1h"},
 	}
 

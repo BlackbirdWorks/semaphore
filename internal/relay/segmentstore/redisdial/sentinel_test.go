@@ -123,8 +123,10 @@ func TestOptions_Sentinel_ConnectionLifetime(t *testing.T) {
 			wantLifetime: 30 * time.Second, wantJitter: time.Minute,
 		},
 		{
-			name: "a jitter that takes the default lifetime over the maximum", client: ", client: {connMaxLifetimeJitter: 1h}",
-			wantErr: "client.connMaxLifetimeJitter: invalid client setting: the lifetime plus the jitter is at most 5m0s",
+			name:   "a jitter that takes the default lifetime over the maximum",
+			client: ", client: {connMaxLifetimeJitter: 1h}",
+			wantErr: "client.connMaxLifetimeJitter: invalid client setting: " +
+				"the lifetime plus the jitter is at most 5m0s",
 		},
 		{
 			name:    "the maximum lifetime and any jitter",

@@ -16,6 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 )
 
+// clientRoot is the first element of the path in the messages of the sections.
+const clientRoot = "client"
+
 // CheckClients checks the client section of every connection of the file with the code that the relay builds its
 // clients with, and builds none: no secret is resolved, no file is read and nothing is sent. It is what
 // `config validate` runs, so that a file that the relay refuses at the start is not reported as valid. The error is a
@@ -38,34 +41,45 @@ func checkClient(conn bootstrap.Connection) error {
 
 	switch {
 	case conn.HTTP != nil:
-		err = httpsettings.Check(conn.HTTP.Client, httpstore.ClientTyped(), "client")
+		err = httpsettings.Check(conn.HTTP.Client, httpstore.ClientTyped(), clientRoot)
 	case conn.Cloud.Repository():
 		err = checkRepositoryClient(conn.Cloud)
-	case conn.S3 != nil:
-		err = connection.CheckClient(connection.KindS3, conn.S3.Endpoint, conn.S3.Client)
-	case conn.Kinesis != nil:
-		err = connection.CheckClient(connection.KindKinesis, conn.Kinesis.Endpoint, conn.Kinesis.Client)
-	case conn.SQS != nil:
-		err = connection.CheckClient(connection.KindSQS, conn.SQS.Endpoint, conn.SQS.Client)
-	case conn.Redshift != nil:
-		err = connection.CheckClient(connection.KindRedshift, conn.Redshift.Endpoint, conn.Redshift.Client)
-	case conn.Cloud.DynamoDB() != nil:
-		dynamo := conn.Cloud.DynamoDB()
-		err = connection.CheckClient(connection.KindDynamoDB, dynamo.Endpoint, dynamo.Client)
-	case conn.Cloud.GoogleStorage() != nil:
-		err = httpsettings.Check(conn.Cloud.GoogleStorage().Client, nil, "client")
-	case conn.Cloud.AzureBlobStorage() != nil:
-		err = httpsettings.Check(conn.Cloud.AzureBlobStorage().Client, nil, "client")
-	case conn.Cloud.PostgreSQL() != nil:
-		err = checkPostgresClient(conn.Cloud.PostgreSQL().Client)
 	case conn.Redis != nil:
 		err = redisdial.CheckClient(conn.Redis)
 	case conn.Valkey != nil:
 		err = valkeydial.CheckClient(conn.Valkey)
+	default:
+		err = checkCloudClient(conn)
 	}
 
 	if err != nil {
 		return fmt.Errorf("%w", err)
+	}
+
+	return nil
+}
+
+// checkCloudClient checks the client section of the AWS, the Google, the Azure and the PostgreSQL kinds.
+func checkCloudClient(conn bootstrap.Connection) error {
+	switch {
+	case conn.S3 != nil:
+		return connection.CheckClient(connection.KindS3, conn.S3.Endpoint, conn.S3.Client)
+	case conn.Kinesis != nil:
+		return connection.CheckClient(connection.KindKinesis, conn.Kinesis.Endpoint, conn.Kinesis.Client)
+	case conn.SQS != nil:
+		return connection.CheckClient(connection.KindSQS, conn.SQS.Endpoint, conn.SQS.Client)
+	case conn.Redshift != nil:
+		return connection.CheckClient(connection.KindRedshift, conn.Redshift.Endpoint, conn.Redshift.Client)
+	case conn.Cloud.DynamoDB() != nil:
+		dynamo := conn.Cloud.DynamoDB()
+
+		return connection.CheckClient(connection.KindDynamoDB, dynamo.Endpoint, dynamo.Client)
+	case conn.Cloud.GoogleStorage() != nil:
+		return httpsettings.Check(conn.Cloud.GoogleStorage().Client, nil, clientRoot)
+	case conn.Cloud.AzureBlobStorage() != nil:
+		return httpsettings.Check(conn.Cloud.AzureBlobStorage().Client, nil, clientRoot)
+	case conn.Cloud.PostgreSQL() != nil:
+		return checkPostgresClient(conn.Cloud.PostgreSQL().Client)
 	}
 
 	return nil
@@ -83,7 +97,12 @@ func checkRepositoryClient(cloud *bootstrap.CloudConnection) error {
 		raw = cloud.Bitbucket.Client
 	}
 
-	return httpsettings.Check(raw, httpstore.ClientTyped(), "client")
+	err := httpsettings.Check(raw, httpstore.ClientTyped(), clientRoot)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
 }
 
 // checkPostgresClient applies the section to the pool setting that the store starts from, without the URI.
@@ -97,5 +116,10 @@ func checkPostgresClient(raw map[string]any) error {
 		return fmt.Errorf("pool setting: %w", err)
 	}
 
-	return postgresstore.CheckClient(poolCfg, raw)
+	err = postgresstore.CheckSettings(poolCfg, raw)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
 }

@@ -236,8 +236,9 @@ func CheckClient(conn *bootstrap.ValkeyConnection) error {
 // and the store would then report a timeout instead of the answer of the server. Here a loading server is retried on
 // the schedule of the library, an exponential backoff of 2^attempts microseconds up to one second, until the waits
 // that the schedule has added up reach loadingBound (the last wait is cut to what is left of it); then its answer is
-// returned (the store maps it to a retryable "error"). The bound is the smaller of one second and half of the shortest read deadline that the connection names
-// (timeouts.io, lookupTimeout), so the answer always comes back well before the deadline. Every other failure waits
+// returned (the store maps it to a retryable "error"). The bound is the smaller of one second and half of the shortest
+// read deadline that the connection names (timeouts.io, lookupTimeout), so the answer always comes back well before
+// the deadline. Every other failure waits
 // the same schedule with no bound, as the library does; its jitter (the library adds up to the same amount again at
 // random) is not copied, because the default delay function of the library is not exported.
 const (

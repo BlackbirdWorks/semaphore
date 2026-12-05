@@ -1012,7 +1012,7 @@ func (group *watchers) check(ctx context.Context, t *testing.T, base string, now
 				wantID += "~" + stamp
 			}
 
-			assert.Equal(t, wantID, event.ID, name+": the id of the event is the version and the stamp of the dates passed")
+			assert.Equal(t, wantID, event.ID, name+": the id is the version and the stamp of the dates passed")
 			assert.Regexp(t, `^[0-9a-f]+$`, event.ETag, name+": the version is the hash of the flag set")
 
 			current, err := configure(ctx, group.client, base, w.set, w.configETag)

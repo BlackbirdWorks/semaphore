@@ -402,30 +402,33 @@ func TestDefaultDepsIsWired(t *testing.T) {
 func TestValidate_ClientSections(t *testing.T) {
 	t.Parallel()
 
+	const wantPath = "connections.v.client"
+
 	tests := []struct {
 		name      string
 		line      string
 		wantError string
 	}{
 		{name: "http, a proxy", line: `type: http, url: "https://flags.example.com", client: {proxy: x}`,
-			wantError: "connections.v.client"},
+			wantError: wantPath},
 		{name: "http, a good section", line: `type: http, url: "https://flags.example.com", client: {maxIdleConns: 4}`},
 		{name: "github, a refused key", line: `type: github, repositorySlug: a/b, client: {tlsClientConfig: {}}`,
-			wantError: "connections.v.client"},
+			wantError: wantPath},
 		{name: "aws, a key with the endpoint", line: `type: s3, bucket: b, region: us-east-1, ` +
-			`endpoint: "https://s3.example.com", client: {useFIPSEndpoint: true}`, wantError: "cannot be combined with endpoint"},
+			`endpoint: "https://s3.example.com", client: {useFIPSEndpoint: true}`,
+			wantError: "cannot be combined with endpoint"},
 		{name: "aws, false with the endpoint", line: `type: s3, bucket: b, region: us-east-1, ` +
 			`endpoint: "https://s3.example.com", client: {useFIPSEndpoint: false}`},
 		{name: "postgresql, a refused parameter", line: `type: postgresql, uri: {fromEnv: PG_URI}, ` +
-			`client: {runtimeParams: {search_path: x}}`, wantError: "connections.v.client"},
+			`client: {runtimeParams: {search_path: x}}`, wantError: wantPath},
 		{name: "postgresql, a good section", line: `type: postgresql, uri: {fromEnv: PG_URI}, client: {maxConns: 2}`},
 		{name: "redis, a refused key", line: `type: redis, addresses: ["h:1"], client: {readOnly: true}`,
-			wantError: "connections.v.client"},
+			wantError: wantPath},
 		{name: "redis, the jitter of a sentinel connection", line: `type: redis, ` +
 			`sentinel: {masterName: m, addresses: ["s:1"]}, client: {connMaxLifetimeJitter: 1h}`,
 			wantError: "the lifetime plus the jitter"},
 		{name: "valkey, a refused key", line: `type: valkey, addresses: ["h:1"], client: {disableCache: false}`,
-			wantError: "connections.v.client"},
+			wantError: wantPath},
 	}
 
 	for _, tt := range tests {

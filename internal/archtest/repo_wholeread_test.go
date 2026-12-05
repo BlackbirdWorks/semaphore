@@ -18,14 +18,17 @@ import (
 // TestReadAll_Repository). A method named ReadFrom (the reader of a [bytes.Buffer]) is counted on any receiver.
 func wholeReadCalls() map[string]map[string]bool {
 	return map[string]map[string]bool{
-		"os":        {"ReadFile": true},
-		"io/ioutil": {"ReadFile": true},
-		"io/fs":     {"ReadFile": true},
+		"os":        {readFileName: true},
+		"io/ioutil": {readFileName: true},
+		"io/fs":     {readFileName: true},
 		"io":        {"Copy": true, "CopyBuffer": true},
 	}
 }
 
-const readFromMethod = "ReadFrom"
+const (
+	readFromMethod = "ReadFrom"
+	readFileName   = "ReadFile"
+)
 
 // wholeReadCount counts the calls of [wholeReadCalls] and of the method ReadFrom in the source of one file.
 func wholeReadCount(t *testing.T, path string, src any) int {

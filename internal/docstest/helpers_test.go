@@ -225,7 +225,8 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 	cmd.WaitDelay = pipeWait
 
 	err := cmd.Run()
-	require.NoError(t, err, "stdout:\n%s\nstderr:\n%s\nfiles of the run:\n%s", stdout.String(), stderr.String(), logsOf(work))
+	require.NoError(t, err, "stdout:\n%s\nstderr:\n%s\nfiles of the run:\n%s",
+		stdout.String(), stderr.String(), logsOf(work))
 
 	got := strings.Split(stdout.String(), sentinel+"\n")
 	require.Len(t, got, len(wantOutputs)+1, "one output per run block")
@@ -245,9 +246,9 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 
 // pagePort is the port that the run of a page uses instead of the port of its example: the example port with a 3 in
 // front (1031 gives 31031). It is below the range that the kernel gives to the outgoing connections of the other tests
-// (from 32768) and above the ports of the emulators of the tests, and every page has a port of its own, so no search for
-// a free port is needed: a port that was found free and released could be taken by another test before the relay bound
-// it, and the page then failed with a relay that did not start.
+// (from 32768) and above the ports of the emulators of the tests, and every page has a port of its own, so no search
+// for a free port is needed: a port that was found free and released could be taken by another test before the relay
+// bound it, and the page then failed with a relay that did not start.
 func pagePort(examplePort string) string { return "3" + examplePort }
 
 // logsOf is the text of the files of the directory of a run that a failure may be explained by (the log of the relay).
