@@ -2,7 +2,9 @@ package azblobstorageretriever_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -153,6 +155,37 @@ func TestRetriever_Init(t *testing.T) {
 			assert.ErrorContains(t, err, tt.wantErr)
 		})
 	}
+}
+
+// A body that ends before its announced length is an error that names the blob and the container.
+func TestRetriever_Retrieve_CutBody(t *testing.T) {
+	t.Parallel()
+
+	var served atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if served.Add(1) > 1 {
+			// the new request of the retry of the read is refused for good
+			http.Error(w, "gone", http.StatusForbidden)
+
+			return
+		}
+
+		w.Header().Set("Content-Length", "100")
+		w.Header().Set("ETag", `"0x1"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("cut"))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := azblobretriever.Retriever{
+		AccountName: account, AccountKey: cloudfake.AzureKey(), ServiceURL: srv.URL,
+		Container: cloudfake.AzureContainer, Object: blobName,
+	}
+	require.NoError(t, r.Init(context.Background(), nil))
+
+	_, err := r.Retrieve(context.Background())
+	require.ErrorContains(t, err, "unable to read from Azure Blob Storage Object flags.yaml in Container")
 }
 
 func TestRetriever_Shutdown(t *testing.T) {
