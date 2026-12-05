@@ -140,21 +140,22 @@ type flagID struct {
 // whole file limit) gives a nil answer, and [validateFileFully] gives the answer, with the error text.
 //
 // The tree is the one that was read, nil for a file that is not read as a tree (JSON text, a text that the decoder
-// refuses). The checks rewrite its time nodes, so it is given back as the text gave it, whatever the answer is:
-// whoever builds the flags from the file reads it and parses nothing.
+// refuses), whatever the answer is: whoever builds the flags from the file reads it and parses nothing. The checks
+// rewrite time nodes of it, which does not change what the builder decodes (see [flagspec.FlagsTree]).
 func validateFlagsOnce(body []byte, format string, prior map[flagID]int) (*checked, *flagspec.FlagsTree) {
 	tree := treeOf(body, format)
 	if tree == nil {
 		return nil, nil
 	}
 
-	entries, plain := tree.Entries()
-	if !plain || !tree.Single() {
+	if !tree.Single() {
 		return nil, tree
 	}
 
-	// the strict read of the checks rewrites time nodes of the tree
-	defer tree.Restore()
+	entries, plain := tree.Entries()
+	if !plain {
+		return nil, tree
+	}
 
 	passed := make(map[flagID]int, len(entries))
 	fresh := make([]flagspec.FlagEntry, 0, len(entries))

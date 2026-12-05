@@ -117,7 +117,7 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
 func (t *FlagsTree) Decode(out any) error
 func (t *FlagsTree) Entries() ([]FlagEntry, bool)
 func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error)
-func (t *FlagsTree) Restore()
+func (t *FlagsTree) Release()
 func (t *FlagsTree) Single() bool
 func (t *FlagsTree) Take() bool
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error)

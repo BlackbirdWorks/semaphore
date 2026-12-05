@@ -17,9 +17,13 @@ import (
 // flags themselves and the report of the unknown fields; the tree lets both use one parse, and lets a reader that
 // holds the previous generation decode only the flags whose text changed (see [FlagsTree.Entries]).
 //
-// A tree is not safe for concurrent use: the check of an entry rewrites time nodes of that entry. A reader that takes a
-// tree over from an earlier one claims it with [FlagsTree.Take], after [FlagsTree.Restore] put it back as the text gave
-// it.
+// A tree is not safe for concurrent use: the check of an entry rewrites time nodes of that entry (a quoted time that is
+// valid RFC 3339 becomes a timestamp node). A reader that takes a tree over from an earlier one claims it with
+// [FlagsTree.Take] and lets it go with [FlagsTree.Release]. It need not put the rewritten nodes back: the only nodes
+// the checks rewrite are the ones that a flag decodes into a [time.Time] (the dates of the steps, of the progressive
+// rollout and of the experimentation), and the decode of such a node gives the same time whether the node holds a
+// string (read by the text unmarshaler of [time.Time], RFC 3339) or a timestamp (read by the YAML library from the
+// same text).
 type FlagsTree struct {
 	doc *yaml.Node
 	// second is why a second document could not be skipped: the unknown fields of such a file are not reported.
@@ -30,8 +34,6 @@ type FlagsTree struct {
 	stack []pathElem
 	// entries is the list of [FlagsTree.Entries], once listed is true.
 	entries []FlagEntry
-	// rewritten is what the checks rewrote in the tree, so that [FlagsTree.Restore] can put it back.
-	rewritten []rewrite
 	// taken is set by the first [FlagsTree.Take].
 	taken  atomic.Bool
 	listed bool
@@ -227,7 +229,6 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 	}
 
 	t.fields, t.stack = walk.fields, walk.stack[:0]
-	t.rewritten = append(t.rewritten, walk.rewritten...)
 
 	if err != nil {
 		return nil, nil, err
@@ -253,10 +254,7 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 // entry: the check rewrites time nodes.
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 	walk := walker{fields: t.fields, stack: t.stack[:0]}
-	defer func() {
-		t.fields, t.stack = walk.fields, walk.stack[:0]
-		t.rewritten = append(t.rewritten, walk.rewritten...)
-	}()
+	defer func() { t.fields, t.stack = walk.fields, walk.stack[:0] }()
 
 	err := walk.walk(childPath(nil, entry.Name), entry.value, reflect.TypeFor[Flags]().Elem(), 1)
 	if err != nil {
@@ -274,21 +272,17 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 	return FlagCheck{Unknown: walk.unknown, Steps: walk.steps}, nil
 }
 
-// Restore puts back what the checks rewrote: a time that the strict read took for a timestamp is a string again, as the
-// text gave it. The tree is then what [ParseFlagsTree] returned, and a reader that decodes it sees what a reader of a
-// new parse sees. The digests of the entries are the same before and after: they were taken before the checks.
-func (t *FlagsTree) Restore() {
-	for _, held := range slices.Backward(t.rewritten) {
-		held.node.Tag, held.node.Style = held.tag, held.style
-	}
-
-	t.rewritten = nil
-}
-
 // Take claims the tree for one reader: it is true for the first call and false for every later one. A reader that is
 // handed a tree reads it only when Take says it is the first, and parses the text itself otherwise, so that a tree that
 // the first reader rewrote is never read by another.
 func (t *FlagsTree) Take() bool { return !t.taken.Swap(true) }
+
+// Release lets go of the nodes of the tree, so that the memory of a tree that was read is free as soon as its reader is
+// done, and not when the last holder of the tree is. The tree is empty afterwards: the caller reads it no more.
+func (t *FlagsTree) Release() {
+	t.doc, t.entries, t.fields, t.stack = nil, nil, nil, nil
+	t.listed, t.plain = true, false
+}
 
 // listEntries makes the list of [FlagsTree.Entries].
 func (t *FlagsTree) listEntries() ([]FlagEntry, bool) {

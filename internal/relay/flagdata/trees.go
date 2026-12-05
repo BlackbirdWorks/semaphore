@@ -1,12 +1,14 @@
 package flagdata
 
 import (
+	"slices"
+
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 )
 
 // defaultHeldTreeBytes is [Config.HeldTreeBytes] when it is zero.
-const defaultHeldTreeBytes = 16 << 20
+const defaultHeldTreeBytes = 4 << 20
 
 // hold keeps the tree that the validation of a flag file read, under the name of the object that the file becomes, for
 // the builder of the generation of this pass. A tree that would take the trees over [Config.HeldTreeBytes] is dropped.
@@ -52,4 +54,29 @@ func (c *Consumer) dropTrees() {
 	clear(c.trees)
 
 	c.treeBytes = 0
+}
+
+// dropSuperseded forgets the trees of the objects of a version of a flag set file that a newer version replaced, in the
+// same pass: no generation is built from the old version.
+func (c *Consumer) dropSuperseded(old, now *variant) {
+	if old == nil {
+		return
+	}
+
+	for i := range old.objs {
+		name := old.objs[i].obj.Name
+
+		if now != nil && slices.ContainsFunc(now.objs, func(o builtObj) bool { return o.obj.Name == name }) {
+			continue
+		}
+
+		held, ok := c.trees[name]
+		if !ok {
+			continue
+		}
+
+		delete(c.trees, name)
+
+		c.treeBytes -= held.size
+	}
 }

@@ -44,7 +44,10 @@ const (
 type corpusFile struct {
 	key  string
 	body string
-	kind flagsource.FileKind
+	// earlier, when set, is the earlier revision of the file that the revision test loads first: the same file with
+	// some of its flags changed, so that the others are the same texts as before.
+	earlier string
+	kind    flagsource.FileKind
 }
 
 // corpusCase is one flag set file with the files that it names.
@@ -53,12 +56,21 @@ type corpusCase struct {
 	files []corpusFile
 	// maxBytes is the ceiling of all the objects of a generation; zero is the default.
 	maxBytes int64
+	// heldTreeBytes is [flagdata.Config.HeldTreeBytes]; zero is the default.
+	heldTreeBytes int
 	// public leaves the flag set without an API key.
 	public bool
 }
 
 func single(name, ext, body string) corpusCase {
 	return corpusCase{name: name, files: []corpusFile{{key: "flags/c." + ext, body: body, kind: flagsource.FileFlags}}}
+}
+
+// reloaded is a case whose revision test loads first the same flags with one in a hundred of them changed.
+func reloaded(tcase corpusCase, earlier string) corpusCase {
+	tcase.files[0].earlier = earlier
+
+	return tcase
 }
 
 func flagsFile(key, body string) corpusFile {
@@ -69,8 +81,10 @@ func nested(open, shut string, depth int) string {
 	return strings.Repeat(open, depth) + strings.Repeat(shut, depth)
 }
 
-// manyFlags is a YAML flag file of count flags, the first changed of which track events.
-func shapedFlags(count, changed int) string {
+// shapedFlags is a YAML flag file of 3,000 flags, the first changed of which track events.
+func shapedFlags(changed int) string {
+	const count = 3000
+
 	var text strings.Builder
 
 	for i := range count {
@@ -148,18 +162,18 @@ func bigCases() []corpusCase {
 		single("yaml-long-string", extYAML, head+"\""+strings.Repeat("x", 1<<20)+"\""+tail),
 		single("yaml-long-comment", extYAML, "# "+strings.Repeat("c", 1<<16)+"\n"+goodFlag),
 		single("yaml-key-long", extYAML, strings.Repeat("k", 4096)+":\n"+oneFlag),
-		single("yaml-many-flags", extYAML, shapedFlags(3000, 0)),
+		reloaded(single("yaml-many-flags", extYAML, shapedFlags(0)), shapedFlags(30)),
 		single("yaml-flow-depth-ok", extYAML, head+nested("[", "]", 400)+tail),
 		single("yaml-flow-depth-limit", extYAML, head+nested("[", "]", deepest-3)+tail),
 		single("yaml-flow-depth-over", extYAML, head+nested("[", "]", deepest+10)+tail),
 		single("yaml-map-depth-limit", extYAML, head+nested("{x: ", "}", deepest-3)+"1"+tail),
 		single("yaml-block-depth", extYAML, deepBlock(300)),
 		single("json-long-string", extJSON, jhd+`"`+strings.Repeat("x", 1<<20)+`"`+jtl),
-		single("json-many-flags", extJSON, jsonOf(shapedFlags(3000, 0))),
+		reloaded(single("json-many-flags", extJSON, jsonOf(shapedFlags(0))), jsonOf(shapedFlags(30))),
 		single("json-depth-ok", extJSON, jhd+nested("[", "]", 400)+jtl),
 		single("json-depth-limit", extJSON, jhd+nested("[", "]", deepest-3)+jtl),
 		single("json-depth-over", extJSON, jhd+nested("[", "]", deepest+10)+jtl),
-		single("toml-many-flags", extTOML, tomlOf(shapedFlags(3000, 0))),
+		reloaded(single("toml-many-flags", extTOML, tomlOf(shapedFlags(0))), tomlOf(shapedFlags(30))),
 		single("yml-extension", "yml", goodFlag),
 	}
 }

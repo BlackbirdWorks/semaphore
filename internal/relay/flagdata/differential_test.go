@@ -103,8 +103,13 @@ const (
 	loadRevision
 )
 
-// revisionOf is the file with a comment or a space added at its end: other bytes, the same flags.
+// revisionOf is the file with a comment or a space added at its end (other bytes, the same flags), or the earlier
+// revision that the case names (some flags changed, the others the same).
 func revisionOf(file *corpusFile) string {
+	if file.earlier != "" {
+		return file.earlier
+	}
+
 	if strings.HasSuffix(file.key, "."+extJSON) {
 		return file.body + "\n"
 	}
@@ -121,7 +126,9 @@ func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) (string, string) 
 
 	rec := &recorder{}
 	clk := newFakeClock()
-	cons := flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, MaxTotalBytes: tcase.maxBytes})
+	cons := flagdata.New(
+		&flagdata.Config{Applier: rec, Now: clk.Now, MaxTotalBytes: tcase.maxBytes, HeldTreeBytes: tcase.heldTreeBytes},
+	)
 
 	svc := flagdef.NewService()
 	t.Cleanup(svc.Close)
@@ -380,6 +387,47 @@ func TestLoadPath_OffsetlessDatesUseServerZone(t *testing.T) {
 
 			_, detail := outcomeOf(t, &cases[index], loadCold)
 			assert.Contains(t, detail, tt.wantDate)
+		})
+	}
+}
+
+// A flag set file whose trees are all over the bound (none is held, the builder parses every file itself) ends in the
+// state that the golden files hold: the path with no tree and the path with a tree give the same answer.
+func TestLoadPath_NoTreesEqualsGolden(t *testing.T) {
+	t.Parallel()
+
+	cases := corpusCases(t)
+
+	for i := range cases {
+		cases[i].heldTreeBytes = -1
+	}
+
+	for _, mode := range []struct {
+		golden string
+		load   loadMode
+	}{{goldenCold, loadCold}, {goldenReload, loadReload}} {
+		t.Run(strings.TrimSuffix(mode.golden, ".txt"), func(t *testing.T) {
+			t.Parallel()
+
+			results := make([]string, len(cases))
+
+			t.Run("cases", func(t *testing.T) {
+				for i := range cases {
+					t.Run(cases[i].name, func(t *testing.T) {
+						t.Parallel()
+
+						results[i], _ = outcomeOf(t, &cases[i], mode.load)
+					})
+				}
+			})
+
+			var out strings.Builder
+
+			for i := range cases {
+				fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
+			}
+
+			assert.Equal(t, fixture.ReadString(t, goldenFS, mode.golden), out.String())
 		})
 	}
 }

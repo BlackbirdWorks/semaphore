@@ -49,44 +49,8 @@ func readAll(t *testing.T, tree *flagspec.FlagsTree) {
 	require.NoError(t, err)
 }
 
-func TestFlagsTree_Restore(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		// read is what is done to the tree before Restore.
-		read func(*testing.T, *flagspec.FlagsTree)
-		name string
-	}{
-		{read: readAll, name: "after ReadEntries"},
-		{name: "after CheckEntry", read: func(t *testing.T, tree *flagspec.FlagsTree) {
-			t.Helper()
-
-			entries, _ := tree.Entries()
-			for i := range entries {
-				_, err := tree.CheckEntry(&entries[i])
-				require.NoError(t, err)
-			}
-		}},
-		{name: "nothing was read", read: func(*testing.T, *flagspec.FlagsTree) {}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			tree, err := flagspec.ParseFlagsTree([]byte(treeWithDates))
-			require.NoError(t, err)
-
-			tt.read(t, tree)
-			tree.Restore()
-
-			assert.Equal(t, freshText(t), decodedText(t, tree), "the tree decodes as a new parse does")
-		})
-	}
-}
-
-// Without Restore the strict read leaves the quoted time a timestamp: the test above is what keeps it from passing
-// whatever the tree is.
+// The strict read turns a quoted time into a timestamp node. Nobody puts it back: the builder decodes a [time.Time]
+// from either node (see TestBuilder_Build_HandedTree in the flagruntime package).
 func TestFlagsTree_ReadEntries_RewritesTimes(t *testing.T) {
 	t.Parallel()
 
@@ -190,4 +154,22 @@ func TestUnmarshalFlagsTree(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFlagsTree_Release(t *testing.T) {
+	t.Parallel()
+
+	tree, err := flagspec.ParseFlagsTree([]byte(treeWithDates))
+	require.NoError(t, err)
+
+	entries, plain := tree.Entries()
+	require.True(t, plain)
+	require.NotEmpty(t, entries)
+
+	tree.Release()
+
+	entries, plain = tree.Entries()
+	assert.Empty(t, entries)
+	assert.False(t, plain)
+	assert.True(t, tree.Single())
 }

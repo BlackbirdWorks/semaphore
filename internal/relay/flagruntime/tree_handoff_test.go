@@ -2,6 +2,9 @@ package flagruntime_test
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,27 +36,74 @@ func heldTreeOf(t *testing.T, text string, check bool) *flagspec.FlagsTree {
 	require.NoError(t, err)
 
 	if entries, plain := tree.Entries(); check && plain {
-		// the checks may refuse a flag: the tree is put back whatever they say
+		// the checks may refuse a flag: they rewrite time nodes of the tree on the way, as they do for a file that passes
 		_, _, _ = tree.ReadEntries(entries)
-
-		tree.Restore()
 	}
 
 	return tree
 }
 
+// handedTreeCase is a flags text that a build reads from its tree.
+type handedTreeCase struct {
+	name string
+	text string
+	// check says that the tree was read by the validation before the hand-over.
+	check bool
+}
+
 func TestBuilder_Build_HandedTree(t *testing.T) {
 	t.Parallel()
+
+	times := []string{
+		`"2030-01-01T12:00:00Z"`,
+		`'2030-01-01T12:00:00+02:00'`,
+		`2030-01-01T12:00:00Z`,
+		`"2030-01-01T12:00:00.123456789Z"`,
+		`"2030-01-01T12:00:00+00:00"`,
+		`"2030-01-01t12:00:00z"`,
+		`"2030-01-01T12:00:00-00:00"`,
+		`!!str 2030-01-01T12:00:00Z`,
+		`"0001-01-01T00:00:00Z"`,
+		`"9999-12-31T23:59:59.999999999+14:00"`,
+		`2030-01-01`,
+	}
+
+	// one file for each spelling of a time, with a flag for each place that reads one, and for places that do not
+	spellings := make([]handedTreeCase, 0, len(times))
+
+	for _, when := range times {
+		var text strings.Builder
+
+		fmt.Fprintf(&text, "step:\n  variations: {v: 1, w: 2}\n  defaultRule: {variation: v}\n"+
+			"  scheduledRollout:\n    - {date: %s, variations: {v: 3}}\n", when)
+		fmt.Fprintf(&text, "exp:\n  variations: {v: 1, w: 2}\n  defaultRule: {variation: v}\n"+
+			"  experimentation: {start: %s, end: %s}\n", when, when)
+		fmt.Fprintf(&text, "prog:\n  variations: {v: 1, w: 2}\n  defaultRule:\n    progressiveRollout:\n"+
+			"      initial: {variation: v, percentage: 0, date: %s}\n      end: {variation: w, percentage: 100, date: %s}\n",
+			when, when)
+		fmt.Fprintf(
+			&text,
+			"text:\n  variations: {v: %s, w: [%s]}\n  defaultRule: {variation: v}\n  metadata: {when: %s}\n",
+			when,
+			when,
+			when,
+		)
+
+		spellings = append(spellings, handedTreeCase{
+			name: fmt.Sprintf(
+				"a time in every place, spelling %d: %s",
+				len(spellings),
+				when,
+			),
+			text:  text.String(),
+			check: true,
+		})
+	}
 
 	dated := treeFlag("a", 1, "  scheduledRollout:\n    - {date: \"2030-01-01T12:00:00Z\", variations: {v: 2}}\n"+
 		"    - {date: 2031-01-01T12:00:00Z, variations: {v: 3}}\n")
 
-	tests := []struct {
-		name string
-		text string
-		// check says that the tree was read by the validation before the hand-over.
-		check bool
-	}{
+	tests := []handedTreeCase{
 		{name: "a plain mapping", text: treeFlag("a", 1, "") + treeFlag("b", 2, ""), check: true},
 		{name: "a plain mapping that was not read", text: treeFlag("a", 1, "") + treeFlag("b", 2, "")},
 		{name: "times in two spellings", text: dated, check: true},
@@ -68,7 +118,7 @@ func TestBuilder_Build_HandedTree(t *testing.T) {
 		{name: "an empty file", text: ""},
 	}
 
-	for _, tt := range tests {
+	for _, tt := range slices.Concat(tests, spellings) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 

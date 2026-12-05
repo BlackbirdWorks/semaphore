@@ -107,6 +107,9 @@ func BenchmarkReloadFormats(b *testing.B) {
 			b.Run(name+"/unchanged", func(b *testing.B) {
 				rig := newV2With(b, &v2Options{flags: reloadFlagsText(format, flags, 0), flagsExt: format})
 
+				// the first pass reads the files and the next ones find nothing: only those are timed, whatever b.N is
+				rig.poll(b)
+
 				b.ReportAllocs()
 
 				for b.Loop() {

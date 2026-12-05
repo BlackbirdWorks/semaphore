@@ -172,6 +172,9 @@ func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags 
 func unknownFieldsOf(obj *Object) (flagspec.DecodeInfo, bool) {
 	if obj.Tree != nil && obj.Tree.Take() {
 		info, err := obj.Tree.UnknownFields()
+
+		obj.Tree.Release()
+
 		if err != nil {
 			return flagspec.DecodeInfo{}, true
 		}

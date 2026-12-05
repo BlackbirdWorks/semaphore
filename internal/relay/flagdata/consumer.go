@@ -64,10 +64,11 @@ type Config struct {
 	// MaxObjects and MaxTotalBytes are the ceiling of one generation, all the sources together.
 	MaxObjects    int
 	MaxTotalBytes int64
-	// HeldTreeBytes is how many bytes of YAML flag files the trees that wait for the builder may stand for in one pass;
-	// zero means 16 MiB. A tree of a YAML file is many times the size of its text, and the first pass reads every flag
-	// file, so the trees that the builder takes over, in place of parsing the file again, are bounded: a file whose tree
-	// does not fit is parsed again by the builder.
+	// HeldTreeBytes is how many bytes of YAML and JSON flag files the trees that wait for the builder may stand for in one
+	// pass; zero means 4 MiB, a negative number holds no tree. A tree is about 25 times the size of its text, and the
+	// first pass validates every flag file before the builder starts, so the trees that the builder takes over, in place
+	// of parsing the file again, are bounded (4 MiB of text is about 100 MB of trees): a file whose tree does not fit is
+	// parsed again by the builder, with the same result. The builder lets a tree go as soon as it has read the file.
 	HeldTreeBytes int
 }
 
@@ -403,16 +404,22 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 
 	unt.version = version
 
+	// the trees of what this version replaces are not needed: nothing is built from it
+	superseded := unt.cur
+
 	file, claims, err := claimsOf(event.Set, event.Bytes)
 	unt.claims = claims
 
 	if err != nil {
 		unt.cur, unt.err = nil, err
 
+		c.dropSuperseded(superseded, nil)
+
 		return
 	}
 
 	unt.cur, unt.err = c.variantOf(event, file, claims.name)
+	c.dropSuperseded(superseded, unt.cur)
 }
 
 func (c *Consumer) onUnreadable(event *flagsource.Event) {

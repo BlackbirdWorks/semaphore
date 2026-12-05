@@ -68,6 +68,7 @@ func TestConsumer_Submit_Trees(t *testing.T) {
 			wantTrees: 2,
 		},
 		{name: "a bound that the file does not fit", files: map[string]string{fileA: treeYAMLBody}, held: 8},
+		{name: "a negative bound holds no tree", files: map[string]string{fileA: treeYAMLBody}, held: -1},
 		{name: "a bound that one file fits", files: map[string]string{fileA: flagFile(1), fileB: flagFile(2)},
 			held: len(flagFile(1)), wantTrees: 1},
 	}

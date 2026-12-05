@@ -37,6 +37,11 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 	out := readTree(svc, tree, obj, prev)
 	out.treeTaken = taken
 
+	if taken {
+		// the object is read: the nodes are free now, not when the content that holds the tree is
+		tree.Release()
+	}
+
 	return out
 }
 
