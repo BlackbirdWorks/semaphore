@@ -3,6 +3,8 @@ package flagsource
 import (
 	"context"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 // Source is the port of a change source. Its whole capability set is here: a caller never looks for more with a type
@@ -29,6 +31,8 @@ type Source interface {
 type Stats struct {
 	// LastPass is the end of the last finished pass; zero when there was none.
 	LastPass time.Time `json:"lastPass,omitzero"`
+	// LastPassAt is the elapsed-time mark of LastPass, for its age; it is never published.
+	LastPassAt clock.Mark `json:"-"`
 	// LastErrorAt is the time of LastError; zero when LastError is empty.
 	LastErrorAt time.Time `json:"lastErrorAt,omitzero"`
 	// LastError is why the last pass of a place failed; empty when the last pass of every place succeeded. A place

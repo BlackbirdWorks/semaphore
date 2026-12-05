@@ -135,7 +135,7 @@ type Engine struct {
 	svc        *flagdef.Service
 	decided    atomic.Pointer[decision]
 	secrets    bootstrap.LoadOptions
-	roundStart time.Time
+	roundStart clock.Mark
 	heldByKey  map[string]*FlagSet
 	heldSets   map[string]*FlagSetStatus
 	heldAdmin  map[string]struct{}
@@ -385,7 +385,7 @@ func (e *Engine) round(ctx context.Context, content *Content, cfg *bootstrap.Con
 	)
 
 	e.roundHadBoot = cfg != nil
-	e.roundStart, e.roundStats, e.roundRejected = clock.Now(), reloadStats{}, nil
+	e.roundStart, e.roundStats, e.roundRejected = clock.Start(), reloadStats{}, nil
 
 	e.roundRevision, e.roundContent = 0, false
 	if content != nil {

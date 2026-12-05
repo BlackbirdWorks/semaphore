@@ -186,7 +186,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 		maxOver: opts.MaxOverdue, now: opts.Now,
 	}
 	if res.now == nil {
-		res.now = func() time.Time { return clock.Now() }
+		res.now = clock.Mono
 	}
 
 	if res.timeout == 0 {

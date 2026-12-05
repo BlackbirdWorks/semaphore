@@ -319,7 +319,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 		return nil
 	}
 
-	started := clock.Now()
+	started := clock.Start()
 	scr := &plan{} // the member ids go into it: it is plain memory of this call, not a pool
 
 	obs := Observation{Lookups: len(lookups)}
@@ -331,7 +331,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 		) // a call that reached no store operation says nothing of the store (but a client panic does)
 	}
 
-	obs.Duration = clock.Now().Sub(started)
+	obs.Duration = clock.Since(started)
 
 	if p.observer != nil {
 		p.observer.Observe(obs)

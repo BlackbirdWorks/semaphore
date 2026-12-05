@@ -606,13 +606,25 @@ generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-539597e3","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "f" aeecb82422cbce70
+  flag "f" b5273b86c4242760
+== toml-date-frac
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-beefa53c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 8328b4795a60f556
 == toml-date-local
 generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-811cbc9d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "f" e5f6214debbfa2f4
+  flag "f" fe9c9dffe41b3f19
+== toml-date-plus2
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-eeba0703","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 31135256c3dd7f50
 == toml-date-string
 generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-ea175e42","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -640,6 +652,12 @@ generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-e3b0c442","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=0
+== toml-exp-local
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-8712cee8","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" e97303ad2699a437
 == toml-float-special
 generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-b902591e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -692,6 +710,12 @@ object {"name":"f-b8b7fb4fb9e2-f7274496","kind":"flags","state":"ok","checksum":
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
   flag "f" 449674f6b0f35bdf
+== toml-progressive-local
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-447c710c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 91d2bbfa999dd415
 == toml-quoted-key
 generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-cd47cb29","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}

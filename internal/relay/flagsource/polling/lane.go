@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -95,7 +96,8 @@ type lane struct {
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
 	// context, not with a read that hangs.
 	delivering uint64
-	// forced is the time (unix nanoseconds) of the last nudge that woke the lane while it waited after a failed pass.
+	// forced is the time (elapsed nanoseconds from the base of the source, plus one) of the last nudge that woke the
+	// lane while it waited after a failed pass.
 	forced  atomic.Int64
 	backing atomic.Bool
 	// forcedPass is true from a nudge that the lane took to the end of the pass that follows; forcedFails counts the
@@ -164,7 +166,8 @@ func (s *lane) floorAfter(fails int64) time.Duration {
 // from where it was, as the pass of the schedule does.
 func (s *lane) nudged() bool {
 	if s.backing.Load() {
-		now := s.now().UnixNano()
+		// elapsed nanoseconds since the source was made; the plus one keeps the value away from zero, which means none
+		now := int64(s.elapsed().Sub(s.base)) + 1
 
 		last := s.forced.Load()
 		if last != 0 && now-last < int64(s.floorAfter(s.forcedFails.Load())) {
@@ -363,7 +366,7 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 
 	s.mu.Lock()
 	s.stats.Passes++
-	s.stats.LastPass = s.now()
+	s.stats.LastPass, s.stats.LastPassAt = s.now(), clock.Start()
 	s.mu.Unlock()
 
 	if len(res.trouble) > 0 {
