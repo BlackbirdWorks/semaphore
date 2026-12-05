@@ -2,6 +2,9 @@ package bigqueryexporter
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -89,6 +92,9 @@ type Exporter struct {
 	// TableName is the table receiving events for this exporter instance.
 	// Default: feature_flag_evaluations
 	TableName string
+	// instance is the random id of this exporter, part of the insert id of its usage rows (see usageInsertID). It is
+	// not written to a row.
+	instance string
 	// GoogleCredentials is an optional Google credentials JSON.
 	// If empty, Application Default Credentials are used.
 	GoogleCredentials []byte
@@ -96,6 +102,8 @@ type Exporter struct {
 	// transport. Empty by default.
 	ClientOptions []option.ClientOption
 	initOnce      sync.Once
+	// instanceOnce makes instance at the first use of the exporter.
+	instanceOnce sync.Once
 	// AutoMigrate creates the dataset and tables with the expected schema if they do not exist.
 	AutoMigrate bool
 }
@@ -187,12 +195,12 @@ type rowBatch struct {
 	rows      []rowSaver
 }
 
-func (*Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error) {
+func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error) {
 	rows := make([]rowSaver, 0, len(events))
 	eventType := ""
 
 	for _, event := range events {
-		row, rowType, err := buildRow(event)
+		row, rowType, err := e.buildRow(event)
 		if err != nil {
 			return rowBatch{}, err
 		}
@@ -219,7 +227,7 @@ func (*Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error) 
 // buildRow converts a single exportable event into a BigQuery row and reports
 // the event type it belongs to. The returned event type is empty for events
 // this exporter does not handle.
-func buildRow(event exporter.ExportableEvent) (rowSaver, string, error) {
+func (e *Exporter) buildRow(event exporter.ExportableEvent) (rowSaver, string, error) {
 	switch evt := event.(type) {
 	case *exporter.FeatureEvent:
 		row, err := featureEventRow(evt)
@@ -230,7 +238,7 @@ func buildRow(event exporter.ExportableEvent) (rowSaver, string, error) {
 
 		return row, trackingEventType, err
 	case *exporter.UsageEvent:
-		return usageEventRow(evt), usageEventType, nil
+		return usageEventRow(evt, e.instanceID()), usageEventType, nil
 	default:
 		return rowSaver{}, "", nil
 	}
@@ -281,6 +289,30 @@ func (e *Exporter) exportRows(
 // that BigQuery drops duplicates when Put retries an already-accepted request.
 func insertID(event exporter.ExportableEvent) string {
 	return fmt.Sprintf("%s|%s|%d", event.GetKey(), event.GetUserKey(), event.GetCreationDate())
+}
+
+// instanceID is the random id of this exporter, made once. It tells the rows of replicas apart: no host name, and
+// nothing a reader of the table can use.
+func (e *Exporter) instanceID() string {
+	e.instanceOnce.Do(func() { e.instance = rand.Text() })
+
+	return e.instance
+}
+
+// usageInsertID is the de-duplication id of a usage row. The row is a count that a sink adds up over the replicas and
+// the windows, so the id must be unique per record: it is made of the instance id of the exporter (two replicas whose
+// windows end in the same second must not share an id), the start and the end of the window, the flag set and the
+// flag. Each field goes into a SHA-256 sum behind its length, so that two records never hash the same bytes, and the
+// id is the hex form of the sum: always 64 characters (BigQuery allows 128), however long the flag set and the key are.
+// It is the same on every retry of a record, which is what makes BigQuery drop a repeated insert.
+func usageInsertID(event *exporter.UsageEvent, instance string) string {
+	sum := sha256.New()
+
+	for _, field := range []string{instance, event.WindowStart, event.WindowEnd, event.FlagSet, event.Key} {
+		_, _ = fmt.Fprintf(sum, "%d:%s", len(field), field)
+	}
+
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 func featureEventRow(event *exporter.FeatureEvent) (rowSaver, error) {
@@ -338,7 +370,7 @@ func trackingEventRow(event *exporter.TrackingEvent) (rowSaver, error) {
 }
 
 // usageEventRow is the row of a usage record: the instants are TIMESTAMP values in UTC.
-func usageEventRow(event *exporter.UsageEvent) rowSaver {
+func usageEventRow(event *exporter.UsageEvent, instance string) rowSaver {
 	return rowSaver{
 		values: map[string]bigquery.Value{
 			colKind:         event.Kind,
@@ -350,7 +382,7 @@ func usageEventRow(event *exporter.UsageEvent) rowSaver {
 			colWindowEnd:    event.WindowEnd,
 			colCreationDate: event.CreationDate,
 		},
-		insertID: insertID(event),
+		insertID: usageInsertID(event, instance),
 	}
 }
 

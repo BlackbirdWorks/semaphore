@@ -59,6 +59,7 @@ const (
 	// The defaults of a usage exporter: the fields a usage record has.
 	defaultUsageLogFormat = exporter.DefaultUsageLogFormat
 	defaultUsageCSV       = exporter.DefaultUsageCsvTemplate
+	defaultUsageFileName  = exporter.DefaultUsageFilenameTemplate
 )
 
 // defaultCSVFor is the default CSV template of an exporter of that event type.
@@ -71,6 +72,16 @@ func defaultCSVFor(eventType string) string {
 	}
 
 	return defaultCSV
+}
+
+// defaultFileNameFor is the default file name template of an exporter of that event type: usage files have their own
+// prefix, so they never share a name pattern with feature files.
+func defaultFileNameFor(eventType string) string {
+	if eventType == EventTypeUsage {
+		return defaultUsageFileName
+	}
+
+	return defaultFileName
 }
 
 // defaultLogFormatFor is the default log template of an exporter of that event type.
@@ -301,7 +312,7 @@ type fileSettings struct {
 func newFileSettings(exp *bootstrap.Exporter) fileSettings {
 	return fileSettings{
 		format:      cmp.Or(exp.Format, defaultFormat),
-		filename:    cmp.Or(exp.Filename, defaultFileName),
+		filename:    cmp.Or(exp.Filename, defaultFileNameFor(exp.EventType)),
 		csvTemplate: cmp.Or(exp.CsvTemplate, defaultCSVFor(exp.EventType)),
 		codec:       cmp.Or(exp.ParquetCompressionCodec, defaultParquetCodec),
 	}

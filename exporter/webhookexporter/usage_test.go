@@ -22,6 +22,6 @@ func TestExporter_Export_Usage(t *testing.T) {
 	reqs := sink.Requests()
 	require.Len(t, reqs, 1)
 	assert.JSONEq(t,
-		`{"meta":{"hostname":"relay-1"},"events":[`+usagefixture.JSONFirst+`,`+usagefixture.JSONSecond+`]}`,
+		`{"meta":{"hostname":"relay-1"},"events":[`+usagefixture.JSONFirst()+`,`+usagefixture.JSONSecond()+`]}`,
 		reqs[0].Body)
 }

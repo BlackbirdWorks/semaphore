@@ -131,6 +131,7 @@ type relayConfig struct {
 type relay struct {
 	identity    atomic.Pointer[service.EvaluationIdentity]
 	evaluations *atomic.Int64
+	usage       *usageRecorder
 	ctrl        ofrep.EvaluateCtrl
 	cfg         relayConfig
 }
@@ -142,7 +143,7 @@ func baseIdentity() service.EvaluationIdentity {
 func newRelay(tb testing.TB, cfg relayConfig) *relay {
 	tb.Helper()
 
-	subject := &relay{cfg: cfg, evaluations: &atomic.Int64{}}
+	subject := &relay{cfg: cfg, evaluations: &atomic.Int64{}, usage: &usageRecorder{}}
 	identity := baseIdentity()
 	subject.identity.Store(&identity)
 
@@ -335,7 +336,7 @@ func TestEvaluateCtrl_BulkEvaluate_SameAnswerWithoutTheMemo(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "every flag", body: vipBody},
+		{name: caseEveryFlag, body: vipBody},
 		{
 			name: "a list",
 			body: `{"context":{"targetingKey":"u","semaphore":{"flagList":["number-flag","array-flag"]}}}`,
@@ -603,7 +604,7 @@ func TestEvaluateCtrl_BulkEvaluate_Order(t *testing.T) {
 		body     string
 		wantKeys []string
 	}{
-		{name: "every flag", body: vipBody, wantKeys: []string{
+		{name: caseEveryFlag, body: vipBody, wantKeys: []string{
 			bulkArrayFlag,
 			bulkDisabledFlag,
 			"flag-only-for-admin",
@@ -665,6 +666,7 @@ func keysOfBulkBody(tb testing.TB, body string) []string {
 func (p *probeSet) Capabilities() service.FlagSetCapabilities {
 	engine := p.Engine.Capabilities()
 	engine.Tagger = p
+	engine.Usage = p.relay.usage
 
 	return engine
 }

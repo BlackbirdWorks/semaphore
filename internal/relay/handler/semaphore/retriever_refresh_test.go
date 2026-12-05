@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -35,19 +37,26 @@ func Test_retriever_refresh_Handler_no_goff(t *testing.T) {
 func Test_retriever_refresh_Handler_valid(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.FileConfig("../../../../testdata/flag-config.yaml")
-	flagsetManager := mock.NewDefault(t, &cfg)
+	// the clock of the package is one static instant: a child process holds the clock, and a second passes before
+	// the forced refresh
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
 
-	// Get the default flagset to check refresh date
-	defaultFlagset := flagsetManager.Client("default")
-	previousRefresh := defaultFlagset.GetCacheRefreshDate()
+		cfg := mock.FileConfig("../../../../testdata/flag-config.yaml")
+		flagsetManager := mock.NewDefault(t, &cfg)
 
-	// the stepping clock of TestMain makes the forced refresh land on a strictly later instant
-	ctrl := controller.NewForceFlagsRefresh(flagsetManager, &metric.Metrics{})
-	_, handlerErr := ctrl.Handle(t.Context(), &controller.RetrieverRefreshInput{})
-	require.NoError(t, handlerErr)
+		// Get the default flagset to check refresh date
+		defaultFlagset := flagsetManager.Client("default")
+		previousRefresh := defaultFlagset.GetCacheRefreshDate()
 
-	assert.NotEqual(t, previousRefresh, defaultFlagset.GetCacheRefreshDate())
+		ctl.StepWall(time.Second)
+
+		ctrl := controller.NewForceFlagsRefresh(flagsetManager, &metric.Metrics{})
+		_, handlerErr := ctrl.Handle(t.Context(), &controller.RetrieverRefreshInput{})
+		require.NoError(t, handlerErr)
+
+		assert.Equal(t, previousRefresh.Add(time.Second), defaultFlagset.GetCacheRefreshDate())
+	})
 }
 
 // The span of the refresh goes to the provider the controller was given.

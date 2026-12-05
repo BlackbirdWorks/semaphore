@@ -1,6 +1,7 @@
 package exporter_test
 
 import (
+	"strconv"
 	"testing"
 	"text/template"
 	"time"
@@ -9,11 +10,22 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-// usageWindow() is the start of the window of the records of the tests.
-func usageWindow() time.Time { return time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC) }
+// usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
+const usageLayout = "2006-01-02T15:04:05.000Z07:00"
+
+// usageWindow is the start of the window of the records of the tests: the static instant of the package.
+func usageWindow() time.Time { return clocktest.Instant() }
+
+// goldenWindow is the start of the window of the golden file: a literal date on purpose, so that the file pins the
+// bytes of the wire format whatever instant the tests use.
+func goldenWindow() time.Time { return time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC) }
+
+// stamp is the text of an instant of a usage record.
+func stamp(at time.Time) string { return at.UTC().Format(usageLayout) }
 
 // The JSON of a usage record is a wire format: its bytes are pinned, and every instant is written in UTC whatever the
 // zone it was made in.
@@ -26,9 +38,9 @@ func TestUsageEvent_FormatInJSON_Golden(t *testing.T) {
 		"tenant<1>",
 		"my-flag",
 		42,
-		usageWindow().Add(42*time.Second+17*time.Millisecond).In(far),
-		usageWindow().In(far),
-		usageWindow().Add(time.Minute).In(far),
+		goldenWindow().Add(42*time.Second+17*time.Millisecond).In(far),
+		goldenWindow().In(far),
+		goldenWindow().Add(time.Minute).In(far),
 	).FormatInJSON()
 	require.NoError(t, err)
 
@@ -70,10 +82,19 @@ func TestUsageEvent_FormatInCSV(t *testing.T) {
 			name: "every field",
 			tmpl: "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowStart}};{{ .WindowEnd}};" +
 				"{{ .CreationDate}}\n",
-			want: "usage;tenant;my-flag;3;2026-12-09T10:00:01.000Z;2026-12-09T10:00:00.000Z;2026-12-09T10:01:00.000Z;" +
-				"1796810460\n",
+			want: "usage;tenant;my-flag;3;" + stamp(usageWindow().Add(time.Second)) + ";" + stamp(usageWindow()) + ";" +
+				stamp(usageWindow().Add(time.Minute)) + ";" +
+				strconv.FormatInt(usageWindow().Add(time.Minute).Unix(), 10) + "\n",
 		},
-		{name: "the formatted date is UTC", tmpl: "{{ .FormattedDate}}", want: "2026-12-09T10:01:00Z"},
+		{
+			// the wire format of the default CSV line, pinned on purpose as text
+			name: "wire format of the line", tmpl: exporter.DefaultUsageCsvTemplate,
+			want: "usage;tenant;my-flag;3;2025-06-15T12:00:01.000Z;2025-06-15T12:00:00.000Z;2025-06-15T12:01:00.000Z\n",
+		},
+		{
+			name: "the formatted date is UTC", tmpl: "{{ .FormattedDate}}",
+			want: usageWindow().Add(time.Minute).UTC().Format(time.RFC3339),
+		},
 		{name: "a feature field is not there", tmpl: "{{ .Variation}}", wantErr: true},
 	}
 

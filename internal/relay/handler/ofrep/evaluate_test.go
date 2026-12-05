@@ -977,12 +977,12 @@ func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 		apiKey     string
 		wantStatus int
 	}{
-		{name: "single, admin key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: "admin",
+		{name: "single, admin key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: adminAPIKey,
 			wantStatus: http.StatusForbidden},
-		{name: "bulk, admin key", path: ofrepBulkPath, apiKey: "admin", wantStatus: http.StatusForbidden},
-		{name: "single, unknown key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: "unknown",
+		{name: "bulk, admin key", path: ofrepBulkPath, apiKey: adminAPIKey, wantStatus: http.StatusForbidden},
+		{name: "single, unknown key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: unknownAPIKey,
 			wantStatus: http.StatusBadRequest},
-		{name: "bulk, unknown key", path: ofrepBulkPath, apiKey: "unknown", wantStatus: http.StatusBadRequest},
+		{name: "bulk, unknown key", path: ofrepBulkPath, apiKey: unknownAPIKey, wantStatus: http.StatusBadRequest},
 		{name: "single, no key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: "",
 			wantStatus: http.StatusBadRequest},
 		{name: "single, flag set key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: setKey,
@@ -996,7 +996,7 @@ func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 
 			manager := mock.NewNamed(t, mock.Named{
 				Name: "set", APIKeys: []string{setKey}, Config: mock.FileConfig(configFlagsLocation),
-			}).WithAdminKeys("admin")
+			}).WithAdminKeys(adminAPIKey)
 
 			defer manager.Close()
 

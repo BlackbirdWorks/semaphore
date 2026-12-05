@@ -45,6 +45,109 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+// smallBody is the largest declared length that [ReadSized] reads into a buffer of exactly that size. It bounds what a
+// connection that declares a body and then stalls can hold.
+const smallBody = 4096
+
+// ReadSized is [Read] for a stream whose length is declared (the Content-Length of a request). A declared length from
+// 1 to smallBody is read into a buffer of exactly that size, so the common small body makes one allocation and no
+// growth steps. The declared length is only a hint, never trusted: a connection that declares a small body and stalls
+// holds at most smallBody bytes. Any other length (unknown or negative, zero, above smallBody, above limit) is read
+// exactly as [Read] reads, so memory grows only with the bytes that arrived and nothing is allocated from the claim.
+// A stream that is shorter than declared ends the read without an error, as with [Read]; a stream that is longer is
+// read on within limit and answered as [Read] does.
+func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
+	if size <= 0 || size > smallBody || size > limit {
+		return Read(r, limit)
+	}
+
+	buf := make([]byte, size)
+
+	filled, ended, err := fill(r, buf, 0)
+	if ended {
+		return finishSized(buf[:filled], err)
+	}
+
+	return readAfterFull(r, buf, limit)
+}
+
+// fill reads r into buf from filled on until buf is full (ended is false) or the stream ended. The end is a nil error
+// at [io.EOF] itself, as for [io.ReadAll], and the wrapped error of the read for any other.
+func fill(r io.Reader, buf []byte, filled int) (int, bool, error) {
+	for filled < len(buf) {
+		got, err := r.Read(buf[filled:])
+		filled += got
+
+		if err != nil {
+			if err == io.EOF {
+				return filled, true, nil
+			}
+
+			return filled, true, fmt.Errorf("%w", err)
+		}
+	}
+
+	return filled, false, nil
+}
+
+// finishSized is the result of a read that ended: the data, or the error without data.
+func finishSized(data []byte, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+
+	return data, nil
+}
+
+// readAfterFull finishes a read of a stream that filled its declared size: it ends there, or has more bytes that are
+// read within limit. The result is what [Read] makes of the same stream: more than limit bytes is a [*LimitError]
+// before any read error, and an error that came with the first extra byte is not lost.
+func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
+	var probe [1]byte
+
+	for {
+		got, err := r.Read(probe[:])
+		if got == 0 {
+			switch err {
+			case nil:
+				continue
+			case io.EOF:
+				return buf, nil
+			default:
+				return nil, fmt.Errorf("%w", err)
+			}
+		}
+
+		buf = append(buf, probe[0])
+		failure := err
+
+		switch err {
+		case nil:
+			var rest []byte
+
+			rest, failure = io.ReadAll(io.LimitReader(r, limit-int64(len(buf)-1)))
+			buf = append(buf, rest...)
+		case io.EOF:
+			failure = nil
+		}
+
+		if int64(len(buf)) > limit {
+			return nil, &LimitError{Limit: limit}
+		}
+
+		return finishSized(buf, wrapRead(failure))
+	}
+}
+
+// wrapRead wraps the error of a read, and keeps nil.
+func wrapRead(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w", err)
+}
+
 // LimitBody makes the body of the request fail after limit bytes with a [*http.MaxBytesError], and tells the server
 // to close the connection after the answer. Use it before a decoder that reads the body as a stream; [TooLarge]
 // recognises the error it returns.

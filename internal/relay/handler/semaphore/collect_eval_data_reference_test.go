@@ -461,6 +461,9 @@ func referenceOne(body []byte, told bool) (string, string) {
 // noCounters is the counters of a request that logs no line.
 const noCounters = "invalid=0 millis=0\n"
 
+// unknownName is a key or field name no fixture defines.
+const unknownName = "unknown"
+
 // referenceRefusal is the text of the answer to a body that does not decode.
 func referenceRefusal(err error) string {
 	return "collectEvalData: invalid input data code=400, message=Bad Request, err=" +
@@ -482,7 +485,7 @@ func generatedEvent(rng *rand.Rand) string {
 	kinds := []string{`"feature"`, `"tracking"`, `"feature"`, `"other"`, `5`, `null`}
 	fields := []string{
 		kindField, contextKindField, userKeyField, creationDateField, keyField, "variation", "value", defaultField,
-		"version", "source", "metadata", evaluationContextField, "trackingEventDetails", "unknown", "other",
+		"version", "source", "metadata", evaluationContextField, "trackingEventDetails", unknownName, "other",
 	}
 	values := []string{
 		`"u"`, `""`, `"éé\n"`, `5`, `1680246000011`, `1680246000`, `1.5`, `-3`, `1e3`, `1e21`, `true`, `false`, `null`,

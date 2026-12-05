@@ -3,6 +3,7 @@ package filebatch_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 // settings are the fields of a writer that a row sets: a table cannot hold the writer itself, it holds a lock.
@@ -71,8 +73,11 @@ func trackingEvents() []exporter.ExportableEvent {
 	}
 }
 
+// usageStamp is the text of an instant of a usage record: RFC 3339 in UTC, to the millisecond.
+func usageStamp(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
+
 func usageEvents() []exporter.ExportableEvent {
-	at := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+	at := clocktest.Instant()
 
 	return []exporter.ExportableEvent{
 		exporter.NewUsageEvent("tenant", "flag-a", 5, at.Add(42*time.Second), at, at.Add(time.Minute)),
@@ -149,8 +154,10 @@ func TestWriter_Write(t *testing.T) {
 				CsvTemplate: "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowEnd}}\n",
 			},
 			events: usageEvents(), wantSuffix: suffixCSV, wantFormat: formatCSV,
-			wantContent: "usage;tenant;flag-a;5;2026-12-09T10:00:42.000Z;2026-12-09T10:01:00.000Z\n" +
-				"usage;tenant;flag-b;1;2026-12-09T10:00:03.000Z;2026-12-09T10:01:00.000Z\n",
+			wantContent: "usage;tenant;flag-a;5;" + usageStamp(clocktest.Instant().Add(42*time.Second)) + ";" +
+				usageStamp(clocktest.Instant().Add(time.Minute)) + "\n" +
+				"usage;tenant;flag-b;1;" + usageStamp(clocktest.Instant().Add(3*time.Second)) + ";" +
+				usageStamp(clocktest.Instant().Add(time.Minute)) + "\n",
 		},
 		{
 			name:       "parquet ignores nil and unknown events",
@@ -333,4 +340,45 @@ func TestWriter_Write_ParquetUsageRoundTrip(t *testing.T) {
 	}
 
 	assert.Equal(t, want, got)
+}
+
+// Without a template of the operator a usage batch is named flag-usage-... and written with the usage CSV template; a
+// feature batch keeps its own. The writer chooses both from the first event.
+func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		wantPrefix   string
+		wantFirstCSV string
+		events       []exporter.ExportableEvent
+	}{
+		{
+			name: "usage", events: usageEvents(), wantPrefix: "flag-usage-",
+			wantFirstCSV: "usage;tenant;flag-a;5;",
+		},
+		{
+			name: "feature", events: featureEvents(), wantPrefix: "flag-variation-",
+			wantFirstCSV: "feature;anonymousUser;abcd;1617970547;random-key;",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writer := filebatch.Writer{OutputDir: dir, Format: formatCSV}
+
+			require.NoError(t, writer.Write(tt.events))
+
+			files, err := filepath.Glob(filepath.Join(dir, tt.wantPrefix+"*"+suffixCSV))
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+
+			content, err := os.ReadFile(files[0])
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(string(content), tt.wantFirstCSV), string(content))
+		})
+	}
 }

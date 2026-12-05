@@ -87,8 +87,14 @@ func (l *Ledger) SetEnabled(enable bool) {
 
 	if enable && !l.enabled.Load() {
 		l.mu.Lock()
-		l.windowStart = l.date()
-		l.windowMark = clock.Start()
+
+		// counts made before the counting was turned off are still pending: they keep the window they belong to
+		// (the next drain ends it), so that they are not reported as use in a window that starts now
+		if !l.pendingLocked() {
+			l.windowStart = l.date()
+			l.windowMark = clock.Start()
+		}
+
 		l.mu.Unlock()
 	}
 
@@ -172,7 +178,8 @@ func (s *Set) Release() {
 		return
 	}
 
-	// nothing is counted while the ledger is off, so nothing waits for a fold
+	// nothing new is counted while the ledger is off, but a count made before it went off may wait in all
+	ledger.fold(s)
 	s.gone.Store(true)
 	delete(ledger.sets, s)
 	ledger.pruneUnheld(s)
@@ -265,7 +272,7 @@ func (s *Set) CountAll() {
 		return
 	}
 
-	s.allLast.Store(s.ledger.date().UnixNano())
+	storeMax(&s.allLast, s.ledger.date().UnixNano())
 	s.all.Add(1)
 
 	// a drain made the last fold of the set before this add: the count goes to the flags now
@@ -277,10 +284,20 @@ func (s *Set) CountAll() {
 // hit adds one answer to the counter of a flag.
 func (s *Set) hit(held *slot, now int64) {
 	held.count.Add(1)
-	held.last.Store(now)
+	storeMax(&held.last, now)
 
 	if held.pruned.Load() {
 		s.ledger.revive(held)
+	}
+}
+
+// storeMax raises the value to v: an answer that is slower than a later one does not take the last use back.
+func storeMax(value *atomic.Int64, v int64) {
+	for {
+		old := value.Load()
+		if old >= v || value.CompareAndSwap(old, v) {
+			return
+		}
 	}
 }
 
@@ -402,9 +419,7 @@ func (l *Ledger) Defer(rec *Record) {
 
 	held.count.Add(rec.Count)
 
-	if held.last.Load() < rec.Last.UnixNano() {
-		held.last.Store(rec.Last.UnixNano())
-	}
+	storeMax(&held.last, rec.Last.UnixNano())
 
 	if held.since.IsZero() || rec.Start.Before(held.since) {
 		held.since = rec.Start
@@ -473,6 +488,21 @@ func (l *Ledger) Stats() Stats {
 	return out
 }
 
+// pendingLocked reports whether a count waits for the next drain. The ledger lock is held.
+func (l *Ledger) pendingLocked() bool {
+	for set := range l.sets {
+		l.fold(set)
+	}
+
+	for _, held := range l.slots {
+		if held.count.Load() > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
 // date is the current date, in UTC.
 func (l *Ledger) date() time.Time {
 	if l.now == nil {
@@ -485,7 +515,20 @@ func (l *Ledger) date() time.Time {
 // pruneUnheld drops the slots of a released set that nobody holds and that hold no count.
 func (l *Ledger) pruneUnheld(s *Set) {
 	for _, held := range s.list {
-		if held.refs == 0 && held.count.Load() == 0 {
+		if held.refs != 0 || held.count.Load() != 0 {
+			continue
+		}
+
+		// a request that passed the enabled check and has not added yet finds the mark and puts the slot back
+		held.pruned.Store(true)
+
+		if held.count.Load() != 0 {
+			held.pruned.Store(false)
+
+			continue
+		}
+
+		if l.slots[held.key] == held {
 			delete(l.slots, held.key)
 		}
 	}
@@ -501,11 +544,21 @@ func (l *Ledger) revive(held *slot) {
 
 func (l *Ledger) reviveLocked(held *slot) {
 	if held.pruned.Load() {
-		if _, ok := l.slots[held.key]; !ok {
-			l.slots[held.key] = held
-		}
+		live, taken := l.slots[held.key]
 
-		held.pruned.Store(false)
+		switch {
+		case !taken:
+			l.slots[held.key] = held
+			held.pruned.Store(false)
+		case live != held:
+			// the flag came back with a slot of its own: what the old slot counted goes to the live one (the old one
+			// stays marked, so that a request that still holds it is moved the same way)
+			live.count.Add(held.count.Swap(0))
+			storeMax(&live.last, held.last.Load())
+			live.idle = false
+		default:
+			held.pruned.Store(false)
+		}
 	}
 
 	held.idle = false
@@ -532,10 +585,7 @@ func (l *Ledger) fold(set *Set) {
 	for _, held := range set.list {
 		held.count.Add(whole)
 
-		if held.last.Load() < last {
-			held.last.Store(last)
-		}
-
+		storeMax(&held.last, last)
 		l.reviveLocked(held)
 	}
 }

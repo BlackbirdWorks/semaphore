@@ -35,5 +35,5 @@ func TestExporter_Export_Usage(t *testing.T) {
 		got = append(got, string(message.Data))
 	}
 
-	assert.ElementsMatch(t, []string{usagefixture.JSONFirst, usagefixture.JSONSecond}, got)
+	assert.ElementsMatch(t, []string{usagefixture.JSONFirst(), usagefixture.JSONSecond()}, got)
 }

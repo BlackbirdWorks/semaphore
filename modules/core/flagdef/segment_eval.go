@@ -159,7 +159,7 @@ func matchOfBool(matched bool) parser.Match {
 // firstPass evaluates the rule until the first segment term, see resolveSegments.
 func (q *queryContext) firstPass(evaluator *parser.Evaluator, skeleton *jlNode) (bool, bool, error) {
 	if evaluator != nil {
-		matched, reached, err := evaluator.ProcessUntilSegment(q.mapOnce())
+		matched, reached, err := evaluator.ProcessUntilSegmentSource(q.source())
 		if err != nil {
 			return false, false, fmt.Errorf("evaluating the rule: %w", err)
 		}
@@ -177,7 +177,7 @@ func (q *queryContext) secondPass(
 	states []parser.SegmentState,
 ) (parser.Match, error) {
 	if evaluator != nil {
-		match, err := evaluator.ProcessSegments(q.mapOnce(), states)
+		match, err := evaluator.ProcessSegmentsSource(q.source(), states)
 		if err != nil {
 			return parser.MatchNo, fmt.Errorf("evaluating the rule: %w", err)
 		}
@@ -416,9 +416,16 @@ func (q *queryContext) failure(name string, state parser.SegmentState) parser.Se
 // attribute unreadable: no identifier, no lookup. Only the typed object that holds the attribute is converted, once
 // for the evaluation, nothing else of the context, and nothing is kept after the evaluation.
 func (q *queryContext) attributeID(path []string) (string, bool) {
-	var current any = q.mapOnce()
+	if len(path) == 0 {
+		return identifier(q.mapOnce())
+	}
 
-	for i, name := range path {
+	// the first name is read in the attributes where they are, the others in the values
+	current := q.source().Attribute(path[0])
+
+	for i := 1; i < len(path); i++ {
+		name := path[i]
+
 		switch parent := current.(type) {
 		case map[string]any:
 			current = parent[name]

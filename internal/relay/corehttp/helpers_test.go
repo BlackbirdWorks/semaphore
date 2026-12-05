@@ -410,6 +410,8 @@ type v2Options struct {
 	streamOpts  []stream.Option
 	cold        bool
 	noAdminKeys bool
+	// noExporters leaves the exporters section out: no event of an evaluation has a place to go.
+	noExporters bool
 	// down makes the store directory unreadable: every pass fails, as a store that is down does.
 	down bool
 	// raw hands the flags to the engine as the content of a generation, without the checks that the flag data runs
@@ -438,6 +440,15 @@ func newV2With(tb testing.TB, opts *v2Options) *v2 {
 	tb.Helper()
 
 	return buildV2(tb, opts, nil)
+}
+
+// exportersYAML is the exporters section of the bootstrap: the log exporter and the usage exporters, or nothing.
+func (o *v2Options) exportersYAML() string {
+	if o.noExporters {
+		return ""
+	}
+
+	return "exporters:\n  tracked: {kind: log}\n" + o.usage.exporters()
 }
 
 // buildV2 is [newV2With] with the manager of the exporters of the core; nil gives the recorder of the rig.
@@ -508,11 +519,11 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		stateLine = "cacheDir: " + opts.cacheDir + "\n"
 	}
 
-	exporters := "exporters:\n  tracked: {kind: log}\n" + opts.usage.exporters()
+	exportersLine := opts.exportersYAML()
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
-		"  jitter: 0\n" + stateLine + exporters
+		"  jitter: 0\n" + stateLine + exportersLine
 
 	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
 	if opts.noAdminKeys {
@@ -521,7 +532,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
-		"  jitter: 0\n" + stateLine + exporters +
+		"  jitter: 0\n" + stateLine + exportersLine +
 		adminLine + opts.extra
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})

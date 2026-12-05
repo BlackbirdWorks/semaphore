@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -177,6 +176,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 				require.Fail(t, "timed out waiting for SSE client to subscribe")
 			}
 
+			// the clock of the package is one static instant: the date of the event is exactly that instant
 			before := clock.Now().Unix()
 
 			require.NoError(t, sseService.BroadcastFlagChanges(fixtures.FlagsetDefault, tt.flagChange))
@@ -188,7 +188,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			var got model.OFREPSSEEvent
 			require.NoError(t, jsonv2.Unmarshal([]byte(event[dataKey]), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantEvent, got.Type)
-			assert.GreaterOrEqual(t, got.LastModified, before)
+			assert.Equal(t, before, got.LastModified, "the event carries the date of the broadcast")
 		})
 	}
 }
@@ -259,24 +259,21 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 				require.Fail(t, "timed out waiting for SSE client to subscribe")
 			}
 
-			// Broadcast to flagsetB -- the client on flagsetA should NOT receive it.
-			require.NoError(t, sseService.BroadcastFlagChanges("flagsetB", notifier.DiffCache{
-				Added: map[string]flagdef.Flag{wrongFlag: &flagdef.InternalFlag{}},
+			// Broadcast to flagsetB -- the client on flagsetA should NOT receive it. The two broadcasts differ by
+			// content (the ETag, which is the event id), and the event of flagsetB carries the newer snapshot: a client
+			// holds one pending event, and never takes an event that is older than the newest it was offered, so an
+			// event of flagsetB that leaked to this client would also drop the broadcast of flagsetA that follows.
+			require.NoError(t, sseService.BroadcastConfigChange("flagsetB", stream.ConfigIdentity{
+				ModifiedAt: clock.Now(), ETag: "etag-of-flagsetB", Snapshot: 2,
 			}))
 
 			// Broadcast to flagsetA -- the client should receive this one.
-			// The event id is a timestamp, so it tells us which broadcast was received.
-			afterWrongBroadcast := clock.Now().UnixNano()
-
-			require.NoError(t, sseService.BroadcastFlagChanges(fixtures.FlagsetCamel, notifier.DiffCache{
-				Added: map[string]flagdef.Flag{rightFlag: &flagdef.InternalFlag{}},
+			require.NoError(t, sseService.BroadcastConfigChange(fixtures.FlagsetCamel, stream.ConfigIdentity{
+				ModifiedAt: clock.Now(), ETag: "etag-of-flagsetA", Snapshot: 1,
 			}))
 
 			event := readSSEEvent(t, resp)
-			id, err := strconv.ParseInt(event["id"], 10, 64)
-			require.NoError(t, err)
-			assert.GreaterOrEqual(t, id, afterWrongBroadcast,
-				"client should only receive the event of its own flagset")
+			assert.Equal(t, "etag-of-flagsetA", event["id"], "client should only receive the event of its own flagset")
 			assert.Contains(t, event[dataKey], model.OFREPSSEEventTypeRefetchEvaluation)
 		})
 	}

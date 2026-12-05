@@ -22,5 +22,5 @@ func TestExporter_Export_Usage(t *testing.T) {
 	got := fake.messages()
 	require.Len(t, got, 2)
 
-	assert.Equal(t, []string{usagefixture.JSONFirst, usagefixture.JSONSecond}, []string{got[0].Body, got[1].Body})
+	assert.Equal(t, []string{usagefixture.JSONFirst(), usagefixture.JSONSecond()}, []string{got[0].Body, got[1].Body})
 }

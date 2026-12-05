@@ -105,7 +105,7 @@ type evalState struct {
 	rightOp Operand
 	err     error
 	debug   debugFacts
-	item    map[string]any
+	src     Source
 	stack   attrstack.Stack
 	// reached is set by the first pass of a rule with segment terms when it reaches a segment term, see evalToSegment.
 	reached bool
@@ -114,35 +114,34 @@ type evalState struct {
 func (st *evalState) resolve(path []string) {
 	last := len(path) - 1
 	for _, name := range path[:last] {
-		var item any
-		if st.stack.Len() > 0 {
-			item = st.stack.Top()
-		} else {
-			item = st.item
+		if st.stack.Len() == 0 {
+			st.stack.Push(st.src.Attribute(name))
+
+			continue
 		}
 
+		item := st.stack.Top()
 		if item == nil {
 			return
 		}
 
-		m := assertMap(item)
-		st.stack.Push(m[name])
+		st.stack.Push(assertMap(item)[name])
 	}
 
-	var item any
-	if st.stack.Len() > 0 {
-		item = st.stack.Top()
-		st.stack.Pop()
-	} else {
-		item = st.item
+	if st.stack.Len() == 0 {
+		st.leftOp = st.src.Attribute(path[last])
+
+		return
 	}
+
+	item := st.stack.Top()
+	st.stack.Pop()
 
 	if item == nil {
 		return
 	}
 
-	m := assertMap(item)
-	st.leftOp = m[path[last]]
+	st.leftOp = assertMap(item)[path[last]]
 	st.stack.Clear()
 }
 

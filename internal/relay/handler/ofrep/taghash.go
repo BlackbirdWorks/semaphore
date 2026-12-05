@@ -136,6 +136,12 @@ func (s tagSeed) hashValue(value any) (tagHash, bool) {
 		h.word(math.Float64bits(typed))
 
 		return h, true
+	case int:
+		// the whole numbers of a request context are ints once the context is built: they hash as the number they were
+		h := s.newTagHash(tagNumber)
+		h.word(math.Float64bits(float64(typed)))
+
+		return h, true
 	case string:
 		h := s.newTagHash(tagString)
 		h.str(typed)

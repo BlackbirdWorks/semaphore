@@ -32,11 +32,11 @@ func TestExporter_Export_Usage(t *testing.T) {
 	}{
 		{
 			name: "json", format: protocol.FormatJSON, wantExt: ".json",
-			wantContent: usagefixture.JSONFirst + "\n" + usagefixture.JSONSecond + "\n",
+			wantContent: usagefixture.JSONFirst() + "\n" + usagefixture.JSONSecond() + "\n",
 		},
 		{
 			name: "csv with the default template of a usage record", format: protocol.FormatCSV, wantExt: ".csv",
-			wantContent: usagefixture.CSVFirst + usagefixture.CSVSecond,
+			wantContent: usagefixture.CSVFirst() + usagefixture.CSVSecond(),
 		},
 		{
 			name: "csv with a template of the operator", format: protocol.FormatCSV, wantExt: ".csv",
@@ -54,7 +54,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 
 			require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))
 
-			files, err := filepath.Glob(filepath.Join(dir, "flag-variation-*"))
+			files, err := filepath.Glob(filepath.Join(dir, "flag-usage-*"))
 			require.NoError(t, err)
 			require.Len(t, files, 1)
 			assert.Equal(t, tt.wantExt, filepath.Ext(files[0]))

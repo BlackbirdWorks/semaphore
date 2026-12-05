@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -71,7 +72,11 @@ func (e *UsageEmitter) SetWindow(window time.Duration) {
 
 // Flush ends the window now: the counts of the flags that were used go to the exporters, and the ones the exporters
 // refuse (a full queue) stay in the ledger for the next window. It does nothing while no exporter takes usage records.
-func (e *UsageEmitter) Flush() {
+func (e *UsageEmitter) Flush() { e.FlushTo(e.collect) }
+
+// FlushTo ends the window now like [UsageEmitter.Flush], and hands the records to deliver (which reports whether it
+// took one) in place of the exporters' queue. The loop keeps running.
+func (e *UsageEmitter) FlushTo(deliver func(Event) bool) {
 	if !e.ledger.Enabled() {
 		return
 	}
@@ -80,8 +85,12 @@ func (e *UsageEmitter) Flush() {
 
 	records := e.ledger.Drain(e.date())
 
+	// the records that were refused before carry the start of their first window: they go first, so that a queue that
+	// has room for part of the batch does not serve the same flags every window
+	slices.SortStableFunc(records, func(a, b usage.Record) int { return a.Start.Compare(b.Start) })
+
 	for i := range records {
-		if e.collect(records[i].Event()) {
+		if deliver(records[i].Event()) {
 			queued++
 
 			continue

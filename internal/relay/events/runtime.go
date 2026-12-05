@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -218,7 +219,6 @@ func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []No
 		return ReloadReport{}, err
 	}
 
-	r.syncUsage(expDefs)
 	r.syncReaders(expDefs)
 
 	// both drain waits start now, each with its deadline measured from the swap, and run at the same time: neither
@@ -258,8 +258,13 @@ func (r *Runtime) swapBoth(ctx context.Context, expDefs []ExporterDef, notDefs [
 
 	out := &swapped{}
 
+	r.endUsageIfLastLeaves(expDefs)
+
 	out.report.Exporters, out.leavingExporters = r.Dispatcher.swapSetLocked(ctx, expDefs)
 	out.report.Notifiers, out.leavingNotifiers = r.Notifications.swapSetLocked(ctx, notDefs)
+
+	// in the same locked step as the swap, so that two overlapping reloads set the window in the order of the sets
+	r.syncUsage(expDefs)
 
 	return out, nil
 }
@@ -270,6 +275,22 @@ func (r *Runtime) endUsage() {
 	if r.usage != nil {
 		r.usage.Stop()
 	}
+}
+
+// endUsageIfLastLeaves ends the open usage window, to the exporters of the current set, when the set to come has no
+// exporter of usage records: the counts of the window belong to the exporters that leave, and the ledger stops
+// counting after the swap. It is the end of a window like the one of the shutdown, and the loop keeps running. A set
+// that still has an exporter of usage records (replaced or not) keeps the window. The lifecycle lock is held.
+func (r *Runtime) endUsageIfLastLeaves(defs []ExporterDef) {
+	if r.usage == nil || r.Dispatcher.activeUsage.Load() == 0 {
+		return
+	}
+
+	if slices.ContainsFunc(defs, func(def ExporterDef) bool { return def.EventType == EventTypeUsage }) {
+		return
+	}
+
+	r.usage.FlushTo(r.Dispatcher.deliverNow)
 }
 
 // syncUsage turns the counters on while an exporter takes usage records, and sets the window to the shortest flush

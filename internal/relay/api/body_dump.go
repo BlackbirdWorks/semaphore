@@ -16,10 +16,11 @@ func bodyDumpSkipper(logger *slog.Logger) func(r *http.Request) bool {
 	return func(r *http.Request) bool {
 		path := r.URL.Path
 
-		return strings.HasPrefix(path, "/swagger") ||
+		// the level first: it is a field read, and with the default level no request needs the path checks
+		return !logger.Enabled(context.Background(), slog.LevelDebug) ||
+			strings.HasPrefix(path, "/swagger") ||
 			path == "/admin/v1/flags/validate" ||
-			isHealthPath(path) ||
-			!logger.Enabled(context.Background(), slog.LevelDebug)
+			IsHealthPath(path)
 	}
 }
 

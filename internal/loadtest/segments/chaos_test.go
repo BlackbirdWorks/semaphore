@@ -185,11 +185,11 @@ func TestChaos_KillStore(t *testing.T) {
 
 	env := startChaos(t, 3)
 
-	// the answers that the store gave are cached for five minutes
-	for _, key := range []string{"alice", "zed"} {
-		_, err := env.eval(lookupFlag, key)
-		require.NoError(t, err)
-	}
+	// The answers that the store gives are cached for five minutes. A lookup that the store does not answer within the
+	// lookup timeout (a slow runner) is a STORE_ERROR that is not cached, so the test waits for the answers of the store:
+	// only then is there something to be served when the store is gone.
+	env.awaitAnswer(t, lookupFlag, "alice", "the store answers alice, a member, and it is cached", isMember)
+	env.awaitAnswer(t, lookupFlag, "zed", "the store answers zed, a non-member, and it is cached", notMember)
 
 	env.store.stop(t)
 
