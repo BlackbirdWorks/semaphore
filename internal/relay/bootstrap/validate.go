@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
 // nameRE is the rule for every name: connections, exporters, notifiers and listeners.
@@ -26,6 +28,7 @@ var (
 )
 
 type validator struct {
+	rules   *validate.Validator
 	pos     positions
 	sources map[string]string
 	opts    LoadOptions
@@ -55,7 +58,12 @@ func (v *validator) failf(path string, sentinel error, format string, args ...an
 }
 
 func (c *Config) validate(pos positions, sources map[string]string, opts LoadOptions) error {
-	check := &validator{pos: pos, sources: sources, opts: opts, cfg: c}
+	rules, err := newRules()
+	if err != nil {
+		return &Error{Err: ErrRules, Detail: err.Error()}
+	}
+
+	check := &validator{rules: rules, pos: pos, sources: sources, opts: opts, cfg: c}
 
 	check.server()
 	check.serverSettings()
@@ -101,13 +109,19 @@ func (v *validator) oneOf(path, value string, allowed ...string) {
 }
 
 func (v *validator) secret(path string, secret Secret) {
-	switch {
-	case secret.kind == secretInline && !v.opts.AllowInlineSecrets:
-		v.fail(path, ErrInlineSecret)
-	case secret.kind == secretInline && secret.value == "":
-		v.failf(path, ErrMissingValue, "empty secret")
-	case (secret.kind == secretFromEnv || secret.kind == secretFromEnvB64) && !envNameRE.MatchString(secret.value):
-		v.failf(path+"."+secret.key(), ErrInvalidSecret, "not a valid environment variable name")
+	key, tag := secretFault(secret, v.opts.AllowInlineSecrets)
+	if tag == "" {
+		return
+	}
+
+	if key != "" {
+		path += "." + key
+	}
+
+	for _, rule := range customRules() {
+		if rule.tag == tag {
+			v.failf(path, rule.sentinel, "%s", rule.message)
+		}
 	}
 }
 
@@ -476,8 +490,14 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
-	if conn.Redis != nil || conn.Valkey != nil {
-		v.storeConnection(path, conn)
+	if conn.Redis != nil {
+		v.tagged(path, conn.Redis)
+
+		return
+	}
+
+	if conn.Valkey != nil {
+		v.tagged(path, conn.Valkey)
 
 		return
 	}

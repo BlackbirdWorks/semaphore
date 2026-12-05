@@ -37,6 +37,7 @@ func baseMessages() map[string]string {
 
 func builtinRules() []rule {
 	return []rule{
+		{name: "filled", message: "", check: filled},
 		{name: "hostport", message: "expected host:port", check: onString(hostPort)},
 		{name: "nocreds", message: "credentials in the address are not allowed", check: onString(noCredentials)},
 		{name: "nospace", message: "expected no white space", check: onString(noSpace)},
@@ -44,6 +45,17 @@ func builtinRules() []rule {
 		{name: "printable", message: "expected a name without white space", check: onString(printable)},
 		{name: "httpurl", message: "expected an http or https URL", check: onString(httpURL)},
 		{name: "nouserinfo", message: "credentials in the URL are not allowed, use a secret reference", check: onString(noUserInfo)},
+	}
+}
+
+// filled accepts a list, a map or a string that is not empty: required lets an empty list pass. Any other kind
+// passes (use required for it).
+func filled(_ context.Context, field reflect.Value) bool {
+	switch field.Kind() {
+	case reflect.Slice, reflect.Map, reflect.Array, reflect.String:
+		return field.Len() > 0
+	default:
+		return true
 	}
 }
 

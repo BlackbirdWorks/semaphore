@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/go-playground/validator/v10"
 )
@@ -33,7 +34,7 @@ type Validator struct {
 	messages map[string]string
 }
 
-// New returns a Validator with the generic rules of the package: hostport, nocreds, nospace, noblank, printable,
+// New returns a Validator with the generic rules of the package: filled, hostport, nocreds, nospace, noblank, printable,
 // httpurl and nouserinfo.
 func New() (*Validator, error) {
 	engine := validator.New(validator.WithRequiredStructEnabled())
@@ -132,7 +133,7 @@ func (v *Validator) Validate(ctx context.Context, prefix string, value any) (vio
 			Path:   join(prefix, relativePath(root, item.Namespace())),
 			Tag:    item.Tag(),
 			Param:  item.Param(),
-			Detail: v.detail(item.Tag(), item.Param()),
+			Detail: v.detail(item.Tag(), item.Param(), item.Type()),
 		})
 	}
 
@@ -140,7 +141,16 @@ func (v *Validator) Validate(ctx context.Context, prefix string, value any) (vio
 }
 
 // detail makes the text of a rule from its tag and parameter.
-func (v *Validator) detail(tag, param string) string {
+func (v *Validator) detail(tag, param string, kind reflect.Type) string {
+	if kind == reflect.TypeFor[time.Duration]() {
+		switch tag {
+		case "min":
+			return "expected a duration of at least " + param
+		case "max":
+			return "expected a duration of at most " + param
+		}
+	}
+
 	text, ok := v.messages[tag]
 	if !ok {
 		return "rule " + tag

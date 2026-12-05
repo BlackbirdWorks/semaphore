@@ -13,30 +13,68 @@ import (
 )
 
 type limit struct {
-	PerSecond *int `yaml:"perSecond,omitempty" validate:"omitempty,min=1"`
+	PerSecond *int `validate:"omitempty,min=1" yaml:"perSecond,omitempty"`
 }
 
 type timeouts struct {
-	Connect *span `yaml:"connect,omitempty" validate:"omitempty,min=1s,max=1m"`
+	Connect *span `validate:"omitempty,min=1s,max=1m" yaml:"connect,omitempty"`
 }
 
 type span time.Duration
 
 type node struct {
-	Name string `yaml:"name" validate:"required"`
-	Role string `yaml:"role" validate:"oneof=api ops"`
+	Name string `validate:"required"      yaml:"name"`
+	Role string `validate:"oneof=api ops" yaml:"role"`
 }
 
 type document struct {
 	limit    `yaml:",inline"`
-	Nodes    []node          `yaml:"nodes"    validate:"dive"`
-	Groups   map[string]node `yaml:"groups"   validate:"dive"`
-	Timeouts *timeouts       `yaml:"timeouts" validate:"omitempty"`
+	Nodes    []node          `validate:"dive"                          yaml:"nodes"`
+	Groups   map[string]node `validate:"dive"                          yaml:"groups"`
+	Timeouts *timeouts       `validate:"omitempty"                     yaml:"timeouts"`
 	Secret   string          `yaml:"secret"`
-	Hosts    []string        `yaml:"hosts"    validate:"dive,nocreds,nospace,hostport"`
+	Hosts    []string        `validate:"dive,nocreds,nospace,hostport" yaml:"hosts"`
 	Plain    string          `yaml:"-"`
-	Label    string          `json:"label"    validate:"max=3"`
-	Level    int             `yaml:"level"    validate:"min=1"`
+	Label    string          `json:"label"                             validate:"max=3"`
+	Level    int             `validate:"min=1"                         yaml:"level"`
+}
+
+type listed struct {
+	Names []string `validate:"filled" yaml:"names"`
+	Mode  string   `validate:"filled" yaml:"mode"`
+	Num   int      `validate:"filled" yaml:"num"`
+}
+
+// filled refuses what required lets through: an empty list.
+func TestNew_Filled(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		value     listed
+		wantPaths []string
+	}{
+		{name: "all set", value: listed{Names: []string{"a"}, Mode: "m", Num: 0}},
+		{name: "an empty non-nil list", value: listed{Names: []string{}, Mode: "m", Num: 0}, wantPaths: []string{"names"}},
+		{name: "everything unset", value: listed{}, wantPaths: []string{"names", "mode"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newValidator(t).Validate(context.Background(), "", &tt.value)
+			require.NoError(t, err)
+
+			var paths []string
+			for _, violation := range got {
+				paths = append(paths, violation.Path)
+				assert.Equal(t, "filled", violation.Tag)
+			}
+
+			assert.Equal(t, tt.wantPaths, paths)
+		})
+	}
 }
 
 func newValidator(t *testing.T) *validate.Validator {
@@ -239,7 +277,7 @@ type pair struct {
 }
 
 type holder struct {
-	Items []pair `yaml:"items" validate:"dive"`
+	Items []pair `validate:"dive" yaml:"items"`
 }
 
 // A struct-level rule reports at any key below the struct, and reads the context of the call.
