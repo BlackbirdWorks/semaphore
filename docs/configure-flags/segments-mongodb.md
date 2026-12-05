@@ -43,8 +43,10 @@ flagSets:
 ## Data model
 
 - A segment is one collection. `key` is its name; without a `key` the collection has the name of the segment.
-- A member is the `_id` of a document, and it must be a string. A document with another kind of `_id` is left out, and
-  the relay logs how many.
+- A member is the `_id` of a document, and it must be a string. A document with another kind of `_id` (an ObjectId, a
+  number) is left out, and the relay logs how many, once each time the number changes.
+- A collection where no document has a string `_id` is not an empty set: the read fails, the members that were loaded
+  stay served, and the set shows as stale.
 - The version is the field `version` of one document. `version.key` is `<collection>/<_id>`: here the document
   `{_id: "beta"}` of the collection `versions`. The relay reads it every `version.interval`.
 - Without `version.key` the segment has no version, and the relay reads the whole collection at every poll.
@@ -98,7 +100,8 @@ db.createRole({
 ## Options
 
 The settings of the connection are in the [MongoDB flag source](../relay-proxy/flag-sources-mongodb.md#connection-settings):
-`uri`, `database`, `tls` and `timeouts.request`, which also bounds one read of a segment. The `watch` setting is for
+`uri`, `database`, `tls` and `timeouts.request`, which also bounds one read of a segment. Every read goes to the
+primary; a URI with another `readPreference` is refused. The `watch` setting is for
 flags only: the segments are found by the version poll.
 
 ## What was verified

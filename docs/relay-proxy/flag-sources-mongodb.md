@@ -95,11 +95,19 @@ flagSets:
 
 - The stream is a hint. It carries no flags: an event only starts a read of the whole collection, so what is served is
   always the newest state, and an event that comes late or twice cannot bring an older one back.
+- The server sends only the events of the collections that the relay reads, and only what the relay needs (the kind of
+  event and the collection, never a document). A collection that the relay reads for the first time is added: the
+  stream is opened again at its position with the new list.
+- A collection that is renamed over a collection that the relay reads (load a temporary collection, then
+  `db.tmp.renameCollection("checkout", true)`) is a change of it, and so is the rename of it away.
 - The poll goes on either way. If the stream is down, a change reaches the relay at the next poll.
+- A flag file that was dropped, or that failed to be read, waits for the next try of the relay. An event wakes it at once
+  (at most once in a second), and a flag file that was missing is looked for again at once.
 - A new stream resumes where the last one ended. The position is kept in memory only, nothing is written to disk.
 - When the stream cannot resume (MongoDB no longer has the history, the database was dropped or renamed), the relay
   starts a new one at the current state and reads at once, because it cannot know what changed in between.
-- A failed stream is opened again after a pause that grows from one second to one minute, with jitter.
+- A failed stream, or one that the server closes before it lived, is opened again after a pause that grows from one
+  second to one minute, with jitter. The next outage is said again in the log.
 - `watch` is read at the start: a change of it needs a restart.
 - A change asks the change source for a pass of every flag source, not only of this database. A database where other
   collections change often costs extra passes: the relay ignores the events of collections it does not read, but a
@@ -114,8 +122,8 @@ What the relay does when the stream cannot work:
 | The server or the network fails | `retrying`, reason `unavailable` | One warning for the outage. The relay tries again, the polling goes on |
 | `watch: false` | `off` | Nothing is run |
 
-`/info` shows each stream in `mongodbWatches`: `connection`, `state`, `reason`, `events` (the reads it asked for) and
-`streams` (the streams opened). See [Probes](probes.md). A standalone server is never a start failure: the relay
+`/info` shows each stream in `mongodbWatches`: `connection`, `state`, `reason`, `events` (the reads it asked for),
+`streams` (the streams opened) and `received` (the events the server sent). See [Probes](probes.md). A standalone server is never a start failure: the relay
 starts and polls, as before.
 
 ## Permissions
@@ -163,11 +171,16 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 | `watch` | `true` | A change stream on the database, so that a change is read at once. Needs a replica set, see [The watch](#the-watch) |
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
 
-- The options of the URI (`replicaSet`, `tls`, `authSource`, `readPreference`, ...) are the ones of the MongoDB driver.
-  The relay sets four of them itself, and the URI cannot change them:
+- The options of the URI (`replicaSet`, `tls`, `authSource`, `readConcernLevel`, ...) are the ones of the MongoDB driver.
+  The relay sets some of them itself, and the URI cannot change them:
   - `retryReads` and `retryWrites` are off: the relay tries again at the next poll.
   - `serverSelectionTimeoutMS` is `timeouts.request`.
   - `appName` is `semaphore`.
+  - Every read goes to the primary, so that the newest state is the one that is served: a secondary can lag. A URI with
+    another `readPreference` (`secondary`, `nearest`, ...) is refused at the start, with the error
+    `the URI asks for a read preference other than primary`.
+- `readConcernLevel` is yours. The default (`local`) reads what the primary has; `majority` reads only what a majority of
+  the members has, and is the recommendation when a failover must never show a state that is rolled back.
 - A read never goes over `timeouts.request`. A server that cannot be reached is a failed poll after that time. The MongoDB driver (v2) ignores `socketTimeoutMS` in the URI: `timeouts.request` is the only bound of a read.
 
 ## What the relay does with an answer
@@ -199,8 +212,11 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 
 - The URI holds the password. It is never written to a log, an error, `/info`, `/readyz`, `/metrics` or a trace. The
   errors of the driver name the servers, so the relay shows its own text instead.
-- A trace of a read has a span for each command (`checkout.find`). The span names the database, the collection and the
-  server address. It holds no filter, no document and no URI.
+- The commands have no client span for now: the stock OpenTelemetry instrumentation of the MongoDB driver (v2) is not
+  released yet, and the relay does not write its own. What is traced is the read of the flag file (its span names no
+  document) and, for the watch, the span of each attempt to open a stream (`flagsource mongodb watch`), which names the
+  state and the server address, and holds no URI. Client spans for the commands come back when the instrumentation
+  exists.
 
 ## If it does not work
 
