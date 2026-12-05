@@ -16,7 +16,8 @@ import (
 
 // localZoneUses counts the places of one file that depend on the time zone of the machine: the [time.Local] variable,
 // [time.LoadLocation] and [time.ParseInLocation] (a zone that the code names is a decision to review), and the Local
-// method of a time. Times are UTC in semaphore: a zone-less input is read as UTC and an output is printed in UTC.
+// method of a time, and a method that prints or splits a time that comes from time.Now or time.Unix* with no UTC (or
+// In) before it (`time.Now().Format(...)`, `time.Unix(x, 0).Hour()`: the zone of the machine is printed). Times are UTC in semaphore: a zone-less input is read as UTC and an output is printed in UTC.
 func localZoneUses(t *testing.T, path string, src any) int {
 	t.Helper()
 
@@ -39,12 +40,52 @@ func localZoneUses(t *testing.T, path string, src any) int {
 			if ok && len(typed.Args) == 0 && sel.Sel.Name == "Local" && !isTimePackage(sel.X, names) {
 				count++
 			}
+
+			if ok && machineZoneMethod(sel.Sel.Name) && machineZoneReceiver(sel.X, names) {
+				count++
+			}
 		}
 
 		return true
 	})
 
 	return count
+}
+
+// machineZoneMethod tells if the method prints or splits a time in its own zone: on a time that comes from time.Now or
+// from the Unix constructors, that zone is the one of the machine.
+func machineZoneMethod(name string) bool {
+	return slices.Contains([]string{
+		"Format", "AppendFormat", "String", "Date", "Clock", "Year", "Month", "Day", "Hour", "Minute", "Weekday",
+		"YearDay", "ISOWeek", "Zone", "MarshalJSON", "MarshalText",
+	}, name)
+}
+
+// machineZoneReceiver tells if the receiver of a method is a time in the zone of the machine: a call of time.Now,
+// time.Unix, time.UnixMilli or time.UnixMicro, with only zone-keeping methods (Add, AddDate, Round, Truncate) after it.
+// A UTC or In call in the chain gives the time a zone, so the chain stops being machine-zone there.
+func machineZoneReceiver(expr ast.Expr, names map[string]bool) bool {
+	for {
+		call, ok := expr.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+
+		if isTimePackage(sel.X, names) {
+			return slices.Contains([]string{"Now", "Unix", "UnixMilli", "UnixMicro"}, sel.Sel.Name)
+		}
+
+		if !slices.Contains([]string{"Add", "AddDate", "Round", "Truncate"}, sel.Sel.Name) {
+			return false
+		}
+
+		expr = sel.X
+	}
 }
 
 // timeImportNames are the names that a file gives to the time package.
@@ -96,6 +137,32 @@ func TestLocalZoneUses_Detects(t *testing.T) {
 		{name: "load", body: `x, _ := time.LoadLocation("Europe/Paris")`, want: 1},
 		{name: "parse", body: `x, _ := time.ParseInLocation("2006", "2030", time.UTC)`, want: 1},
 		{name: "a method called Local with arguments", body: `x := thing.Local(1)`, want: 0},
+		{name: "Format of now in UTC", body: `x := time.Now().UTC().Format(time.RFC3339)`, want: 0},
+		{name: "a difference", body: `x := time.Now().Sub(start)`, want: 0},
+		{name: "the epoch", body: `x := time.Now().Unix()`, want: 0},
+		{name: "a variable", body: `x := when.Format(time.RFC3339)`, want: 0},
+		{name: "Unix in UTC", body: `x := time.Unix(1, 0).UTC().Hour()`, want: 0},
+		{name: "Unix in a zone", body: `x := time.Unix(1, 0).In(zone).Hour()`, want: 0},
+		{name: "Format of now", body: `x := time.Now().Format(time.RFC3339)`, want: 1},
+		{name: "AppendFormat of now", body: `x := time.Now().AppendFormat(nil, time.RFC3339)`, want: 1},
+		{name: "String of now", body: `x := time.Now().String()`, want: 1},
+		{name: "Date of now", body: `y, _, _ := time.Now().Date()`, want: 1},
+		{name: "Clock of now", body: `h, _, _ := time.Now().Clock()`, want: 1},
+		{name: "Year of now", body: `x := time.Now().Year()`, want: 1},
+		{name: "Month of now", body: `x := time.Now().Month()`, want: 1},
+		{name: "Day of now", body: `x := time.Now().Day()`, want: 1},
+		{name: "Hour of now", body: `x := time.Now().Hour()`, want: 1},
+		{name: "Minute of now", body: `x := time.Now().Minute()`, want: 1},
+		{name: "Weekday of now", body: `x := time.Now().Weekday()`, want: 1},
+		{name: "YearDay of now", body: `x := time.Now().YearDay()`, want: 1},
+		{name: "ISOWeek of now", body: `y, _ := time.Now().ISOWeek()`, want: 1},
+		{name: "Zone of now", body: `n, _ := time.Now().Zone()`, want: 1},
+		{name: "MarshalJSON of now", body: `x, _ := time.Now().MarshalJSON()`, want: 1},
+		{name: "MarshalText of now", body: `x, _ := time.Now().MarshalText()`, want: 1},
+		{name: "Format of Unix", body: `x := time.Unix(1, 0).Format(time.RFC3339)`, want: 1},
+		{name: "Hour of UnixMilli", body: `x := time.UnixMilli(1).Hour()`, want: 1},
+		{name: "Day of UnixMicro", body: `x := time.UnixMicro(1).Day()`, want: 1},
+		{name: "Format after Add and Truncate", body: `x := time.Now().Add(time.Hour).Truncate(time.Hour).Format("15")`, want: 1},
 	}
 
 	for _, tt := range tests {
@@ -108,6 +175,7 @@ func TestLocalZoneUses_Detects(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, localZoneUses(t, fileB, "package a\n\nimport t \"time\"\n\nvar x = t.Local\n"))
+	assert.Equal(t, 1, localZoneUses(t, fileB, "package a\n\nimport t \"time\"\n\nvar x = t.Now().Format(\"15\")\n"))
 }
 
 // TestLocalZone_Repository fails when non-test code depends on the time zone of the machine: every time that the
