@@ -64,6 +64,7 @@ type Metrics struct {
 	tlsReloadFailureCounter  prom.Counter
 	tlsCertExpiry            *prom.GaugeVec
 	allFlagCounter           prom.Counter
+	bulkNotModifiedCounter   prom.Counter
 	flagDeleteCounter        prom.Counter
 	collectEvalDataCounter   prom.Counter
 	flagChange               prom.Counter
@@ -82,6 +83,7 @@ type Metrics struct {
 
 type metricCounters struct {
 	allFlagCounter           prom.Counter
+	bulkNotModifiedCounter   prom.Counter
 	collectEvalDataCounter   prom.Counter
 	flagChange               prom.Counter
 	flagCreateCounter        prom.Counter
@@ -110,6 +112,12 @@ func newMetricCounters() metricCounters {
 		allFlagCounter: prom.NewCounter(prom.CounterOpts{
 			Name:      "all_flag_evaluations_total",
 			Help:      "Counter events for number of all flags requests.",
+			Subsystem: SubSystem,
+		}),
+		// counts the bulk requests that were answered 304 without evaluating a flag
+		bulkNotModifiedCounter: prom.NewCounter(prom.CounterOpts{
+			Name:      "all_flag_not_modified_total",
+			Help:      "Counter of the bulk requests answered 304 from the remembered tag, with no flag evaluated.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of tracking events collected through the API
@@ -232,6 +240,7 @@ func registerMetricCollectors(
 	metricToRegister := []prom.Collector{
 		counterVecs.flagEvaluationCounter,
 		counters.allFlagCounter,
+		counters.bulkNotModifiedCounter,
 		counterVecs.allFlagCounterWithFlag,
 		counters.collectEvalDataCounter,
 		counters.flagChange,
@@ -289,6 +298,7 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		opts:                     *metricsOpts,
 		flagEvaluationCounter:    *counterVecs.flagEvaluationCounter,
 		allFlagCounter:           counters.allFlagCounter,
+		bulkNotModifiedCounter:   counters.bulkNotModifiedCounter,
 		allFlagCounterWithFlag:   *counterVecs.allFlagCounterWithFlag,
 		collectEvalDataCounter:   counters.collectEvalDataCounter,
 		flagChange:               counters.flagChange,
@@ -356,6 +366,14 @@ func (m *Metrics) IncAllFlagCall() {
 func (m *Metrics) IncTypedMetadataAnswer() {
 	if m.typedMetadataCounter != nil {
 		m.typedMetadataCounter.Inc()
+	}
+}
+
+// IncBulkNotModified counts a bulk request that was answered 304 from the remembered tag: the request is counted as a
+// bulk answer too ([Metrics.IncAllFlagCall]), and no flag was evaluated for it.
+func (m *Metrics) IncBulkNotModified() {
+	if m.bulkNotModifiedCounter != nil {
+		m.bulkNotModifiedCounter.Inc()
 	}
 }
 

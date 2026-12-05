@@ -279,3 +279,59 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 		})
 	}
 }
+
+// usageMetadataFlagSet is a metadataFlagSet that counts the answers for usage.
+type usageMetadataFlagSet struct {
+	metadataFlagSet
+
+	usage *usageRecorder
+}
+
+func (s *usageMetadataFlagSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Usage: s.usage}
+}
+
+// Usage counting and the typed answer work together: the answer of a flag with no metadata of its own, sent from the
+// typed response, counts the flag once for usage and moves the typed-answer counter by one; the answer of a flag with
+// metadata of its own counts once for usage and does not move the typed-answer counter.
+func TestEvaluate_TypedAnswerIsCountedOnceForUsage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		metadata  map[string]any
+		name      string
+		wantTyped float64
+	}{
+		{name: "no metadata of its own", wantTyped: 1},
+		{name: "metadata of its own", metadata: map[string]any{metaTeam: metaCore}, wantTyped: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			usage := &usageRecorder{}
+			set := &usageMetadataFlagSet{usage: usage}
+			set.result = coremodel.RawVarResult{
+				VariationType: "v1", Reason: reasonStatic, Value: true,
+				Cacheable: true, Metadata: tt.metadata,
+			}
+			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
+				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.SetPathValue("flagKey", "f")
+
+			rec := httptest.NewRecorder()
+			require.NoError(t, ctrl.Evaluate(rec, req))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			assert.Equal(t, []string{"f"}, usage.all())
+			assert.InDelta(t, tt.wantTyped, counterValue(t, metrics, "semaphore_ofrep_typed_metadata_answers_total"), 0)
+		})
+	}
+}

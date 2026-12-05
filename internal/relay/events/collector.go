@@ -22,6 +22,8 @@ const (
 	metricExporterState  = "semaphore_exporter_state"
 	metricNotifierQueued = "semaphore_notifier_queued_changes"
 	metricNotifierTotal  = "semaphore_notifier_changes_total"
+	metricUsageRecords   = "semaphore_usage_records_total"
+	metricUsagePending   = "semaphore_usage_flags_pending"
 )
 
 // Collector exposes a [Status] to Prometheus. Register it in the registry of the relay when the relay switches
@@ -33,6 +35,7 @@ type Collector struct {
 	queued, waiting, handed, exported, exporterDrops, failures *prometheus.Desc
 	flushTime                                                  *prometheus.Desc
 	exporterState, notifierQueued, notifierTotal               *prometheus.Desc
+	usageRecords, usagePending                                 *prometheus.Desc
 }
 
 // NewCollector returns the collector of the status of source.
@@ -75,6 +78,13 @@ func NewCollector(source StatusReader) *Collector {
 			"Changes by outcome for the notifier.",
 			notifLabels,
 		),
+		usageRecords: desc(
+			metricUsageRecords,
+			"Usage records of the flags by outcome: queued for the exporters, or deferred to the next window "+
+				"because the queue refused them.",
+			[]string{"result"},
+		),
+		usagePending: desc(metricUsagePending, "Flags that hold a usage count the next window will report.", nil),
 	}
 }
 
@@ -82,7 +92,7 @@ func NewCollector(source StatusReader) *Collector {
 func (c *Collector) Describe(out chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
 		c.queueCapacity, c.queueLength, c.accepted, c.dropped, c.queued, c.waiting, c.handed, c.exported, c.exporterDrops,
-		c.failures, c.flushTime, c.exporterState, c.notifierQueued, c.notifierTotal,
+		c.failures, c.flushTime, c.exporterState, c.notifierQueued, c.notifierTotal, c.usageRecords, c.usagePending,
 	} {
 		out <- d
 	}
@@ -110,6 +120,12 @@ func (c *Collector) Collect(out chan<- prometheus.Metric) {
 
 	for i := range snap.Exporters {
 		c.collectExporter(out, &snap.Exporters[i], gauge, counter)
+	}
+
+	if snap.Usage != (UsageStatus{}) {
+		counter(c.usageRecords, uint64(max(snap.Usage.Queued, 0)), "queued")
+		counter(c.usageRecords, uint64(max(snap.Usage.Deferred, 0)), "deferred")
+		gauge(c.usagePending, float64(snap.Usage.Pending))
 	}
 
 	for i := range snap.Notifiers {

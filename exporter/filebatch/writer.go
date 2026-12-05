@@ -56,15 +56,23 @@ type Writer struct {
 func (f *Writer) Write(events []exporter.ExportableEvent) error {
 	// Parse the template only once
 	f.initTemplates.Do(func() {
+		defaultCSV := exporter.DefaultCsvTemplate
+		defaultName := exporter.DefaultFilenameTemplate
+
+		if len(events) > 0 {
+			defaultCSV = exporter.DefaultCsvTemplateFor(events[0])
+			defaultName = exporter.DefaultFilenameTemplateFor(events[0])
+		}
+
 		f.parsedCSVTemplate = exporter.ParseTemplate(
 			"csvFormat",
 			f.CsvTemplate,
-			exporter.DefaultCsvTemplate,
+			defaultCSV,
 		)
 		f.filenameTemplate = exporter.ParseTemplate(
 			"filenameFormat",
 			f.Filename,
-			exporter.DefaultFilenameTemplate,
+			defaultName,
 		)
 	})
 
@@ -144,6 +152,7 @@ func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) e
 func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent) error {
 	parquetFeatureEvents := make([]exporter.FeatureEvent, 0)
 	parquetTrackingEvents := make([]exporter.TrackingEvent, 0)
+	parquetUsageEvents := make([]exporter.UsageEvent, 0)
 
 	for _, event := range events {
 		switch typedEvent := any(event).(type) {
@@ -155,9 +164,17 @@ func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent
 			if typedEvent != nil {
 				parquetTrackingEvents = append(parquetTrackingEvents, *typedEvent)
 			}
+		case *exporter.UsageEvent:
+			if typedEvent != nil {
+				parquetUsageEvents = append(parquetUsageEvents, *typedEvent)
+			}
 		default:
 			// do nothing
 		}
+	}
+
+	if len(parquetUsageEvents) > 0 {
+		return f.writeParquetUsageEvent(filePath, parquetUsageEvents)
 	}
 
 	if len(parquetTrackingEvents) > 0 {
@@ -212,30 +229,37 @@ func (f *Writer) writeParquetFeatureEvent(filePath string, events []exporter.Fea
 }
 
 // writeParquetTrackingEvent writes the tracking events in a parquet file.
-func (f *Writer) writeParquetTrackingEvent(
-	filePath string,
-	events []exporter.TrackingEvent,
-) error {
+func (f *Writer) writeParquetTrackingEvent(filePath string, events []exporter.TrackingEvent) error {
+	return writeParquetRows(f, filePath, "tracking", events)
+}
+
+// writeParquetUsageEvent writes the usage records in a parquet file.
+func (f *Writer) writeParquetUsageEvent(filePath string, events []exporter.UsageEvent) error {
+	return writeParquetRows(f, filePath, "usage", events)
+}
+
+// writeParquetRows writes the rows, whose type has the parquet tags of its columns, in a parquet file.
+func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) error {
 	fileWriter, err := local.NewLocalFileWriter(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
 	defer func() { _ = fileWriter.Close() }()
 
-	pqWriter, err := writer.NewParquetWriter(fileWriter, new(exporter.TrackingEvent), int64(runtime.NumCPU()))
+	pqWriter, err := writer.NewParquetWriter(fileWriter, new(T), int64(runtime.NumCPU()))
 	if err != nil {
-		return fmt.Errorf("create parquet tracking writer: %w", err)
+		return fmt.Errorf("create parquet %s writer: %w", kind, err)
 	}
 
 	pqWriter.CompressionType = parquet.CompressionCodec_SNAPPY
 
-	ct, compressionCodecFromStringErr := parquet.CompressionCodecFromString(f.ParquetCompressionCodec)
+	ct, compressionCodecFromStringErr := parquet.CompressionCodecFromString(batch.ParquetCompressionCodec)
 	if compressionCodecFromStringErr == nil {
 		pqWriter.CompressionType = ct
 	}
 
-	for _, event := range events {
-		err = pqWriter.Write(event)
+	for _, row := range rows {
+		err = pqWriter.Write(row)
 		if err != nil {
 			return fmt.Errorf("error while writing the parquet export file: %w", err)
 		}
@@ -243,7 +267,7 @@ func (f *Writer) writeParquetTrackingEvent(
 
 	err = pqWriter.WriteStop()
 	if err != nil {
-		return fmt.Errorf("stop parquet tracking writer: %w", err)
+		return fmt.Errorf("stop parquet %s writer: %w", kind, err)
 	}
 
 	return nil

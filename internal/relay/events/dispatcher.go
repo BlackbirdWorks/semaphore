@@ -29,10 +29,10 @@ const (
 	DefaultDrainTimeout = 10 * time.Second
 )
 
-// Event is what the evaluation path hands to the dispatcher: a feature event (*exporter.FeatureEvent) or a tracking
-// event (*exporter.TrackingEvent). The event belongs to the dispatcher from the call of [Dispatcher.Collect]: the
-// caller must not change it afterwards, the exporters read it concurrently. An exporter gets the events of its own
-// type only (see [EventTypeFeature] and [EventTypeTracking]).
+// Event is what the evaluation path hands to the dispatcher: a feature event (*exporter.FeatureEvent), a tracking
+// event (*exporter.TrackingEvent) or a usage record (*exporter.UsageEvent). The event belongs to the dispatcher from
+// the call of [Dispatcher.Collect]: the caller must not change it afterwards, the exporters read it concurrently. An
+// exporter gets the events of its own type only (see [EventTypeFeature], [EventTypeTracking] and [EventTypeUsage]).
 type Event = exporter.ExportableEvent
 
 // EventManager is the engine manager of the events of one exporter.
@@ -152,6 +152,7 @@ type Dispatcher struct {
 	// type of an event, Collect returns at once and the event takes no place in the queue.
 	activeFeature  atomic.Int64
 	activeTracking atomic.Int64
+	activeUsage    atomic.Int64
 	isDone         bool
 }
 
@@ -297,10 +298,28 @@ func (d *Dispatcher) Status() Status {
 	return out
 }
 
+// deliverNow offers the event to the exporters of the current set at once, in place of the queue, so that it reaches
+// the set that is there now and not the one a reload publishes while it waits in the queue. It reports whether an
+// exporter takes events of its type.
+func (d *Dispatcher) deliverNow(event Event) bool {
+	if d.exportersFor(event).Load() == 0 {
+		return false
+	}
+
+	d.deliver([]Event{event})
+
+	return true
+}
+
 // exportersFor is the count of the exporters that take the event.
 func (d *Dispatcher) exportersFor(event Event) *atomic.Int64 {
-	if _, isTracking := event.(*exporter.TrackingEvent); isTracking {
+	switch kindOf(event) {
+	case kindTracking:
 		return &d.activeTracking
+	case kindUsage:
+		return &d.activeUsage
+	case kindFeature:
+		return &d.activeFeature
 	}
 
 	return &d.activeFeature

@@ -128,6 +128,9 @@ type Status struct {
 	Exporters []ExporterStatus `json:"exporters"`
 	Notifiers []NotifierStatus `json:"notifiers"`
 	Queue     QueueStatus      `json:"queue"`
+	// Usage is the state of the usage counters; it is the zero value (and left out) while no exporter takes usage
+	// records.
+	Usage UsageStatus `json:"usage,omitzero"`
 }
 
 // StatusReader is implemented by [Dispatcher], [Notifications] and [Runtime].

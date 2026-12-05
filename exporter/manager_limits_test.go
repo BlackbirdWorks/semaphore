@@ -756,3 +756,28 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 		assert.EqualValues(t, limit+1, exp.events.Load(), "every event is delivered")
 	})
 }
+
+// TestEventSize_OfAUsageRecord: a usage record has the size of its JSON form, like any other event.
+func TestEventSize_OfAUsageRecord(t *testing.T) {
+	t.Parallel()
+
+	event := exporter.NewUsageEvent("tenant", "flag-a", 5, usageWindow(), usageWindow(), usageWindow().Add(time.Minute))
+
+	raw, err := event.FormatInJSON()
+	require.NoError(t, err)
+
+	assert.Equal(t, len(raw), exporter.EventSize(event))
+}
+
+// TestEventSize_OfAnEventThatCannotBeFormatted: it counts as one byte.
+func TestEventSize_OfAnEventThatCannotBeFormatted(t *testing.T) {
+	t.Parallel()
+
+	event := bytesEvent("a")
+	event.Value = func() {}
+
+	_, err := event.FormatInJSON()
+	require.Error(t, err)
+
+	assert.Equal(t, 1, exporter.EventSize(event))
+}

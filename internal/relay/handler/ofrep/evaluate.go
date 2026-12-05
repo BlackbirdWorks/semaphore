@@ -134,6 +134,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 
 	flagValue, _ := flagset.RawVariation(ctx, flagKey, evalCtx, defaultValue)
 	h.countEvaluation(ctx, flagset, flagKey, flagValue.ErrorCode)
+	countUsage(ctx, flagset, flagKey)
 
 	if flagValue.Reason == flagdef.ReasonError {
 		details := "Error while evaluating the flag: " + flagKey
@@ -233,11 +234,18 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	// holds the tag of the answer is answered without an evaluation (see bulkKey)
 	key, memoizable := h.bulkKey(r, flagset, request.Context, flagList)
 	if memoizable && h.answerNotModified(w, r, key) {
+		// the client holds the answer and uses its flags: the 304 counts as the 200 it replaces, with no evaluation
+		if ctx.Err() == nil {
+			h.metrics.IncAllFlagCall()
+			h.metrics.IncBulkNotModified()
+			countUsageList(flagset, flagList)
+		}
+
 		return nil
 	}
 
 	response.Flags = h.bulkFlags(ctx, flagset, evalCtx, flagList)
-	h.noteBulk(ctx, span, r, flagset, &response)
+	h.noteBulk(ctx, span, r, flagset, flagList, &response)
 
 	return h.writeTagged(w, r, key, memoizable && ctx.Err() == nil, &response)
 }
@@ -327,11 +335,12 @@ func relayKeysOnly(metadata map[string]any) (string, bool) {
 
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
 func (h *EvaluateCtrl) noteBulk(
-	ctx context.Context, span tracing.Span, r *http.Request, flagset service.FlagSet,
+	ctx context.Context, span tracing.Span, r *http.Request, flagset service.FlagSet, flagList []string,
 	response *model.OFREPBulkEvaluateSuccessResponse,
 ) {
 	if ctx.Err() == nil {
 		h.countBulk(flagset, response.Flags)
+		countUsageList(flagset, flagList)
 	}
 
 	span.SetAttributes(
@@ -567,6 +576,25 @@ func (h *EvaluateCtrl) countEvaluation(
 	}
 
 	h.metrics.IncFlagEvaluation(flagKey)
+}
+
+// countUsage counts a served answer that holds the flag, for the usage records: no client received the answer of a
+// request that ended, so it is not counted. A flag that the flag set does not hold is not usage.
+func countUsage(ctx context.Context, flagset service.FlagSet, flagKey string) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	if usage := flagset.Capabilities().Usage; usage != nil {
+		usage.CountUsage(flagKey)
+	}
+}
+
+// countUsageList counts a served answer that holds the listed flags (every flag when the list is empty).
+func countUsageList(flagset service.FlagSet, flagList []string) {
+	if usage := flagset.Capabilities().Usage; usage != nil {
+		usage.CountUsageList(flagList)
+	}
 }
 
 // MaxBodyBytes is the size of the largest request body of an evaluation. An evaluation context is a few hundred
