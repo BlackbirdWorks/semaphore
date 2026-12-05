@@ -1,4 +1,5 @@
 # TYPE semaphore_all_flag_evaluations_total counter
+# TYPE semaphore_all_flag_not_modified_total counter
 # TYPE semaphore_build_info gauge
 # TYPE semaphore_collect_eval_data_total counter
 # TYPE semaphore_flag_changes_total counter
