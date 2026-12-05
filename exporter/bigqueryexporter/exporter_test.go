@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/bigqueryexporter"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -229,7 +230,8 @@ func usageColumns() []string {
 	}
 }
 
-func usageStart() time.Time { return time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC) }
+// usageStart is the start of the usage window of the tests: the static instant of the package.
+func usageStart() time.Time { return clocktest.Instant() }
 
 func usageRecord() *exporter.UsageEvent {
 	start := usageStart()
@@ -533,19 +535,19 @@ func TestExporter_Export_Usage(t *testing.T) {
 		noTable     bool
 	}{
 		{
-			name: "a usage record", events: []exporter.ExportableEvent{usageRecord()},
+			name: "a usage record, the wire format pinned as text", events: []exporter.ExportableEvent{usageRecord()},
 			wantLines: []string{insertUsage},
 			wantRows: map[string][][]sentRow{insertUsage: {{{
-				InsertID: "usage|<instance>|2026-12-09T10:00:00.000Z|2026-12-09T10:01:00.000Z|6:tenant|flag-a",
+				InsertID: "usage|<instance>|2025-06-15T12:00:00.000Z|2025-06-15T12:01:00.000Z|6:tenant|flag-a",
 				JSON: map[string]any{
 					rowKind:        "usage",
 					"flag_set":     "tenant",
 					rowKey:         "flag-a",
 					"count":        float64(5),
-					"last_used":    "2026-12-09T10:00:42.000Z",
-					"window_start": "2026-12-09T10:00:00.000Z",
-					"window_end":   "2026-12-09T10:01:00.000Z",
-					rowCreation:    float64(1796810460),
+					"last_used":    "2025-06-15T12:00:42.000Z",
+					"window_start": "2025-06-15T12:00:00.000Z",
+					"window_end":   "2025-06-15T12:01:00.000Z",
+					rowCreation:    float64(1749988860),
 				},
 			}}}},
 		},

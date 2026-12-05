@@ -28,8 +28,14 @@ func (c *stepClock) Now() time.Time          { return time.Unix(0, c.ns.Load()).
 func (c *stepClock) Set(at time.Time)        { c.ns.Store(at.UnixNano()) }
 func (c *stepClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
 
-// epoch is the start of the first window of the tests.
-func epoch() time.Time { return time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC) }
+// epoch is the start of the first window of the tests: the static instant of the package.
+func epoch() time.Time { return clocktest.Instant() }
+
+// usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
+const usageLayout = "2006-01-02T15:04:05.000Z07:00"
+
+// stamp is the text of an instant of a usage record.
+func stamp(at time.Time) string { return at.UTC().Format(usageLayout) }
 
 func newLedger(tb testing.TB) (*usage.Ledger, *stepClock) {
 	tb.Helper()
@@ -359,9 +365,9 @@ func TestRecord_Event(t *testing.T) {
 	assert.Equal(t, "s", event.FlagSet)
 	assert.Equal(t, "a", event.Key)
 	assert.Equal(t, int64(7), event.Count)
-	assert.Equal(t, "2026-12-09T10:00:42.000Z", event.LastUsed, "UTC whatever the zone of the clock")
-	assert.Equal(t, "2026-12-09T10:00:00.000Z", event.WindowStart)
-	assert.Equal(t, "2026-12-09T10:01:00.000Z", event.WindowEnd)
+	assert.Equal(t, stamp(epoch().Add(42*time.Second)), event.LastUsed, "UTC whatever the zone of the clock")
+	assert.Equal(t, stamp(epoch()), event.WindowStart)
+	assert.Equal(t, stamp(epoch().Add(time.Minute)), event.WindowEnd)
 	assert.Equal(t, epoch().Add(time.Minute).Unix(), event.CreationDate)
 }
 

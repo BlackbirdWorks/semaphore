@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 // settings are the fields of a writer that a row sets: a table cannot hold the writer itself, it holds a lock.
@@ -72,8 +73,11 @@ func trackingEvents() []exporter.ExportableEvent {
 	}
 }
 
+// usageStamp is the text of an instant of a usage record: RFC 3339 in UTC, to the millisecond.
+func usageStamp(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
+
 func usageEvents() []exporter.ExportableEvent {
-	at := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+	at := clocktest.Instant()
 
 	return []exporter.ExportableEvent{
 		exporter.NewUsageEvent("tenant", "flag-a", 5, at.Add(42*time.Second), at, at.Add(time.Minute)),
@@ -150,8 +154,10 @@ func TestWriter_Write(t *testing.T) {
 				CsvTemplate: "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowEnd}}\n",
 			},
 			events: usageEvents(), wantSuffix: suffixCSV, wantFormat: formatCSV,
-			wantContent: "usage;tenant;flag-a;5;2026-12-09T10:00:42.000Z;2026-12-09T10:01:00.000Z\n" +
-				"usage;tenant;flag-b;1;2026-12-09T10:00:03.000Z;2026-12-09T10:01:00.000Z\n",
+			wantContent: "usage;tenant;flag-a;5;" + usageStamp(clocktest.Instant().Add(42*time.Second)) + ";" +
+				usageStamp(clocktest.Instant().Add(time.Minute)) + "\n" +
+				"usage;tenant;flag-b;1;" + usageStamp(clocktest.Instant().Add(3*time.Second)) + ";" +
+				usageStamp(clocktest.Instant().Add(time.Minute)) + "\n",
 		},
 		{
 			name:       "parquet ignores nil and unknown events",

@@ -23,11 +23,18 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// usageEpoch() is the start of the first window of the tests.
-func usageEpoch() time.Time { return time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC) }
+// usageEpoch is the start of the first window of the tests: the static instant of the package.
+func usageEpoch() time.Time { return clocktest.Instant() }
+
+// usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
+const usageLayout = "2006-01-02T15:04:05.000Z07:00"
+
+// stamp is the text of an instant of a usage record.
+func stamp(at time.Time) string { return at.UTC().Format(usageLayout) }
 
 // The keys of the records of the flags of a flag set called tenant.
 const (
@@ -237,8 +244,9 @@ func TestUsage_NotModifiedAnswersCountEveryFlag(t *testing.T) {
 
 	first := rig.endWindow(t, time.Minute, 3)
 	assert.Equal(t, map[string]int64{keyFlag0: 1, keyFlag2: 1, "tenant/flag-4": 1}, recordCounts(first))
-	assert.Equal(t, [3]string{"2026-12-09T10:00:01.000Z", "2026-12-09T10:00:00.000Z", "2026-12-09T10:01:00.000Z"},
-		windowOf(first[keyFlag0]))
+	assert.Equal(t, [3]string{
+		stamp(usageEpoch().Add(time.Second)), stamp(usageEpoch()), stamp(usageEpoch().Add(time.Minute)),
+	}, windowOf(first[keyFlag0]))
 
 	// a client that only gets 304: five requests, none evaluates a flag
 	answers, evaluations := bulkAnswers(t, rig.v2), bulkCount(t, rig.v2)
@@ -257,8 +265,10 @@ func TestUsage_NotModifiedAnswersCountEveryFlag(t *testing.T) {
 	assert.Equal(t, map[string]int64{keyFlag0: 5, keyFlag2: 5, "tenant/flag-4": 5}, recordCounts(second))
 
 	for key, record := range second {
-		assert.Equal(t, [3]string{"2026-12-09T10:01:14.000Z", "2026-12-09T10:01:00.000Z", "2026-12-09T10:02:00.000Z"},
-			windowOf(record), key)
+		assert.Equal(t, [3]string{
+			stamp(usageEpoch().Add(time.Minute + 14*time.Second)), stamp(usageEpoch().Add(time.Minute)),
+			stamp(usageEpoch().Add(2 * time.Minute)),
+		}, windowOf(record), key)
 		assert.Equal(t, "usage", record.Kind)
 	}
 
@@ -352,7 +362,7 @@ func TestUsage_NotModifiedAfterAnEvaluationCountsEveryFlag(t *testing.T) {
 
 	got := rig.endWindow(t, time.Minute, 2)
 	assert.Equal(t, map[string]int64{"tenant/bool-flag": 6, "tenant/scheduled-over-flag": 6}, recordCounts(got))
-	assert.Equal(t, "2026-12-09T10:00:05.000Z", got["tenant/bool-flag"].LastUsed)
+	assert.Equal(t, stamp(usageEpoch().Add(5*time.Second)), got["tenant/bool-flag"].LastUsed)
 }
 
 // Every route counts every flag it serves, whether the flag tracks its events or not; a flag that does not exist is not
@@ -573,8 +583,8 @@ func TestUsage_ShutdownFlushesPendingCounts(t *testing.T) {
 	assert.Equal(t, map[string]int64{keyFlag0: 2, keyFlag1: 1, keyFlag2: 1}, recordCounts(got))
 
 	for _, record := range got {
-		assert.Equal(t, "2026-12-09T10:00:45.000Z", record.WindowEnd)
-		assert.Equal(t, "2026-12-09T10:00:30.000Z", record.LastUsed)
+		assert.Equal(t, stamp(usageEpoch().Add(45*time.Second)), record.WindowEnd)
+		assert.Equal(t, stamp(usageEpoch().Add(30*time.Second)), record.LastUsed)
 	}
 }
 
