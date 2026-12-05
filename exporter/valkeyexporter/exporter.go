@@ -1,0 +1,286 @@
+package valkeyexporter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
+
+// Errors of the exporter.
+var (
+	// ErrUnsupportedEvent is returned for an event that is not a usage record.
+	ErrUnsupportedEvent = errors.New("valkeyexporter: only usage records are exported")
+	// ErrBadRecord is returned for a usage record whose lastUsed is not an RFC 3339 instant.
+	ErrBadRecord = errors.New("valkeyexporter: unreadable usage record")
+	// ErrClosed is returned by an export after Close.
+	ErrClosed = errors.New("valkeyexporter: closed")
+	// ErrBatch is wrapped around the first failed command of a batch.
+	ErrBatch = errors.New("valkeyexporter: write failed")
+)
+
+// Defaults of the exporter, used by the relay when the entry does not set them.
+const (
+	DefaultKeyPrefix       = "semaphore:usage"
+	DefaultHourlyRetention = 7 * 24 * time.Hour
+	DefaultDailyRetention  = 30 * 24 * time.Hour
+)
+
+const (
+	hour = time.Hour
+	day  = 24 * time.Hour
+
+	hourLayout = "2006-01-02T15"
+	dayLayout  = "2006-01-02"
+)
+
+// Exporter writes usage records to Valkey. See the package documentation. Build it as a literal; it must not be
+// copied after its first use.
+type Exporter struct {
+	// Dial makes the client. It runs at the first export (and again after a failed dial), never when the exporter is
+	// built, so a store that is down at start does not stop the relay.
+	Dial func() (valkey.Client, error)
+	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
+	KeyPrefix string
+	// HourlyRetention is how long after its end an hourly bucket lives; zero turns hourly buckets off.
+	HourlyRetention time.Duration
+	// DailyRetention is how long after its end a daily bucket lives; zero turns daily buckets off.
+	DailyRetention time.Duration
+	// Now is the clock of the pruning and of the expiry of the "last" set; nil takes [clock.Now].
+	Now func() time.Time
+
+	client valkey.Client
+	mu     sync.Mutex
+	closed bool
+}
+
+// IsBulk reports true: the records are written once for each flush.
+func (*Exporter) IsBulk() bool { return true }
+
+// Close closes the client, if one was made. Exports after it fail with [ErrClosed].
+func (e *Exporter) Close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.closed = true
+
+	if e.client != nil {
+		e.client.Close()
+		e.client = nil
+	}
+
+	return nil
+}
+
+func (e *Exporter) conn() (valkey.Client, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.closed {
+		return nil, ErrClosed
+	}
+
+	if e.client != nil {
+		return e.client, nil
+	}
+
+	client, err := e.Dial()
+	if err != nil {
+		return nil, fmt.Errorf("valkeyexporter: connect: %w", err)
+	}
+
+	e.client = client
+
+	return client, nil
+}
+
+// bucket is the counts of one bucket key of a flush.
+type bucket struct {
+	counts map[string]int64
+	// expireAt is the end of the bucket plus the retention.
+	expireAt int64
+}
+
+// setBatch is what one flush writes for one flag set.
+type setBatch struct {
+	buckets map[string]*bucket
+	last    map[string]int64
+}
+
+func (b *setBatch) add(key string, expireAt time.Time, flag string, count int64) {
+	bk := b.buckets[key]
+	if bk == nil {
+		bk = &bucket{counts: map[string]int64{}, expireAt: expireAt.Unix()}
+		b.buckets[key] = bk
+	}
+
+	bk.counts[flag] += count
+}
+
+// Export writes the records in one pipelined batch.
+func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+
+	sets, err := e.collect(events)
+	if err != nil {
+		return err
+	}
+
+	if len(sets) == 0 {
+		return nil
+	}
+
+	client, err := e.conn()
+	if err != nil {
+		return err
+	}
+
+	cmds := e.commands(client, sets, e.clockNow())
+
+	var (
+		failed int
+		first  error
+	)
+
+	for _, res := range client.DoMulti(ctx, cmds...) {
+		if resErr := res.Error(); resErr != nil {
+			failed++
+
+			if first == nil {
+				first = resErr
+			}
+		}
+	}
+
+	if first != nil {
+		return fmt.Errorf("%w: %d of %d commands failed: %w", ErrBatch, failed, len(cmds), first)
+	}
+
+	return nil
+}
+
+func (e *Exporter) clockNow() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+
+	return clock.Now()
+}
+
+func (e *Exporter) prefix() string {
+	if e.KeyPrefix == "" {
+		return DefaultKeyPrefix
+	}
+
+	return e.KeyPrefix
+}
+
+// collect folds the records into counts for each flag set and bucket, and the newest use of each flag.
+func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBatch, error) {
+	sets := map[string]*setBatch{}
+	prefix := e.prefix()
+
+	for _, event := range events {
+		rec, ok := event.(*exporter.UsageEvent)
+		if !ok {
+			return nil, fmt.Errorf("%w: %T", ErrUnsupportedEvent, event)
+		}
+
+		if rec.Count <= 0 {
+			continue
+		}
+
+		used, err := time.Parse(time.RFC3339Nano, rec.LastUsed)
+		if err != nil {
+			return nil, fmt.Errorf("%w: lastUsed %q", ErrBadRecord, rec.LastUsed)
+		}
+
+		used = used.UTC()
+
+		batch := sets[rec.FlagSet]
+		if batch == nil {
+			batch = &setBatch{buckets: map[string]*bucket{}, last: map[string]int64{}}
+			sets[rec.FlagSet] = batch
+		}
+
+		tag := prefix + ":{" + escape(rec.FlagSet) + "}:"
+
+		if e.HourlyRetention > 0 {
+			start := used.Truncate(hour)
+			batch.add(tag+"h:"+start.Format(hourLayout), start.Add(hour+e.HourlyRetention), rec.Key, rec.Count)
+		}
+
+		if e.DailyRetention > 0 {
+			start := used.Truncate(day)
+			batch.add(tag+"d:"+start.Format(dayLayout), start.Add(day+e.DailyRetention), rec.Key, rec.Count)
+		}
+
+		batch.last[rec.Key] = max(batch.last[rec.Key], used.Unix())
+	}
+
+	return sets, nil
+}
+
+// horizon is the longest retention: how long the "last" set keeps a member.
+func (e *Exporter) horizon() time.Duration { return max(e.HourlyRetention, e.DailyRetention) }
+
+func (e *Exporter) commands(client valkey.Client, sets map[string]*setBatch, now time.Time) []valkey.Completed {
+	var cmds []valkey.Completed
+
+	horizon := e.horizon()
+	cutoff := now.Add(-horizon).Unix()
+	prefix := e.prefix()
+
+	for _, name := range slices.Sorted(maps.Keys(sets)) {
+		batch := sets[name]
+
+		for _, key := range slices.Sorted(maps.Keys(batch.buckets)) {
+			bk := batch.buckets[key]
+
+			for _, flag := range slices.Sorted(maps.Keys(bk.counts)) {
+				cmds = append(cmds, client.B().Hincrby().Key(key).Field(flag).Increment(bk.counts[flag]).Build())
+			}
+
+			cmds = append(cmds, client.B().Expireat().Key(key).Timestamp(bk.expireAt).Build())
+		}
+
+		lastKey := prefix + ":{" + escape(name) + "}:last"
+		members := client.B().Zadd().Key(lastKey).Gt().ScoreMember()
+
+		for _, flag := range slices.Sorted(maps.Keys(batch.last)) {
+			members = members.ScoreMember(float64(batch.last[flag]), flag)
+		}
+
+		cmds = append(cmds,
+			members.Build(),
+			client.B().Zremrangebyscore().Key(lastKey).Min("-inf").Max("("+strconv.FormatInt(cutoff, 10)).Build(),
+			client.B().Expireat().Key(lastKey).Timestamp(now.Add(horizon).Unix()).Build(),
+		)
+	}
+
+	return cmds
+}
+
+// escape makes the flag set name safe inside a hash tag: no brace, never empty, one name for one string.
+func escape(name string) string {
+	if name == "" {
+		return "%"
+	}
+
+	name = strings.ReplaceAll(name, "%", "%25")
+	name = strings.ReplaceAll(name, "{", "%7B")
+
+	return strings.ReplaceAll(name, "}", "%7D")
+}

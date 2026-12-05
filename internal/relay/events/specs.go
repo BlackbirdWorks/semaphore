@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -37,6 +38,8 @@ type Builder struct {
 	Factory *connection.Factory
 	// Secrets reads the secrets of the entries (environment and files).
 	Secrets bootstrap.LoadOptions
+	// Now is the clock of the exporters that expire data on a store (the valkey exporter); nil is [clock.Now].
+	Now func() time.Time
 }
 
 // identity is the running hash that gives the identity of an entry: the spec, the resolved secrets and the

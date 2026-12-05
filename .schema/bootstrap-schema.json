@@ -564,6 +564,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "outputDir": false,
@@ -607,6 +612,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "format": false,
@@ -653,6 +663,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "path": false,
@@ -698,6 +713,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "outputDir": false,
@@ -740,6 +760,11 @@
                     "then": {
                         "properties": {
                             "headers": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "filename": false,
@@ -789,6 +814,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "filename": false,
                             "csvTemplate": false,
@@ -835,6 +865,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "format": false,
@@ -881,6 +916,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "format": false,
@@ -927,6 +967,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "format": false,
@@ -975,6 +1020,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "streamName": false,
                             "format": false,
                             "filename": false,
@@ -1018,6 +1068,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "outputDir": false,
@@ -1062,6 +1117,11 @@
                         "properties": {
                             "headers": false,
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "filename": false,
@@ -1098,6 +1158,55 @@
                     "if": {
                         "properties": {
                             "kind": {
+                                "const": "valkey"
+                            }
+                        },
+                        "required": [
+                            "kind"
+                        ]
+                    },
+                    "then": {
+                        "properties": {
+                            "headers": false,
+                            "kafka": false,
+                            "clusterIdentifier": false,
+                            "streamName": false,
+                            "format": false,
+                            "filename": false,
+                            "csvTemplate": false,
+                            "parquetCompressionCodec": false,
+                            "path": false,
+                            "outputDir": false,
+                            "logFormat": false,
+                            "tracerName": false,
+                            "container": false,
+                            "bucket": false,
+                            "accountName": false,
+                            "streamArn": false,
+                            "queueUrl": false,
+                            "projectId": false,
+                            "datasetId": false,
+                            "topic": false,
+                            "tableName": false,
+                            "database": false,
+                            "workgroupName": false,
+                            "dbUser": false,
+                            "secretArn": false,
+                            "googleCredentials": false,
+                            "accountKey": false,
+                            "secret": false,
+                            "endpointUrl": false,
+                            "autoMigrate": false
+                        },
+                        "required": [
+                            "connection"
+                        ]
+                    }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "kind": {
                                 "const": "webhook"
                             }
                         },
@@ -1108,6 +1217,11 @@
                     "then": {
                         "properties": {
                             "kafka": false,
+                            "hourlyRetention": false,
+                            "dailyRetention": false,
+                            "hourlyBuckets": false,
+                            "dailyBuckets": false,
+                            "keyPrefix": false,
                             "clusterIdentifier": false,
                             "streamName": false,
                             "format": false,
@@ -1270,6 +1384,21 @@
                 "kafka": {
                     "$ref": "#/$defs/KafkaSettings"
                 },
+                "hourlyRetention": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "dailyRetention": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "hourlyBuckets": {
+                    "type": "boolean"
+                },
+                "dailyBuckets": {
+                    "type": "boolean"
+                },
+                "keyPrefix": {
+                    "type": "string"
+                },
                 "clusterIdentifier": {
                     "type": "string"
                 },
@@ -1368,7 +1497,8 @@
                         "bigquery",
                         "redshift",
                         "azureBlobStorage",
-                        "opentelemetry"
+                        "opentelemetry",
+                        "valkey"
                     ]
                 },
                 "workgroupName": {

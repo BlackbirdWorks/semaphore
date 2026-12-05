@@ -15,6 +15,7 @@ const (
 	ExporterRedshift      = "redshift"
 	ExporterAzure         = "azureBlobStorage"
 	ExporterOTel          = "opentelemetry"
+	ExporterValkey        = "valkey"
 )
 
 // Exporter is an evaluation-data sink. Which keys apply depends on the kind. The AWS endpoint, region and
@@ -37,6 +38,21 @@ type Exporter struct {
 	DrainTimeout *Duration `json:"drainTimeout,omitempty" validate:"omitempty,max=10m" yaml:"drainTimeout,omitempty"`
 
 	Kafka *KafkaSettings `json:"kafka,omitzero" yaml:"kafka,omitempty"`
+
+	// HourlyRetention is how long after its end an hourly usage bucket of a valkey exporter lives. Unset means 168h (7 days).
+	HourlyRetention *Duration `json:"hourlyRetention,omitempty" validate:"-" yaml:"hourlyRetention,omitempty"`
+
+	// DailyRetention is how long after its end a daily usage bucket of a valkey exporter lives. Unset means 720h (30 days).
+	DailyRetention *Duration `json:"dailyRetention,omitempty" validate:"-" yaml:"dailyRetention,omitempty"`
+
+	// HourlyBuckets turns the hourly buckets of a valkey exporter off when false. Unset means on.
+	HourlyBuckets *bool `json:"hourlyBuckets,omitempty" validate:"-" yaml:"hourlyBuckets,omitempty"`
+
+	// DailyBuckets turns the daily buckets of a valkey exporter off when false. Unset means on.
+	DailyBuckets *bool `json:"dailyBuckets,omitempty" validate:"-" yaml:"dailyBuckets,omitempty"`
+
+	// KeyPrefix starts the keys of a valkey exporter. Unset means semaphore:usage.
+	KeyPrefix string `json:"keyPrefix,omitempty" validate:"-" yaml:"keyPrefix,omitempty"`
 
 	ClusterIdentifier string `json:"clusterIdentifier,omitempty" validate:"-" yaml:"clusterIdentifier,omitempty"`
 
@@ -84,7 +100,7 @@ type Exporter struct {
 
 	Database string `json:"database,omitempty" validate:"-" yaml:"database,omitempty"`
 
-	Kind string `json:"kind" jsonschema:"enum=file,enum=webhook,enum=log,enum=s3,enum=kinesis,enum=googleStorage,enum=sqs,enum=kafka,enum=pubsub,enum=bigquery,enum=redshift,enum=azureBlobStorage,enum=opentelemetry" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
+	Kind string `json:"kind" jsonschema:"enum=file,enum=webhook,enum=log,enum=s3,enum=kinesis,enum=googleStorage,enum=sqs,enum=kafka,enum=pubsub,enum=bigquery,enum=redshift,enum=azureBlobStorage,enum=opentelemetry,enum=valkey" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
 
 	WorkgroupName string `json:"workgroupName,omitempty" validate:"-" yaml:"workgroupName,omitempty"`
 

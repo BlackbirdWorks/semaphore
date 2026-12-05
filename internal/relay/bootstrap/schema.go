@@ -103,6 +103,7 @@ func requireByKind(root *jsonschema.Schema) {
 		ExporterAzure:    {keyContainer, keyAccountName},
 		ExporterLog:      nil,
 		ExporterOTel:     nil,
+		ExporterValkey:   {keyConnection},
 	}
 
 	exporterDef := root.Definitions["Exporter"]

@@ -23,6 +23,8 @@ connections:
   q: {type: sqs}
   qq: {type: sqs, queueUrl: "https://sqs.example/q"}
   w: {type: redshift}
+  v: {type: valkey, addresses: ["localhost:6379"]}
+  r: {type: redis, addresses: ["localhost:6379"]}
 `
 
 func TestExporterKinds(t *testing.T) {
@@ -158,6 +160,82 @@ func TestExporterKinds(t *testing.T) {
 			body:     "kind: azureBlobStorage\n    accountName: a",
 			wantErr:  bootstrap.ErrMissingValue,
 			wantPath: "exporters.e.container",
+		},
+		{
+			name: "valkey usage with every setting",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    keyPrefix: my:usage\n" +
+				"    hourlyRetention: 24h\n    dailyRetention: 720h\n    flushInterval: 30s",
+		},
+		{name: "valkey usage with defaults", body: "kind: valkey\n    connection: v\n    eventType: usage"},
+		{
+			name: "valkey usage with hourly buckets off",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    hourlyBuckets: false",
+		},
+		{
+			name:     "valkey without event type",
+			body:     "kind: valkey\n    connection: v",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.eventType",
+		},
+		{
+			name:     "valkey with feature events",
+			body:     "kind: valkey\n    connection: v\n    eventType: feature",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.eventType",
+		},
+		{
+			name:     "valkey with tracking events",
+			body:     "kind: valkey\n    connection: v\n    eventType: tracking",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.eventType",
+		},
+		{
+			name:     "valkey without connection",
+			body:     "kind: valkey\n    eventType: usage",
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: "exporters.e.connection",
+		},
+		{
+			name:     "valkey with an unknown connection",
+			body:     "kind: valkey\n    connection: nope\n    eventType: usage",
+			wantErr:  bootstrap.ErrDanglingReference,
+			wantPath: "exporters.e.connection",
+		},
+		{
+			name:     "valkey with a redis connection",
+			body:     "kind: valkey\n    connection: r\n    eventType: usage",
+			wantErr:  bootstrap.ErrWrongConnectionType,
+			wantPath: "exporters.e.connection",
+		},
+		{
+			name:     "valkey with a brace in the prefix",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    keyPrefix: 'a{b'",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.keyPrefix",
+		},
+		{
+			name:     "valkey with a negative retention",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    dailyRetention: -1h",
+			wantErr:  bootstrap.ErrInvalidDuration,
+			wantPath: "exporters.e.dailyRetention",
+		},
+		{
+			name:     "valkey with a zero retention",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    hourlyRetention: 0s",
+			wantErr:  bootstrap.ErrInvalidDuration,
+			wantPath: "exporters.e.hourlyRetention",
+		},
+		{
+			name:     "valkey with both bucket kinds off",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    hourlyBuckets: false\n    dailyBuckets: false",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e",
+		},
+		{
+			name:     "valkey with a key of another kind",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    bucket: b",
+			wantErr:  bootstrap.ErrNotAllowed,
+			wantPath: "exporters.e.bucket",
 		},
 		{
 			name: "opentelemetry",

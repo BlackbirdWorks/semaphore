@@ -77,6 +77,10 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{allowed: append([]string{keyAccountName, "accountKey", keyContainer}, formats...)}, true
 	case ExporterOTel:
 		return exporterSpec{allowed: []string{"tracerName"}}, true
+	case ExporterValkey:
+		return exporterSpec{connType: TypeValkey, allowed: []string{
+			keyConnection, "keyPrefix", "hourlyRetention", "dailyRetention", "hourlyBuckets", "dailyBuckets",
+		}}, true
 	}
 
 	return exporterSpec{}, false
@@ -179,6 +183,24 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 	case ExporterAzure:
 		v.require(path+".container", exp.Container != "", "")
 		v.require(path+".accountName", exp.AccountName != "", "")
+	case ExporterValkey:
+		v.valkeyExporter(path, exp)
+	}
+}
+
+// valkeyExporter checks the keys of a valkey exporter: it takes usage records only, its prefix has no brace (the hash
+// tag of the keys is the flag set), and at least one kind of bucket is on.
+func (v *validator) valkeyExporter(path string, exp *Exporter) {
+	if exp.EventType != "usage" {
+		v.failf(path+".eventType", ErrInvalidValue, "a valkey exporter takes usage records only: set eventType: usage")
+	}
+
+	if strings.ContainsAny(exp.KeyPrefix, "{}") {
+		v.failf(path+".keyPrefix", ErrInvalidValue, "must not contain { or }")
+	}
+
+	if exp.HourlyBuckets != nil && !*exp.HourlyBuckets && exp.DailyBuckets != nil && !*exp.DailyBuckets {
+		v.failf(path, ErrInvalidValue, "hourlyBuckets and dailyBuckets cannot both be false")
 	}
 }
 
