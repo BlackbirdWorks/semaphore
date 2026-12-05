@@ -57,7 +57,8 @@ type Deps struct {
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
 	NewManager events.NewManagerFunc
-	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Now].
+	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Mono] for the
+	// limits (elapsed time) and [clock.Now] for the schedule ticks (dates).
 	Now func() time.Time
 	// ScheduleWait is the timer of the loop that announces the scheduled steps that took effect; nil is
 	// [poller.Wait]. A test drives the ticks with it.

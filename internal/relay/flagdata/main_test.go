@@ -8,15 +8,17 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-// goldenZone is the zone of the process for this package (UTC minus six hours in January): a TOML date or time with no
-// offset is read in the zone of the server, so the built flags of the differential test, and its golden files, depend
-// on it. It is set before anything reads the local zone.
+// goldenZone is the zone of the process for this package (UTC minus six hours in January). It is not UTC on purpose: a
+// TOML date or time with no offset is read as UTC, and the golden files must not depend on the zone of the machine.
+// It is set before anything reads the local zone, except in the process that a test starts with a zone of its own.
 const goldenZone = "America/Chicago"
 
 func TestMain(m *testing.M) {
-	err := os.Setenv("TZ", goldenZone)
-	if err != nil {
-		panic(err)
+	if os.Getenv(zoneHelperEnv) == "" {
+		err := os.Setenv("TZ", goldenZone)
+		if err != nil {
+			panic(err)
+		}
 	}
 
 	clocktest.Freeze()

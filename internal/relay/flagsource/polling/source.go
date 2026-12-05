@@ -42,10 +42,14 @@ type Source struct {
 	backends map[string]Backend
 	reshape  chan struct{}
 	now      func() time.Time
-	log      *slog.Logger
-	sources  []SourceSpec
-	stats    flagsource.Stats
-	cfg      Config
+	// elapsed reads the time that the pacing of nudges is measured on (see [Source.base])
+	elapsed func() time.Time
+	// base is the elapsed time at which the source was made: nudge times are counted from it
+	base    time.Time
+	log     *slog.Logger
+	sources []SourceSpec
+	stats   flagsource.Stats
+	cfg     Config
 	// seq counts the states that the outlet sent and the changes of the places to look at: a pass notes it when it
 	// starts. shaped is its value after the last change of the places: what a pass that started before it saw is old.
 	seq atomic.Uint64
@@ -74,9 +78,9 @@ func New(cfg *Config) (*Source, error) {
 	// the lines of the passes carry component=flagsource, the word of the span of a pass
 	logger := logctx.Component(nilguard.LoggerOrDiscard(conf.Logger), tracing.ComponentFlagSource)
 
-	nowFn := conf.Now
+	nowFn, elapsedFn := conf.Now, conf.Now
 	if nowFn == nil {
-		nowFn = clock.Now
+		nowFn, elapsedFn = clock.Now, clock.Mono
 	}
 
 	src := &Source{
@@ -84,6 +88,8 @@ func New(cfg *Config) (*Source, error) {
 		backends: conf.Backends,
 		cfg:      conf,
 		now:      nowFn,
+		elapsed:  elapsedFn,
+		base:     elapsedFn(),
 		def:      conf.Default,
 		sources:  sources,
 		lanes:    map[string]*lane{},

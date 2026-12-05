@@ -205,7 +205,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	return objectstore.Object{
-		Bytes: data, ETag: etagOfSum(sha256.Sum256(data)), Marker: markerOf(info), Modified: info.ModTime(),
+		Bytes: data, ETag: etagOfSum(sha256.Sum256(data)), Marker: markerOf(info), Modified: info.ModTime().UTC(),
 	}, nil
 }
 

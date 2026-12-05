@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
@@ -135,6 +136,7 @@ func TestSet_Count(t *testing.T) {
 	require.Len(t, recs, 1)
 	assert.Equal(t, usage.Record{
 		FlagSet: "s", Key: "a", Count: 2, Last: epoch().Add(9 * time.Second), Start: epoch(),
+		End: epoch().Add(time.Minute),
 	}, recs[0])
 
 	assert.Empty(t, ledger.Drain(epoch().Add(2*time.Minute)), "a flag not used in the window has no record")
@@ -343,9 +345,10 @@ func TestRecord_Event(t *testing.T) {
 	zone := time.FixedZone("far", 5*3600+1800)
 	rec := usage.Record{
 		FlagSet: "s", Key: "a", Count: 7, Last: epoch().Add(42 * time.Second).In(zone), Start: epoch().In(zone),
+		End: epoch().Add(time.Minute).In(zone),
 	}
 
-	event := rec.Event(epoch().Add(time.Minute).In(zone))
+	event := rec.Event()
 
 	assert.Equal(t, "usage", event.Kind)
 	assert.Equal(t, "s", event.FlagSet)
@@ -459,4 +462,32 @@ func TestLedger_ConcurrentCountsAndDrains(t *testing.T) {
 	}
 
 	assert.Equal(t, want, total, "no answer is lost and none is counted twice across the swaps of the windows")
+}
+
+// The length of a window is elapsed time and its dates are stamps: when the system clock is set back an hour while a
+// minute passes, the window still ends a minute after it started, and the last use is inside it.
+func TestLedger_Drain_SteppedSystemClock(t *testing.T) {
+	t.Parallel()
+
+	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
+		ledger := usage.NewLedger(nil)
+		ledger.SetEnabled(true)
+
+		set := ledger.Retain("s", 1, slices.Values(names("a")))
+		start := clock.Now()
+
+		control.StepWall(-time.Hour)
+		control.StepElapsed(time.Minute)
+		set.Count("a")
+
+		recs := ledger.Drain(clock.Now())
+		require.Len(t, recs, 1)
+
+		assert.Equal(t, start, recs[0].Start)
+		assert.Equal(t, start.Add(time.Minute), recs[0].End, "windowEnd = windowStart + elapsed")
+		assert.False(t, recs[0].Last.Before(recs[0].Start), "last use held inside the window")
+		assert.False(t, recs[0].Last.After(recs[0].End))
+	})
 }

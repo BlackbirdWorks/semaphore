@@ -138,8 +138,9 @@ type Options struct {
 	// Segments holds the settings of the named segments. A segment that is not here uses Default.
 	Segments map[string]SegmentOptions
 	// Now (optional) is the clock of the resolver: the age of the cached answers, the cool-down of the breakers and
-	// the deadline of a shutdown are read from it. Nil is the clock of the process ([clock.Now]). An embedder that
-	// runs the resolver against a clock of its own (a simulation, a test of its own flow) passes it here.
+	// the deadline of a shutdown are read from it. Nil is the elapsed-time clock of the process ([clock.Mono]). An
+	// embedder that runs the resolver against a clock of its own (a simulation, a test of its own flow) passes it
+	// here.
 	Now func() time.Time
 	// Default is the settings of the segments that Segments does not name.
 	Default SegmentOptions

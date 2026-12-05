@@ -25,7 +25,7 @@ type UsageEmitterConfig struct {
 	// runtime. A record that is refused (a full queue, a dispatcher that shut down) keeps its count in the ledger for
 	// the next window.
 	Collect func(Event) bool
-	// Now is the clock of the end of a window; nil is [clock.Now].
+	// Now is the clock of the dates of a window; nil reads [clock.Now]. The length of a window is elapsed time.
 	Now func() time.Time
 	// Ticks ends a window at each value received, in place of the window length: the clock of the windows for a
 	// test. Nil keeps the length.
@@ -52,15 +52,10 @@ type UsageEmitter struct {
 
 // NewUsageEmitter returns an emitter that is not running: [UsageEmitter.Start] runs its windows.
 func NewUsageEmitter(cfg *UsageEmitterConfig) *UsageEmitter {
-	now := cfg.Now
-	if now == nil {
-		now = clock.Now
-	}
-
 	return &UsageEmitter{
 		ledger:  cfg.Ledger,
 		collect: cfg.Collect,
-		now:     now,
+		now:     cfg.Now,
 		ticks:   cfg.Ticks,
 		logger:  nilguard.LoggerOrDiscard(cfg.Logger),
 	}
@@ -81,13 +76,12 @@ func (e *UsageEmitter) Flush() {
 		return
 	}
 
-	end := e.now().UTC()
 	queued := 0
 
-	records := e.ledger.Drain(end)
+	records := e.ledger.Drain(e.date())
 
 	for i := range records {
-		if e.collect(records[i].Event(end)) {
+		if e.collect(records[i].Event()) {
 			queued++
 
 			continue
@@ -134,6 +128,15 @@ func (e *UsageEmitter) Stop() {
 
 // Stats is a snapshot of the usage counters.
 func (e *UsageEmitter) Stats() usage.Stats { return e.ledger.Stats() }
+
+// date is the current date, in UTC.
+func (e *UsageEmitter) date() time.Time {
+	if e.now == nil {
+		return clock.Now()
+	}
+
+	return e.now().UTC()
+}
 
 // run ends a window at each tick until ctx ends.
 func (e *UsageEmitter) run(ctx context.Context, done chan<- struct{}) {

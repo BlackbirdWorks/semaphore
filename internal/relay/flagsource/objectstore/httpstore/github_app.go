@@ -63,14 +63,14 @@ var (
 // One exchange runs at a time (see [GitHubAppTokens.Authorize]); no two exchanges start less than [appRetryDelay]
 // apart, whether the first one succeeded or not.
 type GitHubAppTokens struct {
-	// expires, refresh and next are the end of the token, the time its renewal starts and the earliest time of the
-	// next exchange.
+	// expires and refresh are the end of the token and the time its renewal starts: dates, compared with the date
+	// the server gives. next is the earliest time of the next exchange: elapsed time (see [GitHubAppTokens.elapsed]).
 	expires time.Time
 	refresh time.Time
 	next    time.Time
 	lastErr error
 	key     *rsa.PrivateKey
-	now     func() time.Time
+	now     func() time.Time // nil: the clock of the module
 	flight  *tokenFlight
 	address *url.URL
 	token   storekit.Secret
@@ -80,7 +80,8 @@ type GitHubAppTokens struct {
 
 // NewGitHubAppTokens checks the App settings and returns the source of installation tokens for the API address
 // (the endpoint of the contents API: https://api.github.com or https://host/api/v3). now nil means the clock of the
-// module. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
+// module: dates from [clock.Now] and the pacing of the exchanges from [clock.Mono]; a clock that is set is read for
+// both. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
 func NewGitHubAppTokens(
 	appID, install int64, privateKey storekit.Secret, endpoint string, now func() time.Time,
 ) (*GitHubAppTokens, error) {
@@ -93,10 +94,6 @@ func NewGitHubAppTokens(
 		return nil, err
 	}
 
-	if now == nil {
-		now = clock.Now
-	}
-
 	address, err := url.Parse(endpoint + "/app/installations/" + strconv.FormatInt(install, 10) + "/access_tokens")
 	if err != nil {
 		return nil, fmt.Errorf("%w: the endpoint is not an address", ErrGitHubAuth)
@@ -105,10 +102,12 @@ func NewGitHubAppTokens(
 	return &GitHubAppTokens{key: key, now: now, address: address, appID: appID}, nil
 }
 
-// tokenFlight is the exchange that is in progress. done is closed when it ended; err is its result.
+// tokenFlight is the exchange that is in progress. done is closed when it ended; err is its result; started is the
+// elapsed time at which it began.
 type tokenFlight struct {
-	err  error
-	done chan struct{}
+	started time.Time
+	err     error
+	done    chan struct{}
 }
 
 // grant is the answer of a successful exchange.
@@ -162,7 +161,7 @@ func parseAppKey(pemText string) (*rsa.PrivateKey, error) {
 func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (string, error) {
 	for {
 		t.mu.Lock()
-		now := t.now()
+		now := t.date()
 
 		if t.token.IsSet() && now.Before(t.refresh) {
 			auth := "Bearer " + t.token.Reveal()
@@ -175,7 +174,9 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 		flight := t.flight
 
 		if flight == nil {
-			if now.Before(t.next) {
+			started := t.elapsed()
+
+			if started.Before(t.next) {
 				auth, err := t.withoutExchange(now)
 
 				t.mu.Unlock()
@@ -183,7 +184,7 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 				return auth, err
 			}
 
-			flight = &tokenFlight{done: make(chan struct{})}
+			flight = &tokenFlight{done: make(chan struct{}), started: started}
 			t.flight = flight
 
 			go t.run(context.WithoutCancel(ctx), client, flight, now, t.token.IsSet())
@@ -197,6 +198,24 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 			return "", fmt.Errorf("%w", storekit.Interrupted(ctx.Err()))
 		}
 	}
+}
+
+// date is the current date.
+func (t *GitHubAppTokens) date() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+
+	return clock.Now()
+}
+
+// elapsed is the time of the pacing of the exchanges: elapsed time, which a step of the system clock does not change.
+func (t *GitHubAppTokens) elapsed() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+
+	return clock.Mono()
 }
 
 // withoutExchange answers while no new exchange may start: the token that is still valid, else the error of the last
@@ -224,7 +243,7 @@ func (t *GitHubAppTokens) run(
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.next = now.Add(appRetryDelay)
+	t.next = flight.started.Add(appRetryDelay)
 
 	if err != nil {
 		t.lastErr = err

@@ -156,7 +156,7 @@ type round struct {
 }
 
 // NewGate returns a gate on the clock of the process and on real timers.
-func NewGate() *Gate { return NewGateWith(clock.Now, time.After) }
+func NewGate() *Gate { return NewGateWith(clock.Mono, time.After) }
 
 // NewGateWith returns a gate that reads the time from now and waits for a slot with after (a timer that fires once
 // after the duration): tests give it a clock and timers they drive.

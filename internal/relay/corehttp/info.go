@@ -12,7 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 const (
@@ -51,7 +50,7 @@ func (m monitoring) Info() (model.InfoResponse, error) {
 	}
 
 	status := m.src.Status()
-	cfg := configInfo(&status, clock.Now())
+	cfg := configInfo(&status)
 
 	addSegmentInfo(&cfg, &status.Segments)
 
@@ -64,7 +63,7 @@ func (m monitoring) Info() (model.InfoResponse, error) {
 	}, nil
 }
 
-func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
+func configInfo(status *relaycore.Status) model.ConfigInfo {
 	info := model.ConfigInfo{
 		Reloads: map[string]uint64{
 			string(flagruntime.OutcomeApplied):  status.Reloads.Applied,
@@ -74,7 +73,7 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 		FlagSets: []model.FlagSetInfo{}, Objects: []model.ObjectInfo{}, Withdrawn: []model.WithdrawnInfo{},
 		PendingRestart: []string{},
 		Public:         model.PublicInfo{Sets: []string{}, Flags: 0, Present: false},
-		Staleness:      staleness(status, now),
+		Staleness:      staleness(status),
 		State:          stateInfo(&status.Source.State),
 	}
 
@@ -302,12 +301,12 @@ func roundInfo(round *relaycore.RoundSummary) model.ReloadInfo {
 	return model.ReloadInfo{At: &at, Outcome: round.Outcome, Code: round.Code, Generation: round.Generation}
 }
 
-func staleness(status *relaycore.Status, now time.Time) model.StalenessInfo {
+func staleness(status *relaycore.Status) model.StalenessInfo {
 	var out model.StalenessInfo
 
 	if sync := status.FlagSources.Source.LastPass; !sync.IsZero() {
 		out.LastConfirmed = &sync
-		out.AgeSeconds = max(0, now.Sub(sync).Seconds())
+		out.AgeSeconds = ageSeconds(status.FlagSources.Source.LastPassAt, sync)
 	}
 
 	if ok := status.Reloads.LastSuccess; !ok.IsZero() {

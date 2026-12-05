@@ -1,17 +1,20 @@
 package flagdata_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
+	"os/exec"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,6 +38,11 @@ const (
 	diffSetKey  = "flagsets/diff.yaml"
 	// minCases is the floor of the corpus: the files that this test reads.
 	minCases = 280
+	// zoneHelperEnv marks the process that reports what it builds in the zone it runs in.
+	zoneHelperEnv = "SEMAPHORE_FLAGDATA_ZONE_HELPER"
+	rowPrefix     = "ROW "
+	// noonUnix is 2030-01-01T12:00:00Z, the instant whose offset in the zone of the process the helper reports.
+	noonUnix = 1893499200
 )
 
 // setText is the flag set file of a case.
@@ -390,32 +398,121 @@ func reportChanged(t *testing.T, golden string, cases []corpusCase, results, det
 	}
 }
 
-// A TOML date or time with no offset is read in the time zone of the server (as GO Feature Flag reads it, with the same
-// library); a date with an offset is not. The process of this package runs in goldenZone, so the built flag shows it.
-func TestLoadPath_OffsetlessDatesUseServerZone(t *testing.T) {
-	t.Parallel()
+// dateOf are the dates (the date of a step or a progressive rollout, the start and the end of an experimentation) that
+// the canonical text of a built flag holds, in the order of the text.
+var dateOf = regexp.MustCompile(`"(?:date|start|end)":"[^"]*"`)
 
-	tests := []struct {
-		name     string
-		wantDate string
-	}{
-		{name: "toml-date-local", wantDate: `"date":"2030-01-01T12:00:00-06:00"`},
-		{name: "toml-date-day", wantDate: `"date":"2030-01-01T00:00:00-06:00"`},
-		{name: "toml-date", wantDate: `"date":"2030-01-01T12:00:00Z"`},
-		{name: "toml-date-string", wantDate: `"date":"2030-01-01T12:00:00Z"`},
+// datesWant is each case of the corpus that holds a TOML date, with the dates that its built flag has: a date or a
+// date-time with no offset is UTC, a date with an offset is the instant it names, a string is untouched. These are the
+// same in every zone of the server.
+func datesWant() map[string][]string {
+	const (
+		noon     = `"date":"2030-01-01T12:00:00Z"`
+		midnight = `"date":"2030-01-01T00:00:00Z"`
+		endDay   = `"end":"2030-01-02T00:00:00Z"`
+	)
+
+	return map[string][]string{
+		"toml-date":              {noon},
+		"toml-date-day":          {midnight},
+		"toml-date-frac":         {`"date":"2030-01-01T12:00:00.5Z"`},
+		"toml-date-local":        {noon},
+		"toml-date-plus2":        {`"date":"2030-01-01T12:00:00+02:00"`},
+		"toml-date-string":       {noon},
+		"toml-exp-local":         {`"start":"2030-01-01T12:00:00Z"`, endDay},
+		"toml-progressive-local": {noon, `"date":"2030-01-03T00:00:00Z"`},
 	}
+}
+
+// datesOf is the dates of the flags that a case builds, cold.
+func datesOf(t *testing.T, tcase *corpusCase) []string {
+	t.Helper()
+
+	return dateOf.FindAllString(outcomeOf(t, tcase, loadCold).detail, -1)
+}
+
+// A TOML date or time with no offset is UTC, as the date of a step, of a progressive rollout and of an experimentation:
+// this process runs in goldenZone, which is not UTC, and the built flags show the UTC instant. This differs from GO
+// Feature Flag, which reads such a date in the zone of the server.
+func TestLoadPath_OffsetlessDatesAreUTC(t *testing.T) {
+	t.Parallel()
 
 	cases := corpusCases(t)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for name, want := range datesWant() {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == tt.name })
+			index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == name })
 			require.GreaterOrEqual(t, index, 0)
 
-			detail := outcomeOf(t, &cases[index], loadCold).detail
-			assert.Contains(t, detail, tt.wantDate)
+			assert.Equal(t, want, datesOf(t, &cases[index]))
+		})
+	}
+}
+
+// TestZoneHelper is the process of TestLoadPath_DatesDoNotDependOnTheZone: run with the zone of the process in TZ, it
+// reports the dates that the cases of datesWant build. Run on its own, it does nothing.
+func TestZoneHelper(t *testing.T) {
+	if os.Getenv(zoneHelperEnv) == "" {
+		return
+	}
+
+	t.Parallel()
+
+	_, offset := time.Unix(noonUnix, 0).Zone()
+	fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
+
+	cases := corpusCases(t)
+
+	for name := range datesWant() {
+		index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == name })
+		require.GreaterOrEqual(t, index, 0)
+
+		fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, strings.Join(datesOf(t, &cases[index]), " "))
+	}
+}
+
+// The flags built from a TOML file are the same in every zone of the server: the process of the test is run again
+// with each zone, and the dates it builds are the ones of datesWant.
+func TestLoadPath_DatesDoNotDependOnTheZone(t *testing.T) {
+	t.Parallel()
+
+	zones := []struct {
+		name   string
+		offset string // of 2030-01-01 12:00 in the zone
+	}{
+		{name: "UTC", offset: "0"},
+		{name: "America/Chicago", offset: "-21600"},
+		{name: "Asia/Kolkata", offset: "19800"},
+	}
+
+	for _, zone := range zones {
+		t.Run(zone.name, func(t *testing.T) {
+			t.Parallel()
+
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestZoneHelper$")
+			cmd.Env = append(os.Environ(), "TZ="+zone.name, zoneHelperEnv+"=1", "GOCOVERDIR="+t.TempDir())
+
+			var stdout, stderr bytes.Buffer
+
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			require.NoError(t, cmd.Run(), stderr.String()+stdout.String())
+
+			got := map[string]string{}
+
+			for line := range strings.Lines(stdout.String()) {
+				if row, found := strings.CutPrefix(line, rowPrefix); found {
+					key, value, _ := strings.Cut(strings.TrimSuffix(row, "\n"), "=")
+					got[key] = value
+				}
+			}
+
+			require.Equal(t, zone.offset, got["zone"], "the helper process runs in the zone")
+
+			for name, want := range datesWant() {
+				assert.Equal(t, strings.Join(want, " "), got[name], name)
+			}
 		})
 	}
 }
