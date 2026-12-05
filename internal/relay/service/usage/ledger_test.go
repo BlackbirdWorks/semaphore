@@ -647,3 +647,30 @@ func TestSet_Count_InFlightWhileTurnedOffAndReleased(t *testing.T) {
 	clk.Advance(time.Minute)
 	assert.Equal(t, map[string]int64{keyA: 1}, counts(ledger.Drain(clk.Now())))
 }
+
+// BenchmarkLedger_Retain is the cost of one view build for a flag set of 1000 flags that an earlier generation holds
+// (the flags keep their slots): with counting off, and on. It reports only.
+func BenchmarkLedger_Retain(b *testing.B) {
+	const flags = 1000
+
+	keys := make([]string, flags)
+	for i := range keys {
+		keys[i] = "flag-" + strconv.Itoa(i)
+	}
+
+	for _, enabled := range []bool{false, true} {
+		b.Run("enabled="+strconv.FormatBool(enabled), func(b *testing.B) {
+			ledger := usage.NewLedger(clock.Now)
+			ledger.SetEnabled(enabled)
+
+			earlier := ledger.Retain("tenant", flags, slices.Values(keys))
+			defer earlier.Release()
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				ledger.Retain("tenant", flags, slices.Values(keys)).Release()
+			}
+		})
+	}
+}
