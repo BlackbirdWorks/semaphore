@@ -22,7 +22,10 @@ import (
 )
 
 // usageSet is the flag set of the records.
-const usageSet = "tenant"
+const (
+	usageSet    = "tenant"
+	usageJune15 = "2099-06-15"
+)
 
 func usageNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
 
@@ -206,9 +209,9 @@ func TestUsageRead_Errors(t *testing.T) {
 	_, reader := usageStore(t)
 	flags := usageFlags{usageSet: {"f"}}
 	good := usageReaders{reader: reader}
-	weekly := semaphore.UsageWindow{From: "2099-06-15", Granularity: "week"}
-	fromJune15 := semaphore.UsageWindow{From: "2099-06-15"}
-	backwards := semaphore.UsageWindow{From: "2099-06-15", To: "2099-06-14"}
+	weekly := semaphore.UsageWindow{From: usageJune15, Granularity: "week"}
+	fromJune15 := semaphore.UsageWindow{From: usageJune15}
+	backwards := semaphore.UsageWindow{From: usageJune15, To: "2099-06-14"}
 	store := fmt.Errorf("dial tcp 10.9.8.7:6379 secret-address: %w", io.ErrClosedPipe)
 
 	tests := []struct {

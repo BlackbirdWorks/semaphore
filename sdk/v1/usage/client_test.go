@@ -397,7 +397,7 @@ func TestClient_BucketChoice(t *testing.T) {
 		})
 	}
 
-	t.Run("mixed reads edges from hours and the middle from days: three store calls at most per set", func(t *testing.T) {
+	t.Run("mixed reads edges from hours and the middle from days: three calls per set", func(t *testing.T) {
 		t.Parallel()
 
 		r := newRig()
