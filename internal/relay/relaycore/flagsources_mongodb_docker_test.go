@@ -59,7 +59,11 @@ func TestE2E_FlagSourcesMongoDBRealWatch(t *testing.T) {
 
 	start := time.Now()
 
-	realWrite(t, srv, mongoCollection, flagDoc(10))
+	// the document is replaced in place: dropping the collection first would make the flag file missing for a moment
+	_, err := srv.Admin.Database(mongoDB).Collection(mongoCollection).ReplaceOne(t.Context(),
+		bson.D{{Key: "_id", Value: 1}}, flagDoc(10))
+	require.NoError(t, err)
+
 	harness.awaitGeneration(t, first+1)
 	t.Logf("a change is served after %s", time.Since(start))
 
@@ -111,7 +115,10 @@ func TestE2E_FlagSourcesMongoDBRealStandalone(t *testing.T) {
 
 	assert.Equal(t, mongostore.WatchReasonStandalone, harness.core.Status().MongoDBWatches[0].Watch.Reason)
 
-	realWrite(t, srv, mongoCollection, flagDoc(10))
+	_, err := srv.Admin.Database(mongoDB).Collection(mongoCollection).ReplaceOne(t.Context(),
+		bson.D{{Key: "_id", Value: 1}}, flagDoc(10))
+	require.NoError(t, err)
+
 	harness.poll(t)
 	harness.awaitGeneration(t, first+1)
 
