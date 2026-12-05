@@ -2219,6 +2219,10 @@
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
+                "watch": {
+                    "type": "boolean",
+                    "default": true
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -2232,10 +2236,6 @@
                 "uri": {
                     "$ref": "#/$defs/Secret",
                     "pattern": "\\S"
-                },
-                "watch": {
-                    "type": "boolean",
-                    "default": true
                 }
             },
             "additionalProperties": false,
