@@ -24,6 +24,7 @@ const (
 	keyHTTP           = "http"
 	keyMinCompress    = "requestMinCompressSizeBytes"
 	keyAccelerate     = "useAccelerate"
+	keyDualStack      = "useDualStackEndpoint"
 	keyFIPS           = "useFIPSEndpoint"
 	keyIdle           = "idleConnTimeout"
 	keyKeepAlive      = "disableKeepAlives"
@@ -82,7 +83,7 @@ func TestFactory_ClientSectionReachesTheClient(t *testing.T) {
 	}{
 		{name: "no section", wantHost: bucketHost},
 		{
-			name: "dual stack", client: map[string]any{"useDualStackEndpoint": true},
+			name: "dual stack", client: map[string]any{keyDualStack: true},
 			wantHost: "bucket.s3.dualstack.us-east-1.amazonaws.com",
 		},
 		{
@@ -380,7 +381,7 @@ func TestFactory_Set_ClientSectionWithEndpoint(t *testing.T) {
 	}
 
 	for _, kind := range kinds {
-		keys := []string{"useDualStackEndpoint", keyFIPS}
+		keys := []string{keyDualStack, keyFIPS}
 		if kind == connection.KindS3 {
 			keys = append(keys, keyAccelerate)
 		}
@@ -417,7 +418,7 @@ func TestFactory_Set_ClientSectionWithEndpoint(t *testing.T) {
 func TestFactory_Set_ClientSectionFalseWithEndpoint(t *testing.T) {
 	t.Parallel()
 
-	for _, key := range []string{"useDualStackEndpoint", keyFIPS, keyAccelerate} {
+	for _, key := range []string{keyDualStack, keyFIPS, keyAccelerate} {
 		t.Run(key, func(t *testing.T) {
 			t.Parallel()
 

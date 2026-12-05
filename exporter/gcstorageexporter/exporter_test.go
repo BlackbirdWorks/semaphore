@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -494,7 +495,7 @@ func TestGoogleStorage_Export_ClientError(t *testing.T) {
 
 	gcsExp := gcstorageexporter.Exporter{
 		Bucket:  fixtures.PlaceholderTest,
-		Options: []option.ClientOption{option.WithCredentialsJSON([]byte("not json"))},
+		Options: []option.ClientOption{option.WithAuthCredentialsJSON(option.ServiceAccount, []byte("not json"))},
 	}
 
 	err := gcsExp.Export(logctx.With(context.Background(), slog.Default()), nil)
@@ -506,19 +507,19 @@ func TestGoogleStorage_Export_ClientError(t *testing.T) {
 func TestGoogleStorage_Export_Environment(t *testing.T) {
 	tests := []struct {
 		name    string
-		tmpDir  func(t *testing.T) string
+		subdir  string
 		wantErr string
 	}{
 		{
 			name:    "a temporary directory that does not exist",
-			tmpDir:  func(t *testing.T) string { return t.TempDir() + "/missing" },
+			subdir:  "missing",
 			wantErr: "create temp dir for GCS export",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("TMPDIR", tt.tmpDir(t))
+			t.Setenv("TMPDIR", filepath.Join(t.TempDir(), tt.subdir))
 
 			gcsExp := gcstorageexporter.Exporter{
 				Bucket:  fixtures.PlaceholderTest,

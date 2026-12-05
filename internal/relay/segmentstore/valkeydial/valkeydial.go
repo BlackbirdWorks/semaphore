@@ -221,7 +221,8 @@ const (
 // retryDelay is [valkey.ClientOption.RetryDelay] of every connection. A negative delay means no retry. It only runs
 // when the retry of the connection is on, and the client section cannot set it (a function has no YAML form).
 func retryDelay(attempts int, _ valkey.Completed, err error) time.Duration {
-	if reply, ok := valkey.IsValkeyErr(err); ok && reply.IsLoading() && attempts >= loadingAttempts {
+	reply, isReply := valkey.IsValkeyErr(err)
+	if isReply && reply.IsLoading() && attempts >= loadingAttempts {
 		return -1
 	}
 
