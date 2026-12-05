@@ -3,6 +3,7 @@ package corehttp_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -31,7 +32,7 @@ func TestAdapter_CountWith_SeriesFollowTheRuntime(t *testing.T) {
 	rig := newV2(t)
 	adapter := corehttp.NewAdapter(rig.core)
 
-	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: true})
+	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: true, Version: ""})
 	require.NoError(t, err)
 
 	// the views that were made before the metrics were given count on them too
@@ -54,7 +55,7 @@ func TestAdapter_CountWith_SeriesFollowTheRuntime(t *testing.T) {
 
 	for gen := 1; gen <= reloads; gen++ {
 		name := "renamed-" + strconv.Itoa(gen)
-		rig.flags[flagsObject] = []byte(strings.Replace(flagsYAML, "string-flag:", name+":", 1))
+		rig.flags[flagsObject] = []byte(strings.Replace(flagsYAML, changeTenantFlag+":", name+":", 1))
 		rig.publish(t)
 		rig.poll(t)
 
@@ -75,26 +76,38 @@ func TestAdapter_CountWith_SeriesFollowTheRuntime(t *testing.T) {
 func counterValue(t *testing.T, metrics *metric.Metrics, family, flag string) float64 {
 	t.Helper()
 
-	families, err := metrics.Registry.Gather()
+	got, ok := gatherCounters(t, metrics, family)[family+"{flag_name="+flag+"}"]
+	require.True(t, ok, "no series %s for %s", family, flag)
+
+	return got
+}
+
+// gatherCounters returns the value of every series of the families, keyed by the family and its labels, like
+// "semaphore_flag_evaluations_total{flag_name=a}".
+func gatherCounters(t *testing.T, metrics *metric.Metrics, families ...string) map[string]float64 {
+	t.Helper()
+
+	gathered, err := metrics.Registry.Gather()
 	require.NoError(t, err)
 
-	for _, fam := range families {
-		if fam.GetName() != family {
+	got := map[string]float64{}
+
+	for _, family := range gathered {
+		if !slices.Contains(families, family.GetName()) {
 			continue
 		}
 
-		for _, sample := range fam.GetMetric() {
+		for _, sample := range family.GetMetric() {
+			labels := make([]string, 0, len(sample.GetLabel()))
 			for _, label := range sample.GetLabel() {
-				if label.GetValue() == flag {
-					return sample.GetCounter().GetValue()
-				}
+				labels = append(labels, "{"+label.GetName()+"="+label.GetValue()+"}")
 			}
+
+			got[family.GetName()+strings.Join(labels, "")] = sample.GetCounter().GetValue()
 		}
 	}
 
-	t.Fatalf("no series %s for %s", family, flag)
-
-	return 0
+	return got
 }
 
 // An adapter that was given no metrics has views that count nothing on their own: the handlers count by name.
@@ -113,39 +126,63 @@ func TestAdapter_WithoutMetrics_ViewsHoldNoCounters(t *testing.T) {
 	assert.False(t, counters.CountBulk(steadyFlag))
 }
 
+// serveFlagRequests sends the requests that the counters below are expected for: single evaluations of both APIs,
+// then bulk evaluations of both APIs.
+func serveFlagRequests(t *testing.T, rig *v2) {
+	t.Helper()
+
+	headers := keyHeader(tenantKey)
+	single := `{"context":{"targetingKey":"u","tier":"vip"}}`
+
+	for _, flag := range []string{steadyFlag, steadyFlag, changeTenantFlag, noSuchFlag} {
+		status, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+flag, single, headers)
+		require.Contains(t, []int{http.StatusOK, http.StatusNotFound}, status, flag)
+	}
+
+	// the v1 evaluation counts in the same series
+	for flag, fallback := range map[string]string{steadyFlag: "false", changeTenantFlag: `"x"`, noSuchFlag: `"x"`} {
+		status, _, _ := do(t, http.MethodPost, rig.url+fmt.Sprintf(pathEval, flag),
+			`{"evaluationContext":{"key":"u"},"defaultValue":`+fallback+`}`, headers)
+		require.Equal(t, http.StatusOK, status, flag)
+	}
+
+	bulks := []struct{ path, body string }{
+		{pathOFREPBulk, single},
+		{pathOFREPBulk, bulkList(steadyFlag, changeTenantFlag)},
+		{pathAllFlags, `{"evaluationContext":{"key":"u","custom":{"tier":"vip"}}}`},
+		{pathAllFlags, `{"evaluationContext":{"key":"u","custom":{"semaphore":{"flagList":["` + steadyFlag + `"]}}}}`},
+	}
+	for _, bulk := range bulks {
+		status, _, _ := do(t, http.MethodPost, rig.url+bulk.path, bulk.body, headers)
+		require.Equal(t, http.StatusOK, status, bulk.path)
+	}
+}
+
 // The requests of the relay move the counters as they did before they were resolved with the flag set: the same metric
 // names and labels, the same numbers, for the single and the bulk evaluations of both APIs, with the series by flag
 // name of the bulk metric on and off.
 func TestServer_MetricsCountPerFlagThroughTheViews(t *testing.T) {
 	t.Parallel()
 
-	const (
-		bulkCallMetric = "semaphore_all_flag_evaluations_total"
-		flagCount      = 10
-	)
+	const bulkCallMetric = "semaphore_all_flag_evaluations_total"
+
+	single := map[string]float64{
+		evaluationsMetric + "{flag_name=bool-flag}":      3,
+		evaluationsMetric + "{flag_name=string-flag}":    2,
+		evaluationsMetric + "{flag_name=FLAG_NOT_FOUND}": 2,
+		bulkCallMetric: 4,
+	}
 
 	tests := []struct {
+		want      map[string]float64
 		name      string
 		bulkNames bool
-		want      map[string]float64
 	}{
-		{
-			name: "series by flag name off",
-			want: map[string]float64{
-				evaluationsMetric + "{flag_name=bool-flag}":      3,
-				evaluationsMetric + "{flag_name=string-flag}":    2,
-				evaluationsMetric + "{flag_name=FLAG_NOT_FOUND}": 2,
-				bulkCallMetric: 4,
-			},
-		},
+		{name: "series by flag name off", want: single},
 		{
 			name: "series by flag name on", bulkNames: true,
+			// two bulk answers of every flag, one of two flags, one of one flag
 			want: map[string]float64{
-				evaluationsMetric + "{flag_name=bool-flag}":      3,
-				evaluationsMetric + "{flag_name=string-flag}":    2,
-				evaluationsMetric + "{flag_name=FLAG_NOT_FOUND}": 2,
-				bulkCallMetric: 4,
-				// two bulk answers of every flag, one of two flags, one of one flag
 				bulkFlagMetric + "{flag_name=bool-flag}":   4,
 				bulkFlagMetric + "{flag_name=string-flag}": 3,
 				bulkFlagMetric + "{flag_name=json-flag}":   2,
@@ -158,60 +195,14 @@ func TestServer_MetricsCountPerFlagThroughTheViews(t *testing.T) {
 			t.Parallel()
 
 			rig := newV2With(t, &v2Options{bulkNames: tt.bulkNames})
-			headers := keyHeader(tenantKey)
-			single := `{"context":{"targetingKey":"u","tier":"vip"}}`
+			serveFlagRequests(t, rig)
 
-			for _, flag := range []string{"bool-flag", "bool-flag", "string-flag", "no-such-flag"} {
-				status, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+flag, single, headers)
-				require.Contains(t, []int{http.StatusOK, http.StatusNotFound}, status, flag)
+			got := gatherCounters(t, rig.metrics, evaluationsMetric, bulkFlagMetric, bulkCallMetric)
+
+			for key, want := range single {
+				assert.InDelta(t, want, got[key], 0, key)
 			}
 
-			// the v1 evaluation counts in the same series
-			status, _, _ := do(t, http.MethodPost, rig.url+fmt.Sprintf(pathEval, "bool-flag"),
-				`{"evaluationContext":{"key":"u"},"defaultValue":false}`, headers)
-			require.Equal(t, http.StatusOK, status)
-
-			status, _, _ = do(t, http.MethodPost, rig.url+fmt.Sprintf(pathEval, "string-flag"),
-				`{"evaluationContext":{"key":"u"},"defaultValue":"x"}`, headers)
-			require.Equal(t, http.StatusOK, status)
-
-			status, _, _ = do(t, http.MethodPost, rig.url+fmt.Sprintf(pathEval, "no-such-flag"),
-				`{"evaluationContext":{"key":"u"},"defaultValue":"x"}`, headers)
-			require.Equal(t, http.StatusOK, status)
-
-			bulks := []struct{ path, body string }{
-				{pathOFREPBulk, single},
-				{pathOFREPBulk, bulkList("bool-flag", "string-flag")},
-				{pathAllFlags, `{"evaluationContext":{"key":"u","custom":{"tier":"vip"}}}`},
-				{pathAllFlags, `{"evaluationContext":{"key":"u","custom":{"tier":"vip","semaphore":{"flagList":["bool-flag"]}}}}`},
-			}
-			for _, bulk := range bulks {
-				status, _, _ = do(t, http.MethodPost, rig.url+bulk.path, bulk.body, headers)
-				require.Equal(t, http.StatusOK, status, bulk.path)
-			}
-
-			got := map[string]float64{}
-
-			families, err := rig.metrics.Registry.Gather()
-			require.NoError(t, err)
-
-			for _, family := range families {
-				if name := family.GetName(); name != evaluationsMetric && name != bulkFlagMetric && name != bulkCallMetric {
-					continue
-				}
-
-				for _, sample := range family.GetMetric() {
-					key := family.GetName()
-					for _, label := range sample.GetLabel() {
-						key += "{" + label.GetName() + "=" + label.GetValue() + "}"
-					}
-
-					got[key] = sample.GetCounter().GetValue()
-				}
-			}
-
-			// the answers that list every flag count each flag of the file once: the totals of the flags that the
-			// requests did not name come from them
 			for key, want := range tt.want {
 				assert.InDelta(t, want, got[key], 0, key)
 			}
@@ -220,8 +211,6 @@ func TestServer_MetricsCountPerFlagThroughTheViews(t *testing.T) {
 				for key := range got {
 					assert.NotContains(t, key, bulkFlagMetric, "no series by flag name when it is off")
 				}
-			} else {
-				assert.GreaterOrEqual(t, len(got), flagCount)
 			}
 		})
 	}

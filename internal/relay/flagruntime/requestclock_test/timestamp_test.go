@@ -67,7 +67,7 @@ func stamps(states map[string]flagstate.FlagState) map[int64]int {
 }
 
 // One answer carries one timestamp: the clock is read once for the request, not once for each flag. The clock of the
-// package moves one second at every read, so a read per flag would show as as many different timestamps.
+// package moves one second at every read, so a read per flag would show up as that many different timestamps.
 func TestEvaluator_OneTimestampPerAnswer(t *testing.T) {
 	t.Parallel()
 

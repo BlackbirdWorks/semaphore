@@ -97,6 +97,20 @@ func (a *Adapter) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: a}
 }
 
+// CountWith makes the views count the evaluations of their flags on the series of the metrics, resolved when a view
+// is made (see [metric.FlagSeries]): a view of a runtime that is no longer the current one keeps none. Without it, or
+// for a flag the view does not hold, the handlers count by flag name.
+func (a *Adapter) CountWith(metrics *metric.Metrics) {
+	a.rebuild.Lock()
+	defer a.rebuild.Unlock()
+
+	a.metrics = metrics
+
+	for _, held := range a.table.Load().viewsOf() {
+		held.attach(metrics)
+	}
+}
+
 // viewTable holds the views of the flag sets of one runtime.
 type viewTable struct {
 	rt    *flagruntime.Runtime
@@ -207,20 +221,6 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 	return views
 }
 
-// CountWith makes the views count the evaluations of their flags on the series of the metrics, resolved when a view
-// is made (see [metric.FlagSeries]): a view of a runtime that is no longer the current one keeps none. Without it, or
-// for a flag the view does not hold, the handlers count by flag name.
-func (a *Adapter) CountWith(metrics *metric.Metrics) {
-	a.rebuild.Lock()
-	defer a.rebuild.Unlock()
-
-	a.metrics = metrics
-
-	for _, held := range a.table.Load().viewsOf() {
-		held.attach(metrics)
-	}
-}
-
 // viewsOf returns the views of the table; a nil table has none.
 func (t *viewTable) viewsOf() map[*flagruntime.FlagSet]*view {
 	if t == nil {
@@ -314,37 +314,11 @@ type view struct {
 	snapshot uint64
 }
 
-// attach resolves the series of the flags of the view, once.
-func (v *view) attach(metrics *metric.Metrics) {
-	if metrics == nil || v.series.Load() != nil {
-		return
-	}
-
-	if held := metrics.RetainFlagSeries(maps.Keys(v.set.Flags)); held != nil {
-		v.series.Store(held)
-	}
-}
-
 // CountEvaluation implements [service.FlagCounter].
 func (v *view) CountEvaluation(flagKey string) bool { return v.series.Load().CountEvaluation(flagKey) }
 
 // CountBulk implements [service.FlagCounter].
 func (v *view) CountBulk(flagKey string) bool { return v.series.Load().CountBulk(flagKey) }
-
-var (
-	_ service.FlagSet          = (*view)(nil)
-	_ service.EventAcceptor    = (*view)(nil)
-	_ service.FlagChanger      = (*view)(nil)
-	_ service.FlagChangeTagger = (*view)(nil)
-	_ service.FlagChangeBodier = (*view)(nil)
-	_ service.ConfigTagger     = (*view)(nil)
-	_ service.ConfigBodier     = (*view)(nil)
-	_ service.SegmentUser      = (*view)(nil)
-	_ service.ConfigVersioned  = (*view)(nil)
-	_ service.EvaluationTagger = (*view)(nil)
-	_ service.OrderedEvaluator = (*view)(nil)
-	_ service.FlagCounter      = (*view)(nil)
-)
 
 // Capabilities implements [service.FlagSet]: the view has every optional behaviour of a flag set.
 func (v *view) Capabilities() service.FlagSetCapabilities {
@@ -538,3 +512,29 @@ func (v *view) HasFlag(key string) bool {
 
 // DropNotPublic counts events refused for a flag that is not public.
 func (v *view) DropNotPublic(count int) { v.adapter.drop(count) }
+
+// attach resolves the series of the flags of the view, once.
+func (v *view) attach(metrics *metric.Metrics) {
+	if metrics == nil || v.series.Load() != nil {
+		return
+	}
+
+	if held := metrics.RetainFlagSeries(maps.Keys(v.set.Flags)); held != nil {
+		v.series.Store(held)
+	}
+}
+
+var (
+	_ service.FlagSet          = (*view)(nil)
+	_ service.EventAcceptor    = (*view)(nil)
+	_ service.FlagChanger      = (*view)(nil)
+	_ service.FlagChangeTagger = (*view)(nil)
+	_ service.FlagChangeBodier = (*view)(nil)
+	_ service.ConfigTagger     = (*view)(nil)
+	_ service.ConfigBodier     = (*view)(nil)
+	_ service.SegmentUser      = (*view)(nil)
+	_ service.ConfigVersioned  = (*view)(nil)
+	_ service.EvaluationTagger = (*view)(nil)
+	_ service.OrderedEvaluator = (*view)(nil)
+	_ service.FlagCounter      = (*view)(nil)
+)

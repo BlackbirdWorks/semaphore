@@ -26,9 +26,9 @@ func Test_flag_eval_Handler_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 
 	tests := []struct {
 		name         string
+		wantByName   string
 		flagKeys     []string
 		wantOnSeries []string
-		wantByName   string
 	}{
 		{
 			name: "a held flag", flagKeys: []string{flagOnlyForAdmin, flagOnlyForAdmin},
@@ -92,7 +92,7 @@ func Test_all_flag_Handler_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 
 			served, sets := mock.NewCountedSets(t, configFlagsLocation, flagOnlyForAdmin)
 
-			metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: tt.bulkNames})
+			metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: tt.bulkNames, Version: ""})
 			require.NoError(t, err)
 
 			ctrl := controller.NewAllFlags(sets, metrics)

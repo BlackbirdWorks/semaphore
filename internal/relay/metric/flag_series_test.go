@@ -22,7 +22,7 @@ const (
 func newMetrics(t *testing.T, bulkNames bool) *metric.Metrics {
 	t.Helper()
 
-	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: bulkNames})
+	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: bulkNames, Version: ""})
 	require.NoError(t, err)
 
 	return metrics
@@ -50,7 +50,10 @@ func TestFlagSeries_CountsLikeCountsByName(t *testing.T) {
 		bulkNames bool
 	}{
 		{name: "single, bulk names off", single: []string{"a", "a", "b"}, bulk: []string{"a", "b"}},
-		{name: "single, bulk names on", single: []string{"a", "a", "b"}, bulk: []string{"a", "b", "c"}, bulkNames: true},
+		{
+			name: "single, bulk names on", single: []string{"a", "a", "b"}, bulk: []string{"a", "b", "c"},
+			bulkNames: true,
+		},
 		{name: "bulk only, names on", bulk: []string{"c", "a", "c"}, bulkNames: true},
 		{name: "nothing counted", bulkNames: true},
 	}
@@ -160,7 +163,8 @@ func TestFlagSeries_ReleasedSetNeverMakesASeriesAgain(t *testing.T) {
 	assert.True(t, old.CountEvaluation("stays"))
 	assert.True(t, next.CountEvaluation("stays"))
 
-	assert.Equal(t, map[string]float64{flagSeries(evaluations, "stays"): 2}, series(t, metrics, evaluations, bulkByFlag))
+	want := map[string]float64{flagSeries(evaluations, "stays"): 2}
+	assert.Equal(t, want, series(t, metrics, evaluations, bulkByFlag))
 }
 
 // Over many reloads with flags that change their names, the registry holds the series of the flags of the current
@@ -243,8 +247,8 @@ func TestFlagSeries_ConcurrentCountAndReload(t *testing.T) {
 	group.Wait()
 
 	got := series(t, metrics, evaluations, bulkByFlag)
-	assert.Equal(t, float64(counters*each), got[flagSeries(evaluations, "stable")])
-	assert.Equal(t, float64(counters*each), got[flagSeries(bulkByFlag, "stable")])
+	assert.InDelta(t, float64(counters*each), got[flagSeries(evaluations, "stable")], 0)
+	assert.InDelta(t, float64(counters*each), got[flagSeries(bulkByFlag, "stable")], 0)
 	assert.Len(t, got, 2)
 }
 

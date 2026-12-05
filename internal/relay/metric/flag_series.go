@@ -87,8 +87,8 @@ func (s *FlagSeries) Release() {
 		return
 	}
 
-	m := s.metrics
-	table := &m.series
+	metrics := s.metrics
+	table := &metrics.series
 
 	table.mu.Lock()
 	defer table.mu.Unlock()
@@ -100,9 +100,10 @@ func (s *FlagSeries) Release() {
 		}
 
 		entry.dead = true
+
 		delete(table.entries, name)
-		m.flagEvaluationCounter.DeleteLabelValues(name)
-		m.allFlagCounterWithFlag.DeleteLabelValues(name)
+		metrics.flagEvaluationCounter.DeleteLabelValues(name)
+		metrics.allFlagCounterWithFlag.DeleteLabelValues(name)
 	}
 }
 

@@ -56,6 +56,8 @@ const (
 
 // Metrics is a struct containing all custom prometheus metrics.
 type Metrics struct {
+	// series are the flags that the flag set generations hold, see [FlagSeries].
+	series                   seriesTable
 	flagConfigurationCounter prom.Counter
 	flagUpdateCounter        prom.Counter
 	getManifestCounter       prom.Counter
@@ -75,8 +77,6 @@ type Metrics struct {
 	flagCreateCounterVec     prom.CounterVec
 	flagEvaluationCounter    prom.CounterVec
 	opts                     MetricsOpts
-	// series are the flags that the flag set generations hold, see [FlagSeries].
-	series seriesTable
 }
 
 type metricCounters struct {

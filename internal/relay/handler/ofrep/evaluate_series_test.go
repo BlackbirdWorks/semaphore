@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	unknownFlag      = "unknown-flag"
 	evaluationMetric = "semaphore_flag_evaluations_total"
 	bulkFlagMetric   = "semaphore_all_flags_evaluations_with_flag_total"
 )
@@ -66,8 +67,8 @@ func Test_Evaluate_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 			wantByName: map[string]float64{targetingKeyRule: 1},
 		},
 		{
-			name: "a flag that is not found is counted in its own series", held: []string{"unknown-flag"},
-			flagKeys: []string{"unknown-flag"}, wantByName: map[string]float64{metric.FlagNotFoundLabelValue: 1},
+			name: "a flag that is not found is counted in its own series", held: []string{unknownFlag},
+			flagKeys: []string{unknownFlag}, wantByName: map[string]float64{metric.FlagNotFoundLabelValue: 1},
 		},
 	}
 
@@ -117,7 +118,7 @@ func Test_BulkEvaluate_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 			t.Parallel()
 
 			served, sets := mock.NewCountedSets(t, configFlagsLocation, numberFlag)
-			metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: tt.bulkNames})
+			metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: tt.bulkNames, Version: ""})
 			require.NoError(t, err)
 
 			ctrl := ofrep.NewOFREPEvaluate(sets, metrics, ofrep.EventStream{})
