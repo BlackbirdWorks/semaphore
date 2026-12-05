@@ -4,6 +4,7 @@ package corehttp_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"testing"
@@ -69,14 +70,14 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 	own, err := usage.New(store.client, usage.WithKeyPrefix(opsUsagePrefix), usage.WithClock(clk.Now))
 	require.NoError(t, err)
 
-	from, to := usageEpoch(), usageEpoch().Add(time.Hour)
-	query := "?from=" + from.Format(time.RFC3339) + "&to=" + to.Format(time.RFC3339)
+	from, until := usageEpoch(), usageEpoch().Add(time.Hour)
+	query := "?from=" + from.Format(time.RFC3339) + "&to=" + until.Format(time.RFC3339)
 
 	// the flush is asynchronous: wait for the store to hold both flags, then compare every answer
 	var want usage.Result
 
 	require.Eventually(t, func() bool {
-		got, readErr := own.Totals(t.Context(), setName, nil, from, to)
+		got, readErr := own.Totals(t.Context(), setName, nil, from, until)
 		want = got
 
 		return readErr == nil && len(got.Counts) == 2
@@ -111,7 +112,12 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 	require.NoError(t, jsonv2.Unmarshal([]byte(body), &last, jsonkit.Lenient()))
 	assert.Equal(t, wantLast, last.LastUsed)
 
-	wantNever, err := own.NeverUsed(t.Context(), setName, []string{"flag-0", "flag-1", "flag-2", "flag-3"})
+	known := make([]string, 0, 4)
+	for i := range 4 {
+		known = append(known, fmt.Sprintf("flag-%d", i))
+	}
+
+	wantNever, err := own.NeverUsed(t.Context(), setName, known)
 	require.NoError(t, err)
 
 	status, body = opsGet(t, rig.opsURL, opsUsageUnused+"?since="+usageEpoch().Format(time.RFC3339), adminKey)
@@ -126,7 +132,7 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 
 	require.NoError(t, jsonv2.Unmarshal([]byte(body), &unused, jsonkit.Lenient()))
 
-	var never []string
+	never := make([]string, 0, len(unused.Flags))
 
 	for _, flag := range unused.Flags {
 		require.True(t, flag.NeverUsed, flag.Flag)
