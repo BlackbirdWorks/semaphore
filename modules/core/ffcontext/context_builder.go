@@ -44,6 +44,10 @@ func (u *EvaluationContextBuilder) Build() EvaluationContext {
 
 // AdoptEvaluationContext is an EvaluationContext whose attributes ARE the map: nothing is copied. The caller gives the
 // map up (nobody else may read or write it from now on, until the evaluation ends); a nil map is an empty one.
+//
+// Because the map is shared, a write through the context ([EvaluationContext.AddCustomAttribute]) is a write in the
+// map of the caller, and a write by the caller is seen by the context. Use [NewEvaluationContextBuilder] when the
+// caller keeps the map.
 func AdoptEvaluationContext(key string, attributes map[string]any) EvaluationContext {
 	if attributes == nil {
 		attributes = map[string]any{}
