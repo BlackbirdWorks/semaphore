@@ -50,7 +50,6 @@ func (r *Reader) Totals(ctx context.Context, flagSet string, flagKeys []string, 
 				out.Counts[flag] += count
 			}
 		})
-
 		if err != nil {
 			return Result{}, err
 		}

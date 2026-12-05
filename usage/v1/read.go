@@ -122,7 +122,8 @@ func (r *Reader) scanWindow(ctx context.Context, keys []string, fn func(i int, c
 				return storeErr(err)
 			}
 
-			if err = mergePairs(held[i], entry.Elements); err != nil {
+			err = mergePairs(held[i], entry.Elements)
+			if err != nil {
 				return err
 			}
 

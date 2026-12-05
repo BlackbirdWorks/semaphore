@@ -62,6 +62,7 @@ func (e env) write(t *testing.T, hourlyKeep, dailyKeep time.Duration, records ..
 	exp := &valkeyexporter.Exporter{
 		Dial: e.dial, KeyPrefix: e.prefix, HourlyRetention: hourlyKeep, DailyRetention: dailyKeep, Now: clockNow,
 	}
+
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 	events := make([]exporter.ExportableEvent, len(records))
@@ -425,24 +426,29 @@ func TestReader_Errors(t *testing.T) {
 	}{
 		{name: "from equals to", call: func(r *usage.Reader) error {
 			_, _, err := r.Total(context.Background(), "s", "f", at(15, 0, 0), at(15, 0, 0))
+
 			return err
 		}, want: usage.ErrInvalidPeriod},
 		{name: "from after to", call: func(r *usage.Reader) error {
 			_, err := r.Totals(context.Background(), "s", nil, at(16, 0, 0), at(15, 0, 0))
+
 			return err
 		}, want: usage.ErrInvalidPeriod},
 		{name: "series from after to", call: func(r *usage.Reader) error {
 			_, err := r.Series(context.Background(), "s", nil, at(16, 0, 0), at(15, 0, 0), usage.Hour)
+
 			return err
 		}, want: usage.ErrInvalidPeriod},
 		{name: "unknown granularity", call: func(r *usage.Reader) error {
 			_, err := r.Series(context.Background(), "s", nil, at(15, 0, 0), at(16, 0, 0), 0)
+
 			return err
 		}, want: usage.ErrInvalidGranularity},
 		{
 			name: "hourly series with hourly off", opts: []usage.Option{usage.WithHourlyRetention(0)},
 			call: func(r *usage.Reader) error {
 				_, err := r.Series(context.Background(), "s", nil, at(15, 0, 0), at(16, 0, 0), usage.Hour)
+
 				return err
 			},
 			want: usage.ErrResolutionUnavailable,
@@ -451,6 +457,7 @@ func TestReader_Errors(t *testing.T) {
 			name: "daily series with daily off", opts: []usage.Option{usage.WithDailyRetention(0)},
 			call: func(r *usage.Reader) error {
 				_, err := r.Series(context.Background(), "s", nil, at(15, 0, 0), at(16, 0, 0), usage.Day)
+
 				return err
 			},
 			want: usage.ErrResolutionUnavailable,
@@ -459,6 +466,7 @@ func TestReader_Errors(t *testing.T) {
 			name: "both off", opts: []usage.Option{usage.WithHourlyRetention(0), usage.WithDailyRetention(0)},
 			call: func(r *usage.Reader) error {
 				_, err := r.Totals(context.Background(), "s", nil, at(15, 0, 0), at(16, 0, 0))
+
 				return err
 			},
 			want: usage.ErrResolutionUnavailable,
@@ -590,6 +598,7 @@ func TestReader_Concurrent(t *testing.T) {
 	exp := &valkeyexporter.Exporter{
 		Dial: e.dial, KeyPrefix: e.prefix, HourlyRetention: hourly, DailyRetention: daily, Now: clockNow,
 	}
+
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 	var wg sync.WaitGroup

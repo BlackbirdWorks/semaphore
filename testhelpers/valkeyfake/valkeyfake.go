@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net"
 	"slices"
@@ -142,9 +143,7 @@ func (s *Store) Hash(key string) (map[string]int64, int64) {
 	}
 
 	out := make(map[string]int64, len(held.hash))
-	for k, v := range held.hash {
-		out[k] = v
-	}
+	maps.Copy(out, held.hash)
 
 	return out, held.expireAt
 }
