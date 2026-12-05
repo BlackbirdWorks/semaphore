@@ -173,3 +173,15 @@ func (s *ClientSettings) checkEndpoint(endpoint string) error {
 
 	return nil
 }
+
+// CheckClient checks the client section of an AWS connection of the kind, as [Factory.Set] does, without any secret,
+// client or network: the keys, the ranges, and the keys that cannot be combined with the endpoint. It is for a caller
+// that must tell a bad section before the relay starts.
+func CheckClient(kind, endpoint string, raw map[string]any) error {
+	section, err := decodeClient(kind, raw)
+	if err != nil {
+		return err
+	}
+
+	return section.settings.checkEndpoint(endpoint)
+}

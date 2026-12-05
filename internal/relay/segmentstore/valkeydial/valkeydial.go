@@ -221,6 +221,17 @@ func ClientOption(
 	return opt, timeout, nil
 }
 
+// CheckClient checks the client section of a connection as [ClientOption] does, and nothing else: no secret is
+// resolved, no file is read and no client is made. It is for the check of a file before the relay starts.
+func CheckClient(conn *bootstrap.ValkeyConnection) error {
+	err := optyaml.Decode(&valkey.ClientOption{}, conn.Client, ClientPolicy())
+	if err != nil {
+		return fmt.Errorf("valkey client: %w", err)
+	}
+
+	return nil
+}
+
 // The retry delay of the connection. The library retries a server that answers LOADING until the deadline of the call,
 // and the store would then report a timeout instead of the answer of the server. Here a loading server is retried on
 // the schedule of the library, an exponential backoff of 2^attempts microseconds up to one second, until the waits
