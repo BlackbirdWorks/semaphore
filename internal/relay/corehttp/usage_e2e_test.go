@@ -27,8 +27,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// usageEpoch is the start of the first window of the tests: the static instant of the package.
-func usageEpoch() time.Time { return clocktest.Instant() }
+// usageEpoch is the start of the first window of the tests, the one instant the others derive from: the static instant
+// of the package (clocktest.Instant) moved a century on. The docker tests run against a real server, which drops a key
+// whose expiry is already past on the clock of the machine, so the instant lies far in the future.
+func usageEpoch() time.Time { return clocktest.Instant().AddDate(100, 0, 0) }
 
 // usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
 const usageLayout = "2006-01-02T15:04:05.000Z07:00"
