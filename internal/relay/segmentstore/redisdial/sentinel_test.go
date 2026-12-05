@@ -2,6 +2,7 @@ package redisdial_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,4 +96,57 @@ func TestNewClient_Sentinel(t *testing.T) {
 // noSecrets resolves no variable.
 func noSecrets() bootstrap.LoadOptions {
 	return bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }}
+}
+
+// A sentinel connection closes its connections at an age, so that a missed failover message cannot keep one on a
+// demoted master: 30s by default, the value of the client section up to 5m, and nothing above.
+func TestOptions_Sentinel_ConnectionLifetime(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		client       string
+		wantErr      string
+		wantLifetime time.Duration
+	}{
+		{name: "the default", wantLifetime: 30 * time.Second},
+		{name: "a shorter one", client: ", client: {connMaxLifetime: 10s}", wantLifetime: 10 * time.Second},
+		{name: "the maximum", client: ", client: {connMaxLifetime: 5m}", wantLifetime: 5 * time.Minute},
+		{
+			name: "a longer one", client: ", client: {connMaxLifetime: 6m}",
+			wantErr: "client.connMaxLifetime: invalid client setting: expected at most 5m0s with sentinel",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nconnections:\n  c: {type: redis, " +
+				"sentinel: {masterName: m, addresses: [\"s:1\"]}" + tt.client + "}\n"
+			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+
+			conn := cfg.Connections["c"]
+			opts, err := redisdial.Options(conn.Redis, bootstrap.LoadOptions{})
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantLifetime, opts.ConnMaxLifetime)
+		})
+	}
+}
+
+// A connection without sentinel keeps the go-redis default: no lifetime.
+func TestOptions_NoSentinel_NoLifetime(t *testing.T) {
+	t.Parallel()
+
+	opts, err := redisdial.Options(redisConn(t, `addresses: ["a:1"]`).Redis, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+	assert.Zero(t, opts.ConnMaxLifetime)
 }

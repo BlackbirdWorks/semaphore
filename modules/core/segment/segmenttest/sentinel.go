@@ -6,8 +6,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // The bounds of the waits of a sentinel deployment. They are limits of a deadline, never a pause: every wait ends the
@@ -62,22 +65,46 @@ type Sentinel struct {
 	Addrs []string
 }
 
-// StartSentinel starts a deployment and waits until the sentinels agree on one master, one replica and each other.
+// startAttempts is how many times the setup of a deployment is tried: a port that another process took between the
+// pick and the start fails the setup, never an assertion, and the setup is then made again with other ports.
+const startAttempts = 4
+
+// StartSentinel starts a deployment and waits until the sentinels agree on one master, one replica and each other. The
+// setup is tried again with new ports when a process of it cannot bind (the container stops, or the sentinels never
+// agree): that is the only retry, and it covers the fixture, never an assertion of a test.
 func StartSentinel(tb testing.TB, opts *SentinelOptions) *Sentinel {
 	tb.Helper()
 
-	ctx := context.Background()
-	ports := freePorts(tb, dataNodes+sentinelCount)
-	dep := &Sentinel{
-		opts: *opts, MasterName: "mymaster", MasterPort: ports[0], ReplicaPort: ports[1],
+	for range startAttempts {
+		dep := tryStart(tb, opts)
+		if dep != nil {
+			return dep
+		}
 	}
+
+	require.FailNow(tb, "the sentinel deployment did not start", "after %d attempts", startAttempts)
+
+	return nil
+}
+
+// tryStart makes one attempt; it returns nil, with the container removed, when the deployment is not ready within the
+// bound or its container stopped.
+func tryStart(tb testing.TB, opts *SentinelOptions) *Sentinel {
+	tb.Helper()
+
+	ctx := context.Background()
+
+	ports, err := freePorts(dataNodes + sentinelCount)
+	require.NoError(tb, err)
+
+	dep := &Sentinel{opts: *opts, MasterName: "mymaster", MasterPort: ports[0], ReplicaPort: ports[1]}
 
 	for _, port := range ports[dataNodes:] {
 		dep.Addrs = append(dep.Addrs, net.JoinHostPort("127.0.0.1", port))
 	}
 
 	suffix := make([]byte, nameBytes)
-	_, err := rand.Read(suffix)
+	_, err = rand.Read(suffix)
 	require.NoError(tb, err)
 
 	node, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
@@ -85,52 +112,109 @@ func StartSentinel(tb testing.TB, opts *SentinelOptions) *Sentinel {
 		Entrypoint: []string{"sh", "-c"}, Cmd: []string{dep.script(ports)}, NetworkMode: "host",
 		Started: true,
 	})
-	testcontainers.CleanupContainer(tb, node)
-	require.NoError(tb, err)
+	if err != nil {
+		tb.Logf("the deployment did not start (%v): trying again", err)
+		_ = testcontainers.TerminateContainer(node)
+
+		return nil
+	}
 
 	dep.container = node
 
+	if !dep.awaitReady(ctx) {
+		logs := dep.logs()
+		tb.Logf("the deployment is not ready (a port taken, or the sentinels do not agree): trying again\n%s", logs)
+		_ = testcontainers.TerminateContainer(node)
+
+		return nil
+	}
+
+	testcontainers.CleanupContainer(tb, node)
 	tb.Cleanup(func() {
 		if tb.Failed() {
-			logs, logErr := node.Logs(context.Background())
-			if logErr == nil {
-				body, _ := boundedio.Read(logs, maxOutput)
-				tb.Logf("the logs of the deployment:\n%s", body)
-			}
+			tb.Logf("the logs of the deployment:\n%s", dep.logs())
 		}
 	})
-
-	dep.awaitReady(tb)
 
 	return dep
 }
 
-// freePorts returns n ports that nothing listens on now. The container takes the ports as they are, so they must be
-// known before the container starts (it shares the network of the host). The window between the pick and the start is
-// the only one of this helper.
-func freePorts(tb testing.TB, count int) []string {
-	tb.Helper()
+// logs are the logs of the container, as far as they can be read.
+func (s *Sentinel) logs() string {
+	logs, err := s.container.Logs(context.Background())
+	if err != nil {
+		return ""
+	}
 
-	listeners := make([]net.Listener, 0, count)
+	body, _ := boundedio.Read(logs, maxOutput)
+
+	return string(body)
+}
+
+// freePorts returns count ports that nothing listens on now. The container takes the ports as they are, so they must be
+// known before it starts (it shares the network of the host). They are taken from below the ephemeral range of the
+// kernel (net.ipv4.ip_local_port_range), where no outgoing connection of any process can take one in the window between
+// this check and the start; a process that listens on one of them is found by the check, or by the retry of the setup.
+func freePorts(count int) ([]string, error) {
+	low, high := portSpan()
+	start := make([]byte, 2)
+
+	_, err := rand.Read(start)
+	if err != nil {
+		return nil, fmt.Errorf("random port: %w", err)
+	}
+
+	span := high - low + 1
+	first := int(start[0])<<8 | int(start[1])
 	ports := make([]string, 0, count)
 
-	for range count {
-		listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-		require.NoError(tb, err)
+	for i := 0; i < span && len(ports) < count; i++ {
+		port := strconv.Itoa(low + (first+i)%span)
 
-		listeners = append(listeners, listener)
+		listener, listenErr := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", port))
+		if listenErr != nil {
+			continue
+		}
 
-		_, port, err := net.SplitHostPort(listener.Addr().String())
-		require.NoError(tb, err)
+		_ = listener.Close()
 
 		ports = append(ports, port)
 	}
 
-	for _, listener := range listeners {
-		require.NoError(tb, listener.Close())
+	if len(ports) < count {
+		return nil, fmt.Errorf("%w: %d of %d", errNoPorts, len(ports), count)
 	}
 
-	return ports
+	return ports, nil
+}
+
+// errNoPorts is the failure of a span of ports that has fewer free ports than a deployment needs.
+var errNoPorts = errors.New("not enough free ports")
+
+// portSpan is the span of the ports of a deployment: from 20000 up to the port before the ephemeral range of the
+// kernel, or to 29999 when the range cannot be read.
+func portSpan() (int, int) {
+	const (
+		lowest  = 20000
+		general = 29999
+	)
+
+	text, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	if err != nil {
+		return lowest, general
+	}
+
+	fields := strings.Fields(string(text))
+	if len(fields) < 1 {
+		return lowest, general
+	}
+
+	ephemeral, err := strconv.Atoi(fields[0])
+	if err != nil || ephemeral-1 < lowest+dataNodes+sentinelCount {
+		return lowest, general
+	}
+
+	return lowest, min(ephemeral-1, general)
 }
 
 // SentinelClient is a go-redis client of one sentinel, for the questions the sentinel answers.
@@ -273,23 +357,41 @@ func (s *Sentinel) script(ports []string) string {
 	return out.String()
 }
 
-// awaitReady waits until a sentinel sees the replica and the two other sentinels, and the replica has synced.
-func (s *Sentinel) awaitReady(tb testing.TB) {
-	tb.Helper()
+// awaitReady waits until a sentinel sees the replica and the two other sentinels, and every sentinel says so. It returns
+// false when the bound passes, or the container stopped.
+func (s *Sentinel) awaitReady(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, sentinelReadyWithin)
+	defer cancel()
 
-	require.Eventually(tb, func() bool {
-		for _, addr := range s.Addrs {
-			client := s.SentinelClient(addr)
-			got, err := client.Master(context.Background(), s.MasterName).Result()
-
-			_ = client.Close()
-
-			if err != nil || got["num-slaves"] != "1" || got["num-other-sentinels"] != strconv.Itoa(sentinelCount-1) ||
-				got["flags"] != "master" {
-				return false
-			}
+	for {
+		if s.ready(ctx) {
+			return true
 		}
 
-		return true
-	}, sentinelReadyWithin, sentinelPoll, "the sentinels did not agree on a master, a replica and each other")
+		state, err := s.container.State(ctx)
+		if err == nil && !state.Running {
+			return false
+		}
+
+		if ctxwait.Sleep(ctx, sentinelPoll) != nil {
+			return false
+		}
+	}
+}
+
+// ready tells whether every sentinel sees the master, one replica and the other sentinels.
+func (s *Sentinel) ready(ctx context.Context) bool {
+	for _, addr := range s.Addrs {
+		client := s.SentinelClient(addr)
+		got, err := client.Master(ctx, s.MasterName).Result()
+
+		_ = client.Close()
+
+		if err != nil || got["num-slaves"] != "1" || got["num-other-sentinels"] != strconv.Itoa(sentinelCount-1) ||
+			got["flags"] != "master" {
+			return false
+		}
+	}
+
+	return true
 }

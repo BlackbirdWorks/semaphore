@@ -121,7 +121,37 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 		return nil, fmt.Errorf("redis client: %w", err)
 	}
 
+	if conn.Sentinel.IsSet() {
+		err = boundSentinelLifetime(opts)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return opts, nil
+}
+
+// The connection lifetime of a sentinel connection. go-redis follows a failover by the +switch-master message of the
+// sentinels only: it checks no role when it connects. A connection that outlives a missed message would stay on a
+// demoted master, so every connection is closed at this age and the next one asks the sentinels for the master again
+// (every dial of the failover client does). The client section may set connMaxLifetime, up to the maximum.
+const (
+	sentinelLifetime    = 30 * time.Second
+	sentinelLifetimeMax = 5 * time.Minute
+)
+
+// boundSentinelLifetime sets the default lifetime of the connections of a sentinel connection, and refuses a longer
+// one from the client section.
+func boundSentinelLifetime(opts *redis.UniversalOptions) error {
+	switch {
+	case opts.ConnMaxLifetime == 0:
+		opts.ConnMaxLifetime = sentinelLifetime
+	case opts.ConnMaxLifetime > sentinelLifetimeMax:
+		return fmt.Errorf("redis client: client.connMaxLifetime: %w: expected at most %s with sentinel, so that a "+
+			"missed failover message cannot keep a connection on a demoted master", optyaml.ErrSetting, sentinelLifetimeMax)
+	}
+
+	return nil
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
