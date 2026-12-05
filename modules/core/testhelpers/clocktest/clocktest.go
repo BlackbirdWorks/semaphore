@@ -7,18 +7,13 @@
 package clocktest
 
 import (
-	"bytes"
 	"os"
-	"os/exec"
-	"regexp"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/childtest"
 )
 
 // Instant is the fixed instant that Freeze pins the clock to.
@@ -66,9 +61,6 @@ func (c *Control) StepElapsed(d time.Duration) { c.elapsed.Add(int64(d)) }
 // childEnv marks the process that runs the body of [Isolated].
 const childEnv = "SEMAPHORE_CLOCKTEST_CHILD"
 
-// selfExe is this test binary, as Linux names it (the tests of semaphore run on Linux).
-const selfExe = "/proc/self/exe"
-
 // Isolated runs body in a new process of the test binary, in which only this test runs, with a clock that body
 // drives: the two readings start at [Instant] and move only by [Control.StepWall] and [Control.StepElapsed]. The test
 // must call it first, from a top-level test function, and do nothing else; no other test shares the clock it changes.
@@ -89,13 +81,5 @@ func Isolated(t *testing.T, body func(t *testing.T, c *Control)) {
 		return
 	}
 
-	function, _, _ := strings.Cut(t.Name(), "/")
-	cmd := exec.CommandContext(t.Context(), selfExe)
-	cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$")
-	cmd.Env = append(os.Environ(), childEnv+"=1", "GOCOVERDIR="+t.TempDir())
-
-	var out bytes.Buffer
-
-	cmd.Stdout, cmd.Stderr = &out, &out
-	require.NoError(t, cmd.Run(), out.String())
+	childtest.Run(t, childEnv+"=1")
 }

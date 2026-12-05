@@ -7,19 +7,12 @@
 package zonetest
 
 import (
-	"bytes"
 	"os"
-	"os/exec"
-	"regexp"
-	"strings"
 	"testing"
 	_ "time/tzdata" // the zones below do not depend on the zone files of the machine
 
-	"github.com/stretchr/testify/require"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/childtest"
 )
-
-// selfExe is this test binary, as Linux names it (the tests of semaphore run on Linux).
-const selfExe = "/proc/self/exe"
 
 // childEnv marks the process that runs the body.
 const childEnv = "SEMAPHORE_ZONETEST_CHILD"
@@ -41,20 +34,11 @@ func Each(t *testing.T, body func(t *testing.T)) {
 		return
 	}
 
-	function, _, _ := strings.Cut(t.Name(), "/")
-
 	for _, zone := range Zones() {
 		t.Run("TZ="+zone, func(t *testing.T) {
 			t.Parallel()
 
-			cmd := exec.CommandContext(t.Context(), selfExe)
-			cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$")
-			cmd.Env = append(os.Environ(), "TZ="+zone, childEnv+"=1", "GOCOVERDIR="+t.TempDir())
-
-			var out bytes.Buffer
-
-			cmd.Stdout, cmd.Stderr = &out, &out
-			require.NoError(t, cmd.Run(), out.String())
+			childtest.Run(t, "TZ="+zone, childEnv+"=1")
 		})
 	}
 }
