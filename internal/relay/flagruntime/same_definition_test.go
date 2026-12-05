@@ -18,6 +18,9 @@ import (
 
 // definitionFlag is the flag "f" of these tests as a flags file: the parts are the lines of its fields, indented by
 // two spaces. The rows of a table share it, and change one part.
+// stepNotApplied is the name of the rows of a field that a scheduled step does not apply.
+const stepNotApplied = "the step does not apply it"
+
 func definitionFlag(parts ...string) []byte {
 	return []byte("f:\n" + strings.Join(parts, "\n") + "\n")
 }
@@ -455,7 +458,7 @@ func stepRows() []stepRow {
 				stepLines(step(stepRuleNamed("n", "query: '"+freeQuery+"'\nvariation: b")))),
 		},
 		{
-			field: "InternalFlag.BucketingKey", name: "the step does not apply it",
+			field: "InternalFlag.BucketingKey", name: stepNotApplied,
 			flag: definitionFlag(partVars, partDefault, stepLines(step("bucketingKey: org"))),
 		},
 		{
@@ -486,11 +489,11 @@ func stepRows() []stepRow {
 			flag: definitionFlag(partVars, partDefault, "  version: v1", stepLines(step("version: v2"))),
 		},
 		{
-			field: "InternalFlag.Metadata", name: "the step does not apply it",
+			field: "InternalFlag.Metadata", name: stepNotApplied,
 			flag: definitionFlag(partVars, partDefault, stepLines(step("metadata: {owner: team-b}"))),
 		},
 		{
-			field: "InternalFlag.SpanAttributes", name: "the step does not apply it",
+			field: "InternalFlag.SpanAttributes", name: stepNotApplied,
 			flag: definitionFlag(partVars, partDefault, stepLines(step("spanAttributes: {requestHeaders: [x-a]}"))),
 		},
 		{
