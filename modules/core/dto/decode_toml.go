@@ -31,7 +31,8 @@ func unmarshalTOML(data []byte, out any) error {
 	}
 
 	// the decode of the file itself gives the error of a file that is not valid, with the position of the fault
-	if plain := toml.Unmarshal(data, reflect.New(reflect.TypeOf(out).Elem()).Interface()); plain != nil {
+	plain := toml.Unmarshal(data, reflect.New(reflect.TypeOf(out).Elem()).Interface())
+	if plain != nil {
 		return wrapTOML(plain)
 	}
 
@@ -40,22 +41,30 @@ func unmarshalTOML(data []byte, out any) error {
 
 // errUTCConversion is the error of a file that is valid and has a date with no offset, but that cannot be read with
 // that date as UTC: a decode with the library alone would give the date in the zone of the machine.
-var errUTCConversion = errors.New("a date with no offset needs the file to be read as a tree, which this file does not allow")
+var errUTCConversion = errors.New(
+	"a date with no offset needs the file to be read as a tree, which this file does not allow",
+)
 
 // errCaseVariantKeys is the error of a file that has, in one table, two keys that differ only in case and that read
 // into the same field: which of them wins depends on the order of the keys in the file, which the tree has lost.
-var errCaseVariantKeys = errors.New("two keys of one table differ only in case, and the file has a date with no offset")
+var errCaseVariantKeys = errors.New(
+	"two keys of one table differ only in case, and the file has a date with no offset",
+)
 
 // decodeUTC decodes the file into out with its dates of no offset read as UTC.
 func decodeUTC(data []byte, out any) error {
 	var tree map[string]any
 
-	if err := toml.Unmarshal(data, &tree); err != nil {
+	err := toml.Unmarshal(data, &tree)
+	if err != nil {
 		return fmt.Errorf("%w: %w", errUTCConversion, err)
 	}
 
-	if _, err := utcDates(tree, reflect.TypeOf(out).Elem()); err != nil {
-		return err
+	conv := &utcConverter{}
+	conv.dates(tree, reflect.TypeOf(out).Elem())
+
+	if conv.err != nil {
+		return conv.err
 	}
 
 	text, err := toml.Marshal(tree)
@@ -64,7 +73,8 @@ func decodeUTC(data []byte, out any) error {
 	}
 
 	// the text is a new one: an error of it has no line or column of the file of the author
-	if err := toml.Unmarshal(text, out); err != nil {
+	err = toml.Unmarshal(text, out)
+	if err != nil {
 		return fmt.Errorf("%w: %w", errUTCConversion, err)
 	}
 
@@ -120,102 +130,104 @@ func holdsLocalDate(node *unstable.Node) bool {
 	return false
 }
 
-// utcDates replaces, in the tree of a TOML file, each date and date-time with no offset that the type of the target
-// has as a [time.Time] by that time in UTC, and gives the new value of the node. Its other values, such as a date in
-// a variation (the type of which is any), keep their form.
-func utcDates(node any, target reflect.Type) (any, error) {
+// utcConverter replaces, in the tree of a TOML file, the dates with no offset by UTC times. The first fault it finds
+// is err: the tree must not be used then.
+type utcConverter struct {
+	err error
+}
+
+// dates replaces each date and date-time with no offset that the type of the target has as a [time.Time] by that
+// time in UTC, and gives the new value of the node. Its other values, such as a date in a variation (the type of
+// which is any), keep their form.
+func (c *utcConverter) dates(node any, target reflect.Type) any {
 	kind := target.Kind()
 
 	if kind == reflect.Pointer {
-		return utcDates(node, target.Elem())
+		return c.dates(node, target.Elem())
 	}
 
 	if kind == reflect.Struct {
-		return utcStruct(node, target)
+		return c.structure(node, target)
 	}
 
 	if items, ok := node.([]any); ok && (kind == reflect.Slice || kind == reflect.Array) {
 		for i := range items {
-			var err error
-
-			if items[i], err = utcDates(items[i], target.Elem()); err != nil {
-				return nil, err
-			}
+			items[i] = c.dates(items[i], target.Elem())
 		}
 	}
 
 	if table, ok := node.(map[string]any); ok && kind == reflect.Map {
 		for key, value := range table {
-			var err error
-
-			if table[key], err = utcDates(value, target.Elem()); err != nil {
-				return nil, err
-			}
+			table[key] = c.dates(value, target.Elem())
 		}
 	}
 
-	return node, nil
+	return node
 }
 
-// utcStruct is [utcDates] for a struct: the [time.Time] itself, or the table that holds its fields.
-func utcStruct(node any, target reflect.Type) (any, error) {
-	if target == reflect.TypeFor[time.Time]() {
-		switch date := node.(type) {
-		case toml.LocalDateTime:
-			return date.AsTime(time.UTC), nil
-		case toml.LocalDate:
-			return date.AsTime(time.UTC), nil
-		case toml.LocalTime:
-			return time.Date(0, time.January, 1, date.Hour, date.Minute, date.Second, date.Nanosecond, time.UTC), nil
-		}
+// utcTime is the date of the node as a time in UTC, or the node itself when it is not a date with no offset.
+func utcTime(node any) any {
+	switch date := node.(type) {
+	case toml.LocalDateTime:
+		return date.AsTime(time.UTC)
+	case toml.LocalDate:
+		return date.AsTime(time.UTC)
+	case toml.LocalTime:
+		return time.Date(0, time.January, 1, date.Hour, date.Minute, date.Second, date.Nanosecond, time.UTC)
+	}
 
-		return node, nil
+	return node
+}
+
+// structure is [utcConverter.dates] for a struct: the [time.Time] itself, or the table that holds its fields.
+func (c *utcConverter) structure(node any, target reflect.Type) any {
+	if target == reflect.TypeFor[time.Time]() {
+		return utcTime(node)
 	}
 
 	table, ok := node.(map[string]any)
 	if !ok {
-		return node, nil
+		return node
 	}
 
 	for field := range target.Fields() {
-		if !field.IsExported() {
-			continue
-		}
-
-		name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
-		if name == "-" {
-			continue
-		}
-
-		if field.Anonymous && name == "" {
-			if _, err := utcDates(table, field.Type); err != nil {
-				return nil, err
-			}
-
-			continue
-		}
-
-		if name == "" {
-			name = field.Name
-		}
-
-		keys := tableKeys(table, name)
-		if len(keys) > 1 {
-			// the library takes the one that comes last in the file, and the tree (a map, then a sorted text) has lost
-			// that order: another key would win, and a date elsewhere in the file would change an unrelated setting
-			return nil, fmt.Errorf("%w: %q", errCaseVariantKeys, keys)
-		}
-
-		for _, key := range keys {
-			var err error
-
-			if table[key], err = utcDates(table[key], field.Type); err != nil {
-				return nil, err
-			}
-		}
+		c.field(table, &field)
 	}
 
-	return table, nil
+	return table
+}
+
+// field converts the dates of the table that read into one field of the struct.
+func (c *utcConverter) field(table map[string]any, field *reflect.StructField) {
+	if !field.IsExported() {
+		return
+	}
+
+	name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+	if name == "-" {
+		return
+	}
+
+	if field.Anonymous && name == "" {
+		c.dates(table, field.Type)
+
+		return
+	}
+
+	if name == "" {
+		name = field.Name
+	}
+
+	keys := tableKeys(table, name)
+	if len(keys) > 1 && c.err == nil {
+		// the library takes the one that comes last in the file, and the tree (a map, then a sorted text) has lost
+		// that order: another key would win, and a date elsewhere in the file would change an unrelated setting
+		c.err = fmt.Errorf("%w: %q", errCaseVariantKeys, keys)
+	}
+
+	for _, key := range keys {
+		table[key] = c.dates(table[key], field.Type)
+	}
 }
 
 // tableKeys are the keys of the table that go-toml may read into the field of that name: the name, and the names that

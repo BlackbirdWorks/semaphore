@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +15,8 @@ import (
 )
 
 const (
+	passLine = "--- PASS: TestFixture"
+
 	// outerEnv makes the fixture run, in a process that TestRun starts: it holds what the child is to do.
 	outerEnv = "SEMAPHORE_CHILDTEST_OUTER"
 	// innerEnv marks the child of the fixture.
@@ -60,7 +63,8 @@ func TestFixture(t *testing.T) {
 	case modeMultilineSkip:
 		t.Skip("first line of the reason\nsecond line\nthird line")
 	case modeExit:
-		os.Exit(0)
+		// exit_group with status 0: the process ends before the test reports anything
+		_, _, _ = syscall.Syscall(syscall.SYS_EXIT_GROUP, 0, 0, 0)
 	case modeCoverDir:
 		got := flag.Lookup("test.gocoverdir").Value.String()
 		require.Equal(t, os.Getenv(wantCoverDirEnv), got, "the child writes its counters where the parent does")
@@ -73,31 +77,34 @@ func TestRun_ReportsWhatTheChildDid(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		mode       string
+		name string
+		mode string
+		// coverDir is the coverage directory that the process of the parent is given: the child must get the same.
+		coverDir   string
 		wantOutput []string
 		wantAbsent []string
 		wantFailed bool
-		// coverDir is the coverage directory that the process of the parent is given: the child must get the same.
-		coverDir string
 	}{
-		{name: "pass", mode: modePass, wantOutput: []string{"--- PASS: TestFixture"}},
+		{name: "pass", mode: modePass, wantOutput: []string{passLine}},
 		{
 			name: "skip", mode: modeSkip,
 			wantOutput: []string{"--- SKIP: TestFixture", "the child skipped: the body cannot run here"},
-			wantAbsent: []string{"--- PASS: TestFixture"},
+			wantAbsent: []string{passLine},
 		},
 		{
-			name: "multiline skip", mode: modeMultilineSkip,
-			wantOutput: []string{"the child skipped: first line of the reason\n        second line\n        third line"},
+			name: "multiline skip",
+			mode: modeMultilineSkip,
+			wantOutput: []string{
+				"the child skipped: first line of the reason\n        second line\n        third line",
+			},
 		},
 		{
 			name: "exit with no report", mode: modeExit, wantFailed: true,
-			wantOutput: []string{"did not run the body"}, wantAbsent: []string{"\n--- PASS: TestFixture"},
+			wantOutput: []string{"did not run the body"}, wantAbsent: []string{"\n" + passLine},
 		},
 		{
 			name: "the coverage directory of the parent", mode: modeCoverDir,
-			wantOutput: []string{"--- PASS: TestFixture"}, coverDir: "set",
+			wantOutput: []string{passLine}, coverDir: "set",
 		},
 		{
 			name: "fail", mode: modeFail, wantFailed: true,

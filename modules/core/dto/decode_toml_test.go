@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,8 @@ import (
 )
 
 const (
+	wantError = "error"
+	wantNil   = "nil"
 	// noonUnix is 2030-01-01T12:00:00Z, the instant whose offset in the zone of the process the helper reports.
 	noonUnix      = 1893499200
 	zoneHelperEnv = "SEMAPHORE_TOML_ZONE_HELPER"
@@ -147,32 +150,32 @@ func outcomeRows() []outcomeRow {
 			// valid for the decoder (the key is unknown), and a failure of the tree: never a date in the zone of the machine
 			name: "a value that the tree cannot hold",
 			body: "[f.experimentation]\nstart = 2030-01-01T12:00:00\nextra = 9223372036854775808\n",
-			want: "error",
+			want: wantError,
 		},
 		{
 			name: "the same file with a date only in an unknown key",
 			body: "[f.experimentation]\nextra = 2030-01-01T12:00:00\nbig = 9223372036854775808\n",
-			want: "error",
+			want: wantError,
 		},
 		{
 			name: "keys that differ in case, dates with no offset",
 			body: "[f.experimentation]\nStart = 2030-01-01T12:00:00\nSTART = 2030-01-01T13:00:00\n",
-			want: "error",
+			want: wantError,
 		},
 		{
 			name: "keys that differ in case, dates with an offset: the last one wins",
 			body: "[f.experimentation]\nStart = 2030-01-01T12:00:00Z\nSTART = 2030-01-01T13:00:00Z\n",
-			want: "2030-01-01T13:00:00Z;disable=nil",
+			want: "2030-01-01T13:00:00Z;disable=" + wantNil,
 		},
 		{
 			name: "keys that differ in case, a date elsewhere in the file",
 			body: "[f]\ndisable = false\nDisable = true\n[f.metadata]\nwhen = 2030-01-01\n",
-			want: "error",
+			want: wantError,
 		},
 		{
 			name: "keys that differ in case, no date in the file: the last one wins",
 			body: "[f]\ndisable = false\nDisable = true\n[f.metadata]\nwhen = \"2030-01-01\"\n",
-			want: "nil;disable=true",
+			want: wantNil + ";disable=true",
 		},
 		{
 			name: "no case variant, a date",
@@ -186,19 +189,19 @@ func outcomeRows() []outcomeRow {
 func outcomeOf(body string) string {
 	flags, err := dto.ConvertToFlagStruct([]byte(body), formatTOML)
 	if err != nil {
-		return "error"
+		return wantError
 	}
 
 	flag := flags["f"]
-	start := "nil"
+	start := wantNil
 
 	if flag.Experimentation != nil {
 		start = render(flag.Experimentation.Start)
 	}
 
-	disable := "nil"
+	disable := wantNil
 	if flag.Disable != nil {
-		disable = fmt.Sprintf("%t", *flag.Disable)
+		disable = strconv.FormatBool(*flag.Disable)
 	}
 
 	return start + ";disable=" + disable

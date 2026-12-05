@@ -115,7 +115,7 @@ func olderNotOK(obj *flagruntime.ObjectStatus, sum *summary) bool {
 	case obj.SinceAt.IsZero() != sum.oldestNotOKAt.IsZero():
 		return !obj.SinceAt.IsZero()
 	case obj.SinceAt.IsZero():
-		return clock.Since(obj.SinceAt) > clock.Since(sum.oldestNotOKAt)
+		return obj.Since.Before(sum.oldestNotOK)
 	default:
 		return clock.Since(obj.SinceAt) > clock.Since(sum.oldestNotOKAt)
 	}

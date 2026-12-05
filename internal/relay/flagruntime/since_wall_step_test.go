@@ -32,7 +32,9 @@ func TestBuilder_ObjectSinceMarkIsCarriedOverAWallStep(t *testing.T) {
 
 			// the reason changes, so the object is stamped again at the second build
 			missing := flagruntime.Object{
-				Kind: flagruntime.KindFlags, State: flagruntime.ObjectMissing, Reason: fmt.Sprintf("gone %d", generation),
+				Kind:   flagruntime.KindFlags,
+				State:  flagruntime.ObjectMissing,
+				Reason: fmt.Sprintf("gone %d", generation),
 			}
 
 			built, err = builder.Build(context.Background(), content(generation, objs{

@@ -427,10 +427,8 @@ func TestStockHandler_Repository(t *testing.T) {
 // guardedImports are the packages whose guards above find a call by the name that the package has in the file (`time`,
 // `clock`, `slog`). A file that imports one under another name (renamed, dot or blank) would pass those guards, so
 // the product code imports each of them by its own name.
-var guardedImports = []string{
-	"time",
-	"log/slog",
-	"github.com/blackbirdworks/semaphore/modules/core/clock",
+func guardedImports() []string {
+	return []string{pkgTime, "log/slog", "github.com/blackbirdworks/semaphore/modules/core/clock"}
 }
 
 // aliasedGuardedImports counts the imports of one file that give a guarded package a name of its own.
@@ -446,7 +444,7 @@ func aliasedGuardedImports(t *testing.T, path string, src any) int {
 		importPath, unquoteErr := strconv.Unquote(spec.Path.Value)
 		require.NoError(t, unquoteErr)
 
-		if spec.Name != nil && slices.Contains(guardedImports, importPath) {
+		if spec.Name != nil && slices.Contains(guardedImports(), importPath) {
 			count++
 		}
 	}
@@ -460,11 +458,11 @@ func TestAliasedGuardedImports_Detects(t *testing.T) {
 	const clockPath = "github.com/blackbirdworks/semaphore/modules/core/clock"
 
 	tests := []struct {
-		name   string
-		imp    string
+		name        string
+		imp         string
 		wantAliased int
 	}{
-		{name: "time", imp: `"time"`, wantAliased: 0},
+		{name: "plain time", imp: `"time"`, wantAliased: 0},
 		{name: "time renamed", imp: `t "time"`, wantAliased: 1},
 		{name: "time dot", imp: `. "time"`, wantAliased: 1},
 		{name: "time blank", imp: `_ "time"`, wantAliased: 1},
@@ -496,6 +494,9 @@ func TestGuardedImports_Repository(t *testing.T) {
 	t.Parallel()
 
 	for file, count := range scanCalls(t, filepath.Join("..", ".."), aliasedGuardedImports) {
-		assert.Fail(t, file+" imports a guarded package under another name "+strconv.Itoa(count)+" times: use its own name")
+		assert.Fail(
+			t,
+			file+" imports a guarded package under another name "+strconv.Itoa(count)+" times: use its own name",
+		)
 	}
 }
