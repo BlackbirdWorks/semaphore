@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"errors"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -14,10 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
-
-// ErrRules is returned when the validation rules of the package cannot be built or run: a mistake of the code, such as
-// a tag that nobody registered, never of the file.
-var ErrRules = errors.New("validation rules are broken")
 
 // The tags that the struct-level rules report. The text and the sentinel of each are in [customRules].
 const (
@@ -177,20 +172,12 @@ func cloudPrefix(field reflect.Value, _ string) bool {
 // tagged checks a struct with its tags and records every violation like a hand-written check does.
 func (v *validator) tagged(path string, value any) {
 	violations, err := v.rules.Validate(path, value)
-	v.errs = append(v.errs, rulesError(path, err))
+	// an error of the rules themselves (a code defect) is kept as it is: errors.Join leaves a nil out
+	v.errs = append(v.errs, err)
 
 	for _, item := range v.reported(violations) {
 		v.failf(item.Path, sentinelOf(item.Tag), "%s", item.Detail)
 	}
-}
-
-// rulesError is the error of rules that cannot run (nil for none: [errors.Join] leaves it out).
-func rulesError(path string, err error) error {
-	if err == nil {
-		return nil
-	}
-
-	return &Error{Path: path, Err: ErrRules, Detail: err.Error()}
 }
 
 // reported puts the violations in the order an operator reads them and leaves out what the options or another
