@@ -84,6 +84,9 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			oldMaster, err := dep.MasterAddr(ctx)
 			require.NoError(t, err)
 
+			// the replica is frozen and counted down by every sentinel first: no promotion can happen during the failed pass
+			dep.FreezeReplica(t)
+
 			failuresBefore := harness.core.Status().FlagSources.Source.Failures
 			stopped := time.Now()
 
@@ -101,7 +104,9 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			assert.Equal(t, flagruntime.RouteFlagSet, route, "failure removes nothing")
 			assert.EqualValues(t, 1, got)
 
-			// the sentinels promote the replica; a newer value is written to it
+			// the replica runs again and the sentinels promote it; a newer value is written to it
+			dep.ThawReplica(t)
+
 			newMaster := dep.AwaitNewMaster(t, oldMaster)
 			assert.NotEqual(t, oldMaster, newMaster)
 

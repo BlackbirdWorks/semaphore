@@ -70,7 +70,7 @@ const (
 type Shutdown struct {
 	// DrainDelay is how long the relay keeps serving after the readiness answered 503, so that load balancers stop
 	// sending traffic. Zero, or unset, means no delay.
-	DrainDelay *Delay `json:"drainDelay,omitempty" yaml:"drainDelay,omitempty"`
+	DrainDelay *Delay `json:"drainDelay,omitempty" validate:"-" yaml:"drainDelay,omitempty"`
 	// Timeout bounds the stop that follows the drain delay (default 15s). When it ends the relay stops hard.
-	Timeout *Duration `json:"timeout,omitempty" yaml:"timeout,omitempty"`
+	Timeout *Duration `json:"timeout,omitempty" validate:"-" yaml:"timeout,omitempty"`
 }

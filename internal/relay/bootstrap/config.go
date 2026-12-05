@@ -7,16 +7,16 @@ const Version = 2
 //
 //nolint:govet // the field order is the order of the effective print
 type Config struct {
-	Connections map[string]Connection `json:"connections,omitempty" yaml:"connections,omitempty"`
-	Exporters   map[string]Exporter   `json:"exporters,omitempty"   yaml:"exporters,omitempty"`
-	Notifiers   map[string]Notifier   `json:"notifiers,omitempty"   yaml:"notifiers,omitempty"`
-	CacheDir    string                `json:"cacheDir,omitempty"    yaml:"cacheDir,omitempty"`
+	Connections map[string]Connection `json:"connections,omitempty" validate:"-" yaml:"connections,omitempty"`
+	Exporters   map[string]Exporter   `json:"exporters,omitempty"   validate:"-" yaml:"exporters,omitempty"`
+	Notifiers   map[string]Notifier   `json:"notifiers,omitempty"   validate:"-" yaml:"notifiers,omitempty"`
+	CacheDir    string                `json:"cacheDir,omitempty"    validate:"-" yaml:"cacheDir,omitempty"`
 	// StartTimeout bounds the start of everything that must come up before the relay is ready: every flag source, and
 	// the segment stores. It is one deadline from the start of the process, handed to each component as the deadline
 	// of its set-up call, not a time for each. Every flag set is served as soon as its own source has loaded; when the
 	// time is over a set-up that is not finished is cancelled and reported as an error, the relay is ready, and the
 	// source keeps trying by its normal polling. It must be positive; the default is one minute.
-	StartTimeout  *Duration       `json:"startTimeout,omitempty" yaml:"startTimeout,omitempty"`
+	StartTimeout  *Duration       `json:"startTimeout,omitempty" validate:"-"              yaml:"startTimeout,omitempty"`
 	Flags         *DefaultFlagSet `json:"flags,omitzero"         yaml:"flags,omitempty"`
 	FlagSets      *FlagSets       `json:"flagSets,omitzero"      yaml:"flagSets,omitempty"`
 	Segments      *Segments       `json:"segments,omitzero"      yaml:"segments,omitempty"`
@@ -24,7 +24,9 @@ type Config struct {
 	Observability Observability   `json:"observability,omitzero" yaml:"observability"`
 	Evaluation    Evaluation      `json:"evaluation,omitzero"    yaml:"evaluation"`
 	Auth          Auth            `json:"auth,omitzero"          yaml:"auth"`
-	Version       int             `json:"version"                jsonschema:"enum=2"           yaml:"version"`
+
+	Version int `json:"version" jsonschema:"enum=2" validate:"-" yaml:"version"`
+
 	// badEnv holds the shutdown variables that did not parse, by setting path, for the validation.
 	badEnv map[string]string
 }
@@ -48,11 +50,12 @@ const (
 //nolint:govet // the field order is the order of the effective print
 type Server struct {
 	// UnixSocketPath is the path of the unix socket the api serves on, instead of an api listener.
-	UnixSocketPath string `json:"unixSocketPath,omitempty" yaml:"unixSocketPath,omitempty"`
+	UnixSocketPath string `json:"unixSocketPath,omitempty" validate:"-" yaml:"unixSocketPath,omitempty"`
 	// UnixSocketMode is the permission bits of the socket file, in octal ("0660", the default, or "660").
 	UnixSocketMode string `json:"unixSocketMode,omitempty" jsonschema:"default=0660" yaml:"unixSocketMode,omitempty"`
+
 	// Listeners are the addresses the relay listens on.
-	Listeners []Listener `json:"listeners,omitempty" yaml:"listeners,omitempty"`
+	Listeners []Listener `json:"listeners,omitempty" validate:"-" yaml:"listeners,omitempty"`
 	// Shutdown tunes the stop of the relay after SIGTERM or SIGINT.
 	Shutdown Shutdown `json:"shutdown,omitzero" yaml:"shutdown,omitempty"`
 	// Ops tunes the ops listener.
@@ -66,35 +69,35 @@ type Server struct {
 	// Collector limits the body of the data collector endpoint.
 	Collector Collector `json:"collector,omitzero" yaml:"collector,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
-	HideBanner bool `json:"hideBanner,omitzero" yaml:"hideBanner,omitempty"`
+	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
 }
 
 // Listener is one address the relay listens on.
 type Listener struct {
 	// TLS makes the listener serve TLS. The unix socket never does.
 	TLS     *TLS   `json:"tls,omitzero"      yaml:"tls,omitempty"`
-	Name    string `json:"name"              yaml:"name"`
-	Address string `json:"address,omitempty" yaml:"address"`
+	Name    string `json:"name"              validate:"-"         yaml:"name"`
+	Address string `json:"address,omitempty" validate:"-"         yaml:"address"`
 	// Role is "api" (default) or "ops".
-	Role string `json:"role,omitempty" jsonschema:"enum=api,enum=ops,default=api" yaml:"role,omitempty"`
+	Role string `json:"role,omitempty" jsonschema:"enum=api,enum=ops,default=api" validate:"-" yaml:"role,omitempty"`
 	// Protocols are "http1" (default), "h2c" (HTTP/2 over cleartext, refused with tls) and "h2" (HTTP/2 over TLS, with a
 	// generated certificate when there is no tls block).
-	Protocols []string `json:"protocols,omitempty" jsonschema:"enum=http1,enum=h2c,enum=h2,uniqueItems=true" yaml:"protocols,omitempty"` //nolint:lll // struct tags can not be wrapped
+	Protocols []string `json:"protocols,omitempty" jsonschema:"enum=http1,enum=h2c,enum=h2,uniqueItems=true" validate:"-" yaml:"protocols,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
 // Auth holds the admin API keys.
 type Auth struct {
 	// AdminKeys are plain strings or secret references. They are never printed.
-	AdminKeys []AdminKey `json:"adminKeys,omitempty" yaml:"adminKeys,omitempty"`
+	AdminKeys []AdminKey `json:"adminKeys,omitempty" validate:"-" yaml:"adminKeys,omitempty"`
 }
 
 // Evaluation is how the relay evaluates flags.
 type Evaluation struct {
 	// ContextEnrichment is merged into the context of every evaluation of every flag set that has no enrichment of
 	// its own. It wins over a request attribute of the same name, as in version 1.
-	ContextEnrichment map[string]any `json:"contextEnrichment,omitempty" jsonschema_description:"Merged into the context of every evaluation. Values: strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity)." yaml:"contextEnrichment,omitempty"` //nolint:lll // struct tags can not be wrapped
+	ContextEnrichment map[string]any `json:"contextEnrichment,omitempty" jsonschema_description:"Merged into the context of every evaluation. Values: strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity)." validate:"-" yaml:"contextEnrichment,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// Environment is added to the enrichment under the key env.
-	Environment string `json:"environment,omitempty" yaml:"environment,omitempty"`
+	Environment string `json:"environment,omitempty" validate:"-" yaml:"environment,omitempty"`
 	// DisableSemaphoreMetadata keeps the semaphore_cacheable key out of the metadata of the OFREP answers; the
 	// legacy gofeatureflag_cacheable key is always sent.
 	DisableSemaphoreMetadata bool `json:"disableSemaphoreMetadata,omitzero" yaml:"disableSemaphoreMetadata,omitempty"`

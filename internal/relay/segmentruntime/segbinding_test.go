@@ -489,6 +489,7 @@ type gateSource struct {
 	*segmenttest.MemorySource
 
 	gates      map[string]chan struct{}
+	vgates     map[string]chan struct{}
 	deadlines  map[string][]time.Time
 	asks       map[string]int
 	versionErr map[string]error
@@ -501,9 +502,15 @@ type gateSource struct {
 
 func newGateSource(source *segmenttest.MemorySource, gated ...string) *gateSource {
 	out := &gateSource{
-		MemorySource: source, gates: map[string]chan struct{}{}, deadlines: map[string][]time.Time{},
-		asks: map[string]int{}, entered: make(chan string, 256), blocked: make(chan string, 64),
-		versionErr: map[string]error{}, membersErr: map[string]error{},
+		MemorySource: source,
+		gates:        map[string]chan struct{}{},
+		vgates:       map[string]chan struct{}{},
+		deadlines:    map[string][]time.Time{},
+		asks:         map[string]int{},
+		entered:      make(chan string, 256),
+		blocked:      make(chan string, 64),
+		versionErr:   map[string]error{},
+		membersErr:   map[string]error{},
 	}
 
 	for _, name := range gated {
@@ -527,8 +534,18 @@ func (g *gateSource) Version(ctx context.Context, name string) (string, error) {
 	}
 
 	g.mu.Lock()
-	hang, failure := g.hang, g.versionErr[name]
+	hang, failure, vgate := g.hang, g.versionErr[name], g.vgates[name]
 	g.mu.Unlock()
+
+	if vgate != nil {
+		g.blocked <- name
+
+		select {
+		case <-vgate:
+		case <-ctx.Done():
+			return "", fmt.Errorf("version: %w", ctx.Err())
+		}
+	}
 
 	if hang != nil {
 		<-hang // a store call that ignores its context
@@ -1064,7 +1081,7 @@ func (d manyDoc) String() string {
 
 	doc.WriteString(segHeader + "  - name: beta\n    members: [" + d.beta + "]\n")
 	doc.WriteString("  - name: audience\n    connection: audiences\n    mode: lookup\n")
-	doc.WriteString("    cache: {ttl: " + d.lookupTTL + "}\n")
+	doc.WriteString("    lru: {ttl: " + d.lookupTTL + "}\n")
 
 	for i := range manyNames {
 		fmt.Fprintf(&doc, "  - name: seg%d\n    connection: audiences\n", i)
@@ -1618,19 +1635,22 @@ func TestRefusedSnapshotDoesNotTakeTheLookupsDown(t *testing.T) {
 	assert.False(t, served, "the refused snapshot is answered by no one")
 }
 
-// The version read of a lookup has the budget of its own interval, not the shortest interval of the binding: a
-// snapshot that is read every second does not cut the two seconds of a lookup.
-func TestLookupVersionBudgetIsItsOwnInterval(t *testing.T) {
+// The deadline of a version read does not depend on an interval: a poll interval says when the next read is due, and
+// a read cut at it would time out on a store whose round trip reaches the interval and fail the lookups that share the
+// connection. A read of a lookup with an interval of one second is bound by the call timeout of the resolver (two
+// seconds), as a lookup of the same store is.
+func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 	t.Parallel()
 
 	source := newGateSource(
-		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
+		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, snapName: {memberAlice}}),
 	)
 	doc := segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
-		"    version: {key: v, interval: 2s}\n" +
+		"    version: {key: v, interval: 1s}\n" +
 		"  - name: snap\n    connection: audiences\n    version: {key: w, interval: 1s}\n"
 	binder := &gateBinder{source: source}
 	tick := newTicker()
+	started := time.Now()
 
 	startPoll(
 		t,
@@ -1642,11 +1662,54 @@ func TestLookupVersionBudgetIsItsOwnInterval(t *testing.T) {
 
 	tick.joined(t, 1)
 
-	// both reads happen in one pass, a moment apart: the deadlines differ by the difference of the budgets
-	gap := source.firstDeadline("snap").Sub(source.firstDeadline(audienceSegmentName))
+	read := source.firstDeadline(audienceSegmentName).Sub(started)
 
-	assert.Greater(t, gap, 500*time.Millisecond)
-	assert.Less(t, gap, 1500*time.Millisecond)
+	assert.Greater(t, read, 1500*time.Millisecond, "not the interval of the lookup (1s)")
+	assert.Less(t, read, 3*time.Second, "the call timeout of the resolver (2s)")
+}
+
+// A slow read of a version does not keep a snapshot set of the same connection waiting: the sets are refreshed first,
+// so they are loaded and answer while the read is still in the store.
+const snapName = "snap"
+
+func TestSlowVersionReadDoesNotStaleTheSnapshotSets(t *testing.T) {
+	t.Parallel()
+
+	source := newGateSource(
+		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, snapName: {memberAlice}}),
+	)
+	source.vgates[audienceSegmentName] = make(chan struct{})
+
+	var release sync.Once
+
+	open := func() { release.Do(func() { close(source.vgates[audienceSegmentName]) }) }
+
+	t.Cleanup(open)
+
+	doc := segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
+		"    version: {key: v, interval: 5s}\n" +
+		"  - name: snap\n    connection: audiences\n    version: {key: w, interval: 1s}\n"
+	tick := newTicker()
+
+	rig := startPoll(
+		t,
+		&gateBinder{source: source},
+		doc,
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second},
+		time.Minute,
+	)
+
+	tick.step(t, 1)
+	source.awaitBlocked(t, audienceSegmentName) // the read of the version is in the store, held
+
+	state, status, ok := rig.holder.Load().FlagSets["a"].Segments.Catalog.Answer(snapName, memberAlice)
+
+	assert.True(t, ok)
+	assert.Equal(t, segment.Member, state, "the set was loaded before the slow read began")
+	assert.Equal(t, segment.StatusHealthy, status)
+
+	open()
+	tick.awaitEnd(t)
 }
 
 // gateBinder binds one gate source as provider, versioner and source of the members.
@@ -1750,7 +1813,7 @@ func TestBindingWakesAtTheEarliestDeadline(t *testing.T) {
 	t.Parallel()
 
 	source := newGateSource(
-		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
+		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, snapName: {memberAlice}}),
 	)
 	doc := segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
 		"    version: {key: v, interval: 2s}\n" +

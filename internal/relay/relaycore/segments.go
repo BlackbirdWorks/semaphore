@@ -1,6 +1,8 @@
 package relaycore
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
@@ -24,8 +26,28 @@ type SegmentsStatus struct {
 // SegmentSetHealth is the number of served dynamic segments of a flag set that are healthy and that have a store
 // error.
 type SegmentSetHealth struct {
-	Healthy    int `json:"healthy"`
-	StoreError int `json:"storeError"`
+	// Lookups is the state of each lookup segment of the set: its cache as it runs, its version and its breaker.
+	Lookups    map[string]SegmentLookupState `json:"lookups,omitempty"`
+	Healthy    int                           `json:"healthy"`
+	StoreError int                           `json:"storeError"`
+}
+
+// SegmentLookupState is the live state of the object of one lookup segment (its cache, version and breaker).
+type SegmentLookupState struct {
+	// VersionHash is a short hash of the version that cached answers must match (the value of the version key is the
+	// operator's data and is not shown); it changes when the version does, and is empty when none was learned.
+	VersionHash string `json:"versionHash,omitempty"`
+	// Breaker is the state of the breaker: closed, open or half-open.
+	Breaker string `json:"breaker"`
+	// Entries is the number of cached answers.
+	Entries int `json:"entries"`
+	// MaxEntries and Shards are the settings of the cache as it runs.
+	MaxEntries int `json:"maxEntries"`
+	Shards     int `json:"shards"`
+	// Failures is the number of consecutive failed calls counted by a closed breaker.
+	Failures int `json:"failures"`
+	// CacheOff is true for a segment without a cache.
+	CacheOff bool `json:"cacheOff,omitempty"`
 }
 
 // segmentsStatus reads the live state: the connections, the views of the runtime that is served and the counters.
@@ -53,8 +75,41 @@ func (c *Core) segmentsStatus() SegmentsStatus {
 		}
 
 		healthy, failing := set.Segments.View.Health()
-		out.Sets[name] = SegmentSetHealth{Healthy: healthy, StoreError: failing}
+		out.Sets[name] = SegmentSetHealth{
+			Healthy:    healthy,
+			StoreError: failing,
+			Lookups:    lookupStates(set.Segments.View),
+		}
 	}
 
 	return out
+}
+
+// lookupStates is the state of the lookup segments of a view, nil when it has none.
+func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
+	var out map[string]SegmentLookupState
+
+	for name, status := range view.LookupStatus() {
+		if out == nil {
+			out = map[string]SegmentLookupState{}
+		}
+
+		out[name] = SegmentLookupState{
+			VersionHash: versionHash(status.Version), Breaker: status.Breaker.String(), Entries: status.Entries,
+			MaxEntries: status.MaxEntries, Shards: status.Shards, Failures: status.Failures, CacheOff: status.CacheOff,
+		}
+	}
+
+	return out
+}
+
+// versionHash is the first 8 bytes of the SHA-256 of a version, in hex, empty for no version.
+func versionHash(version string) string {
+	if version == "" {
+		return ""
+	}
+
+	sum := sha256.Sum256([]byte(version))
+
+	return hex.EncodeToString(sum[:8])
 }

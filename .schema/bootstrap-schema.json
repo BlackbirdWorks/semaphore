@@ -1753,13 +1753,16 @@
                     "$ref": "#/$defs/Duration"
                 },
                 "bytes": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "messages": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "maxMessages": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1848,7 +1851,8 @@
                     "type": "boolean"
                 },
                 "maxOpenRequests": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1901,7 +1905,8 @@
                     ]
                 },
                 "maxMessageBytes": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "compressionLevel": {
                     "type": "integer"
@@ -1916,13 +1921,16 @@
                     "$ref": "#/$defs/Duration"
                 },
                 "maxBufferBytes": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "max": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "maxBufferLength": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1934,7 +1942,8 @@
                     "$ref": "#/$defs/Duration"
                 },
                 "max": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1974,7 +1983,8 @@
                     "$ref": "#/$defs/Secret"
                 },
                 "version": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -2013,7 +2023,8 @@
                     "type": "array"
                 },
                 "channelBufferSize": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -2151,6 +2162,26 @@
                 "namespace",
                 "configMap"
             ]
+        },
+        "LRUSettings": {
+            "properties": {
+                "maxEntries": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "shards": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "ttl": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "negativeTtl": {
+                    "$ref": "#/$defs/Duration"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
         },
         "Listener": {
             "properties": {
@@ -2894,29 +2925,12 @@
         },
         "SegmentTuning": {
             "properties": {
-                "ttl": {
-                    "$ref": "#/$defs/Duration"
-                },
-                "negativeTtl": {
-                    "$ref": "#/$defs/Duration"
-                },
                 "breakerCooldown": {
                     "$ref": "#/$defs/Duration"
-                },
-                "maxEntries": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "shards": {
-                    "type": "integer",
-                    "minimum": 1
                 },
                 "breakerFailures": {
                     "type": "integer",
                     "minimum": 1
-                },
-                "noCache": {
-                    "type": "boolean"
                 },
                 "noBreaker": {
                     "type": "boolean"
@@ -2937,6 +2951,9 @@
             "properties": {
                 "waitForStores": {
                     "type": "boolean"
+                },
+                "lru": {
+                    "$ref": "#/$defs/LRUSettings"
                 },
                 "resolver": {
                     "$ref": "#/$defs/SegmentResolver"

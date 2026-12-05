@@ -7,11 +7,11 @@ package bootstrap
 type StoreSentinel struct {
 	// Addresses are the host:port of the sentinels, at least one. Three or more keep a failover possible when one is
 	// down.
-	Addresses []string `json:"addresses" yaml:"addresses"`
+	Addresses []string `json:"addresses" validate:"filled,dive,nospace,excludes=@,hostport" yaml:"addresses"`
 	// MasterName is the name of the master that the sentinels monitor (the first word of the sentinel monitor line).
-	MasterName string `json:"masterName" yaml:"masterName"`
+	MasterName string `json:"masterName" validate:"required,printable" yaml:"masterName"`
 	// Username is the ACL user of the sentinels. Unset means the default user.
-	Username string `json:"username,omitempty" yaml:"username,omitempty"`
+	Username string `json:"username,omitempty" validate:"-" yaml:"username,omitempty"`
 	// Password is the secret reference of the password of the sentinels (never inline). Unset means the sentinels need
 	// none.
 	Password Secret `json:"password,omitzero" yaml:"password,omitempty"`

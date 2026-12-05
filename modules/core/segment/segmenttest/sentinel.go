@@ -42,6 +42,7 @@ const (
 	fallbackCeiling        = 29999
 	rangeFileLimit         = 64
 	maxOutput              = 1 << 20
+	replicaPIDFile         = "/tmp/replica.pid"
 )
 
 // SentinelOptions sets what a [Sentinel] deployment runs. A zero value is a Valkey deployment with no password.
@@ -288,6 +289,43 @@ func (s *Sentinel) StopMaster(tb testing.TB) {
 	tb.Logf("shutdown of the master: exit %d %s", code, strings.TrimSpace(string(body)))
 }
 
+// FreezeReplica stops the replica process (SIGSTOP) and waits until every sentinel counts it down: no sentinel can then
+// promote it, so a master that stops after this call stays without a master until [Sentinel.ThawReplica]. The wait is
+// on what the sentinels report, never a pause, so no test depends on winning a race against a failover.
+func (s *Sentinel) FreezeReplica(tb testing.TB) {
+	tb.Helper()
+
+	s.signalReplica(tb, "STOP")
+
+	for _, addr := range s.Addrs {
+		client := s.SentinelClient(addr)
+
+		tb.Cleanup(func() { _ = client.Close() })
+
+		require.Eventually(tb, func() bool {
+			replicas, err := client.Replicas(context.Background(), s.MasterName).Result()
+			if err != nil || len(replicas) == 0 {
+				return false
+			}
+
+			for _, replica := range replicas {
+				if !strings.Contains(replica["flags"], "s_down") {
+					return false
+				}
+			}
+
+			return true
+		}, sentinelFailoverWithin, sentinelPoll, "the sentinel %s did not count the frozen replica down", addr)
+	}
+}
+
+// ThawReplica lets the replica run again (SIGCONT), so that the sentinels can promote it.
+func (s *Sentinel) ThawReplica(tb testing.TB) {
+	tb.Helper()
+
+	s.signalReplica(tb, "CONT")
+}
+
 // AwaitNewMaster waits until the sentinels hand out an address other than old, and returns it. A sentinel that says
 // the old address still, or none, is not an answer yet.
 func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
@@ -321,7 +359,8 @@ func (s *Sentinel) script(ports []string) string {
 	common := " --bind 127.0.0.1 --save '' --appendonly no --replica-announce-ip 127.0.0.1" + data
 
 	fmt.Fprintf(&out, "%s --port %s%s & ", s.opts.Server, ports[0], common)
-	fmt.Fprintf(&out, "%s --port %s --replicaof 127.0.0.1 %s%s & ", s.opts.Server, ports[1], ports[0], common)
+	fmt.Fprintf(&out, "%s --port %s --replicaof 127.0.0.1 %s%s & echo $! > %s; ",
+		s.opts.Server, ports[1], ports[0], common, replicaPIDFile)
 
 	for i, port := range ports[dataNodes:] {
 		conf := "/tmp/sentinel-" + strconv.Itoa(i) + ".conf"
@@ -404,4 +443,16 @@ func (s *Sentinel) logs() string {
 	body, _ := boundedio.Read(logs, maxOutput)
 
 	return string(body)
+}
+
+// signalReplica sends a signal to the replica process of the container.
+func (s *Sentinel) signalReplica(tb testing.TB, signal string) {
+	tb.Helper()
+
+	code, out, err := s.container.Exec(context.Background(),
+		[]string{"sh", "-c", "kill -" + signal + " $(cat " + replicaPIDFile + ")"})
+	require.NoError(tb, err)
+
+	body, _ := boundedio.Read(out, maxOutput)
+	require.Zero(tb, code, "kill -%s of the replica: %s", signal, strings.TrimSpace(string(body)))
 }

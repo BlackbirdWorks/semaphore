@@ -10,21 +10,6 @@
             "type": "array",
             "description": "MemberList is the member list of a static segment."
         },
-        "SegmentCache": {
-            "properties": {
-                "maxEntries": {
-                    "type": "integer",
-                    "description": "MaxEntries is the most cached answers."
-                },
-                "ttl": {
-                    "type": "string",
-                    "description": "TTL is how long an answer is cached, a duration such as \"30s\"."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "description": "SegmentCache sizes the cache of a lookup segment."
-        },
         "SegmentDefinition": {
             "properties": {
                 "name": {
@@ -63,9 +48,9 @@
                     "$ref": "#/$defs/SegmentVersion",
                     "description": "Version says how the version of the segment is learned (dynamic only)."
                 },
-                "cache": {
-                    "$ref": "#/$defs/SegmentCache",
-                    "description": "Cache sizes the cache of a lookup segment."
+                "lru": {
+                    "$ref": "#/$defs/SegmentLRU",
+                    "description": "LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no\nvalue (null) is the same as leaving it out."
                 }
             },
             "additionalProperties": false,
@@ -74,6 +59,37 @@
                 "name"
             ],
             "description": "SegmentDefinition is one segment."
+        },
+        "SegmentLRU": {
+            "properties": {
+                "maxEntries": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "MaxEntries bounds the cached answers of the segment, 1 or more."
+                },
+                "shards": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Shards is the number of locks of the cache, 1 or more; more shards than entries have no effect."
+                },
+                "ttl": {
+                    "type": "string",
+                    "pattern": "^\\+?(?=.*[1-9])(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$",
+                    "description": "TTL is how long a member is cached, a duration such as \"30s\"."
+                },
+                "negativeTtl": {
+                    "type": "string",
+                    "pattern": "^\\+?(?=.*[1-9])(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$",
+                    "description": "NegativeTTL is how long a non-member is cached, a duration such as \"5s\"."
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Enabled turns the cache of the segment on or off. Default true."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "description": "SegmentLRU is the cache of one lookup segment: the settings of LRUSettings, and Enabled, which is only for a segment."
         },
         "SegmentVersion": {
             "properties": {

@@ -183,7 +183,9 @@ func (r *passRunner) join(ctx context.Context) {
 	}
 }
 
-// hungFactor is how many pull deadlines a pass may run before it is hung.
+// hungFactor is how many pull deadlines a pass may go without progress before it is hung. Every step of a pass (the
+// pull of one set, the reads of the versions of one binding) tells its start (see pollEnv.alive) and is bound by one
+// pull deadline, so the longest silence of a pass that only waits for its stores is one pull deadline.
 const hungFactor = 2
 
 // checkHung marks a connection whose pass runs for more than twice the deadline of a refresh, and logs it once.

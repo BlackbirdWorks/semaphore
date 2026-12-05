@@ -12,8 +12,9 @@ const (
 	authPath = "auth"
 
 	// YAML tags of the scalars.
-	tagStr = "!!str"
-	tagInt = "!!int"
+	tagStr  = "!!str"
+	tagInt  = "!!int"
+	tagBool = "!!bool"
 
 	keyKafka               = "kafka"
 	keyWebhookURL          = "webhookUrl"

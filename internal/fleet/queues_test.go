@@ -84,7 +84,9 @@ func (p *tap) accept(ctx context.Context) {
 		p.mu.Unlock()
 
 		p.wg.Go(func() {
-			_, _ = io.Copy(io.MultiWriter(server, &lockedWriter{mu: &p.mu, buf: &p.sent}), client)
+			// the tap records a request before the broker sees it: a broker that has answered a request (the relay then
+			// counts it as sent) has no request that events() cannot read yet
+			_, _ = io.Copy(io.MultiWriter(&lockedWriter{mu: &p.mu, buf: &p.sent}, server), client)
 			_ = server.Close()
 		})
 		p.wg.Go(func() {

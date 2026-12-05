@@ -762,13 +762,14 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
 | `resolver.maxIdBytes` | integer | `512` | 1 or more |
 | `resolver.default.normalize` | string | `none` | `none`, `trimLower`; applies to `lookup` segments only |
-| `resolver.default.ttl` | duration | `30s` | positive; how long a member is cached |
-| `resolver.default.negativeTtl` | duration | `5s` | positive |
-| `resolver.default.maxEntries` | integer | `10000` | 1 or more |
-| `resolver.default.shards` | integer | `16` | 1 or more |
+| `lru.ttl` | duration | `30s` | a positive duration such as `30s`; how long a member is cached |
+| `lru.negativeTtl` | duration | `5s` | a positive duration; how long a non-member is cached |
+| `lru.maxEntries` | integer | `10000` | 1 or more |
+| `lru.shards` | integer | `16` | 1 or more |
 | `resolver.default.breakerFailures` | integer | `5` | 1 or more |
 | `resolver.default.breakerCooldown` | duration | `10s` | positive |
-| `resolver.default.noCache`, `resolver.default.noBreaker` | boolean | `false` | |
+| `lru` | object | | the settings that every lookup segment starts from (settings only: there is no switch here). A segment writes its own keys in its segments file and turns its cache off with `enabled: false` |
+| `resolver.default.noBreaker` | boolean | `false` | |
 
 ### `exporters.<name>`
 
@@ -1055,10 +1056,11 @@ flagSets:
 cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
+  lru: {ttl: 30s, negativeTtl: 5s, maxEntries: 10000, shards: 16}
   resolver:
     callTimeout: 2s
     shutdownGrace: 5s
     maxOverdue: 8
     maxIdBytes: 512
-    default: {normalize: trimLower, ttl: 30s, negativeTtl: 5s, maxEntries: 10000, shards: 16, breakerFailures: 5, breakerCooldown: 10s}
+    default: {normalize: trimLower, breakerFailures: 5, breakerCooldown: 10s}
 ```

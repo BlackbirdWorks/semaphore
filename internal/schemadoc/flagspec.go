@@ -28,12 +28,21 @@ const (
 // (that one changes when a package moves).
 const schemaBase = "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/"
 
+// durationSchema describes a flagspec.Duration as the string it is written as.
+func durationSchema(typ reflect.Type) *jsonschema.Schema {
+	if typ != reflect.TypeFor[flagspec.Duration]() {
+		return nil
+	}
+
+	return &jsonschema.Schema{Type: "string", Pattern: flagspec.DurationPattern}
+}
+
 // FlagspecSchemas returns the JSON Schemas of the files that a user writes besides the bootstrap file (the flag set
 // file and the segments file), by file name. They are generated from the Go types of the flagsource and flagspec
 // packages and the comments of their fields. root is the relative path from the working directory to the root of the
 // repository.
 func FlagspecSchemas(root string) (map[string][]byte, error) {
-	reflector := &jsonschema.Reflector{FieldNameTag: "json"}
+	reflector := &jsonschema.Reflector{FieldNameTag: "json", Mapper: durationSchema}
 	// The comment map is keyed by the import path joined with the directory as given, so the base climbs as many
 	// levels as the root does.
 	base := modulePath + strings.Repeat("/_", strings.Count(filepath.ToSlash(root), ".."))

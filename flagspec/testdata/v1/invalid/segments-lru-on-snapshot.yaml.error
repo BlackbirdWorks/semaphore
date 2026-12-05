@@ -1,0 +1,2 @@
+ErrInvalid
+segments[0].lru: applies to lookup mode only: a snapshot segment holds its set in memory

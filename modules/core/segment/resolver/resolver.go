@@ -122,7 +122,7 @@ func (s *segState) normalize(id string) (string, Reason) {
 type Resolver struct {
 	observer      Observer
 	stopErr       error
-	inner         segment.Provider
+	inner         atomic.Pointer[providerRef]
 	drained       chan struct{}
 	states        atomic.Pointer[map[string]*segState]
 	stopDone      chan struct{}
@@ -164,7 +164,7 @@ func (r *Resolver) Capabilities() segment.Capabilities {
 // for a store that is not an AtomicExistencer, so nothing above the resolver assumes a store: the lookups of such a
 // store are answered by its own non-atomic behaviour, and the resolver's check of a segment that is not loaded (see
 // [segment.Existencer]) stays a separate read.
-func (r *Resolver) AtomicExistence() bool { return segment.HasAtomicExistence(r.inner) }
+func (r *Resolver) AtomicExistence() bool { return segment.HasAtomicExistence(r.store()) }
 
 // New returns a Resolver in front of inner.
 func New(inner segment.Provider, opts *Options) (*Resolver, error) {
@@ -182,7 +182,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 	}
 
 	res := &Resolver{
-		inner: inner, opts: *opts, observer: opts.Observer, timeout: opts.CallTimeout, maxID: opts.MaxIDBytes,
+		opts: *opts, observer: opts.Observer, timeout: opts.CallTimeout, maxID: opts.MaxIDBytes,
 		maxOver: opts.MaxOverdue, now: opts.Now,
 	}
 	if res.now == nil {
@@ -193,6 +193,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 		res.timeout = DefaultCallTimeout
 	}
 
+	res.inner.Store(&providerRef{Provider: inner})
 	res.shutdownGrace = orDuration(opts.ShutdownGrace, DefaultShutdownGrace)
 
 	if res.maxID == 0 {
@@ -210,7 +211,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 
 	states := make(map[string]*segState, len(opts.Segments))
 	for name, seg := range opts.Segments {
-		states[name] = newSegState(name, seg)
+		states[name] = newSegState(name, &seg)
 	}
 
 	res.states.Store(&states)
@@ -218,8 +219,52 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 	return res, nil
 }
 
-func newSegState(name string, opts SegmentOptions) *segState {
-	opts = opts.withDefaults()
+// PrepareReconfigure checks a new set of segments and returns the function that applies it. The function swaps, for
+// every segment, one object for another: a segment whose options (the Identity among them) did not change keeps its
+// cache, its breaker, its version and its calls in flight; a changed or new segment starts with an empty cache of the
+// new size (no cache object at all when NoCache is set), a new breaker and no version; a segment that is no longer
+// named is dropped. The neighbours of a segment never feel its change. A lookup that is in flight for a replaced
+// segment finishes against the old object and its answer is not kept. The function also puts inner in place of the
+// provider (nil keeps it), so that a changed segment is asked the way its new definition says.
+//
+// Nothing is changed until the function is called, so a caller can decide later: a generation that is built and then
+// not used changes nothing of the live resolver. The functions must be called in the order of the generations; the
+// caller (the engine, which builds and commits one generation at a time) holds that order.
+func (r *Resolver) PrepareReconfigure(inner segment.Provider, segments map[string]SegmentOptions) (func(), error) {
+	for name, seg := range segments {
+		err := seg.validate(name)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+
+		current := *r.states.Load()
+		next := make(map[string]*segState, len(segments))
+
+		for name, seg := range segments {
+			if held := current[name]; held != nil && held.opts == seg.withDefaults() {
+				next[name] = held
+
+				continue
+			}
+
+			next[name] = newSegState(name, &seg)
+		}
+
+		if inner != nil {
+			r.inner.Store(&providerRef{Provider: inner})
+		}
+
+		r.states.Store(&next)
+	}, nil
+}
+
+func newSegState(name string, given *SegmentOptions) *segState {
+	opts := given.withDefaults()
 	sst := &segState{name: name, opts: opts, flights: make(map[string]*flight)}
 
 	if !opts.NoCache {
@@ -489,8 +534,11 @@ func (r *Resolver) Invalidate(name string) {
 type SegmentStatus struct {
 	// Version is the segment version that cached answers must match, empty when none was learned.
 	Version string
-	// Breaker is the state of the breaker, BreakerClosed when there is none.
-	Breaker BreakerState
+	// TTL, NegativeTTL, MaxEntries and Shards are the settings of the cache that the segment runs with.
+	TTL         time.Duration
+	NegativeTTL time.Duration
+	MaxEntries  int
+	Shards      int
 	// Failures is the number of consecutive failed calls counted by a closed breaker.
 	Failures int
 	// Entries is the number of cached answers.
@@ -499,6 +547,10 @@ type SegmentStatus struct {
 	Joined uint64
 	// NotLoaded is the number of lookups not asked because the segment was recently found not loaded.
 	NotLoaded uint64
+	// Breaker is the state of the breaker, BreakerClosed when there is none.
+	Breaker BreakerState
+	// CacheOff is true for a segment that has no cache: its Entries stay zero and every lookup goes to the store.
+	CacheOff bool
 }
 
 // Status is a snapshot of the resolver.
@@ -533,6 +585,10 @@ func (r *Resolver) Status() Status {
 			seg.Breaker, seg.Failures = sst.brk.Snapshot()
 		}
 
+		seg.CacheOff = sst.cache == nil
+		seg.TTL, seg.NegativeTTL = sst.opts.TTL, sst.opts.NegativeTTL
+		seg.MaxEntries, seg.Shards = sst.opts.MaxEntries, sst.opts.Shards
+
 		if sst.cache != nil {
 			seg.Entries = sst.cache.Len()
 			seg.Version = sst.cache.Current()
@@ -549,7 +605,7 @@ func (r *Resolver) Status() Status {
 func (r *Resolver) Health() segment.Health {
 	health := segment.Health{Ready: true}
 
-	if reporter := r.inner.Capabilities().Health; reporter != nil {
+	if reporter := r.store().Capabilities().Health; reporter != nil {
 		health = reporter.Health()
 	}
 
@@ -572,7 +628,7 @@ func wrapStore(err error) error {
 
 // Init calls Init of the store when it has one.
 func (r *Resolver) Init(ctx context.Context) error {
-	init := r.inner.Capabilities().Initializer
+	init := r.store().Capabilities().Initializer
 	if init == nil {
 		return nil
 	}
@@ -589,7 +645,7 @@ func (r *Resolver) Init(ctx context.Context) error {
 
 // Exists asks the store whether the segments are loaded. It returns ErrUnsupported when the store cannot tell.
 func (r *Resolver) Exists(ctx context.Context, names []string) ([]segment.State, error) {
-	existencer := r.inner.Capabilities().Existencer
+	existencer := r.store().Capabilities().Existencer
 	if existencer == nil {
 		return nil, ErrUnsupported
 	}
@@ -663,7 +719,7 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 		}
 	}
 
-	stopper := r.inner.Capabilities().Shutdowner
+	stopper := r.store().Capabilities().Shutdowner
 	if stopper == nil {
 		return nil
 	}
@@ -698,6 +754,12 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 	}
 }
 
+// store is the provider that the resolver asks now: the one it was made with, or the one of the last reconfiguration.
+func (r *Resolver) store() *providerRef { return r.inner.Load() }
+
+// providerRef holds the provider of a resolver, so that it can be swapped atomically.
+type providerRef struct{ segment.Provider }
+
 // state returns the state of a segment, and creates it with the default settings the first time a segment that
 // the options do not name is looked up.
 func (r *Resolver) state(name string) *segState {
@@ -716,7 +778,7 @@ func (r *Resolver) state(name string) *segState {
 	next := make(map[string]*segState, len(current)+1)
 	maps.Copy(next, current)
 
-	sst := newSegState(name, r.opts.Default)
+	sst := newSegState(name, &r.opts.Default)
 	next[name] = sst
 	r.states.Store(&next)
 
@@ -998,7 +1060,7 @@ func guard(run func() error) (err error) {
 
 func (r *Resolver) call(ctx context.Context, sub []segment.Lookup) error {
 	return guard(
-		func() error { return r.inner.Contains(ctx, sub) },
+		func() error { return r.store().Contains(ctx, sub) },
 	)
 }
 
@@ -1096,7 +1158,7 @@ func resultOf(results *[]segmentResult, lead leader) *segmentResult {
 // (NotMember): an unanswered lookup alone says nothing about the segment. A store without Existencer is never
 // inferred about.
 func (r *Resolver) confirmNotLoaded(ctx context.Context, neutral []*segmentResult, now time.Time) {
-	existencer := r.inner.Capabilities().Existencer
+	existencer := r.store().Capabilities().Existencer
 	if existencer == nil || len(neutral) == 0 {
 		return
 	}

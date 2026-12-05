@@ -83,7 +83,7 @@ segments:
     missingKey: unknown
     version:
       value: "2026-11-27"
-    cache:
+    lru:
       maxEntries: 50000
       ttl: "30s"
 ```
@@ -96,7 +96,7 @@ segments:
   - `key` and `layout` (`set`, default, or `keys`) say where the members are. The `keys` layout is lookup only, so `layout: keys` with `snapshot` is rejected.
   - `missingKey` is `notMember` (default) or `unknown`.
   - `version` is `value` or `key` (not both) with an optional `interval` (`100ms` to `24h`, needs `key`).
-  - `cache` (`maxEntries`, `ttl`) is for the `lookup` mode only.
+  - `lru` (`ttl`, `negativeTtl`, `maxEntries`, `shards`, and `enabled: false` for no cache) is for the `lookup` mode only; a key that is left out comes from the bootstrap file.
 - `onError`: `unknown` (default), `notMember` or `member`.
 - The relay tracks segments objects.
   - It decodes and validates each one, keeps its last good content when a later version is invalid, shows it in `/info`, and resolves the `segmentSources` of the flag sets that list it.

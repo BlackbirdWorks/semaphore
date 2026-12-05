@@ -135,7 +135,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka` | object | for `kafka` |  | restart |  | Only for `kafka`. |
 | `exporters.<name>.kafka.addresses` | list of string | yes |  | restart |  |  |
 | `exporters.<name>.kafka.apiVersionsRequest` | boolean |  |  | restart |  |  |
-| `exporters.<name>.kafka.channelBufferSize` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.channelBufferSize` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.clientId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata.allowAutoTopicCreation` | boolean |  |  | restart |  |  |
@@ -143,13 +143,13 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.metadata.refreshFrequency` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata.retry` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata.retry.backoff` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.metadata.retry.max` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.metadata.retry.max` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.metadata.singleFlight` | boolean |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata.timeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.net` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.dialTimeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.keepAlive` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.net.maxOpenRequests` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.net.maxOpenRequests` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.net.readTimeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.resolveCanonicalBootstrapServers` | boolean |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl` | object |  |  | restart |  |  |
@@ -169,7 +169,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.net.sasl.password` | secret |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl.scramAuthzId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl.user` | string |  |  | restart |  |  |
-| `exporters.<name>.kafka.net.sasl.version` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.net.sasl.version` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.net.tls` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.tls.caFile` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.tls.certFile` | string |  |  | restart |  |  |
@@ -182,25 +182,25 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.producer.compression` | string |  |  | restart | one of `none`, `gzip`, `snappy`, `lz4`, `zstd` |  |
 | `exporters.<name>.kafka.producer.compressionLevel` | integer |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.flush` | object |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.flush.bytes` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.flush.bytes` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.flush.frequency` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.flush.maxMessages` | integer |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.flush.messages` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.flush.maxMessages` | integer |  |  | restart | at least 0 |  |
+| `exporters.<name>.kafka.producer.flush.messages` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.idempotent` | boolean |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.maxMessageBytes` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.maxMessageBytes` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.partitioner` | string |  |  | restart | one of `hash`, `random`, `roundrobin` |  |
 | `exporters.<name>.kafka.producer.requiredAcks` | string |  |  | restart | one of `none`, `local`, `all` |  |
 | `exporters.<name>.kafka.producer.retry` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.retry.backoff` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.retry.max` | integer |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.retry.maxBufferBytes` | integer |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.retry.maxBufferLength` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.retry.max` | integer |  |  | restart | at least 0 |  |
+| `exporters.<name>.kafka.producer.retry.maxBufferBytes` | integer |  |  | restart | at least 0 |  |
+| `exporters.<name>.kafka.producer.retry.maxBufferLength` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.timeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.transaction` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.transaction.id` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.transaction.retry` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.transaction.retry.backoff` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.transaction.retry.max` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.transaction.retry.max` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.transaction.timeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.rackId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.topic` | string | yes |  | restart |  |  |
@@ -273,18 +273,18 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `observability.tracing.sampler` | string |  |  | restart | one of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |  |
 | `observability.tracing.serviceName` | string |  |  | restart |  |  |
 | `segments` | object |  |  | restart |  |  |
+| `segments.lru` | object |  |  | restart |  |  |
+| `segments.lru.maxEntries` | integer |  |  | restart | at least 1 |  |
+| `segments.lru.negativeTtl` | duration |  |  | restart |  |  |
+| `segments.lru.shards` | integer |  |  | restart | at least 1 |  |
+| `segments.lru.ttl` | duration |  |  | restart |  |  |
 | `segments.resolver` | object |  |  | restart |  |  |
 | `segments.resolver.callTimeout` | duration |  |  | restart |  |  |
 | `segments.resolver.default` | object |  |  | restart |  |  |
 | `segments.resolver.default.breakerCooldown` | duration |  |  | restart |  |  |
 | `segments.resolver.default.breakerFailures` | integer |  |  | restart | at least 1 |  |
-| `segments.resolver.default.maxEntries` | integer |  |  | restart | at least 1 |  |
-| `segments.resolver.default.negativeTtl` | duration |  |  | restart |  |  |
 | `segments.resolver.default.noBreaker` | boolean |  |  | restart |  |  |
-| `segments.resolver.default.noCache` | boolean |  |  | restart |  |  |
 | `segments.resolver.default.normalize` | string |  |  | restart | one of `none`, `trimLower` |  |
-| `segments.resolver.default.shards` | integer |  |  | restart | at least 1 |  |
-| `segments.resolver.default.ttl` | duration |  |  | restart |  |  |
 | `segments.resolver.maxIdBytes` | integer |  |  | restart | at least 1 |  |
 | `segments.resolver.maxOverdue` | integer |  |  | restart | at least 1 |  |
 | `segments.resolver.shutdownGrace` | duration |  |  | restart |  |  |
@@ -355,12 +355,15 @@ A segments file, named by a flag set file. File: `.schema/segments-schema.json`.
 | `apiVersion` | string | yes |  |  | APIVersion is the document version, "semaphore/v1". Empty means the current version when marshalling. |
 | `kind` | string | yes |  |  | Kind is "Segments". Empty means "Segments" when marshalling. |
 | `segments` | list of object | yes |  |  | Segments are the definitions. |
-| `segments[].cache` | object |  |  |  | Cache sizes the cache of a lookup segment. |
-| `segments[].cache.maxEntries` | integer |  |  |  | MaxEntries is the most cached answers. |
-| `segments[].cache.ttl` | string |  |  |  | TTL is how long an answer is cached, a duration such as "30s". |
 | `segments[].connection` | string |  |  |  | Connection names a connection of the relay bootstrap file: a dynamic segment. |
 | `segments[].key` | string |  |  |  | Key is the key of the set (layout set) or the prefix of the member keys (layout keys) in the store. |
 | `segments[].layout` | string |  |  |  | Layout is "set" (default) or "keys". The keys layout is lookup only. |
+| `segments[].lru` | object |  |  |  | LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no value (null) is the same as leaving it out. |
+| `segments[].lru.enabled` | boolean |  |  |  | Enabled turns the cache of the segment on or off. Default true. |
+| `segments[].lru.maxEntries` | integer |  |  | at least 1 | MaxEntries bounds the cached answers of the segment, 1 or more. |
+| `segments[].lru.negativeTtl` | string |  |  |  | NegativeTTL is how long a non-member is cached, a duration such as "5s". |
+| `segments[].lru.shards` | integer |  |  | at least 1 | Shards is the number of locks of the cache, 1 or more; more shards than entries have no effect. |
+| `segments[].lru.ttl` | string |  |  |  | TTL is how long a member is cached, a duration such as "30s". |
 | `segments[].members` | list of string |  |  |  | Members are the members of a static segment. An empty list is a static segment with no member. |
 | `segments[].missingKey` | string |  |  |  | MissingKey is "notMember" (default) or "unknown": what a segment that does not exist in the store means. |
 | `segments[].mode` | string |  |  |  | Mode is "snapshot" (default) or "lookup" (dynamic only). |

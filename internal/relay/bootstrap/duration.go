@@ -7,11 +7,13 @@ import (
 
 	"github.com/invopop/jsonschema"
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // durationPattern is the string form the loader accepts: units ns, us, µs, μs, ms, s, m, h, and at least one
 // non-zero digit. It uses a lookahead, which JSON Schema (ECMA 262) allows.
-const durationPattern = `^\+?(?=.*[1-9])(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$`
+const durationPattern = flagspec.DurationPattern
 
 // Duration is a positive duration written as a string such as "60s" or "1m30s".
 type Duration time.Duration

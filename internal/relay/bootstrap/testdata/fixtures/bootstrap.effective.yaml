@@ -251,19 +251,19 @@ flagSets:
       prefix: flagsets/prod-us-east-1/
 segments:
   waitForStores: true
+  lru:
+    maxEntries: 10000
+    shards: 16
+    ttl: 30s
+    negativeTtl: 5s
   resolver:
     callTimeout: 2s
     shutdownGrace: 5s
     maxOverdue: 8
     maxIdBytes: 512
     default:
-      ttl: 30s
-      negativeTtl: 5s
       breakerCooldown: 10s
-      maxEntries: 10000
-      shards: 16
       breakerFailures: 5
-      noCache: false
       noBreaker: false
       normalize: trimLower
 server:

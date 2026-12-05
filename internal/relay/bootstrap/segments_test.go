@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -43,8 +44,8 @@ func TestSegmentConfigErrors(t *testing.T) {
 		},
 		{
 			name:    "zero shards",
-			doc:     segmentsHead + "segments:\n  resolver:\n    default: {shards: 0}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "segments.resolver.default.shards", wantLine: 7,
+			doc:     segmentsHead + "segments:\n  lru: {shards: 0}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "segments.lru.shards", wantLine: 6,
 		},
 		{
 			name:    "zero call timeout",
@@ -53,8 +54,43 @@ func TestSegmentConfigErrors(t *testing.T) {
 		},
 		{
 			name:    "negative ttl",
-			doc:     segmentsHead + "segments:\n  resolver:\n    default: {ttl: -1s}\n",
-			wantErr: bootstrap.ErrInvalidDuration, wantPath: "segments.resolver.default.ttl", wantLine: 7,
+			doc:     segmentsHead + "segments:\n  lru: {ttl: -1s}\n",
+			wantErr: bootstrap.ErrInvalidDuration, wantPath: "segments.lru.ttl", wantLine: 6,
+		},
+		{
+			name:    "zero max entries",
+			doc:     segmentsHead + "segments:\n  lru: {maxEntries: 0}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "segments.lru.maxEntries", wantLine: 6,
+		},
+		{
+			name:    "a misspelled lru key",
+			doc:     segmentsHead + "segments:\n  lru: {ttls: 1s}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.lru.ttls", wantLine: 6,
+		},
+		{
+			name:    "lru that is a word",
+			doc:     segmentsHead + "segments:\n  lru: maybe\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "segments.lru", wantLine: 6,
+		},
+		{
+			name:    "lru that is off: settings only, no on or off",
+			doc:     segmentsHead + "segments:\n  lru: off\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "segments.lru", wantLine: 6,
+		},
+		{
+			name:    "enabled is a key of a segment only",
+			doc:     segmentsHead + "segments:\n  lru: {enabled: false}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.lru.enabled", wantLine: 6,
+		},
+		{
+			name:    "the old ttl key is unknown",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {ttl: 30s}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.ttl", wantLine: 7,
+		},
+		{
+			name:    "the old noCache key is unknown",
+			doc:     segmentsHead + "segments:\n  resolver:\n    default: {noCache: true}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.resolver.default.noCache", wantLine: 7,
 		},
 		{
 			name:    "zero max overdue",
@@ -244,13 +280,12 @@ func TestSegmentDefaults(t *testing.T) {
 	assert.Equal(t, bootstrap.DefaultSegmentMaxOverdue, *res.MaxOverdue)
 	assert.Equal(t, bootstrap.DefaultSegmentMaxIDBytes, *res.MaxIDBytes)
 	assert.Equal(t, bootstrap.NormalizeNone, res.Default.Normalize)
-	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentTTL), *res.Default.TTL)
-	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentNegativeTTL), *res.Default.NegativeTTL)
+	assert.Equal(t, flagspec.Duration(bootstrap.DefaultSegmentTTL), *got.LRU.TTL)
+	assert.Equal(t, flagspec.Duration(bootstrap.DefaultSegmentNegativeTTL), *got.LRU.NegativeTTL)
+	assert.Equal(t, bootstrap.DefaultSegmentMaxEntries, *got.LRU.MaxEntries)
+	assert.Equal(t, bootstrap.DefaultSegmentShards, *got.LRU.Shards)
 	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentBreakerCooldown), *res.Default.BreakerCooldown)
-	assert.Equal(t, bootstrap.DefaultSegmentMaxEntries, *res.Default.MaxEntries)
-	assert.Equal(t, bootstrap.DefaultSegmentShards, *res.Default.Shards)
 	assert.Equal(t, bootstrap.DefaultSegmentBreakerFailures, *res.Default.BreakerFailures)
-	assert.False(t, *res.Default.NoCache)
 	assert.False(t, *res.Default.NoBreaker)
 	assert.Equal(t, bootstrap.PipeliningAuto, cfg.Connections["v"].Valkey.Pipelining)
 }
@@ -578,6 +613,68 @@ func TestConfig_EffectiveResolver(t *testing.T) {
 			assert.Equal(t, tt.wantNormalize, got.Default.Normalize)
 			require.NotNil(t, got.MaxIDBytes)
 			assert.Equal(t, tt.wantMaxID, *got.MaxIDBytes)
+		})
+	}
+}
+
+func TestSegmentsLRU(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		lru          string
+		wantTTL      time.Duration
+		wantNegative time.Duration
+		wantEntries  int
+		wantShards   int
+	}{
+		{
+			name: "left out", lru: "lru: {}", wantTTL: bootstrap.DefaultSegmentTTL,
+			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
+			wantShards: bootstrap.DefaultSegmentShards,
+		},
+		{
+			name: "null is the same as left out", lru: "lru: null", wantTTL: bootstrap.DefaultSegmentTTL,
+			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
+			wantShards: bootstrap.DefaultSegmentShards,
+		},
+		{
+			name: "every key", lru: "lru: {ttl: 1m, negativeTtl: 2s, maxEntries: 50, shards: 2}",
+			wantTTL: time.Minute, wantNegative: 2 * time.Second, wantEntries: 50, wantShards: 2,
+		},
+		{
+			name: "some keys", lru: "lru: {maxEntries: 50}", wantTTL: bootstrap.DefaultSegmentTTL,
+			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: 50,
+			wantShards: bootstrap.DefaultSegmentShards,
+		},
+		{
+			name: "no upper bound", lru: "lru: {ttl: 9000h, maxEntries: 99999999999, shards: 100000000}",
+			wantTTL: 9000 * time.Hour, wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: 99999999999,
+			wantShards: 100000000,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := segmentsHead + "segments:\n  " + tt.lru + "\n"
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+
+			got := cfg.EffectiveLRU()
+			require.NotNil(t, got.TTL)
+
+			assert.Equal(t, tt.wantTTL, got.TTL.Std())
+
+			require.NotNil(t, got.NegativeTTL)
+
+			assert.Equal(t, tt.wantNegative, got.NegativeTTL.Std())
+
+			require.NotNil(t, got.MaxEntries)
+			require.NotNil(t, got.Shards)
+			assert.Equal(t, tt.wantEntries, *got.MaxEntries)
+			assert.Equal(t, tt.wantShards, *got.Shards)
 		})
 	}
 }

@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
 // nameRE is the rule for every name: connections, exporters, notifiers and listeners.
@@ -26,6 +28,7 @@ var (
 )
 
 type validator struct {
+	rules   *validate.Validator
 	pos     positions
 	sources map[string]string
 	opts    LoadOptions
@@ -55,7 +58,7 @@ func (v *validator) failf(path string, sentinel error, format string, args ...an
 }
 
 func (c *Config) validate(pos positions, sources map[string]string, opts LoadOptions) error {
-	check := &validator{pos: pos, sources: sources, opts: opts, cfg: c}
+	check := &validator{rules: newRules(), pos: pos, sources: sources, opts: opts, cfg: c}
 
 	check.server()
 	check.serverSettings()
@@ -101,13 +104,19 @@ func (v *validator) oneOf(path, value string, allowed ...string) {
 }
 
 func (v *validator) secret(path string, secret Secret) {
-	switch {
-	case secret.kind == secretInline && !v.opts.AllowInlineSecrets:
-		v.fail(path, ErrInlineSecret)
-	case secret.kind == secretInline && secret.value == "":
-		v.failf(path, ErrMissingValue, "empty secret")
-	case (secret.kind == secretFromEnv || secret.kind == secretFromEnvB64) && !envNameRE.MatchString(secret.value):
-		v.failf(path+"."+secret.key(), ErrInvalidSecret, "not a valid environment variable name")
+	problem := secretFault(&secret, v.opts.AllowInlineSecrets)
+	if problem.tag == "" {
+		return
+	}
+
+	if problem.key != "" {
+		path += "." + problem.key
+	}
+
+	for _, rule := range customRules() {
+		if rule.tag == problem.tag {
+			v.failf(path, rule.sentinel, "%s", rule.message)
+		}
 	}
 }
 
@@ -343,30 +352,7 @@ func (v *validator) address(path, address string, idx int, seen map[string]int) 
 }
 
 func (v *validator) observability() {
-	obs := v.cfg.Observability
-	v.oneOf("observability.logging.level", obs.Logging.Level, "debug", "info", "warn", "error")
-	v.oneOf("observability.logging.format", obs.Logging.Format, "json", "text")
-
-	// left out, the sampler is the one of OTEL_TRACES_SAMPLER, or the default of the SDK
-	if obs.Tracing.Sampler != "" {
-		v.oneOf("observability.tracing.sampler", obs.Tracing.Sampler, "always_on", "always_off", "traceidratio",
-			"parentbased_always_on", "parentbased_always_off", "parentbased_traceidratio")
-	}
-
-	switch {
-	case obs.Metrics.MaxSegmentLabels < 0:
-		v.failf("observability.metrics.maxSegmentLabels", ErrInvalidValue, "expected at least 1")
-	case obs.Metrics.MaxSegmentLabels > 0 && !obs.Metrics.PerSegmentLabels:
-		v.failf(
-			"observability.metrics.maxSegmentLabels",
-			ErrInvalidValue,
-			"needs observability.metrics.perSegmentLabels: true",
-		)
-	}
-
-	if obs.Tracing.OTLPEndpoint != "" {
-		v.endpointOrHostPort("observability.tracing.otlpEndpoint", obs.Tracing.OTLPEndpoint)
-	}
+	v.tagged("observability", &v.cfg.Observability)
 }
 
 // httpURL checks an http or https URL. It never accepts credentials in the URL, because the URL is printed.
@@ -383,30 +369,6 @@ func (v *validator) httpURL(path, value string) {
 	case parsed.User != nil:
 		v.failf(path, ErrInvalidValue, "credentials in the URL are not allowed, use a secret reference")
 	}
-}
-
-// hostPort checks a host:port address without user information.
-func (v *validator) hostPort(path, value string) {
-	host, port, err := net.SplitHostPort(value)
-	portNumber, portErr := strconv.Atoi(port)
-	signed := !plainPort(port)
-
-	switch {
-	case strings.Contains(value, "@"):
-		v.failf(path, ErrInvalidValue, "credentials in the address are not allowed")
-	case err != nil || host == "" || portErr != nil || signed || portNumber < 1 || portNumber > maxPort:
-		v.failf(path, ErrInvalidValue, "expected host:port")
-	}
-}
-
-func (v *validator) endpointOrHostPort(path, value string) {
-	if strings.Contains(value, "://") {
-		v.httpURL(path, value)
-
-		return
-	}
-
-	v.hostPort(path, value)
 }
 
 func (v *validator) adminKeys() {
@@ -476,12 +438,19 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
-	if conn.Redis != nil || conn.Valkey != nil {
-		v.storeConnection(path, conn)
+	if conn.Redis != nil {
+		v.tagged(path, conn.Redis)
 
 		return
 	}
 
+	if conn.Valkey != nil {
+		v.tagged(path, conn.Valkey)
+
+		return
+	}
+
+	v.taggedAWS(path, conn)
 	v.awsSettings(path, conn.aws())
 
 	if conn.SQS != nil {
@@ -490,20 +459,26 @@ func (v *validator) connection(path string, conn Connection) {
 
 	if s := conn.S3; s != nil {
 		v.require(path+".region", strings.TrimSpace(s.Region) != "", "")
-		v.oneOf(path+".requestChecksumCalculation", s.RequestChecksumCalculation, ChecksumWhenSupported,
-			ChecksumWhenRequired)
-		v.oneOf(path+".responseChecksumValidation", s.ResponseChecksumValidation, ChecksumWhenSupported,
-			ChecksumWhenRequired)
+	}
+}
+
+// taggedAWS checks the tags of the s3, kinesis, sqs or redshift member of a connection (dynamodb has its own).
+func (v *validator) taggedAWS(path string, conn Connection) {
+	switch {
+	case conn.S3 != nil:
+		v.tagged(path, conn.S3)
+	case conn.Kinesis != nil:
+		v.tagged(path, conn.Kinesis)
+	case conn.SQS != nil:
+		v.tagged(path, conn.SQS)
+	case conn.Redshift != nil:
+		v.tagged(path, conn.Redshift)
 	}
 }
 
 // awsSettings checks the settings that every AWS connection shares: the credentials, the attempts and the endpoint.
 func (v *validator) awsSettings(path string, awsCfg *AWS) {
 	v.credentials(path+".credentials", awsCfg.Credentials)
-
-	if *awsCfg.Retry.MaxAttempts < 1 || *awsCfg.Retry.MaxAttempts > 20 {
-		v.failf(path+".retry.maxAttempts", ErrInvalidValue, "expected an integer between 1 and 20")
-	}
 
 	v.httpURL(path+".endpoint", awsCfg.Endpoint)
 }
@@ -525,16 +500,9 @@ func credentialKeys(kind string) ([]string, []string, bool) {
 }
 
 func (v *validator) credentials(path string, cred *Credentials) {
-	v.secret(path+".accessKeyId", cred.AccessKeyID)
-	v.secret(path+".secretAccessKey", cred.SecretAccessKey)
-	v.secret(path+".sessionToken", cred.SessionToken)
-	v.secret(path+".externalId", cred.ExternalID)
-
 	allowed, required, found := credentialKeys(cred.Type)
 	if !found {
-		v.failf(path+".type", ErrInvalidValue, "allowed values: chain, static, assumeRole, webIdentity")
-
-		return
+		return // the type is a tag (oneof)
 	}
 
 	v.allowed(path, reflect.ValueOf(*cred), append([]string{keyType}, allowed...), required)

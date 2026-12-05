@@ -22,8 +22,6 @@ const (
 	MinVersionInterval = 100 * time.Millisecond
 	// MaxSegmentDuration is the longest interval or time-to-live of a segment.
 	MaxSegmentDuration = 24 * time.Hour
-	// MaxCacheEntries is the most cache entries that a lookup segment may ask for.
-	MaxCacheEntries = 10_000_000
 )
 
 // The values of the fields of a segment.
@@ -78,8 +76,9 @@ type SegmentDefinition struct { //nolint:govet // fieldalignment: the field orde
 	OnError string `json:"onError,omitempty" yaml:"onError,omitempty"`
 	// Version says how the version of the segment is learned (dynamic only).
 	Version *SegmentVersion `json:"version,omitzero" yaml:"version,omitempty"`
-	// Cache sizes the cache of a lookup segment.
-	Cache *SegmentCache `json:"cache,omitzero" yaml:"cache,omitempty"`
+	// LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no
+	// value (null) is the same as leaving it out.
+	LRU *SegmentLRU `json:"lru,omitzero" yaml:"lru,omitempty"`
 }
 
 // SegmentVersion is the version of a dynamic segment: the publisher bumps Value, or the writer of the members
@@ -91,14 +90,6 @@ type SegmentVersion struct {
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
 	// Interval is the poll period of Key, a duration such as "5s" (needs Key).
 	Interval string `json:"interval,omitempty" yaml:"interval,omitempty"`
-}
-
-// SegmentCache sizes the cache of a lookup segment.
-type SegmentCache struct { //nolint:govet // fieldalignment: the field order is the wire order
-	// MaxEntries is the most cached answers.
-	MaxEntries int `json:"maxEntries,omitzero" yaml:"maxEntries,omitempty"`
-	// TTL is how long an answer is cached, a duration such as "30s".
-	TTL string `json:"ttl,omitempty" yaml:"ttl,omitempty"`
 }
 
 // UnmarshalSegments reads a segments document from YAML or JSON. See Unmarshal.
@@ -196,7 +187,7 @@ func validateStatic(probs *problems, owner entry, path string, seg *SegmentDefin
 		set  bool
 	}{
 		{"mode", seg.Mode != ""}, {"key", seg.Key != ""}, {"layout", seg.Layout != ""},
-		{"missingKey", seg.MissingKey != ""}, {"version", seg.Version != nil}, {"cache", seg.Cache != nil},
+		{"missingKey", seg.MissingKey != ""}, {"version", seg.Version != nil}, {"lru", seg.LRU != nil},
 	} {
 		if field.set {
 			probs.addf(
@@ -288,7 +279,7 @@ func validateDynamic(probs *problems, owner entry, path string, seg *SegmentDefi
 	}
 
 	validateVersion(probs, owner, path+".version", seg.Version)
-	validateCache(probs, owner, path+".cache", seg.Cache, mode)
+	validateLRU(probs, owner, path+".lru", seg.LRU, mode)
 }
 
 func validateVersion(probs *problems, owner entry, path string, version *SegmentVersion) {
@@ -331,29 +322,17 @@ func validateVersion(probs *problems, owner entry, path string, version *Segment
 	}
 }
 
-func validateCache(probs *problems, owner entry, path string, cache *SegmentCache, mode string) {
-	if cache == nil {
+func validateLRU(probs *problems, owner entry, path string, lru *SegmentLRU, mode string) {
+	if lru == nil {
 		return
 	}
 
 	if mode != SegmentModeLookup {
-		probs.addf(owner, CodeInvalidValue, path, "is for the lookup mode only")
+		probs.addf(owner, CodeInvalidValue, path,
+			"applies to lookup mode only: a snapshot segment holds its set in memory")
 	}
 
-	if cache.MaxEntries < 0 || cache.MaxEntries > MaxCacheEntries {
-		probs.addf(owner, CodeInvalidValue, path+".maxEntries", "must be between 0 and %d", MaxCacheEntries)
-	}
-
-	if cache.TTL == "" {
-		return
-	}
-
-	ttl, err := time.ParseDuration(cache.TTL)
-
-	switch {
-	case err != nil:
-		probs.addf(owner, CodeInvalidValue, path+".ttl", "is not a duration such as 30s")
-	case ttl <= 0 || ttl > MaxSegmentDuration:
-		probs.addf(owner, CodeInvalidValue, path+".ttl", "must be above 0 and at most %s", MaxSegmentDuration)
+	for _, problem := range lru.Problems() {
+		probs.addf(owner, CodeInvalidValue, path+"."+problem.Key, "%s", problem.Reason)
 	}
 }

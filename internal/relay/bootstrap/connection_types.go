@@ -11,36 +11,37 @@ type S3Connection struct {
 	AWS          `yaml:",inline"`
 	RequestLimit `yaml:",inline"`
 
-	Type   string `json:"type"             jsonschema:"enum=s3"    yaml:"type"`
-	Bucket string `json:"bucket,omitempty" yaml:"bucket,omitempty"`
+	Type   string `json:"type"             jsonschema:"enum=s3" validate:"-"            yaml:"type"`
+	Bucket string `json:"bucket,omitempty" validate:"-"         yaml:"bucket,omitempty"`
 	// RequestChecksumCalculation is whenSupported (default) or whenRequired.
-	RequestChecksumCalculation string `json:"requestChecksumCalculation,omitempty" jsonschema:"enum=whenSupported,enum=whenRequired,default=whenSupported" yaml:"requestChecksumCalculation,omitempty"` //nolint:lll // struct tags can not be wrapped
+	RequestChecksumCalculation string `json:"requestChecksumCalculation,omitempty" jsonschema:"default=whenSupported" validate:"oneof=whenSupported whenRequired" yaml:"requestChecksumCalculation,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// ResponseChecksumValidation is whenSupported (default) or whenRequired.
-	ResponseChecksumValidation string `json:"responseChecksumValidation,omitempty" jsonschema:"enum=whenSupported,enum=whenRequired,default=whenSupported" yaml:"responseChecksumValidation,omitempty"` //nolint:lll // struct tags can not be wrapped
-	PathStyle                  bool   `json:"pathStyle,omitzero"                   yaml:"pathStyle,omitempty"`
+	ResponseChecksumValidation string `json:"responseChecksumValidation,omitempty" jsonschema:"default=whenSupported" validate:"oneof=whenSupported whenRequired" yaml:"responseChecksumValidation,omitempty"` //nolint:lll // struct tags can not be wrapped
+
+	PathStyle bool `json:"pathStyle,omitzero" validate:"-" yaml:"pathStyle,omitempty"`
 }
 
 // KinesisConnection is a connection of type kinesis.
 type KinesisConnection struct {
 	AWS `yaml:",inline"`
 
-	Type   string `json:"type"             jsonschema:"enum=kinesis" yaml:"type"`
-	Stream string `json:"stream,omitempty" yaml:"stream,omitempty"`
+	Type   string `json:"type"             jsonschema:"enum=kinesis" validate:"-"            yaml:"type"`
+	Stream string `json:"stream,omitempty" validate:"-"              yaml:"stream,omitempty"`
 }
 
 // SQSConnection is a connection of type sqs.
 type SQSConnection struct {
 	AWS `yaml:",inline"`
 
-	Type     string `json:"type"               jsonschema:"enum=sqs"     yaml:"type"`
-	QueueURL string `json:"queueUrl,omitempty" yaml:"queueUrl,omitempty"`
+	Type     string `json:"type"               jsonschema:"enum=sqs" validate:"-"              yaml:"type"`
+	QueueURL string `json:"queueUrl,omitempty" validate:"-"          yaml:"queueUrl,omitempty"`
 }
 
 // RedshiftConnection is a connection of type redshift.
 type RedshiftConnection struct {
 	AWS `yaml:",inline"`
 
-	Type string `json:"type" jsonschema:"enum=redshift" yaml:"type"`
+	Type string `json:"type" jsonschema:"enum=redshift" validate:"-" yaml:"type"`
 }
 
 // DynamoDBConnection is a connection of type dynamodb: one region, one endpoint, one credentials identity. A flag file
@@ -50,12 +51,13 @@ type DynamoDBConnection struct {
 	AWS          `yaml:",inline"`
 	RequestLimit `yaml:",inline"`
 
-	Type string `json:"type" jsonschema:"enum=dynamodb" yaml:"type"`
+	Type string `json:"type" jsonschema:"enum=dynamodb" validate:"-" yaml:"type"`
 }
 
 // validate checks the connection at the path: the settings of every AWS connection, and the region, which a table
 // is in.
 func (d *DynamoDBConnection) validate(val *validator, path string) {
+	val.tagged(path, d)
 	val.awsSettings(path, &d.AWS)
 	val.require(path+".region", strings.TrimSpace(d.Region) != "", "")
 }

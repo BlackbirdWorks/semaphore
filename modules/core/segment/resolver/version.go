@@ -25,7 +25,12 @@ func (r *Resolver) SetVersion(name, token string) bool {
 
 // install sets the version; when gen is not nil it does so only if the generation is still *gen.
 func (r *Resolver) install(name, token string, gen *uint64) bool {
-	sst := (*r.states.Load())[name]
+	return installOn((*r.states.Load())[name], token, gen)
+}
+
+// installOn sets the version of one segment object. A token that was read for an object that a reload has replaced is
+// installed on that object only, so the new object never carries a version that was read for the old definition.
+func installOn(sst *segState, token string, gen *uint64) bool {
 	if sst == nil || sst.cache == nil {
 		return false
 	}
@@ -46,16 +51,6 @@ func (r *Resolver) install(name, token string, gen *uint64) bool {
 	sst.notLoadedUntil = time.Time{}
 
 	return true
-}
-
-// generationOf returns the generation of the version of a segment, false when it has none.
-func (r *Resolver) generationOf(name string) (uint64, bool) {
-	sst := (*r.states.Load())[name]
-	if sst == nil || sst.cache == nil {
-		return 0, false
-	}
-
-	return sst.cache.Generation(), true
 }
 
 // RefreshVersions is one step of the version watcher, driven by the caller off the request path (the resolver has no
@@ -90,16 +85,28 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 			return errors.Join(append(errs, fmt.Errorf("segment %q: %w", name, ctxErr))...)
 		}
 
-		gen, _ := r.generationOf(name)
+		// the object that the read is for: a reload that replaces it meanwhile gets no token of the old definition
+		sst := states[name]
 
-		token, readErr := versioner.Version(ctx, name)
+		var gen uint64
+		if sst.cache != nil {
+			gen = sst.cache.Generation()
+		}
+
+		// each read is bound by the call timeout of the resolver, as a lookup of the same store is: the pass above bounds
+		// the whole step, and one slow read does not use up the budget of the next
+		readCtx, cancel := context.WithTimeout(ctx, r.timeout)
+		token, readErr := versioner.Version(readCtx, name)
+
+		cancel()
+
 		if readErr != nil {
 			errs = append(errs, fmt.Errorf("segment %q version: %w", name, readErr))
 
 			continue
 		}
 
-		r.install(name, token, &gen)
+		installOn(sst, token, &gen)
 	}
 
 	return errors.Join(errs...)
