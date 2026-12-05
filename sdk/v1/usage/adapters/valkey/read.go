@@ -42,7 +42,7 @@ func (r *Store) hmget(ctx context.Context, keys, flags []string) ([]map[string]i
 	for seq, res := range r.client.DoMulti(ctx, cmds...) {
 		arr, err := res.ToArray()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("usage valkey adapter: counts: %w", err)
 		}
 
 		i := owner[seq]
@@ -118,7 +118,7 @@ func (r *Store) scanWindow(ctx context.Context, keys []string, visit func(i int,
 
 			entry, err := res.AsScanEntry()
 			if err != nil {
-				return err
+				return fmt.Errorf("usage valkey adapter: counts scan: %w", err)
 			}
 
 			err = mergePairs(held[i], entry.Elements)

@@ -57,13 +57,13 @@ func New(client valkey.Client, prefix string) (*Store, error) {
 
 // Counts implements [store.Store].
 func (r *Store) Counts(
-	ctx context.Context, flagSet string, res store.Resolution, from, to time.Time, keys []string,
+	ctx context.Context, flagSet string, res store.Resolution, from, until time.Time, keys []string,
 ) ([]store.KeySeries, error) {
 	var buckets []layout.BucketKey
 
 	step := res.Step()
 
-	for at := from.UTC(); at.Before(to); at = at.Add(step) {
+	for at := from.UTC(); at.Before(until); at = at.Add(step) {
 		switch res {
 		case store.Hourly:
 			buckets = append(buckets, r.layout.HourBucket(flagSet, at))
@@ -112,13 +112,13 @@ func assemble(buckets []layout.BucketKey, perBucket []map[string]int64, keys []s
 
 	out := make([]store.KeySeries, len(keys))
 
-	for n, key := range keys {
+	for pos, key := range keys {
 		series := store.KeySeries{Key: key, Buckets: make([]store.Bucket, len(buckets))}
 		for i, held := range buckets {
 			series.Buckets[i] = store.Bucket{Start: held.Start, Count: perBucket[i][key]}
 		}
 
-		out[n] = series
+		out[pos] = series
 	}
 
 	return out
@@ -176,7 +176,7 @@ func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 	scores, err := r.client.Do(ctx, cmd).AsZScores()
 	if err != nil {
-		return store.KeyPage{}, err
+		return store.KeyPage{}, fmt.Errorf("usage valkey adapter: scan: %w", err)
 	}
 
 	out := store.KeyPage{}
@@ -187,7 +187,9 @@ func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	}
 
 	for _, entry := range scores {
-		out.Keys = append(out.Keys, store.KeyLastUsed{Key: entry.Member, At: time.Unix(int64(entry.Score), 0).UTC(), Seen: true})
+		out.Keys = append(out.Keys, store.KeyLastUsed{
+			Key: entry.Member, At: time.Unix(int64(entry.Score), 0).UTC(), Seen: true,
+		})
 	}
 
 	return out, nil

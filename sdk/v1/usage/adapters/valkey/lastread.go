@@ -23,7 +23,7 @@ func (r *Store) zmscore(ctx context.Context, key string, flags []string, visit f
 	for _, res := range r.client.DoMulti(ctx, cmds...) {
 		arr, err := res.ToArray()
 		if err != nil {
-			return err
+			return fmt.Errorf("usage valkey adapter: last used: %w", err)
 		}
 
 		for pos, msg := range arr {
@@ -54,7 +54,7 @@ func (r *Store) zscanAll(ctx context.Context, key string, out map[string]time.Ti
 
 		entry, err := r.client.Do(ctx, cmd).AsScanEntry()
 		if err != nil {
-			return err
+			return fmt.Errorf("usage valkey adapter: last used scan: %w", err)
 		}
 
 		if len(entry.Elements)%2 != 0 {

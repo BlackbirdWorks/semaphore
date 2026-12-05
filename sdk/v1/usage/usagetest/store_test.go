@@ -1,7 +1,6 @@
 package usagetest_test
 
 import (
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -26,19 +25,19 @@ func TestStore_Contract(t *testing.T) {
 func TestStore_FailWith(t *testing.T) {
 	t.Parallel()
 
-	boom := errors.New("boom")
 	store := usagetest.NewStore()
-	at := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
-	store.FailWith(boom)
+	start := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
 
-	_, err := store.Counts(t.Context(), "s", usage.Hourly, at, at.Add(time.Hour), nil)
-	require.ErrorIs(t, err, boom)
+	store.FailWith(assert.AnError)
+
+	_, err := store.Counts(t.Context(), "s", usage.Hourly, start, start.Add(time.Hour), nil)
+	require.ErrorIs(t, err, assert.AnError)
 
 	_, err = store.LastUsed(t.Context(), "s", nil)
-	require.ErrorIs(t, err, boom)
+	require.ErrorIs(t, err, assert.AnError)
 
-	_, err = store.Scan(t.Context(), "s", at, usage.Page{})
-	require.ErrorIs(t, err, boom)
+	_, err = store.Scan(t.Context(), "s", start, usage.Page{})
+	require.ErrorIs(t, err, assert.AnError)
 
 	store.FailWith(nil)
 
@@ -50,22 +49,22 @@ func TestStore_ConcurrentUse(t *testing.T) {
 	t.Parallel()
 
 	store := usagetest.NewStore()
-	at := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	start := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
 
 	var wg sync.WaitGroup
 
 	for range 32 {
 		wg.Go(func() {
-			store.Add(usage.Flag{FlagSet: "s", Key: "f"}, at, 1)
+			store.Add(usage.Flag{FlagSet: "s", Key: "f"}, start, 1)
 
-			_, err := store.Counts(t.Context(), "s", usage.Hourly, at, at.Add(time.Hour), []string{"f"})
+			_, err := store.Counts(t.Context(), "s", usage.Hourly, start, start.Add(time.Hour), []string{"f"})
 			assert.NoError(t, err)
 		})
 	}
 
 	wg.Wait()
 
-	got, err := store.Counts(t.Context(), "s", usage.Hourly, at, at.Add(time.Hour), []string{"f"})
+	got, err := store.Counts(t.Context(), "s", usage.Hourly, start, start.Add(time.Hour), []string{"f"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(32), got[0].Buckets[0].Count)
 }

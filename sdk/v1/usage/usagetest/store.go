@@ -4,6 +4,7 @@ package usagetest
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -45,7 +46,7 @@ var (
 func NewStore() *Store { return &Store{sets: map[string]map[string]*entry{}} }
 
 // Add records count uses of the flag at the instant (UTC), like the exporter: hourly and daily buckets, last use.
-func (s *Store) Add(flag usage.Flag, at time.Time, count int64) {
+func (s *Store) Add(flag usage.Flag, when time.Time, count int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -61,12 +62,12 @@ func (s *Store) Add(flag usage.Flag, at time.Time, count int64) {
 		set[flag.Key] = held
 	}
 
-	at = at.UTC()
-	held.hour[at.Truncate(hour)] += count
-	held.day[at.Truncate(day)] += count
+	when = when.UTC()
+	held.hour[when.Truncate(hour)] += count
+	held.day[when.Truncate(day)] += count
 
-	if at.Truncate(time.Second).After(held.last) {
-		held.last = at.Truncate(time.Second)
+	if when.Truncate(time.Second).After(held.last) {
+		held.last = when.Truncate(time.Second)
 	}
 }
 
@@ -80,12 +81,13 @@ func (s *Store) FailWith(err error) {
 
 // Counts implements [usage.Store].
 func (s *Store) Counts(
-	ctx context.Context, flagSet string, res usage.Resolution, from, to time.Time, keys []string,
+	ctx context.Context, flagSet string, res usage.Resolution, from, until time.Time, keys []string,
 ) ([]usage.KeySeries, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := s.fail(ctx); err != nil {
+	err := s.fail(ctx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -104,7 +106,7 @@ func (s *Store) Counts(
 		series := usage.KeySeries{Key: key}
 		found := false
 
-		for at := from.UTC(); at.Before(to); at = at.Add(step) {
+		for at := from.UTC(); at.Before(until); at = at.Add(step) {
 			bucket := usage.Bucket{Start: at}
 
 			if held := set[key]; held != nil {
@@ -143,7 +145,8 @@ func (s *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := s.fail(ctx); err != nil {
+	err := s.fail(ctx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -175,7 +178,8 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := s.fail(ctx); err != nil {
+	err := s.fail(ctx)
+	if err != nil {
 		return usage.KeyPage{}, err
 	}
 
@@ -187,15 +191,15 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 		}
 	}
 
-	slices.SortFunc(all, func(a, b usage.KeyLastUsed) int {
-		if c := a.At.Compare(b.At); c != 0 {
+	slices.SortFunc(all, func(left, right usage.KeyLastUsed) int {
+		if c := left.At.Compare(right.At); c != 0 {
 			return c
 		}
 
 		switch {
-		case a.Key < b.Key:
+		case left.Key < right.Key:
 			return -1
-		case a.Key > b.Key:
+		case left.Key > right.Key:
 			return 1
 		}
 
@@ -220,8 +224,9 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 // fail is the injected error, or the cancellation of the context.
 func (s *Store) fail(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("usagetest: %w", err)
 	}
 
 	return s.err
