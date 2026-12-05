@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,7 +203,7 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 
 	require.NotEmpty(t, wantOutputs)
 
-	runnable := strings.ReplaceAll(script.String(), examplePort, freePort(t))
+	runnable := strings.ReplaceAll(script.String(), examplePort, pagePort(examplePort))
 
 	ctx, cancel := context.WithTimeout(t.Context(), e2eTimeout)
 	t.Cleanup(cancel)
@@ -226,7 +225,7 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 	cmd.WaitDelay = pipeWait
 
 	err := cmd.Run()
-	require.NoError(t, err, "stdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+	require.NoError(t, err, "stdout:\n%s\nstderr:\n%s\nfiles of the run:\n%s", stdout.String(), stderr.String(), logsOf(work))
 
 	got := strings.Split(stdout.String(), sentinel+"\n")
 	require.Len(t, got, len(wantOutputs)+1, "one output per run block")
@@ -244,18 +243,34 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 	}
 }
 
-// freePort returns a port that nothing listens on now.
-func freePort(t *testing.T) string {
-	t.Helper()
+// pagePort is the port that the run of a page uses instead of the port of its example: the example port with a 3 in
+// front (1031 gives 31031). It is below the range that the kernel gives to the outgoing connections of the other tests
+// (from 32768) and above the ports of the emulators of the tests, and every page has a port of its own, so no search for
+// a free port is needed: a port that was found free and released could be taken by another test before the relay bound
+// it, and the page then failed with a relay that did not start.
+func pagePort(examplePort string) string { return "3" + examplePort }
 
-	var lc net.ListenConfig
+// logsOf is the text of the files of the directory of a run that a failure may be explained by (the log of the relay).
+func logsOf(dir string) string {
+	var out strings.Builder
 
-	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err.Error()
+	}
 
-	_, port, err := net.SplitHostPort(listener.Addr().String())
-	require.NoError(t, err)
-	require.NoError(t, listener.Close())
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".log") {
+			continue
+		}
 
-	return port
+		data, readErr := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if readErr != nil {
+			continue
+		}
+
+		out.WriteString("== " + entry.Name() + "\n" + string(data) + "\n")
+	}
+
+	return out.String()
 }
