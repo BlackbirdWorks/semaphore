@@ -474,18 +474,18 @@ func (e *parityEvents) finish(t *testing.T, rig *v2) []string {
 	return e.list
 }
 
-func newParityRig(t *testing.T, flagsYAML, extra string) *v2 {
-	t.Helper()
+func newParityRig(tb testing.TB, flagsYAML, extra string) *v2 {
+	tb.Helper()
 
-	rig := newV2With(t, &v2Options{flags: flagsYAML, extra: extra})
+	rig := newV2With(tb, &v2Options{flags: flagsYAML, extra: extra})
 	rig.segments = map[string][]byte{paritySegments: []byte(parityBetaSegments)}
 	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{paritySegments},
 		APIKeys: []string{tenantKey},
 	}}
 
-	rig.publish(t)
-	rig.poll(t)
+	rig.publish(tb)
+	rig.poll(tb)
 
 	return rig
 }
@@ -635,22 +635,26 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 	}
 }
 
-// Requests that carry the same context and run at once get the answers of a request that runs alone: with -race, a
-// write to the context that other flags of the request read fails the test.
+// Requests that carry the same context and run at once get the answers of a request that runs alone, and the exporters
+// get one identical event for each evaluation of a tracked flag, while they read the events (the event of a flag keeps
+// the exporter metadata of the context and outlives the request): with -race, a write to the context that other flags
+// of the request read, or to the metadata that an event holds, fails the test.
 func TestContextParity_ConcurrentRequests(t *testing.T) {
 	t.Parallel()
 
 	rig := newParityRig(t, parityFlagsYAML, "")
+	collector := startParityEvents(rig)
 	ends := newEndpoints(corehttp.NewAdapter(rig.source))
-	body := `{"context":{"targetingKey":"u1","tier":"vip","n":5,"big":9007199254740993,"team":"eu","obj":{"k":"v"}}}`
+	body := `{"context":{"targetingKey":"u1","tier":"vip","n":5,"big":9007199254740993,"team":"eu","obj":{"k":"v"},` +
+		`"semaphore":{"exporterMetadata":{"run":"a","count":1}}}}`
 
 	ask := func() string {
 		rec := httptest.NewRecorder()
 		ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, body))
 
 		single := httptest.NewRecorder()
-		req := postBody(t, pathOFREPOne+"q-num", body)
-		req.SetPathValue("flagKey", "q-num")
+		req := postBody(t, pathOFREPOne+"q-tier", body)
+		req.SetPathValue("flagKey", "q-tier")
 		_ = ends.one.Evaluate(single, req)
 
 		return rec.Body.String() + "|" + single.Body.String()
@@ -658,17 +662,33 @@ func TestContextParity_ConcurrentRequests(t *testing.T) {
 
 	want := ask()
 
+	const (
+		workers  = 8
+		requests = 10
+	)
+
 	var group sync.WaitGroup
 
-	for range 8 {
+	for range workers {
 		group.Go(func() {
-			for range 10 {
+			for range requests {
 				assert.Equal(t, want, ask())
 			}
 		})
 	}
 
 	group.Wait()
+
+	counts := map[string]int{}
+	for _, event := range collector.finish(t, rig) {
+		counts[event]++
+	}
+
+	require.NotEmpty(t, counts)
+
+	for event, count := range counts {
+		assert.Equal(t, workers*requests+1, count, event)
+	}
 }
 
 // parityNumberFlagsYAML reads the numbers of a context in every way: the comparisons of the engine, the same in
