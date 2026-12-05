@@ -358,7 +358,7 @@ A segments file, named by a flag set file. File: `.schema/segments-schema.json`.
 | `segments[].connection` | string |  |  |  | Connection names a connection of the relay bootstrap file: a dynamic segment. |
 | `segments[].key` | string |  |  |  | Key is the key of the set (layout set) or the prefix of the member keys (layout keys) in the store. |
 | `segments[].layout` | string |  |  |  | Layout is "set" (default) or "keys". The keys layout is lookup only. |
-| `segments[].lru` | object |  |  |  | LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. |
+| `segments[].lru` | object |  |  |  | LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no value (null) is the same as leaving it out. |
 | `segments[].lru.enabled` | boolean |  |  |  | Enabled turns the cache of the segment on or off. Default true. |
 | `segments[].lru.maxEntries` | integer |  |  | at least 1 | MaxEntries bounds the cached answers of the segment, 1 or more. |
 | `segments[].lru.negativeTtl` | string |  |  |  | NegativeTTL is how long a non-member is cached, a duration such as "5s". |

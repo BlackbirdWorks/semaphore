@@ -50,7 +50,7 @@
                 },
                 "lru": {
                     "$ref": "#/$defs/SegmentLRU",
-                    "description": "LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache."
+                    "description": "LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no\nvalue (null) is the same as leaving it out."
                 }
             },
             "additionalProperties": false,
