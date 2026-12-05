@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	usage "github.com/blackbirdworks/semaphore/usage/v1"
 )
 
 // Errors of the exporter.
@@ -31,17 +31,9 @@ var (
 
 // Defaults of the exporter, used by the relay when the entry does not set them.
 const (
-	DefaultKeyPrefix       = "semaphore:usage"
+	DefaultKeyPrefix       = usage.DefaultKeyPrefix
 	DefaultHourlyRetention = 7 * 24 * time.Hour
 	DefaultDailyRetention  = 30 * 24 * time.Hour
-)
-
-const (
-	hour = time.Hour
-	day  = 24 * time.Hour
-
-	hourLayout = "2006-01-02T15"
-	dayLayout  = "2006-01-02"
 )
 
 // Exporter writes usage records to Valkey. See the package documentation. Build it as a literal; it must not be
@@ -134,7 +126,12 @@ func (e *Exporter) flush(ctx context.Context, sets map[string]*setBatch) error {
 		return err
 	}
 
-	cmds := e.commands(client, sets, e.clockNow())
+	layout, err := e.layout()
+	if err != nil {
+		return err
+	}
+
+	cmds := e.commands(client, layout, sets, e.clockNow())
 
 	var (
 		failed int
@@ -187,18 +184,24 @@ func (e *Exporter) clockNow() time.Time {
 	return clock.Now()
 }
 
-func (e *Exporter) prefix() string {
-	if e.KeyPrefix == "" {
-		return DefaultKeyPrefix
+// layout is the key layout of the exporter's prefix, the one the reader package uses.
+func (e *Exporter) layout() (usage.Layout, error) {
+	layout, err := usage.NewLayout(e.KeyPrefix)
+	if err != nil {
+		return usage.Layout{}, fmt.Errorf("valkeyexporter: %w", err)
 	}
 
-	return e.KeyPrefix
+	return layout, nil
 }
 
 // collect folds the records into counts for each flag set and bucket, and the newest use of each flag.
 func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBatch, error) {
 	sets := map[string]*setBatch{}
-	prefix := e.prefix()
+
+	layout, err := e.layout()
+	if err != nil {
+		return nil, err
+	}
 
 	for _, event := range events {
 		rec, ok := event.(*exporter.UsageEvent)
@@ -223,16 +226,14 @@ func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBa
 			sets[rec.FlagSet] = batch
 		}
 
-		tag := prefix + ":{" + escape(rec.FlagSet) + "}:"
-
 		if e.HourlyRetention > 0 {
-			start := used.Truncate(hour)
-			batch.add(tag+"h:"+start.Format(hourLayout), start.Add(hour+e.HourlyRetention), rec.Key, rec.Count)
+			held := layout.HourBucket(rec.FlagSet, used)
+			batch.add(held.Key, held.End.Add(e.HourlyRetention), rec.Key, rec.Count)
 		}
 
 		if e.DailyRetention > 0 {
-			start := used.Truncate(day)
-			batch.add(tag+"d:"+start.Format(dayLayout), start.Add(day+e.DailyRetention), rec.Key, rec.Count)
+			held := layout.DayBucket(rec.FlagSet, used)
+			batch.add(held.Key, held.End.Add(e.DailyRetention), rec.Key, rec.Count)
 		}
 
 		batch.last[rec.Key] = max(batch.last[rec.Key], used.Unix())
@@ -244,12 +245,13 @@ func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBa
 // horizon is the longest retention: how long the "last" set keeps a member.
 func (e *Exporter) horizon() time.Duration { return max(e.HourlyRetention, e.DailyRetention) }
 
-func (e *Exporter) commands(client valkey.Client, sets map[string]*setBatch, now time.Time) []valkey.Completed {
+func (e *Exporter) commands(
+	client valkey.Client, layout usage.Layout, sets map[string]*setBatch, now time.Time,
+) []valkey.Completed {
 	var cmds []valkey.Completed
 
 	horizon := e.horizon()
 	cutoff := now.Add(-horizon).Unix()
-	prefix := e.prefix()
 
 	for _, name := range slices.Sorted(maps.Keys(sets)) {
 		batch := sets[name]
@@ -264,7 +266,7 @@ func (e *Exporter) commands(client valkey.Client, sets map[string]*setBatch, now
 			cmds = append(cmds, client.B().Expireat().Key(key).Timestamp(data.expireAt).Build())
 		}
 
-		lastKey := prefix + ":{" + escape(name) + "}:last"
+		lastKey := layout.LastKey(name)
 		members := client.B().Zadd().Key(lastKey).Gt().ScoreMember()
 
 		for _, flag := range slices.Sorted(maps.Keys(batch.last)) {
@@ -279,16 +281,4 @@ func (e *Exporter) commands(client valkey.Client, sets map[string]*setBatch, now
 	}
 
 	return cmds
-}
-
-// escape makes the flag set name safe inside a hash tag: no brace, never empty, one name for one string.
-func escape(name string) string {
-	if name == "" {
-		return "%"
-	}
-
-	name = strings.ReplaceAll(name, "%", "%25")
-	name = strings.ReplaceAll(name, "{", "%7B")
-
-	return strings.ReplaceAll(name, "}", "%7D")
 }
