@@ -2,6 +2,7 @@ package mock
 
 import (
 	"context"
+	"maps"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -51,12 +52,12 @@ func (s *Spanned) SpanAttributes(flagKey string) *spanattr.Set {
 // BaseSpanAttributes implements [service.SpanAttributer].
 func (s *Spanned) BaseSpanAttributes() *spanattr.Set { return s.base }
 
-// RawVariation answers true with the metadata.
+// RawVariation answers true with a copy of the metadata: the answer of an evaluation belongs to its caller.
 func (s *Spanned) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
 ) (model.RawVarResult, error) {
 	return model.RawVarResult{
-		Value: true, VariationType: "on", Reason: "STATIC", Metadata: s.Metadata,
+		Value: true, VariationType: "on", Reason: "STATIC", Metadata: maps.Clone(s.Metadata),
 	}, nil
 }
 
@@ -68,7 +69,7 @@ func (s *Spanned) GetFlagStates(_ context.Context, _ ffcontext.Context, _ []stri
 // AllFlagsState answers one flag, "f".
 func (s *Spanned) AllFlagsState(_ context.Context, _ ffcontext.Context) flagstate.AllFlags {
 	all := flagstate.NewAllFlags()
-	all.AddFlag("f", &flagstate.FlagState{Value: true, VariationType: "on", Reason: "STATIC", Metadata: s.Metadata})
+	all.AddFlag("f", &flagstate.FlagState{Value: true, VariationType: "on", Reason: "STATIC", Metadata: maps.Clone(s.Metadata)})
 
 	return all
 }
