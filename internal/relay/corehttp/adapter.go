@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -616,3 +617,19 @@ var (
 	_ service.OrderedEvaluator = (*view)(nil)
 	_ service.FlagCounter      = (*view)(nil)
 )
+
+// FlagKeys returns the sorted keys of the flags of the flag set of the current runtime, and false when no flag set has
+// the name.
+func (a *Adapter) FlagKeys(flagSet string) ([]string, bool) {
+	runtime := a.holder.Load()
+	if runtime == nil {
+		return nil, false
+	}
+
+	found, ok := runtime.FlagSetByName(flagSet)
+	if !ok {
+		return nil, false
+	}
+
+	return slices.Sorted(maps.Keys(found.Flags)), true
+}

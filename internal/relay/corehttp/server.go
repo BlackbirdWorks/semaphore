@@ -31,6 +31,9 @@ type Config struct {
 	// Usage is the ledger of the per-flag usage counters of the core ([relaycore.Core.Usage]): the answers that hold a
 	// flag are counted on it, and the exporters of event type usage write what it holds. Nil counts nothing.
 	Usage *usage.Ledger
+	// UsageStore gives the admin API the readers of the stores that the usage exporters write to
+	// ([relaycore.Core.UsageReaders]). Nil: the usage endpoints answer that there is no such store.
+	UsageStore service.UsageReaders
 	// Readiness is the readiness the probes answer from. The caller keeps it to call [Readiness.BeginShutdown] first
 	// on SIGTERM, before the listeners close; nil makes one that follows the core only ([relaycore.Status]).
 	Readiness *Readiness
@@ -89,7 +92,7 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 		Metrics:           metrics,
 	}
 
-	all := append([]api.Option{api.WithFlagSetResolver(adapter)}, opts...)
+	all := append([]api.Option{api.WithFlagSetResolver(adapter), api.WithUsage(cfg.UsageStore, adapter, nil)}, opts...)
 
 	return api.New(cfg.Settings, service.NewAPIKeysFrom(adapter), services, logger, all...), nil
 }

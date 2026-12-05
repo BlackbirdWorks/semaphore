@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
@@ -57,6 +58,8 @@ type Runtime struct {
 	builder       Builder
 	// reloadMu serialises the reloads.
 	reloadMu sync.Mutex
+	// readers are the readers of the usage stores of the exporters now running.
+	readers atomic.Pointer[usageReaders]
 }
 
 // NewRuntime returns a runtime with no exporter and no notifier.
@@ -139,6 +142,7 @@ func (r *Runtime) Shutdown(
 	var wg sync.WaitGroup
 
 	r.endUsage()
+	r.closeReaders()
 
 	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
 
@@ -160,6 +164,7 @@ func (r *Runtime) DrainEvents(ctx context.Context) (ShutdownReport, error) {
 	var wg sync.WaitGroup
 
 	r.endUsage()
+	r.closeReaders()
 
 	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
 
@@ -214,6 +219,7 @@ func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []No
 	}
 
 	r.syncUsage(expDefs)
+	r.syncReaders(expDefs)
 
 	// both drain waits start now, each with its deadline measured from the swap, and run at the same time: neither
 	// side's wait delays the other's cut

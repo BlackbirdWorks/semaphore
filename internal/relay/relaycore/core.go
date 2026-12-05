@@ -249,6 +249,10 @@ func (c *Core) Evaluator() *flagruntime.Evaluator { return c.eval }
 // while an exporter of event type usage is configured.
 func (c *Core) Usage() *usage.Ledger { return c.usage }
 
+// UsageReaders gives the readers of the stores that the exporters write usage to, for the usage endpoints of the admin
+// API. The readers follow the reloads of the exporters.
+func (c *Core) UsageReaders() *events.Runtime { return c.events }
+
 // DrainEvents stops taking events and flushes the exporters, each within its own drain deadline and all within
 // ctx; the relay calls it once the servers stopped, so that the events of the last requests are in. The rest of the
 // core goes on until [Core.Shutdown]. The notifiers drain in the same window and take no change after it. The report

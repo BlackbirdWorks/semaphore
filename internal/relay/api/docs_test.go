@@ -694,6 +694,7 @@ func TestOpenAPIOptionalKey(t *testing.T) {
 		// the admin operations: a key is required
 		"validateFlags":    {{header}},
 		"retrieverRefresh": {{header}},
+		"usageTotals":      {{header}}, "usageFlag": {{header}}, "usageLastUsed": {{header}}, "usageUnused": {{header}},
 	}
 
 	got := map[string][][]string{}

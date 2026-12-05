@@ -265,6 +265,10 @@ type opsConfig struct {
 func opsRoutes(conf opsConfig) []string {
 	out := []string{
 		catchAll,
+		"GET /admin/v1/usage/{flagSet}/flags",
+		"GET /admin/v1/usage/{flagSet}/flags/{flagKey}",
+		"GET /admin/v1/usage/{flagSet}/last-used",
+		"GET /admin/v1/usage/{flagSet}/unused",
 		"GET /info",
 		"GET /openfeature/v0/manifest",
 		"POST /admin/v1/flags/validate",
@@ -304,6 +308,10 @@ func opsPaths() []string {
 	return []string{
 		"/admin/v1/retriever/refresh",
 		"/admin/v1/flags/validate",
+		"/admin/v1/usage/main/flags",
+		"/admin/v1/usage/main/flags/f",
+		"/admin/v1/usage/main/last-used",
+		"/admin/v1/usage/main/unused",
 		info,
 		metricsPath,
 		"/debug/pprof/",

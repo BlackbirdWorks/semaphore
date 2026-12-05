@@ -93,6 +93,8 @@ type builtExporter struct {
 	// closer releases what the exporter holds, nil when it holds nothing: the exporters of Kafka, Pub/Sub and BigQuery
 	// have a client.
 	closer io.Closer
+	// usage is how to read the counters back, set for an exporter that writes them to a store.
+	usage *UsageSource
 }
 
 // ExporterDef is an exporter built from its spec, not started yet.
@@ -118,6 +120,8 @@ type ExporterDef struct {
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
+	// Usage is how to read back what the exporter writes; nil for an exporter that has no store.
+	Usage *UsageSource
 }
 
 // Exporters builds the exporters of the specs, sorted by name. It returns every failing entry, each as an
@@ -219,6 +223,7 @@ func (b Builder) exporter(
 	}
 
 	def.EventType = exp.EventType
+	def.Usage = built.usage
 
 	return def, nil
 }

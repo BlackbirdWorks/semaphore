@@ -586,3 +586,62 @@ func operationCollector() *huma.Operation {
 		Errors: []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusInternalServerError},
 	}
 }
+
+const usageWindowDoc = "The period is `[from, to)` in UTC: `from` and `to` are RFC 3339 times, a time without a zone is UTC. " +
+	"`to` is now when absent. The answer gives the effective period (the asked one rounded outward to whole hours, or " +
+	"whole days), its `resolution` (`hour`, `mixed` or `day`) and `partial`: true when the retention of the exporter " +
+	"says a bucket of the period may have expired, so a count can be too low. With `granularity` (`hour` or `day`) it " +
+	"also carries a zero-filled series. The counters are those of the exporter entry of `kind: valkey` named by " +
+	"`exporter`, the first by name when absent; the answers are the ones of the public `usage/v1` package. " +
+	"Only an admin key may call it."
+
+var usageErrors = []int{
+	http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound, http.StatusServiceUnavailable,
+}
+
+func operationUsageTotals() *huma.Operation {
+	return &huma.Operation{
+		OperationID: "usageTotals", Method: http.MethodGet, Path: "/admin/v1/usage/{flagSet}/flags",
+		Summary: "Usage of many flags, or of every flag, of a flag set over a period", Tags: []string{tagAdmin},
+		Security: securityAuthorization(),
+		Description: "Counts the evaluations of the flags named by `keys` (repeat the parameter), or of every flag " +
+			"that the store has seen in the period when `keys` is absent.\n" + usageWindowDoc + "\n" +
+			"404: no exporter writes usage to a store, or none has that name. 503: the store does not answer.",
+		Errors: usageErrors,
+	}
+}
+
+func operationUsageFlag() *huma.Operation {
+	return &huma.Operation{
+		OperationID: "usageFlag", Method: http.MethodGet, Path: "/admin/v1/usage/{flagSet}/flags/{flagKey}",
+		Summary: "Usage of one flag over a period", Tags: []string{tagAdmin}, Security: securityAuthorization(),
+		Description: "Counts the evaluations of one flag, with its series when `granularity` is given. The answer " +
+			"is the one of the totals endpoint for that flag. A flag key with a `/` is read with `keys` on the " +
+			"totals endpoint.\n" + usageWindowDoc,
+		Errors: usageErrors,
+	}
+}
+
+func operationUsageLast() *huma.Operation {
+	return &huma.Operation{
+		OperationID: "usageLastUsed", Method: http.MethodGet, Path: "/admin/v1/usage/{flagSet}/last-used",
+		Summary: "Last use of flags", Tags: []string{tagAdmin}, Security: securityAuthorization(),
+		Description: "The instant (UTC) of the last use of the flags named by `keys`, or of every flag in the store. " +
+			"A flag that the store has not seen, or has pruned after the retention, is absent.\n" +
+			"Only an admin key may call it.",
+		Errors: usageErrors,
+	}
+}
+
+func operationUsageUnused() *huma.Operation {
+	return &huma.Operation{
+		OperationID: "usageUnused", Method: http.MethodGet, Path: "/admin/v1/usage/{flagSet}/unused",
+		Summary: "Flags not used since an instant", Tags: []string{tagAdmin}, Security: securityAuthorization(),
+		Description: "Lists the flags of the loaded flag set that were not used since `since`: first the flags that " +
+			"the store has never seen (`neverUsed`: true, or pruned after the retention), then the flags last used " +
+			"before `since`, oldest first, with their `lastUsed`. `offset` and `limit` (100 by default, 1000 at " +
+			"most) page through the list: `next` is the offset of the following page, absent on the last. " +
+			"404 also when no flag set has the name.\nOnly an admin key may call it.",
+		Errors: usageErrors,
+	}
+}

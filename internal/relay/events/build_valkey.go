@@ -61,7 +61,11 @@ func (b Builder) valkeyExporter(
 		Now:             b.Now,
 	}
 
-	return builtExporter{Exporter: built, closer: built}, nil
+	source := &UsageSource{
+		Dial: built.Dial, KeyPrefix: built.KeyPrefix, HourlyRetention: hourly, DailyRetention: daily, Now: b.Now,
+	}
+
+	return builtExporter{Exporter: built, closer: built, usage: source}, nil
 }
 
 // retentionOf is the retention of a kind of bucket: zero when it is off.
