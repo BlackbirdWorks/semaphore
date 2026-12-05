@@ -53,8 +53,8 @@ const (
 // 1 s, and the breaker opens after 3 failures and tries again after 500 ms; the pause and latency tests raise the
 // failure count so that the breaker does not hide the timeouts they measure.
 func chaosResolver(breakerFailures int) string {
-	return fmt.Sprintf("segments:\n  resolver:\n    callTimeout: 1s\n    default: {ttl: 5m, negativeTtl: 5m, "+
-		"breakerFailures: %d, breakerCooldown: 500ms}\n", breakerFailures)
+	return fmt.Sprintf("segments:\n  lru: {ttl: 5m, negativeTtl: 5m}\n  resolver:\n    callTimeout: 1s\n"+
+		"    default: {breakerFailures: %d, breakerCooldown: 500ms}\n", breakerFailures)
 }
 
 type chaos struct {
