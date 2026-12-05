@@ -107,8 +107,8 @@ type carriedLookup struct {
 }
 
 // defIdentity is what a binding needs to serve a definition the same way: everything of the definition except its name
-// and its failure policy (the catalog applies that one). For a snapshot definition the cache block and the interval of
-// the version do not count: a snapshot has no cache, and the interval is the one of the binding.
+// and its failure policy (the catalog applies that one). The lru never counts, and for a snapshot definition the
+// interval of the version does not either: the interval is the one of the binding.
 func defIdentity(def *flagspec.SegmentDefinition) string {
 	same := *def
 	same.Name, same.OnError = "", ""
@@ -119,9 +119,11 @@ func defIdentity(def *flagspec.SegmentDefinition) string {
 		same.Layout = string(segment.LayoutSet) // an omitted layout is the set layout
 	}
 
-	if isSnapshot(def) {
-		same.Cache = nil
+	// the lru does not count: a snapshot has no cache, and a changed lru of a lookup is applied to the resolver that
+	// the binding carries over (see [resolver.Resolver.Reconfigure]), which rebuilds the cache of that segment alone
+	same.LRU = nil
 
+	if isSnapshot(def) {
 		if same.Version != nil {
 			version := *same.Version
 			version.Interval = ""
@@ -303,7 +305,7 @@ func (e *Env) bindObject(
 
 		lookupIDs = append(lookupIDs, def.Name+"="+id)
 
-		opts := e.tuning(def.Cache)
+		opts := e.tuning(def.LRU)
 		opts.Versioned = versionKey(def) != ""
 		segs[def.Name] = opts
 		out.lookups = append(out.lookups, def.Name)
@@ -344,28 +346,12 @@ func (b *segBinding) build(
 	env *Env, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
 	take *buildCarry,
 ) {
-	if len(segs) > 0 && take.lookup.res != nil && take.lookup.id == b.lookupID {
-		b.res, b.versioner, b.versioned = take.lookup.res, take.lookup.versioner, take.lookup.versioned
-	} else if len(segs) > 0 {
-		opts := env.options(key.connection)
-		opts.Segments = segs
-
-		res, err := resolver.New(binding.Provider, opts)
-		if err != nil {
-			// the lookups of the connection are refused; its snapshot definitions are served on their own
-			for _, name := range b.lookups {
-				b.refused[name] = fmt.Errorf("the resolver of connection %q: %w", key.connection, err)
-			}
-
-			b.versioned = false
-		} else {
-			for name, value := range values {
-				res.SetVersion(name, value)
-			}
-
-			b.res, b.versioner = res, binding.Versioner
-			b.versioned = b.versioned && binding.Versioner != nil
-		}
+	switch {
+	case len(segs) == 0:
+	case take.lookup.res != nil && take.lookup.id == b.lookupID:
+		b.reuseResolver(key, segs, values, take.lookup)
+	default:
+		b.openResolver(env, binding, key, segs, values)
 	}
 
 	b.lastClass = map[string]snapshot.Class{}
@@ -398,6 +384,56 @@ func (b *segBinding) build(
 	}
 
 	b.snapshots = served
+}
+
+// reuseResolver keeps the resolver of the previous generation, with its caches, and applies the lru settings of the
+// definitions to it: the cache of a segment whose settings changed starts empty, the others keep their entries.
+func (b *segBinding) reuseResolver(
+	key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string, prev carriedLookup,
+) {
+	err := prev.res.Reconfigure(segs)
+	if err != nil {
+		b.refuseLookups(key, err)
+
+		return
+	}
+
+	for name, value := range values {
+		prev.res.SetVersion(name, value)
+	}
+
+	b.res, b.versioner, b.versioned = prev.res, prev.versioner, prev.versioned
+}
+
+// openResolver builds the resolver of the lookups of the binding.
+func (b *segBinding) openResolver(
+	env *Env, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
+) {
+	opts := env.options(key.connection)
+	opts.Segments = segs
+
+	res, err := resolver.New(binding.Provider, opts)
+	if err != nil {
+		b.refuseLookups(key, err)
+
+		return
+	}
+
+	for name, value := range values {
+		res.SetVersion(name, value)
+	}
+
+	b.res, b.versioner = res, binding.Versioner
+	b.versioned = b.versioned && binding.Versioner != nil
+}
+
+// refuseLookups refuses the lookups of the connection; its snapshot definitions are served on their own.
+func (b *segBinding) refuseLookups(key bindKey, err error) {
+	for _, name := range b.lookups {
+		b.refused[name] = fmt.Errorf("the resolver of connection %q: %w", key.connection, err)
+	}
+
+	b.versioned = false
 }
 
 func minInterval(cur, other time.Duration) time.Duration {

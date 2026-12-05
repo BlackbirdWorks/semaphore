@@ -225,6 +225,7 @@ func (c *Core) newEngine(
 			Binder:      c.segs,
 			ObserverFor: func(connection string) resolver.Observer { return c.segObs.For(connection) },
 			Resolver:    resolverSettings(cfg),
+			LRU:         lruSettings(cfg),
 			Traced: deps.Tracing.Enabled() || opentelemetry.Enabled(&opentelemetry.Settings{
 				OTLPEndpoint: cfg.Observability.Tracing.OTLPEndpoint,
 			}),
@@ -283,6 +284,13 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 // no segments section), the same that the segment tool of the CLI reads.
 func resolverSettings(cfg *bootstrap.Config) *bootstrap.SegmentResolver {
 	settings := cfg.EffectiveResolver()
+
+	return &settings
+}
+
+// lruSettings is segments.lru with the defaults applied.
+func lruSettings(cfg *bootstrap.Config) *bootstrap.SegmentsLRU {
+	settings := cfg.EffectiveLRU()
 
 	return &settings
 }

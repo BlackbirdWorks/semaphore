@@ -14,11 +14,12 @@ const (
 	segLookup      = "lookup"
 	segmentsHead   = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
 	segConnection  = "audiences"
+	segStaticName  = "beta"
 	segKeys        = "keys"
 	segObjectA     = "segs-a"
 	segBig         = "big"
 	pathInterval   = "segments[0].version.interval"
-	pathMaxEntries = "segments[0].cache.maxEntries"
+	pathMaxEntries = "segments[0].lru.maxEntries"
 	pathMembers    = "segments[0].members"
 )
 
@@ -32,7 +33,7 @@ func dynamic(mutate func(*flagspec.SegmentDefinition)) flagspec.SegmentDefinitio
 }
 
 func static(members ...string) flagspec.SegmentDefinition {
-	return flagspec.SegmentDefinition{Name: "beta", Members: append([]string{}, members...)}
+	return flagspec.SegmentDefinition{Name: segStaticName, Members: append([]string{}, members...)}
 }
 
 func TestValidateSegments(t *testing.T) {
@@ -67,7 +68,7 @@ func TestValidateSegments(t *testing.T) {
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
 				s.Mode, s.Layout, s.Key, s.MissingKey, s.OnError = segLookup, segKeys, "staff:", "unknown", "notMember"
 				s.Version = &flagspec.SegmentVersion{Key: "staff:version", Interval: "1s"}
-				s.Cache = &flagspec.SegmentCache{MaxEntries: 100, TTL: "30s"}
+				s.LRU = &flagspec.SegmentLRU{MaxEntries: 100, TTL: "30s"}
 			})},
 		},
 		{
@@ -191,30 +192,30 @@ func TestValidateSegments(t *testing.T) {
 		{
 			name: "a ttl that is not a duration",
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.Mode, s.Cache = segLookup, &flagspec.SegmentCache{TTL: "long"}
+				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{TTL: "long"}
 			})},
-			wantPath: "segments[0].cache.ttl",
+			wantPath: "segments[0].lru.ttl",
 			wantText: "is not a duration",
 		},
 		{
 			name: "a ttl above the bound",
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.Mode, s.Cache = segLookup, &flagspec.SegmentCache{TTL: "48h"}
+				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{TTL: "48h"}
 			})},
-			wantPath: "segments[0].cache.ttl",
+			wantPath: "segments[0].lru.ttl",
 			wantText: "must be above 0",
 		},
 		{
 			name: "cache entries above the bound",
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.Mode, s.Cache = segLookup, &flagspec.SegmentCache{MaxEntries: flagspec.MaxCacheEntries + 1}
+				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{MaxEntries: flagspec.MaxCacheEntries + 1}
 			})},
 			wantPath: pathMaxEntries,
-			wantText: "must be between 0 and",
+			wantText: "must be between 1 and",
 		},
 		{
 			name: "a dynamic field on a static segment", segments: []flagspec.SegmentDefinition{{
-				Name: "beta", Members: []string{"a"}, Mode: segLookup,
+				Name: segStaticName, Members: []string{"a"}, Mode: segLookup,
 			}},
 			wantPath: "segments[0].mode", wantText: "is for a dynamic segment",
 		},
@@ -334,13 +335,13 @@ func TestUnmarshalSegmentsStrictErrorsNameThePath(t *testing.T) {
 			pathMembers,
 		},
 		{
-			"a cache entries that is not a number",
-			segmentsHead + "  - name: a\n    connection: c\n    cache:\n      maxEntries: many\n",
+			"an lru entries that is not a number",
+			segmentsHead + "  - name: a\n    connection: c\n    lru:\n      maxEntries: many\n",
 			pathMaxEntries,
 		},
 		{
 			"a fraction in an integer",
-			segmentsHead + "  - name: a\n    connection: c\n    cache:\n      maxEntries: 1.5\n",
+			segmentsHead + "  - name: a\n    connection: c\n    lru:\n      maxEntries: 1.5\n",
 			pathMaxEntries,
 		},
 		{

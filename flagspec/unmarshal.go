@@ -346,7 +346,7 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 	case reflect.Interface:
 		return w.walkAny(path, node, depth)
 	case reflect.Struct, reflect.Map:
-		return w.walkMapping(path, node, typ, depth)
+		return w.walkObject(path, node, typ, depth)
 	case reflect.Slice:
 		return w.walkSlice(path, node, typ, depth)
 	default:
@@ -578,6 +578,20 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, err
 	default:
 		return nil, w.fail(path, target, "a merge key needs a mapping")
 	}
+}
+
+// walkObject walks a mapping; the one struct that can also be a word is the lru of a segment (off, on, true, false).
+func (w *walker) walkObject(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {
+	if typ == reflect.TypeFor[SegmentLRU]() && node.Kind == yaml.ScalarNode {
+		_, err := lruSwitch(node)
+		if err != nil {
+			return w.fail(path, node, "expected off, on, true, false or a mapping")
+		}
+
+		return nil
+	}
+
+	return w.walkMapping(path, node, typ, depth)
 }
 
 func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {

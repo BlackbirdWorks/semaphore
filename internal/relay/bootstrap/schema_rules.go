@@ -41,6 +41,8 @@ func applyRules(root *jsonschema.Schema) {
 		applyRulesOf(root, typ, seen)
 	}
 
+	switchSegmentsLRU(root)
+
 	// the tag stays short: the default of the lowest TLS version is set here
 	for _, name := range []string{"HTTPTLS", "TLS"} {
 		if prop, ok := root.Definitions[name].Properties.Get("minVersion"); ok {
@@ -71,7 +73,7 @@ func applyRulesOf(root *jsonschema.Schema, typ reflect.Type, seen map[reflect.Ty
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 
 		var prop *jsonschema.Schema
-		if def != nil {
+		if def != nil && def.Properties != nil { // a type with its own schema (SegmentsLRU) has no properties here
 			prop, _ = def.Properties.Get(name)
 		}
 
@@ -106,4 +108,18 @@ func applyFieldRules(prop *jsonschema.Schema, kind reflect.Type, rules string) {
 // setText sets a value of a string type, the json.Number of the schema, without naming it.
 func setText[T ~string](dst *T, value string) {
 	*dst = T(value)
+}
+
+// switchSegmentsLRU lets segments.lru also be off, on or a boolean: the mapping of the settings is one of the forms.
+func switchSegmentsLRU(root *jsonschema.Schema) {
+	if prop, found := root.Definitions["Segments"].Properties.Get("lru"); found {
+		*prop = jsonschema.Schema{
+			Description: prop.Description,
+			OneOf: []*jsonschema.Schema{
+				{Type: jsonString, Enum: []any{lruOff, lruOn}},
+				{Type: "boolean"},
+				{Ref: "#/$defs/SegmentsLRU"},
+			},
+		}
+	}
 }

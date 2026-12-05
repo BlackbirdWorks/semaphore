@@ -1064,7 +1064,7 @@ func (d manyDoc) String() string {
 
 	doc.WriteString(segHeader + "  - name: beta\n    members: [" + d.beta + "]\n")
 	doc.WriteString("  - name: audience\n    connection: audiences\n    mode: lookup\n")
-	doc.WriteString("    cache: {ttl: " + d.lookupTTL + "}\n")
+	doc.WriteString("    lru: {ttl: " + d.lookupTTL + "}\n")
 
 	for i := range manyNames {
 		fmt.Fprintf(&doc, "  - name: seg%d\n    connection: audiences\n", i)

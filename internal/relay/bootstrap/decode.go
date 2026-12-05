@@ -116,7 +116,7 @@ func (w *walker) walk(path string, node *yaml.Node, t reflect.Type) {
 	}
 
 	if reflect.PointerTo(t).Implements(reflect.TypeFor[yaml.Unmarshaler]()) {
-		w.leaf(path, node, t)
+		w.walkSelfDecoding(path, node, t)
 
 		return
 	}
@@ -133,6 +133,18 @@ func (w *walker) walk(path string, node *yaml.Node, t reflect.Type) {
 	default:
 		w.leaf(path, node, t)
 	}
+}
+
+// walkSelfDecoding checks a type that decodes itself. segments.lru is the one that is a word or a mapping: its mapping
+// is walked like a struct, so that an unknown key and the line of a key are reported.
+func (w *walker) walkSelfDecoding(path string, node *yaml.Node, t reflect.Type) {
+	if t == reflect.TypeFor[SegmentsLRU]() && node.Kind == yaml.MappingNode {
+		w.walkStruct(path, node, reflect.TypeFor[segmentsLRUFields]())
+
+		return
+	}
+
+	w.leaf(path, node, t)
 }
 
 // leaf decodes a scalar, or a self-decoding type, to check it. The message never contains the value.
