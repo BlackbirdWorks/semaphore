@@ -183,3 +183,31 @@ func TestParse_ExporterMessagesAndOrder(t *testing.T) {
 		require.Equal(t, first, paths)
 	}
 }
+
+// A header key that holds brackets and dots gets exactly the path that the hand-written checks gave it, also when the
+// violation is below the key (an invalid environment name of the secret).
+func TestParse_HeaderKeysWithBracketsKeepTheirPath(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		key string
+	}{
+		{key: "a]"}, {key: "a].b"}, {key: "a[0].b"}, {key: "a].b]"}, {key: "x][y"}, {key: "x[y].z"}, {key: "a.b"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nexporters:\n  evals-webhook:\n    kind: webhook\n    endpointUrl: {fromEnv: U}\n" +
+				"    headers:\n      \"" + tt.key + "\": {fromEnv: 1bad}\n      other: {fromEnv: GOOD}\n      a: {fromEnv: GOOD}\n"
+
+			_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.Error(t, err)
+
+			reasons := pathErrors(err)
+			require.Len(t, reasons, 1, err.Error())
+			assert.Equal(t, "exporters.evals-webhook.headers."+tt.key+".fromEnv", reasons[0].Path)
+		})
+	}
+}

@@ -62,7 +62,7 @@ func TestSegments_LRUFromTheBootstrap(t *testing.T) {
 	dir := t.TempDir()
 	put := filePut(t, dir)
 	put("segments/s.yaml", []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"+
-		"  - {name: beta, connection: store, mode: lookup, lru: {negativeTtl: 9s}}\n"))
+		"  - {name: beta, connection: store, mode: lookup, lru: {negativeTtl: 9s}, version: {value: v1}}\n"))
 	put("flags/a.yaml", []byte(flagName+":\n  variations: {on: 1, off: 0}\n  targeting:\n"+
 		"    - {name: m, query: 'targetingKey in segment(\"beta\")', variation: on}\n  defaultRule: {variation: off}\n"))
 	put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"+
@@ -80,8 +80,10 @@ func TestSegments_LRUFromTheBootstrap(t *testing.T) {
 	harness.awaitGeneration(t, 1)
 
 	got := harness.core.Status().Segments.Sets["one"].Lookups["beta"]
-	assert.Equal(t, relaycore.SegmentLookupState{Breaker: "closed", MaxEntries: 123, Shards: 3}, got,
-		"segments.lru gives the entries and shards, as /info shows them")
+	assert.Equal(t, relaycore.SegmentLookupState{
+		Breaker: "closed", MaxEntries: 123, Shards: 3, VersionHash: "3bfc269594ef6492",
+	}, got,
+		"segments.lru gives the entries and shards, and /info shows a hash of the version, not the value")
 
 	// the ttls are not part of the status: the cache answers with them, so they are read from the view
 	set, _ := harness.core.Holder().Load().Route("key-one")

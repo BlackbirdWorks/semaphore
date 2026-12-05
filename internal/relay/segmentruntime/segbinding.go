@@ -107,9 +107,12 @@ type carriedLookup struct {
 }
 
 // defIdentity is what a binding needs to serve a definition the same way: everything of the definition except its name
-// and its failure policy (the catalog applies that one). The lru counts: a lookup segment whose definition changed in
-// any field, its lru included, is a new object with an empty cache. For a snapshot definition the interval of the
-// version does not count: the interval is the one of the binding.
+// and its failure policy (the catalog applies that one). The definition is compared as it is written, with the
+// omitted mode, missing key and layout read as their defaults: a lookup segment whose definition changed in any field
+// (the connection, key, layout, missing key, each key of the version, the lru) is a new object with an empty cache,
+// breaker and version. That includes an lru that changes nothing: adding `lru: {}` or `lru: {ttl: 30s}` (the default)
+// is a change of the text and resets the object. For a snapshot definition the interval of the version does not
+// count: the interval is the one of the binding.
 func defIdentity(def *flagspec.SegmentDefinition) string {
 	same := *def
 	same.Name, same.OnError = "", ""

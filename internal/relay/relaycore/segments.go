@@ -1,6 +1,8 @@
 package relaycore
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
@@ -32,8 +34,9 @@ type SegmentSetHealth struct {
 
 // SegmentLookupState is the live state of the object of one lookup segment (its cache, version and breaker).
 type SegmentLookupState struct {
-	// Version is the version that cached answers must match, empty when none was learned.
-	Version string `json:"version,omitempty"`
+	// VersionHash is a short hash of the version that cached answers must match (the value of the version key is the
+	// operator's data and is not shown); it changes when the version does, and is empty when none was learned.
+	VersionHash string `json:"versionHash,omitempty"`
 	// Breaker is the state of the breaker: closed, open or half-open.
 	Breaker string `json:"breaker"`
 	// Entries is the number of cached answers.
@@ -92,10 +95,21 @@ func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
 		}
 
 		out[name] = SegmentLookupState{
-			Version: status.Version, Breaker: status.Breaker.String(), Entries: status.Entries,
+			VersionHash: versionHash(status.Version), Breaker: status.Breaker.String(), Entries: status.Entries,
 			MaxEntries: status.MaxEntries, Shards: status.Shards, Failures: status.Failures, CacheOff: status.CacheOff,
 		}
 	}
 
 	return out
+}
+
+// versionHash is the first 8 bytes of the SHA-256 of a version, in hex, empty for no version.
+func versionHash(version string) string {
+	if version == "" {
+		return ""
+	}
+
+	sum := sha256.Sum256([]byte(version))
+
+	return hex.EncodeToString(sum[:8])
 }

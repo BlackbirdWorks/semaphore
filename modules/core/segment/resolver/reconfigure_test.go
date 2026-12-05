@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 // reconfigure applies a new set of segments at once.
@@ -227,4 +228,40 @@ func TestResolver_Status_EffectiveShards(t *testing.T) {
 	}})
 
 	assert.Equal(t, 3, res.Status().Segments[segBeta].Shards)
+}
+
+// The provider that a reload hands over is the one that answers afterwards: a segment whose key layout changed asks
+// the new store, and a reload that hands none keeps the old one.
+func TestResolver_PrepareReconfigure_SwapsTheProvider(t *testing.T) {
+	t.Parallel()
+
+	oldStore := segmenttest.NewMemorySource(map[string][]string{segBeta: {idAlice}})
+	newStore := segmenttest.NewMemorySource(map[string][]string{segBeta: {idAlice}})
+	res := newResolver(t, oldStore, &resolver.Options{Segments: map[string]resolver.SegmentOptions{
+		segBeta: {Identity: "layout-1"},
+	}})
+
+	ask := func() {
+		t.Helper()
+
+		require.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
+	}
+
+	ask()
+
+	apply, err := res.PrepareReconfigure(newStore, map[string]resolver.SegmentOptions{segBeta: {Identity: "layout-2"}})
+	require.NoError(t, err)
+	apply()
+	ask()
+
+	assert.Equal(t, 1, oldStore.Calls(segmenttest.OpContains), "the old store is not asked again")
+	assert.Equal(t, 1, newStore.Calls(segmenttest.OpContains), "the changed segment asks the new store")
+
+	apply, err = res.PrepareReconfigure(nil, map[string]resolver.SegmentOptions{segBeta: {Identity: "layout-3"}})
+	require.NoError(t, err)
+	apply()
+	ask()
+
+	assert.Equal(t, 2, newStore.Calls(segmenttest.OpContains), "no provider handed over: the last one stays")
+	assert.Equal(t, 1, oldStore.Calls(segmenttest.OpContains))
 }

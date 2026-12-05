@@ -76,7 +76,8 @@ type SegmentDefinition struct { //nolint:govet // fieldalignment: the field orde
 	OnError string `json:"onError,omitempty" yaml:"onError,omitempty"`
 	// Version says how the version of the segment is learned (dynamic only).
 	Version *SegmentVersion `json:"version,omitzero" yaml:"version,omitempty"`
-	// LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache.
+	// LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no
+	// value (null) is the same as leaving it out.
 	LRU *SegmentLRU `json:"lru,omitzero" yaml:"lru,omitempty"`
 }
 

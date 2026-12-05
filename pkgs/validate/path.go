@@ -200,11 +200,33 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 	return cursor{}, false
 }
 
-// sortedKeys are the keys of a map in the order of their text, so that the choice does not depend on the map.
+// opaque reports whether a struct reads itself from the document (a method that decodes it) or has no exported field,
+// so that the names below it are not the names of Go fields.
+func opaque(typ reflect.Type) bool {
+	if typ.Kind() != reflect.Struct {
+		return false
+	}
+
+	pointer := reflect.PointerTo(typ)
+	for _, method := range []string{"UnmarshalYAML", "UnmarshalJSON", "UnmarshalText"} {
+		if _, found := pointer.MethodByName(method); found {
+			return true
+		}
+	}
+
+	return !slices.ContainsFunc(slices.Collect(typ.Fields()), func(field reflect.StructField) bool {
+		return field.IsExported()
+	})
+}
+
+// sortedKeys are the keys of a map, the longest text first (a longer key that the namespace spells is the better
+// reading), then by text, so that the choice does not depend on the order of the map.
 func sortedKeys(val reflect.Value) []reflect.Value {
 	keys := val.MapKeys()
 	slices.SortFunc(keys, func(left, right reflect.Value) int {
-		return cmp.Compare(fmt.Sprint(left.Interface()), fmt.Sprint(right.Interface()))
+		leftText, rightText := fmt.Sprint(left.Interface()), fmt.Sprint(right.Interface())
+
+		return cmp.Or(cmp.Compare(len(rightText), len(leftText)), cmp.Compare(leftText, rightText))
 	})
 
 	return keys
@@ -219,6 +241,14 @@ func (w *walker) field(pos cursor, path *strings.Builder, tag *string) (cursor, 
 
 	name := pos.rest[:end]
 	next := cursor{rest: pos.rest[end:]}
+
+	// a type that decodes itself (a secret) reports keys that no Go field has: whatever follows is accepted, so that the
+	// map key above it is chosen by the keys of the map alone
+	if pos.typ != nil && opaque(pos.typ) {
+		writeKey(path, name)
+
+		return next, true
+	}
 	// a name that the value does not have is a failed reading only when there is a value to read
 	missing := !w.strict || !pos.val.IsValid()
 

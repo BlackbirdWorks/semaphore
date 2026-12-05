@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,14 +15,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 const (
 	segLifeC   = "life-c"
+	lifeSets   = 2
 	lifeLookup = "    connection: audiences\n    mode: lookup\n"
 	lifeV1     = "    version: {value: v1}\n"
 	carol      = "carol"
@@ -156,6 +161,97 @@ func TestLifetime_ASegmentIsAnObjectOfItsOwn(t *testing.T) {
 			if tt.wantC {
 				assert.Zero(t, status[segLifeC].Entries)
 			}
+		})
+	}
+}
+
+// Any change of the text of the definition of a segment gives a new object, also one that changes nothing in how the
+// segment is served (an lru equal to the defaults, the interval of a version): the definition is compared as written.
+func TestLifetime_AnyChangeOfTheDefinitionIsANewObject(t *testing.T) {
+	t.Parallel()
+
+	const (
+		keyed = "    version: {key: k, interval: 1s}\n"
+		plain = "    lru: {ttl: 1m}\n"
+	)
+
+	tests := []struct {
+		name      string
+		base      string
+		next      string
+		wantEmpty bool
+	}{
+		{name: "nothing changes", base: plain + lifeV1, next: plain + lifeV1},
+		{
+			name:      "only the version value",
+			base:      plain + lifeV1,
+			next:      plain + "    version: {value: v2}\n",
+			wantEmpty: true,
+		},
+		{
+			name:      "only the version key",
+			base:      plain + keyed,
+			next:      plain + "    version: {key: other, interval: 1s}\n",
+			wantEmpty: true,
+		},
+		{
+			name:      "only the version interval",
+			base:      plain + keyed,
+			next:      plain + "    version: {key: k, interval: 2s}\n",
+			wantEmpty: true,
+		},
+		{name: "an lru that is empty is added", base: lifeV1, next: "    lru: {}\n" + lifeV1, wantEmpty: true},
+		{
+			name:      "an lru equal to the defaults is added",
+			base:      lifeV1,
+			next:      "    lru: {ttl: 30s}\n" + lifeV1,
+			wantEmpty: true,
+		},
+		{name: "only the key", base: plain + lifeV1, next: plain + lifeV1 + "    key: other\n", wantEmpty: true},
+		{
+			name:      "an explicit default layout is no change",
+			base:      plain + lifeV1,
+			next:      plain + lifeV1 + "    layout: set\n",
+			wantEmpty: false,
+		},
+		{
+			name: "an explicit default missing key is no change",
+			base: plain + lifeV1,
+			next: plain + lifeV1 + "    missingKey: notMember\n",
+		},
+		{
+			name:      "only the missing key",
+			base:      plain + lifeV1,
+			next:      plain + lifeV1 + "    missingKey: unknown\n",
+			wantEmpty: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := lifeSource()
+			builder := viewBuilderWith(t, lifeEnv(&memBinder{source: source}))
+
+			view := buildAndCommit(t, builder, viewContent(t, lifeDoc(lifeSeg(segLRUA, tt.base)))).
+				Runtime.FlagSets["a"].Segments.View
+			askOne(t, view, source, segLRUA)
+
+			source.Fail(segmenttest.OpContains, errLifeStore)
+			missOne(view, segLRUA)
+			source.Fail(segmenttest.OpContains, nil)
+
+			status := buildAndCommit(t, builder, revisionContent(t, 2, lifeDoc(lifeSeg(segLRUA, tt.next)))).
+				Runtime.FlagSets["a"].Segments.View.LookupStatus()[segLRUA]
+
+			want := 1
+			if tt.wantEmpty {
+				want = 0
+			}
+
+			assert.Equal(t, want, status.Entries, "entries")
+			assert.Equal(t, want, status.Failures, "the breaker goes with the object")
 		})
 	}
 }
@@ -433,4 +529,244 @@ func TestLifetime_AStaleCommitIsIgnored(t *testing.T) {
 		view.LookupStatus()[segLRUA].TTL,
 		"the older candidate left the settings as they were",
 	)
+}
+
+// manySetContent is the content with n flag sets that share one segments object.
+func manySetContent(tb testing.TB, revision uint64, doc string, n int) *flagruntime.Content {
+	tb.Helper()
+
+	sets := make([]flagspec.FlagSet, 0, n)
+	for i := range n {
+		name := "set" + strconv.Itoa(i)
+		sets = append(sets, flagspec.FlagSet{
+			Name: name, Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{"key-" + name},
+		})
+	}
+
+	return content(revision, objs{
+		"f1":      obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
+		segObject: segObj(doc),
+		setsName:  setsObj(tb, sets...),
+	})
+}
+
+// liveState is what a view of the running generation shows of its segment objects.
+func liveState(view *segmentruntime.View) map[string]resolver.SegmentStatus {
+	return view.LookupStatus()
+}
+
+// A candidate that stops after its segments were prepared (a later flag set fails to build, the context ends between
+// the prepare and the commit, the swap is refused) changes nothing of the objects that serve: entries, options,
+// breaker and version of every live segment stay as they were.
+func TestLifetime_ACandidateThatStopsAfterThePrepareChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	const current = "    lru: {ttl: 1m}\n" + lifeV1
+
+	changed := lifeDoc(lifeSeg(segLRUA, "    lru: {ttl: 2m}\n"+lifeV1), lifeSeg(segLRUB, current))
+	base := lifeDoc(lifeSeg(segLRUA, current), lifeSeg(segLRUB, current))
+
+	setup := func(t *testing.T) (*flagruntime.Builder, *segmentruntime.View, *segmenttest.MemorySource) {
+		t.Helper()
+
+		source := lifeSource()
+		builder := viewBuilderWith(t, lifeEnv(&memBinder{source: source}))
+		view := buildAndCommit(t, builder, manySetContent(t, 1, base, lifeSets)).Runtime.FlagSets["set0"].Segments.View
+
+		askOne(t, view, source, segLRUA)
+		askOne(t, view, source, segLRUB)
+
+		source.Fail(segmenttest.OpContains, errLifeStore)
+		missOne(view, segLRUA)
+		source.Fail(segmenttest.OpContains, nil)
+
+		return builder, view, source
+	}
+
+	t.Run(
+		"the context ends at each step of a build (it is looked at only before the segments are prepared)",
+		func(t *testing.T) {
+			t.Parallel()
+
+			for limit := range 8 {
+				builder, view, source := setup(t)
+				before := liveState(view)
+
+				candidate, err := builder.Build(
+					&failsAfter{limit: int64(limit)},
+					manySetContent(t, 2, changed, lifeSets),
+				)
+				assert.Equal(t, before, liveState(view), "limit %d: the live objects are untouched (%v)", limit, err)
+				assert.Equal(t, 0, askOne(t, view, source, segLRUA), "limit %d: the cached entry still answers", limit)
+
+				if err == nil {
+					assert.NotNil(t, candidate)
+				}
+			}
+		},
+	)
+
+	t.Run("a candidate that is built and never committed", func(t *testing.T) {
+		t.Parallel()
+
+		builder, view, source := setup(t)
+		before := liveState(view)
+
+		_, err := builder.Build(context.Background(), manySetContent(t, 2, changed, lifeSets))
+		require.NoError(t, err)
+
+		assert.Equal(t, before, liveState(view), "a veto of the swap or a context that ends before the commit")
+		assert.Equal(t, 0, askOne(t, view, source, segLRUA))
+		assert.Equal(t, 1, liveState(view)[segLRUA].Failures, "the breaker count is kept")
+	})
+}
+
+// vetoRig is an engine that runs on the segments of the tests, with a hook that refuses the swap on demand.
+type vetoRig struct {
+	holder *flagruntime.Holder
+	eng    *flagruntime.Engine
+	veto   atomic.Bool
+	vetoed atomic.Int64
+	rev    uint64
+}
+
+func startVetoRig(t *testing.T, binder segmentruntime.Binder) *vetoRig {
+	t.Helper()
+
+	rig := &vetoRig{holder: flagruntime.NewHolder()}
+	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	hooks := flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
+		if rig.veto.Load() {
+			rig.vetoed.Add(1)
+
+			return errLifeStore
+		}
+
+		return nil
+	}}
+
+	rig.eng = flagruntime.NewEngine(nil, newService(t), rig.holder, flagruntime.WithSegmentStores(stores),
+		flagruntime.WithSegments(lifeEnv(binder)), flagruntime.WithHooks(hooks))
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	var loops sync.WaitGroup
+
+	loops.Go(func() { rig.eng.Run(ctx) })
+	t.Cleanup(func() {
+		cancel()
+		loops.Wait()
+	})
+
+	return rig
+}
+
+func (r *vetoRig) submit(t *testing.T, doc string) {
+	t.Helper()
+
+	r.rev++
+
+	next := viewContent(t, doc)
+	next.Generation = r.rev
+	r.eng.Submit(revision(next, r.rev))
+
+	_, err := r.eng.Await(t.Context(), r.rev)
+	require.NoError(t, err)
+}
+
+func (r *vetoRig) view() *segmentruntime.View {
+	return r.holder.Load().FlagSets["a"].Segments.View
+}
+
+// A candidate that the BeforeSwap hook refuses was built, its segments prepared: the objects that serve keep their
+// entries, options, breaker and version, and the next candidate that is accepted replaces them.
+func TestLifetime_AVetoedSwapChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	source := lifeSource()
+	rig := startVetoRig(t, &memBinder{source: source})
+
+	const current = "    lru: {ttl: 1m}\n" + lifeV1
+
+	rig.submit(t, lifeDoc(lifeSeg(segLRUA, current), lifeSeg(segLRUB, current)))
+
+	live := rig.view()
+	askOne(t, live, source, segLRUA)
+	askOne(t, live, source, segLRUB)
+
+	source.Fail(segmenttest.OpContains, errLifeStore)
+	missOne(live, segLRUA)
+	source.Fail(segmenttest.OpContains, nil)
+
+	before := liveState(live)
+	require.Equal(t, 1, before[segLRUA].Failures)
+
+	rig.veto.Store(true)
+	rig.submit(t, lifeDoc(lifeSeg(segLRUA, "    lru: {ttl: 2m}\n"+lifeV1), lifeSeg(segLRUB, current)))
+
+	require.EqualValues(t, 1, rig.vetoed.Load(), "the candidate was built and refused")
+	assert.Same(t, live, rig.view(), "the running generation is still the first one")
+	assert.Equal(t, before, liveState(live))
+	assert.Equal(t, 0, askOne(t, live, source, segLRUA), "the cached entry still answers")
+
+	rig.veto.Store(false)
+	rig.submit(t, lifeDoc(lifeSeg(segLRUA, "    lru: {ttl: 2m}\n"+lifeV1), lifeSeg(segLRUB, current)))
+
+	after := liveState(rig.view())
+	assert.Equal(t, 2*time.Minute, after[segLRUA].TTL)
+	assert.Zero(t, after[segLRUA].Entries, "an accepted candidate gives the changed segment a new object")
+	assert.Equal(t, 1, after[segLRUB].Entries, "the neighbour keeps its entries")
+}
+
+// freshBinder binds a new in-memory store at each call, so that the store of a generation is told from the one before.
+type freshBinder struct {
+	sources []*segmenttest.MemorySource
+	mu      sync.Mutex
+}
+
+func (b *freshBinder) Bind(
+	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	source := lifeSource()
+
+	b.mu.Lock()
+	b.sources = append(b.sources, source)
+	b.mu.Unlock()
+
+	return &segmentruntime.Binding{Provider: source, Versioner: source, Source: source}, nil
+}
+
+func (b *freshBinder) latest() *segmenttest.MemorySource {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.sources[len(b.sources)-1]
+}
+
+// A segment whose definition changed (its key layout) is served by the store that the new generation bound, and the
+// segment that did not change keeps the one of its object.
+func TestLifetime_AChangedSegmentIsServedByTheNewProvider(t *testing.T) {
+	t.Parallel()
+
+	binder := &freshBinder{}
+	builder := viewBuilderWith(t, lifeEnv(binder))
+	both := func(keyA string) string {
+		return lifeDoc(lifeSeg(segLRUA, keyA+"    lru: {ttl: 1m}\n"), lifeSeg(segLRUB, "    lru: {ttl: 1m}\n"))
+	}
+
+	first := buildAndCommit(t, builder, viewContent(t, both(""))).Runtime.FlagSets["a"].Segments.View
+	oldSource := binder.latest()
+
+	askOne(t, first, oldSource, segLRUA)
+	askOne(t, first, oldSource, segLRUB)
+	require.Equal(t, 2, oldSource.Calls(segmenttest.OpContains))
+
+	next := buildAndCommit(t, builder, revisionContent(t, 2, both("    key: other\n"))).Runtime.FlagSets["a"].Segments.View
+	newSource := binder.latest()
+
+	require.NotSame(t, oldSource, newSource)
+
+	assert.Equal(t, 1, askOne(t, next, newSource, segLRUA), "the changed segment asks the new store")
+	assert.Equal(t, 0, askOne(t, next, newSource, segLRUB), "the neighbour answers from its entries")
+	assert.Equal(t, 2, oldSource.Calls(segmenttest.OpContains), "the old store is not asked again")
 }
