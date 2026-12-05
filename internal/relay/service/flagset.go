@@ -233,6 +233,16 @@ type OrderedEvaluator interface {
 	EachFlagState(ctx context.Context, evalCtx ffcontext.Context, flagsToEvaluate []string, visit StateVisitor)
 }
 
+// FlagCounter is a [FlagSet] that counts the evaluations of its flags on series that it resolved when it was built, so
+// that a count makes no label map and no name list for the request. Both methods report false when the flag set does
+// not hold the flag: the caller counts it by name, as it does for a flag set that has no counters.
+type FlagCounter interface {
+	// CountEvaluation counts one evaluation of the flag (the single evaluation metric).
+	CountEvaluation(flagKey string) bool
+	// CountBulk counts the flag in a bulk evaluation (the metric by flag name, only when it is collected).
+	CountBulk(flagKey string) bool
+}
+
 // RefreshOutcome is what a refresh on request found.
 type RefreshOutcome struct {
 	Result            string

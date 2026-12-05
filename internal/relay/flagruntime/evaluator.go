@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/evaluation"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -564,6 +566,8 @@ func (e *Evaluator) GetFlagStates(
 	}
 
 	states := flagstate.NewAllFlagsSized(size)
+	// one clock read for the request: every state of the answer carries the same timestamp
+	evaluatedAt := clock.Now()
 
 	if len(flagsToEvaluate) != 0 {
 		for _, key := range flagsToEvaluate {
@@ -579,7 +583,7 @@ func (e *Evaluator) GetFlagStates(
 				flagCtx.Segments = prefetch
 			}
 
-			addState(&states, key, evalCtx, flagCtx, flag, set.usesDynamicSegment(key))
+			addState(&states, evaluatedAt, key, evalCtx, flagCtx, flag, set.usesDynamicSegment(key))
 		}
 
 		return states
@@ -597,7 +601,7 @@ func (e *Evaluator) GetFlagStates(
 			flagCtx.Segments = prefetch
 		}
 
-		addState(&states, key, evalCtx, flagCtx, flag, set.usesDynamicSegment(key))
+		addState(&states, evaluatedAt, key, evalCtx, flagCtx, flag, set.usesDynamicSegment(key))
 	}
 
 	return states
@@ -652,6 +656,9 @@ func (e *Evaluator) EachFlagState(
 	// one state for the whole request: a state that is passed to an interface method would escape for every flag
 	var state flagstate.FlagState
 
+	// one clock read for the request: every state of the answer carries the same timestamp
+	evaluatedAt := clock.Now()
+
 	for _, key := range order {
 		flag, ok := set.Flag(key)
 		if !ok {
@@ -665,7 +672,7 @@ func (e *Evaluator) EachFlagState(
 			flagCtx.Segments = prefetch
 		}
 
-		state = flagstate.FromFlagEvaluation(key, evalCtx, flagCtx, flag)
+		state = flagstate.FromFlagEvaluationAt(evaluatedAt, key, evalCtx, flagCtx, flag)
 		if set.usesDynamicSegment(key) {
 			dropCacheableKeys(state.Metadata)
 		}
@@ -708,10 +715,10 @@ func strictCompare(a, b string) int {
 }
 
 func addState(
-	states *flagstate.AllFlags, key string, evalCtx ffcontext.Context, flagCtx flagdef.Context,
+	states *flagstate.AllFlags, evaluatedAt time.Time, key string, evalCtx ffcontext.Context, flagCtx flagdef.Context,
 	flag *flagdef.InternalFlag, dynamic bool,
 ) {
-	state := flagstate.FromFlagEvaluation(key, evalCtx, flagCtx, flag)
+	state := flagstate.FromFlagEvaluationAt(evaluatedAt, key, evalCtx, flagCtx, flag)
 	if dynamic {
 		dropCacheableKeys(state.Metadata)
 	}

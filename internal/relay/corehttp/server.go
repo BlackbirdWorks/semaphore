@@ -56,6 +56,9 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 		metrics = made
 	}
 
+	// the views count on the series that they resolve when they are made
+	adapter.CountWith(metrics)
+
 	ready := cfg.Readiness
 	if ready == nil {
 		ready = NewReadiness(src)

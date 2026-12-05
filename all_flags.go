@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -30,6 +31,8 @@ func (g *Client) GetFlagStates(
 		Service:         g.evaluationService,
 		Segments:        g.config.SegmentProvider,
 	}
+	// one clock read for the request: every state of the answer carries the same timestamp
+	evaluatedAt := clock.Now()
 
 	// Evaluate only the flags in flagsToEvaluate
 	if len(flagsToEvaluate) != 0 {
@@ -42,7 +45,7 @@ func (g *Client) GetFlagStates(
 				continue
 			}
 
-			state := flagstate.FromFlagEvaluation(key, prepared, flagCtx, currentFlag)
+			state := flagstate.FromFlagEvaluationAt(evaluatedAt, key, prepared, flagCtx, currentFlag)
 			flagStates.AddFlag(key, &state)
 		}
 
@@ -59,7 +62,7 @@ func (g *Client) GetFlagStates(
 	allFlags := flagstate.NewAllFlagsSized(len(flags))
 
 	for key, currentFlag := range flags {
-		state := flagstate.FromFlagEvaluation(key, prepared, flagCtx, currentFlag)
+		state := flagstate.FromFlagEvaluationAt(evaluatedAt, key, prepared, flagCtx, currentFlag)
 
 		allFlags.AddFlag(key, &state)
 	}

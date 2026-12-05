@@ -412,6 +412,8 @@ type v2Options struct {
 	// on a flag file. The value fixtures need it: they hold what the checks refuse (binary values, a duplicate key,
 	// values that the flag check rejects), and the answers for them are part of what the relay must not change.
 	raw bool
+	// bulkNames makes the metric of the bulk evaluations count by flag name.
+	bulkNames bool
 }
 
 // newV2With is [newV2] with options.
@@ -509,7 +511,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		newManager = func(string, exporter.Config, *slog.Logger) events.EventManager { return rig.events }
 	}
 
-	metrics, err := metric.NewMetrics()
+	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: opts.bulkNames, Version: ""})
 	require.NoError(tb, err)
 
 	rig.metrics = metrics

@@ -1,6 +1,7 @@
 package semaphore
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -72,14 +73,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	flagValue, _ := flagset.RawVariation(ctx, flagKey, evaluationCtx, reqBody.DefaultValue)
-	if flagValue.ErrorCode == flagdef.ErrorCodeFlagNotFound {
-		if ctx.Err() == nil {
-			h.metrics.IncFlagNotFoundEvaluation()
-		}
-	} else if ctx.Err() == nil {
-		// no client received the answer of a request that ended: it is not a served evaluation
-		h.metrics.IncFlagEvaluation(flagKey)
-	}
+	h.countEvaluation(ctx, flagset, flagKey, flagValue.ErrorCode)
 
 	// a span that is not recording drops its attributes: the value is not formatted for it
 	if span.IsRecording() {
@@ -171,4 +165,25 @@ func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
 	}
 
 	return nil
+}
+
+// countEvaluation counts a served evaluation: no client received the answer of a request that ended, so it is not
+// counted. A flag that is not found is counted in one series, any other on the series that the flag set resolved when
+// it was built, else by name.
+func (h *FlagEval) countEvaluation(
+	ctx context.Context, flagset service.FlagSet, flagKey string, code flagdef.ErrorCode,
+) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	if code == flagdef.ErrorCodeFlagNotFound {
+		h.metrics.IncFlagNotFoundEvaluation()
+
+		return
+	}
+
+	if counters := flagset.Capabilities().Counters; counters == nil || !counters.CountEvaluation(flagKey) {
+		h.metrics.IncFlagEvaluation(flagKey)
+	}
 }
