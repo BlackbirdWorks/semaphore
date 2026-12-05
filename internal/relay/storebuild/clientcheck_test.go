@@ -31,7 +31,10 @@ func TestCheckClients(t *testing.T) {
 		{name: "s3", line: `type: s3, bucket: b, region: r, client: {useAccelerate: true}`},
 		{name: "s3, bad", line: `type: s3, bucket: b, region: r, client: {nope: 1}`, bad: true},
 		{name: "kinesis, bad", line: `type: kinesis, stream: s, region: r, client: {nope: 1}`, bad: true},
-		{name: "sqs, bad", line: `type: sqs, queueUrl: "https://q.example/1/q", region: r, client: {nope: 1}`, bad: true},
+		{
+			name: "sqs, bad", bad: true,
+			line: `type: sqs, queueUrl: "https://q.example/1/q", region: r, client: {nope: 1}`,
+		},
 		{name: "dynamodb, bad", line: `type: dynamodb, region: r, client: {nope: 1}`, bad: true},
 		{name: "googleStorage", line: `type: googleStorage, bucket: b, client: {maxIdleConns: 2}`},
 		{name: "googleStorage, bad", line: `type: googleStorage, bucket: b, client: {proxy: x}`, bad: true},

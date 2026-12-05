@@ -61,25 +61,30 @@ func checkClient(conn bootstrap.Connection) error {
 
 // checkCloudClient checks the client section of the AWS, the Google, the Azure and the PostgreSQL kinds.
 func checkCloudClient(conn bootstrap.Connection) error {
+	var err error
+
 	switch {
 	case conn.S3 != nil:
-		return connection.CheckClient(connection.KindS3, conn.S3.Endpoint, conn.S3.Client)
+		err = connection.CheckClient(connection.KindS3, conn.S3.Endpoint, conn.S3.Client)
 	case conn.Kinesis != nil:
-		return connection.CheckClient(connection.KindKinesis, conn.Kinesis.Endpoint, conn.Kinesis.Client)
+		err = connection.CheckClient(connection.KindKinesis, conn.Kinesis.Endpoint, conn.Kinesis.Client)
 	case conn.SQS != nil:
-		return connection.CheckClient(connection.KindSQS, conn.SQS.Endpoint, conn.SQS.Client)
+		err = connection.CheckClient(connection.KindSQS, conn.SQS.Endpoint, conn.SQS.Client)
 	case conn.Redshift != nil:
-		return connection.CheckClient(connection.KindRedshift, conn.Redshift.Endpoint, conn.Redshift.Client)
+		err = connection.CheckClient(connection.KindRedshift, conn.Redshift.Endpoint, conn.Redshift.Client)
 	case conn.Cloud.DynamoDB() != nil:
 		dynamo := conn.Cloud.DynamoDB()
-
-		return connection.CheckClient(connection.KindDynamoDB, dynamo.Endpoint, dynamo.Client)
+		err = connection.CheckClient(connection.KindDynamoDB, dynamo.Endpoint, dynamo.Client)
 	case conn.Cloud.GoogleStorage() != nil:
-		return httpsettings.Check(conn.Cloud.GoogleStorage().Client, nil, clientRoot)
+		err = httpsettings.Check(conn.Cloud.GoogleStorage().Client, nil, clientRoot)
 	case conn.Cloud.AzureBlobStorage() != nil:
-		return httpsettings.Check(conn.Cloud.AzureBlobStorage().Client, nil, clientRoot)
+		err = httpsettings.Check(conn.Cloud.AzureBlobStorage().Client, nil, clientRoot)
 	case conn.Cloud.PostgreSQL() != nil:
-		return checkPostgresClient(conn.Cloud.PostgreSQL().Client)
+		err = checkPostgresClient(conn.Cloud.PostgreSQL().Client)
+	}
+
+	if err != nil {
+		return fmt.Errorf("%w", err)
 	}
 
 	return nil
