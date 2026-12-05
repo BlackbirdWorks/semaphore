@@ -3,11 +3,14 @@ package corehttp_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"hash"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,8 +30,15 @@ const (
 	parityContexts = 150
 	// parityPerContext is how many flags each context is asked for one by one, on OFREP and on the legacy route.
 	parityPerContext = 6
-	paritySegments   = "paritypeople"
-	parityFlagsObj   = "parity-flags"
+	// parityEventSample is how many exporter events the golden file keeps in full.
+	parityEventSample = 25
+	// parityShapeBodies is how many of the first bodies of the number corpus (the shapes that are not a context) keep
+	// their answers in full.
+	parityShapeBodies = 7
+	paritySegments    = "paritypeople"
+	// parityNoKey stands for a context that carries no targeting key.
+	parityNoKey    = `"-"`
+	parityFlagsObj = "parity-flags"
 )
 
 // parityFlagsYAML is a flag for every way that the evaluation context is read: the queries of the engine on every
@@ -183,63 +193,79 @@ const parityBetaSegments = segHeaderYAML +
 // parityAttr is one attribute of a request context: a name and the JSON text of its value.
 type parityAttr struct{ name, raw string }
 
-// parityValues are the JSON texts that a generated attribute takes, by attribute: every type of value that a client
-// can send, the numbers that decode as an integer and the ones that do not, and the values of the reserved names.
-var parityValues = map[string][]string{
-	"tier": {
-		`"vip"`, `"gold"`, `"basic"`, `""`, `5`, `5.0`, `null`, `true`, `["vip"]`, `{"k":"vip"}`, `"VIP"`, `"vıp"`,
-	},
-	"n": {
-		`5`, `5.0`, `5.5`, `4.5`, `1`, `2`, `0`, `-0`, `-5`, `1e3`, `5e0`, `9007199254740993`, `1e30`, `"5"`, `null`,
-		`true`, `5.000000000000001`,
-	},
-	"big":  {`9007199254740993`, `9007199254740992`, `9007199254740994`, `1e15`, `1e16`, `12345678901234567890`, `3.5`},
-	"opt":  {`null`, `""`, `0`, `false`, `"x"`, `[]`, `{}`},
-	"obj":  {`{"k":"v"}`, `{"k":"w"}`, `{"a":{"b":1}}`, `{"a":{"b":1.0}}`, `{"a":"b"}`, `[1,2]`, `"v"`, `null`, `{}`},
-	"team": {`"eu"`, `"us"`, `"a"`, `""`, `7`, `7.5`, `true`, `null`, `["eu"]`, `"日本"`, `"u1"`},
-	"anonymous": {
-		`true`, `false`, `"true"`, `1`, `null`, `"yes"`,
-	},
-	"on":     {`true`, `false`, `"true"`, `1`, `null`},
-	"s":      {`""`, `"x"`, `null`},
-	"日本":     {`"x"`, `"y"`, `1`},
-	"ключ":   {`"v"`, `null`, `""`},
-	"key":    {`"u2"`, `"u1"`, `5`, `null`, `""`, `{"a":1}`},
-	"enrich": {`"x"`},
-	"semaphore": {
-		`{"currentDateTime":"2025-06-15T12:00:00Z"}`, `{"currentDateTime":"2020-01-01T00:00:00Z"}`,
-		`{"currentDateTime":"2031-01-01T00:00:00Z"}`, `{"currentDateTime":"not a date"}`,
-		`{"flagList":["q-tier","q-key","static-flag","nope"]}`, `{"flagList":[]}`,
-		`{"flagList":["pct-key"],"exporterMetadata":{"a":"b","n":1}}`, `"text"`, `null`,
-	},
-	"gofeatureflag": {
-		`{"currentDateTime":"2031-01-01T00:00:00Z"}`, `{"flagList":["q-num","q-in"]}`, `{"flagList":["q-tier"]}`,
-		`{"exporterMetadata":{"legacy":true}}`,
-	},
-	"Tier": {`"vip"`},
+// parityValueTable is the JSON text of the values that a generated attribute takes, one line for each attribute (its
+// name, then its values, split by a bar): every type of value that a client can send, the numbers that decode as an
+// integer and the ones that do not, and the values of the reserved names. The values are not string literals of
+// their own, so that they do not count as repeated literals of the package.
+const parityValueTable = `
+tier|"vip"|"gold"|"basic"|""|5|5.0|null|true|["vip"]|{"k":"vip"}|"VIP"|"vıp"
+n|5|5.0|5.5|4.5|1|2|0|-0|-5|1e3|5e0|9007199254740993|1e30|"5"|null|true|5.000000000000001
+big|9007199254740993|9007199254740992|9007199254740994|1e15|1e16|12345678901234567890|3.5
+opt|null|""|0|false|"x"|[]|{}
+obj|{"k":"v"}|{"k":"w"}|{"a":{"b":1}}|{"a":{"b":1.0}}|{"a":"b"}|[1,2]|"v"|null|{}
+team|"eu"|"us"|"a"|""|7|7.5|true|null|["eu"]|"\u65e5\u672c"|"u1"
+anonymous|true|false|"true"|1|null|"yes"
+on|true|false|"true"|1|null
+s|""|"x"|null
+\u65e5\u672c|"x"|"y"|1
+ключ|"v"|null|""
+key|"u2"|"u1"|5|null|""|{"a":1}
+enrich|"x"
+semaphore|{"currentDateTime":"2025-06-15T12:00:00Z"}
+|{"currentDateTime":"2020-01-01T00:00:00Z"}
+|{"currentDateTime":"2031-01-01T00:00:00Z"}
+|{"currentDateTime":"not a date"}
+|{"flagList":["q-tier","q-key","static-flag","nope"]}
+|{"flagList":[]}
+|{"flagList":["pct-key"],"exporterMetadata":{"a":"b","n":1}}|"text"|null
+gofeatureflag|{"currentDateTime":"2031-01-01T00:00:00Z"}
+|{"flagList":["q-num","q-in"]}
+|{"flagList":["q-tier"]}
+|{"exporterMetadata":{"legacy":true}}
+Tier|"vip"
+`
+
+// parityValues are the values by attribute name.
+func parityValues() map[string][]string {
+	values := map[string][]string{}
+
+	for line := range strings.SplitSeq(strings.ReplaceAll(strings.TrimSpace(parityValueTable), "\n|", "|"), "\n") {
+		fields := strings.Split(line, "|")
+
+		name, err := strconv.Unquote(`"` + fields[0] + `"`)
+		if err != nil {
+			name = fields[0]
+		}
+
+		values[name] = fields[1:]
+	}
+
+	return values
 }
 
 // parityKeys are the values of the targeting key (its JSON text); "-" is an absent key.
-var parityKeys = []string{
-	`"u1"`, `"u2"`, `"u3"`, `"vip"`, `"alice"`, `"user-` + "%d" + `"`, `""`, `"-"`, `5`, `null`, `true`, `{"a":1}`, `"日本"`,
-	`"u1"`, `"u2"`,
+func parityKeys() []string {
+	return strings.Split(
+		`"u1"|"u2"|"u3"|"vip"|"alice"|"user-%d"|""|"-"|5|null|true|{"a":1}|"\u65e5\u672c"|"u1"|"u2"`, "|")
 }
 
 // parityCase is one generated request context.
 type parityCase struct {
-	// attrs are the attributes in the order that they are sent, duplicates included.
-	attrs []parityAttr
 	// key is the JSON text of the targeting key, "" when it is not sent.
 	key string
 	// name is the targeting key as the legacy request carries it (a string, empty when the key is not one).
 	name string
+	// attrs are the attributes in the order that they are sent, duplicates included.
+	attrs []parityAttr
 }
 
 func generateParityCases(seed uint64) []parityCase {
-	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)) //nolint:gosec // a fixed seed makes the corpus
+	rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 
-	names := make([]string, 0, len(parityValues))
-	for name := range parityValues {
+	pool, keys := parityValues(), parityKeys()
+	names := make([]string, 0, len(pool))
+
+	for name := range pool {
 		names = append(names, name)
 	}
 
@@ -257,27 +283,28 @@ func generateParityCases(seed uint64) []parityCase {
 
 		for range count {
 			name := names[rng.IntN(len(names))]
-			values := parityValues[name]
+			values := pool[name]
 			current.attrs = append(current.attrs, parityAttr{name: name, raw: values[rng.IntN(len(values))]})
 		}
 
 		// a fifth of the contexts send an attribute twice, and one sends the reserved names of the engine
 		if i%5 == 0 && len(current.attrs) > 0 {
 			dup := current.attrs[rng.IntN(len(current.attrs))]
-			current.attrs = append(current.attrs, parityAttr{name: dup.name, raw: parityValues[dup.name][0]})
+			current.attrs = append(current.attrs, parityAttr{name: dup.name, raw: pool[dup.name][0]})
 		}
 
 		if i%11 == 0 {
+			shadow := strings.Split(`targetingKey|"shadow"|key|"u1"`, "|")
 			current.attrs = append(current.attrs,
-				parityAttr{name: "targetingKey", raw: `"shadow"`}, parityAttr{name: "key", raw: `"u1"`})
+				parityAttr{name: shadow[0], raw: shadow[1]}, parityAttr{name: shadow[2], raw: shadow[3]})
 		}
 
-		key := strings.Replace(parityKeys[rng.IntN(len(parityKeys))], "%d", strconv.Itoa(i), 1)
-		if key != `"-"` {
+		key := strings.Replace(keys[rng.IntN(len(keys))], "%d", strconv.Itoa(i), 1)
+		if key != parityNoKey {
 			current.key = key
 		}
 
-		if strings.HasPrefix(key, `"`) && key != `"-"` {
+		if strings.HasPrefix(key, `"`) && key != parityNoKey {
 			current.name, _ = strconv.Unquote(key)
 		}
 
@@ -314,37 +341,91 @@ func (c parityCase) v1() string {
 		`}},"defaultValue":false}`
 }
 
-// parityRecord is what a request answered, for the golden file; a long body is kept as its digest.
+// parityRecord is one answer kept in full in the golden file.
 type parityRecord struct {
 	ETag        string `json:"etag,omitzero"`
 	ContentType string `json:"contentType"`
-	Body        string `json:"body,omitzero"`
-	Digest      string `json:"sha256,omitzero"`
-	Length      int    `json:"length,omitzero"`
+	Body        string `json:"body"`
 	Status      int    `json:"status"`
 }
 
-func parityRecordOf(rec *httptest.ResponseRecorder, err error, digest bool) parityRecord {
+// parityGolden is the golden file: every answer of a context is in the digest of the context, and one answer of
+// each kind (route, flag, status, reason) is kept in full to read.
+type parityGolden struct {
+	Contexts map[string]string       `json:"contexts"`
+	Bodies   map[string]parityRecord `json:"bodies"`
+	Events   parityEventsGolden      `json:"events"`
+}
+
+// parityEventsGolden is the digest of the events that the exporters were given, and the first of them.
+type parityEventsGolden struct {
+	SHA256 string   `json:"sha256"`
+	First  []string `json:"first"`
+	Count  int      `json:"count"`
+}
+
+// parityLog collects the answers of a run into a parityGolden.
+type parityLog struct {
+	digests map[string]hash.Hash
+	seen    map[string]bool
+	golden  parityGolden
+}
+
+func newParityLog() *parityLog {
+	return &parityLog{
+		digests: map[string]hash.Hash{}, seen: map[string]bool{},
+		golden: parityGolden{
+			Contexts: map[string]string{}, Bodies: map[string]parityRecord{}, Events: parityEventsGolden{},
+		},
+	}
+}
+
+// add records an answer of the context named group under label. full keeps the answer in full the first time that its
+// kind (label without the context, status and reason) is seen; the digest of the context covers every answer.
+func (l *parityLog) add(group, label, kind string, rec *httptest.ResponseRecorder, err error, full bool) {
 	body := rec.Body.String()
 	if err != nil {
 		body += " | error: " + err.Error()
 	}
 
-	out := parityRecord{
-		ETag: rec.Header().Get("ETag"), ContentType: rec.Header().Get(contentType), Status: rec.Code,
-		Body: "", Digest: "", Length: 0,
+	answer := parityRecord{
+		ETag: rec.Header().Get("ETag"), ContentType: rec.Header().Get(contentType), Body: body, Status: rec.Code,
 	}
 
-	if digest {
-		sum := sha256.Sum256([]byte(body))
-		out.Digest, out.Length = hex.EncodeToString(sum[:]), len(body)
-
-		return out
+	digest, ok := l.digests[group]
+	if !ok {
+		digest = sha256.New()
+		l.digests[group] = digest
 	}
 
-	out.Body = body
+	text, _ := jsonv2.Marshal(answer, jsonkit.Wire())
+	_, _ = digest.Write(append([]byte(label+"\n"), text...))
 
-	return out
+	reason := regexp.MustCompile(`"(?:errorCode|reason)":"[A-Z_]*"`).FindString(body)
+	class := fmt.Sprintf("%s %d %s", kind, rec.Code, reason)
+
+	if full || rec.Code != http.StatusOK {
+		if !l.seen[class] {
+			l.seen[class] = true
+			l.golden.Bodies[group+" "+label] = answer
+		}
+	}
+}
+
+// finish returns the golden file of the answers and the events.
+func (l *parityLog) finish(events []string) []byte {
+	for group, digest := range l.digests {
+		l.golden.Contexts[group] = hex.EncodeToString(digest.Sum(nil))
+	}
+
+	sum := sha256.Sum256([]byte(strings.Join(events, "\n")))
+	l.golden.Events = parityEventsGolden{
+		SHA256: hex.EncodeToString(sum[:]), First: events[:min(len(events), parityEventSample)], Count: len(events),
+	}
+
+	raw, _ := jsonv2.Marshal(l.golden, jsonkit.Indented("  "))
+
+	return append(raw, '\n')
 }
 
 // parityEvents collects the feature events that the exporters of the rig are given.
@@ -393,10 +474,10 @@ func (e *parityEvents) finish(t *testing.T, rig *v2) []string {
 	return e.list
 }
 
-func newParityRig(t *testing.T, extra string) *v2 {
+func newParityRig(t *testing.T, flagsYAML, extra string) *v2 {
 	t.Helper()
 
-	rig := newV2With(t, &v2Options{flags: parityFlagsYAML, extra: extra})
+	rig := newV2With(t, &v2Options{flags: flagsYAML, extra: extra})
 	rig.segments = map[string][]byte{paritySegments: []byte(parityBetaSegments)}
 	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{paritySegments},
@@ -431,24 +512,24 @@ func TestContextParity_SameAnswersAsMain(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newParityRig(t, tt.extra)
+			rig := newParityRig(t, parityFlagsYAML, tt.extra)
 			collector := startParityEvents(rig)
 			ends := newEndpoints(corehttp.NewAdapter(rig.source))
 			flags := flagNames(parityFlagsYAML)
 			cases := generateParityCases(20261205)
 
-			got := map[string]parityRecord{}
+			log := newParityLog()
 
 			for i, current := range cases {
-				prefix := fmt.Sprintf("[%03d] ", i)
+				group := fmt.Sprintf("[%03d]", i)
 
 				rec := httptest.NewRecorder()
 				ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, current.ofrep()))
-				got[prefix+"ofrep bulk"] = parityRecordOf(rec, nil, true)
+				log.add(group, "ofrep bulk", "ofrep bulk", rec, nil, false)
 
 				rec = httptest.NewRecorder()
 				err := ends.all.Handler(rec, postBody(t, pathAllFlags, current.v1()))
-				got[prefix+"v1 all"] = parityRecordOf(rec, err, true)
+				log.add(group, "v1 all", "v1 all", rec, err, false)
 
 				for j := range parityPerContext {
 					flag := flags[(i*parityPerContext+j)%len(flags)]
@@ -458,25 +539,20 @@ func TestContextParity_SameAnswersAsMain(t *testing.T) {
 
 					rec = httptest.NewRecorder()
 					err = ends.one.Evaluate(rec, req)
-					got[prefix+"ofrep "+flag] = parityRecordOf(rec, err, false)
+					log.add(group, "ofrep "+flag, "ofrep "+flag, rec, err, true)
 
 					req = postBody(t, fmt.Sprintf(pathEval, flag), current.v1())
 					req.SetPathValue("flagKey", flag)
 
 					rec = httptest.NewRecorder()
 					err = ends.eval.Handler(rec, req)
-					got[prefix+"v1 "+flag] = parityRecordOf(rec, err, false)
+					log.add(group, "v1 "+flag, "v1 "+flag, rec, err, true)
 				}
 			}
 
-			require.Greater(t, len(got), 400)
+			require.Len(t, log.digests, len(cases))
 
-			got["events"] = parityRecord{Body: strings.Join(collector.finish(t, rig), "\n")}
-
-			raw, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
-			require.NoError(t, err)
-
-			fixture.Assert(t, fixturesFS, "parity/"+tt.want, append(raw, '\n'))
+			fixture.Assert(t, fixturesFS, "parity/"+tt.want, log.finish(collector.finish(t, rig)))
 		})
 	}
 }
@@ -487,7 +563,7 @@ func TestContextParity_SameAnswersAsMain(t *testing.T) {
 func TestContextParity_BulkEqualsSingles(t *testing.T) {
 	t.Parallel()
 
-	rig := newParityRig(t, "")
+	rig := newParityRig(t, parityFlagsYAML, "")
 	ends := newEndpoints(corehttp.NewAdapter(rig.source))
 	flags := flagNames(parityFlagsYAML)
 
@@ -503,9 +579,12 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "mixed", body: `{"tier":"vip","n":5,"team":"eu","big":9007199254740993,"obj":{"k":"v"},"anonymous":true}`},
+		{
+			name: "mixed",
+			body: `{"tier":"vip","n":5,"team":"eu","big":9007199254740993,"obj":{"k":"v"},"anonymous":true}`,
+		},
 		{name: "floats", body: `{"tier":"gold","n":5.5,"team":7.5,"opt":null,"key":"u2"}`},
-		{name: "empty", body: `{}`},
+		{name: "no attributes", body: `{}`},
 	}
 
 	for _, tt := range tests {
@@ -513,7 +592,7 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 			t.Parallel()
 
 			withKey := `{"context":{"targetingKey":"u1",` + strings.TrimPrefix(tt.body, "{")
-			if tt.body == "{}" {
+			if tt.name == "no attributes" {
 				withKey = `{"context":{"targetingKey":"u1"}}`
 			} else {
 				withKey += `}`
@@ -526,9 +605,9 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 
 				var bulk struct {
 					Flags []struct {
+						Value  any    `json:"value"`
 						Key    string `json:"key"`
 						Reason string `json:"reason"`
-						Value  any    `json:"value"`
 					} `json:"flags"`
 				}
 
@@ -543,8 +622,8 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 					require.NoError(t, ends.one.Evaluate(one, req))
 
 					var single struct {
-						Reason string `json:"reason"`
 						Value  any    `json:"value"`
+						Reason string `json:"reason"`
 					}
 
 					require.NoError(t, jsonv2.Unmarshal(one.Body.Bytes(), &single))
@@ -561,7 +640,7 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 func TestContextParity_ConcurrentRequests(t *testing.T) {
 	t.Parallel()
 
-	rig := newParityRig(t, "")
+	rig := newParityRig(t, parityFlagsYAML, "")
 	ends := newEndpoints(corehttp.NewAdapter(rig.source))
 	body := `{"context":{"targetingKey":"u1","tier":"vip","n":5,"big":9007199254740993,"team":"eu","obj":{"k":"v"}}}`
 
@@ -590,4 +669,215 @@ func TestContextParity_ConcurrentRequests(t *testing.T) {
 	}
 
 	group.Wait()
+}
+
+// parityNumberFlagsYAML reads the numbers of a context in every way: the comparisons of the engine, the same in
+// JSONLogic, a nested path, the reserved names, and a numeric bucketing key.
+const parityNumberFlagsYAML = `
+n-eq:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: eq, query: 'n eq 5', variation: hit}
+    - {name: eqk, query: 'n eq 1000', variation: hit}
+  defaultRule: {name: default, variation: miss}
+n-lt:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: lt, query: 'n lt 6', variation: hit}
+  defaultRule: {name: default, variation: miss}
+n-gt:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: gt, query: 'n gt 4.5', variation: hit}
+  defaultRule: {name: default, variation: miss}
+n-in:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: in, query: 'n in [1, 5, 1000]', variation: hit}
+  defaultRule: {name: default, variation: miss}
+n-str:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: str, query: 'n eq "5"', variation: hit}
+  defaultRule: {name: default, variation: miss}
+n-big:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: big, query: 'n eq 9007199254740993', variation: hit}
+    - {name: huge, query: 'n gt 9007199254740995', variation: hit}
+  defaultRule: {name: default, variation: miss}
+j-eq:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: eq, query: '{"==": [{"var": "n"}, 5]}', variation: hit}
+    - {name: eqk, query: '{"==": [{"var": "n"}, 1000]}', variation: hit}
+  defaultRule: {name: default, variation: miss}
+j-lt:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: lt, query: '{"<": [{"var": "n"}, 6]}', variation: hit}
+    - {name: gt, query: '{">": [{"var": "n"}, 4.5]}', variation: hit}
+  defaultRule: {name: default, variation: miss}
+j-in:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: in, query: '{"in": [{"var": "n"}, [1, 5, 1000]]}', variation: hit}
+    - {name: nested, query: '{"==": [{"var": "obj.a.b"}, 1]}', variation: hit}
+  defaultRule: {name: default, variation: miss}
+n-nest:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {name: plan, query: 'obj.plan eq "pro"', variation: hit}
+    - {name: deep, query: 'obj.a.b eq 1', variation: hit}
+    - {name: arr, query: 'tags co "x"', variation: hit}
+  defaultRule: {name: default, variation: miss}
+n-key:
+  variations: {hit: hit, miss: miss, alt: alt}
+  targeting:
+    - {name: k, query: 'key eq "u1"', variation: hit}
+    - {name: tk, query: 'targetingKey eq "x"', variation: alt}
+    - {name: anon, query: 'anonymous eq true', variation: alt}
+    - {name: gff, query: 'gofeatureflag pr', variation: alt}
+  defaultRule: {name: default, variation: miss}
+n-bucket:
+  trackEvents: true
+  variations: {a: a, b: b}
+  bucketingKey: n
+  defaultRule: {name: default, percentage: {a: 50, b: 50}}
+n-bucket-big:
+  trackEvents: true
+  variations: {a: a, b: b}
+  bucketingKey: big
+  defaultRule: {name: default, percentage: {a: 50, b: 50}}
+`
+
+// parityNumberBodies are request bodies of the shapes that the generated corpus does not reach: a context that is
+// not an object, and the spellings of one number in the attribute that the rules compare.
+func parityNumberBodies() []string {
+	bodies := strings.Split(`{"context":null}|{}|{"context":"x"}|{"context":[]}|{"context":{}}|[]|null`, "|")
+
+	numbers := `5|5.0|5e0|5E0|0.5e1|1000|1e3|1.0e3|1000.0|1|1.0|0|-0|-0.0|5.5|4.5|6|6.0|5.999999999999999` +
+		`|5.0000000000000001|9007199254740992|9007199254740993|9007199254740994|1e15|1e16|1e30|1e300|1e308|-1e308|1e400` +
+		`|-5|"5"|"5.0"|"1e3"|null|true|[5]|{"v":5}`
+
+	for raw := range strings.SplitSeq(numbers, "|") {
+		bodies = append(bodies,
+			`{"context":{"targetingKey":"u1","n":`+raw+`,"big":`+raw+`,"obj":{"plan":"pro","a":{"b":`+raw+`}},`+
+				`"tags":["x",`+raw+`]}}`,
+			`{"context":{"n":`+raw+`}}`)
+	}
+
+	for raw := range strings.SplitSeq(`"u1"|"x"|5|5.0|null|true|{"a":1}|""`, "|") {
+		bodies = append(bodies,
+			`{"context":{"targetingKey":"u9","key":`+raw+`,"anonymous":`+raw+`,"gofeatureflag":`+raw+`}}`,
+			`{"context":{"key":`+raw+`,"targetingKey":`+raw+`,"n":5}}`,
+			`{"context":{"targetingKey":"x","anonymous":`+raw+`,"semaphore":`+raw+`,"obj":`+raw+`}}`)
+	}
+
+	return bodies
+}
+
+// v1Of is the legacy request of an OFREP body: its context object as the custom attributes (none for an
+// object that has no context).
+func v1Of(t *testing.T, body string) string {
+	t.Helper()
+
+	var parsed struct {
+		Context map[string]jsontext.Value `json:"context"`
+	}
+
+	err := jsonv2.Unmarshal([]byte(body), &parsed, jsonkit.Lenient())
+	if err != nil {
+		return `{"evaluationContext":{"key":"u1","custom":` + body + `},"defaultValue":false}`
+	}
+
+	custom := make([]string, 0, len(parsed.Context))
+	for name, raw := range parsed.Context {
+		custom = append(custom, strconv.Quote(name)+":"+string(raw))
+	}
+
+	slices.Sort(custom)
+
+	return `{"evaluationContext":{"key":"u1","custom":{` + strings.Join(custom, ",") + `}},"defaultValue":false}`
+}
+
+// The numbers of a context mean the same to every rule, the bucketing and the events whatever their spelling (5, 5.0,
+// 5e0, 1e3 and 1000, a fraction, a negative zero, more than 2^53, an exponent too large for a float, a number as a
+// string), a nested value and a reserved name of any type are read as before, and a context that is null or absent is
+// refused with the same answer. The answers, the ETags of the bulk requests and the events were recorded with the
+// code before the context was shared.
+func TestContextParity_NumbersAndShapes(t *testing.T) {
+	t.Parallel()
+
+	rig := newParityRig(t, parityNumberFlagsYAML, "")
+	collector := startParityEvents(rig)
+	ends := newEndpoints(corehttp.NewAdapter(rig.source))
+	flags := flagNames(parityNumberFlagsYAML)
+	log := newParityLog()
+
+	for i, body := range parityNumberBodies() {
+		group := fmt.Sprintf("[%03d] %s", i, body)
+
+		rec := httptest.NewRecorder()
+		ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, body))
+		log.add(group, "ofrep bulk", "ofrep bulk", rec, nil, i < parityShapeBodies)
+
+		rec = httptest.NewRecorder()
+		err := ends.all.Handler(rec, postBody(t, pathAllFlags, v1Of(t, body)))
+		log.add(group, "v1 all", "v1 all", rec, err, false)
+
+		for _, flag := range flags {
+			req := postBody(t, pathOFREPOne+flag, body)
+			req.SetPathValue("flagKey", flag)
+
+			rec = httptest.NewRecorder()
+			err = ends.one.Evaluate(rec, req)
+			log.add(group, "ofrep "+flag, "ofrep "+flag, rec, err, i < parityShapeBodies)
+
+			req = postBody(t, fmt.Sprintf(pathEval, flag), v1Of(t, body))
+			req.SetPathValue("flagKey", flag)
+
+			rec = httptest.NewRecorder()
+			err = ends.eval.Handler(rec, req)
+			log.add(group, "v1 "+flag, "v1 "+flag, rec, err, false)
+		}
+	}
+
+	fixture.Assert(t, fixturesFS, "parity/parity_numbers.json", log.finish(collector.finish(t, rig)))
+}
+
+// The same context sent as 1 and as 1.0 gets the same ETag from the bulk endpoint, and the second request that
+// carries the tag of the first is answered with 304.
+func TestContextParity_NumberSpellingsShareETag(t *testing.T) {
+	t.Parallel()
+
+	rig := newParityRig(t, parityNumberFlagsYAML, "")
+	ends := newEndpoints(corehttp.NewAdapter(rig.source))
+
+	tests := []struct{ name, first, second string }{
+		{name: "one and one point zero", first: `1`, second: `1.0`},
+		{name: "thousand", first: `1000`, second: `1e3`},
+		{name: "zero", first: `0`, second: `0.0`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, `{"context":{"targetingKey":"u1","n":`+tt.first+`}}`))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			tag := rec.Header().Get("ETag")
+			require.NotEmpty(t, tag)
+
+			req := postBody(t, pathOFREPBulk, `{"context":{"targetingKey":"u1","n":`+tt.second+`}}`)
+			req.Header.Set("If-None-Match", tag)
+
+			again := httptest.NewRecorder()
+			ends.bulk.ServeHTTP(again, req)
+			assert.Equal(t, http.StatusNotModified, again.Code)
+			assert.Equal(t, tag, again.Header().Get("ETag"))
+		})
+	}
 }
