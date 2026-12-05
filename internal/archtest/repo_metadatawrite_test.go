@@ -174,7 +174,9 @@ func TestMetadataWrites_Repository(t *testing.T) {
 	}
 
 	for _, problem := range readAllProblems("a write into an answer's metadata", found, list) {
-		assert.Fail(t, problem)
+		// the shared helper words its advice for io.ReadAll: this guard's advice is to copy first
+		assert.Fail(t, strings.Replace(problem, "read through pkgs/boundedio, or list it with a reason",
+			"copy the map first (flagstate.CopyMetadata), or list it with a reason", 1))
 	}
 }
 
