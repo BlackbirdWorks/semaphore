@@ -36,12 +36,12 @@ func TestClientOption_ClientSection(t *testing.T) {
 	}{
 		{
 			name: "the settings of the section, in both spellings",
-			body: oneAddress + `, db: 4, client: {DisableCache: false, blockingPoolSize: 9, MaxFlushDelay: 20us, ` +
+			body: oneAddress + `, db: 4, client: {blockingPoolSize: 9, MaxFlushDelay: 20us, ` +
 				`ringScaleEachConn: 9, clientName: sem, dialer: {keepAlive: 7s}, ` +
 				`clusterOption: {maxMovedRedirections: 5}, clientSetInfo: [a, b]}`,
 			want: func(t *testing.T, opt *valkey.ClientOption) {
 				t.Helper()
-				assert.False(t, opt.DisableCache)
+				assert.True(t, opt.DisableCache, "preset, not settable")
 				assert.Equal(t, 9, opt.BlockingPoolSize)
 				assert.Equal(t, 20*time.Microsecond, opt.MaxFlushDelay)
 				assert.Equal(t, 9, opt.RingScaleEachConn)
@@ -107,6 +107,7 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 		{"pipelining", `alwaysPipelining: true`, "refused: use pipelining"},
 		{"blocking pipeline", `blockingPipeline: 3`, "refused: use blockingPipeline"},
 		{"retry", `disableRetry: false`, "refused: use retry"},
+		{"disable cache", `disableCache: false`, "refused: the relay presets it"},
 		{"retry delay", `retryDelay: 1s`, "refused: the relay bounds the retry of a server that is loading"},
 		{"single client", `forceSingleClient: true`, "refused: use forceSingleClient"},
 		{"io timeout", `connWriteTimeout: 2s`, "refused: use timeouts.io"},

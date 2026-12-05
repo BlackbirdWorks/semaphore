@@ -110,6 +110,7 @@ func ClientPolicy() optyaml.Policy {
 			"ForceSingleClient": "use forceSingleClient",
 			"DisableRetry":      "use retry",
 			"RetryDelay":        "the relay bounds the retry of a server that is loading",
+			"DisableCache":      "the relay presets it: it reads the server state, never a cached value",
 			"AlwaysPipelining":  "use pipelining",
 			"BlockingPipeline":  "use blockingPipeline",
 			"ConnWriteTimeout":  "use timeouts.io",
@@ -223,8 +224,8 @@ func ClientOption(
 // The retry delay of the connection. The library retries a server that answers LOADING until the deadline of the call,
 // and the store would then report a timeout instead of the answer of the server. Here a loading server is retried on
 // the schedule of the library, an exponential backoff of 2^attempts microseconds up to one second, until the waits
-// that the schedule has added up reach loadingBound; then its answer is returned (the store maps it to a retryable
-// "error"). The bound is the smaller of one second and half of the shortest read deadline that the connection names
+// that the schedule has added up reach loadingBound (the last wait is cut to what is left of it); then its answer is
+// returned (the store maps it to a retryable "error"). The bound is the smaller of one second and half of the shortest read deadline that the connection names
 // (timeouts.io, lookupTimeout), so the answer always comes back well before the deadline. Every other failure waits
 // the same schedule with no bound, as the library does; its jitter (the library adds up to the same amount again at
 // random) is not copied, because the default delay function of the library is not exported.
@@ -256,23 +257,28 @@ func loadingBound(conn *bootstrap.ValkeyConnection) time.Duration {
 }
 
 // retryDelayFor is [valkey.ClientOption.RetryDelay] of a connection: a negative delay means no retry. It only runs when
-// the retry of the connection is on, and the client section cannot set it (a function has no YAML form).
+// the retry of the connection is on, and the client section cannot set it (a function has no YAML form). The waits of a
+// loading server add up to the bound exactly: the last one is cut to what is left of it.
 func retryDelayFor(bound time.Duration) valkey.RetryDelayFn {
 	return func(attempts int, _ valkey.Completed, err error) time.Duration {
+		delay := backoff(attempts)
+
 		reply, isReply := valkey.IsValkeyErr(err)
-		if isReply && reply.IsLoading() {
-			var waited time.Duration
-
-			for failure := 1; failure < attempts; failure++ {
-				waited += backoff(failure)
-			}
-
-			if waited >= bound {
-				return -1
-			}
+		if !isReply || !reply.IsLoading() {
+			return delay
 		}
 
-		return backoff(attempts)
+		var waited time.Duration
+
+		for failure := 1; failure < attempts; failure++ {
+			waited += min(backoff(failure), max(bound-waited, 0))
+		}
+
+		if waited >= bound {
+			return -1
+		}
+
+		return min(delay, bound-waited)
 	}
 }
 

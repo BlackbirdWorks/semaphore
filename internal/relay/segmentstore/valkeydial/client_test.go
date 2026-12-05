@@ -179,3 +179,63 @@ func TestDialer_LoadingServer(t *testing.T) {
 		})
 	}
 }
+
+// The waits of a loading server add up to the bound exactly, never over it, and then the retry stops.
+func TestClientOption_LoadingWaitsAddUpToTheBound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		settings  string
+		wantBound time.Duration
+	}{
+		{name: "half of the lookup timeout", settings: "lookupTimeout: 100ms", wantBound: 50 * time.Millisecond},
+		{name: "half of timeouts.io", settings: "timeouts: {io: 1s}", wantBound: 500 * time.Millisecond},
+		{name: "one second when nothing is set", settings: "", wantBound: time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, map[string]string{"k": "v"})
+			stub.FailCommand("get", "-LOADING x\r\n")
+
+			plain := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+suiteSettings)
+
+			client, err := valkeydial.Dialer(plain.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
+			require.NoError(t, err)
+
+			t.Cleanup(client.Close)
+
+			loading := client.Do(t.Context(), client.B().Get().Key("k").Build()).Error()
+			require.Error(t, loading)
+
+			body := "addresses: [\"x:1\"], " + suiteSettings + ", retry: true"
+			if tt.settings != "" {
+				body += ", " + tt.settings
+			}
+
+			opt, _, err := valkeydial.ClientOption(valkeyConn(t, body).Valkey, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+
+			var total time.Duration
+
+			stopped := false
+
+			for attempts := 1; attempts <= 100; attempts++ {
+				delay := opt.RetryDelay(attempts, client.B().Get().Key("k").Build(), loading)
+				if delay < 0 {
+					stopped = true
+
+					break
+				}
+
+				total += delay
+			}
+
+			assert.True(t, stopped, "the retry of a loading server stops")
+			assert.Equal(t, tt.wantBound, total, "the waits add up to the bound")
+		})
+	}
+}

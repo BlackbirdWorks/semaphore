@@ -79,3 +79,48 @@ func TestClientOption_Sentinel_UnresolvedPassword(t *testing.T) {
 func noSecrets() bootstrap.LoadOptions {
 	return bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }}
 }
+
+// The check of the sentinels every 5 seconds is the relay's: no key of the client section stretches it, because the
+// whole of the Sentinel option is refused there, and the connection lifetime of the library does not move a client to
+// another master.
+func TestClientOption_Sentinel_TopologyRefreshIsNotSettable(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		client  string
+		wantErr string
+	}{
+		{
+			name: "the refresh interval of the sentinels", client: "sentinel: {topologyRefreshInterval: 1h}",
+			wantErr: "use sentinel",
+		},
+		{name: "the master set", client: "sentinel: {masterSet: other}", wantErr: "use sentinel"},
+		{name: "the refresh interval of a cluster does not apply", client: "clusterOption: {shardsRefreshInterval: 1h}"},
+		{name: "the connection lifetime", client: "connLifetime: 1h"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nconnections:\n  c:\n    type: valkey\n" +
+				"    sentinel: {masterName: m, addresses: [\"s:1\"]}\n    client: {" + tt.client + "}\n"
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+
+			conn := cfg.Connections["c"]
+			opt, _, err := valkeydial.ClientOption(conn.Valkey, bootstrap.LoadOptions{})
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, 5*time.Second, opt.Sentinel.TopologyRefreshInterval)
+		})
+	}
+}
