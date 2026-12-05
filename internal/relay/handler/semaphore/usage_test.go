@@ -158,7 +158,7 @@ func Test_Handlers_CountNoUsageWithoutAFlagSet(t *testing.T) {
 		apiKey string
 	}{
 		{
-			name: "single evaluation, unknown key", path: "/v1/feature/" + flagOnlyForAdmin + "/eval", apiKey: "unknown",
+			name: "single evaluation, unknown key", path: "/v1/feature/" + flagOnlyForAdmin + "/eval", apiKey: unknownName,
 			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
 				return controller.NewFlagEval(sets, metrics).Handler
 			},
@@ -170,7 +170,7 @@ func Test_Handlers_CountNoUsageWithoutAFlagSet(t *testing.T) {
 			},
 		},
 		{
-			name: "all flags, unknown key", path: "/v1/allflags", apiKey: "unknown",
+			name: "all flags, unknown key", path: "/v1/allflags", apiKey: unknownName,
 			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
 				return controller.NewAllFlags(sets, metrics).Handler
 			},
@@ -203,7 +203,9 @@ func Test_Handlers_CountNoUsageWithoutAFlagSet(t *testing.T) {
 			body, err := os.ReadFile(testdataDir + flagEvalValidRequest)
 			require.NoError(t, err)
 
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path, strings.NewReader(string(body)))
+			req := httptest.NewRequestWithContext(
+				t.Context(), http.MethodPost, tt.path, strings.NewReader(string(body)),
+			)
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 			req.SetPathValue("flagKey", flagOnlyForAdmin)
 

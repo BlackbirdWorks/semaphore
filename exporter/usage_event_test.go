@@ -83,7 +83,8 @@ func TestUsageEvent_FormatInCSV(t *testing.T) {
 			tmpl: "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowStart}};{{ .WindowEnd}};" +
 				"{{ .CreationDate}}\n",
 			want: "usage;tenant;my-flag;3;" + stamp(usageWindow().Add(time.Second)) + ";" + stamp(usageWindow()) + ";" +
-				stamp(usageWindow().Add(time.Minute)) + ";" + strconv.FormatInt(usageWindow().Add(time.Minute).Unix(), 10) + "\n",
+				stamp(usageWindow().Add(time.Minute)) + ";" +
+				strconv.FormatInt(usageWindow().Add(time.Minute).Unix(), 10) + "\n",
 		},
 		{
 			// the wire format of the default CSV line, pinned on purpose as text
