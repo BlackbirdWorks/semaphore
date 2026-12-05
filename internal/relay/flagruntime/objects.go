@@ -73,6 +73,10 @@ func (st *stage) parsedFlags(name string, obj *Object, prev *objState, sum, key 
 		st.built.flagSet[key] = parsed
 		st.built.Stats.FlagsReused += parsed.reused
 
+		if parsed.treeTaken {
+			st.built.Stats.TreesTaken++
+		}
+
 		st.emit(name, KindFlags, sum)
 	}
 

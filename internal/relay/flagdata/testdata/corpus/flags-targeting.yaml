@@ -1,0 +1,26 @@
+rules:
+  variations: {on: true, off: false}
+  targeting:
+    - name: beta-users
+      query: beta eq true
+      variation: on
+    - name: fr
+      query: country eq "FR"
+      percentage: {on: 30, off: 70}
+    - query: 'plan in ["pro", "team"] and age gt 17'
+      variation: on
+    - query: 'name co "x" or email ew "@example.com"'
+      variation: off
+  defaultRule: {name: everyone, variation: off}
+bucketing:
+  bucketingKey: teamId
+  variations: {a: value-a, b: value-b}
+  defaultRule: {percentage: {a: 40, b: 60}}
+env:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: in-prod, query: 'env eq "prod"', variation: on}
+  defaultRule: {variation: off}
+three-way:
+  variations: {a: 1, b: 2, c: 3}
+  defaultRule: {percentage: {a: 33.3, b: 33.3, c: 33.4}}

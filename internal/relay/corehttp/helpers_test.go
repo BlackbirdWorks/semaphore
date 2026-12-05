@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -191,6 +192,8 @@ type v2 struct {
 	flags   map[string][]byte
 	// segments are the segments objects that publish writes, by name.
 	segments map[string][]byte
+	// flagsExt is the extension, and so the format, of the flag files that publish writes.
+	flagsExt string
 	ready    *corehttp.Readiness
 	metrics  *metric.Metrics
 	// written is what the last write left in the store, by key.
@@ -252,7 +255,7 @@ func (rig *v2) write(tb testing.TB) bool {
 	}
 
 	for name, data := range rig.flags {
-		put("flags/"+name+".yaml", data)
+		put("flags/"+name+"."+rig.flagsExt, data)
 	}
 
 	for name, data := range rig.segments {
@@ -273,7 +276,7 @@ func (rig *v2) write(tb testing.TB) bool {
 		doc.WriteString("flags:\n")
 
 		for _, source := range set.Sources {
-			doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
+			doc.WriteString("  - {key: flags/" + source + "." + rig.flagsExt + "}\n")
 		}
 
 		if len(set.SegmentSources) > 0 {
@@ -395,7 +398,9 @@ type v2Options struct {
 	// moreSources are more sources of flagSets, one line each, listed after the one of the rig.
 	moreSources string
 	// flags is the content of the flags object of the first generation; empty keeps flagsYAML.
-	flags    string
+	flags string
+	// flagsExt is the extension of the flag files: yaml (the default), json or toml. The flags are to be in that format.
+	flagsExt string
 	cacheDir string
 	// streamOpts are the options of the change streams (a cap, a reconnect window, a jitter source).
 	streamOpts  []stream.Option
@@ -435,14 +440,15 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	)
 
 	rig := &v2{
-		sched:   &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
-		rounds:  make(chan flagruntime.RoundResult, 256),
-		events:  &recorder{got: make(chan *exporter.FeatureEvent, 256)},
-		written: map[string][]byte{},
-		streams: corehttp.NewStreams(context.Background(), opts.streamOpts...),
-		dir:     dir,
-		flags:   map[string][]byte{flagsObject: []byte(flagsYAML)},
-		sets:    []flagspec.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
+		sched:    &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
+		rounds:   make(chan flagruntime.RoundResult, 256),
+		events:   &recorder{got: make(chan *exporter.FeatureEvent, 256)},
+		written:  map[string][]byte{},
+		streams:  corehttp.NewStreams(context.Background(), opts.streamOpts...),
+		dir:      dir,
+		flags:    map[string][]byte{flagsObject: []byte(flagsYAML)},
+		flagsExt: cmp.Or(opts.flagsExt, "yaml"),
+		sets:     []flagspec.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
 		put: func(key string, data []byte) {
 			path := filepath.Join(dir, key)
 			require.NoError(tb, os.MkdirAll(filepath.Dir(path), 0o750))
@@ -767,7 +773,7 @@ func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Conf
 	}
 
 	for name, data := range rig.flags {
-		objects[name] = flagruntime.Object{Kind: flagruntime.KindFlags, Format: flagspec.FormatYAML, Bytes: data}
+		objects[name] = flagruntime.Object{Kind: flagruntime.KindFlags, Format: rig.flagsExt, Bytes: data}
 	}
 
 	eng.Submit(&flagruntime.Content{Objects: objects, Generation: 1, Revision: 1})

@@ -64,6 +64,12 @@ type Config struct {
 	// MaxObjects and MaxTotalBytes are the ceiling of one generation, all the sources together.
 	MaxObjects    int
 	MaxTotalBytes int64
+	// HeldTreeBytes is how many bytes of YAML and JSON flag files the trees that wait for the builder may stand for in one
+	// pass; zero means 4 MiB, a negative number holds no tree. A tree is about 25 times the size of its text, and the
+	// first pass validates every flag file before the builder starts, so the trees that the builder takes over, in place
+	// of parsing the file again, are bounded (4 MiB of text is about 100 MB of trees): a file whose tree does not fit is
+	// parsed again by the builder, with the same result. The builder lets a tree go as soon as it has read the file.
+	HeldTreeBytes int
 }
 
 // unit is one flag set file as the consumer knows it.
@@ -93,6 +99,7 @@ type Consumer struct {
 	applier        Applier
 	checks         map[string]*checked
 	passed         map[string]map[flagID]int
+	trees          map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
 	loggedInval    map[string]struct{}
 	units          map[flagsource.Ref]*unit
 	lastPass       *flagsource.Event
@@ -119,6 +126,7 @@ type Consumer struct {
 	revision       uint64
 	gen            uint64
 	claimMoves     uint64
+	treeBytes      int
 	readyOnce      sync.Once
 	mu             sync.Mutex
 	running        atomic.Bool
@@ -134,6 +142,7 @@ func New(cfg *Config) *Consumer {
 	conf := *cfg
 	conf.MaxObjects = cmp.Or(conf.MaxObjects, flagspec.DefaultMaxObjects)
 	conf.MaxTotalBytes = cmp.Or(conf.MaxTotalBytes, flagspec.DefaultMaxTotalBytes)
+	conf.HeldTreeBytes = cmp.Or(conf.HeldTreeBytes, defaultHeldTreeBytes)
 
 	logger := conf.Logger
 	logger = nilguard.LoggerOrDiscard(logger)
@@ -151,6 +160,7 @@ func New(cfg *Config) *Consumer {
 		units:    map[flagsource.Ref]*unit{},
 		lastGood: map[string]*variant{},
 		checks:   map[string]*checked{},
+		trees:    map[string]heldTree{},
 		passed:   map[string]map[flagID]int{},
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
@@ -394,16 +404,22 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 
 	unt.version = version
 
+	// the trees of what this version replaces are not needed: nothing is built from it
+	superseded := unt.cur
+
 	file, claims, err := claimsOf(event.Set, event.Bytes)
 	unt.claims = claims
 
 	if err != nil {
 		unt.cur, unt.err = nil, err
 
+		c.dropSuperseded(superseded, nil)
+
 		return
 	}
 
 	unt.cur, unt.err = c.variantOf(event, file, claims.name)
+	c.dropSuperseded(superseded, unt.cur)
 }
 
 func (c *Consumer) onUnreadable(event *flagsource.Event) {
@@ -443,6 +459,9 @@ func (c *Consumer) onGone(event *flagsource.Event) {
 // applier when the content changed.
 func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	defer c.endPass()
+
+	// the trees that the builder did not take with this pass are not kept for the next one
+	defer c.dropTrees()
 
 	c.decide(ctx, event)
 }
@@ -807,8 +826,11 @@ func (c *Consumer) failed(ctx context.Context, err error) {
 // submit hands the content to the applier.
 func (c *Consumer) submit(res *result) {
 	if c.applier != nil {
+		objects := res.content()
+		c.handOver(objects)
+
 		c.applier.Submit(&flagruntime.Content{
-			Objects: res.content(), Generation: c.gen, Revision: c.revision,
+			Objects: objects, Generation: c.gen, Revision: c.revision,
 		})
 	}
 }

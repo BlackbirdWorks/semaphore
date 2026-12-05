@@ -71,7 +71,10 @@ func treeBuild(t *testing.T, format string, texts ...string) *flagruntime.Built 
 
 // treeAnswer is what a build says about the flags object: its status (without the time) and the flags it serves.
 type treeAnswer struct {
-	flags  map[string]string
+	flags map[string]string
+	// typed are the flags themselves, compared with their types: the JSON text above cannot tell a time from a string in
+	// a place that holds any.
+	typed  map[string]*flagdef.InternalFlag
 	status flagruntime.ObjectStatus
 }
 
@@ -83,9 +86,12 @@ func answerOf(t *testing.T, built *flagruntime.Built) treeAnswer {
 	status.EncodedBytes = 0
 
 	flags := map[string]string{}
+	typed := map[string]*flagdef.InternalFlag{}
 
 	if set := built.Runtime.FlagSets[treeSetName]; set != nil {
 		for name, flag := range set.Flags {
+			typed[name] = flag
+
 			data, err := jsonv2.Marshal(flag, jsonkit.Wire())
 			require.NoError(t, err)
 
@@ -93,7 +99,7 @@ func answerOf(t *testing.T, built *flagruntime.Built) treeAnswer {
 		}
 	}
 
-	return treeAnswer{status: status, flags: flags}
+	return treeAnswer{status: status, flags: flags, typed: typed}
 }
 
 // TestBuilder_Build_ReusedFlags reads a flags object after another one of the same name, and checks three things for

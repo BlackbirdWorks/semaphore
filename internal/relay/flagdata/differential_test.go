@@ -1,0 +1,487 @@
+package flagdata_test
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
+)
+
+//go:embed testdata/fixtures
+var goldenFS embed.FS
+
+const (
+	goldenCold   = "differential-cold.txt"
+	goldenReload = "differential-reload.txt"
+	// listedFlags is the size of a flag set up to which every flag is listed in the golden files.
+	listedFlags = 100
+	diffSetKey  = "flagsets/diff.yaml"
+	// minCases is the floor of the corpus: the files that this test reads.
+	minCases = 280
+)
+
+// setText is the flag set file of a case.
+func setText(tcase *corpusCase) string {
+	var text strings.Builder
+
+	if !tcase.public {
+		text.WriteString("apiKeys: [key-a]\n")
+	}
+
+	for _, kind := range []flagsource.FileKind{flagsource.FileFlags, flagsource.FileSegments} {
+		heading := true
+
+		for i := range tcase.files {
+			if tcase.files[i].kind != kind {
+				continue
+			}
+
+			if heading {
+				text.WriteString(string(kind) + ":\n")
+
+				heading = false
+			}
+
+			text.WriteString("  - {key: " + tcase.files[i].key + "}\n")
+		}
+	}
+
+	return text.String()
+}
+
+// eventOf is the event of a flag set file whose files hold the bodies that bodyOf gives.
+func eventOf(tcase *corpusCase, bodyOf func(*corpusFile) string) flagsource.Event {
+	text := setText(tcase)
+	sum := sha256.New()
+	sum.Write([]byte(text))
+
+	event := flagsource.Event{Kind: flagsource.KindSet, Set: ref(diffSetKey), Bytes: []byte(text)}
+
+	for i := range tcase.files {
+		body := bodyOf(&tcase.files[i])
+		sum.Write([]byte(body))
+
+		fsum := sha256.Sum256([]byte(body))
+		event.Files = append(event.Files, flagsource.File{
+			Ref: ref(
+				tcase.files[i].key,
+			),
+			Kind:   tcase.files[i].kind,
+			Marker: hex.EncodeToString(fsum[:]),
+			Bytes:  []byte(body),
+		})
+	}
+
+	event.Marker = hex.EncodeToString(sum.Sum(nil))
+
+	return event
+}
+
+// loadMode is what a case loads before its files: nothing, an unrelated version, or an earlier revision of the same
+// files (the flags are the same texts, so a reader that keeps what it read of a flag finds them again).
+type loadMode int
+
+const (
+	loadCold loadMode = iota
+	loadReload
+	loadRevision
+)
+
+// revisionOf is the file with a comment or a space added at its end (other bytes, the same flags), or the earlier
+// revision that the case names (some flags changed, the others the same).
+func revisionOf(file *corpusFile) string {
+	if file.earlier != "" {
+		return file.earlier
+	}
+
+	if strings.HasSuffix(file.key, "."+extJSON) {
+		return file.body + "\n"
+	}
+
+	return file.body + "\n# earlier\n"
+}
+
+// outcome is what outcomeOf found: the text of the answer, the canonical text of the flags built, and the number of
+// flags objects that the builders read from a tree that the consumer handed over.
+type outcome struct {
+	text   string
+	detail string
+	trees  int
+}
+
+// outcomeOf loads one flag set file as the relay does: the consumer validates its files, the builder builds what the
+// consumer hands over, and the result is written as text: the status, the problems, every object with its states,
+// reasons, rejections, warnings and unknown fields, and a digest of every built flag. With reload set, a first
+// version of the files is loaded before.
+func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) outcome {
+	t.Helper()
+
+	rec := &recorder{}
+	clk := newFakeClock()
+	cons := flagdata.New(
+		&flagdata.Config{Applier: rec, Now: clk.Now, MaxTotalBytes: tcase.maxBytes, HeldTreeBytes: tcase.heldTreeBytes},
+	)
+
+	svc := flagdef.NewService()
+	t.Cleanup(svc.Close)
+
+	builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
+
+	var (
+		runtime *flagruntime.Runtime
+		done    int
+		trees   int
+	)
+
+	apply := func() {
+		for _, content := range rec.all()[done:] {
+			built, err := builder.Build(t.Context(), content)
+			require.NoError(t, err)
+
+			builder.Commit(built)
+
+			trees += built.Stats.TreesTaken
+			runtime = built.Runtime
+			done++
+		}
+	}
+
+	feed := func(event flagsource.Event) {
+		cons.Handle(t.Context(), &event)
+
+		end := pass(diffSetKey)
+		cons.Handle(t.Context(), &end)
+		apply()
+	}
+
+	switch mode {
+	case loadReload:
+		feed(eventOf(tcase, baseFile))
+	case loadRevision:
+		feed(eventOf(tcase, revisionOf))
+	case loadCold:
+	}
+
+	feed(eventOf(tcase, func(file *corpusFile) string { return file.body }))
+
+	var out strings.Builder
+
+	status := cons.Status()
+
+	fmt.Fprintf(&out, "generation=%d flagSets=%d flags=%d lastError=%q\n",
+		status.Generation, status.FlagSets, status.Flags, status.LastError)
+
+	for _, problem := range status.Invalid {
+		fmt.Fprintf(
+			&out,
+			"invalid file=%s keptPrevious=%t reason=%q\n",
+			problem.File,
+			problem.KeptPrevious,
+			problem.Reason,
+		)
+	}
+
+	if runtime == nil {
+		out.WriteString("no runtime\n")
+
+		return outcome{text: out.String(), trees: trees}
+	}
+
+	var detail strings.Builder
+
+	describe(t, &out, &detail, runtime)
+
+	return outcome{text: out.String(), detail: detail.String(), trees: trees}
+}
+
+// describe writes what a runtime serves and reports.
+func describe(t *testing.T, out, detail *strings.Builder, runtime *flagruntime.Runtime) {
+	t.Helper()
+
+	names := make([]string, 0, len(runtime.Status.Objects))
+	for name := range runtime.Status.Objects {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	for _, name := range names {
+		// the checksum is in the name of a flags object, and the set document is told by its flags
+		obj := *runtime.Status.Objects[name]
+		obj.Checksum = ""
+
+		encoded, err := jsonv2.Marshal(&obj, jsonkit.Wire(), jsonv2.Deterministic(true))
+		require.NoError(t, err)
+
+		out.WriteString("object " + string(encoded) + "\n")
+	}
+
+	sets := make([]string, 0, len(runtime.FlagSets))
+	for name := range runtime.FlagSets {
+		sets = append(sets, name)
+	}
+
+	slices.Sort(sets)
+
+	for _, name := range sets {
+		describeSet(t, out, detail, name, runtime.FlagSets[name])
+	}
+}
+
+// describeSet writes the flags of a flag set: each by a digest of its definition, a large set by one digest of all.
+func describeSet(t *testing.T, out, detail *strings.Builder, name string, set *flagruntime.FlagSet) {
+	t.Helper()
+
+	fmt.Fprintf(out, "flagset %s flags=%d\n", name, len(set.Flags))
+
+	flags := make([]string, 0, len(set.Flags))
+	for flag := range set.Flags {
+		flags = append(flags, flag)
+	}
+
+	slices.Sort(flags)
+
+	all := sha256.New()
+
+	for _, flag := range flags {
+		encoded, err := jsonv2.Marshal(set.Flags[flag], jsonkit.Wire(), jsonv2.Deterministic(true))
+		if err != nil {
+			// a value that JSON cannot hold (NaN): a fixed word stands for the definition, as the text of the error of
+			// the encoder differs from one process to the next
+			encoded = []byte("unencodable")
+		}
+
+		sum := sha256.Sum256(encoded)
+
+		// the canonical text of the flag, for the report of a failure: the golden files hold its digest only
+		fmt.Fprintf(detail, "  flag %q %s\n", flag, encoded)
+
+		all.Write([]byte(flag))
+		all.Write(sum[:])
+
+		if len(flags) <= listedFlags {
+			fmt.Fprintf(out, "  flag %q %s\n", flag, hex.EncodeToString(sum[:8]))
+		}
+	}
+
+	if len(flags) > listedFlags {
+		fmt.Fprintf(out, "  all flags %s\n", hex.EncodeToString(all.Sum(nil)[:8]))
+	}
+}
+
+// Every flag set file of the corpus, loaded cold and loaded as a reload of an earlier version, gives the answer that
+// the golden files hold. The golden files were written by the load path as it was before the change that parses a
+// changed file once, so a change of that path that moves an accepted file, a refused one, an error text, a problem or
+// a built flag fails here.
+func TestLoadPath_Differential(t *testing.T) {
+	t.Parallel()
+
+	cases := corpusCases(t)
+
+	require.GreaterOrEqual(t, len(cases), minCases)
+
+	for _, mode := range []struct {
+		golden string
+		load   loadMode
+		// wantTrees is how many flags objects the builders read from a tree, for cases that hold one file of each
+		// format: a YAML file and a JSON file come with a tree, a TOML file does not; a reload reads two files.
+		wantTrees int
+	}{{goldenCold, loadCold, 1}, {goldenReload, loadReload, 2}} {
+		t.Run(strings.TrimSuffix(path.Base(mode.golden), ".txt"), func(t *testing.T) {
+			t.Parallel()
+
+			results := make([]string, len(cases))
+			details := make([]string, len(cases))
+			trees := make([]int, len(cases))
+
+			// the group returns when its parallel cases have ended
+			t.Run("cases", func(t *testing.T) {
+				for i := range cases {
+					t.Run(cases[i].name, func(t *testing.T) {
+						t.Parallel()
+
+						got := outcomeOf(t, &cases[i], mode.load)
+						results[i], details[i], trees[i] = got.text, got.detail, got.trees
+					})
+				}
+			})
+
+			var out strings.Builder
+
+			for i := range cases {
+				fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
+			}
+
+			fixture.Assert(t, goldenFS, mode.golden, out.String())
+
+			// the path that the golden files describe is the one with trees
+			want := map[string]int{
+				"flags-types.yaml": mode.wantTrees,
+				"flags-types.json": mode.wantTrees,
+				"flags-types.toml": 0,
+			}
+
+			for i := range cases {
+				if wantCount, named := want[cases[i].name]; named {
+					assert.Equal(t, wantCount, trees[i], cases[i].name)
+				}
+			}
+
+			if t.Failed() {
+				reportChanged(t, fixture.ReadString(t, goldenFS, mode.golden), cases, results, details)
+			}
+		})
+	}
+}
+
+// A flag set file that was loaded before as the same flags with other bytes (a comment added) ends in the same
+// state as a cold load of it, whatever the load path keeps of the flags it read the first time: only the number of
+// the generation differs.
+func TestLoadPath_RevisionEqualsCold(t *testing.T) {
+	t.Parallel()
+
+	cases := corpusCases(t)
+
+	for i := range cases {
+		t.Run(cases[i].name, func(t *testing.T) {
+			t.Parallel()
+
+			cold := outcomeOf(t, &cases[i], loadCold).text
+			revised := outcomeOf(t, &cases[i], loadRevision).text
+
+			assert.Equal(t, withoutGeneration(cold), withoutGeneration(revised))
+		})
+	}
+}
+
+// withoutGeneration blanks the number of the generation in the text of an outcome.
+func withoutGeneration(outcome string) string {
+	return regexp.MustCompile(`generation=\d+`).ReplaceAllString(outcome, "generation=N")
+}
+
+// reportChanged says what the flags are of each case whose answer differs from the golden file: the golden files hold
+// a digest of every flag, so the canonical text of the flag that now differs is what a reader needs to see.
+func reportChanged(t *testing.T, golden string, cases []corpusCase, results, details []string) {
+	t.Helper()
+
+	for i := range cases {
+		if strings.Contains(golden, "== "+cases[i].name+"\n"+results[i]) {
+			continue
+		}
+
+		t.Logf("the answer for %s differs from the golden file; its flags are now:\n%s", cases[i].name, details[i])
+	}
+}
+
+// A TOML date or time with no offset is read in the time zone of the server (as GO Feature Flag reads it, with the same
+// library); a date with an offset is not. The process of this package runs in goldenZone, so the built flag shows it.
+func TestLoadPath_OffsetlessDatesUseServerZone(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		wantDate string
+	}{
+		{name: "toml-date-local", wantDate: `"date":"2030-01-01T12:00:00-06:00"`},
+		{name: "toml-date-day", wantDate: `"date":"2030-01-01T00:00:00-06:00"`},
+		{name: "toml-date", wantDate: `"date":"2030-01-01T12:00:00Z"`},
+		{name: "toml-date-string", wantDate: `"date":"2030-01-01T12:00:00Z"`},
+	}
+
+	cases := corpusCases(t)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == tt.name })
+			require.GreaterOrEqual(t, index, 0)
+
+			detail := outcomeOf(t, &cases[index], loadCold).detail
+			assert.Contains(t, detail, tt.wantDate)
+		})
+	}
+}
+
+// A flag set file whose trees are all over the bound (none is held, the builder parses every file itself) ends in the
+// state that the golden files hold: the path with no tree and the path with a tree give the same answer.
+func TestLoadPath_NoTreesEqualsGolden(t *testing.T) {
+	t.Parallel()
+
+	cases := corpusCases(t)
+
+	for i := range cases {
+		cases[i].heldTreeBytes = -1
+	}
+
+	for _, mode := range []struct {
+		golden string
+		load   loadMode
+	}{{goldenCold, loadCold}, {goldenReload, loadReload}} {
+		t.Run(strings.TrimSuffix(mode.golden, ".txt"), func(t *testing.T) {
+			t.Parallel()
+
+			results := make([]string, len(cases))
+			trees := make([]int, len(cases))
+
+			t.Run("cases", func(t *testing.T) {
+				for i := range cases {
+					t.Run(cases[i].name, func(t *testing.T) {
+						t.Parallel()
+
+						got := outcomeOf(t, &cases[i], mode.load)
+						results[i], trees[i] = got.text, got.trees
+					})
+				}
+			})
+
+			var out strings.Builder
+
+			for i := range cases {
+				fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
+			}
+
+			// the golden files are written by the test above: in an update run the answer with trees is the reference
+			want := fixture.ReadString(t, goldenFS, mode.golden)
+			if os.Getenv(fixture.UpdateEnv) != "" {
+				want = withTrees(t, cases, mode.load)
+			}
+
+			assert.Equal(t, want, out.String())
+			assert.Zero(t, slices.Max(trees), "a tree was read although none was held")
+		})
+	}
+}
+
+// withTrees is the text of the golden file of a mode as the load path with trees gives it.
+func withTrees(t *testing.T, cases []corpusCase, mode loadMode) string {
+	t.Helper()
+
+	var out strings.Builder
+
+	for i := range cases {
+		with := cases[i]
+		with.heldTreeBytes = 0
+
+		fmt.Fprintf(&out, "== %s\n%s", with.name, outcomeOf(t, &with, mode).text)
+	}
+
+	return out.String()
+}

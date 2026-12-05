@@ -1,0 +1,16 @@
+good:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+bad:
+  variations: {on: true, off: false}
+  targeting:
+    - {query: 'this is ((( not a query', variation: on}
+  defaultRule: {variation: off}
+bad-percent:
+  variations: {on: true, off: false}
+  defaultRule: {percentage: {on: 60, off: 60}}
+bad-variation:
+  variations: {on: true}
+  targeting:
+    - {query: 'a eq 1', variation: gone}
+  defaultRule: {variation: on}

@@ -1,0 +1,8 @@
+uses:
+  variations: {on: true, off: false}
+  targeting:
+    - {query: 'segment("beta")', variation: on}
+  defaultRule: {variation: off}
+plain:
+  variations: {on: true}
+  defaultRule: {variation: on}

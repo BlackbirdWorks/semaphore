@@ -1,0 +1,38 @@
+progressive:
+  trackEvents: true
+  variations: {on: true, off: false}
+  defaultRule:
+    name: ramp
+    progressiveRollout:
+      initial: {variation: off, percentage: 0, date: 2025-06-01T00:00:00Z}
+      end: {variation: on, percentage: 100, date: 2025-07-01T00:00:00Z}
+scheduled:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+  scheduledRollout:
+    - date: 2025-06-10T00:00:00Z
+      defaultRule: {variation: on}
+      metadata: {stage: one}
+    - date: 2025-06-20T00:00:00Z
+      disable: true
+experiment:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+  experimentation:
+    start: 2025-06-10T00:00:00Z
+    end: 2025-06-20T00:00:00+02:00
+scheduled-object:
+  trackEvents: true
+  variations:
+    a: {k: [1, 2]}
+    b: {k: [3]}
+  defaultRule: {variation: a}
+  scheduledRollout:
+    - date: 2025-06-10T00:00:00Z
+      defaultRule: {variation: b}
+future:
+  variations: {a: 1, b: 2}
+  defaultRule: {variation: a}
+  scheduledRollout:
+    - date: 2099-01-01T00:00:00Z
+      variations: {a: 5}

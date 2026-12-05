@@ -1,0 +1,22 @@
+int:
+  variations: {low: 1, high: 10}
+  defaultRule: {percentage: {low: 50, high: 50}}
+float:
+  variations: {a: 1.5, b: 2.25}
+  targeting:
+    - {query: 'plan eq "pro"', variation: b}
+  defaultRule: {variation: a}
+string:
+  variations: {red: red, blue: blue}
+  defaultRule: {percentage: {red: 20, blue: 80}}
+object:
+  trackEvents: true
+  variations:
+    a: {name: alpha, nested: {deep: [1, 2, 3]}}
+    b: {name: beta, nested: {deep: []}}
+  defaultRule: {variation: a}
+array:
+  variations:
+    a: [one, two, [three]]
+    b: [four]
+  defaultRule: {percentage: {a: 50, b: 50}}

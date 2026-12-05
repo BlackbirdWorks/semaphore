@@ -1,0 +1,1838 @@
+== flags-bad-query.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 1 problems, first problem: undeclared-variation"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== flags-bad-query.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-9ee39e6b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[{"flag":"bad","reason":"invalid query: parsing the query: invalid rule \"this is ((( not a query\": line 1:5 no viable alternative at input 'this is'","kept":false},{"flag":"bad-variation","reason":"invalid variation: gone does not exist","kept":false}],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "bad-percent" fc0c2b96c0d9ff05
+  flag "good" 4f05f96adf5f50ff
+== flags-bad-query.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: undeclared-variation"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== flags-bool.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== flags-bool.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-852d87cc","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: cannot decode TOML integer into struct field dto.DTO.Version of type string","rejected":null,"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== flags-bool.yaml
+generation=2 flagSets=1 flags=4 lastError=""
+object {"name":"f-e581b5cf82de-d0c6f727","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":4}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=4
+  flag "disabled" 1dedead1f949a1b5
+  flag "static" 4f05f96adf5f50ff
+  flag "tracked" 9eaed32528465403
+  flag "untracked" 8820ffa8aa803184
+== flags-metadata.json
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-c0f8f4547663-3871f9ff","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "flat" 1ce8187d37428568
+  flag "nested" 2ff4c21d809afe93
+== flags-metadata.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-c0e8d46e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "flat" 1ce8187d37428568
+  flag "nested" 2ff4c21d809afe93
+== flags-metadata.yaml
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-ed9da6da","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "flat" 1ce8187d37428568
+  flag "nested" 2ff4c21d809afe93
+== flags-rollout.json
+generation=2 flagSets=1 flags=5 lastError=""
+object {"name":"f-c0f8f4547663-a3a22f04","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=5
+  flag "experiment" 4e7763ba03a5ba76
+  flag "future" 6abc4f5629574f42
+  flag "progressive" 0c92833f8206bb13
+  flag "scheduled" 5e1cfb536856fe04
+  flag "scheduled-object" f92631b011e53435
+== flags-rollout.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-ff44231d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=5
+  flag "experiment" 4e7763ba03a5ba76
+  flag "future" 6abc4f5629574f42
+  flag "progressive" 0c92833f8206bb13
+  flag "scheduled" 5e1cfb536856fe04
+  flag "scheduled-object" f92631b011e53435
+== flags-rollout.yaml
+generation=2 flagSets=1 flags=5 lastError=""
+object {"name":"f-e581b5cf82de-85fdeeda","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=5
+  flag "experiment" 4e7763ba03a5ba76
+  flag "future" 6abc4f5629574f42
+  flag "progressive" 0c92833f8206bb13
+  flag "scheduled" 5e1cfb536856fe04
+  flag "scheduled-object" f92631b011e53435
+== flags-segment-ref.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 1 flags do not pass the flag check"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== flags-segment-ref.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-4884bd2f","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[{"flag":"uses","reason":"targeting rule (index 0): invalid query: parsing the query: invalid segment() term at offset 0: segment() is only valid as the right side of \"in\": \u003cattribute\u003e in segment(\"name\")","kept":false}],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "plain" 636f437e05c8af84
+== flags-segment-ref.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 flags do not pass the flag check"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== flags-targeting.json
+generation=2 flagSets=1 flags=4 lastError=""
+object {"name":"f-c0f8f4547663-8c942923","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":4}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=4
+  flag "bucketing" 09feee59408a8bf0
+  flag "env" fe76117204dfa3a2
+  flag "rules" 75b84a21cb82db2f
+  flag "three-way" 44dcff41cd35dbc8
+== flags-targeting.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-144e861d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":4}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=4
+  flag "bucketing" 09feee59408a8bf0
+  flag "env" fe76117204dfa3a2
+  flag "rules" 75b84a21cb82db2f
+  flag "three-way" 44dcff41cd35dbc8
+== flags-targeting.yaml
+generation=2 flagSets=1 flags=4 lastError=""
+object {"name":"f-e581b5cf82de-0649499c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":4}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=4
+  flag "bucketing" 09feee59408a8bf0
+  flag "env" fe76117204dfa3a2
+  flag "rules" 75b84a21cb82db2f
+  flag "three-way" 44dcff41cd35dbc8
+== flags-types.json
+generation=2 flagSets=1 flags=5 lastError=""
+object {"name":"f-c0f8f4547663-e888eab8","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=5
+  flag "array" 16234d203d37820b
+  flag "float" 67fa4e1265f46086
+  flag "int" 21ef25ec1a76040f
+  flag "object" eed4d398b5d8c49f
+  flag "string" cd196c6b874e6452
+== flags-types.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-b01e4fc7","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=5
+  flag "array" 16234d203d37820b
+  flag "float" 67fa4e1265f46086
+  flag "int" 21ef25ec1a76040f
+  flag "object" eed4d398b5d8c49f
+  flag "string" cd196c6b874e6452
+== flags-types.yaml
+generation=2 flagSets=1 flags=5 lastError=""
+object {"name":"f-e581b5cf82de-ea12d5a2","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=5
+  flag "array" 16234d203d37820b
+  flag "float" 67fa4e1265f46086
+  flag "int" 21ef25ec1a76040f
+  flag "object" eed4d398b5d8c49f
+  flag "string" cd196c6b874e6452
+== flags-warn.json
+generation=2 flagSets=1 flags=3 lastError=""
+object {"name":"f-c0f8f4547663-bb8c9122","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"warnings":[{"flag":"step-no-date","reason":"scheduledRollout[0]: the step has no date: it never applies"},{"flag":"window-backwards","reason":"experimentation: the experimentation ends (2025-06-10T00:00:00Z) before it starts (2025-06-20T00:00:00Z): no instant is inside the window"}],"unknownFieldPaths":["unknown-nested.defaultRule.extra","unknown-nested.extra"],"flags":3,"unknownFields":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=3
+  flag "step-no-date" 5720108bd4a8ec4b
+  flag "unknown-nested" 4f05f96adf5f50ff
+  flag "window-backwards" 3ce0d1e8b6e2f764
+== flags-warn.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-c6dfadb9","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"warnings":[{"flag":"step-no-date","reason":"scheduledRollout[0]: the step has no date: it never applies"},{"flag":"window-backwards","reason":"experimentation: the experimentation ends (2025-06-10T00:00:00Z) before it starts (2025-06-20T00:00:00Z): no instant is inside the window"}],"flags":3}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=3
+  flag "step-no-date" 5720108bd4a8ec4b
+  flag "unknown-nested" 4f05f96adf5f50ff
+  flag "window-backwards" 3ce0d1e8b6e2f764
+== flags-warn.yaml
+generation=2 flagSets=1 flags=3 lastError=""
+object {"name":"f-e581b5cf82de-765fd6e7","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"warnings":[{"flag":"step-no-date","reason":"scheduledRollout[0]: the step has no date: it never applies"},{"flag":"window-backwards","reason":"experimentation: the experimentation ends (2025-06-10T00:00:00Z) before it starts (2025-06-20T00:00:00Z): no instant is inside the window"}],"unknownFieldPaths":["unknown-nested.defaultRule.extra","unknown-nested.extra"],"flags":3,"unknownFields":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=3
+  flag "step-no-date" 5720108bd4a8ec4b
+  flag "unknown-nested" 4f05f96adf5f50ff
+  flag "window-backwards" 3ce0d1e8b6e2f764
+== json-array
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-big-number
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-ca4e43aa","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 0ded5eb2394de603
+== json-blank
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-bom
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-case-key
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-comment
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-crlf
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-e4b57c2c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== json-date
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-28541f73","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" fe9c9dffe41b3f19
+== json-date-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-depth-limit
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-depth-ok
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-depth-over
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-duplicate-field
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-duplicate-flag
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-empty
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-empty-object
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-c0f8f4547663-44136fa3","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== json-escape-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-escape-lone
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-f8b50482","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" ca16b4b42084d119
+== json-flag-null
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-float-over
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-float-spelling
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-9dcd8afc","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 98f7f0c3413855e9
+== json-good
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-a77f87c0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== json-int-max
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-invalid-utf8
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-5b19dc7a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" ca16b4b42084d119
+== json-key-empty
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 1 problems, first problem: invalid-name"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-long-string
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-658e91a8","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" cc6274677568d18d
+== json-many-flags
+generation=2 flagSets=1 flags=3000 lastError=""
+object {"name":"f-c0f8f4547663-25ecc79a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":3000}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=3000
+  all flags ae2353b91a9b85c1
+== json-nul
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-null
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-c0f8f4547663-74234e98","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== json-scalar
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-single-quote
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-trailing-comma
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-trailing-text
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-two-values
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-type-error
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== json-unknown-field
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-e110c870","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"unknownFieldPaths":["f.bogus"],"flags":1,"unknownFields":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== segments-bad.json
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="segments src/segments/c.json: the object is not valid: 2 problems, first problem: invalid-value"
+== segments-bad.toml
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="segments src/segments/c.toml: the extension of the key is not usable"
+== segments-bad.yaml
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="segments src/segments/c.yaml: the object is not valid: 2 problems, first problem: invalid-value"
+== segments-dynamic.json
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flag set: flagspec: invalid document: documents[0].flagSets[0].sources: needs at least one source"
+== segments-dynamic.toml
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="segments src/segments/c.toml: the extension of the key is not usable"
+== segments-dynamic.yaml
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flag set: flagspec: invalid document: documents[0].flagSets[0].sources: needs at least one source"
+== segments-static.json
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flag set: flagspec: invalid document: documents[0].flagSets[0].sources: needs at least one source"
+== segments-static.toml
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="segments src/segments/c.toml: the extension of the key is not usable"
+== segments-static.yaml
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flag set: flagspec: invalid document: documents[0].flagSets[0].sources: needs at least one source"
+== set-bad-extension
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/a.txt: the extension of the key is not usable"
+== set-first-bad-yaml
+generation=1 flagSets=1 flags=2 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== set-limit-ok
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== set-limit-over
+generation=0 flagSets=0 flags=0 lastError="flagdata: the generation cannot be built: the distinct objects total 263 bytes, the limit is 64"
+no runtime
+== set-limit-two-files
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-4590378b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" 6a578fc5b876504a
+  flag "g" 6b0fd2a9e67f6476
+== set-no-extension
+generation=1 flagSets=0 flags=0 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/a: the extension of the key is not usable"
+== set-same-bytes-two-keys
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== set-same-flag-twice
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-d3831d54","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" a483eb3123fe3a1e
+== set-same-flag-twice-public
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-d3831d54","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" a483eb3123fe3a1e
+== set-second-bad-flag
+generation=1 flagSets=1 flags=2 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/b.yaml: the object is not valid: 1 problems, first problem: undeclared-variation"
+object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== set-second-bad-yaml
+generation=1 flagSets=1 flags=2 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/b.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== set-segment-missing
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not valid: 1 flags do not pass the flag check"
+object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== set-segments-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not valid: 1 flags do not pass the flag check"
+object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-c0fd32424c4f-2091419f","kind":"segments","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== set-three-formats
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-b8b7fb4fb9e2-85e9827e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-e32ad753eb1b-f6c3314a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=3
+  flag "f" 6a578fc5b876504a
+  flag "g" 6b0fd2a9e67f6476
+  flag "h" d495a294b162ef90
+== set-two-good
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-4590378b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" 6a578fc5b876504a
+  flag "g" 6b0fd2a9e67f6476
+== set-with-segments
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not valid: 1 flags do not pass the flag check"
+object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-c0fd32424c4f-2091419f","kind":"segments","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== set-with-segments-json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not valid: 1 flags do not pass the flag check"
+object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-71c785ff02bf-ac7a3965","kind":"segments","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== toml-bad
+generation=2 flagSets=1 flags=0 lastError=""
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-e9e3c5c6","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: expected ']' to close table name","rejected":null,"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-bom
+generation=2 flagSets=1 flags=0 lastError=""
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-0cca0970","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: invalid character at start of key: U+00EF 'ï'","rejected":null,"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-comment-only
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-f1caac39","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-crlf
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-0fdc9efa","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== toml-date
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-adc4d68a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" fe9c9dffe41b3f19
+== toml-date-day
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-539597e3","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" aeecb82422cbce70
+== toml-date-local
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-811cbc9d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" e5f6214debbfa2f4
+== toml-date-string
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-ea175e42","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" fe9c9dffe41b3f19
+== toml-dotted
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-182a494c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== toml-duplicate
+generation=2 flagSets=1 flags=0 lastError=""
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-33a56578","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: table f already exists","rejected":null,"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-duplicate-key
+generation=2 flagSets=1 flags=0 lastError=""
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-17c26da1","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: key a is already defined","rejected":null,"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-empty
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-e3b0c442","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-float-special
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-b902591e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" ce7b7fd5bce27b90
+== toml-good
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-92f1cf15","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== toml-inline
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-ff4fa01f","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== toml-int-edges
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-652bf87d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 15dc04a648126087
+== toml-int-over
+generation=2 flagSets=1 flags=0 lastError=""
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-bed9e580","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: decimal number is too large to fit in a 64-bit signed integer","rejected":null,"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-invalid-utf8
+generation=2 flagSets=1 flags=0 lastError=""
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-c8d192b8","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: invalid UTF-8 character in basic string","rejected":null,"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-many-flags
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-a6539c8d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":3000}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=3000
+  all flags ae2353b91a9b85c1
+== toml-mixed-array
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-88506924","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 3a7fa0605bffaf30
+== toml-multiline-str
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-f7274496","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 449674f6b0f35bdf
+== toml-quoted-key
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-cd47cb29","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "a b" d495a294b162ef90
+== toml-type-error
+generation=2 flagSets=1 flags=0 lastError=""
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-2f1e222a","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: cannot decode TOML array into struct field dto.DTO.Variations of type map[string]*interface {}","rejected":null,"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== toml-unknown-field
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-b8b7fb4fb9e2-afbbf025","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== y-flags-null.yaml
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-1b9200f7","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "empty-metadata" d495a294b162ef90
+  flag "nulls" b26c0f9c0b59b7f7
+== yaml-alias-bomb
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-anchor-alias
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-e921bd98","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" d495a294b162ef90
+  flag "g" d495a294b162ef90
+== yaml-anchor-unused
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-c4f0d158","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-anchor-variation
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-72003015","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 21d0aa7b3b0c13cd
+== yaml-bad-indent
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-bad-query
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 flags do not pass the flag check"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-blank
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-e581b5cf82de-60d54d1e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== yaml-block-depth
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-block-scalar
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-bom
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-68271199","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-bom-comment
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-3ca4dfd9","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-bom-in-middle
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-15d15283","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" 6a578fc5b876504a
+  flag "\ufeffg" d495a294b162ef90
+== yaml-comment-only
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-e581b5cf82de-81661c2d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== yaml-control-char
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-cr-only
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-9abab752","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-crlf
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-e4f800b7","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" 6a578fc5b876504a
+  flag "g" 6b0fd2a9e67f6476
+== yaml-crlf-block-scalar
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-after-flag
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-6403ec6a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" fe9c9dffe41b3f19
+  flag "g" 6b0fd2a9e67f6476
+== yaml-date-alias-reuse
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-anchored
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-day
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-064047cb","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" b5273b86c4242760
+== yaml-date-empty
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-experiment-both
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-75be8534","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" 2e6d1048903457c1
+  flag "g" 6b0fd2a9e67f6476
+== yaml-date-int
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-leap-day
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-ea9a0b46","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 7cb18eb249c5f71e
+== yaml-date-lower
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-month-13
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-nanos
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-c7bfb08e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" dcc136e61af2a581
+== yaml-date-no-zone
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-not-leap-day
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-null
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-76c18039","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"warnings":[{"flag":"f","reason":"scheduledRollout[0]: the step has no date: it never applies"}],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 0743061ac84e7903
+== yaml-date-offset
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-5ce0639b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 31135256c3dd7f50
+== yaml-date-plain
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-fd450d8d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" fe9c9dffe41b3f19
+== yaml-date-progressive
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-4160e035","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" a71d45dd2818424c
+== yaml-date-quoted
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-142fb211","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" fe9c9dffe41b3f19
+== yaml-date-quoted-no-zone
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-quoted-offset
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-d280ad70","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" befeeecc8604b970
+== yaml-date-rfc1123
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-short
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-a24b7056","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" b5273b86c4242760
+== yaml-date-space
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-df7ef73c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" fe9c9dffe41b3f19
+== yaml-date-space-offset
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-tagged
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-e51f2f58","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" fe9c9dffe41b3f19
+== yaml-date-tagged-str
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-e272a344","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" fe9c9dffe41b3f19
+== yaml-date-unix
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-date-year-high
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-8ca6f488","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 11f4968480c8d2d5
+== yaml-date-year-low
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-61d7b169","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" bd80d44c46b5b5f5
+== yaml-directive
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-47a9a812","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-duplicate-field
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 3"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-duplicate-flag
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 4"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-duplicate-flag-differs
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 4"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-duplicate-variation
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-emoji-key
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-4a1641e6","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "😀" d495a294b162ef90
+== yaml-empty
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-e581b5cf82de-e3b0c442","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== yaml-empty-variations
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-escape-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-flag-empty-map
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-flag-list
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-flag-null
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-flag-scalar
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-flow-depth-limit
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-flow-depth-ok
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-flow-depth-over
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-flow-top
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-d583e524","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-folded-scalar
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-cdce30d8","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" e6c907dc92c3aa7f
+== yaml-good
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-good-two
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-79233f1e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" 6a578fc5b876504a
+  flag "g" 6b0fd2a9e67f6476
+== yaml-invalid-utf8
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-json-text
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-a77f87c0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-json-text-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-json-text-comment
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-7b289e1e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-json-text-space
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-26704e9c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-key-bool
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-complex
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-empty
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: invalid-name"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-float
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-int
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-int-quoted
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-291843dc","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "1" d495a294b162ef90
+== yaml-key-int-twice
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-long
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-null
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-slash
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-9ba83567","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "a/b" d495a294b162ef90
+== yaml-key-spaces
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-a3d56d9e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "a b" d495a294b162ef90
+== yaml-key-timestamp
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-key-unicode
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-9bb514c9","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "é中" d495a294b162ef90
+== yaml-key-yes-no
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-38fe43c6","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "no" d495a294b162ef90
+  flag "yes" d495a294b162ef90
+== yaml-leading-marker
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-70f69cf6","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-leading-marker-end
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-62588309","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-line-sep-in-str
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-b4789884","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" ff83fdc73ef4fe7a
+== yaml-long-comment
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-578d8c3b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a
+== yaml-long-string
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-1880fc0b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" cc6274677568d18d
+== yaml-many-flags
+generation=2 flagSets=1 flags=3000 lastError=""
+object {"name":"f-e581b5cf82de-d1be973d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":3000}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=3000
+  all flags ae2353b91a9b85c1
+== yaml-map-depth-limit
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-marker-twice
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-merge-key
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-75538b03","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "base" d495a294b162ef90
+  flag "f" 5b7d591e23e4d2f1
+== yaml-merge-key-list
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 3 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-merge-key-quoted
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-ca29d0a5","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"unknownFieldPaths":["f.\u003c\u003c"],"flags":1,"unknownFields":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-merge-key-top
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-53a17252","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-nbsp-indent
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 4 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-no-default-rule
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-no-variations
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-nul-byte
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-big-digits
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-binary
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-6b4cc773","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 546b6759c5e654a3
+== yaml-number-exp-int
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-33d3b603","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 91f2832dec1d663f
+== yaml-number-float-2-53
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-8a1b4216","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" ef0e812c17cdc357
+== yaml-number-float-2-53-f
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-d12ee40f","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 0a1dac35bd344d1d
+== yaml-number-float-dot
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-9e8ca2bb","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" cc7fb6aa89315574
+== yaml-number-float-max
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-ce6ddf9e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 73f0f961fac32fb8
+== yaml-number-float-neg-zero
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-c9e61e7f","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" c1678ce5b12e4d3b
+== yaml-number-float-over
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: invalid-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-float-tiny
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-28612e31","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 841ece74a09b06b8
+== yaml-number-float-trailing
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-cf42caed","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 546b6759c5e654a3
+== yaml-number-float-under
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-666d73bd","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 285209dc99cbd23c
+== yaml-number-hex
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-b867e7ae","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" a81fe1a7ddf938cf
+== yaml-number-inf
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-int-max
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-41d3de62","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 1c07898174348a9a
+== yaml-number-int-min
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-7ab6c97e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" a19ab383868eaf0d
+== yaml-number-int-neg-zero
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-43a86c16","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 285209dc99cbd23c
+== yaml-number-int-over
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: invalid-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-int-under
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-metadata-edges
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-2575a39a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 0999bdda85841d25
+== yaml-number-nan
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-neg-inf
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-octal
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-9b3d90f4","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 2a89a8766011f2f2
+== yaml-number-octal-legacy
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-6dca4a0c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 2a89a8766011f2f2
+== yaml-number-percent-float
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-21db856f","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" e25fd9263e4b90e6
+== yaml-number-percentage-edges
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-5a440312","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 498a671fa19de286
+== yaml-number-percentage-float
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-b3e1a209","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 2f5a63d58eb3a0ae
+== yaml-number-percentage-huge
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: invalid-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-percentage-negative
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: invalid-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-plus
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-7bea752b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 546b6759c5e654a3
+== yaml-number-uint-max
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: invalid-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-uint-over
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-number-underscore
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-0acb5bbb","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 91f2832dec1d663f
+== yaml-number-version-float
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-9221b124","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" b7497f5e06f698b1
+== yaml-number-version-int
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-9de75faf","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 0624cab22f091014
+== yaml-omap-tag
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-one-bad-one-good
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: undeclared-variation"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-second-document
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 4"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-second-document-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-second-document-empty
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 4"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-set-tag
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: invalid-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-several-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 4 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-surrogate-esc
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-tab-after-value
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-5e6f07cd","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-tab-in-flow
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-f0602e3f","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-tab-indent
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-tag-binary
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-tag-custom
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-c1143e37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-tag-seq-for-map
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-e9f953b0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-tag-str
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-6fecf0aa","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" f6e17c90cc73900f
+== yaml-top-empty-map
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-e581b5cf82de-ca3d163b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== yaml-top-list
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-top-null
+generation=2 flagSets=1 flags=0 lastError=""
+object {"name":"f-e581b5cf82de-73cafed4","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":0}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=0
+== yaml-top-scalar
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-type-disable
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-type-percentage
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 3"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-type-track
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 3"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-type-track-string
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 3"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-type-variations
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-type-version-map
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-unicode-name
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-eeeb1a23","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 0b58fc853386c0ab
+== yaml-unicode-value
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-6e02b703","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 8b5a15037d94eee0
+== yaml-unknown-and-good
+generation=2 flagSets=1 flags=2 lastError=""
+object {"name":"f-e581b5cf82de-b001ceae","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"unknownFieldPaths":["g.extra"],"flags":2,"unknownFields":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=2
+  flag "f" 6a578fc5b876504a
+  flag "g" d495a294b162ef90
+== yaml-unknown-case
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-unknown-field
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-9567cbf6","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"unknownFieldPaths":["f.bogus"],"flags":1,"unknownFields":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-unknown-nested
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-ade608d8","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"unknownFieldPaths":["f.defaultRule.bogus"],"flags":1,"unknownFields":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" d495a294b162ef90
+== yaml-unknown-variation
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: undeclared-variation"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-unterminated-flow
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yaml-unterminated-quote
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "base" d495a294b162ef90
+== yml-extension
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-43b540034169-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6a578fc5b876504a

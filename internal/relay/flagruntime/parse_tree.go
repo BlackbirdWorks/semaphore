@@ -19,12 +19,35 @@ import (
 // the one that takes it over hold the same value. Anything else (a merge key, an alias, a duplicate key, a text that
 // the decoder refuses) is read as a whole, and gives the answers of the whole-file readers.
 func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
-	sum := obj.checksum()
-
-	tree, err := flagspec.ParseFlagsTree(obj.Bytes)
-	if err != nil {
-		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
+	tree, taken := obj.Tree, obj.Tree != nil
+	if taken {
+		// a tree is read by the first build that gets it: the next one parses the bytes, as it must
+		taken = tree.Take()
 	}
+
+	if !taken {
+		var err error
+
+		tree, err = flagspec.ParseFlagsTree(obj.Bytes)
+		if err != nil {
+			return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
+		}
+	}
+
+	out := readTree(svc, tree, obj, prev)
+	out.treeTaken = taken
+
+	if taken {
+		// the object is read: the nodes are free now, not when the content that holds the tree is
+		tree.Release()
+	}
+
+	return out
+}
+
+// readTree reads the flags of a tree of the bytes of obj, see [parseTree].
+func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState) *parsedFlags {
+	sum := obj.checksum()
 
 	entries, plain := tree.Entries()
 	if !plain {
@@ -52,7 +75,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 
 	raw := make(map[string]dto.DTO, len(fresh))
 
-	err = tree.DecodeEntries(fresh, &raw)
+	err := tree.DecodeEntries(fresh, &raw)
 	if err != nil || len(raw) != len(fresh) {
 		// the message of the file is the one of the whole-file decode, with the lines of the whole file
 		return parseWhole(svc, tree, sum)
