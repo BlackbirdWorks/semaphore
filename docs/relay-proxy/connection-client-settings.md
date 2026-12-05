@@ -24,7 +24,7 @@ configured endpoint, how the connection logs in, which certificates it trusts, o
 - **No duplicate.** A key that a setting of the connection already covers is refused, and the message names that
   setting (`use timeouts.request`).
 - **Checked at start.** Every connection is checked when the relay starts, used or not. A bad section stops the start
-  with the path (`connections.<name>.client.<key>`). The message never shows a value.
+  with the path (`connections.<name>.client.<key>`). The message never shows a value. `semaphore-cli config validate` runs the same check (it builds no client and resolves no secret), so a file that the relay would refuse is not reported as valid.
 - **A change needs a restart.** A reload reports a changed `client` section as a pending change of `connections`,
   like every connection setting.
 - **Names.** Write a key as Go spells it (`MaxIdleConns`) or in lowerCamel form (`maxIdleConns`). A duration is a

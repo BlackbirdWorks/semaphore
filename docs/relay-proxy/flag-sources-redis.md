@@ -329,7 +329,7 @@ The kind-specific parts:
     `PoolSize`, `DialTimeout`, `ReadTimeout` and `WriteTimeout` (`maxRetries`, `poolSize`, `timeouts.*`) for `redis`;
     `AlwaysPipelining`, `BlockingPipeline`, `DisableRetry`, `ForceSingleClient`, `ConnWriteTimeout` and
     `Dialer.Timeout` (`pipelining`, `blockingPipeline`, `retry`, `forceSingleClient`, `timeouts.io`,
-    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` and, for `valkey`, `RetryDelay` (the bound on `LOADING` above) are fixed by the relay.
+    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` and, for `valkey`, `RetryDelay` (the bound on `LOADING` above) and `DisableCache` are fixed by the relay.
   - Credentials: every key that carries one (`Password`, `Username`, `AuthCredentialsFn`, the credential providers,
     sentinel credentials). An inline secret in the bootstrap file stays impossible: use `password`, a secret reference.
   - Changes where or how it connects, or the topology (the master set and the sentinels have the `sentinel` section): `Sentinel` and `Standalone` (valkey), `MasterName`,
