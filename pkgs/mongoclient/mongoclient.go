@@ -11,6 +11,7 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/auth"
 )
 
@@ -22,6 +23,9 @@ var (
 	ErrURI = errors.New("the URI cannot be parsed")
 	// ErrTLS is the cause of a TLS setting that cannot be used (a CA bundle that holds no certificate).
 	ErrTLS = errors.New("the TLS setting cannot be used")
+	// ErrReadPreference is the cause of a URI that asks to read from a member that is not the primary: a secondary can
+	// lag, and then serve a state that is older than one that was already served.
+	ErrReadPreference = errors.New("the URI asks for a read preference other than primary")
 )
 
 // TLS is the TLS setting of a connection.
@@ -33,7 +37,10 @@ type TLS struct {
 }
 
 // Options is the setting of the driver for the URI. The retries of the driver are off: the reader owns the retries
-// and their budget, so one read is one command. timeout is the selection timeout of a server.
+// and their budget, so one read is one command. timeout is the selection timeout of a server. Every read goes to the
+// primary, so that the newest state is the one that is read: a URI that asks for another read preference is refused
+// with [ErrReadPreference]. The read concern of the URI is the operator's: the default (local) reads what the primary
+// has, and "majority" reads only what a majority has, which is what the docs recommend.
 func Options(uri string, setting TLS, timeout time.Duration) (*options.ClientOptions, error) {
 	opts := options.Client().ApplyURI(uri)
 
@@ -42,6 +49,12 @@ func Options(uri string, setting TLS, timeout time.Duration) (*options.ClientOpt
 		return nil, ErrURI
 	}
 
+	// every read of the relay is a read of the newest state: it goes to the primary, whatever the URI says
+	if opts.ReadPreference != nil && opts.ReadPreference.Mode() != readpref.PrimaryMode {
+		return nil, ErrReadPreference
+	}
+
+	opts.SetReadPreference(readpref.Primary())
 	opts.SetAppName(appName).SetRetryReads(false).SetRetryWrites(false).SetServerSelectionTimeout(timeout)
 
 	if opts.TLSConfig != nil || len(setting.CABundlePEM) > 0 {

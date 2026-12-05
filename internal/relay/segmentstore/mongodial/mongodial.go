@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -53,6 +54,9 @@ var (
 	ErrCollectionMissing = errors.New("mongodb segment store: the collection does not exist")
 	// ErrCollection is the cause of a key that is no collection name.
 	ErrCollection = errors.New("mongodb segment store: the key is no collection name")
+	// ErrNoStringID is the cause of a collection whose documents all have an _id that is no string: it is no set of
+	// members, and a read that took it for an empty one would remove the members that were loaded.
+	ErrNoStringID = errors.New("mongodb segment store: no document of the collection has a string _id")
 	// ErrVersionKey is the cause of a version key that is no collection and a document id (collection/id).
 	ErrVersionKey = errors.New("mongodb segment store: the version key is not collection/id")
 )
@@ -205,7 +209,10 @@ func (h *handle) Bind(
 		segs[def.Name] = opts
 	}
 
-	src := &Source{database: h.client.Database(h.database), name: h.database, timeout: h.timeout, segments: segs}
+	src := &Source{
+		database: h.client.Database(h.database), name: h.database, timeout: h.timeout, segments: segs,
+		skipped: map[string]int{},
+	}
 
 	return &segmentruntime.Binding{Source: src, Versioner: src}, nil
 }
@@ -259,8 +266,12 @@ func (h *handle) optionsOf(def segmentruntime.BoundDefinition) (segmentOptions, 
 type Source struct {
 	database *mongo.Database
 	segments map[string]segmentOptions
-	name     string
-	timeout  time.Duration
+	// skipped is the number of documents without a string _id that the last read of each segment left out: the line of
+	// the log is written when the number changes, not at every read.
+	skipped map[string]int
+	name    string
+	timeout time.Duration
+	mu      sync.Mutex
 }
 
 var (
@@ -372,12 +383,28 @@ func (s *Source) stream(
 		}
 	}
 
-	if skipped > 0 {
-		logctx.From(ctx).
-			LogAttrs(ctx, slog.LevelError, "mongodb segment: documents whose _id is not a string are left out",
-				slog.String("database", s.name),
-				slog.String("collection", opts.collection), slog.Int("documents", skipped))
+	s.reportSkipped(ctx, opts.collection, skipped)
+
+	if documents > 0 && skipped == documents {
+		// no member can be told from these documents: the set is not empty, it is not a set
+		yield("", ErrNoStringID)
 	}
+}
+
+// reportSkipped writes the line about the documents that are left out when their number changes: a collection of
+// ObjectIds is said once, not at every read. It holds the count and never an id.
+func (s *Source) reportSkipped(ctx context.Context, collection string, skipped int) {
+	s.mu.Lock()
+	changed := s.skipped[collection] != skipped
+	s.skipped[collection] = skipped
+	s.mu.Unlock()
+
+	if !changed || skipped == 0 {
+		return
+	}
+
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "mongodb segment: documents whose _id is not a string are left out",
+		slog.String("database", s.name), slog.String("collection", collection), slog.Int("documents", skipped))
 }
 
 // exists tells whether the collection exists: a find answers the same for an empty collection and for one that is

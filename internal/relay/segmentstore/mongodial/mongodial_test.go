@@ -3,6 +3,7 @@ package mongodial_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -284,6 +285,19 @@ func TestSource_Members(t *testing.T) {
 			wantMembers: []string{"bob", "alice"}, wantLog: true,
 		},
 		{
+			name:    "documents that all have an _id that is no string are no set",
+			arrange: func(srv *mongofake.Server) { srv.Set(database, segBeta, idDoc(1), idDoc(2)) },
+			wantErr: mongodial.ErrNoStringID, wantLog: true,
+		},
+		{
+			name: "the check of an empty collection fails",
+			arrange: func(srv *mongofake.Server) {
+				srv.Set(database, segBeta)
+				srv.InjectOn("listCollections", mongofake.FaultError)
+			},
+			wantErr: mongodial.ErrUnavailable,
+		},
+		{
 			name:    "the server fails",
 			arrange: func(srv *mongofake.Server) { srv.Inject(mongofake.FaultError) },
 			wantErr: mongodial.ErrUnavailable,
@@ -485,6 +499,7 @@ func TestDial_Failures(t *testing.T) {
 		extra string
 	}{
 		{name: "a URI that is no MongoDB URI", uri: "http://host"},
+		{name: "a URI that reads from a secondary", uri: "mongodb://127.0.0.1:1/?readPreference=secondary"},
 		{name: "a CA bundle that cannot be read", uri: "mongodb://127.0.0.1:1",
 			extra: "    tls: {caBundleFile: /does/not/exist.pem}\n"},
 	}
@@ -519,5 +534,105 @@ func TestHandle_Close(t *testing.T) {
 
 	handle, err := dialOn(t, newStore(t).srv.URI(), "")
 	require.NoError(t, err)
+	require.NoError(t, handle.Close())
+}
+
+// The documents that are left out are said once for each change of their number, not at every read, and the line holds
+// the count and no id.
+func TestSource_Members_SaysTheLeftOutOnceForEachChange(t *testing.T) {
+	t.Parallel()
+
+	backing := newStore(t)
+	backing.srv.Set(database, segBeta, idDoc("alice"), idDoc(7))
+
+	handle, err := dialOn(t, backing.srv.URI(), "")
+	require.NoError(t, err)
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	ctx := logctx.With(t.Context(), logger)
+	source := bound(t, handle, segBeta).Source
+
+	read := func() {
+		for _, memberErr := range source.Members(ctx, segBeta) {
+			require.NoError(t, memberErr)
+		}
+	}
+
+	read()
+	read()
+	assert.Len(t, logs.All(), 1, "the same count is not said again")
+
+	backing.srv.Set(database, segBeta, idDoc("alice"), idDoc(7), idDoc(8))
+	read()
+	assert.Len(t, logs.All(), 2, "a new count is said")
+	assert.NotContains(t, logs.All()[1].Message, "alice")
+}
+
+func TestSource_EndedContext(t *testing.T) {
+	t.Parallel()
+
+	backing := newStore(t)
+	backing.srv.Set(database, segBeta, idDoc("alice"))
+
+	handle, err := dialOn(t, backing.srv.URI(), "")
+	require.NoError(t, err)
+
+	binding := bound(t, handle, segBeta)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for _, memberErr := range binding.Source.Members(ctx, segBeta) {
+		require.ErrorIs(t, memberErr, context.Canceled)
+	}
+
+	_, err = binding.Versioner.Version(ctx, segBeta)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestSource_Version_Refused(t *testing.T) {
+	t.Parallel()
+
+	backing := newStore(t)
+	backing.srv.Inject(mongofake.FaultUnauthorized)
+
+	handle, err := dialOn(t, backing.srv.URI(), "")
+	require.NoError(t, err)
+
+	_, err = bound(t, handle, segBeta).Versioner.Version(t.Context(), segBeta)
+	require.ErrorIs(t, err, mongodial.ErrRefused)
+}
+
+func TestDial_CABundle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		read func(string) ([]byte, error)
+		name string
+	}{
+		{name: "a file that cannot be read", read: func(string) ([]byte, error) { return nil, io.ErrUnexpectedEOF }},
+		{name: "a file without a certificate", read: func(string) ([]byte, error) { return []byte(" \n"), nil }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conn, opts := connectionIn(t, database, "    tls: {caBundleFile: /ca.pem, minVersion: \"1.3\"}\n")
+			opts.LookupEnv = func(name string) (string, bool) { return "mongodb://127.0.0.1:1", name == uriEnv }
+			opts.ReadFile = tt.read
+
+			_, err := mongodial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(t.Context())
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "tls.caBundleFile")
+		})
+	}
+}
+
+func TestDial_MinimumTLSVersion(t *testing.T) {
+	t.Parallel()
+
+	handle, err := dialOn(t, newStore(t).srv.URI(), "    tls: {minVersion: \"1.3\"}\n")
+	require.NoError(t, err, "a minimum version alone does not turn TLS on")
 	require.NoError(t, handle.Close())
 }

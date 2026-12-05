@@ -39,6 +39,11 @@ var (
 	// ErrURI is the cause of a URI that the driver cannot parse. The cause of the driver is dropped: it may quote a
 	// part of the URI.
 	ErrURI = fmt.Errorf("%w: the URI cannot be parsed", objectstore.ErrInvalidConfig)
+	// ErrReadPreference is the cause of a URI that asks to read from a member that is not the primary.
+	ErrReadPreference = fmt.Errorf(
+		"%w: the URI asks for a read preference other than primary",
+		objectstore.ErrInvalidConfig,
+	)
 	// ErrTLS is the cause of a TLS setting that cannot be used (a CA bundle that holds no certificate).
 	ErrTLS = fmt.Errorf("%w: the TLS setting cannot be used", objectstore.ErrInvalidConfig)
 	// ErrClient is the cause of a client that the driver cannot build from the setting.
@@ -93,6 +98,8 @@ type Store struct {
 	served    map[string]struct{}
 	name      string
 	timeout   time.Duration
+	grown     chan struct{}
+	hosts     string
 	nextWatch int
 	mu        sync.Mutex
 	closed    bool
@@ -130,7 +137,8 @@ func New(cfg *Config) (*Store, error) {
 	return &Store{
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
 		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
-		served: map[string]struct{}{}, state: &watchState{},
+		served: map[string]struct{}{}, state: &watchState{}, grown: make(chan struct{}, 1),
+		hosts:  strings.Join(opts.Hosts, ","),
 		logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
 	}, nil
 }
@@ -144,6 +152,8 @@ func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, e
 	switch {
 	case errors.Is(err, mongoclient.ErrURI):
 		return nil, ErrURI
+	case errors.Is(err, mongoclient.ErrReadPreference):
+		return nil, ErrReadPreference
 	case err != nil:
 		return nil, ErrTLS
 	}

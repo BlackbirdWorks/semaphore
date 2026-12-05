@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 )
@@ -32,6 +33,19 @@ func TestOptions(t *testing.T) {
 			wantMinTLS: tls.VersionTLS12},
 		{name: "the lowest version is raised", uri: "mongodb://127.0.0.1:27017/?tls=true", wantTLSUsed: true,
 			setting: mongoclient.TLS{MinVersion: tls.VersionTLS13}, wantMinTLS: tls.VersionTLS13},
+		{name: "the primary", uri: "mongodb://127.0.0.1:27017/?readPreference=primary"},
+		{
+			name:    "a secondary",
+			uri:     "mongodb://127.0.0.1:27017/?readPreference=secondary",
+			wantErr: mongoclient.ErrReadPreference,
+		},
+		{
+			name:    "a nearest read",
+			uri:     "mongodb://127.0.0.1:27017/?readPreference=nearest",
+			wantErr: mongoclient.ErrReadPreference,
+		},
+		{name: "a preferred secondary", uri: "mongodb://127.0.0.1:27017/?readPreference=secondaryPreferred",
+			wantErr: mongoclient.ErrReadPreference},
 		{name: "a bad scheme", uri: "http://host", wantErr: mongoclient.ErrURI},
 		{name: "a CA bundle without a certificate", uri: "mongodb://127.0.0.1:27017",
 			setting: mongoclient.TLS{CABundlePEM: []byte("nothing")}, wantErr: mongoclient.ErrTLS},
@@ -50,6 +64,7 @@ func TestOptions(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+			assert.Equal(t, readpref.PrimaryMode, opts.ReadPreference.Mode(), "every read goes to the primary")
 			assert.Equal(t, wantTimeout, *opts.ServerSelectionTimeout)
 			assert.Equal(t, tt.wantTLSUsed, opts.TLSConfig != nil)
 
@@ -58,6 +73,19 @@ func TestOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The read concern of the URI is the operator's.
+func TestOptions_ReadConcern(t *testing.T) {
+	t.Parallel()
+
+	opts, err := mongoclient.Options(
+		"mongodb://127.0.0.1:27017/?readConcernLevel=majority",
+		mongoclient.TLS{},
+		wantTimeout,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "majority", opts.ReadConcern.Level)
 }
 
 func TestRefused(t *testing.T) {
