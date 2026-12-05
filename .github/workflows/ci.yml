@@ -99,7 +99,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       # All modules, relay proxy, jsonschema generator and cli.
       - run: task build
       # The relay binary must carry cmd/relayproxy/default.pgo (go version -m shows -pgo=). No GOFLAGS override here: the
@@ -122,7 +122,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - run: task build-relayproxy-fips
 
   # One Go module: the root module, which includes modules/core and rules.
@@ -144,7 +144,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - run: task lint
       - run: task vet
       - run: task fix-check
@@ -163,7 +163,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - run: task tidy-check
       - run: task verify
 
@@ -181,7 +181,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - run: task vuln-check
 
   # Test types run as separate parallel jobs; each calls the Taskfile target a
@@ -215,7 +215,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - name: Check that the test shards cover every package
         run: task test-shards-check
       - name: Run unit tests with the race detector
@@ -273,7 +273,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - name: Pre-pull container images
         run: |
           # The gopherstack tag is the single source of truth in the test helper (the getting-started test of docs uses it too).
@@ -342,7 +342,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - name: Pre-pull the gopherstack, Valkey and Redis images
         run: |
           # The gopherstack tag is the single source of truth in the test helper. The Valkey and Redis images are the ones of the
@@ -413,7 +413,7 @@ jobs:
           persist-credentials: false
       # Only `go tool cover` needs Go here; no module download, so a proxy
       # outage cannot block the coverage diagnostics.
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
         with:
           cache: "false"
           download: "false"
@@ -524,14 +524,10 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
-        with:
-          cache: "false"
-          download: "false"
       - name: List packages with fuzz targets
         id: plan
         run: |
-          list=$(task fuzz-list)
+          list=$(.github/ci-scripts/fuzz.sh --list)
           echo "$list"
           [[ -n "$list" ]] || { echo "::error::no fuzz targets found"; exit 1; }
           matrix=$(jq -Rsc '{include: (split("\n") | map(select(length > 0) | split(" ") | {module: .[0], dir: .[1]}))}' <<< "$list")
@@ -553,7 +549,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - run: task fuzz-dir MODULE="$FUZZ_MODULE" DIR="$FUZZ_DIR" FUZZTIME=10s
         env:
           FUZZ_MODULE: ${{ matrix.module }}
@@ -577,7 +573,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -618,7 +614,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
+      - uses: ./.github/actions/setup-go
       - name: Check the GoReleaser configuration
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
