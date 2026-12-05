@@ -507,3 +507,57 @@ func TestRuntime_UsageDefaultCSV(t *testing.T) {
 	assert.Equal(t, "usage;tenant;a;2;2026-12-09T10:00:05.000Z;2026-12-09T10:00:00.000Z;2026-12-09T10:01:00.000Z\n",
 		string(content))
 }
+
+// Every kind of exporter takes eventType usage and builds with the default of its kind, except the one that has nothing
+// to make of a count (OpenTelemetry: one span per evaluation); the entry keeps its event type, so the dispatcher sends
+// it usage records only (TestRuntime_UsageRecords, TestRuntime_UsageExporterTakesNoFeatureEvent).
+func TestBuilder_UsageEveryKind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		body    string
+	}{
+		{name: "file", body: "e: {kind: file, outputDir: /o, format: csv}"},
+		{name: "webhook", body: "e: {kind: webhook, endpointUrl: {fromEnv: URL}}"},
+		{name: "log", body: "e: {kind: log}"},
+		{name: "googleStorage", body: "e: {kind: googleStorage, bucket: b, format: parquet}"},
+		{name: "kafka", body: "e: {kind: kafka, kafka: {topic: t, addresses: ['a:9092']}}"},
+		{name: "pubsub", body: "e: {kind: pubsub, projectId: p, topic: t}"},
+		{name: "bigquery", body: "e: {kind: bigquery, projectId: p, datasetId: ds}"},
+		{
+			name: "azure",
+			body: "e: {kind: azureBlobStorage, container: c, accountName: acc, accountKey: {fromEnv: KEY}}",
+		},
+		{name: "s3", body: "e: {kind: s3, connection: s3c, format: csv}"},
+		{name: "kinesis", body: "e: {kind: kinesis, connection: kin}"},
+		{name: "sqs", body: "e: {kind: sqs, connection: sqsc}"},
+		{
+			name: "redshift",
+			body: "e: {kind: redshift, connection: rs, database: db, clusterIdentifier: cl, tableName: tb}",
+		},
+		{name: "opentelemetry", body: "e: {kind: opentelemetry}", wantErr: events.ErrUnsupportedEventType},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			entry := strings.TrimSuffix(tt.body, "}") + ", eventType: usage}"
+
+			cfg, opts := parse(t, "exporters:\n  "+entry+"\n")
+			builder := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}
+			defs, err := builder.Exporters(context.Background(), events.SpecsFrom(cfg))
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, defs, 1)
+			assert.Equal(t, events.EventTypeUsage, defs[0].EventType)
+		})
+	}
+}

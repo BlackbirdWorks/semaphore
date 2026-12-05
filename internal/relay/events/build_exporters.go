@@ -57,9 +57,8 @@ const (
 	defaultTrackingCSV       = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}\n"
 
 	// The defaults of a usage exporter: the fields a usage record has.
-	defaultUsageLogFormat = "[{{ .FormattedDate}}] flagSet=\"{{ .FlagSet}}\", flag=\"{{ .Key}}\", count={{ .Count}}, " +
-		"lastUsed=\"{{ .LastUsed}}\""
-	defaultUsageCSV = "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowStart}};{{ .WindowEnd}}\n"
+	defaultUsageLogFormat = exporter.DefaultUsageLogFormat
+	defaultUsageCSV       = exporter.DefaultUsageCsvTemplate
 )
 
 // defaultCSVFor is the default CSV template of an exporter of that event type.
