@@ -408,8 +408,16 @@ func TestCollector_Usage(t *testing.T) {
 
 		got = gather(t, rig.runtime)
 		assert.Equal(t, 0, find(t, got["semaphore_usage_flags_pending"], nil).value)
-		assert.Equal(t, 2, find(t, got["semaphore_usage_records_total"], map[string]string{labelResult: "queued"}).value)
-		assert.Equal(t, 0, find(t, got["semaphore_usage_records_total"], map[string]string{labelResult: "deferred"}).value)
+		assert.Equal(
+			t,
+			2,
+			find(t, got["semaphore_usage_records_total"], map[string]string{labelResult: "queued"}).value,
+		)
+		assert.Equal(
+			t,
+			0,
+			find(t, got["semaphore_usage_records_total"], map[string]string{labelResult: "deferred"}).value,
+		)
 	})
 }
 
