@@ -2,6 +2,7 @@ package usage_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
-	usage "github.com/blackbirdworks/semaphore/usage/v1"
+	"github.com/blackbirdworks/semaphore/usage/v1"
 )
 
 const (
@@ -36,31 +37,27 @@ type env struct {
 	prefix string
 }
 
-func (e env) client(t *testing.T) valkey.Client {
+func (e env) reader(t *testing.T, opts ...usage.Option) *usage.Reader {
 	t.Helper()
 
 	client, err := e.dial()
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	return client
-}
-
-func (e env) reader(t *testing.T, opts ...usage.Option) *usage.Reader {
-	t.Helper()
-
-	reader, err := usage.New(e.client(t), append([]usage.Option{usage.WithKeyPrefix(e.prefix), usage.WithClock(clockNow)}, opts...)...)
+	reader, err := usage.New(
+		client,
+		append([]usage.Option{usage.WithKeyPrefix(e.prefix), usage.WithClock(clockNow)}, opts...)...)
 	require.NoError(t, err)
 
 	return reader
 }
 
 // write sends the records through the real exporter.
-func (e env) write(t *testing.T, hourlyKeep, dailyKeep time.Duration, records ...*exporter.UsageEvent) {
+func (e env) write(t *testing.T, hourlyKeep time.Duration, records ...*exporter.UsageEvent) {
 	t.Helper()
 
 	exp := &valkeyexporter.Exporter{
-		Dial: e.dial, KeyPrefix: e.prefix, HourlyRetention: hourlyKeep, DailyRetention: dailyKeep, Now: clockNow,
+		Dial: e.dial, KeyPrefix: e.prefix, HourlyRetention: hourlyKeep, DailyRetention: daily, Now: clockNow,
 	}
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
@@ -108,6 +105,8 @@ func fakeEnv(t *testing.T) env {
 }
 
 func prefixOf(t *testing.T) string {
+	t.Helper()
+
 	return "u:" + strings.NewReplacer("/", "-", "{", "(", "}", ")").Replace(t.Name())
 }
 
@@ -117,18 +116,18 @@ func TestReader_Total(t *testing.T) {
 	runTotal(t, fakeEnv)
 }
 
-func runTotal(t *testing.T, mk envMaker) {
+func runTotal(t *testing.T, maker envMaker) {
 	t.Helper()
 
 	tests := []struct {
-		name       string
 		from, to   time.Time
-		hourlyKeep time.Duration
-		opts       []usage.Option
-		wantTotal  int64
 		wantFrom   time.Time
 		wantTo     time.Time
+		name       string
 		wantRes    usage.Resolution
+		opts       []usage.Option
+		hourlyKeep time.Duration
+		wantTotal  int64
 		wantPart   bool
 	}{
 		{
@@ -136,8 +135,14 @@ func runTotal(t *testing.T, mk envMaker) {
 			wantTotal: 18, wantFrom: at(15, 0, 0), wantTo: at(16, 0, 0), wantRes: usage.ResolutionDay,
 		},
 		{
-			name: "unaligned bounds round outward to hours", from: at(14, 23, 30), to: at(16, 0, 30), hourlyKeep: hourly,
-			wantTotal: 23, wantFrom: at(14, 23, 0), wantTo: at(16, 1, 0), wantRes: usage.ResolutionMixed,
+			name:       "unaligned bounds round outward to hours",
+			from:       at(14, 23, 30),
+			to:         at(16, 0, 30),
+			hourlyKeep: hourly,
+			wantTotal:  23,
+			wantFrom:   at(14, 23, 0),
+			wantTo:     at(16, 1, 0),
+			wantRes:    usage.ResolutionMixed,
 		},
 		{
 			name: "hours only inside one day", from: at(15, 13, 0), to: at(15, 15, 0), hourlyKeep: hourly,
@@ -162,25 +167,47 @@ func runTotal(t *testing.T, mk envMaker) {
 			wantTotal: 36, wantFrom: at(14, 0, 0), wantTo: at(17, 0, 0), wantRes: usage.ResolutionDay,
 		},
 		{
-			name: "hourly retention crossed rounds to days", from: at(14, 23, 30), to: at(16, 0, 30), hourlyKeep: hourly,
-			opts:      []usage.Option{usage.WithHourlyRetention(hourly), usage.WithDailyRetention(daily), usage.WithClock(func() time.Time { return at(30, 0, 0) })},
-			wantTotal: 36, wantFrom: at(14, 0, 0), wantTo: at(17, 0, 0), wantRes: usage.ResolutionDay,
+			name:       "hourly retention crossed rounds to days",
+			from:       at(14, 23, 30),
+			to:         at(16, 0, 30),
+			hourlyKeep: hourly,
+			opts: []usage.Option{
+				usage.WithHourlyRetention(hourly),
+				usage.WithDailyRetention(daily),
+				usage.WithClock(func() time.Time { return at(30, 0, 0) }),
+			},
+			wantTotal: 36,
+			wantFrom:  at(14, 0, 0),
+			wantTo:    at(17, 0, 0),
+			wantRes:   usage.ResolutionDay,
 		},
 		{
-			name: "daily retention crossed is partial", from: at(15, 0, 0), to: at(16, 0, 0), hourlyKeep: hourly,
-			opts:      []usage.Option{usage.WithDailyRetention(time.Hour), usage.WithClock(func() time.Time { return at(30, 0, 0) })},
-			wantTotal: 18, wantFrom: at(15, 0, 0), wantTo: at(16, 0, 0), wantRes: usage.ResolutionDay, wantPart: true,
+			name:       "daily retention crossed is partial",
+			from:       at(15, 0, 0),
+			to:         at(16, 0, 0),
+			hourlyKeep: hourly,
+			opts: []usage.Option{
+				usage.WithDailyRetention(time.Hour),
+				usage.WithClock(func() time.Time { return at(30, 0, 0) }),
+			},
+			wantTotal: 18,
+			wantFrom:  at(15, 0, 0),
+			wantTo:    at(16, 0, 0),
+			wantRes:   usage.ResolutionDay,
+			wantPart:  true,
 		},
 	}
 
-	for _, tt := range tests {
+	for idx := range tests {
+		tt := &tests[idx]
+
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			e := mk(t)
-			e.write(t, tt.hourlyKeep, daily, standard()...)
+			fix := maker(t)
+			fix.write(t, tt.hourlyKeep, standard()...)
 
-			total, res, err := e.reader(t, tt.opts...).Total(t.Context(), "tenant", "f", tt.from, tt.to)
+			total, res, err := fix.reader(t, tt.opts...).Total(t.Context(), "tenant", "f", tt.from, tt.to)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantTotal, total)
 			assert.Equal(t, usage.Period{From: tt.wantFrom, To: tt.wantTo}, res.Period)
@@ -196,15 +223,19 @@ func TestReader_Totals(t *testing.T) {
 	runTotals(t, fakeEnv)
 }
 
-func runTotals(t *testing.T, mk envMaker) {
+func runTotals(t *testing.T, maker envMaker) {
 	t.Helper()
 
 	tests := []struct {
 		name string
-		keys []string
 		want map[string]int64
+		keys []string
 	}{
-		{name: "many flags with an unused one", keys: []string{"f", "g", "h"}, want: map[string]int64{"f": 18, "g": 3, "h": 0}},
+		{
+			name: "many flags with an unused one",
+			keys: []string{"f", "g", "h"},
+			want: map[string]int64{"f": 18, "g": 3, "h": 0},
+		},
 		{name: "duplicate keys count once", keys: []string{"g", "g"}, want: map[string]int64{"g": 3}},
 		{name: "every flag seen", keys: nil, want: map[string]int64{"f": 18, "g": 3}},
 		{name: "empty list is every flag", keys: []string{}, want: map[string]int64{"f": 18, "g": 3}},
@@ -214,10 +245,10 @@ func runTotals(t *testing.T, mk envMaker) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			e := mk(t)
-			e.write(t, hourly, daily, standard()...)
+			fix := maker(t)
+			fix.write(t, hourly, standard()...)
 
-			res, err := e.reader(t).Totals(t.Context(), "tenant", tt.keys, at(15, 0, 0), at(16, 0, 0))
+			res, err := fix.reader(t).Totals(t.Context(), "tenant", tt.keys, at(15, 0, 0), at(16, 0, 0))
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, res.Counts)
 		})
@@ -239,20 +270,27 @@ func points(start time.Time, step time.Duration, counts ...int64) []usage.Point 
 	return out
 }
 
-func runSeries(t *testing.T, mk envMaker) {
+func runSeries(t *testing.T, maker envMaker) {
 	t.Helper()
 
 	tests := []struct {
+		from, to time.Time
+		wantFrom time.Time
+		want     map[string][]usage.Point
 		name     string
 		keys     []string
-		from, to time.Time
 		g        usage.Granularity
-		want     map[string][]usage.Point
-		wantFrom time.Time
 	}{
 		{
-			name: "hours zero filled", keys: []string{"f", "h"}, from: at(15, 13, 0), to: at(15, 16, 0), g: usage.Hour,
-			want:     map[string][]usage.Point{"f": points(at(15, 13, 0), time.Hour, 0, 11, 0), "h": points(at(15, 13, 0), time.Hour, 0, 0, 0)},
+			name: "hours zero filled",
+			keys: []string{"f", "h"},
+			from: at(15, 13, 0),
+			to:   at(15, 16, 0),
+			g:    usage.Hour,
+			want: map[string][]usage.Point{
+				"f": points(at(15, 13, 0), time.Hour, 0, 11, 0),
+				"h": points(at(15, 13, 0), time.Hour, 0, 0, 0),
+			},
 			wantFrom: at(15, 13, 0),
 		},
 		{
@@ -266,14 +304,16 @@ func runSeries(t *testing.T, mk envMaker) {
 		},
 	}
 
-	for _, tt := range tests {
+	for idx := range tests {
+		tt := &tests[idx]
+
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			e := mk(t)
-			e.write(t, hourly, daily, standard()...)
+			fix := maker(t)
+			fix.write(t, hourly, standard()...)
 
-			res, err := e.reader(t).Series(t.Context(), "tenant", tt.keys, tt.from, tt.to, tt.g)
+			res, err := fix.reader(t).Series(t.Context(), "tenant", tt.keys, tt.from, tt.to, tt.g)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, res.Series)
 			assert.Equal(t, tt.wantFrom, res.Period.From)
@@ -288,12 +328,12 @@ func TestReader_LastUsed(t *testing.T) {
 	runLast(t, fakeEnv)
 }
 
-func runLast(t *testing.T, mk envMaker) {
+func runLast(t *testing.T, maker envMaker) {
 	t.Helper()
 
-	e := mk(t)
-	e.write(t, hourly, daily, standard()...)
-	reader := e.reader(t)
+	fix := maker(t)
+	fix.write(t, hourly, standard()...)
+	reader := fix.reader(t)
 
 	got, err := reader.LastUsed(t.Context(), "tenant", []string{"f", "g", "x"})
 	require.NoError(t, err)
@@ -326,7 +366,7 @@ func TestReader_OddNames(t *testing.T) {
 	runOdd(t, fakeEnv)
 }
 
-func runOdd(t *testing.T, mk envMaker) {
+func runOdd(t *testing.T, maker envMaker) {
 	t.Helper()
 
 	names := []string{"with space", "a:b", "{brace}", "100%", "ünï-é", "", "}x"}
@@ -335,15 +375,25 @@ func runOdd(t *testing.T, mk envMaker) {
 		t.Run("set "+set, func(t *testing.T) {
 			t.Parallel()
 
-			e := mk(t)
-			e.write(t, hourly, daily,
-				rec(set, "flag one", 2, at(15, 3, 0)), rec(set, "{f}:x", 3, at(15, 3, 0)), rec(set+"-other", "flag one", 50, at(15, 3, 0)))
+			fix := maker(t)
+			fix.write(
+				t,
+				hourly,
+				rec(
+					set,
+					"flag one",
+					2,
+					at(15, 3, 0),
+				),
+				rec(set, "{f}:x", 3, at(15, 3, 0)),
+				rec(set+"-other", "flag one", 50, at(15, 3, 0)),
+			)
 
-			res, err := e.reader(t).Totals(t.Context(), set, nil, at(15, 0, 0), at(16, 0, 0))
+			res, err := fix.reader(t).Totals(t.Context(), set, nil, at(15, 0, 0), at(16, 0, 0))
 			require.NoError(t, err)
 			assert.Equal(t, map[string]int64{"flag one": 2, "{f}:x": 3}, res.Counts)
 
-			last, err := e.reader(t).LastUsed(t.Context(), set, nil)
+			last, err := fix.reader(t).LastUsed(t.Context(), set, nil)
 			require.NoError(t, err)
 			assert.Equal(t, map[string]time.Time{"flag one": at(15, 3, 0), "{f}:x": at(15, 3, 0)}, last)
 		})
@@ -353,8 +403,8 @@ func runOdd(t *testing.T, mk envMaker) {
 func TestReader_Absent(t *testing.T) {
 	t.Parallel()
 
-	e := fakeEnv(t)
-	reader := e.reader(t)
+	fix := fakeEnv(t)
+	reader := fix.reader(t)
 
 	res, err := reader.Totals(t.Context(), "nothing", nil, at(15, 0, 0), at(16, 0, 0))
 	require.NoError(t, err)
@@ -379,27 +429,27 @@ func TestReader_BigSet(t *testing.T) {
 	runBig(t, fakeEnv, 5000)
 }
 
-func runBig(t *testing.T, mk envMaker, n int) {
+func runBig(t *testing.T, maker envMaker, flags int) {
 	t.Helper()
 
-	e := mk(t)
-	records := make([]*exporter.UsageEvent, 0, n)
-	want := make(map[string]int64, n)
+	fix := maker(t)
+	records := make([]*exporter.UsageEvent, 0, flags)
+	want := make(map[string]int64, flags)
 
-	for i := range n {
+	for i := range flags {
 		flag := "flag-" + strconv.Itoa(i)
 		records = append(records, rec("big", flag, int64(i+1), at(15, 3, 0)))
 		want[flag] = int64(i + 1)
 	}
 
-	e.write(t, hourly, daily, records...)
-	reader := e.reader(t)
+	fix.write(t, hourly, records...)
+	reader := fix.reader(t)
 
 	res, err := reader.Totals(t.Context(), "big", nil, at(15, 0, 0), at(16, 0, 0))
 	require.NoError(t, err)
 	assert.Equal(t, want, res.Counts)
 
-	named := make([]string, 0, n)
+	named := make([]string, 0, flags)
 	for flag := range want {
 		named = append(named, flag)
 	}
@@ -410,46 +460,46 @@ func runBig(t *testing.T, mk envMaker, n int) {
 
 	last, err := reader.LastUsed(t.Context(), "big", nil)
 	require.NoError(t, err)
-	assert.Len(t, last, n)
+	assert.Len(t, last, flags)
 }
 
 func TestReader_Errors(t *testing.T) {
 	t.Parallel()
 
-	e := fakeEnv(t)
+	fix := fakeEnv(t)
 
 	tests := []struct {
-		name string
 		call func(r *usage.Reader) error
-		opts []usage.Option
+		name string
 		want error
+		opts []usage.Option
 	}{
 		{name: "from equals to", call: func(r *usage.Reader) error {
 			_, _, err := r.Total(context.Background(), "s", "f", at(15, 0, 0), at(15, 0, 0))
 
-			return err
+			return fmt.Errorf("call: %w", err)
 		}, want: usage.ErrInvalidPeriod},
 		{name: "from after to", call: func(r *usage.Reader) error {
 			_, err := r.Totals(context.Background(), "s", nil, at(16, 0, 0), at(15, 0, 0))
 
-			return err
+			return fmt.Errorf("call: %w", err)
 		}, want: usage.ErrInvalidPeriod},
 		{name: "series from after to", call: func(r *usage.Reader) error {
 			_, err := r.Series(context.Background(), "s", nil, at(16, 0, 0), at(15, 0, 0), usage.Hour)
 
-			return err
+			return fmt.Errorf("call: %w", err)
 		}, want: usage.ErrInvalidPeriod},
 		{name: "unknown granularity", call: func(r *usage.Reader) error {
 			_, err := r.Series(context.Background(), "s", nil, at(15, 0, 0), at(16, 0, 0), 0)
 
-			return err
+			return fmt.Errorf("call: %w", err)
 		}, want: usage.ErrInvalidGranularity},
 		{
 			name: "hourly series with hourly off", opts: []usage.Option{usage.WithHourlyRetention(0)},
 			call: func(r *usage.Reader) error {
 				_, err := r.Series(context.Background(), "s", nil, at(15, 0, 0), at(16, 0, 0), usage.Hour)
 
-				return err
+				return fmt.Errorf("call: %w", err)
 			},
 			want: usage.ErrResolutionUnavailable,
 		},
@@ -458,7 +508,7 @@ func TestReader_Errors(t *testing.T) {
 			call: func(r *usage.Reader) error {
 				_, err := r.Series(context.Background(), "s", nil, at(15, 0, 0), at(16, 0, 0), usage.Day)
 
-				return err
+				return fmt.Errorf("call: %w", err)
 			},
 			want: usage.ErrResolutionUnavailable,
 		},
@@ -467,7 +517,7 @@ func TestReader_Errors(t *testing.T) {
 			call: func(r *usage.Reader) error {
 				_, err := r.Totals(context.Background(), "s", nil, at(15, 0, 0), at(16, 0, 0))
 
-				return err
+				return fmt.Errorf("call: %w", err)
 			},
 			want: usage.ErrResolutionUnavailable,
 		},
@@ -477,7 +527,7 @@ func TestReader_Errors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.ErrorIs(t, tt.call(e.reader(t, tt.opts...)), tt.want)
+			assert.ErrorIs(t, tt.call(fix.reader(t, tt.opts...)), tt.want)
 		})
 	}
 }
@@ -488,7 +538,9 @@ func TestNew(t *testing.T) {
 	_, err := usage.New(nil)
 	require.ErrorIs(t, err, usage.ErrNilClient)
 
-	client := fakeEnv(t).client(t)
+	client, err := fakeEnv(t).dial()
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
 
 	_, err = usage.New(client, usage.WithKeyPrefix("a{b"))
 	require.ErrorIs(t, err, usage.ErrBadPrefix)
@@ -519,8 +571,8 @@ func TestReader_StoreFailures(t *testing.T) {
 	t.Run("closed client", func(t *testing.T) {
 		t.Parallel()
 
-		e := fakeEnv(t)
-		client, err := e.dial()
+		fix := fakeEnv(t)
+		client, err := fix.dial()
 		require.NoError(t, err)
 
 		reader, err := usage.New(client)
@@ -590,13 +642,13 @@ func TestReader_StoreFailures(t *testing.T) {
 func TestReader_Concurrent(t *testing.T) {
 	t.Parallel()
 
-	e := fakeEnv(t)
-	e.write(t, hourly, daily, standard()...)
+	fix := fakeEnv(t)
+	fix.write(t, hourly, standard()...)
 
-	reader := e.reader(t)
+	reader := fix.reader(t)
 
 	exp := &valkeyexporter.Exporter{
-		Dial: e.dial, KeyPrefix: e.prefix, HourlyRetention: hourly, DailyRetention: daily, Now: clockNow,
+		Dial: fix.dial, KeyPrefix: fix.prefix, HourlyRetention: hourly, DailyRetention: daily, Now: clockNow,
 	}
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
@@ -644,6 +696,10 @@ func TestLayout(t *testing.T) {
 	}, hourBucket)
 
 	dayBucket := layout.DayBucket("", at(15, 23, 59))
-	assert.Equal(t, usage.Bucket{Key: "semaphore:usage:{%}:d:2099-06-15", Start: at(15, 0, 0), End: at(16, 0, 0)}, dayBucket)
+	assert.Equal(
+		t,
+		usage.Bucket{Key: "semaphore:usage:{%}:d:2099-06-15", Start: at(15, 0, 0), End: at(16, 0, 0)},
+		dayBucket,
+	)
 	assert.Equal(t, "semaphore:usage:{100%25}:last", layout.LastKey("100%"))
 }

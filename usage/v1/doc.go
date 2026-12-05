@@ -10,9 +10,9 @@
 //	semaphore:usage:{tenant}:d:2026-12-09      hash flagKey -> count of that day
 //	semaphore:usage:{tenant}:last              sorted set flagKey -> last use (Unix seconds)
 //
-// The flag set name is escaped inside the braces (see [Layout]); the braces are a hash tag, so every key of one flag set
-// lives in one cluster slot and a call needs one pipeline. This package is the one definition of that layout: the
-// exporter builds its keys with [Layout], and the reader reads with it.
+// The flag set name is escaped inside the braces (see [Layout]); the braces are a hash tag, so every key of one
+// flag set lives in one cluster slot and a call needs one pipeline. This package is the one definition of that
+// layout: the exporter builds its keys with [Layout], and the reader reads with it.
 //
 // # Queries
 //

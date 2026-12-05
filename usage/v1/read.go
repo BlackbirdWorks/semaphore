@@ -20,10 +20,9 @@ const (
 // hmget reads the named flags of each bucket in one pipeline. The result holds one map for each key, with the
 // flags that have a count.
 func (r *Reader) hmget(ctx context.Context, keys, flags []string) ([]map[string]int64, error) {
-	var (
-		cmds  []valkey.Completed
-		owner []int
-	)
+	size := (len(flags)/fieldChunk + 1) * len(keys)
+	cmds := make([]valkey.Completed, 0, size)
+	owner := make([]int, 0, size)
 
 	for i, key := range keys {
 		for from := 0; from < len(flags); from += fieldChunk {
@@ -40,17 +39,17 @@ func (r *Reader) hmget(ctx context.Context, keys, flags []string) ([]map[string]
 
 	offsets := make([]int, len(keys))
 
-	for n, res := range r.client.DoMulti(ctx, cmds...) {
+	for seq, res := range r.client.DoMulti(ctx, cmds...) {
 		arr, err := res.ToArray()
 		if err != nil {
 			return nil, storeErr(err)
 		}
 
-		i := owner[n]
+		i := owner[seq]
 		base := offsets[i]
 		offsets[i] += len(arr)
 
-		for j, msg := range arr {
+		for pos, msg := range arr {
 			if msg.IsNil() {
 				continue
 			}
@@ -60,7 +59,7 @@ func (r *Reader) hmget(ctx context.Context, keys, flags []string) ([]map[string]
 				return nil, convErr
 			}
 
-			out[i][flags[base+j]] = count
+			out[i][flags[base+pos]] = count
 		}
 	}
 
@@ -81,13 +80,13 @@ func messageInt(msg valkey.ValkeyMessage) (int64, error) {
 	return count, nil
 }
 
-// scanAll reads every flag of the buckets with HSCAN, scanWindow buckets at a time, and calls fn with the complete
+// scanAll reads every flag of the buckets with HSCAN, scanWindow buckets at a time, and calls visit with the complete
 // map of a bucket as soon as its scan ends. A field seen twice by the scan counts once.
-func (r *Reader) scanAll(ctx context.Context, keys []string, fn func(i int, counts map[string]int64)) error {
+func (r *Reader) scanAll(ctx context.Context, keys []string, visit func(i int, counts map[string]int64)) error {
 	for from := 0; from < len(keys); from += scanWindow {
 		window := keys[from:min(from+scanWindow, len(keys))]
 
-		err := r.scanWindow(ctx, window, func(i int, counts map[string]int64) { fn(from+i, counts) })
+		err := r.scanWindow(ctx, window, func(i int, counts map[string]int64) { visit(from+i, counts) })
 		if err != nil {
 			return err
 		}
@@ -96,7 +95,7 @@ func (r *Reader) scanAll(ctx context.Context, keys []string, fn func(i int, coun
 	return nil
 }
 
-func (r *Reader) scanWindow(ctx context.Context, keys []string, fn func(i int, counts map[string]int64)) error {
+func (r *Reader) scanWindow(ctx context.Context, keys []string, visit func(i int, counts map[string]int64)) error {
 	cursors := make([]uint64, len(keys))
 	held := make([]map[string]int64, len(keys))
 	active := make([]int, len(keys))
@@ -129,7 +128,7 @@ func (r *Reader) scanWindow(ctx context.Context, keys []string, fn func(i int, c
 
 			cursors[i] = entry.Cursor
 			if entry.Cursor == 0 {
-				fn(i, held[i])
+				visit(i, held[i])
 				held[i] = nil
 
 				continue

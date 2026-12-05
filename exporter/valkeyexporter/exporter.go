@@ -14,7 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	usage "github.com/blackbirdworks/semaphore/usage/v1"
+	"github.com/blackbirdworks/semaphore/usage/v1"
 )
 
 // Errors of the exporter.
@@ -213,8 +213,8 @@ func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBa
 			continue
 		}
 
-		used, err := time.Parse(time.RFC3339Nano, rec.LastUsed)
-		if err != nil {
+		used, parseErr := time.Parse(time.RFC3339Nano, rec.LastUsed)
+		if parseErr != nil {
 			return nil, fmt.Errorf("%w: lastUsed %q", ErrBadRecord, rec.LastUsed)
 		}
 

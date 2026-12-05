@@ -29,15 +29,15 @@ func (g Granularity) String() string {
 }
 
 // ParseGranularity reads "hour" or "day".
-func ParseGranularity(s string) (Granularity, error) {
-	switch s {
+func ParseGranularity(text string) (Granularity, error) {
+	switch text {
 	case "hour":
 		return Hour, nil
 	case "day":
 		return Day, nil
 	}
 
-	return 0, fmt.Errorf("%w: %q", ErrInvalidGranularity, s)
+	return 0, fmt.Errorf("%w: %q", ErrInvalidGranularity, text)
 }
 
 // Resolution says which buckets answered a period.
@@ -60,30 +60,30 @@ type Period struct {
 
 // plan is the buckets that answer a period.
 type plan struct {
-	buckets    []Bucket
 	period     Period
 	resolution Resolution
+	buckets    []Bucket
 	partial    bool
 }
 
 // planTotal chooses the buckets of a total for the flag set.
-func (r *Reader) planTotal(flagSet string, from, to time.Time) (plan, error) {
-	from, to = from.UTC(), to.UTC()
-	if !from.Before(to) {
+func (r *Reader) planTotal(flagSet string, from, until time.Time) (plan, error) {
+	from, until = from.UTC(), until.UTC()
+	if !from.Before(until) {
 		return plan{}, ErrInvalidPeriod
 	}
 
 	now := r.now().UTC()
-	hourly := !r.hourly.off() && r.hourlyUsable(from, to, now)
+	hourly := !r.hourly.off() && r.hourlyUsable(from, until, now)
 	daily := !r.daily.off()
 
 	switch {
 	case hourly && daily:
-		return r.mixed(flagSet, from, to, now), nil
+		return r.mixed(flagSet, from, until, now), nil
 	case hourly:
-		return r.hours(flagSet, from, to, now, ResolutionHour), nil
+		return r.hours(flagSet, from, until, now, ResolutionHour), nil
 	case daily:
-		return r.days(flagSet, from, to, now), nil
+		return r.days(flagSet, from, until, now), nil
 	}
 
 	return plan{}, ErrResolutionUnavailable
@@ -170,38 +170,38 @@ func (r *Reader) mixed(flagSet string, from, to, now time.Time) plan {
 }
 
 // planSeries chooses the buckets of a series: one bucket per point.
-func (r *Reader) planSeries(flagSet string, from, to time.Time, g Granularity) (plan, error) {
-	from, to = from.UTC(), to.UTC()
-	if !from.Before(to) {
+func (r *Reader) planSeries(flagSet string, from, until time.Time, gran Granularity) (plan, error) {
+	from, until = from.UTC(), until.UTC()
+	if !from.Before(until) {
 		return plan{}, ErrInvalidPeriod
 	}
 
 	now := r.now().UTC()
 
-	switch g {
+	switch gran {
 	case Hour:
 		if r.hourly.off() {
 			return plan{}, ErrResolutionUnavailable
 		}
 
-		return r.hours(flagSet, from, to, now, ResolutionHour), nil
+		return r.hours(flagSet, from, until, now, ResolutionHour), nil
 	case Day:
 		if r.daily.off() {
 			return plan{}, ErrResolutionUnavailable
 		}
 
-		return r.days(flagSet, from, to, now), nil
+		return r.days(flagSet, from, until, now), nil
 	}
 
-	return plan{}, fmt.Errorf("%w: %d", ErrInvalidGranularity, int(g))
+	return plan{}, fmt.Errorf("%w: %d", ErrInvalidGranularity, int(gran))
 }
 
 // ceil rounds up to a multiple of d since the epoch (UTC).
-func ceil(t time.Time, d time.Duration) time.Time {
-	down := t.Truncate(d)
-	if down.Equal(t) {
+func ceil(at time.Time, step time.Duration) time.Time {
+	down := at.Truncate(step)
+	if down.Equal(at) {
 		return down
 	}
 
-	return down.Add(d)
+	return down.Add(step)
 }

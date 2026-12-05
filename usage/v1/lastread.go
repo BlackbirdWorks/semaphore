@@ -9,9 +9,9 @@ import (
 	"github.com/valkey-io/valkey-go"
 )
 
-// zmscore reads the scores of the flags in chunks, in one pipeline, and calls fn for each flag that has one.
-func (r *Reader) zmscore(ctx context.Context, key string, flags []string, fn func(string, time.Time)) error {
-	var cmds []valkey.Completed
+// zmscore reads the scores of the flags in chunks, in one pipeline, and calls visit for each flag that has one.
+func (r *Reader) zmscore(ctx context.Context, key string, flags []string, visit func(string, time.Time)) error {
+	cmds := make([]valkey.Completed, 0, len(flags)/fieldChunk+1)
 
 	for from := 0; from < len(flags); from += fieldChunk {
 		chunk := flags[from:min(from+fieldChunk, len(flags))]
@@ -26,7 +26,7 @@ func (r *Reader) zmscore(ctx context.Context, key string, flags []string, fn fun
 			return storeErr(err)
 		}
 
-		for j, msg := range arr {
+		for pos, msg := range arr {
 			if msg.IsNil() {
 				continue
 			}
@@ -36,7 +36,7 @@ func (r *Reader) zmscore(ctx context.Context, key string, flags []string, fn fun
 				return fmt.Errorf("%w: %w", ErrUnexpectedReply, convErr)
 			}
 
-			fn(flags[offset+j], time.Unix(int64(score), 0).UTC())
+			visit(flags[offset+pos], time.Unix(int64(score), 0).UTC())
 		}
 
 		offset += len(arr)
@@ -50,7 +50,9 @@ func (r *Reader) zscanAll(ctx context.Context, key string, out map[string]time.T
 	var cursor uint64
 
 	for {
-		entry, err := r.client.Do(ctx, r.client.B().Zscan().Key(key).Cursor(cursor).Count(scanCount).Build()).AsScanEntry()
+		cmd := r.client.B().Zscan().Key(key).Cursor(cursor).Count(scanCount).Build()
+
+		entry, err := r.client.Do(ctx, cmd).AsScanEntry()
 		if err != nil {
 			return storeErr(err)
 		}

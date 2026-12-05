@@ -45,10 +45,10 @@ func (l Layout) Prefix() string { return l.prefix }
 
 // Bucket is one counter hash: its key and the instants it covers.
 type Bucket struct {
-	// Key is the hash key; its fields are flag keys.
-	Key string
 	// Start is the first instant of the bucket (UTC); End the first instant after it.
 	Start, End time.Time
+	// Key is the hash key; its fields are flag keys.
+	Key string
 }
 
 // HourBucket is the hourly bucket of the flag set that holds the instant (UTC).

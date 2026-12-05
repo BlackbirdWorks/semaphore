@@ -110,16 +110,16 @@ type SeriesResult struct {
 // holds every flag seen in the period. A zero cannot tell a bucket without use from a bucket that expired: see the
 // package documentation and [SeriesResult.Partial].
 func (r *Reader) Series(
-	ctx context.Context, flagSet string, flagKeys []string, from, to time.Time, g Granularity,
+	ctx context.Context, flagSet string, flagKeys []string, from, to time.Time, gran Granularity,
 ) (SeriesResult, error) {
-	chosen, err := r.planSeries(flagSet, from, to, g)
+	chosen, err := r.planSeries(flagSet, from, to, gran)
 	if err != nil {
 		return SeriesResult{}, err
 	}
 
 	keys := bucketKeys(chosen.buckets)
 	out := SeriesResult{
-		Series: map[string][]Point{}, Period: chosen.period, Granularity: g, Partial: chosen.partial,
+		Series: map[string][]Point{}, Period: chosen.period, Granularity: gran, Partial: chosen.partial,
 	}
 
 	maps := make([]map[string]int64, len(keys))
@@ -189,9 +189,10 @@ type FlagLast struct {
 	Flag     string
 }
 
-// UnusedSince lists flags whose last use is before since, oldest first, limit of them from the offset. Only flags used
-// at least once and not yet pruned by the writer can be listed: a flag that was never evaluated is not in the store, see
-// [Reader.NeverUsed]. The offset is a position in the list as it is now: flags used between two calls shift it.
+// UnusedSince lists flags whose last use is before since, oldest first, limit of them from the offset. Only flags
+// used at least once and not yet pruned by the writer can be listed: a flag that was never evaluated is not in the
+// store, see [Reader.NeverUsed]. The offset is a position in the list as it is now: flags used between two calls
+// shift it.
 func (r *Reader) UnusedSince(ctx context.Context, flagSet string, since time.Time, offset, limit int) (Unused, error) {
 	if limit <= 0 {
 		limit = scanCount

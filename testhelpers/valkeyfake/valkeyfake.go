@@ -1,6 +1,7 @@
 // Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters: HINCRBY,
-// EXPIREAT, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN and ZRANGEBYSCORE. It keeps the semantics of the real
-// commands for the shapes the exporter and the reader send; the docker tests are the judge against a real server.
+// EXPIREAT, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN and ZRANGEBYSCORE. It keeps the semantics of
+// the real commands for the shapes the exporter and the reader send; the docker tests are the judge against a real
+// server.
 package valkeyfake
 
 import (
@@ -20,6 +21,15 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+)
+
+const (
+	// argsHeader is the number of leading arguments before the fields of a reply: the command and the key.
+	argsHeader = 2
+	// pairSize is the number of array elements of one member with its value.
+	pairSize = 2
+	// crlfLen is the length of the line end that follows a RESP bulk string.
+	crlfLen = 2
 )
 
 var errProtocol = errors.New("not a command")
@@ -63,17 +73,17 @@ type Store struct {
 }
 
 // Start runs a store until the end of the test. now is the clock that EXPIREAT compares with.
-func Start(t testing.TB, now func() time.Time) *Store {
-	t.Helper()
+func Start(tb testing.TB, now func() time.Time) *Store {
+	tb.Helper()
 
-	store, err := New(t.Context(), now)
-	require.NoError(t, err)
-	t.Cleanup(store.Close)
+	store, err := New(tb.Context(), now)
+	require.NoError(tb, err)
+	tb.Cleanup(store.Close)
 
 	return store
 }
 
-// New runs a store; stop it with [Store.Close]. For examples, which have no testing.TB.
+// New runs a store; stop it with [Store.Close]. For examples, which have no [testing.TB].
 func New(ctx context.Context, now func() time.Time) (*Store, error) {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -179,7 +189,8 @@ func (s *Store) serve(conn net.Conn) {
 			return
 		}
 
-		if _, err = io.WriteString(conn, reply); err != nil {
+		_, err = io.WriteString(conn, reply)
+		if err != nil {
 			return
 		}
 	}
@@ -360,7 +371,7 @@ func (s *Store) hmget(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(len(args)-2) + "\r\n")
+	out.WriteString("*" + strconv.Itoa(len(args)-argsHeader) + "\r\n")
 
 	for _, field := range args[2:] {
 		if held == nil {
@@ -383,7 +394,7 @@ func (s *Store) hmget(args []string) string {
 }
 
 // scanReply pages the sorted members: the cursor is the index of the next member.
-func scanReply(args []string, members []string, value func(string) string) string {
+func scanReply(args, members []string, value func(string) string) string {
 	cursor, _ := strconv.Atoi(args[2])
 	end := min(cursor+ScanPage, len(members))
 	next := end
@@ -394,7 +405,7 @@ func scanReply(args []string, members []string, value func(string) string) strin
 
 	var out strings.Builder
 
-	out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(2*(end-cursor)) + "\r\n")
+	out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(pairSize*(end-cursor)) + "\r\n")
 
 	for _, member := range members[min(cursor, len(members)):end] {
 		out.WriteString(bulk(member) + bulk(value(member)))
@@ -440,7 +451,7 @@ func (s *Store) zmscore(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(len(args)-2) + "\r\n")
+	out.WriteString("*" + strconv.Itoa(len(args)-argsHeader) + "\r\n")
 
 	for _, member := range args[2:] {
 		if held == nil {
@@ -497,7 +508,7 @@ func (s *Store) zrangebyscore(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(2*len(members)) + "\r\n")
+	out.WriteString("*" + strconv.Itoa(pairSize*len(members)) + "\r\n")
 
 	for _, member := range members {
 		out.WriteString(bulk(member) + bulk(strconv.FormatInt(held.zset[member], 10)))
@@ -534,9 +545,10 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 			return nil, errProtocol
 		}
 
-		buf := make([]byte, size+2)
+		buf := make([]byte, size+crlfLen)
 
-		if _, err = io.ReadFull(reader, buf); err != nil {
+		_, err = io.ReadFull(reader, buf)
+		if err != nil {
 			return nil, fmt.Errorf("read: %w", err)
 		}
 

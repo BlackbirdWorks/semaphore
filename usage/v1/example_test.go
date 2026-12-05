@@ -10,7 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
-	usage "github.com/blackbirdworks/semaphore/usage/v1"
+	"github.com/blackbirdworks/semaphore/usage/v1"
 )
 
 // exampleReader writes a little usage with the relay's exporter and returns a reader on the same store. A real control
@@ -25,8 +25,10 @@ func exampleReader() (*usage.Reader, func()) {
 	}
 
 	exp := &valkeyexporter.Exporter{
-		Dial: dial, HourlyRetention: valkeyexporter.DefaultHourlyRetention, DailyRetention: valkeyexporter.DefaultDailyRetention,
-		Now: func() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) },
+		Dial:            dial,
+		HourlyRetention: valkeyexporter.DefaultHourlyRetention,
+		DailyRetention:  valkeyexporter.DefaultDailyRetention,
+		Now:             func() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) },
 	}
 
 	for _, rec := range standard() {
