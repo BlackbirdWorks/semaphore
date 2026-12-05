@@ -95,9 +95,9 @@ type lane struct {
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
 	// context, not with a read that hangs.
 	delivering uint64
-	backing    atomic.Bool
 	// forced is the time (unix nanoseconds) of the last nudge that woke the lane while it waited after a failed pass.
-	forced atomic.Int64
+	forced  atomic.Int64
+	backing atomic.Bool
 	// clearMisses asks the next pass to forget the backoff of the flag files that were missing.
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.

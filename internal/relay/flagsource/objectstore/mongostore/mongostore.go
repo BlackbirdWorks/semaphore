@@ -92,14 +92,14 @@ type Store struct {
 	state    *watchState
 	pause    poller.Waiter
 	jitter   func() float64
-	tracing  tracing.Providers
+	grown    chan struct{}
 	// watches are the cancel functions of the running watches, served the collections the store has read.
 	watches   map[int]context.CancelFunc
 	served    map[string]struct{}
+	tracing   tracing.Providers
 	name      string
-	timeout   time.Duration
-	grown     chan struct{}
 	hosts     string
+	timeout   time.Duration
 	nextWatch int
 	mu        sync.Mutex
 	closed    bool

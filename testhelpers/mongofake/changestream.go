@@ -39,10 +39,10 @@ type streamEvent struct {
 
 // stream is one open change stream: where its next event is in the log, and the database it watches.
 type stream struct {
-	// match is the $match stage of the pipeline of the stream: the server sends only the events that it accepts.
-	match    bson.Raw
 	database string
-	next     int
+	// match is the $match stage of the pipeline of the stream: the server sends only the events that it accepts.
+	match bson.Raw
+	next  int
 	// ended makes the next read answer that the cursor is closed, with no error.
 	ended bool
 }

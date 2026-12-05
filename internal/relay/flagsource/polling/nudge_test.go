@@ -67,7 +67,7 @@ func TestSource_Nudge_WakesAPlaceThatBacksOff(t *testing.T) {
 
 			assert.Equal(t, 2*nudgeInterval, <-sched.waits, "the first pass failed")
 
-			failing(store, tt.healthy == false)
+			failing(store, !tt.healthy)
 
 			require.True(t, src.Nudge(), "a place that waits is woken")
 
@@ -129,6 +129,7 @@ func TestSource_Nudge_ClearsTheBackoffOfMissingFiles(t *testing.T) {
 	})
 
 	run := start(t, src)
+
 	<-sched.waits
 
 	// pass until the store was asked for the file: the next passes are in the skip that follows

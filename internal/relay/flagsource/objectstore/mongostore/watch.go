@@ -64,6 +64,9 @@ const (
 	watchBase = time.Second
 	// watchResetAfter is the number of failed streams in a row after which the next one starts at the current state.
 	watchResetAfter = 3
+	// watchLivedAnswers is the number of answers without an event after which the stream lives: the first one is the
+	// batch that the stream was opened with.
+	watchLivedAnswers = 2
 	// watchMaxPause caps the pause after failures.
 	watchMaxPause = time.Minute
 	// watchDeniedPause is the pause between two attempts that the server refuses or cannot serve: a role or a
@@ -80,6 +83,7 @@ const (
 // The codes of the server that the watch tells apart: a change stream on a server that has none, and the failures from
 // which a stream cannot resume (the history is gone, the stream cannot be resumed, the position is gone).
 const (
+	opIn                        = "$in"
 	operationInvalidate         = "invalidate"
 	operationDropDatabase       = "dropDatabase"
 	codeChangeStreamUnsupported = 40573
@@ -373,19 +377,19 @@ func (w *watcher) options() *options.ChangeStreamOptionsBuilder {
 // store reads (and the ones that end the stream) are sent, and only the fields that [watcher.take] reads, never the
 // document. The resume token is the field _id of an event, and stays.
 func pipelineOf(collections []string) mongo.Pipeline {
-	names := bson.A{}
+	names := make(bson.A, 0, len(collections))
 	for _, name := range collections {
 		names = append(names, name)
 	}
 
 	return mongo.Pipeline{
 		{{Key: "$match", Value: bson.D{{Key: "$or", Value: bson.A{
-			bson.D{{Key: "ns.coll", Value: bson.D{{Key: "$in", Value: names}}}},
-			bson.D{{Key: "to.coll", Value: bson.D{{Key: "$in", Value: names}}}},
+			bson.D{{Key: "ns.coll", Value: bson.D{{Key: opIn, Value: names}}}},
+			bson.D{{Key: "to.coll", Value: bson.D{{Key: opIn, Value: names}}}},
 			bson.D{
 				{
 					Key:   "operationType",
-					Value: bson.D{{Key: "$in", Value: bson.A{operationInvalidate, operationDropDatabase}}},
+					Value: bson.D{{Key: opIn, Value: bson.A{operationInvalidate, operationDropDatabase}}},
 				},
 			},
 		}}}}},
@@ -398,26 +402,14 @@ func pipelineOf(collections []string) mongo.Pipeline {
 // read follows the events of a stream until it ends. The stream is ended on purpose when the store reads a collection
 // that the pipeline of the stream does not name.
 func (w *watcher) read(ctx context.Context, changes *mongo.ChangeStream) outcome {
-	var (
-		out     outcome
-		restart atomic.Bool
-	)
+	var out outcome
 
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	go func() {
-		select {
-		case <-w.store.grown:
-			restart.Store(true)
-			cancel()
-		case <-streamCtx.Done():
-		}
-	}()
+	restart := w.restartOnGrowth(streamCtx, cancel)
 
-	empty := 0
-
-	for {
+	for empty := 0; ; {
 		if changes.TryNext(streamCtx) {
 			w.store.state.received()
 			w.healthy(&out)
@@ -436,7 +428,7 @@ func (w *watcher) read(ctx context.Context, changes *mongo.ChangeStream) outcome
 		// The first answer without an event is the batch that the stream was opened with; the second is the server
 		// answering a read of the open stream: it lives.
 		empty++
-		if empty >= 2 {
+		if empty >= watchLivedAnswers {
 			w.healthy(&out)
 		}
 	}
@@ -456,6 +448,23 @@ func (w *watcher) read(ctx context.Context, changes *mongo.ChangeStream) outcome
 	failed.healthy = out.healthy
 
 	return failed
+}
+
+// restartOnGrowth ends the stream (it cancels its context) when the store reads a collection that the pipeline of the
+// stream does not name, and tells that it did.
+func (w *watcher) restartOnGrowth(ctx context.Context, cancel context.CancelFunc) *atomic.Bool {
+	var restart atomic.Bool
+
+	go func() {
+		select {
+		case <-w.store.grown:
+			restart.Store(true)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	return &restart
 }
 
 // healthy records that the stream lives: the failures and the outage that came before it are over.

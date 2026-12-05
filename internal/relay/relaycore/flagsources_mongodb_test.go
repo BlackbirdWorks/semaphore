@@ -16,7 +16,7 @@ func TestFlagSourcesMongoDB_BuildFailureNamesTheConnection(t *testing.T) {
 	t.Parallel()
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "MONGO_URI": "http://user:PLANTED@h"})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: "http://user:PLANTED@h"})
 	deps, _ := newDeps(t, opts)
 
 	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
@@ -39,7 +39,7 @@ func TestFlagSourcesMongoDB_ReadPreferenceIsRefused(t *testing.T) {
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv: hookURL, "MONGO_URI": "mongodb://user:PLANTED@127.0.0.1:1/?readPreference=secondary",
+		hookEnv: hookURL, mongoURIEnv: "mongodb://user:PLANTED@127.0.0.1:1/?readPreference=secondary",
 	})
 	deps, _ := newDeps(t, opts)
 
