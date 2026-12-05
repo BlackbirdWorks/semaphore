@@ -47,6 +47,9 @@ var (
 	// ErrUnavailable is the cause of every failure of the database that is not a refusal: no server, a lost
 	// connection, a command error, a collection that is not there. The driver error is dropped: it names the hosts.
 	ErrUnavailable = errors.New("mongodb segment store is not available")
+	// ErrSecondary is the cause of a read that was refused because the one server of a direct connection is a
+	// secondary, which can lag. The members that were loaded stay served and the read is tried again.
+	ErrSecondary = errors.New("mongodb segment store: the server is a secondary")
 	// ErrRefused is the cause of an answer that refuses the credentials or the permission.
 	ErrRefused = errors.New("mongodb segment store: access refused")
 	// ErrCollectionMissing is the cause of a segment whose collection is not in the database. It is a failure, not
@@ -102,6 +105,7 @@ type handle struct {
 	client   *mongo.Client
 	database string
 	timeout  time.Duration
+	direct   bool
 }
 
 func dial(cfg *bootstrap.MongoDBConnection, secrets bootstrap.LoadOptions, timeout time.Duration) segmentstore.Dialer {
@@ -134,7 +138,7 @@ func dial(cfg *bootstrap.MongoDBConnection, secrets bootstrap.LoadOptions, timeo
 			return nil, fmt.Errorf("probe the mongodb segment store: %w", classify(ctx, err))
 		}
 
-		return &handle{client: client, database: cfg.Database, timeout: timeout}, nil
+		return &handle{client: client, database: cfg.Database, timeout: timeout, direct: mongoclient.Direct(opts)}, nil
 	}
 }
 
@@ -185,6 +189,8 @@ func classify(ctx context.Context, err error) error {
 	switch {
 	case ctx.Err() != nil:
 		return fmt.Errorf("%w", context.Cause(ctx))
+	case errors.Is(err, mongoclient.ErrSecondary):
+		return ErrSecondary
 	case mongoclient.Refused(err):
 		return ErrRefused
 	}
@@ -211,7 +217,7 @@ func (h *handle) Bind(
 
 	src := &Source{
 		database: h.client.Database(h.database), name: h.database, timeout: h.timeout, segments: segs,
-		skipped: map[string]int{},
+		skipped: map[string]int{}, direct: h.direct,
 	}
 
 	return &segmentruntime.Binding{Source: src, Versioner: src}, nil
@@ -269,6 +275,7 @@ type Source struct {
 	// skipped is the number of documents without a string _id that the last read of each segment left out: the line of
 	// the log is written when the number changes, not at every read.
 	skipped map[string]int
+	direct  bool
 	name    string
 	timeout time.Duration
 	mu      sync.Mutex
@@ -295,6 +302,11 @@ func (s *Source) Version(ctx context.Context, name string) (string, error) {
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
+
+	err = s.requirePrimary(ctx)
+	if err != nil {
+		return "", err
+	}
 
 	raw, err := s.database.Collection(opts.versionCollection).
 		FindOne(ctx, bson.D{{Key: idField, Value: opts.versionID}}).
@@ -327,6 +339,13 @@ func (s *Source) Members(ctx context.Context, name string) iter.Seq2[string, err
 		readCtx, cancel := context.WithTimeout(ctx, s.timeout)
 		defer cancel()
 
+		err = s.requirePrimary(readCtx)
+		if err != nil {
+			yield("", err)
+
+			return
+		}
+
 		cursor, err := s.database.Collection(opts.collection).Find(readCtx, bson.D{},
 			options.Find().SetProjection(bson.D{{Key: idField, Value: 1}}).SetSort(bson.D{{Key: idField, Value: 1}}))
 		if err != nil {
@@ -339,6 +358,20 @@ func (s *Source) Members(ctx context.Context, name string) iter.Seq2[string, err
 
 		s.stream(readCtx, cursor, &opts, yield)
 	}
+}
+
+// requirePrimary refuses a read on a direct connection to a secondary (see [mongoclient.RequirePrimary]).
+func (s *Source) requirePrimary(ctx context.Context) error {
+	if !s.direct {
+		return nil
+	}
+
+	err := mongoclient.RequirePrimary(ctx, s.database)
+	if err != nil {
+		return classify(ctx, err)
+	}
+
+	return nil
 }
 
 // stream yields the members of the cursor, and the failure that ends it.

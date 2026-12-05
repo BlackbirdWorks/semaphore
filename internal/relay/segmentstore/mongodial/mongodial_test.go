@@ -636,3 +636,71 @@ func TestDial_MinimumTLSVersion(t *testing.T) {
 	require.NoError(t, err, "a minimum version alone does not turn TLS on")
 	require.NoError(t, handle.Close())
 }
+
+// A direct connection reads the one server it names, whatever its role: a secondary can lag, so the reads of the
+// version and of the members are refused while the server is one, and served again when it is a primary. A connection
+// that is not direct is not asked.
+func TestSource_DirectConnectionToASecondary(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		query     string
+		secondary bool
+		wantErr   error
+	}{
+		{name: "a direct connection to a primary", query: "directConnection=true"},
+		{name: "a direct connection to a secondary", query: "directConnection=true", secondary: true,
+			wantErr: mongodial.ErrSecondary},
+		{name: "a connection that is not direct is not asked", query: "appName=x", secondary: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			st := newStore(t)
+			require.NoError(t, st.seed(segBeta, []string{"alice", "bob"}))
+			st.srv.SetSecondary(tt.secondary)
+
+			handle, err := dialOn(t, st.srv.URI()+"/?"+tt.query, "")
+			require.NoError(t, err)
+
+			binding := bound(t, handle, segBeta)
+
+			_, versionErr := binding.Versioner.Version(t.Context(), segBeta)
+
+			var members []string
+
+			var membersErr error
+
+			for id, err := range binding.Source.Members(t.Context(), segBeta) {
+				if err != nil {
+					membersErr = err
+
+					break
+				}
+
+				members = append(members, id)
+			}
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, versionErr, tt.wantErr)
+				require.ErrorIs(t, membersErr, tt.wantErr)
+				assert.Empty(t, members)
+
+				// the election that follows the step-down: the reads are served again
+				st.srv.SetSecondary(false)
+
+				_, err = binding.Versioner.Version(t.Context(), segBeta)
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.NoError(t, versionErr)
+			require.NoError(t, membersErr)
+			assert.Equal(t, []string{"alice", "bob"}, members)
+		})
+	}
+}

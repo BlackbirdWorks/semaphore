@@ -635,3 +635,55 @@ func TestMongoStore_Get_BSONTypes(t *testing.T) {
 	assert.JSONEq(t, `{"types":{"date":"2026-12-02T10:30:00Z","nested":{"list":[{"k":"v"}]},"price":"1.5","ref":"`+
 		id.Hex()+`"}}`, string(obj.Bytes))
 }
+
+// A direct connection reads the one server it names, whatever its role, so the store asks the server whether it is a
+// secondary before each read and refuses to read from one: the flags it served stay. A primary, a standalone server
+// and a connection that is not direct (the driver reads from the primary of a replica set) are read as before.
+func TestMongoStore_Get_DirectConnectionToASecondary(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		query         string
+		secondary     bool
+		wantSecondary bool
+	}{
+		{name: "a direct connection to a primary", query: "directConnection=true"},
+		{name: "a direct connection to a secondary", query: "directConnection=true", secondary: true, wantSecondary: true},
+		{name: "a connection that is not direct is not asked", query: "appName=x", secondary: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+			srv.Set(database, collection, flagDoc("a", "a"))
+			srv.SetSecondary(tt.secondary)
+
+			store := storeOn(t, srv.URI()+"/?"+tt.query, nil)
+
+			got, err := read(t.Context(), store, keyFlags, "")
+
+			if !tt.wantSecondary {
+				require.NoError(t, err)
+				assert.Equal(t, wantOneFlag, string(got.Bytes))
+
+				return
+			}
+
+			fetch, ok := errors.AsType[*objectstore.FetchError](err)
+			require.True(t, ok, "%v", err)
+			assert.ErrorIs(t, err, mongostore.ErrSecondary)
+			assert.True(t, fetch.Retryable)
+			assert.Equal(t, objectstore.ReasonError, fetch.Reason)
+
+			// the step-down is seen at once, and so is the election that follows it
+			srv.SetSecondary(false)
+
+			got, err = read(t.Context(), store, keyFlags, "")
+			require.NoError(t, err)
+			assert.Equal(t, wantOneFlag, string(got.Bytes))
+		})
+	}
+}

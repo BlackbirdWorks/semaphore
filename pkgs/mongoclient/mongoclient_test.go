@@ -1,6 +1,7 @@
 package mongoclient_test
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
+	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
 const wantTimeout = 7 * time.Second
@@ -108,6 +110,82 @@ func TestRefused(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, mongoclient.Refused(tt.err))
+		})
+	}
+}
+
+// Direct is true for the options of a URI with directConnection=true, and for no other.
+func TestDirect(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		uri  string
+		want bool
+	}{
+		{name: "direct", uri: "mongodb://127.0.0.1:27017/?directConnection=true", want: true},
+		{name: "direct switched off", uri: "mongodb://127.0.0.1:27017/?directConnection=false"},
+		{name: "not set", uri: "mongodb://127.0.0.1:27017"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts, err := mongoclient.Options(tt.uri, mongoclient.TLS{}, wantTimeout)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, mongoclient.Direct(opts))
+		})
+	}
+}
+
+// RequirePrimary passes a primary, a standalone server and a mongos, and refuses a secondary with ErrSecondary; the
+// answer of a server that cannot be asked is its error.
+func TestRequirePrimary(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr   error
+		name      string
+		secondary bool
+		stopped   bool
+	}{
+		{name: "a primary"},
+		{name: "a secondary", secondary: true, wantErr: mongoclient.ErrSecondary},
+		{name: "a server that is gone", stopped: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+			srv.SetSecondary(tt.secondary)
+
+			opts, err := mongoclient.Options(srv.URI()+"/?directConnection=true", mongoclient.TLS{}, wantTimeout)
+			require.NoError(t, err)
+
+			opts.SetServerSelectionTimeout(200 * time.Millisecond)
+
+			client, err := mongo.Connect(opts)
+			require.NoError(t, err)
+
+			t.Cleanup(func() { _ = client.Disconnect(context.Background()) })
+
+			if tt.stopped {
+				srv.Close()
+			}
+
+			err = mongoclient.RequirePrimary(t.Context(), client.Database("flags"))
+
+			switch {
+			case tt.stopped:
+				require.Error(t, err)
+			case tt.wantErr != nil:
+				require.ErrorIs(t, err, tt.wantErr)
+			default:
+				require.NoError(t, err)
+			}
 		})
 	}
 }

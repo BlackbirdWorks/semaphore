@@ -56,6 +56,9 @@ var (
 	// ErrUnavailable is the cause of every other failure of the database: no server, a lost connection, a command
 	// error. The driver error is dropped: it names the hosts.
 	ErrUnavailable = errors.New("objectstore: MongoDB is not available")
+	// ErrSecondary is the cause of a read that was refused because the one server of a direct connection is a
+	// secondary, which can lag. It is retryable: the flag sets keep what they served.
+	ErrSecondary = errors.New("objectstore: the MongoDB server is a secondary")
 )
 
 // Config is the setting of a [Store].
@@ -99,6 +102,7 @@ type Store struct {
 	tracing   tracing.Providers
 	name      string
 	hosts     string
+	direct    bool
 	timeout   time.Duration
 	nextWatch int
 	mu        sync.Mutex
@@ -138,7 +142,7 @@ func New(cfg *Config) (*Store, error) {
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
 		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
 		served: map[string]struct{}{}, state: &watchState{}, grown: make(chan struct{}, 1),
-		hosts:  strings.Join(opts.Hosts, ","),
+		hosts: strings.Join(opts.Hosts, ","), direct: mongoclient.Direct(opts),
 		logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
 	}, nil
 }
@@ -231,6 +235,14 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
+
+	if s.direct {
+		// a direct connection reads the one server it names, whatever its role: a secondary can lag
+		err := mongoclient.RequirePrimary(ctx, s.database)
+		if err != nil {
+			return objectstore.Object{}, classify(ctx, err)
+		}
+	}
 
 	set, err := s.read(ctx, collection, limit)
 	if err != nil {

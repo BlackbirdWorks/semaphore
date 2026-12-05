@@ -2,6 +2,7 @@ package mongostore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -19,6 +20,10 @@ import (
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
+	}
+
+	if errors.Is(err, mongoclient.ErrSecondary) {
+		return &objectstore.FetchError{Err: ErrSecondary, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	if mongoclient.Refused(err) {

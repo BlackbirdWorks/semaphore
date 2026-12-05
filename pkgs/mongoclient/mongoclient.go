@@ -4,11 +4,14 @@
 package mongoclient
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"time"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
@@ -26,7 +29,34 @@ var (
 	// ErrReadPreference is the cause of a URI that asks to read from a member that is not the primary: a secondary can
 	// lag, and then serve a state that is older than one that was already served.
 	ErrReadPreference = errors.New("the URI asks for a read preference other than primary")
+	// ErrSecondary is the cause of a read that was refused because the server that answered is a secondary: with a
+	// direct connection the driver reads that one server and ignores the read preference, and a secondary can lag.
+	ErrSecondary = errors.New("the server is a secondary")
 )
+
+// Direct tells whether the options connect to one server whatever its role (directConnection=true): the read
+// preference does not choose the server then, so the caller asks the server for its role, see [RequirePrimary].
+func Direct(opts *options.ClientOptions) bool { return opts.Direct != nil && *opts.Direct }
+
+// RequirePrimary asks the server, with hello, whether it is a secondary, and returns [ErrSecondary] when it is. A
+// standalone server, a primary and a mongos pass. The caller asks once for a read of a whole collection, not for each
+// document, and only on a direct connection (a connection to a replica set reads from the primary by itself).
+func RequirePrimary(ctx context.Context, database *mongo.Database) error {
+	var hello struct {
+		Secondary bool `bson:"secondary"`
+	}
+
+	err := database.Client().Database("admin").RunCommand(ctx, bson.D{{Key: "hello", Value: 1}}).Decode(&hello)
+	if err != nil {
+		return fmt.Errorf("hello: %w", err)
+	}
+
+	if hello.Secondary {
+		return ErrSecondary
+	}
+
+	return nil
+}
 
 // TLS is the TLS setting of a connection.
 type TLS struct {

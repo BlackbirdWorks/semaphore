@@ -180,7 +180,17 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
   - `appName` is `semaphore`.
   - Every read goes to the primary, so that the newest state is the one that is served: a secondary can lag. A URI with
     another `readPreference` (`secondary`, `nearest`, ...) is refused at the start, with the error
-    `the URI asks for a read preference other than primary`.
+    `the URI asks for a read preference other than primary`. Options that a `mongodb+srv://` URI gets from the TXT
+    record of its DNS name are read by the driver when the options are built, so they are subject to the same rule: a
+    `readPreference` from a TXT record is refused too, and the relay sets the primary after them in any case.
+  - `directConnection=true` makes the driver read the one server of the URI, whatever its role, and ignore the read
+    preference. A standalone server and a single-node replica set are fine that way. When the server is a secondary,
+    the relay refuses to read from it: before each read of a flag file, and before each read of the version or of the
+    members of a segment, it asks the server (`hello`), and a secondary gives a failed poll with the retryable error
+    `the MongoDB server is a secondary`. The flags and members that were served stay, and the next poll asks again, so a
+    step-down is seen at the next read and an election ends it. A connection that is not direct is not asked: the
+    driver reads from the primary of the replica set. Verified against the stand-in for the protocol only: a replica set
+    of two members was not run.
 - `readConcernLevel` is yours. The default (`local`) reads what the primary has; `majority` reads only what a majority of
   the members has, and is the recommendation when a failover must never show a state that is rolled back.
 - A read never goes over `timeouts.request`. A server that cannot be reached is a failed poll after that time. The MongoDB driver (v2) ignores `socketTimeoutMS` in the URI: `timeouts.request` is the only bound of a read.

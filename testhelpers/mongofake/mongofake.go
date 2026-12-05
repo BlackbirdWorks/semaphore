@@ -17,6 +17,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -97,10 +98,12 @@ type Server struct {
 	conns    []net.Conn
 	changes  changeLog
 	wg       sync.WaitGroup
-	nextID   int64
-	fault    Fault
-	mu       sync.Mutex
-	secure   bool
+	// secondary is the role that hello reports: a secondary has secondary true and is no writable primary.
+	secondary atomic.Bool
+	nextID    int64
+	fault     Fault
+	mu        sync.Mutex
+	secure    bool
 }
 
 type cursor struct {
@@ -423,9 +426,10 @@ func failure(code int32, name, text string) bson.D {
 	}
 }
 
-func helloAnswer() bson.D {
+func helloAnswer(secondary bool) bson.D {
 	return ok(
-		bson.E{Key: "ismaster", Value: true}, bson.E{Key: "isWritablePrimary", Value: true},
+		bson.E{Key: "ismaster", Value: !secondary}, bson.E{Key: "isWritablePrimary", Value: !secondary},
+		bson.E{Key: "secondary", Value: secondary},
 		bson.E{Key: "helloOk", Value: true}, bson.E{Key: "maxBsonObjectSize", Value: int32(maxBSONSize)},
 		bson.E{Key: "maxMessageSizeBytes", Value: int32(maxMessageBytes)},
 		bson.E{Key: "maxWriteBatchSize", Value: int32(maxBatchWrite)},
@@ -433,6 +437,9 @@ func helloAnswer() bson.D {
 		bson.E{Key: "logicalSessionTimeoutMinutes", Value: int32(sessionMinutes)},
 	)
 }
+
+// SetSecondary makes hello answer as a secondary (true) or as a primary (false), from the next answer on: a step-down.
+func (s *Server) SetSecondary(secondary bool) { s.secondary.Store(secondary) }
 
 // handle answers one command, and says whether the connection stays open.
 func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.D, bool) {
@@ -445,7 +452,7 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 
 	switch name {
 	case "hello", "isMaster", "ismaster":
-		return helloAnswer(), true
+		return helloAnswer(s.secondary.Load()), true
 	case "ping", "endSessions":
 		return ok(), true
 	case "killCursors":

@@ -101,7 +101,7 @@ db.createRole({
 
 The settings of the connection are in the [MongoDB flag source](../relay-proxy/flag-sources-mongodb.md#connection-settings):
 `uri`, `database`, `tls` and `timeouts.request`, which also bounds one read of a segment. Every read goes to the
-primary; a URI with another `readPreference` is refused. The `watch` setting is for
+primary; a URI with another `readPreference` is refused, and a direct connection to a secondary fails the read (see the flag source page). The `watch` setting is for
 flags only: the segments are found by the version poll.
 
 ## What was verified
