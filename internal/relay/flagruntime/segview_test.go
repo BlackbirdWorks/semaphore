@@ -18,6 +18,9 @@ import (
 
 // A dynamic segment in the lookup mode is served: the members of the store target, the answer of a healthy store
 // carries no status, a store that fails answers not a member with STORE_ERROR, and the flag is never cacheable.
+// uncachedDoc is the lookup segment of lookupDoc with no cache: a second call goes to the store.
+const uncachedDoc = lookupDoc + "    lru: {enabled: false}\n"
+
 func TestDynamicSegmentIsServed(t *testing.T) {
 	t.Parallel()
 
@@ -120,7 +123,7 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 
 			// no cache: a second call to the store would show, where a cached answer would hide it
 			env := &segmentruntime.Env{Binder: &memBinder{source: source}}
-			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc+"    lru: {enabled: false}\n")).Runtime.FlagSets["a"]
+			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, uncachedDoc)).Runtime.FlagSets["a"]
 
 			assert.Equal(t, true, tt.run(set))
 			assert.Equal(t, tt.wantCalls, source.Calls(segmenttest.OpContains))
@@ -188,7 +191,7 @@ func TestPrefetchReadsTheEnrichedAttributes(t *testing.T) {
 
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			env := &segmentruntime.Env{Binder: &memBinder{source: source}}
-			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc+"    lru: {enabled: false}\n")).Runtime.FlagSets["a"]
+			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, uncachedDoc)).Runtime.FlagSets["a"]
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 				EvaluationContextEnrichment: tt.enrich,
 			})
