@@ -1007,8 +1007,12 @@ func (group *watchers) check(ctx context.Context, t *testing.T, base string) {
 			assert.Equal(t, eventRefetch, event.Type, name+": event type")
 			assert.NotEmpty(t, event.ETag, name+": the event names the configuration")
 			// the id is the version of the configuration, and the stamp of the dates that passed when the flag set has some
-			assert.Regexp(t, "^"+regexp.QuoteMeta(event.ETag)+"(~[0-9a-z]+)?$", event.ID,
-				name+": the id of the event is the version of the configuration")
+			idForm := "^" + regexp.QuoteMeta(event.ETag) + "$"
+			if hasPastDate(w.set) {
+				idForm = "^" + regexp.QuoteMeta(event.ETag) + "~[0-9a-z]+$"
+			}
+
+			assert.Regexp(t, idForm, event.ID, name+": the id of the event is the version of the configuration")
 			assert.Regexp(t, `^[0-9a-f]+$`, event.ETag, name+": the version is the hash of the flag set")
 
 			current, err := configure(ctx, group.client, base, w.set, w.configETag)
@@ -1025,6 +1029,21 @@ func (group *watchers) check(ctx context.Context, t *testing.T, base string) {
 			require.Fail(t, "no event on the stream of "+name)
 		}
 	}
+}
+
+// hasPastDate reports whether a flag of the set, as served after the reload, has a date that has passed at the instant
+// of the run: a step that was applied, a window or a progressive rollout that started. Such a flag set has a stamp.
+func hasPastDate(set *fleet.Set) bool {
+	for i := range set.Flags {
+		switch set.Flags[i].Def(2).Shape {
+		case fleet.ShapeStepApplied, fleet.ShapeRampInside, fleet.ShapeRampAfter, fleet.ShapeWindowIn,
+			fleet.ShapeWindowOut:
+			return true
+		default:
+		}
+	}
+
+	return false
 }
 
 // requireQuiet checks that no stream client got an event yet: nothing changed since the streams were opened.
