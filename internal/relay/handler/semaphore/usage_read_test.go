@@ -207,6 +207,7 @@ func TestUsageRead_Errors(t *testing.T) {
 	flags := usageFlags{usageSet: {"f"}}
 	good := usageReaders{reader: reader}
 	weekly := semaphore.UsageWindow{From: "2099-06-15", Granularity: "week"}
+	fromJune15 := semaphore.UsageWindow{From: "2099-06-15"}
 	backwards := semaphore.UsageWindow{From: "2099-06-15", To: "2099-06-14"}
 	store := fmt.Errorf("dial tcp 10.9.8.7:6379 secret-address: %w", io.ErrClosedPipe)
 
@@ -245,7 +246,7 @@ func TestUsageRead_Errors(t *testing.T) {
 		}},
 		{name: "empty flag key", readers: good, want: http.StatusBadRequest, call: func(c *semaphore.UsageRead) error {
 			_, err := c.Totals(t.Context(), &semaphore.UsageTotalsInput{
-				FlagSet: usageSet, Keys: []string{""}, UsageWindow: semaphore.UsageWindow{From: "2099-06-15"},
+				FlagSet: usageSet, Keys: []string{""}, UsageWindow: fromJune15,
 			})
 
 			return failure(err)
