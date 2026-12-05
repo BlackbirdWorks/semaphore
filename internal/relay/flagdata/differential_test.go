@@ -116,7 +116,7 @@ func revisionOf(file *corpusFile) string {
 // consumer hands over, and the result is written as text: the status, the problems, every object with its states,
 // reasons, rejections, warnings and unknown fields, and a digest of every built flag. With reload set, a first
 // version of the files is loaded before.
-func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) string {
+func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) (string, string) {
 	t.Helper()
 
 	rec := &recorder{}
@@ -183,16 +183,18 @@ func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) string {
 	if runtime == nil {
 		out.WriteString("no runtime\n")
 
-		return out.String()
+		return out.String(), ""
 	}
 
-	describe(t, &out, runtime)
+	var detail strings.Builder
 
-	return out.String()
+	describe(t, &out, &detail, runtime)
+
+	return out.String(), detail.String()
 }
 
 // describe writes what a runtime serves and reports.
-func describe(t *testing.T, out *strings.Builder, runtime *flagruntime.Runtime) {
+func describe(t *testing.T, out, detail *strings.Builder, runtime *flagruntime.Runtime) {
 	t.Helper()
 
 	names := make([]string, 0, len(runtime.Status.Objects))
@@ -221,12 +223,12 @@ func describe(t *testing.T, out *strings.Builder, runtime *flagruntime.Runtime) 
 	slices.Sort(sets)
 
 	for _, name := range sets {
-		describeSet(t, out, name, runtime.FlagSets[name])
+		describeSet(t, out, detail, name, runtime.FlagSets[name])
 	}
 }
 
 // describeSet writes the flags of a flag set: each by a digest of its definition, a large set by one digest of all.
-func describeSet(t *testing.T, out *strings.Builder, name string, set *flagruntime.FlagSet) {
+func describeSet(t *testing.T, out, detail *strings.Builder, name string, set *flagruntime.FlagSet) {
 	t.Helper()
 
 	fmt.Fprintf(out, "flagset %s flags=%d\n", name, len(set.Flags))
@@ -249,6 +251,9 @@ func describeSet(t *testing.T, out *strings.Builder, name string, set *flagrunti
 		}
 
 		sum := sha256.Sum256(encoded)
+
+		// the canonical text of the flag, for the report of a failure: the golden files hold its digest only
+		fmt.Fprintf(detail, "  flag %q %s\n", flag, encoded)
 
 		all.Write([]byte(flag))
 		all.Write(sum[:])
@@ -282,6 +287,7 @@ func TestLoadPath_Differential(t *testing.T) {
 			t.Parallel()
 
 			results := make([]string, len(cases))
+			details := make([]string, len(cases))
 
 			// the group returns when its parallel cases have ended
 			t.Run("cases", func(t *testing.T) {
@@ -289,7 +295,7 @@ func TestLoadPath_Differential(t *testing.T) {
 					t.Run(cases[i].name, func(t *testing.T) {
 						t.Parallel()
 
-						results[i] = outcomeOf(t, &cases[i], mode.load)
+						results[i], details[i] = outcomeOf(t, &cases[i], mode.load)
 					})
 				}
 			})
@@ -301,6 +307,10 @@ func TestLoadPath_Differential(t *testing.T) {
 			}
 
 			fixture.Assert(t, goldenFS, mode.golden, out.String())
+
+			if t.Failed() {
+				reportChanged(t, fixture.ReadString(t, goldenFS, mode.golden), cases, results, details)
+			}
 		})
 	}
 }
@@ -317,8 +327,8 @@ func TestLoadPath_RevisionEqualsCold(t *testing.T) {
 		t.Run(cases[i].name, func(t *testing.T) {
 			t.Parallel()
 
-			cold := outcomeOf(t, &cases[i], loadCold)
-			revised := outcomeOf(t, &cases[i], loadRevision)
+			cold, _ := outcomeOf(t, &cases[i], loadCold)
+			revised, _ := outcomeOf(t, &cases[i], loadRevision)
 
 			assert.Equal(t, withoutGeneration(cold), withoutGeneration(revised))
 		})
@@ -328,4 +338,48 @@ func TestLoadPath_RevisionEqualsCold(t *testing.T) {
 // withoutGeneration blanks the number of the generation in the text of an outcome.
 func withoutGeneration(outcome string) string {
 	return regexp.MustCompile(`generation=\d+`).ReplaceAllString(outcome, "generation=N")
+}
+
+// reportChanged says what the flags are of each case whose answer differs from the golden file: the golden files hold
+// a digest of every flag, so the canonical text of the flag that now differs is what a reader needs to see.
+func reportChanged(t *testing.T, golden string, cases []corpusCase, results, details []string) {
+	t.Helper()
+
+	for i := range cases {
+		if strings.Contains(golden, "== "+cases[i].name+"\n"+results[i]) {
+			continue
+		}
+
+		t.Logf("the answer for %s differs from the golden file; its flags are now:\n%s", cases[i].name, details[i])
+	}
+}
+
+// A TOML date or time with no offset is read in the time zone of the server (as GO Feature Flag reads it, with the same
+// library); a date with an offset is not. The process of this package runs in goldenZone, so the built flag shows it.
+func TestLoadPath_OffsetlessDatesUseServerZone(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		wantDate string
+	}{
+		{name: "toml-date-local", wantDate: `"date":"2030-01-01T12:00:00-06:00"`},
+		{name: "toml-date-day", wantDate: `"date":"2030-01-01T00:00:00-06:00"`},
+		{name: "toml-date", wantDate: `"date":"2030-01-01T12:00:00Z"`},
+		{name: "toml-date-string", wantDate: `"date":"2030-01-01T12:00:00Z"`},
+	}
+
+	cases := corpusCases(t)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == tt.name })
+			require.GreaterOrEqual(t, index, 0)
+
+			_, detail := outcomeOf(t, &cases[index], loadCold)
+			assert.Contains(t, detail, tt.wantDate)
+		})
+	}
 }
