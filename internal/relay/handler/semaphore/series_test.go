@@ -105,18 +105,35 @@ func Test_all_flag_Handler_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 			require.NoError(t, ctrl.Handler(httptest.NewRecorder(), req))
 
-			count, err := testutil.GatherAndCount(metrics.Registry, byFlag)
+			families, err := metrics.Registry.Gather()
 			require.NoError(t, err)
+
+			byName := map[string]float64{}
+
+			for _, family := range families {
+				if family.GetName() != byFlag {
+					continue
+				}
+
+				for _, sample := range family.GetMetric() {
+					byName[sample.GetLabel()[0].GetValue()] = sample.GetCounter().GetValue()
+				}
+			}
 
 			if !tt.bulkNames {
 				assert.Empty(t, served().Bulk())
-				assert.Zero(t, count)
+				assert.Empty(t, byName)
 
 				return
 			}
 
 			assert.Equal(t, []string{flagOnlyForAdmin}, served().Bulk(), "the held flag is counted on its series")
-			assert.Positive(t, count, "the other flags of the answer are counted by name")
+			assert.NotContains(t, byName, flagOnlyForAdmin)
+			assert.NotEmpty(t, byName, "the other flags of the answer are counted by name")
+
+			for flag, value := range byName {
+				assert.InDelta(t, 1, value, 0, "%s is counted once", flag)
+			}
 		})
 	}
 }

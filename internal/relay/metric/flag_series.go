@@ -43,10 +43,11 @@ type seriesTable struct {
 	mu      sync.Mutex
 }
 
-// RetainFlagSeries returns the series of the named flags for one flag set generation, or nil when the metrics are not
+// RetainFlagSeries returns the series of the named flags (size is how many there are: the map of the set is made with
+// that room, so it does not grow while it is filled) for one flag set generation, or nil when the metrics are not
 // set up (a nil set counts nothing, the caller falls back on [Metrics.IncFlagEvaluation]). The caller calls Release on
 // the result when the generation is replaced.
-func (m *Metrics) RetainFlagSeries(names iter.Seq[string]) *FlagSeries {
+func (m *Metrics) RetainFlagSeries(size int, names iter.Seq[string]) *FlagSeries {
 	if m == nil || m.flagEvaluationCounter.MetricVec == nil {
 		return nil
 	}
@@ -60,7 +61,7 @@ func (m *Metrics) RetainFlagSeries(names iter.Seq[string]) *FlagSeries {
 		table.entries = make(map[string]*flagEntry)
 	}
 
-	held := make(map[string]*flagEntry)
+	held := make(map[string]*flagEntry, max(size, 0))
 
 	for name := range names {
 		if _, again := held[name]; again {
@@ -78,6 +79,22 @@ func (m *Metrics) RetainFlagSeries(names iter.Seq[string]) *FlagSeries {
 	}
 
 	return &FlagSeries{metrics: m, entries: held}
+}
+
+// Holds reports whether the set holds exactly the named flags (size of them): a generation with the same flags
+// takes the set over and retains nothing.
+func (s *FlagSeries) Holds(size int, names iter.Seq[string]) bool {
+	if s == nil || len(s.entries) != size || s.released.Load() {
+		return false
+	}
+
+	for name := range names {
+		if _, ok := s.entries[name]; !ok {
+			return false
+		}
+	}
+
+	return true
 }
 
 // Release gives the flags of the set back. A series that no set holds any more is deleted from the registry. A second

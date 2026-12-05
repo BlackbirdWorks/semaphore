@@ -63,7 +63,7 @@ func TestFlagSeries_CountsLikeCountsByName(t *testing.T) {
 			t.Parallel()
 
 			byName, resolved := newMetrics(t, tt.bulkNames), newMetrics(t, tt.bulkNames)
-			set := resolved.RetainFlagSeries(names("a", "b", "c"))
+			set := resolved.RetainFlagSeries(0, names("a", "b", "c"))
 
 			for _, flag := range tt.single {
 				byName.IncFlagEvaluation(flag)
@@ -90,7 +90,7 @@ func TestFlagSeries_SeriesAreMadeByTheFirstCount(t *testing.T) {
 	t.Parallel()
 
 	metrics := newMetrics(t, true)
-	set := metrics.RetainFlagSeries(names("a", "b"))
+	set := metrics.RetainFlagSeries(0, names("a", "b"))
 
 	assert.Empty(t, series(t, metrics, evaluations, bulkByFlag))
 
@@ -113,8 +113,8 @@ func TestFlagSeries_NothingToCountOn(t *testing.T) {
 
 	var zero *metric.Metrics
 
-	assert.Nil(t, zero.RetainFlagSeries(names("a")))
-	assert.Nil(t, (&metric.Metrics{}).RetainFlagSeries(names("a")), "metrics that were not built are not counted on")
+	assert.Nil(t, zero.RetainFlagSeries(0, names("a")))
+	assert.Nil(t, (&metric.Metrics{}).RetainFlagSeries(0, names("a")), "metrics that were not built are not counted on")
 }
 
 // A flag that two flag sets hold has one series: it stays while one of them holds it, and goes with the last one.
@@ -122,8 +122,8 @@ func TestFlagSeries_ReleaseKeepsWhatAnotherSetHolds(t *testing.T) {
 	t.Parallel()
 
 	metrics := newMetrics(t, true)
-	first := metrics.RetainFlagSeries(names("shared", "only-first"))
-	second := metrics.RetainFlagSeries(names("shared", "only-second", "shared"))
+	first := metrics.RetainFlagSeries(0, names("shared", "only-first"))
+	second := metrics.RetainFlagSeries(0, names("shared", "only-second", "shared"))
 
 	for _, set := range []*metric.FlagSeries{first, second} {
 		require.True(t, set.CountEvaluation("shared"))
@@ -153,8 +153,8 @@ func TestFlagSeries_ReleasedSetNeverMakesASeriesAgain(t *testing.T) {
 	t.Parallel()
 
 	metrics := newMetrics(t, true)
-	old := metrics.RetainFlagSeries(names("stays", "goes"))
-	next := metrics.RetainFlagSeries(names("stays"))
+	old := metrics.RetainFlagSeries(0, names("stays", "goes"))
+	next := metrics.RetainFlagSeries(0, names("stays"))
 
 	old.Release()
 
@@ -188,7 +188,7 @@ func TestFlagSeries_SeriesAreBoundedOverReloads(t *testing.T) {
 		}
 
 		// the new generation is held before the old one is released, as the adapter does
-		next := metrics.RetainFlagSeries(slices.Values(flags))
+		next := metrics.RetainFlagSeries(0, slices.Values(flags))
 		for _, flag := range flags {
 			require.True(t, next.CountEvaluation(flag))
 			require.True(t, next.CountBulk(flag))
@@ -223,7 +223,7 @@ func TestFlagSeries_ConcurrentCountAndReload(t *testing.T) {
 	)
 
 	metrics := newMetrics(t, true)
-	stable := metrics.RetainFlagSeries(names("stable"))
+	stable := metrics.RetainFlagSeries(0, names("stable"))
 
 	var group sync.WaitGroup
 
@@ -238,7 +238,7 @@ func TestFlagSeries_ConcurrentCountAndReload(t *testing.T) {
 
 	group.Go(func() {
 		for gen := range reloads {
-			churn := metrics.RetainFlagSeries(names("stable", "churn-"+strconv.Itoa(gen)))
+			churn := metrics.RetainFlagSeries(0, names("stable", "churn-"+strconv.Itoa(gen)))
 			churn.CountEvaluation("churn-" + strconv.Itoa(gen))
 			churn.Release()
 		}
@@ -279,4 +279,41 @@ func TestMetrics_IncBulkFlagAndCall(t *testing.T) {
 			assert.Equal(t, tt.want, series(t, metrics, bulkCalls, bulkByFlag))
 		})
 	}
+}
+
+// A set holds exactly the flags it was made for: a generation with the same flags takes it over, any other does not,
+// and a released set is not taken over.
+func TestFlagSeries_Holds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		names   []string
+		size    int
+		release bool
+		want    bool
+	}{
+		{name: "the same flags", size: 2, names: []string{"b", "a"}, want: true},
+		{name: "one more flag", size: 3, names: []string{"a", "b", "c"}},
+		{name: "one flag less", size: 1, names: []string{"a"}},
+		{name: "one flag renamed", size: 2, names: []string{"a", "c"}},
+		{name: "a released set", release: true, size: 2, names: []string{"a", "b"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set := newMetrics(t, false).RetainFlagSeries(2, names("a", "b"))
+			if tt.release {
+				set.Release()
+			}
+
+			assert.Equal(t, tt.want, set.Holds(tt.size, names(tt.names...)))
+		})
+	}
+
+	var none *metric.FlagSeries
+
+	assert.False(t, none.Holds(0, names()))
 }

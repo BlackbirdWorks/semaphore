@@ -89,9 +89,15 @@ func NewCountedSets(tb testing.TB, flagFile string, held ...string) (func() *Cou
 
 	cfg := FileConfig(flagFile)
 
-	var made *Counted
+	var (
+		made *Counted
+		mu   sync.Mutex
+	)
 
 	sets := NewDefault(tb, &cfg).WithWrap(func(engine Engine) service.FlagSet {
+		mu.Lock()
+		defer mu.Unlock()
+
 		if made == nil {
 			made = NewCounted(engine, held...)
 		}
@@ -99,5 +105,10 @@ func NewCountedSets(tb testing.TB, flagFile string, held ...string) (func() *Cou
 		return made
 	})
 
-	return func() *Counted { return made }, sets
+	return func() *Counted {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return made
+	}, sets
 }

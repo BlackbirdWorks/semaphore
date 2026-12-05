@@ -107,7 +107,7 @@ func (a *Adapter) CountWith(metrics *metric.Metrics) {
 	a.metrics = metrics
 
 	for _, held := range a.table.Load().viewsOf() {
-		held.attach(metrics)
+		held.attach(metrics, nil)
 	}
 }
 
@@ -211,7 +211,7 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 	if a.holder.Load() == current {
 		// the series of the new views are held before those of the views that go: a flag that stays keeps its series
 		for _, made := range views {
-			made.attach(a.metrics)
+			made.attach(a.metrics, prev)
 		}
 
 		a.table.Store(&viewTable{rt: current, views: views})
@@ -236,13 +236,13 @@ func (t *viewTable) releaseUnlessIn(next map[*flagruntime.FlagSet]*view) {
 		return
 	}
 
-	kept := make(map[*view]struct{}, len(next))
+	kept := make(map[*metric.FlagSeries]struct{}, len(next))
 	for _, held := range next {
-		kept[held] = struct{}{}
+		kept[held.series.Load()] = struct{}{}
 	}
 
 	for _, old := range t.views {
-		if _, stays := kept[old]; !stays {
+		if _, stays := kept[old.series.Load()]; !stays {
 			old.series.Load().Release()
 		}
 	}
@@ -513,13 +513,27 @@ func (v *view) HasFlag(key string) bool {
 // DropNotPublic counts events refused for a flag that is not public.
 func (v *view) DropNotPublic(count int) { v.adapter.drop(count) }
 
-// attach resolves the series of the flags of the view, once.
-func (v *view) attach(metrics *metric.Metrics) {
+// attach resolves the series of the flags of the view, once. A view made for a flag set of the same name as one of the
+// table it replaces, with the same flag names, takes over the series of that view: nothing is retained or released for
+// a reload that did not add or remove a flag.
+func (v *view) attach(metrics *metric.Metrics, prev *viewTable) {
 	if metrics == nil || v.series.Load() != nil {
 		return
 	}
 
-	if held := metrics.RetainFlagSeries(maps.Keys(v.set.Flags)); held != nil {
+	for _, old := range prev.viewsOf() {
+		if old.set.Name != v.set.Name {
+			continue
+		}
+
+		if held := old.series.Load(); held.Holds(len(v.set.Flags), maps.Keys(v.set.Flags)) {
+			v.series.Store(held)
+
+			return
+		}
+	}
+
+	if held := metrics.RetainFlagSeries(len(v.set.Flags), maps.Keys(v.set.Flags)); held != nil {
 		v.series.Store(held)
 	}
 }

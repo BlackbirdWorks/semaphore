@@ -145,6 +145,10 @@ func Test_BulkEvaluate_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 			assert.Equal(t, []string{numberFlag}, served().Bulk(), "the held flag is counted on its series")
 			assert.NotContains(t, byName, numberFlag)
 			assert.NotEmpty(t, byName, "the other flags of the answer are counted by name")
+
+			for flag, value := range byName {
+				assert.InDelta(t, 1, value, 0, "%s is counted once", flag)
+			}
 		})
 	}
 }

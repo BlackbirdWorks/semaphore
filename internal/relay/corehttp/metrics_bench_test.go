@@ -20,7 +20,11 @@ func BenchmarkBulkEvaluateFlagNames(b *testing.B) {
 				rig := newV2With(b, &v2Options{flags: loadtest.ManyFlagsYAML(flags), bulkNames: names})
 				lean := newLeanRequest(b, http.MethodPost, pathBulk, benchBulkBody, "")
 
+				// the first request makes the series of the flags that it counts: not part of the measured loop
+				require.Equal(b, http.StatusOK, lean.serve(rig.handler))
+
 				b.ReportAllocs()
+				b.ResetTimer()
 
 				var status int
 
