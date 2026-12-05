@@ -90,6 +90,7 @@ func TestInternalFlag_AnswersShareTheirMetadata(t *testing.T) {
 			assert.Equal(t, tt.want, second.Metadata)
 			assert.Equal(t, tt.wantShared, pointerOf(first.Metadata) == pointerOf(second.Metadata),
 				"whether the two answers hold the same map")
+			assert.Equal(t, tt.wantShared, first.MetadataShared, "the answer says whether its map is shared")
 
 			if tt.metadata != nil {
 				assert.NotContains(t, tt.metadata, ruleNameKey, "the metadata of the flag is not changed")

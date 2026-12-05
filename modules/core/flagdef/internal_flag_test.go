@@ -140,6 +140,8 @@ func runInternalFlagValueTests(t *testing.T, tests []internalFlagValueCase) {
 			got, got1 := tt.flag.Value(tt.args.flagName, userCtx, tt.args.flagContext)
 			// encoding/json/v2 words such an error with "cannot" or "unable to", chosen at random for each process
 			got1.ErrorMessage = strings.ReplaceAll(got1.ErrorMessage, "json: unable to ", "json: cannot ")
+			// whether the map is shared is pinned by TestInternalFlag_AnswersShareTheirMetadata
+			got1.MetadataShared = false
 
 			assert.Equalf(t, tt.want, got, notExpectedValueS, cmp.Diff(tt.want, got))
 			assert.Equalf(t, tt.want1, got1, notExpectedValueS, cmp.Diff(tt.want1, got1))
@@ -3101,6 +3103,9 @@ func TestInternalFlag_ApplySheduledRollout(t *testing.T) {
 					DefaultSdkValue: valueDefault,
 				},
 			)
+			// whether the map is shared is pinned by TestInternalFlag_AnswersShareTheirMetadata
+			got1.MetadataShared = false
+
 			assert.Equalf(t, wantResult, got, notExpectedValueS, cmp.Diff(wantResult, got))
 			assert.Equalf(
 				t,
