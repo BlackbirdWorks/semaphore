@@ -213,19 +213,6 @@ func (d *Dispatcher) Collect(event Event) bool {
 	}
 }
 
-// deliverNow offers the event to the exporters of the current set at once, in place of the queue, so that it reaches
-// the set that is there now and not the one a reload publishes while it waits in the queue. It reports whether an
-// exporter takes events of its type.
-func (d *Dispatcher) deliverNow(event Event) bool {
-	if d.exportersFor(event).Load() == 0 {
-		return false
-	}
-
-	d.deliver([]Event{event})
-
-	return true
-}
-
 // DropNotPublic counts events that were refused before the queue: they came from a caller without an API key and their
 // flag is not a public one.
 func (d *Dispatcher) DropNotPublic(count int) {
@@ -309,6 +296,19 @@ func (d *Dispatcher) Status() Status {
 	}
 
 	return out
+}
+
+// deliverNow offers the event to the exporters of the current set at once, in place of the queue, so that it reaches
+// the set that is there now and not the one a reload publishes while it waits in the queue. It reports whether an
+// exporter takes events of its type.
+func (d *Dispatcher) deliverNow(event Event) bool {
+	if d.exportersFor(event).Load() == 0 {
+		return false
+	}
+
+	d.deliver([]Event{event})
+
+	return true
 }
 
 // exportersFor is the count of the exporters that take the event.

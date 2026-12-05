@@ -72,10 +72,11 @@ func (e *UsageEmitter) SetWindow(window time.Duration) {
 
 // Flush ends the window now: the counts of the flags that were used go to the exporters, and the ones the exporters
 // refuse (a full queue) stay in the ledger for the next window. It does nothing while no exporter takes usage records.
-func (e *UsageEmitter) Flush() { e.flushTo(e.collect) }
+func (e *UsageEmitter) Flush() { e.FlushTo(e.collect) }
 
-// flushTo ends the window and hands the records to collect, in place of the collect function of the emitter.
-func (e *UsageEmitter) flushTo(collect func(Event) bool) {
+// FlushTo ends the window now like [UsageEmitter.Flush], and hands the records to deliver (which reports whether it
+// took one) in place of the exporters' queue. The loop keeps running.
+func (e *UsageEmitter) FlushTo(deliver func(Event) bool) {
 	if !e.ledger.Enabled() {
 		return
 	}
@@ -89,7 +90,7 @@ func (e *UsageEmitter) flushTo(collect func(Event) bool) {
 	slices.SortStableFunc(records, func(a, b usage.Record) int { return a.Start.Compare(b.Start) })
 
 	for i := range records {
-		if collect(records[i].Event()) {
+		if deliver(records[i].Event()) {
 			queued++
 
 			continue
@@ -100,10 +101,6 @@ func (e *UsageEmitter) flushTo(collect func(Event) bool) {
 
 	e.ledger.Ended(queued)
 }
-
-// FlushTo ends the window now like [UsageEmitter.Flush], and hands the records to deliver (which reports whether it
-// took one) in place of the exporters' queue. The loop keeps running.
-func (e *UsageEmitter) FlushTo(deliver func(Event) bool) { e.flushTo(deliver) }
 
 // Start runs the loop of the windows; the end of ctx or [UsageEmitter.Stop] ends it. It does nothing when the loop runs
 // already or when the emitter was stopped.
