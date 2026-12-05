@@ -94,8 +94,7 @@ func TestNew_Filled(t *testing.T) {
 func newValidator(t *testing.T) *validate.Validator {
 	t.Helper()
 
-	checker, err := validate.New()
-	require.NoError(t, err)
+	checker := validate.New()
 
 	checker.Type(func(field reflect.Value) any { return time.Duration(field.Int()) }, span(0))
 
@@ -346,10 +345,7 @@ func TestValidator_Errors(t *testing.T) {
 
 	checker := newValidator(t)
 
-	err := checker.Tag("", "x", func(reflect.Value, string) bool { return true })
-	require.ErrorIs(t, err, validate.ErrValidation)
-
-	_, err = checker.Validate("", 42)
+	_, err := checker.Validate("", 42)
 	require.ErrorIs(t, err, validate.ErrValidation)
 
 	got, err := checker.Validate("", &struct {
@@ -412,4 +408,16 @@ func TestNew_Between(t *testing.T) {
 			assert.Equal(t, tt.wantDetail, got[0].Detail)
 		})
 	}
+}
+
+// A rule that cannot be registered is reported by the next Validate, not at registration.
+func TestValidator_SetupError(t *testing.T) {
+	t.Parallel()
+
+	checker := newValidator(t)
+	checker.Tag("", "x", func(reflect.Value, string) bool { return true })
+
+	got, err := checker.Validate("", &document{})
+	assert.Empty(t, got)
+	require.ErrorIs(t, err, validate.ErrValidation)
 }

@@ -37,11 +37,14 @@ type Violation struct {
 type Validator struct {
 	engine   *validator.Validate
 	messages map[string]string
+	// setup holds what went wrong while rules were registered; [Validator.Validate] returns it, so that building a
+	// validator has no error to check at every call.
+	setup []error
 }
 
 // New returns a Validator with the tags of the library and the generic rules of the package: filled, hostport,
 // endpoint, nocreds, nospace, noblank, printable, httpurl and nouserinfo.
-func New() (*Validator, error) {
+func New() *Validator {
 	engine := validator.New(validator.WithRequiredStructEnabled())
 	engine.SetTagName(TagName)
 	engine.RegisterTagNameFunc(func(field reflect.StructField) string {
@@ -53,29 +56,26 @@ func New() (*Validator, error) {
 	checker := &Validator{engine: engine, messages: baseMessages()}
 
 	for _, rule := range builtinRules() {
-		err := checker.Tag(rule.name, rule.message, rule.check)
-		if err != nil {
-			return nil, err
-		}
+		checker.Tag(rule.name, rule.message, rule.check)
 	}
 
-	return checker, nil
+	return checker
 }
 
-// Tag registers the rule name: check reports whether the field is valid for the parameter of the tag (the 1s:1m of
-// between=1s:1m, empty when there is none). message says what is expected and may use
-// {param} for the parameter of the tag. A tag on a pointer sees the value it points to.
-func (v *Validator) Tag(name, message string, check func(field reflect.Value, param string) bool) error {
+// Tag registers the rule name. check reports whether the field is valid for the parameter of the tag (the 1s:1m of
+// between=1s:1m, empty when there is none). message says what is expected and may use {param} for the parameter. A tag
+// on a pointer sees the value it points to. A failure to register is returned by the next [Validator.Validate].
+func (v *Validator) Tag(name, message string, check func(field reflect.Value, param string) bool) {
 	err := v.engine.RegisterValidation(name, func(level validator.FieldLevel) bool {
 		return check(level.Field(), level.Param())
 	})
 	if err != nil {
-		return fmt.Errorf("%w: tag %q: %w", ErrValidation, name, err)
+		v.setup = append(v.setup, fmt.Errorf("%w: tag %q: %w", ErrValidation, name, err))
+
+		return
 	}
 
 	v.messages[name] = message
-
-	return nil
 }
 
 // Message sets the text of a rule that a struct-level function reports (see [Struct]); {param} stands for the
@@ -115,6 +115,10 @@ func Struct[T any](v *Validator, check func(value *T, report Report)) {
 // Validate checks value (a struct or a pointer to one) and returns every violation, in the order the library finds
 // them. prefix is put in front of every path: the path of the value in the document.
 func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
+	if len(v.setup) > 0 {
+		return nil, errors.Join(v.setup...)
+	}
+
 	list, err := v.run(value)
 	if err != nil {
 		return nil, err

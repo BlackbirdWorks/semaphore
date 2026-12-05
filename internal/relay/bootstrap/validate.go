@@ -58,12 +58,7 @@ func (v *validator) failf(path string, sentinel error, format string, args ...an
 }
 
 func (c *Config) validate(pos positions, sources map[string]string, opts LoadOptions) error {
-	rules, err := newRules()
-	if err != nil {
-		return &Error{Err: ErrRules, Detail: err.Error()}
-	}
-
-	check := &validator{rules: rules, pos: pos, sources: sources, opts: opts, cfg: c}
+	check := &validator{rules: newRules(), pos: pos, sources: sources, opts: opts, cfg: c}
 
 	check.server()
 	check.serverSettings()

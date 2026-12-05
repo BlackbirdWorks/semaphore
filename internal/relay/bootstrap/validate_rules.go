@@ -2,7 +2,6 @@ package bootstrap
 
 import (
 	"errors"
-	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -115,25 +114,17 @@ func sentinelOf(tag string) error {
 
 // newRules builds the validator of the bootstrap file: the generic rules of pkgs/validate, the rules of this package
 // and the struct-level rules.
-func newRules() (*validate.Validator, error) {
-	rules, err := validate.New()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrRules, err)
-	}
+func newRules() *validate.Validator {
+	rules := validate.New()
 
 	rules.Type(func(field reflect.Value) any { return time.Duration(field.Int()) }, Duration(0))
 
-	err = errors.Join(
-		rules.Tag(tagCloudKeyJSON, "", cloudKeyJSON),
-		rules.Tag(tagCloudPrefix, "", cloudPrefix),
-		rules.Tag(tagNotBlank, "", notBlank),
-		rules.Tag("kubenamespace", "expected a Kubernetes namespace name", onName(storekit.ValidKubeNamespace)),
-		rules.Tag("kubename", "expected a Kubernetes ConfigMap name", onName(storekit.ValidKubeName)),
-		rules.Tag("cloudpath", "expected a clean relative path", onName(storekit.ValidCloudPrefix)),
-	)
-	if err != nil {
-		return nil, err
-	}
+	rules.Tag(tagCloudKeyJSON, "", cloudKeyJSON)
+	rules.Tag(tagCloudPrefix, "", cloudPrefix)
+	rules.Tag(tagNotBlank, "", notBlank)
+	rules.Tag("kubenamespace", "expected a Kubernetes namespace name", onName(storekit.ValidKubeNamespace))
+	rules.Tag("kubename", "expected a Kubernetes ConfigMap name", onName(storekit.ValidKubeName))
+	rules.Tag("cloudpath", "expected a clean relative path", onName(storekit.ValidCloudPrefix))
 
 	for _, rule := range customRules() {
 		rules.Message(rule.tag, rule.message)
@@ -149,7 +140,7 @@ func newRules() (*validate.Validator, error) {
 	validate.Struct(rules, azureRule)
 	validate.Struct(rules, configMapRule)
 
-	return rules, nil
+	return rules
 }
 
 func notBlank(field reflect.Value, _ string) bool { return strings.TrimSpace(field.String()) != "" }
@@ -174,15 +165,20 @@ func cloudPrefix(field reflect.Value, _ string) bool {
 // tagged checks a struct with its tags and records every violation like a hand-written check does.
 func (v *validator) tagged(path string, value any) {
 	violations, err := v.rules.Validate(path, value)
-	if err != nil {
-		v.errs = append(v.errs, &Error{Path: path, Err: ErrRules, Detail: err.Error()})
-
-		return
-	}
+	v.errs = append(v.errs, rulesError(path, err))
 
 	for _, item := range v.reported(violations) {
 		v.failf(item.Path, sentinelOf(item.Tag), "%s", item.Detail)
 	}
+}
+
+// rulesError is the error of rules that cannot run (nil for none: [errors.Join] leaves it out).
+func rulesError(path string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return &Error{Path: path, Err: ErrRules, Detail: err.Error()}
 }
 
 // reported puts the violations in the order an operator reads them and leaves out what the options or another

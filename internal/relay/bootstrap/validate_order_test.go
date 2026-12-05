@@ -60,3 +60,38 @@ func TestParse_RangeNamesBothEnds(t *testing.T) {
 	require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
 	assert.Contains(t, err.Error(), "expected a duration from 1s to 1m")
 }
+
+// A plain secret is refused unless the options allow it, and then it must not be empty.
+func TestParse_InlineSecretFollowsTheOptions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr     error
+		name        string
+		secret      string
+		allowInline bool
+	}{
+		{name: "refused", secret: "hunter2", wantErr: bootstrap.ErrInlineSecret},
+		{name: "refused, empty or not", secret: `""`, wantErr: bootstrap.ErrInlineSecret},
+		{name: "allowed", secret: "hunter2", allowInline: true},
+		{name: "allowed but empty", secret: `""`, allowInline: true, wantErr: bootstrap.ErrMissingValue},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nconnections:\n  c: {type: redis, addresses: [\"h:1\"], password: " + tt.secret + "}\n"
+			_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, tt.allowInline))
+
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Len(t, pathErrors(err), 1)
+		})
+	}
+}
