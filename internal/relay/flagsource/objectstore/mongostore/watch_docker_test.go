@@ -196,7 +196,7 @@ func TestMongoStore_RealStandalone_Watch(t *testing.T) {
 	srv := mongoreal.Start(t, "remd-mongo-sa", false)
 	watch := startRealWatch(t, srv, "plain")
 
-	pause := waitFor(t, watch.waits, "the first pause")
+	pause := waitPause(t, watch.waits, "the first pause")
 	assert.GreaterOrEqual(t, pause, 150*time.Second, "the pause is the long one: half of five minutes at the least")
 
 	status := watch.store.WatchStatus()

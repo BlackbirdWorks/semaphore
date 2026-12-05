@@ -2,6 +2,7 @@ package mongodial_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -26,6 +27,10 @@ import (
 const (
 	database = "audiences"
 	uriEnv   = "SEG_MONGO_URI"
+	// segBeta is the segment of most tests; fieldID and fieldVersion are the fields of the documents.
+	segBeta      = "beta"
+	fieldID      = "_id"
+	fieldVersion = "version"
 	// versionsCollection holds the version documents of the tests: version.key is "versions/<segment>".
 	versionsCollection = "versions"
 )
@@ -53,15 +58,18 @@ func connectionIn(t *testing.T, db, extra string) (*bootstrap.Connection, bootst
 	return &conn, opts
 }
 
+// dialed is the handle of a dialed connection; the struct keeps the tests off the interface of the port.
+type dialed struct{ segmentstore.Handle }
+
 // dialOn dials the connection of the tests on the URI.
-func dialOn(t *testing.T, uri, extra string) (segmentstore.Handle, error) {
+func dialOn(t *testing.T, uri, extra string) (*dialed, error) {
 	t.Helper()
 
 	return dialIn(t, uri, database, extra)
 }
 
 // dialIn dials the connection of the tests on a database of the server.
-func dialIn(t *testing.T, uri, db, extra string) (segmentstore.Handle, error) {
+func dialIn(t *testing.T, uri, db, extra string) (*dialed, error) {
 	t.Helper()
 
 	conn, opts := connectionIn(t, db, extra)
@@ -71,16 +79,18 @@ func dialIn(t *testing.T, uri, db, extra string) (segmentstore.Handle, error) {
 	require.NotNil(t, plan.Dial)
 
 	handle, err := plan.Dial(t.Context())
-	if err == nil {
-		t.Cleanup(func() { _ = handle.Close() })
+	if err != nil {
+		return nil, fmt.Errorf("dial: %w", err)
 	}
 
-	return handle, err
+	t.Cleanup(func() { _ = handle.Close() })
+
+	return &dialed{Handle: handle}, nil
 }
 
 // bound binds the segments of the test, each on the collection of its name with the version document
 // versions/<name>.
-func bound(t *testing.T, handle segmentstore.Handle, names ...string) *segmentruntime.Binding {
+func bound(t *testing.T, handle *dialed, names ...string) *segmentruntime.Binding {
 	t.Helper()
 
 	defs := make([]segmentruntime.BoundDefinition, 0, len(names))
@@ -95,7 +105,7 @@ func bound(t *testing.T, handle segmentstore.Handle, names ...string) *segmentru
 }
 
 // idDoc is a member: a document whose _id is the member.
-func idDoc(id any) bson.D { return bson.D{{Key: "_id", Value: id}} }
+func idDoc(id any) bson.D { return bson.D{{Key: fieldID, Value: id}} }
 
 // store is a fake server with the writer of the segments: the members of a segment are the documents of its collection,
 // and its version is the document of the same name in the collection of the versions.
@@ -140,7 +150,7 @@ func (s *store) bump(name string) {
 
 	docs := make([]bson.D, 0, len(s.versions))
 	for segName, counter := range s.versions {
-		docs = append(docs, bson.D{{Key: "_id", Value: segName}, {Key: "version", Value: strconv.Itoa(counter)}})
+		docs = append(docs, bson.D{{Key: fieldID, Value: segName}, {Key: fieldVersion, Value: strconv.Itoa(counter)}})
 	}
 
 	s.srv.Set(database, versionsCollection, docs...)
@@ -156,9 +166,9 @@ func (s *store) source(t *testing.T) *segmentruntime.Binding {
 	return bound(t, handle, segmenttest.SnapshotSegments()...)
 }
 
-// The shared conformance suites of the snapshot mode and of the versions. A collection that is dropped is a failure that
-// keeps what was loaded (KeepsGone): the owner's rule of the stores whose database answers the same for a dropped and an
-// empty collection.
+// The shared conformance suites of the snapshot mode and of the versions. A collection that is dropped is a failure
+// that keeps what was loaded (KeepsGone): the database answers the same for a dropped and an empty collection, so it
+// is no proof that the members were removed.
 func TestSource_Conformance(t *testing.T) {
 	t.Parallel()
 
@@ -166,11 +176,11 @@ func TestSource_Conformance(t *testing.T) {
 		t.Parallel()
 
 		segmenttest.RunSnapshotSource(t, func() (segmenttest.SnapshotFixture, error) {
-			st := newStore(t)
-			binding := st.source(t)
+			backing := newStore(t)
+			binding := backing.source(t)
 
 			return segmenttest.SnapshotFixture{
-				Source: binding.Source, Seed: st.seed, Remove: st.remove, KeepsGone: true,
+				Source: binding.Source, Seed: backing.seed, Remove: backing.remove, KeepsGone: true,
 			}, nil
 		})
 	})
@@ -179,10 +189,10 @@ func TestSource_Conformance(t *testing.T) {
 		t.Parallel()
 
 		segmenttest.RunVersioner(t, func() (segmenttest.VersionerFixture, error) {
-			st := newStore(t)
-			binding := st.source(t)
+			backing := newStore(t)
+			binding := backing.source(t)
 
-			return segmenttest.VersionerFixture{Versioner: binding.Versioner, Seed: st.seed}, nil
+			return segmenttest.VersionerFixture{Versioner: binding.Versioner, Seed: backing.seed}, nil
 		})
 	})
 }
@@ -197,7 +207,7 @@ func TestKind(t *testing.T) {
 	assert.True(t, caps.Serves())
 	assert.True(t, segment.SupportsMode(caps, segment.ModeSnapshot))
 	assert.False(t, segment.SupportsMode(caps, segment.ModeLookup), "the lookup mode is not served")
-	assert.True(t, caps.Versioner != nil, "a segment with a version key needs a versioner")
+	assert.NotEqual(t, segment.Versioner(nil), caps.Versioner, "a segment with a version key needs a versioner")
 }
 
 func TestKind_Plan(t *testing.T) {
@@ -252,13 +262,13 @@ func TestSource_Members(t *testing.T) {
 		{
 			name: "the _id of every document, in order",
 			arrange: func(srv *mongofake.Server) {
-				srv.Set(database, "beta", idDoc("carol"), idDoc("alice"), idDoc("bob"))
+				srv.Set(database, segBeta, idDoc("carol"), idDoc("alice"), idDoc("bob"))
 			},
 			wantMembers: []string{"alice", "bob", "carol"},
 		},
 		{
 			name:        "an empty collection is an empty segment",
-			arrange:     func(srv *mongofake.Server) { srv.Set(database, "beta") },
+			arrange:     func(srv *mongofake.Server) { srv.Set(database, segBeta) },
 			wantMembers: nil,
 		},
 		{
@@ -269,7 +279,7 @@ func TestSource_Members(t *testing.T) {
 		{
 			name: "a document whose _id is no string is left out",
 			arrange: func(srv *mongofake.Server) {
-				srv.Set(database, "beta", idDoc("alice"), idDoc(7), idDoc("bob"))
+				srv.Set(database, segBeta, idDoc("alice"), idDoc(7), idDoc("bob"))
 			},
 			wantMembers: []string{"bob", "alice"}, wantLog: true,
 		},
@@ -289,10 +299,10 @@ func TestSource_Members(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			st := newStore(t)
-			tt.arrange(st.srv)
+			backing := newStore(t)
+			tt.arrange(backing.srv)
 
-			handle, err := dialOn(t, st.srv.URI(), "")
+			handle, err := dialOn(t, backing.srv.URI(), "")
 			require.NoError(t, err)
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
@@ -302,7 +312,7 @@ func TestSource_Members(t *testing.T) {
 
 			var gotErr error
 
-			for id, memberErr := range bound(t, handle, "beta").Source.Members(ctx, "beta") {
+			for id, memberErr := range bound(t, handle, segBeta).Source.Members(ctx, segBeta) {
 				if memberErr != nil {
 					gotErr = memberErr
 
@@ -338,25 +348,25 @@ func TestSource_Version(t *testing.T) {
 	}{
 		{
 			name:    "the version document",
-			arrange: func(srv *mongofake.Server) { srv.Set(database, versionsCollection, versionDoc("beta", "1")) },
-			segment: "beta",
+			arrange: func(srv *mongofake.Server) { srv.Set(database, versionsCollection, versionDoc(segBeta, "1")) },
+			segment: segBeta,
 		},
 		{
 			name:        "a version document that is not there",
 			arrange:     func(srv *mongofake.Server) { srv.Set(database, versionsCollection, versionDoc("other", "1")) },
-			segment:     "beta",
+			segment:     segBeta,
 			wantVersion: segment.AbsentVersion,
 		},
 		{
 			name: "a collection of versions that is not there", arrange: func(*mongofake.Server) {},
-			segment: "beta", wantVersion: segment.AbsentVersion,
+			segment: segBeta, wantVersion: segment.AbsentVersion,
 		},
 		{name: "a segment that is not configured", arrange: func(*mongofake.Server) {}, segment: "ghost",
 			wantErr: segment.ErrSegmentMissing},
 		{
 			name:    "the server fails",
 			arrange: func(srv *mongofake.Server) { srv.Inject(mongofake.FaultError) },
-			segment: "beta", wantErr: mongodial.ErrUnavailable,
+			segment: segBeta, wantErr: mongodial.ErrUnavailable,
 		},
 	}
 
@@ -364,13 +374,13 @@ func TestSource_Version(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			st := newStore(t)
-			tt.arrange(st.srv)
+			backing := newStore(t)
+			tt.arrange(backing.srv)
 
-			handle, err := dialOn(t, st.srv.URI(), "")
+			handle, err := dialOn(t, backing.srv.URI(), "")
 			require.NoError(t, err)
 
-			got, err := bound(t, handle, "beta").Versioner.Version(t.Context(), tt.segment)
+			got, err := bound(t, handle, segBeta).Versioner.Version(t.Context(), tt.segment)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -389,13 +399,13 @@ func TestSource_Version(t *testing.T) {
 			assert.Contains(t, got, "v:")
 
 			// the same document is the same version, another value is another one
-			again, err := bound(t, handle, "beta").Versioner.Version(t.Context(), tt.segment)
+			again, err := bound(t, handle, segBeta).Versioner.Version(t.Context(), tt.segment)
 			require.NoError(t, err)
 			assert.Equal(t, got, again)
 
-			st.srv.Set(database, versionsCollection, versionDoc("beta", "2"))
+			backing.srv.Set(database, versionsCollection, versionDoc(segBeta, "2"))
 
-			next, err := bound(t, handle, "beta").Versioner.Version(t.Context(), tt.segment)
+			next, err := bound(t, handle, segBeta).Versioner.Version(t.Context(), tt.segment)
 			require.NoError(t, err)
 			assert.NotEqual(t, got, next)
 		})
@@ -403,7 +413,7 @@ func TestSource_Version(t *testing.T) {
 }
 
 func versionDoc(name, version string) bson.D {
-	return bson.D{{Key: "_id", Value: name}, {Key: "version", Value: version}}
+	return bson.D{{Key: fieldID, Value: name}, {Key: fieldVersion, Value: version}}
 }
 
 // A segment without a version key has no version: the holder pulls it at every poll.
@@ -413,10 +423,10 @@ func TestSource_Version_NoKey(t *testing.T) {
 	handle, err := dialOn(t, newStore(t).srv.URI(), "")
 	require.NoError(t, err)
 
-	binding, err := handle.Bind("", []segmentruntime.BoundDefinition{{Name: "beta"}})
+	binding, err := handle.Bind("", []segmentruntime.BoundDefinition{{Name: segBeta}})
 	require.NoError(t, err)
 
-	_, err = binding.Versioner.Version(t.Context(), "beta")
+	_, err = binding.Versioner.Version(t.Context(), segBeta)
 	require.ErrorIs(t, err, segment.ErrNoVersion)
 }
 
@@ -424,24 +434,24 @@ func TestHandle_Bind(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr error
 		name    string
 		def     segmentruntime.BoundDefinition
-		wantErr error
 	}{
-		{name: "the key is the collection", def: segmentruntime.BoundDefinition{Name: "beta", Key: "members"}},
+		{name: "the key is the collection", def: segmentruntime.BoundDefinition{Name: segBeta, Key: "members"}},
 		{
 			name:    "a key that is no collection",
-			def:     segmentruntime.BoundDefinition{Name: "beta", Key: "system.users"},
+			def:     segmentruntime.BoundDefinition{Name: segBeta, Key: "system.users"},
 			wantErr: mongodial.ErrCollection,
 		},
 		{
 			name:    "a version key without an id",
-			def:     segmentruntime.BoundDefinition{Name: "beta", VersionKey: "versions"},
+			def:     segmentruntime.BoundDefinition{Name: segBeta, VersionKey: "versions"},
 			wantErr: mongodial.ErrVersionKey,
 		},
 		{
 			name:    "a version key of a bad collection",
-			def:     segmentruntime.BoundDefinition{Name: "beta", VersionKey: "$x/beta"},
+			def:     segmentruntime.BoundDefinition{Name: segBeta, VersionKey: "$x/beta"},
 			wantErr: mongodial.ErrVersionKey,
 		},
 	}
@@ -493,9 +503,9 @@ func TestDial_Failures(t *testing.T) {
 func TestDial_EndedContext(t *testing.T) {
 	t.Parallel()
 
-	st := newStore(t)
+	backing := newStore(t)
 	conn, opts := connection(t, "")
-	opts.LookupEnv = func(name string) (string, bool) { return st.srv.URI(), name == uriEnv }
+	opts.LookupEnv = func(name string) (string, bool) { return backing.srv.URI(), name == uriEnv }
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

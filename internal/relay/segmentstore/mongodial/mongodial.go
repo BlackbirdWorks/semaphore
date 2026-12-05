@@ -217,6 +217,19 @@ type segmentOptions struct {
 	versionID         string
 }
 
+// Close implements [segmentstore.Handle].
+func (h *handle) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+	defer cancel()
+
+	err := h.client.Disconnect(ctx)
+	if err != nil {
+		return fmt.Errorf("close the mongodb client: %w", ErrUnavailable)
+	}
+
+	return nil
+}
+
 func (h *handle) optionsOf(def segmentruntime.BoundDefinition) (segmentOptions, error) {
 	collection := def.Key
 	if collection == "" {
@@ -242,19 +255,6 @@ func (h *handle) optionsOf(def segmentruntime.BoundDefinition) (segmentOptions, 
 	return opts, nil
 }
 
-// Close implements [segmentstore.Handle].
-func (h *handle) Close() error {
-	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
-	defer cancel()
-
-	err := h.client.Disconnect(ctx)
-	if err != nil {
-		return fmt.Errorf("close the mongodb client: %w", ErrUnavailable)
-	}
-
-	return nil
-}
-
 // Source is the [segment.SnapshotSource] and the [segment.Versioner] of the segments of a database.
 type Source struct {
 	database *mongo.Database
@@ -267,15 +267,6 @@ var (
 	_ segment.SnapshotSource = (*Source)(nil)
 	_ segment.Versioner      = (*Source)(nil)
 )
-
-func (s *Source) optionsOf(name string) (segmentOptions, error) {
-	opts, ok := s.segments[name]
-	if !ok {
-		return segmentOptions{}, fmt.Errorf("mongodb segment: %q is not configured: %w", name, segment.ErrSegmentMissing)
-	}
-
-	return opts, nil
-}
 
 // Version implements [segment.Versioner]: the field version of the document collection/id of the version key, as a
 // token. A document that does not exist, or a collection of versions that does not, is [segment.AbsentVersion]: the
@@ -321,20 +312,20 @@ func (s *Source) Members(ctx context.Context, name string) iter.Seq2[string, err
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(ctx, s.timeout)
+		readCtx, cancel := context.WithTimeout(ctx, s.timeout)
 		defer cancel()
 
-		cursor, err := s.database.Collection(opts.collection).Find(ctx, bson.D{},
+		cursor, err := s.database.Collection(opts.collection).Find(readCtx, bson.D{},
 			options.Find().SetProjection(bson.D{{Key: idField, Value: 1}}).SetSort(bson.D{{Key: idField, Value: 1}}))
 		if err != nil {
-			yield("", classify(ctx, err))
+			yield("", classify(readCtx, err))
 
 			return
 		}
 
-		defer func() { _ = cursor.Close(ctx) }()
+		defer func() { _ = cursor.Close(readCtx) }()
 
-		s.stream(ctx, cursor, &opts, yield)
+		s.stream(readCtx, cursor, &opts, yield)
 	}
 }
 
@@ -391,4 +382,13 @@ func (s *Source) exists(ctx context.Context, collection string) (bool, error) {
 	}
 
 	return len(names) > 0, nil
+}
+
+func (s *Source) optionsOf(name string) (segmentOptions, error) {
+	opts, ok := s.segments[name]
+	if !ok {
+		return segmentOptions{}, fmt.Errorf("mongodb segment: %q is not configured: %w", name, segment.ErrSegmentMissing)
+	}
+
+	return opts, nil
 }

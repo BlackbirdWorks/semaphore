@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"log/slog"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -64,7 +65,12 @@ func (b *builder) add(raw bson.Raw) error {
 		b.replaced++
 	}
 
-	return b.file.Put(name, definition)
+	err := b.file.Put(name, definition)
+	if err != nil {
+		return fmt.Errorf("mongodb flag file: %w", err)
+	}
+
+	return nil
 }
 
 // flagOf is the name and the JSON definition of the flag of a document, and false for a document that is no flag: one

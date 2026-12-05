@@ -55,23 +55,23 @@ var (
 
 // Config is the setting of a [Store].
 type Config struct {
+	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
+	Wait poller.Waiter
+	// URI is the connection string. It holds the user and the password, and is never printed.
+	URI storekit.Secret
+	// Logger receives the one line about documents that are not flags. Nil discards it.
+	Logger *slog.Logger
 	// Tracing are the OpenTelemetry providers of the store. The driver v2 has no released stock instrumentation yet
 	// (opentelemetry-go-contrib#10497), so the commands have no client span for now; the field keeps the wiring in place.
 	Tracing tracing.Providers
-	// Logger receives the one line about documents that are not flags. Nil discards it.
-	Logger *slog.Logger
-	// URI is the connection string. It holds the user and the password, and is never printed.
-	URI storekit.Secret
 	// Database is the database that holds the collections.
 	Database string
+	// Jitter returns a value in [0, 1) that spreads the pauses of the watch; nil is the random source of the system.
+	Jitter func() float64
 	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on.
 	CABundlePEM []byte
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
-	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
-	Wait poller.Waiter
-	// Jitter returns a value in [0, 1) that spreads the pauses of the watch; nil is the random source of the system.
-	Jitter func() float64
 	// RequestTimeout bounds one Get from the request to the last document. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
@@ -84,15 +84,15 @@ type Store struct {
 	client   *mongo.Client
 	logger   *slog.Logger
 	database *mongo.Database
-	name     string
-	timeout  time.Duration
-	tracing  tracing.Providers
+	state    *watchState
 	pause    poller.Waiter
 	jitter   func() float64
+	tracing  tracing.Providers
 	// watches are the cancel functions of the running watches, served the collections the store has read.
 	watches   map[int]context.CancelFunc
 	served    map[string]struct{}
-	state     *watchState
+	name      string
+	timeout   time.Duration
 	nextWatch int
 	mu        sync.Mutex
 	closed    bool

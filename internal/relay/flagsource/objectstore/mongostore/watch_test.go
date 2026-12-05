@@ -104,22 +104,34 @@ func startWatch(t *testing.T, prep ...func(*mongofake.Server)) *rig {
 }
 
 // waitFor waits for a signal for at most waitBound, and fails at the missing signal.
-func waitFor[T any](t *testing.T, signal <-chan T, what string) T {
+func waitFor(t *testing.T, signal <-chan struct{}, what string) {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), waitBound)
 	defer cancel()
 
 	select {
-	case got := <-signal:
-		return got
+	case <-signal:
+	case <-ctx.Done():
+		require.FailNow(t, "overdue", what)
+	}
+}
+
+// waitPause waits for the length of a pause of the watch.
+func waitPause(t *testing.T, pauses <-chan time.Duration, what string) time.Duration {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), waitBound)
+	defer cancel()
+
+	select {
+	case d := <-pauses:
+		return d
 	case <-ctx.Done():
 		require.FailNow(t, "overdue", what)
 	}
 
-	var zero T
-
-	return zero
+	return 0
 }
 
 // opened waits for the next stream to be open at the server.
@@ -140,7 +152,7 @@ func (r *rig) event(t *testing.T) {
 func (r *rig) pause(t *testing.T) time.Duration {
 	t.Helper()
 
-	return waitFor(t, r.waits, "a pause")
+	return waitPause(t, r.waits, "a pause")
 }
 
 // resume ends the pause the watch is in.

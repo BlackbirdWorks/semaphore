@@ -2,6 +2,7 @@ package relaycore_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ func (g segmentGate) wait(ctx context.Context, _ time.Duration) error {
 	case <-g.ticks:
 		return nil
 	case <-ctx.Done():
-		return context.Cause(ctx)
+		return fmt.Errorf("segment wait: %w", context.Cause(ctx))
 	}
 }
 
@@ -50,11 +51,11 @@ func (g segmentGate) tickUntil(t *testing.T, what string, cond func() bool) {
 func writeSegment(srv *mongofake.Server, version int, ids ...string) {
 	docs := make([]bson.D, 0, len(ids))
 	for _, id := range ids {
-		docs = append(docs, bson.D{{Key: "_id", Value: id}})
+		docs = append(docs, bson.D{{Key: fieldID, Value: id}})
 	}
 
-	srv.Set(mongoDB, "beta", docs...)
-	srv.Set(mongoDB, "versions", bson.D{{Key: "_id", Value: "beta"}, {Key: "version", Value: strconv.Itoa(version)}})
+	srv.Set(mongoDB, segBeta, docs...)
+	srv.Set(mongoDB, "versions", bson.D{{Key: fieldID, Value: segBeta}, {Key: fieldVersion, Value: strconv.Itoa(version)}})
 }
 
 // segmentsRelay starts a relay whose flag set uses the segment beta of a mongodb connection at the URI; the loop of the
@@ -113,8 +114,8 @@ func TestE2E_SegmentsMongoDB(t *testing.T) {
 	gate.tickUntil(t, "the member is back", isMember)
 
 	// the collection is dropped and its version moves: the members stay served, and the set is stale
-	srv.Drop(mongoDB, "beta")
-	srv.Set(mongoDB, "versions", bson.D{{Key: "_id", Value: "beta"}, {Key: "version", Value: "4"}})
+	srv.Drop(mongoDB, segBeta)
+	srv.Set(mongoDB, "versions", bson.D{{Key: fieldID, Value: segBeta}, {Key: fieldVersion, Value: "4"}})
 	gate.tickUntil(t, "the set is stale", isStale)
 	assert.True(t, isMember(), "the members that were loaded stay served")
 

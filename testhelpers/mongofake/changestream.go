@@ -10,6 +10,7 @@ import (
 
 const (
 	commandAggregate = "aggregate"
+	fieldCursor      = "cursor"
 
 	codeChangeStreamUnsupported = 40573
 	codeHistoryLost             = 286
@@ -44,7 +45,10 @@ type stream struct {
 type changeLog struct {
 	streams map[int64]*stream
 	wake    chan struct{}
-	events  []streamEvent
+	// openings has a value for each stream that was opened (the sends never block: a test that does not read it loses
+	// the oldest signals).
+	openings chan struct{}
+	events   []streamEvent
 	// floor is the sequence number of the oldest event that a resume token can still name: a token below it is a
 	// history that the server no longer has.
 	floor int
@@ -52,9 +56,6 @@ type changeLog struct {
 	next    int
 	opened  int
 	enabled bool
-	// openings has a value for each stream that was opened (the sends never block: a test that does not read it loses
-	// the oldest signals).
-	openings chan struct{}
 }
 
 // EnableChangeStreams makes the server a replica set for the change streams: aggregate with $changeStream opens a
@@ -154,7 +155,8 @@ func token(seq int) bson.D {
 // aggregate answers the opening of a change stream (the only aggregation the fake knows).
 func (s *Server) aggregate(database string, command bson.Raw) bson.D {
 	if !s.changes.enabled {
-		return failure(codeChangeStreamUnsupported, "Location40573", "The $changeStream stage is only supported on replica sets")
+		return failure(codeChangeStreamUnsupported, "Location40573",
+			"The $changeStream stage is only supported on replica sets")
 	}
 
 	start := s.changes.next
@@ -163,7 +165,8 @@ func (s *Server) aggregate(database string, command bson.Raw) bson.D {
 	if hasResume {
 		seq, err := strconv.Atoi(resume)
 		if err != nil || (seq >= 0 && seq < s.changes.floor) {
-			return failure(codeHistoryLost, "ChangeStreamHistoryLost", "Resume of change stream was not possible, as the resume point may no longer be in the oplog.")
+			return failure(codeHistoryLost, "ChangeStreamHistoryLost",
+				"Resume of change stream was not possible, as the resume point may no longer be in the oplog.")
 		}
 
 		start = seq + 1
@@ -188,7 +191,7 @@ func (s *Server) aggregate(database string, command bson.Raw) bson.D {
 	default:
 	}
 
-	return ok(bson.E{Key: "cursor", Value: bson.D{
+	return ok(bson.E{Key: fieldCursor, Value: bson.D{
 		{Key: "firstBatch", Value: bson.A{}}, {Key: "id", Value: id}, {Key: "ns", Value: database + ".$cmd.aggregate"},
 		{Key: "postBatchResumeToken", Value: token(start - 1)},
 	}})
@@ -243,7 +246,7 @@ func (s *Server) streamMore(ctx context.Context, command bson.Raw) (bson.D, bool
 				delete(s.changes.streams, id)
 			}
 
-			reply := s.streamReplyLocked(id, str, batch, ended)
+			reply := streamReply(id, str, batch, ended)
 			s.mu.Unlock()
 
 			return reply, true
@@ -259,16 +262,22 @@ func (s *Server) streamMore(ctx context.Context, command bson.Raw) (bson.D, bool
 		select {
 		case <-wake:
 		case <-ctx.Done():
-			s.mu.Lock()
-			defer s.mu.Unlock()
-
-			if _, still := s.changes.streams[id]; !still {
-				return failure(codeCursorMissing, "CursorNotFound", "cursor id not found"), true
-			}
-
-			return s.streamReplyLocked(id, str, nil, false), true
+			return s.streamTimeout(id, str), true
 		}
 	}
+}
+
+// streamTimeout answers a getMore that waited its time with no event: an empty batch, or the end of a cursor that was
+// killed meanwhile.
+func (s *Server) streamTimeout(id int64, str *stream) bson.D {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, still := s.changes.streams[id]; !still {
+		return failure(codeCursorMissing, "CursorNotFound", "cursor id not found")
+	}
+
+	return streamReply(id, str, nil, false)
 }
 
 // pendingLocked are the events of the stream's database from its position on, and whether the stream ends after
@@ -301,7 +310,7 @@ func (s *Server) pendingLocked(str *stream) ([]any, bool) {
 	return batch, false
 }
 
-func (s *Server) streamReplyLocked(id int64, str *stream, batch []any, ended bool) bson.D {
+func streamReply(id int64, str *stream, batch []any, ended bool) bson.D {
 	if batch == nil {
 		batch = []any{}
 	}
@@ -311,7 +320,7 @@ func (s *Server) streamReplyLocked(id int64, str *stream, batch []any, ended boo
 		cursorID = 0
 	}
 
-	return ok(bson.E{Key: "cursor", Value: bson.D{
+	return ok(bson.E{Key: fieldCursor, Value: bson.D{
 		{Key: "nextBatch", Value: bson.A(batch)}, {Key: "id", Value: cursorID},
 		{Key: "ns", Value: str.database + ".$cmd.aggregate"},
 		{Key: "postBatchResumeToken", Value: token(str.next - 1)},

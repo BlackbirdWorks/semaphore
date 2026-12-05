@@ -2,8 +2,8 @@ package mongoclient_test
 
 import (
 	"crypto/tls"
-	"errors"
 	"fmt"
+	"io"
 	"testing"
 	"time"
 
@@ -72,7 +72,7 @@ func TestRefused(t *testing.T) {
 		{name: "authentication failed", err: mongo.CommandError{Code: 18}, want: true},
 		{name: "a wrapped refusal", err: fmt.Errorf("find: %w", mongo.CommandError{Code: 11}), want: true},
 		{name: "a failure that may pass", err: mongo.CommandError{Code: 11600}},
-		{name: "another error", err: errors.New("down")},
+		{name: "another error", err: io.EOF},
 	}
 
 	for _, tt := range tests {

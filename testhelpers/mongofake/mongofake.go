@@ -90,12 +90,12 @@ type Server struct {
 	hold     func(context.Context) error
 	data     map[string][]bson.D
 	cursors  map[int64]*cursor
-	changes  changeLog
 	faults   map[string]Fault
 	password string
 	user     string
 	commands []string
 	conns    []net.Conn
+	changes  changeLog
 	wg       sync.WaitGroup
 	nextID   int64
 	fault    Fault
@@ -510,20 +510,9 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 		return nil, false
 	}
 
-	switch fault {
-	case FaultUnauthorized:
-		return failure(
-			codeUnauthorized,
-			"Unauthorized",
-			"not authorized on "+database+" to execute command { "+name+": ... }",
-		), true
-	case FaultShutdown:
-		return failure(codeShutdown, "InterruptedAtShutdown", "interrupted at shutdown"), true
-	case FaultError:
-		return failure(codeInternal, "InternalError", "internal error"), true
-	case FaultDrop:
-		return nil, false
-	case FaultNone:
+	reply, keep, failed := faultReply(fault, name, database)
+	if failed {
+		return reply, keep
 	}
 
 	if name == commandGet {
@@ -546,6 +535,24 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 	}
 
 	return s.listCollections(database, command), true
+}
+
+// faultReply is the answer of a command that the fault fails; failed is false when the fault lets the command through.
+func faultReply(fault Fault, name, database string) (bson.D, bool, bool) {
+	switch fault {
+	case FaultUnauthorized:
+		return failure(codeUnauthorized, "Unauthorized",
+			"not authorized on "+database+" to execute command { "+name+": ... }"), true, true
+	case FaultShutdown:
+		return failure(codeShutdown, "InterruptedAtShutdown", "interrupted at shutdown"), true, true
+	case FaultError:
+		return failure(codeInternal, "InternalError", "internal error"), true, true
+	case FaultDrop:
+		return nil, false, true
+	case FaultNone:
+	}
+
+	return nil, true, false
 }
 
 func record(name, database, collection string) string {
@@ -629,7 +636,7 @@ func (s *Server) batch(key, namespace string, docs []bson.D, size int) bson.D {
 		s.cursors[id] = &cursor{namespace: namespace, rest: rest}
 	}
 
-	return ok(bson.E{Key: "cursor", Value: bson.D{
+	return ok(bson.E{Key: fieldCursor, Value: bson.D{
 		{Key: key, Value: bson.A(toA(docs))}, {Key: "id", Value: id}, {Key: "ns", Value: namespace},
 	}})
 }
@@ -692,7 +699,7 @@ func (s *Server) listCollections(database string, command bson.Raw) bson.D {
 		}
 	}
 
-	return ok(bson.E{Key: "cursor", Value: bson.D{
+	return ok(bson.E{Key: fieldCursor, Value: bson.D{
 		{Key: "firstBatch", Value: bson.A(toA(names))},
 		{Key: "id", Value: int64(0)},
 		{Key: "ns", Value: database + ".$cmd.listCollections"},

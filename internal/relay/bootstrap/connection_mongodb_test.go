@@ -126,7 +126,7 @@ func TestMongoDBConnection_WatchEnabled(t *testing.T) {
 		doc  string
 		want bool
 	}{
-		{name: "unset", doc: mongoDocHead + mongoBody, want: true},
+		{name: "no setting", doc: mongoDocHead + mongoBody, want: true},
 		{name: "on", doc: mongoDocHead + mongoBody + "    watch: true\n", want: true},
 		{name: "off", doc: mongoDocHead + mongoBody + "    watch: false\n"},
 	}

@@ -14,7 +14,6 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
-
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongoreal"
 )
@@ -28,22 +27,22 @@ type realStore struct {
 
 func (r *realStore) seed(name string, ids []string) error {
 	ctx := context.Background()
-	db := r.srv.Admin.Database(r.database)
+	segments := r.srv.Admin.Database(r.database)
 
-	err := db.Collection(name).Drop(ctx)
+	err := segments.Collection(name).Drop(ctx)
 	if err != nil {
 		return fmt.Errorf("drop %s: %w", name, err)
 	}
 
 	if len(ids) == 0 {
-		err = db.CreateCollection(ctx, name)
+		err = segments.CreateCollection(ctx, name)
 	} else {
 		docs := make([]any, 0, len(ids))
 		for _, id := range ids {
 			docs = append(docs, idDoc(id))
 		}
 
-		_, err = db.Collection(name).InsertMany(ctx, docs)
+		_, err = segments.Collection(name).InsertMany(ctx, docs)
 	}
 
 	if err != nil {
@@ -64,8 +63,8 @@ func (r *realStore) remove(name string) error {
 
 func (r *realStore) bump(name string) error {
 	_, err := r.srv.Admin.Database(r.database).Collection(versionsCollection).ReplaceOne(
-		context.Background(), bson.D{{Key: "_id", Value: name}},
-		bson.D{{Key: "_id", Value: name}, {Key: "version", Value: strconv.FormatInt(r.counter.Add(1), 10)}},
+		context.Background(), bson.D{{Key: fieldID, Value: name}},
+		bson.D{{Key: fieldID, Value: name}, {Key: fieldVersion, Value: strconv.FormatInt(r.counter.Add(1), 10)}},
 		options.Replace().SetUpsert(true))
 	if err != nil {
 		return fmt.Errorf("bump %s: %w", name, err)

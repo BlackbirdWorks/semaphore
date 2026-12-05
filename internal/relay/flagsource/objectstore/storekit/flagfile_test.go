@@ -15,17 +15,17 @@ func TestFlagFile(t *testing.T) {
 	t.Parallel()
 
 	type put struct {
+		wantErr    error
 		name       string
 		definition string
-		wantErr    error
 	}
 
 	tests := []struct {
+		wantFound map[string]bool
 		name      string
+		wantFile  string
 		puts      []put
 		limit     int64
-		wantFile  string
-		wantFound map[string]bool
 	}{
 		{
 			name:  "names come out in order",

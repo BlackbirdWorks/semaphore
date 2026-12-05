@@ -18,6 +18,10 @@ const (
 	mongoDB         = "flags"
 	mongoCollection = "a"
 	mongoURIEnv     = "MONGO_URI"
+	// fieldID, fieldVersion and segBeta are names that the documents of the tests use.
+	fieldID      = "_id"
+	fieldVersion = "version"
+	segBeta      = "beta"
 	// missingSkip is the most passes that the reader skips a flag file that was missing.
 	missingSkip = 8
 )
@@ -25,7 +29,7 @@ const (
 // flagDoc is the document of the flag f, valued value, as GO Feature Flag stores it.
 func flagDoc(value int) bson.D {
 	return bson.D{
-		{Key: "_id", Value: 1}, {Key: "flag", Value: flagName},
+		{Key: fieldID, Value: 1}, {Key: "flag", Value: flagName},
 		{Key: "variations", Value: bson.D{{Key: "v", Value: value}}},
 		{Key: "defaultRule", Value: bson.D{{Key: "variation", Value: "v"}}},
 	}

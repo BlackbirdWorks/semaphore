@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -203,7 +204,12 @@ func (s *Store) wait(ctx context.Context, d time.Duration) error {
 		return s.pause(ctx, d, nil)
 	}
 
-	return poller.Wait(ctx, d, nil)
+	err := poller.Wait(ctx, d, nil)
+	if err != nil {
+		return fmt.Errorf("watch pause: %w", err)
+	}
+
+	return nil
 }
 
 // rand is the jitter source of the watch.
@@ -381,8 +387,7 @@ func (w *watcher) pause(ctx context.Context, out outcome) time.Duration {
 
 	if out.state != "" {
 		if store.state.set(out.state, out.reason) {
-			w.log.LogAttrs(ctx, slog.LevelWarn, unavailableMessage(out.state), append(store.where(),
-				slog.String("reason", out.reason))...)
+			w.warnNotWatching(ctx, out)
 		}
 
 		w.failures = 0
@@ -417,14 +422,21 @@ func (w *watcher) pause(ctx context.Context, out outcome) time.Duration {
 	return backoff.Wait(max(w.failures, 1))
 }
 
-// unavailableMessage is the one warning of a watch that the server cannot serve or refuses.
-func unavailableMessage(state string) string {
-	if state == WatchNotAvailable {
-		return "the MongoDB watch is not available (a change stream needs a replica set): " +
-			"changes are found by the polling alone"
+// warnNotWatching is the one warning of a watch that the server cannot serve or refuses.
+func (w *watcher) warnNotWatching(ctx context.Context, out outcome) {
+	attrs := append(w.store.where(), slog.String("reason", out.reason))
+
+	if out.state == WatchNotAvailable {
+		w.log.LogAttrs(ctx, slog.LevelWarn,
+			"the MongoDB watch is not available (a change stream needs a replica set): "+
+				"changes are found by the polling alone", attrs...)
+
+		return
 	}
 
-	return "the MongoDB watch is refused: changes are found by the polling alone; the user needs changeStream on the database"
+	w.log.LogAttrs(ctx, slog.LevelWarn,
+		"the MongoDB watch is refused: changes are found by the polling alone; "+
+			"the user needs changeStream on the database", attrs...)
 }
 
 // where names the database in a log line.

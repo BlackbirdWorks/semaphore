@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
+	"fmt"
 	"log/slog"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -63,7 +64,12 @@ func (b *builder) add(name string, config []byte) error {
 		}
 	}
 
-	return b.file.Put(name, definition)
+	err := b.file.Put(name, definition)
+	if err != nil {
+		return fmt.Errorf("postgresql flag file: %w", err)
+	}
+
+	return nil
 }
 
 // canonicalObject is the JSON object of config in canonical form, and false for a config that is no JSON object (or

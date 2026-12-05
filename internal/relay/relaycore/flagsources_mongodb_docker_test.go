@@ -61,7 +61,7 @@ func TestE2E_FlagSourcesMongoDBRealWatch(t *testing.T) {
 
 	// the document is replaced in place: dropping the collection first would make the flag file missing for a moment
 	_, err := srv.Admin.Database(mongoDB).Collection(mongoCollection).ReplaceOne(t.Context(),
-		bson.D{{Key: "_id", Value: 1}}, flagDoc(10))
+		bson.D{{Key: fieldID, Value: 1}}, flagDoc(10))
 	require.NoError(t, err)
 
 	harness.awaitGeneration(t, first+1)
@@ -116,7 +116,7 @@ func TestE2E_FlagSourcesMongoDBRealStandalone(t *testing.T) {
 	assert.Equal(t, mongostore.WatchReasonStandalone, harness.core.Status().MongoDBWatches[0].Watch.Reason)
 
 	_, err := srv.Admin.Database(mongoDB).Collection(mongoCollection).ReplaceOne(t.Context(),
-		bson.D{{Key: "_id", Value: 1}}, flagDoc(10))
+		bson.D{{Key: fieldID, Value: 1}}, flagDoc(10))
 	require.NoError(t, err)
 
 	harness.poll(t)
@@ -135,14 +135,14 @@ func TestE2E_SegmentsMongoDBReal(t *testing.T) {
 	writeReal := func(version int, ids ...string) {
 		docs := make([]bson.D, 0, len(ids))
 		for _, id := range ids {
-			docs = append(docs, bson.D{{Key: "_id", Value: id}})
+			docs = append(docs, bson.D{{Key: fieldID, Value: id}})
 		}
 
-		realWrite(t, srv, "beta", docs...)
+		realWrite(t, srv, segBeta, docs...)
 
 		_, err := srv.Admin.Database(mongoDB).Collection("versions").ReplaceOne(t.Context(),
-			bson.D{{Key: "_id", Value: "beta"}},
-			bson.D{{Key: "_id", Value: "beta"}, {Key: "version", Value: strconv.Itoa(version)}},
+			bson.D{{Key: fieldID, Value: segBeta}},
+			bson.D{{Key: fieldID, Value: segBeta}, {Key: fieldVersion, Value: strconv.Itoa(version)}},
 			options.Replace().SetUpsert(true))
 		require.NoError(t, err)
 	}
@@ -166,9 +166,9 @@ func TestE2E_SegmentsMongoDBReal(t *testing.T) {
 	writeReal(3, "user")
 	gate.tickUntil(t, "the member is back", isMember)
 
-	require.NoError(t, srv.Admin.Database(mongoDB).Collection("beta").Drop(t.Context()))
+	require.NoError(t, srv.Admin.Database(mongoDB).Collection(segBeta).Drop(t.Context()))
 	_, err := srv.Admin.Database(mongoDB).Collection("versions").ReplaceOne(t.Context(),
-		bson.D{{Key: "_id", Value: "beta"}}, bson.D{{Key: "_id", Value: "beta"}, {Key: "version", Value: "4"}})
+		bson.D{{Key: fieldID, Value: segBeta}}, bson.D{{Key: fieldID, Value: segBeta}, {Key: fieldVersion, Value: "4"}})
 	require.NoError(t, err)
 
 	gate.tickUntil(t, "the set is stale", isStale)
