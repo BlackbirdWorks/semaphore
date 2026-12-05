@@ -231,9 +231,9 @@ func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*parser.Evaluator,
 	switch r.GetQueryFormat() {
 	case JSONLogicQueryFormat:
 		// the JsonLogic library does not know inSegment: the compilation of the decoded query validates it
-		compiled := newCompiledQuery(r.GetQuery())
-		if compiled.segErr != nil || compiled.jlSeg != nil {
-			return nil, compiled.segErr
+		compiled, segErr := compileQuery(r.GetQuery())
+		if segErr != nil || compiled.jlSeg != nil {
+			return nil, segErr
 		}
 
 		if !jsonlogic.IsValid(strings.NewReader(r.GetQuery())) {

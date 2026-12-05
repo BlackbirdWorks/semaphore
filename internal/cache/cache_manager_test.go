@@ -301,7 +301,7 @@ variation = "false_var"
 				assert.Equal(
 					t,
 					&expected,
-					got,
+					unresolved(got),
 				)
 			}
 
@@ -482,7 +482,7 @@ test-flag2:
 				assert.Equal(
 					t,
 					&expected,
-					got,
+					unresolved(got),
 				)
 			}
 
@@ -571,7 +571,34 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 	require.NoError(t, err)
 
 	// Compare the 2 caches
-	assert.Equal(t, allFlags1, allFlags2)
+	assert.Equal(t, unresolvedAll(allFlags1), unresolvedAll(allFlags2))
+}
+
+// unresolved is the flag without the evaluators that validating it kept on its rules: they belong to the Service that
+// validated the flag, and are not part of what the flag says. It is nil for something that is not an InternalFlag.
+func unresolved(f flagdef.Flag) *flagdef.InternalFlag {
+	flg, _ := f.(*flagdef.InternalFlag)
+	if flg == nil {
+		return nil
+	}
+
+	out := flg.DeepCopy()
+	if out.Rules != nil {
+		for i := range *out.Rules {
+			(*out.Rules)[i].Resolved = nil
+		}
+	}
+
+	return out
+}
+
+func unresolvedAll(flags map[string]flagdef.Flag) map[string]*flagdef.InternalFlag {
+	out := make(map[string]*flagdef.InternalFlag, len(flags))
+	for key, flg := range flags {
+		out[key] = unresolved(flg)
+	}
+
+	return out
 }
 
 func TestCacheManager_UpdateCache(t *testing.T) {

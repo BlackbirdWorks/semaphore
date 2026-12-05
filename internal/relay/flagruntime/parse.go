@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -275,7 +274,7 @@ func buildTable(parsed *parsedFlags, prev *objState, fresh bool) tables {
 		flags[key], hashes[key] = candidate, parsed.hashes[key]
 
 		if hasPrev {
-			if old, ok := prev.flags[key]; ok && reflect.DeepEqual(old, candidate) {
+			if old, ok := prev.flags[key]; ok && old.SameDefinition(candidate) {
 				flags[key], hashes[key] = old, prev.hashes[key]
 				// the running flag keeps its encodings: the bytes are held once, and made once
 				keepEncoding(carried, key, prev.enc[key])

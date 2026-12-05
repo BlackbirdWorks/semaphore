@@ -266,7 +266,7 @@ func (c *jlCompiler) negation(operation string, args any, path string) (*jlNode,
 // evaluateJSONLogicSegments is evaluateRule for a JsonLogic query that has inSegment operations.
 //
 //nolint:nonamedreturns // recover sets the result
-func (r *Rule) evaluateJSONLogicSegments(compiled *compiledQuery, queryCtx *queryContext) (success bool) {
+func (r *Rule) evaluateJSONLogicSegments(compiled *ResolvedQuery, queryCtx *queryContext) (success bool) {
 	query := compiled.trimmed
 
 	defer func() {
