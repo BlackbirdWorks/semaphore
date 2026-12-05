@@ -173,3 +173,18 @@ func TestFlagsTree_Release(t *testing.T) {
 	assert.False(t, plain)
 	assert.True(t, tree.Single())
 }
+
+func TestUnmarshalFlagsTree_Entries(t *testing.T) {
+	t.Parallel()
+
+	const text = `{"b": {"variations": {"v": 1}}, "a": {"variations": {"v": 2}}}`
+
+	_, tree, err := flagspec.UnmarshalFlagsTree([]byte(text), "json")
+	require.NoError(t, err)
+	require.NotNil(t, tree)
+
+	entries, plain := tree.Entries()
+	assert.True(t, plain)
+	assert.Equal(t, []string{"a", "b"}, entryNames(entries))
+	assert.True(t, tree.Single())
+}

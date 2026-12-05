@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -457,8 +458,30 @@ func TestLoadPath_NoTreesEqualsGolden(t *testing.T) {
 				fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
 			}
 
-			assert.Equal(t, fixture.ReadString(t, goldenFS, mode.golden), out.String())
+			// the golden files are written by the test above: in an update run the answer with trees is the reference
+			want := fixture.ReadString(t, goldenFS, mode.golden)
+			if os.Getenv(fixture.UpdateEnv) != "" {
+				want = withTrees(t, cases, mode.load)
+			}
+
+			assert.Equal(t, want, out.String())
 			assert.Zero(t, slices.Max(trees), "a tree was read although none was held")
 		})
 	}
+}
+
+// withTrees is the text of the golden file of a mode as the load path with trees gives it.
+func withTrees(t *testing.T, cases []corpusCase, mode loadMode) string {
+	t.Helper()
+
+	var out strings.Builder
+
+	for i := range cases {
+		with := cases[i]
+		with.heldTreeBytes = 0
+
+		fmt.Fprintf(&out, "== %s\n%s", with.name, outcomeOf(t, &with, mode).text)
+	}
+
+	return out.String()
 }

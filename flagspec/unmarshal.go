@@ -80,7 +80,10 @@ func UnmarshalFlagsTree(data []byte, format string) (Flags, *FlagsTree, error) {
 		return read.flags, nil, nil
 	}
 
-	return read.flags, &FlagsTree{doc: read.root}, nil
+	// the document node that a YAML text has above its root, so that the tree lists its entries as a YAML tree does
+	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{read.root}, Line: read.root.Line}
+
+	return read.flags, &FlagsTree{doc: doc}, nil
 }
 
 // flagsRead is a flag file that [readFlags] read: the flags, what the check of the format found, and the node tree.

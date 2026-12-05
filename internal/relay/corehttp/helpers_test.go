@@ -773,7 +773,7 @@ func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Conf
 	}
 
 	for name, data := range rig.flags {
-		objects[name] = flagruntime.Object{Kind: flagruntime.KindFlags, Format: flagspec.FormatYAML, Bytes: data}
+		objects[name] = flagruntime.Object{Kind: flagruntime.KindFlags, Format: rig.flagsExt, Bytes: data}
 	}
 
 	eng.Submit(&flagruntime.Content{Objects: objects, Generation: 1, Revision: 1})
