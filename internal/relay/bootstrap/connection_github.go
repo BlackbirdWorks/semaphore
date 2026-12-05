@@ -13,7 +13,8 @@ const DefaultGitHubBranch = "main"
 // GitHubConnection is a connection of type github: the flag set files and flag files are files of one branch of a
 // GitHub repository, read through the contents API with the ETag. A key is the path of a file in the repository.
 type GitHubConnection struct {
-	RequestLimit `yaml:",inline"`
+	RequestLimit      `yaml:",inline"`
+	HTTPClientSection `yaml:",inline"`
 
 	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`

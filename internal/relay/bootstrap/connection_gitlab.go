@@ -8,7 +8,8 @@ const DefaultGitLabBranch = "main"
 // GitLabConnection is a connection of type gitlab: the flag set files and flag files are files of one branch of a
 // GitLab project, read through the repository files API. A key is the path of a file in the repository.
 type GitLabConnection struct {
-	RequestLimit `yaml:",inline"`
+	RequestLimit      `yaml:",inline"`
+	HTTPClientSection `yaml:",inline"`
 
 	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`

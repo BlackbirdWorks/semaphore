@@ -192,6 +192,13 @@ func (c *CloudConnection) member() any {
 type GoogleStorageConnection struct {
 	RequestLimit `yaml:",inline"`
 
+	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
+	// maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout,
+	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
+	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
+	// docs/relay-proxy/connection-client-settings.md.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+
 	Timeouts *CloudTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	Type     string         `json:"type"              jsonschema:"enum=googleStorage" yaml:"type"`
 	Bucket   string         `json:"bucket,omitempty"  yaml:"bucket,omitempty"`
@@ -208,6 +215,13 @@ type GoogleStorageConnection struct {
 // one container, read with If-None-Match.
 type AzureBlobStorageConnection struct {
 	RequestLimit `yaml:",inline"`
+
+	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
+	// maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout,
+	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
+	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
+	// docs/relay-proxy/connection-client-settings.md.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 
 	Timeouts    *CloudTimeouts `json:"timeouts,omitzero"     yaml:"timeouts,omitempty"`
 	Type        string         `json:"type"                  jsonschema:"enum=azureBlobStorage" yaml:"type"`

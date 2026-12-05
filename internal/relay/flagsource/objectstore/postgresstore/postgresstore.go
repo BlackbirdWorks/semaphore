@@ -93,6 +93,9 @@ type Config struct {
 	Tracing tracing.Providers
 	// Logger receives the one line about rows that are not flags. Nil discards it.
 	Logger *slog.Logger
+	// Client is the client section of the connection, see [ClientSettings]. It is applied after the URI, the TLS
+	// setting and the pool size of the store, and before the tracer, which no key reaches.
+	Client map[string]any
 	// URI is the connection string. It holds the user and the password, and is never printed.
 	URI storekit.Secret
 	// Columns are the column names of the tables.
@@ -182,6 +185,11 @@ func (c *Config) poolConfig() (*pgxpool.Config, error) {
 	err = c.applyTLS(conn)
 	if err != nil {
 		return nil, err
+	}
+
+	err = ApplyClient(poolCfg, c.Client)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	}
 
 	if c.Tracing.Enabled() {

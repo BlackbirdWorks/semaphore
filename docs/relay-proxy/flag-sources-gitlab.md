@@ -122,6 +122,11 @@ directory: check the token and the path before anything else.
 - A redirect to another host or port is not followed, and the token never leaves for another origin.
 - `endpoint` is `https`, or `http` for a loopback host, and carries no user name, password, query or fragment.
 
+## Client settings
+
+The connection takes a `client` section for the options of its HTTP, AWS or database client that it has no key of its own
+for: see [client settings of a connection](connection-client-settings.md).
+
 ## If it does not work
 
 When a flag set never appears and nothing is logged: a flag set file that answers `404` at start is waiting for the

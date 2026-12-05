@@ -46,7 +46,7 @@ func duration(d *bootstrap.Duration) time.Duration {
 // read. The error names the setting, never a value.
 func HTTPConfig(conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions) (*httpstore.Config, error) {
 	cfg := &httpstore.Config{
-		BaseURL: conn.URL, AllowCleartext: conn.AllowCleartext, MaxRedirects: -1,
+		BaseURL: conn.URL, AllowCleartext: conn.AllowCleartext, MaxRedirects: -1, Client: conn.Client,
 		Headers: make(map[string]string, len(conn.Headers)),
 	}
 
@@ -160,11 +160,35 @@ func apiSettingOf(
 	return set, err
 }
 
-// openAPIStore is the store of the settings of an API kind; kind names it in an error.
-func openAPIStore(kind string, settings *httpstore.Config, err error) (*httpstore.Store, error) {
+// apiLogin resolves the token of an API connection (name is the key of the setting, for the error) and reads its
+// timeouts and TLS setting.
+func apiLogin(
+	name string,
+	token bootstrap.Secret,
+	timeouts *bootstrap.HTTPTimeouts,
+	tlsCfg *bootstrap.HTTPTLS,
+	opts bootstrap.LoadOptions,
+) (storekit.Secret, apiSetting, error) {
+	secret, err := resolveCredential(token, opts)
+	if err != nil {
+		return storekit.Secret{}, apiSetting{}, fmt.Errorf("%s: %w", name, err)
+	}
+
+	set, err := apiSettingOf(timeouts, tlsCfg, opts)
+
+	return secret, set, err
+}
+
+// openAPIStore is the store of the settings of an API kind with the client section of its connection; kind names it in
+// an error.
+func openAPIStore(
+	kind string, settings *httpstore.Config, client map[string]any, err error,
+) (*httpstore.Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s store: %w", kind, err)
 	}
+
+	settings.Client = client
 
 	store, err := httpstore.New(settings)
 	if err != nil {
@@ -215,7 +239,7 @@ func GitHub(
 		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("github", settings, err)
+	return openAPIStore("github", settings, conn.Client, err)
 }
 
 // GitLab builds the store of a gitlab connection. With the providers enabled its requests are traced. now is the clock
@@ -223,12 +247,7 @@ func GitHub(
 func GitLab(
 	conn *bootstrap.GitLabConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
 ) (*httpstore.Store, error) {
-	token, err := resolveCredential(conn.GitlabToken, opts)
-	if err != nil {
-		return nil, fmt.Errorf("gitlabToken: %w", err)
-	}
-
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	token, set, err := apiLogin("gitlabToken", conn.GitlabToken, conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +258,7 @@ func GitLab(
 		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("gitlab", settings, err)
+	return openAPIStore("gitlab", settings, conn.Client, err)
 }
 
 // Bitbucket builds the store of a bitbucket connection. With the providers enabled its requests are traced. now is the
@@ -247,12 +266,7 @@ func GitLab(
 func Bitbucket(
 	conn *bootstrap.BitbucketConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
 ) (*httpstore.Store, error) {
-	token, err := resolveCredential(conn.BitbucketToken, opts)
-	if err != nil {
-		return nil, fmt.Errorf("bitbucketToken: %w", err)
-	}
-
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	token, set, err := apiLogin("bitbucketToken", conn.BitbucketToken, conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +277,7 @@ func Bitbucket(
 		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("bitbucket", settings, err)
+	return openAPIStore("bitbucket", settings, conn.Client, err)
 }
 
 // resolveCredential reads an optional secret. A secret that is set must not resolve to nothing: an empty file would
@@ -299,7 +313,7 @@ func GCS(
 
 	store, err := gcsstore.New(ctx, &gcsstore.Config{
 		Bucket: conn.Bucket, Prefix: conn.Prefix, Endpoint: conn.Endpoint, CredentialsJSON: creds,
-		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers,
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers, Client: conn.Client,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("googleStorage store: %w", err)
@@ -319,7 +333,7 @@ func Azure(
 
 	store, err := azurestore.New(&azurestore.Config{
 		AccountName: conn.AccountName, Container: conn.Container, Prefix: conn.Prefix, Endpoint: conn.Endpoint,
-		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers,
+		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers, Client: conn.Client,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("azureBlobStorage store: %w", err)
@@ -455,7 +469,7 @@ func PostgreSQL(
 
 	store, err := postgresstore.New(ctx, &postgresstore.Config{
 		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Columns: columns, CABundlePEM: caBundle,
-		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Client: conn.Client,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("postgresql store: %w", err)

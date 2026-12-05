@@ -263,10 +263,10 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"SQSConnection",
 		"RedshiftConnection",
 		"FileConnection",
-		"HTTPConnection",
-		"GitHubConnection",
-		"GitLabConnection",
-		"BitbucketConnection",
+		defHTTP,
+		defGitHub,
+		defGitLab,
+		defBitbucket,
 		defGoogleStorage,
 		defAzureBlobStorage,
 		defKubernetesConfigMap,
@@ -306,6 +306,11 @@ type AWS struct {
 	Credentials *Credentials `json:"credentials,omitzero" yaml:"credentials,omitempty"`
 	Timeouts    *Timeouts    `json:"timeouts,omitzero"    yaml:"timeouts,omitempty"`
 	Retry       *Retry       `json:"retry,omitzero"       yaml:"retry,omitempty"`
+	// Client sets more options of the AWS client of this connection: retryMode, useDualStackEndpoint,
+	// useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate,
+	// useARNRegion and disableMultiRegionAccessPoints; the http key holds the options of the HTTP transport. The
+	// decoding is strict and typed. See docs/relay-proxy/connection-client-settings.md.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Endpoint overrides the service endpoint, for emulators.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
 	Region   string `json:"region,omitempty"   yaml:"region,omitempty"`

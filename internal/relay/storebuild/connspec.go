@@ -68,6 +68,7 @@ func commonSpec(aws *bootstrap.AWS, opts bootstrap.LoadOptions) (connection.Comm
 		Endpoint:     aws.Endpoint,
 		Region:       aws.Region,
 		CABundleFile: aws.CABundleFile,
+		Client:       aws.Client,
 	}
 
 	if aws.Timeouts != nil {

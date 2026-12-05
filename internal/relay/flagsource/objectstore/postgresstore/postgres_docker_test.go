@@ -49,6 +49,7 @@ func TestPostgresStore_RealServer(t *testing.T) {
 		{name: "a table that is dropped and made again", run: scenarioDropped},
 		{name: "the size limit bounds what the server sends", run: scenarioLimit},
 		{name: "the statements of a read have client spans that hold no row or secret", run: scenarioSpans},
+		{name: "the client section reaches the session, and its smallest and largest pool serve", run: scenarioClient},
 	}
 
 	for _, scenario := range scenarios {
@@ -484,4 +485,35 @@ func scenarioSpans(t *testing.T, server *realPostgres, reader string) {
 	}
 
 	assert.True(t, found, "a span for the statement")
+}
+
+// scenarioClient proves on a real server that the client section takes effect: the session carries its application name
+// and timeout, and a pool with the smallest and the largest numbers of its ranges reads the table.
+func scenarioClient(t *testing.T, server *realPostgres, reader string) {
+	t.Helper()
+
+	server.exec(t, goffTable("clientsec"),
+		`INSERT INTO clientsec (flag_name, flagset, config) VALUES ('a', 'default', '{"v":1}')`)
+	grantSelect(t, server, "clientsec")
+
+	for name, client := range map[string]map[string]any{
+		"smallest": {keyMaxConns: 1, keyMinConns: 0, keyLifetime: "1s", keyHealth: "1s", keyConnect: "1s"},
+		"largest": {
+			keyMaxConns: 64, keyMinConns: 2, keyMinIdle: 2, keyLifetime: "24h", "maxConnIdleTime": "24h",
+			keyHealth: "1h", keyConnect: "1m",
+			keyRuntime: map[string]any{keyAppName: "client-section", keyStmtTimeout: "30s"},
+		},
+	} {
+		store := storeOn(t, reader, func(cfg *postgresstore.Config) { cfg.Client = client })
+
+		obj, err := read(t.Context(), store, "clientsec.json", "")
+		require.NoError(t, err, name)
+		assert.JSONEq(t, `{"a":{"v":1}}`, string(obj.Bytes), name)
+	}
+
+	var seen int
+
+	require.NoError(t, server.admin.QueryRow(t.Context(),
+		"SELECT count(*) FROM pg_stat_activity WHERE application_name = 'client-section'").Scan(&seen))
+	assert.Positive(t, seen, "a session carries the application name of the client section")
 }

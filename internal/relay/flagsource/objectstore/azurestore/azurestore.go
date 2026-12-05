@@ -31,6 +31,9 @@ type Config struct {
 	Container string
 	// Prefix is put before every key, with a slash between. Empty means none.
 	Prefix string
+	// Client is the client section of the connection: the plain fields of the HTTP transport, see
+	// [storekit.NewCloudTransportWith].
+	Client map[string]any
 	// Endpoint overrides the address of the blob service, for an emulator or a private endpoint (the default is
 	// https://<account>.blob.core.windows.net). https, or http for a loopback host.
 	Endpoint string
@@ -76,7 +79,10 @@ func New(cfg *Config) (*Store, error) {
 		endpoint = "https://" + cfg.AccountName + ".blob.core.windows.net"
 	}
 
-	transport := storekit.NewCloudTransport(endpoint)
+	transport, err := storekit.NewCloudTransportWith(endpoint, cfg.Client)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
 
 	opts := &container.ClientOptions{}
 	opts.Transport = &azureTransport{

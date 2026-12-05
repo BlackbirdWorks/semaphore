@@ -332,12 +332,72 @@ const clientText = "Any other option of the client library of the connection (va
 	"every credential, are refused. The keys are not listed here: they are the fields of the options struct of the " +
 	"pinned library version. A different behaviour is a second connection."
 
+// httpClientText is the description of the client section of an http, github, gitlab or bitbucket connection.
+const httpClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, " +
+	"written as " +
+	"in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, " +
+	"idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. " +
+	"Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its " +
+	"range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the " +
+	"size limits are refused. A different behaviour is a second connection."
+
+// awsClientText is the description of the client section of an AWS connection.
+const awsClientText = "More options of the AWS client of the connection: retryMode (standard or adaptive), " +
+	"useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 " +
+	"connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the " +
+	"HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, " +
+	"tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, " +
+	"writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is " +
+	"strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, " +
+	"the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
+
+// cloudClientText is the description of the client section of a googleStorage or azureBlobStorage connection.
+const cloudClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, " +
+	"written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, " +
+	"maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout, " +
+	"disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The " +
+	"decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the proxy, the " +
+	"dialer, TLS and the size limits are refused. The retries stay with the relay and are not settable."
+
+// postgresClientText is the description of the client section of a postgresql connection.
+const postgresClientText = "More options of the connection pool and of the session of the connection: maxConns, " +
+	"minConns, minIdleConns, maxConnLifetime, maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, " +
+	"connectTimeout, and runtimeParams with application_name, statement_timeout, lock_timeout and " +
+	"idle_in_transaction_session_timeout. Written as in Go or in lowerCamel form; durations are strings such as 5s. " +
+	"The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The host, the " +
+	"port, the database, the user, the password, TLS and every other session parameter are not settable here: they " +
+	"belong to the uri and the tls section."
+
 // describeValkey sets the values and the default of the pipelining of a valkey connection, and the description of the
 // client section of a valkey and of a redis connection.
 func describeValkey(root *jsonschema.Schema) {
 	for _, def := range []string{defValkey, defRedis} {
 		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
 			prop.Description = clientText
+		}
+	}
+
+	awsKinds := []string{defS3Connection, "KinesisConnection", "SQSConnection", "RedshiftConnection", defDynamoDB}
+
+	for _, def := range awsKinds {
+		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
+			prop.Description = awsClientText
+		}
+	}
+
+	for _, def := range []string{"GoogleStorageConnection", "AzureBlobStorageConnection"} {
+		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
+			prop.Description = cloudClientText
+		}
+	}
+
+	if prop, ok := root.Definitions["PostgreSQLConnection"].Properties.Get("client"); ok {
+		prop.Description = postgresClientText
+	}
+
+	for _, def := range []string{defHTTP, defGitHub, defGitLab, defBitbucket} {
+		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
+			prop.Description = httpClientText
 		}
 	}
 
