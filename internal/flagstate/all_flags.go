@@ -14,8 +14,12 @@ import (
 //
 //nolint:recvcheck // MarshalJSON uses a value receiver for json.Marshal when AllFlags is passed by value.
 type AllFlags struct {
-	// flags is the list of flag for the user.
-	flags map[string]FlagState
+	// flags is the state of every flag by name. The states are held by pointer, so that the encoder walks them in place
+	// instead of copying each one to encode it. A state belongs to this value (the request's own, never shared).
+	flags map[string]*FlagState
+
+	// slab is the memory of the states: they are made in blocks, not one by one.
+	slab []FlagState
 
 	// Valid if false it means there was an error (such as the data store not being available),
 	// in which case no flag data is in this object.
@@ -31,17 +35,27 @@ func NewAllFlags() AllFlags { return NewAllFlagsSized(0) }
 func NewAllFlagsSized(size int) AllFlags {
 	return AllFlags{
 		valid: true,
-		flags: make(map[string]FlagState, size),
+		flags: make(map[string]*FlagState, size),
+		slab:  make([]FlagState, 0, size),
 	}
 }
 
-// AddFlag is adding a flag in the list for the specific user.
+// AddFlag is adding a flag in the list for the specific user. The state is copied: the caller keeps its own.
 func (a *AllFlags) AddFlag(flagKey string, state *FlagState) {
-	a.flags[flagKey] = *state
+	if len(a.slab) == cap(a.slab) {
+		// a block that is full is left to the states that point into it, and a new one is made
+		a.slab = make([]FlagState, 0, max(minSlab, 2*len(a.slab)))
+	}
+
+	a.slab = append(a.slab, *state)
+	a.flags[flagKey] = &a.slab[len(a.slab)-1]
 	if a.valid && state.Failed {
 		a.valid = false
 	}
 }
+
+// minSlab is the size of the first block of states of a value that was not told how many flags it holds.
+const minSlab = 8
 
 // allFlagsWire is the JSON of the flags: the states and whether they are valid.
 type allFlagsWire struct {
@@ -86,19 +100,19 @@ func (a *AllFlags) IsValid() bool {
 	return a.valid
 }
 
-// GetFlags returns the state of every flag by name.
-func (a *AllFlags) GetFlags() map[string]FlagState {
+// GetFlags returns the state of every flag by name. The states belong to this value: the caller may change them (the
+// request's own copies), but not what their value and metadata maps share with the flags.
+func (a *AllFlags) GetFlags() map[string]*FlagState {
 	return a.flags
 }
 
 // sent is the flags as they are sent: the flags with the segment status of the unhealthy ones in their metadata. The
 // metadata of a state is the map that its evaluation made, so the status is written into it (no copy, and nothing for
-// a flag whose lookups were healthy). The states are replaced in the map of the flags: the same keys, no growth.
-func (a AllFlags) sent() map[string]FlagState {
-	for key, state := range a.flags {
+// a flag whose lookups were healthy). The state is changed in place: the same keys, no growth.
+func (a AllFlags) sent() map[string]*FlagState {
+	for _, state := range a.flags {
 		if state.SegmentStatus.Reported() {
 			state.Metadata = state.MetadataWithStatus()
-			a.flags[key] = state
 		}
 	}
 

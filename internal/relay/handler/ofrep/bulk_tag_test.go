@@ -107,8 +107,7 @@ func (p *orderedProbeSet) EachFlagState(
 	slices.Sort(keys)
 
 	for _, key := range keys {
-		state := all[key]
-		visit.Visit(key, &state)
+		visit.Visit(key, all[key])
 	}
 }
 

@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"path"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
@@ -139,4 +141,50 @@ func TestStatesWire_SameBytesAsMain(t *testing.T) {
 			require.False(t, strings.Contains(string(raw), `"status": 500`), "no answer is an error")
 		})
 	}
+}
+
+// Requests that run at once on one generation get the bytes of a request that runs alone: the states of an answer are
+// the request's own (the value and metadata maps that they share with the flags are only read), so with -race a write
+// to anything shared fails the test.
+func TestStatesWire_ConcurrentRequests(t *testing.T) {
+	t.Parallel()
+
+	const (
+		workers  = 8
+		requests = 10
+	)
+
+	rig := newV2With(t, &v2Options{flags: richFlagsYAML, raw: true})
+	ends := newEndpoints(corehttp.NewAdapter(rig.source))
+	user := evalContext{key: "user-1", tier: tierVIP}
+
+	ask := func() (bulk, all answer) {
+		rec := httptest.NewRecorder()
+		ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, user.ofrep(nil)))
+		bulk = record(rec)
+
+		rec = httptest.NewRecorder()
+		assert.NoError(t, ends.all.Handler(rec, postBody(t, pathAllFlags, user.v1(nil))))
+
+		return bulk, record(rec)
+	}
+
+	wantBulk, wantAll := ask()
+	require.NotEmpty(t, wantBulk.body)
+	require.NotEmpty(t, wantAll.body)
+
+	var group sync.WaitGroup
+
+	for range workers {
+		group.Go(func() {
+			for range requests {
+				bulk, all := ask()
+
+				assert.Equal(t, wantBulk, bulk)
+				assert.Equal(t, wantAll, all)
+			}
+		})
+	}
+
+	group.Wait()
 }

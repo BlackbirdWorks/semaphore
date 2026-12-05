@@ -60,3 +60,53 @@ func TestAllFlags(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, want, string(got))
 }
+
+// AddFlag keeps its own copy of the state, for a value that was told its size and for one that was not (it makes new
+// blocks as it grows): every state stays as it was added, the caller's copy is not shared, and a key that is added
+// again takes the new state.
+func TestAllFlags_AddFlagKeepsACopy(t *testing.T) {
+	t.Parallel()
+
+	const count = 50
+
+	tests := []struct {
+		name string
+		all  flagstate.AllFlags
+	}{
+		{name: "not told its size", all: flagstate.NewAllFlags()},
+		{name: "told too small a size", all: flagstate.NewAllFlagsSized(3)},
+		{name: "told its size", all: flagstate.NewAllFlagsSized(count)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			all := tt.all
+			state := flagstate.FlagState{}
+
+			for i := range count {
+				state.Value = i
+				state.Timestamp = int64(i)
+				all.AddFlag(string(rune('A'+i)), &state)
+			}
+
+			state.Value = "changed after the adds"
+
+			require.Len(t, all.GetFlags(), count)
+
+			for i := range count {
+				got := all.GetFlags()[string(rune('A'+i))]
+				require.NotNil(t, got)
+				assert.Equal(t, i, got.Value)
+				assert.Equal(t, int64(i), got.Timestamp)
+			}
+
+			all.AddFlag("A", &flagstate.FlagState{Value: "again"})
+
+			assert.Len(t, all.GetFlags(), count)
+			assert.Equal(t, "again", all.GetFlags()["A"].Value)
+			assert.Equal(t, 1, all.GetFlags()["B"].Value)
+		})
+	}
+}

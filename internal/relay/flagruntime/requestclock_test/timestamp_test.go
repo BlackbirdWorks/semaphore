@@ -57,6 +57,16 @@ func flagSet() *flagruntime.FlagSet {
 	return &flagruntime.FlagSet{Name: "a", Flags: flags}
 }
 
+// values are the states of an answer as values.
+func values(states map[string]*flagstate.FlagState) map[string]flagstate.FlagState {
+	out := make(map[string]flagstate.FlagState, len(states))
+	for key, state := range states {
+		out[key] = *state
+	}
+
+	return out
+}
+
 func stamps(states map[string]flagstate.FlagState) map[int64]int {
 	seen := map[int64]int{}
 	for _, state := range states {
@@ -86,7 +96,7 @@ func TestEvaluator_OneTimestampPerAnswer(t *testing.T) {
 			states: func() map[string]flagstate.FlagState {
 				all := eval.GetFlagStates(t.Context(), set, evalCtx, nil)
 
-				return all.GetFlags()
+				return values(all.GetFlags())
 			},
 		},
 		{
@@ -95,7 +105,7 @@ func TestEvaluator_OneTimestampPerAnswer(t *testing.T) {
 			states: func() map[string]flagstate.FlagState {
 				all := eval.GetFlagStates(t.Context(), set, evalCtx, []string{"flag-1", "flag-5", scheduledKey})
 
-				return all.GetFlags()
+				return values(all.GetFlags())
 			},
 		},
 		{
