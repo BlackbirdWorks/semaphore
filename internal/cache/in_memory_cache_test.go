@@ -43,6 +43,7 @@ func TestAll(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 			},
 			want: map[string]flagdef.Flag{
@@ -86,6 +87,7 @@ func TestAll(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 				"test1": {
 					Variations: &map[string]*any{
@@ -109,6 +111,7 @@ func TestAll(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 			},
 			want: map[string]flagdef.Flag{
@@ -194,6 +197,7 @@ func TestCopy(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 			},
 		},
