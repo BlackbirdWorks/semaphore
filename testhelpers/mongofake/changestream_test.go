@@ -264,9 +264,10 @@ func TestMongoFakeServer_ChangeStream_Ends(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = stream.Close(t.Context()) })
 
+			// the first read answers with the batch that the stream was opened with
+			require.False(t, stream.TryNext(t.Context()))
+
 			if !tt.endAtOnce {
-				// the first read answers with the batch that the stream was opened with
-				require.False(t, stream.TryNext(t.Context()))
 				srv.EndStreams()
 			}
 
