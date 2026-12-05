@@ -636,7 +636,7 @@ func TestSegmentsLRU(t *testing.T) {
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
 		{
-			name: "lru true", lru: "true", wantTTL: bootstrap.DefaultSegmentTTL,
+			name: "lru true", lru: strconv.FormatBool(true), wantTTL: bootstrap.DefaultSegmentTTL,
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},

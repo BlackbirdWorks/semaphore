@@ -42,7 +42,7 @@ type Segments struct {
 	WaitForStores *bool `json:"waitForStores,omitempty" rule:"-" yaml:"waitForStores,omitempty"`
 	// LRU is the cache of the lookup segments: the settings of every segment, or off for no cache. A segments file
 	// can override it for one segment (see flagspec.SegmentLRU).
-	LRU      SegmentsLRU     `json:"lru,omitzero" yaml:"lru"`
+	LRU      SegmentsLRU     `json:"lru,omitzero"      yaml:"lru"`
 	Resolver SegmentResolver `json:"resolver,omitzero" yaml:"resolver"`
 }
 
@@ -191,15 +191,15 @@ func (s *Segments) applyDefaults() {
 	def.NoBreaker = orDefault(def.NoBreaker, false)
 }
 
-func applyLRUDefaults(l *SegmentsLRU) {
-	if l.Off {
+func applyLRUDefaults(lru *SegmentsLRU) {
+	if lru.Off {
 		return
 	}
 
-	l.TTL = orDefault(l.TTL, Duration(DefaultSegmentTTL))
-	l.NegativeTTL = orDefault(l.NegativeTTL, Duration(DefaultSegmentNegativeTTL))
-	l.MaxEntries = orDefault(l.MaxEntries, DefaultSegmentMaxEntries)
-	l.Shards = orDefault(l.Shards, DefaultSegmentShards)
+	lru.TTL = orDefault(lru.TTL, Duration(DefaultSegmentTTL))
+	lru.NegativeTTL = orDefault(lru.NegativeTTL, Duration(DefaultSegmentNegativeTTL))
+	lru.MaxEntries = orDefault(lru.MaxEntries, DefaultSegmentMaxEntries)
+	lru.Shards = orDefault(lru.Shards, DefaultSegmentShards)
 }
 
 // EffectiveLRU is segments.lru with the defaults applied (the defaults alone when the file has no segments section).

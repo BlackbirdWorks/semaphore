@@ -121,7 +121,7 @@ func TestSegmentLRU_Overrides(t *testing.T) {
 		want bool
 	}{
 		{name: "nil"},
-		{name: "off", lru: &flagspec.SegmentLRU{Off: true}},
+		{name: "lru is off", lru: &flagspec.SegmentLRU{Off: true}},
 		{name: "empty", lru: &flagspec.SegmentLRU{}},
 		{name: "ttl", lru: &flagspec.SegmentLRU{TTL: "1s"}, want: true},
 		{name: "negative ttl", lru: &flagspec.SegmentLRU{NegativeTTL: "1s"}, want: true},
@@ -183,7 +183,8 @@ func TestValidateSegments_LRU(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := flagspec.ValidateSegments(&flagspec.SegmentsDocument{Segments: []flagspec.SegmentDefinition{tt.segment}})
+			doc := &flagspec.SegmentsDocument{Segments: []flagspec.SegmentDefinition{tt.segment}}
+			err := flagspec.ValidateSegments(doc)
 			if tt.wantPath == "" {
 				require.NoError(t, err)
 
