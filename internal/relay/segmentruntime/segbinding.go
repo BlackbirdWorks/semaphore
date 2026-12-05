@@ -561,34 +561,12 @@ func (e *pollEnv) alive() {
 	}
 }
 
-// poll reads the version keys and refreshes the holders, then schedules the next poll at the earliest deadline of what
+// poll refreshes the holders and reads the version keys, then schedules the next poll at the earliest deadline of what
 // it serves. Each holder has a deadline of its own ([DefaultPullTimeout]): a slow set cannot starve the next one, and
 // a pull may take longer than the interval. The failures are the ones that are new: a holder that fails the same way
 // as at the last poll is not reported again. Only the end of ctx stops the poll before the last holder.
 func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []error {
 	var errs []error
-
-	if b.versioned && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
-		env.alive()
-
-		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, versionOperation)
-		pass := span.SpanContext()
-		// The interval says when the next read is due, not how long this one may take: every store call is bound by
-		// the timeout of its store (the one a request lookup gets), and this deadline only ends a pass that a store
-		// ignores. A read cut at the interval would time out on a store whose round trip reaches it, and the
-		// connection that the lookups share with it would fail those lookups too.
-		call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
-		err := b.res.RefreshVersions(call, b.versioner)
-
-		cancel()
-		b.endSpan(ctx, span, err)
-
-		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
-
-		if err != nil {
-			errs = append(errs, &passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass})
-		}
-	}
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
@@ -602,6 +580,29 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		}
 
 		b.snapNext.Store(now.Add(b.snapInterval).UnixNano())
+	}
+
+	if b.versioned && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
+		env.alive()
+
+		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, versionOperation)
+		pass := span.SpanContext()
+		// The interval says when the next read is due, not how long this one may take: each read is bound by the call
+		// timeout of the resolver (the one a request lookup gets), and this deadline only ends a pass that a store
+		// ignores. A read cut at the interval would time out on a store whose round trip reaches it, and the
+		// connection that the lookups share with it would fail those lookups too. The holders are refreshed first, so a
+		// slow read of a version never keeps a snapshot set of the connection waiting.
+		call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+		err := b.res.RefreshVersions(call, b.versioner)
+
+		cancel()
+		b.endSpan(ctx, span, err)
+
+		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
+
+		if err != nil {
+			errs = append(errs, &passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass})
+		}
 	}
 
 	// wake at the earliest pending deadline of the lookups and of the snapshot sets, and sooner for a set not loaded yet

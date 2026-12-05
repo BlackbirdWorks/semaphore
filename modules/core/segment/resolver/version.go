@@ -92,7 +92,13 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 
 		gen, _ := r.generationOf(name)
 
-		token, readErr := versioner.Version(ctx, name)
+		// each read is bound by the call timeout of the resolver, as a lookup of the same store is: the pass above bounds
+		// the whole step, and one slow read does not use up the budget of the next
+		readCtx, cancel := context.WithTimeout(ctx, r.timeout)
+		token, readErr := versioner.Version(readCtx, name)
+
+		cancel()
+
 		if readErr != nil {
 			errs = append(errs, fmt.Errorf("segment %q version: %w", name, readErr))
 
