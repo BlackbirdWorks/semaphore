@@ -8,6 +8,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -27,6 +28,9 @@ type Config struct {
 	// Metrics are the metrics of the handlers; nil makes them. The server registers the collector of the config
 	// status ([NewConfigCollector]) in its registry.
 	Metrics *metric.Metrics
+	// Usage is the ledger of the per-flag usage counters of the core ([relaycore.Core.Usage]): the answers that hold a
+	// flag are counted on it, and the exporters of event type usage write what it holds. Nil counts nothing.
+	Usage *usage.Ledger
 	// Readiness is the readiness the probes answer from. The caller keeps it to call [Readiness.BeginShutdown] first
 	// on SIGTERM, before the listeners close; nil makes one that follows the core only ([relaycore.Status]).
 	Readiness *Readiness
@@ -58,6 +62,7 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 
 	// the views count on the series that they resolve when they are made
 	adapter.CountWith(metrics)
+	adapter.UsageWith(cfg.Usage)
 
 	ready := cfg.Readiness
 	if ready == nil {

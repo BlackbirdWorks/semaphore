@@ -367,6 +367,7 @@ func (r *Relay) listen(ready *corehttp.Readiness, opts Options) error {
 
 	server, err := corehttp.New(r.core, &corehttp.Config{
 		Settings: &settings, Streams: r.streams, Metrics: r.Metrics, Readiness: ready,
+		Usage: r.core.Usage(),
 	}, api.WithListener(listener), api.WithMonitoringListener(opsListener))
 	if err != nil {
 		_ = listener.Close()

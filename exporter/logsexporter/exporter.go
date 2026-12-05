@@ -31,16 +31,33 @@ func (f *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
+	// an empty batch must not choose the default template: the first event decides it
+	if len(events) == 0 {
+		return nil
+	}
+
 	logger := logctx.From(ctx)
 
 	f.initTemplates.Do(func() {
-		f.logTemplate = exporter.ParseTemplate("logFormat", f.LogFormat, defaultLoggerFormat)
+		defaultFormat := defaultLoggerFormat
+
+		if len(events) > 0 && isUsage(events[0]) {
+			defaultFormat = exporter.DefaultUsageLogFormat
+		}
+
+		f.logTemplate = exporter.ParseTemplate("logFormat", f.LogFormat, defaultFormat)
 	})
 
 	for _, event := range events {
 		log, err := event.FormatInCSV(f.logTemplate)
 		if err != nil {
 			return fmt.Errorf("format log event: %w", err)
+		}
+
+		if isUsage(event) {
+			logger.InfoContext(ctx, "usage record", slog.String("event", string(log)))
+
+			continue
 		}
 
 		logger.InfoContext(ctx, "feature event", slog.String("event", string(log)))
@@ -52,4 +69,11 @@ func (f *Exporter) Export(
 // IsBulk returns false: this exporter sends each event on its own as a log line, it does not batch events.
 func (*Exporter) IsBulk() bool {
 	return false
+}
+
+// isUsage says whether the event is a usage record.
+func isUsage(event exporter.ExportableEvent) bool {
+	_, ok := event.(*exporter.UsageEvent)
+
+	return ok
 }

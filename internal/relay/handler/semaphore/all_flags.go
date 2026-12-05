@@ -71,6 +71,10 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	if ctx.Err() == nil {
 		h.countBulk(flagset, allFlags.GetFlags())
+
+		if usage := flagset.Capabilities().Usage; usage != nil {
+			usage.CountUsageList(evaluationCtx.ExtractProtectedFields().FlagList)
+		}
 	}
 
 	span.SetAttributes(

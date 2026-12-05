@@ -116,6 +116,38 @@ func TestMetrics_IncAllFlag(t *testing.T) {
 	}
 }
 
+func TestMetrics_IncBulkNotModified(t *testing.T) {
+	t.Parallel()
+
+	const name = "semaphore_all_flag_not_modified_total"
+
+	tests := []struct {
+		name  string
+		calls int
+	}{
+		{name: "no call"},
+		{name: "counts the 304 answered without an evaluation", calls: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			for range tt.calls {
+				metrics.IncBulkNotModified()
+			}
+
+			assert.InDelta(t, float64(tt.calls), series(t, metrics, name)[name], 0)
+		})
+	}
+
+	// the zero value counts nothing and does not panic
+	new(metric.Metrics).IncBulkNotModified()
+}
+
 func TestMetrics_IncCollectEvalData(t *testing.T) {
 	t.Parallel()
 

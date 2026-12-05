@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -237,11 +238,16 @@ func (c *Core) newEngine(
 // assembleEvents builds the exporters and notifiers and the evaluator that feeds them. It is the last step: the
 // exporters are running when it succeeds, and nothing after it can fail.
 func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *Deps) error {
+	c.usage = usage.NewLedger(deps.Now)
+
 	c.events = events.NewRuntime(&events.RuntimeConfig{
 		Logger:     c.log,
 		Broadcast:  deps.Broadcast,
 		NewManager: deps.NewManager,
 		Builder:    events.Builder{Factory: c.factory, Secrets: deps.Secrets},
+		Usage:      c.usage,
+		UsageTicks: deps.UsageTicks,
+		Now:        deps.Now,
 	})
 
 	_, err := c.events.Reload(ctx, events.SpecsFrom(cfg))

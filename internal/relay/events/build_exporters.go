@@ -36,6 +36,9 @@ const (
 	EventTypeFeature = "feature"
 	// EventTypeTracking is the type of the events a provider tracks (OpenFeature Tracking API).
 	EventTypeTracking = "tracking"
+	// EventTypeUsage is the type of the aggregated usage records of the flags: one record per flag used in a window,
+	// see [exporter.UsageEvent].
+	EventTypeUsage = "usage"
 )
 
 // Defaults of the exporters. They are the ones of version 1, a test checks them against it.
@@ -52,21 +55,42 @@ const (
 	// leading fields of the feature defaults.
 	defaultTrackingLogFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", event=\"{{ .Key}}\""
 	defaultTrackingCSV       = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}\n"
+
+	// The defaults of a usage exporter: the fields a usage record has.
+	defaultUsageLogFormat = exporter.DefaultUsageLogFormat
+	defaultUsageCSV       = exporter.DefaultUsageCsvTemplate
+	defaultUsageFileName  = exporter.DefaultUsageFilenameTemplate
 )
 
 // defaultCSVFor is the default CSV template of an exporter of that event type.
 func defaultCSVFor(eventType string) string {
-	if eventType == EventTypeTracking {
+	switch eventType {
+	case EventTypeTracking:
 		return defaultTrackingCSV
+	case EventTypeUsage:
+		return defaultUsageCSV
 	}
 
 	return defaultCSV
 }
 
+// defaultFileNameFor is the default file name template of an exporter of that event type: usage files have their own
+// prefix, so they never share a name pattern with feature files.
+func defaultFileNameFor(eventType string) string {
+	if eventType == EventTypeUsage {
+		return defaultUsageFileName
+	}
+
+	return defaultFileName
+}
+
 // defaultLogFormatFor is the default log template of an exporter of that event type.
 func defaultLogFormatFor(eventType string) string {
-	if eventType == EventTypeTracking {
+	switch eventType {
+	case EventTypeTracking:
 		return defaultTrackingLogFormat
+	case EventTypeUsage:
+		return defaultUsageLogFormat
 	}
 
 	return defaultLogFormat
@@ -93,8 +117,8 @@ type ExporterDef struct {
 	Name string
 	// Kind is the kind of the exporter.
 	Kind string
-	// EventType is the type of the events the exporter takes: [EventTypeFeature] (also when empty) or
-	// [EventTypeTracking].
+	// EventType is the type of the events the exporter takes: [EventTypeFeature] (also when empty),
+	// [EventTypeTracking] or [EventTypeUsage].
 	EventType string
 	// Identity changes when anything that affects the exporter changes: its settings, its secrets and the
 	// connection it uses. An exporter whose identity did not change is kept by a reload.
@@ -132,19 +156,32 @@ func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, err
 	return defs, nil
 }
 
-func (b Builder) exporter(
-	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
-) (ExporterDef, error) {
-	if exp.EventType != "" && exp.EventType != EventTypeFeature && exp.EventType != EventTypeTracking {
-		return ExporterDef{}, fmt.Errorf("%w: eventType %q", ErrUnsupportedEventType, exp.EventType)
+// checkEventType checks the event type of an entry, and the templates that read the fields of its events.
+func checkEventType(exp *bootstrap.Exporter) error {
+	switch exp.EventType {
+	case "", EventTypeFeature, EventTypeTracking:
+	case EventTypeUsage:
+		// the OpenTelemetry exporter makes one span of each evaluation: it has nothing to make of a count
+		if exp.Kind == bootstrap.ExporterOTel {
+			return fmt.Errorf("%w: eventType %q is not taken by the %s exporter",
+				ErrUnsupportedEventType, exp.EventType, exp.Kind)
+		}
+	default:
+		return fmt.Errorf("%w: eventType %q", ErrUnsupportedEventType, exp.EventType)
 	}
 
 	err := checkTemplate("csvTemplate", exp.CsvTemplate, exp.EventType)
 	if err != nil {
-		return ExporterDef{}, err
+		return err
 	}
 
-	err = checkTemplate("logFormat", exp.LogFormat, exp.EventType)
+	return checkTemplate("logFormat", exp.LogFormat, exp.EventType)
+}
+
+func (b Builder) exporter(
+	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+) (ExporterDef, error) {
+	err := checkEventType(exp)
 	if err != nil {
 		return ExporterDef{}, err
 	}
@@ -268,7 +305,7 @@ type fileSettings struct {
 func newFileSettings(exp *bootstrap.Exporter) fileSettings {
 	return fileSettings{
 		format:      cmp.Or(exp.Format, defaultFormat),
-		filename:    cmp.Or(exp.Filename, defaultFileName),
+		filename:    cmp.Or(exp.Filename, defaultFileNameFor(exp.EventType)),
 		csvTemplate: cmp.Or(exp.CsvTemplate, defaultCSVFor(exp.EventType)),
 		codec:       cmp.Or(exp.ParquetCompressionCodec, defaultParquetCodec),
 	}

@@ -74,6 +74,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	flagValue, _ := flagset.RawVariation(ctx, flagKey, evaluationCtx, reqBody.DefaultValue)
 	h.countEvaluation(ctx, flagset, flagKey, flagValue.ErrorCode)
+	countUsage(ctx, flagset, flagKey)
 
 	// a span that is not recording drops its attributes: the value is not formatted for it
 	if span.IsRecording() {
@@ -185,5 +186,17 @@ func (h *FlagEval) countEvaluation(
 
 	if counters := flagset.Capabilities().Counters; counters == nil || !counters.CountEvaluation(flagKey) {
 		h.metrics.IncFlagEvaluation(flagKey)
+	}
+}
+
+// countUsage counts a served answer that holds the flag, for the usage records: no client received the answer of a
+// request that ended, so it is not counted. A flag that the flag set does not hold is not usage.
+func countUsage(ctx context.Context, flagset service.FlagSet, flagKey string) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	if usage := flagset.Capabilities().Usage; usage != nil {
+		usage.CountUsage(flagKey)
 	}
 }

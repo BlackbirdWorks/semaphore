@@ -53,9 +53,11 @@ var (
 const (
 	defaultFeatureTableName  = "feature_flag_evaluations"
 	defaultTrackingTableName = "tracking_events"
+	defaultUsageTableName    = "flag_usage"
 
 	featureEventType  = "feature"
 	trackingEventType = "tracking"
+	usageEventType    = "usage"
 
 	// maxStatementBytes bounds the size of a single INSERT (SQL text + parameters).
 	// The Redshift Data API rejects statements larger than 200KB, we keep a safe margin.
@@ -119,6 +121,10 @@ const (
 	sqlTypeSuper   = "SUPER"
 )
 
+func creationDateColumn() column {
+	return column{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn}
+}
+
 func textCol(name string, maxBytes int) column {
 	return column{name: name, sqlType: fmt.Sprintf("VARCHAR(%d)", maxBytes), kind: textColumn, maxBytes: maxBytes}
 }
@@ -128,7 +134,7 @@ func featureEventColumns() []column {
 		textCol("kind", maxKindBytes),
 		textCol("context_kind", maxKindBytes),
 		textCol("user_key", maxUserKeyBytes),
-		{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn},
+		creationDateColumn(),
 		textCol("key", maxKeyBytes),
 		textCol("variation", maxKeyBytes),
 		{name: "value", sqlType: sqlTypeSuper, kind: superColumn},
@@ -144,10 +150,23 @@ func trackingEventColumns() []column {
 		textCol("kind", maxKindBytes),
 		textCol("context_kind", maxKindBytes),
 		textCol("user_key", maxUserKeyBytes),
-		{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn},
+		creationDateColumn(),
 		textCol("key", maxKeyBytes),
 		{name: "tracking_details", sqlType: sqlTypeSuper, kind: superColumn},
 		{name: "evaluation_context", sqlType: sqlTypeSuper, kind: superColumn},
+	}
+}
+
+func usageEventColumns() []column {
+	return []column{
+		textCol("kind", maxKindBytes),
+		textCol("flag_set", maxUserKeyBytes),
+		textCol("key", maxKeyBytes),
+		{name: "count", sqlType: sqlTypeBigint, kind: bigintColumn},
+		textCol("last_used", maxKindBytes),
+		textCol("window_start", maxKindBytes),
+		textCol("window_end", maxKindBytes),
+		creationDateColumn(),
 	}
 }
 
@@ -164,7 +183,8 @@ type Exporter struct {
 	// Set either ClusterIdentifier or WorkgroupName.
 	ClusterIdentifier string
 	// TableName is the table receiving events for this exporter instance, it can be prefixed by a schema.
-	// Default: feature_flag_evaluations for feature events, tracking_events for tracking events.
+	// Default: feature_flag_evaluations for feature events, tracking_events for tracking events, flag_usage for usage
+	// records.
 	TableName string
 	// DBUser is the database user, used with ClusterIdentifier to get temporary credentials.
 	// If DBUser and SecretArn are empty, the database user is derived from the IAM identity.
@@ -303,8 +323,11 @@ func (e *Exporter) tableName(eventType string) string {
 		return e.TableName
 	}
 
-	if eventType == trackingEventType {
+	switch eventType {
+	case trackingEventType:
 		return defaultTrackingTableName
+	case usageEventType:
+		return defaultUsageTableName
 	}
 
 	return defaultFeatureTableName
@@ -603,6 +626,9 @@ func buildRows(ctx context.Context, events []exporter.ExportableEvent) ([]row, s
 		case *exporter.TrackingEvent:
 			values, err = trackingEventRow(evt)
 			rowType = trackingEventType
+		case *exporter.UsageEvent:
+			values = usageEventRow(evt)
+			rowType = usageEventType
 		default:
 			continue
 		}
@@ -638,8 +664,11 @@ func buildRows(ctx context.Context, events []exporter.ExportableEvent) ([]row, s
 }
 
 func columnsForEventType(eventType string) []column {
-	if eventType == trackingEventType {
+	switch eventType {
+	case trackingEventType:
 		return trackingEventColumns()
+	case usageEventType:
+		return usageEventColumns()
 	}
 
 	return featureEventColumns()
@@ -669,6 +698,19 @@ func featureEventRow(event *exporter.FeatureEvent) ([]string, error) {
 		event.Source,
 		string(metadata),
 	}, nil
+}
+
+func usageEventRow(event *exporter.UsageEvent) []string {
+	return []string{
+		event.Kind,
+		event.FlagSet,
+		event.Key,
+		strconv.FormatInt(event.Count, 10),
+		event.LastUsed,
+		event.WindowStart,
+		event.WindowEnd,
+		strconv.FormatInt(event.CreationDate, 10),
+	}
 }
 
 func trackingEventRow(event *exporter.TrackingEvent) ([]string, error) {

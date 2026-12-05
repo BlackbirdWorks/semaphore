@@ -56,8 +56,8 @@ type managed struct {
 	batch     int
 	closeOnce sync.Once
 	state     atomic.Int32
-	// tracking says that the exporter takes tracking events, and no feature event.
-	tracking bool
+	// eventType is the one type of events the exporter takes.
+	eventType eventKind
 	// finalized says that the counters of the instance were folded in those of its name.
 	finalized atomic.Bool
 }
@@ -113,7 +113,7 @@ func newManaged(
 		finished:    make(chan struct{}),
 		batch:       sizes.batch,
 		logger:      logger,
-		tracking:    def.EventType == EventTypeTracking,
+		eventType:   kindOfType(def.EventType),
 	}
 
 	inst.queue = mgr.QueueEvents
@@ -194,12 +194,43 @@ func (m *managed) dropOverflow() {
 	m.name.stats.handoff.Add(1)
 }
 
-// wants says whether the exporter takes the event: a tracking exporter takes the tracking events, any other exporter
-// the feature events.
+// wants says whether the exporter takes the event: a tracking exporter takes the tracking events, a usage exporter
+// the usage records, any other exporter the feature events.
 func (m *managed) wants(event Event) bool {
-	_, isTracking := event.(*exporter.TrackingEvent)
+	return kindOf(event) == m.eventType
+}
 
-	return isTracking == m.tracking
+// eventKind is the type of events of an exporter or of an event, as a number: the feature type is the zero value.
+type eventKind uint8
+
+const (
+	kindFeature eventKind = iota
+	kindTracking
+	kindUsage
+)
+
+// kindOfType is the kind of the eventType of an entry: the feature kind when it names none.
+func kindOfType(eventType string) eventKind {
+	switch eventType {
+	case EventTypeTracking:
+		return kindTracking
+	case EventTypeUsage:
+		return kindUsage
+	default:
+		return kindFeature
+	}
+}
+
+// kindOf is the kind of an event.
+func kindOf(event Event) eventKind {
+	switch event.(type) {
+	case *exporter.TrackingEvent:
+		return kindTracking
+	case *exporter.UsageEvent:
+		return kindUsage
+	default:
+		return kindFeature
+	}
 }
 
 // countWanted is the number of events of the batch the exporter takes.

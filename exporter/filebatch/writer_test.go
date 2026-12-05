@@ -3,13 +3,18 @@ package filebatch_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/xitongsys/parquet-go-source/local"
+	"github.com/xitongsys/parquet-go/reader"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 // settings are the fields of a writer that a row sets: a table cannot hold the writer itself, it holds a lock.
@@ -36,6 +41,7 @@ const (
 	formatJSON    = "json"
 	formatCSV     = "csv"
 	formatParquet = "parquet"
+	suffixCSV     = ".csv"
 )
 
 func featureEvents() []exporter.ExportableEvent {
@@ -67,6 +73,18 @@ func trackingEvents() []exporter.ExportableEvent {
 	}
 }
 
+// usageStamp is the text of an instant of a usage record: RFC 3339 in UTC, to the millisecond.
+func usageStamp(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
+
+func usageEvents() []exporter.ExportableEvent {
+	at := clocktest.Instant()
+
+	return []exporter.ExportableEvent{
+		exporter.NewUsageEvent("tenant", "flag-a", 5, at.Add(42*time.Second), at, at.Add(time.Minute)),
+		exporter.NewUsageEvent("tenant", "flag-b", 1, at.Add(3*time.Second), at, at.Add(time.Minute)),
+	}
+}
+
 func TestWriter_Write(t *testing.T) {
 	t.Parallel()
 
@@ -84,13 +102,13 @@ func TestWriter_Write(t *testing.T) {
 		},
 		{
 			name: "csv in any case", set: settings{Format: "CSV"}, events: featureEvents(),
-			wantSuffix: ".csv", wantLines: 2, wantFormat: formatCSV,
+			wantSuffix: suffixCSV, wantLines: 2, wantFormat: formatCSV,
 		},
 		{
 			name:       "csv with a template",
 			set:        settings{Format: formatCSV, CsvTemplate: "{{ .UserKey}};{{ .Key}}\n"},
 			events:     featureEvents(),
-			wantSuffix: ".csv", wantFormat: formatCSV, wantContent: "abcd;random-key\nefgh;random-key\n",
+			wantSuffix: suffixCSV, wantFormat: formatCSV, wantContent: "abcd;random-key\nefgh;random-key\n",
 		},
 		{
 			name:       "file name from the template",
@@ -117,6 +135,29 @@ func TestWriter_Write(t *testing.T) {
 			name:   "parquet of tracking events",
 			set:    settings{Format: formatParquet},
 			events: trackingEvents(), wantSuffix: parquetSuffix, wantFormat: formatParquet,
+		},
+		{
+			name:   "parquet of usage records",
+			set:    settings{Format: formatParquet},
+			events: usageEvents(), wantSuffix: parquetSuffix, wantFormat: formatParquet,
+		},
+		{
+			name:       "json of usage records",
+			events:     usageEvents(),
+			wantSuffix: ".json",
+			wantLines:  2,
+			wantFormat: formatJSON,
+		},
+		{
+			name: "csv of usage records", set: settings{
+				Format:      formatCSV,
+				CsvTemplate: "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowEnd}}\n",
+			},
+			events: usageEvents(), wantSuffix: suffixCSV, wantFormat: formatCSV,
+			wantContent: "usage;tenant;flag-a;5;" + usageStamp(clocktest.Instant().Add(42*time.Second)) + ";" +
+				usageStamp(clocktest.Instant().Add(time.Minute)) + "\n" +
+				"usage;tenant;flag-b;1;" + usageStamp(clocktest.Instant().Add(3*time.Second)) + ";" +
+				usageStamp(clocktest.Instant().Add(time.Minute)) + "\n",
 		},
 		{
 			name:       "parquet ignores nil and unknown events",
@@ -248,6 +289,11 @@ func TestWriter_Write_Errors(t *testing.T) {
 			}},
 		},
 		{
+			name:   "parquet usage file in a missing directory",
+			set:    settings{Format: formatParquet, Filename: filepath.Join(t.TempDir(), "missing", "f.parquet")},
+			events: usageEvents(),
+		},
+		{
 			name:   "parquet tracking file in a missing directory",
 			set:    settings{Format: formatParquet, Filename: filepath.Join(t.TempDir(), "missing", "f.parquet")},
 			events: trackingEvents(),
@@ -259,6 +305,80 @@ func TestWriter_Write_Errors(t *testing.T) {
 			t.Parallel()
 
 			require.Error(t, tt.set.writer().Write(tt.events))
+		})
+	}
+}
+
+// The usage records come back from the Parquet file with every column as written.
+func TestWriter_Write_ParquetUsageRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writer := filebatch.Writer{OutputDir: dir, Filename: "usage.parquet", Format: formatParquet}
+
+	require.NoError(t, writer.Write(usageEvents()))
+
+	file, err := local.NewLocalFileReader(filepath.Join(dir, "usage.parquet"))
+	require.NoError(t, err)
+
+	defer func() { _ = file.Close() }()
+
+	rows, err := reader.NewParquetReader(file, new(exporter.UsageEvent), 1)
+	require.NoError(t, err)
+
+	defer rows.ReadStop()
+
+	got := make([]exporter.UsageEvent, int(rows.GetNumRows()))
+	require.NoError(t, rows.Read(&got))
+
+	want := make([]exporter.UsageEvent, 0, len(usageEvents()))
+	for _, event := range usageEvents() {
+		usageEvent, ok := event.(*exporter.UsageEvent)
+		require.True(t, ok)
+
+		want = append(want, *usageEvent)
+	}
+
+	assert.Equal(t, want, got)
+}
+
+// Without a template of the operator a usage batch is named flag-usage-... and written with the usage CSV template; a
+// feature batch keeps its own. The writer chooses both from the first event.
+func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		wantPrefix   string
+		wantFirstCSV string
+		events       []exporter.ExportableEvent
+	}{
+		{
+			name: "usage", events: usageEvents(), wantPrefix: "flag-usage-",
+			wantFirstCSV: "usage;tenant;flag-a;5;",
+		},
+		{
+			name: "feature", events: featureEvents(), wantPrefix: "flag-variation-",
+			wantFirstCSV: "feature;anonymousUser;abcd;1617970547;random-key;",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writer := filebatch.Writer{OutputDir: dir, Format: formatCSV}
+
+			require.NoError(t, writer.Write(tt.events))
+
+			files, err := filepath.Glob(filepath.Join(dir, tt.wantPrefix+"*"+suffixCSV))
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+
+			content, err := os.ReadFile(files[0])
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(string(content), tt.wantFirstCSV), string(content))
 		})
 	}
 }

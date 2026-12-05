@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -60,6 +61,9 @@ type Adapter struct {
 	table atomic.Pointer[viewTable]
 	// metrics, when set, are what the views count their evaluations on, see [Adapter.CountWith]; guarded by rebuild.
 	metrics *metric.Metrics
+	// ledger, when set, is what the views count the answers that hold their flags on, see [Adapter.UsageWith];
+	// guarded by rebuild.
+	ledger *usage.Ledger
 	// rebuild makes the requests that meet a new runtime at the same time build its views once.
 	rebuild sync.Mutex
 }
@@ -108,6 +112,19 @@ func (a *Adapter) CountWith(metrics *metric.Metrics) {
 
 	for _, held := range a.table.Load().viewsOf() {
 		held.attach(metrics, nil)
+	}
+}
+
+// UsageWith makes the views count the answers that hold their flags on the ledger, on counters resolved when a view is
+// made (see [usage.Set]): the usage records of the exporters are made from them. Without it the views count nothing.
+func (a *Adapter) UsageWith(ledger *usage.Ledger) {
+	a.rebuild.Lock()
+	defer a.rebuild.Unlock()
+
+	a.ledger = ledger
+
+	for _, held := range a.table.Load().viewsOf() {
+		held.attachUsage(ledger)
 	}
 }
 
@@ -214,6 +231,7 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 
 		for _, made := range views {
 			made.attach(a.metrics, before)
+			made.attachUsage(a.ledger)
 		}
 
 		a.table.Store(&viewTable{rt: current, views: views})
@@ -246,6 +264,10 @@ func (t *viewTable) releaseUnlessIn(next map[*flagruntime.FlagSet]*view) {
 	for _, old := range t.views {
 		if _, stays := kept[old.series.Load()]; !stays {
 			old.series.Load().Release()
+		}
+
+		if next[old.set] != old {
+			old.usage.Load().Release()
 		}
 	}
 }
@@ -312,6 +334,8 @@ type view struct {
 	// series are the series of the flags of the flag set, held from the moment the view is kept in the table until
 	// the table drops it; nil before and without metrics.
 	series atomic.Pointer[metric.FlagSeries]
+	// usage are the usage counters of the flags of the flag set, held like the series; nil before and without a ledger.
+	usage atomic.Pointer[usage.Set]
 	// snapshot is the snapshot of the swap that made the view: the one that rebuilt the flag set.
 	snapshot uint64
 }
@@ -322,11 +346,17 @@ func (v *view) CountEvaluation(flagKey string) bool { return v.series.Load().Cou
 // CountBulk implements [service.FlagCounter].
 func (v *view) CountBulk(flagKey string) bool { return v.series.Load().CountBulk(flagKey) }
 
+// CountUsage implements [service.UsageCounter].
+func (v *view) CountUsage(flagKey string) bool { return v.usage.Load().Count(flagKey) }
+
+// CountUsageList implements [service.UsageCounter].
+func (v *view) CountUsageList(flagKeys []string) { v.usage.Load().CountList(flagKeys) }
+
 // Capabilities implements [service.FlagSet]: the view has every optional behaviour of a flag set.
 func (v *view) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{
 		Public: v, Segments: v, Versioned: v, Events: v, Changes: v, ChangeTags: v, ChangeBodies: v,
-		ConfigTags: v, ConfigBodies: v, Tagger: v, Values: v, Ordered: v, Counters: v,
+		ConfigTags: v, ConfigBodies: v, Tagger: v, Values: v, Ordered: v, Counters: v, Usage: v,
 	}
 }
 
@@ -561,7 +591,18 @@ func (v *view) attach(metrics *metric.Metrics, before *viewsByName) {
 	}
 }
 
+// attachUsage resolves the usage counters of the flags of the view, once. The counters are the ledger's, shared by
+// every generation of the flag set that holds the flag, so a count survives a reload.
+func (v *view) attachUsage(ledger *usage.Ledger) {
+	if ledger == nil || v.usage.Load() != nil {
+		return
+	}
+
+	v.usage.Store(ledger.Retain(v.set.Name, len(v.set.Flags), maps.Keys(v.set.Flags)))
+}
+
 var (
+	_ service.UsageCounter     = (*view)(nil)
 	_ service.FlagSet          = (*view)(nil)
 	_ service.EventAcceptor    = (*view)(nil)
 	_ service.FlagChanger      = (*view)(nil)

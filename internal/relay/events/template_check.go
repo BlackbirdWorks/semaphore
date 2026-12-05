@@ -36,9 +36,13 @@ func checkTemplate(field, text, eventType string) error {
 
 	kind := EventTypeFeature
 
-	if eventType == EventTypeTracking {
+	switch eventType {
+	case EventTypeTracking:
 		event = reflect.TypeFor[*exporter.TrackingEvent]()
 		kind = EventTypeTracking
+	case EventTypeUsage:
+		event = reflect.TypeFor[*exporter.UsageEvent]()
+		kind = EventTypeUsage
 	}
 
 	if tmpl.Tree == nil || tmpl.Tree.Root == nil {

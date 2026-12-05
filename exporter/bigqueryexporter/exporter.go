@@ -2,6 +2,9 @@ package bigqueryexporter
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -22,10 +25,12 @@ var (
 )
 
 const (
-	defaultTableName = "feature_flag_evaluations"
+	defaultTableName      = "feature_flag_evaluations"
+	defaultUsageTableName = "flag_usage"
 
 	featureEventType  = "feature"
 	trackingEventType = "tracking"
+	usageEventType    = "usage"
 
 	// maxRowsPerInsert bounds the number of rows sent in a single streaming
 	// insert request. BigQuery limits a streaming insert to 50,000 rows (and
@@ -47,6 +52,11 @@ const (
 	colMetadata          = "metadata"
 	colTrackingDetails   = "tracking_details"
 	colEvaluationContext = "evaluation_context"
+	colFlagSet           = "flag_set"
+	colCount             = "count"
+	colLastUsed          = "last_used"
+	colWindowStart       = "window_start"
+	colWindowEnd         = "window_end"
 )
 
 var _ exporter.Exporter = &Exporter{}
@@ -82,6 +92,9 @@ type Exporter struct {
 	// TableName is the table receiving events for this exporter instance.
 	// Default: feature_flag_evaluations
 	TableName string
+	// instance is the random id of this exporter, part of the insert id of its usage rows (see usageInsertID). It is
+	// not written to a row.
+	instance string
 	// GoogleCredentials is an optional Google credentials JSON.
 	// If empty, Application Default Credentials are used.
 	GoogleCredentials []byte
@@ -89,6 +102,8 @@ type Exporter struct {
 	// transport. Empty by default.
 	ClientOptions []option.ClientOption
 	initOnce      sync.Once
+	// instanceOnce makes instance at the first use of the exporter.
+	instanceOnce sync.Once
 	// AutoMigrate creates the dataset and tables with the expected schema if they do not exist.
 	AutoMigrate bool
 }
@@ -98,12 +113,12 @@ func (e *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	rows, schema, err := e.buildRows(events)
+	batch, err := e.buildRows(events)
 	if err != nil {
 		return err
 	}
 
-	if len(rows) == 0 {
+	if len(batch.rows) == 0 {
 		return nil
 	}
 
@@ -112,7 +127,7 @@ func (e *Exporter) Export(
 		return initClientErr
 	}
 
-	return e.exportRows(ctx, e.tableName(), schema, rows)
+	return e.exportRows(ctx, e.tableName(batch.eventType), batch.schema, batch.rows)
 }
 
 // IsBulk returns true because BigQuery rows are flushed in batches.
@@ -134,12 +149,17 @@ func (e *Exporter) Close() error {
 	return errors.Join(client.Close())
 }
 
-func (e *Exporter) tableName() string {
-	if e.TableName == "" {
+// tableName is the table of the events of the type: the one that is set, else the default table of the type (the usage
+// records have a schema of their own, so they never share the table of the feature events).
+func (e *Exporter) tableName(eventType string) string {
+	switch {
+	case e.TableName != "":
+		return e.TableName
+	case eventType == usageEventType:
+		return defaultUsageTableName
+	default:
 		return defaultTableName
 	}
-
-	return e.TableName
 }
 
 func (e *Exporter) initClient(ctx context.Context) error {
@@ -168,14 +188,21 @@ func (e *Exporter) initClient(ctx context.Context) error {
 	return e.initErr
 }
 
-func (*Exporter) buildRows(events []exporter.ExportableEvent) ([]rowSaver, bigquery.Schema, error) {
+// rowBatch is the rows of the events of one type, with the schema and the type.
+type rowBatch struct {
+	schema    bigquery.Schema
+	eventType string
+	rows      []rowSaver
+}
+
+func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error) {
 	rows := make([]rowSaver, 0, len(events))
 	eventType := ""
 
 	for _, event := range events {
-		row, rowType, err := buildRow(event)
+		row, rowType, err := e.buildRow(event)
 		if err != nil {
-			return nil, nil, err
+			return rowBatch{}, err
 		}
 
 		if rowType == "" {
@@ -188,19 +215,19 @@ func (*Exporter) buildRows(events []exporter.ExportableEvent) ([]rowSaver, bigqu
 		}
 
 		if eventType != rowType {
-			return nil, nil, errBigqueryExporterReceivedMixed
+			return rowBatch{}, errBigqueryExporterReceivedMixed
 		}
 
 		rows = append(rows, row)
 	}
 
-	return rows, schemaForEventType(eventType), nil
+	return rowBatch{rows: rows, schema: schemaForEventType(eventType), eventType: eventType}, nil
 }
 
 // buildRow converts a single exportable event into a BigQuery row and reports
 // the event type it belongs to. The returned event type is empty for events
 // this exporter does not handle.
-func buildRow(event exporter.ExportableEvent) (rowSaver, string, error) {
+func (e *Exporter) buildRow(event exporter.ExportableEvent) (rowSaver, string, error) {
 	switch evt := event.(type) {
 	case *exporter.FeatureEvent:
 		row, err := featureEventRow(evt)
@@ -210,6 +237,8 @@ func buildRow(event exporter.ExportableEvent) (rowSaver, string, error) {
 		row, err := trackingEventRow(evt)
 
 		return row, trackingEventType, err
+	case *exporter.UsageEvent:
+		return usageEventRow(evt, e.instanceID()), usageEventType, nil
 	default:
 		return rowSaver{}, "", nil
 	}
@@ -223,6 +252,8 @@ func schemaForEventType(eventType string) bigquery.Schema {
 		return featureEventSchema()
 	case trackingEventType:
 		return trackingEventSchema()
+	case usageEventType:
+		return usageEventSchema()
 	default:
 		return nil
 	}
@@ -258,6 +289,30 @@ func (e *Exporter) exportRows(
 // that BigQuery drops duplicates when Put retries an already-accepted request.
 func insertID(event exporter.ExportableEvent) string {
 	return fmt.Sprintf("%s|%s|%d", event.GetKey(), event.GetUserKey(), event.GetCreationDate())
+}
+
+// instanceID is the random id of this exporter, made once. It tells the rows of replicas apart: no host name, and
+// nothing a reader of the table can use.
+func (e *Exporter) instanceID() string {
+	e.instanceOnce.Do(func() { e.instance = rand.Text() })
+
+	return e.instance
+}
+
+// usageInsertID is the de-duplication id of a usage row. The row is a count that a sink adds up over the replicas and
+// the windows, so the id must be unique per record: it is made of the instance id of the exporter (two replicas whose
+// windows end in the same second must not share an id), the start and the end of the window, the flag set and the
+// flag. Each field goes into a SHA-256 sum behind its length, so that two records never hash the same bytes, and the
+// id is the hex form of the sum: always 64 characters (BigQuery allows 128), however long the flag set and the key are.
+// It is the same on every retry of a record, which is what makes BigQuery drop a repeated insert.
+func usageInsertID(event *exporter.UsageEvent, instance string) string {
+	sum := sha256.New()
+
+	for _, field := range []string{instance, event.WindowStart, event.WindowEnd, event.FlagSet, event.Key} {
+		_, _ = fmt.Fprintf(sum, "%d:%s", len(field), field)
+	}
+
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 func featureEventRow(event *exporter.FeatureEvent) (rowSaver, error) {
@@ -314,6 +369,23 @@ func trackingEventRow(event *exporter.TrackingEvent) (rowSaver, error) {
 	}, nil
 }
 
+// usageEventRow is the row of a usage record: the instants are TIMESTAMP values in UTC.
+func usageEventRow(event *exporter.UsageEvent, instance string) rowSaver {
+	return rowSaver{
+		values: map[string]bigquery.Value{
+			colKind:         event.Kind,
+			colFlagSet:      event.FlagSet,
+			colKey:          event.Key,
+			colCount:        event.Count,
+			colLastUsed:     event.LastUsed,
+			colWindowStart:  event.WindowStart,
+			colWindowEnd:    event.WindowEnd,
+			colCreationDate: event.CreationDate,
+		},
+		insertID: usageInsertID(event, instance),
+	}
+}
+
 func jsonString(value any) (string, error) {
 	b, err := jsonv2.Marshal(value, jsonkit.Wire())
 	if err != nil {
@@ -348,6 +420,19 @@ func trackingEventSchema() bigquery.Schema {
 		{Name: colKey, Type: bigquery.StringFieldType},
 		{Name: colTrackingDetails, Type: bigquery.JSONFieldType},
 		{Name: colEvaluationContext, Type: bigquery.JSONFieldType},
+	}
+}
+
+func usageEventSchema() bigquery.Schema {
+	return bigquery.Schema{
+		{Name: colKind, Type: bigquery.StringFieldType},
+		{Name: colFlagSet, Type: bigquery.StringFieldType},
+		{Name: colKey, Type: bigquery.StringFieldType},
+		{Name: colCount, Type: bigquery.IntegerFieldType},
+		{Name: colLastUsed, Type: bigquery.TimestampFieldType},
+		{Name: colWindowStart, Type: bigquery.TimestampFieldType},
+		{Name: colWindowEnd, Type: bigquery.TimestampFieldType},
+		{Name: colCreationDate, Type: bigquery.IntegerFieldType},
 	}
 }
 
