@@ -58,8 +58,8 @@ func TestReadings_OfTheMachine(t *testing.T) {
 	assert.Equal(t, time.UTC, clock.Now().Location())
 
 	// the same readings as the defaults, pinned again. This is the only test of the package that reads the clock or pins
-// it in this process (the others run in a process of their own), so that the write of the hooks has no reader to race
-// with.
+	// it in this process (the others run in a process of their own), so that the write of the hooks has no reader to race
+	// with.
 	clock.Pin(func() time.Time { return time.Now().UTC() }, time.Now)
 
 	start := clock.Start()
