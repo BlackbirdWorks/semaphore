@@ -237,7 +237,7 @@ func run(ctx context.Context, opts *Options) int {
 	}
 
 	if line.Help {
-		_, _ = fmt.Fprint(opts.Stdout, cmdline.Usage())
+		_ = cmdline.WriteUsage(opts.Stdout) // a closed stdout leaves nothing to report to
 
 		return 0
 	}

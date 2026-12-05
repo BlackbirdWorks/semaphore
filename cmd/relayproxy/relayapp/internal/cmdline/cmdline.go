@@ -166,24 +166,36 @@ func Parse(args []string) (*CommandLine, error) {
 	}, nil
 }
 
-// Usage is what --help prints: every flag with its environment variable.
-func Usage() string {
-	var (
-		command cli
-		out     strings.Builder
-	)
+// WriteUsage writes what --help prints to w: every flag with its environment variable. It returns the error of w.
+func WriteUsage(w io.Writer) error {
+	var command cli
 
-	parser, err := newParser(&command, &out)
+	parser, err := newParser(&command, w)
 	if err != nil {
-		return err.Error()
+		return err
 	}
 
 	ctx, err := kong.Trace(parser, nil)
 	if err != nil {
-		return err.Error()
+		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 
-	_ = ctx.PrintUsage(false)
+	err = ctx.PrintUsage(false)
+	if err != nil {
+		return fmt.Errorf("write the usage: %w", err)
+	}
+
+	return nil
+}
+
+// Usage is what --help prints, as text.
+func Usage() string {
+	var out strings.Builder
+
+	err := WriteUsage(&out)
+	if err != nil {
+		return err.Error()
+	}
 
 	return out.String()
 }

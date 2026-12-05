@@ -91,6 +91,7 @@ func TestRetain(t *testing.T) {
 		wantLoaded   map[string]bool
 		name         string
 		wantCompiled []string
+		wantLen      int
 	}{
 		{
 			name:  "the queries of the rules are compiled and kept",
@@ -100,22 +101,26 @@ func TestRetain(t *testing.T) {
 				otherQuery,
 			},
 			wantLoaded: map[string]bool{betaQuery: true, otherQuery: true},
+			wantLen:    2,
 		},
 		{
 			name:         "a query that two rules share is compiled for each rule, kept once",
 			rules:        rulesOf(betaQuery, betaQuery),
 			wantCompiled: []string{betaQuery, betaQuery},
 			wantLoaded:   map[string]bool{betaQuery: true},
+			wantLen:      1,
 		},
 		{
 			name:         "a rule that is left out is not compiled",
 			rules:        &[]rule{disabled, noQuery, {query: new(otherQuery)}},
 			wantCompiled: []string{otherQuery},
 			wantLoaded:   map[string]bool{betaQuery: false, otherQuery: true},
+			wantLen:      1,
 		},
 		{
 			name: "a query that compile does not keep is not kept", rules: rulesOf(reject, betaQuery),
 			wantCompiled: []string{reject, betaQuery}, wantLoaded: map[string]bool{reject: false, betaQuery: true},
+			wantLen: 1,
 		},
 		{name: "no rules", rules: nil, wantLoaded: map[string]bool{betaQuery: false}},
 	}
@@ -138,6 +143,7 @@ func TestRetain(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantLoaded, loadedOf(t, &registry, queries...))
+			assert.Equal(t, tt.wantLen, registry.Len())
 			runtime.KeepAlive(tt.rules)
 		})
 	}
@@ -230,6 +236,7 @@ func TestRegistry_Reset(t *testing.T) {
 
 	registry.Reset()
 	assert.Equal(t, map[string]bool{betaQuery: false}, loadedOf(t, &registry, betaQuery), "a reset drops everything")
+	assert.Zero(t, registry.Len())
 
 	// the same query is retained again, by a list of the new epoch
 	after := rulesOf(betaQuery)
