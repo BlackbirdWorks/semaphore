@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -143,38 +144,38 @@ func compareSingle(
 	for _, def := range []any{nil, "sdk-default", 42, map[string]any{"d": 1}} {
 		want, wantErr := legacy.RawVariation(name, ctx, def)
 		got, gotErr := eval.RawVariation(t.Context(), set, name, ctx, def)
-		assert.Equal(t, want, got, "raw %s", label)
+		assert.Equal(t, plainRaw(want), plainRaw(got), "raw %s", label)
 		assert.Equal(t, errText(wantErr), errText(gotErr), "raw error %s", label)
 	}
 
 	wantB, wantBErr := legacy.BoolVariationDetails(name, ctx, true)
 	gotB, gotBErr := eval.BoolVariationDetails(t.Context(), set, name, ctx, true)
-	assert.Equal(t, wantB, gotB, "bool %s", label)
+	assert.Equal(t, plain(wantB), plain(gotB), "bool %s", label)
 	assert.Equal(t, errText(wantBErr), errText(gotBErr), "bool error %s", label)
 
 	wantI, wantIErr := legacy.IntVariationDetails(name, ctx, 7)
 	gotI, gotIErr := eval.IntVariationDetails(t.Context(), set, name, ctx, 7)
-	assert.Equal(t, wantI, gotI, "int %s", label)
+	assert.Equal(t, plain(wantI), plain(gotI), "int %s", label)
 	assert.Equal(t, errText(wantIErr), errText(gotIErr), "int error %s", label)
 
 	wantF, wantFErr := legacy.Float64VariationDetails(name, ctx, 0.5)
 	gotF, gotFErr := eval.Float64VariationDetails(t.Context(), set, name, ctx, 0.5)
-	assert.Equal(t, wantF, gotF, "float %s", label)
+	assert.Equal(t, plain(wantF), plain(gotF), "float %s", label)
 	assert.Equal(t, errText(wantFErr), errText(gotFErr), "float error %s", label)
 
 	wantS, wantSErr := legacy.StringVariationDetails(name, ctx, "s")
 	gotS, gotSErr := eval.StringVariationDetails(t.Context(), set, name, ctx, "s")
-	assert.Equal(t, wantS, gotS, "string %s", label)
+	assert.Equal(t, plain(wantS), plain(gotS), "string %s", label)
 	assert.Equal(t, errText(wantSErr), errText(gotSErr), "string error %s", label)
 
 	wantA, wantAErr := legacy.JSONArrayVariationDetails(name, ctx, []any{"d"})
 	gotA, gotAErr := eval.JSONArrayVariationDetails(t.Context(), set, name, ctx, []any{"d"})
-	assert.Equal(t, wantA, gotA, "array %s", label)
+	assert.Equal(t, plain(wantA), plain(gotA), "array %s", label)
 	assert.Equal(t, errText(wantAErr), errText(gotAErr), "array error %s", label)
 
 	wantO, wantOErr := legacy.JSONVariationDetails(name, ctx, map[string]any{"d": 1})
 	gotO, gotOErr := eval.JSONVariationDetails(t.Context(), set, name, ctx, map[string]any{"d": 1})
-	assert.Equal(t, wantO, gotO, "object %s", label)
+	assert.Equal(t, plain(wantO), plain(gotO), "object %s", label)
 	assert.Equal(t, errText(wantOErr), errText(gotOErr), "object error %s", label)
 }
 
@@ -295,7 +296,7 @@ func TestEquivalence_EnrichmentAndEnvironment(t *testing.T) {
 				for _, ctx := range equivalenceContexts() {
 					want, wantErr := legacy.RawVariation(name, ctx, nil)
 					got, gotErr := eval.RawVariation(t.Context(), set, name, ctx, nil)
-					assert.Equal(t, want, got, "%s/%s", name, keyOf(ctx))
+					assert.Equal(t, plainRaw(want), plainRaw(got), "%s/%s", name, keyOf(ctx))
 					assert.Equal(t, errText(wantErr), errText(gotErr))
 				}
 			}
@@ -421,4 +422,19 @@ func compareStrings(a, b string) int {
 	default:
 		return 0
 	}
+}
+
+// plainRaw is the result without the note of who owns its metadata map: the library hands out a copy that the caller owns,
+// the runtime a map that its flag shares, and that is the one difference between them.
+func plainRaw(res model.RawVarResult) model.RawVarResult {
+	res.MetadataOwned = false
+
+	return res
+}
+
+// plain is plainRaw for a typed result.
+func plain[T model.JSONType](res model.VariationResult[T]) model.VariationResult[T] {
+	res.MetadataOwned = false
+
+	return res
 }
