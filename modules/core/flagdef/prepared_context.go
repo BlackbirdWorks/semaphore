@@ -41,11 +41,11 @@ type PreparedContext struct {
 	attrs map[string]any
 	// over is the private copy of the attributes made by the writes, nil until the first write.
 	over atomic.Pointer[overlayContext]
+	// src is the attribute source of the queries over attrs, made once for every flag of the request.
+	src *attributeSource
 	// writing serialises the writers.
 	writing sync.Mutex
 	once    sync.Once
-	// src is the attribute source of the queries over attrs, made once for every flag of the request.
-	src     *attributeSource
 	srcOnce sync.Once
 }
 
