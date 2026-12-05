@@ -37,6 +37,7 @@ func TestWebsocketBroadcastReachesOnlyItsFlagSet(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketBroker()
+
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			inA := make([]*mockConn, tt.inA)
@@ -89,6 +90,7 @@ func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 	)
 
 	svc := stream.NewWebsocketBroker()
+
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stayA := make([]*mockConn, stayers)
@@ -165,6 +167,7 @@ func TestWebsocketRegisteredClientNeverMissesALaterBroadcast(t *testing.T) {
 	)
 
 	svc := stream.NewWebsocketBroker()
+
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	var wg sync.WaitGroup
@@ -200,6 +203,7 @@ func TestWebsocketReconnectMovesToTheRightFlagSet(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketBroker()
+
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	moved := newMockConn()
@@ -233,8 +237,8 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 	const sets = 10000
 
 	tests := []struct {
-		name  string
 		leave func(svc *stream.WebsocketBroker, conns []*mockConn)
+		name  string
 	}{
 		{name: "deregister", leave: func(svc *stream.WebsocketBroker, conns []*mockConn) {
 			for _, conn := range conns {
@@ -256,6 +260,7 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketBroker()
+
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conns := make([]*mockConn, sets)

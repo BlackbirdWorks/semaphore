@@ -188,8 +188,8 @@ type wsEntry struct {
 // times out, or that has [WebsocketQueueDepth] messages waiting, is closed and removed: it reconnects, which is the
 // recovery of the protocol.
 //
-// Lock order: mutex (the registry), then indexMu (the clients of each flag set); a client's own lock and runMu are taken
-// outside both. A broadcast takes indexMu for reading only, so it never waits for a registration of another flag
+// Lock order: mutex (the registry), then indexMu (the clients of each flag set); a client's own lock and runMu are
+// taken outside both. A broadcast takes indexMu for reading only, so it never waits for a registration of another flag
 // set longer than one map write, and nothing is written to a connection under any of them.
 type WebsocketBroker struct {
 	sets               map[string]*flagsetRun
