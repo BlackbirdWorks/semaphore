@@ -86,6 +86,10 @@ type Rule struct {
 	// only because the notifier compares flags with cmp.Equal, which rejects unexported
 	// fields; flags with the same queries have the same hash, so it does not make flags differ.
 	QueryHash uint64 `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
+
+	// Resolved is the evaluator and the compiled form of Query that the validation of the flag keeps, so that
+	// evaluating the rule looks nothing up by the text of the query. Derived data, see [ResolvedQuery].
+	Resolved *ResolvedQuery `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
 }
 
 // RequiresBucketing checks if this rule requires a bucketing key for evaluation.
@@ -401,6 +405,7 @@ func (r *Rule) MergeRules(updatedRule Rule) {
 	if updatedRule.Query != nil {
 		r.Query = updatedRule.Query
 		r.QueryHash = 0
+		r.Resolved = nil
 	}
 
 	if updatedRule.VariationResult != nil {
@@ -595,6 +600,11 @@ func (r *Rule) evaluateOutcome(key, flagName string, queryCtx *queryContext) (st
 // rule has its evaluator found by the hash that validation saved in the rule, which does not
 // read the query. Any other query is read through the compiled query cache.
 func (r *Rule) evaluateQuery(queryCtx *queryContext) bool {
+	// a query that was resolved with the rule is evaluated without any lookup; a replaced query is not the resolved one
+	if res := r.Resolved; res != nil && r.Query != nil && res.query == *r.Query {
+		return r.evaluateResolved(res, queryCtx)
+	}
+
 	if r.QueryHash != 0 { // the rule was validated
 		raw := r.GetQuery()
 		if ev := queryCtx.svc.nikunjy.Lookup(r.QueryHash, raw); ev != nil {
