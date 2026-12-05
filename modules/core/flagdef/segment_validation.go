@@ -158,7 +158,9 @@ func (r *Rule) validateStepSegments(svc *Service, isDefault bool) error {
 	}
 
 	if format == JSONLogicQueryFormat {
-		return newCompiledQuery(raw).segErr
+		_, segErr := compileQuery(raw)
+
+		return segErr
 	}
 
 	_, err = svc.nikunjy.Get(trimmed)

@@ -37,9 +37,9 @@ type Service struct {
 	legacy    *legacy.Warner
 	scheduled scheduledmemo.Memo[ScheduledStep, InternalFlag]
 	// compiled memoizes the compiled form of the queries of rules that were not validated, see compiledQuery.
-	compiled sync.Map // map[string]*compiledQuery
+	compiled sync.Map // map[string]*ResolvedQuery
 	// queries holds the compiled queries of the validated rules, until their rules are collected.
-	queries queryregistry.Registry[compiledQuery]
+	queries queryregistry.Registry[ResolvedQuery]
 	// compilations counts the compiled query texts, see [Stats].
 	compilations atomic.Uint64
 }

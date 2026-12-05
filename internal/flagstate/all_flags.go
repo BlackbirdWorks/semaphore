@@ -14,6 +14,14 @@ import (
 //
 //nolint:recvcheck // MarshalJSON uses a value receiver for json.Marshal when AllFlags is passed by value.
 type AllFlags struct {
+	// set is the state of the flags. It is behind one pointer so that a copy of the value is an alias of the same
+	// object: the map and the slab always travel together, and a copy never owns half of them (two copies that add
+	// flags would otherwise write into the same block of the slab).
+	set *flagSet
+}
+
+// flagSet is what an AllFlags holds.
+type flagSet struct {
 	// flags is the state of every flag by name. The states are held by pointer, so that the encoder walks them in place
 	// instead of copying each one to encode it. A state belongs to this value (the request's own, never shared).
 	flags map[string]*FlagState
@@ -21,7 +29,7 @@ type AllFlags struct {
 	// slab is the memory of the states: they are made in blocks, not one by one.
 	slab []FlagState
 
-	// Valid if false it means there was an error (such as the data store not being available),
+	// valid if false it means there was an error (such as the data store not being available),
 	// in which case no flag data is in this object.
 	valid bool
 }
@@ -33,25 +41,27 @@ func NewAllFlags() AllFlags { return NewAllFlagsSized(0) }
 // NewAllFlagsSized is [NewAllFlags] for a caller that knows how many flags it adds: the table is made once, at that
 // size, and does not grow flag by flag.
 func NewAllFlagsSized(size int) AllFlags {
-	return AllFlags{
+	return AllFlags{set: &flagSet{
 		valid: true,
 		flags: make(map[string]*FlagState, size),
 		slab:  make([]FlagState, 0, size),
-	}
+	}}
 }
 
-// AddFlag is adding a flag in the list for the specific user. The state is copied: the caller keeps its own.
+// AddFlag is adding a flag in the list for the specific user. The state is copied: the caller keeps its own. A copy of
+// the AllFlags is the same set: a flag added through one is seen through the other.
 func (a *AllFlags) AddFlag(flagKey string, state *FlagState) {
-	if len(a.slab) == cap(a.slab) {
+	set := a.set
+	if len(set.slab) == cap(set.slab) {
 		// a block that is full is left to the states that point into it, and a new one is made
-		a.slab = make([]FlagState, 0, max(minSlab, len(a.slab)+len(a.slab)))
+		set.slab = make([]FlagState, 0, max(minSlab, len(set.slab)+len(set.slab)))
 	}
 
-	a.slab = append(a.slab, *state)
+	set.slab = append(set.slab, *state)
 
-	a.flags[flagKey] = &a.slab[len(a.slab)-1]
-	if a.valid && state.Failed {
-		a.valid = false
+	set.flags[flagKey] = &set.slab[len(set.slab)-1]
+	if set.valid && state.Failed {
+		set.valid = false
 	}
 }
 
@@ -98,24 +108,30 @@ func (a AllFlags) MarshalJSONTo(enc *jsontext.Encoder) error {
 
 // IsValid is a getter to know if the AllFlags object is valid.
 func (a *AllFlags) IsValid() bool {
-	return a.valid
+	return a.set != nil && a.set.valid
 }
 
 // GetFlags returns the state of every flag by name. The states belong to this value: the caller may change them (the
-// request's own copies), but not what their value and metadata maps share with the flags.
+// request's own copies), but not what their value and metadata maps share with the flags. The caller must not add or
+// replace entries of the returned map: flags are added with [AllFlags.AddFlag].
 func (a *AllFlags) GetFlags() map[string]*FlagState {
-	return a.flags
+	if a.set == nil {
+		return nil
+	}
+
+	return a.set.flags
 }
 
 // sent is the flags as they are sent: the flags with the segment status of the unhealthy ones in their metadata. The
 // metadata of a state is the map that its evaluation made, so the status is written into it (no copy, and nothing for
 // a flag whose lookups were healthy). The state is changed in place: the same keys, no growth.
 func (a AllFlags) sent() map[string]*FlagState {
-	for _, state := range a.flags {
+	flags := a.GetFlags()
+	for _, state := range flags {
 		if state.SegmentStatus.Reported() {
 			state.Metadata = state.MetadataWithStatus()
 		}
 	}
 
-	return a.flags
+	return flags
 }

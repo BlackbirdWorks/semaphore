@@ -286,6 +286,8 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		}
 	}
 
+	f.resolveRules(svc, evaluators)
+
 	// The queries are parsed now: index them to evaluate the rules without hashing them.
 	nikunjycache.Index(svc.nikunjy, ruleAccess(), f.Rules, ruleQueries, evaluators)
 
@@ -527,7 +529,13 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 
 	//nolint:wrapcheck // the error is the one of the build above, returned as it is
 	return svc.scheduled.Get(f.Scheduled, due, func() (*InternalFlag, error) {
-		return f.buildScheduledFlag(evaluationDate)
+		built, err := f.buildScheduledFlag(evaluationDate)
+		if err == nil {
+			// the rules that a step added or changed are resolved once, with the flag that is shared
+			built.resolveRules(svc, nil)
+		}
+
+		return built, err
 	})
 }
 
@@ -594,6 +602,7 @@ func (f *InternalFlag) deepCopyViaJSON() (*InternalFlag, error) {
 	if f.Rules != nil && flagCopy.Rules != nil && len(*f.Rules) == len(*flagCopy.Rules) {
 		for i := range *f.Rules {
 			(*flagCopy.Rules)[i].QueryHash = (*f.Rules)[i].QueryHash
+			(*flagCopy.Rules)[i].Resolved = (*f.Rules)[i].Resolved
 		}
 	}
 
