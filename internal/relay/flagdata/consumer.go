@@ -98,8 +98,7 @@ type Consumer struct {
 	applier        Applier
 	checks         map[string]*checked
 	passed         map[string]map[flagID]int
-	// trees are the trees of the flag files that passed the checks in this pass, by object name, for the builder.
-	trees          map[string]heldTree
+	trees          map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
 	loggedInval    map[string]struct{}
 	units          map[flagsource.Ref]*unit
 	lastPass       *flagsource.Event
@@ -126,11 +125,11 @@ type Consumer struct {
 	revision       uint64
 	gen            uint64
 	claimMoves     uint64
+	treeBytes      int
 	readyOnce      sync.Once
 	mu             sync.Mutex
 	running        atomic.Bool
 	firstPullOpen  bool
-	treeBytes      int
 	unsaved        bool
 	timedOut       bool
 	timeoutLogged  bool

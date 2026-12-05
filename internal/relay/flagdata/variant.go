@@ -116,7 +116,7 @@ func validateFile(file *flagsource.File, format string, prior map[flagID]int) *c
 	}
 
 	got := validateFileFully(file, format)
-	if got.err == nil {
+	if got.err == nil && tree != nil {
 		// the file passed the readers of the whole file: the tree that was read for it is still the text as it was given
 		got.tree = tree
 	}
@@ -241,33 +241,43 @@ func checkFresh(tree *flagspec.FlagsTree, fresh []flagspec.FlagEntry) ([]int, bo
 // that is that near the limit is read by the readers of the whole file.
 const stepsMargin = 16
 
-// validateFileFully is the validation of a flag or segments file by its three readers, each reading the text:
-// [flagspec.ValidateObject], [flagcheck.Check] and [flagspec.UnmarshalFlags].
+// validateFileFully is the validation of a flag or segments file by its readers, each reading the text:
+// [flagspec.ValidateObject] and, for a flag file, [flagcheck.Check]. A YAML or JSON flag file is read by
+// [flagspec.UnmarshalFlagsTree] once, for its flags, its validation and its keys.
 func validateFileFully(file *flagsource.File, format string) *checked {
 	kind := string(file.Kind)
+
+	if kind == flagspec.KindFlags && format != flagspec.FormatTOML {
+		return validateFlagsFully(file.Bytes, format)
+	}
+
 	probe := &flagspec.Object{Kind: kind, Format: format}
 
 	_, _, err := flagspec.ValidateObject(probe, file.Bytes)
+	if err != nil {
+		return &checked{err: redact(err)}
+	}
 
-	if err == nil && kind == flagspec.KindFlags && format != flagspec.FormatTOML {
-		err = flagcheck.Check(file.Bytes, format)
+	return &checked{}
+}
+
+// validateFlagsFully is [validateFileFully] for a YAML or JSON flag file. The text is read by the format package once:
+// the flags it gives are validated and listed, and the tree of a JSON text goes to the builder with the answer.
+func validateFlagsFully(body []byte, format string) *checked {
+	flags, tree, err := flagspec.UnmarshalFlagsTree(body, format)
+	if err == nil {
+		err = flagspec.ValidateFlags(flags)
+	}
+
+	if err == nil {
+		err = flagcheck.Check(body, format)
 	}
 
 	if err != nil {
 		return &checked{err: redact(err)}
 	}
 
-	got := &checked{}
-
-	if kind == flagspec.KindFlags && format != flagspec.FormatTOML {
-		flags, _, decodeErr := flagspec.UnmarshalFlags(file.Bytes, format)
-		if decodeErr == nil {
-			got.flags = len(flags)
-			got.flagKeys = slices.Sorted(maps.Keys(flags))
-		}
-	}
-
-	return got
+	return &checked{flags: len(flags), flagKeys: slices.Sorted(maps.Keys(flags)), tree: tree}
 }
 
 // redact turns the error of a decoder or of a validation into text that holds no value and no name from the object:

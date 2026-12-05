@@ -129,6 +129,7 @@ func StepsExceeded(steps int) bool
 func Unmarshal(data []byte) (*Document, DecodeInfo, error)
 func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error)
 func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error)
+func UnmarshalFlagsTree(data []byte, format string) (Flags, *FlagsTree, error)
 func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error)
 func Validate(doc *Document, opts ...ValidateOption) error
 func ValidateFlagSet(set *FlagSetFile, doc *Document) error

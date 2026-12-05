@@ -59,6 +59,39 @@ func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error) {
 // (ErrUnsupportedFormat). Input that is valid JSON is read as JSON whatever the format says, as JSON is YAML;
 // format "json" requires valid JSON. A flag file has no header: any top-level map is flag format v1.
 func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error) {
+	read, err := readFlags(data, format)
+	if err != nil {
+		return nil, DecodeInfo{}, err
+	}
+
+	return read.flags, read.info, nil
+}
+
+// UnmarshalFlagsTree is [UnmarshalFlags] that also gives the tree it read when the text is JSON, so that a reader of
+// the same text that needs the unknown fields again takes them from the tree ([FlagsTree.UnknownFields]) and does not
+// read the text again. The tree is nil for any other text (a YAML flag file is read by [ParseFlagsTree]).
+func UnmarshalFlagsTree(data []byte, format string) (Flags, *FlagsTree, error) {
+	read, err := readFlags(data, format)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if read.root == nil || !validJSON(data) {
+		return read.flags, nil, nil
+	}
+
+	return read.flags, &FlagsTree{doc: read.root}, nil
+}
+
+// flagsRead is a flag file that [readFlags] read: the flags, what the check of the format found, and the node tree.
+type flagsRead struct {
+	flags Flags
+	root  *yaml.Node
+	info  DecodeInfo
+}
+
+// readFlags is [UnmarshalFlags] with the node tree it read.
+func readFlags(data []byte, format string) (*flagsRead, error) {
 	requireJSON := false
 
 	switch strings.ToLower(format) {
@@ -66,22 +99,22 @@ func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error) {
 	case FormatJSON:
 		requireJSON = true
 	default:
-		return nil, DecodeInfo{}, &formatError{format: format}
+		return nil, &formatError{format: format}
 	}
 
 	root, err := parse(data, requireJSON)
 	if err != nil {
-		return nil, DecodeInfo{}, err
+		return nil, err
 	}
 
 	flags := Flags{}
 
 	info, err := decodeNode(root, &flags)
 	if err != nil {
-		return nil, DecodeInfo{}, err
+		return nil, err
 	}
 
-	return flags, info, nil
+	return &flagsRead{flags: flags, info: info, root: root}, nil
 }
 
 // formatError wraps ErrUnsupportedFormat with the format name.

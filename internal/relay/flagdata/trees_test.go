@@ -1,6 +1,7 @@
 package flagdata_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,25 +36,26 @@ func treesOf(content *flagruntime.Content) int {
 	return count
 }
 
-// The consumer hands the builder the tree it read to validate a YAML flag file, and no tree for any other file.
+// The consumer hands the builder the tree it read to validate a YAML or JSON flag file; a TOML file is read once, by
+// the builder, and has none.
 func TestConsumer_Submit_Trees(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
 		files     map[string]string
+		name      string
 		held      int
 		wantTrees int
 	}{
 		{name: "a YAML file", files: map[string]string{fileA: treeYAMLBody}, wantTrees: 1},
 		{name: "a YAML file that is not a plain mapping", files: map[string]string{fileA: treeMergeFile}, wantTrees: 1},
-		{name: "a JSON file", files: map[string]string{treeJSONFile: treeJSONBody}},
+		{name: "a JSON file", files: map[string]string{treeJSONFile: treeJSONBody}, wantTrees: 1},
 		{name: "a TOML file", files: map[string]string{treeTOMLFile: treeTOMLBody}},
-		{name: "a YAML file that is JSON text", files: map[string]string{fileA: treeJSONBody}},
+		{name: "a YAML file that is JSON text", files: map[string]string{fileA: treeJSONBody}, wantTrees: 1},
 		{
-			name:      "one of each format",
+			name:      "one of each format, the TOML file has no tree",
 			files:     map[string]string{fileA: treeYAMLBody, treeJSONFile: treeJSONBody, treeTOMLFile: treeTOMLBody},
-			wantTrees: 1,
+			wantTrees: 2,
 		},
 		{
 			name:      "two YAML files that hold the same bytes share the one tree",
@@ -89,13 +91,15 @@ func TestConsumer_Submit_Trees(t *testing.T) {
 
 // treeSetOf is a flag set file that names the keys of files.
 func treeSetOf(files map[string]string) string {
-	text := "apiKeys: [key-a]\nflags:\n"
+	var text strings.Builder
+
+	text.WriteString("apiKeys: [key-a]\nflags:\n")
 
 	for key := range files {
-		text += "  - {key: " + key + "}\n"
+		text.WriteString("  - {key: " + key + "}\n")
 	}
 
-	return text
+	return text.String()
 }
 
 // A tree waits for one pass: a flag file that is read again later (the same bytes, a flag set file that is new) comes

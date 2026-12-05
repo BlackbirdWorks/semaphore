@@ -135,11 +135,13 @@ func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags 
 	}
 
 	if obj.Format != flagspec.FormatTOML {
-		_, info, uerr := flagspec.UnmarshalFlags(obj.Bytes, obj.Format)
-		if uerr == nil && len(info.UnknownFields) > 0 {
+		info, taken := unknownFieldsOf(obj)
+		if len(info.UnknownFields) > 0 {
 			out.unknownCount = len(info.UnknownFields)
 			out.unknownFields = CapUnknownFieldPaths(info.UnknownFields)
 		}
+
+		out.treeTaken = taken
 	}
 
 	for _, name := range names {
@@ -162,6 +164,27 @@ func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags 
 	}
 
 	return out
+}
+
+// unknownFieldsOf reads the unknown fields of a flags object that is read by the engine parser: from the tree that the
+// caller handed over with the object when it is the first to claim it, else from the bytes. taken says which. A text
+// that cannot be read reports none, as the engine parser reports its error.
+func unknownFieldsOf(obj *Object) (flagspec.DecodeInfo, bool) {
+	if obj.Tree != nil && obj.Tree.Take() {
+		info, err := obj.Tree.UnknownFields()
+		if err != nil {
+			return flagspec.DecodeInfo{}, true
+		}
+
+		return info, true
+	}
+
+	_, info, err := flagspec.UnmarshalFlags(obj.Bytes, obj.Format)
+	if err != nil {
+		return flagspec.DecodeInfo{}, false
+	}
+
+	return info, false
 }
 
 // parseDoc decodes a flag-set document.

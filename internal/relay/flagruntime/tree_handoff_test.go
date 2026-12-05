@@ -97,28 +97,38 @@ func TestBuilder_Build_HandedTree(t *testing.T) {
 	}
 }
 
-// A tree comes with a YAML flags object only: the others are read from their bytes.
-func TestBuilder_Build_HandedTreeIsForYAML(t *testing.T) {
+// A JSON flags object is read from its bytes by the engine parser; its tree serves for the unknown fields.
+func TestBuilder_Build_HandedJSONTree(t *testing.T) {
 	t.Parallel()
 
-	const text = `{"f": {"variations": {"v": 1}, "defaultRule": {"variation": "v"}}}`
+	const text = `{"f": {"variations": {"v": 1}, "defaultRule": {"variation": "v"}, "bogus": 1}}`
 
-	tree := heldTreeOf(t, "f:\n  variations: {v: 1}\n  defaultRule: {variation: v}\n", true)
+	build := func(tree *flagspec.FlagsTree) *flagruntime.Built {
+		object := obj(flagruntime.KindFlags, []byte(text))
+		object.Format = "json"
+		object.Tree = tree
 
-	object := obj(flagruntime.KindFlags, []byte(text))
-	object.Format = "json"
-	object.Tree = tree
+		built, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).Build(
+			context.Background(),
+			content(1, objs{
+				treeFlagsName: object,
+				setsName:      setsObj(t, fset(treeSetName, src(treeFlagsName), keyA)),
+			}),
+		)
+		require.NoError(t, err)
 
-	built, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).Build(
-		context.Background(),
-		content(1, objs{
-			treeFlagsName: object,
-			setsName:      setsObj(t, fset(treeSetName, src(treeFlagsName), keyA)),
-		}),
-	)
+		return built
+	}
+
+	_, tree, err := flagspec.UnmarshalFlagsTree([]byte(text), "json")
 	require.NoError(t, err)
+	require.NotNil(t, tree)
 
-	assert.Zero(t, built.Stats.TreesTaken)
-	assert.Len(t, built.Runtime.FlagSets[treeSetName].Flags, 1)
-	assert.True(t, tree.Take(), "the tree was not claimed")
+	plain, handed := build(nil), build(tree)
+
+	assert.Zero(t, plain.Stats.TreesTaken)
+	assert.Equal(t, 1, handed.Stats.TreesTaken)
+	assert.Equal(t, []string{"f.bogus"}, handed.Runtime.Status.Objects[treeFlagsName].UnknownFieldPaths)
+	assert.Equal(t, answerOf(t, plain), answerOf(t, handed))
+	assert.Zero(t, build(tree).Stats.TreesTaken, "a tree is claimed once")
 }

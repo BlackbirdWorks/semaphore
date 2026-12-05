@@ -138,59 +138,6 @@ func (t *FlagsTree) Entries() ([]FlagEntry, bool) {
 	return t.entries, t.plain
 }
 
-// listEntries makes the list of [FlagsTree.Entries].
-func (t *FlagsTree) listEntries() ([]FlagEntry, bool) {
-	top, ok := t.topMapping()
-	if !ok {
-		return nil, false
-	}
-
-	entries := make([]FlagEntry, 0, len(top.Content)/keyPair)
-	seen := make(map[string]struct{}, len(top.Content)/keyPair)
-
-	var scratch []byte
-
-	for i := 0; i+1 < len(top.Content); i += keyPair {
-		key, value := top.Content[i], top.Content[i+1]
-		if key.Kind != yaml.ScalarNode || key.Tag != tagStr {
-			return nil, false
-		}
-
-		if _, dup := seen[key.Value]; dup {
-			return nil, false
-		}
-
-		seen[key.Value] = struct{}{}
-
-		var plain bool
-
-		scratch, plain = appendNode(scratch[:0], value)
-		if !plain {
-			return nil, false
-		}
-
-		entries = append(entries, FlagEntry{
-			Name:   key.Value,
-			Digest: sha256.Sum256(scratch),
-			key:    key,
-			value:  value,
-		})
-	}
-
-	slices.SortFunc(entries, func(a, b FlagEntry) int {
-		switch {
-		case a.Name < b.Name:
-			return -1
-		case a.Name > b.Name:
-			return 1
-		default:
-			return 0
-		}
-	})
-
-	return entries, true
-}
-
 // appendNode writes the form of a node tree that its digest is taken over. Every field has a length or a kind in
 // front of it, so two different trees never give the same bytes. ok is false when the tree holds an alias.
 func appendNode(buf []byte, node *yaml.Node) ([]byte, bool) {
@@ -342,6 +289,59 @@ func (t *FlagsTree) Restore() {
 // handed a tree reads it only when Take says it is the first, and parses the text itself otherwise, so that a tree that
 // the first reader rewrote is never read by another.
 func (t *FlagsTree) Take() bool { return !t.taken.Swap(true) }
+
+// listEntries makes the list of [FlagsTree.Entries].
+func (t *FlagsTree) listEntries() ([]FlagEntry, bool) {
+	top, ok := t.topMapping()
+	if !ok {
+		return nil, false
+	}
+
+	entries := make([]FlagEntry, 0, len(top.Content)/keyPair)
+	seen := make(map[string]struct{}, len(top.Content)/keyPair)
+
+	var scratch []byte
+
+	for i := 0; i+1 < len(top.Content); i += keyPair {
+		key, value := top.Content[i], top.Content[i+1]
+		if key.Kind != yaml.ScalarNode || key.Tag != tagStr {
+			return nil, false
+		}
+
+		if _, dup := seen[key.Value]; dup {
+			return nil, false
+		}
+
+		seen[key.Value] = struct{}{}
+
+		var plain bool
+
+		scratch, plain = appendNode(scratch[:0], value)
+		if !plain {
+			return nil, false
+		}
+
+		entries = append(entries, FlagEntry{
+			Name:   key.Value,
+			Digest: sha256.Sum256(scratch),
+			key:    key,
+			value:  value,
+		})
+	}
+
+	slices.SortFunc(entries, func(a, b FlagEntry) int {
+		switch {
+		case a.Name < b.Name:
+			return -1
+		case a.Name > b.Name:
+			return 1
+		default:
+			return 0
+		}
+	})
+
+	return entries, true
+}
 
 // topMapping returns the mapping at the top of the document, when the document is one.
 func (t *FlagsTree) topMapping() (*yaml.Node, bool) {
