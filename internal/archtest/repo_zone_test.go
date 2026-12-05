@@ -423,3 +423,79 @@ func TestStockHandler_Repository(t *testing.T) {
 		assert.Fail(t, file+" builds a stock slog handler "+strconv.Itoa(count)+" times: use slogkit.NewTextLogger")
 	}
 }
+
+// guardedImports are the packages whose guards above find a call by the name that the package has in the file (`time`,
+// `clock`, `slog`). A file that imports one under another name (renamed, dot or blank) would pass those guards, so
+// the product code imports each of them by its own name.
+var guardedImports = []string{
+	"time",
+	"log/slog",
+	"github.com/blackbirdworks/semaphore/modules/core/clock",
+}
+
+// aliasedGuardedImports counts the imports of one file that give a guarded package a name of its own.
+func aliasedGuardedImports(t *testing.T, path string, src any) int {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution|parser.ImportsOnly)
+	require.NoError(t, err)
+
+	count := 0
+
+	for _, spec := range file.Imports {
+		importPath, unquoteErr := strconv.Unquote(spec.Path.Value)
+		require.NoError(t, unquoteErr)
+
+		if spec.Name != nil && slices.Contains(guardedImports, importPath) {
+			count++
+		}
+	}
+
+	return count
+}
+
+func TestAliasedGuardedImports_Detects(t *testing.T) {
+	t.Parallel()
+
+	const clockPath = "github.com/blackbirdworks/semaphore/modules/core/clock"
+
+	tests := []struct {
+		name   string
+		imp    string
+		wantAliased int
+	}{
+		{name: "time", imp: `"time"`, wantAliased: 0},
+		{name: "time renamed", imp: `t "time"`, wantAliased: 1},
+		{name: "time dot", imp: `. "time"`, wantAliased: 1},
+		{name: "time blank", imp: `_ "time"`, wantAliased: 1},
+		{name: "slog", imp: `"log/slog"`, wantAliased: 0},
+		{name: "slog renamed", imp: `logging "log/slog"`, wantAliased: 1},
+		{name: "slog dot", imp: `. "log/slog"`, wantAliased: 1},
+		{name: "slog blank", imp: `_ "log/slog"`, wantAliased: 1},
+		{name: "clock", imp: `"` + clockPath + `"`, wantAliased: 0},
+		{name: "clock renamed", imp: `c "` + clockPath + `"`, wantAliased: 1},
+		{name: "clock dot", imp: `. "` + clockPath + `"`, wantAliased: 1},
+		{name: "clock blank", imp: `_ "` + clockPath + `"`, wantAliased: 1},
+		{name: "another package renamed", imp: `str "strings"`, wantAliased: 0},
+		{name: "another clock package renamed", imp: `c "example.com/clock"`, wantAliased: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := "package a\n\nimport " + tt.imp + "\n"
+			assert.Equal(t, tt.wantAliased, aliasedGuardedImports(t, fileA, src))
+		})
+	}
+}
+
+// TestGuardedImports_Repository fails when non-test code imports time, log/slog or the clock package under another
+// name: the guards of this file find their calls by the plain name, so an alias would hide a violation from them.
+func TestGuardedImports_Repository(t *testing.T) {
+	t.Parallel()
+
+	for file, count := range scanCalls(t, filepath.Join("..", ".."), aliasedGuardedImports) {
+		assert.Fail(t, file+" imports a guarded package under another name "+strconv.Itoa(count)+" times: use its own name")
+	}
+}
