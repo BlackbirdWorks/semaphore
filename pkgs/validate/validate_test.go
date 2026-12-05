@@ -457,3 +457,19 @@ func TestTags_ListedForTheLinter(t *testing.T) {
 		assert.Contains(t, listed, name)
 	}
 }
+
+type choices struct {
+	One   string `validate:"oneof=a"     yaml:"one"`
+	Three string `validate:"oneof=a b c" yaml:"three"`
+}
+
+// A oneof detail lists the values with commas and a final "or".
+func TestValidator_Validate_OneofList(t *testing.T) {
+	t.Parallel()
+
+	got, err := newValidator(t).Validate("", &choices{One: "x", Three: "x"})
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "allowed values: a", got[0].Detail)
+	assert.Equal(t, "allowed values: a, b or c", got[1].Detail)
+}

@@ -142,12 +142,9 @@ func (h *HTTPConnection) validateHeaders(val *validator, path string) {
 	}
 }
 
-// validateHTTPTimeouts checks that no phase is longer than the request (the bound of each is a tag).
+// validateHTTPTimeouts checks that no phase is longer than the request (the bound of each is a tag). The defaults are
+// applied before the validation: every timeout is set.
 func validateHTTPTimeouts(val *validator, path string, timeouts *HTTPTimeouts) {
-	if timeouts == nil || timeouts.Request == nil {
-		return
-	}
-
 	for _, phase := range []struct {
 		limit *Duration
 		key   string

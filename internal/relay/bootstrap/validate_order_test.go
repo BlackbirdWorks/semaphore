@@ -95,3 +95,16 @@ func TestParse_InlineSecretFollowsTheOptions(t *testing.T) {
 		})
 	}
 }
+
+// The notifiers still check their secrets by hand: the same rules as the tags.
+func TestParse_NotifierSecretFollowsTheOptions(t *testing.T) {
+	t.Parallel()
+
+	doc := "version: 2\nnotifiers:\n  n: {kind: slack, webhookUrl: \"\"}\n"
+
+	_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, true))
+	require.ErrorIs(t, err, bootstrap.ErrMissingValue)
+
+	_, err = bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+	require.ErrorIs(t, err, bootstrap.ErrInlineSecret)
+}
