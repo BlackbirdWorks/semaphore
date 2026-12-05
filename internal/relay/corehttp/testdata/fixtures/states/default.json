@@ -1,0 +1,74 @@
+{
+  "[user-1|vip] ofrep bulk": {
+    "etag": "\"803-9fd5e565f4f916cda2c7d40c79b0a6f9ad8ac64f\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk list": {
+    "etag": "\"335-2717f6af7bde78d636640e74e7280f417249d183\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bool-flag\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"enabled\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"TARGETING_MATCH\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},\"bucket-flag\":{\"value\":\"a\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"json-flag\":{\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"timestamp\":1749988800,\"variationType\":\"on\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1,\"timestamp\":1749988800,\"variationType\":\"low\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"scheduled-future-flag\":{\"value\":\"old\",\"timestamp\":1749988800,\"variationType\":\"old\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":\"new\",\"timestamp\":1749988800,\"variationType\":\"new\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"untracked-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bool-flag\":{\"value\":true,\"timestamp\":1749988800,\"variationType\":\"enabled\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"TARGETING_MATCH\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},\"string-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"untracked-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk": {
+    "etag": "\"770-10368d8b6f2ac0649ca09c33b8de7d08c091d9f3\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"b\",\"reason\":\"SPLIT\",\"variant\":\"b\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk list": {
+    "etag": "\"302-5a6668277f837494c3803418b249c143ae9181c7\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bool-flag\":{\"value\":false,\"timestamp\":1749988800,\"variationType\":\"disabled\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},\"bucket-flag\":{\"value\":\"b\",\"timestamp\":1749988800,\"variationType\":\"b\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"SPLIT\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"json-flag\":{\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"timestamp\":1749988800,\"variationType\":\"on\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1,\"timestamp\":1749988800,\"variationType\":\"low\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"scheduled-future-flag\":{\"value\":\"old\",\"timestamp\":1749988800,\"variationType\":\"old\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":\"new\",\"timestamp\":1749988800,\"variationType\":\"new\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"untracked-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bool-flag\":{\"value\":false,\"timestamp\":1749988800,\"variationType\":\"disabled\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},\"string-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"untracked-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk": {
+    "etag": "\"837-a00aa25bbe181964abc1a20e5eec351f3200b633\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk list": {
+    "etag": "\"302-5a6668277f837494c3803418b249c143ae9181c7\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "status": 200
+  },
+  "[|] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bool-flag\":{\"value\":false,\"timestamp\":1749988800,\"variationType\":\"disabled\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},\"bucket-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\",\"reason\":\"ERROR\"},\"disabled-flag\":{\"value\":null,\"timestamp\":1749988800,\"variationType\":\"\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DISABLED\"},\"json-flag\":{\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"timestamp\":1749988800,\"variationType\":\"on\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"number-flag\":{\"value\":1,\"timestamp\":1749988800,\"variationType\":\"low\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\"},\"scheduled-future-flag\":{\"value\":\"old\",\"timestamp\":1749988800,\"variationType\":\"old\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"scheduled-over-flag\":{\"value\":\"new\",\"timestamp\":1749988800,\"variationType\":\"new\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"string-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"untracked-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":false}\n",
+    "status": 200
+  },
+  "[|] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bool-flag\":{\"value\":false,\"timestamp\":1749988800,\"variationType\":\"disabled\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},\"string-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"untracked-flag\":{\"value\":\"alpha\",\"timestamp\":1749988800,\"variationType\":\"a\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  }
+}

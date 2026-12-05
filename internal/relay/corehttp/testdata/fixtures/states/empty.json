@@ -1,0 +1,74 @@
+{
+  "[user-1|vip] ofrep bulk": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk list": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk list": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk list": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[]}\n",
+    "status": 200
+  },
+  "[|] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"valid\":true}\n",
+    "status": 200
+  }
+}
