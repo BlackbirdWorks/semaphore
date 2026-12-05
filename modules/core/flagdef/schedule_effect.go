@@ -1,9 +1,6 @@
 package flagdef
 
-import (
-	"reflect"
-	"time"
-)
+import "time"
 
 // DependsOnDate reports whether the way the flag evaluates changes with the date: it has scheduled steps or an
 // experimentation window. A progressive rollout also moves with the date, but continuously, with no step to announce.
@@ -104,5 +101,5 @@ func sameServed(left, right *InternalFlag) bool {
 		other.Rules = nil
 	}
 
-	return reflect.DeepEqual(&one, &other)
+	return one.SameDefinition(&other)
 }

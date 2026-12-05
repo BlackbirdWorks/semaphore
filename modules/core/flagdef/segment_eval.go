@@ -64,7 +64,7 @@ func (r *Rule) matches(match parser.Match) bool {
 
 // evaluateSegments is evaluateRule for a query that may have segment() terms. A query that does not is evaluated
 // by evaluateRule.
-func (r *Rule) evaluateSegments(compiled *compiledQuery, queryCtx *queryContext) bool {
+func (r *Rule) evaluateSegments(compiled *ResolvedQuery, queryCtx *queryContext) bool {
 	if compiled.format == JSONLogicQueryFormat {
 		// compiled.segments is only set for a JsonLogic query when it was compiled
 		return r.evaluateJSONLogicSegments(compiled, queryCtx)

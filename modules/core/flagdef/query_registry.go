@@ -9,7 +9,7 @@ import (
 // releases it. A query that several rules share is compiled once. A query that is not kept here (the rule was never
 // validated) is compiled and memoized by the Service when it is first evaluated.
 func (s *Service) retainQueries(rules *[]Rule) {
-	queryregistry.Retain(&s.queries, rules, queryOf, func(raw string) (*compiledQuery, bool) {
+	queryregistry.Retain(&s.queries, rules, queryOf, func(raw string) (*ResolvedQuery, bool) {
 		if kept, ok := s.queries.Load(raw); ok {
 			return kept, true
 		}

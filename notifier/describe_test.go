@@ -813,6 +813,7 @@ func TestDescribeChanges_coversEveryField(t *testing.T) {
 				"ProgressiveRollout",
 				"Query",
 				"QueryHash",
+				"Resolved",
 				"VariationResult",
 			},
 		},

@@ -70,8 +70,8 @@ func TestAllFlags_AddFlagKeepsACopy(t *testing.T) {
 	const count = 50
 
 	tests := []struct {
-		name string
 		all  flagstate.AllFlags
+		name string
 	}{
 		{name: "not told its size", all: flagstate.NewAllFlags()},
 		{name: "told too small a size", all: flagstate.NewAllFlagsSized(3)},
@@ -113,4 +113,57 @@ func TestAllFlags_AddFlagKeepsACopy(t *testing.T) {
 			assert.Equal(t, 1, all.GetFlags()["B"].Value)
 		})
 	}
+}
+
+// A copy of an AllFlags is the same set, never half of it: flags added through two copies each keep their own state
+// and both copies see both flags, whatever the size the value was made for.
+func TestAllFlags_CopiesShareOneSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		all  flagstate.AllFlags
+		name string
+	}{
+		{name: "not told its size", all: flagstate.NewAllFlags()},
+		{name: "room for the three flags", all: flagstate.NewAllFlagsSized(3)},
+		{name: "full after the first flag", all: flagstate.NewAllFlagsSized(1)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			first := tt.all
+			first.AddFlag("x", stateOf("x"))
+
+			second := first
+			first.AddFlag("y", stateOf("y"))
+			second.AddFlag("z", stateOf("z"))
+
+			for _, all := range []*flagstate.AllFlags{&first, &second} {
+				require.Len(t, all.GetFlags(), 3)
+				assert.Equal(t, "x", all.GetFlags()["x"].Value)
+				assert.Equal(t, "y", all.GetFlags()["y"].Value)
+				assert.Equal(t, "z", all.GetFlags()["z"].Value)
+			}
+		})
+	}
+}
+
+// The zero value is an empty, invalid answer: it has no flags and says so.
+func TestAllFlags_ZeroValue(t *testing.T) {
+	t.Parallel()
+
+	var all flagstate.AllFlags
+
+	assert.Nil(t, all.GetFlags())
+	assert.False(t, all.IsValid())
+}
+
+func stateOf(value string) *flagstate.FlagState {
+	var state flagstate.FlagState
+
+	state.Value = value
+
+	return &state
 }

@@ -80,6 +80,10 @@ type Rule struct {
 	// deny. It has no effect on a rule without segment() terms.
 	OnError *string `json:"onError,omitzero" jsonschema:"title=onError,description=What the rule does when its result depends on a segment() term whose membership is unknown: skip (default) or match. It has no effect on a rule without segment() terms.,enum=skip,enum=match" toml:"onError,omitempty" yaml:"onError,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
+	// Resolved is the evaluator and the compiled form of Query that the validation of the flag keeps, so that
+	// evaluating the rule looks nothing up by the text of the query. Derived data, see [ResolvedQuery].
+	Resolved *ResolvedQuery `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
+
 	// QueryHash is the hash of Query that InternalFlag.IsValid computes once, when the flag is
 	// loaded, to find the evaluator of the query without hashing it for every evaluation.
 	// It is derived data: it is never read from or written to a configuration. It is exported
@@ -241,7 +245,7 @@ func processNikunjy(logger *slog.Logger, ev *parser.Evaluator, query string, map
 }
 
 //nolint:nonamedreturns // recover sets the result
-func evaluateRule(compiled *compiledQuery, queryCtx *queryContext) (success bool) {
+func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool) {
 	query := compiled.trimmed
 	if query == "" {
 		return true
@@ -401,6 +405,7 @@ func (r *Rule) MergeRules(updatedRule Rule) {
 	if updatedRule.Query != nil {
 		r.Query = updatedRule.Query
 		r.QueryHash = 0
+		r.Resolved = nil
 	}
 
 	if updatedRule.VariationResult != nil {
@@ -595,6 +600,11 @@ func (r *Rule) evaluateOutcome(key, flagName string, queryCtx *queryContext) (st
 // rule has its evaluator found by the hash that validation saved in the rule, which does not
 // read the query. Any other query is read through the compiled query cache.
 func (r *Rule) evaluateQuery(queryCtx *queryContext) bool {
+	// a query that was resolved with the rule is evaluated without any lookup; a replaced query is not the resolved one
+	if res := r.Resolved; res != nil && r.Query != nil && res.raw == *r.Query {
+		return r.evaluateResolved(res, queryCtx)
+	}
+
 	if r.QueryHash != 0 { // the rule was validated
 		raw := r.GetQuery()
 		if ev := queryCtx.svc.nikunjy.Lookup(r.QueryHash, raw); ev != nil {
