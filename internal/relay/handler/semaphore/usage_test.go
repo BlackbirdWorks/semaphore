@@ -158,7 +158,9 @@ func Test_Handlers_CountNoUsageWithoutAFlagSet(t *testing.T) {
 		apiKey string
 	}{
 		{
-			name: "single evaluation, unknown key", path: "/v1/feature/" + flagOnlyForAdmin + "/eval", apiKey: unknownName,
+			name:   "single evaluation, unknown key",
+			path:   "/v1/feature/" + flagOnlyForAdmin + "/eval",
+			apiKey: unknownName,
 			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
 				return controller.NewFlagEval(sets, metrics).Handler
 			},
