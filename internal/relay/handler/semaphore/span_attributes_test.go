@@ -21,6 +21,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const (
+	spanTeamCore     = "core"
+	spanTenantHeader = "X-Tenant-Id"
+	spanClientName   = "x-client-name"
+)
+
+const (
+	spanTeamKey    = "team"
+	spanAcme       = "acme"
+	spanTenantName = "x-tenant-id"
+)
+
 func legacyEvaluationAttributes() []attribute.KeyValue {
 	return []attribute.KeyValue{
 		attribute.String("flagEvaluation.flagName", "f"),
@@ -32,7 +44,7 @@ func legacyEvaluationAttributes() []attribute.KeyValue {
 		attribute.String("flagEvaluation.errorCode", ""),
 		attribute.Bool("flagEvaluation.cacheable", false),
 		attribute.String("flagEvaluation.value", "true"),
-		attribute.String("flagEvaluation.flagSetName", "default"),
+		attribute.String("flagEvaluation.flagSetName", defaultField),
 	}
 }
 
@@ -45,7 +57,7 @@ func serveSpanned(
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
 	providers := tracing.New(provider, nil, nil)
-	resolver := &mock.Resolver{Set: set, Name: "default", Default: true}
+	resolver := &mock.Resolver{Set: set, Name: defaultField, Default: true}
 
 	var req *http.Request
 
@@ -76,8 +88,17 @@ func serveSpanned(
 func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 	t.Parallel()
 
-	metadata := map[string]any{"team": "core", "owner": "me", "tries": int64(3), "labels": map[string]any{"a": 1}}
-	headers := http.Header{"X-Tenant-Id": {"acme"}, "X-Client-Name": {"a", "b"}, "Authorization": {"Bearer secret"}}
+	metadata := map[string]any{
+		spanTeamKey: spanTeamCore,
+		"owner":     "me",
+		"tries":     int64(3),
+		"labels":    map[string]any{"a": 1},
+	}
+	headers := http.Header{
+		spanTenantHeader: {spanAcme},
+		"X-Client-Name":  {"a", "b"},
+		"Authorization":  {"Bearer secret"},
+	}
 
 	tests := []struct {
 		base    *spanattr.AttributeLists
@@ -89,24 +110,24 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 		{
 			name: "bootstrap headers and metadata",
 			base: &spanattr.AttributeLists{
-				RequestHeaders: []string{"x-tenant-id", "x-client-name", "x-absent"},
-				FlagMetadata:   []string{"team", "tries", "labels", "absent"},
+				RequestHeaders: []string{spanTenantName, spanClientName, "x-absent"},
+				FlagMetadata:   []string{spanTeamKey, "tries", "labels", "absent"},
 			},
 			want: []attribute.KeyValue{
-				attribute.StringSlice("http.request.header.x-tenant-id", []string{"acme"}),
+				attribute.StringSlice("http.request.header.x-tenant-id", []string{spanAcme}),
 				attribute.StringSlice("http.request.header.x-client-name", []string{"a", "b"}),
-				attribute.String("flagEvaluation.metadata.team", "core"),
+				attribute.String("flagEvaluation.metadata.team", spanTeamCore),
 				attribute.Int64("flagEvaluation.metadata.tries", 3),
 			},
 		},
 		{
 			name: "the flag adds to the bootstrap",
-			base: &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}},
+			base: &spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}},
 			perFlag: map[string]*spanattr.AttributeLists{
-				"f": {RequestHeaders: []string{"x-client-name"}, FlagMetadata: []string{"owner"}},
+				"f": {RequestHeaders: []string{spanClientName}, FlagMetadata: []string{"owner"}},
 			},
 			want: []attribute.KeyValue{
-				attribute.StringSlice("http.request.header.x-tenant-id", []string{"acme"}),
+				attribute.StringSlice("http.request.header.x-tenant-id", []string{spanAcme}),
 				attribute.StringSlice("http.request.header.x-client-name", []string{"a", "b"}),
 				attribute.String("flagEvaluation.metadata.owner", "me"),
 			},
@@ -117,7 +138,13 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			spans := serveSpanned(t, mock.NewSpanned(metadata, tt.base, tt.perFlag), sdktrace.AlwaysSample(), false, headers)
+			spans := serveSpanned(
+				t,
+				mock.NewSpanned(metadata, tt.base, tt.perFlag),
+				sdktrace.AlwaysSample(),
+				false,
+				headers,
+			)
 			require.Len(t, spans, 1)
 			assert.Equal(t, append(legacyEvaluationAttributes(), tt.want...), spans[0].Attributes)
 		})
@@ -127,24 +154,24 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 func TestFlagEval_ConfiguredSpanAttributesNotRecording(t *testing.T) {
 	t.Parallel()
 
-	set := mock.NewSpanned(map[string]any{"team": "core"},
-		&spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: []string{"team"}}, nil)
-	assert.Empty(t, serveSpanned(t, set, sdktrace.NeverSample(), false, http.Header{"X-Tenant-Id": {"acme"}}))
+	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}}, nil)
+	assert.Empty(t, serveSpanned(t, set, sdktrace.NeverSample(), false, http.Header{spanTenantHeader: {spanAcme}}))
 }
 
 // The span of the evaluation of all flags has the request headers of the bootstrap, and no entry of a flag.
 func TestAllFlags_SpanAttributes(t *testing.T) {
 	t.Parallel()
 
-	headers := http.Header{"X-Tenant-Id": {"acme"}, "X-Client-Name": {"a"}}
-	set := mock.NewSpanned(map[string]any{"team": "core"},
-		&spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: []string{"team"}},
-		map[string]*spanattr.AttributeLists{"f": {RequestHeaders: []string{"x-client-name"}}})
+	headers := http.Header{spanTenantHeader: {spanAcme}, "X-Client-Name": {"a"}}
+	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}},
+		map[string]*spanattr.AttributeLists{"f": {RequestHeaders: []string{spanClientName}}})
 
 	spans := serveSpanned(t, set, sdktrace.AlwaysSample(), true, headers)
 	require.Len(t, spans, 1)
 	assert.Equal(t, []attribute.KeyValue{
-		attribute.StringSlice("http.request.header.x-tenant-id", []string{"acme"}),
+		attribute.StringSlice("http.request.header.x-tenant-id", []string{spanAcme}),
 		attribute.Bool("AllFlagsState.valid", true),
 		attribute.Int("AllFlagsState.numberEvaluation", 1),
 	}, spans[0].Attributes)

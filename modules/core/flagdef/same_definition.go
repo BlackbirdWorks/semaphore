@@ -25,7 +25,12 @@ func (f *InternalFlag) SameDefinition(other *InternalFlag) bool {
 		sameRule(f.DefaultRule, other.DefaultRule) &&
 		reflect.DeepEqual(f.Experimentation, other.Experimentation) &&
 		sameScheduled(f.Scheduled, other.Scheduled) &&
-		reflect.DeepEqual(f.TrackEvents, other.TrackEvents) &&
+		f.sameSettings(other)
+}
+
+// sameSettings compares the plain settings of the flag.
+func (f *InternalFlag) sameSettings(other *InternalFlag) bool {
+	return reflect.DeepEqual(f.TrackEvents, other.TrackEvents) &&
 		reflect.DeepEqual(f.Disable, other.Disable) &&
 		reflect.DeepEqual(f.Version, other.Version) &&
 		reflect.DeepEqual(f.Metadata, other.Metadata) &&

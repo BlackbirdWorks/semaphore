@@ -17,6 +17,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	spanPlain      = "plain"
+	spanWeb        = "web"
+	spanTenantAttr = "http.request.header.x-tenant-id"
+	spanCore       = "core"
+)
+
+const spanTeamAttr = "flagEvaluation.metadata.team"
+
 const spanFlagsYAML = `
 tagged:
   variations: {on: true, off: false}
@@ -71,7 +80,8 @@ func spanOf(t *testing.T, sink *tracetest.SpanRecorder, name, tenant string) map
 			attrs[string(kv.Key)] = kv.Value
 		}
 
-		if tenant != "" && !assert.ObjectsAreEqual([]string{tenant}, attrs["http.request.header.x-tenant-id"].AsStringSlice()) {
+		if tenant != "" &&
+			!assert.ObjectsAreEqual([]string{tenant}, attrs[spanTenantAttr].AsStringSlice()) {
 			continue
 		}
 
@@ -117,34 +127,34 @@ func TestSpanAttributes_Routes(t *testing.T) {
 	rig, sink := spanRig(t, spanBootstrap)
 
 	// a request that sends credentials and cookies as well
-	creds := []string{"Cookie", "session=secret", "X-Client-Name", "web"}
+	creds := []string{"Cookie", "session=secret", "X-Client-Name", spanWeb}
 
 	code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"tagged", plainBody, headersOf("single", creds...))
 	require.Equal(t, http.StatusOK, code)
 
 	assert.Equal(t, map[string]any{
-		"http.request.header.x-tenant-id":   []string{"single"},
-		"http.request.header.x-client-name": []string{"web"},
-		"flagEvaluation.metadata.team":      "core",
+		spanTenantAttr:                      []string{"single"},
+		"http.request.header.x-client-name": []string{spanWeb},
+		spanTeamAttr:                        spanCore,
 		"flagEvaluation.metadata.owner":     "me",
 	}, chosen(spanOf(t, sink, "flagEvaluation", "single")))
 
-	code, _, _ = do(t, http.MethodPost, rig.url+pathOFREPOne+"plain", plainBody, headersOf("plain", creds...))
+	code, _, _ = do(t, http.MethodPost, rig.url+pathOFREPOne+spanPlain, plainBody, headersOf(spanPlain, creds...))
 	require.Equal(t, http.StatusOK, code)
 
 	assert.Equal(t, map[string]any{
-		"http.request.header.x-tenant-id": []string{"plain"},
-		"flagEvaluation.metadata.team":    "core",
-	}, chosen(spanOf(t, sink, "flagEvaluation", "plain")))
+		spanTenantAttr: []string{spanPlain},
+		spanTeamAttr:   spanCore,
+	}, chosen(spanOf(t, sink, "flagEvaluation", spanPlain)))
 
 	code, _, _ = do(t, http.MethodPost, rig.url+"/v1/feature/tagged/eval",
 		`{"evaluationContext":{"targetingKey":"u"},"defaultValue":false}`, headersOf("legacy", creds...))
 	require.Equal(t, http.StatusOK, code)
 
 	assert.Equal(t, map[string]any{
-		"http.request.header.x-tenant-id":   []string{"legacy"},
-		"http.request.header.x-client-name": []string{"web"},
-		"flagEvaluation.metadata.team":      "core",
+		spanTenantAttr:                      []string{"legacy"},
+		"http.request.header.x-client-name": []string{spanWeb},
+		spanTeamAttr:                        spanCore,
 		"flagEvaluation.metadata.owner":     "me",
 	}, chosen(spanOf(t, sink, "flagEvaluation", "legacy")))
 
@@ -152,7 +162,7 @@ func TestSpanAttributes_Routes(t *testing.T) {
 	code, first, _ := do(t, http.MethodPost, rig.url+pathOFREPBulk, plainBody, headersOf("bulk", creds...))
 	require.Equal(t, http.StatusOK, code)
 
-	want := map[string]any{"http.request.header.x-tenant-id": []string{"bulk"}}
+	want := map[string]any{spanTenantAttr: []string{"bulk"}}
 	assert.Equal(t, want, chosen(spanOf(t, sink, "AllFlagsState", "bulk")))
 
 	// the short answer of a client that holds the tag has them too
@@ -164,14 +174,14 @@ func TestSpanAttributes_Routes(t *testing.T) {
 	code, _, _ = do(t, http.MethodPost, rig.url+pathOFREPBulk, plainBody, headers)
 	require.Equal(t, http.StatusNotModified, code)
 
-	want = map[string]any{"http.request.header.x-tenant-id": []string{"revalidate"}}
+	want = map[string]any{spanTenantAttr: []string{"revalidate"}}
 	assert.Equal(t, want, chosen(spanOf(t, sink, "AllFlagsState", "revalidate")))
 
 	code, _, _ = do(t, http.MethodPost, rig.url+pathAllFlags,
 		`{"evaluationContext":{"key":"u"}}`, headersOf("all", creds...))
 	require.Equal(t, http.StatusOK, code)
 
-	want = map[string]any{"http.request.header.x-tenant-id": []string{"all"}}
+	want = map[string]any{spanTenantAttr: []string{"all"}}
 	assert.Equal(t, want, chosen(spanOf(t, sink, "AllFlagsState", "all")))
 
 	for _, span := range sink.Ended() {
@@ -197,7 +207,7 @@ func TestSpanAttributes_RefusedHeaderInAFlag(t *testing.T) {
 	code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"leaky", plainBody, headersOf("x"))
 	assert.Equal(t, http.StatusNotFound, code)
 
-	code, _, _ = do(t, http.MethodPost, rig.url+pathOFREPOne+"plain", plainBody, headersOf("x"))
+	code, _, _ = do(t, http.MethodPost, rig.url+pathOFREPOne+spanPlain, plainBody, headersOf("x"))
 	assert.Equal(t, http.StatusOK, code)
 
 	_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
@@ -220,10 +230,15 @@ func TestSpanAttributes_NothingConfigured(t *testing.T) {
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
-	flags := strings.Replace(spanFlagsYAML, "  spanAttributes: {requestHeaders: [X-Client-Name], flagMetadata: [owner, labels]}\n", "", 1)
+	flags := strings.Replace(
+		spanFlagsYAML,
+		"  spanAttributes: {requestHeaders: [X-Client-Name], flagMetadata: [owner, labels]}\n",
+		"",
+		1,
+	)
 	rig := newV2With(t, &v2Options{tracer: provider, flags: flags})
 
-	headers := headersOf("none", "X-Client-Name", "web")
+	headers := headersOf("none", "X-Client-Name", spanWeb)
 
 	for _, call := range []struct{ path, body string }{
 		{pathOFREPOne + "tagged", plainBody}, {pathOFREPBulk, plainBody}, {pathAllFlags, `{"evaluationContext":{"key":"u"}}`},

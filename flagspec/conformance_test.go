@@ -695,6 +695,7 @@ func TestEngineEquivalence(t *testing.T) {
 				Rules:           nil,
 				Scheduled:       nil,
 				Experimentation: nil,
+				SpanAttributes:  nil,
 			}},
 		},
 		{
@@ -746,6 +747,7 @@ func TestEngineEquivalence(t *testing.T) {
 				Scheduled:       nil,
 				Experimentation: nil,
 				Metadata:        nil,
+				SpanAttributes:  nil,
 			}},
 		},
 		{
@@ -803,6 +805,7 @@ func TestEngineEquivalence(t *testing.T) {
 				Converter:       nil,
 				BucketingKey:    nil,
 				Metadata:        nil,
+				SpanAttributes:  nil,
 			}},
 		},
 		{
@@ -827,6 +830,7 @@ func TestEngineEquivalence(t *testing.T) {
 				Scheduled:       nil,
 				Experimentation: nil,
 				Metadata:        nil,
+				SpanAttributes:  nil,
 			}, "absent": {
 				Variations:      &map[string]*any{"a": anyPtr(1)},
 				TrackEvents:     nil,
@@ -839,6 +843,7 @@ func TestEngineEquivalence(t *testing.T) {
 				Scheduled:       nil,
 				Experimentation: nil,
 				Metadata:        nil,
+				SpanAttributes:  nil,
 			}},
 		},
 		{
@@ -856,6 +861,7 @@ func TestEngineEquivalence(t *testing.T) {
 				Scheduled:       nil,
 				Experimentation: nil,
 				Metadata:        nil,
+				SpanAttributes:  nil,
 			}},
 		},
 	}

@@ -13,6 +13,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+const (
+	hdrTenant = "x-tenant-id"
+	hdrA      = "x-a"
+	hdrCookie = "Cookie"
+	valAcme   = "acme"
+	keyTeam   = "team"
+	keyHdrA   = "X-A"
+)
+
 // span records what is set on it.
 type span struct{ attrs []attribute.KeyValue }
 
@@ -26,7 +35,7 @@ func TestCheckHeader(t *testing.T) {
 		name    string
 		header  string
 	}{
-		{name: "plain", header: "x-tenant-id"},
+		{name: "plain", header: hdrTenant},
 		{name: "mixed case", header: "X-Client-Name"},
 		{name: "token characters", header: "x_a.b~c!d"},
 		{name: "authorization", header: "authorization", wantErr: spanattr.ErrRefusedHeader},
@@ -62,7 +71,7 @@ func TestCheckHeader(t *testing.T) {
 func TestCheckKey(t *testing.T) {
 	t.Parallel()
 
-	require.NoError(t, spanattr.CheckKey("team"))
+	require.NoError(t, spanattr.CheckKey(keyTeam))
 	require.NoError(t, spanattr.CheckKey("with space.and-dots"))
 	require.ErrorIs(t, spanattr.CheckKey(""), spanattr.ErrInvalidKey)
 }
@@ -73,15 +82,15 @@ func TestListsCheck(t *testing.T) {
 	var none *spanattr.AttributeLists
 
 	require.NoError(t, none.Check())
-	require.NoError(t, (&spanattr.AttributeLists{RequestHeaders: []string{"x-a"}, FlagMetadata: []string{"k"}}).Check())
+	require.NoError(t, (&spanattr.AttributeLists{RequestHeaders: []string{hdrA}, FlagMetadata: []string{"k"}}).Check())
 
 	err := (&spanattr.AttributeLists{
-		RequestHeaders: []string{"x-a", "Cookie", "*"}, FlagMetadata: []string{"ok", ""},
+		RequestHeaders: []string{hdrA, hdrCookie, "*"}, FlagMetadata: []string{"ok", ""},
 	}).Check()
 	require.ErrorIs(t, err, spanattr.ErrRefusedHeader)
 	require.ErrorIs(t, err, spanattr.ErrInvalidHeader)
 	require.ErrorIs(t, err, spanattr.ErrInvalidKey)
-	assert.Contains(t, err.Error(), `requestHeaders[1] "Cookie"`)
+	assert.Contains(t, err.Error(), `requestHeaders[1] hdrCookie`)
 	assert.Contains(t, err.Error(), `requestHeaders[2] "*"`)
 	assert.Contains(t, err.Error(), `flagMetadata[1] ""`)
 }
@@ -94,7 +103,7 @@ func TestIsEmpty(t *testing.T) {
 	assert.True(t, none.IsEmpty())
 	assert.True(t, (&spanattr.AttributeLists{}).IsEmpty())
 	assert.False(t, (&spanattr.AttributeLists{FlagMetadata: []string{"k"}}).IsEmpty())
-	assert.False(t, (&spanattr.AttributeLists{RequestHeaders: []string{"x-a"}}).IsEmpty())
+	assert.False(t, (&spanattr.AttributeLists{RequestHeaders: []string{hdrA}}).IsEmpty())
 }
 
 func TestResolveNothing(t *testing.T) {
@@ -103,16 +112,17 @@ func TestResolveNothing(t *testing.T) {
 	assert.Nil(t, spanattr.Resolve(nil, nil))
 	assert.Nil(t, spanattr.Resolve(&spanattr.AttributeLists{}, &spanattr.AttributeLists{}))
 	// entries that are refused are left out: nothing is left
-	assert.Nil(t, spanattr.Resolve(&spanattr.AttributeLists{RequestHeaders: []string{"cookie"}, FlagMetadata: []string{""}}, nil))
+	assert.Nil(t, spanattr.Resolve(
+		&spanattr.AttributeLists{RequestHeaders: []string{"cookie"}, FlagMetadata: []string{""}}, nil))
 }
 
 func TestRecord(t *testing.T) {
 	t.Parallel()
 
 	header := http.Header{
-		"X-Tenant-Id": {"acme"},
+		"X-Tenant-Id": {valAcme},
 		"X-Multi":     {"a", "b"},
-		"Cookie":      {"session=secret"},
+		hdrCookie:     {"session=secret"},
 	}
 
 	tests := []struct {
@@ -122,16 +132,16 @@ func TestRecord(t *testing.T) {
 		name     string
 		want     []attribute.KeyValue
 	}{
-		{name: "nothing configured", want: nil, metadata: map[string]any{"team": "x"}},
+		{name: "nothing configured", want: nil, metadata: map[string]any{keyTeam: "x"}},
 		{
 			name: "header present",
-			base: &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}},
-			want: []attribute.KeyValue{attribute.StringSlice("http.request.header.x-tenant-id", []string{"acme"})},
+			base: &spanattr.AttributeLists{RequestHeaders: []string{hdrTenant}},
+			want: []attribute.KeyValue{attribute.StringSlice("http.request.header.x-tenant-id", []string{valAcme})},
 		},
 		{
 			name: "name in mixed case, attribute in lower case",
 			base: &spanattr.AttributeLists{RequestHeaders: []string{"X-TENANT-Id"}},
-			want: []attribute.KeyValue{attribute.StringSlice("http.request.header.x-tenant-id", []string{"acme"})},
+			want: []attribute.KeyValue{attribute.StringSlice("http.request.header.x-tenant-id", []string{valAcme})},
 		},
 		{
 			name: "multi valued header",
@@ -145,13 +155,13 @@ func TestRecord(t *testing.T) {
 		},
 		{
 			name: "a flag adds to the bootstrap and duplicates collapse",
-			base: &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: []string{"team"}},
+			base: &spanattr.AttributeLists{RequestHeaders: []string{hdrTenant}, FlagMetadata: []string{keyTeam}},
 			extra: &spanattr.AttributeLists{
-				RequestHeaders: []string{"X-Multi", "X-TENANT-ID"}, FlagMetadata: []string{"owner", "team"},
+				RequestHeaders: []string{"X-Multi", "X-TENANT-ID"}, FlagMetadata: []string{"owner", keyTeam},
 			},
-			metadata: map[string]any{"team": "core", "owner": "me"},
+			metadata: map[string]any{keyTeam: "core", "owner": "me"},
 			want: []attribute.KeyValue{
-				attribute.StringSlice("http.request.header.x-tenant-id", []string{"acme"}),
+				attribute.StringSlice("http.request.header.x-tenant-id", []string{valAcme}),
 				attribute.StringSlice("http.request.header.x-multi", []string{"a", "b"}),
 				attribute.String("flagEvaluation.metadata.team", "core"),
 				attribute.String("flagEvaluation.metadata.owner", "me"),
@@ -160,18 +170,18 @@ func TestRecord(t *testing.T) {
 		{
 			name: "only a flag configures",
 			extra: &spanattr.AttributeLists{
-				RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: []string{"n"},
+				RequestHeaders: []string{hdrTenant}, FlagMetadata: []string{"n"},
 			},
 			metadata: map[string]any{"n": 1},
 			want: []attribute.KeyValue{
-				attribute.StringSlice("http.request.header.x-tenant-id", []string{"acme"}),
+				attribute.StringSlice("http.request.header.x-tenant-id", []string{valAcme}),
 				attribute.Int("flagEvaluation.metadata.n", 1),
 			},
 		},
 		{
 			name: "a refused header is never recorded",
-			base: &spanattr.AttributeLists{RequestHeaders: []string{"Cookie", "x-tenant-id"}},
-			want: []attribute.KeyValue{attribute.StringSlice("http.request.header.x-tenant-id", []string{"acme"})},
+			base: &spanattr.AttributeLists{RequestHeaders: []string{hdrCookie, hdrTenant}},
+			want: []attribute.KeyValue{attribute.StringSlice("http.request.header.x-tenant-id", []string{valAcme})},
 		},
 	}
 
@@ -260,16 +270,17 @@ func TestRecordHeaders(t *testing.T) {
 	var none *spanattr.Set
 
 	got := &span{}
-	none.RecordHeaders(got, http.Header{"X-A": {"1"}})
-	none.Record(got, http.Header{"X-A": {"1"}}, nil)
+	none.RecordHeaders(got, http.Header{keyHdrA: {"1"}})
+	none.Record(got, http.Header{keyHdrA: {"1"}}, nil)
 	assert.Empty(t, got.attrs, "a nil set adds nothing")
 
-	set := spanattr.Resolve(&spanattr.AttributeLists{RequestHeaders: []string{"x-a", "x-b"}, FlagMetadata: []string{"k"}}, nil)
-	set.RecordHeaders(got, http.Header{"X-A": {"1"}})
+	set := spanattr.Resolve(
+		&spanattr.AttributeLists{RequestHeaders: []string{hdrA, "x-b"}, FlagMetadata: []string{"k"}}, nil)
+	set.RecordHeaders(got, http.Header{keyHdrA: {"1"}})
 	assert.Equal(t, []attribute.KeyValue{attribute.StringSlice("http.request.header.x-a", []string{"1"})}, got.attrs)
 
 	// the metadata keys do not apply to a span that answers many flags
 	only := spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: []string{"k"}}, nil)
-	only.RecordHeaders(got, http.Header{"X-A": {"1"}})
+	only.RecordHeaders(got, http.Header{keyHdrA: {"1"}})
 	assert.Len(t, got.attrs, 1)
 }

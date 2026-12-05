@@ -25,7 +25,7 @@ const (
 	MaxHeaderValues = 8
 )
 
-// The errors of the lists, matched with errors.Is.
+// The errors of the lists, matched with [errors.Is].
 var (
 	// ErrRefusedHeader is the error of a header that carries a credential.
 	ErrRefusedHeader = errors.New("header is refused, it carries credentials")
@@ -35,15 +35,16 @@ var (
 	ErrInvalidKey = errors.New("empty metadata key")
 )
 
-// refused are the headers that never go on a span, in lower case: the credentials of the HTTP protocol, and the
-// headers that the relay reads its API keys and admin keys from (the X-API-Key header and the bearer token of the
-// Authorization header).
-var refused = map[string]struct{}{
-	"authorization":       {},
-	"proxy-authorization": {},
-	"cookie":              {},
-	"set-cookie":          {},
-	"x-api-key":           {},
+// isCredentialHeader reports whether the lower case name is a header that never goes on a span: the credentials of
+// the HTTP protocol, and the headers that the relay reads its API keys and admin keys from (the X-API-Key header and
+// the bearer token of the Authorization header).
+func isCredentialHeader(lower string) bool {
+	switch lower {
+	case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key":
+		return true
+	default:
+		return false
+	}
 }
 
 // AttributeLists are the entries that an operator chose.
@@ -67,7 +68,7 @@ func CheckHeader(name string) error {
 		return fmt.Errorf("%w: it has characters that an HTTP header name can not have", ErrInvalidHeader)
 	}
 
-	if _, bad := refused[strings.ToLower(name)]; bad {
+	if isCredentialHeader(strings.ToLower(name)) {
 		return ErrRefusedHeader
 	}
 
@@ -125,7 +126,9 @@ func (l *AttributeLists) Check() error {
 }
 
 // IsEmpty reports whether the lists name nothing.
-func (l *AttributeLists) IsEmpty() bool { return l == nil || len(l.RequestHeaders) == 0 && len(l.FlagMetadata) == 0 }
+func (l *AttributeLists) IsEmpty() bool {
+	return l == nil || len(l.RequestHeaders) == 0 && len(l.FlagMetadata) == 0
+}
 
 // Span is what this package needs of a span.
 type Span interface {
@@ -150,8 +153,8 @@ type Set struct {
 }
 
 // Resolve merges the lists of the bootstrap and the ones of a flag (either may be nil): the entries of both, the
-// duplicates once. An entry that [AttributeLists.Check] refuses is left out. It returns nil when nothing is left, so the
-// request path takes one branch.
+// duplicates once. An entry that [AttributeLists.Check] refuses is left out. It returns nil when nothing is left, so
+// the request path takes one branch.
 func Resolve(base, extra *AttributeLists) *Set {
 	if base.IsEmpty() && extra.IsEmpty() {
 		return nil
@@ -197,13 +200,13 @@ func Resolve(base, extra *AttributeLists) *Set {
 
 // Record puts the chosen request headers and flag metadata keys on the span: what is absent adds nothing. A nil set
 // does nothing.
-func (s *Set) Record(span Span, h http.Header, metadata map[string]any) {
+func (s *Set) Record(span Span, headers http.Header, metadata map[string]any) {
 	if s == nil {
 		return
 	}
 
 	attrs := make([]attribute.KeyValue, 0, len(s.headers)+len(s.keys))
-	attrs = s.appendHeaders(attrs, h)
+	attrs = s.appendHeaders(attrs, headers)
 
 	for i := range s.keys {
 		if value, ok := metadata[s.keys[i].key]; ok {
@@ -220,20 +223,20 @@ func (s *Set) Record(span Span, h http.Header, metadata map[string]any) {
 
 // RecordHeaders puts the chosen request headers on the span (the span of a request that answers many flags). A nil set
 // does nothing.
-func (s *Set) RecordHeaders(span Span, h http.Header) {
+func (s *Set) RecordHeaders(span Span, headers http.Header) {
 	if s == nil {
 		return
 	}
 
-	attrs := s.appendHeaders(make([]attribute.KeyValue, 0, len(s.headers)), h)
+	attrs := s.appendHeaders(make([]attribute.KeyValue, 0, len(s.headers)), headers)
 	if len(attrs) > 0 {
 		span.SetAttributes(attrs...)
 	}
 }
 
-func (s *Set) appendHeaders(attrs []attribute.KeyValue, h http.Header) []attribute.KeyValue {
+func (s *Set) appendHeaders(attrs []attribute.KeyValue, headers http.Header) []attribute.KeyValue {
 	for i := range s.headers {
-		values := h[s.headers[i].canonical]
+		values := headers[s.headers[i].canonical]
 		if len(values) == 0 {
 			continue
 		}
@@ -272,35 +275,43 @@ func capValue(value string) string {
 // scalarAttribute makes the attribute of a metadata value that is a string, a boolean or a number that fits; any other
 // kind has none.
 func scalarAttribute(key attribute.Key, value any) (attribute.KeyValue, bool) {
-	switch v := value.(type) {
+	switch typed := value.(type) {
 	case string:
-		return key.String(capValue(v)), true
+		return key.String(capValue(typed)), true
 	case bool:
-		return key.Bool(v), true
-	case int:
-		return key.Int(v), true
-	case int8:
-		return key.Int64(int64(v)), true
-	case int16:
-		return key.Int64(int64(v)), true
-	case int32:
-		return key.Int64(int64(v)), true
-	case int64:
-		return key.Int64(v), true
-	case uint8:
-		return key.Int64(int64(v)), true
-	case uint16:
-		return key.Int64(int64(v)), true
-	case uint32:
-		return key.Int64(int64(v)), true
-	case uint:
-		return unsignedAttribute(key, uint64(v))
-	case uint64:
-		return unsignedAttribute(key, v)
+		return key.Bool(typed), true
 	case float32:
-		return floatAttribute(key, float64(v))
+		return floatAttribute(key, float64(typed))
 	case float64:
-		return floatAttribute(key, v)
+		return floatAttribute(key, typed)
+	default:
+		return integerAttribute(key, value)
+	}
+}
+
+// integerAttribute makes the attribute of an integer of any width; any other kind has none.
+func integerAttribute(key attribute.Key, value any) (attribute.KeyValue, bool) {
+	switch typed := value.(type) {
+	case int:
+		return key.Int(typed), true
+	case int8:
+		return key.Int64(int64(typed)), true
+	case int16:
+		return key.Int64(int64(typed)), true
+	case int32:
+		return key.Int64(int64(typed)), true
+	case int64:
+		return key.Int64(typed), true
+	case uint8:
+		return key.Int64(int64(typed)), true
+	case uint16:
+		return key.Int64(int64(typed)), true
+	case uint32:
+		return key.Int64(int64(typed)), true
+	case uint:
+		return unsignedAttribute(key, uint64(typed))
+	case uint64:
+		return unsignedAttribute(key, typed)
 	default:
 		return attribute.KeyValue{}, false
 	}

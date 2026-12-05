@@ -31,9 +31,14 @@ func baseDefinition() *flagdef.InternalFlag {
 			Version: new("v2"),
 			Rules:   &[]flagdef.Rule{{Name: new("r")}},
 		}},
-		TrackEvents: new(true), Disable: new(false), Version: new("v1"),
-		Metadata:       &map[string]any{"owner": "squad"},
-		SpanAttributes: &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: []string{"owner"}},
+		TrackEvents: new(true),
+		Disable:     new(false),
+		Version:     new("v1"),
+		Metadata:    &map[string]any{"owner": "squad"},
+		SpanAttributes: &spanattr.AttributeLists{
+			RequestHeaders: []string{"x-tenant-id"},
+			FlagMetadata:   []string{"owner"},
+		},
 	}
 }
 
@@ -98,7 +103,10 @@ func TestInternalFlag_SameDefinition(t *testing.T) {
 		{name: "disable", change: func(f *flagdef.InternalFlag) { f.Disable = new(true) }},
 		{name: "version", change: func(f *flagdef.InternalFlag) { f.Version = new("v9") }},
 		{name: "metadata", change: func(f *flagdef.InternalFlag) { (*f.Metadata)["owner"] = "elsewhere" }},
-		{name: "span attributes", change: func(f *flagdef.InternalFlag) { f.SpanAttributes.FlagMetadata = []string{"team"} }},
+		{
+			name:   "span attributes",
+			change: func(f *flagdef.InternalFlag) { f.SpanAttributes.FlagMetadata = []string{teamPlan} },
+		},
 	}
 
 	for _, tt := range tests {

@@ -12,7 +12,7 @@ import (
 
 func spanFlag(lists *spanattr.AttributeLists) *flagdef.InternalFlag {
 	return &flagdef.InternalFlag{
-		Variations:     &map[string]*any{"on": new(any(true)), "off": new(any(false))},
+		Variations:     &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
 		DefaultRule:    &flagdef.Rule{VariationResult: new("on")},
 		SpanAttributes: lists,
 	}
@@ -27,7 +27,10 @@ func TestInternalFlag_IsValid_SpanAttributes(t *testing.T) {
 		wantErr string
 	}{
 		{name: "none"},
-		{name: "allowed", lists: &spanattr.AttributeLists{RequestHeaders: []string{"X-Tenant-Id"}, FlagMetadata: []string{"team"}}},
+		{
+			name:  "allowed",
+			lists: &spanattr.AttributeLists{RequestHeaders: []string{"X-Tenant-Id"}, FlagMetadata: []string{teamPlan}},
+		},
 		{
 			name:    "a credential header",
 			lists:   &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id", "Cookie"}},
@@ -72,7 +75,7 @@ func TestInternalFlag_DeepCopy_SpanAttributes(t *testing.T) {
 	assert.Equal(t, orig, cp)
 
 	cp.SpanAttributes.RequestHeaders[0] = "x-changed"
-	cp.SpanAttributes.FlagMetadata[0] = "changed"
+	cp.SpanAttributes.FlagMetadata[0] = changedName
 	assert.Equal(t, []string{"x-a"}, orig.SpanAttributes.RequestHeaders)
 	assert.Equal(t, []string{"k"}, orig.SpanAttributes.FlagMetadata)
 

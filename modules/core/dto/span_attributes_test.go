@@ -17,7 +17,10 @@ import (
 func TestDTO_SpanAttributes(t *testing.T) {
 	t.Parallel()
 
-	want := &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id", "X-Client"}, FlagMetadata: []string{"team"}}
+	want := &spanattr.AttributeLists{
+		RequestHeaders: []string{"x-tenant-id", "X-Client"},
+		FlagMetadata:   []string{"team"},
+	}
 
 	tests := []struct {
 		decode func(t *testing.T, out *dto.DTO)
@@ -25,15 +28,35 @@ func TestDTO_SpanAttributes(t *testing.T) {
 	}{
 		{name: "yaml", decode: func(t *testing.T, out *dto.DTO) {
 			t.Helper()
-			require.NoError(t, yaml.Unmarshal([]byte("spanAttributes:\n  requestHeaders: [x-tenant-id, X-Client]\n  flagMetadata: [team]\n"), out))
+			require.NoError(
+				t,
+				yaml.Unmarshal(
+					[]byte("spanAttributes:\n  requestHeaders: [x-tenant-id, X-Client]\n  flagMetadata: [team]\n"),
+					out,
+				),
+			)
 		}},
 		{name: "json", decode: func(t *testing.T, out *dto.DTO) {
 			t.Helper()
-			require.NoError(t, jsonv2.Unmarshal([]byte(`{"spanAttributes":{"requestHeaders":["x-tenant-id","X-Client"],"flagMetadata":["team"]}}`), out))
+			require.NoError(
+				t,
+				jsonv2.Unmarshal(
+					[]byte(`{"spanAttributes":{"requestHeaders":["x-tenant-id","X-Client"],"flagMetadata":["team"]}}`),
+					out,
+				),
+			)
 		}},
 		{name: "toml", decode: func(t *testing.T, out *dto.DTO) {
 			t.Helper()
-			require.NoError(t, toml.Unmarshal([]byte("[spanAttributes]\nrequestHeaders = [\"x-tenant-id\", \"X-Client\"]\nflagMetadata = [\"team\"]\n"), out))
+			require.NoError(
+				t,
+				toml.Unmarshal(
+					[]byte(
+						"[spanAttributes]\nrequestHeaders = [\"x-tenant-id\", \"X-Client\"]\nflagMetadata = [\"team\"]\n",
+					),
+					out,
+				),
+			)
 		}},
 	}
 
