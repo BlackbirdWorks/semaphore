@@ -160,3 +160,27 @@ func TestMemo_Clear(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, f.built, "a cleared memo builds again")
 }
+
+func TestMemo_LenAndClear(t *testing.T) {
+	t.Parallel()
+
+	var memo scheduledmemo.Memo[step, flag]
+
+	one, two := &[]step{{name: "a"}}, &[]step{{name: "b"}, {name: "c"}}
+	build := func() (*flag, error) { return &flag{built: 1}, nil }
+
+	assert.Equal(t, 0, memo.Len(), "a new memo holds nothing")
+
+	for _, steps := range []*[]step{one, two, one} {
+		_, err := memo.Get(steps, 0, build)
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 2, memo.Len(), "one entry for each flag, whatever the number of calls")
+
+	memo.Clear()
+
+	assert.Equal(t, 0, memo.Len(), "Clear forgets every flag")
+	runtime.KeepAlive(one)
+	runtime.KeepAlive(two)
+}

@@ -108,8 +108,8 @@ func readAllCount(t *testing.T, path string, src any) int {
 	return count
 }
 
-// scanReadAll counts the calls of [io.ReadAll] of every non-test file of the repository, by file.
-func scanReadAll(t *testing.T, root string) map[string]int {
+// scanCalls counts the calls that count finds in every non-test file of the repository, by file.
+func scanCalls(t *testing.T, root string, count func(t *testing.T, path string, src any) int) map[string]int {
 	t.Helper()
 
 	found := map[string]int{}
@@ -136,8 +136,8 @@ func scanReadAll(t *testing.T, root string) map[string]int {
 		}
 
 		if strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") {
-			if count := readAllCount(t, path, nil); count > 0 {
-				found[rel] = count
+			if calls := count(t, path, nil); calls > 0 {
+				found[rel] = calls
 			}
 		}
 
@@ -148,8 +148,8 @@ func scanReadAll(t *testing.T, root string) map[string]int {
 	return found
 }
 
-// readAllProblems compares what the scan found with the allow-list.
-func readAllProblems(found map[string]int, list []readAllAllowed) []string {
+// readAllProblems compares what the scan found with the allow-list; call names the call the list is about.
+func readAllProblems(call string, found map[string]int, list []readAllAllowed) []string {
 	allowed := map[string]readAllAllowed{}
 
 	for _, entry := range list {
@@ -163,17 +163,17 @@ func readAllProblems(found map[string]int, list []readAllAllowed) []string {
 
 		switch {
 		case !ok:
-			problems = append(problems, file+" calls io.ReadAll "+strconv.Itoa(count)+" times: read through "+
+			problems = append(problems, file+" calls "+call+" "+strconv.Itoa(count)+" times: read through "+
 				"pkgs/boundedio, or list it with a reason")
 		case entry.Count != count:
-			problems = append(problems, file+" calls io.ReadAll "+strconv.Itoa(count)+" times, the list says "+
+			problems = append(problems, file+" calls "+call+" "+strconv.Itoa(count)+" times, the list says "+
 				strconv.Itoa(entry.Count)+": fix the list")
 		}
 	}
 
 	for file := range allowed {
 		if _, ok := found[file]; !ok {
-			problems = append(problems, file+" no longer calls io.ReadAll: remove the entry")
+			problems = append(problems, file+" no longer calls "+call+": remove the entry")
 		}
 	}
 
@@ -194,7 +194,7 @@ func TestReadAll_Repository(t *testing.T) {
 		assert.NotEmpty(t, entry.Reason, "%s: an entry has a reason", entry.File)
 	}
 
-	for _, problem := range readAllProblems(scanReadAll(t, "../.."), list) {
+	for _, problem := range readAllProblems("io.ReadAll", scanCalls(t, "../..", readAllCount), list) {
 		assert.Fail(t, problem)
 	}
 }
@@ -270,7 +270,7 @@ func TestReadAllProblems(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, readAllProblems(tt.found, list))
+			assert.Equal(t, tt.want, readAllProblems("io.ReadAll", tt.found, list))
 		})
 	}
 }

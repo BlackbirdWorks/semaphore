@@ -73,7 +73,8 @@ func isSelector(expr ast.Expr, pkg, name string) bool {
 	return ok && ident.Name == pkg
 }
 
-// loggerParamFuncs names the functions and methods of one source that take a context and a logger.
+// loggerParamFuncs names the functions and methods of one source that take a context and a logger, and the function
+// types (an interface method, a declared function type, a field or a parameter of function type) that do.
 func loggerParamFuncs(t *testing.T, path string, src any) []string {
 	t.Helper()
 
@@ -84,14 +85,66 @@ func loggerParamFuncs(t *testing.T, path string, src any) []string {
 
 	var found []string
 
+	// the function types that belong to a declared function or to a literal are not looked at again below
+	skip := map[*ast.FuncType]bool{}
+
 	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if ok && loggerAndContext(fn.Type.Params, names) {
-			found = append(found, fn.Name.Name)
+		funcDecl, ok := decl.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+
+		skip[funcDecl.Type] = true
+
+		if loggerAndContext(funcDecl.Type.Params, names) {
+			found = append(found, funcDecl.Name.Name)
 		}
 	}
 
+	ast.Inspect(file, func(node ast.Node) bool {
+		if lit, isLit := node.(*ast.FuncLit); isLit {
+			skip[lit.Type] = true
+		}
+
+		return true
+	})
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		found = append(found, loggerParamTypes(node, names, skip)...)
+
+		return true
+	})
+
 	return found
+}
+
+// loggerParamTypes names the declaration of node when it is a function type with a context and a logger: a type
+// declared as one, or a field (an interface method, a struct field, a parameter) of function type.
+func loggerParamTypes(node ast.Node, names map[string]string, skip map[*ast.FuncType]bool) []string {
+	switch typed := node.(type) {
+	case *ast.TypeSpec:
+		if sig, ok := typed.Type.(*ast.FuncType); ok && !skip[sig] && loggerAndContext(sig.Params, names) {
+			skip[sig] = true
+
+			return []string{typed.Name.Name}
+		}
+	case *ast.Field:
+		sig, ok := typed.Type.(*ast.FuncType)
+		if !ok || skip[sig] || !loggerAndContext(sig.Params, names) {
+			return nil
+		}
+
+		skip[sig] = true
+
+		out := make([]string, 0, len(typed.Names))
+		for _, name := range typed.Names {
+			out = append(out, name.Name)
+		}
+
+		return out
+	}
+
+	return nil
 }
 
 // TestLoggerParam_Detects pins what the repository check sees.
@@ -115,6 +168,23 @@ func TestLoggerParam_Detects(t *testing.T) {
 		{name: "a context with no logger", src: "func A(ctx context.Context) {}"},
 		{name: "a logger value is no pointer", src: "func A(ctx context.Context, l slog.Logger) {}"},
 		{name: "a literal is not looked at", src: "var f = func(ctx context.Context, l *slog.Logger) {}"},
+		{
+			name: "an interface method",
+			src:  "type I interface{ Run(ctx context.Context, l *slog.Logger) }",
+			want: []string{"Run"},
+		},
+		{name: "a declared function type", src: "type F func(context.Context, *slog.Logger)", want: []string{"F"}},
+		{
+			name: "a field of function type",
+			src:  "type S struct{ hook func(ctx context.Context, l *slog.Logger) }",
+			want: []string{"hook"},
+		},
+		{
+			name: "a parameter of function type",
+			src:  "func A(cb func(ctx context.Context, l *slog.Logger)) {}",
+			want: []string{"cb"},
+		},
+		{name: "an interface method with a context only", src: "type I interface{ Run(ctx context.Context) }"},
 		{name: "no parameters", src: "func A() {}"},
 	}
 
