@@ -75,13 +75,9 @@ func Validate(doc *Document, opts ...ValidateOption) error {
 
 	var probs problems
 
-	if doc.Channel == "" {
-		probs.addf(docEntry(), CodeMissingValue, "channel", "is required")
-	}
+	checker := rules()
 
-	if doc.Generation < 1 {
-		probs.addf(docEntry(), CodeInvalidValue, "generation", "must be at least 1")
-	}
+	addViolations(&probs, docEntry(), checker, "", doc)
 
 	if len(doc.Objects) > cfg.maxObjects {
 		probs.addf(docEntry(), CodeTooManyObjects, "objects", "has %d entries, the limit is %d",
@@ -101,57 +97,10 @@ func Validate(doc *Document, opts ...ValidateOption) error {
 
 		seen[obj.Name] = struct{}{}
 
-		validateDocObject(&probs, owner, path, obj)
+		addViolations(&probs, owner, checker, path, obj)
 	}
 
 	return probs.err()
-}
-
-func validateDocObject(probs *problems, owner entry, path string, obj *Object) {
-	if !validName(obj.Name) {
-		probs.addf(owner, CodeInvalidName, path+".name", "%q does not match ^[a-z][a-z0-9-]{0,62}$", obj.Name)
-	}
-
-	validateKindFormat(probs, owner, path, obj)
-
-	if obj.Connection == "" {
-		probs.addf(owner, CodeMissingValue, path+".connection", "is required")
-	}
-
-	if obj.Key == "" {
-		probs.addf(owner, CodeMissingValue, path+".key", "is required")
-	}
-
-	switch {
-	case obj.Version < 0:
-		probs.addf(owner, CodeInvalidValue, path+".version", "must not be negative")
-	case obj.Version > ObjectVersion1:
-		probs.addf(owner, CodeUnsupportedVersion, path+".version", "%d is not supported", obj.Version)
-	}
-
-	if obj.Size < 0 {
-		probs.addf(owner, CodeInvalidValue, path+".size", "must not be negative")
-	}
-
-	err := validChecksum(obj.Checksum)
-	if err != nil {
-		probs.addf(owner, CodeInvalidChecksum, path+".checksum", "%s", err.Error())
-	}
-}
-
-func validateKindFormat(probs *problems, owner entry, path string, obj *Object) {
-	switch obj.Kind {
-	case KindFlags:
-		if obj.Format != FormatYAML && obj.Format != FormatJSON && obj.Format != FormatTOML {
-			probs.addf(owner, CodeInvalidValue, path+".format", "%q is not yaml, json or toml", obj.Format)
-		}
-	case KindFlagSets, KindSegments:
-		if obj.Format != FormatYAML && obj.Format != FormatJSON {
-			probs.addf(owner, CodeInvalidValue, path+".format", "%q is not yaml or json", obj.Format)
-		}
-	default:
-		probs.addf(owner, CodeInvalidValue, path+".kind", "%q is not flags, flagSets or segments", obj.Kind)
-	}
 }
 
 // ValidateFlagSet checks a flag-set document. When doc is not nil every source must name an object of kind
@@ -352,6 +301,8 @@ func validateAPIKeys(probs *problems, owner entry, path string, set *FlagSet, ke
 func ValidateFlags(flags Flags) error {
 	var probs problems
 
+	checker := rules()
+
 	names := make([]string, 0, len(flags))
 	for name := range flags {
 		names = append(names, name)
@@ -367,6 +318,7 @@ func ValidateFlags(flags Flags) error {
 		}
 
 		flag := flags[name]
+		addViolations(&probs, check.owner, checker, name, &flag)
 		check.flag(name, &flag)
 	}
 
@@ -383,15 +335,7 @@ type flagCheck struct {
 func (c *flagCheck) flag(name string, flag *Flag) {
 	c.variations = flag.Variations
 
-	if len(flag.Variations) == 0 {
-		c.probs.addf(c.owner, CodeMissingValue, name+".variations", "is required")
-	}
-
 	c.variationTypes(name+".variations", flag.Variations)
-
-	if flag.DefaultRule == nil {
-		c.probs.addf(c.owner, CodeMissingValue, name+".defaultRule", "is required")
-	}
 
 	c.rule(name+".defaultRule", flag.DefaultRule, true, false)
 
@@ -531,28 +475,18 @@ func (c *flagCheck) rule(path string, rule *Rule, isDefault, partial bool) {
 	}
 
 	if !isDefault && rule.Disable != nil && *rule.Disable {
-		c.onError(path, rule) // the rest of a disabled rule is not checked, its onError is
-
-		return
+		return // the rest of a disabled rule is not checked, its onError is (by its tag)
 	}
 
 	if !partial {
 		c.outcome(path, rule, isDefault)
 	}
 
-	c.onError(path, rule)
 	c.percentages(path, rule)
 	c.progressive(path+".progressiveRollout", rule.ProgressiveRollout, partial)
 
 	if rule.Percentage == nil && rule.ProgressiveRollout == nil && rule.Variation != nil {
 		c.declared(path+".variation", *rule.Variation)
-	}
-}
-
-// onError checks that the onError of a rule is skip or match.
-func (c *flagCheck) onError(path string, rule *Rule) {
-	if rule.OnError != nil && *rule.OnError != "skip" && *rule.OnError != "match" {
-		c.probs.addf(c.owner, CodeInvalidValue, path+".onError", "must be skip or match, got %q", *rule.OnError)
 	}
 }
 

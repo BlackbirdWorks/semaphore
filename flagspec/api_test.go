@@ -206,7 +206,8 @@ func TestStructTagSnapshot(t *testing.T) {
 	fixture.Assert(t, fixturesFS, "tags.txt", out.String())
 }
 
-// TestDependencyClosure asserts that the production files import only the standard library and yaml.v3.
+// TestDependencyClosure asserts that the production files import only the standard library, yaml.v3 and the validation
+// of the document rules: pkgs/validate and the validator library with its own dependencies.
 func TestDependencyClosure(t *testing.T) {
 	t.Parallel()
 
@@ -214,11 +215,41 @@ func TestDependencyClosure(t *testing.T) {
 		"-f", `{{if not .Standard}}{{.ImportPath}}{{end}}`, ".").Output()
 	require.NoError(t, err)
 
-	got := strings.Fields(string(out))
-	assert.ElementsMatch(t, []string{
+	allowed := []string{
 		"github.com/blackbirdworks/semaphore/flagspec",
+		"github.com/blackbirdworks/semaphore/pkgs/validate",
 		"gopkg.in/yaml.v3",
-	}, got)
+	}
+
+	// the validator library and the modules it needs, as go list -deps names their packages
+	libraries := []string{
+		"github.com/go-playground/validator/v10",
+		"github.com/go-playground/locales",
+		"github.com/go-playground/universal-translator",
+		"github.com/gabriel-vasile/mimetype",
+		"github.com/leodido/go-urn",
+		"golang.org/x/crypto/sha3",
+		"golang.org/x/sys/cpu",
+		"golang.org/x/text",
+	}
+
+	var unexpected []string
+
+	for pkg := range strings.FieldsSeq(string(out)) {
+		known := slices.Contains(allowed, pkg)
+
+		for _, library := range libraries {
+			known = known || pkg == library || strings.HasPrefix(pkg, library+"/")
+		}
+
+		if !known {
+			unexpected = append(unexpected, pkg)
+		}
+	}
+
+	assert.Empty(t, unexpected)
+	assert.Contains(t, string(out), "github.com/go-playground/validator/v10")
+	assert.Contains(t, string(out), "gopkg.in/yaml.v3")
 }
 
 const docsPage = "../docs/go-module/flagspec.md"
