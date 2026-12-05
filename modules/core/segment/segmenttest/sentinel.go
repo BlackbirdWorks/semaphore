@@ -40,6 +40,7 @@ const (
 	startBytes             = 2
 	lowestPort             = 20000
 	fallbackCeiling        = 29999
+	rangeFileLimit         = 64
 	maxOutput              = 1 << 20
 )
 
@@ -189,7 +190,14 @@ var errNoPorts = errors.New("not enough free ports")
 // portCeiling is the last port of the span of the ports of a deployment: the port before the ephemeral range of the
 // kernel, or 29999 when the range cannot be read or leaves no room.
 func portCeiling() int {
-	text, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	file, err := os.Open("/proc/sys/net/ipv4/ip_local_port_range")
+	if err != nil {
+		return fallbackCeiling
+	}
+
+	defer func() { _ = file.Close() }()
+
+	text, err := boundedio.Read(file, rangeFileLimit)
 	if err != nil {
 		return fallbackCeiling
 	}
