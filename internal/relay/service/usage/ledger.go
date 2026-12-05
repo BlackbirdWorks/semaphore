@@ -370,8 +370,6 @@ func (l *Ledger) Drain(end time.Time) []Record {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	l.drains.Add(1)
-
 	for set := range l.sets {
 		l.fold(set)
 
@@ -474,11 +472,15 @@ func (l *Ledger) Defer(rec Record) {
 	l.deferred.Add(1)
 }
 
-// Queued counts n records that the exporters took.
-func (l *Ledger) Queued(n int) {
-	if l != nil && n > 0 {
-		l.queued.Add(int64(n))
+// Ended closes a window: n is the number of its records that the exporters took. It is the last step of a window, after
+// the records were handed over and the refused ones given back with [Ledger.Defer].
+func (l *Ledger) Ended(n int) {
+	if l == nil {
+		return
 	}
+
+	l.queued.Add(int64(max(n, 0)))
+	l.drains.Add(1)
 }
 
 // Stats is a snapshot of the ledger.
@@ -488,7 +490,7 @@ type Stats struct {
 	Flags int
 	// Pending is the number of flags that hold a count the next drain will report.
 	Pending int
-	// Drains is the number of windows that ended.
+	// Drains is the number of windows that ended: their records were handed over to the exporters.
 	Drains int64
 	// Queued is the number of records that the exporters took, and Deferred the number that they refused (their
 	// counts were carried into the next window).

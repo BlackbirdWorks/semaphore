@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"text/template"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,9 +31,11 @@ const (
 	tablesPath      = "POST /projects/fake-project/datasets/fake-dataset/tables"
 	insertFeature   = "POST /projects/fake-project/datasets/fake-dataset/tables/feature-table/insertAll"
 	insertTracking  = "POST /projects/fake-project/datasets/fake-dataset/tables/tracking-table/insertAll"
+	insertUsage     = "POST /projects/fake-project/datasets/fake-dataset/tables/usage-table/insertAll"
 	insertDefault   = "POST /projects/fake-project/datasets/fake-dataset/tables/feature_flag_evaluations/insertAll"
 	featureTable    = "feature-table"
 	trackingTable   = "tracking-table"
+	usageTable      = "usage-table"
 	amount          = "amount"
 	country         = "country"
 	unsupportedFunc = "marshal from Go func"
@@ -202,6 +205,19 @@ func trackingColumns() []string {
 	}
 }
 
+func usageColumns() []string {
+	return []string{
+		"kind:STRING", "flag_set:STRING", "key:STRING", "count:INTEGER", "last_used:TIMESTAMP",
+		"window_start:TIMESTAMP", "window_end:TIMESTAMP", "creation_date:INTEGER",
+	}
+}
+
+func usageRecord() *exporter.UsageEvent {
+	start := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+
+	return exporter.NewUsageEvent("tenant", "flag-a", 5, start.Add(42*time.Second), start, start.Add(time.Minute))
+}
+
 func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
@@ -294,6 +310,33 @@ func TestExporter_Export(t *testing.T) {
 					"evaluation_context": `{"country":"FR"}`,
 				},
 			}}}},
+		},
+		{
+			name: "a usage record", events: []exporter.ExportableEvent{usageRecord()}, table: usageTable, status: ok,
+			wantLines: []string{insertUsage},
+			wantRows: map[string][][]sentRow{insertUsage: {{{
+				InsertID: "flag-a|tenant|1796810460",
+				JSON: map[string]any{
+					"kind":          "usage",
+					"flag_set":      "tenant",
+					"key":           "flag-a",
+					"count":         float64(5),
+					"last_used":     "2026-12-09T10:00:42.000Z",
+					"window_start":  "2026-12-09T10:00:00.000Z",
+					"window_end":    "2026-12-09T10:01:00.000Z",
+					"creation_date": float64(1796810460),
+				},
+			}}}},
+		},
+		{
+			name: "auto migrate creates the usage table", table: usageTable, status: ok, autoMigrate: true,
+			events:    []exporter.ExportableEvent{usageRecord()},
+			wantLines: []string{datasetsPath, tablesPath, insertUsage}, wantSchemas: [][]string{usageColumns()},
+			wantRowCounts: map[string][]int{insertUsage: {1}},
+		},
+		{
+			name: "usage records and feature events do not mix", events: []exporter.ExportableEvent{usageRecord(), feature},
+			table: usageTable, status: ok, wantErr: "mixed event types",
 		},
 		{
 			name: "a mixed batch", events: []exporter.ExportableEvent{feature, tracking, feature}, table: featureTable,

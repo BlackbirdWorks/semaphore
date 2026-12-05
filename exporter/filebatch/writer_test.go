@@ -4,9 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/xitongsys/parquet-go-source/local"
+	"github.com/xitongsys/parquet-go/reader"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
@@ -67,6 +70,15 @@ func trackingEvents() []exporter.ExportableEvent {
 	}
 }
 
+func usageEvents() []exporter.ExportableEvent {
+	at := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+
+	return []exporter.ExportableEvent{
+		exporter.NewUsageEvent("tenant", "flag-a", 5, at.Add(42*time.Second), at, at.Add(time.Minute)),
+		exporter.NewUsageEvent("tenant", "flag-b", 1, at.Add(3*time.Second), at, at.Add(time.Minute)),
+	}
+}
+
 func TestWriter_Write(t *testing.T) {
 	t.Parallel()
 
@@ -117,6 +129,22 @@ func TestWriter_Write(t *testing.T) {
 			name:   "parquet of tracking events",
 			set:    settings{Format: formatParquet},
 			events: trackingEvents(), wantSuffix: parquetSuffix, wantFormat: formatParquet,
+		},
+		{
+			name:   "parquet of usage records",
+			set:    settings{Format: formatParquet},
+			events: usageEvents(), wantSuffix: parquetSuffix, wantFormat: formatParquet,
+		},
+		{
+			name: "json of usage records", events: usageEvents(), wantSuffix: ".json", wantLines: 2, wantFormat: formatJSON,
+		},
+		{
+			name: "csv of usage records", set: settings{
+				Format: formatCSV, CsvTemplate: "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowEnd}}\n",
+			},
+			events: usageEvents(), wantSuffix: ".csv", wantFormat: formatCSV,
+			wantContent: "usage;tenant;flag-a;5;2026-12-09T10:00:42.000Z;2026-12-09T10:01:00.000Z\n" +
+				"usage;tenant;flag-b;1;2026-12-09T10:00:03.000Z;2026-12-09T10:01:00.000Z\n",
 		},
 		{
 			name:       "parquet ignores nil and unknown events",
@@ -248,6 +276,11 @@ func TestWriter_Write_Errors(t *testing.T) {
 			}},
 		},
 		{
+			name:   "parquet usage file in a missing directory",
+			set:    settings{Format: formatParquet, Filename: filepath.Join(t.TempDir(), "missing", "f.parquet")},
+			events: usageEvents(),
+		},
+		{
 			name:   "parquet tracking file in a missing directory",
 			set:    settings{Format: formatParquet, Filename: filepath.Join(t.TempDir(), "missing", "f.parquet")},
 			events: trackingEvents(),
@@ -261,4 +294,37 @@ func TestWriter_Write_Errors(t *testing.T) {
 			require.Error(t, tt.set.writer().Write(tt.events))
 		})
 	}
+}
+
+// The usage records come back from the Parquet file with every column as written.
+func TestWriter_Write_ParquetUsageRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	writer := filebatch.Writer{OutputDir: dir, Filename: "usage.parquet", Format: formatParquet}
+
+	require.NoError(t, writer.Write(usageEvents()))
+
+	file, err := local.NewLocalFileReader(filepath.Join(dir, "usage.parquet"))
+	require.NoError(t, err)
+
+	defer func() { _ = file.Close() }()
+
+	pr, err := reader.NewParquetReader(file, new(exporter.UsageEvent), 1)
+	require.NoError(t, err)
+
+	defer pr.ReadStop()
+
+	got := make([]exporter.UsageEvent, int(pr.GetNumRows()))
+	require.NoError(t, pr.Read(&got))
+
+	want := make([]exporter.UsageEvent, 0, len(usageEvents()))
+	for _, event := range usageEvents() {
+		usageEvent, ok := event.(*exporter.UsageEvent)
+		require.True(t, ok)
+
+		want = append(want, *usageEvent)
+	}
+
+	assert.Equal(t, want, got)
 }

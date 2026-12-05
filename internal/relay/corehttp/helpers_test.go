@@ -199,8 +199,10 @@ type v2 struct {
 	// written is what the last write left in the store, by key.
 	written map[string][]byte
 	events  *recorder
-	sched   *tickScheduler
-	dir     string
+	// usage keeps the usage records that the exporter of event type usage was given.
+	usage *usageRecorder
+	sched *tickScheduler
+	dir   string
 	// client sends the requests of the rig: its own transport, so that a server that closes the idle connections of
 	// http.DefaultTransport (httptest.Server.Close does) cannot break a request of a test that runs in parallel.
 	client *http.Client
@@ -414,6 +416,19 @@ type v2Options struct {
 	raw bool
 	// bulkNames makes the metric of the bulk evaluations count by flag name.
 	bulkNames bool
+	// usage adds an exporter of event type usage to the file, and drives its windows: nil adds none.
+	usage *usageOptions
+}
+
+// usageOptions drive the usage windows of a rig: the clock of the instants (nil is the clock of the package) and the
+// ticks that end a window.
+type usageOptions struct {
+	// now is the clock of the core: the instants of the answers and the end of each window.
+	now func() time.Time
+	// ticks ends a window at each value sent; nil makes none.
+	ticks chan time.Time
+	// flushInterval is the flushInterval of the exporter of usage records, empty for the default.
+	flushInterval string
 }
 
 // newV2With is [newV2] with options.
@@ -443,6 +458,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		sched:    &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
 		rounds:   make(chan flagruntime.RoundResult, 256),
 		events:   &recorder{got: make(chan *exporter.FeatureEvent, 256)},
+		usage:    &usageRecorder{got: make(chan *exporter.UsageEvent, 1<<16)},
 		written:  map[string][]byte{},
 		streams:  corehttp.NewStreams(context.Background(), opts.streamOpts...),
 		dir:      dir,
@@ -490,9 +506,14 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		stateLine = "cacheDir: " + opts.cacheDir + "\n"
 	}
 
+	exporters := "exporters:\n  tracked: {kind: log}\n"
+	if opts.usage != nil {
+		exporters += "  usage: {kind: log, eventType: usage" + opts.usage.flushLine() + "}\n"
+	}
+
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
-		"  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n"
+		"  jitter: 0\n" + stateLine + exporters
 
 	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
 	if opts.noAdminKeys {
@@ -501,14 +522,20 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
-		"  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n" +
+		"  jitter: 0\n" + stateLine + exporters +
 		adminLine + opts.extra
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(tb, err)
 
 	if newManager == nil {
-		newManager = func(string, exporter.Config, *slog.Logger) events.EventManager { return rig.events }
+		newManager = func(name string, _ exporter.Config, _ *slog.Logger) events.EventManager {
+			if name == "usage" {
+				return rig.usage
+			}
+
+			return rig.events
+		}
 	}
 
 	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: opts.bulkNames, Version: ""})
@@ -547,6 +574,14 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 				pc.Backends[name] = backend
 			}
 		},
+	}
+
+	if opts.usage != nil {
+		deps.Now = opts.usage.now
+
+		if opts.usage.ticks != nil {
+			deps.UsageTicks = opts.usage.ticks
+		}
 	}
 
 	var serverOpts []api.Option
@@ -589,6 +624,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
+		Usage: core.Usage(),
 	}, serverOpts...)
 	require.NoError(tb, err)
 

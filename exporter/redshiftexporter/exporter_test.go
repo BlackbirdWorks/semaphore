@@ -44,6 +44,8 @@ const (
 	createTrackingTable = `CREATE TABLE IF NOT EXISTS "tracking_events" ("kind" VARCHAR(50), ` +
 		`"context_kind" VARCHAR(50), "user_key" VARCHAR(512), "creation_date" BIGINT, "key" VARCHAR(256), ` +
 		`"tracking_details" SUPER, "evaluation_context" SUPER)`
+	usageInsert = `INSERT INTO "flag_usage" ("kind", "flag_set", "key", "count", "last_used", "window_start", ` +
+		`"window_end", "creation_date") VALUES `
 	trackingInsert = `INSERT INTO "tracking_events" ("kind", "context_kind", "user_key", "creation_date", "key", ` +
 		`"tracking_details", "evaluation_context") VALUES `
 )
@@ -199,6 +201,26 @@ func exportRows() []exportCase {
 				Params: map[string]string{
 					"p0": fixtures.KindTracking, "p1": fixtures.ContextKindUser, "p2": fixtures.UserKeyUser,
 					"p3": fixtures.TrackingEventKey, "p4": `{"amount":42}`, "p5": `{"country":"FR"}`,
+				},
+			}},
+			wantTargets: executions(1),
+		},
+		{
+			name: "usage records go to the usage table",
+			cfg: &settings{
+				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN,
+			},
+			events: []exporter.ExportableEvent{exporter.NewUsageEvent(
+				"tenant", "flag-a", 5, time.Date(2026, time.December, 9, 10, 0, 42, 0, time.UTC),
+				time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC),
+				time.Date(2026, time.December, 9, 10, 1, 0, 0, time.UTC),
+			)},
+			wantBatches: []wantBatch{{
+				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN,
+				Sqls: []string{usageInsert + `(:p0, :p1, :p2, 5, :p3, :p4, :p5, 1796810460)`},
+				Params: map[string]string{
+					"p0": "usage", "p1": "tenant", "p2": "flag-a", "p3": "2026-12-09T10:00:42.000Z",
+					"p4": "2026-12-09T10:00:00.000Z", "p5": "2026-12-09T10:01:00.000Z",
 				},
 			}},
 			wantTargets: executions(1),

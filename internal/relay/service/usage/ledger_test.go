@@ -1,0 +1,433 @@
+package usage_test
+
+import (
+	"maps"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+)
+
+func TestMain(m *testing.M) {
+	clocktest.Freeze()
+	m.Run()
+}
+
+// stepClock is a clock the test sets: nothing reads the wall clock.
+type stepClock struct{ ns atomic.Int64 }
+
+func (c *stepClock) Now() time.Time          { return time.Unix(0, c.ns.Load()).UTC() }
+func (c *stepClock) Set(at time.Time)        { c.ns.Store(at.UnixNano()) }
+func (c *stepClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
+
+var epoch = time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+
+func newLedger(tb testing.TB) (*usage.Ledger, *stepClock) {
+	tb.Helper()
+
+	clk := &stepClock{}
+	clk.Set(epoch)
+
+	ledger := usage.NewLedger(clk.Now)
+	ledger.SetEnabled(true)
+
+	return ledger, clk
+}
+
+func counts(recs []usage.Record) map[string]int64 {
+	out := make(map[string]int64, len(recs))
+	for _, rec := range recs {
+		out[rec.FlagSet+"/"+rec.Key] = rec.Count
+	}
+
+	return out
+}
+
+func names(keys ...string) []string { return keys }
+
+func TestSet_CountList(t *testing.T) {
+	t.Parallel()
+
+	held := names("a", "b", "c")
+
+	many := make([]string, 0, 200)
+	for i := range 100 {
+		many = append(many, "k"+string(rune('A'+i%26))+string(rune('a'+i/26)))
+	}
+
+	tests := []struct {
+		want  map[string]int64
+		name  string
+		held  []string
+		asked []string
+	}{
+		{name: "named flags count once", held: held, asked: names("a", "b"), want: map[string]int64{"s/a": 1, "s/b": 1}},
+		{
+			name: "a name given twice counts once", held: held, asked: names("a", "a", "b", "a"),
+			want: map[string]int64{"s/a": 1, "s/b": 1},
+		},
+		{name: "unknown names are not usage", held: held, asked: names("nope", "a"), want: map[string]int64{"s/a": 1}},
+		{name: "only unknown names", held: held, asked: names("nope"), want: map[string]int64{}},
+		{name: "an empty list is every flag", held: held, asked: nil, want: map[string]int64{"s/a": 1, "s/b": 1, "s/c": 1}},
+		{
+			name: "a long list with repeats", held: append(slices.Clone(many), "x"), asked: slices.Concat(many, many, names("x")),
+			want: func() map[string]int64 {
+				out := map[string]int64{"s/x": 1}
+				for _, key := range many {
+					out["s/"+key] = 1
+				}
+
+				return out
+			}(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ledger, _ := newLedger(t)
+			set := ledger.Retain("s", len(tt.held), slices.Values(tt.held))
+
+			set.CountList(tt.asked)
+
+			assert.Equal(t, tt.want, counts(ledger.Drain(epoch.Add(time.Minute))))
+		})
+	}
+}
+
+func TestSet_Count(t *testing.T) {
+	t.Parallel()
+
+	ledger, clk := newLedger(t)
+	set := ledger.Retain("s", 2, slices.Values(names("a", "b")))
+
+	clk.Set(epoch.Add(5 * time.Second))
+	assert.True(t, set.Count("a"))
+	assert.False(t, set.Count("nope"), "a missing flag is not usage")
+
+	clk.Set(epoch.Add(9 * time.Second))
+	assert.True(t, set.Count("a"))
+
+	recs := ledger.Drain(epoch.Add(time.Minute))
+	require.Len(t, recs, 1)
+	assert.Equal(t, usage.Record{
+		FlagSet: "s", Key: "a", Count: 2, Last: epoch.Add(9 * time.Second), Start: epoch,
+	}, recs[0])
+
+	assert.Empty(t, ledger.Drain(epoch.Add(2*time.Minute)), "a flag not used in the window has no record")
+}
+
+func TestSet_CountAll(t *testing.T) {
+	t.Parallel()
+
+	ledger, clk := newLedger(t)
+	set := ledger.Retain("s", 3, slices.Values(names("a", "b", "c")))
+
+	clk.Set(epoch.Add(time.Second))
+	set.CountAll()
+	clk.Set(epoch.Add(2 * time.Second))
+	set.CountAll()
+	set.Count("b")
+
+	recs := ledger.Drain(epoch.Add(time.Minute))
+	assert.Equal(t, map[string]int64{"s/a": 2, "s/b": 3, "s/c": 2}, counts(recs))
+
+	for _, rec := range recs {
+		assert.Equal(t, epoch.Add(2*time.Second), rec.Last, rec.Key)
+	}
+}
+
+func TestLedger_Disabled(t *testing.T) {
+	t.Parallel()
+
+	ledger := usage.NewLedger(nil)
+	set := ledger.Retain("s", 1, slices.Values(names("a")))
+
+	assert.True(t, set.Count("a"), "the flag is held: the answer is the same with the counting off")
+	set.CountList(names("a"))
+	set.CountAll()
+
+	assert.Empty(t, ledger.Drain(epoch), "nothing is counted while no exporter takes the records")
+	assert.Zero(t, ledger.Stats().Pending)
+	assert.False(t, ledger.Enabled())
+}
+
+func TestLedger_NilCountsNothing(t *testing.T) {
+	t.Parallel()
+
+	var (
+		ledger *usage.Ledger
+		set    *usage.Set
+	)
+
+	ledger.SetEnabled(true)
+	assert.Nil(t, ledger.Retain("s", 1, slices.Values(names("a"))))
+	assert.False(t, set.Count("a"))
+	assert.False(t, set.Holds("a"))
+	assert.Zero(t, set.Len())
+
+	set.CountList(names("a"))
+	set.CountAll()
+	set.Release()
+	ledger.Defer(usage.Record{})
+	ledger.Ended(1)
+
+	assert.Nil(t, ledger.Drain(epoch))
+	assert.Equal(t, usage.Stats{}, ledger.Stats())
+	assert.False(t, ledger.Enabled())
+}
+
+func TestLedger_ReloadKeepsCountsOfRemovedFlags(t *testing.T) {
+	t.Parallel()
+
+	ledger, clk := newLedger(t)
+	oldSet := ledger.Retain("s", 2, slices.Values(names("keep", "gone")))
+
+	clk.Set(epoch.Add(time.Second))
+	oldSet.CountList(names("keep", "gone"))
+
+	// the generation is replaced: the new one holds one flag of the old one and a new flag
+	newSet := ledger.Retain("s", 2, slices.Values(names("keep", "fresh")))
+	oldSet.Release()
+
+	clk.Set(epoch.Add(2 * time.Second))
+	newSet.CountList(names("keep", "fresh", "gone"))
+
+	assert.Equal(t, map[string]int64{"s/keep": 2, "s/gone": 1, "s/fresh": 1}, counts(ledger.Drain(epoch.Add(time.Minute))))
+
+	// a removed flag has its record once, then it leaves the ledger
+	assert.Equal(t, 3, ledger.Stats().Flags)
+	assert.Empty(t, ledger.Drain(epoch.Add(2*time.Minute)))
+	assert.Empty(t, ledger.Drain(epoch.Add(3*time.Minute)))
+	assert.Equal(t, 2, ledger.Stats().Flags, "the flags of the live generation stay")
+}
+
+func TestLedger_ReleasedSetFoldsWholeAnswers(t *testing.T) {
+	t.Parallel()
+
+	ledger, _ := newLedger(t)
+	oldSet := ledger.Retain("s", 2, slices.Values(names("a", "b")))
+
+	oldSet.CountAll()
+	oldSet.Release()
+	oldSet.CountAll() // a request that began before the swap answers after it
+
+	assert.Equal(t, map[string]int64{"s/a": 2, "s/b": 2}, counts(ledger.Drain(epoch.Add(time.Minute))))
+
+	// a late answer after the last fold goes to the flags at once
+	oldSet.CountAll()
+	assert.Equal(t, map[string]int64{"s/a": 1, "s/b": 1}, counts(ledger.Drain(epoch.Add(2*time.Minute))))
+}
+
+func TestLedger_ReleaseWhileDisabledForgetsTheFlags(t *testing.T) {
+	t.Parallel()
+
+	ledger := usage.NewLedger(nil)
+	set := ledger.Retain("s", 2, slices.Values(names("a", "b")))
+
+	assert.Equal(t, 2, ledger.Stats().Flags)
+	set.Release()
+	set.Release()
+	assert.Zero(t, ledger.Stats().Flags, "nothing is counted: nothing waits")
+}
+
+func TestLedger_DeferCarriesTheCountAndTheWindow(t *testing.T) {
+	t.Parallel()
+
+	ledger, clk := newLedger(t)
+	set := ledger.Retain("s", 1, slices.Values(names("a")))
+
+	clk.Set(epoch.Add(10 * time.Second))
+	set.CountList(names("a"))
+	set.CountList(names("a"))
+
+	first := ledger.Drain(epoch.Add(time.Minute))
+	require.Len(t, first, 1)
+
+	// the exporters refuse the record: its count comes back
+	ledger.Defer(first[0])
+	ledger.Ended(0)
+
+	clk.Set(epoch.Add(70 * time.Second))
+	set.CountList(names("a"))
+
+	second := ledger.Drain(epoch.Add(2 * time.Minute))
+	require.Len(t, second, 1)
+	assert.Equal(t, int64(3), second[0].Count)
+	assert.Equal(t, epoch.Add(70*time.Second), second[0].Last)
+	assert.Equal(t, epoch, second[0].Start, "the window of the carried count starts where its first window did")
+
+	assert.Equal(t, usage.Stats{Flags: 1, Drains: 1, Deferred: 1, Enabled: true}, ledger.Stats())
+
+	ledger.Ended(1)
+	assert.Equal(t, int64(1), ledger.Stats().Queued)
+}
+
+func TestLedger_DeferOfAFlagThatLeft(t *testing.T) {
+	t.Parallel()
+
+	ledger, _ := newLedger(t)
+	ledger.Defer(usage.Record{FlagSet: "s", Key: "gone", Count: 4, Last: epoch, Start: epoch})
+
+	assert.Equal(t, map[string]int64{"s/gone": 4}, counts(ledger.Drain(epoch.Add(time.Minute))))
+	assert.Empty(t, ledger.Drain(epoch.Add(2*time.Minute)))
+	assert.Empty(t, ledger.Drain(epoch.Add(3*time.Minute)))
+	assert.Zero(t, ledger.Stats().Flags)
+}
+
+func TestLedger_StatsPending(t *testing.T) {
+	t.Parallel()
+
+	ledger, _ := newLedger(t)
+	set := ledger.Retain("s", 3, slices.Values(names("a", "b", "c")))
+
+	assert.Equal(t, usage.Stats{Flags: 3, Enabled: true}, ledger.Stats())
+
+	set.Count("a")
+	assert.Equal(t, 1, ledger.Stats().Pending)
+
+	set.CountAll()
+	assert.Equal(t, 3, ledger.Stats().Pending)
+
+	ledger.Drain(epoch.Add(time.Minute))
+	assert.Zero(t, ledger.Stats().Pending)
+}
+
+func TestLedger_TwoFlagSetsAreIndependent(t *testing.T) {
+	t.Parallel()
+
+	ledger, _ := newLedger(t)
+	left := ledger.Retain("left", 1, slices.Values(names("a")))
+	right := ledger.Retain("right", 1, slices.Values(names("a")))
+
+	left.CountAll()
+	left.CountAll()
+	right.Count("a")
+
+	recs := ledger.Drain(epoch.Add(time.Minute))
+	assert.Equal(t, map[string]int64{"left/a": 2, "right/a": 1}, counts(recs))
+	assert.Equal(t, "left", recs[0].FlagSet, "sorted by flag set")
+}
+
+func TestRecord_Event(t *testing.T) {
+	t.Parallel()
+
+	zone := time.FixedZone("far", 5*3600+1800)
+	rec := usage.Record{
+		FlagSet: "s", Key: "a", Count: 7, Last: epoch.Add(42 * time.Second).In(zone), Start: epoch.In(zone),
+	}
+
+	event := rec.Event(epoch.Add(time.Minute).In(zone))
+
+	assert.Equal(t, "usage", event.Kind)
+	assert.Equal(t, "s", event.FlagSet)
+	assert.Equal(t, "a", event.Key)
+	assert.Equal(t, int64(7), event.Count)
+	assert.Equal(t, "2026-12-09T10:00:42.000Z", event.LastUsed, "UTC whatever the zone of the clock")
+	assert.Equal(t, "2026-12-09T10:00:00.000Z", event.WindowStart)
+	assert.Equal(t, "2026-12-09T10:01:00.000Z", event.WindowEnd)
+	assert.Equal(t, epoch.Add(time.Minute).Unix(), event.CreationDate)
+}
+
+// Many requests count while windows end: the counts of all the windows add up to the number of answers, whatever the
+// moment of the swaps (race detector on).
+func TestLedger_ConcurrentCountsAndDrains(t *testing.T) {
+	t.Parallel()
+
+	const (
+		workers   = 8
+		perWorker = 4000
+		flags     = 5
+	)
+
+	keys := make([]string, flags)
+	for i := range keys {
+		keys[i] = "f" + string(rune('0'+i))
+	}
+
+	ledger, clk := newLedger(t)
+	set := ledger.Retain("s", flags, slices.Values(keys))
+
+	var (
+		total   = map[string]int64{}
+		totalMu sync.Mutex
+		wg      sync.WaitGroup
+		done    = make(chan struct{})
+	)
+
+	collect := func(recs []usage.Record) {
+		totalMu.Lock()
+		defer totalMu.Unlock()
+
+		for _, rec := range recs {
+			total[rec.Key] += rec.Count
+		}
+	}
+
+	var drains sync.WaitGroup
+
+	drains.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				clk.Advance(time.Second)
+				collect(ledger.Drain(clk.Now()))
+			}
+		}
+	})
+
+	for worker := range workers {
+		wg.Go(func() {
+			for i := range perWorker {
+				switch (worker + i) % 3 {
+				case 0:
+					set.CountAll()
+				case 1:
+					set.CountList(keys[:2])
+				default:
+					set.Count(keys[i%flags])
+				}
+			}
+		})
+	}
+
+	wg.Wait()
+	close(done)
+	drains.Wait()
+
+	// the reload while answers are in flight: release the set, then end the windows
+	set.Release()
+	collect(ledger.Drain(clk.Now()))
+	collect(ledger.Drain(clk.Now()))
+
+	want := map[string]int64{}
+
+	for worker := range workers {
+		for i := range perWorker {
+			switch (worker + i) % 3 {
+			case 0:
+				for _, key := range keys {
+					want[key]++
+				}
+			case 1:
+				want[keys[0]]++
+				want[keys[1]]++
+			default:
+				want[keys[i%flags]]++
+			}
+		}
+	}
+
+	assert.Equal(t, want, total, "no answer is lost and none is counted twice across the swaps of the windows")
+	assert.Equal(t, slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(total)))
+}

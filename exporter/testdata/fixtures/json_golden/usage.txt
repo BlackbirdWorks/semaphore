@@ -1,0 +1,1 @@
+{"kind":"usage","flagSet":"tenant\u003c1\u003e","key":"my-flag","count":42,"lastUsed":"2026-12-09T10:00:42.017Z","windowStart":"2026-12-09T10:00:00.000Z","windowEnd":"2026-12-09T10:01:00.000Z","creationDate":1796810460}

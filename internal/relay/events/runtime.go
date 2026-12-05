@@ -11,8 +11,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // RuntimeConfig configures a [Runtime]. Zero values take the defaults of the dispatcher and the notifications.
@@ -56,7 +54,7 @@ type Runtime struct {
 	Dispatcher    *Dispatcher
 	Notifications *Notifications
 	builder       Builder
-	usage         *usageEmitter
+	usage         *UsageEmitter
 	// reloadMu serialises the reloads.
 	reloadMu sync.Mutex
 }
@@ -77,15 +75,9 @@ func NewRuntime(cfg *RuntimeConfig) *Runtime {
 	}
 
 	if cfg.Usage != nil {
-		now := cfg.Now
-		if now == nil {
-			now = clock.Now
-		}
-
-		rt.usage = &usageEmitter{
-			ledger: cfg.Usage, disp: rt.Dispatcher, now: now, ticks: cfg.UsageTicks,
-			logger: nilguard.LoggerOrDiscard(cfg.Logger),
-		}
+		rt.usage = NewUsageEmitter(&UsageEmitterConfig{
+			Ledger: cfg.Usage, Collect: rt.Dispatcher.Collect, Now: cfg.Now, Ticks: cfg.UsageTicks, Logger: cfg.Logger,
+		})
 	}
 
 	return rt
@@ -100,7 +92,7 @@ func (r *Runtime) Start(ctx context.Context, changes <-chan flagruntime.Change) 
 	}
 
 	if r.usage != nil {
-		r.usage.start(ctx)
+		r.usage.Start(ctx)
 	}
 
 	return r.Notifications.Start(ctx, changes)
@@ -191,7 +183,7 @@ func (r *Runtime) DrainWindow() time.Duration {
 // tick are records in the queue by the time the dispatcher stops taking events. Called again it finds nothing new.
 func (r *Runtime) endUsage() {
 	if r.usage != nil {
-		r.usage.stop()
+		r.usage.Stop()
 	}
 }
 
@@ -213,8 +205,7 @@ func (r *Runtime) syncUsage(defs []ExporterDef) {
 		window = cmp.Or(min(window, every), every)
 	}
 
-	r.usage.window.Store(int64(window))
-	r.usage.ledger.SetEnabled(window > 0)
+	r.usage.SetWindow(window)
 }
 
 // Status returns the snapshot of the dispatcher and the notifications.
@@ -223,7 +214,7 @@ func (r *Runtime) Status() Status {
 	st.Notifiers = r.Notifications.Status().Notifiers
 
 	if r.usage != nil {
-		if stats := r.usage.ledger.Stats(); stats.Enabled {
+		if stats := r.usage.Stats(); stats.Enabled {
 			st.Usage = UsageStatus{
 				Flags: stats.Flags, Pending: stats.Pending, Windows: stats.Drains, Queued: stats.Queued,
 				Deferred: stats.Deferred,
