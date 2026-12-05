@@ -41,3 +41,13 @@ func (u *EvaluationContextBuilder) Build() EvaluationContext {
 		attributes:   u.custom,
 	}
 }
+
+// AdoptEvaluationContext is an EvaluationContext whose attributes ARE the map: nothing is copied. The caller gives the
+// map up (nobody else may read or write it from now on, until the evaluation ends); a nil map is an empty one.
+func AdoptEvaluationContext(key string, attributes map[string]any) EvaluationContext {
+	if attributes == nil {
+		attributes = map[string]any{}
+	}
+
+	return EvaluationContext{targetingKey: key, attributes: attributes}
+}
