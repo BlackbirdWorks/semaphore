@@ -45,6 +45,67 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+// ReadSized is [Read] for a stream whose length is declared (the Content-Length of a request). A declared length from
+// 1 to limit is read into a buffer of exactly that size, so the common case makes one allocation and no growth steps.
+// The declared length is only a hint, never trusted: a stream that is shorter ends the read without an error, as
+// with [Read]; a stream that is longer is read on within limit and answered as [Read] does. A length that is unknown
+// (negative), zero or above limit is read exactly as [Read] reads, and nothing is allocated from it.
+func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
+	if size <= 0 || size > limit {
+		return Read(r, limit)
+	}
+
+	buf := make([]byte, size)
+	filled := 0
+
+	for filled < len(buf) {
+		n, err := r.Read(buf[filled:])
+		filled += n
+
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return buf[:filled], nil
+			}
+
+			return nil, fmt.Errorf("%w", err)
+		}
+	}
+
+	return readAfterFull(r, buf, limit)
+}
+
+// readAfterFull finishes a read of a stream that filled its declared size: it ends there, or has more bytes that are
+// read within limit.
+func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
+	var probe [1]byte
+
+	for {
+		n, err := r.Read(probe[:])
+		if n > 0 {
+			rest, readErr := io.ReadAll(io.LimitReader(r, limit-int64(len(buf))))
+			data := append(append(buf, probe[0]), rest...)
+
+			if int64(len(data)) > limit {
+				return nil, &LimitError{Limit: limit}
+			}
+
+			if readErr != nil {
+				return nil, fmt.Errorf("%w", readErr)
+			}
+
+			return data, nil
+		}
+
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return buf, nil
+			}
+
+			return nil, fmt.Errorf("%w", err)
+		}
+	}
+}
+
 // LimitBody makes the body of the request fail after limit bytes with a [*http.MaxBytesError], and tells the server
 // to close the connection after the answer. Use it before a decoder that reads the body as a stream; [TooLarge]
 // recognises the error it returns.

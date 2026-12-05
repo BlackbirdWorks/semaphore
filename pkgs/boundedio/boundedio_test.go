@@ -149,3 +149,74 @@ func TestTooLarge_Other(t *testing.T) {
 	assert.False(t, boundedio.TooLarge(nil))
 	assert.False(t, boundedio.TooLarge(errBroken))
 }
+
+// chunky serves its text in pieces of one byte, and then ends with err (io.EOF when nil).
+type chunky struct {
+	end  error
+	text string
+}
+
+func (c *chunky) Read(p []byte) (int, error) {
+	if c.text == "" {
+		if c.end != nil {
+			return 0, c.end
+		}
+
+		return 0, io.EOF
+	}
+
+	p[0] = c.text[0]
+	c.text = c.text[1:]
+
+	return 1, nil
+}
+
+func TestReadSized(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		input   io.Reader
+		failure error
+		name    string
+		want    string
+		size    int64
+		limit   int64
+		tooBig  bool
+	}{
+		{name: "as long as declared", input: strings.NewReader("abc"), size: 3, limit: 4, want: "abc"},
+		{name: "declared at the limit", input: strings.NewReader(atLimit), size: 4, limit: 4, want: atLimit},
+		{name: "one byte at a time", input: &chunky{text: "abc"}, size: 3, limit: 4, want: "abc"},
+		{name: "shorter than declared", input: strings.NewReader("ab"), size: 3, limit: 4, want: "ab"},
+		{name: "shorter, ends on the error", input: &chunky{text: "ab", end: errBroken}, size: 3, limit: 4, failure: errBroken},
+		{name: "longer than declared, within the limit", input: strings.NewReader("abcd"), size: 2, limit: 4, want: "abcd"},
+		{name: "longer than declared, over the limit", input: strings.NewReader("abcde"), size: 2, limit: 4, tooBig: true},
+		{name: "longer by one at the limit", input: strings.NewReader("abcde"), size: 4, limit: 4, tooBig: true},
+		{name: "longer, error after the first extra byte", input: &chunky{text: "abc", end: errBroken}, size: 2, limit: 8, failure: errBroken},
+		{name: "error after the declared size", input: &chunky{text: "ab", end: errBroken}, size: 2, limit: 4, failure: errBroken},
+		{name: "unknown length", input: strings.NewReader("abc"), size: -1, limit: 4, want: "abc"},
+		{name: "zero length", input: strings.NewReader("abc"), size: 0, limit: 4, want: "abc"},
+		{name: "declared above the limit, short stream", input: strings.NewReader("abc"), size: math.MaxInt64, limit: 4, want: "abc"},
+		{name: "declared above the limit, long stream", input: strings.NewReader("abcde"), size: 5, limit: 4, tooBig: true},
+		{name: "read error", input: failing{}, size: 3, limit: 4, failure: errBroken},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := boundedio.ReadSized(tt.input, tt.size, tt.limit)
+
+			switch {
+			case tt.tooBig:
+				require.ErrorIs(t, err, boundedio.ErrTooLarge)
+				assert.Nil(t, got)
+			case tt.failure != nil:
+				require.ErrorIs(t, err, tt.failure)
+				assert.Nil(t, got)
+			default:
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, string(got))
+			}
+		})
+	}
+}
