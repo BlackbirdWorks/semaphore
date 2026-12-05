@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
@@ -43,6 +44,7 @@ func TestDTO_SpanAttributes(t *testing.T) {
 				jsonv2.Unmarshal(
 					[]byte(`{"spanAttributes":{"requestHeaders":["x-tenant-id","X-Client"],"flagMetadata":["team"]}}`),
 					out,
+					jsonkit.Lenient(),
 				),
 			)
 		}},
