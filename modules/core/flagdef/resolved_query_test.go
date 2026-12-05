@@ -17,27 +17,31 @@ import (
 
 // resolvedCorpus are the queries of both formats, valid ones, ones that fail when they are evaluated, and ones that
 // do not compile.
-var resolvedCorpus = []struct {
+type resolvedQueryCase struct {
 	name, query string
 	// wantInvalid is true for a query that the validation refuses.
 	wantInvalid bool
-}{
-	{name: "eq", query: `plan eq "pro"`},
-	{name: "and", query: `plan eq "pro" and age gt 17`},
-	{name: "or", query: `plan eq "free" or admin eq true`},
-	{name: "in", query: `plan in ["pro", "team"]`},
-	{name: "not in list", query: `not (plan in ["free"])`},
-	{name: "co", query: `email co "@example.com"`},
-	{name: "sw", query: `email sw "a@"`},
-	{name: "pr", query: `plan pr`},
-	{name: "not", query: `not (plan eq "pro")`},
-	{name: "padded", query: "  plan eq \"pro\"  "},
-	{name: "type mismatch fails at evaluation", query: `age gt "x"`},
-	{name: "jsonlogic eq", query: `{"==": [{"var": "plan"}, "pro"]}`},
-	{name: "jsonlogic and", query: `{"and": [{"==": [{"var": "plan"}, "pro"]}, {">": [{"var": "age"}, 17]}]}`},
-	{name: "jsonlogic in", query: `{"in": [{"var": "plan"}, ["pro", "team"]]}`},
-	{name: "does not parse", query: `plan eq eq`, wantInvalid: true},
-	{name: "jsonlogic that is not valid", query: `{"==": `, wantInvalid: true},
+}
+
+func resolvedCorpus() []resolvedQueryCase {
+	return []resolvedQueryCase{
+		{name: "eq", query: `plan eq "pro"`},
+		{name: "and", query: `plan eq "pro" and age gt 17`},
+		{name: "or", query: `plan eq "free" or admin eq true`},
+		{name: "in", query: `plan in ["pro", "team"]`},
+		{name: "not in list", query: `not (plan in ["free"])`},
+		{name: "co", query: `email co "@example.com"`},
+		{name: "sw", query: `email sw "a@"`},
+		{name: "pr", query: `plan pr`},
+		{name: "not", query: `not (plan eq "pro")`},
+		{name: "padded", query: "  plan eq \"pro\"  "},
+		{name: "type mismatch fails at evaluation", query: `age gt "x"`},
+		{name: "jsonlogic eq", query: jsonlogicPlanPro},
+		{name: "jsonlogic and", query: `{"and": [{"==": [{"var": "plan"}, "pro"]}, {">": [{"var": "age"}, 17]}]}`},
+		{name: "jsonlogic in", query: `{"in": [{"var": "plan"}, ["pro", "team"]]}`},
+		{name: "does not parse", query: `plan eq`, wantInvalid: true},
+		{name: "jsonlogic that is not valid", query: `{"==": `, wantInvalid: true},
+	}
 }
 
 func resolvedContexts() []ffcontext.Context {
@@ -45,7 +49,10 @@ func resolvedContexts() []ffcontext.Context {
 		ffcontext.NewEvaluationContext("u0"),
 		ffcontext.NewEvaluationContextBuilder("u1").AddCustom("plan", "pro").AddCustom("age", 30).Build(),
 		ffcontext.NewEvaluationContextBuilder("u2").AddCustom("plan", "free").AddCustom("admin", true).Build(),
-		ffcontext.NewEvaluationContextBuilder("u3").AddCustom("plan", "team").AddCustom("email", "a@example.com").Build(),
+		ffcontext.NewEvaluationContextBuilder("u3").
+			AddCustom("plan", "team").
+			AddCustom("email", "a@example.com").
+			Build(),
 		ffcontext.NewEvaluationContextBuilder("u4").AddCustom("plan", 7).AddCustom("age", "old").Build(),
 	}
 }
@@ -63,7 +70,7 @@ func evaluateRuleOf(svc *flagdef.Service, r *flagdef.Rule, ctx ffcontext.Context
 func TestRule_Evaluate_ResolvedEqualsCompileByText(t *testing.T) {
 	t.Parallel()
 
-	for _, tt := range resolvedCorpus {
+	for _, tt := range resolvedCorpus() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -99,7 +106,7 @@ func TestRule_Evaluate_ResolvedEqualsCompileByText(t *testing.T) {
 func TestRule_Evaluate_ResolvedDoesNotLookQueriesUp(t *testing.T) {
 	t.Parallel()
 
-	for _, query := range []string{`plan eq "pro"`, `{"==": [{"var": "plan"}, "pro"]}`} {
+	for _, query := range []string{`plan eq "pro"`, jsonlogicPlanPro} {
 		t.Run(query, func(t *testing.T) {
 			t.Parallel()
 
@@ -119,7 +126,8 @@ func TestRule_Evaluate_ResolvedDoesNotLookQueriesUp(t *testing.T) {
 			assert.Equal(t, before, svc.Stats(), "evaluating a resolved rule parses and compiles nothing")
 
 			assert.Equal(t, "on", evaluateRuleOf(svc, &plain, ctx))
-			assert.Equal(t, before.QueriesCompiled+1, svc.Stats().QueriesCompiled, "the rule that is not resolved compiles")
+			assert.Equal(t, before.QueriesCompiled+1, svc.Stats().QueriesCompiled,
+				"the rule that is not resolved compiles")
 		})
 	}
 }
@@ -172,10 +180,10 @@ func TestInternalFlag_Value_ScheduledStepReplacesQuery(t *testing.T) {
 			flg.Rules = &[]flagdef.Rule{{Name: new(vipRule), Query: new(`tier eq "vip"`), VariationResult: new("B")}}
 			flg.Scheduled = &[]flagdef.ScheduledStep{{
 				Date: new(step),
-				InternalFlag: flagdef.InternalFlag{Rules: &[]flagdef.Rule{
+				Rules: &[]flagdef.Rule{
 					{Name: new(vipRule), Query: new(`tier eq "gold"`)},
 					{Name: new("added"), Query: new(`tier eq "silver"`), VariationResult: new("B")},
-				}},
+				},
 			}}
 
 			svc := flagdef.NewService()
@@ -184,9 +192,9 @@ func TestInternalFlag_Value_ScheduledStepReplacesQuery(t *testing.T) {
 			}
 
 			for _, probe := range []struct {
-				tier string
 				at   time.Time
 				want any
+				tier string
 			}{
 				{tier: tierVIP, at: step.Add(-time.Nanosecond), want: valueNew},
 				{tier: "gold", at: step.Add(-time.Nanosecond), want: valueOld},
@@ -200,7 +208,8 @@ func TestInternalFlag_Value_ScheduledStepReplacesQuery(t *testing.T) {
 			}
 
 			if validate {
-				assert.Equal(t, `tier eq "vip"`, *(*flg.Rules)[0].Query, "the flag of the configuration is left as it was")
+				assert.Equal(t, `tier eq "vip"`, *(*flg.Rules)[0].Query,
+					"the flag of the configuration is left as it was")
 			}
 		})
 	}
@@ -215,9 +224,9 @@ func TestInternalFlag_Value_ScheduledStepWithBadQuery(t *testing.T) {
 	flg := boundaryFlag()
 	flg.Scheduled = &[]flagdef.ScheduledStep{{
 		Date: new(step),
-		InternalFlag: flagdef.InternalFlag{Rules: &[]flagdef.Rule{
-			{Name: new(vipRule), Query: new(`tier eq eq`), VariationResult: new("B")},
-		}},
+		Rules: &[]flagdef.Rule{
+			{Name: new(vipRule), Query: new(`tier eq`), VariationResult: new("B")},
+		},
 	}}
 
 	value, _ := evaluateAt(flagdef.NewService(), flg, "u", tierVIP, step.Add(time.Minute))
@@ -248,8 +257,8 @@ func TestInternalFlag_ResolvedQueryIsDerived(t *testing.T) {
 	t.Parallel()
 
 	svc := flagdef.NewService()
-	validated := validatedFlag(t, svc, `plan eq "pro"`, `{"==": [{"var": "plan"}, "pro"]}`)
-	plain := newFlagWithQueries(`plan eq "pro"`, `{"==": [{"var": "plan"}, "pro"]}`)
+	validated := validatedFlag(t, svc, `plan eq "pro"`, jsonlogicPlanPro)
+	plain := newFlagWithQueries(`plan eq "pro"`, jsonlogicPlanPro)
 
 	assert.True(t, cmp.Equal(validated, plain))
 	assert.True(t, (*flagdef.ResolvedQuery)(nil).Equal(nil))

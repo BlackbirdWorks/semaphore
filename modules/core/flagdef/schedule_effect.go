@@ -1,8 +1,9 @@
 package flagdef
 
 import (
-	"reflect"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 // DependsOnDate reports whether the way the flag evaluates changes with the date: it has scheduled steps or an
@@ -104,5 +105,5 @@ func sameServed(left, right *InternalFlag) bool {
 		other.Rules = nil
 	}
 
-	return reflect.DeepEqual(&one, &other)
+	return cmp.Equal(&one, &other)
 }

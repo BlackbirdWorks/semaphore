@@ -80,16 +80,16 @@ type Rule struct {
 	// deny. It has no effect on a rule without segment() terms.
 	OnError *string `json:"onError,omitzero" jsonschema:"title=onError,description=What the rule does when its result depends on a segment() term whose membership is unknown: skip (default) or match. It has no effect on a rule without segment() terms.,enum=skip,enum=match" toml:"onError,omitempty" yaml:"onError,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
+	// Resolved is the evaluator and the compiled form of Query that the validation of the flag keeps, so that
+	// evaluating the rule looks nothing up by the text of the query. Derived data, see [ResolvedQuery].
+	Resolved *ResolvedQuery `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
+
 	// QueryHash is the hash of Query that InternalFlag.IsValid computes once, when the flag is
 	// loaded, to find the evaluator of the query without hashing it for every evaluation.
 	// It is derived data: it is never read from or written to a configuration. It is exported
 	// only because the notifier compares flags with cmp.Equal, which rejects unexported
 	// fields; flags with the same queries have the same hash, so it does not make flags differ.
 	QueryHash uint64 `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
-
-	// Resolved is the evaluator and the compiled form of Query that the validation of the flag keeps, so that
-	// evaluating the rule looks nothing up by the text of the query. Derived data, see [ResolvedQuery].
-	Resolved *ResolvedQuery `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
 }
 
 // RequiresBucketing checks if this rule requires a bucketing key for evaluation.

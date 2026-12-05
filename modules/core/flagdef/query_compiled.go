@@ -25,9 +25,7 @@ type ResolvedQuery struct {
 	// raw is the text that was compiled: a rule whose query was replaced afterwards does not use this one.
 	raw string
 	// jlSeg is the compiled form of a JsonLogic query that has inSegment operations, nil otherwise.
-	jlSeg *jlSegments
-	// segErr is why the segment terms of the query are not valid, nil when they are (or there is none).
-	segErr  error
+	jlSeg   *jlSegments
 	trimmed string
 	format  QueryFormat
 	// segments is true when the query may have segment terms: evaluating it takes the segment path.
@@ -58,6 +56,16 @@ func (s *Service) compiledQuery(raw string) *ResolvedQuery {
 // newCompiledQuery compiles raw without memoizing it: the validation of a flag compiles the queries it checks with
 // it, so that a query that is replaced by a reload does not stay in the Service.
 func newCompiledQuery(raw string) *ResolvedQuery {
+	compiled, _ := compileQuery(raw)
+
+	return compiled
+}
+
+// compileQuery is newCompiledQuery that also returns why the segment terms of a JsonLogic query are not valid, nil
+// when they are (or there is none). The reason is not kept with the query: it is only read by the validation.
+func compileQuery(raw string) (*ResolvedQuery, error) {
+	var segErr error
+
 	format := queryFormatOf(raw)
 	trimmed := trimmedQueryOf(raw, format)
 
@@ -66,14 +74,14 @@ func newCompiledQuery(raw string) *ResolvedQuery {
 		var rule any
 		if jsonkit.Unmarshal([]byte(compiled.trimmed), &rule) == nil {
 			compiled.jsonLogic = rule
-			compiled.jlSeg, compiled.segErr = compileJSONLogicSegments(rule)
+			compiled.jlSeg, segErr = compileJSONLogicSegments(rule)
 			compiled.segments = compiled.jlSeg != nil
 		}
 	} else {
 		compiled.segments = strings.Contains(trimmed, "segment") && parser.HasSegmentCall(trimmed)
 	}
 
-	return compiled
+	return compiled, segErr
 }
 
 // ruleAccess is how the cache of the nikunjy evaluators reads a rule.

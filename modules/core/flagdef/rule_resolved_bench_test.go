@@ -3,6 +3,8 @@ package flagdef_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -17,9 +19,7 @@ func BenchmarkInternalFlagValue_MultiRuleValidated(b *testing.B) {
 		`group eq "group-c" and plan eq "pro"`, `group eq "group-d" and plan eq "pro"`,
 		`group eq "group-e" and plan eq "pro"`,
 	)
-	if err := flg.IsValid(svc); err != nil {
-		b.Fatal(err)
-	}
+	require.NoError(b, flg.IsValid(svc))
 
 	ctx := ffcontext.NewEvaluationContextBuilder("user1").AddCustom("group", "group-e").AddCustom("plan", "pro").Build()
 	flagCtx := flagdef.Context{DefaultSdkValue: false, Service: svc}
