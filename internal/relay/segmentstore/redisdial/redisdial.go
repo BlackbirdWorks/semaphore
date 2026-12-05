@@ -128,7 +128,9 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 // applySentinel makes the options those of a failover client: go-redis asks the sentinels for the master, follows a
 // failover and reads and writes the master only (the replica and routing options stay off, and the client section
 // cannot turn them on). The sentinels and the master share the TLS setting.
-func applySentinel(opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, secrets bootstrap.LoadOptions) error {
+func applySentinel(
+	opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, secrets bootstrap.LoadOptions,
+) error {
 	password, err := sentinel.Password.Resolve(secrets)
 	if err != nil && sentinel.Password.IsSet() {
 		return fmt.Errorf("sentinel.password: %w", err)

@@ -118,6 +118,7 @@ func tryStart(tb testing.TB, opts *SentinelOptions) *Sentinel {
 	})
 	if err != nil {
 		tb.Logf("the deployment did not start (%v): trying again", err)
+
 		_ = testcontainers.TerminateContainer(node)
 
 		return nil
@@ -126,7 +127,9 @@ func tryStart(tb testing.TB, opts *SentinelOptions) *Sentinel {
 	dep.container = node
 
 	if !dep.awaitReady(ctx) {
-		tb.Logf("the deployment is not ready (a port taken, or the sentinels do not agree): trying again\n%s", dep.logs())
+		tb.Logf("the deployment is not ready (a port taken, or the sentinels do not agree): trying again")
+		tb.Logf("the logs of the attempt:\n%s", dep.logs())
+
 		_ = testcontainers.TerminateContainer(node)
 
 		return nil
@@ -344,8 +347,8 @@ func (s *Sentinel) script(ports []string) string {
 	return out.String()
 }
 
-// awaitReady waits until a sentinel sees the replica and the two other sentinels, and every sentinel says so. It returns
-// false when the bound passes, or the container stopped.
+// awaitReady waits until every sentinel sees the master, the replica and the other sentinels. It returns false when
+// the bound passes, or the container stopped.
 func (s *Sentinel) awaitReady(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, sentinelReadyWithin)
 	defer cancel()
