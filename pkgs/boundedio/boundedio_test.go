@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
+
+// smallBodyForTest is the smallBody of the package: the largest declared length that is read in one exact buffer.
+const smallBodyForTest = 4096
 
 const (
 	nameAtLimit   = "at the limit"
@@ -345,7 +349,7 @@ func TestReadSized_SameAsRead(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		for size := int64(1); size <= 6; size++ {
+		for _, size := range []int64{1, 2, 3, 4, 5, 6, smallBodyForTest - 1, smallBodyForTest, smallBodyForTest + 1} {
 			t.Run(fmt.Sprintf("%s, declared %d", tt.name, size), func(t *testing.T) {
 				t.Parallel()
 
@@ -367,51 +371,66 @@ func TestReadSized_SameAsRead(t *testing.T) {
 
 func slicesClone(in []step) []step { return append([]step(nil), in...) }
 
-// A declared length is not trusted before data has arrived: the first read is offered a small buffer, whatever the
-// body claims to be, and a body that is shorter than it declared makes no allocation of the declared size.
-func TestReadSized_FirstReadIsSmall(t *testing.T) {
-	t.Parallel()
-
-	const declared = 1 << 20
-
-	tests := []struct {
-		name  string
-		want  string
-		steps []step
-	}{
-		{name: "stalled at once", steps: []step{{err: errBroken}}},
-		{name: "one byte, then stalled", steps: []step{{data: "x"}, {err: errBroken}}},
-		{name: "short body", steps: []step{{data: "short", err: io.EOF}}, want: "short"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			reader := &scripted{steps: tt.steps}
-			got, err := boundedio.ReadSized(reader, declared, declared)
-
-			require.NotEmpty(t, reader.offered)
-			assert.LessOrEqual(t, reader.offered[0], 4096, "the size of the first buffer offered to the reader")
-			assert.Equal(t, tt.want, string(got))
-			assert.Equal(t, tt.want == "", err != nil)
-		})
-	}
+// offering is a reader that serves a stream of the given length in pieces of at most piece bytes and records the
+// size of every buffer that it was offered.
+type offering struct {
+	offered []int
+	left    int
+	piece   int
 }
 
-// Once the body has arrived in a first chunk, the rest is read into one buffer of the declared size.
-func TestReadSized_ReadsTheRestInOneBuffer(t *testing.T) {
+func (o *offering) Read(dst []byte) (int, error) {
+	o.offered = append(o.offered, len(dst))
+
+	if o.left == 0 {
+		return 0, io.EOF
+	}
+
+	count := min(len(dst), o.left, o.piece)
+	for i := range count {
+		dst[i] = 'x'
+	}
+
+	o.left -= count
+
+	return count, nil
+}
+
+// A declared length is not trusted: above smallBody the reader is offered what [Read] offers for the same stream, at
+// or below it the first buffer is at most smallBody, and a stream that is not longer than declared is offered at
+// most smallBody and one probe byte.
+func TestReadSized_OfferedBuffers(t *testing.T) {
 	t.Parallel()
 
-	const declared = 4096
+	const declaredMax = 1 << 20
 
-	body := strings.Repeat("x", declared)
-	reader := &scripted{steps: []step{{data: body}}}
+	for _, declared := range []int64{1, 100, smallBodyForTest - 1, smallBodyForTest, smallBodyForTest + 1, declaredMax} {
+		for _, actual := range []int{0, 10, smallBodyForTest, 3 * smallBodyForTest} {
+			t.Run(fmt.Sprintf("declared %d, sent %d", declared, actual), func(t *testing.T) {
+				t.Parallel()
 
-	got, err := boundedio.ReadSized(reader, declared, declared)
+				plain := &offering{left: actual, piece: 512}
+				sized := &offering{left: actual, piece: 512}
 
-	require.NoError(t, err)
-	assert.Equal(t, body, string(got))
-	require.GreaterOrEqual(t, len(reader.offered), 2)
-	assert.Equal(t, declared-reader.offered[0], reader.offered[1], "the second read is offered all that is left")
+				want, wantErr := boundedio.Read(plain, declaredMax)
+				got, gotErr := boundedio.ReadSized(sized, declared, declaredMax)
+
+				require.NoError(t, wantErr)
+				require.NoError(t, gotErr)
+				assert.Len(t, got, len(want))
+
+				if declared <= smallBodyForTest {
+					assert.LessOrEqual(t, sized.offered[0], smallBodyForTest)
+
+					if int64(actual) <= declared {
+						assert.LessOrEqual(t, slices.Max(sized.offered), smallBodyForTest+1)
+					}
+
+					return
+				}
+
+				assert.LessOrEqual(t, slices.Max(sized.offered), slices.Max(plain.offered))
+			})
+		}
+	}
 }

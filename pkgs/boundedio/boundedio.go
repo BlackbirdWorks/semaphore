@@ -45,40 +45,27 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
-// firstChunk is the size of the buffer that [ReadSized] reads a body into until that much of it has arrived: what
-// [io.ReadAll] starts with.
-const firstChunk = 512
+// smallBody is the largest declared length that [ReadSized] reads into a buffer of exactly that size. It bounds what a
+// connection that declares a body and then stalls can hold.
+const smallBody = 4096
 
 // ReadSized is [Read] for a stream whose length is declared (the Content-Length of a request). A declared length from
-// 1 to limit is read into a buffer of exactly that size, so the common case makes one allocation and no growth steps.
-// The declared length is only a hint, never trusted, and nothing is allocated from it before data has arrived: the
-// read starts in a buffer of at most 512 bytes, and the buffer of the declared size is allocated once that much of
-// the body was received (a body that is not longer than that is read in a buffer of exactly its declared size). A
-// connection that declares a large body and stalls so holds 512 bytes, not the declared size. A stream that is
-// shorter than declared ends the read without an error, as with [Read]; a stream that is longer is read on within
-// limit and answered as [Read] does. A length that is unknown (negative), zero or above limit is read exactly as
-// [Read] reads, and nothing is allocated from it.
+// 1 to smallBody is read into a buffer of exactly that size, so the common small body makes one allocation and no
+// growth steps. The declared length is only a hint, never trusted: a connection that declares a small body and stalls
+// holds at most smallBody bytes. Any other length (unknown or negative, zero, above smallBody, above limit) is read
+// exactly as [Read] reads, so memory grows only with the bytes that arrived and nothing is allocated from the claim.
+// A stream that is shorter than declared ends the read without an error, as with [Read]; a stream that is longer is
+// read on within limit and answered as [Read] does.
 func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
-	if size <= 0 || size > limit {
+	if size <= 0 || size > smallBody || size > limit {
 		return Read(r, limit)
 	}
 
-	buf := make([]byte, min(size, firstChunk))
+	buf := make([]byte, size)
 
 	filled, ended, err := fill(r, buf, 0)
 	if ended {
 		return finishSized(buf[:filled], err)
-	}
-
-	if int64(len(buf)) < size {
-		full := make([]byte, size)
-		copy(full, buf)
-		buf = full
-
-		filled, ended, err = fill(r, buf, filled)
-		if ended {
-			return finishSized(buf[:filled], err)
-		}
 	}
 
 	return readAfterFull(r, buf, limit)
