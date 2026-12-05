@@ -131,6 +131,7 @@ type relayConfig struct {
 type relay struct {
 	identity    atomic.Pointer[service.EvaluationIdentity]
 	evaluations *atomic.Int64
+	usage       *usageRecorder
 	ctrl        ofrep.EvaluateCtrl
 	cfg         relayConfig
 }
@@ -142,7 +143,7 @@ func baseIdentity() service.EvaluationIdentity {
 func newRelay(tb testing.TB, cfg relayConfig) *relay {
 	tb.Helper()
 
-	subject := &relay{cfg: cfg, evaluations: &atomic.Int64{}}
+	subject := &relay{cfg: cfg, evaluations: &atomic.Int64{}, usage: &usageRecorder{}}
 	identity := baseIdentity()
 	subject.identity.Store(&identity)
 
@@ -665,6 +666,7 @@ func keysOfBulkBody(tb testing.TB, body string) []string {
 func (p *probeSet) Capabilities() service.FlagSetCapabilities {
 	engine := p.Engine.Capabilities()
 	engine.Tagger = p
+	engine.Usage = p.relay.usage
 
 	return engine
 }
