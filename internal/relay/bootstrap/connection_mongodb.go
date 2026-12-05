@@ -23,7 +23,7 @@ type MongoDBConnection struct {
 	// at once; the polling of the flag sources stays the safety net either way. It needs a replica set (or Atlas) and
 	// the changeStream privilege; a standalone server is one warning and the polling alone.
 	Watch *bool  `json:"watch,omitempty" jsonschema:"default=true" yaml:"watch,omitempty"`
-	Type  string `json:"type"             jsonschema:"enum=mongodb" yaml:"type"`
+	Type  string `json:"type"            jsonschema:"enum=mongodb" yaml:"type"`
 	// Database is the database that holds the collections.
 	Database string `json:"database,omitempty" yaml:"database,omitempty"`
 	// URI is the connection string, as a secret reference: it holds the user and the password.
