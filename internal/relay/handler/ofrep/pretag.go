@@ -1,7 +1,6 @@
 package ofrep
 
 import (
-	"bytes"
 	"fmt"
 	"net/http"
 
@@ -115,16 +114,14 @@ func (h *EvaluateCtrl) writeTagged(
 	remember bool,
 	response *model.OFREPBulkEvaluateSuccessResponse,
 ) error {
-	buf := new(bytes.Buffer)
-
-	err := jsonkit.MarshalWrite(buf, response)
+	// the encoder builds the body in its own buffer and hands it over in one piece of the size of the body (it is not
+	// grown in steps, as a buffer of ours is), the newline ends it in the room that the allocation rounds up to
+	body, err := jsonkit.MarshalWireLine(response)
 	if err != nil {
 		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
 	}
 
-	buf.WriteByte('\n')
-
-	tag := middleware.BodyTag(buf.Bytes())
+	tag := middleware.BodyTag(body)
 	if remember {
 		h.memo.put(key, tag)
 	}
@@ -141,7 +138,7 @@ func (h *EvaluateCtrl) writeTagged(
 
 	w.WriteHeader(http.StatusOK)
 
-	_, err = w.Write(buf.Bytes())
+	_, err = w.Write(body)
 	if err != nil {
 		return fmt.Errorf("writing the OFREP response: %w", err)
 	}
