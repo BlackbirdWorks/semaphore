@@ -14,7 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 )
 
 // Errors of the exporter.
@@ -31,7 +31,7 @@ var (
 
 // Defaults of the exporter, used by the relay when the entry does not set them.
 const (
-	DefaultKeyPrefix       = usage.DefaultKeyPrefix
+	DefaultKeyPrefix       = layout.DefaultPrefix
 	DefaultHourlyRetention = 7 * 24 * time.Hour
 	DefaultDailyRetention  = 30 * 24 * time.Hour
 )
@@ -126,12 +126,12 @@ func (e *Exporter) flush(ctx context.Context, sets map[string]*setBatch) error {
 		return err
 	}
 
-	layout, err := e.layout()
+	keys, err := e.layout()
 	if err != nil {
 		return err
 	}
 
-	cmds := e.commands(client, layout, sets, e.clockNow())
+	cmds := e.commands(client, keys, sets, e.clockNow())
 
 	var (
 		failed int
@@ -185,20 +185,20 @@ func (e *Exporter) clockNow() time.Time {
 }
 
 // layout is the key layout of the exporter's prefix, the one the reader package uses.
-func (e *Exporter) layout() (usage.Layout, error) {
-	layout, err := usage.NewLayout(e.KeyPrefix)
+func (e *Exporter) layout() (layout.Layout, error) {
+	keys, err := layout.New(e.KeyPrefix)
 	if err != nil {
-		return usage.Layout{}, fmt.Errorf("valkeyexporter: %w", err)
+		return layout.Layout{}, fmt.Errorf("valkeyexporter: %w", err)
 	}
 
-	return layout, nil
+	return keys, nil
 }
 
 // collect folds the records into counts for each flag set and bucket, and the newest use of each flag.
 func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBatch, error) {
 	sets := map[string]*setBatch{}
 
-	layout, err := e.layout()
+	keys, err := e.layout()
 	if err != nil {
 		return nil, err
 	}
@@ -227,12 +227,12 @@ func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBa
 		}
 
 		if e.HourlyRetention > 0 {
-			held := layout.HourBucket(rec.FlagSet, used)
+			held := keys.HourBucket(rec.FlagSet, used)
 			batch.add(held.Key, held.End.Add(e.HourlyRetention), rec.Key, rec.Count)
 		}
 
 		if e.DailyRetention > 0 {
-			held := layout.DayBucket(rec.FlagSet, used)
+			held := keys.DayBucket(rec.FlagSet, used)
 			batch.add(held.Key, held.End.Add(e.DailyRetention), rec.Key, rec.Count)
 		}
 
@@ -246,7 +246,7 @@ func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBa
 func (e *Exporter) horizon() time.Duration { return max(e.HourlyRetention, e.DailyRetention) }
 
 func (e *Exporter) commands(
-	client valkey.Client, layout usage.Layout, sets map[string]*setBatch, now time.Time,
+	client valkey.Client, keys layout.Layout, sets map[string]*setBatch, now time.Time,
 ) []valkey.Completed {
 	var cmds []valkey.Completed
 
@@ -266,7 +266,7 @@ func (e *Exporter) commands(
 			cmds = append(cmds, client.B().Expireat().Key(key).Timestamp(data.expireAt).Build())
 		}
 
-		lastKey := layout.LastKey(name)
+		lastKey := keys.LastKey(name)
 		members := client.B().Zadd().Key(lastKey).Gt().ScoreMember()
 
 		for _, flag := range slices.Sorted(maps.Keys(batch.last)) {

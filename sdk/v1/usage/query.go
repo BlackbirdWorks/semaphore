@@ -2,241 +2,359 @@ package usage
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"slices"
-	"strconv"
 	"time"
 )
 
-// Result is the answer of a total.
-type Result struct {
-	// Counts is the count of each flag over the Period; a flag with no use in the period is absent when every flag was
-	// asked for, and present with zero when it was named.
-	Counts map[string]int64
-	// Period is the effective period: the asked one rounded outward to whole hours (or days, see Resolution).
-	Period Period
-	// Resolution says which buckets answered.
-	Resolution Resolution
-	// Partial is true when the retention told to the reader says that a bucket of the period may have expired, so a
-	// count can be too low. It is never true when no retention was told.
-	Partial bool
+// group is the selectors of one flag set: the explicit keys (sorted, unique) and whether the whole set was asked.
+type group struct {
+	name  string
+	keys  []string
+	whole bool
 }
 
-// Total is the count of one flag over [from, to).
-func (r *Reader) Total(ctx context.Context, flagSet, flagKey string, from, to time.Time) (int64, Result, error) {
-	res, err := r.Totals(ctx, flagSet, []string{flagKey}, from, to)
-	if err != nil {
-		return 0, Result{}, err
+// fetchKeys is what the store is asked for: nil (every key) when the whole set was asked.
+func (g *group) fetchKeys() []string {
+	if g.whole {
+		return nil
 	}
 
-	return res.Counts[flagKey], res, nil
+	return g.keys
 }
 
-// Totals is the count of each named flag over [from, to); with no keys it is every flag seen in the period. Named flags
-// that were not used are present with zero.
-func (r *Reader) Totals(ctx context.Context, flagSet string, flagKeys []string, from, to time.Time) (Result, error) {
-	chosen, err := r.planTotal(flagSet, from, to)
-	if err != nil {
-		return Result{}, err
-	}
+// grouped is the validated selectors, grouped by flag set in the order of first appearance.
+type grouped struct {
+	sets   []*group
+	byName map[string]*group
+}
 
-	keys := bucketKeys(chosen.buckets)
-	out := Result{
-		Counts: map[string]int64{}, Period: chosen.period, Resolution: chosen.resolution, Partial: chosen.partial,
-	}
+// group validates the selectors and groups them by flag set.
+func groupSelectors(sel []Selector) (grouped, error) {
+	out := grouped{byName: map[string]*group{}}
 
-	if len(flagKeys) == 0 {
-		err = r.scanAll(ctx, keys, func(_ int, counts map[string]int64) {
-			for flag, count := range counts {
-				out.Counts[flag] += count
+	for _, one := range sel {
+		var name, key string
+
+		whole := false
+
+		switch s := one.(type) {
+		case Flag:
+			name, key = s.FlagSet, s.Key
+			if key == "" {
+				return grouped{}, ErrEmptyKey
 			}
-		})
+		case FlagSet:
+			name, whole = s.Name, true
+		}
+
+		if name == "" {
+			return grouped{}, ErrEmptyFlagSet
+		}
+
+		held := out.byName[name]
+		if held == nil {
+			held = &group{name: name}
+			out.byName[name] = held
+			out.sets = append(out.sets, held)
+		}
+
+		held.whole = held.whole || whole
+		if key != "" {
+			held.keys = append(held.keys, key)
+		}
+	}
+
+	for _, held := range out.sets {
+		held.keys = slices.Compact(slices.Sorted(slices.Values(held.keys)))
+	}
+
+	return out, nil
+}
+
+// check passes a cancelled context through before any store call.
+func check(ctx context.Context) error { return ctx.Err() }
+
+func storeErr(err error) error { return fmt.Errorf("%w: %w", ErrStore, err) }
+
+// counts is the buckets of every key of a flag set, by key, for one or more segments in time order.
+type counts struct {
+	byKey map[string][]Bucket
+	keys  []string
+}
+
+// fetch asks the store once per segment and merges the answers by key.
+func (c *Client) fetch(ctx context.Context, held *group, segs []segment) (counts, error) {
+	out := counts{byKey: map[string][]Bucket{}}
+
+	for _, seg := range segs {
+		got, err := c.store.Counts(ctx, held.name, seg.res, seg.from, seg.to, held.fetchKeys())
 		if err != nil {
-			return Result{}, err
+			return counts{}, storeErr(err)
 		}
 
-		return out, nil
-	}
-
-	flags := slices.Compact(slices.Sorted(slices.Values(flagKeys)))
-
-	maps, err := r.hmget(ctx, keys, flags)
-	if err != nil {
-		return Result{}, err
-	}
-
-	for _, flag := range flags {
-		out.Counts[flag] = 0
-	}
-
-	for _, held := range maps {
-		for flag, count := range held {
-			out.Counts[flag] += count
+		for _, series := range got {
+			out.byKey[series.Key] = append(out.byKey[series.Key], series.Buckets...)
 		}
 	}
+
+	out.keys = slices.Sorted(maps.Keys(out.byKey))
 
 	return out, nil
 }
 
-func bucketKeys(buckets []Bucket) []string {
-	keys := make([]string, len(buckets))
-	for i, held := range buckets {
-		keys[i] = held.Key
-	}
+// expand lists, for each selector in order, the keys it selects in a flag set.
+func expand(sel []Selector, byName map[string]counts, keysOf func(counts) []string) []Flag {
+	var out []Flag
 
-	return keys
-}
-
-// Point is the count of one bucket.
-type Point struct {
-	// Start is the first instant of the bucket (UTC).
-	Start time.Time
-	// Count is the count of the bucket; zero when the bucket has no use or is gone.
-	Count int64
-}
-
-// SeriesResult is the answer of a series.
-type SeriesResult struct {
-	// Series holds, for each flag, one point per bucket of the Period, in time order, zero-filled.
-	Series map[string][]Point
-	// Period is the effective period: the asked one rounded outward to whole buckets.
-	Period Period
-	// Granularity is the size of every bucket.
-	Granularity Granularity
-	// Partial is true when a bucket of the period may have expired (see [Result.Partial]).
-	Partial bool
-}
-
-// Series is the count of each flag in every bucket of [from, to) at the granularity, zero-filled. With no keys it
-// holds every flag seen in the period. A zero cannot tell a bucket without use from a bucket that expired: see the
-// package documentation and [SeriesResult.Partial].
-func (r *Reader) Series(
-	ctx context.Context, flagSet string, flagKeys []string, from, to time.Time, gran Granularity,
-) (SeriesResult, error) {
-	chosen, err := r.planSeries(flagSet, from, to, gran)
-	if err != nil {
-		return SeriesResult{}, err
-	}
-
-	keys := bucketKeys(chosen.buckets)
-	out := SeriesResult{
-		Series: map[string][]Point{}, Period: chosen.period, Granularity: gran, Partial: chosen.partial,
-	}
-
-	maps := make([]map[string]int64, len(keys))
-
-	if len(flagKeys) == 0 {
-		err = r.scanAll(ctx, keys, func(i int, counts map[string]int64) { maps[i] = counts })
-	} else {
-		flags := slices.Compact(slices.Sorted(slices.Values(flagKeys)))
-		maps, err = r.hmget(ctx, keys, flags)
-
-		for _, flag := range flags {
-			out.Series[flag] = make([]Point, len(keys))
-		}
-	}
-
-	if err != nil {
-		return SeriesResult{}, err
-	}
-
-	for i, held := range maps {
-		for flag, count := range held {
-			points := out.Series[flag]
-			if points == nil {
-				points = make([]Point, len(keys))
-				out.Series[flag] = points
+	for _, one := range sel {
+		switch s := one.(type) {
+		case Flag:
+			out = append(out, s)
+		case FlagSet:
+			for _, key := range keysOf(byName[s.Name]) {
+				out = append(out, Flag{FlagSet: s.Name, Key: key})
 			}
-
-			points[i].Count = count
 		}
 	}
 
-	for _, points := range out.Series {
-		for i := range points {
-			points[i].Start = chosen.buckets[i].Start
-		}
+	return out
+}
+
+// FlagsBetween implements [Reader].
+func (c *Client) FlagsBetween(ctx context.Context, from, to time.Time, sel ...Selector) (Window, error) {
+	if len(sel) == 0 {
+		return Window{Totals: []FlagTotal{}}, check(ctx)
 	}
 
-	return out, nil
-}
-
-// LastUsed is the last use of each flag. Flags that were never seen, or whose entry the writer pruned, are absent.
-// With no keys it is every flag in the store (a ZSCAN, a page of 1,000 at a time).
-func (r *Reader) LastUsed(ctx context.Context, flagSet string, flagKeys []string) (map[string]time.Time, error) {
-	lastKey := r.layout.LastKey(flagSet)
-	out := map[string]time.Time{}
-
-	if len(flagKeys) == 0 {
-		return out, r.zscanAll(ctx, lastKey, out)
-	}
-
-	flags := slices.Compact(slices.Sorted(slices.Values(flagKeys)))
-
-	return out, r.zmscore(ctx, lastKey, flags, func(flag string, at time.Time) { out[flag] = at })
-}
-
-// Unused is a page of flags last used before an instant.
-type Unused struct {
-	// Flags are the flags of the page, oldest use first (then by name).
-	Flags []FlagLast
-	// Next is the offset to pass for the following page; zero when this was the last page.
-	Next int
-}
-
-// FlagLast is a flag and its last use.
-type FlagLast struct {
-	LastUsed time.Time
-	Flag     string
-}
-
-// UnusedSince lists flags whose last use is before since, oldest first, limit of them from the offset. Only flags
-// used at least once and not yet pruned by the writer can be listed: a flag that was never evaluated is not in the
-// store, see [Reader.NeverUsed]. The offset is a position in the list as it is now: flags used between two calls
-// shift it.
-func (r *Reader) UnusedSince(ctx context.Context, flagSet string, since time.Time, offset, limit int) (Unused, error) {
-	if limit <= 0 {
-		limit = scanCount
-	}
-
-	offset = max(offset, 0)
-	bound := "(" + strconv.FormatInt(since.UTC().Unix(), 10)
-
-	// one more than the page tells whether a next page exists
-	cmd := r.client.B().Zrangebyscore().Key(r.layout.LastKey(flagSet)).Min("-inf").Max(bound).Withscores().
-		Limit(int64(offset), int64(limit)+1).Build()
-
-	scores, err := r.client.Do(ctx, cmd).AsZScores()
+	groups, err := groupSelectors(sel)
 	if err != nil {
-		return Unused{}, storeErr(err)
+		return Window{}, err
 	}
 
-	out := Unused{}
-
-	if len(scores) > limit {
-		scores = scores[:limit]
-		out.Next = offset + limit
+	chosen, err := c.planTotal(from, to, c.now().UTC())
+	if err != nil {
+		return Window{}, err
 	}
 
-	for _, entry := range scores {
-		out.Flags = append(out.Flags, FlagLast{Flag: entry.Member, LastUsed: time.Unix(int64(entry.Score), 0).UTC()})
+	if err = check(ctx); err != nil {
+		return Window{}, err
+	}
+
+	byName := map[string]counts{}
+
+	for _, held := range groups.sets {
+		byName[held.name], err = c.fetch(ctx, held, chosen.segments)
+		if err != nil {
+			return Window{}, err
+		}
+	}
+
+	flags := expand(sel, byName, func(got counts) []string { return got.keys })
+	out := Window{
+		Totals: make([]FlagTotal, len(flags)), Period: chosen.period, Resolution: chosen.resolution,
+		Partial: chosen.partial,
+	}
+
+	for i, flag := range flags {
+		var sum int64
+		for _, bucket := range byName[flag.FlagSet].byKey[flag.Key] {
+			sum += bucket.Count
+		}
+
+		out.Totals[i] = FlagTotal{Flag: flag, Count: sum, From: chosen.period.From, To: chosen.period.To}
 	}
 
 	return out, nil
 }
 
-// NeverUsed returns the flags of known that the store has no last use for: never evaluated, or pruned after the
-// writer's retention.
-func (r *Reader) NeverUsed(ctx context.Context, flagSet string, known []string) ([]string, error) {
-	seen, err := r.LastUsed(ctx, flagSet, known)
+// FlagsFrom implements [Reader]: [Client.FlagsBetween] until now.
+func (c *Client) FlagsFrom(ctx context.Context, from time.Time, sel ...Selector) ([]FlagTotal, error) {
+	win, err := c.FlagsBetween(ctx, from, c.now(), sel...)
+
+	return win.Totals, err
+}
+
+// SeriesBetween implements [Reader].
+func (c *Client) SeriesBetween(
+	ctx context.Context, from, to time.Time, gran Granularity, sel ...Selector,
+) (SeriesWindow, error) {
+	if len(sel) == 0 {
+		return SeriesWindow{Series: []FlagSeries{}, Granularity: gran}, check(ctx)
+	}
+
+	groups, err := groupSelectors(sel)
+	if err != nil {
+		return SeriesWindow{}, err
+	}
+
+	chosen, err := c.planSeries(from, to, c.now().UTC(), gran)
+	if err != nil {
+		return SeriesWindow{}, err
+	}
+
+	if err = check(ctx); err != nil {
+		return SeriesWindow{}, err
+	}
+
+	byName := map[string]counts{}
+
+	for _, held := range groups.sets {
+		byName[held.name], err = c.fetch(ctx, held, chosen.segments)
+		if err != nil {
+			return SeriesWindow{}, err
+		}
+	}
+
+	starts := chosen.segments[0].starts() // a series has one segment
+	flags := expand(sel, byName, func(got counts) []string { return got.keys })
+	out := SeriesWindow{
+		Series: make([]FlagSeries, len(flags)), Period: chosen.period, Granularity: gran, Partial: chosen.partial,
+	}
+
+	for i, flag := range flags {
+		got := byName[flag.FlagSet].byKey[flag.Key]
+		buckets := make([]Bucket, len(starts))
+
+		for n, start := range starts {
+			buckets[n].Start = start
+			if n < len(got) {
+				buckets[n].Count = got[n].Count
+			}
+		}
+
+		out.Series[i] = FlagSeries{Flag: flag, Buckets: buckets}
+	}
+
+	return out, nil
+}
+
+// FlagsHourly implements [Reader]: every hourly bucket that the retention keeps, up to the current hour.
+func (c *Client) FlagsHourly(ctx context.Context, sel ...Selector) ([]FlagSeries, error) {
+	return c.retained(ctx, Hour, c.hourly, DefaultHourlyRetention, sel)
+}
+
+// FlagsDaily implements [Reader]: every daily bucket that the retention keeps, up to the current day.
+func (c *Client) FlagsDaily(ctx context.Context, sel ...Selector) ([]FlagSeries, error) {
+	return c.retained(ctx, Day, c.daily, DefaultDailyRetention, sel)
+}
+
+func (c *Client) retained(
+	ctx context.Context, gran Granularity, told retention, fallback time.Duration, sel []Selector,
+) ([]FlagSeries, error) {
+	keep := fallback
+	if told.known {
+		keep = told.d
+	}
+
+	now := c.now().UTC()
+
+	win, err := c.SeriesBetween(ctx, now.Add(-keep), now.Add(time.Nanosecond), gran, sel...)
+
+	return win.Series, err
+}
+
+// LastUsed implements [Reader].
+func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed, error) {
+	if len(sel) == 0 {
+		return []FlagLastUsed{}, check(ctx)
+	}
+
+	groups, err := groupSelectors(sel)
 	if err != nil {
 		return nil, err
 	}
 
-	var never []string
+	if err = check(ctx); err != nil {
+		return nil, err
+	}
 
-	for _, flag := range slices.Compact(slices.Sorted(slices.Values(known))) {
-		if _, ok := seen[flag]; !ok {
-			never = append(never, flag)
+	type seenSet struct {
+		byKey map[string]KeyLastUsed
+		keys  []string
+	}
+
+	byName := map[string]seenSet{}
+	whole := map[string]counts{}
+
+	for _, held := range groups.sets {
+		got, lastErr := c.store.LastUsed(ctx, held.name, held.fetchKeys())
+		if lastErr != nil {
+			return nil, storeErr(lastErr)
+		}
+
+		set := seenSet{byKey: map[string]KeyLastUsed{}}
+		for _, entry := range got {
+			set.byKey[entry.Key] = entry
+			set.keys = append(set.keys, entry.Key)
+		}
+
+		slices.Sort(set.keys)
+
+		byName[held.name] = set
+		whole[held.name] = counts{keys: set.keys}
+	}
+
+	flags := expand(sel, whole, func(got counts) []string { return got.keys })
+	out := make([]FlagLastUsed, len(flags))
+
+	for i, flag := range flags {
+		entry := byName[flag.FlagSet].byKey[flag.Key]
+		out[i] = FlagLastUsed{Flag: flag, At: entry.At.UTC(), Seen: entry.Seen}
+	}
+
+	return out, nil
+}
+
+// UnusedSince implements [Reader].
+func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Time, page Page) (FlagPage, error) {
+	if flagSet.Name == "" {
+		return FlagPage{}, ErrEmptyFlagSet
+	}
+
+	if page.Offset < 0 || page.Limit < 0 {
+		return FlagPage{}, ErrInvalidPage
+	}
+
+	if err := check(ctx); err != nil {
+		return FlagPage{}, err
+	}
+
+	got, err := c.store.Scan(ctx, flagSet.Name, since.UTC(), page)
+	if err != nil {
+		return FlagPage{}, storeErr(err)
+	}
+
+	out := FlagPage{Flags: make([]FlagLastUsed, len(got.Keys)), More: got.More}
+	if got.More {
+		out.Next = got.Next
+	}
+
+	for i, entry := range got.Keys {
+		out.Flags[i] = FlagLastUsed{Flag: Flag{FlagSet: flagSet.Name, Key: entry.Key}, At: entry.At.UTC(), Seen: true}
+	}
+
+	return out, nil
+}
+
+// NeverUsed implements [Reader].
+func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
+	sel := make([]Selector, len(known))
+	for i, flag := range known {
+		sel[i] = flag
+	}
+
+	seen, err := c.LastUsed(ctx, sel...)
+	if err != nil {
+		return nil, err
+	}
+
+	never := []Flag{}
+
+	for _, entry := range seen {
+		if !entry.Seen {
+			never = append(never, entry.Flag)
 		}
 	}
 

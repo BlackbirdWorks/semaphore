@@ -33,10 +33,10 @@ func usageAt(hour, minute int) time.Time {
 // usageReaders gives one reader, or the error of the lookup.
 type usageReaders struct {
 	err    error
-	reader *usage.Reader
+	reader usage.Reader
 }
 
-func (u usageReaders) UsageReader(name string) (*usage.Reader, string, error) {
+func (u usageReaders) UsageReader(name string) (usage.Reader, string, error) {
 	if name == "" {
 		name = "usage-store"
 	}
@@ -53,7 +53,7 @@ func (u usageFlags) FlagKeys(flagSet string) ([]string, bool) {
 }
 
 // usageStore writes the records with the real exporter into a fake store and returns a reader of it.
-func usageStore(t *testing.T) (func() (valkey.Client, error), *usage.Reader) {
+func usageStore(t *testing.T) (func() (valkey.Client, error), usage.Reader) {
 	t.Helper()
 
 	store := valkeyfake.Start(t, usageNow)
@@ -82,10 +82,7 @@ func usageStore(t *testing.T) (func() (valkey.Client, error), *usage.Reader) {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	reader, err := usage.New(client, usage.WithClock(usageNow))
-	require.NoError(t, err)
-
-	return dial, reader
+	return dial, usage.NewValkey(client, usage.WithClock(usageNow))
 }
 
 // failure wraps the error of a call, nil stays nil.
@@ -152,17 +149,22 @@ func TestUsageRead_Answers(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(client.Close)
 
-		own, err := usage.New(client, usage.WithClock(usageNow))
+		own := usage.NewValkey(client, usage.WithClock(usageNow))
+
+		want, err := own.FlagsBetween(t.Context(), usageAt(9, 0), usageAt(11, 0),
+			usage.Flag{FlagSet: usageSet, Key: "f"}, usage.Flag{FlagSet: usageSet, Key: "g"})
 		require.NoError(t, err)
 
-		want, err := own.Totals(t.Context(), usageSet, []string{"f", "g"}, usageAt(9, 0), usageAt(11, 0))
-		require.NoError(t, err)
+		wantCounts := map[string]int64{}
+		for _, total := range want.Totals {
+			wantCounts[total.Flag.Key] = total.Count
+		}
 
 		got, err := ctrl.Totals(t.Context(), &semaphore.UsageTotalsInput{
 			UsageWindow: window, FlagSet: usageSet, Keys: []string{"g", "f"},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, want.Counts, got.Body.Counts)
+		assert.Equal(t, wantCounts, got.Body.Counts)
 		assert.Equal(t, string(want.Resolution), got.Body.Resolution)
 		assert.Equal(t, want.Partial, got.Body.Partial)
 	})

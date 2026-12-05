@@ -496,7 +496,7 @@ func collectorEventLimit(configured int) int {
 // noUsage is the source of a server without a usage store: every read finds no exporter.
 type noUsage struct{}
 
-func (noUsage) UsageReader(string) (*usage.Reader, string, error) {
+func (noUsage) UsageReader(string) (usage.Reader, string, error) {
 	return nil, "", service.ErrNoUsageStore
 }
 

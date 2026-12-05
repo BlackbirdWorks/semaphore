@@ -67,23 +67,27 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 
 	require.Eventually(t, func() bool { return rig.core.Usage().Stats().Drains > before }, waitBound, time.Millisecond)
 
-	own, err := usage.New(store.client, usage.WithKeyPrefix(opsUsagePrefix), usage.WithClock(clk.Now))
-	require.NoError(t, err)
+	own := usage.NewValkey(store.client, usage.WithKeyPrefix(opsUsagePrefix), usage.WithClock(clk.Now))
 
 	from, until := usageEpoch(), usageEpoch().Add(time.Hour)
 	query := "?from=" + from.Format(time.RFC3339) + "&to=" + until.Format(time.RFC3339)
 
 	// the flush is asynchronous: wait for the store to hold both flags, then compare every answer
-	var want usage.Result
+	var want usage.Window
 
 	require.Eventually(t, func() bool {
-		got, readErr := own.Totals(t.Context(), setName, nil, from, until)
+		got, readErr := own.FlagsBetween(t.Context(), from, until, usage.FlagSet{Name: setName})
 		want = got
 
-		return readErr == nil && len(got.Counts) == 2
+		return readErr == nil && len(got.Totals) == 2
 	}, waitBound, 10*time.Millisecond, "the flush wrote the counts")
 
-	assert.Equal(t, map[string]int64{firstFlag: 3, "flag-1": 1}, want.Counts)
+	wantCounts := map[string]int64{}
+	for _, total := range want.Totals {
+		wantCounts[total.Flag.Key] = total.Count
+	}
+
+	assert.Equal(t, map[string]int64{firstFlag: 3, "flag-1": 1}, wantCounts)
 
 	status, body := opsGet(t, rig.opsURL, opsUsageFlags+query, adminKey)
 	require.Equal(t, http.StatusOK, status, body)
@@ -95,12 +99,17 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 	}
 
 	require.NoError(t, jsonv2.Unmarshal([]byte(body), &totals, jsonkit.Lenient()))
-	assert.Equal(t, want.Counts, totals.Counts)
+	assert.Equal(t, wantCounts, totals.Counts)
 	assert.Equal(t, string(want.Resolution), totals.Resolution)
 	assert.Equal(t, want.Partial, totals.Partial)
 
-	wantLast, err := own.LastUsed(t.Context(), setName, nil)
+	lastSeen, err := own.LastUsed(t.Context(), usage.FlagSet{Name: setName})
 	require.NoError(t, err)
+
+	wantLast := map[string]time.Time{}
+	for _, entry := range lastSeen {
+		wantLast[entry.Flag.Key] = entry.At
+	}
 
 	status, body = opsGet(t, rig.opsURL, opsUsageLast, adminKey)
 	require.Equal(t, http.StatusOK, status, body)
@@ -117,8 +126,18 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 		known = append(known, fmt.Sprintf("flag-%d", i))
 	}
 
-	wantNever, err := own.NeverUsed(t.Context(), setName, known)
+	knownFlags := make([]usage.Flag, len(known))
+	for i, key := range known {
+		knownFlags[i] = usage.Flag{FlagSet: setName, Key: key}
+	}
+
+	neverFlags, err := own.NeverUsed(t.Context(), knownFlags...)
 	require.NoError(t, err)
+
+	wantNever := make([]string, len(neverFlags))
+	for i, flag := range neverFlags {
+		wantNever[i] = flag.Key
+	}
 
 	status, body = opsGet(t, rig.opsURL, opsUsageUnused+"?since="+usageEpoch().Format(time.RFC3339), adminKey)
 	require.Equal(t, http.StatusOK, status, body)

@@ -60,9 +60,17 @@ func (h *UsageRead) Last(ctx context.Context, req *UsageLastInput) (*UsageLastOu
 		return nil, err
 	}
 
-	last, err := reader.LastUsed(ctx, req.FlagSet, req.Keys)
+	seen, err := reader.LastUsed(ctx, selectorsOf(req.FlagSet, req.Keys)...)
 	if err != nil {
 		return nil, usageFailure(ctx, err)
+	}
+
+	last := map[string]time.Time{}
+
+	for _, entry := range seen {
+		if entry.Seen {
+			last[entry.Flag.Key] = entry.At
+		}
 	}
 
 	return &UsageLastOutput{Body: UsageLast{LastUsed: last, FlagSet: req.FlagSet, Exporter: name}}, nil
@@ -90,9 +98,19 @@ func (h *UsageRead) Unused(ctx context.Context, req *UsageUnusedInput) (*UsageUn
 		return nil, err
 	}
 
-	never, err := reader.NeverUsed(ctx, req.FlagSet, known)
+	knownFlags := make([]usage.Flag, len(known))
+	for i, key := range known {
+		knownFlags[i] = usage.Flag{FlagSet: req.FlagSet, Key: key}
+	}
+
+	neverFlags, err := reader.NeverUsed(ctx, knownFlags...)
 	if err != nil {
 		return nil, usageFailure(ctx, err)
+	}
+
+	never := make([]string, len(neverFlags))
+	for i, flag := range neverFlags {
+		never[i] = flag.Key
 	}
 
 	limit := req.Limit
@@ -116,7 +134,8 @@ func (h *UsageRead) Unused(ctx context.Context, req *UsageUnusedInput) (*UsageUn
 	}
 
 	// a full page of never-seen flags that ends the list of those still asks the store whether a stale flag follows
-	page, err := reader.UnusedSince(ctx, req.FlagSet, since, max(req.Offset-len(never), 0), max(room, 1))
+	page, err := reader.UnusedSince(ctx, usage.FlagSet{Name: req.FlagSet}, since,
+		usage.Page{Offset: max(req.Offset-len(never), 0), Limit: max(room, 1)})
 	if err != nil {
 		return nil, usageFailure(ctx, err)
 	}
@@ -142,13 +161,20 @@ func (h *UsageRead) readTotals(
 		return UsageTotals{}, err
 	}
 
-	res, err := reader.Totals(ctx, flagSet, keys, span.from, span.until)
+	sel := selectorsOf(flagSet, keys)
+
+	res, err := reader.FlagsBetween(ctx, span.from, span.until, sel...)
 	if err != nil {
 		return UsageTotals{}, usageFailure(ctx, err)
 	}
 
+	counts := map[string]int64{}
+	for _, total := range res.Totals {
+		counts[total.Flag.Key] = total.Count
+	}
+
 	out := UsageTotals{
-		Counts: res.Counts, FlagSet: flagSet, Exporter: name, Resolution: string(res.Resolution),
+		Counts: counts, FlagSet: flagSet, Exporter: name, Resolution: string(res.Resolution),
 		Period: periodOf(res.Period), Partial: res.Partial,
 	}
 
@@ -156,7 +182,7 @@ func (h *UsageRead) readTotals(
 		return out, nil
 	}
 
-	series, err := reader.Series(ctx, flagSet, keys, span.from, span.until, span.gran)
+	series, err := reader.SeriesBetween(ctx, span.from, span.until, span.gran, sel...)
 	if err != nil {
 		return UsageTotals{}, usageFailure(ctx, err)
 	}
@@ -166,8 +192,8 @@ func (h *UsageRead) readTotals(
 		Period: periodOf(series.Period), Partial: series.Partial,
 	}
 
-	for flag, points := range series.Series {
-		out.Series.Flags[flag] = pointsOf(points)
+	for _, one := range series.Series {
+		out.Series.Flags[one.Flag.Key] = pointsOf(one.Buckets)
 	}
 
 	return out, nil
@@ -175,7 +201,7 @@ func (h *UsageRead) readTotals(
 
 // appendStale adds the flags that went quiet to the page, after the flags that were never seen. room is what is left
 // of the page: when none is, only the next position tells that a stale flag follows.
-func appendStale(out *UsageUnused, page usage.Unused, room, neverCount int) {
+func appendStale(out *UsageUnused, page usage.FlagPage, room, neverCount int) {
 	if room == 0 {
 		if len(page.Flags) > 0 {
 			out.Next = neverCount
@@ -185,17 +211,17 @@ func appendStale(out *UsageUnused, page usage.Unused, room, neverCount int) {
 	}
 
 	for _, entry := range page.Flags {
-		used := entry.LastUsed
-		out.Flags = append(out.Flags, UsageUnusedFlag{Flag: entry.Flag, LastUsed: &used})
+		used := entry.At
+		out.Flags = append(out.Flags, UsageUnusedFlag{Flag: entry.Flag.Key, LastUsed: &used})
 	}
 
-	if page.Next > 0 {
+	if page.More {
 		out.Next = neverCount + page.Next
 	}
 }
 
 // readerOf finds the reader of the entry: 404 when the relay has no such store, 503 when its client cannot be made.
-func (h *UsageRead) readerOf(ctx context.Context, name string) (*usage.Reader, string, error) {
+func (h *UsageRead) readerOf(ctx context.Context, name string) (usage.Reader, string, error) {
 	reader, resolved, err := h.readers.UsageReader(name)
 
 	switch {
@@ -215,7 +241,8 @@ func (h *UsageRead) readerOf(ctx context.Context, name string) (*usage.Reader, s
 func usageFailure(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, usage.ErrInvalidPeriod), errors.Is(err, usage.ErrInvalidGranularity),
-		errors.Is(err, usage.ErrResolutionUnavailable):
+		errors.Is(err, usage.ErrResolutionUnavailable), errors.Is(err, usage.ErrEmptyKey),
+		errors.Is(err, usage.ErrEmptyFlagSet), errors.Is(err, usage.ErrInvalidPage):
 		return badRequest(err.Error())
 	}
 
@@ -293,7 +320,21 @@ func parseInstant(text string) (time.Time, error) {
 
 func periodOf(p usage.Period) UsagePeriod { return UsagePeriod{From: p.From.UTC(), To: p.To.UTC()} }
 
-func pointsOf(points []usage.Point) []UsagePoint {
+// selectorsOf names the flags of a request: the keys, or every flag of the set when none is named.
+func selectorsOf(flagSet string, keys []string) []usage.Selector {
+	if len(keys) == 0 {
+		return []usage.Selector{usage.FlagSet{Name: flagSet}}
+	}
+
+	out := make([]usage.Selector, len(keys))
+	for i, key := range keys {
+		out[i] = usage.Flag{FlagSet: flagSet, Key: key}
+	}
+
+	return out
+}
+
+func pointsOf(points []usage.Bucket) []UsagePoint {
 	out := make([]UsagePoint, len(points))
 	for i, p := range points {
 		out[i] = UsagePoint{Start: p.Start.UTC(), Count: p.Count}

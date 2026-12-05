@@ -1,4 +1,15 @@
-package usage
+// Package layout is the one definition of the keys that the valkey usage exporter writes and the valkey adapter
+// reads. It is a compatibility contract of /v1.
+//
+// For a flag set `tenant` and the default prefix `semaphore:usage` the keys are, all in UTC:
+//
+//	semaphore:usage:{tenant}:h:2026-12-09T14   hash flagKey -> count of that hour
+//	semaphore:usage:{tenant}:d:2026-12-09      hash flagKey -> count of that day
+//	semaphore:usage:{tenant}:last              sorted set flagKey -> last use (Unix seconds)
+//
+// The flag set name is escaped inside the braces; the braces are a hash tag, so every key of one flag set lives in
+// one cluster slot.
+package layout
 
 import (
 	"errors"
@@ -6,14 +17,13 @@ import (
 	"time"
 )
 
-// DefaultKeyPrefix starts every key unless another prefix is set.
-const DefaultKeyPrefix = "semaphore:usage"
+// DefaultPrefix starts every key unless another prefix is set.
+const DefaultPrefix = "semaphore:usage"
 
 // ErrBadPrefix is returned for a key prefix that holds a brace: the braces of the hash tag would be ambiguous.
 var ErrBadPrefix = errors.New("usage: key prefix must not hold a brace")
 
 const (
-	// Hour and Day are the lengths of the buckets.
 	hour = time.Hour
 	day  = 24 * time.Hour
 
@@ -21,16 +31,15 @@ const (
 	dayLayout  = "2006-01-02"
 )
 
-// Layout builds the keys of the store. The exporter and the reader both use it.
+// Layout builds the keys of the store.
 type Layout struct {
 	prefix string
 }
 
-// NewLayout returns the layout for a key prefix; empty takes [DefaultKeyPrefix]. A prefix with a brace is
-// [ErrBadPrefix].
-func NewLayout(prefix string) (Layout, error) {
+// New returns the layout for a key prefix; empty takes [DefaultPrefix]. A prefix with a brace is [ErrBadPrefix].
+func New(prefix string) (Layout, error) {
 	if prefix == "" {
-		prefix = DefaultKeyPrefix
+		prefix = DefaultPrefix
 	}
 
 	if strings.ContainsAny(prefix, "{}") {
@@ -43,8 +52,8 @@ func NewLayout(prefix string) (Layout, error) {
 // Prefix is the key prefix of the layout.
 func (l Layout) Prefix() string { return l.prefix }
 
-// Bucket is one counter hash: its key and the instants it covers.
-type Bucket struct {
+// BucketKey is one counter hash: its key and the instants it covers.
+type BucketKey struct {
 	// Start is the first instant of the bucket (UTC); End the first instant after it.
 	Start, End time.Time
 	// Key is the hash key; its fields are flag keys.
@@ -52,17 +61,17 @@ type Bucket struct {
 }
 
 // HourBucket is the hourly bucket of the flag set that holds the instant (UTC).
-func (l Layout) HourBucket(flagSet string, at time.Time) Bucket {
+func (l Layout) HourBucket(flagSet string, at time.Time) BucketKey {
 	start := at.UTC().Truncate(hour)
 
-	return Bucket{Key: l.tag(flagSet) + "h:" + start.Format(hourLayout), Start: start, End: start.Add(hour)}
+	return BucketKey{Key: l.tag(flagSet) + "h:" + start.Format(hourLayout), Start: start, End: start.Add(hour)}
 }
 
 // DayBucket is the daily bucket of the flag set that holds the instant (UTC).
-func (l Layout) DayBucket(flagSet string, at time.Time) Bucket {
+func (l Layout) DayBucket(flagSet string, at time.Time) BucketKey {
 	start := at.UTC().Truncate(day)
 
-	return Bucket{Key: l.tag(flagSet) + "d:" + start.Format(dayLayout), Start: start, End: start.Add(day)}
+	return BucketKey{Key: l.tag(flagSet) + "d:" + start.Format(dayLayout), Start: start, End: start.Add(day)}
 }
 
 // LastKey is the sorted set of last uses of the flag set.

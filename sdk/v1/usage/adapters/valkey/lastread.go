@@ -1,4 +1,4 @@
-package usage
+package valkey
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 )
 
 // zmscore reads the scores of the flags in chunks, in one pipeline, and calls visit for each flag that has one.
-func (r *Reader) zmscore(ctx context.Context, key string, flags []string, visit func(string, time.Time)) error {
+func (r *Store) zmscore(ctx context.Context, key string, flags []string, visit func(string, time.Time)) error {
 	cmds := make([]valkey.Completed, 0, len(flags)/fieldChunk+1)
 
 	for from := 0; from < len(flags); from += fieldChunk {
@@ -23,7 +23,7 @@ func (r *Reader) zmscore(ctx context.Context, key string, flags []string, visit 
 	for _, res := range r.client.DoMulti(ctx, cmds...) {
 		arr, err := res.ToArray()
 		if err != nil {
-			return storeErr(err)
+			return err
 		}
 
 		for pos, msg := range arr {
@@ -46,7 +46,7 @@ func (r *Reader) zmscore(ctx context.Context, key string, flags []string, visit 
 }
 
 // zscanAll reads the whole sorted set page by page into out.
-func (r *Reader) zscanAll(ctx context.Context, key string, out map[string]time.Time) error {
+func (r *Store) zscanAll(ctx context.Context, key string, out map[string]time.Time) error {
 	var cursor uint64
 
 	for {
@@ -54,7 +54,7 @@ func (r *Reader) zscanAll(ctx context.Context, key string, out map[string]time.T
 
 		entry, err := r.client.Do(ctx, cmd).AsScanEntry()
 		if err != nil {
-			return storeErr(err)
+			return err
 		}
 
 		if len(entry.Elements)%2 != 0 {
