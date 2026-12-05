@@ -44,9 +44,10 @@ func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encod
 		return errors.ErrUnsupported
 	}
 
-	item := OFREPEvaluateSuccessResponse{
-		Key: r.Key, Value: r.Value, Reason: r.Reason, Variant: r.Variant, Metadata: r.Metadata,
+	var metadata any
+	if len(r.Metadata) > 0 {
+		metadata = r.Metadata
 	}
 
-	return writeResult(enc, &item, stored, r)
+	return writeResult(enc, r.Key, r.Reason, r.Variant, metadata, stored, r)
 }

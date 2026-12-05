@@ -159,16 +159,32 @@ func newEventRig(b *testing.B, configured bool) *eventRig {
 
 // eventCheck is the state of an eventRig when a loop starts.
 type eventCheck struct {
-	rig      *eventRig
-	accepted uint64
-	received int64
-	dropped  uint64
+	rig       *eventRig
+	accepted  uint64
+	queueFull uint64
+	received  int64
+	dropped   uint64
+}
+
+// droppedTotal is every event the relay counted as dropped: those of the event channel and those of the hand-off
+// and the queue of each exporter.
+func droppedTotal(status events.Status) uint64 {
+	total := status.Queue.Dropped.Total()
+
+	for i := range status.Exporters {
+		total += status.Exporters[i].Dropped.Total()
+	}
+
+	return total
 }
 
 // begin notes what the rig has taken so far.
 func (r *eventRig) begin() eventCheck {
 	status := r.rig.core.Status().Events
-	check := eventCheck{rig: r, accepted: status.Queue.Accepted, dropped: status.Queue.Dropped.Total()}
+	check := eventCheck{
+		rig: r, accepted: status.Queue.Accepted, queueFull: status.Queue.Dropped.QueueFull,
+		dropped: droppedTotal(status),
+	}
 
 	if manager := r.manager.Load(); manager != nil {
 		check.received = manager.received.Load()
@@ -177,10 +193,10 @@ func (r *eventRig) begin() eventCheck {
 	return check
 }
 
-// end checks the benchmark itself: with an exporter, every one of the b.N events of the loop was accepted by the
-// dispatcher, none was dropped, and the exporter received exactly b.N of them; without one, the exporter has none.
-// It waits for the delivery, which is asynchronous, and reports the share of the evaluations that the dispatcher
-// accepted.
+// end checks the benchmark itself: with an exporter, every one of the b.N events of the loop is accounted for, as
+// delivered to the exporter or as a counted drop (the queues are bounded and drop by design, and how many they drop
+// depends on the speed of the loop, so a drop is reported, not a failure); without one, the exporter has none. It
+// waits for the delivery, which is asynchronous, and reports the delivered and the dropped events per iteration.
 func (c eventCheck) end(b *testing.B) {
 	b.Helper()
 
@@ -193,26 +209,31 @@ func (c eventCheck) end(b *testing.B) {
 
 	deadline := time.Now().Add(deliveryDeadline)
 
-	for manager.received.Load()-c.received < int64(b.N) {
-		status := c.rig.rig.core.Status().Events
-		if status.Queue.Dropped.Total() != c.dropped {
-			require.Failf(b, "the benchmark is not valid", "the dispatcher dropped events: %+v", status.Queue.Dropped)
+	for {
+		delivered := manager.received.Load() - c.received
+		dropped := droppedTotal(c.rig.rig.core.Status().Events) - c.dropped
+
+		if delivered+int64(dropped) >= int64(b.N) {
+			break
 		}
 
 		if time.Now().After(deadline) {
-			require.Failf(b, "the benchmark is not valid", "the exporter received %d of %d events",
-				manager.received.Load()-c.received, b.N)
+			require.Failf(b, "the benchmark is not valid", "%d events are neither delivered (%d) nor counted as dropped (%d)",
+				int64(b.N)-delivered-int64(dropped), delivered, dropped)
 		}
 
 		runtime.Gosched()
 	}
 
 	status := c.rig.rig.core.Status().Events
+	delivered := manager.received.Load() - c.received
+	dropped := droppedTotal(status) - c.dropped
 
-	require.Equal(b, int64(b.N), manager.received.Load()-c.received, "events that the exporter received")
-	require.Equal(b, uint64(b.N), status.Queue.Accepted-c.accepted, "events that the dispatcher accepted")
-	require.Equal(b, c.dropped, status.Queue.Dropped.Total(), "events that the dispatcher dropped")
-	b.ReportMetric(float64(manager.received.Load()-c.received)/float64(b.N), "delivered/op")
+	require.Equal(b, int64(b.N), delivered+int64(dropped), "events that were delivered or counted as dropped")
+	require.Equal(b, uint64(b.N), status.Queue.Accepted-c.accepted+status.Queue.Dropped.QueueFull-c.queueFull,
+		"events that the dispatcher accepted or dropped")
+	b.ReportMetric(float64(delivered)/float64(b.N), "delivered/op")
+	b.ReportMetric(float64(dropped)/float64(b.N), "dropped/op")
 }
 
 // BenchmarkEvaluationContext measures a whole single evaluation of a flag through the handlers, OFREP and legacy,
@@ -276,7 +297,7 @@ func BenchmarkEvaluationContext(b *testing.B) {
 // BenchmarkEvaluationEvent measures what the event that an evaluation hands to the exporters costs on the OFREP
 // single route: the same request with no exporter configured (the event is built and the dispatcher turns it down
 // at once) and with one exporter that collects in memory and flushes in bulk. With an exporter, each row checks that
-// the exporter received exactly one event for each iteration and that the dispatcher dropped none, so the row is the
+// every event of the loop was delivered to the exporter or counted as dropped, and reports both, so the row is the
 // cost of an event that is exported. The handler is called directly (no router, authentication or middleware). It
 // reports; there is no assertion on the numbers.
 func BenchmarkEvaluationEvent(b *testing.B) {

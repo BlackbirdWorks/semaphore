@@ -3,8 +3,6 @@ package model
 import (
 	"errors"
 	"fmt"
-
-	"github.com/danielgtaylor/huma/v2"
 )
 
 var errUnknownSegmentStatus = errors.New("unknown segment status")
@@ -59,30 +57,4 @@ func (s SegmentStatus) MarshalText() ([]byte, error) {
 	}
 
 	return nil, fmt.Errorf("%w: %d", errUnknownSegmentStatus, uint8(s))
-}
-
-// isEmptyMetadata reports whether a result has no metadata to write.
-func isEmptyMetadata(m any) bool {
-	switch typed := m.(type) {
-	case nil:
-		return true
-	case *RelayMetadata:
-		return typed.Empty()
-	case map[string]any:
-		return len(typed) == 0
-	default:
-		return false
-	}
-}
-
-// TransformSchema gives the "metadata" member the schema that it has when it is a map: an object with any keys. The
-// schema generator reads an interface as any value, which would say less than the encoding writes (huma calls it on
-// the type when it builds the schema of the result).
-func (*OFREPEvaluateSuccessResponse) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {
-	if prop, ok := schema.Properties["metadata"]; ok && prop != nil {
-		prop.Type = huma.TypeObject
-		prop.AdditionalProperties = &huma.Schema{}
-	}
-
-	return schema
 }

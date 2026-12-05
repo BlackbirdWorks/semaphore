@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -57,7 +56,7 @@ func TestRelayMetadata_SameBytesAsMap(t *testing.T) {
 		t.Run(strconv.Itoa(combo), func(t *testing.T) {
 			t.Parallel()
 
-			typed := &model.OFREPEvaluateSuccessResponse{
+			typed := &model.OFREPEvaluateRelayResponse{
 				Key: "k", Value: true, Reason: reasonStatic, Variant: "A", Metadata: &meta,
 			}
 			mapped := &model.OFREPEvaluateSuccessResponse{
@@ -116,61 +115,53 @@ func TestSegmentStatus_MarshalText(t *testing.T) {
 	}
 }
 
-// A stored value goes through the streaming writer, which leaves out an empty metadata of every kind it can hold and
-// writes the others.
-func TestOFREPEvaluateSuccessResponse_StoredValueMetadata(t *testing.T) {
+// A stored value goes through the streaming writer of each result type, which leaves out an empty metadata and writes
+// the others.
+func TestOFREPEvaluateResponses_StoredValueMetadata(t *testing.T) {
 	t.Parallel()
 
 	const bare = `{"key":"k","value":1,"reason":"STATIC","variant":"A"}`
 
+	stored, err := flagstate.EncodeValue(1)
+	require.NoError(t, err)
+
+	relay := func(meta *model.RelayMetadata) any {
+		return &model.OFREPEvaluateRelayResponse{
+			Key: "k", Value: stored, Reason: reasonStatic, Variant: "A", Metadata: meta,
+		}
+	}
+	mapped := func(meta map[string]any) any {
+		return &model.OFREPEvaluateSuccessResponse{
+			Key: "k", Value: stored, Reason: reasonStatic, Variant: "A", Metadata: meta,
+		}
+	}
+
 	tests := []struct {
-		metadata any
+		response any
 		name     string
 		want     string
 	}{
-		{name: "nil", metadata: nil, want: bare},
-		{name: "no key set", metadata: &model.RelayMetadata{}, want: bare},
-		{name: "empty map", metadata: map[string]any{}, want: bare},
+		{name: "relay nil", response: relay(nil), want: bare},
+		{name: "relay no key set", response: relay(&model.RelayMetadata{}), want: bare},
+		{name: "map nil", response: mapped(nil), want: bare},
+		{name: "map empty", response: mapped(map[string]any{}), want: bare},
 		{
-			name: "relay keys", metadata: &model.RelayMetadata{Cacheable: true},
+			name: "relay keys", response: relay(&model.RelayMetadata{Cacheable: true}),
 			want: `{"key":"k","value":1,"reason":"STATIC","variant":"A","metadata":{"semaphore_cacheable":true}}`,
 		},
 		{
-			name: "any other value", metadata: "text",
-			want: `{"key":"k","value":1,"reason":"STATIC","variant":"A","metadata":"text"}`,
+			name: "map keys", response: mapped(map[string]any{"semaphore_cacheable": true}),
+			want: `{"key":"k","value":1,"reason":"STATIC","variant":"A","metadata":{"semaphore_cacheable":true}}`,
 		},
 	}
-
-	stored, err := flagstate.EncodeValue(1)
-	require.NoError(t, err)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			resp := &model.OFREPEvaluateSuccessResponse{
-				Key: "k", Value: stored, Reason: reasonStatic, Variant: "A", Metadata: tt.metadata,
-			}
-			body, marshalErr := jsonv2.Marshal(resp, jsonkit.Wire())
+			body, marshalErr := jsonv2.Marshal(tt.response, jsonkit.Wire())
 			require.NoError(t, marshalErr)
 			assert.JSONEq(t, tt.want, string(body))
 		})
 	}
-}
-
-// The schema of the metadata member is an object with any keys, whichever value the member holds.
-func TestOFREPEvaluateSuccessResponse_TransformSchema(t *testing.T) {
-	t.Parallel()
-
-	resp := &model.OFREPEvaluateSuccessResponse{Key: "", Value: nil, Reason: "", Variant: "", Metadata: nil}
-	schema := &huma.Schema{Properties: map[string]*huma.Schema{"metadata": {}, "other": {}}}
-
-	got := resp.TransformSchema(nil, schema)
-	require.Same(t, schema, got)
-	assert.Equal(t, huma.TypeObject, got.Properties["metadata"].Type)
-	assert.NotNil(t, got.Properties["metadata"].AdditionalProperties)
-	assert.Empty(t, got.Properties["other"].Type)
-
-	bare := &huma.Schema{}
-	assert.Same(t, bare, resp.TransformSchema(nil, bare))
 }
