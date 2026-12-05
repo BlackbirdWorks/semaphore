@@ -82,7 +82,7 @@ class Overlap(Fixture):
 class OpenPR(Fixture):
     """pgo-open-pr.sh against a fake gh that records its requests."""
 
-    def fake_gh(self, branch_exists, open_pr, refs_fail=False):
+    def fake_gh(self, branch_exists, open_pr, refs_fail=False, commit_fails=False):
         log = os.path.join(self.dir, "gh.log")
         graphql = os.path.join(self.dir, "graphql.json")
         script = f"""#!/usr/bin/env bash
@@ -92,7 +92,8 @@ case "$*" in
   "api repos/o/r/git/ref/heads/main"*) echo {'d' * 40} ;;
   "api repos/o/r/git/refs"*) {'exit 1' if refs_fail else 'true'} ;;
   "api repos/o/r/git/ref/heads/"*) {'echo ' + 'a' * 40 if branch_exists else 'exit 1'} ;;
-  "api graphql"*) while [[ "$1" != --input ]]; do shift; done; cp "$2" {graphql}; echo {'b' * 40} ;;
+  "api repos/o/r/compare/"*) echo 3 ;;
+  "api graphql"*) {'exit 1;' if commit_fails else ''} while [[ "$1" != --input ]]; do shift; done; cp "$2" {graphql}; echo {'b' * 40} ;;
 esac
 """
         path = os.path.join(self.dir, "bin")
@@ -101,8 +102,8 @@ esac
         os.chmod(os.path.join(path, "gh"), 0o755)
         return path, log, graphql
 
-    def open_pr(self, branch_exists, open_pr, kind=None, refs_fail=False):
-        bindir, log, graphql = self.fake_gh(branch_exists, open_pr, refs_fail)
+    def open_pr(self, branch_exists, open_pr, kind=None, refs_fail=False, commit_fails=False):
+        bindir, log, graphql = self.fake_gh(branch_exists, open_pr, refs_fail, commit_fails)
         body = self.write("body.md", "body\n")
         env = {"PATH": bindir + os.pathsep + os.environ["PATH"], "GH_TOKEN": "x", "REPO": "o/r",
                "BASE_SHA": "c" * 40, "PGO_BRANCH": "automation/pgo-refresh"}
@@ -172,6 +173,19 @@ esac
         self.assertIn("::error::cannot create the branch automation/pgo-refresh", res.stderr)
         self.assertIn("PGO_PR_TOKEN", res.stderr)
         self.assertNotIn("graphql", calls)
+
+    def test_failed_commit_names_the_step_and_the_token(self):
+        res, calls, _ = self.open_pr(False, False, commit_fails=True)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("::error::cannot commit the profile on the branch automation/pgo-refresh", res.stderr)
+        self.assertIn("(step: commit)", res.stderr)
+        self.assertIn("PGO_PR_TOKEN", res.stderr)
+        self.assertNotIn("pr create", calls)
+
+    def test_open_pull_request_on_a_branch_behind_main_says_so(self):
+        res, _, _ = self.open_pr(True, True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("the branch is behind main (3 commits)", res.stdout)
 
     def test_invalid_profile_is_never_committed(self):
         bindir, log, _ = self.fake_gh(False, False)
