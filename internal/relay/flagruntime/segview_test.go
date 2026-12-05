@@ -120,12 +120,7 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 
 			// no cache: a second call to the store would show, where a cached answer would hide it
-			noCache := true
-			env := &segmentruntime.Env{
-				Binder: &memBinder{source: source}, Resolver: &bootstrap.SegmentResolver{
-					Default: bootstrap.SegmentTuning{NoCache: &noCache},
-				},
-			}
+			env := &segmentruntime.Env{Binder: &memBinder{source: source}, LRU: &bootstrap.SegmentsLRU{Off: true}}
 			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc)).Runtime.FlagSets["a"]
 
 			assert.Equal(t, true, tt.run(set))
@@ -152,7 +147,7 @@ func TestSegmentViewFollowsTheFlagSet(t *testing.T) {
 	assert.Same(t, first.Runtime.FlagSets["a"].Segments.View, same.Runtime.FlagSets["a"].Segments.View)
 	assert.Equal(t, int32(1), binder.binds.Load(), "an unchanged flag set binds nothing")
 
-	changed := viewContent(t, lookupDoc+"    cache: {ttl: 1m}\n")
+	changed := viewContent(t, lookupDoc+"    lru: {ttl: 1m}\n")
 	changed.Generation = 3
 	other := buildAndCommit(t, builder, changed)
 
@@ -193,12 +188,7 @@ func TestPrefetchReadsTheEnrichedAttributes(t *testing.T) {
 			t.Parallel()
 
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
-			noCache := true
-			env := &segmentruntime.Env{
-				Binder: &memBinder{source: source}, Resolver: &bootstrap.SegmentResolver{
-					Default: bootstrap.SegmentTuning{NoCache: &noCache},
-				},
-			}
+			env := &segmentruntime.Env{Binder: &memBinder{source: source}, LRU: &bootstrap.SegmentsLRU{Off: true}}
 			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc)).Runtime.FlagSets["a"]
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 				EvaluationContextEnrichment: tt.enrich,

@@ -218,6 +218,39 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 	return res, nil
 }
 
+// Reconfigure applies new settings to the segments in place: a segment whose settings did not change keeps its cache,
+// its breaker and its calls in flight; a changed or new segment starts with an empty cache of the new size (no cache
+// object at all when NoCache is set); a segment that is no longer named is dropped. A lookup that is in flight for a
+// replaced segment finishes against the old state and its answer is not kept.
+func (r *Resolver) Reconfigure(segments map[string]SegmentOptions) error {
+	for name, seg := range segments {
+		err := seg.validate(name)
+		if err != nil {
+			return err
+		}
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	current := *r.states.Load()
+	next := make(map[string]*segState, len(segments))
+
+	for name, seg := range segments {
+		if held := current[name]; held != nil && held.opts == seg.withDefaults() {
+			next[name] = held
+
+			continue
+		}
+
+		next[name] = newSegState(name, seg)
+	}
+
+	r.states.Store(&next)
+
+	return nil
+}
+
 func newSegState(name string, opts SegmentOptions) *segState {
 	opts = opts.withDefaults()
 	sst := &segState{name: name, opts: opts, flights: make(map[string]*flight)}
@@ -487,6 +520,13 @@ func (r *Resolver) Invalidate(name string) {
 
 // SegmentStatus is the state of one segment of the resolver.
 type SegmentStatus struct {
+	// TTL, NegativeTTL, MaxEntries and Shards are the settings of the cache that the segment runs with.
+	TTL         time.Duration
+	NegativeTTL time.Duration
+	MaxEntries  int
+	Shards      int
+	// CacheOff is true for a segment that has no cache: its Entries stay zero and every lookup goes to the store.
+	CacheOff bool
 	// Version is the segment version that cached answers must match, empty when none was learned.
 	Version string
 	// Breaker is the state of the breaker, BreakerClosed when there is none.
@@ -532,6 +572,10 @@ func (r *Resolver) Status() Status {
 		if sst.brk != nil {
 			seg.Breaker, seg.Failures = sst.brk.Snapshot()
 		}
+
+		seg.CacheOff = sst.cache == nil
+		seg.TTL, seg.NegativeTTL = sst.opts.TTL, sst.opts.NegativeTTL
+		seg.MaxEntries, seg.Shards = sst.opts.MaxEntries, sst.opts.Shards
 
 		if sst.cache != nil {
 			seg.Entries = sst.cache.Len()

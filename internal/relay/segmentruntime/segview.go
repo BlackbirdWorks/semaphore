@@ -83,6 +83,8 @@ type Env struct {
 	ObserverFor func(connection string) resolver.Observer
 	// Resolver holds the settings of the resolvers. Nil means the defaults.
 	Resolver *bootstrap.SegmentResolver
+	// LRU is segments.lru, the cache of the lookup segments. Nil means the defaults.
+	LRU *bootstrap.SegmentsLRU
 	// PullTimeout is the deadline of the refresh of one snapshot segment (the version read and the pull of the
 	// members). Zero means [DefaultPullTimeout].
 	PullTimeout time.Duration
@@ -175,30 +177,54 @@ func (e *Env) options(connection string) *resolver.Options {
 	return opts
 }
 
-// tuning is the settings of a segment: the process default and what the cache block of the definition says.
-func (e *Env) tuning(cache *flagspec.SegmentCache) resolver.SegmentOptions {
+// tuning is the settings of a segment. The cache comes from the lru of the definition, then segments.lru, then the
+// built-in default; a mapping of the definition turns the cache on even when segments.lru is off. The breaker and the
+// normalization are the process default.
+func (e *Env) tuning(lru *flagspec.SegmentLRU) resolver.SegmentOptions {
 	var out resolver.SegmentOptions
 
 	if e.Resolver != nil {
 		def := &e.Resolver.Default
 		out = resolver.SegmentOptions{
-			Normalize: resolver.Normalization(def.Normalize), TTL: durationOr(def.TTL),
-			NegativeTTL: durationOr(def.NegativeTTL), MaxEntries: intOr(def.MaxEntries),
-			Shards: intOr(def.Shards), BreakerFailures: intOr(def.BreakerFailures),
-			BreakerCooldown: durationOr(def.BreakerCooldown), NoCache: boolOr(def.NoCache),
-			NoBreaker: boolOr(def.NoBreaker),
+			Normalize: resolver.Normalization(def.Normalize), BreakerFailures: intOr(def.BreakerFailures),
+			BreakerCooldown: durationOr(def.BreakerCooldown), NoBreaker: boolOr(def.NoBreaker),
 		}
 	}
 
-	if cache != nil {
-		if cache.MaxEntries > 0 {
-			out.MaxEntries = cache.MaxEntries
-		}
+	if e.LRU != nil {
+		out.NoCache = e.LRU.Off
+		out.TTL, out.NegativeTTL = durationOr(e.LRU.TTL), durationOr(e.LRU.NegativeTTL)
+		out.MaxEntries, out.Shards = intOr(e.LRU.MaxEntries), intOr(e.LRU.Shards)
+	}
 
-		ttl, err := time.ParseDuration(cache.TTL)
-		if err == nil && ttl > 0 {
-			out.TTL = ttl
-		}
+	if lru == nil {
+		return out
+	}
+
+	if lru.Off {
+		out.NoCache = true
+
+		return out
+	}
+
+	if lru.Overrides() {
+		out.NoCache = false
+	}
+
+	if ttl, err := time.ParseDuration(lru.TTL); err == nil {
+		out.TTL = ttl
+	}
+
+	if ttl, err := time.ParseDuration(lru.NegativeTTL); err == nil {
+		out.NegativeTTL = ttl
+	}
+
+	if lru.MaxEntries > 0 {
+		out.MaxEntries = lru.MaxEntries
+	}
+
+	if lru.Shards > 0 {
+		out.Shards = lru.Shards
 	}
 
 	return out

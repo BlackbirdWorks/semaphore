@@ -342,6 +342,15 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 		return w.walkTime(path, node)
 	}
 
+	if typ == reflect.TypeFor[SegmentLRU]() && node.Kind == yaml.ScalarNode {
+		_, err := lruSwitch(node)
+		if err != nil {
+			return w.fail(path, node, "expected off, on, true, false or a mapping")
+		}
+
+		return nil
+	}
+
 	switch typ.Kind() { //nolint:exhaustive // the other kinds are not part of the format
 	case reflect.Interface:
 		return w.walkAny(path, node, depth)

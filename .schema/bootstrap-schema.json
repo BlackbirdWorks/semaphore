@@ -2894,29 +2894,12 @@
         },
         "SegmentTuning": {
             "properties": {
-                "ttl": {
-                    "$ref": "#/$defs/Duration"
-                },
-                "negativeTtl": {
-                    "$ref": "#/$defs/Duration"
-                },
                 "breakerCooldown": {
                     "$ref": "#/$defs/Duration"
-                },
-                "maxEntries": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "shards": {
-                    "type": "integer",
-                    "minimum": 1
                 },
                 "breakerFailures": {
                     "type": "integer",
                     "minimum": 1
-                },
-                "noCache": {
-                    "type": "boolean"
                 },
                 "noBreaker": {
                     "type": "boolean"
@@ -2938,8 +2921,45 @@
                 "waitForStores": {
                     "type": "boolean"
                 },
+                "lru": {
+                    "oneOf": [
+                        {
+                            "type": "string",
+                            "enum": [
+                                "off",
+                                "on"
+                            ]
+                        },
+                        {
+                            "type": "boolean"
+                        },
+                        {
+                            "$ref": "#/$defs/SegmentsLRU"
+                        }
+                    ]
+                },
                 "resolver": {
                     "$ref": "#/$defs/SegmentResolver"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
+        "SegmentsLRU": {
+            "properties": {
+                "ttl": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "negativeTtl": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "maxEntries": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "shards": {
+                    "type": "integer",
+                    "minimum": 1
                 }
             },
             "additionalProperties": false,

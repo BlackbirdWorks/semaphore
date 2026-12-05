@@ -10,21 +10,6 @@
             "type": "array",
             "description": "MemberList is the member list of a static segment."
         },
-        "SegmentCache": {
-            "properties": {
-                "maxEntries": {
-                    "type": "integer",
-                    "description": "MaxEntries is the most cached answers."
-                },
-                "ttl": {
-                    "type": "string",
-                    "description": "TTL is how long an answer is cached, a duration such as \"30s\"."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "description": "SegmentCache sizes the cache of a lookup segment."
-        },
         "SegmentDefinition": {
             "properties": {
                 "name": {
@@ -63,9 +48,9 @@
                     "$ref": "#/$defs/SegmentVersion",
                     "description": "Version says how the version of the segment is learned (dynamic only)."
                 },
-                "cache": {
-                    "$ref": "#/$defs/SegmentCache",
-                    "description": "Cache sizes the cache of a lookup segment."
+                "lru": {
+                    "$ref": "#/$defs/SegmentLRU",
+                    "description": "LRU is the cache of a lookup segment: off, on (the settings of the bootstrap file) or the settings to override."
                 }
             },
             "additionalProperties": false,
@@ -74,6 +59,29 @@
                 "name"
             ],
             "description": "SegmentDefinition is one segment."
+        },
+        "SegmentLRU": {
+            "properties": {
+                "ttl": {
+                    "type": "string",
+                    "description": "TTL is how long a member is cached, a duration such as \"30s\"."
+                },
+                "negativeTtl": {
+                    "type": "string",
+                    "description": "NegativeTTL is how long a non-member is cached, a duration such as \"5s\"."
+                },
+                "maxEntries": {
+                    "type": "integer",
+                    "description": "MaxEntries bounds the cached answers of the segment."
+                },
+                "shards": {
+                    "type": "integer",
+                    "description": "Shards is the number of locks of the cache."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "description": "SegmentLRU is the cache of a lookup segment, written as `lru: off` (no cache for this segment), `lru: on` (the settings of the bootstrap file, same as leaving it out) or a mapping of the keys to override."
         },
         "SegmentVersion": {
             "properties": {

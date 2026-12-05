@@ -282,7 +282,7 @@ func TestSegmentViewReports(t *testing.T) {
 func TestSegmentViewGroupsAndSettings(t *testing.T) {
 	t.Parallel()
 
-	const doc = lookupDoc + "    cache: {ttl: 1m, maxEntries: 10}\n" +
+	const doc = lookupDoc + "    lru: {ttl: 1m, maxEntries: 10}\n" +
 		"  - name: strict\n    connection: audiences\n    mode: lookup\n    missingKey: unknown\n"
 
 	var (
@@ -299,9 +299,8 @@ func TestSegmentViewGroupsAndSettings(t *testing.T) {
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
 		SegmentStores: stores, Segments: &segmentruntime.Env{
 			Binder: binder, Observer: &counters,
-			Resolver: &bootstrap.SegmentResolver{
-				CallTimeout: durationOf(calls), Default: bootstrap.SegmentTuning{MaxEntries: &entries},
-			},
+			Resolver: &bootstrap.SegmentResolver{CallTimeout: durationOf(calls)},
+			LRU:      &bootstrap.SegmentsLRU{MaxEntries: &entries},
 		},
 	})
 	set := buildAndCommit(t, builder, viewContent(t, doc)).Runtime.FlagSets["a"]

@@ -107,8 +107,8 @@ type carriedLookup struct {
 }
 
 // defIdentity is what a binding needs to serve a definition the same way: everything of the definition except its name
-// and its failure policy (the catalog applies that one). For a snapshot definition the cache block and the interval of
-// the version do not count: a snapshot has no cache, and the interval is the one of the binding.
+// and its failure policy (the catalog applies that one). The lru never counts, and for a snapshot definition the interval of
+// the version does not either: the interval is the one of the binding.
 func defIdentity(def *flagspec.SegmentDefinition) string {
 	same := *def
 	same.Name, same.OnError = "", ""
@@ -119,9 +119,11 @@ func defIdentity(def *flagspec.SegmentDefinition) string {
 		same.Layout = string(segment.LayoutSet) // an omitted layout is the set layout
 	}
 
-	if isSnapshot(def) {
-		same.Cache = nil
+	// the lru does not count: a snapshot has no cache, and a changed lru of a lookup is applied to the resolver that
+	// the binding carries over (see [resolver.Resolver.Reconfigure]), which rebuilds the cache of that segment alone
+	same.LRU = nil
 
+	if isSnapshot(def) {
 		if same.Version != nil {
 			version := *same.Version
 			version.Interval = ""
@@ -303,7 +305,7 @@ func (e *Env) bindObject(
 
 		lookupIDs = append(lookupIDs, def.Name+"="+id)
 
-		opts := e.tuning(def.Cache)
+		opts := e.tuning(def.LRU)
 		opts.Versioned = versionKey(def) != ""
 		segs[def.Name] = opts
 		out.lookups = append(out.lookups, def.Name)
@@ -344,8 +346,22 @@ func (b *segBinding) build(
 	env *Env, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
 	take *buildCarry,
 ) {
-	if len(segs) > 0 && take.lookup.res != nil && take.lookup.id == b.lookupID {
-		b.res, b.versioner, b.versioned = take.lookup.res, take.lookup.versioner, take.lookup.versioned
+	carried := len(segs) > 0 && take.lookup.res != nil && take.lookup.id == b.lookupID
+	if carried {
+		err := take.lookup.res.Reconfigure(segs)
+		if err == nil {
+			for name, value := range values {
+				take.lookup.res.SetVersion(name, value)
+			}
+
+			b.res, b.versioner, b.versioned = take.lookup.res, take.lookup.versioner, take.lookup.versioned
+		} else {
+			for _, name := range b.lookups {
+				b.refused[name] = fmt.Errorf("the resolver of connection %q: %w", key.connection, err)
+			}
+
+			b.versioned = false
+		}
 	} else if len(segs) > 0 {
 		opts := env.options(key.connection)
 		opts.Segments = segs

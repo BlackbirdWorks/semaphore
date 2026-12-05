@@ -393,7 +393,10 @@ func TestASegmentThatIsNotLoadedIsNotAskedAgainForAWhile(t *testing.T) {
 		store.callList(),
 		"one call, then the memory of the segment that is not loaded",
 	)
-	assert.Equal(t, resolver.SegmentStatus{NotLoaded: 2}, res.Status().Segments[segBeta], "the breaker is untouched")
+	got := res.Status().Segments[segBeta]
+	assert.Equal(t, resolver.BreakerClosed, got.Breaker, "the breaker is untouched")
+	assert.Zero(t, got.Failures)
+	assert.Equal(t, uint64(2), got.NotLoaded)
 	assert.Equal(t, uint64(2), rec.Snapshot().NotLoaded)
 
 	res.Invalidate(segBeta)

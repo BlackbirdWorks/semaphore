@@ -16,7 +16,7 @@ Decode without error and without unknown fields, then pass validation. Flag-set 
 - `flagset-multiple.yaml`: two flag sets, two keys, a flag set without keys.
 - `manifest-segments.yaml`: a manifest with an object of kind `segments`; flag-set vectors named `flagset-segments*` are validated against it.
 - `segments-static.yaml`: two static segments, one with no member.
-- `segments-dynamic.yaml`: a dynamic segment in the `snapshot` mode with a version key and an interval, and one in the `lookup` mode with the `keys` layout, a version value and a cache.
+- `segments-dynamic.yaml`: a dynamic segment in the `snapshot` mode with a version key and an interval, and one in the `lookup` mode with the `keys` layout, a version value and an lru block.
 - `flagset-segments.yaml`: a flag set with `segmentSources`.
 - `flags-basic.yaml`, `flags-basic.json`: headerless flag file with a targeting rule and percentages.
 - `flags-rollouts.yaml`: progressive, scheduled and experimentation rollouts, `trackEvents`, `version`, `metadata`.
@@ -63,7 +63,7 @@ path of the field), `ErrDecode` (syntax). The document is rejected whole.
 - `segments-version-both.yaml`: a version with both `value` and `key`.
 - `segments-null-member.yaml`, `segments-null-member.json`, `segments-number-member.yaml`: a member that is null or is not a string is a decode error with the path of the item.
 - `segments-duplicate-member.yaml`, `segments-duplicate-name.yaml`: duplicates.
-- `segments-cache-on-snapshot.yaml`: a cache on a segment that is not in the `lookup` mode.
+- `segments-lru-on-snapshot.yaml`: an lru on a segment that is not in the `lookup` mode.
 - `flagset-segments-unresolved.yaml`: a segment source that the manifest does not list.
 - `flags-unknown-variation.yaml`: a rule that names an undeclared variation.
 - `flags-bad-percentage.yaml`: a negative percentage.

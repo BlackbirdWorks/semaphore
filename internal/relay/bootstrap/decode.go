@@ -115,6 +115,12 @@ func (w *walker) walk(path string, node *yaml.Node, t reflect.Type) {
 		return
 	}
 
+	if t == reflect.TypeFor[SegmentsLRU]() && node.Kind == yaml.MappingNode {
+		w.walkStruct(path, node, reflect.TypeFor[segmentsLRUFields]())
+
+		return
+	}
+
 	if reflect.PointerTo(t).Implements(reflect.TypeFor[yaml.Unmarshaler]()) {
 		w.leaf(path, node, t)
 
