@@ -398,7 +398,10 @@ func TestMetadataWriteCount(t *testing.T) {
 			name: "a copy made by CloneMetadata",
 			src:  "package p\nfunc f(r R) { m := flagdef.CloneMetadata(r.GetMetadata())\n clear(m) }", want: 0,
 		},
-		{name: "a read-only call", src: "package p\nfunc f(r R) { n := len(r.Metadata)\n _ = maps.Keys(r.Metadata) }", want: 0},
+		{
+			name: "a read-only call",
+			src:  "package p\nfunc f(r R) { n := len(r.Metadata)\n _ = maps.Keys(r.Metadata) }", want: 0,
+		},
 		{name: "the map as a source of a copy", src: "package p\nfunc f(r R, x M) { maps.Copy(x, r.Metadata) }", want: 0},
 		// the shapes that review 402 found to pass, and the others of the same kind
 		{name: "maps.Copy into the map", src: "package p\nfunc f(r R, x M) { maps.Copy(r.Metadata, x) }", want: 1},
@@ -421,7 +424,7 @@ func TestMetadataWriteCount(t *testing.T) {
 		},
 		{
 			name: "an alias of an alias written before its source in the text",
-			src:  "package p\nfunc f(r R) { var n M\n for { n = k\n k = j\n j = r.Metadata\n n[\"k\"] = 1 } }", want: 1,
+			src:  "package p\nfunc f(r R) { var n M\n for { n = early\n late = r.Metadata\n early = late\n n[\"k\"] = 1 } }", want: 1,
 		},
 		{name: "a var declaration", src: "package p\nfunc f(r R) { var m = r.Metadata\n m[\"k\"] = 1 }", want: 1},
 	}

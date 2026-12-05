@@ -258,7 +258,8 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true, Cacheable: true,
 				Metadata: metadata, SegmentStatus: segment.StatusNone, MetadataOwned: tt.owned,
 			}}
-			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, &metric.Metrics{}, ofrep.EventStream{})
+			resolver := &mock.Resolver{Set: set, Default: true}
+			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
 				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
