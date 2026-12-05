@@ -202,10 +202,19 @@ func (v *Validator) detail(tag, param string, kind reflect.Type, fieldRules stri
 	}
 
 	if tag == "oneof" {
-		param = strings.Join(strings.Fields(param), ", ")
+		param = orList(strings.Fields(param))
 	}
 
 	return strings.ReplaceAll(text, "{param}", param)
+}
+
+// orList writes values as "a, b or c" ("a or b" for two).
+func orList(values []string) string {
+	if len(values) < 2 {
+		return strings.Join(values, "")
+	}
+
+	return strings.Join(values[:len(values)-1], ", ") + " or " + values[len(values)-1]
 }
 
 // bound returns the parameter of the min or max rule in a tag, or "".

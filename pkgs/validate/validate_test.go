@@ -199,7 +199,7 @@ func TestValidator_Validate_Detail(t *testing.T) {
 		{
 			name:       "oneof",
 			value:      document{Level: 1, Nodes: []node{{Name: "n", Role: secret}}},
-			wantDetail: "allowed values: api, ops", wantParam: "api ops",
+			wantDetail: "allowed values: api or ops", wantParam: "api ops",
 		},
 		{
 			name:       "a rule of this package",
