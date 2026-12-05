@@ -45,17 +45,25 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+// firstChunk is the size of the buffer that [ReadSized] reads a body into until that much of it has arrived: what
+// [io.ReadAll] starts with.
+const firstChunk = 512
+
 // ReadSized is [Read] for a stream whose length is declared (the Content-Length of a request). A declared length from
 // 1 to limit is read into a buffer of exactly that size, so the common case makes one allocation and no growth steps.
-// The declared length is only a hint, never trusted: a stream that is shorter ends the read without an error, as
-// with [Read]; a stream that is longer is read on within limit and answered as [Read] does. A length that is unknown
-// (negative), zero or above limit is read exactly as [Read] reads, and nothing is allocated from it.
+// The declared length is only a hint, never trusted, and nothing is allocated from it before data has arrived: the
+// read starts in a buffer of at most 512 bytes, and the buffer of the declared size is allocated once that much of
+// the body was received (a body that is not longer than that is read in a buffer of exactly its declared size). A
+// connection that declares a large body and stalls so holds 512 bytes, not the declared size. A stream that is
+// shorter than declared ends the read without an error, as with [Read]; a stream that is longer is read on within
+// limit and answered as [Read] does. A length that is unknown (negative), zero or above limit is read exactly as
+// [Read] reads, and nothing is allocated from it.
 func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
 	if size <= 0 || size > limit {
 		return Read(r, limit)
 	}
 
-	buf := make([]byte, size)
+	buf := make([]byte, min(size, firstChunk))
 	filled := 0
 
 	for filled < len(buf) {
@@ -63,46 +71,68 @@ func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
 		filled += n
 
 		if err != nil {
-			if err == io.EOF {
-				return buf[:filled], nil
-			}
+			return endOfSized(buf[:filled], err)
+		}
+	}
 
-			return nil, fmt.Errorf("%w", err)
+	if int64(len(buf)) < size {
+		full := make([]byte, size)
+		copy(full, buf)
+		buf = full
+
+		for filled < len(buf) {
+			n, err := r.Read(buf[filled:])
+			filled += n
+
+			if err != nil {
+				return endOfSized(buf[:filled], err)
+			}
 		}
 	}
 
 	return readAfterFull(r, buf, limit)
 }
 
+// endOfSized is the result of a read that ended with err after data: the data on the end of the stream (or no error),
+// the error as [Read] returns it for any other.
+func endOfSized(data []byte, err error) ([]byte, error) {
+	if err == nil || err == io.EOF {
+		return data, nil
+	}
+
+	return nil, fmt.Errorf("%w", err)
+}
+
 // readAfterFull finishes a read of a stream that filled its declared size: it ends there, or has more bytes that are
-// read within limit.
+// read within limit. The result is what [Read] makes of the same stream: more than limit bytes is a [*LimitError]
+// before any read error, and an error that came with the first extra byte is not lost.
 func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 	var probe [1]byte
 
 	for {
 		n, err := r.Read(probe[:])
-		if n > 0 {
-			rest, readErr := io.ReadAll(io.LimitReader(r, limit-int64(len(buf))))
-			data := append(append(buf, probe[0]), rest...)
-
-			if int64(len(data)) > limit {
-				return nil, &LimitError{Limit: limit}
+		if n == 0 {
+			if err != nil {
+				return endOfSized(buf, err)
 			}
 
-			if readErr != nil {
-				return nil, fmt.Errorf("%w", readErr)
-			}
-
-			return data, nil
+			continue
 		}
 
-		if err != nil {
-			if err == io.EOF {
-				return buf, nil
-			}
+		data := append(buf, probe[0])
 
-			return nil, fmt.Errorf("%w", err)
+		if err == nil {
+			var rest []byte
+
+			rest, err = io.ReadAll(io.LimitReader(r, limit-int64(len(buf))))
+			data = append(data, rest...)
 		}
+
+		if int64(len(data)) > limit {
+			return nil, &LimitError{Limit: limit}
+		}
+
+		return endOfSized(data, err)
 	}
 }
 

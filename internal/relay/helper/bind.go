@@ -39,7 +39,7 @@ func BindBody(r *http.Request, target any) error {
 
 	// the body is user content: it is read into memory of this request only, never into a buffer that is reused, and
 	// never more than MaxBodyBytes of it: a body of unknown length is cut at the limit, and a body of known
-	// length is read into a buffer of that size
+	// length is read into a buffer of that size once data has arrived (the length is never allocated before)
 	data, err := boundedio.ReadSized(r.Body, r.ContentLength, MaxBodyBytes)
 	if err != nil {
 		if boundedio.TooLarge(err) {

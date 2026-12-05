@@ -283,3 +283,134 @@ func TestReadSized(t *testing.T) {
 		})
 	}
 }
+
+// step is one answer of a scripted reader: up to len(data) bytes with err.
+type step struct {
+	err  error
+	data string
+}
+
+// scripted answers each Read with the next step (what does not fit in the buffer is kept for the next call), and
+// records the size of the buffers that it was offered. After its last step it ends with io.EOF.
+type scripted struct {
+	steps   []step
+	offered []int
+}
+
+func (s *scripted) Read(dst []byte) (int, error) {
+	s.offered = append(s.offered, len(dst))
+
+	if len(s.steps) == 0 {
+		return 0, io.EOF
+	}
+
+	current := &s.steps[0]
+	n := copy(dst, current.data)
+	current.data = current.data[n:]
+
+	if current.data != "" {
+		return n, nil
+	}
+
+	err := current.err
+	s.steps = s.steps[1:]
+
+	return n, err
+}
+
+// ReadSized answers as Read does for the same stream whatever the declared size is: the data and the error that
+// come with the same read, a read error that comes with the last bytes, and reads that return nothing.
+func TestReadSized_SameAsRead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		steps []step
+		limit int64
+	}{
+		{name: "data with EOF", steps: []step{{data: textABC, err: io.EOF}}, limit: 8},
+		{name: "data with an error", steps: []step{{data: textABC, err: errBroken}}, limit: 8},
+		{name: "data, then data with an error", steps: []step{{data: "ab"}, {data: "c", err: errBroken}, {}}, limit: 8},
+		{name: "data, then data with EOF", steps: []step{{data: "ab"}, {data: "c", err: io.EOF}}, limit: 8},
+		{name: "data with a wrapped EOF", steps: []step{{data: textABC, err: errWrappedEOF}}, limit: 8},
+		{name: "reads of nothing between data", steps: []step{{}, {}, {data: "ab"}, {}, {}, {data: "c"}, {}}, limit: 8},
+		{name: "reads of nothing, then an error", steps: []step{{}, {}, {}, {err: errBroken}}, limit: 8},
+		{name: "reads of nothing, then EOF", steps: []step{{}, {}, {}, {err: io.EOF}}, limit: 8},
+		{name: "over the limit with an error", steps: []step{{data: "abcde", err: errBroken}}, limit: 4},
+		{name: "over the limit with EOF", steps: []step{{data: "abcde", err: io.EOF}}, limit: 4},
+		{name: "at the limit with an error", steps: []step{{data: atLimit, err: errBroken}}, limit: 4},
+		{name: "an error at once", steps: []step{{err: errBroken}}, limit: 4},
+		{name: "no data", steps: nil, limit: 4},
+	}
+
+	for _, tt := range tests {
+		for size := int64(1); size <= 6; size++ {
+			t.Run(fmt.Sprintf("%s, declared %d", tt.name, size), func(t *testing.T) {
+				t.Parallel()
+
+				want, wantErr := boundedio.Read(&scripted{steps: slicesClone(tt.steps)}, tt.limit)
+				got, gotErr := boundedio.ReadSized(&scripted{steps: slicesClone(tt.steps)}, size, tt.limit)
+
+				assert.Equal(t, string(want), string(got))
+				assert.Equal(t, want == nil, got == nil)
+				assert.Equal(t, wantErr == nil, gotErr == nil, "want %v, got %v", wantErr, gotErr)
+				assert.Equal(t, boundedio.TooLarge(wantErr), boundedio.TooLarge(gotErr))
+
+				if wantErr != nil && !boundedio.TooLarge(wantErr) {
+					require.ErrorIs(t, gotErr, errors.Unwrap(wantErr))
+				}
+			})
+		}
+	}
+}
+
+func slicesClone(in []step) []step { return append([]step(nil), in...) }
+
+// A declared length is not trusted before data has arrived: the first read is offered a small buffer, whatever the
+// body claims to be, and a body that is shorter than it declared makes no allocation of the declared size.
+func TestReadSized_FirstReadIsSmall(t *testing.T) {
+	t.Parallel()
+
+	const declared = 1 << 20
+
+	tests := []struct {
+		name  string
+		steps []step
+		want  string
+	}{
+		{name: "stalled at once", steps: []step{{err: errBroken}}},
+		{name: "one byte, then stalled", steps: []step{{data: "x"}, {err: errBroken}}},
+		{name: "short body", steps: []step{{data: "short", err: io.EOF}}, want: "short"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			reader := &scripted{steps: tt.steps}
+			got, err := boundedio.ReadSized(reader, declared, declared)
+
+			require.NotEmpty(t, reader.offered)
+			assert.LessOrEqual(t, reader.offered[0], 4096, "the size of the first buffer offered to the reader")
+			assert.Equal(t, tt.want, string(got))
+			assert.Equal(t, tt.want == "", err != nil)
+		})
+	}
+}
+
+// Once the body has arrived in a first chunk, the rest is read into one buffer of the declared size.
+func TestReadSized_ReadsTheRestInOneBuffer(t *testing.T) {
+	t.Parallel()
+
+	const declared = 4096
+
+	body := strings.Repeat("x", declared)
+	reader := &scripted{steps: []step{{data: body}}}
+
+	got, err := boundedio.ReadSized(reader, declared, declared)
+
+	require.NoError(t, err)
+	assert.Equal(t, body, string(got))
+	require.GreaterOrEqual(t, len(reader.offered), 2)
+	assert.Equal(t, declared-reader.offered[0], reader.offered[1], "the second read is offered all that is left")
+}
