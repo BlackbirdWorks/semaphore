@@ -281,9 +281,19 @@ type walker struct {
 	fields map[reflect.Type]map[string]reflect.Type
 	// stack holds the path elements of the nodes being visited, one for each level, so that visiting a node
 	// allocates nothing for its path.
-	stack   []pathElem
-	steps   int
-	merging int
+	stack []pathElem
+	// rewritten lists the nodes that the walk gave another tag, with what they were, so that a caller that reads the
+	// tree again can have it as the text gave it (see [FlagsTree.Restore]).
+	rewritten []rewrite
+	steps     int
+	merging   int
+}
+
+// rewrite is a node of a tree as it was before the walk rewrote it.
+type rewrite struct {
+	node  *yaml.Node
+	tag   string
+	style yaml.Style
 }
 
 // enter puts the position of a child on the stack. The pointer stays valid until the matching leave: when the stack
@@ -394,6 +404,7 @@ func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {
 			return w.fail(path, node, timestampReason(node))
 		}
 
+		w.rewritten = append(w.rewritten, rewrite{node: node, tag: node.Tag, style: node.Style})
 		node.Tag, node.Style = tagTimestamp, 0
 	}
 

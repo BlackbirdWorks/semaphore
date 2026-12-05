@@ -8,6 +8,7 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"sync/atomic"
 
 	"gopkg.in/yaml.v3"
 )
@@ -16,7 +17,9 @@ import (
 // flags themselves and the report of the unknown fields; the tree lets both use one parse, and lets a reader that
 // holds the previous generation decode only the flags whose text changed (see [FlagsTree.Entries]).
 //
-// A tree is not safe for concurrent use: the check of an entry rewrites time nodes of that entry.
+// A tree is not safe for concurrent use: the check of an entry rewrites time nodes of that entry. A reader that takes a
+// tree over from an earlier one claims it with [FlagsTree.Take], after [FlagsTree.Restore] put it back as the text gave
+// it.
 type FlagsTree struct {
 	doc *yaml.Node
 	// second is why a second document could not be skipped: the unknown fields of such a file are not reported.
@@ -25,6 +28,14 @@ type FlagsTree struct {
 	fields map[reflect.Type]map[string]reflect.Type
 	// stack is the path stack of the checks, kept between them.
 	stack []pathElem
+	// entries is the list of [FlagsTree.Entries], once listed is true.
+	entries []FlagEntry
+	// rewritten is what the checks rewrote in the tree, so that [FlagsTree.Restore] can put it back.
+	rewritten []rewrite
+	// taken is set by the first [FlagsTree.Take].
+	taken  atomic.Bool
+	listed bool
+	plain  bool
 }
 
 // FlagEntry is one flag of a flag file whose top level is a plain mapping.
@@ -114,8 +125,21 @@ func (t *FlagsTree) UnknownFields() (DecodeInfo, error) {
 }
 
 // Entries lists the flags of a file whose top level is a plain mapping of string keys that are all different, with no
-// merge key and no alias anywhere, sorted by name. ok is false for any other file: it is read as a whole.
+// merge key and no alias anywhere, sorted by name. ok is false for any other file: it is read as a whole. The list is
+// made by the first call, before any check of the tree, and the next calls give the same list (the digests are taken
+// over the text as it was read): a reader that takes the tree from an earlier one does not hash it again. The caller
+// does not change the list.
 func (t *FlagsTree) Entries() ([]FlagEntry, bool) {
+	if !t.listed {
+		t.entries, t.plain = t.listEntries()
+		t.listed = true
+	}
+
+	return t.entries, t.plain
+}
+
+// listEntries makes the list of [FlagsTree.Entries].
+func (t *FlagsTree) listEntries() ([]FlagEntry, bool) {
 	top, ok := t.topMapping()
 	if !ok {
 		return nil, false
@@ -256,6 +280,7 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 	}
 
 	t.fields, t.stack = walk.fields, walk.stack[:0]
+	t.rewritten = append(t.rewritten, walk.rewritten...)
 
 	if err != nil {
 		return nil, nil, err
@@ -281,7 +306,10 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 // entry: the check rewrites time nodes.
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 	walk := walker{fields: t.fields, stack: t.stack[:0]}
-	defer func() { t.fields, t.stack = walk.fields, walk.stack[:0] }()
+	defer func() {
+		t.fields, t.stack = walk.fields, walk.stack[:0]
+		t.rewritten = append(t.rewritten, walk.rewritten...)
+	}()
 
 	err := walk.walk(childPath(nil, entry.Name), entry.value, reflect.TypeFor[Flags]().Elem(), 1)
 	if err != nil {
@@ -298,6 +326,22 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 
 	return FlagCheck{Unknown: walk.unknown, Steps: walk.steps}, nil
 }
+
+// Restore puts back what the checks rewrote: a time that the strict read took for a timestamp is a string again, as the
+// text gave it. The tree is then what [ParseFlagsTree] returned, and a reader that decodes it sees what a reader of a
+// new parse sees. The digests of the entries are the same before and after: they were taken before the checks.
+func (t *FlagsTree) Restore() {
+	for _, held := range slices.Backward(t.rewritten) {
+		held.node.Tag, held.node.Style = held.tag, held.style
+	}
+
+	t.rewritten = nil
+}
+
+// Take claims the tree for one reader: it is true for the first call and false for every later one. A reader that is
+// handed a tree reads it only when Take says it is the first, and parses the text itself otherwise, so that a tree that
+// the first reader rewrote is never read by another.
+func (t *FlagsTree) Take() bool { return !t.taken.Swap(true) }
 
 // topMapping returns the mapping at the top of the document, when the document is one.
 func (t *FlagsTree) topMapping() (*yaml.Node, bool) {

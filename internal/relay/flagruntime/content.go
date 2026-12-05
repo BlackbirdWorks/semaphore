@@ -69,6 +69,12 @@ type Object struct {
 	State ObjectState
 	// Reason says why the state is not ok; it is shown in the status.
 	Reason string
+	// Tree is the tree of Bytes that the caller read to validate them, for a YAML flags object: the builder reads that
+	// tree and does not parse the bytes again. It is nil when the caller has none, and the builder parses Bytes. It is
+	// the tree that [flagspec.ParseFlagsTree] gave for Bytes, with what the checks rewrote put back (see
+	// [flagspec.FlagsTree.Restore]); it belongs to the builder from the hand-over, which claims it with
+	// [flagspec.FlagsTree.Take].
+	Tree *flagspec.FlagsTree
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte
 	// Origin identifies where the object is read from (a hash of its place), zero when the source does not know. A

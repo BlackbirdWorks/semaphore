@@ -50,9 +50,20 @@ type checked struct {
 	err error
 	// passed holds the flags of a flag file that passed the checks, with the steps of the check of each, so that the next
 	// version of the file does not check the flags whose text did not change.
-	passed   map[flagID]int
+	passed map[flagID]int
+	// tree is the tree that the validation read from a YAML flag file that passed, as the text gave it: the builder
+	// reads it and does not parse the file again. [checked.takeTree] hands it over once.
+	tree     *flagspec.FlagsTree
 	flagKeys []string
 	flags    int
+}
+
+// takeTree gives the tree of the file, once: the check is kept for the content, the tree is not.
+func (c *checked) takeTree() *flagspec.FlagsTree {
+	tree := c.tree
+	c.tree = nil
+
+	return tree
 }
 
 // shown is a text of a flag set file as an error may repeat it.
@@ -91,13 +102,26 @@ func passedKey(kind flagsource.FileKind, file flagsource.Ref) string {
 // and where, never a value: a flag set file can name any object the relay can read. prior is what the validation of
 // the same file at an earlier read kept (see [validateFlagsOnce]).
 func validateFile(file *flagsource.File, format string, prior map[flagID]int) *checked {
+	var tree *flagspec.FlagsTree
+
 	if file.Kind == flagsource.FileFlags && format != flagspec.FormatTOML {
-		if got := validateFlagsOnce(file.Bytes, format, prior); got != nil {
+		var got *checked
+
+		got, tree = validateFlagsOnce(file.Bytes, format, prior)
+		if got != nil {
+			got.tree = tree
+
 			return got
 		}
 	}
 
-	return validateFileFully(file, format)
+	got := validateFileFully(file, format)
+	if got.err == nil {
+		// the file passed the readers of the whole file: the tree that was read for it is still the text as it was given
+		got.tree = tree
+	}
+
+	return got
 }
 
 // flagID names the text of one flag of a flag file: the key and the digest of the YAML nodes of its value. Two flags
@@ -113,12 +137,24 @@ type flagID struct {
 // prior (the answer for the same file at an earlier read) is not checked again; the answer holds the flags that
 // passed now, with the steps of their check, for the next read. It answers only when the file passes. Any other
 // file (JSON text, a file that is not a plain mapping, a file that is refused, a file whose check is too long for the
-// whole file limit) gives nil, and [validateFileFully] gives the answer, with the error text.
-func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checked {
-	tree, entries, ok := plainTreeOf(body, format)
-	if !ok {
-		return nil
+// whole file limit) gives a nil answer, and [validateFileFully] gives the answer, with the error text.
+//
+// The tree is the one that was read, nil for a file that is not read as a tree (JSON text, a text that the decoder
+// refuses). The checks rewrite its time nodes, so it is given back as the text gave it, whatever the answer is:
+// whoever builds the flags from the file reads it and parses nothing.
+func validateFlagsOnce(body []byte, format string, prior map[flagID]int) (*checked, *flagspec.FlagsTree) {
+	tree := treeOf(body, format)
+	if tree == nil {
+		return nil, nil
 	}
+
+	entries, plain := tree.Entries()
+	if !plain || !tree.Single() {
+		return nil, tree
+	}
+
+	// the strict read of the checks rewrites time nodes of the tree
+	defer tree.Restore()
 
 	passed := make(map[flagID]int, len(entries))
 	fresh := make([]flagspec.FlagEntry, 0, len(entries))
@@ -140,7 +176,7 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checke
 	if len(fresh) > 0 {
 		steps, checked := checkFresh(tree, fresh)
 		if !checked {
-			return nil
+			return nil, tree
 		}
 
 		for i := range fresh {
@@ -151,7 +187,7 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checke
 
 	// the margin is for what the whole file check counts besides the flags
 	if flagspec.StepsExceeded(total + stepsMargin) {
-		return nil
+		return nil, tree
 	}
 
 	names := make([]string, len(entries))
@@ -159,30 +195,28 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checke
 		names[i] = entries[i].Name
 	}
 
-	return &checked{flags: len(entries), flagKeys: names, passed: passed}
+	return &checked{flags: len(entries), flagKeys: names, passed: passed}, tree
 }
 
-// plainTreeOf reads a YAML flag file that is not JSON text and holds one document into a tree, with its entries, when
-// its top level is a plain mapping (see [flagspec.FlagsTree.Entries]).
-func plainTreeOf(body []byte, format string) (*flagspec.FlagsTree, []flagspec.FlagEntry, bool) {
+// treeOf reads a YAML flag file that is not JSON text into a tree: nil for any other file, and for a text that the
+// decoder refuses.
+func treeOf(body []byte, format string) *flagspec.FlagsTree {
 	switch strings.ToLower(format) {
 	case "", flagspec.FormatYAML, "yml":
 	default:
-		return nil, nil, false
+		return nil
 	}
 
 	if jsonkit.Valid(body) {
-		return nil, nil, false
+		return nil
 	}
 
 	tree, err := flagspec.ParseFlagsTree(body)
-	if err != nil || !tree.Single() {
-		return nil, nil, false
+	if err != nil {
+		return nil
 	}
 
-	entries, plain := tree.Entries()
-
-	return tree, entries, plain
+	return tree
 }
 
 // checkFresh runs the checks of the flags of a tree that were not checked before, and gives the steps of each. ok is
@@ -313,6 +347,9 @@ func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, 
 			return nil, fmt.Errorf("%s %s: %w", item.Kind, flagsource.Label(item.Ref.String()), got.err)
 		}
 
+		// the check is kept for the content; its tree goes with the object that this file becomes
+		tree := got.takeTree()
+
 		into := &set.Sources
 		if item.Kind == flagsource.FileSegments {
 			into = &set.SegmentSources
@@ -324,6 +361,9 @@ func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, 
 		}
 
 		*into = append(*into, objName)
+
+		c.hold(objName, tree, len(item.Bytes))
+
 		vari.objs = append(vari.objs, builtObj{
 			obj: flagspec.Object{
 				Name:       objName,

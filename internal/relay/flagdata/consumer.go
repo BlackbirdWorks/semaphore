@@ -64,6 +64,11 @@ type Config struct {
 	// MaxObjects and MaxTotalBytes are the ceiling of one generation, all the sources together.
 	MaxObjects    int
 	MaxTotalBytes int64
+	// HeldTreeBytes is how many bytes of YAML flag files the trees that wait for the builder may stand for in one pass;
+	// zero means 16 MiB. A tree of a YAML file is many times the size of its text, and the first pass reads every flag
+	// file, so the trees that the builder takes over, in place of parsing the file again, are bounded: a file whose tree
+	// does not fit is parsed again by the builder.
+	HeldTreeBytes int
 }
 
 // unit is one flag set file as the consumer knows it.
@@ -93,6 +98,8 @@ type Consumer struct {
 	applier        Applier
 	checks         map[string]*checked
 	passed         map[string]map[flagID]int
+	// trees are the trees of the flag files that passed the checks in this pass, by object name, for the builder.
+	trees          map[string]heldTree
 	loggedInval    map[string]struct{}
 	units          map[flagsource.Ref]*unit
 	lastPass       *flagsource.Event
@@ -123,6 +130,7 @@ type Consumer struct {
 	mu             sync.Mutex
 	running        atomic.Bool
 	firstPullOpen  bool
+	treeBytes      int
 	unsaved        bool
 	timedOut       bool
 	timeoutLogged  bool
@@ -134,6 +142,7 @@ func New(cfg *Config) *Consumer {
 	conf := *cfg
 	conf.MaxObjects = cmp.Or(conf.MaxObjects, flagspec.DefaultMaxObjects)
 	conf.MaxTotalBytes = cmp.Or(conf.MaxTotalBytes, flagspec.DefaultMaxTotalBytes)
+	conf.HeldTreeBytes = cmp.Or(conf.HeldTreeBytes, defaultHeldTreeBytes)
 
 	logger := conf.Logger
 	logger = nilguard.LoggerOrDiscard(logger)
@@ -151,6 +160,7 @@ func New(cfg *Config) *Consumer {
 		units:    map[flagsource.Ref]*unit{},
 		lastGood: map[string]*variant{},
 		checks:   map[string]*checked{},
+		trees:    map[string]heldTree{},
 		passed:   map[string]map[flagID]int{},
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
@@ -443,6 +453,9 @@ func (c *Consumer) onGone(event *flagsource.Event) {
 // applier when the content changed.
 func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	defer c.endPass()
+
+	// the trees that the builder did not take with this pass are not kept for the next one
+	defer c.dropTrees()
 
 	c.decide(ctx, event)
 }
@@ -807,8 +820,11 @@ func (c *Consumer) failed(ctx context.Context, err error) {
 // submit hands the content to the applier.
 func (c *Consumer) submit(res *result) {
 	if c.applier != nil {
+		objects := res.content()
+		c.handOver(objects)
+
 		c.applier.Submit(&flagruntime.Content{
-			Objects: res.content(), Generation: c.gen, Revision: c.revision,
+			Objects: objects, Generation: c.gen, Revision: c.revision,
 		})
 	}
 }
