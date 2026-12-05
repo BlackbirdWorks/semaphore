@@ -110,10 +110,13 @@ func TestDialer_LoadingServer(t *testing.T) {
 		loadingTimes int
 		wantLoading  bool
 		wantReads    int
+		// wantMoreReads is the least count of reads of a row that retries until its bound
+		wantMoreReads int
 	}{
 		{
-			name: "loading for ever", settings: suiteSettings + ", retry: true", loadingTimes: -1,
-			wantLoading: true, wantReads: 3,
+			// half of the lookup timeout bounds the retries of a loading server: the answer comes back before the deadline
+			name: "loading for ever", settings: suiteSettings + ", retry: true, lookupTimeout: 100ms", loadingTimes: -1,
+			wantLoading: true, wantMoreReads: 4,
 		},
 		{
 			name: "loading twice, then the value", settings: suiteSettings + ", retry: true", loadingTimes: 2,
@@ -144,12 +147,12 @@ func TestDialer_LoadingServer(t *testing.T) {
 				stub.FailCommandTimes("get", loading, tt.loadingTimes)
 			}
 
-			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 
 			value, err := client.Do(ctx, client.B().Get().Key("k").Build()).ToString()
 
-			require.NoError(t, ctx.Err(), "the answer came back before the deadline")
+			require.NoError(t, ctx.Err(), "the answer came back long before the deadline")
 
 			if tt.wantLoading {
 				reply, isReply := valkey.IsValkeyErr(err)
@@ -168,7 +171,11 @@ func TestDialer_LoadingServer(t *testing.T) {
 				}
 			}
 
-			assert.Equal(t, tt.wantReads, reads)
+			if tt.wantMoreReads > 0 {
+				assert.GreaterOrEqual(t, reads, tt.wantMoreReads, "a loading server is retried before its answer comes back")
+			} else {
+				assert.Equal(t, tt.wantReads, reads)
+			}
 		})
 	}
 }

@@ -183,7 +183,7 @@ func ClientOption(
 		DisableRetry:     !conn.Retry,
 		AlwaysPipelining: conn.Pipelining == bootstrap.PipeliningAlways,
 		BlockingPipeline: conn.BlockingPipeline,
-		RetryDelay:       retryDelay,
+		RetryDelay:       retryDelayFor(loadingBound(conn)),
 	}
 	if opt.BlockingPipeline == 0 {
 		opt.BlockingPipeline = math.MaxInt // a batch of any size stays on the shared connection
@@ -220,25 +220,59 @@ func ClientOption(
 	return opt, timeout, nil
 }
 
-// The retry delay of the connection: the library retries a server that answers LOADING until the deadline of the call,
-// and the store would then report a timeout instead of the answer of the server. A loading server is retried
-// loadingAttempts times, then its answer is returned (the store maps it to a retryable error); any other retryable
-// failure waits an exponential backoff of at most one second, as the library does.
+// The retry delay of the connection. The library retries a server that answers LOADING until the deadline of the call,
+// and the store would then report a timeout instead of the answer of the server. Here a loading server is retried on
+// the schedule of the library, an exponential backoff of 2^attempts microseconds up to one second, until the waits
+// that the schedule has added up reach loadingBound; then its answer is returned (the store maps it to a retryable
+// "error"). The bound is the smaller of one second and half of the shortest read deadline that the connection names
+// (timeouts.io, lookupTimeout), so the answer always comes back well before the deadline. Every other failure waits
+// the same schedule with no bound, as the library does; its jitter (the library adds up to the same amount again at
+// random) is not copied, because the default delay function of the library is not exported.
 const (
-	loadingAttempts = 3
 	maxRetryDelay   = time.Second
 	maxBackoffShift = 20
+	// halfOf is the share of a read deadline that a loading server may use.
+	halfOf = 2
 )
 
-// retryDelay is [valkey.ClientOption.RetryDelay] of every connection. A negative delay means no retry. It only runs
-// when the retry of the connection is on, and the client section cannot set it (a function has no YAML form).
-func retryDelay(attempts int, _ valkey.Completed, err error) time.Duration {
-	reply, isReply := valkey.IsValkeyErr(err)
-	if isReply && reply.IsLoading() && attempts >= loadingAttempts {
-		return -1
+// backoff is the delay before the retry that follows the failure number attempts of a call (the first failure is 1).
+func backoff(attempts int) time.Duration {
+	return min(maxRetryDelay, time.Duration(1<<min(maxBackoffShift, attempts))*time.Microsecond)
+}
+
+// loadingBound is how long a call keeps retrying a server that is loading.
+func loadingBound(conn *bootstrap.ValkeyConnection) time.Duration {
+	bound := maxRetryDelay
+
+	if conn.LookupTimeout != nil {
+		bound = min(bound, time.Duration(*conn.LookupTimeout)/halfOf)
 	}
 
-	return min(maxRetryDelay, time.Duration(1<<min(maxBackoffShift, attempts))*time.Microsecond)
+	if t := conn.Timeouts; t != nil && dialkit.Duration(t.IO) > 0 {
+		bound = min(bound, dialkit.Duration(t.IO)/halfOf)
+	}
+
+	return bound
+}
+
+// retryDelayFor is [valkey.ClientOption.RetryDelay] of a connection: a negative delay means no retry. It only runs when
+// the retry of the connection is on, and the client section cannot set it (a function has no YAML form).
+func retryDelayFor(bound time.Duration) valkey.RetryDelayFn {
+	return func(attempts int, _ valkey.Completed, err error) time.Duration {
+		if reply, isReply := valkey.IsValkeyErr(err); isReply && reply.IsLoading() {
+			var waited time.Duration
+
+			for failure := 1; failure < attempts; failure++ {
+				waited += backoff(failure)
+			}
+
+			if waited >= bound {
+				return -1
+			}
+		}
+
+		return backoff(attempts)
+	}
 }
 
 // topologyRefresh is how often valkey-go asks the sentinels again which node is the master. valkey-go follows a

@@ -202,8 +202,10 @@ flagSets:
   timeouts, at least 1s), which the flag source uses unless `timeouts.io` is set.
 - With the default `retry: false`, a read that was cancelled while it waited can leave a connection that the next read
   finds cut: that read fails once and the poll that follows reads again. `retry: true` lets valkey-go send it again, and
-  also makes it try again while the server answers `LOADING`: three more times with a short backoff, then the answer
-  of the server comes back and the poll fails with the class `error` (not a timeout), tried again at the next poll.
+  also makes it try again while the server answers `LOADING`, on the backoff of the library (from a microsecond up to
+  a second), for at most the smaller of one second and half of `timeouts.io` or `lookupTimeout` when the connection sets
+  them. Then the answer of the server comes back and the poll fails with the class `error` (not a timeout), tried again
+  at the next poll.
 - A `valkey` connection has no `db` (the database is 0), `cluster`, `maxRetries` or `poolSize`.
 
 Verified against a real Valkey 8 and a real Redis 7 (the `docker` tests: the conformance suites, the layout of GO
