@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -120,8 +119,8 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 
 			// no cache: a second call to the store would show, where a cached answer would hide it
-			env := &segmentruntime.Env{Binder: &memBinder{source: source}, LRU: &bootstrap.SegmentsLRU{Off: true}}
-			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc)).Runtime.FlagSets["a"]
+			env := &segmentruntime.Env{Binder: &memBinder{source: source}}
+			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc+"    lru: {enabled: false}\n")).Runtime.FlagSets["a"]
 
 			assert.Equal(t, true, tt.run(set))
 			assert.Equal(t, tt.wantCalls, source.Calls(segmenttest.OpContains))
@@ -188,8 +187,8 @@ func TestPrefetchReadsTheEnrichedAttributes(t *testing.T) {
 			t.Parallel()
 
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
-			env := &segmentruntime.Env{Binder: &memBinder{source: source}, LRU: &bootstrap.SegmentsLRU{Off: true}}
-			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc)).Runtime.FlagSets["a"]
+			env := &segmentruntime.Env{Binder: &memBinder{source: source}}
+			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc+"    lru: {enabled: false}\n")).Runtime.FlagSets["a"]
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 				EvaluationContextEnrichment: tt.enrich,
 			})

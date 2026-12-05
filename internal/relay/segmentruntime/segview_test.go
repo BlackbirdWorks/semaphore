@@ -300,7 +300,7 @@ func TestSegmentViewGroupsAndSettings(t *testing.T) {
 		SegmentStores: stores, Segments: &segmentruntime.Env{
 			Binder: binder, Observer: &counters,
 			Resolver: &bootstrap.SegmentResolver{CallTimeout: durationOf(calls)},
-			LRU:      &bootstrap.SegmentsLRU{MaxEntries: &entries},
+			LRU:      &flagspec.LRUSettings{MaxEntries: &entries},
 		},
 	})
 	set := buildAndCommit(t, builder, viewContent(t, doc)).Runtime.FlagSets["a"]

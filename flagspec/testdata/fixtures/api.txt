@@ -62,6 +62,12 @@ const (
 	EntryFlag	EntryKind	= "flag"
 )
 const (
+	LRUKeyTTL		= "ttl"
+	LRUKeyNegativeTTL	= "negativeTtl"
+	LRUKeyMaxEntries	= "maxEntries"
+	LRUKeyShards		= "shards"
+)
+const (
 	MaxSegmentMembers	= 100_000
 
 	MaxSegmentMemberBytes	= 4 << 20
@@ -75,8 +81,6 @@ const (
 	MinVersionInterval	= 100 * "time".Millisecond
 
 	MaxSegmentDuration	= 24 * "time".Hour
-
-	MaxCacheEntries	= 10_000_000
 )
 const (
 	SegmentModeSnapshot	= "snapshot"
@@ -103,9 +107,8 @@ func (e *FieldError) Error() string
 func (e *KindError) Error() string
 func (e *UnsupportedVersionError) Error() string
 func (e *ValidationError) Error() string
-func (l *SegmentLRU) MarshalJSONTo(enc *"encoding/json/jsontext".Encoder) error
-func (l *SegmentLRU) Overrides() bool
-func (l *SegmentLRU) UnmarshalYAML(node *"gopkg.in/yaml.v3".Node) error
+func (l *LRUSettings) Problems() []LRUProblem
+func (l *SegmentLRU) Disabled() bool
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
 func (t *FlagsTree) Decode(out any) error
 func (t *FlagsTree) Entries() ([]FlagEntry, bool)
@@ -224,6 +227,20 @@ type KindError struct {
 
 	Want	string
 }
+type LRUProblem struct {
+	Key	string
+
+	Reason	string
+}
+type LRUSettings struct {
+	TTL	string	`json:"ttl,omitempty" yaml:"ttl,omitempty"`
+
+	NegativeTTL	string	`json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
+
+	MaxEntries	*int	`json:"maxEntries,omitempty" jsonschema:"minimum=1" yaml:"maxEntries,omitempty"`
+
+	Shards	*int	`json:"shards,omitempty" jsonschema:"minimum=1" yaml:"shards,omitempty"`
+}
 type MemberList []string
 type Object struct {
 	Name	string	`json:"name" yaml:"name"`
@@ -298,15 +315,9 @@ type SegmentDefinition struct {
 	LRU	*SegmentLRU	`json:"lru,omitzero" yaml:"lru,omitempty"`
 }
 type SegmentLRU struct {
-	TTL	string	`json:"ttl,omitempty" yaml:"ttl,omitempty"`
+	LRUSettings	`yaml:",inline"`
 
-	NegativeTTL	string	`json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
-
-	MaxEntries	int	`json:"maxEntries,omitzero" yaml:"maxEntries,omitempty"`
-
-	Shards	int	`json:"shards,omitzero" yaml:"shards,omitempty"`
-
-	Off	bool	`json:"-" yaml:"-"`
+	Enabled	*bool	`json:"enabled,omitempty" yaml:"enabled,omitempty"`
 }
 type SegmentVersion struct {
 	Value	string	`json:"value,omitempty" yaml:"value,omitempty"`

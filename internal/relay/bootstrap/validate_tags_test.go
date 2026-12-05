@@ -83,7 +83,9 @@ func untagged(typ reflect.Type, seen map[reflect.Type]bool) []string {
 		child, isStruct := elemStruct(field.Type)
 		_, tagged := field.Tag.Lookup(validate.TagName)
 
-		if isStruct {
+		// a type of another package (the lru settings of flagspec) carries no tags: its own rules check it, and the
+		// field that holds it is marked
+		if isStruct && child.PkgPath() == typ.PkgPath() {
 			missing = append(missing, untagged(child, seen)...)
 		}
 

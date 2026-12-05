@@ -1524,5 +1524,5 @@ func TestDynamicSegmentsPageExampleLoads(t *testing.T) {
 	assert.True(t, conn.Valkey.TLS.Enable)
 
 	assert.Equal(t, bootstrap.Duration(2*time.Second), *cfg.Segments.Resolver.CallTimeout)
-	assert.Equal(t, bootstrap.Duration(30*time.Second), *cfg.Segments.LRU.TTL)
+	assert.Equal(t, "30s", cfg.Segments.LRU.TTL)
 }

@@ -84,7 +84,7 @@ type Env struct {
 	// Resolver holds the settings of the resolvers. Nil means the defaults.
 	Resolver *bootstrap.SegmentResolver
 	// LRU is segments.lru, the cache of the lookup segments. Nil means the defaults.
-	LRU *bootstrap.SegmentsLRU
+	LRU *flagspec.LRUSettings
 	// PullTimeout is the deadline of the refresh of one snapshot segment (the version read and the pull of the
 	// members). Zero means [DefaultPullTimeout].
 	PullTimeout time.Duration
@@ -187,8 +187,8 @@ func (e *Env) options(connection string) *resolver.Options {
 	return opts
 }
 
-// tuning is the settings of a segment. The cache comes from the lru of the definition, then segments.lru, then the
-// built-in default; a mapping of the definition turns the cache on even when segments.lru is off. The breaker and the
+// tuning is the settings of a segment. Each cache key comes from the lru of the definition, then segments.lru, then the
+// built-in default; `enabled: false` on the definition turns the cache of the segment off. The breaker and the
 // normalization are the process default.
 func (e *Env) tuning(lru *flagspec.SegmentLRU) resolver.SegmentOptions {
 	var out resolver.SegmentOptions
@@ -202,37 +202,31 @@ func (e *Env) tuning(lru *flagspec.SegmentLRU) resolver.SegmentOptions {
 	}
 
 	if e.LRU != nil {
-		out.NoCache = e.LRU.Off
-		out.TTL, out.NegativeTTL = durationOr(e.LRU.TTL), durationOr(e.LRU.NegativeTTL)
-		out.MaxEntries, out.Shards = intOr(e.LRU.MaxEntries), intOr(e.LRU.Shards)
+		applyLRU(&out, e.LRU)
 	}
 
 	if lru == nil {
 		return out
 	}
 
-	if lru.Off {
-		out.NoCache = true
-
-		return out
-	}
-
-	if lru.Overrides() {
-		out.NoCache = false
-	}
-
-	out.TTL = durationOver(lru.TTL, out.TTL)
-	out.NegativeTTL = durationOver(lru.NegativeTTL, out.NegativeTTL)
-
-	if lru.MaxEntries > 0 {
-		out.MaxEntries = lru.MaxEntries
-	}
-
-	if lru.Shards > 0 {
-		out.Shards = lru.Shards
-	}
+	out.NoCache = lru.Disabled()
+	applyLRU(&out, &lru.LRUSettings)
 
 	return out
+}
+
+// applyLRU puts the keys that settings writes over the cache settings of out (the definitions were validated).
+func applyLRU(out *resolver.SegmentOptions, settings *flagspec.LRUSettings) {
+	out.TTL = durationOver(settings.TTL, out.TTL)
+	out.NegativeTTL = durationOver(settings.NegativeTTL, out.NegativeTTL)
+
+	if settings.MaxEntries != nil {
+		out.MaxEntries = *settings.MaxEntries
+	}
+
+	if settings.Shards != nil {
+		out.Shards = *settings.Shards
+	}
 }
 
 // newSegmentView groups the served names of a flag set by binding. The names that have no binding are returned as
@@ -416,6 +410,30 @@ func (v *View) Health() (int, int) {
 	}
 
 	return healthy, storeError
+}
+
+// LookupStatus returns the state of each served lookup segment: the settings of its cache as it runs (the effective
+// number of shards, whether it is off), its breaker and its counters.
+func (v *View) LookupStatus() map[string]resolver.SegmentStatus {
+	out := map[string]resolver.SegmentStatus{}
+
+	if v == nil {
+		return out
+	}
+
+	for _, group := range v.groups {
+		if group.bind.res == nil {
+			continue
+		}
+
+		status := group.bind.res.Status()
+
+		for _, name := range group.lookups {
+			out[name] = status.Segments[name]
+		}
+	}
+
+	return out
 }
 
 // Connections returns the names of the connections that the view uses, sorted.

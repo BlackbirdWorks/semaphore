@@ -11,11 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-const (
-	lruHead   = segmentsHead + "  - {name: a, connection: audiences, mode: lookup, lru: "
-	lruWords  = "expected off, on, true, false or a mapping"
-	textFalse = "false"
-)
+const lruHead = segmentsHead + "  - {name: a, connection: audiences, mode: lookup, lru: "
 
 func TestUnmarshalSegments_LRU(t *testing.T) {
 	t.Parallel()
@@ -25,27 +21,41 @@ func TestUnmarshalSegments_LRU(t *testing.T) {
 		name        string
 		doc         string
 		wantErrText string
+		wantPath    string
 	}{
 		{name: "left out", doc: segmentsHead + "  - {name: a, connection: audiences, mode: lookup}\n"},
-		{name: "lru off", doc: lruHead + "off}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "lru quoted off", doc: lruHead + "\"off\"}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "lru false", doc: lruHead + textFalse + "}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "lru on", doc: lruHead + "on}\n", wantLRU: &flagspec.SegmentLRU{}},
-		{name: "lru true", doc: lruHead + textTrue + "}\n", wantLRU: &flagspec.SegmentLRU{}},
+		{name: "an empty mapping", doc: lruHead + "{}}\n", wantLRU: &flagspec.SegmentLRU{}},
 		{
-			name:    "a partial mapping",
-			doc:     lruHead + "{ttl: 5m, maxEntries: 500}}\n",
-			wantLRU: &flagspec.SegmentLRU{TTL: "5m", MaxEntries: 500},
+			name: "disabled", doc: lruHead + "{enabled: false}}\n",
+			wantLRU: &flagspec.SegmentLRU{Enabled: new(false)},
 		},
 		{
-			name:    "every key",
-			doc:     lruHead + "{ttl: 5m, negativeTtl: 2s, maxEntries: 500, shards: 4}}\n",
-			wantLRU: &flagspec.SegmentLRU{TTL: "5m", NegativeTTL: "2s", MaxEntries: 500, Shards: 4},
+			name: "enabled", doc: lruHead + "{enabled: true}}\n",
+			wantLRU: &flagspec.SegmentLRU{Enabled: new(true)},
 		},
-		{name: "a word", doc: lruHead + "maybe}\n", wantErrText: lruWords},
-		{name: "a number", doc: lruHead + "3}\n", wantErrText: lruWords},
+		{
+			name: "a partial mapping", doc: lruHead + "{ttl: 5m, maxEntries: 500}}\n",
+			wantLRU: &flagspec.SegmentLRU{LRUSettings: flagspec.LRUSettings{TTL: "5m", MaxEntries: new(500)}},
+		},
+		{
+			name: "every key", doc: lruHead + "{ttl: 5m, negativeTtl: 2s, maxEntries: 500, shards: 4, enabled: true}}\n",
+			wantLRU: &flagspec.SegmentLRU{
+				LRUSettings: flagspec.LRUSettings{TTL: "5m", NegativeTTL: "2s", MaxEntries: new(500), Shards: new(4)},
+				Enabled:     new(true),
+			},
+		},
+		{name: "a word is a type error", doc: lruHead + "off}\n", wantErrText: "expected a mapping", wantPath: "segments[0].lru"},
+		{name: "false is a type error", doc: lruHead + "false}\n", wantErrText: "expected a mapping"},
 		{name: "a list", doc: lruHead + "[a]}\n", wantErrText: "expected a mapping"},
 		{name: "a key that is a word", doc: lruHead + "{maxEntries: lots}}\n", wantErrText: "integer"},
+		{
+			name: "an unknown key is an error", doc: lruHead + "{ttl: 5m, bogus: 1}}\n",
+			wantErrText: "unknown key", wantPath: "segments[0].lru.bogus",
+		},
+		{
+			name: "the old cache key is not an lru key", doc: lruHead + "{cache: {maxEntries: 5}}}\n",
+			wantErrText: "unknown key", wantPath: "segments[0].lru.cache",
+		},
 	}
 
 	for _, tt := range tests {
@@ -56,6 +66,7 @@ func TestUnmarshalSegments_LRU(t *testing.T) {
 			if tt.wantErrText != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErrText)
+				assert.Contains(t, err.Error(), tt.wantPath)
 
 				return
 			}
@@ -79,13 +90,15 @@ func TestUnmarshalSegments_LRUJSON(t *testing.T) {
 		lru     string
 		wantErr bool
 	}{
-		{name: "lru off", lru: `"off"`, wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "lru false", lru: textFalse, wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "lru true", lru: textTrue, wantLRU: &flagspec.SegmentLRU{}},
-		{name: "lru on", lru: `"on"`, wantLRU: &flagspec.SegmentLRU{}},
-		{name: "a mapping", lru: `{"ttl":"5m","shards":2}`, wantLRU: &flagspec.SegmentLRU{TTL: "5m", Shards: 2}},
+		{name: "disabled", lru: `{"enabled":false}`, wantLRU: &flagspec.SegmentLRU{Enabled: new(false)}},
+		{
+			name: "a mapping", lru: `{"ttl":"5m","shards":2}`,
+			wantLRU: &flagspec.SegmentLRU{LRUSettings: flagspec.LRUSettings{TTL: "5m", Shards: new(2)}},
+		},
+		{name: "a word", lru: `"off"`, wantErr: true},
+		{name: "a boolean", lru: `false`, wantErr: true},
 		{name: "a number", lru: `1`, wantErr: true},
-		{name: "another word", lru: `"never"`, wantErr: true},
+		{name: "an unknown key", lru: `{"ttl":"5m","bogus":1}`, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -112,7 +125,7 @@ func TestUnmarshalSegments_LRUJSON(t *testing.T) {
 	}
 }
 
-func TestSegmentLRU_Overrides(t *testing.T) {
+func TestSegmentLRU_Disabled(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -121,19 +134,68 @@ func TestSegmentLRU_Overrides(t *testing.T) {
 		want bool
 	}{
 		{name: "nil"},
-		{name: "lru is off", lru: &flagspec.SegmentLRU{Off: true}},
 		{name: "empty", lru: &flagspec.SegmentLRU{}},
-		{name: "ttl", lru: &flagspec.SegmentLRU{TTL: "1s"}, want: true},
-		{name: "negative ttl", lru: &flagspec.SegmentLRU{NegativeTTL: "1s"}, want: true},
-		{name: "entries", lru: &flagspec.SegmentLRU{MaxEntries: 1}, want: true},
-		{name: "shards", lru: &flagspec.SegmentLRU{Shards: 1}, want: true},
+		{name: "enabled", lru: &flagspec.SegmentLRU{Enabled: new(true)}},
+		{name: "disabled", lru: &flagspec.SegmentLRU{Enabled: new(false)}, want: true},
+		{
+			name: "disabled with other keys",
+			lru:  &flagspec.SegmentLRU{Enabled: new(false), LRUSettings: flagspec.LRUSettings{TTL: "1s"}}, want: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, tt.lru.Overrides())
+			assert.Equal(t, tt.want, tt.lru.Disabled())
+		})
+	}
+}
+
+func TestLRUSettings_Problems(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		settings     flagspec.LRUSettings
+		wantProblems []flagspec.LRUProblem
+	}{
+		{name: "nothing written"},
+		{
+			name: "any size is allowed",
+			settings: flagspec.LRUSettings{
+				TTL: "9000h", NegativeTTL: "1ns", MaxEntries: new(1 << 40), Shards: new(1 << 30),
+			},
+		},
+		{
+			name:     "a ttl of zero",
+			settings: flagspec.LRUSettings{TTL: "0s"},
+			wantProblems: []flagspec.LRUProblem{
+				{Key: flagspec.LRUKeyTTL, Reason: "must be above 0"},
+			},
+		},
+		{
+			name:     "a negative ttl that is no duration",
+			settings: flagspec.LRUSettings{NegativeTTL: "soon"},
+			wantProblems: []flagspec.LRUProblem{
+				{Key: flagspec.LRUKeyNegativeTTL, Reason: "is not a duration such as 30s"},
+			},
+		},
+		{
+			name:     "entries and shards of zero are errors, not unset",
+			settings: flagspec.LRUSettings{MaxEntries: new(0), Shards: new(-1)},
+			wantProblems: []flagspec.LRUProblem{
+				{Key: flagspec.LRUKeyMaxEntries, Reason: "must be at least 1"},
+				{Key: flagspec.LRUKeyShards, Reason: "must be at least 1"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.wantProblems, tt.settings.Problems())
 		})
 	}
 }
@@ -151,29 +213,33 @@ func TestValidateSegments_LRU(t *testing.T) {
 		wantPath string
 		wantText string
 	}{
-		{name: "off is valid", segment: lookup(&flagspec.SegmentLRU{Off: true})},
+		{name: "disabled is valid", segment: lookup(&flagspec.SegmentLRU{Enabled: new(false)})},
 		{name: "a full mapping is valid", segment: lookup(&flagspec.SegmentLRU{
-			TTL: "1h", NegativeTTL: "1s", MaxEntries: 5, Shards: 1000,
+			LRUSettings: flagspec.LRUSettings{TTL: "1h", NegativeTTL: "1s", MaxEntries: new(5), Shards: new(1000)},
 		})},
 		{
-			name: "a negative ttl below zero", segment: lookup(&flagspec.SegmentLRU{NegativeTTL: "-5s"}),
+			name: "a negative ttl below zero", segment: lookup(&flagspec.SegmentLRU{
+				LRUSettings: flagspec.LRUSettings{NegativeTTL: "-5s"},
+			}),
 			wantPath: "segments[0].lru.negativeTtl", wantText: "must be above 0",
 		},
 		{
-			name: "shards below one", segment: lookup(&flagspec.SegmentLRU{Shards: -1}),
+			name: "shards below one", segment: lookup(&flagspec.SegmentLRU{
+				LRUSettings: flagspec.LRUSettings{Shards: new(0)},
+			}),
 			wantPath: "segments[0].lru.shards", wantText: "must be at least 1",
 		},
 		{
 			name: "an lru on a snapshot segment",
 			segment: dynamic(func(s *flagspec.SegmentDefinition) {
-				s.LRU = &flagspec.SegmentLRU{Off: true}
+				s.LRU = &flagspec.SegmentLRU{Enabled: new(false)}
 			}),
 			wantPath: "segments[0].lru", wantText: "applies to lookup mode only",
 		},
 		{
 			name: "an lru on a static segment",
 			segment: flagspec.SegmentDefinition{
-				Name: segStaticName, Members: []string{"a"}, LRU: &flagspec.SegmentLRU{Off: true},
+				Name: segStaticName, Members: []string{"a"}, LRU: &flagspec.SegmentLRU{},
 			},
 			wantPath: "segments[0].lru", wantText: "is for a dynamic segment",
 		},

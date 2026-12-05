@@ -223,32 +223,46 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 // object at all when NoCache is set); a segment that is no longer named is dropped. A lookup that is in flight for a
 // replaced segment finishes against the old state and its answer is not kept.
 func (r *Resolver) Reconfigure(segments map[string]SegmentOptions) error {
+	apply, err := r.Prepare(segments)
+	if err != nil {
+		return err
+	}
+
+	apply()
+
+	return nil
+}
+
+// Prepare checks new settings and returns the function that applies them (see [Resolver.Reconfigure]). Nothing is
+// changed until the function is called, so a caller can decide later (a generation that is built and then not used
+// changes nothing of the live resolver). The function reads the state of the resolver when it is called.
+func (r *Resolver) Prepare(segments map[string]SegmentOptions) (func(), error) {
 	for name, seg := range segments {
 		err := seg.validate(name)
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
 
-	current := *r.states.Load()
-	next := make(map[string]*segState, len(segments))
+		current := *r.states.Load()
+		next := make(map[string]*segState, len(segments))
 
-	for name, seg := range segments {
-		if held := current[name]; held != nil && held.opts == seg.withDefaults() {
-			next[name] = held
+		for name, seg := range segments {
+			if held := current[name]; held != nil && held.opts == seg.withDefaults() {
+				next[name] = held
 
-			continue
+				continue
+			}
+
+			next[name] = newSegState(name, seg)
 		}
 
-		next[name] = newSegState(name, seg)
-	}
-
-	r.states.Store(&next)
-
-	return nil
+		r.states.Store(&next)
+	}, nil
 }
 
 func newSegState(name string, opts SegmentOptions) *segState {

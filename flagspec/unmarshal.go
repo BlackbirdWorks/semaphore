@@ -1,6 +1,7 @@
 package flagspec
 
 import (
+	"maps"
 	"bytes"
 	"encoding/json/jsontext"
 	"errors"
@@ -303,7 +304,12 @@ func (w *walker) fieldsOf(typ reflect.Type) map[string]reflect.Type {
 	fields := make(map[string]reflect.Type, typ.NumField())
 
 	for field := range typ.Fields() {
-		if name, _, _ := strings.Cut(field.Tag.Get("yaml"), ","); name != "" && name != "-" {
+		name, options, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+
+		switch {
+		case options == "inline" && field.Type.Kind() == reflect.Struct:
+			maps.Copy(fields, w.fieldsOf(field.Type)) // the keys of an embedded struct are keys of this one
+		case name != "" && name != "-":
 			fields[name] = field.Type
 		}
 	}
@@ -346,7 +352,7 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 	case reflect.Interface:
 		return w.walkAny(path, node, depth)
 	case reflect.Struct, reflect.Map:
-		return w.walkObject(path, node, typ, depth)
+		return w.walkMapping(path, node, typ, depth)
 	case reflect.Slice:
 		return w.walkSlice(path, node, typ, depth)
 	default:
@@ -580,18 +586,11 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, err
 	}
 }
 
-// walkObject walks a mapping; the one struct that can also be a word is the lru of a segment (off, on, true, false).
-func (w *walker) walkObject(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {
-	if typ == reflect.TypeFor[SegmentLRU]() && node.Kind == yaml.ScalarNode {
-		_, err := lruSwitch(node)
-		if err != nil {
-			return w.fail(path, node, "expected off, on, true, false or a mapping")
-		}
-
-		return nil
-	}
-
-	return w.walkMapping(path, node, typ, depth)
+// strictKeys reports the types whose unknown key is an error and no warning: the mapping of lru is new, so that a
+// misspelled key (or the old cache key next to it) cannot silently lose a limit. The rest of the file stays forward
+// compatible.
+func strictKeys(typ reflect.Type) bool {
+	return typ == reflect.TypeFor[SegmentLRU]() || typ == reflect.TypeFor[LRUSettings]()
 }
 
 func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {
@@ -617,6 +616,8 @@ func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, 
 			err = w.walk(child, item.value, typ.Elem(), depth+1)
 		} else if fieldType, known := fields[item.key]; known {
 			err = w.walk(child, item.value, fieldType, depth+1)
+		} else if strictKeys(typ) {
+			err = w.fail(child, item.value, "unknown key")
 		} else {
 			w.unknown = append(w.unknown, child.String())
 		}

@@ -273,11 +273,11 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `observability.tracing.sampler` | string |  |  | restart | one of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |  |
 | `observability.tracing.serviceName` | string |  |  | restart |  |  |
 | `segments` | object |  |  | restart |  |  |
-| `segments.lru` | string or boolean or object |  |  | restart |  |  |
+| `segments.lru` | object |  |  | restart |  |  |
 | `segments.lru.maxEntries` | integer |  |  | restart | at least 1 |  |
-| `segments.lru.negativeTtl` | duration |  |  | restart |  |  |
+| `segments.lru.negativeTtl` | string |  |  | restart |  |  |
 | `segments.lru.shards` | integer |  |  | restart | at least 1 |  |
-| `segments.lru.ttl` | duration |  |  | restart |  |  |
+| `segments.lru.ttl` | string |  |  | restart |  |  |
 | `segments.resolver` | object |  |  | restart |  |  |
 | `segments.resolver.callTimeout` | duration |  |  | restart |  |  |
 | `segments.resolver.default` | object |  |  | restart |  |  |
@@ -358,10 +358,11 @@ A segments file, named by a flag set file. File: `.schema/segments-schema.json`.
 | `segments[].connection` | string |  |  |  | Connection names a connection of the relay bootstrap file: a dynamic segment. |
 | `segments[].key` | string |  |  |  | Key is the key of the set (layout set) or the prefix of the member keys (layout keys) in the store. |
 | `segments[].layout` | string |  |  |  | Layout is "set" (default) or "keys". The keys layout is lookup only. |
-| `segments[].lru` | object |  |  |  | LRU is the cache of a lookup segment: off, on (the settings of the bootstrap file) or the settings to override. |
-| `segments[].lru.maxEntries` | integer |  |  |  | MaxEntries bounds the cached answers of the segment. |
+| `segments[].lru` | object |  |  |  | LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. |
+| `segments[].lru.enabled` | boolean |  |  |  | Enabled turns the cache of the segment on or off. Default true. |
+| `segments[].lru.maxEntries` | integer |  |  | at least 1 | MaxEntries bounds the cached answers of the segment, 1 or more. |
 | `segments[].lru.negativeTtl` | string |  |  |  | NegativeTTL is how long a non-member is cached, a duration such as "5s". |
-| `segments[].lru.shards` | integer |  |  |  | Shards is the number of locks of the cache. |
+| `segments[].lru.shards` | integer |  |  | at least 1 | Shards is the number of locks of the cache, 1 or more; more shards than entries have no effect. |
 | `segments[].lru.ttl` | string |  |  |  | TTL is how long a member is cached, a duration such as "30s". |
 | `segments[].members` | list of string |  |  |  | Members are the members of a static segment. An empty list is a static segment with no member. |
 | `segments[].missingKey` | string |  |  |  | MissingKey is "notMember" (default) or "unknown": what a segment that does not exist in the store means. |

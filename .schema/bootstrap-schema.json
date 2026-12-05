@@ -2164,6 +2164,26 @@
                 "configMap"
             ]
         },
+        "LRUSettings": {
+            "properties": {
+                "ttl": {
+                    "type": "string"
+                },
+                "negativeTtl": {
+                    "type": "string"
+                },
+                "maxEntries": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "shards": {
+                    "type": "integer",
+                    "minimum": 1
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Listener": {
             "properties": {
                 "tls": {
@@ -2934,44 +2954,10 @@
                     "type": "boolean"
                 },
                 "lru": {
-                    "oneOf": [
-                        {
-                            "type": "string",
-                            "enum": [
-                                "off",
-                                "on"
-                            ]
-                        },
-                        {
-                            "type": "boolean"
-                        },
-                        {
-                            "$ref": "#/$defs/SegmentsLRU"
-                        }
-                    ]
+                    "$ref": "#/$defs/LRUSettings"
                 },
                 "resolver": {
                     "$ref": "#/$defs/SegmentResolver"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
-        },
-        "SegmentsLRU": {
-            "properties": {
-                "ttl": {
-                    "$ref": "#/$defs/Duration"
-                },
-                "negativeTtl": {
-                    "$ref": "#/$defs/Duration"
-                },
-                "maxEntries": {
-                    "type": "integer",
-                    "minimum": 1
-                },
-                "shards": {
-                    "type": "integer",
-                    "minimum": 1
                 }
             },
             "additionalProperties": false,

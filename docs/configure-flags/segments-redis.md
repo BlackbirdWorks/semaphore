@@ -148,7 +148,7 @@ A member is always a member. The `keys` layout cannot tell a missing member from
 
 ## Limits
 
-- **Cache memory:** each segment has its own cache of at most `segments.lru.maxEntries` answers (10,000 by default). Each entry takes about 110 bytes plus the bytes of the id, and nothing caps the total across segments: 20 segments at 10,000 entries with 64-byte ids take about 35 MB.
+- **Cache memory:** each segment has its own cache of at most `lru.maxEntries` answers: the value of the segment, else `segments.lru.maxEntries` (the default for every segment), else 10,000. Each entry takes about 110 bytes plus the bytes of the id, and nothing caps the total across segments: 20 segments at 10,000 entries with 64-byte ids take about 35 MB.
 - Needs Redis 6.2 or Valkey 7.2 (`SMISMEMBER`), `MULTI`/`EXEC` for the atomic check, `EVALSHA`/`EVAL` for `script`.
 - The relay only reads, so a read-only ACL user is enough: see [the ACL line](segments-dynamic.md#security).
 - A change of members shows after the next `version.interval`, or after the cache time for a `lookup`

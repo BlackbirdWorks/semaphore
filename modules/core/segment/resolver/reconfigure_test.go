@@ -2,6 +2,7 @@ package resolver_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -116,4 +117,101 @@ func TestResolver_Status_CacheSettings(t *testing.T) {
 	assert.Equal(t, 7, got.MaxEntries)
 	assert.Equal(t, 2, got.Shards)
 	assert.False(t, got.CacheOff)
+}
+
+// A segment without a cache still shares one store call between the callers that ask for the same id at once.
+func TestResolver_Contains_LRUOffStillCoalesces(t *testing.T) {
+	t.Parallel()
+
+	store := betaStore()
+	store.gate = gateFor(t)
+	store.entered = make(chan struct{}, 4)
+	res := newResolver(t, store, &resolver.Options{Segments: map[string]resolver.SegmentOptions{
+		segBeta: {NoCache: true},
+	}})
+
+	var wg sync.WaitGroup
+
+	leadLookups := []segment.Lookup{lk(segBeta, idAlice)}
+
+	wg.Go(func() { assert.NoError(t, res.Contains(context.Background(), leadLookups)) })
+
+	<-store.entered // the shared call is in the store
+
+	followLookups := []segment.Lookup{lk(segBeta, idAlice)}
+
+	wg.Go(func() { assert.NoError(t, res.Contains(context.Background(), followLookups)) })
+
+	waitForJoin(t, res, segBeta)
+	close(store.gate)
+	wg.Wait()
+
+	assert.Equal(t, [][]string{{callAlice}}, store.callList(), "one call for both callers")
+	assert.Equal(t, []segment.State{segment.Member}, states(followLookups))
+	assert.Equal(t, uint64(1), res.Status().Segments[segBeta].Joined)
+	assert.True(t, res.Status().Segments[segBeta].CacheOff)
+}
+
+// A reconfiguration keeps the breaker of a segment whose settings did not change, and starts a new one for a segment
+// whose settings did.
+func TestResolver_Reconfigure_KeepsTheBreakerOfAnUntouchedSegment(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{
+		data: members(map[string][]string{segBeta: {idAlice}, segGamma: {idAlice}}),
+		fail: errStore,
+	}
+	settings := map[string]resolver.SegmentOptions{
+		segBeta: {BreakerFailures: 1, NoCache: true}, segGamma: {BreakerFailures: 1, NoCache: true},
+	}
+	res := newResolver(t, store, &resolver.Options{Segments: settings})
+
+	for _, name := range []string{segBeta, segGamma} {
+		require.ErrorIs(t, res.Contains(context.Background(), []segment.Lookup{lk(name, idAlice)}), errStore)
+	}
+
+	next := map[string]resolver.SegmentOptions{
+		segBeta: {BreakerFailures: 1, NoCache: true}, segGamma: {BreakerFailures: 2, NoCache: true},
+	}
+	require.NoError(t, res.Reconfigure(next))
+
+	status := res.Status().Segments
+	assert.Equal(t, resolver.BreakerOpen, status[segBeta].Breaker, "an untouched segment keeps its open breaker")
+	assert.Equal(t, resolver.BreakerClosed, status[segGamma].Breaker, "a changed segment starts with a new breaker")
+}
+
+// Prepare changes nothing until the function it returns is called.
+func TestResolver_Prepare_ChangesNothingUntilApplied(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{data: members(map[string][]string{segBeta: {idAlice}})}
+	res := newResolver(t, store, &resolver.Options{Segments: map[string]resolver.SegmentOptions{
+		segBeta: {TTL: time.Minute},
+	}})
+
+	require.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
+
+	apply, err := res.Prepare(map[string]resolver.SegmentOptions{segBeta: {TTL: time.Hour}})
+	require.NoError(t, err)
+
+	before := res.Status().Segments[segBeta]
+	assert.Equal(t, time.Minute, before.TTL)
+	assert.Equal(t, 1, before.Entries)
+
+	apply()
+
+	after := res.Status().Segments[segBeta]
+	assert.Equal(t, time.Hour, after.TTL)
+	assert.Zero(t, after.Entries)
+}
+
+// More shards than entries have no effect: the status shows the shards the cache really has.
+func TestResolver_Status_EffectiveShards(t *testing.T) {
+	t.Parallel()
+
+	res := newResolver(t, betaStore(), &resolver.Options{Segments: map[string]resolver.SegmentOptions{
+		segBeta: {MaxEntries: 3, Shards: 1_000_000},
+	}})
+
+	assert.Equal(t, 3, res.Status().Segments[segBeta].Shards)
 }

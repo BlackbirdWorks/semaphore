@@ -116,6 +116,10 @@ func (b *Builder) Commit(built *Built) {
 	b.flags.apply(built.flagSet, built.incF, built.decF)
 	b.docs.apply(built.docSet, built.incD, built.decD)
 	b.cur = built.next
+
+	for _, seg := range built.next.segs {
+		seg.binds.Commit()
+	}
 }
 
 // stage is the working state of one Build.

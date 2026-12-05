@@ -153,7 +153,7 @@ The document is checked as a whole. It is valid only when all of these hold:
 - the `keys` layout is not used with the `snapshot` mode (invalid: the `keys` layout is lookup-only)
 - a valid `missingKey`
 - a valid `version` block (`value` and `key` are exclusive, `interval` needs a `key`, 100ms to 24h)
-- a valid `lru` block
+- a valid `lru` mapping (a duration above zero, `maxEntries` and `shards` of 1 or more; a key that is not known is an error)
 
 A document that is not valid is rejected whole and follows the last-known-good rules of the other objects:
 

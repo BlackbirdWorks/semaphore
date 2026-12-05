@@ -75,7 +75,7 @@ Connection settings are keys of the [bootstrap file](../relay-proxy/bootstrap-co
 
 ## Limits
 
-- **Cache memory:** each segment has its own cache of at most `segments.lru.maxEntries` answers (10,000 by default). Each entry takes about 110 bytes plus the bytes of the id, and nothing caps the total across segments: 20 segments at 10,000 entries with 64-byte ids take about 35 MB.
+- **Cache memory:** each segment has its own cache of at most `lru.maxEntries` answers: the value of the segment, else `segments.lru.maxEntries` (the default for every segment), else 10,000. Each entry takes about 110 bytes plus the bytes of the id, and nothing caps the total across segments: 20 segments at 10,000 entries with 64-byte ids take about 35 MB.
 - **Untrusted proxy:** with the `valkey` type, a server or proxy that sends a reply nobody asked for ends the relay
   process. Use the `redis` type when the store sits behind a proxy that you do not trust.
 - **Slow store:** a peer that stops reading can hold calls until `timeouts.io` closes the connection (ten

@@ -71,8 +71,12 @@ type segBinding struct {
 	// pullTimeout is the deadline of the refresh of one holder.
 	pullTimeout time.Duration
 	mu          sync.Mutex // guards lastOK
-	armed       atomic.Bool
-	versioned   bool
+	// apply changes the carried resolver to the settings of this binding (the caches of the changed segments, the
+	// versions). It runs when the generation is committed: a generation that is built and not committed changes nothing
+	// of the resolver that the running one uses.
+	apply     func()
+	armed     atomic.Bool
+	versioned bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -230,6 +234,24 @@ func NewCache(
 	return cache
 }
 
+// Commit applies what the bindings built for this generation carry over from the running one (new settings of the
+// caches, the versions): the generation is now the running one. A binding that was never built has nothing to apply.
+func (c *Cache) Commit() {
+	if c == nil {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for _, held := range c.built {
+		if held.b != nil && held.b.apply != nil {
+			held.b.apply()
+			held.b.apply = nil
+		}
+	}
+}
+
 // binding returns the binding that serves the segment, built on first use. The segment is a served dynamic definition
 // of the object that the cache was made for.
 func (c *Cache) binding(name string) (*segBinding, error) {
@@ -306,7 +328,8 @@ func (e *Env) bindObject(
 		lookupIDs = append(lookupIDs, def.Name+"="+id)
 
 		opts := e.tuning(def.LRU)
-		opts.Versioned = versionKey(def) != ""
+		// a segment without a cache has no entries that a version could invalidate: its version key is not read
+		opts.Versioned = versionKey(def) != "" && !opts.NoCache
 		segs[def.Name] = opts
 		out.lookups = append(out.lookups, def.Name)
 
@@ -391,15 +414,19 @@ func (b *segBinding) build(
 func (b *segBinding) reuseResolver(
 	key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string, prev carriedLookup,
 ) {
-	err := prev.res.Reconfigure(segs)
+	reconfigure, err := prev.res.Prepare(segs)
 	if err != nil {
 		b.refuseLookups(key, err)
 
 		return
 	}
 
-	for name, value := range values {
-		prev.res.SetVersion(name, value)
+	b.apply = func() {
+		reconfigure()
+
+		for name, value := range values {
+			prev.res.SetVersion(name, value)
+		}
 	}
 
 	b.res, b.versioner, b.versioned = prev.res, prev.versioner, prev.versioned

@@ -50,7 +50,7 @@
                 },
                 "lru": {
                     "$ref": "#/$defs/SegmentLRU",
-                    "description": "LRU is the cache of a lookup segment: off, on (the settings of the bootstrap file) or the settings to override."
+                    "description": "LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache."
                 }
             },
             "additionalProperties": false,
@@ -72,16 +72,22 @@
                 },
                 "maxEntries": {
                     "type": "integer",
-                    "description": "MaxEntries bounds the cached answers of the segment."
+                    "minimum": 1,
+                    "description": "MaxEntries bounds the cached answers of the segment, 1 or more."
                 },
                 "shards": {
                     "type": "integer",
-                    "description": "Shards is the number of locks of the cache."
+                    "minimum": 1,
+                    "description": "Shards is the number of locks of the cache, 1 or more; more shards than entries have no effect."
+                },
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Enabled turns the cache of the segment on or off. Default true."
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "description": "SegmentLRU is the cache of a lookup segment, written as `lru: off` (no cache for this segment), `lru: on` (the settings of the bootstrap file, same as leaving it out) or a mapping of the keys to override."
+            "description": "SegmentLRU is the cache of one lookup segment: the settings of LRUSettings, and Enabled, which is only for a segment."
         },
         "SegmentVersion": {
             "properties": {

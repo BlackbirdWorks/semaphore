@@ -2,20 +2,17 @@ package bootstrap_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -72,7 +69,17 @@ func TestSegmentConfigErrors(t *testing.T) {
 		{
 			name:    "lru that is a word",
 			doc:     segmentsHead + "segments:\n  lru: maybe\n",
-			wantErr: bootstrap.ErrInvalidSegmentsLRU, wantPath: "segments.lru", wantLine: 6,
+			wantErr: bootstrap.ErrSyntax, wantPath: "segments.lru", wantLine: 6,
+		},
+		{
+			name:    "lru that is off: settings only, no on or off",
+			doc:     segmentsHead + "segments:\n  lru: off\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "segments.lru", wantLine: 6,
+		},
+		{
+			name:    "enabled is a key of a segment only",
+			doc:     segmentsHead + "segments:\n  lru: {enabled: false}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "segments.lru.enabled", wantLine: 6,
 		},
 		{
 			name:    "the old ttl key is unknown",
@@ -272,11 +279,10 @@ func TestSegmentDefaults(t *testing.T) {
 	assert.Equal(t, bootstrap.DefaultSegmentMaxOverdue, *res.MaxOverdue)
 	assert.Equal(t, bootstrap.DefaultSegmentMaxIDBytes, *res.MaxIDBytes)
 	assert.Equal(t, bootstrap.NormalizeNone, res.Default.Normalize)
-	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentTTL), *got.LRU.TTL)
-	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentNegativeTTL), *got.LRU.NegativeTTL)
+	assert.Equal(t, bootstrap.DefaultSegmentTTL.String(), got.LRU.TTL)
+	assert.Equal(t, bootstrap.DefaultSegmentNegativeTTL.String(), got.LRU.NegativeTTL)
 	assert.Equal(t, bootstrap.DefaultSegmentMaxEntries, *got.LRU.MaxEntries)
 	assert.Equal(t, bootstrap.DefaultSegmentShards, *got.LRU.Shards)
-	assert.False(t, got.LRU.Off)
 	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentBreakerCooldown), *res.Default.BreakerCooldown)
 	assert.Equal(t, bootstrap.DefaultSegmentBreakerFailures, *res.Default.BreakerFailures)
 	assert.False(t, *res.Default.NoBreaker)
@@ -616,7 +622,6 @@ func TestSegmentsLRU(t *testing.T) {
 	tests := []struct {
 		name         string
 		lru          string
-		wantOff      bool
 		wantTTL      time.Duration
 		wantNegative time.Duration
 		wantEntries  int
@@ -624,19 +629,6 @@ func TestSegmentsLRU(t *testing.T) {
 	}{
 		{
 			name: "left out", lru: "lru: {}", wantTTL: bootstrap.DefaultSegmentTTL,
-			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
-			wantShards: bootstrap.DefaultSegmentShards,
-		},
-		{name: "lru off", lru: "lru: off", wantOff: true},
-		{name: "lru quoted off", lru: "lru: \"off\"", wantOff: true},
-		{name: "lru false", lru: "lru: false", wantOff: true},
-		{
-			name: "lru on", lru: "lru: on", wantTTL: bootstrap.DefaultSegmentTTL,
-			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
-			wantShards: bootstrap.DefaultSegmentShards,
-		},
-		{
-			name: "lru true", lru: "lru: true", wantTTL: bootstrap.DefaultSegmentTTL,
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
@@ -649,6 +641,11 @@ func TestSegmentsLRU(t *testing.T) {
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: 50,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
+		{
+			name: "no upper bound", lru: "lru: {ttl: 9000h, maxEntries: 99999999999, shards: 100000000}",
+			wantTTL: 9000 * time.Hour, wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: 99999999999,
+			wantShards: 100000000,
+		},
 	}
 
 	for _, tt := range tests {
@@ -660,49 +657,18 @@ func TestSegmentsLRU(t *testing.T) {
 			require.NoError(t, err)
 
 			got := cfg.EffectiveLRU()
-			assert.Equal(t, tt.wantOff, got.Off)
+			ttl, err := time.ParseDuration(got.TTL)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantTTL, ttl)
 
-			if tt.wantOff {
-				assert.Nil(t, got.TTL, "an off cache has no settings")
+			negative, err := time.ParseDuration(got.NegativeTTL)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantNegative, negative)
 
-				return
-			}
-
-			assert.Equal(t, bootstrap.Duration(tt.wantTTL), *got.TTL)
-			assert.Equal(t, bootstrap.Duration(tt.wantNegative), *got.NegativeTTL)
+			require.NotNil(t, got.MaxEntries)
+			require.NotNil(t, got.Shards)
 			assert.Equal(t, tt.wantEntries, *got.MaxEntries)
 			assert.Equal(t, tt.wantShards, *got.Shards)
-		})
-	}
-}
-
-func TestSegmentsLRU_Marshal(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		lru      bootstrap.SegmentsLRU
-		wantYAML string
-		wantJSON string
-	}{
-		{name: "lru off", lru: bootstrap.SegmentsLRU{Off: true}, wantYAML: "off\n", wantJSON: `"off"`},
-		{
-			name: "settings", lru: bootstrap.SegmentsLRU{Shards: new(4)},
-			wantYAML: "shards: 4\n", wantJSON: `{"shards":4}`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			gotYAML, err := yaml.Marshal(tt.lru)
-			require.NoError(t, err)
-			assert.YAMLEq(t, tt.wantYAML, string(gotYAML))
-
-			gotJSON, err := jsonv2.Marshal(tt.lru, jsonkit.Wire())
-			require.NoError(t, err)
-			assert.JSONEq(t, tt.wantJSON, string(gotJSON))
 		})
 	}
 }

@@ -103,7 +103,8 @@ func (o SegmentOptions) withDefaults() SegmentOptions {
 	o.NegativeTTL = orDuration(o.NegativeTTL, DefaultNegativeTTL)
 	o.BreakerCooldown = orDuration(o.BreakerCooldown, DefaultBreakerCooldown)
 	o.MaxEntries = orInt(o.MaxEntries, DefaultMaxEntries)
-	o.Shards = orInt(o.Shards, DefaultShards)
+	// more shards than entries do nothing: the cache has at most one shard for each entry
+	o.Shards = min(orInt(o.Shards, DefaultShards), o.MaxEntries)
 	o.BreakerFailures = orInt(o.BreakerFailures, DefaultBreakerFailures)
 
 	return o

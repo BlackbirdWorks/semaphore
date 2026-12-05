@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/adaptermetric"
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
@@ -289,7 +290,7 @@ func resolverSettings(cfg *bootstrap.Config) *bootstrap.SegmentResolver {
 }
 
 // lruSettings is segments.lru with the defaults applied.
-func lruSettings(cfg *bootstrap.Config) *bootstrap.SegmentsLRU {
+func lruSettings(cfg *bootstrap.Config) *flagspec.LRUSettings {
 	settings := cfg.EffectiveLRU()
 
 	return &settings

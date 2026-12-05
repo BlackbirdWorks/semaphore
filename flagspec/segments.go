@@ -2,13 +2,9 @@ package flagspec
 
 import (
 	"cmp"
-	"encoding/json/jsontext"
-	"errors"
-	"fmt"
 	"strconv"
 	"time"
 
-	"gopkg.in/yaml.v3"
 )
 
 // The limits of a segments document and of the segments in it.
@@ -27,8 +23,6 @@ const (
 	MinVersionInterval = 100 * time.Millisecond
 	// MaxSegmentDuration is the longest interval or time-to-live of a segment.
 	MaxSegmentDuration = 24 * time.Hour
-	// MaxCacheEntries is the most cache entries that a lookup segment may ask for.
-	MaxCacheEntries = 10_000_000
 )
 
 // The values of the fields of a segment.
@@ -83,7 +77,7 @@ type SegmentDefinition struct { //nolint:govet // fieldalignment: the field orde
 	OnError string `json:"onError,omitempty" yaml:"onError,omitempty"`
 	// Version says how the version of the segment is learned (dynamic only).
 	Version *SegmentVersion `json:"version,omitzero" yaml:"version,omitempty"`
-	// LRU is the cache of a lookup segment: off, on (the settings of the bootstrap file) or the settings to override.
+	// LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache.
 	LRU *SegmentLRU `json:"lru,omitzero" yaml:"lru,omitempty"`
 }
 
@@ -98,121 +92,78 @@ type SegmentVersion struct {
 	Interval string `json:"interval,omitempty" yaml:"interval,omitempty"`
 }
 
-// SegmentLRU is the cache of a lookup segment, written as `lru: off` (no cache for this segment), `lru: on` (the
-// settings of the bootstrap file, same as leaving it out) or a mapping of the keys to override. A key that is not
-// given comes from the bootstrap file (segments.lru), then from the built-in default. A mapping with at least one
-// key turns the cache on for the segment even when the bootstrap file says `lru: off`.
-type SegmentLRU struct {
+// LRUSettings are the settings of the cache of lookup segments: the bootstrap file gives them once for every segment
+// (segments.lru) and a segment overrides the keys it writes. A key that is left out is inherited: from the bootstrap
+// file, then from the built-in default (30s, 5s, 10000, 16). The same rules hold at both places ([LRUSettings.Problems]).
+type LRUSettings struct {
 	// TTL is how long a member is cached, a duration such as "30s".
 	TTL string `json:"ttl,omitempty" yaml:"ttl,omitempty"`
 	// NegativeTTL is how long a non-member is cached, a duration such as "5s".
 	NegativeTTL string `json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
-	// MaxEntries bounds the cached answers of the segment.
-	MaxEntries int `json:"maxEntries,omitzero" yaml:"maxEntries,omitempty"`
-	// Shards is the number of locks of the cache.
-	Shards int `json:"shards,omitzero" yaml:"shards,omitempty"`
-	// Off is true for `lru: off` (or false): the segment has no cache.
-	Off bool `json:"-" yaml:"-"`
+	// MaxEntries bounds the cached answers of the segment, 1 or more.
+	MaxEntries *int `json:"maxEntries,omitempty" jsonschema:"minimum=1" yaml:"maxEntries,omitempty"`
+	// Shards is the number of locks of the cache, 1 or more; more shards than entries have no effect.
+	Shards *int `json:"shards,omitempty" jsonschema:"minimum=1" yaml:"shards,omitempty"`
 }
 
-// Overrides reports whether the mapping gives at least one key.
-func (l *SegmentLRU) Overrides() bool {
-	return l != nil && (l.TTL != "" || l.NegativeTTL != "" || l.MaxEntries != 0 || l.Shards != 0)
+// SegmentLRU is the cache of one lookup segment: the settings of [LRUSettings], and Enabled, which is only for a
+// segment. `enabled: false` means the segment is never cached (the other keys are then ignored).
+type SegmentLRU struct {
+	LRUSettings `yaml:",inline"`
+
+	// Enabled turns the cache of the segment on or off. Default true.
+	Enabled *bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 }
 
-// segmentLRUFields has the keys of the mapping form and no method, so decoding it does not call UnmarshalYAML again.
-type segmentLRUFields SegmentLRU
+// Disabled reports whether the segment is never cached (`enabled: false`).
+func (l *SegmentLRU) Disabled() bool { return l != nil && l.Enabled != nil && !*l.Enabled }
 
+// The keys of [LRUSettings] that a [LRUProblem] names.
 const (
-	lruOff = "off"
-	lruOn  = "on"
+	LRUKeyTTL         = "ttl"
+	LRUKeyNegativeTTL = "negativeTtl"
+	LRUKeyMaxEntries  = "maxEntries"
+	LRUKeyShards      = "shards"
 )
 
-// errLRUSwitch is the reason of a scalar lru that is none of off, on, false and true.
-var errLRUSwitch = errors.New("lru: write off, on, true, false or a mapping of settings")
+// LRUProblem is one setting of an [LRUSettings] that is not allowed.
+type LRUProblem struct {
+	// Key is the key of the setting, one of the LRUKey constants.
+	Key string
+	// Reason says what is wrong.
+	Reason string
+}
 
-// UnmarshalYAML implements [yaml.Unmarshaler]: off or false, on or true, or a mapping.
-func (l *SegmentLRU) UnmarshalYAML(node *yaml.Node) error {
-	if node.Kind != yaml.ScalarNode {
-		var fields segmentLRUFields
+// Problems checks the settings: a duration is written as "30s" and is above zero, maxEntries and shards are 1 or
+// more. There is no upper bound: the operator chooses the size. A key that is not written is not checked.
+func (l *LRUSettings) Problems() []LRUProblem {
+	var problems []LRUProblem
 
-		err := node.Decode(&fields)
-		if err != nil {
-			return fmt.Errorf("lru: %w", err)
+	for _, field := range []struct{ key, text string }{{LRUKeyTTL, l.TTL}, {LRUKeyNegativeTTL, l.NegativeTTL}} {
+		if field.text == "" {
+			continue
 		}
 
-		*l = SegmentLRU(fields)
+		value, err := time.ParseDuration(field.text)
 
-		return nil
-	}
-
-	off, err := lruSwitch(node)
-	if err != nil {
-		return err
-	}
-
-	*l = SegmentLRU{Off: off}
-
-	return nil
-}
-
-// lruSwitch reads the scalar form: true when the cache is off.
-func lruSwitch(node *yaml.Node) (bool, error) {
-	switch {
-	case node.Tag == tagBool:
-		var enabled bool
-
-		err := node.Decode(&enabled)
-		if err != nil {
-			return false, errLRUSwitch
-		}
-
-		return !enabled, nil
-	case node.Tag == tagStr && node.Value == lruOff:
-		return true, nil
-	case node.Tag == tagStr && node.Value == lruOn:
-		return false, nil
-	}
-
-	return false, errLRUSwitch
-}
-
-// MarshalJSONTo implements [jsonv2.MarshalerTo]: "off", or the object of the keys that are set.
-func (l *SegmentLRU) MarshalJSONTo(enc *jsontext.Encoder) error {
-	if l.Off {
-		return writeTokens(enc, jsontext.String(lruOff))
-	}
-
-	tokens := []jsontext.Token{jsontext.BeginObject}
-
-	if l.TTL != "" {
-		tokens = append(tokens, jsontext.String("ttl"), jsontext.String(l.TTL))
-	}
-
-	if l.NegativeTTL != "" {
-		tokens = append(tokens, jsontext.String("negativeTtl"), jsontext.String(l.NegativeTTL))
-	}
-
-	if l.MaxEntries != 0 {
-		tokens = append(tokens, jsontext.String("maxEntries"), jsontext.Int(int64(l.MaxEntries)))
-	}
-
-	if l.Shards != 0 {
-		tokens = append(tokens, jsontext.String("shards"), jsontext.Int(int64(l.Shards)))
-	}
-
-	return writeTokens(enc, append(tokens, jsontext.EndObject)...)
-}
-
-func writeTokens(enc *jsontext.Encoder, tokens ...jsontext.Token) error {
-	for _, token := range tokens {
-		err := enc.WriteToken(token)
-		if err != nil {
-			return fmt.Errorf("write lru: %w", err)
+		switch {
+		case err != nil:
+			problems = append(problems, LRUProblem{Key: field.key, Reason: "is not a duration such as 30s"})
+		case value <= 0:
+			problems = append(problems, LRUProblem{Key: field.key, Reason: "must be above 0"})
 		}
 	}
 
-	return nil
+	for _, field := range []struct {
+		value *int
+		key   string
+	}{{l.MaxEntries, LRUKeyMaxEntries}, {l.Shards, LRUKeyShards}} {
+		if field.value != nil && *field.value < 1 {
+			problems = append(problems, LRUProblem{Key: field.key, Reason: "must be at least 1"})
+		}
+	}
+
+	return problems
 }
 
 // UnmarshalSegments reads a segments document from YAML or JSON. See Unmarshal.
@@ -455,29 +406,7 @@ func validateLRU(probs *problems, owner entry, path string, lru *SegmentLRU, mod
 			"applies to lookup mode only: a snapshot segment holds its set in memory")
 	}
 
-	if lru.MaxEntries < 0 || lru.MaxEntries > MaxCacheEntries {
-		probs.addf(owner, CodeInvalidValue, path+".maxEntries", "must be between 1 and %d", MaxCacheEntries)
-	}
-
-	if lru.Shards < 0 {
-		probs.addf(owner, CodeInvalidValue, path+".shards", "must be at least 1")
-	}
-
-	validateLRUDuration(probs, owner, path+".ttl", lru.TTL)
-	validateLRUDuration(probs, owner, path+".negativeTtl", lru.NegativeTTL)
-}
-
-func validateLRUDuration(probs *problems, owner entry, path, text string) {
-	if text == "" {
-		return
-	}
-
-	value, err := time.ParseDuration(text)
-
-	switch {
-	case err != nil:
-		probs.addf(owner, CodeInvalidValue, path, "is not a duration such as 30s")
-	case value <= 0 || value > MaxSegmentDuration:
-		probs.addf(owner, CodeInvalidValue, path, "must be above 0 and at most %s", MaxSegmentDuration)
+	for _, problem := range lru.Problems() {
+		probs.addf(owner, CodeInvalidValue, path+"."+problem.Key, "%s", problem.Reason)
 	}
 }
