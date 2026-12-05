@@ -14,6 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// lengthChunked stands for a request without Content-Length that is sent in chunks.
+const lengthChunked = "chunked"
+
 // bodyReadStatus sends a request with its own framing to the server and returns the status of the answer. head is
 // the value of the Content-Length header (empty for none, with chunked set the body is sent in chunks), sent is what
 // goes on the wire after the headers, and the write side closes after it.
@@ -33,7 +36,7 @@ func bodyReadStatus(tb testing.TB, base, path, length, sent string) (int, string
 	head.WriteString("POST " + path + " HTTP/1.1\r\nHost: " + target.Host + "\r\nX-API-Key: " + tenantKey + "\r\n")
 	head.WriteString("Content-Type: application/json\r\nConnection: close\r\n")
 
-	if length == "chunked" {
+	if length == lengthChunked {
 		head.WriteString("Transfer-Encoding: chunked\r\n")
 	} else if length != "" {
 		head.WriteString("Content-Length: " + length + "\r\n")
@@ -79,13 +82,16 @@ func TestServer_BodyRead(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "as long as declared", length: size, sent: body, wantStatus: http.StatusOK},
-		{name: "chunked, no length", length: "chunked", sent: chunked, wantStatus: http.StatusOK},
+		{name: "chunked, no length", length: lengthChunked, sent: chunked, wantStatus: http.StatusOK},
 		{name: "no length, no body", length: "", sent: "", wantStatus: http.StatusBadRequest},
 		{name: "shorter than declared", length: size, sent: body[:len(body)-10], wantStatus: http.StatusBadRequest},
-		{name: "longer than declared", length: strconv.Itoa(len(body) - 10), sent: body, wantStatus: http.StatusBadRequest},
+		{
+			name: "longer than declared", length: strconv.Itoa(len(body) - 10), sent: body,
+			wantStatus: http.StatusBadRequest,
+		},
 		{name: "declared over the bound", length: over, sent: body, wantStatus: http.StatusBadRequest},
 		{
-			name: "chunked over the bound", length: "chunked", wantStatus: http.StatusBadRequest,
+			name: "chunked over the bound", length: lengthChunked, wantStatus: http.StatusBadRequest,
 			sent: strconv.FormatInt(1<<20+1, 16) + "\r\n" + strings.Repeat(" ", 1<<20+1) + "\r\n0\r\n\r\n",
 		},
 		{

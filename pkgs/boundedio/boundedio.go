@@ -63,7 +63,7 @@ func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
 		filled += n
 
 		if err != nil {
-			if errors.Is(err, io.EOF) {
+			if err == io.EOF {
 				return buf[:filled], nil
 			}
 
@@ -97,7 +97,7 @@ func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 		}
 
 		if err != nil {
-			if errors.Is(err, io.EOF) {
+			if err == io.EOF {
 				return buf, nil
 			}
 

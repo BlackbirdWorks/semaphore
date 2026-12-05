@@ -3,6 +3,7 @@ package boundedio_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -17,12 +18,19 @@ import (
 )
 
 const (
-	nameAtLimit = "at the limit"
-	nameOver    = "one byte over"
-	atLimit     = "abcd"
+	nameAtLimit   = "at the limit"
+	nameOver      = "one byte over"
+	atLimit       = "abcd"
+	textABC       = "abc"
+	nameReadError = "read error"
 )
 
-var errBroken = errors.New("broken stream")
+var (
+	errBroken = errors.New("broken stream")
+	// errWrappedEOF is an end of stream that is not [io.EOF] itself: [io.ReadAll] takes it for a failure,
+	// so does ReadSized.
+	errWrappedEOF = fmt.Errorf("stream ended: %w", io.EOF)
+)
 
 type failing struct{}
 
@@ -40,13 +48,13 @@ func TestRead(t *testing.T) {
 		tooBig  bool
 	}{
 		{name: "empty", input: strings.NewReader(""), limit: 4},
-		{name: "below the limit", input: strings.NewReader("abc"), limit: 4, want: "abc"},
+		{name: "below the limit", input: strings.NewReader(textABC), limit: 4, want: textABC},
 		{name: nameAtLimit, input: strings.NewReader(atLimit), limit: 4, want: atLimit},
 		{name: nameOver, input: strings.NewReader("abcde"), limit: 4, tooBig: true},
 		{name: "zero limit, empty", input: strings.NewReader(""), limit: 0},
 		{name: "zero limit, one byte", input: strings.NewReader("a"), limit: 0, tooBig: true},
-		{name: "no limit in practice", input: strings.NewReader("abc"), limit: math.MaxInt64, want: "abc"},
-		{name: "read error", input: failing{}, limit: 4, failure: errBroken},
+		{name: "no limit in practice", input: strings.NewReader(textABC), limit: math.MaxInt64, want: textABC},
+		{name: nameReadError, input: failing{}, limit: 4, failure: errBroken},
 	}
 
 	for _, tt := range tests {
@@ -64,7 +72,7 @@ func TestRead(t *testing.T) {
 				limitErr, ok := errors.AsType[*boundedio.LimitError](err)
 				require.True(t, ok)
 				assert.Equal(t, tt.limit, limitErr.Limit)
-				assert.NotContains(t, err.Error(), "abc", "the error never carries the content")
+				assert.NotContains(t, err.Error(), textABC, "the error never carries the content")
 			case tt.failure != nil:
 				require.ErrorIs(t, err, tt.failure)
 				assert.False(t, boundedio.TooLarge(err))
@@ -88,7 +96,7 @@ func TestReadBody(t *testing.T) {
 	}{
 		{name: nameAtLimit, body: strings.NewReader(atLimit), want: atLimit},
 		{name: nameOver, body: strings.NewReader("abcde"), tooBig: true},
-		{name: "read error", body: failing{}, failure: errBroken},
+		{name: nameReadError, body: failing{}, failure: errBroken},
 	}
 
 	for _, tt := range tests {
@@ -156,7 +164,7 @@ type chunky struct {
 	text string
 }
 
-func (c *chunky) Read(p []byte) (int, error) {
+func (c *chunky) Read(dst []byte) (int, error) {
 	if c.text == "" {
 		if c.end != nil {
 			return 0, c.end
@@ -165,7 +173,7 @@ func (c *chunky) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 
-	p[0] = c.text[0]
+	dst[0] = c.text[0]
 	c.text = c.text[1:]
 
 	return 1, nil
@@ -183,21 +191,76 @@ func TestReadSized(t *testing.T) {
 		limit   int64
 		tooBig  bool
 	}{
-		{name: "as long as declared", input: strings.NewReader("abc"), size: 3, limit: 4, want: "abc"},
+		{name: "as long as declared", input: strings.NewReader(textABC), size: 3, limit: 4, want: textABC},
 		{name: "declared at the limit", input: strings.NewReader(atLimit), size: 4, limit: 4, want: atLimit},
-		{name: "one byte at a time", input: &chunky{text: "abc"}, size: 3, limit: 4, want: "abc"},
+		{name: "one byte at a time", input: &chunky{text: textABC}, size: 3, limit: 4, want: textABC},
 		{name: "shorter than declared", input: strings.NewReader("ab"), size: 3, limit: 4, want: "ab"},
-		{name: "shorter, ends on the error", input: &chunky{text: "ab", end: errBroken}, size: 3, limit: 4, failure: errBroken},
-		{name: "longer than declared, within the limit", input: strings.NewReader("abcd"), size: 2, limit: 4, want: "abcd"},
-		{name: "longer than declared, over the limit", input: strings.NewReader("abcde"), size: 2, limit: 4, tooBig: true},
+		{
+			name:    "shorter, ends on the error",
+			input:   &chunky{text: "ab", end: errBroken},
+			size:    3,
+			limit:   4,
+			failure: errBroken,
+		},
+		{
+			name:  "longer than declared, within the limit",
+			input: strings.NewReader("abcd"),
+			size:  2,
+			limit: 4,
+			want:  "abcd",
+		},
+		{
+			name:  "longer than declared, over the limit",
+			input: strings.NewReader("abcde"),
+			size:  2,
+			limit: 4, tooBig: true,
+		},
 		{name: "longer by one at the limit", input: strings.NewReader("abcde"), size: 4, limit: 4, tooBig: true},
-		{name: "longer, error after the first extra byte", input: &chunky{text: "abc", end: errBroken}, size: 2, limit: 8, failure: errBroken},
-		{name: "error after the declared size", input: &chunky{text: "ab", end: errBroken}, size: 2, limit: 4, failure: errBroken},
-		{name: "unknown length", input: strings.NewReader("abc"), size: -1, limit: 4, want: "abc"},
-		{name: "zero length", input: strings.NewReader("abc"), size: 0, limit: 4, want: "abc"},
-		{name: "declared above the limit, short stream", input: strings.NewReader("abc"), size: math.MaxInt64, limit: 4, want: "abc"},
-		{name: "declared above the limit, long stream", input: strings.NewReader("abcde"), size: 5, limit: 4, tooBig: true},
-		{name: "read error", input: failing{}, size: 3, limit: 4, failure: errBroken},
+		{
+			name:    "longer, error after the first extra byte",
+			input:   &chunky{text: textABC, end: errBroken},
+			size:    2,
+			limit:   8,
+			failure: errBroken,
+		},
+		{
+			name:    "error after the declared size",
+			input:   &chunky{text: "ab", end: errBroken},
+			size:    2,
+			limit:   4,
+			failure: errBroken,
+		},
+		{name: "unknown length", input: strings.NewReader(textABC), size: -1, limit: 4, want: textABC},
+		{name: "zero length", input: strings.NewReader(textABC), size: 0, limit: 4, want: textABC},
+		{
+			name:  "declared above the limit, short stream",
+			input: strings.NewReader(textABC),
+			size:  math.MaxInt64,
+			limit: 4,
+			want:  textABC,
+		},
+		{
+			name:  "declared above the limit, long stream",
+			input: strings.NewReader("abcde"),
+			size:  5,
+			limit: 4, tooBig: true,
+		},
+		{
+			name:    "wrapped EOF before the declared size",
+			input:   &chunky{text: "ab", end: errWrappedEOF},
+			size:    3,
+			limit:   4,
+			failure: errWrappedEOF,
+		},
+		{name: "wrapped EOF at once", input: &chunky{end: errWrappedEOF}, size: 3, limit: 4, failure: errWrappedEOF},
+		{
+			name:    "wrapped EOF after the declared size",
+			input:   &chunky{text: "ab", end: errWrappedEOF},
+			size:    2,
+			limit:   4,
+			failure: errWrappedEOF,
+		},
+		{name: nameReadError, input: failing{}, size: 3, limit: 4, failure: errBroken},
 	}
 
 	for _, tt := range tests {
