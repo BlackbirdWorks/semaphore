@@ -247,9 +247,8 @@ func maskInstance(batches [][]sentRow) [][]sentRow {
 		masked[i] = make([]sentRow, len(batch))
 
 		for col, row := range batch {
-			parts := strings.SplitN(row.InsertID, "|", 3)
-			if len(parts) == 3 && parts[0] == "usage" {
-				row.InsertID = "usage|<instance>|" + parts[2]
+			if row.JSON[rowKind] == "usage" {
+				row.InsertID = "<usage-id>"
 			}
 
 			masked[i][col] = row
@@ -538,7 +537,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 			name: "a usage record, the wire format pinned as text", events: []exporter.ExportableEvent{usageRecord()},
 			wantLines: []string{insertUsage},
 			wantRows: map[string][][]sentRow{insertUsage: {{{
-				InsertID: "usage|<instance>|2025-06-15T12:00:00.000Z|2025-06-15T12:01:00.000Z|6:tenant|flag-a",
+				InsertID: "<usage-id>",
 				JSON: map[string]any{
 					rowKind:        "usage",
 					"flag_set":     "tenant",
@@ -757,4 +756,64 @@ func TestExporter_Export_UsageInsertID(t *testing.T) {
 
 	require.NoError(t, replicaA.Close())
 	require.NoError(t, replicaB.Close())
+}
+
+// The insert id of a usage row has one length, 64 characters, whatever the flag set and the key: BigQuery limits
+// the length of an insert id. It still tells every identifying field apart.
+func TestExporter_Export_UsageInsertIDLength(t *testing.T) {
+	t.Parallel()
+
+	ok := statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK}
+	fake := newFakeBigQuery(t, ok)
+	exp := &bigqueryexporter.Exporter{
+		ProjectID:     fakeProject,
+		DatasetID:     fixtures.FakeDataset,
+		ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+	start := usageStart()
+	long := strings.Repeat("k", 2000)
+
+	record := func(set, key string, from time.Time) *exporter.UsageEvent {
+		return exporter.NewUsageEvent(set, key, 1, from, from, from.Add(time.Minute))
+	}
+
+	events := []exporter.ExportableEvent{
+		record("a", "b", start),
+		record(long, "b", start),
+		record("a", long, start),
+		record(long, long, start),
+		record("a", "b", start), // the same record twice
+		record("ab", "c", start),
+		record("a", "bc", start), // the same text as the one before, split elsewhere
+		record("a", "b", start.Add(time.Minute)),
+	}
+
+	require.NoError(t, exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events))
+	require.NoError(t, exp.Close())
+
+	batches := fake.rows(t, insertDefaultUsage)
+	require.Len(t, batches, 1)
+	require.Len(t, batches[0], len(events))
+
+	ids := make([]string, 0, len(events))
+
+	for _, row := range batches[0] {
+		assert.Len(t, row.InsertID, 64)
+		ids = append(ids, row.InsertID)
+	}
+
+	assert.Equal(t, ids[0], ids[4], "the same record has the same id")
+
+	seen := map[string]int{}
+
+	for i, id := range ids {
+		if i == 4 {
+			continue
+		}
+
+		prev, dup := seen[id]
+		assert.False(t, dup, "records %d and %d share an id", prev, i)
+
+		seen[id] = i
+	}
 }
