@@ -343,6 +343,7 @@ func variation[T model.JSONType](
 	flag, ok := set.Flag(flagKey)
 	if !ok {
 		return model.VariationResult[T]{
+			MetadataOwned: false,
 			Value:         sdkDefaultValue,
 			VariationType: flagdef.VariationSDKDefault,
 			ErrorCode:     flagdef.ErrorCodeFlagNotFound,

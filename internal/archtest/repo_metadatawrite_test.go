@@ -21,8 +21,8 @@ import (
 // named GetMetadata, an identifier named metadata, a variable that the function assigned from such a name (aliases of
 // aliases follow, in any order), or one of those under a star or parentheses (the metadata of a flag is a pointer to a
 // map). A WRITE is: an index assignment or an increment on such a name; delete or clear of it; maps.Copy, maps.Insert,
-// maps.DeleteFunc with it as destination; and a HAND-OFF, which passes it as an argument to a function that is not known
-// to only read (a callee in readOnlyCallees), because the callee may write into it under any parameter name.
+// maps.DeleteFunc with it as destination; and a HAND-OFF, which passes it as an argument to a function that is not
+// known to only read (see isReadOnlyCallee), because the callee may write into it under any parameter name.
 //
 // What this does not catch: a map reached through a name that is none of the above (a field with another name that was
 // assigned from the metadata in another function, a map received from a channel or a struct of another type), a write
@@ -76,14 +76,21 @@ const (
 	mapsPackage        = "maps"
 )
 
-// mapsWriters are the functions of package maps that write into their first argument.
-var mapsWriters = map[string]bool{"Copy": true, "Insert": true, "DeleteFunc": true}
+// isMapsWriter tells whether the function of package maps writes into its first argument.
+func isMapsWriter(name string) bool {
+	return name == "Copy" || name == "Insert" || name == "DeleteFunc"
+}
 
-// readOnlyCallees are the functions that a metadata map may be passed to: they read it or copy it.
-var readOnlyCallees = map[string]bool{
-	"len": true, "cap": true, "Clone": true, "Keys": true, "Values": true, "Equal": true, "All": true,
-	"CopyMetadata": true, "CloneMetadata": true, "CloneSharedMetadata": true, "Sprintf": true, "Errorf": true,
-	"Any": true, "Info": true, "Debug": true, "Warn": true, "Error": true,
+// isReadOnlyCallee tells whether the function is one that a metadata map may be passed to: it reads the map or copies
+// it (Any is the encoder of the response).
+func isReadOnlyCallee(name string) bool {
+	switch name {
+	case "len", "cap", "Clone", "Keys", "Values", "Equal", "All", "CopyMetadata", "CloneMetadata",
+		"CloneSharedMetadata", "Sprintf", "Errorf", "Any":
+		return true
+	default:
+		return false
+	}
 }
 
 type foundWrite struct {
@@ -93,26 +100,7 @@ type foundWrite struct {
 
 // writesInFunction lists the writes into a metadata map in one function (its closures included).
 func writesInFunction(fn *ast.FuncDecl) []foundWrite {
-	aliases := map[string]bool{}
-
-	// the aliases first, to a fixed point: `n := m` before `m := r.Metadata` in the text is still an alias of an alias
-	for range 4 {
-		ast.Inspect(fn.Body, func(node ast.Node) bool {
-			switch typed := node.(type) {
-			case *ast.AssignStmt:
-				rememberAliases(typed.Lhs, typed.Rhs, aliases)
-			case *ast.ValueSpec:
-				names := make([]ast.Expr, len(typed.Names))
-				for i, name := range typed.Names {
-					names[i] = name
-				}
-
-				rememberAliases(names, typed.Values, aliases)
-			}
-
-			return true
-		})
-	}
+	aliases := aliasesIn(fn)
 
 	var found []foundWrite
 
@@ -138,6 +126,32 @@ func writesInFunction(fn *ast.FuncDecl) []foundWrite {
 	})
 
 	return found
+}
+
+// aliasesIn finds the variables of the function that hold the metadata map of an answer, aliases of aliases included.
+// The passes go to a fixed point: `n := m` before `m := r.Metadata` in the text is still an alias of an alias.
+func aliasesIn(fn *ast.FuncDecl) map[string]bool {
+	aliases := map[string]bool{}
+
+	for range 4 {
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.AssignStmt:
+				rememberAliases(typed.Lhs, typed.Rhs, aliases)
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, len(typed.Names))
+				for i, name := range typed.Names {
+					names[i] = name
+				}
+
+				rememberAliases(names, typed.Values, aliases)
+			}
+
+			return true
+		})
+	}
+
+	return aliases
 }
 
 // rememberAliases records the variables that the assignment makes an alias of the metadata map.
@@ -177,7 +191,7 @@ func isMetadataIndex(expr ast.Expr, aliases map[string]bool) bool {
 }
 
 // calleeName is the name of the function that a call names: the last element of its selector.
-func calleeName(call *ast.CallExpr) (name, pkg string) {
+func calleeName(call *ast.CallExpr) (string, string) {
 	switch fun := call.Fun.(type) {
 	case *ast.Ident:
 		return fun.Name, ""
@@ -203,7 +217,7 @@ func metadataCallKind(call *ast.CallExpr, aliases map[string]bool) string {
 		}
 
 		return ""
-	case pkg == mapsPackage && mapsWriters[name]:
+	case pkg == mapsPackage && isMapsWriter(name):
 		if len(call.Args) > 0 && isMetadataName(call.Args[0], aliases) {
 			return "maps." + name + " into the map"
 		}
@@ -211,7 +225,7 @@ func metadataCallKind(call *ast.CallExpr, aliases map[string]bool) string {
 		return ""
 	}
 
-	if readOnlyCallees[name] {
+	if isReadOnlyCallee(name) {
 		return ""
 	}
 
@@ -319,6 +333,8 @@ func TestMetadataWrites_Repository(t *testing.T) {
 	found := map[string]int{}
 
 	for file, count := range scanCalls(t, "../..", func(t *testing.T, path string, src any) int {
+		t.Helper()
+
 		writes := metadataWritesIn(t, path, src)
 
 		rel := strings.TrimPrefix(filepath.ToSlash(path), "../../")
@@ -402,7 +418,7 @@ func TestMetadataWriteCount(t *testing.T) {
 		},
 		{
 			name: "an alias of an alias written before its source in the text",
-			src:  "package p\nfunc f(r R) { var n M\n for { n = m\n m = r.Metadata\n n[\"k\"] = 1 } }", want: 1,
+			src:  "package p\nfunc f(r R) { var n M\n for { n = x\n x = r.Metadata\n n[\"k\"] = 1 } }", want: 1,
 		},
 		{name: "a var declaration", src: "package p\nfunc f(r R) { var m = r.Metadata\n m[\"k\"] = 1 }", want: 1},
 	}

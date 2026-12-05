@@ -75,6 +75,7 @@ func evaluateFlag[T model.JSONType](
 	default:
 		if val != nil {
 			return model.VariationResult[T]{
+				MetadataOwned: false,
 				Value:         sdkDefaultValue,
 				VariationType: flagdef.VariationSDKDefault,
 				Reason:        flagdef.ReasonError,

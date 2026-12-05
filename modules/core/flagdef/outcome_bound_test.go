@@ -138,7 +138,7 @@ func TestInternalFlag_AnswerSaysWhenItHoldsTheContainersOfTheFlag(t *testing.T) 
 		wantShared  bool
 	}{
 		{name: "flat", meta: map[string]any{teamPlan: "a"}, wantShared: true},
-		{name: "object", meta: map[string]any{teamPlan: "a", "obj": map[string]any{"x": 1}}, wantAliased: true},
+		{name: "object in the metadata", meta: map[string]any{teamPlan: "a", "obj": map[string]any{"x": 1}}, wantAliased: true},
 		{name: "list", meta: map[string]any{tagsName: []any{"x"}}, wantAliased: true},
 	}
 
@@ -160,11 +160,12 @@ func TestInternalFlag_AnswerSaysWhenItHoldsTheContainersOfTheFlag(t *testing.T) 
 
 			if tt.wantAliased || tt.wantShared {
 				owned["added"] = true
+
 				assert.NotContains(t, res.Metadata, "added")
 			}
 
 			if obj, ok := owned["obj"].(map[string]any); ok {
-				obj["x"] = "changed"
+				obj["x"] = changedName
 
 				flagObj, isMap := tt.meta["obj"].(map[string]any)
 				require.True(t, isMap)

@@ -121,6 +121,7 @@ func (s *spanStubFlagSet) RawVariation(
 	s.spans <- trace.SpanContextFromContext(ctx)
 
 	return coremodel.RawVarResult{
+		MetadataOwned: false,
 		Value:         true,
 		VariationType: "v1",
 		Reason:        reasonStatic,
@@ -209,6 +210,7 @@ func (s *valueFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
 ) (coremodel.RawVarResult, error) {
 	return coremodel.RawVarResult{
+		MetadataOwned: false,
 		Value:         s.value,
 		VariationType: "v1",
 		Reason:        reasonStatic,
@@ -302,6 +304,7 @@ func (s *reasonStubFlagSet) RawVariation(
 	_ any,
 ) (coremodel.RawVarResult, error) {
 	return coremodel.RawVarResult{
+		MetadataOwned: false,
 		Value:         true,
 		VariationType: "v1",
 		Reason:        s.reason,

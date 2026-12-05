@@ -56,6 +56,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: false,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: "on",
 				Failed:        false,
@@ -89,6 +90,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: false,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -122,6 +124,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: 0,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -155,6 +158,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: 0,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -188,6 +192,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: 0,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -248,6 +253,7 @@ func Test_evaluate_typeMisMatch(t *testing.T) {
 	require.Error(t, err)
 
 	want := model.VariationResult[int]{
+		MetadataOwned: false,
 		VariationType: flagdef.VariationSDKDefault,
 		Failed:        true,
 		Reason:        flagdef.ReasonError,

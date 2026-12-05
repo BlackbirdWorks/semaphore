@@ -41,7 +41,7 @@ type ResolutionDetails struct {
 // OwnedMetadata returns the metadata of the answer as a map that the caller may keep and change: a copy of the map that
 // the flag shares (one allocation), a deep copy of a map that still holds the containers of the flag, else the map of
 // the answer itself.
-func (r ResolutionDetails) OwnedMetadata() map[string]any {
+func (r *ResolutionDetails) OwnedMetadata() map[string]any {
 	switch {
 	case r.MetadataShared:
 		return CloneSharedMetadata(r.Metadata)

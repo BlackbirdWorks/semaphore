@@ -17,12 +17,12 @@ const maxSharedOutcomeEntries = 64
 type OutcomeMetadata struct {
 	// base is the metadata of the flag itself: the answer of the default rule, of a disabled flag and of an error.
 	base map[string]any
-	// nested is true when the metadata holds an object or a list: nothing is shared then.
-	nested bool
 	// rules is the metadata of the answer of each rule, by the index of the rule (the metadata of the flag plus the name
 	// of the rule; the metadata of the flag when the rule has no name). It is nil when the flag is over
 	// [maxSharedOutcomeEntries]: only the rules without a name share then (base), read from the flag at the answer.
 	rules []map[string]any
+	// nested is true when the metadata holds an object or a list: nothing is shared then.
+	nested bool
 }
 
 // buildOutcomeMetadata builds the shared metadata of the answers of the flag. A flag whose metadata holds an object or
@@ -132,9 +132,11 @@ func holdsContainers(metadata map[string]any) bool {
 // flag is the one that was evaluated (f, or the memoized flag that its scheduled steps made). The map is the shared one
 // when the flag has it (shared), else a map that the answer owns; aliased tells that an owned map still holds the
 // objects and lists of the flag.
-func answerMetadataOf(f, flag *InternalFlag, ruleIndex *int, ruleName *string) (meta map[string]any, shared, aliased bool) {
-	if shared, ok := flag.sharedAnswerMetadata(ruleIndex); ok {
-		return shared, true, false
+func answerMetadataOf(
+	f, flag *InternalFlag, ruleIndex *int, ruleName *string,
+) (meta map[string]any, shared, aliased bool) {
+	if sharedMeta, ok := flag.sharedAnswerMetadata(ruleIndex); ok {
+		return sharedMeta, true, false
 	}
 
 	if flag == f {

@@ -325,6 +325,7 @@ func getVariation[T model.JSONType](
 ) (model.VariationResult[T], error) {
 	if client == nil {
 		return model.VariationResult[T]{
+			MetadataOwned: false,
 			Value:         sdkDefaultValue,
 			VariationType: flagdef.VariationSDKDefault,
 			Failed:        true,
@@ -341,6 +342,7 @@ func getVariation[T model.JSONType](
 
 	if client.config.Offline {
 		return model.VariationResult[T]{
+			MetadataOwned: false,
 			Value:         sdkDefaultValue,
 			VariationType: flagdef.VariationSDKDefault,
 			Failed:        false,
@@ -358,6 +360,7 @@ func getVariation[T model.JSONType](
 	targetFlag, err := client.getFlagFromCache(flagKey)
 	if err != nil {
 		varResult := model.VariationResult[T]{
+			MetadataOwned: false,
 			Value:         sdkDefaultValue,
 			VariationType: flagdef.VariationSDKDefault,
 			ErrorCode:     flagdef.ErrorCodeFlagNotFound,

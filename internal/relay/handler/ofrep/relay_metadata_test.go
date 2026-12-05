@@ -125,7 +125,8 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 
 			before := maps.Clone(tt.metadata)
 			set := &metadataFlagSet{result: coremodel.RawVarResult{
-				TrackEvents: false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
+				MetadataOwned: false,
+				TrackEvents:   false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status,
 			}}
@@ -181,8 +182,8 @@ func TestEvaluate_TypedMetadataAnswersAreCounted(t *testing.T) {
 	tests := []struct {
 		metadata  map[string]any
 		name      string
-		status    segment.Status
 		wantTyped float64
+		status    segment.Status
 		cacheable bool
 	}{
 		{name: "no metadata, cacheable", cacheable: true, wantTyped: 1},
@@ -210,8 +211,9 @@ func TestEvaluate_TypedMetadataAnswersAreCounted(t *testing.T) {
 			require.NoError(t, err)
 
 			set := &metadataFlagSet{result: coremodel.RawVarResult{
-				Reason: reasonStatic, Value: true, VariationType: "v1",
-				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status,
+				TrackEvents: false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
+				ErrorCode: "", ErrorDetails: "", Value: true,
+				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status, MetadataOwned: false,
 			}}
 			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
 
@@ -249,8 +251,9 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 
 			metadata := map[string]any{metaTeam: metaCore}
 			set := &metadataFlagSet{result: coremodel.RawVarResult{
-				Reason: reasonStatic, Value: true, VariationType: "v1", Cacheable: true,
-				Metadata: metadata, MetadataOwned: tt.owned,
+				TrackEvents: false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
+				ErrorCode: "", ErrorDetails: "", Value: true, Cacheable: true,
+				Metadata: metadata, SegmentStatus: segment.StatusNone, MetadataOwned: tt.owned,
 			}}
 			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, &metric.Metrics{}, ofrep.EventStream{})
 
@@ -268,7 +271,7 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 
 			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			assert.Equal(t, map[string]any{metaTeam: metaCore, keyCacheable: true, keyLegacy: true}, body.Metadata)
-			assert.Equal(t, tt.wantWritten, metadata[keyCacheable] == true)
+			assert.Equal(t, tt.wantWritten, metadata[keyCacheable] != nil)
 		})
 	}
 }

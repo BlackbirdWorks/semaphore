@@ -72,17 +72,17 @@ func evalCtxBenchMetadataFlags() string {
 	var out strings.Builder
 
 	keys := func(n int) string {
-		var kv strings.Builder
+		var pairs strings.Builder
 
 		for i := range n {
 			if i > 0 {
-				kv.WriteString(", ")
+				pairs.WriteString(", ")
 			}
 
-			fmt.Fprintf(&kv, "k%d: value-%d", i, i)
+			fmt.Fprintf(&pairs, "k%d: value-%d", i, i)
 		}
 
-		return kv.String()
+		return pairs.String()
 	}
 
 	fmt.Fprintf(&out, `
@@ -186,7 +186,8 @@ func newEventRig(b *testing.B, configured bool) *eventRig {
 		return manager
 	}
 
-	out.rig = buildV2(b, &v2Options{flags: evalCtxBenchFlagsYAML + evalCtxBenchMetadataFlags(), noExporters: !configured}, newManager)
+	flags := evalCtxBenchFlagsYAML + evalCtxBenchMetadataFlags()
+	out.rig = buildV2(b, &v2Options{flags: flags, noExporters: !configured}, newManager)
 	out.rig.segments = map[string][]byte{paritySegments: []byte(parityBetaSegments)}
 	out.rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{paritySegments},
