@@ -1,6 +1,8 @@
-// Package logctx carries a [*slog.Logger] in a context, so that a function pulls the logger of the request or of the
-// run from its context instead of taking it as a parameter. The logger is put in once, at the edge (the start of a
-// run, a request); code below it calls [From].
+// Package logctx carries a [*slog.Logger] in a context, so that a function pulls the logger of the run from its
+// context instead of taking it as a parameter. The logger is put in once, at the edge (the start of a run); code below
+// it calls [From]. The code of the relay that serves a request does not call [From]: the request logger is built by
+// the logging middleware when it is first asked for, and that code asks for it with requestlog.From (in
+// internal/relay), which tries the logger of this package first.
 //
 //	ctx = logctx.With(ctx, logger)
 //	logctx.From(ctx).InfoContext(ctx, "started")
@@ -35,13 +37,21 @@ func With(ctx context.Context, logger *slog.Logger) context.Context {
 	return context.WithValue(ctx, ctxKey{}, logger)
 }
 
+// Lookup returns the logger that ctx carries ([With] stored it) and whether there is one: unlike [From] it does not
+// fall back to [slog.Default], so that a caller that knows another source of loggers (the request logger of the relay)
+// can ask it when ctx carries none.
+func Lookup(ctx context.Context) (*slog.Logger, bool) {
+	logger, ok := ctx.Value(ctxKey{}).(*slog.Logger)
+
+	return logger, ok && logger != nil
+}
+
 // From returns the logger that ctx carries (the same pointer that [With] stored), or [slog.Default] when it
 // carries none.
 func From(ctx context.Context) *slog.Logger {
-	logger, ok := ctx.Value(ctxKey{}).(*slog.Logger)
-	if !ok || logger == nil {
-		return slog.Default()
+	if logger, ok := Lookup(ctx); ok {
+		return logger
 	}
 
-	return logger
+	return slog.Default()
 }
