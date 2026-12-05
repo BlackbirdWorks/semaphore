@@ -1,9 +1,11 @@
 package validate
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,8 +43,8 @@ type Validator struct {
 	setup []error
 }
 
-// New returns a Validator with the tags of the library and the generic rules of the package: filled, hostport,
-// endpoint, nocreds, nospace, noblank, printable, httpurl and nouserinfo.
+// New returns a Validator with the tags of the library and the rules of the package that [Tags] lists: filled,
+// hostport, endpoint, nospace, noblank and printable.
 func New() *Validator {
 	engine := validator.New(validator.WithRequiredStructEnabled())
 	engine.RegisterTagNameFunc(func(field reflect.StructField) string {
@@ -77,7 +79,8 @@ func (v *Validator) Tag(name, message string, check func(field reflect.Value, pa
 }
 
 // Alias registers name as a short form of a list of rules, for a list too long for a struct tag line:
-// Alias("overflow", "oneof=a b c"). The rules of the alias report under their own names.
+// Alias("overflow", "oneof=a b c"). A violation names the rule inside the alias (oneof), never the alias, so that its
+// text and its parameter are the ones of that rule.
 func (v *Validator) Alias(name, rules string) {
 	v.engine.RegisterAlias(name, rules)
 }
@@ -116,8 +119,10 @@ func Struct[T any](v *Validator, check func(value *T, report Report)) {
 	}, sample)
 }
 
-// Validate checks value (a struct or a pointer to one) and returns every violation, in the order the library finds
-// them. prefix is put in front of every path: the path of the value in the document.
+// Validate checks value (a struct or a pointer to one) and returns every violation, sorted by path (the violations of
+// one path stay in the order the library finds them): the order does not depend on the order of a map, so that a file
+// gives the same errors in the same order every time. prefix is put in front of every path: the path of the value in
+// the document.
 func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
 	if len(v.setup) > 0 {
 		return nil, errors.Join(v.setup...)
@@ -136,11 +141,13 @@ func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
 
 		out = append(out, Violation{
 			Path:   join(prefix, path),
-			Tag:    item.Tag(),
+			Tag:    item.ActualTag(),
 			Param:  item.Param(),
-			Detail: v.detail(item.Tag(), item.Param(), item.Type(), fieldRules),
+			Detail: v.detail(item.ActualTag(), item.Param(), item.Type(), fieldRules),
 		})
 	}
+
+	slices.SortStableFunc(out, func(a, b Violation) int { return cmp.Compare(a.Path, b.Path) })
 
 	return out, nil
 }

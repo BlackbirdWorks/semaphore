@@ -1,11 +1,11 @@
 package flagspec
 
 import (
-	"maps"
 	"bytes"
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"

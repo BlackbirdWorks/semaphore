@@ -207,7 +207,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.version` | string |  |  | restart |  |  |
 | `exporters.<name>.kind` | string | yes |  | restart | one of `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry` |  |
 | `exporters.<name>.logFormat` | string |  |  | restart |  | Only for `log`. |
-| `exporters.<name>.maxBytes` | size |  |  | restart | at most 1073741824 |  |
+| `exporters.<name>.maxBytes` | size |  |  | restart |  |  |
 | `exporters.<name>.maxEventInMemory` | integer |  | `100000` | restart | at least 1 |  |
 | `exporters.<name>.meta` | map of string |  |  | restart |  |  |
 | `exporters.<name>.outputDir` | string | for `file` |  | restart |  | Only for `file`. |

@@ -223,7 +223,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 // object at all when NoCache is set); a segment that is no longer named is dropped. A lookup that is in flight for a
 // replaced segment finishes against the old state and its answer is not kept.
 func (r *Resolver) Reconfigure(segments map[string]SegmentOptions) error {
-	apply, err := r.Prepare(segments)
+	apply, err := r.PrepareReconfigure(segments)
 	if err != nil {
 		return err
 	}
@@ -233,10 +233,10 @@ func (r *Resolver) Reconfigure(segments map[string]SegmentOptions) error {
 	return nil
 }
 
-// Prepare checks new settings and returns the function that applies them (see [Resolver.Reconfigure]). Nothing is
-// changed until the function is called, so a caller can decide later (a generation that is built and then not used
-// changes nothing of the live resolver). The function reads the state of the resolver when it is called.
-func (r *Resolver) Prepare(segments map[string]SegmentOptions) (func(), error) {
+// PrepareReconfigure checks new settings and returns the function that applies them (see [Resolver.Reconfigure]).
+// Nothing is changed until the function is called, so a caller can decide later (a generation that is built and then
+// not used changes nothing of the live resolver). The function reads the state of the resolver when it is called.
+func (r *Resolver) PrepareReconfigure(segments map[string]SegmentOptions) (func(), error) {
 	for name, seg := range segments {
 		err := seg.validate(name)
 		if err != nil {

@@ -108,3 +108,78 @@ func TestParse_NotifierSecretFollowsTheOptions(t *testing.T) {
 	_, err = bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 	require.ErrorIs(t, err, bootstrap.ErrInlineSecret)
 }
+
+// The key prefix refuses the four ASCII blanks only, as it always did; an address refuses every white space.
+func TestParse_KeyPrefixAndAddressWhiteSpace(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		body     string
+		wantPath string
+		wantErr  bool
+	}{
+		{name: "a plain prefix", body: `keyPrefix: "app:"`},
+		{name: "a no-break space in the prefix", body: "keyPrefix: \"a b\""},
+		{name: "a space in the prefix", body: `keyPrefix: "a b"`, wantErr: true, wantPath: connPrefix + "keyPrefix"},
+		{name: "a tab in the prefix", body: `keyPrefix: "a\tb"`, wantErr: true, wantPath: connPrefix + "keyPrefix"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nconnections:\n  c: {type: redis, addresses: [\"h:1\"], " + tt.body + "}\n"
+			_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+
+			if !tt.wantErr {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
+			assert.Equal(t, tt.wantPath, pathErrors(err)[0].Path)
+		})
+	}
+}
+
+// An exporter's overflow policy names the allowed values; the errors of a map come out in one order every time.
+func TestParse_ExporterMessagesAndOrder(t *testing.T) {
+	t.Parallel()
+
+	const head = "version: 2\nexporters:\n  ex: {kind: webhook, endpointUrl: {fromEnv: U}, "
+
+	_, err := bootstrap.Parse(
+		[]byte(head+"overflowPolicy: sideways}\n"),
+		nil,
+		options(envMap{"U": "https://h/x"}, nil, false),
+	)
+	require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
+	assert.Contains(t, err.Error(), "allowed values: dropNewest, dropOldest or block")
+
+	doc := head + "headers: {d: x4, a: x1, c: x3, b: x2, e: x5, f: x6}}\n"
+
+	var first []string
+
+	for range 100 {
+		_, err = bootstrap.Parse([]byte(doc), nil, options(envMap{"U": "https://h/x"}, nil, false))
+		require.ErrorIs(t, err, bootstrap.ErrInlineSecret)
+
+		found := pathErrors(err)
+		paths := make([]string, 0, len(found))
+
+		for _, item := range found {
+			paths = append(paths, item.Path)
+		}
+
+		if first == nil {
+			first = paths
+			require.Equal(t, "exporters.ex.headers.a", paths[0])
+
+			continue
+		}
+
+		require.Equal(t, first, paths)
+	}
+}

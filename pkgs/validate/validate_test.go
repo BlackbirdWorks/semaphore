@@ -19,6 +19,7 @@ const (
 	tagHostport  = "hostport"
 	tagExcludes  = "excludes"
 	tagNoSpace   = "nospace"
+	tagNoBlank   = "noblank"
 	tagEndpoint  = "endpoint"
 	tagPrintable = "printable"
 )
@@ -249,6 +250,9 @@ func TestNew_Rules(t *testing.T) {
 		{tag: tagEndpoint, value: "https://u:p@collector"},
 		{tag: "excludes=@", value: "h:1", wantPass: true},
 		{tag: "excludes=@", value: "u@h:1"},
+		{tag: tagNoBlank, value: "a\u00a0b", wantPass: true},
+		{tag: tagNoBlank, value: "a\tb"},
+		{tag: tagNoBlank, value: "a b"},
 		{tag: tagNoSpace, value: "a-b", wantPass: true},
 		{tag: tagNoSpace, value: "a b"},
 		{tag: tagPrintable, value: "master", wantPass: true},
@@ -472,4 +476,86 @@ func TestValidator_Validate_OneofList(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Equal(t, "allowed values: a", got[0].Detail)
 	assert.Equal(t, "allowed values: a, b or c", got[1].Detail)
+}
+
+type entry struct {
+	Name string `validate:"required" yaml:"name"`
+}
+
+type mapped struct {
+	Entries map[string]entry `validate:"dive" yaml:"entries"`
+}
+
+// The violations come out sorted by path, whatever the order of a map: a file gives the same errors every time.
+func TestValidator_Validate_OrderIsStable(t *testing.T) {
+	t.Parallel()
+
+	value := mapped{Entries: map[string]entry{}}
+	for _, key := range []string{"h", "b", "e", "a", "g", "c", "f", "d", "i", "j"} {
+		value.Entries[key] = entry{}
+	}
+
+	want := []string{
+		"m.entries.a.name", "m.entries.b.name", "m.entries.c.name", "m.entries.d.name", "m.entries.e.name",
+		"m.entries.f.name", "m.entries.g.name", "m.entries.h.name", "m.entries.i.name", "m.entries.j.name",
+	}
+
+	checker := newValidator(t)
+
+	for range 200 {
+		got, err := checker.Validate("m", &value)
+		require.NoError(t, err)
+
+		paths := make([]string, 0, len(got))
+		for _, violation := range got {
+			paths = append(paths, violation.Path)
+		}
+
+		require.Equal(t, want, paths)
+	}
+}
+
+// A key of a map may hold brackets: the path says it as it is.
+func TestValidator_Validate_KeysWithBrackets(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		key  string
+		want string
+	}{
+		{key: "a]b", want: "m.entries.a]b.name"},
+		{key: "a[0]", want: "m.entries.a[0].name"},
+		{key: "[x]", want: "m.entries.[x].name"},
+		{key: "plain", want: "m.entries.plain.name"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newValidator(t).Validate("m", &mapped{Entries: map[string]entry{tt.key: {}}})
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.want, got[0].Path)
+		})
+	}
+}
+
+type aliased struct {
+	Mode string `validate:"overflow" yaml:"mode"`
+}
+
+// A violation of an alias names the rule inside it, with its text and its parameter.
+func TestValidator_Alias(t *testing.T) {
+	t.Parallel()
+
+	checker := newValidator(t)
+	checker.Alias("overflow", "oneof=a b")
+
+	got, err := checker.Validate("", &aliased{Mode: "c"})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "oneof", got[0].Tag)
+	assert.Equal(t, "a b", got[0].Param)
+	assert.Equal(t, "allowed values: a or b", got[0].Detail)
 }

@@ -62,6 +62,7 @@ func builtinRules() []rule {
 			name: "endpoint", check: onString(endpoint),
 			message: "expected an http or https URL or host:port, without credentials",
 		},
+		{name: "noblank", message: "expected no white space", check: onString(noBlank)},
 		{name: "nospace", message: "expected no white space", check: onString(noSpace)},
 		{name: "printable", message: "expected a name without white space", check: onString(printable)},
 	}
@@ -116,6 +117,9 @@ func plainPort(port string) bool {
 }
 
 func noCredentials(value string) bool { return !strings.Contains(value, "@") }
+
+// noBlank rejects the four ASCII blanks: space, tab, carriage return and line feed.
+func noBlank(value string) bool { return !strings.ContainsAny(value, " \t\r\n") }
 
 func noSpace(value string) bool { return !strings.ContainsFunc(value, unicode.IsSpace) }
 

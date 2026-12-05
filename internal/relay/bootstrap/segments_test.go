@@ -279,8 +279,8 @@ func TestSegmentDefaults(t *testing.T) {
 	assert.Equal(t, bootstrap.DefaultSegmentMaxOverdue, *res.MaxOverdue)
 	assert.Equal(t, bootstrap.DefaultSegmentMaxIDBytes, *res.MaxIDBytes)
 	assert.Equal(t, bootstrap.NormalizeNone, res.Default.Normalize)
-	assert.Equal(t, bootstrap.DefaultSegmentTTL.String(), got.LRU.TTL)
-	assert.Equal(t, bootstrap.DefaultSegmentNegativeTTL.String(), got.LRU.NegativeTTL)
+	assert.Equal(t, bootstrap.DefaultSegmentTTL.String(), *got.LRU.TTL)
+	assert.Equal(t, bootstrap.DefaultSegmentNegativeTTL.String(), *got.LRU.NegativeTTL)
 	assert.Equal(t, bootstrap.DefaultSegmentMaxEntries, *got.LRU.MaxEntries)
 	assert.Equal(t, bootstrap.DefaultSegmentShards, *got.LRU.Shards)
 	assert.Equal(t, bootstrap.Duration(bootstrap.DefaultSegmentBreakerCooldown), *res.Default.BreakerCooldown)
@@ -657,11 +657,15 @@ func TestSegmentsLRU(t *testing.T) {
 			require.NoError(t, err)
 
 			got := cfg.EffectiveLRU()
-			ttl, err := time.ParseDuration(got.TTL)
+			require.NotNil(t, got.TTL)
+
+			ttl, err := time.ParseDuration(*got.TTL)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantTTL, ttl)
 
-			negative, err := time.ParseDuration(got.NegativeTTL)
+			require.NotNil(t, got.NegativeTTL)
+
+			negative, err := time.ParseDuration(*got.NegativeTTL)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantNegative, negative)
 

@@ -51,10 +51,7 @@ func relativePath(root reflect.Type, namespace string) (string, string) {
 		case '.':
 			rest = rest[1:]
 		case '[':
-			end := strings.IndexByte(rest, ']')
-			if end < 0 {
-				end = len(rest) - 1
-			}
+			end := keyEnd(rest)
 
 			current = indexed(&path, current, rest[1:end])
 			rest = rest[end+1:]
@@ -136,4 +133,20 @@ func deref(typ reflect.Type) reflect.Type {
 	}
 
 	return typ
+}
+
+// keyEnd is the index of the bracket that closes the key at the start of rest ("[key]..."). A key may hold a bracket:
+// the one that closes it is followed by a dot, another key or the end.
+func keyEnd(rest string) int {
+	for from := 1; from < len(rest); from++ {
+		if rest[from] != ']' {
+			continue
+		}
+
+		if from == len(rest)-1 || rest[from+1] == '.' || rest[from+1] == '[' {
+			return from
+		}
+	}
+
+	return len(rest) - 1
 }

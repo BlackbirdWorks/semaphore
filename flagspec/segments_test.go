@@ -68,7 +68,7 @@ func TestValidateSegments(t *testing.T) {
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
 				s.Mode, s.Layout, s.Key, s.MissingKey, s.OnError = segLookup, segKeys, "staff:", "unknown", "notMember"
 				s.Version = &flagspec.SegmentVersion{Key: "staff:version", Interval: "1s"}
-				s.LRU = &flagspec.SegmentLRU{LRUSettings: flagspec.LRUSettings{MaxEntries: new(100), TTL: "30s"}}
+				s.LRU = &flagspec.SegmentLRU{MaxEntries: new(100), TTL: new("30s")}
 			})},
 		},
 		{
@@ -192,7 +192,7 @@ func TestValidateSegments(t *testing.T) {
 		{
 			name: "a ttl that is not a duration",
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{LRUSettings: flagspec.LRUSettings{TTL: "long"}}
+				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{TTL: new("long")}
 			})},
 			wantPath: "segments[0].lru.ttl",
 			wantText: "is not a duration",
@@ -200,10 +200,10 @@ func TestValidateSegments(t *testing.T) {
 		{
 			name: "cache entries of zero",
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{LRUSettings: flagspec.LRUSettings{MaxEntries: new(0)}}
+				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{MaxEntries: new(0)}
 			})},
 			wantPath: pathMaxEntries,
-			wantText: "must be at least 1",
+			wantText: wantAtLeast1,
 		},
 		{
 			name: "a dynamic field on a static segment", segments: []flagspec.SegmentDefinition{{

@@ -62,14 +62,6 @@
         },
         "SegmentLRU": {
             "properties": {
-                "ttl": {
-                    "type": "string",
-                    "description": "TTL is how long a member is cached, a duration such as \"30s\"."
-                },
-                "negativeTtl": {
-                    "type": "string",
-                    "description": "NegativeTTL is how long a non-member is cached, a duration such as \"5s\"."
-                },
                 "maxEntries": {
                     "type": "integer",
                     "minimum": 1,
@@ -79,6 +71,14 @@
                     "type": "integer",
                     "minimum": 1,
                     "description": "Shards is the number of locks of the cache, 1 or more; more shards than entries have no effect."
+                },
+                "ttl": {
+                    "type": "string",
+                    "description": "TTL is how long a member is cached, a duration such as \"30s\"."
+                },
+                "negativeTtl": {
+                    "type": "string",
+                    "description": "NegativeTTL is how long a non-member is cached, a duration such as \"5s\"."
                 },
                 "enabled": {
                     "type": "boolean",

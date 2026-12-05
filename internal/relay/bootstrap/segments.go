@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"cmp"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -38,7 +37,7 @@ type Segments struct {
 	WaitForStores *bool `json:"waitForStores,omitempty" validate:"-" yaml:"waitForStores,omitempty"`
 	// LRU is the cache of the lookup segments: the settings every segment starts from (a segment overrides them in its
 	// segments file). Settings only: a segment can turn its cache off with `enabled: false`, the bootstrap file cannot.
-	LRU      flagspec.LRUSettings `json:"lru,omitzero"      validate:"-" yaml:"lru"`
+	LRU      flagspec.LRUSettings `json:"lru,omitzero"      validate:"-"    yaml:"lru"`
 	Resolver SegmentResolver      `json:"resolver,omitzero" yaml:"resolver"`
 }
 
@@ -90,8 +89,8 @@ func (s *Segments) applyDefaults() {
 }
 
 func applyLRUDefaults(lru *flagspec.LRUSettings) {
-	lru.TTL = cmp.Or(lru.TTL, DefaultSegmentTTL.String())
-	lru.NegativeTTL = cmp.Or(lru.NegativeTTL, DefaultSegmentNegativeTTL.String())
+	lru.TTL = orDefault(lru.TTL, DefaultSegmentTTL.String())
+	lru.NegativeTTL = orDefault(lru.NegativeTTL, DefaultSegmentNegativeTTL.String())
 	lru.MaxEntries = orDefault(lru.MaxEntries, DefaultSegmentMaxEntries)
 	lru.Shards = orDefault(lru.Shards, DefaultSegmentShards)
 }

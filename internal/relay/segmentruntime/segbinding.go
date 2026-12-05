@@ -44,7 +44,11 @@ type segBinding struct {
 	tracing   tracing.Providers
 	versioner segment.Versioner
 	res       *resolver.Resolver
-	holders   map[string]*snapshot.Holder
+	// apply changes the carried resolver to the settings of this binding (the caches of the changed segments, the
+	// versions). It runs when the generation is committed: a generation that is built and not committed changes nothing
+	// of the resolver that the running one uses.
+	apply   func()
+	holders map[string]*snapshot.Holder
 	// ids is the identity of each definition that the binding serves, see [defIdentity]. The next generation of the
 	// object takes over what an unchanged identity built.
 	ids map[string]string
@@ -71,12 +75,8 @@ type segBinding struct {
 	// pullTimeout is the deadline of the refresh of one holder.
 	pullTimeout time.Duration
 	mu          sync.Mutex // guards lastOK
-	// apply changes the carried resolver to the settings of this binding (the caches of the changed segments, the
-	// versions). It runs when the generation is committed: a generation that is built and not committed changes nothing
-	// of the resolver that the running one uses.
-	apply     func()
-	armed     atomic.Bool
-	versioned bool
+	armed       atomic.Bool
+	versioned   bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -414,7 +414,7 @@ func (b *segBinding) build(
 func (b *segBinding) reuseResolver(
 	key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string, prev carriedLookup,
 ) {
-	reconfigure, err := prev.res.Prepare(segs)
+	reconfigure, err := prev.res.PrepareReconfigure(segs)
 	if err != nil {
 		b.refuseLookups(key, err)
 

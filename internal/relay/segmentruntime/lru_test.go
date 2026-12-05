@@ -141,7 +141,7 @@ func TestEnv_LRUSettingsPerKey(t *testing.T) {
 		{
 			name: "segments.lru gives every key",
 			top: &flagspec.LRUSettings{
-				TTL: "1m", NegativeTTL: "2s", MaxEntries: &thousand, Shards: &two,
+				TTL: new("1m"), NegativeTTL: new("2s"), MaxEntries: &thousand, Shards: &two,
 			},
 			want: settings{ttl: time.Minute, negative: 2 * time.Second, entries: 1000, shards: 2},
 		},
@@ -159,7 +159,7 @@ func TestEnv_LRUSettingsPerKey(t *testing.T) {
 		},
 		{
 			name: "a segment key beats segments.lru, the other keys come from it", lru: "{ttl: 7m}",
-			top:  &flagspec.LRUSettings{TTL: "1m", NegativeTTL: "2s", MaxEntries: &thousand},
+			top:  &flagspec.LRUSettings{TTL: new("1m"), NegativeTTL: new("2s"), MaxEntries: &thousand},
 			want: settings{ttl: 7 * time.Minute, negative: 2 * time.Second, entries: 1000, shards: 16},
 		},
 		{name: "disabled", lru: lruDisabled, want: settings{
@@ -259,11 +259,15 @@ func TestEnv_LRUReloadRebuildsOneSegment(t *testing.T) {
 
 // failsAfter is a context whose Err reports an error from the n-th call: a build that stops at a later step.
 type failsAfter struct {
-	context.Context
-
 	calls atomic.Int64
 	limit int64
 }
+
+func (*failsAfter) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (*failsAfter) Done() <-chan struct{} { return nil }
+
+func (*failsAfter) Value(any) any { return nil }
 
 func (c *failsAfter) Err() error {
 	if c.calls.Add(1) > c.limit {
@@ -297,7 +301,7 @@ func TestEnv_LRUCandidateChangesNothingUntilCommitted(t *testing.T) {
 			require.Equal(t, 1, before[segLRUA].Entries)
 
 			// the candidate gives the first segment another ttl: it keeps the resolver of the running generation
-			ctx := &failsAfter{Context: t.Context(), limit: int64(limit)}
+			ctx := &failsAfter{limit: int64(limit)}
 			candidate, err := builder.Build(ctx, revisionContent(t, 2, lruDoc("{ttl: 2m}", "{ttl: 1m}")))
 
 			assert.Equal(t, before, view.LookupStatus(), "the running generation is untouched (build error: %v)", err)

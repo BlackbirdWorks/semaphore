@@ -180,8 +180,8 @@ func TestResolver_Reconfigure_KeepsTheBreakerOfAnUntouchedSegment(t *testing.T) 
 	assert.Equal(t, resolver.BreakerClosed, status[segGamma].Breaker, "a changed segment starts with a new breaker")
 }
 
-// Prepare changes nothing until the function it returns is called.
-func TestResolver_Prepare_ChangesNothingUntilApplied(t *testing.T) {
+// PrepareReconfigure changes nothing until the function it returns is called.
+func TestResolver_PrepareReconfigure_ChangesNothingUntilApplied(t *testing.T) {
 	t.Parallel()
 
 	store := &fakeStore{data: members(map[string][]string{segBeta: {idAlice}})}
@@ -191,7 +191,7 @@ func TestResolver_Prepare_ChangesNothingUntilApplied(t *testing.T) {
 
 	require.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
 
-	apply, err := res.Prepare(map[string]resolver.SegmentOptions{segBeta: {TTL: time.Hour}})
+	apply, err := res.PrepareReconfigure(map[string]resolver.SegmentOptions{segBeta: {TTL: time.Hour}})
 	require.NoError(t, err)
 
 	before := res.Status().Segments[segBeta]

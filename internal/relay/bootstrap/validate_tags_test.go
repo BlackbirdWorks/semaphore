@@ -150,6 +150,7 @@ func TestValidateTags_EveryFieldHasARule(t *testing.T) {
 }
 
 type schemaProperty struct {
+	Type    any      `json:"type"`
 	Minimum *float64 `json:"minimum"`
 	Maximum *float64 `json:"maximum"`
 	Enum    []any    `json:"enum"`
@@ -235,7 +236,7 @@ func fieldGaps(defs schemaDefs, typeName string, field *reflect.StructField) []s
 		key, value, _ := strings.Cut(rule, "=")
 
 		switch {
-		case (key == "min" || key == "max") && number && !hasBound(prop, key, value):
+		case (key == "min" || key == ruleMax) && number && !hasBound(prop, key, value):
 			gaps = append(gaps, where+" "+key+" "+value)
 		case key == "oneof":
 			for option := range strings.FieldsSeq(value) {
@@ -257,9 +258,36 @@ func hasBound(prop schemaProperty, key, value string) bool {
 	}
 
 	have := prop.Minimum
-	if key == "max" {
+	if key == ruleMax {
 		have = prop.Maximum
 	}
 
 	return have != nil && *have == bound
+}
+
+// A bound (minimum, maximum) is a keyword of a number: on a string, as a duration or a size is in the schema, it does
+// nothing, and the page of the reference would promise a limit that the schema does not have.
+func TestValidateTags_SchemaBoundsAreOnNumbers(t *testing.T) {
+	t.Parallel()
+
+	raw, err := bootstrap.JSONSchema()
+	require.NoError(t, err)
+
+	var doc struct {
+		Defs schemaDefs `json:"$defs"`
+	}
+
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+
+	var misplaced []string
+
+	for name, def := range doc.Defs {
+		for key, prop := range def.Properties {
+			if (prop.Minimum != nil || prop.Maximum != nil) && prop.Type != "integer" && prop.Type != "number" {
+				misplaced = append(misplaced, name+"."+key)
+			}
+		}
+	}
+
+	assert.Empty(t, misplaced)
 }

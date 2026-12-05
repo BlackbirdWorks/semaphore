@@ -233,13 +233,13 @@ type LRUProblem struct {
 	Reason	string
 }
 type LRUSettings struct {
-	TTL	string	`json:"ttl,omitempty" yaml:"ttl,omitempty"`
-
-	NegativeTTL	string	`json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
-
 	MaxEntries	*int	`json:"maxEntries,omitempty" jsonschema:"minimum=1" yaml:"maxEntries,omitempty"`
 
 	Shards	*int	`json:"shards,omitempty" jsonschema:"minimum=1" yaml:"shards,omitempty"`
+
+	TTL	*string	`json:"ttl,omitempty" yaml:"ttl,omitempty"`
+
+	NegativeTTL	*string	`json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
 }
 type MemberList []string
 type Object struct {

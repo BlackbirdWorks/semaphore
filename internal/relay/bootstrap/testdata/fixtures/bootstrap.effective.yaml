@@ -252,10 +252,10 @@ flagSets:
 segments:
   waitForStores: true
   lru:
-    ttl: 30s
-    negativeTtl: 5s
     maxEntries: 10000
     shards: 16
+    ttl: 30s
+    negativeTtl: 5s
   resolver:
     callTimeout: 2s
     shutdownGrace: 5s

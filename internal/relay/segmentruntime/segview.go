@@ -103,9 +103,13 @@ func durationOr(p *bootstrap.Duration) time.Duration {
 	return time.Duration(*p)
 }
 
-// durationOver is the duration that text spells, or fallback when it is empty (the definition was validated).
-func durationOver(text string, fallback time.Duration) time.Duration {
-	parsed, err := time.ParseDuration(text)
+// durationOver is the duration that text spells, or fallback when it is not written (the definition was validated).
+func durationOver(text *string, fallback time.Duration) time.Duration {
+	if text == nil {
+		return fallback
+	}
+
+	parsed, err := time.ParseDuration(*text)
 	if err != nil {
 		return fallback
 	}

@@ -55,7 +55,7 @@ type RedisConnection struct {
 
 	Username string `json:"username,omitempty" validate:"-" yaml:"username,omitempty"`
 	// KeyPrefix is the default prefix of the keys of the segments. Unset means semaphore:segment:.
-	KeyPrefix string `json:"keyPrefix,omitempty" validate:"nospace"        yaml:"keyPrefix,omitempty"`
+	KeyPrefix string `json:"keyPrefix,omitempty" validate:"noblank"        yaml:"keyPrefix,omitempty"`
 	Password  Secret `json:"password,omitzero"   yaml:"password,omitempty"`
 	// FlagFiles are the flag files of the layout of GO Feature Flag: one flag for each key under a prefix. They are for
 	// flag sources only.
@@ -106,7 +106,7 @@ type ValkeyConnection struct {
 	// even for a lone call.
 	Pipelining string `json:"pipelining,omitempty" validate:"oneof=always auto" yaml:"pipelining,omitempty"`
 	// KeyPrefix is the default prefix of the keys of the segments. Unset means semaphore:segment:.
-	KeyPrefix string `json:"keyPrefix,omitempty" validate:"nospace"        yaml:"keyPrefix,omitempty"`
+	KeyPrefix string `json:"keyPrefix,omitempty" validate:"noblank"        yaml:"keyPrefix,omitempty"`
 	Password  Secret `json:"password,omitzero"   yaml:"password,omitempty"`
 	// FlagFiles are the flag files of the layout of GO Feature Flag: one flag for each key under a prefix. They are for
 	// flag sources only.

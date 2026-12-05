@@ -32,8 +32,8 @@ func ruleRoots() []reflect.Type {
 }
 
 // applyRules sets the minimum, the maximum and the enumeration of the properties of the structs of [ruleRoots] from
-// their rule tags (min, max and oneof of a number or a string). A duration is a string in the schema and has no bound
-// there.
+// their rule tags (min, max and oneof of a number or a string). A duration and a size are strings in the schema and
+// have no bound there.
 func applyRules(root *jsonschema.Schema) {
 	seen := map[reflect.Type]bool{}
 
@@ -83,7 +83,8 @@ func applyRulesOf(root *jsonschema.Schema, typ reflect.Type, seen map[reflect.Ty
 
 // applyFieldRules sets the keywords that the rules of one field say.
 func applyFieldRules(prop *jsonschema.Schema, kind reflect.Type, rules string) {
-	isNumber := kind.Kind() >= reflect.Int && kind.Kind() <= reflect.Int64 && kind != reflect.TypeFor[Duration]()
+	isNumber := kind.Kind() >= reflect.Int && kind.Kind() <= reflect.Int64 && kind != reflect.TypeFor[Duration]() &&
+		kind != reflect.TypeFor[ByteSize]()
 
 	for rule := range strings.SplitSeq(rules, ",") {
 		key, value, _ := strings.Cut(rule, "=")
