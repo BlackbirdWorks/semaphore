@@ -30,6 +30,7 @@ func TestWebsocketBroadcastReachesOnlyItsFlagSet(t *testing.T) {
 		{name: "the other set has none", inA: 2, inB: 0, wantA: 1, wantB: 0, wantWritesAll: 2},
 		{name: "the other set was emptied", inA: 2, inB: 4, leaveB: true, wantA: 1, wantB: 0, wantWritesAll: 2},
 		{name: "many other sets", inA: 1, inB: 50, wantA: 1, wantB: 0, wantWritesAll: 1},
+		{name: "many clients in other sets", inA: 2, inB: 2000, wantA: 1, wantB: 0, wantWritesAll: 2},
 	}
 
 	for _, tt := range tests {
@@ -70,15 +71,39 @@ func TestWebsocketBroadcastReachesOnlyItsFlagSet(t *testing.T) {
 				assert.Equal(t, tt.wantB, conn.writes.Load(), "client %d of another set", i)
 			}
 
-			assert.Equal(t, tt.wantWritesAll, svc.Stats().Writes)
+			stats := svc.Stats()
+
+			assert.Equal(t, tt.wantWritesAll, stats.Writes)
+			assert.Equal(t, uint64(tt.inA), stats.Visited, "the broadcast looked at the clients of its flag set only")
 		})
 	}
 }
 
+// A broadcast to a flag set without clients looks at no client and writes nothing, whatever the other flag sets hold.
+func TestWebsocketBroadcastToAnEmptyFlagSetVisitsNobody(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketBroker()
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+	for i := range 100 {
+		svc.Register(newMockConn(), "other-"+strconv.Itoa(i%10))
+	}
+
+	svc.BroadcastChange("nobody", 1, genDiff(1))
+
+	stats := svc.Stats()
+
+	assert.Zero(t, stats.Visited)
+	assert.Zero(t, stats.Writes)
+	assert.Zero(t, stats.Pending)
+	assert.Equal(t, 10, stats.FlagSets)
+}
+
 // Clients of both flag sets register, take their baseline, leave, are revoked and are closed while both flag sets swap
 // over and over. The clients that stay connected get every swap of their own flag set once and no swap of the other,
-// and the service ends with the clients that stayed. A client that registered gets the swap that is broadcast after its
-// registration returned.
+// and the service ends with the clients that stayed.
 func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 	t.Parallel()
 
@@ -156,13 +181,14 @@ func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 	assert.Equal(t, 2, svc.Stats().FlagSets, "only the flag sets of the clients that stayed are indexed")
 }
 
-// A client that registered gets the swap that is broadcast after its registration returned, whatever the other clients
-// of the flag set do at the same time.
+// A client that registered gets the swap that is broadcast after its registration returned, whatever the clients of
+// other flag sets do at the same time: every goroutine registers, broadcasts to its own flag set at once and must
+// receive it. A registration whose index entry came after its return would miss it.
 func TestWebsocketRegisteredClientNeverMissesALaterBroadcast(t *testing.T) {
 	t.Parallel()
 
 	const (
-		workers = 4
+		workers = 16
 		rounds  = 30
 	)
 
@@ -170,20 +196,23 @@ func TestWebsocketRegisteredClientNeverMissesALaterBroadcast(t *testing.T) {
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
+	done := budget(t).Done()
+
 	var wg sync.WaitGroup
 
 	for worker := range workers {
 		wg.Go(func() {
+			set := "set-" + strconv.Itoa(worker)
+
 			for round := range rounds {
 				conn := newMockConn()
-				set := "set-" + strconv.Itoa((worker+round)%3)
 
 				svc.Register(conn, set)
 				svc.BroadcastFlagChanges(set, genDiff(uint64(round)))
 
 				select {
 				case <-conn.received:
-				case <-budget(t).Done():
+				case <-done:
 					assert.Fail(t, "a client missed a change that was broadcast after its registration")
 				}
 
@@ -195,6 +224,56 @@ func TestWebsocketRegisteredClientNeverMissesALaterBroadcast(t *testing.T) {
 	wg.Wait()
 	assert.Zero(t, svc.Connections())
 	assert.Zero(t, svc.Stats().FlagSets)
+	assert.Equal(t, uint64(workers*rounds), svc.Stats().Visited, "each broadcast looked at its own client only")
+}
+
+// A connection that registers again in the same flag set stays registered the whole time: a broadcast that runs while
+// it is replaced still finds it, even when it is the only client of the flag set. Every change that was published after
+// its first registration reaches it once.
+func TestWebsocketReRegistrationNeverHidesTheConnection(t *testing.T) {
+	t.Parallel()
+
+	const changes = 1000
+
+	svc := stream.NewWebsocketBroker()
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+	conn := newMockConn()
+
+	svc.Register(conn, "a")
+
+	stop := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				svc.Register(conn, "a")
+			}
+		}
+	})
+
+	// each change is written before the next is published, so the queue of the connection never fills (a client that
+	// does not keep up is closed, which is not what this test is about)
+	for generation := range uint64(changes) {
+		svc.BroadcastFlagChanges("a", genDiff(generation))
+		waitIdle(t, svc)
+
+		if !assert.Equal(t, int64(generation)+1, conn.writes.Load(), "change %d reached the connection", generation) {
+			break
+		}
+	}
+
+	close(stop)
+	wg.Wait()
+
+	assert.Equal(t, 1, svc.Connections())
+	assert.Equal(t, 1, svc.Stats().FlagSets)
 }
 
 // A connection that registers again with another flag set lands in the bucket of that flag set, and the bucket it left
@@ -236,23 +315,43 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 
 	const sets = 10000
 
+	type (
+		joinFunc  func(svc *stream.WebsocketBroker, conn *mockConn, set string, i int)
+		leaveFunc func(svc *stream.WebsocketBroker, conns []*mockConn)
+	)
+
+	plain := joinFunc(func(svc *stream.WebsocketBroker, conn *mockConn, set string, _ int) {
+		svc.Register(conn, set)
+	})
+	anonymous := joinFunc(func(svc *stream.WebsocketBroker, conn *mockConn, set string, _ int) {
+		svc.RegisterAnonymous(conn, set)
+	})
+	keyed := joinFunc(func(svc *stream.WebsocketBroker, conn *mockConn, set string, i int) {
+		svc.RegisterKeyed(conn, set, "key-"+strconv.Itoa(i))
+	})
+
+	deregister := leaveFunc(func(svc *stream.WebsocketBroker, conns []*mockConn) {
+		for _, conn := range conns {
+			svc.Deregister(conn)
+		}
+	})
+	disconnect := leaveFunc(func(svc *stream.WebsocketBroker, _ []*mockConn) {
+		svc.DisconnectAnonymous("")
+	})
+	revoke := leaveFunc(func(svc *stream.WebsocketBroker, _ []*mockConn) {
+		for _, closeConn := range svc.DisconnectRevoked(routesOf(map[string]string{})) {
+			closeConn()
+		}
+	})
+
 	tests := []struct {
-		leave func(svc *stream.WebsocketBroker, conns []*mockConn)
-		name  string
+		register joinFunc
+		leave    leaveFunc
+		name     string
 	}{
-		{name: "deregister", leave: func(svc *stream.WebsocketBroker, conns []*mockConn) {
-			for _, conn := range conns {
-				svc.Deregister(conn)
-			}
-		}},
-		{name: "anonymous clients disconnected", leave: func(svc *stream.WebsocketBroker, _ []*mockConn) {
-			svc.DisconnectAnonymous("")
-		}},
-		{name: "keys revoked", leave: func(svc *stream.WebsocketBroker, _ []*mockConn) {
-			for _, closeConn := range svc.DisconnectRevoked(routesOf(map[string]string{})) {
-				closeConn()
-			}
-		}},
+		{name: "deregister", register: plain, leave: deregister},
+		{name: "anonymous clients disconnected", register: anonymous, leave: disconnect},
+		{name: "keys revoked", register: keyed, leave: revoke},
 	}
 
 	for _, tt := range tests {
@@ -267,16 +366,8 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 
 			for i := range conns {
 				conns[i] = newMockConn()
-				name := "set-" + strconv.Itoa(i)
 
-				switch tt.name {
-				case "anonymous clients disconnected":
-					svc.RegisterAnonymous(conns[i], name)
-				case "keys revoked":
-					svc.RegisterKeyed(conns[i], name, "key-"+strconv.Itoa(i))
-				default:
-					svc.Register(conns[i], name)
-				}
+				tt.register(svc, conns[i], "set-"+strconv.Itoa(i), i)
 			}
 
 			require.Equal(t, sets, svc.Stats().FlagSets)
