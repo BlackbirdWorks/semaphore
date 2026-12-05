@@ -5,5 +5,5 @@ package bootstrap
 // the cap is not
 // made and is retried at the next poll. Unset or 0 means no cap.
 type RequestLimit struct {
-	MaxRequestsPerSecond *int `json:"maxRequestsPerSecond,omitempty" validate:"-" yaml:"maxRequestsPerSecond,omitempty"`
+	MaxRequestsPerSecond *int `json:"maxRequestsPerSecond,omitempty" rule:"-" yaml:"maxRequestsPerSecond,omitempty"`
 }

@@ -1,6 +1,7 @@
 package bootstrap_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"reflect"
 	"slices"
 	"strconv"
@@ -9,8 +10,11 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
 // taggedRoots are the structs that the validator checks by their tags. Every struct below them is walked.
@@ -19,6 +23,8 @@ func taggedRoots() []reflect.Type {
 		reflect.TypeFor[bootstrap.RedisConnection](),
 		reflect.TypeFor[bootstrap.ValkeyConnection](),
 		reflect.TypeFor[bootstrap.Segments](),
+		reflect.TypeFor[bootstrap.Observability](),
+		reflect.TypeFor[bootstrap.Retry](),
 	}
 }
 
@@ -53,7 +59,7 @@ func untagged(typ reflect.Type, seen map[reflect.Type]bool) []string {
 
 		inline := strings.Contains(options, "inline")
 		child, isStruct := elemStruct(field.Type)
-		_, tagged := field.Tag.Lookup("validate")
+		_, tagged := field.Tag.Lookup(validate.TagName)
 
 		if isStruct {
 			missing = append(missing, untagged(child, seen)...)
@@ -69,16 +75,16 @@ func untagged(typ reflect.Type, seen map[reflect.Type]bool) []string {
 
 type (
 	markedStruct struct {
-		Name  string `validate:"required" yaml:"name"`
-		Other string `validate:"-"        yaml:"other"`
+		Name  string `rule:"required" yaml:"name"`
+		Other string `rule:"-"        yaml:"other"`
 	}
 	forgottenStruct struct {
 		Name string `yaml:"name"`
 	}
 	nestedStruct struct {
 		Inner  forgottenStruct   `yaml:"inner"`
-		Items  []forgottenStruct `validate:"dive" yaml:"items"`
 		Hidden string            `yaml:"-"`
+		Items  []forgottenStruct `rule:"dive"  yaml:"items"`
 	}
 )
 
@@ -87,11 +93,14 @@ type (
 func TestValidateTags_EveryFieldHasARule(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	type row struct {
 		root        reflect.Type
 		name        string
 		wantMissing []string
-	}{
+	}
+
+	tests := make([]row, 0, 3+len(taggedRoots()))
+	tests = append(tests, []row{
 		{name: "a rule and a mark", root: reflect.TypeFor[markedStruct]()},
 		{
 			name: "a field with neither", root: reflect.TypeFor[forgottenStruct](),
@@ -101,14 +110,10 @@ func TestValidateTags_EveryFieldHasARule(t *testing.T) {
 			name: "a nested struct is walked, a hidden field is not", root: reflect.TypeFor[nestedStruct](),
 			wantMissing: []string{"forgottenStruct.Name"},
 		},
-	}
+	}...)
 
 	for _, root := range taggedRoots() {
-		tests = append(tests, struct {
-			root        reflect.Type
-			name        string
-			wantMissing []string
-		}{name: "the bootstrap type " + root.Name(), root: root})
+		tests = append(tests, row{name: "the bootstrap type " + root.Name(), root: root})
 	}
 
 	for _, tt := range tests {
@@ -120,91 +125,57 @@ func TestValidateTags_EveryFieldHasARule(t *testing.T) {
 	}
 }
 
-// rules reads a tag as the list of its rules, with the parameter: "omitempty,min=1" is {omitempty, min=1}.
-func rules(field reflect.StructField) []string {
-	return strings.Split(field.Tag.Get("validate"), ",")
+type schemaProperty struct {
+	Minimum *float64 `json:"minimum"`
+	Maximum *float64 `json:"maximum"`
+	Enum    []any    `json:"enum"`
 }
 
-// schemaMismatches lists the fields of typ and below where the validate tag and the jsonschema tag, which the
-// generated schema is made of, say different bounds or values: a minimum of the schema is a min of the tag, the enum of
-// the schema is the oneof of the tag, and the other way round for numbers and enums.
-func schemaMismatches(typ reflect.Type, seen map[reflect.Type]bool) []string {
+type schemaDefs map[string]struct {
+	Properties map[string]schemaProperty `json:"properties"`
+}
+
+// schemaGaps lists the rules of typ and the structs below it (min and max of a number, oneof of a string) that the
+// schema does not say: the property has another bound, or lacks a value of the enumeration.
+func schemaGaps(defs schemaDefs, typ reflect.Type, seen map[reflect.Type]bool) []string {
 	if seen[typ] {
 		return nil
 	}
 
 	seen[typ] = true
 
-	var mismatches []string
+	var gaps []string
 
 	for field := range typ.Fields() {
 		if child, isStruct := elemStruct(field.Type); isStruct {
-			mismatches = append(mismatches, schemaMismatches(child, seen)...)
+			gaps = append(gaps, schemaGaps(defs, child, seen)...)
 		}
 
-		name := typ.Name() + "." + field.Name
-		schemaMin, schemaEnum := schemaOf(field)
-		tagMin, tagEnum, number := tagOf(field)
-
-		if schemaMin != tagMin && (number || schemaMin != "") {
-			mismatches = append(mismatches, name+" minimum "+strconv.Quote(schemaMin)+" against min "+strconv.Quote(tagMin))
-		}
-
-		if !slices.Equal(schemaEnum, tagEnum) && field.Name != "Type" {
-			mismatches = append(mismatches, name+" enum "+strings.Join(schemaEnum, "|")+" against oneof "+strings.Join(tagEnum, "|"))
-		}
+		gaps = append(gaps, fieldGaps(defs, typ.Name(), &field)...)
 	}
 
-	return mismatches
+	return gaps
 }
 
-func schemaOf(field reflect.StructField) (minimum string, enum []string) {
-	for part := range strings.SplitSeq(field.Tag.Get("jsonschema"), ",") {
-		switch key, value, _ := strings.Cut(part, "="); key {
-		case "minimum":
-			minimum = value
-		case "enum":
-			enum = append(enum, value)
-		}
-	}
-
-	return minimum, enum
-}
-
-// tagOf reads the min and the oneof of a validate tag. number is true for a plain number, whose bound the schema can
-// say; a duration or a string length is no number of the schema.
-func tagOf(field reflect.StructField) (minimum string, enum []string, number bool) {
-	kind := field.Type
-	for kind.Kind() == reflect.Pointer {
-		kind = kind.Elem()
-	}
-
-	number = kind.Kind() == reflect.Int && kind != reflect.TypeFor[bootstrap.Duration]()
-
-	for _, rule := range rules(field) {
-		switch key, value, _ := strings.Cut(rule, "="); key {
-		case "min":
-			if number {
-				minimum = value
-			}
-		case "oneof":
-			enum = strings.Fields(value)
-		}
-	}
-
-	return minimum, enum, number
-}
-
-// The generated JSON schema and the validate tags state the same bounds and values for the converted structs, so the
-// schema cannot drift from what the loader refuses.
+// The generated JSON schema says the bounds and the values that the rule tags of the converted structs say, so that
+// the schema cannot drift from what the loader refuses.
 func TestValidateTags_SchemaAgrees(t *testing.T) {
 	t.Parallel()
+
+	raw, err := bootstrap.JSONSchema()
+	require.NoError(t, err)
+
+	var doc struct {
+		Defs schemaDefs `json:"$defs"`
+	}
+
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	for _, root := range taggedRoots() {
 		t.Run(root.Name(), func(t *testing.T) {
 			t.Parallel()
 
-			assert.Empty(t, schemaMismatches(root, map[reflect.Type]bool{}))
+			assert.Empty(t, schemaGaps(doc.Defs, root, map[reflect.Type]bool{}))
 		})
 	}
 
@@ -212,10 +183,59 @@ func TestValidateTags_SchemaAgrees(t *testing.T) {
 		t.Parallel()
 
 		type drift struct {
-			Count *int   `jsonschema:"minimum=2" validate:"omitempty,min=1" yaml:"count"`
-			Mode  string `jsonschema:"enum=a,enum=b" validate:"oneof=a c" yaml:"mode"`
+			Count *int   `json:"count" rule:"omitempty,min=1,max=9"`
+			Mode  string `json:"mode"  rule:"oneof=a c"`
 		}
 
-		assert.Len(t, schemaMismatches(reflect.TypeFor[drift](), map[reflect.Type]bool{}), 2)
+		defs := schemaDefs{"drift": {Properties: map[string]schemaProperty{
+			"count": {Minimum: new(2.0)},
+			"mode":  {Enum: []any{"a", "b"}},
+		}}}
+
+		assert.Equal(t, []string{"drift.Count min 1", "drift.Count max 9", "drift.Mode oneof c"},
+			schemaGaps(defs, reflect.TypeFor[drift](), map[reflect.Type]bool{}))
 	})
+}
+
+// fieldGaps lists the rules of one field that the schema property of the same name does not say.
+func fieldGaps(defs schemaDefs, typeName string, field *reflect.StructField) []string {
+	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+	prop := defs[typeName].Properties[name]
+	where := typeName + "." + field.Name
+	number := field.Type.Kind() == reflect.Int || field.Type.Kind() == reflect.Int32 ||
+		field.Type.Kind() == reflect.Pointer && field.Type.Elem().Kind() == reflect.Int
+
+	var gaps []string
+
+	for rule := range strings.SplitSeq(field.Tag.Get(validate.TagName), ",") {
+		key, value, _ := strings.Cut(rule, "=")
+
+		switch {
+		case (key == "min" || key == "max") && number && !hasBound(prop, key, value):
+			gaps = append(gaps, where+" "+key+" "+value)
+		case key == "oneof":
+			for option := range strings.FieldsSeq(value) {
+				if !slices.Contains(prop.Enum, any(option)) {
+					gaps = append(gaps, where+" oneof "+option)
+				}
+			}
+		}
+	}
+
+	return gaps
+}
+
+// hasBound reports whether the property has the bound (min or max) of the rule.
+func hasBound(prop schemaProperty, key, value string) bool {
+	bound, err := strconv.ParseFloat(value, 64)
+	if err != nil {
+		return false
+	}
+
+	have := prop.Minimum
+	if key == "max" {
+		have = prop.Maximum
+	}
+
+	return have != nil && *have == bound
 }

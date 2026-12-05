@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// keyOf returns the key a field has in the document: its yaml name, else its json name, else its Go name. inline is
-// true for a field that yaml writes into its parent.
-func keyOf(field reflect.StructField) (key string, inline bool) {
+// keyOf returns the key a field has in the document: its yaml name, else its json name, else its Go name. The bool
+// is true for a field that yaml writes into its parent.
+func keyOf(field *reflect.StructField) (string, bool) {
 	for _, tagName := range []string{"yaml", "json"} {
 		name, options, _ := strings.Cut(field.Tag.Get(tagName), ",")
 
@@ -98,9 +98,8 @@ func named(path *strings.Builder, current reflect.Type, name string) reflect.Typ
 		return nil
 	}
 
-	for i := range current.NumField() {
-		field := current.Field(i)
-		key, inline := keyOf(field)
+	for field := range current.Fields() {
+		key, inline := keyOf(&field)
 
 		if key != name {
 			continue

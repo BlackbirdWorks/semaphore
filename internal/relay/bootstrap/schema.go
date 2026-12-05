@@ -48,6 +48,7 @@ func JSONSchema() ([]byte, error) {
 	restrictNamedMaps(root)
 	setDurationDefaults(root)
 	describeValkey(root)
+	applyRules(root)
 	allowEmptyEnums(root)
 	describePipeline(root)
 	requireByKind(root)

@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -32,6 +33,8 @@ const (
 	tagInlineSecret      = "inline_secret"
 	tagEmptySecret       = "empty_secret"
 	tagEnvName           = "env_name"
+	tagMaxLabelsMin      = "max_segment_labels_min"
+	tagMaxLabelsNeed     = "max_segment_labels_needs_series"
 	tagCloudKeyJSON      = "cloudkeyjson"
 	tagCloudPrefix       = "cloudprefix"
 )
@@ -47,8 +50,12 @@ type customRule struct {
 // sentinel switch of [sentinelOf] is an invalid value.
 func customRules() []customRule {
 	return []customRule{
-		{ErrNotAllowed, tagSentinelAddresses, "not with sentinel: the sentinels are sentinel.addresses and the master is " +
-			"found through them"},
+		{
+			ErrNotAllowed,
+			tagSentinelAddresses,
+			"not with sentinel: the sentinels are sentinel.addresses and the master is " +
+				"found through them",
+		},
 		{ErrNotAllowed, tagSentinelCluster, "not with sentinel: sentinel mode is not a cluster"},
 		{ErrNotAllowed, tagSentinelSingle, "not with sentinel: the sentinels find the master"},
 		{ErrNotAllowed, tagClusterDB, "a cluster has no database number"},
@@ -56,11 +63,17 @@ func customRules() []customRule {
 		{ErrNotAllowed, tagTLSDisabled, "tls.enable is false"},
 		{ErrDuplicateName, tagDuplicateAddress, "same address as addresses[{param}]"},
 		{ErrDuplicateKey, tagDuplicateKey, "same key as flagFiles[{param}]"},
-		{ErrInvalidValue, tagIOBelowLookup, "expected at least lookupTimeout ({param}): a connection deadline below it " +
-			"cuts healthy replies"},
+		{
+			ErrInvalidValue,
+			tagIOBelowLookup,
+			"expected at least lookupTimeout ({param}): a connection deadline below it " +
+				"cuts healthy replies",
+		},
 		{ErrInlineSecret, tagInlineSecret, ""},
 		{ErrMissingValue, tagEmptySecret, "empty secret"},
 		{ErrInvalidSecret, tagEnvName, "not a valid environment variable name"},
+		{ErrInvalidValue, tagMaxLabelsMin, "expected at least 1"},
+		{ErrInvalidValue, tagMaxLabelsNeed, "needs observability.metrics.perSegmentLabels: true"},
 		{ErrInvalidValue, tagCloudKeyJSON, "expected a clean relative key that ends in .json"},
 		{ErrInvalidValue, tagCloudPrefix, "expected a prefix without control characters, at most " +
 			strconv.Itoa(storekit.MaxCloudKeyBytes) + " bytes"},
@@ -91,7 +104,7 @@ type optionsKey struct{}
 func newRules() (*validate.Validator, error) {
 	rules, err := validate.New()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrRules, err)
 	}
 
 	rules.Type(func(field reflect.Value) any { return time.Duration(field.Int()) }, Duration(0))
@@ -113,6 +126,7 @@ func newRules() (*validate.Validator, error) {
 	validate.Struct(rules, sentinelRule)
 	validate.Struct(rules, redisRule)
 	validate.Struct(rules, valkeyRule)
+	validate.Struct(rules, metricsRule)
 
 	return rules, nil
 }
@@ -147,30 +161,36 @@ func (v *validator) tagged(path string, value any) {
 
 // secretFault says which rule a secret breaks: the key to report at (empty for the secret itself) and the tag, or an
 // empty tag for a secret that is fine.
-func secretFault(secret Secret, allowInline bool) (key, tag string) {
+func secretFault(secret *Secret, allowInline bool) secretProblem {
 	switch {
 	case secret.kind == secretInline && !allowInline:
-		return "", tagInlineSecret
+		return secretProblem{tag: tagInlineSecret}
 	case secret.kind == secretInline && secret.value == "":
-		return "", tagEmptySecret
+		return secretProblem{tag: tagEmptySecret}
 	case (secret.kind == secretFromEnv || secret.kind == secretFromEnvB64) && !envNameRE.MatchString(secret.value):
-		return secret.key(), tagEnvName
+		return secretProblem{key: secret.key(), tag: tagEnvName}
 	}
 
-	return "", ""
+	return secretProblem{}
 }
 
-func secretRule(ctx context.Context, secret Secret, report validate.Report) {
+// secretProblem is the rule a secret breaks and the key below the secret to report it at. An empty tag is no problem.
+type secretProblem struct {
+	key string
+	tag string
+}
+
+func secretRule(ctx context.Context, secret *Secret, report validate.Report) {
 	opts, _ := ctx.Value(optionsKey{}).(LoadOptions)
 
-	key, tag := secretFault(secret, opts.AllowInlineSecrets)
-	if tag != "" {
-		report(key, tag, "")
+	problem := secretFault(secret, opts.AllowInlineSecrets)
+	if problem.tag != "" {
+		report(problem.key, problem.tag, "")
 	}
 }
 
 // tlsRule: the details of TLS are for a connection that has TLS on.
-func tlsRule(_ context.Context, tlsCfg StoreTLS, report validate.Report) {
+func tlsRule(_ context.Context, tlsCfg *StoreTLS, report validate.Report) {
 	if tlsCfg.Enable {
 		return
 	}
@@ -190,7 +210,7 @@ const (
 )
 
 // sentinelRule: no address twice.
-func sentinelRule(_ context.Context, sentinel StoreSentinel, report validate.Report) {
+func sentinelRule(_ context.Context, sentinel *StoreSentinel, report validate.Report) {
 	reportDuplicateAddresses("addresses", sentinel.Addresses, report)
 }
 
@@ -230,7 +250,7 @@ func storeShape(addresses []string, sentinel *StoreSentinel, report validate.Rep
 	}
 }
 
-func redisRule(_ context.Context, conn RedisConnection, report validate.Report) {
+func redisRule(_ context.Context, conn *RedisConnection, report validate.Report) {
 	if conn.Sentinel.IsSet() && conn.Cluster {
 		report("cluster", tagSentinelCluster, "")
 	}
@@ -245,7 +265,7 @@ func redisRule(_ context.Context, conn RedisConnection, report validate.Report) 
 	reportDuplicateFlagFiles(conn.FlagFiles, report)
 }
 
-func valkeyRule(_ context.Context, conn ValkeyConnection, report validate.Report) {
+func valkeyRule(_ context.Context, conn *ValkeyConnection, report validate.Report) {
 	if conn.Sentinel.IsSet() && conn.ForceSingleClient {
 		report("forceSingleClient", tagSentinelSingle, "")
 	}
@@ -272,4 +292,14 @@ func valkeyRule(_ context.Context, conn ValkeyConnection, report validate.Report
 	}
 
 	reportDuplicateFlagFiles(conn.FlagFiles, report)
+}
+
+// metricsRule: the cap of the segment labels is a positive number, and it needs the series it caps.
+func metricsRule(_ context.Context, metrics *Metrics, report validate.Report) {
+	switch {
+	case metrics.MaxSegmentLabels < 0:
+		report("maxSegmentLabels", tagMaxLabelsMin, "")
+	case metrics.MaxSegmentLabels > 0 && !metrics.PerSegmentLabels:
+		report("maxSegmentLabels", tagMaxLabelsNeed, "")
+	}
 }

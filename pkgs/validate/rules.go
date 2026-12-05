@@ -39,24 +39,32 @@ func builtinRules() []rule {
 	return []rule{
 		{name: "filled", message: "", check: filled},
 		{name: "hostport", message: "expected host:port", check: onString(hostPort)},
+		{
+			name: "endpoint", check: onString(endpoint),
+			message: "expected an http or https URL or host:port, without credentials",
+		},
 		{name: "nocreds", message: "credentials in the address are not allowed", check: onString(noCredentials)},
 		{name: "nospace", message: "expected no white space", check: onString(noSpace)},
 		{name: "noblank", message: "expected no white space", check: onString(noBlank)},
 		{name: "printable", message: "expected a name without white space", check: onString(printable)},
 		{name: "httpurl", message: "expected an http or https URL", check: onString(httpURL)},
-		{name: "nouserinfo", message: "credentials in the URL are not allowed, use a secret reference", check: onString(noUserInfo)},
+		{
+			name:    "nouserinfo",
+			message: "credentials in the URL are not allowed, use a secret reference",
+			check:   onString(noUserInfo),
+		},
 	}
 }
 
 // filled accepts a list, a map or a string that is not empty: required lets an empty list pass. Any other kind
 // passes (use required for it).
 func filled(_ context.Context, field reflect.Value) bool {
-	switch field.Kind() {
-	case reflect.Slice, reflect.Map, reflect.Array, reflect.String:
+	kind := field.Kind()
+	if kind == reflect.Slice || kind == reflect.Map || kind == reflect.Array || kind == reflect.String {
 		return field.Len() > 0
-	default:
-		return true
 	}
+
+	return true
 }
 
 // onString makes a rule of a check on a string; a field of another kind fails the rule.
@@ -76,6 +84,15 @@ func hostPort(value string) bool {
 	number, err := strconv.Atoi(port)
 
 	return err == nil && number >= 1 && number <= maxPort
+}
+
+// endpoint accepts an http or https URL without credentials, or a host:port without credentials.
+func endpoint(value string) bool {
+	if strings.Contains(value, "://") {
+		return httpURL(value) && noUserInfo(value)
+	}
+
+	return noCredentials(value) && hostPort(value)
 }
 
 // plainPort reports whether a port is written as digits only, with no sign and no leading zero.

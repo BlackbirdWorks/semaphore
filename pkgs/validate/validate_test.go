@@ -12,37 +12,48 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
+const (
+	tagMin       = "min"
+	tagHostport  = "hostport"
+	tagNoCreds   = "nocreds"
+	tagNoSpace   = "nospace"
+	tagEndpoint  = "endpoint"
+	tagPrintable = "printable"
+	tagHTTPURL   = "httpurl"
+)
+
 type limit struct {
-	PerSecond *int `validate:"omitempty,min=1" yaml:"perSecond,omitempty"`
+	PerSecond *int `rule:"omitempty,min=1" yaml:"perSecond,omitempty"`
 }
 
 type timeouts struct {
-	Connect *span `validate:"omitempty,min=1s,max=1m" yaml:"connect,omitempty"`
+	Connect *span `rule:"omitempty,min=1s,max=1m" yaml:"connect,omitempty"`
 }
 
 type span time.Duration
 
 type node struct {
-	Name string `validate:"required"      yaml:"name"`
-	Role string `validate:"oneof=api ops" yaml:"role"`
+	Name string `rule:"required"      yaml:"name"`
+	Role string `rule:"oneof=api ops" yaml:"role"`
 }
 
 type document struct {
-	limit    `yaml:",inline"`
-	Nodes    []node          `validate:"dive"                          yaml:"nodes"`
-	Groups   map[string]node `validate:"dive"                          yaml:"groups"`
-	Timeouts *timeouts       `validate:"omitempty"                     yaml:"timeouts"`
+	limit `yaml:",inline"`
+
+	Timeouts *timeouts       `rule:"omitempty"                     yaml:"timeouts"`
+	Groups   map[string]node `rule:"dive"                          yaml:"groups"`
 	Secret   string          `yaml:"secret"`
-	Hosts    []string        `validate:"dive,nocreds,nospace,hostport" yaml:"hosts"`
 	Plain    string          `yaml:"-"`
-	Label    string          `json:"label"                             validate:"max=3"`
-	Level    int             `validate:"min=1"                         yaml:"level"`
+	Label    string          `json:"label"                         rule:"max=3"`
+	Nodes    []node          `rule:"dive"                          yaml:"nodes"`
+	Hosts    []string        `rule:"dive,nocreds,nospace,hostport" yaml:"hosts"`
+	Level    int             `rule:"min=1"                         yaml:"level"`
 }
 
 type listed struct {
-	Names []string `validate:"filled" yaml:"names"`
-	Mode  string   `validate:"filled" yaml:"mode"`
-	Num   int      `validate:"filled" yaml:"num"`
+	Mode  string   `rule:"filled" yaml:"mode"`
+	Names []string `rule:"filled" yaml:"names"`
+	Num   int      `rule:"filled" yaml:"num"`
 }
 
 // filled refuses what required lets through: an empty list.
@@ -51,12 +62,16 @@ func TestNew_Filled(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		value     listed
 		wantPaths []string
+		value     listed
 	}{
 		{name: "all set", value: listed{Names: []string{"a"}, Mode: "m", Num: 0}},
-		{name: "an empty non-nil list", value: listed{Names: []string{}, Mode: "m", Num: 0}, wantPaths: []string{"names"}},
-		{name: "everything unset", value: listed{}, wantPaths: []string{"names", "mode"}},
+		{
+			name:      "an empty non-nil list",
+			value:     listed{Names: []string{}, Mode: "m", Num: 0},
+			wantPaths: []string{"names"},
+		},
+		{name: "everything unset", value: listed{}, wantPaths: []string{"mode", "names"}},
 	}
 
 	for _, tt := range tests {
@@ -93,10 +108,10 @@ func TestValidator_Validate_Paths(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		value     document
 		name      string
 		wantPaths []string
 		wantTags  []string
+		value     document
 	}{
 		{
 			name:      "a clean document",
@@ -118,15 +133,15 @@ func TestValidator_Validate_Paths(t *testing.T) {
 		},
 		{
 			name:      "a pointer to a struct and a named duration",
-			value:     document{Level: 1, Timeouts: &timeouts{Connect: ptr(span(time.Millisecond))}},
+			value:     document{Level: 1, Timeouts: &timeouts{Connect: new(span(time.Millisecond))}},
 			wantPaths: []string{"doc.timeouts.connect"},
-			wantTags:  []string{"min"},
+			wantTags:  []string{tagMin},
 		},
 		{
 			name:      "an inline struct has no segment of its own",
-			value:     document{Level: 1, limit: limit{PerSecond: ptr(0)}},
+			value:     document{Level: 1, limit: limit{PerSecond: new(0)}},
 			wantPaths: []string{"doc.perSecond"},
-			wantTags:  []string{"min"},
+			wantTags:  []string{tagMin},
 		},
 		{
 			name:      "the json name when there is no yaml name",
@@ -138,13 +153,13 @@ func TestValidator_Validate_Paths(t *testing.T) {
 			name:      "a rule of each element of a list",
 			value:     document{Level: 1, Hosts: []string{"a:1", "u:p@a:1", "a b:1", "a:0", "a:01", "a"}},
 			wantPaths: []string{"doc.hosts[1]", "doc.hosts[2]", "doc.hosts[3]", "doc.hosts[4]", "doc.hosts[5]"},
-			wantTags:  []string{"nocreds", "nospace", "hostport", "hostport", "hostport"},
+			wantTags:  []string{tagNoCreds, tagNoSpace, tagHostport, tagHostport, tagHostport},
 		},
 		{
 			name:      "several violations in field order",
 			value:     document{},
 			wantPaths: []string{"doc.level"},
-			wantTags:  []string{"min"},
+			wantTags:  []string{tagMin},
 		},
 	}
 
@@ -174,17 +189,17 @@ func TestValidator_Validate_Detail(t *testing.T) {
 	const secret = "hunter2-do-not-print"
 
 	tests := []struct {
-		value      document
 		name       string
 		wantDetail string
 		wantParam  string
+		value      document
 	}{
 		{name: "min", value: document{Level: 0}, wantDetail: "expected at least 1", wantParam: "1"},
 		{name: "max", value: document{Level: 1, Label: secret}, wantDetail: "expected at most 3", wantParam: "3"},
 		{
 			name:       "oneof",
 			value:      document{Level: 1, Nodes: []node{{Name: "n", Role: secret}}},
-			wantDetail: "allowed values: api ops", wantParam: "api ops",
+			wantDetail: "allowed values: api, ops", wantParam: "api ops",
 		},
 		{
 			name:       "a rule of this package",
@@ -218,26 +233,32 @@ func TestNew_Rules(t *testing.T) {
 		value    string
 		wantPass bool
 	}{
-		{tag: "hostport", value: "example.com:80", wantPass: true},
-		{tag: "hostport", value: "[::1]:6379", wantPass: true},
-		{tag: "hostport", value: ":80"},
-		{tag: "hostport", value: "h:0"},
-		{tag: "hostport", value: "h:65536"},
-		{tag: "hostport", value: "h:+80"},
-		{tag: "hostport", value: "h:080"},
-		{tag: "hostport", value: "h"},
-		{tag: "nocreds", value: "h:1", wantPass: true},
-		{tag: "nocreds", value: "u@h:1"},
-		{tag: "nospace", value: "a-b", wantPass: true},
-		{tag: "nospace", value: "a b"},
+		{tag: tagHostport, value: "example.com:80", wantPass: true},
+		{tag: tagHostport, value: "[::1]:6379", wantPass: true},
+		{tag: tagHostport, value: ":80"},
+		{tag: tagHostport, value: "h:0"},
+		{tag: tagHostport, value: "h:65536"},
+		{tag: tagHostport, value: "h:+80"},
+		{tag: tagHostport, value: "h:080"},
+		{tag: tagHostport, value: "h"},
+		{tag: tagEndpoint, value: "collector:4317", wantPass: true},
+		{tag: tagEndpoint, value: "https://collector:4318/v1", wantPass: true},
+		{tag: tagEndpoint, value: "collector:04317"},
+		{tag: tagEndpoint, value: "u@collector:4317"},
+		{tag: tagEndpoint, value: "ftp://collector"},
+		{tag: tagEndpoint, value: "https://u:p@collector"},
+		{tag: tagNoCreds, value: "h:1", wantPass: true},
+		{tag: tagNoCreds, value: "u@h:1"},
+		{tag: tagNoSpace, value: "a-b", wantPass: true},
+		{tag: tagNoSpace, value: "a b"},
 		{tag: "noblank", value: "a b", wantPass: true},
 		{tag: "noblank", value: "a\tb"},
-		{tag: "printable", value: "master", wantPass: true},
-		{tag: "printable", value: "ma ster"},
-		{tag: "printable", value: "ma\x01ster"},
-		{tag: "httpurl", value: "https://h/x", wantPass: true},
-		{tag: "httpurl", value: "ftp://h/x"},
-		{tag: "httpurl", value: "https://"},
+		{tag: tagPrintable, value: "master", wantPass: true},
+		{tag: tagPrintable, value: "ma ster"},
+		{tag: tagPrintable, value: "ma\x01ster"},
+		{tag: tagHTTPURL, value: "https://h/x", wantPass: true},
+		{tag: tagHTTPURL, value: "ftp://h/x"},
+		{tag: tagHTTPURL, value: "https://"},
 		{tag: "nouserinfo", value: "https://h/x", wantPass: true},
 		{tag: "nouserinfo", value: "https://u:p@h/x"},
 	}
@@ -248,7 +269,7 @@ func TestNew_Rules(t *testing.T) {
 
 			typ := reflect.StructOf([]reflect.StructField{{
 				Name: "Value", Type: reflect.TypeFor[string](),
-				Tag: reflect.StructTag(`yaml:"value" validate:"omitempty,` + tt.tag + `"`),
+				Tag: reflect.StructTag(`yaml:"value" rule:"omitempty,` + tt.tag + `"`),
 			}})
 			value := reflect.New(typ)
 			value.Elem().Field(0).SetString(tt.value)
@@ -267,7 +288,6 @@ func TestNew_Rules(t *testing.T) {
 			assert.Equal(t, "p.value", got[0].Path)
 		})
 	}
-
 }
 
 type pair struct {
@@ -277,7 +297,7 @@ type pair struct {
 }
 
 type holder struct {
-	Items []pair `validate:"dive" yaml:"items"`
+	Items []pair `rule:"dive" yaml:"items"`
 }
 
 // A struct-level rule reports at any key below the struct, and reads the context of the call.
@@ -288,7 +308,7 @@ func TestStruct(t *testing.T) {
 
 	checker := newValidator(t)
 
-	validate.Struct(checker, func(ctx context.Context, value pair, report validate.Report) {
+	validate.Struct(checker, func(ctx context.Context, value *pair, report validate.Report) {
 		if value.Min > value.Max {
 			report("min", "above_max", "")
 		}
@@ -329,10 +349,8 @@ func TestValidator_Errors(t *testing.T) {
 	require.ErrorIs(t, err, validate.ErrValidation)
 
 	got, err := checker.Validate(context.Background(), "", &struct {
-		Unknown string `validate:"nosuchtag"`
+		Unknown string `rule:"nosuchtag"`
 	}{})
 	assert.Empty(t, got)
 	require.ErrorIs(t, err, validate.ErrValidation)
 }
-
-func ptr[T any](value T) *T { return &value }

@@ -11,6 +11,12 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
+// TagName is the key of the struct tag that holds the rules: `rule:"required,min=1"`. It is not "validate" because the
+// linter of the repository (revive, struct-tag) knows only the tags of the library under that key and refuses a rule
+// that this package registers; a mistake in a tag is found by [Validator.Validate], which reports an unknown tag as an
+// error.
+const TagName = "rule"
+
 // ErrValidation is the class of the errors of this package that are not a violation: a value that cannot be
 // validated at all (not a struct), or a rule that cannot be registered.
 var ErrValidation = errors.New("validation setup failed")
@@ -34,12 +40,13 @@ type Validator struct {
 	messages map[string]string
 }
 
-// New returns a Validator with the generic rules of the package: filled, hostport, nocreds, nospace, noblank, printable,
-// httpurl and nouserinfo.
+// New returns a Validator with the tags of the library and the generic rules of the package: filled, hostport,
+// endpoint, nocreds, nospace, noblank, printable, httpurl and nouserinfo.
 func New() (*Validator, error) {
 	engine := validator.New(validator.WithRequiredStructEnabled())
+	engine.SetTagName(TagName)
 	engine.RegisterTagNameFunc(func(field reflect.StructField) string {
-		name, _ := keyOf(field)
+		name, _ := keyOf(&field)
 
 		return name
 	})
@@ -90,16 +97,16 @@ type Report func(field, tag, param string)
 // Struct registers a rule that runs on every value of type T, for a rule that tags cannot say (two fields that
 // exclude each other, a duplicate in a list). check calls report for each problem it finds. Register the message of
 // each reported tag with [Validator.Message].
-func Struct[T any](v *Validator, check func(ctx context.Context, value T, report Report)) {
+func Struct[T any](v *Validator, check func(ctx context.Context, value *T, report Report)) {
 	var sample T
 
 	v.engine.RegisterStructValidationCtx(func(ctx context.Context, level validator.StructLevel) {
-		value, ok := level.Current().Interface().(T)
+		value, ok := reflect.TypeAssert[T](level.Current())
 		if !ok {
 			return
 		}
 
-		check(ctx, value, func(field, tag, param string) {
+		check(ctx, &value, func(field, tag, param string) {
 			level.ReportError(nil, field, field, tag, param)
 		})
 	}, sample)
@@ -107,22 +114,10 @@ func Struct[T any](v *Validator, check func(ctx context.Context, value T, report
 
 // Validate checks value (a struct or a pointer to one) and returns every violation, in the order the library finds
 // them. prefix is put in front of every path: the path of the value in the document. ctx reaches the rules.
-func (v *Validator) Validate(ctx context.Context, prefix string, value any) (violations []Violation, err error) {
-	// the library panics for a tag that nobody registered: a mistake of the code, reported as an error
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			violations, err = nil, fmt.Errorf("%w: %v", ErrValidation, recovered)
-		}
-	}()
-
-	err = v.engine.StructCtx(ctx, value)
-	if err == nil {
-		return nil, nil
-	}
-
-	var list validator.ValidationErrors
-	if !errors.As(err, &list) {
-		return nil, fmt.Errorf("%w: %w", ErrValidation, err)
+func (v *Validator) Validate(ctx context.Context, prefix string, value any) ([]Violation, error) {
+	list, err := v.run(ctx, value)
+	if err != nil {
+		return nil, err
 	}
 
 	root := reflect.TypeOf(value)
@@ -140,6 +135,30 @@ func (v *Validator) Validate(ctx context.Context, prefix string, value any) (vio
 	return out, nil
 }
 
+// run checks value and returns the problems it found. The library panics for a tag that nobody registered, a mistake of
+// the code: that is an error here, like any other failure that is no problem of the value.
+func (v *Validator) run(ctx context.Context, value any) (validator.ValidationErrors, error) {
+	var (
+		found  validator.ValidationErrors
+		failed error
+	)
+
+	func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				failed = fmt.Errorf("%w: %v", ErrValidation, recovered)
+			}
+		}()
+
+		err := v.engine.StructCtx(ctx, value)
+		if err != nil && !errors.As(err, &found) {
+			failed = fmt.Errorf("%w: %w", ErrValidation, err)
+		}
+	}()
+
+	return found, failed
+}
+
 // detail makes the text of a rule from its tag and parameter.
 func (v *Validator) detail(tag, param string, kind reflect.Type) string {
 	if kind == reflect.TypeFor[time.Duration]() {
@@ -154,6 +173,10 @@ func (v *Validator) detail(tag, param string, kind reflect.Type) string {
 	text, ok := v.messages[tag]
 	if !ok {
 		return "rule " + tag
+	}
+
+	if tag == "oneof" {
+		param = strings.Join(strings.Fields(param), ", ")
 	}
 
 	return strings.ReplaceAll(text, "{param}", param)

@@ -341,9 +341,9 @@ type Timeouts struct {
 // Retry settings of the AWS client.
 type Retry struct {
 	// MaxAttempts defaults to 3.
-	MaxAttempts *int `json:"maxAttempts,omitempty" jsonschema:"minimum=1,maximum=20,default=3" yaml:"maxAttempts,omitempty"` //nolint:lll // struct tags can not be wrapped
+	MaxAttempts *int `json:"maxAttempts,omitempty" jsonschema:"default=3" rule:"min=1,max=20" yaml:"maxAttempts,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxBackoff defaults to 20s.
-	MaxBackoff *Duration `json:"maxBackoff,omitempty" yaml:"maxBackoff,omitempty"`
+	MaxBackoff *Duration `json:"maxBackoff,omitempty" rule:"-" yaml:"maxBackoff,omitempty"`
 }
 
 // mappingValue returns the scalar value of key in a mapping node, or "".

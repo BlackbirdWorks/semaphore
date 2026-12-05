@@ -109,17 +109,17 @@ func (v *validator) oneOf(path, value string, allowed ...string) {
 }
 
 func (v *validator) secret(path string, secret Secret) {
-	key, tag := secretFault(secret, v.opts.AllowInlineSecrets)
-	if tag == "" {
+	problem := secretFault(&secret, v.opts.AllowInlineSecrets)
+	if problem.tag == "" {
 		return
 	}
 
-	if key != "" {
-		path += "." + key
+	if problem.key != "" {
+		path += "." + problem.key
 	}
 
 	for _, rule := range customRules() {
-		if rule.tag == tag {
+		if rule.tag == problem.tag {
 			v.failf(path, rule.sentinel, "%s", rule.message)
 		}
 	}
@@ -357,30 +357,7 @@ func (v *validator) address(path, address string, idx int, seen map[string]int) 
 }
 
 func (v *validator) observability() {
-	obs := v.cfg.Observability
-	v.oneOf("observability.logging.level", obs.Logging.Level, "debug", "info", "warn", "error")
-	v.oneOf("observability.logging.format", obs.Logging.Format, "json", "text")
-
-	// left out, the sampler is the one of OTEL_TRACES_SAMPLER, or the default of the SDK
-	if obs.Tracing.Sampler != "" {
-		v.oneOf("observability.tracing.sampler", obs.Tracing.Sampler, "always_on", "always_off", "traceidratio",
-			"parentbased_always_on", "parentbased_always_off", "parentbased_traceidratio")
-	}
-
-	switch {
-	case obs.Metrics.MaxSegmentLabels < 0:
-		v.failf("observability.metrics.maxSegmentLabels", ErrInvalidValue, "expected at least 1")
-	case obs.Metrics.MaxSegmentLabels > 0 && !obs.Metrics.PerSegmentLabels:
-		v.failf(
-			"observability.metrics.maxSegmentLabels",
-			ErrInvalidValue,
-			"needs observability.metrics.perSegmentLabels: true",
-		)
-	}
-
-	if obs.Tracing.OTLPEndpoint != "" {
-		v.endpointOrHostPort("observability.tracing.otlpEndpoint", obs.Tracing.OTLPEndpoint)
-	}
+	v.tagged("observability", &v.cfg.Observability)
 }
 
 // httpURL checks an http or https URL. It never accepts credentials in the URL, because the URL is printed.
@@ -411,16 +388,6 @@ func (v *validator) hostPort(path, value string) {
 	case err != nil || host == "" || portErr != nil || signed || portNumber < 1 || portNumber > maxPort:
 		v.failf(path, ErrInvalidValue, "expected host:port")
 	}
-}
-
-func (v *validator) endpointOrHostPort(path, value string) {
-	if strings.Contains(value, "://") {
-		v.httpURL(path, value)
-
-		return
-	}
-
-	v.hostPort(path, value)
 }
 
 func (v *validator) adminKeys() {
@@ -521,9 +488,7 @@ func (v *validator) connection(path string, conn Connection) {
 func (v *validator) awsSettings(path string, awsCfg *AWS) {
 	v.credentials(path+".credentials", awsCfg.Credentials)
 
-	if *awsCfg.Retry.MaxAttempts < 1 || *awsCfg.Retry.MaxAttempts > 20 {
-		v.failf(path+".retry.maxAttempts", ErrInvalidValue, "expected an integer between 1 and 20")
-	}
+	v.tagged(path+".retry", awsCfg.Retry)
 
 	v.httpURL(path+".endpoint", awsCfg.Endpoint)
 }
