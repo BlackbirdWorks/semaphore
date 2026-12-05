@@ -1,6 +1,13 @@
 package model
 
-import "github.com/danielgtaylor/huma/v2"
+import (
+	"errors"
+	"fmt"
+
+	"github.com/danielgtaylor/huma/v2"
+)
+
+var errUnknownSegmentStatus = errors.New("unknown segment status")
 
 // OFREPMetadata is the metadata of an OFREP evaluation result as it is sent: [RelayMetadata] for a flag that has no
 // metadata of its own (the common case), [MapMetadata] for the metadata of a flag that has. The interface is sealed:
@@ -55,10 +62,10 @@ func (s SegmentStatus) MarshalText() ([]byte, error) {
 	case SegmentStatusStoreError:
 		return []byte("STORE_ERROR"), nil
 	case SegmentStatusNone:
-		return []byte(""), nil
+		return []byte{}, nil
 	}
 
-	return []byte(""), nil
+	return nil, fmt.Errorf("%w: %d", errUnknownSegmentStatus, uint8(s))
 }
 
 // MapMetadata is the metadata of a flag that has metadata of its own, with the keys of the relay added: the map is

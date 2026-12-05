@@ -80,3 +80,11 @@ func containsMetadata(body []byte) bool {
 
 	return jsonv2.Unmarshal(body, &parsed, jsonkit.Lenient()) == nil && parsed["metadata"] != nil
 }
+
+// A status that is not one of the reported ones is a defect of the caller: the encoding refuses it.
+func TestRelayMetadata_UnknownSegmentStatusIsRefused(t *testing.T) {
+	t.Parallel()
+
+	_, err := jsonv2.Marshal(model.RelayMetadata{SegmentStatus: model.SegmentStatus(200)}, jsonkit.Wire())
+	require.Error(t, err)
+}
