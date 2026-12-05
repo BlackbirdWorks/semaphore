@@ -9,7 +9,6 @@ import (
 	"io"
 	"strings"
 
-	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -27,7 +26,7 @@ func ConvertToFlagStruct(
 
 	switch strings.ToLower(fileFormat) {
 	case "toml":
-		err = toml.Unmarshal(loadedFlags, &newFlags)
+		err = unmarshalTOML(loadedFlags, &newFlags)
 	case "json":
 		newFlags, err = decodeJSONFlags(loadedFlags)
 	default:

@@ -24,7 +24,6 @@ const (
 	dateNoZone   = "2030-01-01T12:00:00"
 	dateSpace    = "2030-01-01 12:00:00"
 	dateOnly     = "2030-01-01"
-	localLayout  = "2006-01-02T15:04:05"
 	checkPrefix  = "flagcheck: invalid flag file: decoding the flags: "
 	timestampMsg = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
 		"2030-01-01T12:00:00+02:00"
@@ -37,7 +36,7 @@ const (
 	checkJSON       = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsg
 	checkTOML       = checkPrefix + "invalid TOML at line 8, column 8: a date is not read in f.scheduledRollout.date: " +
 		"an unquoted TOML date-time such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 " +
-		"(a date-time without an offset is read in the local time zone of the process)"
+		"(a date-time without an offset is read as UTC)"
 )
 
 func quoted(text string) string { return `"` + text + `"` }
@@ -60,10 +59,10 @@ func dateDocument(format, literal string) string {
 
 // Every form of a date that a flag file can hold, in each of the three formats. The decoders are the ones of GO
 // Feature Flag (the YAML, JSON and TOML libraries decoding into a [time.Time]), so what they accept is what that
-// project accepts, with the same zone:
+// project accepts, with the same zone (but for a TOML date with no offset, which is UTC here):
 //   - JSON, and a quoted YAML or TOML value: RFC 3339 with a time zone, nothing else;
 //   - an unquoted YAML value: a YAML timestamp, so a date, or a date and time without a zone, is UTC;
-//   - an unquoted TOML value: a TOML date-time; one without an offset is read in the local zone of the process.
+//   - an unquoted TOML value: a TOML date-time; one without an offset, and a date, are read as UTC.
 //
 // wantCheck is the text of flagcheck.Check, wantDecode the text of the decoder of the relay.
 func TestCheck_Dates(t *testing.T) {
@@ -74,7 +73,6 @@ func TestCheck_Dates(t *testing.T) {
 		name       string
 		literal    string
 		wantUTC    string
-		wantLocal  string
 		wantCheck  string
 		wantDecode string
 	}{
@@ -241,18 +239,18 @@ func TestCheck_Dates(t *testing.T) {
 		},
 		{
 			format: formatTOML, name: "local date time",
-			literal:   dateNoZone,
-			wantLocal: "2030-01-01T12:00:00",
+			literal: dateNoZone,
+			wantUTC: dateZulu,
 		},
 		{
 			format: formatTOML, name: "local space",
-			literal:   dateSpace,
-			wantLocal: "2030-01-01T12:00:00",
+			literal: dateSpace,
+			wantUTC: dateZulu,
 		},
 		{
 			format: formatTOML, name: "local date",
-			literal:   dateOnly,
-			wantLocal: "2030-01-01T00:00:00",
+			literal: dateOnly,
+			wantUTC: "2030-01-01T00:00:00Z",
 		},
 		{
 			format: formatTOML, name: "short month",
@@ -304,16 +302,6 @@ func TestCheck_Dates(t *testing.T) {
 
 			got := (*flags["f"].Scheduled)[0].Date
 			require.NotNil(t, got)
-
-			if tt.wantLocal != "" {
-				assert.Equal(t, tt.wantLocal, got.Format(localLayout), "the wall clock time of the file")
-				// The instant is the wall clock text read in the zone of the process (not UTC, unless that is the zone).
-				wantLocal, perr := time.ParseInLocation(localLayout, tt.wantLocal, time.Now().Location())
-				require.NoError(t, perr)
-				assert.True(t, wantLocal.Equal(*got), "want %s, got %s", wantLocal, got)
-
-				return
-			}
 
 			want, err := time.Parse(time.RFC3339Nano, tt.wantUTC)
 			require.NoError(t, err)
