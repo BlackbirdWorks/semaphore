@@ -402,7 +402,10 @@ func TestMetadataWriteCount(t *testing.T) {
 			name: "a read-only call",
 			src:  "package p\nfunc f(r R) { n := len(r.Metadata)\n _ = maps.Keys(r.Metadata) }", want: 0,
 		},
-		{name: "the map as a source of a copy", src: "package p\nfunc f(r R, x M) { maps.Copy(x, r.Metadata) }", want: 0},
+		{
+			name: "the map as a source of a copy",
+			src:  "package p\nfunc f(r R, x M) { maps.Copy(x, r.Metadata) }", want: 0,
+		},
 		// the shapes that review 402 found to pass, and the others of the same kind
 		{name: "maps.Copy into the map", src: "package p\nfunc f(r R, x M) { maps.Copy(r.Metadata, x) }", want: 1},
 		{name: "maps.Insert into the map", src: "package p\nfunc f(r R, x M) { maps.Insert(r.Metadata, x) }", want: 1},

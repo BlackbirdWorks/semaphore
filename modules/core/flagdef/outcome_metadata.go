@@ -129,9 +129,9 @@ func holdsContainers(metadata map[string]any) bool {
 }
 
 // answerMetadataOf returns the metadata of the answer that the rule at ruleIndex (none when nil) of the flag gave. The
-// flag is the one that was evaluated (cached, or the memoized flag that its scheduled steps made). The map is the shared
-// one when the flag has it (shared), else a map that the answer owns; aliased tells that an owned map still holds the
-// objects and lists of the flag.
+// flag is the one that was evaluated (cached, or the memoized flag that its scheduled steps made). The map is the
+// shared one when the flag has it (shared), else a map that the answer owns; aliased tells that an owned map still
+// holds the objects and lists of the flag.
 func answerMetadataOf(
 	cached, flag *InternalFlag, ruleIndex *int, ruleName *string,
 ) (map[string]any, bool, bool) {
