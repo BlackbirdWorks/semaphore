@@ -138,7 +138,10 @@ func TestInternalFlag_AnswerSaysWhenItHoldsTheContainersOfTheFlag(t *testing.T) 
 		wantShared  bool
 	}{
 		{name: "flat", meta: map[string]any{teamPlan: "a"}, wantShared: true},
-		{name: "object in the metadata", meta: map[string]any{teamPlan: "a", "obj": map[string]any{"x": 1}}, wantAliased: true},
+		{
+			name: "object in the metadata", meta: map[string]any{teamPlan: "a", "obj": map[string]any{"x": 1}},
+			wantAliased: true,
+		},
 		{name: "list", meta: map[string]any{tagsName: []any{"x"}}, wantAliased: true},
 	}
 

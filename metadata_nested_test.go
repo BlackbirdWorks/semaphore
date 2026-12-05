@@ -36,18 +36,18 @@ flat-rule:
 
 // corrupt writes into everything a caller was handed, the objects and lists inside the metadata too.
 func corrupt(metadata map[string]any) {
-	if obj, ok := metadata["obj"].(map[string]any); ok {
+	if obj, isObj := metadata["obj"].(map[string]any); isObj {
 		obj["x"] = changed
 
-		if inner, ok := obj["inner"].(map[string]any); ok {
+		if inner, isInner := obj["inner"].(map[string]any); isInner {
 			inner["y"] = changed
 		}
 	}
 
-	if list, ok := metadata["list"].([]any); ok {
+	if list, isList := metadata["list"].([]any); isList {
 		list[0] = changed
 
-		if item, ok := list[2].(map[string]any); ok {
+		if item, isItem := list[2].(map[string]any); isItem {
 			item["z"] = changed
 		}
 	}

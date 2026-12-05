@@ -273,7 +273,10 @@ func metadataWriteAllowList() []readAllAllowed {
 			File: "internal/relay/handler/ofrep/metadata.go", Count: 1,
 			Reason: "documentMetadata deletes only from a map that its caller owns (own is set after a copy)",
 		},
-		{File: "internal/relay/handler/semaphore/flag_eval.go", Count: 1, Reason: reasonCopies + " (WithSegmentStatus)"},
+		{
+			File: "internal/relay/handler/semaphore/flag_eval.go", Count: 1,
+			Reason: reasonCopies + " (WithSegmentStatus)",
+		},
 		{File: "internal/relay/model/ofrep_bulk_success_response.go", Count: 1, Reason: reasonReads + " (writeResult)"},
 		{File: "internal/relay/model/ofrep_success_response.go", Count: 2, Reason: reasonReads + " (writeResult)"},
 		{File: "modules/core/flagdef/internal_flag_copy.go", Count: 1, Reason: reasonCopies + " (copyMetadata)"},
@@ -418,7 +421,7 @@ func TestMetadataWriteCount(t *testing.T) {
 		},
 		{
 			name: "an alias of an alias written before its source in the text",
-			src:  "package p\nfunc f(r R) { var n M\n for { n = x\n x = r.Metadata\n n[\"k\"] = 1 } }", want: 1,
+			src:  "package p\nfunc f(r R) { var n M\n for { n = k\n k = j\n j = r.Metadata\n n[\"k\"] = 1 } }", want: 1,
 		},
 		{name: "a var declaration", src: "package p\nfunc f(r R) { var m = r.Metadata\n m[\"k\"] = 1 }", want: 1},
 	}

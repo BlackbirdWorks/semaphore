@@ -292,7 +292,8 @@ func BenchmarkEvaluationContext(b *testing.B) {
 	ends := rig.ends
 
 	flags := []string{
-		"static", "one-rule", "ten-rules", "fifty-attributes", "segment", "percentage", "jsonlogic", "meta-5", "meta-50",
+		"static", "one-rule", "ten-rules", "fifty-attributes", "segment", "percentage", "jsonlogic",
+		"meta-5", "meta-50",
 	}
 
 	for _, flag := range flags {

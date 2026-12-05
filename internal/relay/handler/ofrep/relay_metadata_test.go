@@ -187,7 +187,10 @@ func TestEvaluate_TypedMetadataAnswersAreCounted(t *testing.T) {
 		cacheable bool
 	}{
 		{name: "no metadata, cacheable", cacheable: true, wantTyped: 1},
-		{name: "rule name only, cacheable", metadata: map[string]any{keyRuleName: ruleVIP}, cacheable: true, wantTyped: 1},
+		{
+			name: "rule name only, cacheable", metadata: map[string]any{keyRuleName: ruleVIP},
+			cacheable: true, wantTyped: 1,
+		},
 		{
 			name: "rule name only, stale segment lookups", metadata: map[string]any{keyRuleName: ruleVIP},
 			status: segment.StatusStale, wantTyped: 1,
