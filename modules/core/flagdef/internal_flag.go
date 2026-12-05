@@ -74,10 +74,10 @@ type InternalFlag struct {
 	// Metadata is a field containing information about your flag such as an issue tracker link, a description, etc ...
 	Metadata *map[string]any `json:"metadata,omitzero" toml:"metadata,omitempty" yaml:"metadata,omitempty"`
 
-	// Outcomes is the metadata of every answer of the flag, built when the flag is validated. Derived data, see
-	// [OutcomeMetadata]: it is not part of the definition. It is exported only because the notifier compares flags with
-	// cmp.Equal, which rejects unexported fields.
-	Outcomes *OutcomeMetadata `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
+	// outcomes is the metadata of every answer of the flag, built when the flag is validated. Derived data, see
+	// [OutcomeMetadata]: it is not part of the definition, so the comparison of two flags (see [InternalFlag.Equal])
+	// leaves it out.
+	outcomes *OutcomeMetadata
 }
 
 // Value is returning the Value associate to the flag.
@@ -152,7 +152,7 @@ func (f *InternalFlag) Value(
 	value := flag.GetVariationValue(variationSelection.name)
 	ruleName := variationSelection.ruleName
 
-	metadata, shared := answerMetadataOf(f, flag, variationSelection.ruleIndex, ruleName)
+	metadata, shared, aliased := answerMetadataOf(f, flag, variationSelection.ruleIndex, ruleName)
 
 	if flag != f {
 		// flag is a memoized (shared, read-only) flag built from the scheduled rollout steps: the rule name is shared
@@ -173,8 +173,9 @@ func (f *InternalFlag) Value(
 		Cacheable: variationSelection.cacheable,
 		Metadata:  metadata,
 
-		MetadataShared: shared,
-		SegmentStatus:  variationSelection.segmentStatus,
+		MetadataShared:  shared,
+		MetadataAliased: aliased,
+		SegmentStatus:   variationSelection.segmentStatus,
 	}
 }
 

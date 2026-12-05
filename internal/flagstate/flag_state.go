@@ -83,8 +83,8 @@ func FromFlagEvaluationOwnedAt(evaluatedAt time.Time, key string, evaluationCtx 
 func fromEvaluation(evaluatedAt time.Time, key string, evaluationCtx ffcontext.Context,
 	flagCtx flagdef.Context, currentFlag flagdef.Flag, owned bool) FlagState {
 	flagValue, resolutionDetails := currentFlag.Value(key, evaluationCtx, flagCtx)
-	if owned && resolutionDetails.MetadataShared {
-		resolutionDetails.Metadata = flagdef.CloneSharedMetadata(resolutionDetails.Metadata)
+	if owned {
+		resolutionDetails.Metadata = resolutionDetails.OwnedMetadata()
 	}
 
 	// if the flag is disabled, we are ignoring it.

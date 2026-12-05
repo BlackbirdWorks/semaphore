@@ -91,8 +91,8 @@ func evaluateFlag[T model.JSONType](
 	}
 
 	metadata := resolutionDetails.Metadata
-	if owned && resolutionDetails.MetadataShared {
-		metadata = flagdef.CloneSharedMetadata(metadata)
+	if owned {
+		metadata = resolutionDetails.OwnedMetadata()
 	}
 
 	return model.VariationResult[T]{

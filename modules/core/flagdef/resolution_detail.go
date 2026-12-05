@@ -33,4 +33,21 @@ type ResolutionDetails struct {
 	// was validated): it is read-only and holds no object or list, so a caller that hands it out copies it with
 	// [CloneSharedMetadata]. When it is false the map belongs to this answer already.
 	MetadataShared bool
+	// MetadataAliased is true when Metadata is a map of this answer that still holds the objects and lists of the flag
+	// (a flag whose metadata holds some): a caller that hands it out copies it with [CloneMetadata].
+	MetadataAliased bool
+}
+
+// OwnedMetadata returns the metadata of the answer as a map that the caller may keep and change: a copy of the map that
+// the flag shares (one allocation), a deep copy of a map that still holds the containers of the flag, else the map of
+// the answer itself.
+func (r ResolutionDetails) OwnedMetadata() map[string]any {
+	switch {
+	case r.MetadataShared:
+		return CloneSharedMetadata(r.Metadata)
+	case r.MetadataAliased:
+		return CloneMetadata(r.Metadata)
+	default:
+		return r.Metadata
+	}
 }
