@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -133,6 +135,27 @@ func decodeSite(site dateSite, literal string) (dto.DTO, error) {
 	return flags["f"], nil
 }
 
+// caseVariants is a file with two keys that differ only in case, both read into the same field, each a date with no
+// offset (the file of the review).
+const caseVariants = "[f.experimentation]\nStart = 2030-01-01T12:00:00\nSTART = 2030-01-01T13:00:00\n"
+
+// caseVariantResults decodes caseVariants many times and gives the distinct results, sorted and joined by a comma: the
+// conversion of a key must not depend on the order in which a map is walked.
+func caseVariantResults() string {
+	seen := map[string]struct{}{}
+
+	for range 200 {
+		flags, err := dto.ConvertToFlagStruct([]byte(caseVariants), formatTOML)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+
+		seen[render(flags["f"].Experimentation.Start)] = struct{}{}
+	}
+
+	return strings.Join(slices.Sorted(maps.Keys(seen)), ",")
+}
+
 // evalFlags is a flag with a scheduled step at an offset-less time: a, then b from 12:00:00 UTC.
 const evalFlags = `
 [f]
@@ -213,6 +236,8 @@ func TestZoneHelper(t *testing.T) {
 	for name, value := range evalRows() {
 		fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, value)
 	}
+
+	fmt.Fprintf(os.Stdout, "%scase variants=%s\n", rowPrefix, caseVariantResults())
 }
 
 // runZoneHelper runs this test binary with the zone of the process set, and gives what it reported.
@@ -279,8 +304,18 @@ func TestConvertToFlagStruct_TOMLDatesAreUTC(t *testing.T) {
 			assert.Equal(t, "B", got["eval/1ns after"])
 			assert.Equal(t, "B", got["eval/same wall time in UTC-6 (18:00Z)"])
 			assert.Equal(t, "A", got["eval/same wall time in +05:30 (06:30Z)"])
+
+			// two keys that differ in case: one result, whichever key the decoder takes, and never the zone of the machine
+			assert.Contains(t, []string{noonUTC, "2030-01-01T13:00:00Z"}, got["case variants"])
 		})
 	}
+}
+
+// Keys that differ only in case and read into the same field are all converted: the result is one date, in UTC.
+func TestConvertToFlagStruct_TOMLCaseVariantKeys(t *testing.T) {
+	t.Parallel()
+
+	assert.Contains(t, []string{noonUTC, "2030-01-01T13:00:00Z"}, caseVariantResults())
 }
 
 // The same file read in this process (in whatever zone the machine has) gives the same instants.

@@ -163,8 +163,8 @@ func utcStruct(node any, target reflect.Type) any {
 			name = field.Name
 		}
 
-		key, found := tableKey(table, name)
-		if found {
+		// every key that reads into the field is converted: which of them the decoder takes must not matter
+		for _, key := range tableKeys(table, name) {
 			table[key] = utcDates(table[key], field.Type)
 		}
 	}
@@ -172,18 +172,16 @@ func utcStruct(node any, target reflect.Type) any {
 	return table
 }
 
-// tableKey is the key of the table that go-toml reads into the field of that name: the name, else a name that has
-// the same letters in another case.
-func tableKey(table map[string]any, name string) (string, bool) {
-	if _, ok := table[name]; ok {
-		return name, true
-	}
+// tableKeys are the keys of the table that go-toml may read into the field of that name: the name, and the names that
+// have the same letters in another case. The decoder takes one of them, so each one is converted.
+func tableKeys(table map[string]any, name string) []string {
+	var keys []string
 
 	for key := range table {
-		if strings.EqualFold(key, name) {
-			return key, true
+		if key == name || strings.EqualFold(key, name) {
+			keys = append(keys, key)
 		}
 	}
 
-	return "", false
+	return keys
 }
