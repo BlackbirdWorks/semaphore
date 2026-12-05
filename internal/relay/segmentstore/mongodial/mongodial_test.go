@@ -27,6 +27,7 @@ import (
 
 const (
 	memberAlice = "alice"
+	memberBob   = "bob"
 	database    = "audiences"
 	uriEnv      = "SEG_MONGO_URI"
 	// segBeta is the segment of most tests; fieldID and fieldVersion are the fields of the documents.
@@ -264,9 +265,9 @@ func TestSource_Members(t *testing.T) {
 		{
 			name: "the _id of every document, in order",
 			arrange: func(srv *mongofake.Server) {
-				srv.Set(database, segBeta, idDoc("carol"), idDoc("alice"), idDoc("bob"))
+				srv.Set(database, segBeta, idDoc("carol"), idDoc(memberAlice), idDoc(memberBob))
 			},
-			wantMembers: []string{"alice", "bob", "carol"},
+			wantMembers: []string{memberAlice, memberBob, "carol"},
 		},
 		{
 			name:        "an empty collection is an empty segment",
@@ -281,9 +282,9 @@ func TestSource_Members(t *testing.T) {
 		{
 			name: "a document whose _id is no string is left out",
 			arrange: func(srv *mongofake.Server) {
-				srv.Set(database, segBeta, idDoc("alice"), idDoc(7), idDoc("bob"))
+				srv.Set(database, segBeta, idDoc(memberAlice), idDoc(7), idDoc(memberBob))
 			},
-			wantMembers: []string{"bob", "alice"}, wantLog: true,
+			wantMembers: []string{memberBob, memberAlice}, wantLog: true,
 		},
 		{
 			name:    "documents that all have an _id that is no string are no set",
@@ -544,7 +545,7 @@ func TestSource_Members_SaysTheLeftOutOnceForEachChange(t *testing.T) {
 	t.Parallel()
 
 	backing := newStore(t)
-	backing.srv.Set(database, segBeta, idDoc("alice"), idDoc(7))
+	backing.srv.Set(database, segBeta, idDoc(memberAlice), idDoc(7))
 
 	handle, err := dialOn(t, backing.srv.URI(), "")
 	require.NoError(t, err)
@@ -563,17 +564,17 @@ func TestSource_Members_SaysTheLeftOutOnceForEachChange(t *testing.T) {
 	read()
 	assert.Len(t, logs.All(), 1, "the same count is not said again")
 
-	backing.srv.Set(database, segBeta, idDoc("alice"), idDoc(7), idDoc(8))
+	backing.srv.Set(database, segBeta, idDoc(memberAlice), idDoc(7), idDoc(8))
 	read()
 	assert.Len(t, logs.All(), 2, "a new count is said")
-	assert.NotContains(t, logs.All()[1].Message, "alice")
+	assert.NotContains(t, logs.All()[1].Message, memberAlice)
 }
 
 func TestSource_EndedContext(t *testing.T) {
 	t.Parallel()
 
 	backing := newStore(t)
-	backing.srv.Set(database, segBeta, idDoc("alice"))
+	backing.srv.Set(database, segBeta, idDoc(memberAlice))
 
 	handle, err := dialOn(t, backing.srv.URI(), "")
 	require.NoError(t, err)
@@ -661,7 +662,7 @@ func TestSource_DirectConnectionToASecondary(t *testing.T) {
 			t.Parallel()
 
 			data := newStore(t)
-			require.NoError(t, data.seed(segBeta, []string{memberAlice, "bob"}))
+			require.NoError(t, data.seed(segBeta, []string{memberAlice, memberBob}))
 			data.srv.SetSecondary(tt.secondary)
 
 			handle, err := dialOn(t, data.srv.URI()+"/?"+tt.query, "")
@@ -701,7 +702,7 @@ func TestSource_DirectConnectionToASecondary(t *testing.T) {
 
 			require.NoError(t, versionErr)
 			require.NoError(t, membersErr)
-			assert.Equal(t, []string{memberAlice, "bob"}, members)
+			assert.Equal(t, []string{memberAlice, memberBob}, members)
 		})
 	}
 }
