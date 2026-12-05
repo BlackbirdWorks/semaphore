@@ -4,10 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,25 +133,75 @@ func decodeSite(site dateSite, literal string) (dto.DTO, error) {
 	return flags["f"], nil
 }
 
-// caseVariants is a file with two keys that differ only in case, both read into the same field, each a date with no
-// offset (the file of the review).
-const caseVariants = "[f.experimentation]\nStart = 2030-01-01T12:00:00\nSTART = 2030-01-01T13:00:00\n"
+// outcomeRow is a file that the conversion to UTC cannot read, or can read only in one way, and the outcome that it
+// must have in every zone: "error", or the experimentation start and the disable setting that the file gives.
+type outcomeRow struct {
+	name string
+	body string
+	want string
+}
 
-// caseVariantResults decodes caseVariants many times and gives the distinct results, sorted and joined by a comma: the
-// conversion of a key must not depend on the order in which a map is walked.
-func caseVariantResults() string {
-	seen := map[string]struct{}{}
+func outcomeRows() []outcomeRow {
+	return []outcomeRow{
+		{
+			// valid for the decoder (the key is unknown), and a failure of the tree: never a date in the zone of the machine
+			name: "a value that the tree cannot hold",
+			body: "[f.experimentation]\nstart = 2030-01-01T12:00:00\nextra = 9223372036854775808\n",
+			want: "error",
+		},
+		{
+			name: "the same file with a date only in an unknown key",
+			body: "[f.experimentation]\nextra = 2030-01-01T12:00:00\nbig = 9223372036854775808\n",
+			want: "error",
+		},
+		{
+			name: "keys that differ in case, dates with no offset",
+			body: "[f.experimentation]\nStart = 2030-01-01T12:00:00\nSTART = 2030-01-01T13:00:00\n",
+			want: "error",
+		},
+		{
+			name: "keys that differ in case, dates with an offset: the last one wins",
+			body: "[f.experimentation]\nStart = 2030-01-01T12:00:00Z\nSTART = 2030-01-01T13:00:00Z\n",
+			want: "2030-01-01T13:00:00Z;disable=nil",
+		},
+		{
+			name: "keys that differ in case, a date elsewhere in the file",
+			body: "[f]\ndisable = false\nDisable = true\n[f.metadata]\nwhen = 2030-01-01\n",
+			want: "error",
+		},
+		{
+			name: "keys that differ in case, no date in the file: the last one wins",
+			body: "[f]\ndisable = false\nDisable = true\n[f.metadata]\nwhen = \"2030-01-01\"\n",
+			want: "nil;disable=true",
+		},
+		{
+			name: "no case variant, a date",
+			body: "[f]\ndisable = true\n[f.experimentation]\nstart = 2030-01-01T12:00:00\n",
+			want: "2030-01-01T12:00:00Z;disable=true",
+		},
+	}
+}
 
-	for range 200 {
-		flags, err := dto.ConvertToFlagStruct([]byte(caseVariants), formatTOML)
-		if err != nil {
-			return "error: " + err.Error()
-		}
-
-		seen[render(flags["f"].Experimentation.Start)] = struct{}{}
+// outcomeOf decodes the file and gives its outcome: "error", or the experimentation start and the disable setting.
+func outcomeOf(body string) string {
+	flags, err := dto.ConvertToFlagStruct([]byte(body), formatTOML)
+	if err != nil {
+		return "error"
 	}
 
-	return strings.Join(slices.Sorted(maps.Keys(seen)), ",")
+	flag := flags["f"]
+	start := "nil"
+
+	if flag.Experimentation != nil {
+		start = render(flag.Experimentation.Start)
+	}
+
+	disable := "nil"
+	if flag.Disable != nil {
+		disable = fmt.Sprintf("%t", *flag.Disable)
+	}
+
+	return start + ";disable=" + disable
 }
 
 // evalFlags is a flag with a scheduled step at an offset-less time: a, then b from 12:00:00 UTC.
@@ -237,7 +285,9 @@ func TestZoneHelper(t *testing.T) {
 		fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, value)
 	}
 
-	fmt.Fprintf(os.Stdout, "%scase variants=%s\n", rowPrefix, caseVariantResults())
+	for _, row := range outcomeRows() {
+		fmt.Fprintf(os.Stdout, "%soutcome / %s=%s\n", rowPrefix, row.name, outcomeOf(row.body))
+	}
 }
 
 // runZoneHelper runs this test binary with the zone of the process set, and gives what it reported.
@@ -276,13 +326,13 @@ func TestConvertToFlagStruct_TOMLDatesAreUTC(t *testing.T) {
 	t.Parallel()
 
 	zones := []struct {
-		name   string
-		offset string // of 2030-01-01 12:00 in the zone
+		name       string
+		wantOffset string // of 2030-01-01 12:00 in the zone
 	}{
-		{name: "UTC", offset: "0"},
-		{name: "America/Chicago", offset: "-21600"},
-		{name: "Asia/Kolkata", offset: "19800"},
-		{name: "Pacific/Auckland", offset: "46800"},
+		{name: "UTC", wantOffset: "0"},
+		{name: "America/Chicago", wantOffset: "-21600"},
+		{name: "Asia/Kolkata", wantOffset: "19800"},
+		{name: "Pacific/Auckland", wantOffset: "46800"},
 	}
 
 	for _, zone := range zones {
@@ -290,7 +340,7 @@ func TestConvertToFlagStruct_TOMLDatesAreUTC(t *testing.T) {
 			t.Parallel()
 
 			got := runZoneHelper(t, zone.name)
-			require.Equal(t, zone.offset, got["zone"], "the helper process runs in the zone")
+			require.Equal(t, zone.wantOffset, got["zone"], "the helper process runs in the zone")
 
 			for _, site := range dateSites() {
 				for _, row := range dateRows() {
@@ -305,17 +355,26 @@ func TestConvertToFlagStruct_TOMLDatesAreUTC(t *testing.T) {
 			assert.Equal(t, "B", got["eval/same wall time in UTC-6 (18:00Z)"])
 			assert.Equal(t, "A", got["eval/same wall time in +05:30 (06:30Z)"])
 
-			// two keys that differ in case: one result, whichever key the decoder takes, and never the zone of the machine
-			assert.Contains(t, []string{noonUTC, "2030-01-01T13:00:00Z"}, got["case variants"])
+			for _, row := range outcomeRows() {
+				assert.Equal(t, row.want, got["outcome / "+row.name], row.name)
+			}
 		})
 	}
 }
 
-// Keys that differ only in case and read into the same field are all converted: the result is one date, in UTC.
-func TestConvertToFlagStruct_TOMLCaseVariantKeys(t *testing.T) {
+// A file that cannot be read with its dates as UTC is an error, never a decode in the zone of the machine, and the keys
+// that differ only in case do not let a date elsewhere in the file change an unrelated setting: the file is an error,
+// and the same file with no date gives what the plain decoder gives.
+func TestConvertToFlagStruct_TOMLOutcomes(t *testing.T) {
 	t.Parallel()
 
-	assert.Contains(t, []string{noonUTC, "2030-01-01T13:00:00Z"}, caseVariantResults())
+	for _, row := range outcomeRows() {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, row.want, outcomeOf(row.body))
+		})
+	}
 }
 
 // The same file read in this process (in whatever zone the machine has) gives the same instants.
