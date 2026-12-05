@@ -176,6 +176,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 				require.Fail(t, "timed out waiting for SSE client to subscribe")
 			}
 
+			// the clock of the package is one static instant: the date of the event is exactly that instant
 			before := clock.Now().Unix()
 
 			require.NoError(t, sseService.BroadcastFlagChanges(fixtures.FlagsetDefault, tt.flagChange))
@@ -187,7 +188,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			var got model.OFREPSSEEvent
 			require.NoError(t, jsonv2.Unmarshal([]byte(event[dataKey]), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantEvent, got.Type)
-			assert.GreaterOrEqual(t, got.LastModified, before)
+			assert.Equal(t, before, got.LastModified, "the event carries the date of the broadcast")
 		})
 	}
 }
