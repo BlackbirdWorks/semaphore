@@ -1,0 +1,145 @@
+//go:build docker
+
+package valkey_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	valkeygo "github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
+)
+
+// prefixOf gives each test its own key prefix on a shared real server, so that a case starts on an empty store.
+func prefixOf(t *testing.T) string {
+	t.Helper()
+
+	return "t:" + strings.NewReplacer("/", ":", " ", "_").Replace(t.Name())
+}
+
+// realStore makes a store of the adapter on a real server, with the seeder that writes the way the exporter does.
+func realStore(option func() valkeygo.ClientOption) func(t *testing.T) (usage.Store, usagetest.Seeder) {
+	return func(t *testing.T) (usage.Store, usagetest.Seeder) {
+		t.Helper()
+
+		client, err := valkeygo.NewClient(option())
+		require.NoError(t, err)
+		t.Cleanup(client.Close)
+
+		prefix := prefixOf(t)
+
+		store, err := adapter.New(client, prefix)
+		require.NoError(t, err)
+
+		keys, err := layout.New(prefix)
+		require.NoError(t, err)
+
+		return store, seeder{tb: t, client: client, keys: keys}
+	}
+}
+
+func TestStore_ContractRealValkey(t *testing.T) {
+	t.Parallel()
+
+	srv := segmenttest.StartServer(t, segmenttest.ValkeyImage)
+	usagetest.RunStoreContract(t, realStore(srv.ValkeyOption))
+}
+
+func TestStore_ContractRealCluster(t *testing.T) {
+	t.Parallel()
+
+	srv := segmenttest.StartCluster(t)
+	usagetest.RunStoreContract(t, realStore(srv.ValkeyOption))
+}
+
+// TestRoundTrip_Real writes with the relay's exporter and reads back with the client on the adapter, on a real server
+// and on a real cluster.
+func TestRoundTrip_Real(t *testing.T) {
+	t.Parallel()
+
+	servers := map[string]func(t *testing.T) *segmenttest.Server{
+		"single": func(t *testing.T) *segmenttest.Server {
+			t.Helper()
+
+			return segmenttest.StartServer(t, segmenttest.ValkeyImage)
+		},
+		"cluster": func(t *testing.T) *segmenttest.Server {
+			t.Helper()
+
+			return segmenttest.StartCluster(t)
+		},
+	}
+
+	for name, start := range servers {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			roundTrip(t, start(t))
+		})
+	}
+}
+
+func roundTrip(t *testing.T, srv *segmenttest.Server) {
+	t.Helper()
+
+	now := func() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
+	day := func(d, hour int) time.Time { return time.Date(2099, 6, d, hour, 0, 0, 0, time.UTC) }
+	rec := func(set, key string, count int64, used time.Time) exporter.ExportableEvent {
+		return exporter.NewUsageEvent(set, key, count, used, used.Add(-time.Minute), used)
+	}
+
+	exp := &valkeyexporter.Exporter{
+		Dial:            func() (valkeygo.Client, error) { return valkeygo.NewClient(srv.ValkeyOption()) },
+		KeyPrefix:       prefixOf(t),
+		HourlyRetention: valkeyexporter.DefaultHourlyRetention,
+		DailyRetention:  valkeyexporter.DefaultDailyRetention,
+		Now:             now,
+	}
+
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{
+		rec("default", "checkout", 5, day(15, 9)),
+		rec("default", "checkout", 7, day(15, 10)),
+		rec("default", "legacy", 3, day(15, 9)),
+		rec("other", "beta", 100, day(16, 2)),
+	}))
+
+	client, err := valkeygo.NewClient(srv.ValkeyOption())
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	reader := usage.NewValkey(client, usage.WithKeyPrefix(prefixOf(t)), usage.WithClock(now))
+
+	totals, err := reader.FlagsFrom(t.Context(), day(15, 0),
+		usage.FlagSet{Name: "default"}, usage.Flag{FlagSet: "other", Key: "beta"})
+	require.NoError(t, err)
+	require.Len(t, totals, 3)
+	assert.Equal(t, []int64{12, 3, 100}, []int64{totals[0].Count, totals[1].Count, totals[2].Count})
+	assert.Equal(t, "checkout", totals[0].Flag.Key)
+
+	last, err := reader.LastUsed(t.Context(),
+		usage.Flag{FlagSet: "default", Key: "checkout"}, usage.Flag{FlagSet: "default", Key: "ghost"})
+	require.NoError(t, err)
+	assert.Equal(t, day(15, 10), last[0].At)
+	assert.False(t, last[1].Seen)
+
+	never, err := reader.NeverUsed(t.Context(),
+		usage.Flag{FlagSet: "default", Key: "checkout"}, usage.Flag{FlagSet: "default", Key: "ghost"})
+	require.NoError(t, err)
+	assert.Equal(t, []usage.Flag{{FlagSet: "default", Key: "ghost"}}, never)
+
+	page, err := reader.UnusedSince(t.Context(), usage.FlagSet{Name: "default"}, day(16, 0), usage.Page{})
+	require.NoError(t, err)
+	assert.Len(t, page.Flags, 2)
+}
