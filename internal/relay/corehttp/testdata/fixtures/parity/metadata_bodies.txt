@@ -1,0 +1,784 @@
+== vip ofrep bulk
+200 application/json etag="1538-05ac6db80847fcf96c25ea5ef2367e68909856e0"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"old","reason":"TARGETING_MATCH","variant":"old","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
+
+== vip v1 allflags
+200 application/json etag=
+{"flags":{"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED","metadata":{"team":"core"}},"disabled-no-meta":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"dyn-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","team":"core"}},"dyn-no-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},"experiment-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"SPLIT"},"no-meta-rule":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip"}},"no-meta-static":{"value":"alpha","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"own-meta":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}},"own-reserved-false":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"STATIC","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},"own-reserved-odd":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}},"pct-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH_SPLIT","metadata":{"evaluatedRuleName":"vip","team":"core"}},"progressive-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":"old","timestamp":1749988800,"variationType":"old","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","team":"core"}},"unnamed-rule":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH"}},"valid":true}
+
+== vip ofrep own-meta
+200 application/json etag=
+{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== vip v1 own-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}}
+
+== vip ofrep own-reserved-odd
+200 application/json etag=
+{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== vip v1 own-reserved-odd
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}}
+
+== vip ofrep own-reserved-false
+200 application/json etag=
+{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== vip v1 own-reserved-false
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"STATIC","errorCode":"","value":true,"cacheable":true,"metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}}
+
+== vip ofrep no-meta-static
+200 application/json etag=
+{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== vip v1 no-meta-static
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":"alpha","cacheable":true}
+
+== vip ofrep no-meta-rule
+200 application/json etag=
+{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== vip v1 no-meta-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip"}}
+
+== vip ofrep unnamed-rule
+200 application/json etag=
+{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== vip v1 unnamed-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true}
+
+== vip ofrep disabled-flag
+200 application/json etag=
+{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== vip v1 disabled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true,"metadata":{"team":"core"}}
+
+== vip ofrep disabled-no-meta
+200 application/json etag=
+{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== vip v1 disabled-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true}
+
+== vip ofrep pct-flag
+200 application/json etag=
+{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== vip v1 pct-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"TARGETING_MATCH_SPLIT","errorCode":"","value":"b","cacheable":true,"metadata":{"evaluatedRuleName":"vip","team":"core"}}
+
+== vip ofrep progressive-flag
+200 application/json etag=
+{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"}
+
+== vip v1 progressive-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"b","cacheable":false}
+
+== vip ofrep scheduled-flag
+200 application/json etag=
+{"key":"scheduled-flag","value":"old","reason":"TARGETING_MATCH","variant":"old","metadata":{"evaluatedRuleName":"vip","team":"core"}}
+
+== vip v1 scheduled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"old","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":"old","cacheable":false,"metadata":{"evaluatedRuleName":"vip","team":"core"}}
+
+== vip ofrep experiment-flag
+200 application/json etag=
+{"key":"experiment-flag","value":"b","reason":"SPLIT","variant":"b"}
+
+== vip v1 experiment-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"b","cacheable":false}
+
+== vip ofrep dyn-flag
+200 application/json etag=
+{"key":"dyn-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}}
+
+== vip v1 dyn-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":false,"metadata":{"evaluatedRuleName":"vip","team":"core"}}
+
+== vip ofrep dyn-no-meta
+200 application/json etag=
+{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== vip v1 dyn-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== vip ofrep missing-flag
+404 application/json etag=
+{"errorCode":"FLAG_NOT_FOUND","errorDetails":"Error while evaluating the flag: missing-flag","key":"missing-flag"}
+
+== vip v1 missing-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
+
+== basic ofrep bulk
+200 application/json etag="1399-46211ef07e3856e08a3d264981826c95bc495dcb"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off"},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"pct-flag","value":"a","reason":"SPLIT","variant":"a","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off"}]}
+
+== basic v1 allflags
+200 application/json etag=
+{"flags":{"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED","metadata":{"team":"core"}},"disabled-no-meta":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"dyn-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},"dyn-no-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},"experiment-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"SPLIT"},"no-meta-rule":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"no-meta-static":{"value":"alpha","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"own-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"evaluatedRuleName":"own-value","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}},"own-reserved-false":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"STATIC","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},"own-reserved-odd":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}},"pct-flag":{"value":"a","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"SPLIT","metadata":{"team":"core"}},"progressive-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":"new","timestamp":1749988800,"variationType":"new","trackEvents":true,"errorCode":"","reason":"SPLIT","metadata":{"team":"core"}},"unnamed-rule":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT"}},"valid":true}
+
+== basic ofrep own-meta
+200 application/json etag=
+{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== basic v1 own-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true,"metadata":{"evaluatedRuleName":"own-value","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}}
+
+== basic ofrep own-reserved-odd
+200 application/json etag=
+{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== basic v1 own-reserved-odd
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true,"metadata":{"gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}}
+
+== basic ofrep own-reserved-false
+200 application/json etag=
+{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== basic v1 own-reserved-false
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"STATIC","errorCode":"","value":true,"cacheable":true,"metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}}
+
+== basic ofrep no-meta-static
+200 application/json etag=
+{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== basic v1 no-meta-static
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":"alpha","cacheable":true}
+
+== basic ofrep no-meta-rule
+200 application/json etag=
+{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== basic v1 no-meta-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true}
+
+== basic ofrep unnamed-rule
+200 application/json etag=
+{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== basic v1 unnamed-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true}
+
+== basic ofrep disabled-flag
+200 application/json etag=
+{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== basic v1 disabled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true,"metadata":{"team":"core"}}
+
+== basic ofrep disabled-no-meta
+200 application/json etag=
+{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== basic v1 disabled-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true}
+
+== basic ofrep pct-flag
+200 application/json etag=
+{"key":"pct-flag","value":"a","reason":"SPLIT","variant":"a","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== basic v1 pct-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"a","cacheable":true,"metadata":{"team":"core"}}
+
+== basic ofrep progressive-flag
+200 application/json etag=
+{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"}
+
+== basic v1 progressive-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"b","cacheable":false}
+
+== basic ofrep scheduled-flag
+200 application/json etag=
+{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}}
+
+== basic v1 scheduled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"new","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"new","cacheable":false,"metadata":{"team":"core"}}
+
+== basic ofrep experiment-flag
+200 application/json etag=
+{"key":"experiment-flag","value":"b","reason":"SPLIT","variant":"b"}
+
+== basic v1 experiment-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"b","cacheable":false}
+
+== basic ofrep dyn-flag
+200 application/json etag=
+{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+
+== basic v1 dyn-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+
+== basic ofrep dyn-no-meta
+200 application/json etag=
+{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== basic v1 dyn-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== basic ofrep missing-flag
+404 application/json etag=
+{"errorCode":"FLAG_NOT_FOUND","errorDetails":"Error while evaluating the flag: missing-flag","key":"missing-flag"}
+
+== basic v1 missing-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
+
+== before ofrep bulk
+200 application/json etag="1548-188cd952b31ed9a73f6fb2fec11eeddb4b8093ef"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"progressive-flag","value":"a","reason":"SPLIT","variant":"a"},{"key":"scheduled-flag","value":"old","reason":"TARGETING_MATCH","variant":"old","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
+
+== before v1 allflags
+200 application/json etag=
+{"flags":{"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED","metadata":{"team":"core"}},"disabled-no-meta":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"dyn-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},"dyn-no-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},"experiment-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"no-meta-rule":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip"}},"no-meta-static":{"value":"alpha","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"own-meta":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}},"own-reserved-false":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"STATIC","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},"own-reserved-odd":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}},"pct-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH_SPLIT","metadata":{"evaluatedRuleName":"vip","team":"core"}},"progressive-flag":{"value":"a","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":"old","timestamp":1749988800,"variationType":"old","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","team":"core"}},"unnamed-rule":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH"}},"valid":true}
+
+== before ofrep own-meta
+200 application/json etag=
+{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== before v1 own-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}}
+
+== before ofrep own-reserved-odd
+200 application/json etag=
+{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== before v1 own-reserved-odd
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}}
+
+== before ofrep own-reserved-false
+200 application/json etag=
+{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== before v1 own-reserved-false
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"STATIC","errorCode":"","value":true,"cacheable":true,"metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}}
+
+== before ofrep no-meta-static
+200 application/json etag=
+{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== before v1 no-meta-static
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":"alpha","cacheable":true}
+
+== before ofrep no-meta-rule
+200 application/json etag=
+{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== before v1 no-meta-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip"}}
+
+== before ofrep unnamed-rule
+200 application/json etag=
+{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== before v1 unnamed-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true}
+
+== before ofrep disabled-flag
+200 application/json etag=
+{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== before v1 disabled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true,"metadata":{"team":"core"}}
+
+== before ofrep disabled-no-meta
+200 application/json etag=
+{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== before v1 disabled-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true}
+
+== before ofrep pct-flag
+200 application/json etag=
+{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== before v1 pct-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"TARGETING_MATCH_SPLIT","errorCode":"","value":"b","cacheable":true,"metadata":{"evaluatedRuleName":"vip","team":"core"}}
+
+== before ofrep progressive-flag
+200 application/json etag=
+{"key":"progressive-flag","value":"a","reason":"SPLIT","variant":"a"}
+
+== before v1 progressive-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"a","cacheable":false}
+
+== before ofrep scheduled-flag
+200 application/json etag=
+{"key":"scheduled-flag","value":"old","reason":"TARGETING_MATCH","variant":"old","metadata":{"evaluatedRuleName":"vip","team":"core"}}
+
+== before v1 scheduled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"old","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":"old","cacheable":false,"metadata":{"evaluatedRuleName":"vip","team":"core"}}
+
+== before ofrep experiment-flag
+200 application/json etag=
+{"key":"experiment-flag","reason":"DISABLED","variant":"SdkDefault"}
+
+== before v1 experiment-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":false}
+
+== before ofrep dyn-flag
+200 application/json etag=
+{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+
+== before v1 dyn-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+
+== before ofrep dyn-no-meta
+200 application/json etag=
+{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== before v1 dyn-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== before ofrep missing-flag
+404 application/json etag=
+{"errorCode":"FLAG_NOT_FOUND","errorDetails":"Error while evaluating the flag: missing-flag","key":"missing-flag"}
+
+== before v1 missing-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
+
+== step ofrep bulk
+200 application/json etag="1399-aba87e1759e3b8b031364548783632a0de827ed3"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"a","reason":"SPLIT","variant":"a"},{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off"},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off"}]}
+
+== step v1 allflags
+200 application/json etag=
+{"flags":{"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED","metadata":{"team":"core"}},"disabled-no-meta":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"dyn-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},"dyn-no-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},"experiment-flag":{"value":"a","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"SPLIT"},"no-meta-rule":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"no-meta-static":{"value":"alpha","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"own-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"evaluatedRuleName":"own-value","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}},"own-reserved-false":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"STATIC","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},"own-reserved-odd":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}},"pct-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"SPLIT","metadata":{"team":"core"}},"progressive-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":"new","timestamp":1749988800,"variationType":"new","trackEvents":true,"errorCode":"","reason":"SPLIT","metadata":{"team":"core"}},"unnamed-rule":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT"}},"valid":true}
+
+== step ofrep own-meta
+200 application/json etag=
+{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== step v1 own-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true,"metadata":{"evaluatedRuleName":"own-value","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}}
+
+== step ofrep own-reserved-odd
+200 application/json etag=
+{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== step v1 own-reserved-odd
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true,"metadata":{"gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}}
+
+== step ofrep own-reserved-false
+200 application/json etag=
+{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== step v1 own-reserved-false
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"STATIC","errorCode":"","value":true,"cacheable":true,"metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}}
+
+== step ofrep no-meta-static
+200 application/json etag=
+{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== step v1 no-meta-static
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":"alpha","cacheable":true}
+
+== step ofrep no-meta-rule
+200 application/json etag=
+{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== step v1 no-meta-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true}
+
+== step ofrep unnamed-rule
+200 application/json etag=
+{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== step v1 unnamed-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true}
+
+== step ofrep disabled-flag
+200 application/json etag=
+{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== step v1 disabled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true,"metadata":{"team":"core"}}
+
+== step ofrep disabled-no-meta
+200 application/json etag=
+{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== step v1 disabled-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true}
+
+== step ofrep pct-flag
+200 application/json etag=
+{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== step v1 pct-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"b","cacheable":true,"metadata":{"team":"core"}}
+
+== step ofrep progressive-flag
+200 application/json etag=
+{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"}
+
+== step v1 progressive-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"b","cacheable":false}
+
+== step ofrep scheduled-flag
+200 application/json etag=
+{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}}
+
+== step v1 scheduled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"new","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"new","cacheable":false,"metadata":{"team":"core"}}
+
+== step ofrep experiment-flag
+200 application/json etag=
+{"key":"experiment-flag","value":"a","reason":"SPLIT","variant":"a"}
+
+== step v1 experiment-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"a","cacheable":false}
+
+== step ofrep dyn-flag
+200 application/json etag=
+{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+
+== step v1 dyn-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+
+== step ofrep dyn-no-meta
+200 application/json etag=
+{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== step v1 dyn-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== step ofrep missing-flag
+404 application/json etag=
+{"errorCode":"FLAG_NOT_FOUND","errorDetails":"Error while evaluating the flag: missing-flag","key":"missing-flag"}
+
+== step v1 missing-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
+
+== after ofrep bulk
+200 application/json etag="1399-aaae45fac56be865ab581d9c432eb7d0aad64c59"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off"},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"pct-flag","value":"a","reason":"SPLIT","variant":"a","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off"}]}
+
+== after v1 allflags
+200 application/json etag=
+{"flags":{"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED","metadata":{"team":"core"}},"disabled-no-meta":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"dyn-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},"dyn-no-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},"experiment-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"no-meta-rule":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"no-meta-static":{"value":"alpha","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"own-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"evaluatedRuleName":"own-value","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}},"own-reserved-false":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"STATIC","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},"own-reserved-odd":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}},"pct-flag":{"value":"a","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"SPLIT","metadata":{"team":"core"}},"progressive-flag":{"value":"b","timestamp":1749988800,"variationType":"b","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":"new","timestamp":1749988800,"variationType":"new","trackEvents":true,"errorCode":"","reason":"SPLIT","metadata":{"team":"core"}},"unnamed-rule":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT"}},"valid":true}
+
+== after ofrep own-meta
+200 application/json etag=
+{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== after v1 own-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true,"metadata":{"evaluatedRuleName":"own-value","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}}
+
+== after ofrep own-reserved-odd
+200 application/json etag=
+{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== after v1 own-reserved-odd
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true,"metadata":{"gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}}
+
+== after ofrep own-reserved-false
+200 application/json etag=
+{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== after v1 own-reserved-false
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"STATIC","errorCode":"","value":true,"cacheable":true,"metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}}
+
+== after ofrep no-meta-static
+200 application/json etag=
+{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== after v1 no-meta-static
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":"alpha","cacheable":true}
+
+== after ofrep no-meta-rule
+200 application/json etag=
+{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== after v1 no-meta-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true}
+
+== after ofrep unnamed-rule
+200 application/json etag=
+{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== after v1 unnamed-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":true}
+
+== after ofrep disabled-flag
+200 application/json etag=
+{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== after v1 disabled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true,"metadata":{"team":"core"}}
+
+== after ofrep disabled-no-meta
+200 application/json etag=
+{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== after v1 disabled-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true}
+
+== after ofrep pct-flag
+200 application/json etag=
+{"key":"pct-flag","value":"a","reason":"SPLIT","variant":"a","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== after v1 pct-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"a","cacheable":true,"metadata":{"team":"core"}}
+
+== after ofrep progressive-flag
+200 application/json etag=
+{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"}
+
+== after v1 progressive-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"b","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"b","cacheable":false}
+
+== after ofrep scheduled-flag
+200 application/json etag=
+{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}}
+
+== after v1 scheduled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"new","failed":false,"version":"","reason":"SPLIT","errorCode":"","value":"new","cacheable":false,"metadata":{"team":"core"}}
+
+== after ofrep experiment-flag
+200 application/json etag=
+{"key":"experiment-flag","reason":"DISABLED","variant":"SdkDefault"}
+
+== after v1 experiment-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":false}
+
+== after ofrep dyn-flag
+200 application/json etag=
+{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+
+== after v1 dyn-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+
+== after ofrep dyn-no-meta
+200 application/json etag=
+{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== after v1 dyn-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+
+== after ofrep missing-flag
+404 application/json etag=
+{"errorCode":"FLAG_NOT_FOUND","errorDetails":"Error while evaluating the flag: missing-flag","key":"missing-flag"}
+
+== after v1 missing-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
+
+== no key ofrep bulk
+200 application/json etag="1651-7f92cd95b4997c8b2287e151903ca5f68a007ced"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off"},{"key":"experiment-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"pct-flag","reason":"ERROR","variant":"","metadata":{"team":"core"},"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","metadata":{"team":"core"},"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
+
+== no key v1 allflags
+200 application/json etag=
+{"flags":{"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED","metadata":{"team":"core"}},"disabled-no-meta":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"dyn-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"team":"core"}},"dyn-no-meta":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"experiment-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","reason":"ERROR"},"no-meta-rule":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip"}},"no-meta-static":{"value":"alpha","timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"own-meta":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}},"own-reserved-false":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"STATIC","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},"own-reserved-odd":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}},"pct-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","reason":"ERROR","metadata":{"team":"core"}},"progressive-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","reason":"ERROR"},"scheduled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","reason":"ERROR","metadata":{"team":"core"}},"unnamed-rule":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"TARGETING_MATCH"}},"valid":false}
+
+== no key ofrep own-meta
+200 application/json etag=
+{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== no key v1 own-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}}
+
+== no key ofrep own-reserved-odd
+200 application/json etag=
+{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== no key v1 own-reserved-odd
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"other":{"a":"b"},"semaphore_cacheable":"yes"}}
+
+== no key ofrep own-reserved-false
+200 application/json etag=
+{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== no key v1 own-reserved-false
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"STATIC","errorCode":"","value":true,"cacheable":true,"metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}}
+
+== no key ofrep no-meta-static
+200 application/json etag=
+{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== no key v1 no-meta-static
+200 application/json etag=
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":"alpha","cacheable":true}
+
+== no key ofrep no-meta-rule
+200 application/json etag=
+{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== no key v1 no-meta-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip"}}
+
+== no key ofrep unnamed-rule
+200 application/json etag=
+{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== no key v1 unnamed-rule
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true}
+
+== no key ofrep disabled-flag
+200 application/json etag=
+{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+
+== no key v1 disabled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true,"metadata":{"team":"core"}}
+
+== no key ofrep disabled-no-meta
+200 application/json etag=
+{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+
+== no key v1 disabled-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","errorCode":"","value":false,"cacheable":true}
+
+== no key ofrep pct-flag
+400 application/json etag=
+{"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error while evaluating the flag: pct-flag","reason":"ERROR","key":"pct-flag"}
+
+== no key v1 pct-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","value":false,"cacheable":false,"metadata":{"team":"core"}}
+
+== no key ofrep progressive-flag
+400 application/json etag=
+{"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error while evaluating the flag: progressive-flag","reason":"ERROR","key":"progressive-flag"}
+
+== no key v1 progressive-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","value":false,"cacheable":false}
+
+== no key ofrep scheduled-flag
+400 application/json etag=
+{"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error while evaluating the flag: scheduled-flag","reason":"ERROR","key":"scheduled-flag"}
+
+== no key v1 scheduled-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","value":false,"cacheable":false,"metadata":{"team":"core"}}
+
+== no key ofrep experiment-flag
+400 application/json etag=
+{"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error while evaluating the flag: experiment-flag","reason":"ERROR","key":"experiment-flag"}
+
+== no key v1 experiment-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","value":false,"cacheable":false}
+
+== no key ofrep dyn-flag
+200 application/json etag=
+{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"team":"core"}}
+
+== no key v1 dyn-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false,"metadata":{"team":"core"}}
+
+== no key ofrep dyn-no-meta
+200 application/json etag=
+{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off"}
+
+== no key v1 dyn-no-meta
+200 application/json etag=
+{"trackEvents":true,"variationType":"off","failed":false,"version":"","reason":"DEFAULT","errorCode":"","value":false,"cacheable":false}
+
+== no key ofrep missing-flag
+404 application/json etag=
+{"errorCode":"FLAG_NOT_FOUND","errorDetails":"Error while evaluating the flag: missing-flag","key":"missing-flag"}
+
+== no key v1 missing-flag
+200 application/json etag=
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
+
+== invalid {"context":null}
+400 application/json etag=
+{"errorCode":"INVALID_CONTEXT","errorDetails":"Semaphore requires an evaluation context in the request.","reason":"ERROR","key":"own-meta"}
+
+== invalid {}
+400 application/json etag=
+{"errorCode":"INVALID_CONTEXT","errorDetails":"Semaphore requires an evaluation context in the request.","reason":"ERROR","key":"own-meta"}
+
+== invalid {"context":"x"}
+400 application/json etag=
+{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go map[string]interface {} within \"/context\"","reason":"ERROR","key":"own-meta"}
+
+== v1 type mismatch
+200 application/json etag=
+{"trackEvents":true,"variationType":"on","failed":false,"version":"","reason":"TARGETING_MATCH","errorCode":"","value":true,"cacheable":true,"metadata":{"evaluatedRuleName":"vip","nested":{"flag":true,"list":[1,{"deep":"x"},null],"num":1.5},"team":"core"}}
+
