@@ -5,12 +5,13 @@ file: one document for each flag, as GO Feature Flag stores them. The relay serv
 see [flag sets from your buckets](flag-sources.md).
 
 - You change a flag by changing its document (`updateOne`, `insertOne`, `deleteOne`). No restart.
-- The relay reads the collection at every poll, with one `find`. It does not watch it: a change reaches the relay at
-  the next poll, see `flagSets.pollInterval`. A change stream is not used (it needs a replica set).
+- The relay reads the collection at every poll, with one `find`: a change reaches it at the next poll, see
+  `flagSets.pollInterval`. On a replica set it also [watches the database](#the-watch), so a change is read at once.
 - A collection that did not change is never loaded twice.
 - A collection cannot be listed here: you name each one with a `key`, `<collection>.json`, never a `prefix`.
 - A collection is a **flag file**, not a flag set file. Name it in the `flags` section of the bootstrap file, or as a
   flag file of a flag set file (`connection:` and `key:`). `flagSets.sources` does not take a `mongodb` connection.
+- The same connection can also serve [dynamic segments](../configure-flags/segments-mongodb.md).
 - Nothing is kept on disk, unless you set the optional [cache directory](flag-sources.md#cache-directory). A restart
   reads the collection again.
 
@@ -75,10 +76,52 @@ flags:
   decimal), as in GO Feature Flag. Use plain strings for the dates of a scheduled rollout.
 - The whole file is limited in size like any flag file, see [limits](flag-sources.md#limits).
 
+## The watch
+
+On a replica set or Atlas the relay opens a change stream on the database. A change of a collection that a flag source
+names makes the relay read it at once, instead of at the next poll. It is on by default; turn it off with `watch: false`
+on the connection.
+
+```yaml
+connections:
+  mongo:
+    type: mongodb
+    database: flags
+    uri: {fromEnv: MONGODB_URI}
+    watch: true            # the default
+flagSets:
+  pollInterval: 5m         # the poll stays the safety net
+```
+
+- The stream is a hint. It carries no flags: an event only starts a read of the whole collection, so what is served is
+  always the newest state, and an event that comes late or twice cannot bring an older one back.
+- The poll goes on either way. If the stream is down, a change reaches the relay at the next poll.
+- A new stream resumes where the last one ended. The position is kept in memory only, nothing is written to disk.
+- When the stream cannot resume (MongoDB no longer has the history, the database was dropped or renamed), the relay
+  starts a new one at the current state and reads at once, because it cannot know what changed in between.
+- A failed stream is opened again after a pause that grows from one second to one minute, with jitter.
+- `watch` is read at the start: a change of it needs a restart.
+- A change asks the change source for a pass of every flag source, not only of this database. A database where other
+  collections change often costs extra passes: the relay ignores the events of collections it does not read, but a
+  busy collection that it reads makes a read for each event batch. Set `watch: false` there.
+
+What the relay does when the stream cannot work:
+
+| Situation | State in `/info` | What happens |
+|---|---|---|
+| A standalone server (no replica set) | `not-available`, reason `standalone` | One warning. The polling serves the flags. The relay tries again every few minutes |
+| The user may not watch | `polling-only`, reason `forbidden` | One warning. The polling serves the flags. The relay tries again every few minutes |
+| The server or the network fails | `retrying`, reason `unavailable` | One warning for the outage. The relay tries again, the polling goes on |
+| `watch: false` | `off` | Nothing is run |
+
+`/info` shows each stream in `mongodbWatches`: `connection`, `state`, `reason`, `events` (the reads it asked for) and
+`streams` (the streams opened). See [Probes](probes.md). A standalone server is never a start failure: the relay
+starts and polls, as before.
+
 ## Permissions
 
-The relay only reads. Make a user with the role `read` on the database, or a role that can `find` in the collections
-it names:
+The relay only reads. Make a user with the role `read` on the database (it holds `find`, `listCollections` and
+`changeStream`), or a role that has these actions:
 
 ```js
 use flags
@@ -89,7 +132,10 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "read
 use flags
 db.createRole({
   role: "flagReader",
-  privileges: [ { resource: { db: "flags", collection: "checkout" }, actions: ["find"] } ],
+  privileges: [
+    { resource: { db: "flags", collection: "checkout" }, actions: ["find"] },
+    { resource: { db: "flags", collection: "" }, actions: ["changeStream", "listCollections"] }
+  ],
   roles: []
 })
 db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flagReader", db: "flags" } ] })
@@ -98,6 +144,8 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 - The relay sends `find` on each collection. For a collection that returns no document it also sends `listCollections`
   with `authorizedCollections`, to tell an empty collection from one that is not there. That needs no privilege other
   than the `find` on that collection.
+- The watch needs `changeStream` on the database (the resource `{ db: "flags", collection: "" }`), also when the user
+  reads one collection. Without it the watch is `polling-only` and the flags are served by the poll.
 - It never writes, and never lists the databases.
 - Put the account in the database of `authSource` in the URI (`/?authSource=flags` above).
 - Verified against MongoDB 7.0: the `read` role, the role of one collection, a wrong password, and a role that is
@@ -112,6 +160,7 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 | `tls.caBundleFile` | none | A PEM file with the certificate authority of the server. It replaces the system roots, and turns TLS on |
 | `tls.minVersion` | `1.2` | `1.2` or `1.3`. It applies when the connection uses TLS (`tls=true` or a `mongodb+srv` URI in the URI, or a CA bundle) |
 | `timeouts.request` | `30s` | The longest one read may take, at most `10m` |
+| `watch` | `true` | A change stream on the database, so that a change is read at once. Needs a replica set, see [The watch](#the-watch) |
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
 
 - The options of the URI (`replicaSet`, `tls`, `authSource`, `readPreference`, ...) are the ones of the MongoDB driver.
@@ -127,7 +176,7 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 |---|---|
 | The documents | The flag file is built. An unchanged one is not loaded again |
 | No document, collection exists | An empty flag file: the flags of this collection are removed |
-| No document, no collection | A flag file that was served keeps its flags; one that was never there is not served yet |
+| No document, no collection | A failure of the moment: a flag file that was served keeps its flags and the relay logs it once; one that was never there is not served yet. When the collection is back, the flags follow |
 | `Unauthorized`, authentication failed, user not found | Refused. A flag file that was served keeps its flags |
 | A timeout, a lost connection, any other error | The flags keep what they served and the relay tries again at the next poll |
 
@@ -139,7 +188,7 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 
 ## What is not supported
 
-- A change stream or any push. The relay polls, as GO Feature Flag does. A change stream could be a later feature.
+- A flag that changes without a replica set is found at the next poll. The change stream needs a replica set or Atlas.
 - A `prefix`: collections are not listed.
 - A filter, a projection or an aggregation: the whole collection is the flag file.
 - `flagSets.sources`: a collection is a flag file, never a flag set file.
@@ -191,14 +240,16 @@ A refused or failed read keeps the last good flags and the relay tries again at 
 ## What was verified
 
 - Against a real MongoDB 7.0 in a container (the tests with the `docker` tag, and the commands of this page, run
-  by hand with the relay): the flags served through OFREP, a changed flag, a document without a name, a role that is
+  by hand with the relay), on a standalone server and on a single-node replica set: the change stream (a change read at
+  once with a long poll interval, a stream that is killed and resumes, a collection that is dropped and made again, a
+  standalone server that has no stream), the flags served through OFREP, a changed flag, a document without a name, a role that is
   revoked, a wrong password, a collection that is not there, many batches, the role of one collection, and a flag file
   that is the same as what the GO Feature Flag retriever of this repository reads (the `_id` aside).
 - Against a fake server that speaks the MongoDB protocol (the tests without a tag): the lost connection, a server that
   fails, the request timeout, TLS with a CA bundle and the lowest TLS version, and the relay with the stream and the
   flag sets.
-- Not verified: TLS against a real `mongod`, `mongodb+srv`, a replica set or a sharded cluster, Atlas, and other
-  versions of MongoDB.
+- Not verified: TLS against a real `mongod`, `mongodb+srv`, a replica set of several members or a step down of its
+  primary, a sharded cluster, Atlas, and other versions of MongoDB.
 
 ## If you come from GO Feature Flag
 

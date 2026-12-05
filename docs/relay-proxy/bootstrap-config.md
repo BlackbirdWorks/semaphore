@@ -612,7 +612,7 @@ key is refused with an error that names `cacheDir`).
 
 ### `connections.<name>`
 
-Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey`, `http`, `github`, `gitlab` or `bitbucket` connection; a flag file (the `flags` section, or a flag file of a flag set file) can also use a `mongodb`, `postgresql` or `dynamodb` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis` and `valkey` are accepted. Types that are planned
+Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey`, `http`, `github`, `gitlab` or `bitbucket` connection; a flag file (the `flags` section, or a flag file of a flag set file) can also use a `mongodb`, `postgresql` or `dynamodb` connection; the other types serve exporters and segment stores (`redis`, `valkey` and `mongodb` serve dynamic segments). The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis` and `valkey` are accepted. Types that are planned
 but not built yet (`webhook`, `kafka`, `mysql`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
@@ -691,6 +691,7 @@ Extra keys per type:
 | `mongodb` | `database` | string | required | the database that holds the collections; a collection is the key of a flag source, `<collection>.json` |
 | `mongodb` | `tls.caBundleFile`, `tls.minVersion` | string | none, `1.2` | the bundle replaces the system roots and turns TLS on; the version applies when TLS is on |
 | `mongodb` | `timeouts.request` | duration | `30s` | the longest one read may take, at most `10m` |
+| `mongodb` | `watch` | boolean | `true` | a change stream on the database, so that a change is read at once instead of at the next poll; needs a replica set (or Atlas) and the privilege `changeStream`; the poll goes on either way, see [The watch](flag-sources-mongodb.md#the-watch) |
 | `postgresql` | `uri` | secret | required | `fromEnv` or `fromFile`; the connection string with the user and the password, see [PostgreSQL](flag-sources-postgresql.md) |
 | `postgresql` | `columns.flagName`, `columns.config`, `columns.flagset` | string | `flag_name`, `config`, `flagset` | the names of the columns |
 | `postgresql` | `tls.caBundleFile`, `tls.minVersion` | string | none, `1.2` | the bundle replaces the system roots, turns TLS on and checks the name of the server; the version applies when TLS is on |
