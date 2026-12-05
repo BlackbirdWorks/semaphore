@@ -5,13 +5,17 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
@@ -81,11 +85,142 @@ func evalCtxBenchFifty() string {
 	return out.String()
 }
 
+// maxEventInMemory is how many events the in-memory exporter of the benchmarks keeps before it flushes them in bulk: the
+// default of the exporters of GO Feature Flag.
+const maxEventInMemory = 100000
+
+// deliveryDeadline bounds the wait of a benchmark for the events of its loop; a benchmark that is not delivered
+// by then has lost events, and fails.
+const deliveryDeadline = 30 * time.Second
+
+// memoryManager is the manager of an exporter that collects the events in memory and flushes them in bulk when
+// maxEventInMemory are kept. It counts the events it was given and the flushes.
+type memoryManager struct {
+	exporter.NoDrops
+
+	kept     []events.Event
+	received atomic.Int64
+	flushes  atomic.Int64
+	mu       sync.Mutex
+}
+
+func (m *memoryManager) AddEvent(event events.Event) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.kept = append(m.kept, event)
+	m.received.Add(1)
+
+	if len(m.kept) >= maxEventInMemory {
+		clear(m.kept)
+		m.kept = m.kept[:0]
+		m.flushes.Add(1)
+	}
+}
+
+func (m *memoryManager) QueueEvents(batch []events.Event) { exporter.AddEach(m, batch) }
+func (*memoryManager) Start()                             {}
+func (*memoryManager) Stop(context.Context) error         { return nil }
+
+// eventRig is a rig whose exporter, when one is configured, is a memoryManager.
+type eventRig struct {
+	rig     *v2
+	ends    *endpoints
+	manager atomic.Pointer[memoryManager]
+}
+
+// newEventRig builds a rig with one exporter that collects in memory, or with none.
+func newEventRig(b *testing.B, configured bool) *eventRig {
+	b.Helper()
+
+	out := &eventRig{}
+
+	newManager := func(string, exporter.Config, *slog.Logger) events.EventManager {
+		manager := &memoryManager{}
+		out.manager.Store(manager)
+
+		return manager
+	}
+
+	out.rig = buildV2(b, &v2Options{flags: evalCtxBenchFlagsYAML, noExporters: !configured}, newManager)
+	out.rig.segments = map[string][]byte{paritySegments: []byte(parityBetaSegments)}
+	out.rig.sets = []flagspec.FlagSet{{
+		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{paritySegments},
+		APIKeys: []string{tenantKey},
+	}}
+
+	out.rig.publish(b)
+	out.rig.poll(b)
+
+	out.ends = newEndpoints(corehttp.NewAdapter(out.rig.source))
+
+	return out
+}
+
+// eventCheck is the state of an eventRig when a loop starts.
+type eventCheck struct {
+	rig      *eventRig
+	accepted uint64
+	received int64
+	dropped  uint64
+}
+
+// begin notes what the rig has taken so far.
+func (r *eventRig) begin() eventCheck {
+	status := r.rig.core.Status().Events
+	check := eventCheck{rig: r, accepted: status.Queue.Accepted, dropped: status.Queue.Dropped.Total()}
+
+	if manager := r.manager.Load(); manager != nil {
+		check.received = manager.received.Load()
+	}
+
+	return check
+}
+
+// end checks the benchmark itself: with an exporter, every one of the b.N events of the loop was accepted by the
+// dispatcher, none was dropped, and the exporter received exactly b.N of them; without one, the exporter has none.
+// It waits for the delivery, which is asynchronous, and reports the share of the evaluations that the dispatcher
+// accepted.
+func (c eventCheck) end(b *testing.B) {
+	b.Helper()
+
+	manager := c.rig.manager.Load()
+	if manager == nil {
+		b.ReportMetric(0, "delivered/op")
+
+		return
+	}
+
+	deadline := time.Now().Add(deliveryDeadline)
+
+	for manager.received.Load()-c.received < int64(b.N) {
+		status := c.rig.rig.core.Status().Events
+		if status.Queue.Dropped.Total() != c.dropped {
+			b.Fatalf("the dispatcher dropped events: %+v", status.Queue.Dropped)
+		}
+
+		if time.Now().After(deadline) {
+			b.Fatalf("the exporter received %d of %d events", manager.received.Load()-c.received, b.N)
+		}
+
+		runtime.Gosched()
+	}
+
+	status := c.rig.rig.core.Status().Events
+
+	require.Equal(b, int64(b.N), manager.received.Load()-c.received, "events that the exporter received")
+	require.Equal(b, uint64(b.N), status.Queue.Accepted-c.accepted, "events that the dispatcher accepted")
+	require.Equal(b, c.dropped, status.Queue.Dropped.Total(), "events that the dispatcher dropped")
+	b.ReportMetric(float64(manager.received.Load()-c.received)/float64(b.N), "delivered/op")
+}
+
 // BenchmarkEvaluationContext measures a whole single evaluation of a flag through the handlers, OFREP and legacy,
-// by the way that the flag reads the context of the request: it guards the copies of the request context.
+// by the way that the flag reads the context of the request: it guards the copies of the request context. The
+// handlers are called directly (no router, authentication or middleware), with one exporter that keeps the events in
+// memory; each row checks that its events were all delivered.
 func BenchmarkEvaluationContext(b *testing.B) {
-	rig := newParityRig(b, evalCtxBenchFlagsYAML, "")
-	ends := newEndpoints(corehttp.NewAdapter(rig.source))
+	rig := newEventRig(b, true)
+	ends := rig.ends
 
 	flags := []string{"static", "one-rule", "ten-rules", "fifty-attributes", "segment", "percentage", "jsonlogic"}
 
@@ -102,6 +237,8 @@ func BenchmarkEvaluationContext(b *testing.B) {
 
 			b.ReportAllocs()
 
+			check := rig.begin()
+
 			for b.Loop() {
 				status, err := lean.call(ends.one.Evaluate)
 				if err != nil || status != http.StatusOK {
@@ -109,6 +246,8 @@ func BenchmarkEvaluationContext(b *testing.B) {
 					require.Equal(b, http.StatusOK, status)
 				}
 			}
+
+			check.end(b)
 		})
 
 		b.Run("v1/"+flag, func(b *testing.B) {
@@ -118,6 +257,8 @@ func BenchmarkEvaluationContext(b *testing.B) {
 
 			b.ReportAllocs()
 
+			check := rig.begin()
+
 			for b.Loop() {
 				status, err := lean.call(ends.eval.Handler)
 				if err != nil || status != http.StatusOK {
@@ -125,46 +266,21 @@ func BenchmarkEvaluationContext(b *testing.B) {
 					require.Equal(b, http.StatusOK, status)
 				}
 			}
+
+			check.end(b)
 		})
 	}
 }
 
-// flushAfter is how many events the manager of BenchmarkEvaluationEvent keeps before it discards them, as a flush.
-const flushAfter = 1000
-
-// memoryManager is the manager of an exporter that collects the events in memory and discards them on a flush.
-type memoryManager struct {
-	exporter.NoDrops
-
-	kept []events.Event
-	mu   sync.Mutex
-}
-
-func (m *memoryManager) AddEvent(event events.Event) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.kept = append(m.kept, event)
-	if len(m.kept) >= flushAfter {
-		clear(m.kept)
-		m.kept = m.kept[:0]
-	}
-}
-
-func (m *memoryManager) QueueEvents(batch []events.Event) { exporter.AddEach(m, batch) }
-func (*memoryManager) Start()                             {}
-func (*memoryManager) Stop(context.Context) error         { return nil }
-
 // BenchmarkEvaluationEvent measures what the event that an evaluation hands to the exporters costs on the OFREP
 // single route: the same request with no exporter configured (the event is built and the dispatcher turns it down
-// at once) and with one exporter that collects in memory. It only reports; there is no assertion on the numbers.
+// at once) and with one exporter that collects in memory and flushes in bulk. With an exporter, each row checks that
+// the exporter received exactly one event for each iteration and that the dispatcher dropped none, so the row is the
+// cost of an event that is exported. The handler is called directly (no router, authentication or middleware). It
+// reports; there is no assertion on the numbers.
 func BenchmarkEvaluationEvent(b *testing.B) {
 	for _, configured := range []bool{false, true} {
-		opts := &v2Options{flags: evalCtxBenchFlagsYAML, noExporters: !configured}
-		manager := func(string, exporter.Config, *slog.Logger) events.EventManager { return &memoryManager{} }
-
-		rig := buildV2(b, opts, manager)
-		ends := newEndpoints(corehttp.NewAdapter(rig.source))
+		rig := newEventRig(b, configured)
 
 		for _, flag := range []string{"static", "one-rule"} {
 			b.Run(fmt.Sprintf("exporters=%d/%s", btoi(configured), flag), func(b *testing.B) {
@@ -174,19 +290,17 @@ func BenchmarkEvaluationEvent(b *testing.B) {
 
 				b.ReportAllocs()
 
-				before := rig.core.Status().Events.Queue.Accepted
+				check := rig.begin()
 
 				for b.Loop() {
-					status, err := lean.call(ends.one.Evaluate)
+					status, err := lean.call(rig.ends.one.Evaluate)
 					if err != nil || status != http.StatusOK {
 						require.NoError(b, err)
 						require.Equal(b, http.StatusOK, status)
 					}
 				}
 
-				// the share of the evaluations that the queue of the dispatcher took (a full queue drops)
-				taken := rig.core.Status().Events.Queue.Accepted - before
-				b.ReportMetric(float64(taken)/float64(b.N), "queued/op")
+				check.end(b)
 			})
 		}
 	}
