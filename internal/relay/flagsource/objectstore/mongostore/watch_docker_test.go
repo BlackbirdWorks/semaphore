@@ -105,8 +105,7 @@ func (w *realWatch) insert(t *testing.T, id int, name string) time.Duration {
 }
 
 // The change stream of a real single-node replica set: a change is told at once (the poll is not involved: the store
-// has none), a stream that the server cuts is opened again, and a collection that is dropped and made again is told
-// both times. The pass that an event asks for reads the collection as it is then.
+// has none), and a collection that is dropped and made again is told both times. The pass that an event asks for reads the collection as it is then.
 func TestMongoStore_RealReplicaSet_Watch(t *testing.T) {
 	t.Parallel()
 
@@ -118,7 +117,6 @@ func TestMongoStore_RealReplicaSet_Watch(t *testing.T) {
 		name string
 	}{
 		{name: "a change is told at once", run: scenarioRealChange},
-		{name: "a stream that the server cuts is opened again", run: scenarioRealCut},
 		{name: "a collection that is dropped and made again", run: scenarioRealDropped},
 	}
 
@@ -146,8 +144,11 @@ func scenarioRealChange(t *testing.T, srv *mongoreal.Server) {
 	assert.Equal(t, mongostore.WatchWatching, watch.store.WatchStatus().State)
 }
 
-func scenarioRealCut(t *testing.T, srv *mongoreal.Server) {
-	t.Helper()
+// A stream that the server cuts is opened again. It has a server of its own: the sessions of every client are ended.
+func TestMongoStore_RealReplicaSet_StreamCut(t *testing.T) {
+	t.Parallel()
+
+	srv := mongoreal.Start(t, "remd-mongo-cut", true)
 
 	watch := startRealWatch(t, srv, "cut")
 	watch.settle(t)
