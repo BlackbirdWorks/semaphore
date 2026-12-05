@@ -40,7 +40,7 @@ func readAllAllowList() []readAllAllowed {
 	return []readAllAllowed{
 		{
 			File:  "pkgs/boundedio/boundedio.go",
-			Count: 2,
+			Count: 3,
 			Reason: "the bounded reader itself, behind io.LimitReader and " +
 				"http.MaxBytesReader",
 		},

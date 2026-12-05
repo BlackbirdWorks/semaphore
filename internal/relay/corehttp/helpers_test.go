@@ -406,6 +406,8 @@ type v2Options struct {
 	streamOpts  []stream.Option
 	cold        bool
 	noAdminKeys bool
+	// noExporters leaves the exporters section out: no event of an evaluation has a place to go.
+	noExporters bool
 	// down makes the store directory unreadable: every pass fails, as a store that is down does.
 	down bool
 	// raw hands the flags to the engine as the content of a generation, without the checks that the flag data runs
@@ -490,9 +492,14 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		stateLine = "cacheDir: " + opts.cacheDir + "\n"
 	}
 
+	exportersLine := "exporters:\n  tracked: {kind: log}\n"
+	if opts.noExporters {
+		exportersLine = ""
+	}
+
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
-		"  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n"
+		"  jitter: 0\n" + stateLine + exportersLine
 
 	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
 	if opts.noAdminKeys {
@@ -501,7 +508,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
-		"  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n" +
+		"  jitter: 0\n" + stateLine + exportersLine +
 		adminLine + opts.extra
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})

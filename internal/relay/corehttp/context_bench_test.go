@@ -1,14 +1,19 @@
 package corehttp_test
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
 // evalCtxBenchFlagsYAML has a flag for each way that a request context is read: no query, one rule, ten rules of which
@@ -122,4 +127,76 @@ func BenchmarkEvaluationContext(b *testing.B) {
 			}
 		})
 	}
+}
+
+// flushAfter is how many events the manager of BenchmarkEvaluationEvent keeps before it discards them, as a flush.
+const flushAfter = 1000
+
+// memoryManager is the manager of an exporter that collects the events in memory and discards them on a flush.
+type memoryManager struct {
+	exporter.NoDrops
+
+	kept []events.Event
+	mu   sync.Mutex
+}
+
+func (m *memoryManager) AddEvent(event events.Event) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.kept = append(m.kept, event)
+	if len(m.kept) >= flushAfter {
+		clear(m.kept)
+		m.kept = m.kept[:0]
+	}
+}
+
+func (m *memoryManager) QueueEvents(batch []events.Event) { exporter.AddEach(m, batch) }
+func (*memoryManager) Start()                             {}
+func (*memoryManager) Stop(context.Context) error         { return nil }
+
+// BenchmarkEvaluationEvent measures what the event that an evaluation hands to the exporters costs on the OFREP
+// single route: the same request with no exporter configured (the event is built and the dispatcher turns it down
+// at once) and with one exporter that collects in memory. It only reports; there is no assertion on the numbers.
+func BenchmarkEvaluationEvent(b *testing.B) {
+	for _, configured := range []bool{false, true} {
+		opts := &v2Options{flags: evalCtxBenchFlagsYAML, noExporters: !configured}
+		manager := func(string, exporter.Config, *slog.Logger) events.EventManager { return &memoryManager{} }
+
+		rig := buildV2(b, opts, manager)
+		ends := newEndpoints(corehttp.NewAdapter(rig.source))
+
+		for _, flag := range []string{"static", "one-rule"} {
+			b.Run(fmt.Sprintf("exporters=%d/%s", btoi(configured), flag), func(b *testing.B) {
+				lean := newLeanRequest(b, http.MethodPost, pathOFREPOne+flag,
+					`{"context":{"targetingKey":"user-1",`+evalCtxBenchAttributes+`}}`, "")
+				lean.req.SetPathValue("flagKey", flag)
+
+				b.ReportAllocs()
+
+				before := rig.core.Status().Events.Queue.Accepted
+
+				for b.Loop() {
+					status, err := lean.call(ends.one.Evaluate)
+					if err != nil || status != http.StatusOK {
+						require.NoError(b, err)
+						require.Equal(b, http.StatusOK, status)
+					}
+				}
+
+				// the share of the evaluations that the queue of the dispatcher took (a full queue drops)
+				taken := rig.core.Status().Events.Queue.Accepted - before
+				b.ReportMetric(float64(taken)/float64(b.N), "queued/op")
+			})
+		}
+	}
+}
+
+// btoi is the number of exporters that a row configures.
+func btoi(configured bool) int {
+	if configured {
+		return 1
+	}
+
+	return 0
 }
