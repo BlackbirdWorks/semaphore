@@ -7,9 +7,11 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"hash"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -368,12 +370,13 @@ type parityEventsGolden struct {
 type parityLog struct {
 	digests map[string]hash.Hash
 	seen    map[string]bool
+	answers map[string][]string
 	golden  parityGolden
 }
 
 func newParityLog() *parityLog {
 	return &parityLog{
-		digests: map[string]hash.Hash{}, seen: map[string]bool{},
+		digests: map[string]hash.Hash{}, seen: map[string]bool{}, answers: map[string][]string{},
 		golden: parityGolden{
 			Contexts: map[string]string{}, Bodies: map[string]parityRecord{}, Events: parityEventsGolden{},
 		},
@@ -383,9 +386,11 @@ func newParityLog() *parityLog {
 // add records an answer of the context named group under label. full keeps the answer in full the first time that its
 // kind (label without the context, status and reason) is seen; the digest of the context covers every answer.
 func (l *parityLog) add(group, label, kind string, rec *httptest.ResponseRecorder, err error, full bool) {
-	body := rec.Body.String()
+	// The JSON library words one error text at random for each process: normalise before the text is recorded and
+	// hashed, with the rule that fixture.Assert applies to the final output.
+	body := fixture.Normalize(rec.Body.String())
 	if err != nil {
-		body += " | error: " + err.Error()
+		body += fixture.Normalize(" | error: " + err.Error())
 	}
 
 	answer := parityRecord{
@@ -397,6 +402,11 @@ func (l *parityLog) add(group, label, kind string, rec *httptest.ResponseRecorde
 		digest = sha256.New()
 		l.digests[group] = digest
 	}
+
+	l.answers[group] = append(
+		l.answers[group],
+		fmt.Sprintf("%s: status %d, etag %q: %s", label, rec.Code, answer.ETag, body),
+	)
 
 	text, _ := jsonv2.Marshal(answer, jsonkit.Wire())
 	_, _ = digest.Write(append([]byte(label+"\n"), text...))
@@ -426,6 +436,44 @@ func (l *parityLog) finish(events []string) []byte {
 	raw, _ := jsonv2.Marshal(l.golden, jsonkit.Indented("  "))
 
 	return append(raw, '\n')
+}
+
+// check compares the answers of the run with the golden file name and, for the first context whose digest differs,
+// logs every answer of this run and the answers that the golden file keeps in full, so that a mismatch names the
+// context, the route and the flag that differ and not only a digest. It compares nothing when the fixtures are being
+// rewritten.
+//
+// The golden files are recorded from the code of origin/main, never from the head of a branch: make a scratch
+// worktree of origin/main, copy this file and the fixture helper into it, run
+// UPDATE_FIXTURES=1 go test -run TestContextParity ./internal/relay/corehttp/ there, and copy the fixtures back.
+func (l *parityLog) check(t *testing.T, name string, events []string) {
+	t.Helper()
+
+	got := l.finish(events)
+
+	if os.Getenv(fixture.UpdateEnv) == "" {
+		want := fixture.JSON[parityGolden](t, fixturesFS, name)
+
+		for _, group := range slices.Sorted(maps.Keys(l.golden.Contexts)) {
+			if want.Contexts[group] == l.golden.Contexts[group] {
+				continue
+			}
+
+			assert.Fail(t, "the parity corpus differs from the golden file",
+				"the first context that differs from %s is %s; answers of this run:\n%s",
+				name, group, strings.Join(l.answers[group], "\n"))
+
+			for key, rec := range want.Bodies {
+				if strings.HasPrefix(key, group+" ") {
+					assert.Fail(t, "golden answer", "%q: status %d, etag %q: %s", key, rec.Status, rec.ETag, rec.Body)
+				}
+			}
+
+			break
+		}
+	}
+
+	fixture.Assert(t, fixturesFS, name, got)
 }
 
 // parityEvents collects the feature events that the exporters of the rig are given.
@@ -552,7 +600,7 @@ func TestContextParity_SameAnswersAsMain(t *testing.T) {
 
 			require.Len(t, log.digests, len(cases))
 
-			fixture.Assert(t, fixturesFS, "parity/"+tt.want, log.finish(collector.finish(t, rig)))
+			log.check(t, "parity/"+tt.want, collector.finish(t, rig))
 		})
 	}
 }
@@ -863,7 +911,7 @@ func TestContextParity_NumbersAndShapes(t *testing.T) {
 		}
 	}
 
-	fixture.Assert(t, fixturesFS, "parity/parity_numbers.json", log.finish(collector.finish(t, rig)))
+	log.check(t, "parity/parity_numbers.json", collector.finish(t, rig))
 }
 
 // The same context sent as 1 and as 1.0 gets the same ETag from the bulk endpoint, and the second request that
