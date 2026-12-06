@@ -36,10 +36,10 @@ func TestUsageSource_RedisOpens(t *testing.T) {
 
 	source := openRedisSource(t, valkeyfake.Start(t, time.Now).Addr())
 
-	store, closer, err := source.Open(t.Context())
+	reader, closer, err := source.Open(t.Context())
 	require.NoError(t, err)
 
-	got, err := store.LastUsed(t.Context(), "set", []string{"flag"})
+	got, err := reader.LastUsed(t.Context(), "set", []string{"flag"})
 	require.NoError(t, err)
 	assert.Equal(t, []usage.KeyLastUsed{{Key: "flag"}}, got)
 	require.NoError(t, closer.Close())

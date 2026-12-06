@@ -12,9 +12,9 @@ import (
 
 // Reduce turns the error of a command into a class that holds no address, key name, prefix or credential: the end of
 // the context passes through only when the context of the caller is done (a dial or read timeout of the client with
-// a live context is [store.ErrUnavailable]), an answer of a wrong shape stays, a reply of the server keeps its code word
-// ([store.ErrReplied]) and any other failure is [store.ErrUnavailable]. The adapter says whether the error is a reply of the
-// server, and its text, because only it knows the type of its client library.
+// a live context is [store.ErrUnavailable]), an answer of a wrong shape stays, a reply of the server keeps its code
+// word ([store.ErrReplied]) and any other failure is [store.ErrUnavailable]. The adapter says whether the error is a
+// reply of the server, and its text, because only it knows the type of its client library.
 func Reduce(ctx context.Context, err error, replied bool, replyText string) error {
 	if err == nil {
 		return nil

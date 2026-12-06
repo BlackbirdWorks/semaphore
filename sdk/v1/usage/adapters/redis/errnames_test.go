@@ -1,6 +1,7 @@
 package redis_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -33,7 +34,7 @@ func TestStore_ErrorNames(t *testing.T) {
 
 				_, err = reader.LastUsed(t.Context(), "s", []string{"f"})
 
-				return err
+				return wrap(err)
 			},
 			names: []error{store.ErrUnavailable, usage.ErrUnavailable},
 		},
@@ -49,7 +50,7 @@ func TestStore_ErrorNames(t *testing.T) {
 
 				_, err = reader.LastUsed(t.Context(), "s", []string{"f"})
 
-				return err
+				return wrap(err)
 			},
 			names: []error{store.ErrReplied, usage.ErrReplied},
 		},
@@ -62,7 +63,7 @@ func TestStore_ErrorNames(t *testing.T) {
 
 				_, err = reader.LastUsed(t.Context(), "s", []string{"f"})
 
-				return err
+				return wrap(err)
 			},
 			names: []error{store.ErrUnexpectedReply, usage.ErrUnexpectedReply},
 		},
@@ -75,7 +76,7 @@ func TestStore_ErrorNames(t *testing.T) {
 
 				_, err := reader.Counts(t.Context(), "s", store.Granularity(9), moment, moment.Add(time.Hour), nil)
 
-				return err
+				return wrap(err)
 			},
 			names: []error{store.ErrInvalidGranularity, usage.ErrInvalidGranularity},
 		},
@@ -90,7 +91,7 @@ func TestStore_ErrorNames(t *testing.T) {
 				_, err := rig.store.Scan(t.Context(), "s", time.Unix(100, 0),
 					store.Page{Cursor: usagetestCursor(), Limit: 10})
 
-				return err
+				return wrap(err)
 			},
 			names: []error{store.ErrScanMoved, usage.ErrScanMoved},
 		},
@@ -108,4 +109,13 @@ func TestStore_ErrorNames(t *testing.T) {
 			}
 		})
 	}
+}
+
+// wrap passes the error of a call under test on, wrapped, so that a table of calls can return it.
+func wrap(err error) error {
+	if err != nil {
+		return fmt.Errorf("call: %w", err)
+	}
+
+	return nil
 }

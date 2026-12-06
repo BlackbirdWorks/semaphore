@@ -49,7 +49,7 @@ func TestStore_ContextAgainstOutage(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			store, err := adapter.New(server.client, "")
+			reader, err := adapter.New(server.client, "")
 			require.NoError(t, err)
 
 			server.store.Close()
@@ -59,14 +59,14 @@ func TestStore_ContextAgainstOutage(t *testing.T) {
 
 			from := day(nowDay-1, 9)
 
-			_, err = store.Counts(ctx, "s", usage.Hour, from, from.Add(time.Hour), []string{"f"})
+			_, err = reader.Counts(ctx, "s", usage.Hour, from, from.Add(time.Hour), []string{"f"})
 			require.ErrorIs(t, err, tt.wantIs)
 
 			if tt.wantNot != nil {
 				require.NotErrorIs(t, err, tt.wantNot)
 			}
 
-			_, err = store.LastUsed(ctx, "s", []string{"f"})
+			_, err = reader.LastUsed(ctx, "s", []string{"f"})
 			require.ErrorIs(t, err, tt.wantIs)
 		})
 	}

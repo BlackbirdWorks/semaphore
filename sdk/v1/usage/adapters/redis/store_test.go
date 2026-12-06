@@ -75,13 +75,13 @@ func newStore(t *testing.T) (*adapter.Store, seeder) {
 
 	client := newFake(t).client
 
-	store, err := adapter.New(client, "")
+	reader, err := adapter.New(client, "")
 	require.NoError(t, err)
 
 	keys, err := layout.New("")
 	require.NoError(t, err)
 
-	return store, seeder{tb: t, client: client, keys: keys}
+	return reader, seeder{tb: t, client: client, keys: keys}
 }
 
 func TestStore_Contract(t *testing.T) {
@@ -90,9 +90,9 @@ func TestStore_Contract(t *testing.T) {
 	usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
 		t.Helper()
 
-		store, seed := newStore(t)
+		reader, seed := newStore(t)
 
-		return store, seed
+		return reader, seed
 	})
 }
 
@@ -121,10 +121,10 @@ func TestStore_Prefix(t *testing.T) {
 
 	prefixes := map[string]int64{"other:prefix": 4, "": 0}
 	for prefix, want := range prefixes {
-		store, newErr := adapter.New(client, prefix)
+		reader, newErr := adapter.New(client, prefix)
 		require.NoError(t, newErr)
 
-		got, countErr := store.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
+		got, countErr := reader.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
 		require.NoError(t, countErr)
 		assert.Equal(t, want, got[0].Buckets[0].Count, "prefix %q", prefix)
 	}
@@ -143,7 +143,7 @@ func TestStore_BadResolution(t *testing.T) {
 func TestStore_Big(t *testing.T) {
 	t.Parallel()
 
-	store, seed := newStore(t)
+	reader, seed := newStore(t)
 	moment := day(nowDay-1, 0)
 
 	// more flags than one HMGET chunk and more buckets than one scan window
@@ -155,29 +155,29 @@ func TestStore_Big(t *testing.T) {
 		seed.Add(usage.Flag{FlagSet: "big", Key: keys[i]}, moment.Add(time.Duration(i%40)*time.Hour), 1)
 	}
 
-	named, err := store.Counts(t.Context(), "big", usage.Hour, moment, moment.Add(40*time.Hour), keys)
+	named, err := reader.Counts(t.Context(), "big", usage.Hour, moment, moment.Add(40*time.Hour), keys)
 	require.NoError(t, err)
 	require.Len(t, named, flags)
 
-	whole, err := store.Counts(t.Context(), "big", usage.Hour, moment, moment.Add(40*time.Hour), nil)
+	whole, err := reader.Counts(t.Context(), "big", usage.Hour, moment, moment.Add(40*time.Hour), nil)
 	require.NoError(t, err)
 	assert.Equal(t, named, whole, "the named and whole-set reads agree")
 
-	last, err := store.LastUsed(t.Context(), "big", keys)
+	last, err := reader.LastUsed(t.Context(), "big", keys)
 	require.NoError(t, err)
 	require.Len(t, last, flags)
 
-	all, err := store.LastUsed(t.Context(), "big", nil)
+	all, err := reader.LastUsed(t.Context(), "big", nil)
 	require.NoError(t, err)
 	assert.Len(t, all, flags)
 }
 
 // storeCalls is one call of every method of the store, each with the error it returns.
-func storeCalls(ctx context.Context) map[string]func(store usage.Store) error {
+func storeCalls(ctx context.Context) map[string]func(reader usage.Store) error {
 	moment := day(nowDay-1, 9)
 	dayStart := moment.Truncate(24 * time.Hour)
 
-	return map[string]func(store usage.Store) error{
+	return map[string]func(reader usage.Store) error{
 		"counts named": func(s usage.Store) error {
 			_, err := s.Counts(ctx, "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
 
@@ -291,8 +291,8 @@ func TestStore_CancelledContext(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			store, _ := newStore(t)
-			require.ErrorIs(t, call(store), context.Canceled)
+			reader, _ := newStore(t)
+			require.ErrorIs(t, call(reader), context.Canceled)
 		})
 	}
 }
@@ -305,11 +305,11 @@ func TestStore_Faults(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			store, err := adapter.New(server.client, "")
+			reader, err := adapter.New(server.client, "")
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultError, 0)
-			require.Error(t, call(store))
+			require.Error(t, call(reader))
 		})
 	}
 }
@@ -347,7 +347,7 @@ func TestStore_DeadlinePassesThrough(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			store, err := adapter.New(client, "")
+			reader, err := adapter.New(client, "")
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultHang, 0)
@@ -355,7 +355,7 @@ func TestStore_DeadlinePassesThrough(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), bound)
 			defer cancel()
 
-			err = storeCalls(ctx)[name](store)
+			err = storeCalls(ctx)[name](reader)
 			require.ErrorIs(t, err, context.DeadlineExceeded, "%s of a server that hangs", name)
 		})
 	}

@@ -41,6 +41,8 @@ func TestLogger_Printf_QuietByDefault(t *testing.T) {
 	assert.Empty(t, out.String())
 }
 
+const withheld = "go-redis: message withheld"
+
 // A format that is only verbs and separators holds nothing to log without its arguments: a fixed text is logged.
 func TestLogger_Printf_WithholdsAFormatWithoutWords(t *testing.T) {
 	t.Parallel()
@@ -49,12 +51,12 @@ func TestLogger_Printf_WithholdsAFormatWithoutWords(t *testing.T) {
 		format string
 		want   string
 	}{
-		"bare string verb":      {format: "%s", want: "go-redis: message withheld"},
-		"verbs and separators":  {format: "%s: %v (%d)", want: "go-redis: message withheld"},
-		"flags and width":       {format: "%-10.3s|%[1]q", want: "go-redis: message withheld"},
-		"empty":                 {format: "", want: "go-redis: message withheld"},
+		"bare string verb":      {format: "%s", want: withheld},
+		"verbs and separators":  {format: "%s: %v (%d)", want: withheld},
+		"flags and width":       {format: "%-10.3s|%[1]q", want: withheld},
+		"empty":                 {format: "", want: withheld},
 		"words after a verb":    {format: "%s refused", want: "%s refused"},
-		"escaped percent only":  {format: "%%", want: "go-redis: message withheld"},
+		"escaped percent only":  {format: "%%", want: withheld},
 		"escaped percent words": {format: "100%% full", want: "100%% full"},
 		"words only":            {format: "pool closed", want: "pool closed"},
 	}

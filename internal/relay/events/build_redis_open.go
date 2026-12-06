@@ -32,14 +32,14 @@ func openRedisStore(built *redisexporter.Exporter) openUsageStore {
 			return nil, nil, fmt.Errorf("ping: %w", err)
 		}
 
-		store, err := redis.New(reader.client, built.KeyPrefix)
+		usageStore, err := redis.New(reader.client, built.KeyPrefix)
 		if err != nil {
 			reader.Close()
 
 			return nil, nil, fmt.Errorf("usage store of prefix %q: %w", built.KeyPrefix, err)
 		}
 
-		return store, closeFunc(func() error {
+		return usageStore, closeFunc(func() error {
 			reader.Close()
 
 			return nil

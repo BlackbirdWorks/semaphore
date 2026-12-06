@@ -114,6 +114,23 @@ func (s *Store) Close() {
 	s.closeOnce.Do(s.stop)
 }
 
+// WaitOpenConns returns once exactly want client connections are open, or with the error of ctx. It waits on the
+// connections coming and going, not on a timer: bound it with a context that has a timeout.
+func (s *Store) WaitOpenConns(ctx context.Context, want int) error {
+	for {
+		open, moved := s.openConns()
+		if open == want {
+			return nil
+		}
+
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return fmt.Errorf("%d client connections are open, want %d: %w", open, want, ctx.Err())
+		}
+	}
+}
+
 // Addr is the host:port of the store.
 func (s *Store) Addr() string { return s.listener.Addr().String() }
 
@@ -317,23 +334,6 @@ func (s *Store) openConns() (int, <-chan struct{}) {
 	defer s.mu.Unlock()
 
 	return len(s.conns), s.connsMove
-}
-
-// WaitOpenConns returns once exactly want client connections are open, or with the error of ctx. It waits on the
-// connections coming and going, not on a timer: bound it with a context that has a timeout.
-func (s *Store) WaitOpenConns(ctx context.Context, want int) error {
-	for {
-		open, moved := s.openConns()
-		if open == want {
-			return nil
-		}
-
-		select {
-		case <-moved:
-		case <-ctx.Done():
-			return fmt.Errorf("%d client connections are open, want %d: %w", open, want, ctx.Err())
-		}
-	}
 }
 
 func (s *Store) serve(conn net.Conn) {

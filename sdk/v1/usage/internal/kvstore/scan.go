@@ -97,8 +97,8 @@ func toEntries(members []Member) []store.KeyLastUsed {
 // proves its own position: the entry at the rank before does not sort after the cursor and the entry at the rank sorts
 // after it. Two neighbours in one answer of one command are one state of the set, so the entries read are exactly the
 // entries after the cursor, whatever was written since the rank was taken. Any other answer means that a write moved
-// the ranks: the rank is taken again, and after [maxScanAttempts] failures the scan fails with [store.ErrScanMoved] instead
-// of returning a page that may skip or repeat an entry.
+// the ranks: the rank is taken again, and after [maxScanAttempts] failures the scan fails with [store.ErrScanMoved]
+// instead of returning a page that may skip or repeat an entry.
 func (r *Store) entriesAfter(
 	ctx context.Context, flagSet, lastKey, cursor string, end int64, want int,
 ) ([]store.KeyLastUsed, error) {
