@@ -10,8 +10,8 @@ hero:
       text: Get started
       link: /relay-proxy/getting-started
     - theme: alt
-      text: Guide overview
-      link: /README
+      text: Install
+      link: /relay-proxy/install
 
 features:
   - title: Files, not a database
