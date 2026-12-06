@@ -31,7 +31,7 @@ func TestStore_FailWith(t *testing.T) {
 
 	store.FailWith(assert.AnError)
 
-	_, err := store.Counts(t.Context(), "s", usage.Hourly, start, start.Add(time.Hour), nil)
+	_, err := store.Counts(t.Context(), "s", usage.Hour, start, start.Add(time.Hour), nil)
 	require.ErrorIs(t, err, assert.AnError)
 
 	_, err = store.LastUsed(t.Context(), "s", nil)
@@ -58,14 +58,14 @@ func TestStore_ConcurrentUse(t *testing.T) {
 		wg.Go(func() {
 			store.Add(usage.Flag{FlagSet: "s", Key: "f"}, start, 1)
 
-			_, err := store.Counts(t.Context(), "s", usage.Hourly, start, start.Add(time.Hour), []string{"f"})
+			_, err := store.Counts(t.Context(), "s", usage.Hour, start, start.Add(time.Hour), []string{"f"})
 			assert.NoError(t, err)
 		})
 	}
 
 	wg.Wait()
 
-	got, err := store.Counts(t.Context(), "s", usage.Hourly, start, start.Add(time.Hour), []string{"f"})
+	got, err := store.Counts(t.Context(), "s", usage.Hour, start, start.Add(time.Hour), []string{"f"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(32), got[0].Buckets[0].Count)
 }

@@ -12,8 +12,8 @@ import (
 type (
 	// Store is the port that an adapter implements; see [store.Store].
 	Store = store.Store
-	// Resolution is the bucket size of a [Store.Counts] call.
-	Resolution = store.Resolution
+	// Granularity is the bucket size of a call: [Hour] or [Day].
+	Granularity = store.Granularity
 	// Bucket is the count of one bucket.
 	Bucket = store.Bucket
 	// KeySeries is the buckets of one flag key.
@@ -26,13 +26,24 @@ type (
 	KeyPage = store.KeyPage
 )
 
-// The resolutions of a [Store.Counts] call.
+// The granularities.
 const (
-	// Hourly buckets cover one UTC hour.
-	Hourly = store.Hourly
-	// Daily buckets cover one UTC day.
-	Daily = store.Daily
+	// Hour buckets cover one UTC hour.
+	Hour = store.Hour
+	// Day buckets cover one UTC day.
+	Day = store.Day
 )
+
+// Paging of [Reader.UnusedSince], see [store.Page].
+const (
+	// DefaultPageLimit is the page size for a zero [Page.Limit].
+	DefaultPageLimit = store.DefaultPageLimit
+	// MaxPageLimit is the largest page; a larger limit is clamped to it.
+	MaxPageLimit = store.MaxPageLimit
+)
+
+// ParseGranularity reads "hour" or "day".
+func ParseGranularity(text string) (Granularity, error) { return store.ParseGranularity(text) }
 
 // Errors of the client; test them with [errors.Is].
 var (
@@ -40,12 +51,12 @@ var (
 	ErrEmptyFlagSet = errors.New("usage: empty flag set name")
 	// ErrEmptyKey is returned for a [Flag] whose key is empty.
 	ErrEmptyKey = errors.New("usage: empty flag key")
-	// ErrInvalidPage is returned for a negative offset or limit.
-	ErrInvalidPage = errors.New("usage: page offset and limit must not be negative")
+	// ErrInvalidPage is returned for a negative limit or a cursor that a call did not hand out.
+	ErrInvalidPage = store.ErrInvalidPage
 	// ErrInvalidPeriod is returned when from is not before to (or before now for a "from" query).
 	ErrInvalidPeriod = errors.New("usage: period must have from before to")
 	// ErrInvalidGranularity is returned for a granularity that is neither [Hour] nor [Day].
-	ErrInvalidGranularity = errors.New("usage: unknown granularity")
+	ErrInvalidGranularity = store.ErrInvalidGranularity
 	// ErrResolutionUnavailable is returned when the retention told to the client says that the buckets the call needs
 	// are off.
 	ErrResolutionUnavailable = errors.New("usage: no buckets of the needed resolution")
@@ -74,8 +85,8 @@ type FlagSet struct {
 func (Flag) selector()    {}
 func (FlagSet) selector() {}
 
-// Reader reads flag usage. [Client] implements it; a test of a caller can implement it by hand or use a [Client] on
-// the in-memory store of package usagetest.
+// Reader reads flag usage. [Client] implements it. Outside the tests of this module, do not write a fake of it by
+// hand: use usage.New(usagetest.NewStore()) and seed it, so a method added to Reader later does not break the test.
 //
 // A call with no selector returns an empty result and makes no store call. Results follow the order of the selectors,
 // one entry per selected flag (a [Flag] gives exactly one entry, zero count when there is no data; a [FlagSet] gives
@@ -96,8 +107,10 @@ type Reader interface {
 	SeriesBetween(ctx context.Context, from, to time.Time, gran Granularity, sel ...Selector) (SeriesWindow, error)
 	// LastUsed is the last use of each selected flag.
 	LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed, error)
-	// UnusedSince lists the flags of the set last used before the instant, oldest first. Only flags used at least
-	// once and not yet pruned by the writer can be listed: see [Reader.NeverUsed].
+	// UnusedSince lists the flags of the set last used before the instant, oldest first (then by key), one page at a
+	// time: pass [FlagPage.Next] as [Page.Cursor] for the next page; a page is stable under writes between calls.
+	// Last uses have whole-second precision. Only flags used at least once and not yet pruned by the writer can be
+	// listed: see [Reader.NeverUsed].
 	UnusedSince(ctx context.Context, flagSet FlagSet, since time.Time, page Page) (FlagPage, error)
 	// Horizon is the oldest instant that the last-use data can still tell about: a flag that is absent from
 	// [Reader.NeverUsed] answers, or from [Reader.UnusedSince] pages, was not used since the horizon at most, and

@@ -27,7 +27,7 @@ type counting struct {
 }
 
 func (c *counting) Counts(
-	ctx context.Context, set string, res usage.Resolution, from, to time.Time, keys []string,
+	ctx context.Context, set string, res usage.Granularity, from, to time.Time, keys []string,
 ) ([]usage.KeySeries, error) {
 	c.calls.Add(1)
 
@@ -381,17 +381,18 @@ func TestClient_BucketChoice(t *testing.T) {
 	rows := []struct {
 		name       string
 		from, to   time.Time
-		resolution usage.ResolutionName
+		gran       usage.Granularity
+		mixed      bool
 		partial    bool
 		want       int64
 	}{
-		{"inside the hourly retention", at(15, 9, 30), at(15, 11, 0), usage.ResolutionHour, false, 7},
+		{"inside the hourly retention", at(15, 9, 30), at(15, 11, 0), usage.Hour, false, false, 7},
 		{
 			"whole days in the middle come from daily buckets", at(14, 13, 0), at(16, 6, 0),
-			usage.ResolutionMixed, false, 11,
+			usage.Hour, true, false, 11,
 		},
-		{"first hour expired: daily buckets answer", at(14, 11, 30), at(15, 0, 0), usage.ResolutionDay, false, 3},
-		{"just inside the boundary", at(14, 12, 0), at(14, 13, 0), usage.ResolutionHour, false, 0},
+		{"first hour expired: daily buckets answer", at(14, 11, 30), at(15, 0, 0), usage.Day, false, false, 3},
+		{"just inside the boundary", at(14, 12, 0), at(14, 13, 0), usage.Hour, false, false, 0},
 	}
 
 	for _, row := range rows {
@@ -402,7 +403,8 @@ func TestClient_BucketChoice(t *testing.T) {
 
 			win, err := r.client.FlagsBetween(t.Context(), row.from, row.to, flag("a", "f"), flag("a", "g"))
 			require.NoError(t, err)
-			assert.Equal(t, row.resolution, win.Resolution)
+			assert.Equal(t, row.gran, win.Granularity)
+			assert.Equal(t, row.mixed, win.Mixed)
 			assert.Equal(t, row.partial, win.Partial)
 			assert.Equal(t, row.want, totalsOf(win.Totals)[flag("a", "f")]+totalsOf(win.Totals)[flag("a", "g")])
 		})
@@ -415,7 +417,8 @@ func TestClient_BucketChoice(t *testing.T) {
 
 		win, err := r.client.FlagsBetween(t.Context(), at(14, 22, 0), at(16, 6, 0), flag("a", "f"))
 		require.NoError(t, err)
-		assert.Equal(t, usage.ResolutionMixed, win.Resolution)
+		assert.Equal(t, usage.Hour, win.Granularity)
+		assert.True(t, win.Mixed)
 		assert.Equal(t, int64(3), r.count.calls.Load())
 		assert.Equal(t, at(14, 22, 0), win.Period.From)
 		assert.Equal(t, at(16, 6, 0), win.Period.To)
@@ -426,7 +429,8 @@ func TestClient_BucketChoice(t *testing.T) {
 
 		win, err := newRig().client.FlagsBetween(t.Context(), at(14, 0, 0), at(16, 0, 0), flag("a", "g"))
 		require.NoError(t, err)
-		assert.Equal(t, usage.ResolutionDay, win.Resolution)
+		assert.Equal(t, usage.Day, win.Granularity)
+		assert.False(t, win.Mixed)
 		assert.Equal(t, int64(3), win.Totals[0].Count)
 	})
 }
@@ -469,11 +473,6 @@ func TestClient_Validation(t *testing.T) {
 
 			return failed(err)
 		}, usage.ErrEmptyFlagSet, "unused set"},
-		{func(c *usage.Client) error {
-			_, err := c.UnusedSince(t.Context(), usage.FlagSet{Name: "s"}, at(15, 0, 0), usage.Page{Offset: -1})
-
-			return failed(err)
-		}, usage.ErrInvalidPage, "negative offset"},
 		{func(c *usage.Client) error {
 			_, err := c.UnusedSince(t.Context(), usage.FlagSet{Name: "s"}, at(15, 0, 0), usage.Page{Limit: -1})
 
@@ -553,21 +552,23 @@ func TestClient_Unused(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, page.Flags, 1)
 	assert.Equal(t, usage.FlagLastUsed{Flag: flag("a", "g"), At: at(14, 3, 0), Seen: true}, page.Flags[0])
-	assert.False(t, page.More)
+	assert.Empty(t, page.Next)
 
 	page, err = r.client.UnusedSince(t.Context(), usage.FlagSet{Name: "a"}, at(17, 0, 0), usage.Page{Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, page.Flags, 1)
-	assert.True(t, page.More)
-	assert.Equal(t, 1, page.Next)
+	assert.NotEmpty(t, page.Next)
 
-	next := usage.Page{Offset: page.Next, Limit: 1}
+	_, err = r.client.UnusedSince(t.Context(), usage.FlagSet{Name: "a"}, at(17, 0, 0), usage.Page{Cursor: "%%%"})
+	require.ErrorIs(t, err, usage.ErrInvalidPage)
+	require.NotErrorIs(t, err, usage.ErrStore, "a bad cursor is the caller's, not a store failure")
+
+	next := usage.Page{Cursor: page.Next, Limit: 1}
 
 	page, err = r.client.UnusedSince(t.Context(), usage.FlagSet{Name: "a"}, at(17, 0, 0), next)
 	require.NoError(t, err)
 	assert.Equal(t, "f", page.Flags[0].Flag.Key)
-	assert.False(t, page.More)
-	assert.Zero(t, page.Next)
+	assert.Empty(t, page.Next)
 }
 
 func TestClient_NeverUsed(t *testing.T) {

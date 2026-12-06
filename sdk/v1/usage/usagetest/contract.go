@@ -2,6 +2,8 @@ package usagetest
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -41,7 +43,15 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) (usage.Store, Se
 		"an unknown set is empty":                       contractUnknownSet,
 		"last used of named keys and of the whole set":  contractLastUsed,
 		"scan lists the flags last used before, by age": contractScan,
-		"scan pages with a next offset and a more flag": contractScanPages,
+		"scan pages by cursor":                          contractScanPages,
+		"scan pages are stable under writes":            contractScanStable,
+		"scan ties across a page edge":                  contractScanTies,
+		"scan limit default, maximum and negative":      contractScanLimits,
+		"scan with a malformed cursor":                  contractScanBadCursor,
+		"last uses have second precision":               contractSecondPrecision,
+		"counts bounds are rounded outward in UTC":      contractUnalignedBounds,
+		"nil and empty keys mean every key":             contractEmptyKeys,
+		"more than 1,000 keys and 32 buckets":           contractManyKeys,
 		"flag set names with odd characters stay apart": contractOddNames,
 		"last use never moves back":                     contractLastMonotone,
 		"a cancelled context is an error":               contractCancelled,
@@ -65,7 +75,7 @@ func contractNamedCounts(t *testing.T, store usage.Store, seed Seeder) {
 	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment.Add(two*hour), two)
 	seed.Add(usage.Flag{FlagSet: "s", Key: "g"}, moment, 1)
 
-	got, err := store.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(three*hour), []string{"g", "none", "f"})
+	got, err := store.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(three*hour), []string{"g", "none", "f"})
 	require.NoError(t, err)
 	require.Len(t, got, three)
 
@@ -95,7 +105,7 @@ func contractWholeCounts(t *testing.T, store usage.Store, seed Seeder) {
 	seed.Add(usage.Flag{FlagSet: "s", Key: "a"}, moment.Add(hour), three)
 	seed.Add(usage.Flag{FlagSet: "s", Key: "old"}, moment.Add(-fortyEight*hour), nine)
 
-	got, err := store.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(two*hour), nil)
+	got, err := store.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(two*hour), nil)
 	require.NoError(t, err)
 	require.Len(t, got, two, "only keys with a count in the range, sorted")
 	assert.Equal(t, "a", got[0].Key)
@@ -111,7 +121,7 @@ func contractDailyCounts(t *testing.T, store usage.Store, seed Seeder) {
 	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, base().Add(twentyThree*hour), 1)
 	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, base().Add(twentyFive*hour), seven)
 
-	got, err := store.Counts(t.Context(), "s", usage.Daily, base(), base().Add(three*day), []string{"f"})
+	got, err := store.Counts(t.Context(), "s", usage.Day, base(), base().Add(three*day), []string{"f"})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	require.Len(t, got[0].Buckets, three)
@@ -124,7 +134,7 @@ func contractDailyCounts(t *testing.T, store usage.Store, seed Seeder) {
 func contractUnknownSet(t *testing.T, store usage.Store, _ Seeder) {
 	t.Helper()
 
-	got, err := store.Counts(t.Context(), "nope", usage.Hourly, base(), base().Add(hour), nil)
+	got, err := store.Counts(t.Context(), "nope", usage.Hour, base(), base().Add(hour), nil)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 
@@ -135,7 +145,7 @@ func contractUnknownSet(t *testing.T, store usage.Store, _ Seeder) {
 	page, err := store.Scan(t.Context(), "nope", base(), usage.Page{})
 	require.NoError(t, err)
 	assert.Empty(t, page.Keys)
-	assert.False(t, page.More)
+	assert.Empty(t, page.Next)
 }
 
 func contractLastUsed(t *testing.T, store usage.Store, seed Seeder) {
@@ -178,7 +188,7 @@ func contractScan(t *testing.T, store usage.Store, seed Seeder) {
 	require.Len(t, page.Keys, three)
 	assert.Equal(t, []string{"c", "a", "b"}, []string{page.Keys[0].Key, page.Keys[1].Key, page.Keys[2].Key})
 	assert.Equal(t, base().Add(hour), page.Keys[0].At.UTC())
-	assert.False(t, page.More)
+	assert.Empty(t, page.Next)
 
 	page, err = store.Scan(t.Context(), "s", base().Add(two*hour), usage.Page{})
 	require.NoError(t, err)
@@ -195,27 +205,225 @@ func contractScanPages(t *testing.T, store usage.Store, seed Seeder) {
 
 	before := base().Add(day)
 
-	first, err := store.Scan(t.Context(), "s", before, usage.Page{Offset: 0, Limit: two})
+	first, err := store.Scan(t.Context(), "s", before, usage.Page{Limit: two})
 	require.NoError(t, err)
 	require.Len(t, first.Keys, two)
-	assert.True(t, first.More)
-	assert.Equal(t, two, first.Next)
+	assert.NotEmpty(t, first.Next)
 
-	second, err := store.Scan(t.Context(), "s", before, usage.Page{Offset: first.Next, Limit: two})
+	second, err := store.Scan(t.Context(), "s", before, usage.Page{Cursor: first.Next, Limit: two})
 	require.NoError(t, err)
+	require.Len(t, second.Keys, two)
 	assert.Equal(t, []string{"c", "d"}, []string{second.Keys[0].Key, second.Keys[1].Key})
-	assert.True(t, second.More)
+	assert.NotEmpty(t, second.Next)
 
-	last, err := store.Scan(t.Context(), "s", before, usage.Page{Offset: second.Next, Limit: two})
+	last, err := store.Scan(t.Context(), "s", before, usage.Page{Cursor: second.Next, Limit: two})
 	require.NoError(t, err)
 	require.Len(t, last.Keys, 1)
 	assert.Equal(t, "e", last.Keys[0].Key)
-	assert.False(t, last.More)
+	assert.Empty(t, last.Next, "no cursor after the last page")
 
-	past, err := store.Scan(t.Context(), "s", before, usage.Page{Offset: fifty, Limit: two})
+	exact, err := store.Scan(t.Context(), "s", before, usage.Page{Limit: five})
 	require.NoError(t, err)
-	assert.Empty(t, past.Keys)
-	assert.False(t, past.More)
+	assert.Len(t, exact.Keys, five)
+	assert.Empty(t, exact.Next, "a page that holds the whole list has no next")
+}
+
+// contractScanStable: a flag that is used (so it leaves the list) or added between two pages moves no other entry.
+func contractScanStable(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	for i, key := range []string{"a", "b", "c", "d", "e", "f"} {
+		seed.Add(usage.Flag{FlagSet: "s", Key: key}, base().Add(time.Duration(i)*hour), 1)
+	}
+
+	before := base().Add(twentyThree * hour)
+
+	first, err := store.Scan(t.Context(), "s", before, usage.Page{Limit: three})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b", "c"}, keysOf(first))
+
+	// "a" and "b" are used again (they leave the list), and a flag older than the cursor appears.
+	seed.Add(usage.Flag{FlagSet: "s", Key: "a"}, base().Add(twentyThree*hour), 1)
+	seed.Add(usage.Flag{FlagSet: "s", Key: "b"}, base().Add(twentyThree*hour), 1)
+	seed.Add(usage.Flag{FlagSet: "s", Key: "aa"}, base(), 1)
+
+	second, err := store.Scan(t.Context(), "s", before, usage.Page{Cursor: first.Next, Limit: three})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"d", "e", "f"}, keysOf(second), "no entry after the cursor is skipped or repeated")
+	assert.Empty(t, second.Next)
+}
+
+// contractScanTies: many flags share one second, and a page edge falls inside the tie.
+func contractScanTies(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	keys := []string{"k0", "k1", "k2", "k3", "k4", "k5", "k6"}
+	for _, key := range keys {
+		seed.Add(usage.Flag{FlagSet: "s", Key: key}, base().Add(hour), 1)
+	}
+
+	seed.Add(usage.Flag{FlagSet: "s", Key: "z"}, base().Add(two*hour), 1)
+
+	var got []string
+
+	page := usage.Page{Limit: three}
+	for range keys {
+		res, err := store.Scan(t.Context(), "s", base().Add(day), page)
+		require.NoError(t, err)
+
+		got = append(got, keysOf(res)...)
+		if res.Next == "" {
+			break
+		}
+
+		page.Cursor = res.Next
+	}
+
+	assert.Equal(t, append(keys, "z"), got)
+}
+
+func keysOf(page usage.KeyPage) []string {
+	out := make([]string, len(page.Keys))
+	for i, entry := range page.Keys {
+		out[i] = entry.Key
+	}
+
+	return out
+}
+
+// contractScanLimits: Limit zero is the default size, a larger one is clamped, a negative one is refused.
+func contractScanLimits(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	total := usage.MaxPageLimit + three
+	for i := range total {
+		seed.Add(usage.Flag{FlagSet: "s", Key: fmt.Sprintf("k%05d", i)}, base().Add(hour), 1)
+	}
+
+	before := base().Add(day)
+
+	def, err := store.Scan(t.Context(), "s", before, usage.Page{})
+	require.NoError(t, err)
+	assert.Len(t, def.Keys, usage.DefaultPageLimit)
+	assert.NotEmpty(t, def.Next)
+
+	big, err := store.Scan(t.Context(), "s", before, usage.Page{Limit: math.MaxInt})
+	require.NoError(t, err)
+	assert.Len(t, big.Keys, usage.MaxPageLimit, "a larger limit is clamped")
+	assert.NotEmpty(t, big.Next)
+
+	rest, err := store.Scan(t.Context(), "s", before, usage.Page{Cursor: big.Next, Limit: math.MaxInt})
+	require.NoError(t, err)
+	assert.Len(t, rest.Keys, three)
+	assert.Empty(t, rest.Next)
+
+	_, err = store.Scan(t.Context(), "s", before, usage.Page{Limit: -1})
+	require.ErrorIs(t, err, usage.ErrInvalidPage)
+}
+
+func contractScanBadCursor(t *testing.T, store usage.Store, _ Seeder) {
+	t.Helper()
+
+	for _, cursor := range []string{"50", "%%%", "bm9zZXA", "bm9wZTprZXk"} {
+		_, err := store.Scan(t.Context(), "s", base(), usage.Page{Cursor: cursor})
+		require.ErrorIs(t, err, usage.ErrInvalidPage, cursor)
+	}
+}
+
+// contractSecondPrecision: last uses are whole seconds in every store, and "before" is cut to the second.
+func contractSecondPrecision(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	moment := base().Add(hour + 10*time.Second)
+	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment.Add(900*time.Millisecond), 1)
+
+	got, err := store.LastUsed(t.Context(), "s", []string{"f"})
+	require.NoError(t, err)
+	assert.True(t, moment.Equal(got[0].At), "sub-second part cut off: %s", got[0].At)
+
+	page, err := store.Scan(t.Context(), "s", moment.Add(500*time.Millisecond), usage.Page{})
+	require.NoError(t, err)
+	assert.Empty(t, page.Keys, "before is cut to the second: use at S is not before S.5")
+
+	page, err = store.Scan(t.Context(), "s", moment.Add(time.Second), usage.Page{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"f"}, keysOf(page))
+}
+
+// contractUnalignedBounds: bounds in any zone and off the bucket edge are rounded outward to whole buckets.
+func contractUnalignedBounds(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, base().Add(hour+time.Minute), two)
+
+	zone := time.FixedZone("plus5h30", 5*3600+1800)
+	from := base().Add(hour + 20*time.Minute).In(zone)
+	until := base().Add(hour + 40*time.Minute).In(zone)
+
+	got, err := store.Counts(t.Context(), "s", usage.Hour, from, until, []string{"f"})
+	require.NoError(t, err)
+	require.Len(t, got[0].Buckets, 1)
+	assert.Equal(t, base().Add(hour), got[0].Buckets[0].Start.UTC(), "from is rounded down")
+	assert.Equal(t, int64(two), got[0].Buckets[0].Count)
+
+	got, err = store.Counts(t.Context(), "s", usage.Day, from, until, nil)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Len(t, got[0].Buckets, 1)
+	assert.Equal(t, base(), got[0].Buckets[0].Start.UTC(), "a day starts at UTC midnight")
+}
+
+// contractEmptyKeys: nil and an empty list of keys both mean every key; a named list means exactly those.
+func contractEmptyKeys(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, base().Add(hour), 1)
+
+	for _, keys := range [][]string{nil, {}} {
+		got, err := store.Counts(t.Context(), "s", usage.Hour, base().Add(hour), base().Add(two*hour), keys)
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+
+		last, err := store.LastUsed(t.Context(), "s", keys)
+		require.NoError(t, err)
+		require.Len(t, last, 1)
+	}
+}
+
+// contractManyKeys: more keys than one command carries (1,000), and more buckets than one scan window (32).
+func contractManyKeys(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	const keyCount = 1100
+
+	keys := make([]string, keyCount)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("k%04d", i)
+		seed.Add(usage.Flag{FlagSet: "s", Key: keys[i]}, base().Add(hour), int64(i+1))
+	}
+
+	got, err := store.Counts(t.Context(), "s", usage.Hour, base().Add(hour), base().Add(two*hour), keys)
+	require.NoError(t, err)
+	require.Len(t, got, keyCount)
+
+	for i, series := range got {
+		require.Equal(t, keys[i], series.Key)
+		require.Equal(t, int64(i+1), series.Buckets[0].Count, series.Key)
+	}
+
+	last, err := store.LastUsed(t.Context(), "s", keys)
+	require.NoError(t, err)
+	require.Len(t, last, keyCount)
+
+	for _, entry := range last {
+		require.True(t, entry.Seen, entry.Key)
+	}
+
+	whole, err := store.Counts(t.Context(), "s", usage.Hour, base(), base().Add(fifty*hour), nil)
+	require.NoError(t, err)
+	require.Len(t, whole, keyCount)
+	require.Len(t, whole[0].Buckets, fifty, "more buckets than one scan window")
+	assert.Equal(t, int64(1), whole[0].Buckets[1].Count)
 }
 
 func contractOddNames(t *testing.T, store usage.Store, seed Seeder) {
@@ -227,7 +435,7 @@ func contractOddNames(t *testing.T, store usage.Store, seed Seeder) {
 	}
 
 	for i, name := range names {
-		got, err := store.Counts(t.Context(), name, usage.Hourly, base().Add(hour), base().Add(two*hour), nil)
+		got, err := store.Counts(t.Context(), name, usage.Hour, base().Add(hour), base().Add(two*hour), nil)
 		require.NoError(t, err, name)
 		require.Len(t, got, 1, name)
 		assert.Equal(t, int64(i+1), got[0].Buckets[0].Count, name)
@@ -252,7 +460,7 @@ func contractCancelled(t *testing.T, store usage.Store, _ Seeder) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := store.Counts(ctx, "s", usage.Hourly, base(), base().Add(hour), nil)
+	_, err := store.Counts(ctx, "s", usage.Hour, base(), base().Add(hour), nil)
 	require.ErrorIs(t, err, context.Canceled)
 
 	_, err = store.LastUsed(ctx, "s", nil)

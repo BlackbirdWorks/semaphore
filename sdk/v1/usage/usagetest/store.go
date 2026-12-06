@@ -7,16 +7,17 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 const (
 	hour         = time.Hour
 	day          = 24 * time.Hour
-	defaultLimit = 1000
 )
 
 // Seeder adds usage to a store the way the writer would: the count goes to the hourly and the daily bucket of the
@@ -81,7 +82,7 @@ func (s *Store) FailWith(err error) {
 
 // Counts implements [usage.Store].
 func (s *Store) Counts(
-	ctx context.Context, flagSet string, res usage.Resolution, from, until time.Time, keys []string,
+	ctx context.Context, flagSet string, res usage.Granularity, from, until time.Time, keys []string,
 ) ([]usage.KeySeries, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -93,9 +94,10 @@ func (s *Store) Counts(
 
 	set := s.sets[flagSet]
 	step := res.Step()
+	from, until = res.Align(from, until)
 
 	pick := func(held *entry) map[time.Time]int64 {
-		if res == usage.Daily {
+		if res == usage.Day {
 			return held.day
 		}
 
@@ -106,7 +108,7 @@ func (s *Store) Counts(
 		series := usage.KeySeries{Key: key}
 		found := false
 
-		for at := from.UTC(); at.Before(until); at = at.Add(step) {
+		for at := from; at.Before(until); at = at.Add(step) {
 			bucket := usage.Bucket{Start: at}
 
 			if held := set[key]; held != nil {
@@ -183,10 +185,23 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 		return usage.KeyPage{}, err
 	}
 
+	limit, err := page.Size()
+	if err != nil {
+		return usage.KeyPage{}, err
+	}
+
+	after, paged, err := store.ParseCursor(page.Cursor)
+	if err != nil {
+		return usage.KeyPage{}, err
+	}
+
+	end := before.UTC().Unix()
+
 	var all []usage.KeyLastUsed
 
 	for key, held := range s.sets[flagSet] {
-		if held.last.Before(before) {
+		position := store.Position{At: held.last.Unix(), Key: key}
+		if position.At < end && (!paged || after.Before(position)) {
 			all = append(all, usage.KeyLastUsed{Key: key, At: held.last, Seen: true})
 		}
 	}
@@ -196,27 +211,12 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 			return c
 		}
 
-		switch {
-		case left.Key < right.Key:
-			return -1
-		case left.Key > right.Key:
-			return 1
-		}
-
-		return 0
+		return strings.Compare(left.Key, right.Key)
 	})
 
-	limit := page.Limit
-	if limit <= 0 {
-		limit = defaultLimit
-	}
-
-	start := min(max(page.Offset, 0), len(all))
-	end := min(start+limit, len(all))
-	out := usage.KeyPage{Keys: all[start:end]}
-
-	if end < len(all) {
-		out.More, out.Next = true, end
+	out := usage.KeyPage{Keys: all[:min(limit, len(all))]}
+	if len(all) > limit {
+		out.Next = store.Position{At: out.Keys[limit-1].At.Unix(), Key: out.Keys[limit-1].Key}.Cursor()
 	}
 
 	return out, nil

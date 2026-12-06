@@ -76,16 +76,16 @@ func (h *UsageRead) Last(ctx context.Context, req *UsageLastInput) (*UsageLastOu
 	return &UsageLastOutput{Body: UsageLast{LastUsed: last, FlagSet: req.FlagSet, Exporter: name}}, nil
 }
 
-// Unused lists the flags of the loaded flag set that the store never saw (marked), then the flags last used before the
-// instant, oldest first.
+// Unused lists the flags last used before the instant, oldest first, one page by cursor. The first page (no cursor)
+// also carries the known flags that the store has never seen.
 func (h *UsageRead) Unused(ctx context.Context, req *UsageUnusedInput) (*UsageUnusedOutput, error) {
 	since, err := parseInstant(req.Since)
 	if err != nil {
 		return nil, badRequest("since: " + err.Error())
 	}
 
-	if req.Offset < 0 || req.Limit < 0 || req.Limit > maxUnusedLimit {
-		return nil, badRequest("offset and limit must be positive, limit at most 1000")
+	if req.Limit < 0 || req.Limit > maxUnusedLimit {
+		return nil, badRequest("limit must not be negative and at most 1000")
 	}
 
 	known, ok := h.flags.FlagKeys(req.FlagSet)
@@ -98,44 +98,32 @@ func (h *UsageRead) Unused(ctx context.Context, req *UsageUnusedInput) (*UsageUn
 		return nil, err
 	}
 
-	never, err := neverSeen(ctx, reader, req.FlagSet, known)
-	if err != nil {
-		return nil, err
-	}
-
 	limit := req.Limit
 	if limit == 0 {
 		limit = defaultUnusedLimit
 	}
 
-	horizon, err := reader.Horizon(ctx)
-	if err != nil {
-		return nil, usageFailure(ctx, err)
-	}
-
-	out := UsageUnused{Horizon: horizon, Since: since, FlagSet: req.FlagSet, Exporter: name, Flags: []UsageUnusedFlag{}}
-
-	// one list to page through: the flags that were never seen first, then the ones that went quiet, oldest first
-	start := min(req.Offset, len(never))
-	for _, flag := range never[start:min(start+limit, len(never))] {
-		out.Flags = append(out.Flags, UsageUnusedFlag{Flag: flag, NeverUsed: true})
-	}
-
-	room := limit - len(out.Flags)
-	if room == 0 && req.Offset+limit < len(never) {
-		out.Next = req.Offset + limit
-
-		return &UsageUnusedOutput{Body: out}, nil
-	}
-
-	// a full page of never-seen flags that ends the list of those still asks the store whether a stale flag follows
 	page, err := reader.UnusedSince(ctx, usage.FlagSet{Name: req.FlagSet}, since,
-		usage.Page{Offset: max(req.Offset-len(never), 0), Limit: max(room, 1)})
+		usage.Page{Cursor: req.Cursor, Limit: limit})
 	if err != nil {
 		return nil, usageFailure(ctx, err)
 	}
 
-	appendStale(&out, page, room, len(never))
+	out := UsageUnused{
+		Horizon: page.Horizon, Since: since, FlagSet: req.FlagSet, Exporter: name, Next: page.Next,
+		Flags: make([]UsageUnusedFlag, len(page.Flags)),
+	}
+
+	for i, entry := range page.Flags {
+		out.Flags[i] = UsageUnusedFlag{Flag: entry.Flag.Key, LastUsed: entry.At}
+	}
+
+	if req.Cursor == "" {
+		out.NeverUsed, err = neverSeen(ctx, reader, req.FlagSet, known)
+		if err != nil {
+			return nil, err
+		}
+	}
 
 	return &UsageUnusedOutput{Body: out}, nil
 }
@@ -169,7 +157,7 @@ func (h *UsageRead) readTotals(
 	}
 
 	out := UsageTotals{
-		Counts: counts, FlagSet: flagSet, Exporter: name, Resolution: string(res.Resolution),
+		Counts: counts, FlagSet: flagSet, Exporter: name, Resolution: resolutionOf(res),
 		Period: periodOf(res.Period), Partial: res.Partial,
 	}
 
@@ -212,27 +200,6 @@ func neverSeen(ctx context.Context, reader *usage.Client, flagSet string, known 
 	}
 
 	return never, nil
-}
-
-// appendStale adds the flags that went quiet to the page, after the flags that were never seen. room is what is left
-// of the page: when none is, only the next position tells that a stale flag follows.
-func appendStale(out *UsageUnused, page usage.FlagPage, room, neverCount int) {
-	if room == 0 {
-		if len(page.Flags) > 0 {
-			out.Next = neverCount
-		}
-
-		return
-	}
-
-	for _, entry := range page.Flags {
-		used := entry.At
-		out.Flags = append(out.Flags, UsageUnusedFlag{Flag: entry.Flag.Key, LastUsed: &used})
-	}
-
-	if page.More {
-		out.Next = neverCount + page.Next
-	}
 }
 
 // readerOf finds the reader of the entry: 404 when the relay has no such store, 503 when its client cannot be made.
@@ -332,6 +299,15 @@ func parseInstant(text string) (time.Time, error) {
 	}
 
 	return time.Time{}, errInstant
+}
+
+// resolutionOf is the name that the API gives to the buckets that answered: "mixed" when hours and days did.
+func resolutionOf(win usage.Window) string {
+	if win.Mixed {
+		return "mixed"
+	}
+
+	return win.Granularity.String()
 }
 
 func periodOf(p usage.Period) UsagePeriod { return UsagePeriod{From: p.From.UTC(), To: p.To.UTC()} }

@@ -638,10 +638,10 @@ func operationUsageUnused() *huma.Operation {
 	return &huma.Operation{
 		OperationID: "usageUnused", Method: http.MethodGet, Path: "/admin/v1/usage/{flagSet}/unused",
 		Summary: "Flags not used since an instant", Tags: []string{tagAdmin}, Security: securityAuthorization(),
-		Description: "Lists the flags of the loaded flag set that were not used since `since`: first the flags that " +
-			"the store has never seen (`neverUsed`: true, or pruned after the retention), then the flags last used " +
-			"before `since`, oldest first, with their `lastUsed`. `offset` and `limit` (100 by default, 1000 at " +
-			"most) page through the list: `next` is the offset of the following page, absent on the last. " +
+		Description: "Lists the flags last used before `since`, oldest first, with their `lastUsed`, one page at a " +
+			"time: `limit` (100 by default, 1000 at most) sizes the page and `next` is the `cursor` of the following " +
+			"page, absent on the last. The first page (no `cursor`) also has `neverUsed`: the flags of the loaded " +
+			"flag set that the store has no use for (never used, or pruned after the retention); it is not paged. " +
 			"404 also when no flag set has the name.\nOnly an admin key may call it.",
 		Errors: usageErrors(),
 	}

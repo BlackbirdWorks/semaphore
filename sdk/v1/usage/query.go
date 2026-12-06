@@ -2,6 +2,7 @@ package usage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -142,6 +143,16 @@ func expand(sel []Selector, byName map[string]counts, keysOf func(counts) []stri
 
 // FlagsBetween implements [Reader].
 func (c *Client) FlagsBetween(ctx context.Context, from, until time.Time, sel ...Selector) (Window, error) {
+	err := c.ready()
+	if err != nil {
+		return Window{}, err
+	}
+
+	return c.between(ctx, from, until, c.nowUTC(), sel)
+}
+
+// between is [Client.FlagsBetween] at a clock reading.
+func (c *Client) between(ctx context.Context, from, until, now time.Time, sel []Selector) (Window, error) {
 	if len(sel) == 0 {
 		return Window{Totals: []FlagTotal{}}, check(ctx)
 	}
@@ -151,7 +162,7 @@ func (c *Client) FlagsBetween(ctx context.Context, from, until time.Time, sel ..
 		return Window{}, err
 	}
 
-	chosen, err := c.planTotal(from, until, c.now().UTC())
+	chosen, err := c.planTotal(from, until, now)
 	if err != nil {
 		return Window{}, err
 	}
@@ -172,7 +183,7 @@ func (c *Client) FlagsBetween(ctx context.Context, from, until time.Time, sel ..
 
 	flags := expand(sel, byName, func(got counts) []string { return got.keys })
 	out := Window{
-		Totals: make([]FlagTotal, len(flags)), Period: chosen.period, Resolution: chosen.resolution,
+		Totals: make([]FlagTotal, len(flags)), Period: chosen.period, Granularity: chosen.gran, Mixed: chosen.mixed,
 		Partial: chosen.partial,
 	}
 
@@ -190,7 +201,14 @@ func (c *Client) FlagsBetween(ctx context.Context, from, until time.Time, sel ..
 
 // FlagsFrom implements [Reader]: [Client.FlagsBetween] until now.
 func (c *Client) FlagsFrom(ctx context.Context, from time.Time, sel ...Selector) ([]FlagTotal, error) {
-	win, err := c.FlagsBetween(ctx, from, c.now(), sel...)
+	err := c.ready()
+	if err != nil {
+		return nil, err
+	}
+
+	now := c.nowUTC()
+
+	win, err := c.between(ctx, from, now, now, sel)
 
 	return win.Totals, err
 }
@@ -198,6 +216,18 @@ func (c *Client) FlagsFrom(ctx context.Context, from time.Time, sel ...Selector)
 // SeriesBetween implements [Reader].
 func (c *Client) SeriesBetween(
 	ctx context.Context, from, until time.Time, gran Granularity, sel ...Selector,
+) (SeriesWindow, error) {
+	err := c.ready()
+	if err != nil {
+		return SeriesWindow{}, err
+	}
+
+	return c.series(ctx, from, until, c.nowUTC(), gran, sel)
+}
+
+// series is [Client.SeriesBetween] at a clock reading.
+func (c *Client) series(
+	ctx context.Context, from, until, now time.Time, gran Granularity, sel []Selector,
 ) (SeriesWindow, error) {
 	if len(sel) == 0 {
 		return SeriesWindow{Series: []FlagSeries{}, Granularity: gran}, check(ctx)
@@ -208,7 +238,7 @@ func (c *Client) SeriesBetween(
 		return SeriesWindow{}, err
 	}
 
-	chosen, err := c.planSeries(from, until, c.now().UTC(), gran, groups.hasWhole())
+	chosen, err := c.planSeries(from, until, now, gran, groups.hasWhole())
 	if err != nil {
 		return SeriesWindow{}, err
 	}
@@ -272,15 +302,25 @@ func (c *Client) retained(
 		keep = told.d
 	}
 
-	now := c.now().UTC()
+	err := c.ready()
+	if err != nil {
+		return nil, err
+	}
 
-	win, err := c.SeriesBetween(ctx, now.Add(-keep), now.Add(time.Nanosecond), gran, sel...)
+	now := c.nowUTC()
+
+	win, err := c.series(ctx, now.Add(-keep), now.Add(time.Nanosecond), now, gran, sel)
 
 	return win.Series, err
 }
 
 // LastUsed implements [Reader].
 func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed, error) {
+	notReady := c.ready()
+	if notReady != nil {
+		return nil, notReady
+	}
+
 	if len(sel) == 0 {
 		return []FlagLastUsed{}, check(ctx)
 	}
@@ -334,21 +374,30 @@ func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed,
 
 // UnusedSince implements [Reader].
 func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Time, page Page) (FlagPage, error) {
+	err := c.ready()
+	if err != nil {
+		return FlagPage{}, err
+	}
+
 	if flagSet.Name == "" {
 		return FlagPage{}, ErrEmptyFlagSet
 	}
 
-	if page.Offset < 0 || page.Limit < 0 {
+	if page.Limit < 0 {
 		return FlagPage{}, ErrInvalidPage
 	}
 
-	err := check(ctx)
+	err = check(ctx)
 	if err != nil {
 		return FlagPage{}, err
 	}
 
 	got, err := c.store.Scan(ctx, flagSet.Name, since.UTC(), page)
 	if err != nil {
+		if errors.Is(err, ErrInvalidPage) {
+			return FlagPage{}, err
+		}
+
 		return FlagPage{}, storeErr(err)
 	}
 
@@ -357,10 +406,7 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 		return FlagPage{}, err
 	}
 
-	out := FlagPage{Flags: make([]FlagLastUsed, len(got.Keys)), More: got.More, Horizon: horizon}
-	if got.More {
-		out.Next = got.Next
-	}
+	out := FlagPage{Flags: make([]FlagLastUsed, len(got.Keys)), Next: got.Next, Horizon: horizon}
 
 	for i, entry := range got.Keys {
 		out.Flags[i] = FlagLastUsed{Flag: Flag{FlagSet: flagSet.Name, Key: entry.Key}, At: entry.At.UTC(), Seen: true}
@@ -372,6 +418,11 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 // NeverUsed implements [Reader]: a flag is never used when the store has no last use for it, so "never" means "not
 // since [Client.Horizon]".
 func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
+	err := c.ready()
+	if err != nil {
+		return nil, err
+	}
+
 	sel := make([]Selector, len(known))
 	for i, flag := range known {
 		sel[i] = flag
@@ -395,7 +446,12 @@ func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
 
 // Horizon implements [Reader].
 func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
-	err := check(ctx)
+	err := c.ready()
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	err = check(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -409,5 +465,5 @@ func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
 		return time.Time{}, nil
 	}
 
-	return c.now().UTC().Add(-keep), nil
+	return c.nowUTC().Add(-keep), nil
 }

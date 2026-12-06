@@ -517,23 +517,52 @@ func (s *Store) zmscore(args []string) string {
 	return out.String()
 }
 
-// zrangebyscore answers ZRANGEBYSCORE key -inf (max WITHSCORES LIMIT offset count.
+// scoreBound reads a ZRANGEBYSCORE bound: -inf, +inf, a whole score, or "(" and a whole score for an exclusive one.
+func scoreBound(text string) (value int64, exclusive, ok bool) {
+	switch strings.ToLower(text) {
+	case "-inf":
+		return math.MinInt64, false, true
+	case "+inf", "inf":
+		return math.MaxInt64, false, true
+	}
+
+	exclusive = strings.HasPrefix(text, "(")
+
+	value, err := strconv.ParseInt(strings.TrimPrefix(text, "("), 10, 64)
+
+	return value, exclusive, err == nil
+}
+
+// zrangebyscore answers ZRANGEBYSCORE key min max WITHSCORES [LIMIT offset count]; equal scores sort by member bytes.
 func (s *Store) zrangebyscore(args []string) string {
-	if len(args) != 8 || args[2] != "-inf" || !strings.HasPrefix(args[3], "(") ||
-		!strings.EqualFold(args[4], "WITHSCORES") || !strings.EqualFold(args[5], "LIMIT") {
-		return "-ERR the fake takes -inf (max WITHSCORES LIMIT only\r\n"
+	const plain, limited = 5, 8
+
+	if (len(args) != plain && len(args) != limited) || !strings.EqualFold(args[4], "WITHSCORES") ||
+		(len(args) == limited && !strings.EqualFold(args[5], "LIMIT")) {
+		return "-ERR the fake takes ZRANGEBYSCORE key min max WITHSCORES [LIMIT offset count]\r\n"
+	}
+
+	low, lowOpen, lowOK := scoreBound(args[2])
+	high, highOpen, highOK := scoreBound(args[3])
+
+	if !lowOK || !highOK {
+		return "-ERR min or max is not a whole score\r\n"
+	}
+
+	offset, count := 0, math.MaxInt
+
+	if len(args) == limited {
+		offset, _ = strconv.Atoi(args[6])
+		count, _ = strconv.Atoi(args[7])
 	}
 
 	held := s.data[args[1]]
-	limit, _ := strconv.ParseInt(args[3][1:], 10, 64)
-	offset, _ := strconv.Atoi(args[6])
-	count, _ := strconv.Atoi(args[7])
 
 	var members []string
 
 	if held != nil {
 		for member, score := range held.zset {
-			if score < limit {
+			if (score > low || (score == low && !lowOpen)) && (score < high || (score == high && !highOpen)) {
 				members = append(members, member)
 			}
 		}

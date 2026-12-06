@@ -20,7 +20,7 @@ type bucketsAsked struct {
 }
 
 func (b *bucketsAsked) Counts(
-	ctx context.Context, set string, res usage.Resolution, from, to time.Time, keys []string,
+	ctx context.Context, set string, res usage.Granularity, from, to time.Time, keys []string,
 ) ([]usage.KeySeries, error) {
 	b.asked += int(to.Sub(from) / res.Step())
 

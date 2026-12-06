@@ -58,7 +58,7 @@ func (l *lazyReader) get() (*usage.Client, error) {
 		return nil, fmt.Errorf("%w: %w", usage.ErrStore, err)
 	}
 
-	opts := []usage.Option{
+	opts := []usage.ValkeyOption{
 		usage.WithKeyPrefix(l.source.KeyPrefix),
 		usage.WithHourlyRetention(l.source.HourlyRetention),
 		usage.WithDailyRetention(l.source.DailyRetention),

@@ -158,8 +158,8 @@ func TestUsageOps_Answers(t *testing.T) {
 		},
 		{
 			name: "unused", path: opsUsageUnused + "?since=" + opsInstant(0), wantStatus: http.StatusOK,
-			want: `{"since":"{mid}","horizon":"{horizon}","flagSet":"tenant","exporter":"valkeyusage","flags":[` +
-				`{"flag":"flag-2","neverUsed":true},{"lastUsed":"{lastB}","flag":"flag-1"},` +
+			want: `{"since":"{mid}","horizon":"{horizon}","flagSet":"tenant","exporter":"valkeyusage","neverUsed":["flag-2"],"flags":[` +
+				`{"lastUsed":"{lastB}","flag":"flag-1"},` +
 				`{"lastUsed":"{lastA}","flag":"flag-0"}]}`,
 		},
 		{name: "no from", path: opsUsageFlags, wantStatus: http.StatusBadRequest},

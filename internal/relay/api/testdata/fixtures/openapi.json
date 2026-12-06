@@ -1875,9 +1875,17 @@
             "format": "date-time",
             "type": "string"
           },
+          "neverUsed": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "next": {
-            "format": "int64",
-            "type": "integer"
+            "type": "string"
           },
           "since": {
             "format": "date-time",
@@ -1901,12 +1909,10 @@
           "lastUsed": {
             "format": "date-time",
             "type": "string"
-          },
-          "neverUsed": {
-            "type": "boolean"
           }
         },
         "required": [
+          "lastUsed",
           "flag"
         ],
         "type": "object"
@@ -2516,7 +2522,7 @@
     },
     "/admin/v1/usage/{flagSet}/unused": {
       "get": {
-        "description": "Lists the flags of the loaded flag set that were not used since `since`: first the flags that the store has never seen (`neverUsed`: true, or pruned after the retention), then the flags last used before `since`, oldest first, with their `lastUsed`. `offset` and `limit` (100 by default, 1000 at most) page through the list: `next` is the offset of the following page, absent on the last. 404 also when no flag set has the name.\nOnly an admin key may call it.",
+        "description": "Lists the flags last used before `since`, oldest first, with their `lastUsed`, one page at a time: `limit` (100 by default, 1000 at most) sizes the page and `next` is the `cursor` of the following page, absent on the last. The first page (no `cursor`) also has `neverUsed`: the flags of the loaded flag set that the store has no use for (never used, or pruned after the retention); it is not paged. 404 also when no flag set has the name.\nOnly an admin key may call it.",
         "operationId": "usageUnused",
         "parameters": [
           {
@@ -2550,23 +2556,22 @@
             }
           },
           {
-            "description": "Position in the list to start from; the next field of an answer gives it.",
+            "description": "Where to continue: the next field of the previous answer. Empty for the first page.",
             "explode": false,
             "in": "query",
-            "name": "offset",
+            "name": "cursor",
             "schema": {
-              "description": "Position in the list to start from; the next field of an answer gives it.",
-              "format": "int64",
-              "type": "integer"
+              "description": "Where to continue: the next field of the previous answer. Empty for the first page.",
+              "type": "string"
             }
           },
           {
-            "description": "Size of a page, 100 by default, 1000 at most.",
+            "description": "Size of a page of flags, 100 by default, 1000 at most.",
             "explode": false,
             "in": "query",
             "name": "limit",
             "schema": {
-              "description": "Size of a page, 100 by default, 1000 at most.",
+              "description": "Size of a page of flags, 100 by default, 1000 at most.",
               "format": "int64",
               "type": "integer"
             }

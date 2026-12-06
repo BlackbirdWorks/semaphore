@@ -1,40 +1,46 @@
 package usage
 
 import (
-	"context"
+	"errors"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
 
 	valkeystore "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+)
+
+// Errors of the Valkey client, reachable from this package alone; test them with [errors.Is].
+var (
+	// ErrNilStore is returned by every call of a client that has no store: [New] given nil, or a zero [Client].
+	ErrNilStore = errors.New("usage: nil store")
+	// ErrNilClient is returned by every call of a client that [NewValkey] got a nil Valkey client for.
+	ErrNilClient = valkeystore.ErrNilClient
+	// ErrBadPrefix is returned by every call of a client that [NewValkey] got a key prefix with a brace for.
+	ErrBadPrefix = layout.ErrBadPrefix
+	// ErrUnexpectedReply is returned for a Valkey answer that has not the shape of the command. It is wrapped in
+	// [ErrStore] too.
+	ErrUnexpectedReply = valkeystore.ErrUnexpectedReply
 )
 
 // NewValkey returns a client that reads what the relay's valkey usage exporter wrote, with the caller's Valkey client
 // (which it never closes). It is [New] on the adapter of package adapters/valkey. A nil client or a bad key prefix
-// is not a panic: every call of the returned client fails with the error ([valkeystore.ErrNilClient],
-// layout.ErrBadPrefix).
-func NewValkey(client valkey.Client, opts ...Option) *Client {
-	cfg := newConfig(opts)
+// is not a panic: every call of the returned client fails with [ErrNilClient] or [ErrBadPrefix], not wrapped in
+// [ErrStore] (a programming error is not retried).
+func NewValkey(client valkey.Client, opts ...ValkeyOption) *Client {
+	cfg := &config{now: time.Now}
+
+	for _, opt := range opts {
+		opt.applyValkey(cfg)
+	}
 
 	adapter, err := valkeystore.New(client, cfg.prefix)
 	if err != nil {
-		return New(failing{err: err}, opts...)
+		out := build(nil, cfg)
+		out.setup = err
+
+		return out
 	}
 
-	return New(adapter, opts...)
-}
-
-// failing is the store of a client that could not be built: every call returns the error.
-type failing struct{ err error }
-
-func (f failing) Counts(context.Context, string, Resolution, time.Time, time.Time, []string) ([]KeySeries, error) {
-	return nil, f.err
-}
-
-func (f failing) LastUsed(context.Context, string, []string) ([]KeyLastUsed, error) {
-	return nil, f.err
-}
-
-func (f failing) Scan(context.Context, string, time.Time, Page) (KeyPage, error) {
-	return KeyPage{}, f.err
+	return build(adapter, cfg)
 }

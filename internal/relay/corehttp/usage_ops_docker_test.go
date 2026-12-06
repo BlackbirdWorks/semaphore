@@ -100,7 +100,7 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 
 	require.NoError(t, jsonv2.Unmarshal([]byte(body), &totals, jsonkit.Lenient()))
 	assert.Equal(t, wantCounts, totals.Counts)
-	assert.Equal(t, string(want.Resolution), totals.Resolution)
+	assert.Equal(t, want.Granularity.String(), totals.Resolution)
 	assert.Equal(t, want.Partial, totals.Partial)
 
 	lastSeen, err := own.LastUsed(t.Context(), usage.FlagSet{Name: setName})
@@ -143,20 +143,14 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, body)
 
 	var unused struct {
-		Flags []struct {
-			Flag      string `json:"flag"`
-			NeverUsed bool   `json:"neverUsed"`
-		} `json:"flags"`
+		NeverUsed []string `json:"neverUsed"`
 	}
 
 	require.NoError(t, jsonv2.Unmarshal([]byte(body), &unused, jsonkit.Lenient()))
 
-	never := make([]string, 0, len(unused.Flags))
-
-	for _, flag := range unused.Flags {
-		require.True(t, flag.NeverUsed, flag.Flag)
-
-		never = append(never, flag.Flag)
+	never := unused.NeverUsed
+	if never == nil {
+		never = []string{}
 	}
 
 	assert.Equal(t, wantNever, never)

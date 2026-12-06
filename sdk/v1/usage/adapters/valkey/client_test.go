@@ -120,14 +120,14 @@ func TestStore_Prefix(t *testing.T) {
 	moment := day(nowDay-1, 9)
 	seeder{tb: t, client: client, keys: keys}.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment, 4)
 
-	got, err := store.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(time.Hour), []string{"f"})
+	got, err := store.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), got[0].Buckets[0].Count)
 
 	plain, err := adapter.New(client, "")
 	require.NoError(t, err)
 
-	got, err = plain.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(time.Hour), []string{"f"})
+	got, err = plain.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
 	require.NoError(t, err)
 	assert.Zero(t, got[0].Buckets[0].Count, "another prefix is another store")
 }
@@ -138,7 +138,7 @@ func TestStore_BadResolution(t *testing.T) {
 	store, _ := newStore(t)
 	moment := day(nowDay-1, 9)
 
-	_, err := store.Counts(t.Context(), "s", usage.Resolution(9), moment, moment.Add(time.Hour), nil)
+	_, err := store.Counts(t.Context(), "s", usage.Granularity(9), moment, moment.Add(time.Hour), nil)
 	require.ErrorIs(t, err, adapter.ErrBadResolution)
 }
 
@@ -157,11 +157,11 @@ func TestStore_Big(t *testing.T) {
 		seed.Add(usage.Flag{FlagSet: "big", Key: keys[i]}, moment.Add(time.Duration(i%40)*time.Hour), 1)
 	}
 
-	named, err := store.Counts(t.Context(), "big", usage.Hourly, moment, moment.Add(40*time.Hour), keys)
+	named, err := store.Counts(t.Context(), "big", usage.Hour, moment, moment.Add(40*time.Hour), keys)
 	require.NoError(t, err)
 	require.Len(t, named, flags)
 
-	whole, err := store.Counts(t.Context(), "big", usage.Hourly, moment, moment.Add(40*time.Hour), nil)
+	whole, err := store.Counts(t.Context(), "big", usage.Hour, moment, moment.Add(40*time.Hour), nil)
 	require.NoError(t, err)
 	assert.Equal(t, named, whole, "the named and whole-set reads agree")
 
@@ -181,13 +181,13 @@ func TestStore_StoreFaults(t *testing.T) {
 
 	calls := map[string]func(store usage.Store) error{
 		"counts named": func(s usage.Store) error {
-			_, err := s.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(time.Hour), []string{"f"})
+			_, err := s.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
 
 			return failed(err)
 		},
 		"counts whole": func(s usage.Store) error {
 			dayStart := moment.Truncate(24 * time.Hour)
-			_, err := s.Counts(t.Context(), "s", usage.Daily, dayStart, dayStart.Add(24*time.Hour), nil)
+			_, err := s.Counts(t.Context(), "s", usage.Day, dayStart, dayStart.Add(24*time.Hour), nil)
 
 			return failed(err)
 		},

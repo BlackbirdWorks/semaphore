@@ -28,8 +28,8 @@ var (
 	ErrNilClient = errors.New("usage: nil valkey client")
 	// ErrUnexpectedReply is returned for an answer that has not the shape of the command.
 	ErrUnexpectedReply = errors.New("usage: unexpected reply")
-	// ErrBadResolution is returned for a resolution that is neither hourly nor daily.
-	ErrBadResolution = errors.New("usage: unknown resolution")
+	// ErrBadResolution is returned for a granularity that is neither hour nor day.
+	ErrBadResolution = errors.New("usage: unknown granularity")
 )
 
 // Store implements [store.Store] on a Valkey client. It is safe for concurrent use.
@@ -57,17 +57,18 @@ func New(client valkey.Client, prefix string) (*Store, error) {
 
 // Counts implements [store.Store].
 func (r *Store) Counts(
-	ctx context.Context, flagSet string, res store.Resolution, from, until time.Time, keys []string,
+	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
 ) ([]store.KeySeries, error) {
 	var buckets []layout.BucketKey
 
 	step := res.Step()
+	from, until = res.Align(from, until)
 
-	for at := from.UTC(); at.Before(until); at = at.Add(step) {
+	for at := from; at.Before(until); at = at.Add(step) {
 		switch res {
-		case store.Hourly:
+		case store.Hour:
 			buckets = append(buckets, r.layout.HourBucket(flagSet, at))
-		case store.Daily:
+		case store.Day:
 			buckets = append(buckets, r.layout.DayBucket(flagSet, at))
 		default:
 			return nil, fmt.Errorf("%w: %d", ErrBadResolution, int(res))
@@ -157,40 +158,68 @@ func (r *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 	return out, nil
 }
 
-// defaultLimit is the page size when the caller names none.
-const defaultLimit = 1000
-
-// Scan implements [store.Store].
+// Scan implements [store.Store]. The cursor names the last entry of the previous page by (score, member): the next
+// page holds the members of that score that sort after the member (Valkey orders equal scores bytewise), then the
+// higher scores, so a write between two pages moves no other entry.
 func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
-	limit := page.Limit
-	if limit <= 0 {
-		limit = defaultLimit
+	limit, err := page.Size()
+	if err != nil {
+		return store.KeyPage{}, err
 	}
 
-	offset := max(page.Offset, 0)
-	bound := "(" + strconv.FormatInt(before.UTC().Unix(), 10)
+	after, paged, err := store.ParseCursor(page.Cursor)
+	if err != nil {
+		return store.KeyPage{}, err
+	}
+
+	lastKey := r.layout.LastKey(flagSet)
+	end := before.UTC().Unix() // exclusive: a use at whole second S is listed when S < end
+	lower := "-inf"
+	cmds := make([]valkey.Completed, 0, 2)
+
+	if paged {
+		if after.At >= end {
+			return store.KeyPage{}, nil
+		}
+
+		// the members that share the score of the cursor and sort after it
+		score := strconv.FormatInt(after.At, 10)
+		cmds = append(cmds, r.client.B().Zrangebyscore().Key(lastKey).Min(score).Max(score).Withscores().Build())
+		lower = strconv.FormatInt(after.At+1, 10)
+	}
 
 	// one more than the page tells whether a next page exists
-	cmd := r.client.B().Zrangebyscore().Key(r.layout.LastKey(flagSet)).Min("-inf").Max(bound).Withscores().
-		Limit(int64(offset), int64(limit)+1).Build()
+	cmds = append(cmds, r.client.B().Zrangebyscore().Key(lastKey).Min(lower).Max("("+strconv.FormatInt(end, 10)).
+		Withscores().Limit(0, int64(limit)+1).Build())
 
-	scores, err := r.client.Do(ctx, cmd).AsZScores()
-	if err != nil {
-		return store.KeyPage{}, fmt.Errorf("usage valkey adapter: scan: %w", err)
+	var entries []store.KeyLastUsed
+
+	for i, row := range r.client.DoMulti(ctx, cmds...) {
+		scores, scoreErr := row.AsZScores()
+		if scoreErr != nil {
+			return store.KeyPage{}, fmt.Errorf("usage valkey adapter: scan: %w", scoreErr)
+		}
+
+		for _, entry := range scores {
+			if i == 0 && paged && entry.Member <= after.Key {
+				continue
+			}
+
+			entries = append(entries, store.KeyLastUsed{
+				Key: entry.Member, At: time.Unix(int64(entry.Score), 0).UTC(), Seen: true,
+			})
+		}
 	}
 
 	out := store.KeyPage{}
 
-	if len(scores) > limit {
-		scores = scores[:limit]
-		out.More, out.Next = true, offset+limit
+	if len(entries) > limit {
+		entries = entries[:limit]
+		last := entries[limit-1]
+		out.Next = store.Position{At: last.At.Unix(), Key: last.Key}.Cursor()
 	}
 
-	for _, entry := range scores {
-		out.Keys = append(out.Keys, store.KeyLastUsed{
-			Key: entry.Member, At: time.Unix(int64(entry.Score), 0).UTC(), Seen: true,
-		})
-	}
+	out.Keys = entries
 
 	return out, nil
 }

@@ -178,7 +178,7 @@ func TestUsageRead_Answers(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, wantCounts, got.Body.Counts)
-		assert.Equal(t, string(want.Resolution), got.Body.Resolution)
+		assert.Equal(t, want.Granularity.String(), got.Body.Resolution)
 		assert.Equal(t, want.Partial, got.Body.Partial)
 	})
 
@@ -190,26 +190,29 @@ func TestUsageRead_Answers(t *testing.T) {
 		assert.Equal(t, map[string]time.Time{"f": usageAt(10, 0)}, out.Body.LastUsed)
 	})
 
-	t.Run("unused pages: never seen first, then oldest", func(t *testing.T) {
+	t.Run("unused pages by cursor, never seen on the first page", func(t *testing.T) {
 		t.Parallel()
 
-		req := &semaphore.UsageUnusedInput{FlagSet: usageSet, Since: usageToday(), Limit: 2}
+		req := &semaphore.UsageUnusedInput{FlagSet: usageSet, Since: usageToday(), Limit: 1}
 		first, err := ctrl.Unused(t.Context(), req)
 		require.NoError(t, err)
-		require.Len(t, first.Body.Flags, 2)
-		assert.Equal(t, "never", first.Body.Flags[0].Flag)
-		assert.True(t, first.Body.Flags[0].NeverUsed)
-		assert.Nil(t, first.Body.Flags[0].LastUsed)
-		assert.Equal(t, "g", first.Body.Flags[1].Flag)
-		assert.Equal(t, 2, first.Body.Next)
+		assert.Equal(t, []string{"never"}, first.Body.NeverUsed)
+		require.Len(t, first.Body.Flags, 1)
+		assert.Equal(t, "g", first.Body.Flags[0].Flag)
+		assert.NotEmpty(t, first.Body.Next)
 
-		req.Offset = first.Body.Next
+		req.Cursor = first.Body.Next
 		second, err := ctrl.Unused(t.Context(), req)
 		require.NoError(t, err)
+		assert.Empty(t, second.Body.NeverUsed, "the never-seen flags are on the first page only")
 		require.Len(t, second.Body.Flags, 1)
 		assert.Equal(t, "f", second.Body.Flags[0].Flag)
-		assert.Equal(t, usageAt(10, 0), *second.Body.Flags[0].LastUsed)
-		assert.Zero(t, second.Body.Next)
+		assert.Equal(t, usageAt(10, 0), second.Body.Flags[0].LastUsed)
+		assert.Empty(t, second.Body.Next)
+
+		req.Cursor = "%%%"
+		_, err = ctrl.Unused(t.Context(), req)
+		require.Error(t, err)
 	})
 }
 
