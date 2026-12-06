@@ -908,9 +908,12 @@ func startRead(ctx context.Context, t TB, fixture Fixture) <-chan readResult {
 func waitEntered(t TB, hang *Hang) {
 	t.Helper()
 
+	bounded, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+
 	select {
 	case <-hang.Entered():
-	case <-time.After(wait):
+	case <-bounded.Done():
 		require.FailNow(t, "[read-did-not-enter] the read did not reach the backend")
 	}
 }
@@ -950,10 +953,13 @@ func waitBound(t TB) time.Duration {
 func awaitRead(t TB, done <-chan readResult) error {
 	t.Helper()
 
+	bounded, cancel := context.WithTimeout(t.Context(), waitBound(t))
+	defer cancel()
+
 	select {
 	case result := <-done:
 		return result.err
-	case <-time.After(waitBound(t)):
+	case <-bounded.Done():
 		require.FailNow(t, "[read-did-not-return] the read did not return after its context ended")
 
 		return nil
@@ -966,12 +972,13 @@ func awaitRead(t TB, done <-chan readResult) error {
 func awaitIdle(t TB, hang *Hang, msg string) {
 	t.Helper()
 
-	deadline := time.After(waitBound(t))
+	bounded, cancel := context.WithTimeout(t.Context(), waitBound(t))
+	defer cancel()
 
 	for hang.Active() != 0 {
 		select {
 		case <-hang.Left():
-		case <-deadline:
+		case <-bounded.Done():
 			assert.Equal(t, 0, hang.Active(), msg)
 
 			return
