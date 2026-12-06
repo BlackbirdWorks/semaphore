@@ -92,6 +92,9 @@ type unit struct {
 	id    string
 	// version is the version of the content of the last event: the marker of the flag set file and of every file it names.
 	version string
+	// content is the identity of the content of the last event, without modification times; empty when the source gave
+	// no marker for the flag set file.
+	content string
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
 	rank int
 	// ghost tells that no source has listed the flag set file yet, and a restored version of it is served until one
@@ -135,6 +138,7 @@ type Consumer struct {
 	gen            uint64
 	claimMoves     uint64
 	treeBytes      int
+	lastMore       int // the count of the files that the last summary record said were not named
 	readyOnce      sync.Once
 	mu             sync.Mutex
 	running        atomic.Bool
@@ -402,6 +406,10 @@ func (c *Consumer) prunePassed() {
 	}
 }
 
+// identity is what tells the content of the flag set file apart for the log: stable while the content is, whatever the
+// modification time says (a server may stamp the time of the request). Empty when the source gave no marker.
+func (u *unit) identity() string { return u.content }
+
 func (c *Consumer) onSet(event *flagsource.Event) {
 	unt := c.touch(event.Set)
 	unt.rank = rankOf(event)
@@ -413,6 +421,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	}
 
 	unt.version = version
+	unt.content = contentOf(event)
 
 	// the trees of what this version replaces are not needed: nothing is built from it
 	superseded := unt.cur
@@ -437,6 +446,7 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	unt := c.touch(event.Set)
 	unt.rank = rankOf(event)
 	unt.version = versionOf(event)
+	unt.content = contentOf(event)
 	unt.cur = nil
 
 	switch {
@@ -817,11 +827,12 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 }
 
 // problemKey is what tells a problem of a flag set file apart for the log: the file and the kind of the problem, never
-// the wording of the reason (it may change while the problem stays). For invalid content the version of the file is
-// part of it: the same file written again and still broken is told once more.
+// the wording of the reason (it may change while the problem stays). For invalid content the identity of the content
+// of the file is part of it (see [unit.identity]): the same file with other content and still broken is told once
+// more; a source that gives no marker has no identity, and the file and kind alone are the key.
 func problemKey(prob *Problem, versions map[string]string) string {
 	key := prob.File + "\x00" + string(prob.Kind)
-	if prob.Kind == ProblemInvalid {
+	if prob.Kind == ProblemInvalid && versions[prob.File] != "" {
 		key += "\x00" + versions[prob.File]
 	}
 
@@ -831,8 +842,13 @@ func problemKey(prob *Problem, versions map[string]string) string {
 // noteInvalid tells what is wrong with the flag set files, once, and only against a complete read: nothing is told
 // before the first pull is complete, and the files of a place that is not complete are not judged (what was told about
 // them stays as it is). A problem that is still there is not told again; one that changed its kind, or its content, or
-// that cleared in a complete pass and came back is. At most [maxProblems] files are named in one pass: the rest are
-// counted in one line. The status shows its problems at every moment: only the log waits.
+// that cleared in a complete pass and came back is.
+//
+// The rule that keeps the log short: at most [maxProblems] files are named at any moment (named and still there). A
+// problem past that is not named and not recorded as told: it is counted, and named in the first pass that finds a
+// free slot, which happens only when a named problem has cleared. An unchanged pass therefore names nothing new. The
+// count of the files that are not named is written as one summary record, again only when that count changes (never
+// for zero). The status shows its problems at every moment: only the log waits.
 func (c *Consumer) noteInvalid(ctx context.Context) {
 	if !c.pulled {
 		return
@@ -840,7 +856,7 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 
 	versions := make(map[string]string, len(c.units))
 	for _, unt := range c.units {
-		versions[unt.label] = unt.version
+		versions[unt.label] = unt.identity()
 	}
 
 	next := make(map[string]struct{}, len(c.lastInvalid))
@@ -851,7 +867,7 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 		}
 	}
 
-	var named, more int
+	var fresh []*Problem
 
 	for i := range c.lastInvalid {
 		prob := &c.lastInvalid[i]
@@ -860,28 +876,35 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 		}
 
 		key := problemKey(prob, versions)
-		next[key] = struct{}{}
-
 		if _, told := c.loggedInval[key]; told {
+			next[key] = struct{}{}
+
 			continue
 		}
 
-		if named >= maxProblems {
+		fresh = append(fresh, prob)
+	}
+
+	var more int
+
+	for _, prob := range fresh {
+		if len(next) >= maxProblems {
 			more++
 
 			continue
 		}
 
-		named++
+		next[problemKey(prob, versions)] = struct{}{}
 
 		c.tellProblem(ctx, prob)
 	}
 
-	if more > 0 {
+	if more > 0 && more != c.lastMore {
 		c.log.LogAttrs(ctx, slog.LevelWarn, msgMoreNotUsable,
-			slog.Int("more", more), slog.Int("named", named), slog.Int("statusLists", maxProblems))
+			slog.Int("more", more), slog.Int("named", len(next)), slog.Int("statusLists", maxProblems))
 	}
 
+	c.lastMore = more
 	c.loggedInval = next
 }
 
@@ -1001,6 +1024,27 @@ func versionOf(event *flagsource.Event) string {
 		out.WriteString(
 			"\x00" + event.Files[i].Ref.String() + "\x00" + event.Files[i].Marker + "\x00" +
 				strconv.Itoa(len(event.Files[i].Bytes)) + "\x00" + stamp(event.Files[i].Modified),
+		)
+	}
+
+	return out.String()
+}
+
+// contentOf is the identity of the content of an event: the markers and sizes that versionOf holds, without the rank
+// and the modification times. It is empty when the flag set file has no marker.
+func contentOf(event *flagsource.Event) string {
+	if event.Marker == "" {
+		return ""
+	}
+
+	var out strings.Builder
+
+	out.WriteString(event.Marker)
+
+	for i := range event.Files {
+		out.WriteString(
+			"\x00" + event.Files[i].Ref.String() + "\x00" + event.Files[i].Marker + "\x00" +
+				strconv.Itoa(len(event.Files[i].Bytes)),
 		)
 	}
 

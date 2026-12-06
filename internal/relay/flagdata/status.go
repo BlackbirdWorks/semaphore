@@ -80,7 +80,7 @@ func kindOfReason(reason flagsource.Reason) ProblemKind {
 	case flagsource.ReasonUnresolved:
 		return ProblemUnresolved
 	case flagsource.ReasonUnstable, flagsource.ReasonRefused, flagsource.ReasonUnavailable, flagsource.ReasonOverBudget:
-		return ProblemUnreadable
+		// a read that did not work: the kind that follows the switch
 	}
 
 	return ProblemUnreadable

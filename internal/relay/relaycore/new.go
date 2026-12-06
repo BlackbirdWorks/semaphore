@@ -353,9 +353,13 @@ func (c *Core) firstPullComplete(ctx context.Context) {
 	c.reportUnknownFields(ctx)
 }
 
+// maxReadyNamed is the most flag sets that one round tells as ready by name at INFO: more are told as one count.
+const maxReadyNamed = 20
+
 // noteReadySets tells, once for each flag set that the applied runtime serves, that it is ready: the line follows the
 // swap of the runtime, so a request that comes after it finds the flag set. A flag set that goes and comes back is told
-// again.
+// again. More than [maxReadyNamed] flag sets that become ready in one round are told as one record with the count (the
+// names are at DEBUG), so a start with many flag sets does not fill the log.
 func (c *Core) noteReadySets(ctx context.Context, res *flagruntime.RoundResult) {
 	if !res.ContentApplied {
 		return
@@ -376,6 +380,8 @@ func (c *Core) noteReadySets(ctx context.Context, res *flagruntime.RoundResult) 
 		}
 	}
 
+	var fresh []string
+
 	for _, name := range slices.Sorted(maps.Keys(runtime.FlagSets)) {
 		if _, told := c.ready.told[name]; told {
 			continue
@@ -383,6 +389,18 @@ func (c *Core) noteReadySets(ctx context.Context, res *flagruntime.RoundResult) 
 
 		c.ready.told[name] = struct{}{}
 
+		fresh = append(fresh, name)
+	}
+
+	if len(fresh) > maxReadyNamed {
+		// a start with many flag sets: one line with the count, the names for whoever asks for DEBUG
+		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data: flag sets are ready", slog.Int("flagSets", len(fresh)))
+		c.log.LogAttrs(ctx, slog.LevelDebug, "flag data: the flag sets that are ready", slog.Any("names", fresh))
+
+		return
+	}
+
+	for _, name := range fresh {
 		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data: a flag set is ready", slog.String("flagSet", name))
 	}
 }

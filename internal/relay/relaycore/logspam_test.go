@@ -244,3 +244,77 @@ func TestLogs_ReadyFollowsTheRuntimeAndForgetsRemovedFlagSets(t *testing.T) {
 	_, route = harness.value("key-two")
 	assert.Equal(t, flagruntime.RouteFlagSet, route, "the flag set serves when its second record is there")
 }
+
+const readyManyMsg = "flag data: flag sets are ready"
+
+// Up to 20 flag sets that become ready in one round are told one by one; more are told as one record with the count.
+// A flag set that joins later is told by its name.
+func TestLogs_ManyReadyFlagSetsAreToldAsOneCount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		sets      int
+		wantNamed int
+		wantCount int
+	}{
+		{name: "five sets are told one by one", sets: 5, wantNamed: 5, wantCount: 0},
+		{name: "twenty sets are told one by one", sets: 20, wantNamed: 20, wantCount: 0},
+		{name: "twenty five sets are told as one count", sets: 25, wantNamed: 0, wantCount: 25},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			put := filePut(t, dir)
+			put("flags/a.yaml", flagsYAML(1))
+
+			for i := range tcase.sets {
+				put(fmt.Sprintf("flagsets/s%02d.yaml", i), readySet(i))
+			}
+
+			opts := secretOptions(map[string]string{})
+			deps, harness := newDeps(t, opts)
+
+			var logs syncBuffer
+
+			deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+
+			doc := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
+				"flagSets:\n  jitter: 0\n  sources:\n    - {connection: src, prefix: flagsets/}\n"
+
+			harness.start(t, parse(t, doc, opts), deps)
+			harness.settle(t)
+
+			if tcase.wantCount > 0 {
+				waitForRecords(t, &logs, readyManyMsg, 1)
+			} else {
+				waitForRecords(t, &logs, readyMsg, tcase.wantNamed)
+			}
+
+			assert.Equal(t, tcase.wantNamed, strings.Count(logs.String(), readyMsg), "records by name")
+			assert.Equal(t, min(tcase.wantCount, 1), strings.Count(logs.String(), readyManyMsg), "count records")
+
+			if tcase.wantCount > 0 {
+				assert.Contains(t, logs.String(), fmt.Sprintf(`"flagSets":%d`, tcase.wantCount))
+
+				// a flag set that joins later is told by its name, and the count line is not repeated
+				gen := generation(harness)
+
+				put("flagsets/late.yaml", readySet(99))
+				harness.poll(t)
+				harness.awaitGeneration(t, gen+1)
+				waitForRecords(t, &logs, readyMsg, 1)
+
+				assert.Equal(t, 1, strings.Count(logs.String(), readyMsg), "the late flag set is told by name")
+				assert.Equal(t, 1, strings.Count(logs.String(), readyManyMsg), "the count record stays one")
+			}
+		})
+	}
+}
+
+func readySet(n int) []byte {
+	return fmt.Appendf(nil, "name: set%02d\napiKeys: [key-%02d]\nflags:\n  - {key: flags/a.yaml}\n", n, n)
+}

@@ -128,6 +128,37 @@ func logBroken(content string) flagsource.Event {
 
 // logBrokenAs is the flag set file of logBroken with the version of another event: the bytes differ, the version is the
 // same (the store reported the same marker).
+func logUnreadableAs(reason flagsource.Reason, detail string) flagsource.Event {
+	event := unreadable(detail)
+	event.Reason = reason
+
+	return event
+}
+
+// logBrokenAt is logBroken whose store says it was modified at the given second (the marker is the content's).
+func logBrokenAt(content string, second int) flagsource.Event {
+	event := logBroken(content)
+	event.Modified = time.Unix(int64(second), 0).UTC()
+
+	for i := range event.Files {
+		event.Files[i].Modified = event.Modified
+	}
+
+	return event
+}
+
+func noMarker(content string, second int) flagsource.Event {
+	event := logBrokenAt(content, second)
+
+	return *withoutMarker(&event)
+}
+
+func withoutMarker(event *flagsource.Event) *flagsource.Event {
+	event.Marker = ""
+
+	return event
+}
+
 func logBrokenAs(content string, same *flagsource.Event) flagsource.Event {
 	event := logBroken(content)
 	event.Marker = same.Marker
@@ -206,6 +237,40 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			events: []flagsource.Event{
 				logBroken(brokenA), logPass(nil, nil, setOne),
 				logBrokenAs(brokenB, &sameVersion), logPass(nil, nil, setOne),
+			},
+			wantWarn: 1,
+		},
+		{
+			name: "a problem that moves between two kinds that are not invalid is told again",
+			events: []flagsource.Event{
+				logMissing(missingA), logPass(nil, nil, setOne),
+				logUnreadableAs(flagsource.ReasonRefused, "flags a: refused"), logPass(nil, nil, setOne),
+			},
+			wantWarn: 2,
+		},
+		{
+			name: "the same broken content with a modification time that moves every pass is told once",
+			events: []flagsource.Event{
+				logBrokenAt(brokenA, 1), logPass(nil, nil, setOne),
+				logBrokenAt(brokenA, 2), logPass(nil, nil, setOne),
+				logBrokenAt(brokenA, 3), logPass(nil, nil, setOne),
+			},
+			wantWarn: 1,
+		},
+		{
+			name: "broken content whose marker changes while the time moves is told again",
+			events: []flagsource.Event{
+				logBrokenAt(brokenA, 1), logPass(nil, nil, setOne),
+				logBrokenAt(brokenB, 2), logPass(nil, nil, setOne),
+				logBrokenAt(brokenB, 3), logPass(nil, nil, setOne),
+			},
+			wantWarn: 2,
+		},
+		{
+			name: "a source without a marker is judged by file and kind alone",
+			events: []flagsource.Event{
+				noMarker(brokenA, 1), logPass(nil, nil, setOne),
+				noMarker(brokenB, 2), logPass(nil, nil, setOne),
 			},
 			wantWarn: 1,
 		},
@@ -385,7 +450,8 @@ func manyBroken(from, to int) ([]flagsource.Event, []string) {
 	return events, keys
 }
 
-// Many bad files are named up to the cap, the rest are counted in one line, and a pass that repeats them tells nothing.
+// The rule: at most 20 files are named at any moment; the rest are counted in one summary that is written when the
+// count changes; an unchanged pass writes nothing; a file is named when a named one has cleared and a slot is free.
 func TestLogs_ManyBadFilesAreSummarised(t *testing.T) {
 	t.Parallel()
 
@@ -409,7 +475,57 @@ func TestLogs_ManyBadFilesAreSummarised(t *testing.T) {
 	rig.feed(more...)
 	rig.feed(logPass(nil, nil, append(keys, moreKeys...)...))
 
-	assert.Equal(t, 21, logs.warnings(t), "named files after one more")
-	assert.Len(t, logs.lines(msgMore), 1, "summaries after one more")
+	assert.Equal(t, 20, logs.warnings(t), "a new file past the cap is not named")
+	assert.Len(t, logs.lines(msgMore), 2, "the count changed, so a second summary")
+	assert.Contains(t, logs.lines(msgMore)[1], `"more":6`)
 	assert.Len(t, rig.cons.Status().Invalid, 20, "the status lists the first problems")
+
+	rig.feed(logPass(nil, nil, append(keys, moreKeys...)...))
+	assert.Len(t, logs.lines(msgMore), 2, "the same count says nothing again")
+}
+
+// When the named files are fixed, the files that were not named get their names.
+func TestLogs_FilesPastTheCapAreNamedWhenSlotsFree(t *testing.T) {
+	t.Parallel()
+
+	rig, logs := newLoggedRig(t)
+
+	events, keys := manyBroken(0, 25)
+	rig.feed(events...)
+	rig.feed(logPass(nil, nil, keys...))
+	require.Equal(t, 20, logs.warnings(t))
+
+	// the first 20 files are gone: the other 5 are named, and no summary follows
+	rig.feed(logPass(nil, nil, keys[20:]...))
+
+	assert.Equal(t, 25, logs.warnings(t), "the other five are named")
+	assert.Len(t, logs.lines(msgNotUsable), 25, "every file is named once")
+	assert.Len(t, logs.lines(msgMore), 1, "no second summary: nothing is left unnamed")
+
+	rig.feed(logPass(nil, nil, keys[20:]...))
+	assert.Equal(t, 25, logs.warnings(t), "an unchanged pass names nothing")
+}
+
+// 45 bad files: 20 named and a summary of 25; unchanged passes write nothing; two cleared slots name two more.
+func TestLogs_AnUnchangedPassNamesNothingNew(t *testing.T) {
+	t.Parallel()
+
+	rig, logs := newLoggedRig(t)
+
+	events, keys := manyBroken(0, 45)
+	rig.feed(events...)
+
+	for range 3 {
+		rig.feed(logPass(nil, nil, keys...))
+	}
+
+	assert.Equal(t, 20, logs.warnings(t), "named files")
+	require.Len(t, logs.lines(msgMore), 1)
+	assert.Contains(t, logs.lines(msgMore)[0], `"more":25`)
+
+	rig.feed(logPass(nil, nil, keys[2:]...))
+
+	assert.Equal(t, 22, logs.warnings(t), "two slots freed, two more files named")
+	require.Len(t, logs.lines(msgMore), 2)
+	assert.Contains(t, logs.lines(msgMore)[1], `"more":23`)
 }
