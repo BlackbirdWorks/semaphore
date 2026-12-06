@@ -34,8 +34,10 @@ func Freeze() {
 // and safe for concurrent use, with no relation to the real time). The two readings (clock.Now and clock.Mono,
 // clock.Start and clock.Since) share one counter, so a read of either one moves both: a test that steps time by
 // reading clock.Now moves a component that runs on clock.Mono (a breaker cool-down, a gate, a limiter window) as
-// much. It is for the packages whose tests assert that a date advances (a cache refresh after a poll or a forced
-// refresh). Call it from TestMain only, before m.Run, and never reassign the clock afterwards.
+// much. It is for a test that counts the reads of the clock: a frozen clock cannot tell one read from many. The
+// only test package that uses it is internal/relay/flagruntime/requestclock_test; every other package freezes the
+// clock with [Freeze] and, for a date that must advance, moves it by hand with [Isolated]. Call it from TestMain
+// only, before m.Run, and never reassign the clock afterwards.
 func FreezeStepping(step time.Duration) {
 	var reads atomic.Int64
 

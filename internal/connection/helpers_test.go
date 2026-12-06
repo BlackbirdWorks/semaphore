@@ -124,6 +124,7 @@ const (
 	valueHello = "hello"
 	// testSTSEndpoint is the STS endpoint of the credential tests.
 	testSTSEndpoint = "http://sts.test"
+	contentXML      = "text/xml"
 	testRoleARN     = "arn:r"
 	fieldRegion     = "region"
 	testEndpoint    = "http://s3.test"

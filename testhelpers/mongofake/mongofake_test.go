@@ -14,7 +14,10 @@ import (
 	"math"
 	"math/big"
 	"net"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,6 +31,8 @@ import (
 const (
 	database = "db"
 	fieldID  = "_id"
+	// closeBound is how long Close may take: far more than it needs, so that only a hang fails.
+	closeBound = 30 * time.Second
 )
 
 // connect is a driver client of the server with the retries off, so that a failure is the failure of the server.
@@ -358,6 +363,162 @@ func TestMongoFakeServer_CloseTwice(t *testing.T) {
 	srv := mongofake.New(t)
 	srv.Close()
 	srv.Close()
+}
+
+// A second Close, also one at the same time, returns only after the first one has finished: every goroutine of the
+// server has ended then. The hook of the test holds the goroutine of a connection; it ends after both calls started.
+func TestMongoFakeServer_ConcurrentCloseWaitsForTheFirst(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, "c")
+
+	var (
+		entered      = make(chan struct{}, 1)
+		release      = make(chan struct{})
+		hookReturned atomic.Bool
+		closers      sync.WaitGroup
+		early        atomic.Int32
+	)
+
+	srv.Hold(func(context.Context) error {
+		entered <- struct{}{}
+
+		<-release // the hook ignores the end of its context: the goroutine of the connection stays
+
+		hookReturned.Store(true)
+
+		return nil
+	})
+
+	coll := connect(t, srv.URI(), nil).Database(database).Collection("c")
+
+	go func() { _, _ = coll.Find(t.Context(), bson.D{}) }()
+
+	<-entered
+
+	started := make(chan struct{}, 2)
+
+	closeAndCheck := func() {
+		defer closers.Done()
+
+		started <- struct{}{}
+
+		srv.Close()
+
+		if !hookReturned.Load() {
+			early.Add(1)
+		}
+	}
+
+	closers.Add(1)
+
+	go closeAndCheck()
+
+	<-started
+
+	// the first Close has closed the listener when a connection is refused
+	require.Eventually(t, func() bool {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Host())
+		if err != nil {
+			return true
+		}
+
+		_ = conn.Close()
+
+		return false
+	}, closeBound, time.Millisecond)
+
+	closers.Add(1)
+
+	go closeAndCheck()
+
+	<-started
+
+	close(release)
+	closers.Wait()
+
+	assert.Zero(t, early.Load(), "a Close returned before the goroutine of the connection had ended")
+}
+
+// Close returns even when clients connect while it runs, and keep their connections open: a connection that was
+// accepted after Close took its list of connections is closed too.
+func TestMongoFakeServer_CloseWhileClientsConnect(t *testing.T) {
+	t.Parallel()
+
+	const rounds = 40
+
+	for range rounds {
+		srv := mongofake.New(t)
+		held := dialUntilClosed(t, srv.Host())
+
+		closed := make(chan struct{})
+
+		go func() {
+			defer close(closed)
+
+			srv.Close()
+		}()
+
+		require.Eventually(t, func() bool {
+			select {
+			case <-closed:
+				return true
+			default:
+				return false
+			}
+		}, closeBound, time.Millisecond, "Close did not return: a connection accepted during Close was left open")
+
+		for _, conn := range held() {
+			_ = conn.Close()
+		}
+	}
+}
+
+// dialUntilClosed connects to addr from four goroutines, as fast as it can and keeping every connection open, until
+// the test ends or the returned function is called; that function stops the goroutines and returns the connections.
+func dialUntilClosed(t *testing.T, addr string) func() []net.Conn {
+	t.Helper()
+
+	const dialers = 4
+
+	var (
+		dialing sync.WaitGroup
+		mu      sync.Mutex
+		conns   []net.Conn
+	)
+
+	stop := make(chan struct{})
+
+	for range dialers {
+		dialing.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+				if err != nil {
+					continue
+				}
+
+				mu.Lock()
+
+				conns = append(conns, conn)
+
+				mu.Unlock()
+			}
+		})
+	}
+
+	return func() []net.Conn {
+		close(stop)
+		dialing.Wait()
+
+		return conns
+	}
 }
 
 // selfSigned is a certificate that the server presents; the client of the test does not check it.
