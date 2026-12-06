@@ -2,59 +2,43 @@ package mongoexporter
 
 import (
 	"fmt"
-	"regexp"
 	"time"
-	"unicode/utf8"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
 )
 
-// The fields of the documents: the key fields are inside the _id, the others are at the top.
+// The fields, paths and names of the documents are those of the read side (package mongoschema): one definition.
 const (
-	fieldAt  = "at"
-	fieldExp = "exp"
+	fieldAt  = mongoschema.FieldAt
+	fieldExp = mongoschema.FieldExp
 )
 
-// The paths of the key fields, as the indexes and the read side name them.
 const (
-	pathSet   = "_id.s"
-	pathRes   = "_id.r"
-	pathStart = "_id.b"
-	pathFlag  = "_id.f"
+	pathSet   = mongoschema.PathSet
+	pathRes   = mongoschema.PathRes
+	pathStart = mongoschema.PathStart
+	pathFlag  = mongoschema.PathFlag
 )
 
-// maxNameBytes is the longest flag key or flag set name that is stored (the same bound as the PostgreSQL exporter).
-// Longer names are left out, like the ones BSON cannot hold, and counted.
-const maxNameBytes = 1024
-
-// The suffixes of the two collections, after the prefix.
 const (
-	bucketsSuffix = "_buckets"
-	lastSuffix    = "_last"
-)
-
-// The r field of a bucket: the width of its time span.
-const (
-	resHour = "h"
-	resDay  = "d"
+	resHour = mongoschema.ResHour
+	resDay  = mongoschema.ResDay
 )
 
 // DefaultKeyPrefix is the key prefix of an entry that sets none.
-const DefaultKeyPrefix = "semaphore_usage"
+const DefaultKeyPrefix = mongoschema.DefaultPrefix
 
 // MaxKeyPrefix is the longest key prefix: the longer suffix and the longest database name still make a namespace
 // that MongoDB accepts.
-const MaxKeyPrefix = storekit.MaxMongoNamespace - storekit.MaxMongoDatabase - 1 - len(bucketsSuffix)
+const MaxKeyPrefix = mongoschema.MaxPrefix
 
 // ErrInvalidKeyPrefix is returned for a key prefix that is not 1 to [MaxKeyPrefix] characters of [A-Za-z0-9_].
 var ErrInvalidKeyPrefix = fmt.Errorf(
 	"mongoexporter: the key prefix is not 1 to %d characters of A-Z, a-z, 0-9 and _", MaxKeyPrefix)
-
-var prefixRE = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 // collections are the names of the two collections.
 type collections struct {
@@ -63,15 +47,12 @@ type collections struct {
 
 // collectionsOf checks the prefix (the default for an empty one) and names the two collections.
 func collectionsOf(prefix string) (collections, error) {
-	if prefix == "" {
-		prefix = DefaultKeyPrefix
-	}
-
-	if len(prefix) > MaxKeyPrefix || !prefixRE.MatchString(prefix) {
+	names, err := mongoschema.CollectionsOf(prefix)
+	if err != nil {
 		return collections{}, ErrInvalidKeyPrefix
 	}
 
-	return collections{buckets: prefix + bucketsSuffix, last: prefix + lastSuffix}, nil
+	return collections{buckets: names.Buckets, last: names.Last}, nil
 }
 
 // CheckKeyPrefix reports whether prefix (the default for an empty one) makes valid collection names. The error is
@@ -82,19 +63,13 @@ func CheckKeyPrefix(prefix string) error {
 	return err
 }
 
-// bucketKey is the _id of a bucket document. The order of its fields is part of the key (MongoDB compares embedded
-// documents field by field, in order), so it is an ordered document and not a struct (the field alignment of a struct
-// would reorder it) and never a map.
+// bucketKey is the _id of a bucket document, the ordered key of the read side.
 func bucketKey(flagSet, res string, start int64, flag string) bson.D {
-	return bson.D{
-		{Key: "s", Value: flagSet}, {Key: "r", Value: res}, {Key: "b", Value: start}, {Key: "f", Value: flag},
-	}
+	return mongoschema.BucketKey(flagSet, res, start, flag)
 }
 
-// lastKey is the _id of a last use document (fixed field order, like [bucketKey]).
-func lastKey(flagSet, flag string) bson.D {
-	return bson.D{{Key: "s", Value: flagSet}, {Key: "f", Value: flag}}
-}
+// lastKey is the _id of a last use document.
+func lastKey(flagSet, flag string) bson.D { return mongoschema.LastKey(flagSet, flag) }
 
 // idFilter is the filter of an upsert: the _id alone.
 func idFilter(id bson.D) bson.D {
@@ -201,9 +176,8 @@ func lastModel(flagSet, flag string, used int64, expires *time.Time) *mongo.Upda
 		SetUpsert(true)
 }
 
-// holdable reports whether a BSON string can hold the name: valid UTF-8 and at most [maxNameBytes] bytes, as the BSON
-// specification says. MongoDB 9 accepts other bytes through the driver (the docker test probes it), but a server or a
-// reader that checks the text would refuse the whole bulk write of the flush, again at every flush: the flag is left
-// out, and counted. A NUL byte is legal in the value of a BSON string (the string has a length), and a dot or a dollar
-// sign is no problem for a value.
-func holdable(name string) bool { return len(name) <= maxNameBytes && utf8.ValidString(name) }
+// holdable reports whether a BSON string can hold the name (see [mongoschema.Holdable]). MongoDB 9 accepts other bytes
+// through the driver (the docker test probes it), but a server or a reader that checks the text would refuse the whole
+// bulk write of the flush, again at every flush: the flag is left out, and counted. A NUL byte is legal in the value of
+// a BSON string (the string has a length), and a dot or a dollar sign is no problem for a value.
+func holdable(name string) bool { return mongoschema.Holdable(name) }
