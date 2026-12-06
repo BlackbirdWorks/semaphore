@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net"
 	"net/http"
@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -364,7 +365,7 @@ func readStatus(ctx context.Context, url string) (int, error) {
 // opsBounded is the part of an answer that the bounded period test reads.
 type opsBounded struct {
 	Series *struct {
-		Flags map[string][]json.RawMessage `json:"flags"`
+		Flags map[string][]any `json:"flags"`
 	} `json:"series"`
 	Period struct {
 		From time.Time `json:"from"`
@@ -389,7 +390,7 @@ func TestUsageOps_BoundedPeriod(t *testing.T) {
 
 	var answer opsBounded
 
-	require.NoError(t, json.Unmarshal([]byte(body), &answer), body)
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &answer, jsonkit.Lenient()), body)
 	assert.True(t, answer.Partial, body)
 
 	wantFrom := usageEpoch().Add(-valkeyexporter.DefaultDailyRetention).Truncate(24 * time.Hour)
