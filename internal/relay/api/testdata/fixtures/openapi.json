@@ -2526,12 +2526,12 @@
         "operationId": "usageUnused",
         "parameters": [
           {
-            "description": "Instant: flags not used since it. RFC 3339; a time without a zone is UTC.",
+            "description": "Instant: flags not used since it. RFC 3339, UTC without a zone.",
             "explode": false,
             "in": "query",
             "name": "since",
             "schema": {
-              "description": "Instant: flags not used since it. RFC 3339; a time without a zone is UTC.",
+              "description": "Instant: flags not used since it. RFC 3339, UTC without a zone.",
               "type": "string"
             }
           },
@@ -2556,12 +2556,12 @@
             }
           },
           {
-            "description": "Where to continue: the next field of the previous answer. Empty for the first page.",
+            "description": "The next field of the previous answer; empty for the first page.",
             "explode": false,
             "in": "query",
             "name": "cursor",
             "schema": {
-              "description": "Where to continue: the next field of the previous answer. Empty for the first page.",
+              "description": "The next field of the previous answer; empty for the first page.",
               "type": "string"
             }
           },
