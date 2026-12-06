@@ -503,9 +503,10 @@ tasks:
         GOWORK="{{.GOWORK_VAL}}" govulncheck ./cmd/relayproxy/... ./internal/relay/...
 
   docs-schema:
-    desc: Regenerate the schemas in .schema/ and the schema reference docs/reference/schema.md (a test fails when they are stale)
+    desc: Regenerate the schemas in .schema/ and the schema reference docs/reference/schema.md and docs/userguide/reference/schema.md (a test fails when they are stale)
     cmds:
       - GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} run ./cmd/jsonschema-generator --schema-location .schema/flag-schema.json --bootstrap-schema-location .schema/bootstrap-schema.json --flagspec-schema-dir .schema --reference-location docs/reference/schema.md
+      - GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} run ./cmd/jsonschema-generator --schema-location .schema/flag-schema.json --bootstrap-schema-location .schema/bootstrap-schema.json --flagspec-schema-dir .schema --reference-location docs/userguide/reference/schema.md
 
   docs-install:
     desc: Install documentation site dependencies

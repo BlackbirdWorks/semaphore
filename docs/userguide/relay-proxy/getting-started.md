@@ -79,7 +79,7 @@ until curl -sf http://127.0.0.1:1032/readyz > /dev/null; do sleep 1; done
 
 ## 4. Evaluate a flag
 
-The flag set is public, so the call needs no key. The call is an OFREP evaluation. OFREP, the OpenFeature Remote
+The flag set is public, so the call needs no key. The call is an [OFREP](../openfeature/ofrep.md) evaluation. OFREP, the OpenFeature Remote
 Evaluation Protocol, is the HTTP API that the standard OpenFeature SDKs use. The reply has the form
 `{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled",...}`; `value` is the answer and `variant`
 names the variation that matched. The command prints only the value.
@@ -134,6 +134,7 @@ rm -rf store bootstrap.yaml relay.log relay.pid value.txt
 
 - Put the files in an S3 bucket instead: [getting started with S3](getting-started-s3.md).
 - Give each team its own flag set and API key: [security](security.md) and [public flag sets](public-flag-sets.md).
-- Writing flags, targeting and rollouts: the next part of this guide.
+- Write flags, targeting and rollouts: [flag format](../configure-flags/create-flags.md) and [rollouts](../configure-flags/rollouts.md).
+- Call the relay from an SDK: [OFREP](../openfeature/ofrep.md).
 - Read the [bootstrap file page](bootstrap-config.md) and the [list of flag sources](flag-sources.md).
 - Keep the files in git and copy them to the directory or the bucket from your CI: the relay only reads.

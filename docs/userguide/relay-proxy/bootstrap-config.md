@@ -206,12 +206,13 @@ One `api` listener and at most one `ops` listener are allowed. Without an `ops` 
 - `startTimeout`: positive. When it ends, `/readyz` answers 200 even if a source has not answered yet.
 - `exporters` and `notifiers`: each entry has a `kind`. Exporters: `file`, `webhook`, `log`, `s3`, `kinesis`,
   `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey`.
-  Notifiers: `slack`, `microsoftteams`, `webhook`, `discord`. They are described in a later part of this guide.
+  Notifiers: `slack`, `microsoftteams`, `webhook`, `discord`. See [exporters](../integrations/exporters/README.md) and [notifiers](../integrations/notifiers/README.md).
 
 ## `segments`
 
 Segments are named groups of users that flags can target. The definitions are in segments files, not here. This section
-holds the settings the relay applies to all of them. The segment pages of this guide cover the rest.
+holds the settings the relay applies to all of them. The [segment pages](../configure-flags/segments.md) cover the rest.
+Every key is listed in the [schema reference](../reference/schema.md).
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
