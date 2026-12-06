@@ -98,8 +98,9 @@ func TestDispatcher_ShutdownDeadlineCancelsAHungExport(t *testing.T) {
 	}
 
 	require.Len(t, report.Drained, 1)
-	// whether the report calls it cut depends on which of the end of the context and the end of the cancelled call the
-	// shutdown sees first: the count does not
+	// the flush was cancelled at the deadline: the exporter is cut whichever of the end of the context and the end of
+	// the cancelled call the shutdown sees first
+	assert.True(t, report.Drained[0].Cut, "the flush was cancelled at the deadline")
 	assert.Equal(t, int64(10), report.Undelivered, "the events that were not sent are counted")
 
 	// nothing is released by the test: the cancelled Export returns by itself and the instance finishes
