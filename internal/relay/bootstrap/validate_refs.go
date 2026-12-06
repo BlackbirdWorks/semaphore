@@ -189,20 +189,31 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 	}
 }
 
-// valkeyExporter checks the keys of a valkey exporter: it takes usage records only, its prefix has no brace (the hash
-// tag of the keys is the flag set), and at least one kind of bucket is on.
-func (v *validator) valkeyExporter(path string, exp *Exporter) {
+// usageEventType checks that an exporter of usage counters takes usage records only.
+func (v *validator) usageEventType(path, what string, exp *Exporter) {
 	if exp.EventType != "usage" {
-		v.failf(path+".eventType", ErrInvalidValue, "a valkey exporter takes usage records only: set eventType: usage")
+		v.failf(path+".eventType", ErrInvalidValue, "%s takes usage records only: set eventType: usage", what)
 	}
+}
+
+// usageBuckets checks that at least one kind of bucket of an exporter of usage counters is on.
+func (v *validator) usageBuckets(path string, exp *Exporter) {
+	if exp.HourlyBuckets != nil && !*exp.HourlyBuckets && exp.DailyBuckets != nil && !*exp.DailyBuckets {
+		v.failf(path, ErrInvalidValue, "hourlyBuckets and dailyBuckets cannot both be false")
+	}
+}
+
+// valkeyExporter checks the keys of a valkey exporter, in the order they were reported before the kinds shared the
+// checks: eventType, then the prefix (no brace: the hash tag of the keys is the flag set), then the buckets. A kind
+// with its own keys calls the two shared checks around its own.
+func (v *validator) valkeyExporter(path string, exp *Exporter) {
+	v.usageEventType(path, "a valkey exporter", exp)
 
 	if strings.ContainsAny(exp.KeyPrefix, "{}") {
 		v.failf(path+".keyPrefix", ErrInvalidValue, "must not contain { or }")
 	}
 
-	if exp.HourlyBuckets != nil && !*exp.HourlyBuckets && exp.DailyBuckets != nil && !*exp.DailyBuckets {
-		v.failf(path, ErrInvalidValue, "hourlyBuckets and dailyBuckets cannot both be false")
-	}
+	v.usageBuckets(path, exp)
 }
 
 func (v *validator) redshift(path string, exp *Exporter) {

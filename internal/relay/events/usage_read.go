@@ -2,13 +2,15 @@ package events
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/valkey-io/valkey-go"
-
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
@@ -20,70 +22,142 @@ var (
 	ErrUnknownUsageStore = service.ErrUnknownUsageStore
 )
 
-// UsageSource is what reads back the counters that an exporter writes: the connection, the prefix and the retentions
-// of the entry.
+// ErrUsageReaderClosed is returned by a read through a reader that left (the entry was removed or changed by a reload,
+// or the runtime stopped). It wraps [usage.ErrStore], so the ops routes answer 503 as they do for a store that is down.
+var ErrUsageReaderClosed = errors.New("events: usage reader closed")
+
+// usageOpenTimeout bounds one open of a usage store: the default connect timeout of the relay. The open runs under it
+// whatever the context of the request that started it.
+const usageOpenTimeout = bootstrap.DefaultConnectTimeout
+
+// UsageSource is what reads back the counters that an exporter writes: how to open the store of the entry and the
+// retentions of the entry. It holds nothing of a kind of store.
 type UsageSource struct {
-	// Dial makes the client; called at the first read, and again after a failed dial.
-	Dial func() (valkey.Client, error)
+	// Open makes the store and what releases it. The reader calls it at the first read, and again at the next read
+	// after a failed open; it never runs two opens of one source at once.
+	//   - On error it releases everything it acquired and returns a nil store and a nil closer: nobody closes
+	//     what a failed open made.
+	//   - The context bounds only the open (the dial, the ping). The store and its client must not keep it: it is
+	//     cancelled when the open ends. It carries the trace and the logger of the request that started the open, not
+	//     its cancellation.
+	//   - The closer is closed once, when the reader leaves.
+	Open func(ctx context.Context) (usage.Store, io.Closer, error)
 	// Now is the clock of the reader; nil is the wall clock.
 	Now func() time.Time
-	// KeyPrefix is the prefix of the keys of the entry.
-	KeyPrefix string
 	// HourlyRetention and DailyRetention are the retentions of the entry, zero for a kind that is off.
 	HourlyRetention, DailyRetention time.Duration
 	// LastUsedRetention is how long the last use of a flag is kept; zero keeps it for ever.
 	LastUsedRetention time.Duration
 }
 
-// lazyReader is the reader of one entry. The client is dialled by the first read, like the exporter does: a store
-// that is down when the relay starts does not stop the relay, and the next request dials again.
-type lazyReader struct {
-	source   *UsageSource
-	client   valkey.Client
-	reader   *usage.Client
-	identity string
-	mu       sync.Mutex
+// opening is one open in flight: the requests that wait for it share it.
+type opening struct {
+	done chan struct{}
+	err  error
 }
 
-func (l *lazyReader) get() (*usage.Client, error) {
+// lazyReader is the reader of one entry. The store is opened by the first read, like the exporter does: a store
+// that is down when the relay starts does not stop the relay, and the next request opens it again. One open runs at a
+// time and it belongs to no request: a request that gives up leaves, the open goes on for the next one.
+type lazyReader struct {
+	source   *UsageSource
+	closer   io.Closer
+	reader   *usage.Client
+	opening  *opening
+	identity string
+	mu       sync.Mutex
+	closed   bool
+}
+
+func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
+	for {
+		l.mu.Lock()
+
+		switch {
+		case l.closed:
+			l.mu.Unlock()
+
+			return nil, fmt.Errorf("%w: %w", usage.ErrStore, ErrUsageReaderClosed)
+		case l.reader != nil:
+			reader := l.reader
+			l.mu.Unlock()
+
+			return reader, nil
+		}
+
+		wait := l.opening
+		if wait == nil {
+			wait = &opening{done: make(chan struct{})}
+			l.opening = wait
+
+			// the open keeps what the request carries (trace, logger) but not its end
+			go l.open(context.WithoutCancel(ctx), wait)
+		}
+
+		l.mu.Unlock()
+
+		select {
+		case <-wait.done:
+			if wait.err != nil {
+				return nil, wait.err
+			}
+		case <-ctx.Done():
+			return nil, fmt.Errorf("%w: %w", usage.ErrStore, ctx.Err())
+		}
+	}
+}
+
+// open runs the open of the source and publishes the result to the requests that wait for it.
+func (l *lazyReader) open(ctx context.Context, wait *opening) {
+	ctx, cancel := context.WithTimeout(ctx, usageOpenTimeout)
+	store, closer, err := l.source.Open(ctx)
+
+	cancel()
+
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.reader != nil {
-		return l.reader, nil
+	defer close(wait.done)
+
+	l.opening = nil
+
+	switch {
+	case err != nil:
+		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, err)
+	case l.closed:
+		// the reader left while the store opened: nobody will read it
+		if closer != nil {
+			_ = closer.Close()
+		}
+
+		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, ErrUsageReaderClosed)
+	default:
+		opts := []usage.Option{
+			usage.WithHourlyRetention(l.source.HourlyRetention),
+			usage.WithDailyRetention(l.source.DailyRetention),
+			usage.WithLastUsedRetention(l.source.LastUsedRetention),
+		}
+		if l.source.Now != nil {
+			opts = append(opts, usage.WithClock(l.source.Now))
+		}
+
+		l.closer, l.reader = closer, usage.New(store, opts...)
 	}
-
-	client, err := l.source.Dial()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", usage.ErrStore, err)
-	}
-
-	opts := []usage.ValkeyOption{
-		usage.WithKeyPrefix(l.source.KeyPrefix),
-		usage.WithHourlyRetention(l.source.HourlyRetention),
-		usage.WithDailyRetention(l.source.DailyRetention),
-		usage.WithLastUsedRetention(l.source.LastUsedRetention),
-	}
-	if l.source.Now != nil {
-		opts = append(opts, usage.WithClock(l.source.Now))
-	}
-
-	reader := usage.NewValkey(client, opts...)
-
-	l.client, l.reader = client, reader
-
-	return reader, nil
 }
 
+// close ends the reader: it closes the store that is open, and a store that is still opening when it is called is
+// closed by the open. Reads after it fail with [ErrUsageReaderClosed] and never open again.
 func (l *lazyReader) close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.client != nil {
-		l.client.Close()
+	l.closed = true
+
+	if l.closer != nil {
+		_ = l.closer.Close()
 	}
 
-	l.client, l.reader = nil, nil
+	l.closer, l.reader = nil, nil
 }
 
 // usageReaders are the readers of the exporters of one generation, in the order of their names.
@@ -145,7 +219,7 @@ func (u *usageReaders) find(name string) (*lazyReader, bool) {
 
 // UsageReader returns the reader of the usage store of an exporter, with the name of the entry. The empty name is the
 // first entry by name. [ErrNoUsageStore] says that there is none; [ErrUnknownUsageStore] that the name is not one.
-func (r *Runtime) UsageReader(name string) (*usage.Client, string, error) {
+func (r *Runtime) UsageReader(ctx context.Context, name string) (*usage.Client, string, error) {
 	current := r.readers.Load()
 	if current == nil || len(current.names) == 0 {
 		return nil, "", ErrNoUsageStore
@@ -158,7 +232,7 @@ func (r *Runtime) UsageReader(name string) (*usage.Client, string, error) {
 		return nil, "", ErrUnknownUsageStore
 	}
 
-	reader, err := found.get()
+	reader, err := found.get(ctx)
 
 	return reader, name, err
 }

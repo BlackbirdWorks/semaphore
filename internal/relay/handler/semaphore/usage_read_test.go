@@ -1,6 +1,7 @@
 package semaphore_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -45,7 +47,7 @@ type usageReaders struct {
 	reader *usage.Client
 }
 
-func (u usageReaders) UsageReader(name string) (*usage.Client, string, error) {
+func (u usageReaders) UsageReader(_ context.Context, name string) (*usage.Client, string, error) {
 	if name == "" {
 		name = "usage-store"
 	}
@@ -73,8 +75,8 @@ func usageStore(t *testing.T) (func() (valkey.Client, error), *usage.Client) {
 	}
 
 	exp := &valkeyexporter.Exporter{
-		Dial: dial, HourlyRetention: valkeyexporter.DefaultHourlyRetention,
-		DailyRetention: valkeyexporter.DefaultDailyRetention, Now: usageNow,
+		Dial: dial, HourlyRetention: usagefold.DefaultHourlyRetention,
+		DailyRetention: usagefold.DefaultDailyRetention, Now: usageNow,
 	}
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })

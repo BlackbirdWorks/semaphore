@@ -476,7 +476,8 @@ func TestMongoFakeServer_CloseWhileClientsConnect(t *testing.T) {
 }
 
 // dialUntilClosed connects to addr from four goroutines, as fast as it can and keeping every connection open, until
-// the test ends or the returned function is called; that function stops the goroutines and returns the connections.
+// the test ends or the returned function is called; that function stops the goroutines, waits for them and returns
+// the connections. The cleanup of the test does the same and closes the connections, if the test fails before.
 func dialUntilClosed(t *testing.T, addr string) func() []net.Conn {
 	t.Helper()
 
@@ -513,12 +514,26 @@ func dialUntilClosed(t *testing.T, addr string) func() []net.Conn {
 		})
 	}
 
-	return func() []net.Conn {
-		close(stop)
-		dialing.Wait()
+	var once sync.Once
+
+	// stopAll ends the dialers and waits for them, once, whoever asks first: the caller, or the cleanup when the test
+	// fails before the caller does
+	stopAll := func() []net.Conn {
+		once.Do(func() {
+			close(stop)
+			dialing.Wait()
+		})
 
 		return conns
 	}
+
+	t.Cleanup(func() {
+		for _, conn := range stopAll() {
+			_ = conn.Close()
+		}
+	})
+
+	return stopAll
 }
 
 // selfSigned is a certificate that the server presents; the client of the test does not check it.

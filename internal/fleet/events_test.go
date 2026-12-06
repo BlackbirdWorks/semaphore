@@ -690,7 +690,7 @@ func runEvents(t *testing.T, sink *eventSink) {
 		sink.release()
 	}
 
-	settle(t, baseline)
+	settle(t, baseline, transport)
 }
 
 // The event accounting on each exporter that needs no container; the S3 exporter has its own test on the emulator. The
@@ -1194,7 +1194,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 	flaky.srv.Close()
 	steady.srv.Close()
 
-	settle(t, baseline)
+	settle(t, baseline, transport)
 }
 
 // requireSettled waits until the exporters were handed all the events that the passes sent and their queues took them

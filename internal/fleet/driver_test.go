@@ -494,12 +494,10 @@ type v1Request struct {
 }
 
 // settle waits until the goroutines of the process are no more than before the run, and fails with their stacks.
-func settle(t *testing.T, baseline int) {
+func settle(t *testing.T, baseline int, transport *http.Transport) {
 	t.Helper()
 
-	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
-		tr.CloseIdleConnections()
-	}
+	transport.CloseIdleConnections()
 
 	// Eventually runs the condition in a goroutine of its own, which is counted too
 	ok := assert.Eventually(t, func() bool { return runtime.NumGoroutine() <= baseline+1 }, settleBound, settleTick,
@@ -694,7 +692,7 @@ func runFleet(t *testing.T, store *fleetStore) {
 		"results of changed flags served after the reload (the last pass has every one of them)")
 
 	stop()
-	settle(t, baseline)
+	settle(t, baseline, transport)
 }
 
 // wantChanged is the number of results that differ between the generations in one full pass: the last pass of every
