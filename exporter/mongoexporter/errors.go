@@ -38,7 +38,7 @@ func errorClass(err error) error {
 		return context.DeadlineExceeded
 	}
 
-	if refused, ok := errors.AsType[refusedAll](err); ok {
+	if refused, ok := errors.AsType[refusedAllError](err); ok {
 		return fmt.Errorf("%w", store.Replied(strconv.Itoa(refused.code)))
 	}
 

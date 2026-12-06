@@ -463,7 +463,7 @@ func TestExporter_Real_RefusedDocumentIsDroppedAndTheRestCountsOnce(t *testing.T
 	assert.Len(t, readAll[lastDoc](t, client, "p_last", bson.D{}), 6, "the last use has no validator")
 }
 
-// A validator that refuses every document makes the flush fail with the code of the server: nothing is dropped silently.
+// A validator that refuses every document makes the flush fail with the code of the server: nothing is dropped.
 func TestExporter_Real_ValidatorRefusingEverythingFailsTheFlush(t *testing.T) {
 	t.Parallel()
 

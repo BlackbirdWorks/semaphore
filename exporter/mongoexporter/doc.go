@@ -56,8 +56,9 @@
 // This holds for a bulk of one operation too: the shapes that are known to be bad are left out up front, so the lone
 // refusal has an unknown cause, and failing (a retry for ever) is the honest answer. When only some operations were
 // refused, the rest is applied and the flush succeeds. There is no stat of the drops: the log record of the state
-// change holds the count of the flush and the count since the start. A flag set or key that is not valid UTF-8 or is longer than 1024
-// bytes (the bound of the PostgreSQL exporter) is left out up front, counted in one log line on each state change.
+// change holds the count of the flush and the count since the start. A flag set or key that is not valid UTF-8 or is
+// longer than 1024 bytes (the bound of the PostgreSQL exporter) is left out up front, counted in one log line on each
+// state change.
 //
 // Counts are AT LEAST ONCE: when the answer to a flush is lost (a network error or a deadline, also in the middle of a
 // bulk that the driver split into several commands), or a write concern or a command fails, or a write error has a
