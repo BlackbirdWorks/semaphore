@@ -97,7 +97,7 @@ func stateName(state int32) string {
 // newManaged returns an instance and starts the goroutine of its hand-off; it takes the clock and the drain
 // deadline of the dispatcher.
 func newManaged(
-	ctx context.Context, def *ExporterDef, mgr EventManager, entry *nameEntry, sizes limits, logger *slog.Logger,
+	ctx context.Context, def *ExporterDef, mgr EventManager, entry *nameEntry, sizes limits,
 ) *managed {
 	life, retire := context.WithCancel(context.Background())
 
@@ -117,13 +117,13 @@ func newManaged(
 		consumed:    make(chan struct{}),
 		finished:    make(chan struct{}),
 		batch:       sizes.batch,
-		logger:      logger,
+		logger:      logctx.From(ctx),
 		eventType:   kindOfType(def.EventType),
 	}
 
 	inst.queue = mgr.QueueEvents
 
-	go inst.run(logctx.With(context.WithoutCancel(ctx), logger))
+	go inst.run(context.WithoutCancel(ctx))
 
 	if def.Pipeline.policy() == bootstrap.OverflowBlock {
 		inst.parked = make(chan parkedBatch, parkedBatches)
