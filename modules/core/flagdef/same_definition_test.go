@@ -36,7 +36,7 @@ func baseDefinition() *flagdef.InternalFlag {
 		Version:     new("v1"),
 		Metadata:    &map[string]any{"owner": "squad"},
 		SpanAttributes: &spanattr.AttributeLists{
-			RequestHeaders: []string{"x-tenant-id"},
+			RequestHeaders: []string{hdrTenantName},
 			FlagMetadata:   []string{"owner"},
 		},
 	}

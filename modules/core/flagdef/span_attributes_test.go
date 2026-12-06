@@ -13,6 +13,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+const (
+	hdrTenantName = "x-tenant-id"
+	hdrAName      = "x-a"
+)
+
 func spanFlag(lists *spanattr.AttributeLists) *flagdef.InternalFlag {
 	return &flagdef.InternalFlag{
 		Variations:     &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
@@ -36,7 +41,7 @@ func TestInternalFlag_IsValid_SpanAttributes(t *testing.T) {
 		},
 		{
 			name:    "a credential header",
-			lists:   &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id", "Cookie"}},
+			lists:   &spanattr.AttributeLists{RequestHeaders: []string{hdrTenantName, "Cookie"}},
 			wantErr: `spanAttributes: requestHeaders[1] "Cookie": header is refused, it carries credentials`,
 		},
 		{
@@ -77,11 +82,11 @@ func TestInternalFlag_IsValid_OperatorRefusedHeader(t *testing.T) {
 	svc := flagdef.NewService(flagdef.WithSpanRefusals(spanattr.NewRefusals([]string{"X-Internal"})))
 	defer svc.Close()
 
-	err := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id", "x-INTERNAL"}}).IsValid(svc)
+	err := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{hdrTenantName, "x-INTERNAL"}}).IsValid(svc)
 	require.ErrorIs(t, err, spanattr.ErrOperatorRefused)
 	require.ErrorContains(t, err, `requestHeaders[1] "x-INTERNAL": header is refused by the operator`)
 
-	require.NoError(t, spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}}).IsValid(svc))
+	require.NoError(t, spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{hdrTenantName}}).IsValid(svc))
 
 	// without the refusal the same header is allowed
 	plain := flagdef.NewService()
@@ -99,11 +104,13 @@ func TestInternalFlag_IsValid_StepSpanAttributes(t *testing.T) {
 
 	date := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	step := func(lists *spanattr.AttributeLists) flagdef.ScheduledStep {
-		return flagdef.ScheduledStep{InternalFlag: flagdef.InternalFlag{SpanAttributes: lists}, Date: &date}
+		return flagdef.ScheduledStep{SpanAttributes: lists, Date: &date}
 	}
 
 	flag := spanFlag(nil)
-	flag.Scheduled = &[]flagdef.ScheduledStep{step(nil), step(&spanattr.AttributeLists{RequestHeaders: []string{"x-a"}})}
+	flag.Scheduled = &[]flagdef.ScheduledStep{
+		step(nil), step(&spanattr.AttributeLists{RequestHeaders: []string{hdrAName}}),
+	}
 
 	err := flag.IsValid(svc)
 	require.EqualError(t, err, "span attributes cannot change in a scheduled step: scheduledRollout[1]")
@@ -118,7 +125,7 @@ func TestInternalFlag_SpanAttributes_NotInTheClientForm(t *testing.T) {
 	t.Parallel()
 
 	plain := spanFlag(nil)
-	spanned := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-a"}, FlagMetadata: []string{"k"}})
+	spanned := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{hdrAName}, FlagMetadata: []string{"k"}})
 
 	want, err := jsonv2.Marshal(plain, jsonkit.Wire())
 	require.NoError(t, err)
@@ -128,7 +135,7 @@ func TestInternalFlag_SpanAttributes_NotInTheClientForm(t *testing.T) {
 
 	assert.Equal(t, string(want), string(got))
 	assert.NotContains(t, string(got), "spanAttributes")
-	assert.NotContains(t, string(got), "x-a")
+	assert.NotContains(t, string(got), hdrAName)
 
 	assert.True(t, plain.SameForClients(spanned))
 	assert.False(t, plain.SameDefinition(spanned))
@@ -144,13 +151,13 @@ func TestInternalFlag_SpanAttributes_NotInTheClientForm(t *testing.T) {
 func TestInternalFlag_DeepCopy_SpanAttributes(t *testing.T) {
 	t.Parallel()
 
-	orig := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-a"}, FlagMetadata: []string{"k"}})
+	orig := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{hdrAName}, FlagMetadata: []string{"k"}})
 	cp := orig.DeepCopy()
 	assert.Equal(t, orig, cp)
 
 	cp.SpanAttributes.RequestHeaders[0] = "x-changed"
 	cp.SpanAttributes.FlagMetadata[0] = changedName
-	assert.Equal(t, []string{"x-a"}, orig.SpanAttributes.RequestHeaders)
+	assert.Equal(t, []string{hdrAName}, orig.SpanAttributes.RequestHeaders)
 	assert.Equal(t, []string{"k"}, orig.SpanAttributes.FlagMetadata)
 
 	assert.Nil(t, spanFlag(nil).DeepCopy().SpanAttributes)

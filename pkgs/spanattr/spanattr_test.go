@@ -21,6 +21,9 @@ const (
 	valAcme   = "acme"
 	keyTeam   = "team"
 	keyHdrA   = "X-A"
+
+	hdrInternal      = "x-internal"
+	hdrInternalMixed = "X-Internal"
 )
 
 // span records what is set on it.
@@ -310,9 +313,9 @@ func TestRefusals(t *testing.T) {
 	require.NoError(t, none.CheckHeader(hdrA))
 	require.ErrorIs(t, none.CheckHeader(hdrCookie), spanattr.ErrRefusedHeader)
 
-	refusals := spanattr.NewRefusals([]string{"X-Internal", "x-Other"})
+	refusals := spanattr.NewRefusals([]string{hdrInternalMixed, "x-Other"})
 
-	assert.True(t, refusals.Has("x-internal"))
+	assert.True(t, refusals.Has(hdrInternal))
 	assert.True(t, refusals.Has("X-OTHER"))
 	assert.False(t, refusals.Has(hdrA))
 	require.NoError(t, refusals.CheckHeader(hdrA))
@@ -320,28 +323,28 @@ func TestRefusals(t *testing.T) {
 	require.ErrorIs(t, refusals.CheckHeader(hdrCookie), spanattr.ErrRefusedHeader)
 	require.ErrorIs(t, refusals.CheckHeader("x y"), spanattr.ErrInvalidHeader)
 
-	err := (&spanattr.AttributeLists{RequestHeaders: []string{hdrA, "x-internal"}}).CheckWith(refusals)
+	err := (&spanattr.AttributeLists{RequestHeaders: []string{hdrA, hdrInternal}}).CheckWith(refusals)
 	require.ErrorIs(t, err, spanattr.ErrOperatorRefused)
 	assert.Contains(t, err.Error(), `requestHeaders[1] "x-internal"`)
 	assert.Contains(t, err.Error(), "refused by the operator")
-	require.NoError(t, (&spanattr.AttributeLists{RequestHeaders: []string{"x-internal"}}).Check())
+	require.NoError(t, (&spanattr.AttributeLists{RequestHeaders: []string{hdrInternal}}).Check())
 }
 
 // A name that the operator refuses is left out of the resolved set, whatever list it comes from.
 func TestResolveWithRefusals(t *testing.T) {
 	t.Parallel()
 
-	refusals := spanattr.NewRefusals([]string{"x-internal"})
-	header := http.Header{"X-Internal": {"1"}, keyHdrA: {"2"}}
+	refusals := spanattr.NewRefusals([]string{hdrInternal})
+	header := http.Header{hdrInternalMixed: {"1"}, keyHdrA: {"2"}}
 
 	got := &span{}
 	spanattr.Resolve(
-		&spanattr.AttributeLists{RequestHeaders: []string{"x-internal"}},
+		&spanattr.AttributeLists{RequestHeaders: []string{hdrInternal}},
 		&spanattr.AttributeLists{RequestHeaders: []string{hdrA}}, refusals,
 	).Record(got, header, nil)
 	assert.Equal(t, []attribute.KeyValue{attribute.StringSlice("http.request.header.x-a", []string{"2"})}, got.attrs)
 
-	assert.Nil(t, spanattr.Resolve(&spanattr.AttributeLists{RequestHeaders: []string{"X-Internal"}}, nil, refusals))
+	assert.Nil(t, spanattr.Resolve(&spanattr.AttributeLists{RequestHeaders: []string{hdrInternalMixed}}, nil, refusals))
 }
 
 // The cut comes after the repair: a value never goes over the limit and is valid UTF-8.
@@ -352,9 +355,9 @@ func TestCapIsAfterRepair(t *testing.T) {
 		name  string
 		value string
 	}{
-		{name: "invalid byte then wide runes", value: "\xff" + strings.Repeat("日", 200)},
+		{name: "invalid byte then wide runes", value: "\xff" + strings.Repeat("€", 200)},
 		{name: "many invalid bytes apart", value: strings.Repeat("a\xff", 200)},
-		{name: "wide runes only", value: strings.Repeat("日", 200)},
+		{name: "wide runes only", value: strings.Repeat("€", 200)},
 		{name: "exactly the limit", value: strings.Repeat("a", spanattr.MaxValueBytes)},
 		{name: "short", value: "ok"},
 	}

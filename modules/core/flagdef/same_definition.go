@@ -11,17 +11,17 @@ import "reflect"
 // steps apply in order). A pointer to a nil list and a pointer to an empty list are the same (reflect.DeepEqual
 // tells them apart): both have no rules, and a list is read by its length.
 func (f *InternalFlag) SameDefinition(other *InternalFlag) bool {
-	return f.sameDefinition(other, true)
+	return f.compareDefinition(other, true)
 }
 
 // SameForClients reports whether the two flags are the same as a client sees them: [InternalFlag.SameDefinition]
 // without the settings of the relay that no client reads (the span attributes). The flag configuration, the hash of
 // a flag and the ETag are made of what clients see.
 func (f *InternalFlag) SameForClients(other *InternalFlag) bool {
-	return f.sameDefinition(other, false)
+	return f.compareDefinition(other, false)
 }
 
-func (f *InternalFlag) sameDefinition(other *InternalFlag, withRelaySettings bool) bool {
+func (f *InternalFlag) compareDefinition(other *InternalFlag, withRelaySettings bool) bool {
 	if f == other {
 		return true
 	}

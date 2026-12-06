@@ -236,8 +236,8 @@ type Set struct {
 }
 
 // Resolve merges the lists of the bootstrap and the ones of a flag (either may be nil): the entries of both, the
-// duplicates once. An entry that [AttributeLists.CheckWith] refuses is left out. It returns nil when nothing is left, so
-// the request path takes one branch.
+// duplicates once. An entry that [AttributeLists.CheckWith] refuses is left out. It returns nil when nothing is left,
+// so the request path takes one branch.
 func Resolve(base, extra *AttributeLists, refusals *Refusals) *Set {
 	if base.IsEmpty() && extra.IsEmpty() {
 		return nil

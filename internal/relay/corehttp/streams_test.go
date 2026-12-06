@@ -1215,6 +1215,13 @@ func TestStreams_ServicesGetTheSnapshotOfTheChange(t *testing.T) {
 	assert.EqualValues(t, 42, recv(t, sse.got, "the SSE delivery").snapshot)
 }
 
+const (
+	relayMarker    = "marker-flag-set"
+	relayMixedSet  = "mixed-flag-set"
+	relayOnlySet   = "relay-only-flag-set"
+	relaySecondKey = "second"
+)
+
 // A flag that changed only in a setting of the relay that no client reads (its span attributes) is not told to the
 // streams, and a change that has such a flag next to one that did change tells only the latter.
 func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
@@ -1230,22 +1237,22 @@ func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
 	disabled := &flagdef.InternalFlag{Disable: new(true)}
 
 	streams.Broadcast(flagruntime.Change{
-		FlagSet: "relay", Diff: notifier.DiffCache{Updated: map[string]notifier.DiffUpdated{
+		FlagSet: relayOnlySet, Diff: notifier.DiffCache{Updated: map[string]notifier.DiffUpdated{
 			"k": {Before: before, After: spanned},
 		}},
 	})
 	streams.Broadcast(flagruntime.Change{
-		FlagSet: "mixed", Diff: notifier.DiffCache{Updated: map[string]notifier.DiffUpdated{
-			"k":     {Before: before, After: spanned},
-			"other": {Before: before, After: disabled},
+		FlagSet: relayMixedSet, Diff: notifier.DiffCache{Updated: map[string]notifier.DiffUpdated{
+			"k":            {Before: before, After: spanned},
+			relaySecondKey: {Before: before, After: disabled},
 		}},
 	})
-	streams.Broadcast(added("marker", "m", before))
+	streams.Broadcast(added(relayMarker, "m", before))
 
 	collect := func(ch <-chan delivery) []delivery {
 		var got []delivery
 
-		for next := recv(t, ch, "a delivery"); next.name != "marker"; next = recv(t, ch, "a delivery") {
+		for next := recv(t, ch, "a delivery"); next.name != relayMarker; next = recv(t, ch, "a delivery") {
 			got = append(got, next)
 		}
 
@@ -1261,10 +1268,10 @@ func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
 		return out
 	}
 
-	assert.Equal(t, []string{"mixed"}, names(collect(sse.got)), "SSE: nothing for the change of the relay only")
+	assert.Equal(t, []string{relayMixedSet}, names(collect(sse.got)), "SSE: nothing for the change of the relay only")
 
 	told := collect(socket.got)
-	require.Equal(t, []string{"mixed"}, names(told), "websocket: nothing for the change of the relay only")
-	assert.Equal(
-		t, []string{"other"}, slices.Collect(maps.Keys(told[0].diff.Updated)), "the flag of the relay only is left out")
+	require.Equal(t, []string{relayMixedSet}, names(told), "websocket: nothing for the change of the relay only")
+	left := slices.Collect(maps.Keys(told[0].diff.Updated))
+	assert.Equal(t, []string{relaySecondKey}, left, "the flag of the relay only is left out")
 }

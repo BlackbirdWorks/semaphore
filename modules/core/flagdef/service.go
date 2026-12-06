@@ -33,6 +33,8 @@ type Service struct {
 	logger *slog.Logger
 	// segments defines the segments that the rules can use, nil when none is configured.
 	segments *segment.Catalog
+	// spanRefusals are the header names that the operator refuses on span attributes besides the built-in ones.
+	spanRefusals *spanattr.Refusals
 	// legacy reports, once, the use of a legacy name that the evaluation reads (the legacy
 	// evaluation context attribute).
 	legacy    *legacy.Warner
@@ -43,8 +45,6 @@ type Service struct {
 	queries queryregistry.Registry[ResolvedQuery]
 	// compilations counts the compiled query texts, see [Stats].
 	compilations atomic.Uint64
-	// spanRefusals are the header names that the operator refuses on span attributes besides the built-in ones.
-	spanRefusals *spanattr.Refusals
 }
 
 // ServiceOption customizes the Service that NewService creates.

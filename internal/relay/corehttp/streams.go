@@ -474,7 +474,7 @@ func labelsOrBackground(ctx context.Context) context.Context {
 // clientVisible returns the change as the clients of the streams see it: the flags that changed only in a setting of
 // the relay that no client reads (see [flagdef.InternalFlag.SameForClients]) are not in its diff. relayOnly says that
 // the change had updates and every one of them was of that kind: nothing is to be told then.
-func clientVisible(change *flagruntime.Change) (seen *flagruntime.Change, relayOnly bool) {
+func clientVisible(change *flagruntime.Change) (*flagruntime.Change, bool) {
 	var kept map[string]notifier.DiffUpdated
 
 	for key, update := range change.Diff.Updated {

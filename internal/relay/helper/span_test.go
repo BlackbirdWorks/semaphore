@@ -80,8 +80,9 @@ func newRequest(t *testing.T) *http.Request {
 }
 
 func newSpanned() *spannedSet {
-	return &spannedSet{set: spanattr.Resolve(
-		&spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: []string{spanTeamKey}}, nil, nil)}
+	lists := &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: []string{spanTeamKey}}
+
+	return &spannedSet{set: spanattr.Resolve(lists, nil, nil)}
 }
 
 func TestSpanFlagAttributes(t *testing.T) {
