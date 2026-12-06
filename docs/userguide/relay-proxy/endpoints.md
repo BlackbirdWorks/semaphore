@@ -1,0 +1,76 @@
+# Endpoints
+
+The relay has two listeners. The main (`api`) listener serves what client SDKs call. The optional `ops` listener serves
+admin, monitoring and the profiler. Define it in the [bootstrap file](bootstrap-config.md#server) with `role: ops`.
+
+```shell
+curl -s -X POST http://localhost:1031/ofrep/v1/evaluate/flags/new-checkout \
+  -H 'Content-Type: application/json' -H 'X-API-Key: <api-key>' \
+  -d '{"context": {"targetingKey": "user-123"}}'
+```
+
+An API key goes in the `X-API-Key` header or as `Authorization: Bearer <key>`. A flag set without keys needs none, see
+[public flag sets](public-flag-sets.md). A wrong key answers `401`.
+
+## Main listener
+
+"Key" is the API key of the flag set (none needed when the flag set is public).
+
+| Method and path | Use | Auth |
+|---|---|---|
+| `POST /ofrep/v1/evaluate/flags/{key}` | OFREP evaluation of one flag | Key |
+| `POST /ofrep/v1/evaluate/flags` | OFREP evaluation of all flags | Key |
+| `POST /v1/feature/{flag_key}/eval` | Evaluate one flag (legacy API) | Key |
+| `POST /v1/allflags` | Evaluate all flags (legacy API) | Key |
+| `POST /v1/data/collector` | Send evaluation and tracking events to the exporters | Key |
+| `GET /v1/flag/change` | Hash of the current flags, for cheap change detection (legacy API) | Key |
+| `POST /v1/flag/configuration` | The current flag configuration (legacy API) | Key |
+| `GET /health`, `/livez`, `/readyz`, `/startupz` | Health and probes | None |
+
+The legacy API is the one of the earlier relay proxy that existing clients call. New clients use OFREP.
+
+An evaluation body is at most 1 MiB. A larger body gets `413` on the relay proxy API and `400` on OFREP.
+
+## Change streams
+
+A client can follow flag changes instead of polling. The key selects the flag set, so open one connection for each
+flag set.
+
+| Transport | Path |
+|---|---|
+| WebSocket | `/stream/v1/ws/flag/change` |
+| Server-sent events | `/stream/v1/sse/flag/change` |
+
+Send the key in `X-API-Key` or as a bearer token. A browser `EventSource` cannot set headers: use the `apiKey` query
+parameter. A server-sent event carries an `id`. After a reconnect, send it as `Last-Event-ID`.
+
+## Ops listener
+
+| Method and path | Use | Auth |
+|---|---|---|
+| `POST /admin/v1/flags/validate` | Check a flag file (YAML, JSON or TOML) without serving it | Admin key |
+| `POST /admin/v1/retriever/refresh` | Look at the flag sources now | Admin key |
+| `GET /admin/v1/usage/{flagSet}/flags` | Usage totals per flag, from a usage exporter's store | Admin key |
+| `GET /admin/v1/usage/{flagSet}/flags/{flagKey}` | Usage of one flag | Admin key |
+| `GET /admin/v1/usage/{flagSet}/last-used` | When each flag was last used | Admin key |
+| `GET /admin/v1/usage/{flagSet}/unused` | Flags with no use in the period | Admin key |
+| `GET /info` | Status of the relay | None |
+| `GET /metrics` | Prometheus metrics, when `observability.metrics.enabled` is true | None |
+| `GET /openfeature/v0/manifest` | OpenFeature flag manifest for tooling | Key |
+| `GET /debug/pprof/` | Go profiler, when `server.ops.pprof.enabled` is true | None |
+| `GET /health`, `/livez`, `/readyz`, `/startupz` | The same probes as on the main listener | None |
+
+Keep the ops listener on a private address: `/info` and `/metrics` need no key. See [security](security.md).
+
+```shell
+curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" http://localhost:1032/admin/v1/retriever/refresh
+curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" -H 'Content-Type: application/yaml' \
+  --data-binary @checkout.yaml http://localhost:1032/admin/v1/flags/validate
+```
+
+## Limits
+
+- Without an `ops` listener, ops paths on the main port answer `404`.
+- An admin key does not evaluate flags (it answers `403`), and an API key never opens an admin path.
+- A flag set key opens one flag set only.
+- Bodies over the limits of `server.validateFlags` and `server.collector` get `413`.
