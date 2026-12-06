@@ -23,8 +23,9 @@ type Flag struct { //nolint:govet // fieldalignment: the field order is the wire
 
 // SpanAttributes are the entries that a flag adds to what the bootstrap configuration puts on the evaluation spans of
 // the flag. A flag only adds: it can not remove an entry of the bootstrap. Credential headers (authorization,
-// proxy-authorization, cookie, set-cookie, x-api-key) are refused, and so are wildcards and names that are not HTTP
-// header names; a flag that names one is invalid.
+// cookie, x-api-key, the token headers and the others of the built-in list) are refused, and so are the headers that
+// the operator refuses in the bootstrap, wildcards and names that are not HTTP header names; a flag that names one is
+// invalid.
 type SpanAttributes struct {
 	// RequestHeaders are request headers; each goes on the span as http.request.header.<lowercase name>.
 	RequestHeaders []string `json:"requestHeaders,omitempty" yaml:"requestHeaders,omitempty"`
