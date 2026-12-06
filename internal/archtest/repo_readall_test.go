@@ -60,14 +60,12 @@ func readAllAllowList() []readAllAllowed {
 	}
 }
 
-// readAllCount counts the calls of [io.ReadAll] (and the deprecated [io/ioutil.ReadAll]) in the source of one file.
-func readAllCount(t *testing.T, path string, src any) int {
+// readAllImports returns the names that the file gives to io and io/ioutil, and whether it dot-imports one of them.
+func readAllImports(t *testing.T, file *ast.File) (map[string]bool, bool) {
 	t.Helper()
 
-	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
-	require.NoError(t, err)
-
 	names := map[string]bool{}
+	dotImport := false
 
 	for _, spec := range file.Imports {
 		importPath, unquoteErr := strconv.Unquote(spec.Path.Value)
@@ -83,23 +81,42 @@ func readAllCount(t *testing.T, path string, src any) int {
 		}
 
 		if name == "." {
-			return 1 // every call is then a bare ReadAll: the file is listed, or it does not use the package so
+			dotImport = true // the references are then a bare ReadAll, counted next to the selectors
+
+			continue
 		}
 
 		names[name] = true
 	}
 
+	return names, dotImport
+}
+
+// readAllCount counts the calls of [io.ReadAll] (and the deprecated [io/ioutil.ReadAll]) in the source of one file.
+func readAllCount(t *testing.T, path string, src any) int {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	names, dotImport := readAllImports(t, file)
+
 	count := 0
+	selected := map[*ast.Ident]bool{} // the names after a dot: x.ReadAll is not a bare ReadAll
 
 	ast.Inspect(file, func(node ast.Node) bool {
 		// every reference counts once, called or taken as a value (a variable or an argument: the call is made elsewhere)
-		sel, ok := node.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "ReadAll" {
-			return true
-		}
+		switch expr := node.(type) {
+		case *ast.SelectorExpr:
+			selected[expr.Sel] = true
 
-		if pkg, isIdent := sel.X.(*ast.Ident); isIdent && names[pkg.Name] {
-			count++
+			if pkg, isIdent := expr.X.(*ast.Ident); isIdent && expr.Sel.Name == "ReadAll" && names[pkg.Name] {
+				count++
+			}
+		case *ast.Ident:
+			if dotImport && expr.Name == "ReadAll" && !selected[expr] {
+				count++
+			}
 		}
 
 		return true
@@ -225,6 +242,23 @@ func TestReadAllCount(t *testing.T) {
 		{name: "taken as a value", src: "package p\nimport \"io\"\nvar read = io.ReadAll", want: 1},
 		{name: "passed as an argument", src: "package p\nimport \"io\"\nfunc f() { use(io.ReadAll) }", want: 1},
 		{name: "io dot import", src: "package p\nimport . \"io\"\nfunc f(r Reader) { _, _ = ReadAll(r) }", want: 1},
+		{
+			name: "dot import twice",
+			src:  "package p\nimport . \"io\"\nfunc f(r Reader) { _, _ = ReadAll(r); _, _ = ReadAll(r) }",
+			want: 2,
+		},
+		{
+			name: "ioutil dot import next to io.ReadAll twice",
+			src: "package p\nimport \"io\"\nimport . \"io/ioutil\"\n" +
+				"func f() { _, _ = io.ReadAll(nil); _, _ = io.ReadAll(nil); _, _ = TempDir(\"\", \"\") }",
+			want: 2,
+		},
+		{
+			name: "dot import with a method named ReadAll",
+			src:  "package p\nimport . \"io\"\nfunc f(v T, r Reader) { v.ReadAll(); _, _ = ReadAll(r) }",
+			want: 1,
+		},
+		{name: "dot import without a read", src: "package p\nimport . \"io\"\nvar _ Reader", want: 0},
 	}
 
 	for _, tt := range tests {
@@ -274,6 +308,49 @@ func TestReadAllProblems(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, readAllProblems("io.ReadAll", tt.found, list))
+		})
+	}
+}
+
+// TestReadAllFile runs the count and the comparison together on the source of one file that the list allows once.
+func TestReadAllFile(t *testing.T) {
+	t.Parallel()
+
+	list := []readAllAllowed{{File: fileA, Count: 1, Reason: "r"}}
+
+	const (
+		twoReads = "func f() { _, _ = io.ReadAll(nil); _, _ = io.ReadAll(nil) }"
+		refused  = "a.go calls io.ReadAll 2 times, the list says 1: fix the list"
+	)
+
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{name: "one read", src: "package p\nimport \"io\"\nfunc f() { _, _ = io.ReadAll(nil) }"},
+		{name: "two reads", src: "package p\nimport \"io\"\n" + twoReads, want: []string{refused}},
+		{
+			name: "two reads and a dot import of ioutil",
+			src:  "package p\nimport \"io\"\nimport . \"io/ioutil\"\nvar _ = TempDir\n" + twoReads,
+			want: []string{refused},
+		},
+		{
+			name: "one read and a dot import of ioutil",
+			src:  "package p\nimport \"io\"\nimport . \"io/ioutil\"\nvar _ = TempDir\nfunc f() { _, _ = io.ReadAll(nil) }",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			found := map[string]int{}
+			if n := readAllCount(t, fileA, tt.src); n > 0 {
+				found[fileA] = n
+			}
+
+			assert.Equal(t, tt.want, readAllProblems("io.ReadAll", found, list))
 		})
 	}
 }
