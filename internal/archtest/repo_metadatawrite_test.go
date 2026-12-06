@@ -424,7 +424,8 @@ func metadataWriteAllowList() []readAllAllowed {
 			Reason: reasonCopies + " (WithSegmentStatus), and the write into its fresh copy",
 		},
 		{
-			File: "internal/relay/helper/span.go", Count: 1,
+			File:  "internal/relay/helper/span.go",
+			Count: 1,
 			Reason: reasonReads + " (spanattr.Set.Record reads the configured keys; the pkgs/spanattr tests assert the " +
 				"map is unchanged)",
 		},
