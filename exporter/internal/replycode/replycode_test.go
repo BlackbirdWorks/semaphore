@@ -9,6 +9,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/internal/replycode"
 )
 
+const errCode = "ERR"
+
 func TestOf(t *testing.T) {
 	t.Parallel()
 
@@ -23,18 +25,18 @@ func TestOf(t *testing.T) {
 		{"loading", "LOADING Redis is loading the dataset", "LOADING"},
 		{"alone", "READONLY", "READONLY"},
 		{"digits and underscore", "CODE_2 rest", "CODE_2"},
-		{"empty", "", "ERR"},
-		{"leading space", " NOPERM", "ERR"},
-		{"lowercase", "err lowercase", "ERR"},
-		{"tab inside", "TENANT:flags\tsecret rest", "ERR"},
-		{"newline inside", "ERR\nkey rest", "ERR"},
-		{"colon", "TENANT:flags too many", "ERR"},
-		{"digit first", "1ERR rest", "ERR"},
-		{"underscore first", "_ERR rest", "ERR"},
-		{"non ascii", "ERRÄ rest", "ERR"},
+		{"empty", "", errCode},
+		{"leading space", " NOPERM", errCode},
+		{"lowercase", "err lowercase", errCode},
+		{"tab inside", "TENANT:flags\tsecret rest", errCode},
+		{"newline inside", "ERR\nkey rest", errCode},
+		{"colon", "TENANT:flags too many", errCode},
+		{"digit first", "1ERR rest", errCode},
+		{"underscore first", "_ERR rest", errCode},
+		{"non ascii", "ERRÄ rest", errCode},
 		{"32 bytes", strings.Repeat("A", 32) + " x", strings.Repeat("A", 32)},
-		{"33 bytes", strings.Repeat("A", 33) + " x", "ERR"},
-		{"200 bytes", strings.Repeat("A", 200), "ERR"},
+		{"33 bytes", strings.Repeat("A", 33) + " x", errCode},
+		{"200 bytes", strings.Repeat("A", 200), errCode},
 	}
 
 	for _, tt := range tests {

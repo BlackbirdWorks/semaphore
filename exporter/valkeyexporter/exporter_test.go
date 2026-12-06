@@ -419,13 +419,16 @@ func TestExporter_Export_NonReplyFailureIsUnavailable(t *testing.T) {
 	const prefix = "secretprefix"
 
 	tests := []struct {
-		name    string
-		cancel  bool
 		want    error
 		notWant error
+		name    string
+		cancel  bool
 	}{
 		{name: "a connection that closes mid flush", want: valkeyexporter.ErrUnavailable, notWant: context.Canceled},
-		{name: "a context that is cancelled", cancel: true, want: context.Canceled, notWant: valkeyexporter.ErrUnavailable},
+		{
+			name: "a context that is cancelled", cancel: true,
+			want: context.Canceled, notWant: valkeyexporter.ErrUnavailable,
+		},
 	}
 
 	for _, tt := range tests {
@@ -454,7 +457,7 @@ func TestExporter_Export_NonReplyFailureIsUnavailable(t *testing.T) {
 			err := exp.Export(ctx, []exporter.ExportableEvent{usage("flagset-x", "f", 1, now().Add(-time.Minute))})
 			require.ErrorIs(t, err, valkeyexporter.ErrBatch)
 			require.ErrorIs(t, err, tt.want)
-			assert.NotErrorIs(t, err, tt.notWant)
+			require.NotErrorIs(t, err, tt.notWant)
 
 			host, port, found := strings.Cut(fake.Addr(), ":")
 			require.True(t, found)

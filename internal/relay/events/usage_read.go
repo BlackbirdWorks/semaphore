@@ -91,11 +91,11 @@ type lazyReader struct {
 	name     string
 	kind     string
 	identity string
-	mu       sync.Mutex
-	closed   bool
 	// lastClass is the class of the failure that was logged last, empty when the last open worked (or none failed). It
 	// is read and written under mu.
 	lastClass string
+	mu        sync.Mutex
+	closed    bool
 }
 
 func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {

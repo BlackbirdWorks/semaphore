@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -17,19 +18,22 @@ import (
 )
 
 const (
-	openErrorLine = `level=ERROR msg="the usage store could not be opened" component=exporter exporter=u kind=valkey class=`
+	openErrorLine = `level=ERROR msg="the usage store could not be opened" component=exporter exporter=u ` +
+		`kind=valkey class=`
 	reachableLine = `level=INFO msg="the usage store is reachable again" component=exporter exporter=u kind=valkey`
 )
 
 // logRuntime is a started runtime that logs to a buffer and holds the entry.
-func logRuntime(t *testing.T, out *lockedBuffer, def events.ExporterDef) *events.Runtime {
+func logRuntime(
+	t *testing.T, out *lockedBuffer, open func(context.Context) (usage.Store, io.Closer, error),
+) *events.Runtime {
 	t.Helper()
 
 	runtime := events.NewRuntime(&events.RuntimeConfig{Logger: textLogger(out)})
 	require.NoError(t, runtime.Start(t.Context(), make(chan flagruntime.Change)))
 	shutdownOnCleanup(t, runtime)
 
-	_, err := runtime.Apply(t.Context(), []events.ExporterDef{def}, nil)
+	_, err := runtime.Apply(t.Context(), []events.ExporterDef{lazyDef("a", open)}, nil)
 	require.NoError(t, err)
 
 	return runtime
@@ -49,19 +53,22 @@ func TestRuntime_UsageReader_OpenFailureLogsOnClassChange(t *testing.T) {
 	var calls atomic.Int32
 
 	out := &lockedBuffer{}
-	runtime := logRuntime(t, out, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+	runtime := logRuntime(t, out, func(context.Context) (usage.Store, io.Closer, error) {
 		err := script[calls.Add(1)-1]
 		if err != nil {
 			return nil, nil, err
 		}
 
 		return nil, &countCloser{}, nil
-	}))
+	})
 
 	read := func() error {
 		_, _, err := runtime.UsageReader(t.Context(), "u")
+		if err != nil {
+			return fmt.Errorf("read: %w", err)
+		}
 
-		return err
+		return nil
 	}
 
 	for range 5 {
@@ -102,7 +109,7 @@ func TestRuntime_UsageReader_OpenFailureLogsAgainAfterRecovery(t *testing.T) {
 			return nil, nil, errRefused
 		}
 	}
-	runtime := logRuntime(t, out, lazyDef("a", open))
+	runtime := logRuntime(t, out, open)
 
 	_, _, err := runtime.UsageReader(t.Context(), "u")
 	require.NoError(t, err)
@@ -125,11 +132,11 @@ func TestRuntime_UsageReader_ConcurrentReadersLogOnce(t *testing.T) {
 
 	gate := make(chan struct{})
 	out := &lockedBuffer{}
-	runtime := logRuntime(t, out, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+	runtime := logRuntime(t, out, func(context.Context) (usage.Store, io.Closer, error) {
 		<-gate
 
 		return nil, nil, errRefused
-	}))
+	})
 
 	const readers = 8
 
@@ -152,7 +159,11 @@ func TestRuntime_UsageReader_ConcurrentReadersLogOnce(t *testing.T) {
 func TestDialWithin_NilClientIsAnError(t *testing.T) {
 	t.Parallel()
 
-	got := events.DialWithin(t.Context(), func() (closeIface, error) { return nil, nil })
+	got := events.DialWithin(t.Context(), func() (closeIface, error) {
+		var none closeIface
+
+		return none, nil
+	})
 	require.Error(t, got.Err)
 	assert.NotErrorIs(t, got.Err, events.ErrUsageOpenPanic)
 }
@@ -169,7 +180,9 @@ func TestDialWithin_LateNilClientAndLatePanic(t *testing.T) {
 		name   string
 	}{
 		{name: "nil client", client: func(chan<- struct{}) closeIface { return nil }},
-		{name: "close panics", client: func(reached chan<- struct{}) closeIface { return panicCloser{reached: reached} }},
+		{name: "close panics", client: func(reached chan<- struct{}) closeIface {
+			return panicCloser{reached: reached}
+		}},
 	}
 
 	for _, tt := range tests {
@@ -185,6 +198,7 @@ func TestDialWithin_LateNilClientAndLatePanic(t *testing.T) {
 
 			got := events.DialWithin(ctx, func() (closeIface, error) {
 				defer close(finished)
+
 				<-release
 
 				return tt.client(reached), nil
