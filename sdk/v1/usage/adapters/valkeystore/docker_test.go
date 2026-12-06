@@ -1,6 +1,6 @@
 //go:build docker
 
-package valkey_test
+package valkeystore_test
 
 import (
 	"strings"
@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
@@ -45,7 +45,7 @@ func realStore(option func() valkeygo.ClientOption) func(t *testing.T) (usage.St
 
 		prefix := prefixOf(t)
 
-		store, err := adapter.New(client, prefix)
+		store, err := valkeystore.New(client, prefix)
 		require.NoError(t, err)
 
 		keys, err := layout.New(prefix)

@@ -1,4 +1,4 @@
-// Package valkey is the Valkey adapter of the usage store port: it reads the keys that the relay's valkey usage
+// Package valkeystore is the Valkey adapter of the usage store port: it reads the keys that the relay's valkey usage
 // exporter writes (see package layout) with a pipelined valkey-go client. It only fetches; every query decision
 // (bucket choice, summing, paging arithmetic) is made by the usage client.
 //
@@ -7,7 +7,7 @@
 // its code word ([store.ErrReplied]), any other failure of the connection to [store.ErrUnavailable]; the end of the
 // context passes through. Cost: named keys are one pipelined round trip per call (one HMGET per bucket and 1,000
 // keys); a whole flag set uses HSCAN pages of 1,000 fields, 32 buckets at a time.
-package valkey
+package valkeystore
 
 import (
 	"context"

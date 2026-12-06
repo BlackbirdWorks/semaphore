@@ -120,7 +120,7 @@ func main() {
 }
 ```
 
-For a store that a `redis` exporter wrote, make the reader with the Redis adapter (Redis 6.2 or later), imported as `usageredis`; the calls
+For a store that a `redis` exporter wrote, make the reader with the Redis adapter (Redis 6.2 or later), imported as `redisstore`; the calls
 are the same. The code is on the [Redis exporter](../integrations/exporters/redis.md#reading-it-back) page.
 
 Other calls: `FlagsHourly` and `FlagsDaily` (a series per flag), `LastUsed`, `NeverUsed` (which named flags have no use).

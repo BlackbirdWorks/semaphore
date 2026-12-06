@@ -1,4 +1,4 @@
-package valkey_test
+package valkeystore_test
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -49,7 +49,7 @@ func TestStore_ContextAgainstOutage(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			reader, err := adapter.New(server.client, "")
+			reader, err := valkeystore.New(server.client, "")
 			require.NoError(t, err)
 
 			server.store.Close()

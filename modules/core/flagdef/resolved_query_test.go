@@ -260,6 +260,16 @@ func TestInternalFlag_ResolvedQueryIsDerived(t *testing.T) {
 	validated := validatedFlag(t, svc, `plan eq "pro"`, jsonlogicPlanPro)
 	plain := newFlagWithQueries(`plan eq "pro"`, jsonlogicPlanPro)
 
+	// the comparison holds under two preconditions, so they are checked and not assumed: validation really resolved
+	// the queries of one flag and not of the other, and the queries are short, which leaves the hash of a rule at zero
+	// (a long query has a QueryHash, which cmp.Equal compares)
+	for i := range *validated.Rules {
+		assert.NotNil(t, (*validated.Rules)[i].Resolved, "the validated rule %d is resolved", i)
+		assert.Zero(t, (*validated.Rules)[i].QueryHash, "the short query of rule %d has no hash", i)
+		assert.Nil(t, (*plain.Rules)[i].Resolved, "the plain rule %d is not resolved", i)
+		assert.Zero(t, (*plain.Rules)[i].QueryHash)
+	}
+
 	assert.True(t, cmp.Equal(validated, plain))
 	assert.True(t, (*flagdef.ResolvedQuery)(nil).Equal(nil))
 
