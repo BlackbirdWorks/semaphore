@@ -1,0 +1,287 @@
+package events_test
+
+import (
+	"context"
+	"io"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+)
+
+// countCloser counts its closes.
+type countCloser struct{ closes atomic.Int32 }
+
+func (c *countCloser) Close() error {
+	c.closes.Add(1)
+
+	return nil
+}
+
+// lazyDef is an entry of usage records named "u" whose reader opens through open.
+func lazyDef(identity string, open func(context.Context) (usage.Store, io.Closer, error)) events.ExporterDef {
+	def := events.NewExporterDef("u", "valkey", identity, echoExporter{}, &closeFlag{}, exporter.Config{
+		Exporter: nil, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0, MaxFlushBackoff: 0,
+	})
+	def.EventType = events.EventTypeUsage
+	def.Usage = &events.UsageSource{Open: open}
+
+	return def
+}
+
+// lazyRuntime is a started runtime that holds the entry.
+func lazyRuntime(t *testing.T, defs ...events.ExporterDef) *events.Runtime {
+	t.Helper()
+
+	runtime := events.NewRuntime(&events.RuntimeConfig{})
+
+	require.NoError(t, runtime.Start(context.Background(), make(chan flagruntime.Change)))
+	shutdownOnCleanup(t, runtime)
+
+	_, err := runtime.Apply(context.Background(), defs, nil)
+	require.NoError(t, err)
+
+	return runtime
+}
+
+type readResult struct {
+	reader *usage.Client
+	err    error
+}
+
+func readAsync(runtime *events.Runtime, ctx context.Context) <-chan readResult {
+	out := make(chan readResult, 1)
+
+	go func() {
+		reader, _, err := runtime.UsageReader(ctx, "u")
+		out <- readResult{reader: reader, err: err}
+	}()
+
+	return out
+}
+
+// The first request leaves during a slow open: the open goes on, it does not see the end of that request, and the
+// second request gets the reader of the one open.
+func TestRuntime_UsageReader_FirstRequestCancelledDuringOpen(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	started, release := make(chan struct{}), make(chan struct{})
+	openCtxErr := make(chan error, 1)
+
+	runtime := lazyRuntime(t, lazyDef("a", func(ctx context.Context) (usage.Store, io.Closer, error) {
+		opens.Add(1)
+		close(started)
+		<-release
+		openCtxErr <- ctx.Err()
+
+		return nil, &countCloser{}, nil
+	}))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	first := readAsync(runtime, ctx)
+
+	<-started
+	cancel()
+
+	got := <-first
+	require.ErrorIs(t, got.err, context.Canceled)
+	require.ErrorIs(t, got.err, usage.ErrStore)
+
+	second := readAsync(runtime, context.Background())
+
+	close(release)
+
+	got = <-second
+	require.NoError(t, got.err)
+	assert.NotNil(t, got.reader)
+	assert.NoError(t, <-openCtxErr, "the open does not end with the request that started it")
+	assert.Equal(t, int32(1), opens.Load())
+}
+
+// A request that waits for an open in flight leaves when its own context ends, and the open is not disturbed.
+func TestRuntime_UsageReader_WaiterLeavesWhenItsContextEnds(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	started, release := make(chan struct{}), make(chan struct{})
+
+	runtime := lazyRuntime(t, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+		opens.Add(1)
+		close(started)
+		<-release
+
+		return nil, &countCloser{}, nil
+	}))
+
+	opener := readAsync(runtime, context.Background())
+
+	<-started
+
+	ctx, cancel := context.WithCancel(context.Background())
+	waiter := readAsync(runtime, ctx)
+
+	cancel()
+
+	got := <-waiter
+	require.ErrorIs(t, got.err, context.Canceled)
+	assert.Nil(t, got.reader)
+
+	close(release)
+
+	got = <-opener
+	require.NoError(t, got.err)
+	assert.NotNil(t, got.reader)
+	assert.Equal(t, int32(1), opens.Load())
+}
+
+// A failed open is not kept: the next read opens again.
+func TestRuntime_UsageReader_FailedOpenIsRetried(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	closer := &countCloser{}
+
+	runtime := lazyRuntime(t, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+		if opens.Add(1) == 1 {
+			return nil, nil, assert.AnError
+		}
+
+		return nil, closer, nil
+	}))
+
+	_, _, err := runtime.UsageReader(context.Background(), "u")
+	require.ErrorIs(t, err, assert.AnError)
+	require.ErrorIs(t, err, usage.ErrStore)
+
+	reader, name, err := runtime.UsageReader(context.Background(), "u")
+	require.NoError(t, err)
+	assert.NotNil(t, reader)
+	assert.Equal(t, "u", name)
+
+	again, _, err := runtime.UsageReader(context.Background(), "u")
+	require.NoError(t, err)
+	assert.Same(t, reader, again)
+	assert.Equal(t, int32(2), opens.Load())
+	assert.Zero(t, closer.closes.Load())
+}
+
+// The open is bounded by the connect timeout of the relay, and a failure is not kept.
+func TestRuntime_UsageReader_OpenTimeout(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			opens    atomic.Int32
+			deadline atomic.Value
+		)
+
+		begin := time.Now()
+
+		runtime := events.NewRuntime(&events.RuntimeConfig{})
+		require.NoError(t, runtime.Start(context.Background(), make(chan flagruntime.Change)))
+
+		_, err := runtime.Apply(context.Background(), []events.ExporterDef{
+			lazyDef("a", func(ctx context.Context) (usage.Store, io.Closer, error) {
+				opens.Add(1)
+
+				at, _ := ctx.Deadline()
+				deadline.Store(at)
+				<-ctx.Done()
+
+				return nil, nil, ctx.Err()
+			}),
+		}, nil)
+		require.NoError(t, err)
+
+		_, _, err = runtime.UsageReader(context.Background(), "u")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorIs(t, err, usage.ErrStore)
+		assert.Equal(t, begin.Add(bootstrap.DefaultConnectTimeout), deadline.Load())
+
+		_, _, err = runtime.UsageReader(context.Background(), "u")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, int32(2), opens.Load(), "a timed out open is retried by the next read")
+
+		_, err = runtime.Shutdown(context.Background())
+		require.NoError(t, err)
+	})
+}
+
+// A reader that leaves while its store opens closes that store once and answers the waiting request with a closed
+// error; the closed reader never opens again. The reader that took its place opens its own store.
+func TestRuntime_UsageReader_ClosedDuringOpenAndAfterClose(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	started, release := make(chan struct{}), make(chan struct{})
+	closer := &countCloser{}
+
+	runtime := lazyRuntime(t, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+		opens.Add(1)
+		close(started)
+		<-release
+
+		return nil, closer, nil
+	}))
+
+	pending := readAsync(runtime, context.Background())
+
+	<-started
+
+	_, err := runtime.Apply(context.Background(), []events.ExporterDef{
+		lazyDef("b", func(context.Context) (usage.Store, io.Closer, error) { return nil, &countCloser{}, nil }),
+	}, nil)
+	require.NoError(t, err)
+
+	close(release)
+
+	got := <-pending
+	require.ErrorIs(t, got.err, events.ErrUsageReaderClosed)
+	require.ErrorIs(t, got.err, usage.ErrStore)
+	assert.Equal(t, int32(1), closer.closes.Load(), "the store that opened for a reader that left is closed once")
+
+	reader, _, err := runtime.UsageReader(context.Background(), "u")
+	require.NoError(t, err)
+	assert.NotNil(t, reader, "the new entry reads through its own store")
+	assert.Equal(t, int32(1), opens.Load())
+}
+
+// The closer of an open store is closed once when the reader leaves, however often it is replaced or stopped.
+func TestRuntime_UsageReader_CloserClosedOnce(t *testing.T) {
+	t.Parallel()
+
+	closer := &countCloser{}
+
+	runtime := lazyRuntime(t, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+		return nil, closer, nil
+	}))
+
+	_, _, err := runtime.UsageReader(context.Background(), "u")
+	require.NoError(t, err)
+	assert.Zero(t, closer.closes.Load())
+
+	_, err = runtime.Apply(context.Background(), nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), closer.closes.Load())
+
+	_, err = runtime.Shutdown(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), closer.closes.Load())
+
+	_, _, err = runtime.UsageReader(context.Background(), "u")
+	require.ErrorIs(t, err, events.ErrNoUsageStore)
+}

@@ -57,29 +57,20 @@ func (b Builder) valkeyExporter(
 	}
 
 	built := &valkeyexporter.Exporter{
-		Dial:            valkeydial.Dialer(conn.Valkey, b.Secrets, b.tracing()),
-		KeyPrefix:       cmp.Or(exp.KeyPrefix, valkeyexporter.DefaultKeyPrefix),
-		HourlyRetention: ret.hourly,
-		DailyRetention:  ret.daily,
-		Now:             b.Now,
-
-		LastUsedRetention: ret.lastUsed,
-	}
-
-	source := &UsageSource{
-		Open:              openValkeyStore(built),
+		Dial:              valkeydial.Dialer(conn.Valkey, b.Secrets, b.tracing()),
+		KeyPrefix:         cmp.Or(exp.KeyPrefix, valkeyexporter.DefaultKeyPrefix),
 		HourlyRetention:   ret.hourly,
 		DailyRetention:    ret.daily,
 		LastUsedRetention: ret.lastUsed,
 		Now:               b.Now,
 	}
 
-	return builtExporter{Exporter: built, closer: built, usage: source}, nil
+	return builtExporter{Exporter: built, closer: built, usage: ret.source(openValkeyStore(built), b.Now)}, nil
 }
 
 // openValkeyStore opens the reader store of a valkey exporter: it dials with the dialer of the exporter and reads the
 // keys of its prefix. The client is closed with the reader.
-func openValkeyStore(built *valkeyexporter.Exporter) func(context.Context) (usage.Store, io.Closer, error) {
+func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
 	return func(context.Context) (usage.Store, io.Closer, error) {
 		client, err := built.Dial()
 		if err != nil {
@@ -100,8 +91,3 @@ func openValkeyStore(built *valkeyexporter.Exporter) func(context.Context) (usag
 		}), nil
 	}
 }
-
-// closeFunc is an [io.Closer] made of a function.
-type closeFunc func() error
-
-func (f closeFunc) Close() error { return f() }
