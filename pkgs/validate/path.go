@@ -34,7 +34,11 @@ func keyOf(field *reflect.StructField) (string, bool) {
 // The namespace does not say where a map key ends (a key may hold brackets and dots), so the walk goes along the
 // value: of the keys of a map it takes the one that the rest of the namespace spells and that leads to a field that
 // exists. Only when no key does (a value that is no longer there), the first bracket that closes a key decides.
-func relativePath(root reflect.Value, namespace string) (string, string) {
+//
+// A namespace can have more than one reading (the keys "a][b"/"c" and "a"/"b][c" both give a][b][c): skip names the
+// reading to take, counted in the order of the keys, so that the violations of the same namespace each get a path of
+// their own. A skip that no reading satisfies takes the first.
+func relativePath(root reflect.Value, namespace string, skip int) (string, string) {
 	rest := namespace
 
 	// the library starts the namespace with the name of the type, and with nothing for an unnamed struct
@@ -47,11 +51,15 @@ func relativePath(root reflect.Value, namespace string) (string, string) {
 		rest = after
 	}
 
-	start := walker{strict: true}
+	start := walker{strict: true, skip: skip}
 
 	path, tag, ok := start.walk(root.Type(), root, rest)
 	if ok {
 		return path, tag
+	}
+
+	if skip > 0 {
+		return relativePath(root, namespace, 0)
 	}
 
 	loose := walker{}
@@ -62,7 +70,13 @@ func relativePath(root reflect.Value, namespace string) (string, string) {
 
 // walker follows a namespace along a type and, when it has one, along the value of that type. In strict mode a step
 // that the value cannot take fails, so that the caller tries another reading of a map key.
-type walker struct{ strict bool }
+type walker struct {
+	strict bool
+	// skip is the number of complete readings that are passed over, and reached tells the walk of a map key that the
+	// walk below it has chosen its reading already
+	skip    int
+	reached bool
+}
 
 // cursor is the place of a walk: the type, the value (invalid when there is none) and the rest of the namespace.
 type cursor struct {
@@ -176,10 +190,21 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 			continue
 		}
 
+		w.reached = false
+
 		below, belowTag, ok := w.walk(pos.typ.Elem(), pos.val.MapIndex(key), after)
 		if !ok {
 			continue
 		}
+
+		// the innermost map key counts the reading
+		if !w.reached && w.skip > 0 {
+			w.skip--
+
+			continue
+		}
+
+		w.reached = true
 
 		path.WriteString("." + spelled)
 

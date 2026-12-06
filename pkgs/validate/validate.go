@@ -142,8 +142,14 @@ func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
 	root := reflect.ValueOf(value)
 	out := make([]Violation, 0, len(list))
 
+	// the namespace of the library does not tell the keys of a map apart when they hold brackets: the violations of one
+	// namespace and rule take the readings of it in turn
+	readings := make(map[string]int, len(list))
+
 	for _, item := range list {
-		path, fieldRules := relativePath(root, item.Namespace())
+		reading := item.Namespace() + "\x00" + item.ActualTag()
+		path, fieldRules := relativePath(root, item.Namespace(), readings[reading])
+		readings[reading]++
 
 		out = append(out, Violation{
 			Path:   join(prefix, path),
