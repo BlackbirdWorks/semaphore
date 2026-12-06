@@ -3,6 +3,7 @@ package events_test
 import (
 	"context"
 	"io"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -15,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -291,4 +293,48 @@ func TestRuntime_UsageReader_CloserClosedOnce(t *testing.T) {
 
 	_, _, err = runtime.UsageReader(context.Background(), "u")
 	require.ErrorIs(t, err, events.ErrNoUsageStore)
+}
+
+// A panic of Open is an error of that open: the waiting request is released with a store error, nothing is kept, and
+// the next read opens again.
+func TestRuntime_UsageReader_OpenPanicIsAnErrorAndRetried(t *testing.T) {
+	t.Parallel()
+
+	var opens atomic.Int32
+
+	runtime := lazyRuntime(t, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+		if opens.Add(1) == 1 {
+			panic("boom")
+		}
+
+		return nil, &countCloser{}, nil
+	}))
+
+	_, _, err := runtime.UsageReader(context.Background(), "u")
+	require.ErrorIs(t, err, events.ErrUsageOpenPanic)
+	require.ErrorIs(t, err, usage.ErrStore)
+	assert.NotContains(t, err.Error(), "boom")
+
+	reader, _, err := runtime.UsageReader(context.Background(), "u")
+	require.NoError(t, err)
+	assert.NotNil(t, reader)
+	assert.Equal(t, int32(2), opens.Load())
+}
+
+// The context of the open does not carry the request logger: a line of the open must not get the fields of one request.
+func TestRuntime_UsageReader_OpenContextHoldsNoRequestLogger(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.DiscardHandler)
+	seen := make(chan *slog.Logger, 1)
+
+	runtime := lazyRuntime(t, lazyDef("a", func(ctx context.Context) (usage.Store, io.Closer, error) {
+		seen <- logctx.From(ctx)
+
+		return nil, &countCloser{}, nil
+	}))
+
+	_, _, err := runtime.UsageReader(logctx.With(context.Background(), logger), "u")
+	require.NoError(t, err)
+	assert.NotSame(t, logger, <-seen)
 }

@@ -253,7 +253,7 @@ func TestExporterKinds(t *testing.T) {
 			name:     "valkey with both bucket kinds off",
 			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    hourlyBuckets: false\n    dailyBuckets: false",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e",
+			wantPath: pathExporter,
 		},
 		{
 			name:     "valkey with a key of another kind",

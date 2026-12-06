@@ -84,14 +84,21 @@ type Set struct {
 	Days []Bucket
 }
 
-// FlagKeys are the flag keys of Last in bytewise order.
-func (s *Set) FlagKeys() []string { return slices.Sorted(maps.Keys(s.Last)) }
+// FlagKeys are the flag keys of Last in bytewise order. A nil set has none.
+func (s *Set) FlagKeys() []string {
+	if s == nil {
+		return nil
+	}
+
+	return slices.Sorted(maps.Keys(s.Last))
+}
 
 // Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and
-// slices it returns. Sets holds values, like Hours and Days, so ranging over any of them copies a small header and
-// shares the maps, and none of the three is the odd one out.
+// slices it returns. [Fold] never stores a nil set; a nil entry of a batch built by hand is a set with no keys and no
+// buckets for the methods of [Set]. Sets holds pointers, so that a method of a set is called on a map element
+// (batch.Sets[name].FlagKeys()) and a set is not copied.
 type Batch struct {
-	Sets map[string]Set
+	Sets map[string]*Set
 }
 
 // SetNames are the names of the flag sets in bytewise order.
@@ -141,9 +148,9 @@ func Fold(events []exporter.ExportableEvent, opts Options) (Batch, error) {
 		held.last[rec.Key] = max(held.last[rec.Key], used.Unix())
 	}
 
-	batch := Batch{Sets: make(map[string]Set, len(acc))}
+	batch := Batch{Sets: make(map[string]*Set, len(acc))}
 	for name, held := range acc {
-		batch.Sets[name] = Set{
+		batch.Sets[name] = &Set{
 			Hours: sorted(held.hours), Days: sorted(held.days), Last: held.last, LastExpireAt: lastExpire,
 		}
 	}

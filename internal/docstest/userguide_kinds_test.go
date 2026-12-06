@@ -61,6 +61,7 @@ func guidePages() []guideKind {
 		{kind: "azureBlobStorage", section: sectionExp, file: "integrations/exporters/azure-blob-storage.md"},
 		{kind: "opentelemetry", section: sectionExp, file: "integrations/exporters/opentelemetry.md"},
 		{kind: "valkey", section: sectionExp, file: "integrations/exporters/valkey.md"},
+		{kind: "redis", section: sectionExp, file: "integrations/exporters/redis.md"},
 		{kind: "slack", section: sectionNotif, file: "integrations/notifiers/slack.md"},
 		{kind: "microsoftteams", section: sectionNotif, file: "integrations/notifiers/microsoft-teams.md"},
 		{kind: "webhook", section: sectionNotif, file: "integrations/notifiers/webhook.md"},

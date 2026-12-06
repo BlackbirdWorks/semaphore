@@ -48,6 +48,8 @@ const (
 	FaultClose
 	// FaultHang reads and never answers.
 	FaultHang
+	// FaultReply answers the error text set by InjectReply.
+	FaultReply
 )
 
 // ScanPage is how many elements a scan returns before it hands out a cursor: small, so that tests walk several pages.
@@ -67,6 +69,7 @@ type Store struct {
 	conns    map[net.Conn]struct{}
 	now      func() time.Time
 	before   map[string]func()
+	reply    string
 	log      []string
 	wg       sync.WaitGroup
 	mu       sync.Mutex
@@ -127,6 +130,15 @@ func (s *Store) Inject(next Fault, skip int) {
 	defer s.mu.Unlock()
 
 	s.nextErr, s.skip = next, skip
+}
+
+// InjectReply makes the data command after skip others answer the error reply text (for example
+// "NOPERM no permissions to access the 'k' key"): the text is sent as it is, after a minus sign.
+func (s *Store) InjectReply(text string, skip int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.nextErr, s.skip, s.reply = FaultReply, skip, text
 }
 
 // Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
@@ -313,35 +325,29 @@ func (s *Store) dispatch(args []string) (string, bool) {
 
 	s.runBefore(name)
 
+	reply := s.step(name, args)
+	if reply.hang {
+		<-s.done
+
+		return "", false
+	}
+
+	return reply.text, reply.send
+}
+
+// step logs the command and answers it, with the lock held for the whole step.
+func (s *Store) step(name string, args []string) faultReply {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.log = append(s.log, strings.Join(args, " "))
 
-	if s.nextErr != FaultNone {
-		if s.skip > 0 {
-			s.skip--
-		} else {
-			applied := s.nextErr
-			s.nextErr = FaultNone
-
-			switch applied {
-			case FaultError:
-				return "-ERR boom\r\n", true
-			case FaultClose:
-				return "", false
-			case FaultHang:
-				s.mu.Unlock()
-				<-s.done
-				s.mu.Lock()
-
-				return "", false
-			case FaultNone:
-			}
-		}
+	reply, handled := s.fault()
+	if handled {
+		return reply
 	}
 
-	return s.apply(name, args), true
+	return faultReply{text: s.apply(name, args), send: true}
 }
 
 func (s *Store) get(key string) *entry {
@@ -841,4 +847,43 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	}
 
 	return args, nil
+}
+
+// faultReply is what a step answers: the text, whether the connection stays open, and whether the caller must hang
+// (wait for the store to close) outside the lock.
+type faultReply struct {
+	text string
+	send bool
+	hang bool
+}
+
+// fault applies the fault that is due, if one is; the caller holds the lock. handled is false when the command goes
+// on to the store.
+func (s *Store) fault() (faultReply, bool) {
+	if s.nextErr == FaultNone {
+		return faultReply{}, false
+	}
+
+	if s.skip > 0 {
+		s.skip--
+
+		return faultReply{}, false
+	}
+
+	applied := s.nextErr
+	s.nextErr = FaultNone
+
+	switch applied {
+	case FaultError:
+		return faultReply{text: "-ERR boom\r\n", send: true}, true
+	case FaultReply:
+		return faultReply{text: "-" + s.reply + "\r\n", send: true}, true
+	case FaultHang:
+		return faultReply{hang: true}, true
+	case FaultClose:
+		return faultReply{}, true
+	case FaultNone:
+	}
+
+	return faultReply{}, false
 }

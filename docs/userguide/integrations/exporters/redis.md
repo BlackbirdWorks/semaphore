@@ -1,0 +1,73 @@
+# Redis
+
+Counts the use of each flag in Redis: a count for each flag and hour, a count for each flag and day, and the time of
+the last use. Use it to find flags that nobody asks for any more.
+
+## Example
+
+```yaml
+version: 2
+connections:
+  files: {type: file, path: ./store}
+  usage-store:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    password: {fromEnv: REDIS_PASSWORD}
+flags:
+  sources:
+    - {connection: files, key: flags/checkout.yaml}
+exporters:
+  usage:
+    kind: redis
+    connection: usage-store
+    eventType: usage
+```
+
+`eventType: usage` is required. The connection takes the options of the
+[Redis flag source](../retrievers/redis.md#options).
+
+## What arrives
+
+At the end of each window (`flushInterval`, default `60s`) the relay adds the counts of the window to the keys below
+`keyPrefix`, in UTC. For a flag set `default`:
+
+```text
+semaphore:usage:{default}:h:2026-12-09T10     hash: flag key -> count of the hour
+semaphore:usage:{default}:d:2026-12-09        hash: flag key -> count of the day
+semaphore:usage:{default}:last                sorted set: flag key -> time of last use, in unix seconds
+```
+
+Several relay replicas add to the same keys, so the counts are the sum over all replicas. The keys are the same as
+those of the [Valkey exporter](valkey.md).
+
+## Options
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `kind` | string | required | `redis` |
+| `connection` | string | required | A `redis` connection |
+| `eventType` | string | required | `usage` |
+| `keyPrefix` | string | `semaphore:usage` | Starts every key; no braces |
+| `hourlyBuckets` | boolean | `true` | `false` turns the hourly counts off |
+| `dailyBuckets` | boolean | `true` | `false` turns the daily counts off |
+| `hourlyRetention` | duration | `168h` (7 days) | How long after its end an hourly count stays |
+| `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
+| `lastUsedRetention` | duration | `8760h` (365 days) | How long after its last use a flag stays in the last-use set; `0` never removes it |
+
+`hourlyBuckets` and `dailyBuckets` cannot both be `false`. The exporter also takes the
+[settings every exporter takes](README.md#settings-every-exporter-takes).
+
+## Credentials and permissions
+
+The relay writes with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and `PERSIST`. Restrict the user to the keys of
+`keyPrefix`.
+
+## Limits
+
+- Redis 6.2 or later is needed: the `ZADD` command with `GT` fails with `ERR syntax error` on an older server.
+- Counts are at least once: a batch that fails after the server applied it is sent again and counts twice.
+- All the keys of one flag set are in one cluster slot, so a very busy flag set loads one node.
+- A connection of type `valkey` needs `kind: valkey`, and a connection of type `redis` needs `kind: redis`.
+- Reading usage back from a `redis` exporter is not available yet; use the `valkey` kind, which also works against a Redis server, if you need the usage routes.
+
+Next: [Notifiers](../notifiers/README.md).
