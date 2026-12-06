@@ -217,6 +217,7 @@ export default withMermaid({
           { text: 'AWS S3', link: '/integrations/exporters/aws-s3' },
           { text: 'AWS SQS', link: '/integrations/exporters/aws-sqs' },
           { text: 'Azure Blob Storage', link: '/integrations/exporters/azure-blob-storage' },
+          { text: 'DynamoDB', link: '/integrations/exporters/dynamodb' },
           { text: 'File', link: '/integrations/exporters/file' },
           { text: 'Google Cloud BigQuery', link: '/integrations/exporters/google-cloud-bigquery' },
           { text: 'Google Cloud Pub/Sub', link: '/integrations/exporters/google-cloud-pubsub' },
