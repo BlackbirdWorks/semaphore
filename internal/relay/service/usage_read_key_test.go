@@ -8,6 +8,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
+// replyKey is the key for a kind that is not PostgreSQL or MongoDB.
+const replyKey = "reply"
+
 func TestUsageReplyKey(t *testing.T) {
 	t.Parallel()
 
@@ -17,9 +20,9 @@ func TestUsageReplyKey(t *testing.T) {
 	}{
 		{kind: "postgresql", wantKey: "sqlstate"},
 		{kind: "mongodb", wantKey: "code"},
-		{kind: "redis", wantKey: "reply"},
-		{kind: "valkey", wantKey: "reply"},
-		{kind: "", wantKey: "reply"},
+		{kind: "redis", wantKey: replyKey},
+		{kind: "valkey", wantKey: replyKey},
+		{kind: "", wantKey: replyKey},
 	}
 
 	for _, tt := range tests {

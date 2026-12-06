@@ -35,7 +35,12 @@ func TestNew(t *testing.T) {
 		{name: "default prefix", find: find},
 		{name: "a prefix", find: find, prefix: "acme_usage_9"},
 		{name: "the longest prefix", find: find, prefix: fmt.Sprintf("%0183d", 1)},
-		{name: "a prefix one too long", find: find, prefix: fmt.Sprintf("%0184d", 1), wantErr: mongostore.ErrInvalidKeyPrefix},
+		{
+			name:    "a prefix one too long",
+			find:    find,
+			prefix:  fmt.Sprintf("%0184d", 1),
+			wantErr: mongostore.ErrInvalidKeyPrefix,
+		},
 		{name: "a dash", find: find, prefix: "a-b", wantErr: mongostore.ErrInvalidKeyPrefix},
 		{name: "a dot", find: find, prefix: "a.b", wantErr: mongostore.ErrInvalidKeyPrefix},
 		{name: "no find function", wantErr: mongostore.ErrNilClient},
@@ -94,32 +99,32 @@ func TestStore_Queries(t *testing.T) {
 		{name: "named hourly counts", wantFile: "counts_named.txt", run: func(r *mongostore.Store) error {
 			_, err := r.Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(3), []string{flagA, flagB})
 
-			return err
+			return passed(err)
 		}},
 		{name: "whole daily counts", wantFile: "counts_whole.txt", run: func(r *mongostore.Store) error {
 			_, err := r.Counts(ctx, flagSetName, store.Day, hourStart(5), hourStart(5).Add(48*time.Hour), nil)
 
-			return err
+			return passed(err)
 		}},
 		{name: "named last uses", wantFile: "last_named.txt", run: func(r *mongostore.Store) error {
 			_, err := r.LastUsed(ctx, flagSetName, []string{flagA})
 
-			return err
+			return passed(err)
 		}},
 		{name: "whole last uses", wantFile: "last_whole.txt", run: func(r *mongostore.Store) error {
 			_, err := r.LastUsed(ctx, flagSetName, nil)
 
-			return err
+			return passed(err)
 		}},
 		{name: "first scan page", wantFile: "scan_first.txt", run: func(r *mongostore.Store) error {
 			_, err := r.Scan(ctx, flagSetName, at(), store.Page{Limit: 2})
 
-			return err
+			return passed(err)
 		}},
 		{name: "scan page after a cursor", wantFile: "scan_cursor.txt", run: func(r *mongostore.Store) error {
 			_, err := r.Scan(ctx, flagSetName, at(), store.Page{Limit: 2, Cursor: cursor})
 
-			return err
+			return passed(err)
 		}},
 	}
 
@@ -153,13 +158,17 @@ func TestStore_Counts(t *testing.T) {
 		docs       []any
 		wantSeries []store.KeySeries
 	}{
-		{name: "named keys are zero filled", keys: []string{flagA, flagB}, wantSeries: []store.KeySeries{zeros(flagA), zeros(flagB)}},
+		{
+			name:       "named keys are zero filled",
+			keys:       []string{flagA, flagB},
+			wantSeries: []store.KeySeries{zeros(flagA), zeros(flagB)},
+		},
 		{
 			name: "whole set in key order, counts of one bucket add up",
 			docs: []any{
-				bucket(flagSetName, "h", start(2), flagB, int64(4)),
-				bucket(flagSetName, "h", start(1), flagA, int32(2)),
-				bucket(flagSetName, "h", start(1), flagA, 3.0),
+				bucket("h", start(2), flagB, int64(4)),
+				bucket("h", start(1), flagA, int32(2)),
+				bucket("h", start(1), flagA, 3.0),
 			},
 			wantSeries: []store.KeySeries{series(flagA, 5, 0), series(flagB, 0, 4)},
 		},
@@ -167,11 +176,11 @@ func TestStore_Counts(t *testing.T) {
 			name: "documents of another range, resolution or key are no count",
 			keys: []string{flagA},
 			docs: []any{
-				bucket(flagSetName, "h", start(3), flagA, int64(9)),
-				bucket(flagSetName, "d", start(1), flagA, int64(9)),
-				bucket(flagSetName, "h", start(1)+1, flagA, int64(9)),
-				bucket(flagSetName, "h", start(1), "bad\xffkey", int64(9)),
-				bucket(flagSetName, "h", start(2), flagA, int64(1)),
+				bucket("h", start(3), flagA, int64(9)),
+				bucket("d", start(1), flagA, int64(9)),
+				bucket("h", start(1)+1, flagA, int64(9)),
+				bucket("h", start(1), "bad\xffkey", int64(9)),
+				bucket("h", start(2), flagA, int64(1)),
 			},
 			wantSeries: []store.KeySeries{series(flagA, 0, 1)},
 		},
@@ -214,7 +223,7 @@ func TestStore_LastUsed(t *testing.T) {
 		{
 			name: "named keys keep their order, unseen ones are not seen",
 			keys: []string{flagB, flagA, "bad\xff"},
-			docs: []any{lastDoc(flagSetName, flagA, int64(5_000))},
+			docs: []any{lastDoc(flagA, int64(5_000))},
 			wantLast: []store.KeyLastUsed{
 				{Key: flagB}, {Key: flagA, At: used, Seen: true}, {Key: "bad\xff"},
 			},
@@ -222,8 +231,8 @@ func TestStore_LastUsed(t *testing.T) {
 		{
 			name: "the whole set is sorted, a foreign number type is read, a poison key is left out",
 			docs: []any{
-				lastDoc(flagSetName, flagB, int32(5_000)), lastDoc(flagSetName, flagA, 5000.0),
-				lastDoc(flagSetName, "bad\xff", int64(1)),
+				lastDoc(flagB, int32(5_000)), lastDoc(flagA, 5000.0),
+				lastDoc("bad\xff", int64(1)),
 			},
 			wantLast: []store.KeyLastUsed{{Key: flagA, At: used, Seen: true}, {Key: flagB, At: used, Seen: true}},
 		},
@@ -247,22 +256,27 @@ func TestStore_BadDocuments(t *testing.T) {
 	ctx := t.Context()
 	noID := bson.D{{Key: "n", Value: int64(1)}}
 	badKey := func(field string, value any) bson.D {
-		id := bson.D{{Key: "s", Value: flagSetName}, {Key: "r", Value: "h"}, {Key: "b", Value: hourStart(1).Unix()}, {Key: "f", Value: flagA}}
+		id := bson.D{
+			{Key: "s", Value: flagSetName},
+			{Key: "r", Value: "h"},
+			{Key: "b", Value: hourStart(1).Unix()},
+			{Key: "f", Value: flagA},
+		}
 		for i := range id {
 			if id[i].Key == field {
 				id[i].Value = value
 			}
 		}
 
-		return bson.D{{Key: "_id", Value: id}, {Key: "n", Value: int64(1)}}
+		return bson.D{{Key: fieldID, Value: id}, {Key: "n", Value: int64(1)}}
 	}
 
 	badBuckets := map[string]bson.D{
 		"no _id":                  noID,
-		"an _id that is a text":   {{Key: "_id", Value: "x"}, {Key: "n", Value: int64(1)}},
-		"no count":                {{Key: "_id", Value: badKey("f", flagA)[0].Value}},
-		"a count that is text":    bucket(flagSetName, "h", hourStart(1).Unix(), flagA, "7"),
-		"a fractional count":      bucket(flagSetName, "h", hourStart(1).Unix(), flagA, 1.5),
+		"an _id that is a text":   {{Key: fieldID, Value: "x"}, {Key: "n", Value: int64(1)}},
+		"no count":                {{Key: fieldID, Value: badKey("f", flagA)[0].Value}},
+		"a count that is text":    bucket("h", hourStart(1).Unix(), flagA, "7"),
+		"a fractional count":      bucket("h", hourStart(1).Unix(), flagA, 1.5),
 		"a flag that is a number": badKey("f", int64(3)),
 		"a start that is text":    badKey("b", "soon"),
 	}
@@ -271,15 +285,23 @@ func TestStore_BadDocuments(t *testing.T) {
 		t.Run("counts "+name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := newStore(t, newStub(reply{docs: []any{doc}})).Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(3), nil)
+			_, err := newStore(
+				t,
+				newStub(reply{docs: []any{doc}}),
+			).Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(3), nil)
 			require.ErrorIs(t, err, store.ErrUnexpectedReply)
 		})
 	}
 
 	badLast := map[string]bson.D{
-		"no at":               {{Key: "_id", Value: bson.D{{Key: "s", Value: flagSetName}, {Key: "f", Value: flagA}}}},
-		"an at that is text":  lastDoc(flagSetName, flagA, "now"),
-		"an _id with no flag": {{Key: "_id", Value: bson.D{{Key: "s", Value: flagSetName}}}, {Key: "at", Value: int64(1)}},
+		"no at": {
+			{Key: fieldID, Value: bson.D{{Key: "s", Value: flagSetName}, {Key: "f", Value: flagA}}},
+		},
+		"an at that is text": lastDoc(flagA, "now"),
+		"an _id with no flag": {
+			{Key: fieldID, Value: bson.D{{Key: "s", Value: flagSetName}}},
+			{Key: "at", Value: int64(1)},
+		},
 	}
 
 	for name, doc := range badLast {
@@ -315,12 +337,12 @@ func TestStore_Chunks(t *testing.T) {
 		{name: "counts", call: func(r *mongostore.Store) error {
 			_, err := r.Counts(t.Context(), flagSetName, store.Hour, hourStart(1), hourStart(2), keys)
 
-			return err
+			return passed(err)
 		}},
 		{name: "last used", call: func(r *mongostore.Store) error {
 			_, err := r.LastUsed(t.Context(), flagSetName, keys)
 
-			return err
+			return passed(err)
 		}},
 	}
 
@@ -332,7 +354,7 @@ func TestStore_Chunks(t *testing.T) {
 			require.NoError(t, tt.call(newStore(t, fake)))
 			require.Len(t, fake.calls, 3)
 
-			var sizes []int
+			sizes := make([]int, 0, len(fake.calls))
 
 			for _, c := range fake.calls {
 				sizes = append(sizes, inLen(t, c.filter))
@@ -383,15 +405,15 @@ func TestStore_Scan(t *testing.T) {
 
 	tests := []struct {
 		name      string
+		wantNext  string
 		replies   []reply
 		page      store.Page
 		wantKeys  []store.KeyLastUsed
-		wantNext  string
 		wantCalls int
 	}{
 		{
 			name:      "a short page has no next page",
-			replies:   []reply{{docs: []any{lastDoc(flagSetName, flagA, int64(10))}}},
+			replies:   []reply{{docs: []any{lastDoc(flagA, int64(10))}}},
 			page:      store.Page{Limit: 2},
 			wantKeys:  []store.KeyLastUsed{entry(flagA, 10)},
 			wantCalls: 1,
@@ -399,7 +421,7 @@ func TestStore_Scan(t *testing.T) {
 		{
 			name: "one more than the page gives the cursor of the last entry, ties on the second included",
 			replies: []reply{{docs: []any{
-				lastDoc(flagSetName, flagA, int64(10)), lastDoc(flagSetName, flagB, int64(10)), lastDoc(flagSetName, "c", int64(10)),
+				lastDoc(flagA, int64(10)), lastDoc(flagB, int64(10)), lastDoc("c", int64(10)),
 			}}},
 			page:      store.Page{Limit: 2},
 			wantKeys:  []store.KeyLastUsed{entry(flagA, 10), entry(flagB, 10)},
@@ -410,10 +432,10 @@ func TestStore_Scan(t *testing.T) {
 			name: "a poison document is skipped and the query goes on from it",
 			replies: []reply{
 				{docs: []any{
-					lastDoc(flagSetName, flagA, int64(10)), lastDoc(flagSetName, "bad\xff", int64(11)),
-					lastDoc(flagSetName, flagB, int64(12)),
+					lastDoc(flagA, int64(10)), lastDoc("bad\xff", int64(11)),
+					lastDoc(flagB, int64(12)),
 				}},
-				{docs: []any{lastDoc(flagSetName, "c", int64(13))}},
+				{docs: []any{lastDoc("c", int64(13))}},
 			},
 			page:      store.Page{Limit: 2},
 			wantKeys:  []store.KeyLastUsed{entry(flagA, 10), entry(flagB, 12)},
@@ -440,13 +462,18 @@ func TestStore_Scan_Refused(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr error
 		name    string
 		flagSet string
 		page    store.Page
-		wantErr error
 	}{
 		{name: "a negative limit", flagSet: flagSetName, page: store.Page{Limit: -1}, wantErr: store.ErrInvalidPage},
-		{name: "a malformed cursor", flagSet: flagSetName, page: store.Page{Cursor: "x"}, wantErr: store.ErrInvalidPage},
+		{
+			name:    "a malformed cursor",
+			flagSet: flagSetName,
+			page:    store.Page{Cursor: "x"},
+			wantErr: store.ErrInvalidPage,
+		},
 		{
 			name: "a cursor of another flag set", flagSet: flagSetName,
 			page: store.Page{Cursor: store.EncodeCursor("other", 1, flagA)}, wantErr: store.ErrInvalidPage,
@@ -516,12 +543,30 @@ func TestStore_Errors(t *testing.T) {
 		name     string
 		wantText string
 	}{
-		{name: "an answer of the server", err: mongo.CommandError{Code: 13, Message: hostile}, wantIs: store.ErrReplied, wantText: "13"},
-		{name: "an answer with no sane code", err: mongo.CommandError{Code: 0, Message: hostile}, wantIs: store.ErrUnexpectedReply},
-		{name: "a server that cannot be selected", err: topology.ServerSelectionError{Wrapped: errRefused}, wantIs: store.ErrUnavailable},
+		{
+			name:     "an answer of the server",
+			err:      mongo.CommandError{Code: 13, Message: hostile},
+			wantIs:   store.ErrReplied,
+			wantText: "13",
+		},
+		{
+			name:   "an answer with no sane code",
+			err:    mongo.CommandError{Code: 0, Message: hostile},
+			wantIs: store.ErrUnexpectedReply,
+		},
+		{
+			name:   "a server that cannot be selected",
+			err:    topology.ServerSelectionError{Wrapped: errRefused},
+			wantIs: store.ErrUnavailable,
+		},
 		{name: "a broken connection", err: errRefused, wantIs: store.ErrUnavailable},
 		{name: "a cancelled context", err: fmt.Errorf("x: %w", context.Canceled), wantIs: context.Canceled},
-		{name: "a failure of the cursor", stream: mongo.CommandError{Code: 175, Message: hostile}, wantIs: store.ErrReplied, wantText: "175"},
+		{
+			name:     "a failure of the cursor",
+			stream:   mongo.CommandError{Code: 175, Message: hostile},
+			wantIs:   store.ErrReplied,
+			wantText: "175",
+		},
 		{name: "a broken cursor", stream: errRefused, wantIs: store.ErrUnavailable},
 	}
 
@@ -529,7 +574,7 @@ func TestStore_Errors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reply := reply{err: tt.err, streamErr: tt.stream, docs: []any{lastDoc(flagSetName, flagA, int64(1))}}
+			reply := reply{err: tt.err, streamErr: tt.stream, docs: []any{lastDoc(flagA, int64(1))}}
 			reader := newStore(t, newStub(reply))
 
 			_, errs := reader.LastUsed(t.Context(), flagSetName, nil)
@@ -550,9 +595,14 @@ func TestStore_Errors(t *testing.T) {
 func TestStore_NoCursor(t *testing.T) {
 	t.Parallel()
 
-	reader, err := mongostore.New(func(context.Context, string, bson.D, *options.FindOptionsBuilder) (*mongo.Cursor, error) {
-		return nil, nil
-	}, "")
+	var none *mongo.Cursor
+
+	reader, err := mongostore.New(
+		func(context.Context, string, bson.D, *options.FindOptionsBuilder) (*mongo.Cursor, error) {
+			return none, nil
+		},
+		"",
+	)
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)

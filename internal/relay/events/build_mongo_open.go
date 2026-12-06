@@ -23,12 +23,16 @@ var errMongoNoClient = errors.New("events: the mongodb dial gave no client")
 // mongoReaderClient is the client of a reader, with the close that [DialWithin] needs.
 type mongoReaderClient struct{ client *mongo.Client }
 
-// Close disconnects the client. Its failure changes nothing: the connections are released either way.
-func (c mongoReaderClient) Close() {
-	ctx, cancel := context.WithTimeout(context.Background(), mongoCloseTimeout)
+// Close disconnects the client. It is the close of [DialWithin], for a dial that finished after its caller left.
+func (c mongoReaderClient) Close() { disconnect(context.Background(), c.client) }
+
+// disconnect disconnects the client within [mongoCloseTimeout], whatever the state of ctx. Its failure changes nothing:
+// the connections are released either way.
+func disconnect(ctx context.Context, client *mongo.Client) {
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mongoCloseTimeout)
 	defer cancel()
 
-	_ = c.client.Disconnect(ctx)
+	_ = client.Disconnect(closeCtx)
 }
 
 // openMongoStore opens the reader store of a mongodb exporter: it makes a client of its own on the connection of the
@@ -66,7 +70,7 @@ func openMongoStore(
 
 		defer func() {
 			if !opened {
-				reader.Close()
+				disconnect(ctx, reader.client)
 			}
 		}()
 
@@ -85,7 +89,7 @@ func openMongoStore(
 		opened = true
 
 		return usageStore, closeFunc(func() error {
-			reader.Close()
+			disconnect(ctx, reader.client)
 
 			return nil
 		}), nil

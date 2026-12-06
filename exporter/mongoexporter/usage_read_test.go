@@ -2,6 +2,7 @@ package mongoexporter_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+var errNoFind = errors.New("not asked")
+
 // The exporter and the reader accept the same key prefixes: a prefix one of them takes and the other refuses would
 // write collections the reader can never open.
 func TestKeyPrefix_ReaderAgrees(t *testing.T) {
@@ -28,7 +31,7 @@ func TestKeyPrefix_ReaderAgrees(t *testing.T) {
 	}{
 		{name: "empty takes the default", prefix: ""},
 		{name: "plain", prefix: "usage"},
-		{name: "with a dot", prefix: "a.b"},
+		{name: "with a dot", prefix: "x.y"},
 		{name: "with a dollar", prefix: "a$b"},
 		{name: "the longest", prefix: strings.Repeat("p", mongoexporter.MaxKeyPrefix)},
 		{name: "one too long", prefix: strings.Repeat("p", mongoexporter.MaxKeyPrefix+1)},
@@ -37,7 +40,7 @@ func TestKeyPrefix_ReaderAgrees(t *testing.T) {
 	}
 
 	noFind := func(context.Context, string, bson.D, *options.FindOptionsBuilder) (*mongo.Cursor, error) {
-		return nil, nil
+		return nil, errNoFind
 	}
 
 	for _, tt := range tests {
@@ -54,7 +57,7 @@ func TestKeyPrefix_ReaderAgrees(t *testing.T) {
 	assert.Equal(t, mongoexporter.DefaultKeyPrefix, mongostore.DefaultKeyPrefix)
 }
 
-// A server that cannot be reached is unavailable for the reader, as for the exporter, and its address is not in the error.
+// A server that cannot be reached is unavailable for the reader, as for the exporter, and no address is in the error.
 func TestStore_NoServer(t *testing.T) {
 	t.Parallel()
 
@@ -64,7 +67,7 @@ func TestStore_NoServer(t *testing.T) {
 	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
 
 	reader, err := mongostore.New(mongostore.DatabaseFind(client.Database("usage")), "",
-		mongostore.WithNow(func() time.Time { return now() }))
+		mongostore.WithNow(now))
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

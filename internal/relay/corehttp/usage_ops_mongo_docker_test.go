@@ -21,7 +21,10 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 )
 
-const opsMongoBound = 90 * time.Second
+const (
+	opsMongoBound = 90 * time.Second
+	opsTotals     = "totals"
+)
 
 // opsMongoUsageURI starts a server, writes the usage with the MongoDB exporter and returns the URI of the server.
 func opsMongoUsageURI(tb testing.TB) string {
@@ -84,7 +87,7 @@ func TestUsageOps_MongoExporter(t *testing.T) {
 		want string
 	}{
 		{
-			name: "totals", path: opsUsageFlags + opsUsageWindow(),
+			name: opsTotals, path: opsUsageFlags + opsUsageWindow(),
 			want: `{"period":{"from":"{from}","to":"{to}"},"counts":{"flag-0":7,"flag-1":3},` +
 				`"flagSet":"tenant","exporter":"mongousage","resolution":"hour","partial":false}`,
 		},

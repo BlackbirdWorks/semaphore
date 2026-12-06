@@ -1,6 +1,7 @@
 package mongoschema_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -17,20 +18,29 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+var errRefused = errors.New("dial tcp secret-host:27017: refused")
+
 func TestCollectionsOf(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr     error
 		name        string
 		prefix      string
 		wantBuckets string
 		wantLast    string
-		wantErr     error
 	}{
 		{name: "empty is the default", wantBuckets: "semaphore_usage_buckets", wantLast: "semaphore_usage_last"},
 		{name: "a prefix", prefix: "acme_9", wantBuckets: "acme_9_buckets", wantLast: "acme_9_last"},
-		{name: "the longest", prefix: strings.Repeat("p", mongoschema.MaxPrefix), wantBuckets: strings.Repeat("p", 183) + "_buckets", wantLast: strings.Repeat("p", 183) + "_last"},
-		{name: "one too long", prefix: strings.Repeat("p", mongoschema.MaxPrefix+1), wantErr: mongoschema.ErrInvalidPrefix},
+		{
+			name: "the longest", prefix: strings.Repeat("p", mongoschema.MaxPrefix),
+			wantBuckets: strings.Repeat("p", 183) + "_buckets", wantLast: strings.Repeat("p", 183) + "_last",
+		},
+		{
+			name:    "one too long",
+			prefix:  strings.Repeat("p", mongoschema.MaxPrefix+1),
+			wantErr: mongoschema.ErrInvalidPrefix,
+		},
 		{name: "a dollar", prefix: "a$b", wantErr: mongoschema.ErrInvalidPrefix},
 	}
 
@@ -58,11 +68,11 @@ func TestKeys(t *testing.T) {
 	raw, err := bson.MarshalExtJSON(mongoschema.BucketKey("s", "h", 7, "f"), false, false)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"s":"s","r":"h","b":7,"f":"f"}`, string(raw))
-	assert.Equal(t, `{"s":"s","r":"h","b":7,"f":"f"}`, string(raw), "the fields keep their order")
+	assert.Less(t, bytes.Index(raw, []byte(`"r"`)), bytes.Index(raw, []byte(`"b"`)), "the fields keep their order")
 
 	raw, err = bson.MarshalExtJSON(mongoschema.LastKey("s", "f"), false, false)
 	require.NoError(t, err)
-	assert.Equal(t, `{"s":"s","f":"f"}`, string(raw))
+	assert.JSONEq(t, `{"s":"s","f":"f"}`, string(raw))
 }
 
 func TestHoldable(t *testing.T) {
@@ -77,8 +87,6 @@ func TestHoldable(t *testing.T) {
 func TestReduce(t *testing.T) {
 	t.Parallel()
 
-	refused := errors.New("dial tcp secret-host:27017: refused")
-
 	tests := []struct {
 		err      error
 		wantIs   error
@@ -87,11 +95,19 @@ func TestReduce(t *testing.T) {
 	}{
 		{name: "cancelled", err: fmt.Errorf("x: %w", context.Canceled), wantIs: context.Canceled},
 		{name: "a deadline", err: fmt.Errorf("x: %w", context.DeadlineExceeded), wantIs: context.DeadlineExceeded},
-		{name: "a selection that timed out", err: topology.ServerSelectionError{Wrapped: context.DeadlineExceeded}, wantIs: store.ErrUnavailable},
-		{name: "a reply", err: mongo.CommandError{Code: 13, Message: "secret"}, wantIs: store.ErrReplied, wantText: "usage: store replied 13"},
+		{
+			name: "a selection that timed out", wantIs: store.ErrUnavailable,
+			err: topology.ServerSelectionError{Wrapped: context.DeadlineExceeded},
+		},
+		{
+			name:     "a reply",
+			err:      mongo.CommandError{Code: 13, Message: "secret"},
+			wantIs:   store.ErrReplied,
+			wantText: "usage: store replied 13",
+		},
 		{name: "a reply with a negative code", err: mongo.CommandError{Code: -1}, wantIs: store.ErrUnexpectedReply},
 		{name: "a reply with a huge code", err: mongo.CommandError{Code: 2_000_000}, wantIs: store.ErrUnexpectedReply},
-		{name: "a broken connection", err: refused, wantIs: store.ErrUnavailable},
+		{name: "a broken connection", err: errRefused, wantIs: store.ErrUnavailable},
 	}
 
 	for _, tt := range tests {

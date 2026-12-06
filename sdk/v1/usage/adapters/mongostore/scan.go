@@ -28,8 +28,8 @@ func (s *Store) scanFilter(flagSet string, before, afterAt int64, afterKey strin
 		{Key: mongoschema.FieldAt, Value: bson.D{{Key: "$gte", Value: afterAt}, {Key: "$lt", Value: before}}},
 		{Key: "$and", Value: bson.A{
 			bson.D{{Key: "$or", Value: bson.A{
-				bson.D{{Key: mongoschema.FieldAt, Value: bson.D{{Key: "$gt", Value: afterAt}}}},
-				bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: "$gt", Value: afterKey}}}},
+				bson.D{{Key: mongoschema.FieldAt, Value: bson.D{{Key: opGreater, Value: afterAt}}}},
+				bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: opGreater, Value: afterKey}}}},
 			}}},
 			s.notExpired(),
 		}},
@@ -103,16 +103,16 @@ func (s *Store) collect(
 
 		err := s.run(ctx, s.last, s.scanFilter(flagSet, before, afterAt, afterKey), scanOptions(want-1),
 			func(cursor *mongo.Cursor) error {
-				flag, at, held, readErr := readLast(cursor)
+				found, readErr := readLast(cursor)
 				if readErr != nil {
 					return readErr
 				}
 
 				read++
-				afterAt, afterKey = at, flag
+				afterAt, afterKey = found.secs, found.flag
 
-				if held {
-					entries = append(entries, store.KeyLastUsed{Key: flag, At: time.Unix(at, 0).UTC(), Seen: true})
+				if found.held {
+					entries = append(entries, found.entry())
 				}
 
 				return nil

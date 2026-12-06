@@ -100,12 +100,25 @@ func driverAllowed(path, importPath string) bool {
 	slashed := filepath.ToSlash(path)
 	inRedis := strings.Contains(slashed, "/adapters/redisstore/")
 	inPgx := strings.Contains(slashed, "/adapters/postgresstore/") || strings.Contains(slashed, "/sqlstate/")
-	isPgx := importPath == pkgPgx || strings.HasPrefix(importPath, pkgPgx+"/")
 	inMongo := strings.Contains(slashed, "/adapters/mongostore/") || strings.Contains(slashed, "/mongoschema/")
-	isMongo := importPath == pkgMongo || strings.HasPrefix(importPath, pkgMongo+"/")
 
-	return (importPath == pkgValkeyGo && !inRedis && !inPgx && !inMongo) || (importPath == pkgGoRedis && inRedis) ||
-		(isPgx && inPgx) || (isMongo && inMongo)
+	switch {
+	case importPath == pkgGoRedis:
+		return inRedis
+	case underModule(importPath, pkgPgx):
+		return inPgx
+	case underModule(importPath, pkgMongo):
+		return inMongo
+	case importPath == pkgValkeyGo:
+		return !inRedis && !inPgx && !inMongo
+	}
+
+	return false
+}
+
+// underModule reports that the import path is the module or a package of it.
+func underModule(importPath, module string) bool {
+	return importPath == module || strings.HasPrefix(importPath, module+"/")
 }
 
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go

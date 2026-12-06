@@ -3,6 +3,7 @@ package mongoexporter
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
 )
@@ -12,8 +13,8 @@ import (
 func errorClass(err error) error {
 	if refused, ok := errors.AsType[refusedAllError](err); ok && !errors.Is(err, context.Canceled) &&
 		!errors.Is(err, context.DeadlineExceeded) {
-		return mongoschema.ReplyCode(refused.code)
+		return fmt.Errorf("%w", mongoschema.ReplyCode(refused.code))
 	}
 
-	return mongoschema.Reduce(err)
+	return fmt.Errorf("%w", mongoschema.Reduce(err))
 }

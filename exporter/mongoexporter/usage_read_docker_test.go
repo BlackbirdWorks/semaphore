@@ -24,6 +24,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
+// idField is the name of the key of a document.
+const idField = "_id"
+
 // readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
 // around the 15th of June 2099.
 func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
@@ -65,7 +68,7 @@ type pair struct {
 	reader *mongostore.Store
 	seed   exporterSeeder
 	exp    *mongoexporter.Exporter
-	db     *mongo.Database
+	base   *mongo.Database
 	finds  *findLog
 }
 
@@ -76,9 +79,9 @@ type findLog struct {
 }
 
 type findCall struct {
+	opts       *options.FindOptionsBuilder
 	collection string
 	filter     bson.D
-	opts       *options.FindOptionsBuilder
 }
 
 func (l *findLog) find(
@@ -110,13 +113,13 @@ func (s *servers) pairOn(t *testing.T, lastUsedRetention time.Duration, now func
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
-	db := s.admin.Database(name)
-	log := &findLog{inner: mongostore.DatabaseFind(db)}
+	database := s.admin.Database(name)
+	log := &findLog{inner: mongostore.DatabaseFind(database)}
 
 	reader, err := mongostore.New(log.find, "", mongostore.WithNow(now))
 	require.NoError(t, err)
 
-	return &pair{reader: reader, seed: exporterSeeder{tb: t, exp: exp}, exp: exp, db: db, finds: log}
+	return &pair{reader: reader, seed: exporterSeeder{tb: t, exp: exp}, exp: exp, base: database, finds: log}
 }
 
 // TestStore_ContractRealServer runs the contract that every store passes on a real server, with documents written by
@@ -135,16 +138,29 @@ func TestStore_ContractRealServer(t *testing.T) {
 			usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
 				t.Helper()
 
-				p := srv.pairOn(t, retention, readNow)
+				rig := srv.pairOn(t, retention, readNow)
 
-				return p.reader, p.seed
+				return rig.reader, rig.seed
 			})
 		})
 	}
 }
 
+// findCommand is the find that the server explains.
+type findCommand struct {
+	Sort      any        `bson:"sort,omitempty"`
+	Limit     *int64     `bson:"limit,omitempty"`
+	Collation *collation `bson:"collation,omitempty"`
+	Find      string     `bson:"find"`
+	Filter    bson.D     `bson:"filter"`
+}
+
+type collation struct {
+	Locale string `bson:"locale"`
+}
+
 // explainStages is the winning plan that the server chooses for a find, as text.
-func explainStages(t *testing.T, db *mongo.Database, call findCall) string {
+func explainStages(t *testing.T, database *mongo.Database, call findCall) string {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
@@ -156,17 +172,9 @@ func explainStages(t *testing.T, db *mongo.Database, call findCall) string {
 		require.NoError(t, apply(&opts))
 	}
 
-	find := bson.D{{Key: "find", Value: call.collection}, {Key: "filter", Value: call.filter}}
-	if opts.Sort != nil {
-		find = append(find, bson.E{Key: "sort", Value: opts.Sort})
-	}
-
-	if opts.Limit != nil {
-		find = append(find, bson.E{Key: "limit", Value: *opts.Limit})
-	}
-
+	find := findCommand{Find: call.collection, Filter: call.filter, Sort: opts.Sort, Limit: opts.Limit}
 	if opts.Collation != nil {
-		find = append(find, bson.E{Key: "collation", Value: bson.D{{Key: "locale", Value: opts.Collation.Locale}}})
+		find.Collation = &collation{Locale: opts.Collation.Locale}
 	}
 
 	var out struct {
@@ -175,7 +183,7 @@ func explainStages(t *testing.T, db *mongo.Database, call findCall) string {
 		} `bson:"queryPlanner"`
 	}
 
-	require.NoError(t, db.RunCommand(ctx, bson.D{
+	require.NoError(t, database.RunCommand(ctx, bson.D{
 		{Key: "explain", Value: find}, {Key: "verbosity", Value: "queryPlanner"},
 	}).Decode(&out))
 
@@ -191,32 +199,39 @@ func explainStages(t *testing.T, db *mongo.Database, call findCall) string {
 func TestStore_RealServer_IndexScans(t *testing.T) {
 	t.Parallel()
 
-	p := newServers(t).pairOn(t, usagefold.DefaultLastUsedRetention, readNow)
+	rig := newServers(t).pairOn(t, usagefold.DefaultLastUsedRetention, readNow)
 	used := readNow().Add(-2 * time.Hour)
 
 	for i := range 5 {
-		p.seed.Add(usage.Flag{FlagSet: "s", Key: fmt.Sprintf("f%d", i)}, used, 1)
+		rig.seed.Add(usage.Flag{FlagSet: "s", Key: fmt.Sprintf("f%d", i)}, used, 1)
 	}
 
 	ctx := t.Context()
-	_, err := p.reader.Counts(ctx, "s", store.Hour, used.Truncate(time.Hour), used.Add(time.Hour), []string{"f1", "f2"})
+	_, err := rig.reader.Counts(
+		ctx,
+		"s",
+		store.Hour,
+		used.Truncate(time.Hour),
+		used.Add(time.Hour),
+		[]string{"f1", "f2"},
+	)
 	require.NoError(t, err)
-	_, err = p.reader.Counts(ctx, "s", store.Day, used.Truncate(24*time.Hour), used.Add(24*time.Hour), nil)
+	_, err = rig.reader.Counts(ctx, "s", store.Day, used.Truncate(24*time.Hour), used.Add(24*time.Hour), nil)
 	require.NoError(t, err)
-	_, err = p.reader.LastUsed(ctx, "s", []string{"f1"})
+	_, err = rig.reader.LastUsed(ctx, "s", []string{"f1"})
 	require.NoError(t, err)
-	_, err = p.reader.LastUsed(ctx, "s", nil)
+	_, err = rig.reader.LastUsed(ctx, "s", nil)
 	require.NoError(t, err)
 
-	page, err := p.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 2})
+	page, err := rig.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 2})
 	require.NoError(t, err)
-	_, err = p.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 2, Cursor: page.Next})
+	_, err = rig.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 2, Cursor: page.Next})
 	require.NoError(t, err)
 
-	require.Len(t, p.finds.calls, 6)
+	require.Len(t, rig.finds.calls, 6)
 
-	for i, call := range p.finds.calls {
-		plan := explainStages(t, p.db, call)
+	for i, call := range rig.finds.calls {
+		plan := explainStages(t, rig.base, call)
 
 		assert.Contains(t, plan, `"stage":"IXSCAN"`, "read %d: %s", i, plan)
 		assert.NotContains(t, plan, `"stage":"COLLSCAN"`, "read %d: %s", i, plan)
@@ -231,11 +246,11 @@ func TestStore_RealServer_IndexScans(t *testing.T) {
 func TestStore_RealServer_NoHelperIndexes(t *testing.T) {
 	t.Parallel()
 
-	p := newServers(t).pairOn(t, usagefold.DefaultLastUsedRetention, readNow)
+	rig := newServers(t).pairOn(t, usagefold.DefaultLastUsedRetention, readNow)
 	used := readNow().Add(-2 * time.Hour)
 
 	for i := range 4 {
-		p.seed.Add(usage.Flag{FlagSet: "s", Key: fmt.Sprintf("f%d", i)}, used.Add(time.Duration(i/2)*time.Second), 2)
+		rig.seed.Add(usage.Flag{FlagSet: "s", Key: fmt.Sprintf("f%d", i)}, used.Add(time.Duration(i/2)*time.Second), 2)
 	}
 
 	ctx := t.Context()
@@ -243,20 +258,27 @@ func TestStore_RealServer_NoHelperIndexes(t *testing.T) {
 	for _, drop := range []struct{ collection, index string }{
 		{"semaphore_usage_buckets", "read"}, {"semaphore_usage_last", "scan"},
 	} {
-		require.NoError(t, p.db.Collection(drop.collection).Indexes().DropOne(ctx, drop.index))
+		require.NoError(t, rig.base.Collection(drop.collection).Indexes().DropOne(ctx, drop.index))
 	}
 
-	series, err := p.reader.Counts(ctx, "s", store.Hour, used.Truncate(time.Hour), used.Add(time.Hour), []string{"f1", "f3"})
+	series, err := rig.reader.Counts(
+		ctx,
+		"s",
+		store.Hour,
+		used.Truncate(time.Hour),
+		used.Add(time.Hour),
+		[]string{"f1", "f3"},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), series[0].Buckets[0].Count)
 	assert.Equal(t, int64(2), series[1].Buckets[0].Count)
 
-	page, err := p.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 3})
+	page, err := rig.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 3})
 	require.NoError(t, err)
 	require.Len(t, page.Keys, 3)
 	assert.Equal(t, []string{"f0", "f1", "f2"}, []string{page.Keys[0].Key, page.Keys[1].Key, page.Keys[2].Key})
 
-	page, err = p.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 3, Cursor: page.Next})
+	page, err = rig.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 3, Cursor: page.Next})
 	require.NoError(t, err)
 	require.Len(t, page.Keys, 1)
 	assert.Equal(t, "f3", page.Keys[0].Key)
@@ -269,14 +291,21 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 	t.Parallel()
 
 	clock := newClock(readNow())
-	p := newServers(t).pairOn(t, 0, clock.Now)
+	rig := newServers(t).pairOn(t, 0, clock.Now)
 
 	used := readNow().Add(-10 * time.Minute)
-	p.seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, used, 4)
+	rig.seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, used, 4)
 
 	ctx := t.Context()
 	hourly := func() int64 {
-		series, err := p.reader.Counts(ctx, "s", store.Hour, used.Truncate(time.Hour), used.Add(time.Hour), []string{"f"})
+		series, err := rig.reader.Counts(
+			ctx,
+			"s",
+			store.Hour,
+			used.Truncate(time.Hour),
+			used.Add(time.Hour),
+			[]string{"f"},
+		)
 		require.NoError(t, err)
 
 		return series[0].Buckets[0].Count
@@ -287,7 +316,7 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 	clock.Advance(usagefold.DefaultHourlyRetention + 2*time.Hour)
 	assert.Equal(t, int64(0), hourly(), "the bucket expired, the server may still hold it")
 
-	got, err := p.reader.LastUsed(ctx, "s", []string{"f"})
+	got, err := rig.reader.LastUsed(ctx, "s", []string{"f"})
 	require.NoError(t, err)
 	assert.True(t, got[0].Seen, "a last use with no expiry never expires")
 }
@@ -297,30 +326,35 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 	t.Parallel()
 
-	p := newServers(t).pairOn(t, 0, readNow)
+	rig := newServers(t).pairOn(t, 0, readNow)
 	ctx := t.Context()
 	start := readNow().Add(-2 * time.Hour).Truncate(time.Hour)
 	key := func(flag string) bson.D {
-		return bson.D{{Key: "s", Value: "s"}, {Key: "r", Value: "h"}, {Key: "b", Value: start.Unix()}, {Key: "f", Value: flag}}
+		return bson.D{
+			{Key: "s", Value: "s"},
+			{Key: "r", Value: "h"},
+			{Key: "b", Value: start.Unix()},
+			{Key: "f", Value: flag},
+		}
 	}
 
-	buckets := p.db.Collection("semaphore_usage_buckets")
+	buckets := rig.base.Collection("semaphore_usage_buckets")
 	_, err := buckets.InsertMany(ctx, []any{
-		bson.D{{Key: "_id", Value: key("int32")}, {Key: "n", Value: int32(3)}},
-		bson.D{{Key: "_id", Value: key("double")}, {Key: "n", Value: 4.0}},
-		bson.D{{Key: "_id", Value: key("bad\xff")}, {Key: "n", Value: int64(5)}},
+		bson.D{{Key: idField, Value: key("int32")}, {Key: "n", Value: int32(3)}},
+		bson.D{{Key: idField, Value: key("double")}, {Key: "n", Value: 4.0}},
+		bson.D{{Key: idField, Value: key("bad\xff")}, {Key: "n", Value: int64(5)}},
 	})
 	require.NoError(t, err)
 
-	series, err := p.reader.Counts(ctx, "s", store.Hour, start, start.Add(time.Hour), nil)
+	series, err := rig.reader.Counts(ctx, "s", store.Hour, start, start.Add(time.Hour), nil)
 	require.NoError(t, err)
 	require.Len(t, series, 2)
 	assert.Equal(t, []int64{3, 4}, []int64{series[1].Buckets[0].Count, series[0].Buckets[0].Count})
 
-	_, err = buckets.InsertOne(ctx, bson.D{{Key: "_id", Value: key("text")}, {Key: "n", Value: "seven"}})
+	_, err = buckets.InsertOne(ctx, bson.D{{Key: idField, Value: key("text")}, {Key: "n", Value: "seven"}})
 	require.NoError(t, err)
 
-	_, err = p.reader.Counts(ctx, "s", store.Hour, start, start.Add(time.Hour), nil)
+	_, err = rig.reader.Counts(ctx, "s", store.Hour, start, start.Add(time.Hour), nil)
 	require.ErrorIs(t, err, store.ErrUnexpectedReply)
 }
 
@@ -328,17 +362,16 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 func TestStore_RealServer_Denied(t *testing.T) {
 	t.Parallel()
 
-	srv := newServers(t)
+	rig := newServers(t).pairOn(t, 0, readNow)
+
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
 	defer cancel()
-
-	p := srv.pairOn(t, 0, readNow)
 
 	// a filter operator that the server refuses stands for any refusal: the code is that of the server
 	bad := mongostore.FindFunc(func(
 		ctx context.Context, collection string, _ bson.D, opts *options.FindOptionsBuilder,
 	) (*mongo.Cursor, error) {
-		return p.db.Collection(collection).Find(ctx, bson.D{{Key: "$nope", Value: 1}}, opts)
+		return rig.base.Collection(collection).Find(ctx, bson.D{{Key: "$nope", Value: 1}}, opts)
 	})
 
 	reader, err := mongostore.New(bad, "")

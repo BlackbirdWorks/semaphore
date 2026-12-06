@@ -26,21 +26,32 @@ func (s *Store) lastFilter(flagSet string, flags []string) bson.D {
 	return append(filter, s.notExpired()...)
 }
 
-// readLast decodes a document of the last use collection into its flag and use time. A document of a name that the
-// exporter never writes is reported as not held.
-func readLast(cursor *mongo.Cursor) (flag string, at int64, held bool, err error) {
+// lastRead is a decoded document of the last use collection: the flag and its use time in unix seconds. held is false
+// for a name that the exporter never writes.
+type lastRead struct {
+	flag string
+	secs int64
+	held bool
+}
+
+func (l lastRead) entry() store.KeyLastUsed {
+	return store.KeyLastUsed{Key: l.flag, At: time.Unix(l.secs, 0).UTC(), Seen: true}
+}
+
+// readLast decodes a document of the last use collection.
+func readLast(cursor *mongo.Cursor) (lastRead, error) {
 	var doc lastDoc
 
-	err = cursor.Decode(&doc)
+	err := cursor.Decode(&doc)
 	if err != nil {
-		return "", 0, false, fmt.Errorf("%w", err)
+		return lastRead{}, fmt.Errorf("%w", err)
 	}
 
 	if doc.ID.S == nil || doc.ID.F == nil || doc.At == nil {
-		return "", 0, false, errShape
+		return lastRead{}, errShape
 	}
 
-	return *doc.ID.F, *doc.At, mongoschema.Holdable(*doc.ID.F), nil
+	return lastRead{flag: *doc.ID.F, secs: *doc.At, held: mongoschema.Holdable(*doc.ID.F)}, nil
 }
 
 // LastUsed implements [store.Store].
@@ -78,13 +89,13 @@ func (s *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet string, keys []string) error {
 	opts := options.Find().SetProjection(projection(mongoschema.FieldAt))
 	decode := func(cursor *mongo.Cursor) error {
-		flag, at, held, err := readLast(cursor)
+		found, err := readLast(cursor)
 		if err != nil {
 			return err
 		}
 
-		if held {
-			seen[flag] = time.Unix(at, 0).UTC()
+		if found.held {
+			seen[found.flag] = found.entry().At
 		}
 
 		return nil

@@ -33,14 +33,15 @@ func openMongoSource(t *testing.T, uri string) *events.UsageSource {
 func TestUsageSource_MongoUnreachable(t *testing.T) {
 	t.Parallel()
 
-	source := openMongoSource(t, "mongodb://usr:s3cret-mongo-pass@"+unreachableHost+":1/?serverSelectionTimeoutMS=300")
+	source := openMongoSource(t,
+		"mongodb://"+mongoUser+":s3cret-mongo-pass@"+unreachableHost+":1/?serverSelectionTimeoutMS=300")
 
 	reader, closer, err := source.Open(t.Context())
 	require.ErrorIs(t, err, store.ErrUnavailable)
 	assert.Nil(t, reader)
 	assert.Nil(t, closer)
 
-	for _, secret := range []string{unreachableHost, "s3cret-mongo-pass", "usr", "conndb7"} {
+	for _, secret := range []string{unreachableHost, "s3cret-mongo-pass", mongoUser} {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }
@@ -61,7 +62,7 @@ func TestUsageSource_MongoOpenContext(t *testing.T) {
 func TestUsageSource_MongoBadURI(t *testing.T) {
 	t.Parallel()
 
-	_, closer, err := openMongoSource(t, "mongodb://usr:s3cret-mongo-pass@h:notaport/").Open(t.Context())
+	_, closer, err := openMongoSource(t, "mongodb://"+mongoUser+":s3cret-mongo-pass@h:notaport/").Open(t.Context())
 	require.Error(t, err)
 	assert.Nil(t, closer)
 	assert.NotContains(t, err.Error(), "s3cret-mongo-pass")

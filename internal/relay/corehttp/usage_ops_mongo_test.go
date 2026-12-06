@@ -1,12 +1,10 @@
 package corehttp_test
 
 import (
-	"net"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -38,21 +36,12 @@ func opsMongoUsageRig(tb testing.TB, uri string) *v2 {
 func TestUsageOps_MongoDown(t *testing.T) {
 	t.Parallel()
 
-	// an address that nothing listens on: the port of a listener that is closed
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	gone := listener.Addr().String()
-	host, _, err := net.SplitHostPort(gone)
-	require.NoError(t, err)
-	require.NoError(t, listener.Close())
-
-	rig := opsMongoUsageRig(t, "mongodb://mg-user7:mg-secret7@"+gone+"/?serverSelectionTimeoutMS=300")
+	rig := opsMongoUsageRig(t, "mongodb://mg-user7:mg-secret7@mg-host7.invalid:27017/?serverSelectionTimeoutMS=300")
 
 	status, body := opsGet(t, rig.opsURL, opsUsageLast, adminKey)
 	assert.Equal(t, http.StatusServiceUnavailable, status, body)
 
-	for _, secret := range []string{host, "mg-user7", "mg-secret7", "usagedb"} {
+	for _, secret := range []string{"mg-host7", "mg-user7", "mg-secret7", "usagedb"} {
 		assert.NotContains(t, body, secret)
 	}
 }

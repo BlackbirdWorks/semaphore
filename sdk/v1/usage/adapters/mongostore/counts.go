@@ -79,41 +79,15 @@ func (s *Store) fillCounts(
 	ctx context.Context, found map[string][]int64, flagSet string, res store.Granularity, from, until time.Time,
 	keys []string,
 ) error {
-	step := res.Step()
-	width := int(until.Sub(from) / step)
 	opts := options.Find().SetProjection(projection(mongoschema.FieldN))
-
-	decode := func(cursor *mongo.Cursor) error {
-		var doc bucketDoc
-
-		err := cursor.Decode(&doc)
-		if err != nil {
-			return fmt.Errorf("%w", err)
-		}
-
-		id := doc.ID
-		if id.S == nil || id.R == nil || id.B == nil || id.F == nil || doc.N == nil {
-			return errShape
-		}
-
-		start := time.Unix(*id.B, 0).UTC()
-		pos := int(start.Sub(from) / step)
-
-		if !mongoschema.Holdable(*id.F) || *id.R != resField(res) || pos < 0 || pos >= width ||
-			!start.Equal(from.Add(time.Duration(pos)*step)) {
-			return nil // not a bucket of the range, or of a key the exporter writes none of
-		}
-
-		counts, ok := found[*id.F]
-		if !ok {
-			counts = make([]int64, width)
-			found[*id.F] = counts
-		}
-
-		counts[pos] += *doc.N
-
-		return nil
+	reader := countReader{
+		found: found,
+		res:   res,
+		from:  from,
+		step:  res.Step(),
+		width: int(until.Sub(from) / res.Step()),
 	}
+	decode := reader.decode
 
 	if len(keys) == 0 {
 		return s.run(ctx, s.buckets, s.bucketFilter(flagSet, res, from, until, nil), opts, decode)
@@ -127,6 +101,48 @@ func (s *Store) fillCounts(
 			return err
 		}
 	}
+
+	return nil
+}
+
+// countReader adds the documents of a bucket range into found.
+type countReader struct {
+	found map[string][]int64
+	from  time.Time
+	step  time.Duration
+	res   store.Granularity
+	width int
+}
+
+// decode reads one document of the buckets collection.
+func (r countReader) decode(cursor *mongo.Cursor) error {
+	var doc bucketDoc
+
+	err := cursor.Decode(&doc)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	id := doc.ID
+	if id.S == nil || id.R == nil || id.B == nil || id.F == nil || doc.N == nil {
+		return errShape
+	}
+
+	start := time.Unix(*id.B, 0).UTC()
+	pos := int(start.Sub(r.from) / r.step)
+
+	if !mongoschema.Holdable(*id.F) || *id.R != resField(r.res) || pos < 0 || pos >= r.width ||
+		!start.Equal(r.from.Add(time.Duration(pos)*r.step)) {
+		return nil // not a bucket of the range, or of a key the exporter writes none of
+	}
+
+	counts, ok := r.found[*id.F]
+	if !ok {
+		counts = make([]int64, r.width)
+		r.found[*id.F] = counts
+	}
+
+	counts[pos] += *doc.N
 
 	return nil
 }

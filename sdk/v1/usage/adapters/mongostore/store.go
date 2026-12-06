@@ -38,6 +38,9 @@ import (
 // semaphore_usage_last, as the exporter creates them by default.
 const DefaultKeyPrefix = mongoschema.DefaultPrefix
 
+// opGreater is the operator of the paging bounds.
+const opGreater = "$gt"
+
 // keyChunk is the number of named keys of one query.
 const keyChunk = 1000
 
@@ -59,15 +62,15 @@ type FindFunc func(
 ) (*mongo.Cursor, error)
 
 // DatabaseFind is the [FindFunc] of a database of the driver, for [New]. A nil database gives a nil function.
-func DatabaseFind(db *mongo.Database) FindFunc {
-	if db == nil {
+func DatabaseFind(database *mongo.Database) FindFunc {
+	if database == nil {
 		return nil
 	}
 
 	return func(
 		ctx context.Context, collection string, filter bson.D, opts *options.FindOptionsBuilder,
 	) (*mongo.Cursor, error) {
-		return db.Collection(collection).Find(ctx, filter, opts)
+		return database.Collection(collection).Find(ctx, filter, opts)
 	}
 }
 
@@ -125,7 +128,7 @@ func (s *Store) instant() time.Time { return s.now().UTC() }
 func (s *Store) notExpired() bson.D {
 	return bson.D{{Key: "$or", Value: bson.A{
 		bson.D{{Key: mongoschema.FieldExp, Value: bson.D{{Key: "$exists", Value: false}}}},
-		bson.D{{Key: mongoschema.FieldExp, Value: bson.D{{Key: "$gt", Value: s.instant()}}}},
+		bson.D{{Key: mongoschema.FieldExp, Value: bson.D{{Key: opGreater, Value: s.instant()}}}},
 	}}}
 }
 

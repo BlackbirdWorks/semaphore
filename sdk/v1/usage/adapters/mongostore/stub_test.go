@@ -25,6 +25,7 @@ var fixturesFS embed.FS
 var errRefused = errors.New("dial tcp secret-host:27017: refused")
 
 const (
+	fieldID     = "_id"
 	flagSetName = "default"
 	flagA       = "a"
 	flagB       = "b"
@@ -81,19 +82,19 @@ func newStub(replies ...reply) *stub {
 }
 
 // bucket is a document of the buckets collection, as the exporter writes it.
-func bucket(set, res string, start int64, flag string, n any) bson.D {
+func bucket(res string, start int64, flag string, n any) bson.D {
 	return bson.D{
-		{Key: "_id", Value: bson.D{
-			{Key: "s", Value: set}, {Key: "r", Value: res}, {Key: "b", Value: start}, {Key: "f", Value: flag},
+		{Key: fieldID, Value: bson.D{
+			{Key: "s", Value: flagSetName}, {Key: "r", Value: res}, {Key: "b", Value: start}, {Key: "f", Value: flag},
 		}},
 		{Key: "n", Value: n},
 	}
 }
 
 // lastDoc is a document of the last use collection.
-func lastDoc(set, flag string, at any) bson.D {
+func lastDoc(flag string, at any) bson.D {
 	return bson.D{
-		{Key: "_id", Value: bson.D{{Key: "s", Value: set}, {Key: "f", Value: flag}}},
+		{Key: fieldID, Value: bson.D{{Key: "s", Value: flagSetName}, {Key: "f", Value: flag}}},
 		{Key: "at", Value: at},
 	}
 }
@@ -105,14 +106,15 @@ func render(t *testing.T, calls []call) string {
 
 	var out strings.Builder
 
-	for i, c := range calls {
+	for i, one := range calls {
 		var opts options.FindOptions
 
-		for _, apply := range c.opts.List() {
+		for _, apply := range one.opts.List() {
 			require.NoError(t, apply(&opts))
 		}
 
-		fmt.Fprintf(&out, "-- find %d on %s\nfilter: %s\n", i+1, strings.TrimPrefix(c.collection, "semaphore_usage"), ext(t, c.filter))
+		name := strings.TrimPrefix(one.collection, "semaphore_usage")
+		fmt.Fprintf(&out, "-- find %d on %s\nfilter: %s\n", i+1, name, ext(t, one.filter))
 
 		if opts.Sort != nil {
 			fmt.Fprintf(&out, "sort: %s\n", ext(t, opts.Sort))
@@ -167,4 +169,13 @@ func newStore(t *testing.T, fake *stub) *mongostore.Store {
 	require.NoError(t, err)
 
 	return reader
+}
+
+// passed hands the error of a call on, wrapped, so that it keeps its class and a nil stays nil.
+func passed(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w", err)
 }
