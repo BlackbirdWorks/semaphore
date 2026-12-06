@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -224,6 +225,22 @@ func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 		Changed: result.Poll.Changed, Applied: result.Engine.Outcome != flagruntime.OutcomeRejected,
 		AppliedGeneration: result.Running, Rejection: rejection(&result.Engine),
 	}, nil
+}
+
+// FlagKeys returns the sorted keys of the flags of the flag set of the current runtime, and false when no flag set has
+// the name.
+func (a *Adapter) FlagKeys(flagSet string) ([]string, bool) {
+	runtime := a.holder.Load()
+	if runtime == nil {
+		return nil, false
+	}
+
+	found, ok := runtime.FlagSetByName(flagSet)
+	if !ok {
+		return nil, false
+	}
+
+	return slices.Sorted(maps.Keys(found.Flags)), true
 }
 
 // views returns the views of the flag sets of the runtime. A flag set that did not change keeps its pointer across

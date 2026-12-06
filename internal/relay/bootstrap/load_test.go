@@ -261,7 +261,7 @@ func TestParseErrorsReferences(t *testing.T) {
 		{
 			name:    "exporter field of another kind",
 			doc:     "version: 2\nexporters:\n  e:\n    kind: log\n    bucket: b\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "exporters.e.bucket", wantLine: 5,
+			wantErr: bootstrap.ErrNotAllowed, wantPath: pathExporterBucket, wantLine: 5,
 		},
 		{
 			name:    "unknown exporter kind",

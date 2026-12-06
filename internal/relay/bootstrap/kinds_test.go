@@ -6,12 +6,18 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+)
+
+const (
+	pathExporterBucket    = "exporters.e.bucket"
+	pathExporterEventType = "exporters.e.eventType"
 )
 
 const kindConns = `version: 2
@@ -23,6 +29,8 @@ connections:
   q: {type: sqs}
   qq: {type: sqs, queueUrl: "https://sqs.example/q"}
   w: {type: redshift}
+  v: {type: valkey, addresses: ["localhost:6379"]}
+  r: {type: redis, addresses: ["localhost:6379"]}
 `
 
 func TestExporterKinds(t *testing.T) {
@@ -67,13 +75,13 @@ func TestExporterKinds(t *testing.T) {
 			name:     "s3 connection without bucket",
 			body:     "kind: s3\n    connection: nobucket",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "exporters.e.connection",
+			wantPath: pathExporterConn,
 		},
 		{
 			name:     "s3 without connection",
 			body:     "kind: s3",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "exporters.e.connection",
+			wantPath: pathExporterConn,
 		},
 		{name: "kinesis stream on the exporter", body: "kind: kinesis\n    connection: k\n    streamName: x"},
 		{name: "kinesis stream on the connection", body: "kind: kinesis\n    connection: ks"},
@@ -88,7 +96,7 @@ func TestExporterKinds(t *testing.T) {
 			name:     "googleStorage without bucket",
 			body:     "kind: googleStorage",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "exporters.e.bucket",
+			wantPath: pathExporterBucket,
 		},
 		{name: "sqs queue on the exporter", body: "kind: sqs\n    connection: q\n    queueUrl: https://sqs.example/q"},
 		{name: "sqs queue on the connection", body: "kind: sqs\n    connection: qq"},
@@ -158,6 +166,100 @@ func TestExporterKinds(t *testing.T) {
 			body:     "kind: azureBlobStorage\n    accountName: a",
 			wantErr:  bootstrap.ErrMissingValue,
 			wantPath: "exporters.e.container",
+		},
+		{
+			name: "valkey usage with every setting",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    keyPrefix: my:usage\n" +
+				"    hourlyRetention: 24h\n    dailyRetention: 720h\n    flushInterval: 30s",
+		},
+		{name: "valkey usage with defaults", body: "kind: valkey\n    connection: v\n    eventType: usage"},
+		{
+			name: "valkey usage with hourly buckets off",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    hourlyBuckets: false",
+		},
+		{
+			name:     "valkey without event type",
+			body:     "kind: valkey\n    connection: v",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathExporterEventType,
+		},
+		{
+			name:     "valkey with feature events",
+			body:     "kind: valkey\n    connection: v\n    eventType: feature",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathExporterEventType,
+		},
+		{
+			name:     "valkey with tracking events",
+			body:     "kind: valkey\n    connection: v\n    eventType: tracking",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathExporterEventType,
+		},
+		{
+			name:     "valkey without connection",
+			body:     "kind: valkey\n    eventType: usage",
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: pathExporterConn,
+		},
+		{
+			name:     "valkey with an unknown connection",
+			body:     "kind: valkey\n    connection: nope\n    eventType: usage",
+			wantErr:  bootstrap.ErrDanglingReference,
+			wantPath: pathExporterConn,
+		},
+		{
+			name:     "valkey with a redis connection",
+			body:     "kind: valkey\n    connection: r\n    eventType: usage",
+			wantErr:  bootstrap.ErrWrongConnectionType,
+			wantPath: pathExporterConn,
+		},
+		{
+			name:     "valkey with a brace in the prefix",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    keyPrefix: 'a{b'",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.keyPrefix",
+		},
+		{
+			name:     "valkey with a negative retention",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    dailyRetention: -1h",
+			wantErr:  bootstrap.ErrInvalidDuration,
+			wantPath: "exporters.e.dailyRetention",
+		},
+		{
+			name:     "valkey with a zero retention",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    hourlyRetention: 0s",
+			wantErr:  bootstrap.ErrInvalidDuration,
+			wantPath: "exporters.e.hourlyRetention",
+		},
+		{
+			name: "valkey with last-use retention 0s never prunes",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    lastUsedRetention: 0s",
+		},
+		{
+			name: "valkey with last-use retention 0 never prunes",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    lastUsedRetention: \"0\"",
+		},
+		{
+			name: "valkey with a last-use retention",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    lastUsedRetention: 2160h",
+		},
+		{
+			name:     "valkey with a negative last-use retention",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    lastUsedRetention: -1h",
+			wantErr:  bootstrap.ErrInvalidDuration,
+			wantPath: "exporters.e.lastUsedRetention",
+		},
+		{
+			name:     "valkey with both bucket kinds off",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    hourlyBuckets: false\n    dailyBuckets: false",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e",
+		},
+		{
+			name:     "valkey with a key of another kind",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    bucket: b",
+			wantErr:  bootstrap.ErrNotAllowed,
+			wantPath: pathExporterBucket,
 		},
 		{
 			name: "opentelemetry",
@@ -414,4 +516,33 @@ func bodyValue(body, key string) string {
 	}
 
 	return ""
+}
+
+// TestExporterKinds_LastUsedRetentionValue: unset stays nil (the exporter takes its default), and 0 is a value of its
+// own that never prunes.
+func TestExporterKinds_LastUsedRetentionValue(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		want *bootstrap.Retention
+		name string
+		line string
+	}{
+		{name: "absent from the file", line: ""},
+		{name: "zero seconds", line: "\n    lastUsedRetention: 0s", want: new(bootstrap.Retention)},
+		{name: "bare zero", line: "\n    lastUsedRetention: \"0\"", want: new(bootstrap.Retention)},
+		{name: "days", line: "\n    lastUsedRetention: 48h", want: new(bootstrap.Retention(48 * time.Hour))},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := kindConns + "exporters:\n  e:\n    kind: valkey\n    connection: v\n    eventType: usage" + tcase.line + "\n"
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+			assert.Equal(t, tcase.want, cfg.Exporters["e"].LastUsedRetention)
+		})
+	}
 }

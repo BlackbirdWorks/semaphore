@@ -1,0 +1,342 @@
+package valkeyexporter_test
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
+)
+
+var errDial = errors.New("dial refused")
+
+func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
+	t.Helper()
+
+	fake := valkeyfake.Start(t, now)
+
+	return env{
+		dial: func() (valkey.Client, error) {
+			return valkey.NewClient(valkey.ClientOption{
+				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+			})
+		},
+		snapshot: func(t *testing.T, prefix string) map[string]entry {
+			t.Helper()
+
+			snap := fake.Snapshot()
+			for key := range snap {
+				assert.True(t, strings.HasPrefix(key, prefix+":v1:{"), key)
+
+				tag := key[len(prefix)+2 : strings.Index(key[len(prefix)+2:], "}")+len(prefix)+2]
+				assert.NotEmpty(t, tag, key)
+			}
+
+			return snap
+		},
+	}, fake
+}
+
+func TestExporter_Export(t *testing.T) {
+	t.Parallel()
+
+	runScenarios(t, func(t *testing.T) env {
+		t.Helper()
+
+		store, _ := fakeEnv(t)
+
+		return store
+	}, false)
+}
+
+func TestExporter_Export_Commands(t *testing.T) {
+	t.Parallel()
+
+	store, fake := fakeEnv(t)
+	exp := &valkeyexporter.Exporter{
+		Dial: store.dial, KeyPrefix: "p", HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour,
+		LastUsedRetention: 2 * time.Hour,
+	}
+
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	instant := clocktest.Instant()
+	last := instant.Add(-30 * time.Second)
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "f", 5, last)}))
+
+	wantExpireHour := last.Truncate(time.Hour).Add(time.Hour + time.Hour).Unix()
+	wantExpireDay := last.Truncate(24 * time.Hour).Add(24*time.Hour + 2*time.Hour).Unix()
+	wantExpireLast := instant.Add(2 * time.Hour).Unix()
+	wantCutoff := instant.Add(-2 * time.Hour).Unix()
+	hourBucket := last.Format(hourText)
+	dayBucket := last.Format(dayText)
+
+	assert.Equal(t, []string{
+		"HINCRBY p:v1:{s}:d:" + dayBucket + " f 5",
+		"EXPIREAT p:v1:{s}:d:" + dayBucket + " " + itoa(wantExpireDay),
+		"HINCRBY p:v1:{s}:h:" + hourBucket + " f 5",
+		"EXPIREAT p:v1:{s}:h:" + hourBucket + " " + itoa(wantExpireHour),
+		"ZADD p:v1:{s}:last GT " + itoa(last.Unix()) + " f",
+		"ZREMRANGEBYSCORE p:v1:{s}:last -inf (" + itoa(wantCutoff),
+		"EXPIREAT p:v1:{s}:last " + itoa(wantExpireLast),
+	}, fake.Commands())
+}
+
+// TestExporter_Export_RollingRetention: replicas of two settings write to one store during a rolling change. A
+// replica that never prunes removes the expiry of the last-use key with every flush, so an expiry that a replica of
+// the old setting put back goes at the next flush of the new one and does not outlive the old replicas.
+func TestExporter_Export_RollingRetention(t *testing.T) {
+	t.Parallel()
+
+	store, fake := fakeEnv(t)
+	keep := &valkeyexporter.Exporter{Dial: store.dial, Now: now, KeyPrefix: "p", DailyRetention: 2 * time.Hour}
+	prune := &valkeyexporter.Exporter{
+		Dial: store.dial, Now: now, KeyPrefix: "p", DailyRetention: 2 * time.Hour, LastUsedRetention: 24 * time.Hour,
+	}
+
+	t.Cleanup(func() {
+		assert.NoError(t, keep.Close())
+		assert.NoError(t, prune.Close())
+	})
+
+	recent := now().Add(-time.Minute)
+	events := []exporter.ExportableEvent{usage("s", "f", 1, recent)}
+	last := lastKey("p", "s")
+
+	require.NoError(t, keep.Export(t.Context(), events))
+	assert.Zero(t, fake.Snapshot()[last].ExpireAt, "never pruning leaves no expiry")
+
+	require.NoError(t, prune.Export(t.Context(), events))
+	assert.NotZero(t, fake.Snapshot()[last].ExpireAt, "a replica of the old setting sets its expiry")
+
+	require.NoError(t, keep.Export(t.Context(), events))
+	assert.Zero(t, fake.Snapshot()[last].ExpireAt, "the next flush of the new setting removes it again")
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func TestExporter_Export_Rejected(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		events  []exporter.ExportableEvent
+	}{
+		{
+			name:    "a feature event",
+			events:  []exporter.ExportableEvent{new(exporter.FeatureEvent)},
+			wantErr: valkeyexporter.ErrUnsupportedEvent,
+		},
+		{
+			name: "an unreadable lastUsed",
+			events: []exporter.ExportableEvent{
+				&exporter.UsageEvent{Kind: "usage", FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday"},
+			},
+			wantErr: valkeyexporter.ErrBadRecord,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var dials atomic.Int32
+
+			exp := &valkeyexporter.Exporter{Dial: func() (valkey.Client, error) {
+				dials.Add(1)
+
+				return nil, errDial
+			}}
+
+			err := exp.Export(t.Context(), tt.events)
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Zero(t, dials.Load(), "a rejected batch is not sent: the store is not dialled")
+		})
+	}
+}
+
+func TestExporter_Export_NothingToWrite(t *testing.T) {
+	t.Parallel()
+
+	var dials atomic.Int32
+
+	exp := &valkeyexporter.Exporter{Dial: func() (valkey.Client, error) {
+		dials.Add(1)
+
+		return nil, errDial
+	}, HourlyRetention: time.Hour}
+
+	require.NoError(t, exp.Export(t.Context(), nil))
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "f", 0, now())}))
+	assert.Zero(t, dials.Load())
+}
+
+func TestExporter_Export_DialFails(t *testing.T) {
+	t.Parallel()
+
+	store, fake := fakeEnv(t)
+
+	var fail atomic.Bool
+
+	fail.Store(true)
+
+	exp := &valkeyexporter.Exporter{
+		Dial: func() (valkey.Client, error) {
+			if fail.Load() {
+				return nil, errDial
+			}
+
+			return store.dial()
+		},
+		KeyPrefix: "p", HourlyRetention: time.Hour,
+	}
+
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	batch := []exporter.ExportableEvent{usage("s", "f", 1, now().Add(-time.Minute))}
+
+	require.ErrorIs(t, exp.Export(t.Context(), batch), errDial)
+	assert.Empty(t, fake.Commands())
+
+	// the store comes back: the next flush dials again
+	fail.Store(false)
+	require.NoError(t, exp.Export(t.Context(), batch))
+	assert.NotEmpty(t, fake.Commands())
+}
+
+func TestExporter_Export_StoreFaults(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		wantErrs     []error
+		fault        valkeyfake.Fault
+		skip         int
+		wantCommands int
+		deadline     bool
+	}{
+		{
+			name:         "an error answer of one command fails the batch",
+			fault:        valkeyfake.FaultError,
+			skip:         2,
+			wantErrs:     []error{valkeyexporter.ErrBatch},
+			wantCommands: 7,
+		},
+		{
+			name:     "a connection that closes fails the batch",
+			fault:    valkeyfake.FaultClose,
+			skip:     1,
+			wantErrs: []error{valkeyexporter.ErrBatch},
+		},
+		{
+			name:     "a store that never answers fails at the deadline",
+			fault:    valkeyfake.FaultHang,
+			skip:     0,
+			deadline: true,
+			wantErrs: []error{valkeyexporter.ErrBatch, context.DeadlineExceeded},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, fake := fakeEnv(t)
+			fake.Inject(tt.fault, tt.skip)
+
+			exp := &valkeyexporter.Exporter{
+				Dial:              store.dial,
+				KeyPrefix:         "p",
+				HourlyRetention:   time.Hour,
+				DailyRetention:    time.Hour,
+				LastUsedRetention: time.Hour,
+				Now:               now,
+			}
+
+			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+			ctx := t.Context()
+
+			if tt.deadline {
+				var cancel context.CancelFunc
+
+				ctx, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+				defer cancel()
+			}
+
+			err := exp.Export(ctx, []exporter.ExportableEvent{usage("s", "f", 1, now().Add(-time.Minute))})
+			require.Error(t, err)
+
+			for _, want := range tt.wantErrs {
+				require.ErrorIs(t, err, want)
+			}
+
+			if tt.wantCommands > 0 {
+				assert.Len(t, fake.Commands(), tt.wantCommands, "no command is retried by the exporter")
+			}
+		})
+	}
+}
+
+// countingClient counts the calls of Close of the client it wraps.
+type countingClient struct {
+	valkey.Client
+
+	closes *atomic.Int32
+}
+
+func (c countingClient) Close() {
+	c.closes.Add(1)
+	c.Client.Close()
+}
+
+func TestExporter_Close(t *testing.T) {
+	t.Parallel()
+
+	store, _ := fakeEnv(t)
+
+	var closes atomic.Int32
+
+	exp := &valkeyexporter.Exporter{
+		Dial: func() (valkey.Client, error) {
+			client, err := store.dial()
+			if err != nil {
+				return nil, err
+			}
+
+			return countingClient{Client: client, closes: &closes}, nil
+		},
+		KeyPrefix: "p", HourlyRetention: time.Hour, Now: now,
+	}
+
+	require.NoError(t, exp.Close(), "Close before the first export closes nothing")
+	assert.Zero(t, closes.Load())
+
+	exp = &valkeyexporter.Exporter{Dial: exp.Dial, KeyPrefix: "p", HourlyRetention: time.Hour, Now: now}
+
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "f", 1, now().Add(-time.Minute))}))
+	require.NoError(t, exp.Close())
+	require.NoError(t, exp.Close(), "Close is safe to call twice")
+	assert.Equal(t, int32(1), closes.Load(), "the client that the exporter made is closed once")
+
+	err := exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "f", 1, now())})
+	require.ErrorIs(t, err, valkeyexporter.ErrClosed)
+}
+
+func TestExporter_IsBulk(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, (&valkeyexporter.Exporter{}).IsBulk())
+}

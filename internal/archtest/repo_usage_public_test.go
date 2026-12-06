@@ -1,0 +1,141 @@
+package archtest_test
+
+import (
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// publicUsageDir is the public, versioned reader of the usage counts. A control plane imports it without the relay.
+const publicUsageDir = "../../sdk/v1/usage"
+
+// TestUsagePublic_PathAndName fails when the public package is not at sdk/v1/usage with the package name usage (so a
+// v2 changes the import line and nothing else), or when anything exists under the old usage/ directory.
+func TestUsagePublic_PathAndName(t *testing.T) {
+	t.Parallel()
+
+	files, err := filepath.Glob(filepath.Join(publicUsageDir, "*.go"))
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+
+	for _, path := range files {
+		file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
+		require.NoError(t, parseErr)
+
+		assert.Contains(t, []string{"usage", "usage_test"}, file.Name.Name, "package clause of %s", filepath.Base(path))
+	}
+
+	// the leaf packages of the family keep their names
+	for dir, name := range map[string]string{
+		"store": "store", "layout": "layout", "adapters/valkey": "valkey", "usagetest": "usagetest",
+	} {
+		leaf, globErr := filepath.Glob(filepath.Join(publicUsageDir, dir, "*.go"))
+		require.NoError(t, globErr)
+		require.NotEmpty(t, leaf, dir)
+
+		for _, path := range leaf {
+			file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
+			require.NoError(t, parseErr)
+
+			assert.Contains(t, []string{name, name + "_test"}, file.Name.Name, "package clause of %s", path)
+		}
+	}
+
+	_, statErr := os.Stat("../../usage")
+	assert.True(t, os.IsNotExist(statErr), "the old usage/ directory must not exist")
+}
+
+// publicUsageModule is the import path of the public usage family.
+const publicUsageModule = "github.com/blackbirdworks/semaphore/sdk/v1/usage"
+
+// usageProductFiles lists the non-test Go files of the public usage packages (the package, store, layout,
+// adapters/valkey and usagetest), as paths.
+func usageProductFiles(t *testing.T) []string {
+	t.Helper()
+
+	var files []string
+
+	err := filepath.WalkDir(publicUsageDir, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if !entry.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+			files = append(files, path)
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, files)
+
+	return files
+}
+
+// TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go
+// and the other packages of the family: no internal package, no relay, no exporter framework, no huma, no tracing
+// library. Only usagetest (test support) may import package testing and a testing library.
+func TestUsagePublic_ImportBoundary(t *testing.T) {
+	t.Parallel()
+
+	for _, path := range usageProductFiles(t) {
+		src, readErr := os.ReadFile(path)
+		require.NoError(t, readErr)
+
+		file, parseErr := parser.ParseFile(token.NewFileSet(), path, src, parser.ImportsOnly)
+		require.NoError(t, parseErr)
+
+		support := strings.Contains(filepath.ToSlash(path), "/usagetest/")
+
+		for _, spec := range file.Imports {
+			importPath, _ := strconv.Unquote(spec.Path.Value)
+			first, _, _ := strings.Cut(importPath, "/")
+			standard := !strings.Contains(first, ".")
+			family := importPath == publicUsageModule || strings.HasPrefix(importPath, publicUsageModule+"/")
+			testSupport := support &&
+				(importPath == "testing" || strings.HasPrefix(importPath, "github.com/stretchr/testify"))
+
+			if strings.HasPrefix(importPath, publicUsageModule+"/usagetest") && !support {
+				family = false
+			}
+
+			if importPath == "testing" && !support {
+				standard = false
+			}
+
+			allowed := standard || importPath == pkgValkeyGo || family || testSupport
+			assert.True(t, allowed, "%s imports %s", path, importPath)
+		}
+	}
+}
+
+// TestUsagePublic_NoImportAlias fails on an aliased import in the public usage packages, except the one file of
+// package usage that must import both valkey-go and the adapter, which share the name valkey.
+func TestUsagePublic_NoImportAlias(t *testing.T) {
+	t.Parallel()
+
+	const aliasFile = "sdk/v1/usage/valkey.go"
+
+	for _, path := range usageProductFiles(t) {
+		src, readErr := os.ReadFile(path)
+		require.NoError(t, readErr)
+
+		file, parseErr := parser.ParseFile(token.NewFileSet(), path, src, parser.ImportsOnly)
+		require.NoError(t, parseErr)
+
+		for _, spec := range file.Imports {
+			if spec.Name == nil || strings.HasSuffix(filepath.ToSlash(path), aliasFile) {
+				continue
+			}
+
+			assert.Failf(t, "aliased import", "%s aliases %s", path, spec.Path.Value)
+		}
+	}
+}

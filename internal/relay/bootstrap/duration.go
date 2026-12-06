@@ -35,7 +35,7 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 }
 
 // MarshalYAML implements [yaml.Marshaler].
-func (d Duration) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marshaler signature
+func (d Duration) MarshalYAML() (any, error) {
 	return d.String(), nil
 }
 
@@ -49,7 +49,7 @@ func (d Duration) String() string {
 }
 
 // MarshalText implements [encoding.TextMarshaler].
-func (d Duration) MarshalText() ([]byte, error) { //nolint:unparam // encoding.TextMarshaler signature
+func (d Duration) MarshalText() ([]byte, error) {
 	return []byte(d.String()), nil
 }
 
@@ -59,5 +59,47 @@ func (Duration) JSONSchema() *jsonschema.Schema {
 		Type:        jsonString,
 		Pattern:     durationPattern,
 		Description: "Positive duration string, for example 60s or 1m30s. Zero and negative durations are rejected.",
+	}
+}
+
+// retentionPattern is the string form of a [Retention]: a duration pattern without the non-zero digit rule, or 0.
+const retentionPattern = `^(0|\+?(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$`
+
+// Retention is a duration that may be zero, written as a string such as "720h" or "0s". Zero has a meaning of its
+// own for the field (a retention of zero never prunes); a negative value is rejected.
+type Retention Duration
+
+// UnmarshalYAML implements [yaml.Unmarshaler]. Only strings are accepted: a bare number is rejected.
+func (r *Retention) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode || node.Tag != tagStr {
+		return fmt.Errorf("%w: write it as a string such as \"720h\"", ErrInvalidDuration)
+	}
+
+	v, err := time.ParseDuration(node.Value)
+	if err != nil || v < 0 {
+		return fmt.Errorf("%w: expected zero or a positive duration such as \"720h\"", ErrInvalidDuration)
+	}
+
+	*r = Retention(v)
+
+	return nil
+}
+
+// MarshalYAML implements [yaml.Marshaler].
+func (r Retention) MarshalYAML() (any, error) {
+	return Duration(r).MarshalYAML()
+}
+
+// MarshalText implements [encoding.TextMarshaler].
+func (r Retention) MarshalText() ([]byte, error) {
+	return Duration(r).MarshalText()
+}
+
+// JSONSchema describes the string form.
+func (Retention) JSONSchema() *jsonschema.Schema {
+	return &jsonschema.Schema{
+		Type:        jsonString,
+		Pattern:     retentionPattern,
+		Description: "Duration string, for example 720h, or 0 for no limit. Negative durations are rejected.",
 	}
 }

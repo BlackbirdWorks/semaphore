@@ -147,6 +147,9 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/relay/flagsource", Layer: layerPort},
 		{Path: pkgObjStore, Layer: layerPort},
 
+		// the public usage family (client, store port, key layout, Valkey adapter, test support): the exporter and the
+		// ops API use it
+		{Path: "sdk/...", Layer: layerSupport},
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
 		{Path: "internal/relay/requestlog", Layer: layerSupport},
