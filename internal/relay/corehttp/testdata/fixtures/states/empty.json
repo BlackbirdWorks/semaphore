@@ -11,6 +11,11 @@
     "body": "{\"flags\":[]}\n",
     "status": 200
   },
+  "[user-1|vip] ofrep bulk revalidated": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-1|vip] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -35,6 +40,11 @@
     "body": "{\"flags\":[]}\n",
     "status": 200
   },
+  "[user-2|basic] ofrep bulk revalidated": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-2|basic] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -58,6 +68,11 @@
     "contentType": "application/json",
     "body": "{\"flags\":[]}\n",
     "status": 200
+  },
+  "[|] ofrep bulk revalidated": {
+    "etag": "\"13-040f46273ee52134696cfa5d2df50ad74809d201\"",
+    "contentType": "",
+    "status": 304
   },
   "[|] v1 all": {
     "etag": "",

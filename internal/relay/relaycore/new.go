@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -341,6 +342,67 @@ func (c *Core) recordRound(ctx context.Context, res *flagruntime.RoundResult) {
 	c.reloads.Record(res)
 	c.noteUnknownFields(ctx, res)
 	c.noteLiveSegments(ctx, res)
+	c.noteReadySets(ctx, res)
+}
+
+// firstPullComplete evaluates, once the first pull is complete, what a round tells only against a complete read: the
+// last round may have been applied while the read was open, and the end of the read may bring no round of its own.
+// Both reports tell a state once, so a round that follows tells nothing twice.
+func (c *Core) firstPullComplete(ctx context.Context) {
+	c.warnUnresolved(ctx, c.holder.Load())
+	c.reportUnknownFields(ctx)
+}
+
+// maxReadyNamed is the most flag sets that one round tells as ready by name at INFO: more are told as one count.
+const maxReadyNamed = 20
+
+// noteReadySets tells, once for each flag set that the applied runtime serves, that it is ready: the line follows the
+// swap of the runtime, so a request that comes after it finds the flag set. A flag set that goes and comes back is told
+// again. More than [maxReadyNamed] flag sets that become ready in one round are told as one record with the count (the
+// names are at DEBUG), so a start with many flag sets does not fill the log.
+func (c *Core) noteReadySets(ctx context.Context, res *flagruntime.RoundResult) {
+	if !res.ContentApplied {
+		return
+	}
+
+	runtime := c.holder.Load()
+
+	c.ready.mu.Lock()
+	defer c.ready.mu.Unlock()
+
+	if c.ready.told == nil {
+		c.ready.told = map[string]struct{}{}
+	}
+
+	for name := range c.ready.told {
+		if _, serving := runtime.FlagSets[name]; !serving {
+			delete(c.ready.told, name)
+		}
+	}
+
+	var fresh []string
+
+	for _, name := range slices.Sorted(maps.Keys(runtime.FlagSets)) {
+		if _, told := c.ready.told[name]; told {
+			continue
+		}
+
+		c.ready.told[name] = struct{}{}
+
+		fresh = append(fresh, name)
+	}
+
+	if len(fresh) > maxReadyNamed {
+		// a start with many flag sets: one line with the count, the names for whoever asks for DEBUG
+		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data: flag sets are ready", slog.Int("flagSets", len(fresh)))
+		c.log.LogAttrs(ctx, slog.LevelDebug, "flag data: the flag sets that are ready", slog.Any("names", fresh))
+
+		return
+	}
+
+	for _, name := range fresh {
+		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data: a flag set is ready", slog.String("flagSet", name))
+	}
 }
 
 // noteLiveSegments follows the live catalog: the names of the served dynamic segments are the ones that have a series
@@ -355,9 +417,19 @@ func (c *Core) noteLiveSegments(ctx context.Context, res *flagruntime.RoundResul
 	c.warnUnresolved(ctx, runtime)
 }
 
-// warnUnresolved writes one line for the applied generation when flags use segment names that no segments object of
-// their flag set defines: such a name answers "not a member" for ever, which is nearly always a typo. The flag sets and
-// names are bounded; names only.
+// readComplete tells that the runtime was built from the whole of what the sources hold: the first pull is complete,
+// and the runtime is the newest generation of the flag data. What is wrong with a runtime of a partial read (a segments
+// object that has not arrived yet, a flag file that has not been read yet) is not told: it may be gone next round.
+func (c *Core) readComplete(current *flagruntime.Runtime) bool {
+	status := c.data.Status()
+
+	return status.Ready && current.Status != nil && current.Status.Generation >= status.Generation
+}
+
+// warnUnresolved writes one line when flags use segment names that no segments object of
+// their flag set defines: such a name answers "not a member" for ever, which is nearly always a typo. It speaks only
+// against a complete read (see [Core.readComplete]), and again only when the names change: a segments object that
+// arrives after the flags that name it does not warn. The flag sets and names are bounded; names only.
 func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime) {
 	var total int
 
@@ -376,7 +448,18 @@ func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime)
 		}
 	}
 
-	if total == 0 {
+	if !c.readComplete(current) {
+		return
+	}
+
+	signature := strings.Join(entries, "\x00")
+
+	c.unresolved.mu.Lock()
+	same := c.unresolved.last == signature
+	c.unresolved.last = signature
+	c.unresolved.mu.Unlock()
+
+	if total == 0 || same {
 		return
 	}
 

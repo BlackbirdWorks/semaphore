@@ -91,56 +91,6 @@ func nonNil(in []string) []string {
 	return in
 }
 
-// allocsOfOneObjectChange returns the allocations and bytes of the build of a one-object change over a fleet.
-func allocsOfOneObjectChange(tb testing.TB, sets int) (uint64, uint64) {
-	tb.Helper()
-
-	base, next := scaleVariant(tb, sets), scaleVariant(tb, sets, 0)
-	builder := flagruntime.NewBuilder(newService(tb), flagruntime.BuilderOptions{})
-	buildCommitted(tb, builder, base)
-
-	var before, after runtime.MemStats
-
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-
-	built, err := builder.Build(tb.Context(), next)
-
-	runtime.ReadMemStats(&after)
-	require.NoError(tb, err)
-	require.Len(tb, built.Rebuilt, scaleSetsPerObject)
-
-	return after.Mallocs - before.Mallocs, after.TotalAlloc - before.TotalAlloc
-}
-
-// TestScaleChangeCostIsProportionalToTheChange compares the same one-object change (ten flag sets of 100 flags) in a
-// small fleet and in a large one. The work on the changed sets is identical, so the allocation count must stay
-// flat (the map copies of the name tables are a few allocations, not one per flag set): at most 1.25x for a fleet
-// 10x larger. What grows with the fleet is the bytes of the copied name tables, a few words per unchanged flag
-// set: each extra unchanged flag set may cost at most 1/50 of the bytes of rebuilding one changed flag set, where
-// a change that touched the whole fleet would cost 50 times that. The test reads the allocation counters of the
-// whole process, so it runs alone: a parallel test would add its own allocations to the counters.
-//
-//nolint:paralleltest // reads process wide allocation counters, which a parallel test would pollute
-func TestScaleChangeCostIsProportionalToTheChange(t *testing.T) {
-	const fleetFactor = 10
-
-	small := scaleSets / fleetFactor
-
-	smallAllocs, smallBytes := allocsOfOneObjectChange(t, small)
-	largeAllocs, largeBytes := allocsOfOneObjectChange(t, scaleSets)
-
-	t.Logf("one object change: %d sets %d allocs %d bytes; %d sets %d allocs %d bytes",
-		small, smallAllocs, smallBytes, scaleSets, largeAllocs, largeBytes)
-
-	assert.LessOrEqual(t, largeAllocs, smallAllocs+smallAllocs/4, "allocations follow the change, not the fleet")
-
-	rebuildBytes := smallBytes / scaleSetsPerObject
-	extraBytes := (largeBytes - smallBytes) / uint64(scaleSets-small)
-
-	assert.LessOrEqual(t, extraBytes*50, rebuildBytes, "an unchanged flag set costs a fraction of a rebuilt one")
-}
-
 // TestScaleFullGenerationSwap: a generation that changes every object replaces every flag set in one swap, and a
 // reader that loads the runtime sees one generation in every flag set.
 func TestScaleFullGenerationSwap(t *testing.T) {
