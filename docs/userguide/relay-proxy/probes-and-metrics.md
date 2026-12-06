@@ -61,7 +61,8 @@ and build information.
 | Metric | Meaning |
 |---|---|
 | `semaphore_config_generation` | Number of the configuration served; it rises on every applied change |
-| `semaphore_config_age_seconds` | Seconds since a look at the source last confirmed what the relay holds. Alert on it |
+| `semaphore_config_age_seconds` | Seconds since the last pass over the sources ended. A pass that missed one source still resets it, so it is not an outage alert on its own |
+| `semaphore_flagsource_incomplete_sources` | Places the last pass could not list. Their flag sets stay as they were: alert when it is above 0 |
 | `semaphore_config_reload_total` | Rounds by `result`: `applied`, `rejected`, `ignored` |
 | `semaphore_flags_rejected` | Flags rejected in the running state, by `reason` |
 | `semaphore_object_status` | Source files by state: `ok`, `stale`, `missing`, `pending`, `invalid` |

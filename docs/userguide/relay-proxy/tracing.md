@@ -5,12 +5,13 @@ The relay can send OpenTelemetry traces to any OTLP collector. Tracing is off un
 ```yaml
 observability:
   tracing:
-    otlpEndpoint: "localhost:4317"
+    otlpEndpoint: "http://localhost:4318"
     serviceName: semaphore
     sampler: parentbased_traceidratio
 ```
 
-You can set the same with the standard variables, for example `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317`.
+You can set the same with the standard variables, for example `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`.
+The default exporter sends HTTP/protobuf (port 4318). For gRPC set `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` and port 4317.
 The ratio of the `*traceidratio` samplers is not a key of the file: set it with `OTEL_TRACES_SAMPLER_ARG`, for example
 `OTEL_TRACES_SAMPLER_ARG=0.1` to keep one trace in ten.
 
@@ -18,7 +19,7 @@ The ratio of the `*traceidratio` samplers is not a key of the file: set it with 
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `otlpEndpoint` | string | none | `host:port` or an `http` or `https` URL, with no user name or password. Left out: `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| `otlpEndpoint` | string | none | An `http` or `https` URL (the default exporter needs the URL form), with no user name or password. Left out: `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `serviceName` | string | none | Left out: `OTEL_SERVICE_NAME`, then `semaphore` |
 | `sampler` | string | none | `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. Left out: `OTEL_TRACES_SAMPLER`, then `parentbased_always_on` |
 | `spanAttributes.requestHeaders` | list of strings | none | Request headers to put on evaluation spans as `http.request.header.<lowercase name>` |
@@ -34,7 +35,9 @@ A key in the file wins over its variable. The tracing keys apply at start. A `SI
 - Background work (a look at a source, an exporter flush) has its own traces. The attribute `semaphore.work` is
   `request` or `background`: filter on it.
 - Calls to S3, SQS, HTTP sources, Redis, Valkey and PostgreSQL are traced. Query arguments and flag content are not
-  recorded.
+  recorded on these spans.
+- Evaluation spans of a single flag (sampled like any span) record the flag name, variant, reason and the
+  evaluated value as `flagEvaluation.value`. Account for that before you send traces to a collector you do not run.
 
 ## Span attributes
 
@@ -43,7 +46,7 @@ Put chosen request headers and flag metadata on the spans.
 ```yaml
 observability:
   tracing:
-    otlpEndpoint: "localhost:4317"
+    otlpEndpoint: "http://localhost:4318"
     spanAttributes:
       requestHeaders: [x-tenant, x-request-id]
       flagMetadata: [owner]

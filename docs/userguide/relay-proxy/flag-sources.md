@@ -47,6 +47,9 @@ flagSets:
 A source that cannot be listed (`http`, `github`, `gitlab`, `bitbucket`, `kubernetesConfigMap`) needs one `key` line
 for each flag set file. To add or remove such a file, edit the bootstrap file and send `SIGHUP`.
 
+The `prefix or key` column is for `flags.sources`. In `flagSets.sources`, `s3`, `file`, `googleStorage` and
+`azureBlobStorage` take `prefix` only and refuse `key`.
+
 ## Minimal connections
 
 Every secret is a reference, never a value. This file passes `semaphore-cli config validate`.
@@ -103,7 +106,7 @@ flags:
 | `name` | string | file name without extension | Name of the flag set |
 | `segments[]` | list | none | Segments files, with the same `connection`, `prefix` and `key` as `flags[]` |
 | `apiKeys` | list of strings | none | Keys that select this flag set. Without keys the flag set is [public](public-flag-sets.md) |
-| `flags[].connection` | string | the source's connection | Where to read the flag files |
+| `flags[].connection` | string | the source's connection | Where to read the flag files. It may name any connection of the bootstrap file, so whoever can write a flag set file can serve flags from any of them, publicly if the file has no `apiKeys`. Limit who can write, or run separate relays |
 | `flags[].key` | string | none | One flag file |
 | `flags[].prefix` | string | none | Every flag file below it, in key order |
 

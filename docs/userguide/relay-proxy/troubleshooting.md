@@ -14,7 +14,7 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 | `/readyz` stays at `waiting-for-flag-sets` | A source does not answer | Check the connection and its credentials. `/readyz` turns ready after `startTimeout` |
 | `/readyz` says `degraded` | A source or a file has a problem | Read `config.flagSources` and `config.flagSets[].problems` in `/info` |
 | A flag is missing or a change is not served | The file does not exist, the `key` or `prefix` is wrong, or the file is invalid and the last good version stays | Check the path. Find an invalid file under `invalid` in `/info`, fix it, and wait one `pollInterval` |
-| A bootstrap change has no effect after `SIGHUP` | The setting needs a restart | Look at `pendingRestart` in `/info` and restart |
+| A bootstrap change has no effect after `SIGHUP` | The setting needs a restart, or the reload was rejected (for example a `fromEnv` variable that is not set). A rejected reload can still apply changed sources | Look at `pendingRestart` and `lastRejected` in `/info` and at the log, then restart if needed |
 | `/info` says `admin-key-collision` | An admin key is also a flag set key | Give the admin key a different value |
 
 ## Check a flag file before you ship it

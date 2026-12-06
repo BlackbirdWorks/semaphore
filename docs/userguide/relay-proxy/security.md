@@ -37,12 +37,17 @@ Send a key in the `X-API-Key` header or as `Authorization: Bearer <key>`.
 
 ## Rotate an API key
 
-1. Add the new key next to the old one in `apiKeys` and save the file.
-2. Wait until every relay you run has looked at the file again (one `pollInterval`).
+1. Add the new key next to the old one in `apiKeys` and save the file. For `flags.apiKeys` in the bootstrap file, send `SIGHUP`
+   too: a poll does not read it.
+2. Wait one `pollInterval`, then ask each relay itself, not the load balancer, whether it took the new key. A relay whose
+   source read failed keeps its last keys. `/info` shows `staleness` and `lastApplied` of each.
 3. Move your clients to the new key.
-4. Remove the old key. It answers `401` at the next look.
+4. Remove the old key and check each relay again: the old key must answer `401`.
 
 Rotate an admin key in the bootstrap file: add the new reference, send `SIGHUP`, remove the old one, send `SIGHUP`.
+A `fromEnv` variable is read from the environment the relay started with, so set both variables before the start, use
+`fromFile`, or restart. An unset one rejects the reload and the old key stays (see `lastRejected` in `/info`). Confirm
+each reload before you remove the old key.
 
 ## TLS
 
@@ -63,7 +68,7 @@ server:
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `tls.certFile`, `tls.keyFile` | string | none | PEM files. They are read again when they change |
-| `tls.cert`, `tls.key` | secret | none | PEM text from `fromEnv`, `fromEnvB64` or `fromFile`, read once at start |
+| `tls.cert`, `tls.key` | secret | none | PEM text from `fromEnv` or `fromEnvB64`, read once at start |
 | `tls.selfSigned.hosts` | list | none | Extra names for a generated certificate |
 | `tls.minVersion` | string | `"1.2"` | `"1.2"` or `"1.3"` |
 
@@ -82,5 +87,6 @@ server:
 ## Limits
 
 - Keys, secrets and URL passwords never appear in logs, errors, `/info` or metrics.
-- A URL in a log or a trace shows scheme, host and path only. Do not put a secret in a URL path.
-- A key in a query parameter (`apiKey`) can appear in proxy logs. Use a header when you can.
+- A URL of a source in a log or a trace shows scheme, host and path only. Do not put a secret in a URL path.
+- The request log masks the `apiKey` query parameter and no other: other query parameters are logged as sent. Send no secret
+  in a query. A key in a query can also appear in proxy logs. Use a header when you can.
