@@ -1,0 +1,81 @@
+# Redis
+
+Reads flag files from the string keys of a Redis server. The same connection can also serve
+[dynamic segments](../../configure-flags/segments-dynamic.md).
+
+## Example
+
+```yaml
+version: 2
+connections:
+  redis:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    username: semaphore
+    password: {fromEnv: REDIS_PASSWORD}
+flags:
+  sources:
+    - {connection: redis, prefix: flags/}
+```
+
+## What the server holds
+
+One string key for each flag file. The key ends in `.yaml`, `.yml`, `.json` or `.toml`; the value is the file.
+
+```shell
+redis-cli -x SET flags/checkout.yaml < checkout.yaml
+```
+
+```yaml
+# checkout.yaml
+new-checkout:
+  variations: {enabled: true, disabled: false}
+  defaultRule: {variation: enabled}
+```
+
+To store one flag in each key instead, give the connection `flagFiles: [{key: flags.json, prefix: "flag:"}]` and read
+`flags.json` with `key`. The flag name is the key without the prefix; the value is the flag as JSON.
+
+## Options
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `type` | string | required | `redis` |
+| `addresses` | list of strings | required unless `sentinel` | `host:port`; several addresses make a cluster |
+| `sentinel.masterName`, `sentinel.addresses` | string, list | none | Redis Sentinel instead of `addresses` |
+| `username` | string | none | The login |
+| `password` | secret | none | `fromEnv` or `fromFile` |
+| `db` | integer | `0` | The database; not with a cluster |
+| `cluster` | boolean | `false` | Marks a single address as a cluster endpoint |
+| `tls.enable` | boolean | `false` | Turns TLS on |
+| `tls.caBundleFile` | string | system roots | A PEM file; needs `tls.enable` |
+| `tls.serverName` | string | none | Needs `tls.enable` |
+| `timeouts.connect`, `read`, `write` | duration | `5s` | At least `1s` |
+| `flagFiles[].key`, `flagFiles[].prefix` | string | none | One flag for each key, see above |
+| `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
+
+A `client` block takes more options of the Redis client. `keyPrefix`, `atomic`, `script` and `lookupTimeout` are for
+segments only.
+
+## Credentials and permissions
+
+The relay only reads, with `SCAN`, `STRLEN`, `GETRANGE` and `EXISTS`:
+
+```shell
+redis-cli ACL SETUSER semaphore on '>change-me' '~flags/*' -@all +getrange +strlen +exists +scan
+```
+
+Keep every `prefix` inside the key patterns of the user.
+
+## How changes are picked up
+
+The relay scans the prefix at every `flagSets.pollInterval`; it does not subscribe to anything. A value is
+loaded again only when its content changed.
+
+## Limits
+
+- A listing reads every value under its prefix at each poll: keep the prefix to flag files and the database small.
+- A key without one of the four extensions is refused.
+- Verified against a real Redis 7 for single servers; a cluster only against a stand-in.
+
+Next: [Valkey](valkey.md).
