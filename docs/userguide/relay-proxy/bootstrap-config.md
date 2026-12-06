@@ -1,0 +1,212 @@
+# Bootstrap file
+
+The bootstrap file is the one configuration file of the relay. It names the connections to your buckets and
+databases, the places the relay reads flags from, the listeners, logging and admin keys. Flags themselves are not
+in this file: they are files in your buckets.
+
+The file is YAML with one document and the key `version: 2`. An unknown key is an error, and every error names the key
+and its line. Check a file before you start with `semaphore-cli config validate bootstrap.yaml`.
+
+```yaml
+version: 2
+connections:
+  files: {type: file, path: ./store}
+flags:
+  sources:
+    - {connection: files, prefix: flags/}
+```
+
+## Start the relay
+
+```shell
+semaphore --config bootstrap.yaml
+```
+
+| Flag | Variable | Meaning |
+|---|---|---|
+| `--config` | `SEMAPHORE_CONFIG` | Path of the bootstrap file |
+| `--cache-dir` | `SEMAPHORE_CACHE_DIR` | Sets `cacheDir`. An empty flag means no cache directory |
+| `--log-level` | `SEMAPHORE_LOG_LEVEL` | Sets `observability.logging.level` |
+| `--log-format` | `SEMAPHORE_LOG_FORMAT` | Sets `observability.logging.format` |
+| `--listen` | `SEMAPHORE_LISTEN` | Address of the main (`api`) listener, for example `:1031` |
+| `--ops-listen` | `SEMAPHORE_OPS_LISTEN` | Address of the `ops` listener |
+| `--version`, `-v` | | Print the version and exit |
+| `--help`, `-h` | | Print the flags and exit |
+| | `SEMAPHORE_SHUTDOWN_DRAIN_DELAY` | Sets `server.shutdown.drainDelay` |
+| | `SEMAPHORE_SHUTDOWN_TIMEOUT` | Sets `server.shutdown.timeout` |
+
+A flag wins over its variable, and a variable wins over the file. Other `SEMAPHORE_*` variables are ignored.
+
+## Secrets
+
+A secret (a password, a token, a key) is written as a reference. A plain string in its place is refused.
+
+```yaml
+accessKeyId: {fromEnv: S3_ACCESS_KEY}              # the value of an environment variable
+secretAccessKey: {fromFile: /run/secrets/s3-key}   # the content of a file, trailing newline removed
+cert: {fromEnvB64: TLS_CERT_B64}                   # a variable that holds the value base64-encoded
+```
+
+- Use exactly one form per reference.
+- An unset variable or a missing file stops the start, and the error names the key, never the value.
+- `auth.adminKeys` and `apiKeys` also accept plain strings.
+- A secret never appears in a log, an error or `/info`.
+
+## Top level
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `version` | integer | required | Must be `2` |
+| `connections` | map | none | Named connections to buckets, files, repositories and databases |
+| `flags` | object | none | The flag files of the one flag set `default` |
+| `flagSets` | object | none | Where the relay finds flag set files |
+| `exporters` | map | none | Where evaluation events go |
+| `notifiers` | map | none | Where change messages go |
+| `server` | object | one `api` listener on `:1031` | Listeners, shutdown, limits |
+| `observability` | object | see below | Logging, metrics, tracing |
+| `evaluation` | object | none | Values added to every evaluation context |
+| `auth` | object | none | Admin keys |
+| `segments` | object | none | Settings of dynamic segments |
+| `cacheDir` | string | none | Directory for a saved copy of what the relay serves |
+| `startTimeout` | duration | `60s` | How long `/readyz` waits for the first look at every source |
+
+The relay needs `flags.sources` or `flagSets.sources` (both are allowed). Names of connections, exporters,
+notifiers and listeners match `^[a-z][a-z0-9-]{0,62}$`, and `default` is reserved. Durations are strings such as `30s`.
+
+## `connections`
+
+Each entry has a `type` and the settings of that type. See [flag sources](flag-sources.md) for every type.
+
+```yaml
+connections:
+  team-a:
+    type: s3
+    bucket: acme-team-a
+    region: us-east-1
+    credentials:
+      type: static
+      accessKeyId: {fromEnv: AWS_ACCESS_KEY_ID}
+      secretAccessKey: {fromEnv: AWS_SECRET_ACCESS_KEY}
+```
+
+## `flags`
+
+The plain form: the flag files you list make one public flag set named `default`.
+
+```yaml
+flags:
+  sources:
+    - {connection: team-a, prefix: flags/}
+    - {connection: team-a, key: shared/flags.yaml}
+  apiKeys: [replace-with-a-key]
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `sources[].connection` | string | required | Name of a connection |
+| `sources[].prefix` | string | none | Every flag file below this prefix. Use `prefix` or `key` |
+| `sources[].key` | string | none | One flag file |
+| `segments[]` | list | none | Segments files, with the same `connection`, `prefix` and `key` |
+| `apiKeys` | list of strings | none | Without keys the flag set is [public](public-flag-sets.md) |
+
+## `flagSets`
+
+The relay lists flag set files under each source and serves one flag set for each file.
+
+```yaml
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: team-a, prefix: flagsets/}
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `sources[].connection` | string | required | Name of a connection |
+| `sources[].prefix` | string | whole connection | Where to look for flag set files |
+| `sources[].key` | string | none | One flag set file, for sources that cannot be listed |
+| `pollInterval` | duration | `60s` | Time between two looks, at least `1s` |
+| `jitter` | number | `0.1` | Random share of the interval, from 0 up to but not including 1 |
+| `maxObjects` | integer | `20000` | Most files the relay reads from one source in a look |
+
+When two files claim the same flag set name or API key, the source listed first wins.
+
+## `server`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `listeners[].name` | string | required | Name of the listener |
+| `listeners[].address` | string | required | `host:port` |
+| `listeners[].role` | string | `api` | `api` or `ops` |
+| `listeners[].protocols` | list | `[http1]` | `http1`, `h2c`, `h2` |
+| `listeners[].tls` | object | none | Serves HTTPS, see [security](security.md) |
+| `shutdown.drainDelay` | duration | `0s` | How long to keep serving after `SIGTERM`, up to `10m` |
+| `shutdown.timeout` | duration | `15s` | How long requests in flight may take, up to `10m` |
+| `unixSocketPath` | string | none | Serve the API on a unix socket instead of an `api` listener |
+| `ops.pprof.enabled` | boolean | `false` | Serve the Go profiler on the `ops` listener |
+| `hideBanner` | boolean | `false` | Keep the banner out of standard output |
+| `validateFlags.maxJsonBodySize` | size | `1MiB` | Largest body of the flag validate call (JSON) |
+| `validateFlags.maxYamlBodySize` | size | `64KiB` | The same for YAML |
+| `validateFlags.maxTomlBodySize` | size | `64KiB` | The same for TOML |
+| `collector.maxBodySize` | size | `16MiB` | Largest body of `POST /v1/data/collector` |
+| `collector.maxEvents` | integer | `20000` | Most events in one collector request |
+| `streams.maxConnections` | integer | `10000` | Most open change streams, `0` for no cap |
+| `ofrepEventStream.baseUrl` | string | none | Public URL of the relay. When set, OFREP answers tell clients about the change stream |
+
+```yaml
+server:
+  listeners:
+    - {name: main, address: ":1031"}
+    - {name: ops, address: "127.0.0.1:1032", role: ops}
+```
+
+One `api` listener and at most one `ops` listener are allowed. Without an `ops` listener, the admin API, `/info` and
+`/metrics` are not served.
+
+## `observability`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `logging.level` | string | `info` | `debug`, `info`, `warn`, `error` |
+| `logging.format` | string | `json` | `json` or `text` (logfmt) |
+| `metrics.enabled` | boolean | `true` | Serve `/metrics` on the `ops` listener |
+| `metrics.legacyNames` | boolean | `false` | Also write the old `gofeatureflag_` metric names |
+| `metrics.perFlagLabels` | boolean | `false` | Add the flag key as a label to the bulk evaluation counter |
+| `tracing.otlpEndpoint` | string | none | Where to send traces, see [tracing](tracing.md) |
+| `tracing.serviceName` | string | none | Service name of the traces |
+| `tracing.sampler` | string | none | Sampler of the traces |
+
+## `evaluation`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `contextEnrichment` | map | none | Values merged into every evaluation context. They win over a request value of the same name |
+| `environment` | string | none | Added to the enrichment under the key `env` |
+| `disableSemaphoreMetadata` | boolean | `false` | Leave `semaphore_cacheable` out of OFREP answers |
+
+## `auth`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `adminKeys` | list | none | Keys for the admin calls on the `ops` listener: plain strings or secret references |
+
+## Other keys
+
+- `cacheDir`: the relay keeps everything in memory. With a directory it also saves a copy and serves it at once after a restart.
+- `startTimeout`: positive. When it ends, `/readyz` answers 200 even if a source has not answered yet.
+- `segments.waitForStores` (default `true`): `/readyz` waits for the first connection to each segment store.
+- `exporters` and `notifiers`: each entry has a `kind`. Exporters: `file`, `webhook`, `log`, `s3`, `kinesis`,
+  `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey`.
+  Notifiers: `slack`, `microsoftteams`, `webhook`, `discord`.
+
+## Which changes apply on reload
+
+`SIGHUP` reads the file again. Only `auth`, `flags` and `flagSets.sources` apply live. Any other change waits for a
+restart. See [run, reload and stop](run-reload-stop.md).
+
+## Limits
+
+- The file is read at start and on `SIGHUP`. A change on disk alone is not noticed.
+- A port is written as digits from 1 to 65535. `:0` is refused.
+- A URL in the file must not hold a user name or password.
+- A bare number is not a duration. Write `30s`.

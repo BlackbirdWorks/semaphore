@@ -22,6 +22,9 @@ const (
 	gettingPage = docsRoot + "/relay-proxy/getting-started.md"
 	// gettingFilePage is the variant of the page that needs no emulator.
 	gettingFilePage = docsRoot + "/relay-proxy/getting-started-file-store.md"
+	// guideGettingPage and guideGettingFilePage are the quick starts of the user guide.
+	guideGettingPage     = docsRoot + "/userguide/relay-proxy/getting-started-s3.md"
+	guideGettingFilePage = docsRoot + "/userguide/relay-proxy/getting-started.md"
 
 	markerPrefix = "<!-- docs-test: "
 	markerRun    = "run"
