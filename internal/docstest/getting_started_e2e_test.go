@@ -15,18 +15,18 @@ func TestGettingStartedRunsAsWritten(t *testing.T) {
 	tests := []struct {
 		name     string
 		page     string
-		port     string
+		slot     int
 		emulator string
 	}{
-		{name: "docs page", page: gettingPage, port: "1031", emulator: "semaphore-s3"},
-		{name: "user guide", page: guideGettingPage, port: "1061", emulator: "semaphore-guide-s3"},
+		{name: "docs page", page: gettingPage, slot: 0, emulator: "semaphore-s3"},
+		{name: "user guide", page: guideGettingPage, slot: 1, emulator: "semaphore-guide-s3"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			runPage(t, tt.page, tt.port, func(ctx context.Context) {
+			runPage(t, tt.page, tt.slot, func(ctx context.Context) {
 				_ = exec.CommandContext(ctx, "docker", "rm", "-f", tt.emulator).Run()
 			})
 		})

@@ -12,17 +12,17 @@ func TestGettingStartedFileStoreRunsAsWritten(t *testing.T) {
 	tests := []struct {
 		name string
 		page string
-		port string
+		slot int
 	}{
-		{name: "docs page", page: gettingFilePage, port: "1041"},
-		{name: "user guide", page: guideGettingFilePage, port: "1051"},
+		{name: "docs page", page: gettingFilePage, slot: 2},
+		{name: "user guide", page: guideGettingFilePage, slot: 3},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			runPage(t, tt.page, tt.port, func(context.Context) {})
+			runPage(t, tt.page, tt.slot, func(context.Context) {})
 		})
 	}
 }
