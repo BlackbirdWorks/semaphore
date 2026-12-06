@@ -1,30 +1,30 @@
 # Migrate from GO Feature Flag
 
-For people who run a `GO Feature Flag` relay proxy and want to run Semaphore. Your applications and your flag files keep
-working. What changes is how the relay is configured and where it reads its flags from.
+For people who run a `GO Feature Flag` relay proxy and want to run Semaphore. Your applications and your flag files
+keep working. What changes is how the relay is configured and where it reads its flags from.
 
-## What keeps working
+## Steps
 
-- OpenFeature providers (OFREP and the `GO Feature Flag` providers) and the OFREP endpoints.
-- The flag file format, in YAML, JSON or TOML.
-- The HTTP routes: `/v1/feature/...`, `/v1/allflags`, `/v1/data/collector`, `/ofrep/v1/...`. See
-  [endpoints](../relay-proxy/endpoints.md).
-- The old names, next to the new ones: the context key `gofeatureflag` (new: `semaphore`), the header
-  `X-GOFEATUREFLAG-VERSION` (new: `X-SEMAPHORE-VERSION`) and the metadata `gofeatureflag_cacheable`.
-- Metric names with the prefix `gofeatureflag_`, only with `observability.metrics.legacyNames: true`. The default prefix
-  is `semaphore_`.
-- API keys in the `X-API-Key` or `Authorization` header.
+1. Pick a bucket (or directory) for the flag files. Upload the old flag file, for example `item: flags.yaml` of the
+   bucket `acme-flags`, to the key `flags/flags.yaml`. The file itself does not change.
+2. Write one flag set file for each flag set, for example `flagsets/web.yaml`. The file name is the flag set name.
+   Upload it to the same bucket:
 
-## What changes
+   ```yaml
+   apiKeys: [web-key]
+   flags:
+     - key: flags/flags.yaml
+   ```
 
-The relay reads one [bootstrap file](../relay-proxy/bootstrap-config.md), given with `--config` or `SEMAPHORE_CONFIG`.
-The old configuration file, the old environment variables and the keys `retrievers`, `flagSets` and `authorizedKeys`
-are gone. A file in the old format is refused with `version 2 required`.
+3. Write the [bootstrap file](../relay-proxy/bootstrap-config.md) from the table below. The AWS credentials of an `s3`
+   connection come from the default chain (environment, shared config, role) unless you set `credentials` with
+   `fromEnv` references.
+4. Check it: `semaphore-cli config validate bootstrap.yaml`.
+5. Start Semaphore next to the old relay on other ports and compare answers:
+   `semaphore --config bootstrap.yaml --listen :2031 --ops-listen :2032`.
+6. Move dashboards and alerts to the `semaphore_` metrics, then point your applications at Semaphore.
 
-The relay reads flag files and flag set files from your buckets or a directory, see
-[flag sources](../relay-proxy/flag-sources.md). It finds new, changed and removed files by itself, with no restart.
-
-An old configuration:
+## An old and a new configuration
 
 ```yaml
 # goff-proxy.yaml
@@ -41,6 +41,9 @@ exporters:
   - kind: s3
     bucket: acme-evals
     path: evaluations/
+notifiers:
+  - kind: slack
+    slackWebhookUrl: https://hooks.slack.com/services/XXX
 authorizedKeys:
   admin: [admin-key]
   evaluation: [web-key]
@@ -65,71 +68,69 @@ flagSets:
     - {connection: control, prefix: flagsets/}
 exporters:
   evals-archive: {kind: s3, connection: evals, path: evaluations/}
+notifiers:
+  team-slack: {kind: slack, webhookUrl: {fromEnv: SLACK_WEBHOOK_URL}}
 auth:
   adminKeys: [{fromEnv: ADMIN_KEY}]
 ```
 
-The flag file stays as it is. Put it in the bucket and name it in a flag set file `flagsets/web.yaml`:
+## Retriever kinds
 
-```yaml
-apiKeys: [web-key]
-flags:
-  - key: flags/flags.yaml
-```
+Each old retriever `kind` becomes a connection with a `type`. The file or path it named is listed in a flag set file
+as a `key` line. All settings are in [flag sources](../relay-proxy/flag-sources.md).
 
-Start the relay and check the file first:
+| Old `kind` | Connection `type` |
+|---|---|
+| `s3` | `s3` |
+| `file` | `file` |
+| `http` | `http` |
+| `github`, `gitlab`, `bitbucket` | `github`, `gitlab`, `bitbucket` |
+| `googleStorage` | `googleStorage` |
+| `azureBlobStorage` | `azureBlobStorage` |
+| `configmap` | `kubernetesConfigMap` |
+| `mongodb`, `postgresql`, `redis` | `mongodb`, `postgresql`, `redis` |
 
-```shell
-semaphore-cli config validate bootstrap.yaml
-ADMIN_KEY=admin-key semaphore --config bootstrap.yaml
-```
+`valkey` and `dynamodb` are also available as connection types.
 
 ## Where each old setting went
 
 | Old | Semaphore |
 |---|---|
-| `retrievers` | Flag files in a bucket or directory, listed by a flag set file |
+| `retrievers` | Connections, and flag files listed by a flag set file |
 | `pollingInterval` (milliseconds) | `flagSets.pollInterval` (a duration such as `60s`) |
-| `flagSets` | One flag set file for each entry: `name`, `apiKeys`, `flags` |
-| `exporters` | `exporters`, a map of named entries. The endpoint and credentials come from a named connection |
-| `notifiers` | `notifiers`, a map of named entries. Use `webhookUrl`, not `slackWebhookUrl` |
-| `server.port`, `server.monitoringPort` | `server.listeners`, one with `role: ops` for `/info`, `/metrics` and the admin API |
+| `flagSets` | One flag set file for each entry. The file name is the name. Keys: `apiKeys`, `flags` |
+| `exporters`, `notifiers` | A map of named entries with the same `kind`. Credentials come from a connection or `fromEnv` |
+| `slackWebhookUrl` | `webhookUrl` |
+| `server.port`, `server.monitoringPort` | `server.listeners`, or the `--listen` and `--ops-listen` flags |
 | `authorizedKeys.admin` | `auth.adminKeys` |
 | `authorizedKeys.evaluation` | `apiKeys` of the flag set file |
 | `logLevel`, `logFormat` | `observability.logging.level`, `observability.logging.format` (`logfmt` is now `text`) |
 | `environment`, `evaluationContextEnrichment` | `evaluation.environment`, `evaluation.contextEnrichment` |
 | `openTelemetryOtlpEndpoint` | `observability.tracing.otlpEndpoint` |
-| `enablePollingJitter` | `flagSets.jitter`, always on, default `0.1` |
+| `enablePollingJitter` | `flagSets.jitter`, default `0.1` |
 | Environment variables | Only `SEMAPHORE_*` variables |
 
-Exporters and notifiers keep their `kind`. A `flushInterval` is now a duration (`60s`, not `60000`). Settings with no
-equivalent are removed: `studio`, the AWS Lambda mode, Swagger, `fileFormat`, `startWithRetrieverError`,
-`exporterCleanQueueInterval`. A strict reader refuses a key it does not know, so remove them.
+A `flushInterval` is a duration (`60s`, not `60000`). Remove settings with no equivalent: `studio`, the AWS Lambda
+mode, Swagger, `fileFormat`, `startWithRetrieverError`, `exporterCleanQueueInterval`. A file in the old format is
+refused with `version 2 required`.
+
+## What keeps working
+
+- OpenFeature providers and the routes `/v1/feature/...`, `/v1/allflags`, `/v1/data/collector`, `/ofrep/v1/...`, see
+  [endpoints](../relay-proxy/endpoints.md). API keys go in the `X-API-Key` or `Authorization` header.
+- The flag file format, in YAML, JSON or TOML.
+- The names `gofeatureflag` (context key), `X-GOFEATUREFLAG-VERSION` and `gofeatureflag_` metrics (with
+  `observability.metrics.legacyNames: true`). Use `semaphore`, `X-SEMAPHORE-VERSION` and `semaphore_` in new code.
 
 ## Differences you can hit
 
 - Every request needs a key. For open access write a flag set file with no `apiKeys`, see
   [public flag sets](../relay-proxy/public-flag-sets.md).
-- Exporters and notifiers belong to the whole relay, not to one flag set.
-- The relay reads from S3, Google Cloud Storage, Azure Blob Storage, HTTP, GitHub, GitLab, Bitbucket, Kubernetes
-  ConfigMap, Redis, MongoDB, PostgreSQL or a directory.
-- A change in the bucket reaches the relay at its next poll, with no restart.
+- Exporters and notifiers belong to the whole relay, not to one flag set. Run one relay for each team if you need more.
 - The relay starts when the store is down and retries. `/readyz` answers `503` until each source has reported once.
-- A date in a TOML flag file with no offset is read as UTC. `GO Feature Flag` reads it in the server's time zone.
-- Without a sampler setting, tracing uses `parentbased_always_on`. The old default sampled every trace.
+- A TOML date with no offset is read as UTC. Without a sampler setting, tracing uses `parentbased_always_on`.
 - The pprof routes start only with `server.ops.pprof.enabled`.
-- The `user` request field is gone. Use `context`.
-- Some metrics were renamed. Keep `legacyNames: true` until your dashboards are moved.
+- The `user` request field is gone. Use `evaluationContext` (`key`, `custom`) on the `/v1` routes and `context` on the
+  OFREP routes.
 
-## Steps
-
-1. Write the bootstrap file and check it with `semaphore-cli config validate`.
-2. Put your flag files in the bucket and write a flag set file for each flag set.
-3. Start Semaphore next to the old relay, on other ports, and compare answers.
-4. Move dashboards and alerts to the `semaphore_` metrics.
-5. Point your applications at Semaphore.
-
-## Limits
-
-- Per flag set exporters, notifiers and polling intervals do not exist. Run one relay for each team if you need them.
-- The list of sources above is what the relay reads. Other retrievers exist only in the Go module.
+Next: [relay getting started](../relay-proxy/getting-started.md).
