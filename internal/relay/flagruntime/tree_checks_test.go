@@ -140,12 +140,12 @@ func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 		return b.String()
 	}
 
-	tree, err := flagspec.ParseFlagsTree([]byte(flag("a", 0, "")))
-	require.NoError(t, err)
+	tree, parseErr := flagspec.ParseFlagsTree([]byte(flag("a", 0, "")))
+	require.NoError(t, parseErr)
 
 	entries, _ := tree.Entries()
-	_, steps, err := tree.ReadEntries(entries)
-	require.NoError(t, err)
+	_, steps, readErr := tree.ReadEntries(entries)
+	require.NoError(t, readErr)
 
 	const (
 		bound = 2_000_000
@@ -153,7 +153,7 @@ func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 	)
 
 	base := steps[0]
-	over := sort.Search(bound, func(total int) bool { return flagspec.StepsExceeded(total) })
+	over := sort.Search(bound, flagspec.StepsExceeded)
 	require.Less(t, over, bound)
 
 	// build gives a file of flags that take target steps, the first with an unknown field
