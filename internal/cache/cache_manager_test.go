@@ -627,6 +627,7 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 			},
 			updatedFlags: map[string]dto.DTO{
@@ -646,6 +647,7 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 				fixtures.FlagKeyTwo: {
 					Variations: &map[string]*any{
@@ -663,6 +665,7 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 			},
 			wantFlags: []string{fixtures.FlagKeyOne, fixtures.FlagKeyTwo},
@@ -687,6 +690,7 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 			},
 			wantFlags: []string{fixtures.FlagKeyOne},
@@ -710,6 +714,7 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 				fixtures.FlagKeyTwo: {
 					Variations: &map[string]*any{
@@ -727,6 +732,7 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 			},
 			updatedFlags: map[string]dto.DTO{
@@ -746,6 +752,7 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 					Scheduled:       nil,
 					Experimentation: nil,
 					Metadata:        nil,
+					SpanAttributes:  nil,
 				},
 			},
 			wantFlags: []string{fixtures.FlagKeyOne},

@@ -137,6 +137,10 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	countUsage(ctx, flagset, flagKey)
 
 	if flagValue.Reason == flagdef.ReasonError {
+		// the failing evaluations are the ones that an operator filters the traces for: they get the request headers
+		// of the bootstrap (the flag, if there is one, has no metadata on an error)
+		helper.SpanRequestHeaders(span, flagset, r)
+
 		details := "Error while evaluating the flag: " + flagKey
 
 		if flagValue.ErrorCode == flagdef.ErrorCodeFlagNotFound {
@@ -161,6 +165,8 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 			attribute.String("flagEvaluation.value", fmt.Sprintf("%v", flagValue.Value)),
 		)
 	}
+
+	helper.SpanFlagAttributes(span, flagset, flagKey, r, flagValue.Metadata)
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value
 	enc := flagset.Capabilities().Values
@@ -227,6 +233,9 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 
 		flagset = fresh
 	}
+
+	// the span of a request that answers many flags has the request headers of the bootstrap, whatever the answer
+	helper.SpanRequestHeaders(span, flagset, r)
 
 	flagList := evalCtx.ExtractProtectedFields().FlagList
 

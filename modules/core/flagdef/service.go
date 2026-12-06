@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // Service owns the state that evaluating and validating flags needs, so that no package-level
@@ -32,6 +33,8 @@ type Service struct {
 	logger *slog.Logger
 	// segments defines the segments that the rules can use, nil when none is configured.
 	segments *segment.Catalog
+	// spanRefusals are the header names that the operator refuses on span attributes besides the built-in ones.
+	spanRefusals *spanattr.Refusals
 	// legacy reports, once, the use of a legacy name that the evaluation reads (the legacy
 	// evaluation context attribute).
 	legacy    *legacy.Warner
@@ -60,6 +63,12 @@ func WithLogger(logger *slog.Logger) ServiceOption {
 // segment is accepted, with a warning in the log, and the segment matches nobody.
 func WithSegments(catalog *segment.Catalog) ServiceOption {
 	return func(s *Service) { s.segments = catalog }
+}
+
+// WithSpanRefusals sets the header names that the operator refuses on the span attributes of a flag, besides the
+// built-in ones: a flag that asks for one is invalid.
+func WithSpanRefusals(refusals *spanattr.Refusals) ServiceOption {
+	return func(s *Service) { s.spanRefusals = refusals }
 }
 
 // errNoService is reported by the evaluations that were not given a Service.

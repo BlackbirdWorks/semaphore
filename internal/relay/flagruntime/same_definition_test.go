@@ -18,6 +18,9 @@ import (
 
 // definitionFlag is the flag "f" of these tests as a flags file: the parts are the lines of its fields, indented by
 // two spaces. The rows of a table share it, and change one part.
+// stepNotApplied is the name of the rows of a field that a scheduled step does not apply.
+const stepNotApplied = "the step does not apply it"
+
 func definitionFlag(parts ...string) []byte {
 	return []byte("f:\n" + strings.Join(parts, "\n") + "\n")
 }
@@ -244,6 +247,14 @@ func reloadRows() []definitionRow {
 			},
 		},
 		{
+			field: "InternalFlag.SpanAttributes", name: "span attributes",
+			old:  definitionFlag(partVars, partDefault, "  spanAttributes: {requestHeaders: [x-a]}"),
+			next: definitionFlag(partVars, partDefault, "  spanAttributes: {requestHeaders: [x-b]}"),
+			check: func(a *assert.Assertions, _ *flagdef.Service, f *flagdef.InternalFlag) {
+				a.Equal([]string{"x-b"}, f.SpanAttributes.RequestHeaders)
+			},
+		},
+		{
 			field: "Rule.Name", name: "the name of a rule",
 			old:  definitionFlag(partVars, partDefault, ruleLines(queryRule("r", proRuleQuery, "a"))),
 			next: definitionFlag(partVars, partDefault, ruleLines(queryRule("renamed", proRuleQuery, "a"))),
@@ -449,7 +460,7 @@ func stepRows() []stepRow {
 				stepLines(step(stepRuleNamed("n", "query: '"+freeQuery+"'\nvariation: b")))),
 		},
 		{
-			field: "InternalFlag.BucketingKey", name: "the step does not apply it",
+			field: "InternalFlag.BucketingKey", name: stepNotApplied,
 			flag: definitionFlag(partVars, partDefault, stepLines(step("bucketingKey: org"))),
 		},
 		{
@@ -480,8 +491,14 @@ func stepRows() []stepRow {
 			flag: definitionFlag(partVars, partDefault, "  version: v1", stepLines(step("version: v2"))),
 		},
 		{
-			field: "InternalFlag.Metadata", name: "the step does not apply it",
+			field: "InternalFlag.Metadata", name: stepNotApplied,
 			flag: definitionFlag(partVars, partDefault, stepLines(step("metadata: {owner: team-b}"))),
+		},
+		{
+			// a step cannot set them (the flag is invalid then): the lists of the flag stay what they are
+			field: "InternalFlag.SpanAttributes", name: "a step does not touch the lists of the flag",
+			flag: definitionFlag(partVars, partDefault, "  spanAttributes: {requestHeaders: [x-a]}",
+				stepLines(step("defaultRule: {variation: a}"))),
 		},
 		{
 			field: "Rule.Name", name: "the name is the key of the rule that a step edits: a new name adds a rule",

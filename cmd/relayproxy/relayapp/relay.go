@@ -385,7 +385,9 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 
 	serverCfg := &corehttp.Config{
 		Settings: &settings, Logger: logger, Streams: streams, Metrics: metrics, Readiness: rel.ready,
-		Usage: core.Usage(),
+		SpanAttributes: cfg.Observability.Tracing.SpanAttributes.Lists(),
+		SpanRefusals:   cfg.Observability.Tracing.SpanAttributes.Refusals(),
+		Usage:          core.Usage(),
 	}
 
 	server, err := corehttp.New( //nolint:contextcheck // Stop ends the server, not a context

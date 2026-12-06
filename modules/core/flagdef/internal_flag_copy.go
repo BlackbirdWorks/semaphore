@@ -3,6 +3,9 @@ package flagdef
 import (
 	"maps"
 	"reflect"
+	"slices"
+
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // DeepCopy returns a copy of the flag that shares no mutable data with it: the variations (and the
@@ -24,6 +27,19 @@ func (f *InternalFlag) DeepCopy() *InternalFlag {
 		Disable:         copyPtr(f.Disable),
 		Version:         copyPtr(f.Version),
 		Metadata:        copyVia(f.Metadata, copyMetadata),
+		SpanAttributes:  copySpanAttributes(f.SpanAttributes),
+	}
+}
+
+// copySpanAttributes returns a copy of the lists, nil for nil.
+func copySpanAttributes(lists *spanattr.AttributeLists) *spanattr.AttributeLists {
+	if lists == nil {
+		return nil
+	}
+
+	return &spanattr.AttributeLists{
+		RequestHeaders: slices.Clone(lists.RequestHeaders),
+		FlagMetadata:   slices.Clone(lists.FlagMetadata),
 	}
 }
 

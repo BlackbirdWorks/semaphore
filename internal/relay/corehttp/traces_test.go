@@ -209,7 +209,7 @@ func TestTracing_EveryRequestHasOneServerSpan(t *testing.T) {
 		},
 		{
 			name: "allflags 200", wantName: "POST " + pathAllFlags, wantStatus: http.StatusOK,
-			run: plain(pathAllFlags, `{"evaluationContext":{"key":"u"}}`, keyHeader(tenantKey)),
+			run: plain(pathAllFlags, allFlagsBody, keyHeader(tenantKey)),
 		},
 		{
 			name: "legacy eval 200", wantName: "POST /v1/feature/{flagKey}/eval", wantStatus: http.StatusOK,

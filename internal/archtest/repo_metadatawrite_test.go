@@ -87,6 +87,7 @@ func isMapsWriter(name string) bool {
 const (
 	flagstatePath = "github.com/blackbirdworks/semaphore/internal/flagstate"
 	flagdefPath   = "github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	helperPath    = "github.com/blackbirdworks/semaphore/internal/relay/helper"
 	objectWriter  = "ObjectWriter"
 )
 
@@ -98,6 +99,9 @@ func readOnlyFuncs() map[string][]string {
 		"fmt":         {"Sprintf", "Errorf"},
 		flagstatePath: {"CopyMetadata"},
 		flagdefPath:   {"CloneMetadata", "CloneSharedMetadata"},
+		// reads the keys that the operator chose for the span of the evaluation, never writes the map (see the allow
+		// list entry of internal/relay/helper/span.go)
+		helperPath: {"SpanFlagAttributes"},
 	}
 }
 
@@ -107,6 +111,7 @@ func ownPackageDirs() map[string]string {
 	return map[string]string{
 		flagstatePath: "internal/flagstate",
 		flagdefPath:   "modules/core/flagdef",
+		helperPath:    "internal/relay/helper",
 	}
 }
 
@@ -417,6 +422,12 @@ func metadataWriteAllowList() []readAllAllowed {
 		{
 			File: "internal/flagstate/flag_state.go", Count: 2,
 			Reason: reasonCopies + " (WithSegmentStatus), and the write into its fresh copy",
+		},
+		{
+			File:  "internal/relay/helper/span.go",
+			Count: 1,
+			Reason: reasonReads + " (spanattr.Set.Record reads the configured keys; the pkgs/spanattr tests assert the " +
+				"map is unchanged)",
 		},
 		{File: "internal/relay/events/build_kafka.go", Count: 1, Reason: reasonUnrelated + " (Kafka)"},
 		{

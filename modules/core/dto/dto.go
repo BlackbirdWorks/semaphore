@@ -2,6 +2,7 @@ package dto
 
 import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // DTO is representing all the fields we can have in a flag.
@@ -50,6 +51,10 @@ type DTO struct {
 
 	// Metadata is a field containing information about your flag such as an issue tracker link, a description, etc ...
 	Metadata *map[string]any `json:"metadata,omitzero" jsonschema:"title=metadata,description=A field containing information about your flag such as an issue tracker link a description etc..." toml:"metadata,omitempty" yaml:"metadata,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+
+	// SpanAttributes (optional) adds request headers and flag metadata keys to the spans of the evaluations of this
+	// flag, to the ones that the bootstrap configuration names.
+	SpanAttributes *spanattr.AttributeLists `json:"spanAttributes,omitzero" yaml:"spanAttributes,omitempty"`
 }
 
 // Convert is converting the DTO into a flag.InternalFlag.
