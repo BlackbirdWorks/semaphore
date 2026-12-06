@@ -184,7 +184,9 @@ func lastModel(flagSet, flag string, used int64, expires *time.Time) mongo.Write
 	return mongo.NewUpdateOneModel().SetFilter(lastKey{Set: flagSet, Flag: flag}).SetUpdate(update).SetUpsert(true)
 }
 
-// holdable reports whether a BSON string can hold the name: valid UTF-8. The server refuses a string that is not
-// UTF-8, and the failure would reject the whole bulk write of the flush. A NUL byte is legal in the value of a BSON
-// string (the string has a length), and a dot or a dollar sign is no problem for a value.
+// holdable reports whether a BSON string can hold the name: valid UTF-8, as the BSON specification says. MongoDB 9
+// accepts other bytes through the driver and a unique index (the docker test probes it), but a server or a reader that
+// checks the text would refuse the whole bulk write of the flush, again at every flush: the flag is left out, and
+// counted. A NUL byte is legal in the value of a BSON string (the string has a length), and a dot or a dollar sign is
+// no problem for a value.
 func holdable(name string) bool { return utf8.ValidString(name) }
