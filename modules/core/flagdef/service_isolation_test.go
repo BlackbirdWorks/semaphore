@@ -39,5 +39,10 @@ func TestService_TwoServicesKeepTheirOwnEvaluator(t *testing.T) {
 
 	evaluate(second, flagTwo, date)
 
-	require.Equal(t, compiledOnce, second.Stats(), "the second still evaluates with its own evaluator, compiling nothing")
+	require.Equal(
+		t,
+		compiledOnce,
+		second.Stats(),
+		"the second still evaluates with its own evaluator, compiling nothing",
+	)
 }
