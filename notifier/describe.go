@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -24,9 +25,7 @@ const (
 	maxPatchParts = 3
 )
 
-var (
-	errImpossibleToDescribeChanges = errors.New("impossible to describe changes between flags of type")
-)
+var errImpossibleToDescribeChanges = errors.New("impossible to describe changes between flags of type")
 
 // DescribeChanges returns one sentence per change between two versions of a flag,
 // in the order the fields appear in a flag file. Names and values are formatted as
@@ -204,6 +203,19 @@ func (d *describer) flag(before, after *flagdef.InternalFlag) {
 	mapChanges(d, "Span attributes", oldSpans, newSpans, identity, stepNote)
 }
 
+// readableKey is a metadata key as the changelog shows it: as it is when it has only letters, digits and the
+// punctuation of names, quoted and escaped (as the values of the metadata are) when it has anything else, such as a
+// backtick or a new line.
+func readableKey(key string) string {
+	for _, r := range key {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("._-:/ ", r) {
+			return ReadableValue(key)
+		}
+	}
+
+	return key
+}
+
 // spanLists is the lists of a span attribute entry by list name, joined; the empty lists are left out.
 func spanLists(lists *spanattr.AttributeLists) map[string]string {
 	out := map[string]string{}
@@ -217,7 +229,12 @@ func spanLists(lists *spanattr.AttributeLists) map[string]string {
 	}
 
 	if len(lists.FlagMetadata) > 0 {
-		out["flagMetadata"] = strings.Join(lists.FlagMetadata, ", ")
+		keys := make([]string, len(lists.FlagMetadata))
+		for i, key := range lists.FlagMetadata {
+			keys[i] = readableKey(key)
+		}
+
+		out["flagMetadata"] = strings.Join(keys, ", ")
 	}
 
 	return out

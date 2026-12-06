@@ -882,6 +882,13 @@ func TestDescribeChangesPlain(t *testing.T) {
 			},
 			want: []string{"Span attributes requestHeaders added: x-a, x-b"},
 		},
+		{
+			name: "should escape the metadata keys of the span attributes",
+			update: func(f *flagdef.InternalFlag) {
+				f.SpanAttributes = &spanattr.AttributeLists{FlagMetadata: []string{"team", "a`b", "line\nbreak"}}
+			},
+			want: []string{"Span attributes flagMetadata added: team, \"a`b\", \"line\\nbreak\""},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
