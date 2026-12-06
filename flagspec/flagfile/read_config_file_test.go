@@ -45,6 +45,7 @@ func goffFlagsWith(first, second, meta any) map[string]dto.DTO {
 			BucketingKey:    nil,
 			Scheduled:       nil,
 			Experimentation: nil,
+			SpanAttributes:  nil,
 		},
 		fixtures.FlagKeyTestSecond: {
 			Variations: &map[string]*any{
@@ -65,6 +66,7 @@ func goffFlagsWith(first, second, meta any) map[string]dto.DTO {
 			BucketingKey:    nil,
 			Scheduled:       nil,
 			Experimentation: nil,
+			SpanAttributes:  nil,
 		},
 	}
 }

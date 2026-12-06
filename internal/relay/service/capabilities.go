@@ -46,6 +46,8 @@ type FlagSetCapabilities struct {
 	// Counters is set for a flag set that counts its evaluations on series resolved when the flag set was built, see
 	// [FlagCounter].
 	Counters FlagCounter
+	// Spans is set for a flag set that knows the attributes of its evaluation spans, see [SpanAttributer].
+	Spans SpanAttributer
 	// Usage is set for a flag set that counts the answers that hold its flags for the usage records, see
 	// [UsageCounter].
 	Usage UsageCounter

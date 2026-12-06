@@ -2,9 +2,8 @@ package flagdef
 
 import "maps"
 
-const (
-	evaluatedRuleNameKey = "evaluatedRuleName"
-)
+// EvaluatedRuleNameKey is the metadata key of the name of the rule that gave an answer.
+const EvaluatedRuleNameKey = "evaluatedRuleName"
 
 // constructMetadata is the internal generic func used to enhance model.VariationResult adding
 // the targeting.rule's name (from configuration) to the Metadata.
@@ -20,7 +19,7 @@ func constructMetadata(
 		metadata = make(map[string]any)
 	}
 
-	metadata[evaluatedRuleNameKey] = *ruleName
+	metadata[EvaluatedRuleNameKey] = *ruleName
 
 	return metadata
 }

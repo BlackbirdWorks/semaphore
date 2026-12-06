@@ -198,6 +198,7 @@ type Flag struct {
 	ScheduledRollout	[]ScheduledStep		`json:"scheduledRollout,omitempty" yaml:"scheduledRollout,omitempty"`
 	Experimentation		*Experimentation	`json:"experimentation,omitzero"   yaml:"experimentation,omitempty"`
 	Metadata		map[string]any		`json:"metadata,omitempty"         yaml:"metadata,omitempty"`
+	SpanAttributes		*SpanAttributes		`json:"spanAttributes,omitzero"    yaml:"spanAttributes,omitempty"`
 }
 type FlagCheck struct {
 	Unknown	[]string
@@ -340,6 +341,11 @@ type SegmentsDocument struct {
 	Kind	string	`json:"kind" yaml:"kind"`
 
 	Segments	[]SegmentDefinition	`json:"segments" yaml:"segments"`
+}
+type SpanAttributes struct {
+	RequestHeaders	[]string	`json:"requestHeaders,omitempty" yaml:"requestHeaders,omitempty"`
+
+	FlagMetadata	[]string	`json:"flagMetadata,omitempty" yaml:"flagMetadata,omitempty"`
 }
 type UnsupportedVersionError struct {
 	Got	string

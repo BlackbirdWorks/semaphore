@@ -186,7 +186,7 @@ func authCases() []equivCase {
 		{name: "auth-unknown-key-on-legacy-eval.txt", method: http.MethodPost, path: "/v1/feature/bool-flag/eval",
 			body: `{"evaluationContext":{"key":"u"},"defaultValue":false}`, headers: keyHeader("unknown-key")},
 		{name: "auth-unknown-key-on-allflags.txt", method: http.MethodPost, path: pathAllFlags,
-			body: `{"evaluationContext":{"key":"u"}}`, headers: keyHeader("unknown-key")},
+			body: allFlagsBody, headers: keyHeader("unknown-key")},
 		{
 			name:    "auth-unknown-key-on-flag-change.txt",
 			method:  http.MethodGet,

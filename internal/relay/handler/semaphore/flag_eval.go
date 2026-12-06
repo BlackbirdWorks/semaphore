@@ -98,6 +98,8 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 
+	helper.SpanFlagAttributes(span, flagset, flagKey, r, flagValue.Metadata)
+
 	flagValue.Metadata = flagstate.WithSegmentStatus(flagValue.Metadata, flagValue.SegmentStatus)
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value (the result is the

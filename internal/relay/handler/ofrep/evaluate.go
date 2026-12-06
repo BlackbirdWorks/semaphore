@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -136,6 +137,10 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	countUsage(ctx, flagset, flagKey)
 
 	if flagValue.Reason == flagdef.ReasonError {
+		// the failing evaluations are the ones that an operator filters the traces for: they get the request headers
+		// of the bootstrap (the flag, if there is one, has no metadata on an error)
+		helper.SpanRequestHeaders(span, flagset, r)
+
 		details := "Error while evaluating the flag: " + flagKey
 
 		if flagValue.ErrorCode == flagdef.ErrorCodeFlagNotFound {
@@ -161,19 +166,27 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		)
 	}
 
-	metadata := h.singleMetadata(&flagValue)
+	helper.SpanFlagAttributes(span, flagset, flagKey, r, flagValue.Metadata)
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value
 	enc := flagset.Capabilities().Values
 
-	// a pointer: the encoder calls the streaming method of the result only on a value that it can address
+	value := helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason,
+		ofrepValue(flagValue.Reason, flagValue.Value))
+	reason := ofrepReason(flagValue.Reason)
+
+	// pointers: the encoder calls the streaming method of the result only on a value that it can address
+	relay, metadata := h.singleMetadata(&flagValue)
+	if relay != nil {
+		h.metrics.IncTypedMetadataAnswer()
+
+		return writeJSON(w, http.StatusOK, &model.OFREPEvaluateRelayResponse{
+			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: relay,
+		})
+	}
+
 	return writeJSON(w, http.StatusOK, &model.OFREPEvaluateSuccessResponse{
-		Key: flagKey,
-		Value: helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason,
-			ofrepValue(flagValue.Reason, flagValue.Value)),
-		Reason:   ofrepReason(flagValue.Reason),
-		Variant:  flagValue.VariationType,
-		Metadata: metadata,
+		Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: metadata,
 	})
 }
 
@@ -221,6 +234,9 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 		flagset = fresh
 	}
 
+	// the span of a request that answers many flags has the request headers of the bootstrap, whatever the answer
+	helper.SpanRequestHeaders(span, flagset, r)
+
 	flagList := evalCtx.ExtractProtectedFields().FlagList
 
 	// when every flag of the request has an answer that nothing but the request and the flag set decides, a client that
@@ -243,14 +259,40 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	return h.writeTagged(w, r, key, memoizable && ctx.Err() == nil, &response)
 }
 
-// singleMetadata is the metadata of the answer to a single evaluation. It is a map the engine made for this evaluation
-// (never the flag's own, which the other evaluations and the configuration endpoint read), so the cacheable keys are
-// added to it without a copy: the hot path must not allocate more.
-func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[string]any {
+// cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
+const cacheableKeys = 2
+
+// singleMetadata is the metadata of the answer to a single evaluation: a [model.RelayMetadata] when the flag has no
+// metadata of its own and the answer has a key of the relay to add (the keys are fields, no map is built), else a map.
+// The map of a result can be shared by every answer of its flag, so the keys that this answer adds go into a copy of
+// it, made only when there is a key to add.
+func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) (*model.RelayMetadata, map[string]any) {
+	status := model.SegmentStatusNone
+	if !h.legacyMetadataOnly {
+		status = reportedStatus(flagValue.SegmentStatus)
+	}
+
+	// the typed keys pay only when this answer has a key to add: an answer with none shares the map of its outcome,
+	// which is built at reload, and needs no value of its own
+	name, relayOnly := relayKeysOnly(flagValue.Metadata)
+	if relayOnly && (flagValue.Cacheable || status != model.SegmentStatusNone) {
+		return &model.RelayMetadata{
+			EvaluatedRuleName: name,
+			LegacyCacheable:   flagValue.Cacheable,
+			Cacheable:         flagValue.Cacheable && !h.legacyMetadataOnly,
+			SegmentStatus:     status,
+		}, nil
+	}
+
+	// the map of a result that its flag does not share belongs to the answer: the keys go into it, as before the maps
+	// were shared; a shared map is copied first
 	metadata := flagValue.Metadata
+	owned := flagValue.MetadataOwned
+
 	if flagValue.Cacheable {
-		if metadata == nil {
-			metadata = make(map[string]any)
+		if !owned {
+			metadata = flagstate.CopyMetadata(metadata, cacheableKeys)
+			owned = true
 		}
 
 		if !h.legacyMetadataOnly {
@@ -260,11 +302,44 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[str
 		metadata[LegacyMetadataCacheable] = true
 	}
 
-	if !h.legacyMetadataOnly {
+	if !h.legacyMetadataOnly && flagValue.SegmentStatus.Reported() {
 		metadata = flagstate.WithSegmentStatus(metadata, flagValue.SegmentStatus)
+		owned = true
 	}
 
-	return documentMetadata(metadata, true)
+	return nil, documentMetadata(metadata, owned)
+}
+
+// reportedStatus is the status of the segment lookups for the metadata of an answer: none when they were healthy or
+// there was none.
+func reportedStatus(status segment.Status) model.SegmentStatus {
+	switch status {
+	case segment.StatusStale:
+		return model.SegmentStatusStale
+	case segment.StatusNotConfigured:
+		return model.SegmentStatusNotConfigured
+	case segment.StatusStoreError:
+		return model.SegmentStatusStoreError
+	case segment.StatusNone, segment.StatusHealthy:
+	}
+
+	return model.SegmentStatusNone
+}
+
+// relayKeysOnly reports whether the metadata of a result holds no key but, at most, the name of the rule that gave the
+// answer, and returns the name. A map that holds only that key with a name that is a string gives the same bytes as the
+// typed keys, so a flag that wrote such a key itself is told apart by nothing but the bytes, which are the same.
+func relayKeysOnly(metadata map[string]any) (string, bool) {
+	switch len(metadata) {
+	case 0:
+		return "", true
+	case 1:
+		name, ok := metadata[flagdef.EvaluatedRuleNameKey].(string)
+
+		return name, ok && name != ""
+	default:
+		return "", false
+	}
 }
 
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.

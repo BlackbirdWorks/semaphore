@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"regexp"
 	"runtime/pprof"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -358,15 +360,19 @@ func goroutinesLabeled(t *testing.T, value, function string) int {
 	require.NoError(t, pprof.Lookup("goroutine").WriteTo(&dump, 1))
 
 	total := 0
+	stackCount := regexp.MustCompile(`(?m)^(\d+) @`)
 
 	for group := range strings.SplitSeq(dump.String(), "\n\n") {
 		if !strings.Contains(group, `# labels: {"`+labelKey+`":"`+value+`"}`) || !strings.Contains(group, function) {
 			continue
 		}
 
-		var count int
+		// the first group follows the header line of the profile ("goroutine profile: total N"): the count is the one of
+		// the line that holds the "@" of the stack
+		match := stackCount.FindStringSubmatch(group)
+		require.NotNil(t, match, group)
 
-		_, err := fmt.Sscanf(group, "%d @", &count)
+		count, err := strconv.Atoi(match[1])
 		require.NoError(t, err)
 
 		total += count

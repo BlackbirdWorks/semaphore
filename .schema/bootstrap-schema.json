@@ -3028,6 +3028,30 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "SpanAttributes": {
+            "properties": {
+                "requestHeaders": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "flagMetadata": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "refusedHeaders": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "StoreSentinel": {
             "properties": {
                 "addresses": {
@@ -3179,6 +3203,9 @@
                         "parentbased_traceidratio",
                         ""
                     ]
+                },
+                "spanAttributes": {
+                    "$ref": "#/$defs/SpanAttributes"
                 }
             },
             "additionalProperties": false,

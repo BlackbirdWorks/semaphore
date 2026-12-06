@@ -25,6 +25,7 @@ func ConvertDtoToInternalFlag(dto *DTO) flagdef.InternalFlag {
 		Scheduled:       dto.Scheduled,
 		Experimentation: experimentation,
 		Metadata:        dto.Metadata,
+		SpanAttributes:  dto.SpanAttributes,
 	}
 }
 
@@ -50,5 +51,6 @@ func ConvertInternalFlagToDto(internalFlag *flagdef.InternalFlag) DTO {
 		Scheduled:       internalFlag.Scheduled,
 		Experimentation: experimentation,
 		Metadata:        internalFlag.Metadata,
+		SpanAttributes:  internalFlag.SpanAttributes,
 	}
 }

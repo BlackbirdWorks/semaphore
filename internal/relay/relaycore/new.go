@@ -135,7 +135,10 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	c.svc = flagdef.NewService(flagdef.WithLogger(c.log))
+	c.svc = flagdef.NewService(
+		flagdef.WithLogger(c.log),
+		flagdef.WithSpanRefusals(cfg.Observability.Tracing.SpanAttributes.Refusals()),
+	)
 	engineHooks := deps.Hooks
 	afterRound := engineHooks.AfterRound
 	engineHooks.AfterRound = func(res flagruntime.RoundResult) {

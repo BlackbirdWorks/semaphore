@@ -57,6 +57,9 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		return fmt.Errorf("getting the flag set of all flags: %w", httpErr)
 	}
 
+	// the span of a request that answers many flags has the request headers of the bootstrap
+	helper.SpanRequestHeaders(span, flagset, r)
+
 	var allFlags flagstate.AllFlags
 	if len(evaluationCtx.ExtractProtectedFields().FlagList) > 0 {
 		// if we have a list of flags to evaluate in the evaluation context, we evaluate only those flags.

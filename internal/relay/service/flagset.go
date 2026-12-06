@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // FlagSet is what the HTTP handlers use of one flag set: the evaluation, the flag configuration, the collection of
@@ -220,7 +221,9 @@ type StateVisitor interface {
 	// Expect is called once, before the first Visit, with the most states that will be visited.
 	Expect(count int)
 	// Visit receives the state of one flag. The state is valid during the call only (the next flag reuses it): the
-	// visitor copies what it keeps. The metadata map of the state belongs to the visitor.
+	// visitor copies what it keeps. The metadata map of the state is READ-ONLY: it can be the map that the flag shares
+	// with all its answers, so a visitor reads it, encodes it or keeps it, and copies it (flagstate.CopyMetadata)
+	// before it adds or deletes a key. The write guard of internal/archtest reports a write into it.
 	Visit(key string, state *flagstate.FlagState)
 }
 
@@ -241,6 +244,16 @@ type FlagCounter interface {
 	CountEvaluation(flagKey string) bool
 	// CountBulk counts the flag in a bulk evaluation (the metric by flag name, only when it is collected).
 	CountBulk(flagKey string) bool
+}
+
+// SpanAttributer is a [FlagSet] that knows which request headers and flag metadata keys the evaluation spans carry: the
+// entries of the bootstrap configuration with the ones of the flag, resolved when the flag set was built.
+type SpanAttributer interface {
+	// SpanAttributes is the set of the spans of the evaluation of the flag: the entries of the bootstrap and the ones
+	// the flag adds. Nil when none is configured. The set is READ-ONLY.
+	SpanAttributes(flagKey string) *spanattr.Set
+	// BaseSpanAttributes is the set of the bootstrap alone: the one of the spans that answer many flags at once.
+	BaseSpanAttributes() *spanattr.Set
 }
 
 // UsageCounter is a [FlagSet] that counts the answers that hold its flags, for the usage records of the exporters

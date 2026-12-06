@@ -126,14 +126,16 @@ type countingListener struct {
 	net.Listener
 
 	closed chan struct{}
-	read   atomic.Int64
+	// closeOnce closes closed when the first connection is closed: the listener serves more than one connection
+	// (a client may open a second one), and a channel is closed once.
+	closeOnce sync.Once
+	read      atomic.Int64
 }
 
 type countingConn struct {
 	net.Conn
 
 	owner *countingListener
-	once  sync.Once
 }
 
 func (l *countingListener) Accept() (net.Conn, error) {
@@ -161,7 +163,7 @@ func (c *countingConn) Read(p []byte) (int, error) {
 }
 
 func (c *countingConn) Close() error {
-	c.once.Do(func() { close(c.owner.closed) })
+	c.owner.closeOnce.Do(func() { close(c.owner.closed) })
 
 	err := c.Conn.Close()
 	if err != nil {

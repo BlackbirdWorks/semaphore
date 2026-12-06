@@ -15,7 +15,9 @@ import (
 
 var errWrongVariationUsed = errors.New("wrong variation used for flag")
 
-// Evaluate evaluates the flag against the evaluation context and returns the variation result.
+// Evaluate evaluates the flag against the evaluation context and returns the variation result. The metadata of the
+// result can be the map that the flag shares with all its answers: it is read-only, a caller that writes to it or hands
+// it out uses [EvaluateOwned].
 func Evaluate[T model.JSONType](
 	targetFlag flagdef.Flag,
 	flagKey string,
@@ -23,6 +25,32 @@ func Evaluate[T model.JSONType](
 	flagCtx flagdef.Context,
 	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
+	return evaluateFlag(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, false)
+}
+
+// EvaluateOwned is [Evaluate] for a caller that hands the result out: the metadata of the result belongs to the caller.
+// A map that the flag shares is copied once (a shared map holds no object or list); any other map is the caller's
+// already.
+func EvaluateOwned[T model.JSONType](
+	targetFlag flagdef.Flag,
+	flagKey string,
+	evaluationCtx ffcontext.Context,
+	flagCtx flagdef.Context,
+	expectedType string,
+	sdkDefaultValue T) (model.VariationResult[T], error) {
+	return evaluateFlag(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, true)
+}
+
+// evaluateFlag is the evaluation of both entry points: with owned, a metadata map that the flag shares is copied. It
+// is one function, not two stacked calls, so that the result is built once.
+func evaluateFlag[T model.JSONType](
+	targetFlag flagdef.Flag,
+	flagKey string,
+	evaluationCtx ffcontext.Context,
+	flagCtx flagdef.Context,
+	expectedType string,
+	sdkDefaultValue T,
+	owned bool) (model.VariationResult[T], error) {
 	flagValue, resolutionDetails := targetFlag.Value(flagKey, evaluationCtx, flagCtx)
 
 	var convertedValue any
@@ -47,6 +75,7 @@ func Evaluate[T model.JSONType](
 	default:
 		if val != nil {
 			return model.VariationResult[T]{
+				MetadataOwned: false,
 				Value:         sdkDefaultValue,
 				VariationType: flagdef.VariationSDKDefault,
 				Reason:        flagdef.ReasonError,
@@ -62,6 +91,11 @@ func Evaluate[T model.JSONType](
 		}
 	}
 
+	metadata := resolutionDetails.Metadata
+	if owned {
+		metadata = resolutionDetails.OwnedMetadata()
+	}
+
 	return model.VariationResult[T]{
 		Value:         typedValue,
 		VariationType: resolutionDetails.Variant,
@@ -72,7 +106,10 @@ func Evaluate[T model.JSONType](
 		TrackEvents:   targetFlag.IsTrackEvents(),
 		Version:       targetFlag.GetVersion(),
 		Cacheable:     resolutionDetails.Cacheable,
-		Metadata:      resolutionDetails.Metadata,
+		Metadata:      metadata,
 		SegmentStatus: resolutionDetails.SegmentStatus,
+		// true for every map that belongs to this result alone: the copy that EvaluateOwned made, and a map that was
+		// built for the answer; false for the map that the flag shares with all its answers
+		MetadataOwned: metadata != nil && (owned || !resolutionDetails.MetadataShared),
 	}, nil
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -22,6 +23,7 @@ var (
 	errAllVariationsShouldHave = errors.New("all variations should have the same type")
 	errNoVariationAvailable    = errors.New("no variation available")
 	errMissingDefaultRule      = errors.New("missing default rule")
+	errStepSpanAttributes      = errors.New("span attributes cannot change in a scheduled step")
 	errDuplicatedRuleName      = errors.New("duplicated rule name")
 	errInvalidBucketingKey     = errors.New("invalid bucketing key")
 )
@@ -73,6 +75,17 @@ type InternalFlag struct {
 
 	// Metadata is a field containing information about your flag such as an issue tracker link, a description, etc ...
 	Metadata *map[string]any `json:"metadata,omitzero" toml:"metadata,omitempty" yaml:"metadata,omitempty"`
+
+	// SpanAttributes (optional) adds request headers and flag metadata keys to the spans of the evaluations of this
+	// flag, to the ones that the bootstrap configuration names. It never removes any of them. It is a setting of the
+	// relay: it is not part of the JSON form of the flag (the flag configuration, the flag change hashes and the ETag
+	// of the clients), and a change of it alone is not a change that a client can see.
+	SpanAttributes *spanattr.AttributeLists `json:"-" yaml:"spanAttributes,omitempty"`
+
+	// outcomes is the metadata of every answer of the flag, built when the flag is validated. Derived data, see
+	// [OutcomeMetadata]: it is not part of the definition, so the comparison of two flags (see [InternalFlag.Equal])
+	// leaves it out.
+	outcomes *OutcomeMetadata
 }
 
 // Value is returning the Value associate to the flag.
@@ -124,51 +137,39 @@ func (f *InternalFlag) Value(
 
 	key, keyError := flag.GetBucketingKeyValue(evaluationCtx)
 	if keyError != nil {
-		return flagContext.DefaultSdkValue, ResolutionDetails{
-			Variant:      VariationSDKDefault,
-			Reason:       ReasonError,
-			ErrorCode:    ErrorCodeTargetingKeyMissing,
-			ErrorMessage: keyError.Error(),
-			Metadata:     CloneMetadata(f.GetMetadata()),
-		}
+		return flagContext.DefaultSdkValue, f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError)
 	}
 
 	if flag.IsDisable() || flag.isExperimentationOver(evaluationDate) {
+		metadata, shared := f.baseMetadata()
+
 		return flagContext.DefaultSdkValue, ResolutionDetails{
-			Variant:   VariationSDKDefault,
-			Reason:    ReasonDisabled,
-			Cacheable: f.isCacheable(),
-			Metadata:  CloneMetadata(f.GetMetadata()),
+			Variant:        VariationSDKDefault,
+			Reason:         ReasonDisabled,
+			Cacheable:      f.isCacheable(),
+			Metadata:       metadata,
+			MetadataShared: shared,
 		}
 	}
 
 	variationSelection, err := flag.selectVariation(svc, flagName, key, evaluationCtx, &flagContext)
 	if err != nil {
-		return flagContext.DefaultSdkValue,
-			ResolutionDetails{
-				Variant:      VariationSDKDefault,
-				Reason:       ReasonError,
-				ErrorCode:    ErrorFlagConfiguration,
-				ErrorMessage: err.Error(),
-				Metadata:     flag.detachedMetadata(),
-			}
+		return flagContext.DefaultSdkValue, flag.failedAnswer(ErrorFlagConfiguration, err)
 	}
 
 	value := flag.GetVariationValue(variationSelection.name)
 	ruleName := variationSelection.ruleName
 
-	var metadata map[string]any
-	if flag == f {
-		metadata = constructMetadata(flag.GetMetadata(), ruleName)
-	} else {
-		// the metadata and the rule name of a memoized flag are shared too (see detachedMetadata).
-		metadata = constructMetadata(flag.detachedMetadata(), ruleName)
+	metadata, shared, aliased := answerMetadataOf(f, flag, variationSelection.ruleIndex, ruleName)
+
+	if flag != f {
+		// flag is a memoized (shared, read-only) flag built from the scheduled rollout steps: the rule name is shared
+		// with it, and the caller owns the value it receives, as it did when the flag was copied at each evaluation.
 		if ruleName != nil {
 			name := *ruleName
 			ruleName = &name
 		}
-		// flag is a memoized (shared, read-only) flag built from the scheduled rollout steps: the
-		// caller owns the value it receives, as it did when the flag was copied at each evaluation.
+
 		value = cloneVariationValue(value)
 	}
 
@@ -180,7 +181,9 @@ func (f *InternalFlag) Value(
 		Cacheable: variationSelection.cacheable,
 		Metadata:  metadata,
 
-		SegmentStatus: variationSelection.segmentStatus,
+		MetadataShared:  shared,
+		MetadataAliased: aliased,
+		SegmentStatus:   variationSelection.segmentStatus,
 	}
 }
 
@@ -256,6 +259,16 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return errMissingDefaultRule
 	}
 
+	err = f.SpanAttributes.CheckWith(svc.spanRefusals)
+	if err != nil {
+		return fmt.Errorf("spanAttributes: %w", err)
+	}
+
+	err = f.checkStepsSpanAttributes()
+	if err != nil {
+		return err
+	}
+
 	// Retained before the rules are validated, so the parses made by the validation
 	// stay cached even if a previous configuration's rules are collected meanwhile.
 	known := nikunjycache.Known(svc.nikunjy, ruleAccess(), f.Rules)
@@ -287,6 +300,7 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 	}
 
 	f.resolveRules(svc, evaluators)
+	f.buildOutcomeMetadata()
 
 	// The queries are parsed now: index them to evaluate the rules without hashing them.
 	nikunjycache.Index(svc.nikunjy, ruleAccess(), f.Rules, ruleQueries, evaluators)
@@ -453,7 +467,8 @@ func (f *InternalFlag) isCacheable() bool {
 // selectVariation is doing the magic to select the variation that should be used for this specific user
 // to always affect the user to the same segment we are using a hash of the flag name + key.
 func (f *InternalFlag) selectVariation(
-	svc *Service, flagName, key string, ctx ffcontext.Context, flagCtx *Context) (variationSelection, error) {
+	svc *Service, flagName, key string, ctx ffcontext.Context, flagCtx *Context,
+) (variationSelection, error) {
 	hasRule := len(f.GetRules()) != 0
 	// Shared by all the rules below: the context is converted to a map at most once.
 	queryCtx := &queryContext{
@@ -533,6 +548,7 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 		if err == nil {
 			// the rules that a step added or changed are resolved once, with the flag that is shared
 			built.resolveRules(svc, nil)
+			built.buildOutcomeMetadata()
 		}
 
 		return built, err
@@ -607,6 +623,22 @@ func (f *InternalFlag) deepCopyViaJSON() (*InternalFlag, error) {
 	}
 
 	return flagCopy, nil
+}
+
+// checkStepsSpanAttributes refuses a scheduled step that sets span attributes: a step cannot change them, so the key
+// would do nothing.
+func (f *InternalFlag) checkStepsSpanAttributes() error {
+	if f.Scheduled == nil {
+		return nil
+	}
+
+	for i := range *f.Scheduled {
+		if (*f.Scheduled)[i].SpanAttributes != nil {
+			return fmt.Errorf("%w: scheduledRollout[%d]", errStepSpanAttributes, i)
+		}
+	}
+
+	return nil
 }
 
 // applyScheduledStep merges the fields that steps sets into the flag.
@@ -727,6 +759,27 @@ func (f *InternalFlag) detachedMetadata() map[string]any {
 // are returned as they are. The value a flag returns is the one stored in the cache, shared by every evaluation.
 func CloneValue(val any) any {
 	return cloneVariationValue(val)
+}
+
+// failedAnswer is the answer of the flag when the evaluation failed with the error: the default value, the error
+// reason and the base metadata of the flag.
+func (f *InternalFlag) failedAnswer(code ErrorCode, err error) ResolutionDetails {
+	metadata, shared := f.baseMetadata()
+
+	return ResolutionDetails{
+		Variant:        VariationSDKDefault,
+		Reason:         ReasonError,
+		ErrorCode:      code,
+		ErrorMessage:   err.Error(),
+		Metadata:       metadata,
+		MetadataShared: shared,
+	}
+}
+
+// CloneSharedMetadata returns a copy of the metadata that a flag shares with its answers (see
+// [ResolutionDetails.MetadataShared]): one allocation, no walk of the entries, since a shared map holds no container.
+func CloneSharedMetadata(metadata map[string]any) map[string]any {
+	return maps.Clone(metadata)
 }
 
 // CloneMetadata returns a deep copy of the metadata of a flag, nil for nil. The metadata a flag holds is the
