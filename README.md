@@ -61,7 +61,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ## Documentation
 
-Read the hosted documentation at [semaphore.blackbirdworks.dev](https://semaphore.blackbirdworks.dev/), or browse the plain Markdown index in [docs/README.md](docs/README.md) (covering the relay proxy, flag format, rollouts, retrievers, exporters, notifiers and the Go module).
+Read the hosted documentation at [semaphore.blackbirdworks.dev](https://semaphore.blackbirdworks.dev/). The site is built from [docs/userguide/](docs/userguide/); the other pages under `docs/` are developer material and are not published.
 
 To preview or build the documentation site locally:
 
