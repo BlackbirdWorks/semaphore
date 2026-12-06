@@ -32,6 +32,9 @@ const (
 // as many, up to this.
 const maxRound = 1000
 
+// roundGrowth is the factor of the size of a round after a round that did not fill the page.
+const roundGrowth = 2
+
 // scanFilter is the filter of the last uses of a flag set that come after (afterAt, afterKey) in the order (last use,
 // flag) and before the instant. The range on the last use is the bound of the index; the flag condition cuts the
 // entries of the same second that the cursor has passed.
@@ -39,7 +42,12 @@ func (s *Store) scanFilter(flagSet string, before, afterAt int64, afterKey strin
 	return bson.D{
 		{Key: mongoschema.PathSet, Value: flagSet},
 		{Key: mongoschema.FieldAt, Value: bson.D{
-			{Key: "$gte", Value: afterAt}, {Key: "$lt", Value: before}, {Key: "$type", Value: bson.A{typeInt, typeLong}},
+			{
+				Key:   "$gte",
+				Value: afterAt,
+			},
+			{Key: "$lt", Value: before},
+			{Key: "$type", Value: bson.A{typeInt, typeLong}},
 		}},
 		{Key: "$and", Value: bson.A{
 			bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: "$type", Value: typeString}}}},
@@ -154,6 +162,6 @@ func (s *Store) collect(
 			return entries, nil
 		}
 
-		fetch = max(limit+1-len(entries), min(fetch*2, maxRound))
+		fetch = max(limit+1-len(entries), min(fetch*roundGrowth, maxRound))
 	}
 }

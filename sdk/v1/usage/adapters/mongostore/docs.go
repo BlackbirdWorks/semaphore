@@ -36,20 +36,20 @@ func decodeDoc(cursor *mongo.Cursor) (bson.D, error) {
 	return doc, nil
 }
 
-// field is the value of the named field of an ordered document.
-func field(doc bson.D, name string) (any, bool) {
+// field is the value of the named field of an ordered document, nil when it has none.
+func field(doc bson.D, name string) any {
 	for _, entry := range doc {
 		if entry.Key == name {
-			return entry.Value, true
+			return entry.Value
 		}
 	}
 
-	return nil, false
+	return nil
 }
 
 // stringField is the value of a field that is a string.
 func stringField(doc bson.D, name string) (string, bool) {
-	value, _ := field(doc, name)
+	value := field(doc, name)
 	text, ok := value.(string)
 
 	return text, ok
@@ -58,7 +58,7 @@ func stringField(doc bson.D, name string) (string, bool) {
 // int64Field is the value of a field that holds an integer: a 64-bit one, as the exporter writes, or a 32-bit one. A
 // double is no count and no time, whole or not.
 func int64Field(doc bson.D, name string) (int64, bool) {
-	value, _ := field(doc, name)
+	value := field(doc, name)
 
 	switch number := value.(type) {
 	case int64:
@@ -72,8 +72,8 @@ func int64Field(doc bson.D, name string) (int64, bool) {
 
 // keyOf is the _id of the document when it is a document with the fields of the key, in the order of the key, and
 // false for anything else.
-func keyOf(doc bson.D, want bson.D) (bson.D, bool) {
-	value, _ := field(doc, "_id")
+func keyOf(doc, want bson.D) (bson.D, bool) {
+	value := field(doc, "_id")
 
 	key, ok := value.(bson.D)
 	if !ok || len(key) != len(want) {
@@ -137,7 +137,7 @@ func readLast(cursor *mongo.Cursor) (lastRead, error) {
 		return lastRead{}, err
 	}
 
-	value, _ := field(doc, "_id")
+	value := field(doc, "_id")
 	id, isDoc := value.(bson.D)
 	flag, flagOK := stringField(id, "f")
 	secs, atOK := int64Field(doc, mongoschema.FieldAt)
@@ -149,5 +149,10 @@ func readLast(cursor *mongo.Cursor) (lastRead, error) {
 	_, keyOK := keyOf(doc, mongoschema.LastKey("", ""))
 	_, setOK := stringField(id, "s")
 
-	return lastRead{flag: flag, secs: secs, placed: true, held: keyOK && setOK && secs >= 0 && mongoschema.Holdable(flag)}, nil
+	return lastRead{
+		flag:   flag,
+		secs:   secs,
+		placed: true,
+		held:   keyOK && setOK && secs >= 0 && mongoschema.Holdable(flag),
+	}, nil
 }

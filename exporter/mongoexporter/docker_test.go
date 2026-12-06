@@ -358,7 +358,7 @@ func TestExporter_Real_IndexConflictLosesOnlyThatIndex(t *testing.T) {
 
 	buckets := client.Database(dbName).Collection("p_buckets")
 	_, err := buckets.Indexes().CreateOne(t.Context(), mongo.IndexModel{
-		Keys: bson.D{{Key: "exp", Value: 1}}, Options: options.Index().SetName("exp_ttl").SetExpireAfterSeconds(100),
+		Keys: bson.D{{Key: expField, Value: 1}}, Options: options.Index().SetName("exp_ttl").SetExpireAfterSeconds(100),
 	})
 	require.NoError(t, err)
 

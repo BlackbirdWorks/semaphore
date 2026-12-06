@@ -260,7 +260,7 @@ func TestStore_ForeignDocuments(t *testing.T) {
 	goodLast := lastDoc(flagB, int64(5_000))
 	ordered := func(names ...string) bson.D {
 		values := map[string]any{"s": flagSetName, "r": "h", "b": hourStart(1).Unix(), "f": flagA}
-		id := bson.D{}
+		id := make(bson.D, 0, len(names))
 
 		for _, name := range names {
 			id = append(id, bson.E{Key: name, Value: values[name]})
@@ -281,20 +281,28 @@ func TestStore_ForeignDocuments(t *testing.T) {
 
 	// the buckets: counts skip each of them
 	foreignBuckets := map[string]bson.D{
-		"no _id":                        {{Key: "n", Value: int64(1)}},
-		"an _id that is a text":         {{Key: fieldID, Value: "x"}, {Key: "n", Value: int64(1)}},
-		"no count":                      {{Key: fieldID, Value: ordered("s", "r", "b", "f")}},
-		"a count that is text":          bucket("h", hourStart(1).Unix(), flagA, "7"),
-		"a count that is null":          bucket("h", hourStart(1).Unix(), flagA, nil),
-		"a fractional count":            bucket("h", hourStart(1).Unix(), flagA, 1.5),
-		"a whole double count":          bucket("h", hourStart(1).Unix(), flagA, 2.0),
-		"a negative count":              bucket("h", hourStart(1).Unix(), flagA, int64(-5)),
-		"a flag that is a number":       badKey("f", int64(3)),
-		"a start that is text":          badKey("b", "soon"),
-		"an unknown resolution":         bucket("w", hourStart(1).Unix(), flagA, int64(1)),
-		"the _id fields in another way": {{Key: fieldID, Value: ordered("s", "b", "r", "f")}, {Key: "n", Value: int64(1)}},
-		"the _id fields reversed":       {{Key: fieldID, Value: ordered("f", "b", "r", "s")}, {Key: "n", Value: int64(1)}},
-		"an _id with a field too many":  {{Key: fieldID, Value: append(ordered("s", "r", "b", "f"), bson.E{Key: "x", Value: 1})}},
+		"no _id":                  {{Key: "n", Value: int64(1)}},
+		"an _id that is a text":   {{Key: fieldID, Value: "x"}, {Key: "n", Value: int64(1)}},
+		"no count":                {{Key: fieldID, Value: ordered("s", "r", "b", "f")}},
+		"a count that is text":    bucket("h", hourStart(1).Unix(), flagA, "7"),
+		"a count that is null":    bucket("h", hourStart(1).Unix(), flagA, nil),
+		"a fractional count":      bucket("h", hourStart(1).Unix(), flagA, 1.5),
+		"a whole double count":    bucket("h", hourStart(1).Unix(), flagA, 2.0),
+		"a negative count":        bucket("h", hourStart(1).Unix(), flagA, int64(-5)),
+		"a flag that is a number": badKey("f", int64(3)),
+		"a start that is text":    badKey("b", "soon"),
+		"an unknown resolution":   bucket("w", hourStart(1).Unix(), flagA, int64(1)),
+		"the _id fields in another way": {
+			{Key: fieldID, Value: ordered("s", "b", "r", "f")},
+			{Key: "n", Value: int64(1)},
+		},
+		"the _id fields reversed": {
+			{Key: fieldID, Value: ordered("f", "b", "r", "s")},
+			{Key: "n", Value: int64(1)},
+		},
+		"an _id with a field too many": {
+			{Key: fieldID, Value: append(ordered("s", "r", "b", "f"), bson.E{Key: "x", Value: 1})},
+		},
 	}
 
 	for name, doc := range foreignBuckets {
@@ -313,7 +321,7 @@ func TestStore_ForeignDocuments(t *testing.T) {
 	// the last uses that a query can return and that the reader still skips: a scan can read their position
 	lastID := func(names ...string) bson.D {
 		values := map[string]any{"s": flagSetName, "f": flagA}
-		id := bson.D{}
+		id := make(bson.D, 0, len(names))
 
 		for _, name := range names {
 			id = append(id, bson.E{Key: name, Value: values[name]})
@@ -352,7 +360,10 @@ func TestStore_ForeignDocuments(t *testing.T) {
 		t.Run("scan "+name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := newStore(t, newStub(reply{docs: []any{doc, goodLast}})).Scan(ctx, flagSetName, at(), store.Page{})
+			got, err := newStore(
+				t,
+				newStub(reply{docs: []any{doc, goodLast}}),
+			).Scan(ctx, flagSetName, at(), store.Page{})
 			require.NoError(t, err)
 			assert.Equal(t, wantLast, got.Keys)
 		})
@@ -604,8 +615,8 @@ func TestStore_Counts_InvalidPeriod(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
 		from, until time.Time
+		name        string
 	}{
 		{name: "reversed", from: hourStart(3), until: hourStart(1)},
 		{name: "equal", from: hourStart(1), until: hourStart(1)},

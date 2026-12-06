@@ -27,6 +27,13 @@ import (
 // idField is the name of the key of a document.
 const idField = "_id"
 
+// expField is the expiry of a document; goodFlag is the flag of the documents that a read must still return.
+const (
+	expField  = "exp"
+	goodFlag  = "good"
+	int32Flag = "int32"
+)
+
 // readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
 // around the 15th of June 2099.
 func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
@@ -344,15 +351,19 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 	bucketDoc := func(key bson.D, n any) bson.D { return bson.D{{Key: idField, Value: key}, {Key: "n", Value: n}} }
 
 	_, err := rig.base.Collection("semaphore_usage_buckets").InsertMany(ctx, []any{
-		bucketDoc(bucketKey("h", "good"), int64(3)),
-		bucketDoc(bucketKey("h", "int32"), int32(4)),
+		bucketDoc(bucketKey("h", goodFlag), int64(3)),
+		bucketDoc(bucketKey("h", int32Flag), int32(4)),
 		bucketDoc(bucketKey("h", "double"), 4.0),
 		bucketDoc(bucketKey("h", "text"), "seven"),
 		bucketDoc(bucketKey("h", "negative"), int64(-5)),
 		bucketDoc(bucketKey("h", "bad\xff"), int64(5)),
 		bucketDoc(bucketKey("w", "week"), int64(5)),
 		bucketDoc(reordered, int64(5)),
-		bson.D{{Key: idField, Value: bucketKey("h", "nullexp")}, {Key: "n", Value: int64(5)}, {Key: "exp", Value: nil}},
+		bson.D{
+			{Key: idField, Value: bucketKey("h", "nullexp")},
+			{Key: "n", Value: int64(5)},
+			{Key: expField, Value: nil},
+		},
 		bson.D{{Key: idField, Value: "not a key"}, {Key: "n", Value: int64(5)}},
 	})
 	require.NoError(t, err)
@@ -365,20 +376,20 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 		got[one.Key] = one.Buckets[0].Count
 	}
 
-	assert.Equal(t, map[string]int64{"good": 3, "int32": 4}, got)
+	assert.Equal(t, map[string]int64{goodFlag: 3, int32Flag: 4}, got)
 
 	lastKey := func(flag string) bson.D { return bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: flag}} }
 	lastDoc := func(key bson.D, at any) bson.D { return bson.D{{Key: idField, Value: key}, {Key: "at", Value: at}} }
 
 	_, err = rig.base.Collection("semaphore_usage_last").InsertMany(ctx, []any{
-		lastDoc(lastKey("good"), int64(100)),
-		lastDoc(lastKey("int32"), int32(101)),
+		lastDoc(lastKey(goodFlag), int64(100)),
+		lastDoc(lastKey(int32Flag), int32(101)),
 		lastDoc(lastKey("double"), 102.0),
 		lastDoc(lastKey("text"), "now"),
 		lastDoc(lastKey("negative"), int64(-1)),
 		lastDoc(lastKey("bad\xff"), int64(103)),
 		lastDoc(bson.D{{Key: "f", Value: "reordered"}, {Key: "s", Value: "s"}}, int64(104)),
-		bson.D{{Key: idField, Value: lastKey("nullexp")}, {Key: "at", Value: int64(105)}, {Key: "exp", Value: nil}},
+		bson.D{{Key: idField, Value: lastKey("nullexp")}, {Key: "at", Value: int64(105)}, {Key: expField, Value: nil}},
 		lastDoc(bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: int64(7)}}, int64(106)),
 	})
 	require.NoError(t, err)
@@ -391,7 +402,7 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 		lastKeys = append(lastKeys, one.Key)
 	}
 
-	assert.Equal(t, []string{"good", "int32"}, lastKeys)
+	assert.Equal(t, []string{goodFlag, int32Flag}, lastKeys)
 
 	var scanned []string
 
@@ -412,7 +423,7 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 		page.Cursor = out.Next
 	}
 
-	assert.Equal(t, []string{"good", "int32"}, scanned)
+	assert.Equal(t, []string{goodFlag, int32Flag}, scanned)
 }
 
 // TestStore_RealServer_ScanBoundedOnForeignRun: ten thousand last uses of a name that the exporter never writes before
@@ -433,7 +444,7 @@ func TestStore_RealServer_ScanBoundedOnForeignRun(t *testing.T) {
 	}
 
 	docs = append(docs, bson.D{
-		{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: "good"}}},
+		{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: goodFlag}}},
 		{Key: "at", Value: int64(poison + 10)},
 	})
 
@@ -448,7 +459,7 @@ func TestStore_RealServer_ScanBoundedOnForeignRun(t *testing.T) {
 	out, err := rig.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, out.Keys, 1)
-	assert.Equal(t, "good", out.Keys[0].Key)
+	assert.Equal(t, goodFlag, out.Keys[0].Key)
 	t.Logf("queries for one scan over %d foreign documents: %d", poison, len(rig.finds.calls)-before)
 	assert.LessOrEqual(t, len(rig.finds.calls)-before, 30, "5,001 queries before the rounds grew")
 }

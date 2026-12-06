@@ -23,11 +23,11 @@ func TestCollectionsOf(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantInvalid bool
 		name        string
 		prefix      string
 		wantBuckets string
 		wantLast    string
+		wantInvalid bool
 	}{
 		{name: "empty is the default", wantBuckets: "semaphore_usage_buckets", wantLast: "semaphore_usage_last"},
 		{name: "a prefix", prefix: "acme_9", wantBuckets: "acme_9_buckets", wantLast: "acme_9_last"},
@@ -65,9 +65,9 @@ func TestKeys(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		key       bson.D
 		name      string
 		wantText  string
+		key       bson.D
 		wantNames []string
 	}{
 		{
