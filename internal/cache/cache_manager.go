@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -15,7 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 var (
@@ -168,30 +171,38 @@ func (c *Manager) GetLatestUpdateDate() time.Time {
 // The persistence is done in a goroutine to not block the main thread.
 func (c *Manager) PersistCache(oldCache, newCache map[string]flagdef.Flag) {
 	c.persistWg.Go(func() {
-		_, statErr := os.Stat(c.persistentFlagConfigurationFile)
-		if !os.IsNotExist(statErr) && cmp.Equal(oldCache, newCache) {
-			c.logger.Debug("No change in the cache, skipping the persist")
-
-			return
-		}
-
-		data, err := yaml.Marshal(newCache)
-		if err != nil {
-			c.logger.Error("Error while marshalling flags to persist", slog.Any("error", err))
-
-			return
-		}
-
-		err = os.WriteFile(c.persistentFlagConfigurationFile, data, 0o600)
-		if err != nil {
-			c.logger.Error("Error while writing flags to file", slog.Any("error", err))
-
-			return
-		}
-
-		c.logger.Info(
-			"Flags cache persisted to file",
-			slog.String("file", c.persistentFlagConfigurationFile),
-		)
+		// a panic of the marshalling or of the write ends this persist with a record: the cache in memory serves, the
+		// file keeps its last content, and the next change persists again
+		ctx := logctx.With(context.Background(), c.logger)
+		_ = panicguard.Call(ctx, "persist the flag cache", func() { c.persist(oldCache, newCache) })
 	})
+}
+
+// persist writes the flags to the file of the manager when they changed.
+func (c *Manager) persist(oldCache, newCache map[string]flagdef.Flag) {
+	_, statErr := os.Stat(c.persistentFlagConfigurationFile)
+	if !os.IsNotExist(statErr) && cmp.Equal(oldCache, newCache) {
+		c.logger.Debug("No change in the cache, skipping the persist")
+
+		return
+	}
+
+	data, err := yaml.Marshal(newCache)
+	if err != nil {
+		c.logger.Error("Error while marshalling flags to persist", slog.Any("error", err))
+
+		return
+	}
+
+	err = os.WriteFile(c.persistentFlagConfigurationFile, data, 0o600)
+	if err != nil {
+		c.logger.Error("Error while writing flags to file", slog.Any("error", err))
+
+		return
+	}
+
+	c.logger.Info(
+		"Flags cache persisted to file",
+		slog.String("file", c.persistentFlagConfigurationFile),
+	)
 }

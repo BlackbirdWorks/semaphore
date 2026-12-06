@@ -396,8 +396,11 @@ func (l *lane) run(ctx context.Context) {
 				break
 			}
 
-			// a send that panics loses this change for that client set only; the lane keeps running
-			_ = panicguard.Call(ctx, "corehttp stream send", func() { l.send(change) })
+			// a send that panics loses this change for that client set only; the lane keeps running, and the change is
+			// counted with the changes that the bounded queue dropped
+			if panicguard.Call(ctx, "corehttp stream send", func() { l.send(change) }) != nil {
+				l.dropped.Add(1)
+			}
 		}
 	}
 }

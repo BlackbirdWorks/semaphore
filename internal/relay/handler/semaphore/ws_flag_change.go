@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -253,7 +254,10 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		pings.Wait()
 	}()
 
-	pings.Go(func() { f.pingPongLoop(ctx, safeConn) })
+	// a panic of the ping loop ends the keep-alive of this connection only: without pongs its read deadline closes it
+	pings.Go(func() {
+		_ = panicguard.Call(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) })
+	})
 
 	const readDeadline = 60 * time.Second
 
