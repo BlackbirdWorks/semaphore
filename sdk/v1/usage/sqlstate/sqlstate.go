@@ -10,7 +10,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -40,7 +39,7 @@ func Reduce(err error) error {
 		return store.ErrUnexpectedReply
 	}
 
-	return &replycode.Error{Code: server.Code, Name: "sqlstate"}
+	return store.Replied(server.Code)
 }
 
 // IsUndefinedTable reports whether the error is the answer of the server for a table that does not exist.

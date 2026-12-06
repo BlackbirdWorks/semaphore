@@ -19,7 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 var (
@@ -243,9 +242,9 @@ func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err e
 	// grant are two failures, the same code twice is one
 	key := class
 
-	if replied, ok := replycode.Reply(err); ok {
-		attrs = append(attrs, slog.String(replied.Name, replied.Code))
-		key += " " + replied.Code
+	if code, ok := usage.ReplyCode(err); ok {
+		attrs = append(attrs, slog.String(service.UsageReplyKey(l.kind), code))
+		key += " " + code
 	}
 
 	if l.markFailed(key) {
@@ -375,6 +374,21 @@ func (r *Runtime) UsageReader(ctx context.Context, name string) (*usage.Client, 
 	reader, err := found.get(ctx)
 
 	return reader, name, err
+}
+
+// UsageKind returns the exporter kind of the entry with the name, and "" for a name that is not one.
+func (r *Runtime) UsageKind(name string) string {
+	current := r.readers.Load()
+	if current == nil {
+		return ""
+	}
+
+	found, ok := current.find(name)
+	if !ok {
+		return ""
+	}
+
+	return found.kind
 }
 
 // UsageStoreNames are the names of the entries that write usage to a store, sorted.

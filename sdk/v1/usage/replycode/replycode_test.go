@@ -1,15 +1,12 @@
 package replycode_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 const errCode = "ERR"
@@ -49,22 +46,4 @@ func TestOf(t *testing.T) {
 			assert.Equal(t, tt.want, replycode.Of(tt.text))
 		})
 	}
-}
-
-// A reply of the server is a store.ErrReplied for [errors.Is], its text is the class and the code, and Reply
-// finds it in a chain.
-func TestError(t *testing.T) {
-	t.Parallel()
-
-	var err error = &replycode.Error{Code: "NOPERM", Name: "reply"}
-
-	require.ErrorIs(t, err, store.ErrReplied)
-	require.EqualError(t, err, "usage: store replied NOPERM")
-
-	got, ok := replycode.Reply(fmt.Errorf("wrapped: %w", err))
-	require.True(t, ok)
-	assert.Equal(t, "NOPERM", got.Code)
-
-	_, ok = replycode.Reply(store.ErrReplied)
-	assert.False(t, ok, "the bare class has no code")
 }

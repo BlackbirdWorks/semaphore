@@ -29,11 +29,20 @@ func logRuntime(
 ) *events.Runtime {
 	t.Helper()
 
+	return logRuntimeKind(t, out, "valkey", open)
+}
+
+// logRuntimeKind is [logRuntime] for an exporter of the kind.
+func logRuntimeKind(
+	t *testing.T, out *lockedBuffer, kind string, open func(context.Context) (usage.Store, io.Closer, error),
+) *events.Runtime {
+	t.Helper()
+
 	runtime := events.NewRuntime(&events.RuntimeConfig{Logger: textLogger(out)})
 	require.NoError(t, runtime.Start(t.Context(), make(chan flagruntime.Change)))
 	shutdownOnCleanup(t, runtime)
 
-	_, err := runtime.Apply(t.Context(), []events.ExporterDef{lazyDef("a", open)}, nil)
+	_, err := runtime.Apply(t.Context(), []events.ExporterDef{lazyDefKind(kind, "a", open)}, nil)
 	require.NoError(t, err)
 
 	return runtime

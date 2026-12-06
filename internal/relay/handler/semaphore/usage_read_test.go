@@ -45,7 +45,10 @@ func usageToday() string { return usageNow().Format(time.DateOnly) }
 type usageReaders struct {
 	err    error
 	reader *usage.Client
+	kind   string
 }
+
+func (u usageReaders) UsageKind(string) string { return u.kind }
 
 func (u usageReaders) UsageReader(_ context.Context, name string) (*usage.Client, string, error) {
 	if name == "" {

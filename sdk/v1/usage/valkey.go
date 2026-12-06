@@ -57,3 +57,7 @@ func NewValkey(client valkey.Client, opts ...ValkeyOption) *Client {
 
 	return build(adapter, cfg)
 }
+
+// ReplyCode returns the code of the answer of the server that a failed call holds (a SQLSTATE for PostgreSQL, the code
+// word for a key-value store), found through any wrapping, and false when the error holds none. It is [store.ReplyCode].
+func ReplyCode(err error) (string, bool) { return store.ReplyCode(err) }

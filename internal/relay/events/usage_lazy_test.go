@@ -31,7 +31,12 @@ func (c *countCloser) Close() error {
 
 // lazyDef is an entry of usage records named "u" whose reader opens through open.
 func lazyDef(identity string, open func(context.Context) (usage.Store, io.Closer, error)) events.ExporterDef {
-	def := events.NewExporterDef("u", "valkey", identity, echoExporter{}, &closeFlag{}, exporter.Config{
+	return lazyDefKind("valkey", identity, open)
+}
+
+// lazyDefKind is [lazyDef] for an exporter of the kind.
+func lazyDefKind(kind, identity string, open func(context.Context) (usage.Store, io.Closer, error)) events.ExporterDef {
+	def := events.NewExporterDef("u", kind, identity, echoExporter{}, &closeFlag{}, exporter.Config{
 		Exporter:         nil,
 		Now:              nil,
 		FlushInterval:    0,

@@ -7,11 +7,19 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+)
+
+const (
+	pgLine    = `level=ERROR msg="the usage store could not be opened" component=exporter exporter=u kind=postgresql class=`
+	redisLine = `level=ERROR msg="the usage store could not be opened" component=exporter exporter=u kind=redis class=`
 )
 
 // The code of an answer of the server is part of the class of a failed open: another code is another record, the
@@ -19,25 +27,26 @@ import (
 func TestRuntime_UsageReader_OpenFailureLogsTheReplyCode(t *testing.T) {
 	t.Parallel()
 
-	missing := &replycode.Error{Code: "42P01", Name: "sqlstate"}
-	denied := &replycode.Error{Code: "42501", Name: "sqlstate"}
-	word := &replycode.Error{Code: "NOPERM", Name: "reply"}
+	missing := sqlstate.Reduce(&pgconn.PgError{Code: "42P01"})
+	denied := sqlstate.Reduce(&pgconn.PgError{Code: "42501"})
+	word := store.Replied("NOPERM")
 
 	tests := []struct {
 		name  string
+		kind  string
 		want  string
 		steps []error
 	}{
-		{name: "the same code repeated is one record", steps: []error{missing, missing, missing},
-			want: openErrorLine + "unavailable sqlstate=42P01\n"},
-		{name: "another code is another record", steps: []error{missing, denied, denied},
-			want: openErrorLine + "unavailable sqlstate=42P01\n" + openErrorLine + "unavailable sqlstate=42501\n"},
-		{name: "a reply after an outage is a record", steps: []error{errRefused, missing},
-			want: openErrorLine + "unavailable\n" + openErrorLine + "unavailable sqlstate=42P01\n"},
-		{name: "a key-value reply word", steps: []error{word, word},
-			want: openErrorLine + "unavailable reply=NOPERM\n"},
-		{name: "a wrapped reply is found", steps: []error{fmt.Errorf("ping: %w", missing)},
-			want: openErrorLine + "unavailable sqlstate=42P01\n"},
+		{name: "the same code repeated is one record", kind: "postgresql", steps: []error{missing, missing, missing},
+			want: pgLine + "unavailable sqlstate=42P01\n"},
+		{name: "another code is another record", kind: "postgresql", steps: []error{missing, denied, denied},
+			want: pgLine + "unavailable sqlstate=42P01\n" + pgLine + "unavailable sqlstate=42501\n"},
+		{name: "a reply after an outage is a record", kind: "postgresql", steps: []error{errRefused, missing},
+			want: pgLine + "unavailable\n" + pgLine + "unavailable sqlstate=42P01\n"},
+		{name: "a key-value reply word", kind: "redis", steps: []error{word, word},
+			want: redisLine + "unavailable reply=NOPERM\n"},
+		{name: "a wrapped reply is found", kind: "postgresql", steps: []error{fmt.Errorf("ping: %w", missing)},
+			want: pgLine + "unavailable sqlstate=42P01\n"},
 	}
 
 	for _, tt := range tests {
@@ -47,7 +56,7 @@ func TestRuntime_UsageReader_OpenFailureLogsTheReplyCode(t *testing.T) {
 			var calls atomic.Int32
 
 			out := &lockedBuffer{}
-			runtime := logRuntime(t, out, func(context.Context) (usage.Store, io.Closer, error) {
+			runtime := logRuntimeKind(t, out, tt.kind, func(context.Context) (usage.Store, io.Closer, error) {
 				return nil, nil, tt.steps[calls.Add(1)-1]
 			})
 
@@ -59,4 +68,19 @@ func TestRuntime_UsageReader_OpenFailureLogsTheReplyCode(t *testing.T) {
 			assert.Equal(t, tt.want, out.String())
 		})
 	}
+}
+
+// The kind of an entry is what the usage endpoints pick the key of the reply code by; an unknown entry has none.
+func TestRuntime_UsageKind(t *testing.T) {
+	t.Parallel()
+
+	empty := events.NewRuntime(&events.RuntimeConfig{})
+	assert.Empty(t, empty.UsageKind("u"), "a runtime that was never applied")
+
+	runtime := logRuntimeKind(t, &lockedBuffer{}, "postgresql", func(context.Context) (usage.Store, io.Closer, error) {
+		return nil, nil, errRefused
+	})
+
+	assert.Equal(t, "postgresql", runtime.UsageKind("u"))
+	assert.Empty(t, runtime.UsageKind("other"))
 }

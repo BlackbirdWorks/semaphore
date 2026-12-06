@@ -7,13 +7,15 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // errRefusedAt is a failure whose text holds an address.
@@ -26,14 +28,17 @@ func TestUsageRead_FailureLogsTheReplyCode(t *testing.T) {
 
 	tests := []struct {
 		name    string
+		kind    string
 		failure error
 		want    string
 	}{
 		{name: "an outage", failure: errRefusedAt,
 			want: `level=WARN msg="the usage store did not answer" timeout=false canceled=false` + "\n"},
-		{name: "a missing table", failure: &replycode.Error{Code: "42P01", Name: "sqlstate"},
+		{name: "a missing table", kind: "postgresql", failure: sqlstate.Reduce(&pgconn.PgError{Code: "42P01"}),
 			want: `level=WARN msg="the usage store did not answer" timeout=false canceled=false sqlstate=42P01` + "\n"},
-		{name: "a reply word", failure: fmt.Errorf("at 10.9.8.7: %w", &replycode.Error{Code: "NOPERM", Name: "reply"}),
+		{name: "a reply word of redis", kind: "redis", failure: fmt.Errorf("at 10.9.8.7: %w", store.Replied("NOPERM")),
+			want: `level=WARN msg="the usage store did not answer" timeout=false canceled=false reply=NOPERM` + "\n"},
+		{name: "a reply word of valkey", kind: "valkey", failure: store.Replied("NOPERM"),
 			want: `level=WARN msg="the usage store did not answer" timeout=false canceled=false reply=NOPERM` + "\n"},
 	}
 
@@ -54,7 +59,7 @@ func TestUsageRead_FailureLogsTheReplyCode(t *testing.T) {
 			}))
 			ctx := logctx.With(t.Context(), logger)
 
-			readers := usageReaders{err: errors.Join(usage.ErrStore, tt.failure)}
+			readers := usageReaders{err: errors.Join(usage.ErrStore, tt.failure), kind: tt.kind}
 			client := semaphore.NewUsageRead(readers, usageFlags{}, usageNow)
 			_, err := client.Last(ctx, &semaphore.UsageLastInput{FlagSet: usageSet})
 			require.Error(t, err)
