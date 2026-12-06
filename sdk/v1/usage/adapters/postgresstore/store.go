@@ -112,11 +112,14 @@ func New(query QueryFunc, prefix string, opts ...Option) (*Store, error) {
 	}, nil
 }
 
-// holdable reports whether PostgreSQL text can hold the name: valid UTF-8 and no NUL byte. Such a name is never in
-// the tables (the exporter leaves it out), and sending it fails the statement (SQLSTATE 22021): it is answered as
-// absent without a statement.
+// maxName is the longest flag set or key, in bytes, that the exporter stores (it leaves out a longer one).
+const maxName = 1024
+
+// holdable reports whether the tables can hold the name: valid UTF-8, no NUL byte and at most [maxName] bytes. Such a
+// name is never in the tables (the exporter leaves it out). A NUL byte or invalid UTF-8 fails the statement (SQLSTATE
+// 22021) and a long name only costs a query that finds nothing: it is answered as absent without a statement.
 func holdable(name string) bool {
-	return utf8.ValidString(name) && strings.IndexByte(name, 0) < 0
+	return len(name) <= maxName && utf8.ValidString(name) && strings.IndexByte(name, 0) < 0
 }
 
 // maxIdentifier is the longest name PostgreSQL keeps (NAMEDATALEN - 1), in bytes.

@@ -223,7 +223,7 @@ func zeros(first, n int) []store.Bucket {
 func TestStore_Counts_Absent(t *testing.T) {
 	t.Parallel()
 
-	poison := []string{"a\x00b", "\xff\xfe"}
+	poison := []string{"a\x00b", "\xff\xfe", strings.Repeat("k", 1025)}
 	tests := []struct {
 		name      string
 		flagSet   string
@@ -238,6 +238,10 @@ func TestStore_Counts_Absent(t *testing.T) {
 		{name: "only poison keys ask nothing", flagSet: flagSetName, keys: poison, wantKeys: poison},
 		{name: "a poison flag set asks nothing", flagSet: "s\x00", keys: []string{flagA}, wantKeys: []string{flagA}},
 		{name: "a poison flag set with no keys is empty", flagSet: "s\xff"},
+		{name: "a flag set over 1024 bytes asks nothing", flagSet: strings.Repeat("s", 1025),
+			keys: []string{flagA}, wantKeys: []string{flagA}},
+		{name: "a key of exactly 1024 bytes is sent", flagSet: flagSetName, keys: []string{strings.Repeat("k", 1024)},
+			wantKeys: []string{strings.Repeat("k", 1024)}, wantCalls: 1, wantArgs: [][]string{{strings.Repeat("k", 1024)}}},
 	}
 
 	for _, tt := range tests {
@@ -320,6 +324,10 @@ func TestStore_LastUsed(t *testing.T) {
 			},
 		},
 		{name: "a poison flag set is empty and asks nothing", flagSet: "x\x00", want: []store.KeyLastUsed{}},
+		{
+			name: "a key over 1024 bytes is unseen and asks nothing", flagSet: flagSetName,
+			keys: []string{strings.Repeat("k", 3000)}, want: []store.KeyLastUsed{{Key: strings.Repeat("k", 3000)}},
+		},
 		{
 			name: "a poison flag set with keys has no use", flagSet: "x\xff", keys: []string{flagA},
 			want: []store.KeyLastUsed{{Key: flagA}},
