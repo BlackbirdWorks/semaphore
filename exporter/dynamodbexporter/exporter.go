@@ -35,7 +35,9 @@ var (
 		"dynamodbexporter: the usage table does not exist: create it as the DynamoDB exporter page of the user guide " +
 			"shows (the relay does not create tables), with the tableName of the entry")
 	// ErrInvalidTable is returned for a table name that DynamoDB does not accept.
-	ErrInvalidTable = errors.New("dynamodbexporter: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and .")
+	ErrInvalidTable = errors.New(
+		"dynamodbexporter: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - or dot",
+	)
 )
 
 const (
@@ -56,14 +58,14 @@ type Exporter struct {
 	Client Client
 	Now    func() time.Time
 	// Table is the name of the table; empty means [DefaultTable].
-	Table             string
+	Table string
+	// droppedCode is the code of the answers that made the last flush drop items, empty for none.
+	droppedCode       string
 	HourlyRetention   time.Duration
 	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
-	// droppedCode is the code of the answers that made the last flush drop items, empty for none.
-	droppedCode string
 	// droppedTotal is the number of items dropped since the start (it is in the log record, there is no stat).
 	droppedTotal int
 	mu           sync.Mutex
@@ -156,7 +158,7 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 	for round := 0; round < rounds && len(pending) > 0; round++ {
 		e.fanOut(ctx, items, pending, results)
 
-		pending = pending[:0]
+		var again []int
 
 		for i, got := range results {
 			if got.state == stateMissing {
@@ -164,9 +166,11 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 			}
 
 			if got.state == stateRetry {
-				pending = append(pending, i)
+				again = append(again, i)
 			}
 		}
+
+		pending = again
 	}
 
 	e.noteMissing(ctx, false)
@@ -288,10 +292,13 @@ func (e *Exporter) noteSkipped(ctx context.Context, skipped int) {
 	logger := logctx.Component(logctx.From(ctx), componentExporter)
 
 	if skipped > 0 {
-		logger.LogAttrs(ctx, slog.LevelWarn,
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
 			"the usage exporter leaves out flags whose flag set or key DynamoDB cannot store (empty or too long flag key, "+
 				"invalid UTF-8, too long flag set)",
-			slog.Int("flags", skipped))
+			slog.Int("flags", skipped),
+		)
 
 		return
 	}
@@ -313,7 +320,12 @@ func (e *Exporter) noteMissing(ctx context.Context, missing bool) {
 	logger := logctx.Component(logctx.From(ctx), componentExporter)
 
 	if missing {
-		logger.LogAttrs(ctx, slog.LevelError, "the usage exporter finds no table to write to", slogkit.Err(ErrMissingTable))
+		logger.LogAttrs(
+			ctx,
+			slog.LevelError,
+			"the usage exporter finds no table to write to",
+			slogkit.Err(ErrMissingTable),
+		)
 
 		return
 	}

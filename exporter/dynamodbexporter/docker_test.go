@@ -76,8 +76,11 @@ func newTable(t *testing.T, create bool) table {
 	require.NoError(t, err)
 
 	_, err = tbl.client.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
-		TableName:               aws.String(tbl.name),
-		TimeToLiveSpecification: &types.TimeToLiveSpecification{AttributeName: aws.String("exp"), Enabled: aws.Bool(true)},
+		TableName: aws.String(tbl.name),
+		TimeToLiveSpecification: &types.TimeToLiveSpecification{
+			AttributeName: aws.String("exp"),
+			Enabled:       aws.Bool(true),
+		},
 	})
 	require.NoError(t, err)
 
@@ -93,7 +96,7 @@ func (tb table) exporter() *dynamodbexporter.Exporter {
 }
 
 // get is the item with that key, read consistently; nil when there is none.
-func (tb table) get(t *testing.T, pk, sk string) map[string]types.AttributeValue {
+func (tb table) get(t *testing.T, partition, sort string) map[string]types.AttributeValue {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
@@ -101,14 +104,26 @@ func (tb table) get(t *testing.T, pk, sk string) map[string]types.AttributeValue
 
 	out, err := tb.client.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(tb.name), ConsistentRead: aws.Bool(true),
-		Key: map[string]types.AttributeValue{"pk": strAttr(pk), "sk": strAttr(sk)},
+		Key: map[string]types.AttributeValue{"pk": strAttr(partition), "sk": strAttr(sort)},
 	})
 	require.NoError(t, err)
 
 	return out.Item
 }
 
-func strAttr(value string) types.AttributeValue { return &types.AttributeValueMemberS{Value: value} }
+func strAttr(value string) *types.AttributeValueMemberS {
+	return &types.AttributeValueMemberS{Value: value}
+}
+
+// textOf is the string of an attribute.
+func textOf(t *testing.T, item map[string]types.AttributeValue, name string) string {
+	t.Helper()
+
+	got, ok := item[name].(*types.AttributeValueMemberS)
+	require.True(t, ok, "attribute %s is a string", name)
+
+	return got.Value
+}
 
 func intOf(t *testing.T, item map[string]types.AttributeValue, name string) int64 {
 	t.Helper()
@@ -186,7 +201,11 @@ func TestDocker_ConcurrentExportersLoseNothing(t *testing.T) {
 	hour := used.Truncate(time.Hour)
 	assert.EqualValues(t, writers*flushes, intOf(t, tbl.get(t, dynamoschema.HourPK("web", hour), "shared"), "n"))
 	assert.EqualValues(t, 2*writers*flushes, intOf(t, tbl.get(t, dynamoschema.HourPK("web", hour), "other"), "n"))
-	assert.EqualValues(t, writers*flushes, intOf(t, tbl.get(t, dynamoschema.DayPK("web", used.Truncate(24*time.Hour)), "shared"), "n"))
+	assert.EqualValues(
+		t,
+		writers*flushes,
+		intOf(t, tbl.get(t, dynamoschema.DayPK("web", used.Truncate(24*time.Hour)), "shared"), "n"),
+	)
 }
 
 func TestDocker_LastUseNeverMovesBack(t *testing.T) {
@@ -194,18 +213,18 @@ func TestDocker_LastUseNeverMovesBack(t *testing.T) {
 
 	tbl := newTable(t, true)
 	exp := tbl.exporter()
-	pk := dynamoschema.LastPK("web")
+	partition := dynamoschema.LastPK("web")
 	t100 := time.Unix(4_000_000_100, 0).UTC()
 
 	check := func(want time.Time, wantExp time.Time) {
-		item := tbl.get(t, pk, "f")
+		item := tbl.get(t, partition, "f")
 		require.NotNil(t, item)
 		assert.Equal(t, want.Unix(), intOf(t, item, "at"))
 		assert.Equal(t, wantExp.Unix(), intOf(t, item, "exp"))
-		assert.Equal(t, pk, item["gpk"].(*types.AttributeValueMemberS).Value)
+		assert.Equal(t, partition, textOf(t, item, "gpk"))
 
 		gsk, _ := dynamoschema.LastGSK(want.Unix(), "f")
-		assert.Equal(t, gsk, item["gsk"].(*types.AttributeValueMemberS).Value, "the index key moves with at")
+		assert.Equal(t, gsk, textOf(t, item, "gsk"), "the index key moves with at")
 	}
 
 	send(t, exp, usageEvent("web", "f", 1, t100))
@@ -224,8 +243,8 @@ func TestDocker_LastUseNeverMovesBack(t *testing.T) {
 	exp.LastUsedRetention = 0
 	send(t, exp, usageEvent("web", "f", 1, t100.Add(60*time.Second)))
 
-	item := tbl.get(t, pk, "f")
-	assert.EqualValues(t, t100.Add(60*time.Second).Unix(), intOf(t, item, "at"))
+	item := tbl.get(t, partition, "f")
+	assert.Equal(t, t100.Add(60*time.Second).Unix(), intOf(t, item, "at"))
 	assert.NotContains(t, item, "exp", "the item never expires")
 }
 
@@ -255,9 +274,9 @@ func TestDocker_LastIndexOrder(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	var got []string
+	got := make([]string, 0, len(out.Items))
 	for _, item := range out.Items {
-		got = append(got, item["sk"].(*types.AttributeValueMemberS).Value)
+		got = append(got, textOf(t, item, "sk"))
 	}
 
 	assert.Equal(t, []string{"early", "also", "tie", "late"}, got)
@@ -269,10 +288,10 @@ func TestDocker_UnusualNames(t *testing.T) {
 	tbl := newTable(t, true)
 	exp := tbl.exporter()
 	used := now().Add(-time.Minute)
-	sets := []string{"a#b", "100%", "%23", "日本語#✓", "", "has space/slash"}
-	flags := []string{"$f.x", "#hash", "é-日本", "with\x00nul"}
+	sets := []string{"a#b", "100%", "%23", "\u65e5\u672c\u8a9e#\u2713", "", "has space/slash"}
+	flags := []string{"$f.x", "#hash", "\u00e9-\u65e5\u672c", "with\x00nul"}
 
-	var events []exporter.ExportableEvent
+	events := make([]exporter.ExportableEvent, 0, len(sets)*len(flags))
 
 	for _, set := range sets {
 		for _, flag := range flags {
@@ -320,14 +339,18 @@ func TestDocker_RefusedItemIsDropped(t *testing.T) {
 
 	_, err := tbl.client.PutItem(ctx, &dynamodb.PutItemInput{
 		TableName: aws.String(tbl.name),
-		Item:      map[string]types.AttributeValue{"pk": strAttr(badKey), "sk": strAttr("bad"), "n": strAttr("not a number")},
+		Item: map[string]types.AttributeValue{
+			"pk": strAttr(badKey),
+			"sk": strAttr("bad"),
+			"n":  strAttr("not a number"),
+		},
 	})
 	require.NoError(t, err)
 
 	send(t, tbl.exporter(), usageEvent("web", "bad", 1, used), usageEvent("web", "good", 5, used))
 
 	assert.EqualValues(t, 5, intOf(t, tbl.get(t, badKey, "good"), "n"), "the rest is written")
-	assert.Equal(t, "not a number", tbl.get(t, badKey, "bad")["n"].(*types.AttributeValueMemberS).Value)
+	assert.Equal(t, "not a number", textOf(t, tbl.get(t, badKey, "bad"), "n"))
 	assert.EqualValues(t, 1, intOf(t, tbl.get(t, dynamoschema.DayPK("web", used.Truncate(24*time.Hour)), "bad"), "n"),
 		"the daily counter of the same flag is no part of the refusal")
 }

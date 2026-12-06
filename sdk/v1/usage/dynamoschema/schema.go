@@ -54,27 +54,37 @@ const (
 // longest time (a five digit year, to be safe) and the separators.
 const longestPrefix = len(version+sep+hourTag+sep) + len("12345-01-02T15") + len(sep)
 
-// escaper turns the characters that the key syntax uses into their percent form; the replacer scans once, so a "%"
-// that an escape made is not escaped again.
-var (
-	escaper   = strings.NewReplacer("%", "%25", "#", "%23")
-	unescaper = strings.NewReplacer("%23", "#", "%25", "%")
+// The parts of a partition key, and how many a split of it makes: the version, the resolution or "last", the bucket
+// start (not for a last use) and the flag set.
+const (
+	lastParts   = 3
+	bucketParts = 4
 )
+
+// escape writes the characters that the key syntax uses in their percent form ("%" first, so that the "%" of an escape
+// is not escaped again); unescape is its inverse ("%23" first, so that "%2523" is "%23" and not "#").
+func escape(name string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(name, "%", "%25"), "#", "%23")
+}
+
+func unescape(name string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(name, "%23", "#"), "%25", "%")
+}
 
 // HourPK is the partition key of the counters of the hour that starts at start (UTC) in a flag set. The flag set is
 // escaped ("#" and "%"), so that no flag set can make the key of another.
 func HourPK(flagSet string, start time.Time) string {
-	return version + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escaper.Replace(flagSet)
+	return version + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
 }
 
 // DayPK is the partition key of the counters of the day that starts at start (UTC) in a flag set.
 func DayPK(flagSet string, start time.Time) string {
-	return version + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escaper.Replace(flagSet)
+	return version + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
 }
 
 // LastPK is the partition key of the last uses of a flag set; the sort key is the flag key.
 func LastPK(flagSet string) string {
-	return version + sep + lastTag + sep + escaper.Replace(flagSet)
+	return version + sep + lastTag + sep + escape(flagSet)
 }
 
 // LastGSK is the sort key of the index for a last use: the time in Unix seconds, zero padded to a fixed width, a
@@ -90,18 +100,18 @@ func LastGSK(at int64, flag string) (string, bool) {
 
 // SetOf is the flag set that a partition key made by [HourPK], [DayPK] or [LastPK] names; it is false for any other
 // key.
-func SetOf(pk string) (string, bool) {
-	parts := strings.SplitN(pk, sep, 4)
-	if len(parts) < 3 || parts[0] != version {
+func SetOf(partition string) (string, bool) {
+	parts := strings.SplitN(partition, sep, bucketParts)
+	if len(parts) < lastParts || parts[0] != version {
 		return "", false
 	}
 
 	switch parts[1] {
 	case lastTag:
-		return unescaper.Replace(strings.SplitN(pk, sep, 3)[2]), true
+		return unescape(strings.SplitN(partition, sep, lastParts)[2]), true
 	case hourTag, dayTag:
-		if len(parts) == 4 {
-			return unescaper.Replace(parts[3]), true
+		if len(parts) == bucketParts {
+			return unescape(parts[3]), true
 		}
 	}
 
@@ -120,5 +130,5 @@ func HoldableFlag(flag string) bool {
 // name is held: the key has its prefix.
 func HoldableSet(flagSet string) bool {
 	return len(flagSet) <= maxSortKey && utf8.ValidString(flagSet) &&
-		len(escaper.Replace(flagSet))+longestPrefix <= maxPartitionKey
+		len(escape(flagSet))+longestPrefix <= maxPartitionKey
 }

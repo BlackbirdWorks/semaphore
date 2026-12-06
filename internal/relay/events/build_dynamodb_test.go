@@ -23,10 +23,13 @@ connections:
     timeouts: {request: 1s}
     retry: {maxAttempts: 1}
     credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}
-  valkeyconn: {type: valkey, addresses: ["127.0.0.1:2"]}
+  kvconn: {type: valkey, addresses: ["127.0.0.1:2"]}
 `
 
-var dynamoEnv = map[string]string{"AK": "AKIAEXAMPLEKEY", "SK": "s3cret-dynamo-key-value"}
+// dynamoEnv is the environment of the secrets of the connection.
+func dynamoEnv() map[string]string {
+	return map[string]string{"AK": "AKIAEXAMPLEKEY", "SK": "s3cret-dynamo-key-value"}
+}
 
 func TestBuilder_DynamoDBExporter(t *testing.T) {
 	t.Parallel()
@@ -62,7 +65,7 @@ func TestBuilder_DynamoDBExporter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, opts := parseDoc(t, dynamoConnections+"exporters:\n  e: "+tt.body+"\n", dynamoEnv)
+			cfg, opts := parseDoc(t, dynamoConnections+"exporters:\n  e: "+tt.body+"\n", dynamoEnv())
 			fac := connectionFactory(t, cfg, opts)
 
 			built, err := events.Builder{Factory: fac, Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
@@ -89,13 +92,22 @@ func TestBuilder_DynamoDBExporter(t *testing.T) {
 func TestBuilder_DynamoDBExporter_Timeout(t *testing.T) {
 	t.Parallel()
 
-	cfg, opts := parseDoc(t, dynamoConnections+"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage}\n", dynamoEnv)
+	cfg, opts := parseDoc(
+		t,
+		dynamoConnections+"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage}\n",
+		dynamoEnv(),
+	)
 
 	built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
 		Exporters(t.Context(), events.SpecsFrom(cfg))
 	require.NoError(t, err)
 
-	assert.Equal(t, time.Second, inner[*dynamodbexporter.Exporter](t, &built[0]).Timeout, "timeouts.request of the connection")
+	assert.Equal(
+		t,
+		time.Second,
+		inner[*dynamodbexporter.Exporter](t, &built[0]).Timeout,
+		"timeouts.request of the connection",
+	)
 }
 
 func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
@@ -117,10 +129,10 @@ func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
 		{name: "feature event type", wantErr: events.ErrInvalidSettings,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature })},
 		{name: "unknown connection", wantErr: events.ErrUnknownConnection,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "absent" })},
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "no-such-connection" })},
 		{name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "valkeyconn" })},
-		{name: "both bucket kinds off", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "kvconn" })},
+		{name: "dynamodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) })},
 		{name: "a table name that is too short", wantErr: events.ErrInvalidSettings,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "ab" })},
@@ -134,7 +146,7 @@ func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, opts := parseDoc(t, dynamoConnections+"exporters:\n  e: {kind: log}\n", dynamoEnv)
+			cfg, opts := parseDoc(t, dynamoConnections+"exporters:\n  e: {kind: log}\n", dynamoEnv())
 			specs := events.Specs{Connections: cfg.Connections, Exporters: map[string]bootstrap.Exporter{"e": tt.exp}}
 			builder := events.Builder{Secrets: opts}
 
@@ -155,7 +167,7 @@ func TestBuilder_DynamoDBExporter_Identity(t *testing.T) {
 
 	build := func(table string) string {
 		cfg, opts := parseDoc(t, dynamoConnections+
-			"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage, tableName: "+table+"}\n", dynamoEnv)
+			"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage, tableName: "+table+"}\n", dynamoEnv())
 
 		built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
 			Exporters(t.Context(), events.SpecsFrom(cfg))
@@ -174,7 +186,7 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 	t.Parallel()
 
 	cfg, opts := parseDoc(t, dynamoConnections+
-		"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage}\n", dynamoEnv)
+		"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage}\n", dynamoEnv())
 
 	built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
 		Exporters(t.Context(), events.SpecsFrom(cfg))
@@ -186,7 +198,7 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.ErrorIs(t, err, store.ErrUnavailable)
 
-	for _, secret := range []string{"127.0.0.1", "s3cret-dynamo-key-value", "AKIAEXAMPLEKEY", "semaphore_usage"} {
+	for _, secret := range []string{unreachableHost, "s3cret-dynamo-key-value", "AKIAEXAMPLEKEY", "semaphore_usage"} {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }

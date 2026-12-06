@@ -28,23 +28,29 @@ type outcome struct {
 
 // send is one UpdateItem call. A panic of the client is that item's failure and nothing else: its value is dropped, it
 // may quote a key.
-func send(ctx context.Context, client Client, it item) (out outcome) {
-	defer func() {
-		if recover() != nil {
-			out = outcome{state: stateRetry, class: ErrPanic}
+func send(ctx context.Context, client Client, item item) outcome {
+	var out outcome
+
+	func() {
+		defer func() {
+			if recover() != nil {
+				out = outcome{state: stateRetry, class: ErrPanic}
+			}
+		}()
+
+		err := ctx.Err()
+		if err == nil {
+			_, err = client.UpdateItem(ctx, item.input)
 		}
+
+		out = settle(item, err)
 	}()
 
-	err := ctx.Err()
-	if err == nil {
-		_, err = client.UpdateItem(ctx, it.input)
-	}
-
-	return settle(it, err)
+	return out
 }
 
 // settle sorts the error of one call.
-func settle(it item, err error) outcome {
+func settle(item item, err error) outcome {
 	if err == nil {
 		return outcome{state: stateDone}
 	}
@@ -57,7 +63,7 @@ func settle(it item, err error) outcome {
 	}
 
 	switch {
-	case code == codeConditionFailed && it.last:
+	case code == codeConditionFailed && item.last:
 		return outcome{state: stateDone}
 	case code == codeNoTable:
 		return outcome{state: stateMissing, class: class}

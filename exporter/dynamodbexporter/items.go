@@ -45,14 +45,16 @@ type item struct {
 	last bool
 }
 
-func strAttr(value string) types.AttributeValue { return &types.AttributeValueMemberS{Value: value} }
+func strAttr(value string) *types.AttributeValueMemberS {
+	return &types.AttributeValueMemberS{Value: value}
+}
 
-func numAttr(value int64) types.AttributeValue {
+func numAttr(value int64) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: strconv.FormatInt(value, 10)}
 }
 
-func key(pk, sk string) map[string]types.AttributeValue {
-	return map[string]types.AttributeValue{dynamoschema.AttrPK: strAttr(pk), dynamoschema.AttrSK: strAttr(sk)}
+func key(partition, sort string) map[string]types.AttributeValue {
+	return map[string]types.AttributeValue{dynamoschema.AttrPK: strAttr(partition), dynamoschema.AttrSK: strAttr(sort)}
 }
 
 // itemsOf builds the updates of one flush: the last uses first, then the hourly and the daily buckets, flag sets,
@@ -96,7 +98,7 @@ func appendBuckets(
 	into []item, table, flagSet string, held []usagefold.Bucket, pkOf func(string, time.Time) string,
 ) []item {
 	for _, bucket := range held {
-		pk := pkOf(flagSet, bucket.Start)
+		partition := pkOf(flagSet, bucket.Start)
 
 		for _, flag := range bucket.FlagKeys() {
 			if !dynamoschema.HoldableFlag(flag) {
@@ -105,7 +107,7 @@ func appendBuckets(
 
 			into = append(into, item{input: &dynamodb.UpdateItemInput{
 				TableName:                aws.String(table),
-				Key:                      key(pk, flag),
+				Key:                      key(partition, flag),
 				UpdateExpression:         aws.String(counterUpdate),
 				ExpressionAttributeNames: map[string]string{nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp},
 				ExpressionAttributeValues: map[string]types.AttributeValue{
@@ -127,12 +129,12 @@ func lastItem(table, flagSet, flag string, used int64, expires time.Time) (item,
 		return item{}, false
 	}
 
-	pk := dynamoschema.LastPK(flagSet)
+	partition := dynamoschema.LastPK(flagSet)
 	names := map[string]string{
 		nameAt: dynamoschema.AttrAt, nameGPK: dynamoschema.AttrGPK, nameGSK: dynamoschema.AttrGSK,
 		nameExp: dynamoschema.AttrExp,
 	}
-	values := map[string]types.AttributeValue{valAt: numAttr(used), valGPK: strAttr(pk), valGSK: strAttr(gsk)}
+	values := map[string]types.AttributeValue{valAt: numAttr(used), valGPK: strAttr(partition), valGSK: strAttr(gsk)}
 	expression := lastUnbounded
 
 	if !expires.IsZero() {
@@ -142,7 +144,7 @@ func lastItem(table, flagSet, flag string, used int64, expires time.Time) (item,
 
 	return item{last: true, input: &dynamodb.UpdateItemInput{
 		TableName:                 aws.String(table),
-		Key:                       key(pk, flag),
+		Key:                       key(partition, flag),
 		UpdateExpression:          aws.String(expression),
 		ConditionExpression:       aws.String(lastCondition),
 		ExpressionAttributeNames:  names,

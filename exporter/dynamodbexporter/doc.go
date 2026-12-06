@@ -32,8 +32,8 @@
 // 400 KB, a number that would overflow) is DROPPED: counted, and logged on each state change with the count and the
 // error code, never a key; the flush succeeds for the rest. A flush in which EVERY item was refused for good fails with
 // the code, so that a bad table shows as a failing exporter and not as usage that is thrown away. A table that does not
-// exist fails the flush with [ErrMissingTable] at once. A flag key that is empty, over 1,003 bytes (so that the sort key
-// of the index fits 1,024) or not valid UTF-8, and a flag set that is over 1,024 bytes, not valid UTF-8 or whose
+// exist fails the flush with [ErrMissingTable] at once. A flag key that is empty, over 1,003 bytes (so that the sort
+// key of the index fits 1,024) or not valid UTF-8, and a flag set that is over 1,024 bytes, not valid UTF-8 or whose
 // escaped key is over 2,048 bytes, is left out up front, counted in one log line on each state change. (An empty flag
 // set name is held: its key has the prefix.) An item cannot reach 400 KB with these bounds.
 //

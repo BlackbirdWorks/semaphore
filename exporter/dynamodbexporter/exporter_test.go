@@ -27,6 +27,8 @@ import (
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
 
+var errRefused = errors.New("dial tcp 10.9.8.7:8000: connect: refused secret-host")
+
 // hostile is the text of an answer of the service that quotes things that must never reach an error or a log.
 const hostile = "arn:aws:dynamodb:eu-west-1:123456789012:table/secret-table at https://10.9.8.7:8000 key secret-flag"
 
@@ -35,6 +37,14 @@ func api(code string) error {
 	return &smithy.OperationError{
 		ServiceID: "DynamoDB", OperationName: "UpdateItem", Err: &smithy.GenericAPIError{Code: code, Message: hostile},
 	}
+}
+
+// unreadableTime is a usage record whose last use is no instant.
+func unreadableTime() *exporter.UsageEvent {
+	record := usageEvent("a", "f", 1, now())
+	record.LastUsed = "yesterday"
+
+	return record
 }
 
 func TestExporter_Export_Operations(t *testing.T) {
@@ -110,9 +120,9 @@ func TestExporter_Export_Refuses(t *testing.T) {
 
 	tests := []struct {
 		mutate  func(*dynamodbexporter.Exporter)
-		events  []exporter.ExportableEvent
 		wantErr error
 		name    string
+		events  []exporter.ExportableEvent
 	}{
 		{
 			name: "a table name that DynamoDB refuses", events: events, wantErr: dynamodbexporter.ErrInvalidTable,
@@ -124,11 +134,11 @@ func TestExporter_Export_Refuses(t *testing.T) {
 		},
 		{
 			name: "an event that is no usage record", wantErr: usagefold.ErrUnsupportedEvent,
-			events: []exporter.ExportableEvent{&exporter.FeatureEvent{}},
+			events: []exporter.ExportableEvent{new(exporter.FeatureEvent)},
 		},
 		{
 			name: "a record with an unreadable time", wantErr: usagefold.ErrBadRecord,
-			events: []exporter.ExportableEvent{&exporter.UsageEvent{FlagSet: "a", Key: "f", Count: 1, LastUsed: "yesterday"}},
+			events: []exporter.ExportableEvent{unreadableTime()},
 		},
 	}
 
@@ -138,6 +148,7 @@ func TestExporter_Export_Refuses(t *testing.T) {
 
 			client := &fake{}
 			exp := newExporter(client)
+
 			if tt.mutate != nil {
 				tt.mutate(exp)
 			}
@@ -166,7 +177,8 @@ func TestExporter_Export_FanOutBound(t *testing.T) {
 	exp := newExporter(client)
 	exp.Timeout = time.Minute
 
-	var events []exporter.ExportableEvent
+	events := make([]exporter.ExportableEvent, 0, 40)
+
 	for i := range 40 {
 		events = append(events, usageEvent("a", "flag"+strconv.Itoa(i), 1, now()))
 	}
@@ -182,15 +194,16 @@ func TestExporter_Export_Partial(t *testing.T) {
 	events := []exporter.ExportableEvent{
 		usageEvent("a", "f1", 1, now()), usageEvent("a", "f2", 1, now()), usageEvent("a", "f3", 1, now()),
 	}
+
 	const failing = "u1#last#a | f2"
 
 	tests := []struct {
 		answer       func(key string, attempt int) error
 		wantErr      error
-		wantFailing  int
-		wantOthers   int
 		wantNotInErr string
 		name         string
+		wantFailing  int
+		wantOthers   int
 	}{
 		{
 			name: "an item that fails once is sent again alone, the others once",
@@ -218,7 +231,7 @@ func TestExporter_Export_Partial(t *testing.T) {
 			name: "a network error is unavailable",
 			answer: func(key string, _ int) error {
 				if key == failing {
-					return errors.New("dial tcp 10.9.8.7:8000: connect: refused secret-host")
+					return errRefused
 				}
 
 				return nil
@@ -284,7 +297,10 @@ func TestExporter_Export_ConditionFailedIsNoError(t *testing.T) {
 		return nil
 	}}
 
-	require.NoError(t, newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
+	require.NoError(
+		t,
+		newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}),
+	)
 	assert.Equal(t, 3, client.seen(), "a failed condition is the answer of a newer stored use, and is not repeated")
 }
 

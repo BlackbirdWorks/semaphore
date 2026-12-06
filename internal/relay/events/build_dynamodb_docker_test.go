@@ -101,8 +101,10 @@ exporters:
 		},
 	})
 	require.NoError(t, err)
-	require.Contains(t, got.Item, "n")
-	assert.Equal(t, "3", got.Item["n"].(*types.AttributeValueMemberN).Value)
+
+	count, ok := got.Item["n"].(*types.AttributeValueMemberN)
+	require.True(t, ok, "n is a number")
+	assert.Equal(t, "3", count.Value)
 
 	var root sdktrace.ReadOnlySpan
 

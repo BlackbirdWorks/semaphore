@@ -16,8 +16,8 @@ import (
 // DynamoDB that is down when the relay starts or reloads does not stop it, and the flush retries. The factory owns the
 // client and the exporter holds nothing to close. The credentials are resolved by the factory when it built the
 // configuration of the connection, and the build count of that configuration is part of the identity, so a rotated
-// credential or a changed endpoint rebuilds the exporter. The exporter writes a table that the operator makes; the entry
-// has no reader yet.
+// credential or a changed endpoint rebuilds the exporter. The exporter writes a table that the operator makes; the
+// entry has no reader yet.
 func (b Builder) dynamoExporter(
 	ctx context.Context, id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (builtExporter, error) {

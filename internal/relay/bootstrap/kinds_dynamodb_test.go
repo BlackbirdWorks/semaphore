@@ -45,8 +45,11 @@ func TestExporterKinds_DynamoDB(t *testing.T) {
 			wantPath: pathExporterConn,
 		},
 		{
-			name: "a redis connection", body: body + "connection: r", wantErr: bootstrap.ErrWrongConnectionType,
-			wantPath: pathExporterConn, wantDetail: `connection "r" is not of type dynamodb`,
+			name:       "dynamodb on a redis connection",
+			body:       body + "connection: r",
+			wantErr:    bootstrap.ErrWrongConnectionType,
+			wantPath:   pathExporterConn,
+			wantDetail: `connection "r" is not of type dynamodb`,
 		},
 		{
 			name: "dynamodb feature events", body: "kind: dynamodb\n    eventType: feature\n    connection: ddb",
@@ -59,8 +62,10 @@ func TestExporterKinds_DynamoDB(t *testing.T) {
 			wantDetail: "expected a DynamoDB table name",
 		},
 		{
-			name: "a table name that is too long", body: body + "connection: ddb\n    tableName: " + strings.Repeat("t", 256),
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathExporter + ".tableName",
+			name:       "a dynamodb table name that is too long",
+			body:       body + "connection: ddb\n    tableName: " + strings.Repeat("t", 256),
+			wantErr:    bootstrap.ErrInvalidValue,
+			wantPath:   pathExporter + ".tableName",
 			wantDetail: "expected a DynamoDB table name",
 		},
 		{

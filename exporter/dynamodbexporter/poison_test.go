@@ -22,21 +22,39 @@ func TestExporter_Export_Poison(t *testing.T) {
 	used := now().Add(-time.Second)
 
 	tests := []struct {
+		used         time.Time
 		name         string
 		set          string
 		flag         string
-		used         time.Time
-		wantWritten  bool
 		wantSkipLogs int
+		wantWritten  bool
 	}{
 		{name: "invalid UTF-8 in the key", set: "s", flag: "bad\xff", used: used, wantSkipLogs: 1},
 		{name: "invalid UTF-8 in the flag set", set: "bad\xff", flag: "f", used: used, wantSkipLogs: 1},
 		{name: "an empty key", set: "s", flag: "", used: used, wantSkipLogs: 1},
-		{name: "a key over the bound", set: "s", flag: strings.Repeat("k", dynamoschema.MaxFlagBytes+1), used: used, wantSkipLogs: 1},
-		{name: "a flag set whose escaped key is too long", set: strings.Repeat("#", 1000), flag: "f", used: used, wantSkipLogs: 1},
-		{name: "a key at the bound", set: "s", flag: strings.Repeat("k", dynamoschema.MaxFlagBytes), used: used, wantWritten: true},
+		{
+			name:         "a key over the bound",
+			set:          "s",
+			flag:         strings.Repeat("k", dynamoschema.MaxFlagBytes+1),
+			used:         used,
+			wantSkipLogs: 1,
+		},
+		{
+			name:         "a flag set whose escaped key is too long",
+			set:          strings.Repeat("#", 1000),
+			flag:         "f",
+			used:         used,
+			wantSkipLogs: 1,
+		},
+		{
+			name:        "a key at the bound",
+			set:         "s",
+			flag:        strings.Repeat("k", dynamoschema.MaxFlagBytes),
+			used:        used,
+			wantWritten: true,
+		},
 		{name: "an empty flag set", set: "", flag: "f", used: used, wantWritten: true},
-		{name: "separators and unicode", set: "s#%#t", flag: "$a.b#c-é-日\x00", used: used, wantWritten: true},
+		{name: "separators and unicode", set: "s#%#t", flag: "$a.b#c-\u00e9-\u65e5\x00", used: used, wantWritten: true},
 	}
 
 	for _, tt := range tests {
@@ -47,7 +65,10 @@ func TestExporter_Export_Poison(t *testing.T) {
 			exp := newExporter(client)
 			logger, logs := slogutil.NewObserver(-8)
 
-			events := []exporter.ExportableEvent{usageEvent("ok", "good", 1, used), usageEvent(tt.set, tt.flag, 1, tt.used)}
+			events := []exporter.ExportableEvent{
+				usageEvent("ok", "good", 1, used),
+				usageEvent(tt.set, tt.flag, 1, tt.used),
+			}
 			require.NoError(t, exp.Export(logctx.With(t.Context(), logger), events))
 
 			want := 3 * 2
@@ -89,7 +110,10 @@ func TestExporter_Export_OnlyPoisonWritesNothing(t *testing.T) {
 
 	client := &fake{}
 
-	require.NoError(t, newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("s", "bad\xff", 1, now())}))
+	require.NoError(
+		t,
+		newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("s", "bad\xff", 1, now())}),
+	)
 	assert.Zero(t, client.seen())
 }
 

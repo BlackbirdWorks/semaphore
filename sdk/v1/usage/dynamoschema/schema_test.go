@@ -11,7 +11,13 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 )
 
-var hour = time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC)
+// hour is the hour of the keys of these tests.
+func hourOf() time.Time { return time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC) }
+
+// keysOf are the partition keys of a flag set: of an hour, of a day and of its last uses.
+func keysOf(set string) []string {
+	return []string{dynamoschema.HourPK(set, hourOf()), dynamoschema.DayPK(set, hourOf()), dynamoschema.LastPK(set)}
+}
 
 func TestKeys(t *testing.T) {
 	t.Parallel()
@@ -23,9 +29,13 @@ func TestKeys(t *testing.T) {
 		got  string
 		want string
 	}{
-		{name: "hour", got: dynamoschema.HourPK("web", hour), want: "u1#h#2026-12-09T14#web"},
-		{name: "hour in another zone is UTC", got: dynamoschema.HourPK("web", hour.In(local)), want: "u1#h#2026-12-09T14#web"},
-		{name: "day", got: dynamoschema.DayPK("web", hour), want: "u1#d#2026-12-09#web"},
+		{name: "hour", got: dynamoschema.HourPK("web", hourOf()), want: "u1#h#2026-12-09T14#web"},
+		{
+			name: "hour in another zone is UTC",
+			got:  dynamoschema.HourPK("web", hourOf().In(local)),
+			want: "u1#h#2026-12-09T14#web",
+		},
+		{name: "day", got: dynamoschema.DayPK("web", hourOf()), want: "u1#d#2026-12-09#web"},
 		{name: "last", got: dynamoschema.LastPK("web"), want: "u1#last#web"},
 		{name: "separator and percent escaped", got: dynamoschema.LastPK("a#b%c"), want: "u1#last#a%23b%25c"},
 		{name: "empty set", got: dynamoschema.LastPK(""), want: "u1#last#"},
@@ -43,10 +53,22 @@ func TestKeys(t *testing.T) {
 func TestSetOf_RoundTrip(t *testing.T) {
 	t.Parallel()
 
-	sets := []string{"", "web", "a#b", "%", "%23", "%2523", "##", "h#2026-12-09T14#web", "last", "日本語#✓", "a b/c"}
+	sets := []string{
+		"",
+		"web",
+		"a#b",
+		"%",
+		"%23",
+		"%2523",
+		"##",
+		"h#2026-12-09T14#web",
+		"last",
+		"\u65e5\u672c\u8a9e#\u2713",
+		"a b/c",
+	}
 
 	for _, set := range sets {
-		for _, pk := range []string{dynamoschema.HourPK(set, hour), dynamoschema.DayPK(set, hour), dynamoschema.LastPK(set)} {
+		for _, pk := range keysOf(set) {
 			got, ok := dynamoschema.SetOf(pk)
 			require.True(t, ok, pk)
 			assert.Equal(t, set, got, pk)
@@ -60,7 +82,7 @@ func TestKeys_NeverCollide(t *testing.T) {
 	seen := map[string]string{}
 
 	for _, set := range []string{"a", "a#", "#a", "a%23", "a#h", "%", "%25", "a#b", "a%23b"} {
-		for _, pk := range []string{dynamoschema.HourPK(set, hour), dynamoschema.DayPK(set, hour), dynamoschema.LastPK(set)} {
+		for _, pk := range keysOf(set) {
 			other, dup := seen[pk]
 			assert.False(t, dup, "%q and %q make the key %q", set, other, pk)
 
@@ -92,6 +114,7 @@ func TestLastGSK(t *testing.T) {
 	newer, _ := dynamoschema.LastGSK(1000, "a")
 	sameA, _ := dynamoschema.LastGSK(1000, "a")
 	sameB, _ := dynamoschema.LastGSK(1000, "b")
+
 	assert.Less(t, older, newer, "the order is the order of the times")
 	assert.Less(t, sameA, sameB, "equal times order by flag")
 
@@ -108,7 +131,7 @@ func TestHoldable(t *testing.T) {
 		want bool
 	}{
 		{name: "plain", flag: "f", want: true},
-		{name: "unicode", flag: "日本語", want: true},
+		{name: "unicode", flag: "\u65e5\u672c\u8a9e", want: true},
 		{name: "empty", flag: "", want: false},
 		{name: "at the bound", flag: strings.Repeat("f", dynamoschema.MaxFlagBytes), want: true},
 		{name: "over the bound", flag: strings.Repeat("f", dynamoschema.MaxFlagBytes+1), want: false},
@@ -146,5 +169,5 @@ func TestHoldable(t *testing.T) {
 	// the longest set that is held makes a key within the limit
 	longest := strings.Repeat("#", 600)
 	assert.True(t, dynamoschema.HoldableSet(longest))
-	assert.LessOrEqual(t, len(dynamoschema.HourPK(longest, hour)), 2048)
+	assert.LessOrEqual(t, len(dynamoschema.HourPK(longest, hourOf())), 2048)
 }

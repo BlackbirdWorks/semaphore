@@ -182,6 +182,20 @@ func checkEventType(exp *bootstrap.Exporter) error {
 	return checkTemplate("logFormat", exp.LogFormat, exp.EventType)
 }
 
+// databaseExporter builds the usage exporters that write to a database: postgresql, mongodb and dynamodb.
+func (b Builder) databaseExporter(
+	ctx context.Context, id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+) (builtExporter, error) {
+	switch exp.Kind {
+	case bootstrap.ExporterPostgreSQL:
+		return b.postgresExporter(ctx, id, exp, conns)
+	case bootstrap.ExporterMongoDB:
+		return b.mongoExporter(id, exp, conns)
+	default: // bootstrap.ExporterDynamoDB
+		return b.dynamoExporter(ctx, id, exp, conns)
+	}
+}
+
 func (b Builder) exporter(
 	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (ExporterDef, error) {
@@ -207,12 +221,8 @@ func (b Builder) exporter(
 		built, err = b.valkeyExporter(id, exp, conns)
 	case bootstrap.ExporterRedis:
 		built, err = b.redisExporter(id, exp, conns)
-	case bootstrap.ExporterPostgreSQL:
-		built, err = b.postgresExporter(ctx, id, exp, conns)
-	case bootstrap.ExporterMongoDB:
-		built, err = b.mongoExporter(id, exp, conns)
-	case bootstrap.ExporterDynamoDB:
-		built, err = b.dynamoExporter(ctx, id, exp, conns)
+	case bootstrap.ExporterPostgreSQL, bootstrap.ExporterMongoDB, bootstrap.ExporterDynamoDB:
+		built, err = b.databaseExporter(ctx, id, exp, conns)
 	case bootstrap.ExporterFile, bootstrap.ExporterWebhook, bootstrap.ExporterLog, bootstrap.ExporterOTel:
 		built, err = b.localExporter(id, exp)
 	default:
