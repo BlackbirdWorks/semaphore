@@ -52,7 +52,7 @@ data:
 
 ## Credentials and permissions
 
-In a pod the relay uses its service account. It needs `get` (and `watch`, when `watch` is on) on that one ConfigMap:
+In a pod the relay uses its service account. It needs `get` (and `watch`, when `watch` is on) on that one ConfigMap. Put these rules in a `Role` and bind it to that account:
 
 ```yaml
 rules:
