@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -306,7 +307,14 @@ func (g *Gate) check(ctx context.Context, next job) {
 
 	rnd := next.rnd
 
-	_, err := next.refresher.Refresh(ctx)
+	// a panic of the refresher is a failed check: the requests that wait are told, and answer with what the relay has
+	var err error
+
+	panicErr := panicguard.Call(ctx, "flag source check", func() { _, err = next.refresher.Refresh(ctx) })
+	if panicErr != nil {
+		err = panicErr
+	}
+
 	rnd.ok = err == nil
 
 	if err != nil {

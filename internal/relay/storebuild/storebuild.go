@@ -453,6 +453,21 @@ func MongoDB(
 // the client to another database; it is wrapped as a secret here. The commands have no client span for now (the stock
 // instrumentation of driver v2 is not released). The caller disconnects the client.
 func MongoDBClient(conn *bootstrap.MongoDBConnection, uri string, opts bootstrap.LoadOptions) (*mongo.Client, error) {
+	return newMongoDBClient(conn, uri, opts, false)
+}
+
+// MongoDBWriterClient is [MongoDBClient] for a writer that must see the refusals of the server (the usage exporter):
+// a URI with an unacknowledged write concern (w=0) fails with [mongostore.ErrUnacknowledged], before any client is
+// made. Other write concerns, majority and journaling included, pass.
+func MongoDBWriterClient(
+	conn *bootstrap.MongoDBConnection, uri string, opts bootstrap.LoadOptions,
+) (*mongo.Client, error) {
+	return newMongoDBClient(conn, uri, opts, true)
+}
+
+func newMongoDBClient(
+	conn *bootstrap.MongoDBConnection, uri string, opts bootstrap.LoadOptions, requireAcknowledged bool,
+) (*mongo.Client, error) {
 	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
 	if err != nil {
 		return nil, err
@@ -460,7 +475,7 @@ func MongoDBClient(conn *bootstrap.MongoDBConnection, uri string, opts bootstrap
 
 	client, err := mongostore.NewClient(&mongostore.Config{
 		URI: storekit.NewSecret(uri), Database: conn.Database, CABundlePEM: caBundle, MinTLSVersion: minTLS,
-		RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts), RequireAcknowledged: requireAcknowledged,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mongodb client: %w", err)

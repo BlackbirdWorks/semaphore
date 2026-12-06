@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // RuntimeConfig configures a [Runtime]. Zero values take the defaults of the dispatcher and the notifications.
@@ -239,8 +240,17 @@ func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []No
 
 	var wg sync.WaitGroup
 
-	wg.Go(func() { r.Dispatcher.finishReload(expCtx, &set.report.Exporters, set.leavingExporters) })
-	wg.Go(func() { r.Notifications.finishReload(notCtx, &set.report.Notifiers, set.leavingNotifiers) })
+	// the drains of the sets that left run at runtime, on a reload: a panic in one is logged and ends that drain only
+	wg.Go(func() {
+		_ = panicguard.Call(expCtx, "reload: drain the exporters that left", func() {
+			r.Dispatcher.finishReload(expCtx, &set.report.Exporters, set.leavingExporters)
+		})
+	})
+	wg.Go(func() {
+		_ = panicguard.Call(notCtx, "reload: drain the notifiers that left", func() {
+			r.Notifications.finishReload(notCtx, &set.report.Notifiers, set.leavingNotifiers)
+		})
+	})
 
 	wg.Wait()
 

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // DefaultMaxPending is the number of flag sets whose change can wait for a stream service before the oldest one is
@@ -297,7 +298,7 @@ func startLane(labels context.Context, label string, limit int, send func(*flagr
 		pprof.Do(
 			labelsOrBackground(labels),
 			pprof.Labels("corehttp_streams", label),
-			func(context.Context) { queue.run() },
+			func(ctx context.Context) { queue.run(ctx) },
 		)
 	}()
 
@@ -373,7 +374,7 @@ func (l *lane) next() (*flagruntime.Change, bool) {
 	return change, true
 }
 
-func (l *lane) run() {
+func (l *lane) run(ctx context.Context) {
 	close(l.started)
 
 	for {
@@ -395,7 +396,11 @@ func (l *lane) run() {
 				break
 			}
 
-			l.send(change)
+			// a send that panics loses this change for that client set only; the lane keeps running, and the change is
+			// counted with the changes that the bounded queue dropped
+			if panicguard.Call(ctx, "corehttp stream send", func() { l.send(change) }) != nil {
+				l.dropped.Add(1)
+			}
 		}
 	}
 }
