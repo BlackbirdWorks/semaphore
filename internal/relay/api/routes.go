@@ -187,8 +187,6 @@ func (s *Server) adminKeyAuth() middleware.KeyAuth {
 // the profiler, the API documents and the manifest) and the health and the probes too. Without an ops listener the
 // others are not served at all.
 func (s *Server) initRoutes() {
-	s.panics = s.panicsCounter()
-
 	client := s.newRouteSet(false)
 	s.addClientRoutes(client)
 	s.addHealthRoutes(client)

@@ -45,7 +45,7 @@ func (h panicOnWarn) WithGroup(name string) slog.Handler {
 	return panicOnWarn{Handler: h.Handler.WithGroup(name), armed: h.armed, value: h.value}
 }
 
-// panicSeries returns the values of the label and the counts of the series of the panics counter.
+// panicSeries returns the count of every series of the panics counter, keyed "listener/layer".
 func panicSeries(t *testing.T, registry *prometheus.Registry) map[string]float64 {
 	t.Helper()
 
@@ -59,8 +59,14 @@ func panicSeries(t *testing.T, registry *prometheus.Registry) map[string]float64
 			continue
 		}
 
+		labels := map[string]string{}
+
 		for _, series := range family.GetMetric() {
-			out[series.GetLabel()[0].GetValue()] += series.GetCounter().GetValue()
+			for _, label := range series.GetLabel() {
+				labels[label.GetName()] = label.GetValue()
+			}
+
+			out[labels["listener"]+"/"+labels["layer"]] = series.GetCounter().GetValue()
 		}
 	}
 
@@ -132,8 +138,8 @@ func TestServer_OuterGuard(t *testing.T) {
 			assert.Equal(t, tt.wantOuter, outer)
 
 			series := panicSeries(t, metrics.Registry)
-			assert.InDelta(t, float64(tt.wantOuter), series["ops_outer"], 0)
-			assert.Len(t, series, min(tt.wantOuter, 1))
+			assert.InDelta(t, float64(tt.wantOuter), series["ops/middleware"], 0)
+			assert.InDelta(t, 0, series["ops/handler"], 0)
 
 			// the guard did not take the server down: the next request is served
 			armed.Store(false)

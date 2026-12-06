@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path"
@@ -198,7 +199,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, s.withGuards(listenerMain, chain)...)
+	return middleware.Chain(mux, s.withGuards(metric.ListenerAPI, chain)...)
 }
 
 // withGuards puts the outer guard in front of the middleware of a listener, and CORS and the recovery of a handler
@@ -260,64 +261,26 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, s.withGuards(listenerOps, chain)...)
+	return middleware.Chain(mux, s.withGuards(metric.ListenerOps, chain)...)
 }
 
-// The values of the listener label of the recovered panics counter: the recovery of a handler counts under the name of
-// the listener, the outer guard under the name with the outer suffix.
-const (
-	listenerMain = "main"
-	listenerOps  = "ops"
-
-	outerSuffix = "_outer"
-
-	// extraGuards is the number of guards that withGuards adds to the chain: the outer guard, CORS and the recovery.
-	extraGuards = 3
-)
-
-// panicsCounter registers the counter of the panics that the recovery answered with a 500, by listener (main, ops), and
-// returns it; nil when the metrics are off or the registration failed (the recovery then does not count).
-func (s *Server) panicsCounter() *prometheus.CounterVec {
-	if !s.services.Metrics.Enabled() {
-		return nil
-	}
-
-	counter := prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: metric.SubSystem,
-		Name:      "http_panics_recovered_total",
-		Help: "Panics of a request that the relay recovered, by listener: main and ops for a handler (answered with " +
-			"a 500), main_outer and ops_outer for the middleware around the handlers. A handler panic after the " +
-			"response had started is logged and not counted.",
-	}, []string{"listener"})
-
-	err := s.services.Metrics.Registry.Register(counter)
-	if err != nil {
-		s.logger.LogAttrs(context.Background(), slog.LevelError, "impossible to register the recovered panics counter",
-			slogkit.Err(err))
-
-		return nil
-	}
-
-	return counter
-}
+// extraGuards is the number of guards that withGuards adds to the chain: the outer guard, CORS and the recovery.
+const extraGuards = 3
 
 // recovery turns a panic of a handler into a 500 with the error body of the relay proxy; the library logs it with
-// the error level through the request logger and marks the span. A panic that happens before the response started is
-// counted for the listener. The recovery is inside the access log, the span and the HTTP metrics, which see the 500
-// like any other; a panic of a middleware outside it (CORS, the metrics, the access log, the request logger) is not
-// recovered here, net/http then ends that connection and logs the panic through the error log of the server.
+// the error level through the request logger and marks the span, and the panic is counted for the listener, also when
+// the response had started (then nothing more is written). The recovery is inside the access log, the span and the
+// HTTP metrics, which see the 500 like any other. A panic of a middleware outside it (CORS, the metrics, the access
+// log, the request logger) is the business of [Server.outerGuard].
 func (s *Server) recovery(listener string) middleware.Func {
 	debug := s.settings.Debug
-	panics := s.panics
+	counter := s.services.Metrics.HTTPPanic(listener, metric.PanicLayerHandler)
 
 	return recovery.Handler(
+		recovery.WithLogger(slog.New(&panicLog{counter: counter, logger: logging.FromContext})),
 		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
 			err := &recovery.PanicError{Value: recovered}
 			requestlog.RecordError(r.Context(), err)
-
-			if panics != nil {
-				panics.WithLabelValues(listener).Inc()
-			}
 
 			helper.WriteError(w, r, err, debug)
 		}),
@@ -328,14 +291,13 @@ func (s *Server) recovery(listener string) middleware.Func {
 // (one deferred call, no allocation). A panic that escapes every other middleware (CORS, the metrics, the access log,
 // the request logger, cleanpath: a panic of a handler is recovered inside, see [Server.recovery]) is logged once at the
 // error level through the logger of the server (the logger of the request may not exist yet), counted under the
-// listener name with the outer suffix, and answered with a 500 in the error body of the relay: the connection and the
-// listener live on. The panic that net/http uses to abort a response ([http.ErrAbortHandler]) is passed on, as it is
-// the way to end a connection. The guard cannot see whether the response had started (the writer is the one of
-// net/http, and a wrapper would cost an allocation per request): after the headers went out the 500 is ignored by
-// net/http, which logs it in its own error log.
+// listener and the middleware layer, and answered with a 500 in the error body of the relay. The panic that net/http
+// uses to abort a response ([http.ErrAbortHandler]) is passed on, as it is the way to end a connection. The guard
+// cannot see whether the response had started (the writer is the one of net/http; a wrapper costs one allocation per
+// request, measured): after the response started the 500 body is appended to it.
 func (s *Server) outerGuard(listener string) middleware.Func {
 	debug := s.settings.Debug
-	panics := s.panics
+	counter := s.services.Metrics.HTTPPanic(listener, metric.PanicLayerMiddleware)
 	ctx := logctx.With(context.Background(), s.logger)
 
 	return func(next http.Handler) http.Handler {
@@ -352,8 +314,8 @@ func (s *Server) outerGuard(listener string) middleware.Func {
 
 				panicguard.ReportOutside(ctx, listener, recovered)
 
-				if panics != nil {
-					panics.WithLabelValues(listener + outerSuffix).Inc()
+				if counter != nil {
+					counter.Inc()
 				}
 
 				helper.WriteError(w, r, &recovery.PanicError{Value: recovered}, debug)
@@ -369,4 +331,51 @@ func isAbort(recovered any) bool {
 	err, ok := recovered.(error)
 
 	return ok && errors.Is(err, http.ErrAbortHandler)
+}
+
+// panicLog is the log handler that the recovery instances log through: it counts each record the library writes for
+// a recovered panic (the library writes one for every panic, whether the response had started or not) and passes the
+// record to the logger that the instance stands for: the one of the request, or the one of the server.
+type panicLog struct {
+	counter prometheus.Counter
+	logger  func(context.Context) *slog.Logger
+}
+
+var _ slog.Handler = (*panicLog)(nil)
+
+// Enabled implements [slog.Handler]: the library logs a panic at the error level, and the count must not depend on
+// the level of the logger.
+func (*panicLog) Enabled(context.Context, slog.Level) bool { return true }
+
+// Handle implements [slog.Handler].
+func (h *panicLog) Handle(ctx context.Context, record slog.Record) error {
+	if h.counter != nil {
+		h.counter.Inc()
+	}
+
+	next := h.logger(ctx).Handler()
+	if !next.Enabled(ctx, record.Level) {
+		return nil
+	}
+
+	err := next.Handle(ctx, record)
+	if err != nil {
+		return fmt.Errorf("log the recovered panic: %w", err)
+	}
+
+	return nil
+}
+
+// WithAttrs implements [slog.Handler].
+func (h *panicLog) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &panicLog{counter: h.counter, logger: func(ctx context.Context) *slog.Logger {
+		return slog.New(h.logger(ctx).Handler().WithAttrs(attrs))
+	}}
+}
+
+// WithGroup implements [slog.Handler].
+func (h *panicLog) WithGroup(name string) slog.Handler {
+	return &panicLog{counter: h.counter, logger: func(ctx context.Context) *slog.Logger {
+		return slog.New(h.logger(ctx).Handler().WithGroup(name))
+	}}
 }

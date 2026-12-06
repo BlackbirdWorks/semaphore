@@ -10,6 +10,7 @@
 # TYPE semaphore_flag_update_total counter
 # TYPE semaphore_force_refresh_total counter
 # TYPE semaphore_get_manifest_total counter
+# TYPE semaphore_http_panics_recovered_total counter
 # TYPE semaphore_ofrep_typed_metadata_answers_total counter
 # TYPE semaphore_request_duration_seconds histogram
 # TYPE semaphore_request_size_bytes histogram

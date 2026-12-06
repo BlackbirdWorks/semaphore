@@ -61,24 +61,9 @@ func TestServer_PanicRecovery(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, rec.Code)
 			assert.NotContains(t, rec.Body.String(), "boom")
 
-			var got float64
-
-			families, err := metrics.Registry.Gather()
-			require.NoError(t, err)
-
-			for _, family := range families {
-				if family.GetName() != panicsMetric {
-					continue
-				}
-
-				for _, series := range family.GetMetric() {
-					assert.Equal(t, "ops", series.GetLabel()[0].GetValue())
-
-					got += series.GetCounter().GetValue()
-				}
-			}
-
-			assert.InDelta(t, tt.wantPanics, got, 0)
+			series := panicSeries(t, metrics.Registry)
+			assert.InDelta(t, tt.wantPanics, series["ops/handler"], 0)
+			assert.Len(t, series, 4, "every listener and layer is present from the start")
 
 			var panicLogs int
 

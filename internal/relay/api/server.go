@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -190,7 +189,6 @@ type Server struct {
 	monitoringHandler  http.Handler
 	listenerRoutes     ListenerRoutes
 	logger             *slog.Logger
-	panics             *prometheus.CounterVec
 	stop               context.CancelFunc
 	stopped            chan struct{}
 	exit               func()
