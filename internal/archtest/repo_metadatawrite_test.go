@@ -636,6 +636,18 @@ func TestMetadataWriteCount(t *testing.T) {
 				"func f(r R) { w := fs.NewObjectWriter(e)\n w.Any(r.Metadata) }",
 			want: 1,
 		},
+		{
+			name: "a visitor that writes the metadata of the state it receives",
+			src:  "package p\nfunc (c *C) Visit(key string, state *S) { state.Metadata[\"k\"] = 1 }", want: 1,
+		},
+		{
+			name: "a visitor that deletes from the metadata of the state it receives",
+			src:  "package p\nfunc (c *C) Visit(key string, state *S) { delete(state.Metadata, \"k\") }", want: 1,
+		},
+		{
+			name: "a visitor that only keeps the metadata of the state",
+			src:  "package p\nfunc (c *C) Visit(key string, state *S) { c.kept[key] = state.Metadata }", want: 0,
+		},
 		{name: "a var declaration", src: "package p\nfunc f(r R) { var m = r.Metadata\n m[\"k\"] = 1 }", want: 1},
 	}
 

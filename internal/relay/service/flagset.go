@@ -220,7 +220,9 @@ type StateVisitor interface {
 	// Expect is called once, before the first Visit, with the most states that will be visited.
 	Expect(count int)
 	// Visit receives the state of one flag. The state is valid during the call only (the next flag reuses it): the
-	// visitor copies what it keeps. The metadata map of the state belongs to the visitor.
+	// visitor copies what it keeps. The metadata map of the state is READ-ONLY: it can be the map that the flag shares
+	// with all its answers, so a visitor reads it, encodes it or keeps it, and copies it (flagstate.CopyMetadata) before it
+	// adds or deletes a key. The write guard of internal/archtest reports a write into it.
 	Visit(key string, state *flagstate.FlagState)
 }
 
