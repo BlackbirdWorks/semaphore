@@ -43,9 +43,17 @@ func startStallServer(t *testing.T) *stallServer {
 
 			server.accepted <- struct{}{}
 
+			// a client that is still in the middle of its handshake when the test ends (the driver of MongoDB waits for
+			// its connect timeout, a minute in the tests that pin the bound of the open) is cut off here, so that
+			// nothing of the client outlives the test
+			cutOff := context.AfterFunc(t.Context(), func() { _ = conn.Close() })
+
 			go func() {
-				// reads the start-up message, answers nothing, ends when the client closes
+				// reads the start-up message, answers nothing, ends when the client closes or the test ends
 				_, _ = io.Copy(io.Discard, conn)
+
+				cutOff()
+
 				_ = conn.Close()
 
 				server.gone <- struct{}{}

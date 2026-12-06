@@ -90,8 +90,8 @@ The user needs `insert` and `update` (and `find`, to read) on the two collection
   the code, never a key. A write with all operations refused fails the flush with the code (retried), as others do.
 - A collection dropped while the relay runs fails the flush in flight (`175`); the repeat can count twice.
 - A name not valid UTF-8 or over 1024 bytes is left out (logged once). A read skips, with no error, a document the relay
-  could not write (a count not whole, a negative one, an `_id` of other order or fields) and reads whole doubles up to
-  2^53. MongoDB removes expired documents about once a minute; reads leave out expired ones.
+  could not write (a count not whole, a negative one, an `_id` of other order, a use time that is no number, an expiry
+  that is no date) and reads whole doubles up to 2^53. Reads leave out expired documents (removed about each minute).
 - Reading uses a second client and pool, from the same URI; with no `client:` section, set the pool with `maxPoolSize`
   in the URI (default 100). A server failure is logged as `store replied` and `mongocode` (`13` is unauthorized).
 - Tested against MongoDB 9 in a container without authentication (writes, reads, indexes, dropped collection, four

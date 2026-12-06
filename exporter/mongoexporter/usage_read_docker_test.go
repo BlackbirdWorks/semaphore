@@ -355,6 +355,7 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 		{Key: "f", Value: "reordered"}, {Key: "s", Value: "s"}, {Key: "r", Value: "h"}, {Key: "b", Value: start.Unix()},
 	}
 	bucketDoc := func(key bson.D, n any) bson.D { return bson.D{{Key: idField, Value: key}, {Key: "n", Value: n}} }
+	future := readNow().Add(24 * time.Hour)
 
 	_, err := rig.base.Collection("semaphore_usage_buckets").InsertMany(ctx, []any{
 		bucketDoc(bucketKey("h", goodFlag), int64(3)),
@@ -373,6 +374,15 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 			{Key: expField, Value: nil},
 		},
 		bson.D{{Key: idField, Value: "not a key"}, {Key: "n", Value: int64(5)}},
+		// an expiry that is an array matches the comparison through its elements, and is no date
+		bson.D{
+			{Key: idField, Value: bucketKey("h", "exparray")}, {Key: "n", Value: int64(5)},
+			{Key: expField, Value: bson.A{future}},
+		},
+		bson.D{
+			{Key: idField, Value: bucketKey("h", "exppastfuture")}, {Key: "n", Value: int64(5)},
+			{Key: expField, Value: bson.A{readNow().Add(-time.Hour), future}},
+		},
 	})
 	require.NoError(t, err)
 
@@ -394,6 +404,24 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 		lastDoc(lastKey(int32Flag), int32(101)),
 		lastDoc(lastKey(doubleFlag), 102.0),
 		lastDoc(lastKey("fraction"), 102.5),
+		// a whole double above 2^53 is no use time that a read takes, and no page fails for it
+		lastDoc(lastKey("hugedouble"), 9007199254740994.0),
+		lastDoc(lastKey("hugeneg"), -9007199254740994.0),
+		lastDoc(lastKey("inf"), math.Inf(1)),
+		// the numeric bounds of the query match the elements of an array: no page fails for it either
+		lastDoc(lastKey("arrayat"), bson.A{int64(100)}),
+		lastDoc(lastKey("arrayfraction"), bson.A{int64(100), 7.5}),
+		lastDoc(lastKey("objectat"), bson.D{{Key: "x", Value: int64(100)}}),
+		lastDoc(lastKey("nullat"), nil),
+		bson.D{{Key: idField, Value: lastKey("noat")}},
+		bson.D{
+			{Key: idField, Value: lastKey("exparray")}, {Key: "at", Value: int64(100)},
+			{Key: expField, Value: bson.A{future}},
+		},
+		bson.D{
+			{Key: idField, Value: lastKey("exppastfuture")}, {Key: "at", Value: int64(100)},
+			{Key: expField, Value: bson.A{readNow().Add(-time.Hour), future}},
+		},
 		lastDoc(lastKey("nan"), math.NaN()),
 		lastDoc(lastKey("text"), "now"),
 		lastDoc(lastKey("negative"), int64(-1)),

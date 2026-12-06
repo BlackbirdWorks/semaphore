@@ -36,6 +36,7 @@ const (
 const (
 	opType  = "$type"
 	opEqual = "$eq"
+	opCond  = "$cond"
 )
 
 const maxRound = 1000
@@ -51,13 +52,13 @@ func (s *Store) scanFilter(flagSet string, before, afterAt int64, afterKey strin
 		{Key: mongoschema.PathSet, Value: flagSet},
 		{Key: mongoschema.FieldAt, Value: bson.D{
 			{
-				Key:   "$gte",
+				Key:   opGte,
 				Value: afterAt,
 			},
-			{Key: "$lt", Value: before},
+			{Key: opLt, Value: before},
 			{Key: opType, Value: bson.A{typeInt, typeLong, typeDouble}},
 		}},
-		{Key: "$and", Value: bson.A{
+		{Key: opAnd, Value: bson.A{
 			bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: opType, Value: typeString}}}},
 			bson.D{{Key: "$or", Value: bson.A{
 				bson.D{{Key: mongoschema.FieldAt, Value: bson.D{{Key: opGreater, Value: afterAt}}}},
@@ -70,10 +71,11 @@ func (s *Store) scanFilter(flagSet string, before, afterAt int64, afterKey strin
 }
 
 // lastShape is the expression that holds only for the documents of the exporter's shape: the _id is a document of
-// exactly the fields of the key, in its order, with this flag set, and the use time is a whole number (a double that is
-// not whole has no place in the keyset). It is a residual filter: the bounds on the flag set and on the last use still
-// drive the index. No document of another shape is returned, so none can share the position (last use, flag) of the
-// valid one, the keyset of a page cannot step over a valid entry, and the _id is unique for the flag set and the flag.
+// exactly the fields of the key, in its order, with this flag set, and the use time is a number that a read takes: an
+// integer, or a double that is whole and within 2^53 (any other has no place in the keyset). It is a residual filter:
+// the bounds on the flag set and on the last use still drive the index. No document of another shape is returned, so
+// none can share the position (last use, flag) of the valid one, the keyset of a page cannot step over a valid entry,
+// and the _id is unique for the flag set and the flag.
 // The $cond keeps the object conversion away from an _id that is not a document.
 func lastShape(flagSet string) bson.D {
 	key := mongoschema.LastKey("", "")
@@ -85,12 +87,23 @@ func lastShape(flagSet string) bson.D {
 		pair(key[1].Key, "$"+mongoschema.PathFlag),
 	}
 	exact := bson.D{{Key: opEqual, Value: bson.A{bson.D{{Key: "$objectToArray", Value: "$_id"}}, fields}}}
-	whole := bson.D{{Key: opEqual, Value: bson.A{
-		bson.D{{Key: "$trunc", Value: "$" + mongoschema.FieldAt}}, "$" + mongoschema.FieldAt,
+	// a number, and then: a double is whole and within 2^53 (the client reads no other), any other number is read as
+	// it is. The type check comes first and in a $cond, so that an array, a text or a document is left out and never
+	// reaches $trunc, which fails the whole query on them (the numeric bounds of the filter match the elements of an
+	// array).
+	ref := "$" + mongoschema.FieldAt
+	readable := bson.D{{Key: opAnd, Value: bson.A{
+		bson.D{{Key: opEqual, Value: bson.A{bson.D{{Key: "$trunc", Value: ref}}, ref}}},
+		bson.D{{Key: opGte, Value: bson.A{ref, -float64(maxExactFloat)}}},
+		bson.D{{Key: "$lte", Value: bson.A{ref, float64(maxExactFloat)}}},
 	}}}
+	number := bson.D{{Key: opCond, Value: bson.A{
+		bson.D{{Key: opEqual, Value: bson.A{bson.D{{Key: opType, Value: ref}}, typeDouble}}}, readable, true,
+	}}}
+	whole := bson.D{{Key: opCond, Value: bson.A{bson.D{{Key: "$isNumber", Value: ref}}, number, false}}}
 
-	return bson.D{{Key: "$and", Value: bson.A{
-		bson.D{{Key: "$cond", Value: bson.A{
+	return bson.D{{Key: opAnd, Value: bson.A{
+		bson.D{{Key: opCond, Value: bson.A{
 			bson.D{{Key: opEqual, Value: bson.A{bson.D{{Key: opType, Value: "$_id"}}, typeObject}}}, exact, false,
 		}}},
 		whole,
