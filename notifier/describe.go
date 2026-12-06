@@ -199,6 +199,7 @@ func (d *describer) flag(before, after *flagdef.InternalFlag) {
 
 	oldMetadata, newMetadata := withoutUpdatedBy(before.GetMetadata()), withoutUpdatedBy(after.GetMetadata())
 	mapChanges(d, "Metadata", oldMetadata, newMetadata, ReadableValue, stepNote)
+
 	oldSpans, newSpans := spanLists(before.SpanAttributes), spanLists(after.SpanAttributes)
 	mapChanges(d, "Span attributes", oldSpans, newSpans, identity, stepNote)
 }
