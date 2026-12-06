@@ -451,13 +451,16 @@ func TestDataExporter_FlushAfterExporterPanicDelivers(t *testing.T) {
 	exp := &panicOnceExporter{panicking: true}
 	store := exporter.NewEventStore[*exporter.FeatureEvent](time.Hour)
 	consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
-		exporter.Config{Exporter: exp}, "consumer", store, slog.New(slog.DiscardHandler),
+		exporter.Config{
+			Exporter: exp, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
+			MaxFlushBackoff: 0,
+		}, "consumer", store, slog.New(slog.DiscardHandler),
 	)
 
 	store.AddConsumer("consumer")
 
 	for range wantEvents {
-		store.Add(&exporter.FeatureEvent{Kind: fixtures.KindFeature})
+		store.Add(featureEvent())
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -468,4 +471,11 @@ func TestDataExporter_FlushAfterExporterPanicDelivers(t *testing.T) {
 
 	require.NoError(t, consumer.FlushQueue(ctx))
 	assert.Equal(t, wantEvents, exp.count())
+}
+
+func featureEvent() *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: "", Variation: "", Value: nil,
+		Default: false, Version: "", Source: "", Metadata: nil,
+	}
 }

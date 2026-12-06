@@ -21,6 +21,8 @@ var errBad = errors.New("bad")
 
 type custom struct{ code int }
 
+const typeString = "string"
+
 func TestCall(t *testing.T) {
 	t.Parallel()
 
@@ -32,12 +34,17 @@ func TestCall(t *testing.T) {
 		wantErr   bool
 	}{
 		{name: "no panic", run: func() {}},
-		{name: "string", run: func() { panic("boom") }, wantErr: true, wantLogs: 1, wantPanic: "string"},
-		{name: "error", run: func() { panic(errBad) }, wantErr: true, wantLogs: 1, wantPanic: "*errors.errorString"},
-		{name: "custom type", run: func() { panic(custom{code: 7}) }, wantErr: true, wantLogs: 1, wantPanic: "panicguard_test.custom"},
+		{name: "string", run: func() { panic("boom") }, wantErr: true, wantLogs: 1, wantPanic: typeString},
+		{
+			name: "error", run: func() { panic(errBad) }, wantErr: true, wantLogs: 1, wantPanic: "*errors.errorString",
+		},
+		{
+			name: "custom type", run: func() { panic(custom{code: 7}) }, wantErr: true, wantLogs: 1,
+			wantPanic: "panicguard_test.custom",
+		},
 		{
 			name: "a long value is not logged", run: func() { panic(strings.Repeat("x", 5000)) }, wantErr: true,
-			wantLogs: 1, wantPanic: "string",
+			wantLogs: 1, wantPanic: typeString,
 		},
 	}
 
@@ -116,7 +123,7 @@ func TestReportOutside(t *testing.T) {
 	assert.Equal(t, panicguard.MessageOutside, entries[0].Message)
 	assert.Equal(t, slog.LevelError, entries[0].Level)
 	assert.Equal(t, "main", entries[0].ContextMap()["work"])
-	assert.Equal(t, "string", entries[0].ContextMap()["panicType"])
+	assert.Equal(t, typeString, entries[0].ContextMap()["panicType"])
 }
 
 // panicHandler is a log handler that panics when it writes a record.

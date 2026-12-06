@@ -293,8 +293,12 @@ func (d *Dispatcher) Status() Status {
 			Length:   len(d.queue),
 			Accepted: d.accepted.Load(),
 			Dropped: Drops{
-				QueueFull: d.dropFull.Load(), Shutdown: d.dropShutdown.Load(),
-				NoExporter: d.dropNoExporter.Load(), Drain: d.dropDrain.Load(), NotPublic: d.dropNotPublic.Load(), Panic: d.dropPanic.Load(),
+				QueueFull:  d.dropFull.Load(),
+				Shutdown:   d.dropShutdown.Load(),
+				NoExporter: d.dropNoExporter.Load(),
+				Drain:      d.dropDrain.Load(),
+				NotPublic:  d.dropNotPublic.Load(),
+				Panic:      d.dropPanic.Load(),
 			},
 		},
 		Exporters: make([]ExporterStatus, 0, len(names)),
@@ -338,26 +342,32 @@ func (d *Dispatcher) exportersFor(event Event) *atomic.Int64 {
 
 // readLocked reads the counters that the fold of a finished manager changes, under the lock of the name, which a
 // deferred unlock releases also when a manager panics when it is asked for its drops.
-func (e *nameEntry) readLocked(running []*managed) (held, overflow, exported, drain uint64) {
+func (e *nameEntry) readLocked(running []*managed) lockedRead {
 	stats := &e.stats
 
 	stats.mu.Lock()
 	defer stats.mu.Unlock()
+
+	var out lockedRead
 
 	var instanceDrops uint64
 
 	for _, inst := range running {
 		if inst.name == e && !inst.finalized.Load() {
 			instHeld, instDrops := inst.queueHeld()
-			held += instHeld
+			out.held += instHeld
 			instanceDrops += instDrops
 		}
 	}
 
-	overflow = stats.mgrDropped + stats.handoff.Load() + instanceDrops
+	out.overflow = stats.mgrDropped + stats.handoff.Load() + instanceDrops
+	out.exported, out.drain = stats.exported.Load(), stats.drain.Load()
 
-	return held, overflow, stats.exported.Load(), stats.drain.Load()
+	return out
 }
+
+// lockedRead is what [nameEntry.readLocked] reads.
+type lockedRead struct{ held, overflow, exported, drain uint64 }
 
 // status returns the cumulative state of the name; running are the instances that may still hold events.
 //
@@ -369,7 +379,8 @@ func (e *nameEntry) readLocked(running []*managed) (held, overflow, exported, dr
 func (e *nameEntry) status(running []*managed) ExporterStatus {
 	stats := &e.stats
 
-	held, overflow, exported, drain := e.readLocked(running)
+	read := e.readLocked(running)
+	held, overflow, exported, drain := read.held, read.overflow, read.exported, read.drain
 
 	blocked, exhausted := stats.blocked.Load(), stats.exhausted.Load()
 	// last: everything that leaves Queued was read before

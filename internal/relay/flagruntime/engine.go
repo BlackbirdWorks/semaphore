@@ -606,9 +606,10 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 	// content is rejected, the runtime that serves stays, and the next content is built from the same state
 	var built *Built
 
-	if perr := panicguard.Call(ctx, "build of the flag content", func() {
+	perr := panicguard.Call(ctx, "build of the flag content", func() {
 		built, err = e.builder.Build(ctx, content)
-	}); perr != nil {
+	})
+	if perr != nil {
 		built, err = nil, perr
 	}
 

@@ -323,12 +323,14 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	return err
 }
 
-// guardedPass runs the pass under a recover: a panic is a failed pass like any other (counted, logged once, the previous
-// state stays), so the end of the pass in [lane.runPass] runs, the waiters are released and the poller backs off.
+// guardedPass runs the pass under a recover: a panic is a failed pass like any other (counted, logged once, the
+// previous state stays), so the end of the pass in [lane.runPass] runs, the waiters are released and the poller backs
+// off.
 func (s *lane) guardedPass(ctx context.Context, out outlet, causes []trace.Link) error {
 	var err error
 
-	if perr := panicguard.Call(ctx, "flag source pass", func() { err = s.pass(ctx, out, causes) }); perr != nil {
+	perr := panicguard.Call(ctx, "flag source pass", func() { err = s.pass(ctx, out, causes) })
+	if perr != nil {
 		err = fmt.Errorf("%w: %w", ErrPass, perr)
 		s.failed(ctx, err, false)
 

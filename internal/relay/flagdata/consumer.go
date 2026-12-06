@@ -263,14 +263,6 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 	}
 }
 
-// guardedEvent is [Consumer.onEvent] under a recover: the unit of work of the loop is one event. A panic drops that
-// event and is logged; the generation that serves stays, and the loop takes the next event (the next change of the
-// flag set brings its content again). The end of a pass is counted by a deferred call of the handler, so that the
-// callers of [Consumer.Await] are released.
-func (c *Consumer) guardedEvent(ctx context.Context, event *flagsource.Event) {
-	_ = panicguard.Call(ctx, "flag source event", func() { c.onEvent(ctx, event) })
-}
-
 // Handle reacts to one event. It is what Run calls for each event; it must not be called while Run runs.
 func (c *Consumer) Handle(ctx context.Context, event *flagsource.Event) { c.process(ctx, event) }
 
@@ -293,6 +285,14 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 			return fmt.Errorf("flagdata: await: %w", context.Cause(ctx))
 		}
 	}
+}
+
+// guardedEvent is [Consumer.onEvent] under a recover: the unit of work of the loop is one event. A panic drops that
+// event and is logged; the generation that serves stays, and the loop takes the next event (the next change of the
+// flag set brings its content again). The end of a pass is counted by a deferred call of the handler, so that the
+// callers of [Consumer.Await] are released.
+func (c *Consumer) guardedEvent(ctx context.Context, event *flagsource.Event) {
+	_ = panicguard.Call(ctx, "flag source event", func() { c.onEvent(ctx, event) })
 }
 
 // startWait returns the channel that the start deadline closes, and the function that releases it. A consumer with no

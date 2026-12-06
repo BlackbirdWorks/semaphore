@@ -518,7 +518,8 @@ func (s *Store) drain(ctx context.Context) {
 func (s *Store) guardedWrite(ctx context.Context, job *job) outcome {
 	var res outcome
 
-	if perr := panicguard.Call(ctx, "cache directory save", func() { res = s.write(ctx, job) }); perr != nil {
+	perr := panicguard.Call(ctx, "cache directory save", func() { res = s.write(ctx, job) })
+	if perr != nil {
 		s.ioMu.Lock()
 		s.needReopen = true
 		s.ioMu.Unlock()

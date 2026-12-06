@@ -540,9 +540,10 @@ func (m *exportManager[T]) flushNow(i int, checkProgress bool) {
 	// a panic that escapes the flush (the exporter is guarded already, the event store is not) is a failed flush
 	var err error
 
-	if perr := panicguard.Call(logctx.With(context.Background(), m.logger), "exporter flush", func() {
+	perr := panicguard.Call(logctx.With(context.Background(), m.logger), "exporter flush", func() {
 		err = consumer.FlushQueue(context.Background())
-	}); perr != nil {
+	})
+	if perr != nil {
 		err = perr
 	}
 

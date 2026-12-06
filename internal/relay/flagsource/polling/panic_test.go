@@ -50,7 +50,7 @@ func TestSource_Run_APassThatPanicsEndsFailed(t *testing.T) {
 
 	err := rig.src.Refresh(ctx)
 	require.Error(t, err)
-	assert.NotErrorIs(t, err, context.DeadlineExceeded, "the waiter is released by the failed pass, not by its bound")
+	require.NotErrorIs(t, err, context.DeadlineExceeded, "the waiter is released by the failed pass, not by its bound")
 
 	stats := rig.src.Stats()
 	assert.Zero(t, stats.Running, "the pass that panicked is not left running")

@@ -98,7 +98,8 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 			// a panic of a notifier is the failed send of that notifier: the others and the next change are not affected
 			var err error
 
-			if perr := panicguard.Call(sendCtx, "notifier send", func() { err = notif.Notify(sendCtx, diff) }); perr != nil {
+			perr := panicguard.Call(sendCtx, "notifier send", func() { err = notif.Notify(sendCtx, diff) })
+			if perr != nil {
 				err = perr
 			}
 

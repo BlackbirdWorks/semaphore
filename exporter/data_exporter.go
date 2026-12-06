@@ -290,9 +290,10 @@ func (d *DataExporter[T]) sendEvents(ctx context.Context, events []T) error {
 
 	var err error
 
-	if perr := panicguard.Call(exportCtx, "exporter export", func() {
+	perr := panicguard.Call(exportCtx, "exporter export", func() {
 		err = d.exporter.Exporter.Export(exportCtx, exportableEvents)
-	}); perr != nil {
+	})
+	if perr != nil {
 		err = perr
 	}
 

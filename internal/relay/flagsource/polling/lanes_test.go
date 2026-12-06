@@ -37,9 +37,8 @@ type gatedStore struct {
 	// sawCancel is closed when a slow read that ignores its context saw the context end (see slowReadBlind).
 	sawCancel chan struct{}
 	slowBody  []byte
-	// panicBody and panicList make the store panic: a read that would answer with that body, every listing.
+	// panicBody makes the store panic on a read that would answer with that body.
 	panicBody []byte
-	panicList bool
 	inflight  atomic.Int64
 	// held is the number of requests that wait at the gate now.
 	held     atomic.Int64
@@ -48,6 +47,8 @@ type gatedStore struct {
 	gmu      sync.Mutex
 	slowDone atomic.Bool
 	blind    bool
+	// panicList makes every listing panic.
+	panicList bool
 }
 
 func newGatedStore(files map[string]string) *gatedStore {

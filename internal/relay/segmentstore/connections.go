@@ -538,9 +538,10 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 		var res dialed
 
 		// a panic is the error of the dial: the waiter below always gets an answer
-		if perr := panicguard.Call(ctx, "segment store client dial", func() {
+		perr := panicguard.Call(ctx, "segment store client dial", func() {
 			res.handle, res.err = conn.dial(ctx)
-		}); perr != nil {
+		})
+		if perr != nil {
 			res = dialed{err: perr}
 		}
 

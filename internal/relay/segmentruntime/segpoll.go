@@ -261,7 +261,8 @@ func (r *passRunner) start(
 			// connection is told free by the deferred call above, and the failure reaches OnError
 			var found []error
 
-			if perr := panicguard.Call(ctx, "segment poll", func() { found = b.poll(ctx, now, env) }); perr != nil {
+			perr := panicguard.Call(ctx, "segment poll", func() { found = b.poll(ctx, now, env) })
+			if perr != nil {
 				found = append(found, perr)
 			}
 

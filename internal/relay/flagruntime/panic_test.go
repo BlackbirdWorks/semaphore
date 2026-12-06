@@ -16,8 +16,8 @@ func TestEngine_PanicWhileBuildingKeepsServingAndTakesTheNextContent(t *testing.
 	t.Parallel()
 
 	tests := []struct {
-		name  string
 		hooks func(boom *atomic.Bool) flagruntime.Hooks
+		name  string
 	}{
 		{
 			name: "the build panics",
@@ -59,18 +59,18 @@ func TestEngine_PanicWhileBuildingKeepsServingAndTakesTheNextContent(t *testing.
 			res := r.feed(content(2, simpleObjs(t, 2)))
 			assert.Equal(t, flagruntime.OutcomeRejected, res.Outcome)
 
-			fs, ok := routedSet(r.holder.Load(), keyA)
+			set, ok := routedSet(r.holder.Load(), keyA)
 			require.True(t, ok)
-			assert.EqualValues(t, 1, value(fs, "x"), "the previous value keeps serving")
+			assert.EqualValues(t, 1, value(set, "x"), "the previous value keeps serving")
 
 			boom.Store(false)
 
 			res = r.feed(content(3, simpleObjs(t, 3)))
 			assert.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
 
-			fs, ok = routedSet(r.holder.Load(), keyA)
+			set, ok = routedSet(r.holder.Load(), keyA)
 			require.True(t, ok)
-			assert.EqualValues(t, 3, value(fs, "x"))
+			assert.EqualValues(t, 3, value(set, "x"))
 		})
 	}
 }

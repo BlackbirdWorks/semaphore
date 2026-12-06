@@ -272,8 +272,9 @@ func (s *lane) guardedRead(ctx context.Context, w *want) (*entry, error) {
 
 	var err error
 
-	if perr := panicguard.Call(ctx, "flag source read", func() { ent, err = s.read(ctx, w) }); perr != nil {
-		return nil, perr
+	perr := panicguard.Call(ctx, "flag source read", func() { ent, err = s.read(ctx, w) })
+	if perr != nil {
+		return nil, fmt.Errorf("flag source read: %w", perr)
 	}
 
 	return ent, err

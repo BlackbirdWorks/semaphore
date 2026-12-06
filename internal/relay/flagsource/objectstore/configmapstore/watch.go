@@ -324,7 +324,8 @@ type outcome struct {
 func (w *watcher) guardedStream(ctx context.Context) outcome {
 	var out outcome
 
-	if perr := panicguard.Call(ctx, "watch stream", func() { out = w.stream(ctx) }); perr != nil {
+	perr := panicguard.Call(ctx, "watch stream", func() { out = w.stream(ctx) })
+	if perr != nil {
 		return outcome{err: perr}
 	}
 

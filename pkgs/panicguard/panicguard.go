@@ -31,6 +31,8 @@ const (
 
 	maxValueBytes = 512
 	maxStackBytes = 4096
+	// stackRead is what is read of the stack before the frames of the guard are cut off.
+	stackRead = 2 * maxStackBytes
 )
 
 // ErrPanic is wrapped by the error that [Call] returns for a recovered panic.
@@ -89,7 +91,7 @@ func attrs(name string, v any) []slog.Attr {
 // stack is the stack of the goroutine without the frames of the guard itself (up to the frame of the panic), cut to
 // maxStackBytes on a rune boundary.
 func stack() string {
-	buf := make([]byte, 2*maxStackBytes)
+	buf := make([]byte, stackRead)
 	text := string(buf[:runtime.Stack(buf, false)])
 
 	// the frames of the guard end with the frame of the panic: a function line and its file line follow it
