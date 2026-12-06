@@ -92,9 +92,9 @@ func driverAllowed(path, importPath string) bool {
 }
 
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go
-// (not in adapters/redisstore), go-redis (in adapters/redisstore only) and the other packages of the family: no internal package
-// of the repository, no relay, no exporter framework, no huma, no tracing library. Only usagetest (test support) may
-// import package testing and a testing library.
+// (not in adapters/redisstore), go-redis (in adapters/redisstore only) and the other packages of the family: no
+// internal package of the repository, no relay, no exporter framework, no huma, no tracing library. Only usagetest
+// (test support) may import package testing and a testing library.
 func TestUsagePublic_ImportBoundary(t *testing.T) {
 	t.Parallel()
 

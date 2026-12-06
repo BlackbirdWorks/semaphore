@@ -1,7 +1,7 @@
-// Package redisstore is the Redis adapter of the usage store port: it reads the keys that the relay's redis usage exporter
-// writes (see package layout) with a go-redis client. It only fetches; every query decision (bucket choice, summing,
-// paging arithmetic) is made by the usage client. It reads the same keys as the Valkey adapter and answers every
-// query the same way, so one server can be written by either exporter and read by either adapter.
+// Package redisstore is the Redis adapter of the usage store port: it reads the keys that the relay's redis usage
+// exporter writes (see package layout) with a go-redis client. It only fetches; every query decision (bucket choice,
+// summing, paging arithmetic) is made by the usage client. It reads the same keys as the Valkey adapter and answers
+// every query the same way, so one server can be written by either exporter and read by either adapter.
 //
 // The adapter never closes the client and adds no spans: the caller's client carries the instrumentation. It needs
 // Redis 6.2 or later (ZMSCORE). Cost: named keys are one pipelined round trip per call (one HMGET per bucket and
