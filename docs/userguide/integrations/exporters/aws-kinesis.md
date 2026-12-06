@@ -23,7 +23,7 @@ exporters:
 
 ## What arrives
 
-One record for each event, with the JSON of the event as data and the partition key `default` (a usage record has its flag set name):
+One record for each event, with the JSON of the event as data and the partition key `default` (a usage record has its flag key, then its flag set name, then `default`; at most 256 characters):
 
 ```json
 {"kind":"feature","userKey":"u1","creationDate":1617970547,"key":"new-checkout","variation":"enabled","value":true,"default":false,"version":"","source":"SERVER"}
@@ -50,7 +50,7 @@ The default `chain` uses the environment of the relay. Give its identity `kinesi
 
 ## Limits
 
-- A feature event has the partition key `default`, so one shard takes all of them. A usage record has the name of its flag set as the partition key, so the records of several flag sets spread over the shards.
+- A feature event has the partition key `default`, so one shard takes all of them. A usage record has its flag key as the partition key, so the usage records spread over the shards.
 - A failed send is tried again; a consumer can see an event twice.
 
 Next: [AWS SQS](aws-sqs.md).

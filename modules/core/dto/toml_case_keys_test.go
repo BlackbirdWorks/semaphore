@@ -1,4 +1,4 @@
-package flagcheck_test
+package dto_test
 
 import (
 	"testing"
