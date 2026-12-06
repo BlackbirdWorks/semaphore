@@ -734,17 +734,24 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	assert.Zero(t, rig.core.Usage().Stats().Pending, "nothing is left in the counters")
 }
 
+// The flags of the rig of the public flag set test.
+const (
+	keyZero = "flag-0"
+	keyOne  = "flag-1"
+)
+
 // The usage of the public flag set (keyless requests count under its name) is looked up by that name: the ops routes
 // need the flag keys of the set to list the flags that were never used.
 func TestUsage_PublicFlagSetKeysAreFound(t *testing.T) {
 	t.Parallel()
 
 	rig := newUsageRig(t, loadtest.ManyFlagsYAML(2))
-	rig.sets = append(rig.sets, flagspec.FlagSet{Name: "open", Sources: []string{flagsObject}})
+	rig.sets = append(rig.sets, flagspec.FlagSet{Name: "keyless", Sources: []string{flagsObject}})
 	rig.publish(t)
 	rig.poll(t)
 
 	adapter := corehttp.NewAdapter(rig.core)
+	both := []string{keyZero, keyOne}
 
 	tests := []struct {
 		name     string
@@ -752,8 +759,8 @@ func TestUsage_PublicFlagSetKeysAreFound(t *testing.T) {
 		wantKeys []string
 		wantOK   bool
 	}{
-		{name: "public", flagSet: flagruntime.PublicName, wantKeys: []string{"flag-0", "flag-1"}, wantOK: true},
-		{name: "a flag set with a key", flagSet: setName, wantKeys: []string{"flag-0", "flag-1"}, wantOK: true},
+		{name: "the public flag set", flagSet: flagruntime.PublicName, wantKeys: both, wantOK: true},
+		{name: "a flag set with a key", flagSet: setName, wantKeys: both, wantOK: true},
 		{name: "unknown", flagSet: "nope"},
 	}
 

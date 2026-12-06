@@ -4,7 +4,7 @@ package semaphore
 type UsageTotalsInput struct {
 	UsageWindow
 
-	FlagSet string   `doc:"Name of the flag set."                               path:"flagSet"`
+	FlagSet string   `doc:"Name of the flag set."                                          path:"flagSet"`
 	Keys    []string `doc:"Flags to read (repeat it, no commas). Absent: every flag seen." query:"keys,explode"`
 }
 
@@ -21,8 +21,8 @@ type UsageFlagInput struct {
 
 // UsageLastInput is the request of the last use of flags.
 type UsageLastInput struct {
-	Exporter string   `doc:"Exporter entry to read. Default: the first by name."  query:"exporter"`
-	FlagSet  string   `doc:"Name of the flag set."                                path:"flagSet"`
+	Exporter string   `doc:"Exporter entry to read. Default: the first by name."             query:"exporter"`
+	FlagSet  string   `doc:"Name of the flag set."                                           path:"flagSet"`
 	Keys     []string `doc:"Flags to read (repeat it, no commas). Absent: all in the store." query:"keys,explode"`
 }
 

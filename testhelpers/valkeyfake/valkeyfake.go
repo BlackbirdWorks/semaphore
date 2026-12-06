@@ -66,10 +66,10 @@ type Store struct {
 	data     map[string]*entry
 	conns    map[net.Conn]struct{}
 	now      func() time.Time
+	before   map[string]func()
 	log      []string
 	wg       sync.WaitGroup
 	mu       sync.Mutex
-	before   map[string]func()
 	nextErr  Fault
 	skip     int
 	served   int
@@ -129,14 +129,14 @@ func (s *Store) Inject(next Fault, skip int) {
 	s.nextErr, s.skip = next, skip
 }
 
-// Before makes fn run before every execution of the command (an upper case name such as ZRANGE), outside the lock of
-// the store, so that fn can change the data with [Store.ZAdd] and [Store.ZRem]: a write that lands between two round
-// trips of a reader. A nil fn removes the hook. fn runs on the goroutine of the connection.
-func (s *Store) Before(command string, fn func()) {
+// Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
+// of the store, so that the hook can change the data with [Store.PutMember] and [Store.DropMember]: a write that lands
+// between two round trips of a reader. A nil hook removes it. The hook runs on the goroutine of the connection.
+func (s *Store) Before(command string, hook func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if fn == nil {
+	if hook == nil {
 		delete(s.before, command)
 
 		return
@@ -146,11 +146,11 @@ func (s *Store) Before(command string, fn func()) {
 		s.before = map[string]func(){}
 	}
 
-	s.before[command] = fn
+	s.before[command] = hook
 }
 
-// ZAdd sets the score of a member of the sorted set at key, as a write of another client does.
-func (s *Store) ZAdd(key, member string, score int64) {
+// PutMember sets the score of a member of the sorted set at key, as a write of another client does.
+func (s *Store) PutMember(key, member string, score int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -162,8 +162,8 @@ func (s *Store) ZAdd(key, member string, score int64) {
 	held.zset[member] = score
 }
 
-// ZRem removes a member from the sorted set at key.
-func (s *Store) ZRem(key, member string) {
+// DropMember removes a member from the sorted set at key.
+func (s *Store) DropMember(key, member string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -244,6 +244,17 @@ func (s *Store) Hash(key string) (map[string]int64, int64) {
 	return out, held.expireAt
 }
 
+// runBefore runs the hook of the command, outside the lock.
+func (s *Store) runBefore(name string) {
+	s.mu.Lock()
+	hook := s.before[name]
+	s.mu.Unlock()
+
+	if hook != nil {
+		hook()
+	}
+}
+
 func (s *Store) accept() {
 	for {
 		conn, err := s.listener.Accept()
@@ -300,13 +311,7 @@ func (s *Store) dispatch(args []string) (string, bool) {
 		return "+PONG\r\n", true
 	}
 
-	s.mu.Lock()
-	hook := s.before[name]
-	s.mu.Unlock()
-
-	if hook != nil {
-		hook()
-	}
+	s.runBefore(name)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

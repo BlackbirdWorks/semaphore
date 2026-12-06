@@ -20,9 +20,9 @@ func TestClient_FlagsBetween_RetentionsApart(t *testing.T) {
 	const hours = time.Hour
 
 	tests := []struct {
+		from, until time.Time
 		name        string
 		opts        []usage.Option
-		from, until time.Time
 		wantCount   int64
 		wantPartial bool
 	}{

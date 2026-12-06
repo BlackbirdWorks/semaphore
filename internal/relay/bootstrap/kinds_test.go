@@ -524,14 +524,14 @@ func TestExporterKinds_LastUsedRetentionValue(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		want *bootstrap.Retention
 		name string
 		line string
-		want *bootstrap.Retention
 	}{
-		{name: "unset", line: ""},
+		{name: "absent from the file", line: ""},
 		{name: "zero seconds", line: "\n    lastUsedRetention: 0s", want: new(bootstrap.Retention)},
 		{name: "bare zero", line: "\n    lastUsedRetention: \"0\"", want: new(bootstrap.Retention)},
-		{name: "days", line: "\n    lastUsedRetention: 48h", want: ptrTo(bootstrap.Retention(48 * time.Hour))},
+		{name: "days", line: "\n    lastUsedRetention: 48h", want: new(bootstrap.Retention(48 * time.Hour))},
 	}
 
 	for _, tcase := range tests {
@@ -546,5 +546,3 @@ func TestExporterKinds_LastUsedRetentionValue(t *testing.T) {
 		})
 	}
 }
-
-func ptrTo[T any](v T) *T { return &v }

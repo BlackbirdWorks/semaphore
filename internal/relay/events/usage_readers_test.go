@@ -27,7 +27,15 @@ func (c *closeFlag) Close() error {
 
 // usageDef is an exporter of usage records of one entry whose reader dials through dialed when it is first read.
 func usageDef(identity string, dialed *atomic.Value, closer *closeFlag) events.ExporterDef {
-	built := events.NewExporterDef("u", "valkey", identity, echoExporter{}, closer, exporter.Config{})
+	built := events.NewExporterDef("u", "valkey", identity, echoExporter{}, closer, exporter.Config{
+		Exporter:         nil,
+		Now:              nil,
+		FlushInterval:    0,
+		MaxEventInMemory: 0,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
+	})
 	built.EventType = events.EventTypeUsage
 	built.Usage = &events.UsageSource{Dial: func() (valkey.Client, error) {
 		dialed.Store(identity)
@@ -96,7 +104,9 @@ func TestRuntime_Apply_ReadersFollowTheExporters(t *testing.T) {
 	var dialed atomic.Value
 
 	apply := func(identity string) {
-		_, err := runtime.Apply(context.Background(), []events.ExporterDef{usageDef(identity, &dialed, &closeFlag{})}, nil)
+		defs := []events.ExporterDef{usageDef(identity, &dialed, &closeFlag{})}
+
+		_, err := runtime.Apply(context.Background(), defs, nil)
 		require.NoError(t, err)
 	}
 

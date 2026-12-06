@@ -35,7 +35,7 @@ func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
 }
 
 // MarshalYAML implements [yaml.Marshaler].
-func (d Duration) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marshaler signature
+func (d Duration) MarshalYAML() (any, error) {
 	return d.String(), nil
 }
 
@@ -49,7 +49,7 @@ func (d Duration) String() string {
 }
 
 // MarshalText implements [encoding.TextMarshaler].
-func (d Duration) MarshalText() ([]byte, error) { //nolint:unparam // encoding.TextMarshaler signature
+func (d Duration) MarshalText() ([]byte, error) {
 	return []byte(d.String()), nil
 }
 

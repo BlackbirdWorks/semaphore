@@ -175,9 +175,10 @@ func TestUsageOps_Answers(t *testing.T) {
 				`"resolution":"hour","partial":false}`,
 		},
 		{
-			name: "last use of two flags in the repeated form", path: opsUsageLast + "?keys=flag-0&keys=flag-1",
+			name:       "last use of two flags in the repeated form",
+			path:       opsUsageLast + "?keys=flag-0&keys=flag-1",
 			wantStatus: http.StatusOK,
-			want: `{"lastUsed":{"flag-0":"{lastA}","flag-1":"{lastB}"},"flagSet":"tenant","exporter":"valkeyusage"}`,
+			want:       `{"lastUsed":{"flag-0":"{lastA}","flag-1":"{lastB}"},"flagSet":"tenant","exporter":"valkeyusage"}`,
 		},
 		{
 			name: "one flag", path: opsUsageFlag + opsUsageWindow(), wantStatus: http.StatusOK,

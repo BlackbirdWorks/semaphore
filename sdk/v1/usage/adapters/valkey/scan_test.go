@@ -42,7 +42,7 @@ func TestStore_ScanPageCost(t *testing.T) {
 
 			server := newFake(t)
 
-			store, err := adapter.New(server.client, "")
+			scanner, err := adapter.New(server.client, "")
 			require.NoError(t, err)
 
 			keys, err := layout.New("")
@@ -62,7 +62,7 @@ func TestStore_ScanPageCost(t *testing.T) {
 			for pages := 0; ; pages++ {
 				shipped := server.store.Served()
 
-				res, scanErr := store.Scan(t.Context(), "s", before, page)
+				res, scanErr := scanner.Scan(t.Context(), "s", before, page)
 				require.NoError(t, scanErr)
 
 				assert.LessOrEqual(t, server.store.Served()-shipped, budget, "page %d ships O(limit) members", pages)
@@ -99,16 +99,16 @@ func newScanRig(t *testing.T, members map[string]int64, hook func(rig *scanRig, 
 
 	server := newFake(t)
 
-	store, err := adapter.New(server.client, "")
+	scanner, err := adapter.New(server.client, "")
 	require.NoError(t, err)
 
 	keys, err := layout.New("")
 	require.NoError(t, err)
 
-	rig := &scanRig{server: server, store: store, key: keys.LastKey("s")}
+	rig := &scanRig{server: server, store: scanner, key: keys.LastKey("s")}
 
 	for member, score := range members {
-		server.store.ZAdd(rig.key, member, score)
+		server.store.PutMember(rig.key, member, score)
 	}
 
 	server.store.Before("ZRANGE", func() { hook(rig, int(rig.calls.Add(1))) })
@@ -171,7 +171,7 @@ func TestStore_Scan_WritesBetweenTheRoundTrips(t *testing.T) {
 			name: "an entry before the cursor is removed", members: chain, cursor: cursorC, limit: 10,
 			hook: func(rig *scanRig, call int) {
 				if call == 1 {
-					rig.server.store.ZRem(rig.key, "p")
+					rig.server.store.DropMember(rig.key, "p")
 				}
 			},
 			wantPages: [][]string{{"x", "y"}},
@@ -180,7 +180,7 @@ func TestStore_Scan_WritesBetweenTheRoundTrips(t *testing.T) {
 			name: "an entry is added before the cursor", members: chain, cursor: cursorC, limit: 10,
 			hook: func(rig *scanRig, call int) {
 				if call == 1 {
-					rig.server.store.ZAdd(rig.key, "a", 0)
+					rig.server.store.PutMember(rig.key, "a", 0)
 				}
 			},
 			wantPages: [][]string{{"x", "y"}},
@@ -189,7 +189,7 @@ func TestStore_Scan_WritesBetweenTheRoundTrips(t *testing.T) {
 			name: "the cursor entry itself is removed", members: chain, cursor: cursorC, limit: 10,
 			hook: func(rig *scanRig, call int) {
 				if call == 1 {
-					rig.server.store.ZRem(rig.key, "c")
+					rig.server.store.DropMember(rig.key, "c")
 				}
 			},
 			wantPages: [][]string{{"x", "y"}},
@@ -199,8 +199,8 @@ func TestStore_Scan_WritesBetweenTheRoundTrips(t *testing.T) {
 			members: map[string]int64{"p": 1, "c": 2, "b": 3},
 			hook: func(rig *scanRig, call int) {
 				if call == 1 {
-					rig.server.store.ZRem(rig.key, "p")
-					rig.server.store.ZRem(rig.key, "c")
+					rig.server.store.DropMember(rig.key, "p")
+					rig.server.store.DropMember(rig.key, "c")
 				}
 			},
 			wantPages: [][]string{{"b"}},
@@ -211,11 +211,11 @@ func TestStore_Scan_WritesBetweenTheRoundTrips(t *testing.T) {
 			hook: func(rig *scanRig, call int) {
 				switch call {
 				case 1:
-					rig.server.store.ZAdd(rig.key, "a", 1)
-					rig.server.store.ZAdd(rig.key, "b", 1)
+					rig.server.store.PutMember(rig.key, "a", 1)
+					rig.server.store.PutMember(rig.key, "b", 1)
 				case 3:
-					rig.server.store.ZAdd(rig.key, "a", 10)
-					rig.server.store.ZAdd(rig.key, "b", 10)
+					rig.server.store.PutMember(rig.key, "a", 10)
+					rig.server.store.PutMember(rig.key, "b", 10)
 				}
 			},
 			wantPages: [][]string{{"p"}, {"t"}, {"a"}, {"b"}},
@@ -242,7 +242,7 @@ func TestStore_Scan_NeverSettles(t *testing.T) {
 	t.Parallel()
 
 	rig := newScanRig(t, map[string]int64{"p": 1, "q": 2, "c": 3, "x": 4, "y": 5}, func(rig *scanRig, call int) {
-		rig.server.store.ZAdd(rig.key, "z"+strconv.Itoa(call), 0)
+		rig.server.store.PutMember(rig.key, "z"+strconv.Itoa(call), 0)
 	})
 
 	cursor := store.EncodeCursor("s", 3, "c")
