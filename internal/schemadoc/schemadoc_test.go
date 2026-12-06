@@ -22,6 +22,7 @@ const (
 	repoRoot       = "../.."
 	bootstrapPath  = repoRoot + "/.schema/bootstrap-schema.json"
 	referencePath  = repoRoot + "/docs/reference/schema.md"
+	guideReference = repoRoot + "/docs/userguide/reference/schema.md"
 	bootstrapPage  = repoRoot + "/docs/relay-proxy/bootstrap-config.md"
 	keysSectionEnd = "## Full example"
 )
@@ -64,6 +65,7 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 			want: flagspecSchemas[schemadoc.SegmentsSchemaFile],
 		},
 		{name: "reference", path: referencePath, want: reference},
+		{name: "user guide reference", path: guideReference, want: reference},
 	}
 
 	for _, tt := range tests {

@@ -118,4 +118,4 @@ flags:
 - A source that cannot be reached at start does not stop the relay. Its flag sets appear when it answers.
 - With a `cacheDir`, a restart serves the saved copy at once.
 
-Details for each kind come in the later parts of this guide.
+Every kind has its own page in the [flag sources](../integrations/retrievers/README.md) section.

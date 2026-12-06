@@ -49,6 +49,6 @@ client, err := semaphore.New(&semaphore.Config{
 ## Limits
 
 - You can create several clients in one program, each with its own sources.
-- Exporters and notifiers are described with each kind in the integrations section of this guide.
+- Exporters and notifiers are described with each kind: see [exporters](../integrations/exporters/README.md) and [notifiers](../integrations/notifiers/README.md).
 
 Next: [evaluate flags and target users](targeting.md).

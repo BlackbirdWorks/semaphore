@@ -95,7 +95,7 @@ until curl -sf http://127.0.0.1:1032/readyz > /dev/null; do sleep 1; done
 
 ## 5. Evaluate a flag
 
-The flag set is public, so the call needs no key. The call is an OFREP evaluation. OFREP, the OpenFeature Remote
+The flag set is public, so the call needs no key. The call is an [OFREP](../openfeature/ofrep.md) evaluation. OFREP, the OpenFeature Remote
 Evaluation Protocol, is the HTTP API that the standard OpenFeature SDKs use. The reply has the form
 `{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled",...}`; the command prints only the value.
 
