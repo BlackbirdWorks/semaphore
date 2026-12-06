@@ -1,8 +1,7 @@
 # Getting started with S3
 
-This guide runs a relay on your machine against an S3-compatible bucket. You write a
-[bootstrap file](bootstrap-config.md) that names the bucket, put a flag in it, start the relay, evaluate the flag and
-change it. Nothing restarts.
+This guide runs a relay on your machine against an S3-compatible bucket: write a [bootstrap file](bootstrap-config.md)
+that names the bucket, put a flag in it, start the relay, evaluate the flag and change it. Nothing restarts.
 
 Run each block in the same shell and directory. You need Docker, for a local S3 emulator (without Docker use
 [getting started](getting-started.md)), and the programs `semaphore` (the relay) and `semaphore-cli` on your `PATH`:
@@ -11,8 +10,7 @@ its own API keys. This guide uses one flag set, `default`.
 
 ## 1. Start an S3 emulator and create a bucket
 
-Gopherstack is a local emulator of AWS services, used here as an S3 server. With a real bucket you only change
-`connections` in the bootstrap file.
+Gopherstack is a local AWS emulator, used here as an S3 server. With a real bucket you only change `connections`.
 
 <!-- docs-test: run -->
 ```shell
@@ -24,9 +22,8 @@ export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test   # the emulator accept
 
 ## 2. Write the bootstrap file
 
-The file names one connection, `files`, to the bucket, and the `flags` section says that every flag file under `flags/`
-is part of the one flag set, `default`. It has no API key, so it is public. The relay looks again every 2 seconds.
-Secrets are references to environment variables, never inline values.
+The connection `files` points at the bucket; every flag file under `flags/` is part of the flag set `default`. There is
+no API key, so the set is public. The relay looks again every 2 seconds. Secrets are references to environment variables.
 
 <!-- docs-test: run -->
 ```shell
@@ -82,9 +79,9 @@ curl -sf -X PUT --data-binary @checkout.yaml http://127.0.0.1:9100/getting-start
 
 ## 4. Start the relay
 
-The relay runs in the background here, and writes its log to `relay.log`. `--listen` sets the address of the client API
-(1031 is the default port). `--ops-listen` adds a second listener, the ops port, for probes and admin routes; there is
-none unless you set it. `/readyz` answers 200 when the relay is ready.
+The relay runs in the background and logs to `relay.log`. `--listen` sets the address of the client API (default port
+1031). `--ops-listen` adds the ops port for probes and admin routes; there is none unless you set it. `/readyz`
+answers 200 when the relay is ready.
 
 <!-- docs-test: run -->
 ```shell
@@ -95,9 +92,8 @@ until curl -sf http://127.0.0.1:1032/readyz > /dev/null; do sleep 1; done
 
 ## 5. Evaluate a flag
 
-The flag set is public, so the call needs no key. The call is an [OFREP](../openfeature/ofrep.md) evaluation. OFREP, the OpenFeature Remote
-Evaluation Protocol, is the HTTP API that the standard OpenFeature SDKs use. The reply has the form
-`{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled",...}`; the command prints only the value.
+The set is public, so no key is needed. This is an [OFREP](../openfeature/ofrep.md) evaluation, the HTTP API of the
+OpenFeature SDKs. The reply looks like `{"key":"new-checkout","value":true,...}`; the command prints only the value.
 
 <!-- docs-test: run -->
 ```shell
@@ -114,7 +110,7 @@ curl -s http://127.0.0.1:1031/ofrep/v1/evaluate/flags/new-checkout -X POST \
 ## 6. Change the flag
 
 Make `disabled` the default and upload the file again. The relay looks again every 2 seconds, so the change is live
-within a few seconds. Nothing restarts.
+within a few seconds.
 
 <!-- docs-test: run -->
 ```shell
@@ -142,7 +138,6 @@ kill "$(cat relay.pid)"
 docker rm -f semaphore-guide-s3
 rm -f bootstrap.yaml checkout.yaml checkout.yaml.bak relay.log relay.pid value.txt
 ```
-
 
 ## Next steps
 

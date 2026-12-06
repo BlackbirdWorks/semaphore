@@ -46,7 +46,7 @@ curl -s -H 'X-API-Key: admin-key-1' \
 {"period":{"from":"2026-12-06T00:00:00Z","to":"2026-12-06T05:00:00Z"},"counts":{"banner-text":1,"new-checkout":3},"flagSet":"shop","exporter":"counts","resolution":"hour","partial":false}
 ```
 
-The period ends at the current hour, since the future has no counts. `partial: true` means part of the period is older
+The period ends at the end of the current hour, since the future has no counts. `partial: true` means part of the period is older
 than the store keeps, so a count can be too low. With `granularity=hour` the reply also has a `series` of counts per hour,
 zero-filled, for each flag.
 
@@ -141,8 +141,10 @@ name have no use). Use `usage.FlagSet{Name: ...}` in place of `usage.Flag{...}` 
 
 - A call reads at most `usage.MaxBuckets` (10000) buckets per flag; a longer period is cut and `partial` says so.
 - Counts are kept for `hourlyRetention` (7 days by default) and `dailyRetention` (30 days); a zero older than that can
-  mean "expired".
-- Last-use times have whole-second precision and are pruned after `lastUsedRetention`.
+  mean "expired". Last-use times have whole-second precision and are pruned after `lastUsedRetention`. These are
+  settings of the `valkey` [exporter](../integrations/exporters/valkey.md); the ops routes know them.
+- The Go client above is not told them: it reads whatever the store holds, `Partial` is set only when a call is cut to
+  `usage.MaxBuckets`, and `Horizon` is the zero time (unknown).
 - Counts can be higher than the true number after a retry, because delivery is at least once.
 
 Next: [exporters](../integrations/exporters/README.md).

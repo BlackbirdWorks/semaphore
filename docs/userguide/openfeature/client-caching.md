@@ -26,7 +26,7 @@ A change to a flag that does not alter the answer for this context keeps the tag
 ## The change stream
 
 A client can listen for changes instead of polling. The relay sends one event on a server-sent events (SSE) stream
-each time a flag file of the flag set changes. A WebSocket stream also exists.
+when the flags of the flag set change. A WebSocket stream also exists.
 
 | Transport | Path |
 |---|---|
@@ -34,7 +34,7 @@ each time a flag file of the flag set changes. A WebSocket stream also exists.
 | WebSocket | `/stream/v1/ws/flag/change` |
 
 Send the API key in `X-API-Key` or as a bearer token. A browser `EventSource` cannot set headers, so it passes
-`?apiKey=<key>` in the URL. One connection serves one flag set. This is what the stream sent after the flag file changed
+`?apiKey=<key>` in the URL. Every user of the page can see that URL and it is logged, so use a key meant for clients. One connection serves one flag set. This is what the stream sent after the flag file changed
 (`banner-text` went from variation `short` to `long`):
 
 ```shell
@@ -73,7 +73,7 @@ applications; use the stream when it must be faster.
 ## Which answers can a client cache
 
 A single evaluation is cacheable when its metadata has `semaphore_cacheable: true`. A flag that depends on a
-[dynamic segment](../configure-flags/segments-dynamic.md) is never cacheable, and the bulk call does not send the key.
+[dynamic segment](../configure-flags/segments-dynamic.md) is never cacheable. The bulk reply carries no per-flag metadata, so it does not say which answers are cacheable.
 
 ## Settings
 

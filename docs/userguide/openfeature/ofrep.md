@@ -1,7 +1,8 @@
 # Use Semaphore from an OpenFeature SDK
 
 OFREP, the OpenFeature Remote Evaluation Protocol, is the HTTP API that OpenFeature SDK providers use to ask a server
-for flag values. The relay proxy speaks it, so a standard OFREP provider needs only two settings.
+for flag values. The relay proxy speaks it, so a standard OFREP provider needs only two settings. A flag set is a named
+group of flags the relay serves together, with its own API keys (see [flag sources](../relay-proxy/flag-sources.md)).
 
 | Setting | Value |
 |---|---|
@@ -88,9 +89,9 @@ The error body is JSON with an `errorCode`. Example, an unknown flag (`404`):
 
 | Status | `errorCode` | Cause |
 |---|---|---|
-| `400` | `INVALID_CONTEXT` | the body is not valid JSON, or is over 1 MiB |
+| `400` | `INVALID_CONTEXT` | the body is not valid JSON or is over 1 MiB, or the request has no `Content-Type: application/json` header |
 | `400` | `TARGETING_KEY_MISSING` | the flag puts users in buckets (a percentage rollout) and the context has no `targetingKey`; in a bulk call the flag carries this `errorCode` in the list and the status stays `200` |
-| `401` | none (`{"message":"Unauthorized"}`) | no key or an unknown key, on a flag set that needs one |
+| `401` | none (a `message` body) | no key or an unknown key, on a flag set that needs one |
 | `403` | none | an admin key, which never evaluates flags |
 | `404` | `FLAG_NOT_FOUND` | no such flag in the flag set of the key (single evaluation) |
 | `304` | none | bulk call only: `If-None-Match` matched, no body |

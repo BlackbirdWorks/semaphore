@@ -23,12 +23,11 @@ curl -s -X POST http://127.0.0.1:28731/v1/data/collector \
 {"ingestedContentCount":1}
 ```
 
-`ingestedContentCount` is the number of events the relay accepted. An event it cannot read, or drops because its
-queue is full, is not counted.
+`ingestedContentCount` is the number of events the relay accepted. An event the relay cannot read is not counted.
 
 | Field | Meaning |
 |---|---|
-| `kind` | `tracking` for an action of your application; `feature` for a flag evaluation a client reports |
+| `kind` | `tracking` for an action of your application; `feature` for a flag evaluation a client reports (any other value is stored as `feature`) |
 | `contextKind` | `user`, or `anonymousUser` |
 | `userKey` | the targeting key of the user |
 | `creationDate` | Unix time in seconds (UTC) when the event happened |
