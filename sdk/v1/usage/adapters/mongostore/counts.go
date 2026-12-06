@@ -22,6 +22,12 @@ func (s *Store) Counts(
 		return nil, wrap("counts", store.ErrInvalidGranularity)
 	}
 
+	// the usage client refuses an empty or reversed period first; a direct caller gets the invalid-argument class that
+	// the adapter has, never a panic
+	if !until.After(from) {
+		return nil, wrap("counts", store.ErrInvalidGranularity)
+	}
+
 	from, until = res.Align(from, until)
 	step := res.Step()
 	starts := make([]time.Time, 0, int(until.Sub(from)/step))

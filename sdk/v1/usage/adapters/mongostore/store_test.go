@@ -599,6 +599,31 @@ func TestStore_Scan_Refused(t *testing.T) {
 	assert.Equal(t, store.KeyPage{}, got)
 }
 
+// A period that is empty or reversed is an error for a direct caller, never a panic.
+func TestStore_Counts_InvalidPeriod(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		from, until time.Time
+	}{
+		{name: "reversed", from: hourStart(3), until: hourStart(1)},
+		{name: "equal", from: hourStart(1), until: hourStart(1)},
+		{name: "equal inside a bucket", from: hourStart(1).Add(time.Minute), until: hourStart(1).Add(time.Minute)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newStub()
+			_, err := newStore(t, fake).Counts(t.Context(), flagSetName, store.Hour, tt.from, tt.until, nil)
+			require.ErrorIs(t, err, store.ErrInvalidGranularity)
+			assert.Empty(t, fake.calls)
+		})
+	}
+}
+
 func TestStore_Counts_InvalidGranularity(t *testing.T) {
 	t.Parallel()
 
