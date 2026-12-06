@@ -5,7 +5,7 @@ cloud account. You write a [bootstrap file](bootstrap-config.md) and a flag, sta
 change it. Nothing restarts.
 
 Run each block in the same shell and the same directory. To read from an S3 bucket instead, see
-[getting started with S3](getting-started-s3.md).
+[getting started with S3](getting-started-s3.md). A complete, runnable example with a client: [full example](full-example.md).
 
 A flag set is a named group of flags that the relay serves together, optionally with its own API keys. This guide uses
 one flag set, `default`.
