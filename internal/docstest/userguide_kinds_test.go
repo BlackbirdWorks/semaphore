@@ -25,8 +25,7 @@ type guideKind struct {
 	file    string
 }
 
-// guidePages is the one table of kind to page. A kind of a section that has a page is a row here; a row of
-// `pendingKinds()` is removed when its page is written and its row is added here.
+// guidePages is the one table of kind to page. Every kind of the schema has exactly one row here.
 func guidePages() []guideKind {
 	return []guideKind{
 		{kind: "s3", section: sectionConn, file: "integrations/retrievers/aws-s3.md"},
@@ -43,34 +42,27 @@ func guidePages() []guideKind {
 		{kind: "mongodb", section: sectionConn, file: "integrations/retrievers/mongodb.md"},
 		{kind: "postgresql", section: sectionConn, file: "integrations/retrievers/postgresql.md"},
 		{kind: "dynamodb", section: sectionConn, file: "integrations/retrievers/dynamodb.md"},
-	}
-}
-
-// pendingKinds are the kinds whose page is not written yet. The exporter and notifier pages are added by the next
-// change: it moves each kind from here to guidePages, and the list ends empty.
-func pendingKinds() []guideKind {
-	return []guideKind{
-		{kind: "kinesis", section: sectionConn},
-		{kind: "sqs", section: sectionConn},
-		{kind: "redshift", section: sectionConn},
-		{kind: "file", section: sectionExp},
-		{kind: "webhook", section: sectionExp},
-		{kind: "log", section: sectionExp},
-		{kind: "s3", section: sectionExp},
-		{kind: "kinesis", section: sectionExp},
-		{kind: "googleStorage", section: sectionExp},
-		{kind: "sqs", section: sectionExp},
-		{kind: "kafka", section: sectionExp},
-		{kind: "pubsub", section: sectionExp},
-		{kind: "bigquery", section: sectionExp},
-		{kind: "redshift", section: sectionExp},
-		{kind: "azureBlobStorage", section: sectionExp},
-		{kind: "opentelemetry", section: sectionExp},
-		{kind: "valkey", section: sectionExp},
-		{kind: "slack", section: sectionNotif},
-		{kind: "microsoftteams", section: sectionNotif},
-		{kind: "webhook", section: sectionNotif},
-		{kind: "discord", section: sectionNotif},
+		{kind: "kinesis", section: sectionConn, file: "integrations/exporters/aws-kinesis.md"},
+		{kind: "sqs", section: sectionConn, file: "integrations/exporters/aws-sqs.md"},
+		{kind: "redshift", section: sectionConn, file: "integrations/exporters/aws-redshift.md"},
+		{kind: "file", section: sectionExp, file: "integrations/exporters/file.md"},
+		{kind: "webhook", section: sectionExp, file: "integrations/exporters/webhook.md"},
+		{kind: "log", section: sectionExp, file: "integrations/exporters/log.md"},
+		{kind: "s3", section: sectionExp, file: "integrations/exporters/aws-s3.md"},
+		{kind: "kinesis", section: sectionExp, file: "integrations/exporters/aws-kinesis.md"},
+		{kind: "googleStorage", section: sectionExp, file: "integrations/exporters/google-cloud-storage.md"},
+		{kind: "sqs", section: sectionExp, file: "integrations/exporters/aws-sqs.md"},
+		{kind: "kafka", section: sectionExp, file: "integrations/exporters/kafka.md"},
+		{kind: "pubsub", section: sectionExp, file: "integrations/exporters/google-cloud-pubsub.md"},
+		{kind: "bigquery", section: sectionExp, file: "integrations/exporters/google-cloud-bigquery.md"},
+		{kind: "redshift", section: sectionExp, file: "integrations/exporters/aws-redshift.md"},
+		{kind: "azureBlobStorage", section: sectionExp, file: "integrations/exporters/azure-blob-storage.md"},
+		{kind: "opentelemetry", section: sectionExp, file: "integrations/exporters/opentelemetry.md"},
+		{kind: "valkey", section: sectionExp, file: "integrations/exporters/valkey.md"},
+		{kind: "slack", section: sectionNotif, file: "integrations/notifiers/slack.md"},
+		{kind: "microsoftteams", section: sectionNotif, file: "integrations/notifiers/microsoft-teams.md"},
+		{kind: "webhook", section: sectionNotif, file: "integrations/notifiers/webhook.md"},
+		{kind: "discord", section: sectionNotif, file: "integrations/notifiers/discord.md"},
 	}
 }
 
@@ -117,7 +109,7 @@ func schemaKinds(t *testing.T) map[string][]string {
 	}
 }
 
-// Every kind of the schema has a page of the guide, or is listed as not written yet.
+// Every kind of the schema has a page of the guide.
 func TestGuideHasAPageForEveryKind(t *testing.T) {
 	t.Parallel()
 
@@ -130,11 +122,8 @@ func TestGuideHasAPageForEveryKind(t *testing.T) {
 			t.Run(section+"/"+kind, func(t *testing.T) {
 				t.Parallel()
 
-				pages := rowsOf(guidePages(), section, kind)
-				pending := rowsOf(pendingKinds(), section, kind)
-
-				assert.Len(t, append(pages, pending...), 1,
-					"%s %s: exactly one row, in guidePages or pendingKinds", section, kind)
+				assert.Len(t, rowsOf(guidePages(), section, kind), 1,
+					"%s %s: exactly one row in guidePages", section, kind)
 			})
 		}
 	}
@@ -156,10 +145,6 @@ func TestGuidePagesExist(t *testing.T) {
 			require.NoError(t, err)
 			assert.False(t, info.IsDir())
 		})
-	}
-
-	for _, row := range pendingKinds() {
-		assert.Contains(t, kinds[row.section], row.kind, "pending row of an unknown kind")
 	}
 }
 
