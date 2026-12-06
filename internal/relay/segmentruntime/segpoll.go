@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -256,7 +257,15 @@ func (r *passRunner) start(
 		}
 
 		for _, b := range list {
-			errs = append(errs, b.poll(ctx, now, env)...)
+			// a panic of a store client is the failed pass of that binding: the other bindings are polled, the
+			// connection is told free by the deferred call above, and the failure reaches OnError
+			var found []error
+
+			if perr := panicguard.Call(ctx, "segment poll", func() { found = b.poll(ctx, now, env) }); perr != nil {
+				found = append(found, perr)
+			}
+
+			errs = append(errs, found...)
 		}
 
 		r.reportErrors(ctx, all, errs)

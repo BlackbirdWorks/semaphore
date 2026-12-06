@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -429,7 +430,8 @@ func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
 		dials.Go(func() {
 			defer conn.dialing.Store(false)
 
-			c.dial(ctx, name, conn)
+			// a panic of a dialer or a client constructor is a failed dial: the next tick dials again
+			_ = panicguard.Call(ctx, "segment store dial", func() { c.dial(ctx, name, conn) })
 		})
 	}
 }
@@ -533,8 +535,16 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 	conn.owner.dialers.Go(func() {
 		defer conn.calling.Store(false)
 
-		handle, err := conn.dial(ctx)
-		result <- dialed{handle: handle, err: err}
+		var res dialed
+
+		// a panic is the error of the dial: the waiter below always gets an answer
+		if perr := panicguard.Call(ctx, "segment store client dial", func() {
+			res.handle, res.err = conn.dial(ctx)
+		}); perr != nil {
+			res = dialed{err: perr}
+		}
+
+		result <- res
 	})
 
 	select {

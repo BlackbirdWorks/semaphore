@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -329,18 +330,40 @@ func (e *Engine) Run(ctx context.Context) {
 			var cfg *bootstrap.Config
 
 			takeLatest(e.boot, &cfg)
-			e.round(ctx, content, cfg)
+			e.guardedRound(ctx, content, cfg)
 		case cfg := <-e.boot:
 			var content *Content
 
 			takeLatest(e.content, &content)
-			e.round(ctx, content, cfg)
+			e.guardedRound(ctx, content, cfg)
 		case out <- head:
 			e.delivered(front)
 		case <-e.sched.wake:
 			e.takeScheduled()
 		}
 	}
+}
+
+// guardedRound is [Engine.round] under a recover: the unit of work of the loop is one round. A panic that the build
+// guard did not catch (the swap, a hook) drops that round: the runtime stored before the panic keeps serving, the
+// round is logged and ends as a rejected one, so that the callers that wait for its decision are released and the loop
+// takes the next input.
+func (e *Engine) guardedRound(ctx context.Context, content *Content, cfg *bootstrap.Config) {
+	perr := panicguard.Call(ctx, "reconcile round", func() { e.round(ctx, content, cfg) })
+	if perr == nil {
+		return
+	}
+
+	rej := Reload{
+		Outcome: OutcomeRejected, Code: CodeBuildFailed, Generation: e.cur.Generation, Snapshot: e.cur.Snapshot,
+		Detail: perr.Error(),
+	}
+	e.noteRejected(rej)
+
+	e.roundRejected = &rej
+
+	// the finish itself runs under a guard: a hook that panics there must not end the loop either
+	_ = panicguard.Call(ctx, "end of the reconcile round", func() { e.finish(ctx, []Reload{rej}, nil, 0) })
 }
 
 // delivered takes a change that was handed to the consumer out of the queue.
@@ -579,7 +602,16 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 		}
 	}
 
-	built, err := e.builder.Build(ctx, content)
+	// a panic while the content is built (a parser, a compiler, the OnParse hook) is a failed build like any other: the
+	// content is rejected, the runtime that serves stays, and the next content is built from the same state
+	var built *Built
+
+	if perr := panicguard.Call(ctx, "build of the flag content", func() {
+		built, err = e.builder.Build(ctx, content)
+	}); perr != nil {
+		built, err = nil, perr
+	}
+
 	if err != nil {
 		return e.reject(content.Generation, CodeBuildFailed, err)
 	}
