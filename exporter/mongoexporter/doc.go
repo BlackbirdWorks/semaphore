@@ -2,7 +2,7 @@
 // [exporter.UsageEvent]) to MongoDB, as counters in time buckets in two collections. This is the write side: reading
 // the counters back is not available for MongoDB yet.
 //
-// With the key prefix p, the collections are p_buckets and p_last (the prefix is 1 to 182 characters of [A-Za-z0-9_],
+// With the key prefix p, the collections are p_buckets and p_last (the prefix is 1 to 183 characters of [A-Za-z0-9_],
 // so that the longer name stays within the 255 bytes of a namespace; the default is "semaphore_usage"). All times are
 // UTC. A document of p_buckets is one flag in one bucket:
 //

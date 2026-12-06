@@ -43,7 +43,7 @@ const DefaultKeyPrefix = "semaphore_usage"
 const MaxKeyPrefix = storekit.MaxMongoNamespace - storekit.MaxMongoDatabase - 1 - len(bucketsSuffix)
 
 // ErrInvalidKeyPrefix is returned for a key prefix that is not 1 to [MaxKeyPrefix] characters of [A-Za-z0-9_].
-var ErrInvalidKeyPrefix = errors.New("mongoexporter: the key prefix is not 1 to 182 characters of A-Z, a-z, 0-9 and _")
+var ErrInvalidKeyPrefix = errors.New("mongoexporter: the key prefix is not 1 to 183 characters of A-Z, a-z, 0-9 and _")
 
 var prefixRE = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
