@@ -194,3 +194,76 @@ func TestUserGuide_SidebarMatchesPages(t *testing.T) {
 		}
 	}
 }
+
+// retiredText are the ports and placeholders that the guide no longer uses.
+func retiredText() []string {
+	return []string{"28731", "28732", "shop-key-1", "replace-with-a-key", "<api-key>", "web-key"}
+}
+
+var (
+	curlKeyValue = regexp.MustCompile(
+		`(?i)(?:x-api-key|authorization)\s*:\s*(?:bearer\s+)?([A-Za-z0-9_.<>-]+)|apiKey=([A-Za-z0-9_.<>-]+)`)
+	curlHostPort = regexp.MustCompile(`(?:localhost|127\.0\.0\.1):(\d+)`)
+	standardKey  = regexp.MustCompile(`^example-[a-z-]*key-change-me$`)
+)
+
+// Every page of the guide uses the placeholders and ports that the guide settled on: no retired value is left, a curl
+// line reaches a port that the guide shows, and a line that sends an API key sends a standard placeholder or a key that
+// a config block of the same page defines.
+func TestGuidePagesUseConsistentKeysAndPorts(t *testing.T) {
+	t.Parallel()
+
+	for _, rel := range guidePagePaths(t) {
+		data, err := os.ReadFile(filepath.Join(guideRoot, filepath.FromSlash(rel)))
+		require.NoError(t, err)
+
+		page := string(data)
+		config := configText(page)
+
+		for number, line := range strings.Split(page, "\n") {
+			where := fmt.Sprintf("%s:%d", rel, number+1)
+
+			for _, old := range retiredText() {
+				assert.NotContains(t, line, old, "%s uses the retired value %q", where, old)
+			}
+
+			if strings.Contains(line, "curl") {
+				for _, match := range curlHostPort.FindAllStringSubmatch(line, -1) {
+					assert.Contains(t, shownPorts(), match[1],
+						"%s: curl reaches port %s, which the guide does not use", where, match[1])
+				}
+			}
+
+			for _, match := range curlKeyValue.FindAllStringSubmatch(line, -1) {
+				key := match[1] + match[2]
+				if standardKey.MatchString(key) {
+					continue
+				}
+
+				assert.Contains(t, config, key,
+					"%s: sends key %q, which no config block on the page defines", where, key)
+			}
+		}
+	}
+}
+
+// configText returns the lines of the fenced blocks of a page that do not send a key, so a key found in it is defined.
+func configText(page string) string {
+	var out strings.Builder
+
+	inFence := false
+
+	for line := range strings.SplitSeq(page, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "```") {
+			inFence = !inFence
+
+			continue
+		}
+
+		if inFence && !curlKeyValue.MatchString(line) {
+			out.WriteString(line + "\n")
+		}
+	}
+
+	return out.String()
+}

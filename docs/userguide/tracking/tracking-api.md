@@ -13,8 +13,8 @@ API key of a flag set (`X-API-Key`), or no key when a [public flag set](../relay
 The body is JSON with a list of `events`:
 
 ```shell
-curl -s -X POST http://127.0.0.1:28731/v1/data/collector \
-  -H 'X-API-Key: shop-key-1' -H 'Content-Type: application/json' \
+curl -s -X POST http://127.0.0.1:1031/v1/data/collector \
+  -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
   -d '{"events":[{"kind":"tracking","contextKind":"user","userKey":"user-123","creationDate":1796532500,
        "key":"checkout","evaluationContext":{"targetingKey":"user-123"},"trackingEventDetails":{"value":12.5}}]}'
 ```

@@ -44,8 +44,8 @@ to read, default the first by name). Without a usage exporter they answer `404`.
 Counts since the start of the day, for every flag:
 
 ```shell
-curl -s -H 'X-API-Key: admin-key-1' \
-  'http://127.0.0.1:28732/admin/v1/usage/shop/flags?from=2026-12-06T00:00:00Z&to=2026-12-07T00:00:00Z'
+curl -s -H 'X-API-Key: example-admin-key-change-me' \
+  'http://127.0.0.1:1032/admin/v1/usage/shop/flags?from=2026-12-06T00:00:00Z&to=2026-12-07T00:00:00Z'
 ```
 
 ```json
@@ -60,7 +60,7 @@ Flags not used since an instant, oldest first. `neverUsed` (first page only) lis
 the store; `horizon` is the oldest time the store can tell about:
 
 ```shell
-curl -s -H 'X-API-Key: admin-key-1' 'http://127.0.0.1:28732/admin/v1/usage/shop/unused?since=2026-12-06T05:00:00Z&limit=10'
+curl -s -H 'X-API-Key: example-admin-key-change-me' 'http://127.0.0.1:1032/admin/v1/usage/shop/unused?since=2026-12-06T05:00:00Z&limit=10'
 ```
 
 ```json
