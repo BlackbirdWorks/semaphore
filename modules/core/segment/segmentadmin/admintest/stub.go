@@ -301,7 +301,8 @@ func (s *Stub) runDelete(name string, args []string) string {
 	case name == opUnlink && s.refuseUnlink:
 		return "-OOM command not allowed when used memory > 'maxmemory'\r\n"
 	case name == opUnlink && s.noUnlink:
-		return "-ERR unknown command 'UNLINK'\r\n"
+		// the text of Redis and Valkey: the name, then the start of the arguments
+		return "-ERR unknown command 'UNLINK', with args beginning with: '" + args[1] + "' \r\n"
 	case name == opUnlink, name == "DEL":
 		return s.del(args[1])
 	}
