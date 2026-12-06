@@ -3,6 +3,7 @@ package mongostore_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -629,7 +630,7 @@ func TestStore_Counts_InvalidPeriod(t *testing.T) {
 
 			fake := newStub()
 			_, err := newStore(t, fake).Counts(t.Context(), flagSetName, store.Hour, tt.from, tt.until, nil)
-			require.ErrorIs(t, err, store.ErrInvalidGranularity)
+			require.ErrorIs(t, err, store.ErrInvalidPeriod)
 			assert.Empty(t, fake.calls)
 		})
 	}
@@ -742,4 +743,93 @@ func TestStore_NoCursor(t *testing.T) {
 
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)
 	require.ErrorIs(t, err, store.ErrUnexpectedReply)
+}
+
+// A find that the server holds ends at the read timeout with the deadline, for every method (Scan bounds all its rounds).
+func TestStore_ReadTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]func(ctx context.Context, reader *mongostore.Store) error{
+		"a counts read": func(ctx context.Context, reader *mongostore.Store) error {
+			_, err := reader.Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
+
+			return passed(err)
+		},
+		"a last used read": func(ctx context.Context, reader *mongostore.Store) error {
+			_, err := reader.LastUsed(ctx, flagSetName, nil)
+
+			return passed(err)
+		},
+		"a scan read": func(ctx context.Context, reader *mongostore.Store) error {
+			_, err := reader.Scan(ctx, flagSetName, at(), store.Page{})
+
+			return passed(err)
+		},
+	}
+
+	for name, read := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			held := func(
+				ctx context.Context, _ string, _ bson.D, _ *options.FindOptionsBuilder,
+			) (*mongo.Cursor, error) {
+				<-ctx.Done()
+
+				return nil, fmt.Errorf("held: %w", ctx.Err())
+			}
+
+			reader, err := mongostore.New(held, "", mongostore.WithReadTimeout(10*time.Millisecond))
+			require.NoError(t, err)
+
+			done := make(chan error, 1)
+
+			go func() { done <- read(t.Context(), reader) }()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+
+			select {
+			case err = <-done:
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			case <-ctx.Done():
+				require.FailNow(t, "the read outlived its timeout")
+			}
+		})
+	}
+}
+
+// A flag set over 1,024 bytes is never stored (the exporter leaves it out): every read answers it as absent without a
+// query, as the postgresql adapter does.
+func TestStore_NameOverTheBoundAsksNothing(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("s", 1025)
+	tests := map[string]func(reader *mongostore.Store) error{
+		"counts": func(reader *mongostore.Store) error {
+			_, err := reader.Counts(t.Context(), long, store.Hour, hourStart(1), hourStart(2), []string{flagA})
+
+			return passed(err)
+		},
+		"last used": func(reader *mongostore.Store) error {
+			_, err := reader.LastUsed(t.Context(), long, []string{flagA})
+
+			return passed(err)
+		},
+		"scan": func(reader *mongostore.Store) error {
+			_, err := reader.Scan(t.Context(), long, at(), store.Page{})
+
+			return passed(err)
+		},
+	}
+
+	for name, read := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newStub()
+			require.NoError(t, read(newStore(t, fake)))
+			assert.Empty(t, fake.calls)
+		})
+	}
 }

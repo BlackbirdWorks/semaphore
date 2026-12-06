@@ -80,7 +80,8 @@ func DatabaseFind(database *mongo.Database) FindFunc {
 }
 
 type config struct {
-	now func() time.Time
+	now     func() time.Time
+	timeout time.Duration
 }
 
 // Option changes how [New] builds the store.
@@ -96,12 +97,20 @@ func WithNow(now func() time.Time) Option {
 	}
 }
 
+// WithReadTimeout bounds each call of the store ([store.Store.Counts], [store.Store.LastUsed], [store.Store.Scan], all
+// its queries and rounds together): a read that is not over by then fails with the deadline of the context, whatever
+// the server does. Zero or less sets no bound.
+func WithReadTimeout(timeout time.Duration) Option {
+	return func(c *config) { c.timeout = max(timeout, 0) }
+}
+
 // Store implements [store.Store] on a [FindFunc]. It is safe for concurrent use when the function is.
 type Store struct {
 	find    FindFunc
 	now     func() time.Time
 	buckets string
 	last    string
+	timeout time.Duration
 }
 
 var _ store.Store = (*Store)(nil)
@@ -123,7 +132,22 @@ func New(find FindFunc, prefix string, opts ...Option) (*Store, error) {
 		opt(&cfg)
 	}
 
-	return &Store{find: find, now: cfg.now, buckets: names.Buckets, last: names.Last}, nil
+	return &Store{
+		find:    find,
+		now:     cfg.now,
+		timeout: cfg.timeout,
+		buckets: names.Buckets,
+		last:    names.Last,
+	}, nil
+}
+
+// bound limits the context of one call to the read timeout of the store, if it has one.
+func (s *Store) bound(ctx context.Context) (context.Context, context.CancelFunc) {
+	if s.timeout <= 0 {
+		return ctx, func() {}
+	}
+
+	return context.WithTimeout(ctx, s.timeout)
 }
 
 // instant is the clock reading, in UTC.

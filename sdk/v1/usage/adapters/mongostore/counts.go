@@ -18,14 +18,17 @@ import (
 func (s *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
 ) ([]store.KeySeries, error) {
+	ctx, cancel := s.bound(ctx)
+	defer cancel()
+
 	if res != store.Hour && res != store.Day {
 		return nil, wrap("counts", store.ErrInvalidGranularity)
 	}
 
-	// the usage client refuses an empty or reversed period first; a direct caller gets the invalid-argument class that
-	// the adapter has, never a panic
-	if !until.After(from) {
-		return nil, wrap("counts", store.ErrInvalidGranularity)
+	// the usage client refuses an empty or reversed period first; a direct caller gets [store.ErrInvalidPeriod], never
+	// a panic
+	if !from.Before(until) {
+		return nil, wrap("counts", store.ErrInvalidPeriod)
 	}
 
 	from, until = res.Align(from, until)

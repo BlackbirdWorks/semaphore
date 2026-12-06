@@ -71,7 +71,7 @@ same new document can meet on a duplicate key: the relay repeats those writes on
 | `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
 | `lastUsedRetention` | duration | `8760h` (365 days) | How long after a flush a last use stays; `0` never removes it |
 
-Both bucket switches cannot be `false`. `timeouts.request` bounds one flush (30 seconds by default). See also the
+Both bucket switches cannot be `false`. `timeouts.request` bounds one flush and one read call (30 seconds by default). See also the
 [settings every exporter takes](README.md#settings-every-exporter-takes).
 
 ## Credentials and permissions

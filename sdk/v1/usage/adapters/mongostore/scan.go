@@ -73,6 +73,9 @@ func scanOptions(fetch int) *options.FindOptionsBuilder {
 // next page is the keyset (last use, flag) > cursor, so a write between two pages moves no other entry; every page is
 // one query on the index of (flag set, last use, flag).
 func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
+	ctx, cancel := s.bound(ctx)
+	defer cancel()
+
 	limit, err := page.Size()
 	if err != nil {
 		return store.KeyPage{}, wrap("scan", err)

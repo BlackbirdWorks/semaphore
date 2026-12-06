@@ -39,10 +39,11 @@ func disconnect(ctx context.Context, client *mongo.Client) {
 // entry (from the URI that the build resolved) and reads the collections of its prefix in the database of the entry. A
 // client does not connect when it is made, so the open pings the server within its context: a database that is down
 // fails the open (and the client is disconnected), not the first query. The client is disconnected with the reader. The
-// reads that follow run on the context of the request. The commands carry no client span, as the client of the
+// reads that follow run on the context of the request, each bound by readTimeout (the request timeout of the
+// connection). The commands carry no client span, as the client of the
 // exporter and of the flag source of the connection carry none.
 func openMongoStore(
-	newClient func() (*mongo.Client, error), database, prefix string, now func() time.Time,
+	newClient func() (*mongo.Client, error), database, prefix string, now func() time.Time, readTimeout time.Duration,
 ) openUsageStore {
 	dial := func() (mongoReaderClient, error) {
 		client, err := newClient()
@@ -81,7 +82,11 @@ func openMongoStore(
 		}
 
 		usageStore, err := mongostore.New(
-			mongostore.DatabaseFind(reader.client.Database(database)), prefix, mongostore.WithNow(now))
+			mongostore.DatabaseFind(reader.client.Database(database)),
+			prefix,
+			mongostore.WithNow(now),
+			mongostore.WithReadTimeout(readTimeout),
+		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("usage store: %w", err)
 		}
