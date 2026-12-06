@@ -81,7 +81,7 @@ func TestBuilder_DynamoDBExporter(t *testing.T) {
 			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterDynamoDB, built[0].Kind)
 			assert.Nil(t, built[0].Closer, "the client belongs to the connection factory: nothing to close")
-			assert.Nil(t, built[0].Usage, "the entry has no reader yet")
+			assert.NotNil(t, built[0].Usage, "the entry reads what it writes")
 
 			client, err := fac.DynamoDB(t.Context(), "ddb")
 			require.NoError(t, err)

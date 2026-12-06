@@ -37,7 +37,8 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 		"store": "store", "layout": "layout", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
 		"adapters/postgresstore": "postgresstore", "sqlstate": "sqlstate",
 		"adapters/mongostore": "mongostore", "mongoschema": "mongoschema", "dynamoschema": "dynamoschema",
-		"usagetest": "usagetest", "internal/kvstore": "kvstore",
+		"adapters/dynamodbstore": "dynamodbstore",
+		"usagetest":              "usagetest", "internal/kvstore": "kvstore",
 	} {
 		leaf, globErr := filepath.Glob(filepath.Join(publicUsageDir, dir, "*.go"))
 		require.NoError(t, globErr)
@@ -93,8 +94,13 @@ const pkgPgx = "github.com/jackc/pgx/v5"
 // adapter and the mongoschema package that it shares with the exporter.
 const pkgMongo = "go.mongodb.org/mongo-driver/v2"
 
+// pkgAWS is the module of the AWS SDK for Go v2, the only public usage package that may import it is the dynamodbstore
+// adapter (dynamoschema stays free of it).
+const pkgAWS = "github.com/aws/aws-sdk-go-v2"
+
 // driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in
-// the postgresstore adapter and sqlstate only, the MongoDB driver in the mongostore adapter and mongoschema only,
+// the postgresstore adapter and sqlstate only, the MongoDB driver in the mongostore adapter and mongoschema only, the
+// AWS SDK in the dynamodbstore adapter only,
 // valkey-go anywhere else.
 func driverAllowed(path, importPath string) bool {
 	slashed := filepath.ToSlash(path)
@@ -109,6 +115,8 @@ func driverAllowed(path, importPath string) bool {
 		return inPgx
 	case underModule(importPath, pkgMongo):
 		return inMongo
+	case underModule(importPath, pkgAWS):
+		return strings.Contains(slashed, "/adapters/dynamodbstore/")
 	case importPath == pkgValkeyGo:
 		return !inRedis && !inPgx && !inMongo
 	}
