@@ -141,6 +141,14 @@ func TestUserGuide_LinksStayInside(t *testing.T) {
 				}
 
 				resolved := filepath.Join(guideRoot, filepath.Dir(page), filepath.FromSlash(target))
+				if strings.HasPrefix(target, "/") {
+					// A root-absolute link is a site path: it must be a page of the guide.
+					resolved = filepath.Join(guideRoot, filepath.FromSlash(target))
+					if filepath.Ext(resolved) == "" {
+						resolved += ".md"
+					}
+				}
+
 				rel, relErr := filepath.Rel(guideRoot, resolved)
 				require.NoError(t, relErr)
 
@@ -161,7 +169,10 @@ func TestUserGuide_SidebarMatchesPages(t *testing.T) {
 
 	inSidebar := map[string]bool{}
 
-	for _, match := range sidebarLink.FindAllStringSubmatch(string(raw), -1) {
+	_, sidebarText, found := strings.Cut(string(raw), "sidebar:")
+	require.True(t, found, "%s has no sidebar block", siteConfig)
+
+	for _, match := range sidebarLink.FindAllStringSubmatch(sidebarText, -1) {
 		inSidebar[match[1]] = true
 	}
 
