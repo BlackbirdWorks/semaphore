@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -132,6 +133,21 @@ func TestStatesWire_SameBytesAsMain(t *testing.T) {
 				ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, user.ofrep(nil)))
 				got[prefix+"ofrep bulk"] = compactAnswer(record(rec), tt.compact)
 
+				// the client that holds the tag of the answer: 304 with the tag and no body
+				if tag := got[prefix+"ofrep bulk"].ETag; tag != "" {
+					req := postBody(t, pathOFREPBulk, user.ofrep(nil))
+					req.Header.Set("If-None-Match", tag)
+
+					rec = httptest.NewRecorder()
+					ends.bulk.ServeHTTP(rec, req)
+					got[prefix+"ofrep bulk revalidated"] = compactAnswer(record(rec), false)
+
+					// the two 304 paths of the handler differ in the Content-Type they send: the row does not pin it
+					revalidated := got[prefix+"ofrep bulk revalidated"]
+					revalidated.ContentType = ""
+					got[prefix+"ofrep bulk revalidated"] = revalidated
+				}
+
 				rec = httptest.NewRecorder()
 				ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, user.ofrep(list)))
 				got[prefix+"ofrep bulk list"] = compactAnswer(record(rec), false)
@@ -198,4 +214,44 @@ func TestStatesWire_ConcurrentRequests(t *testing.T) {
 	}
 
 	group.Wait()
+}
+
+// The states of the flags that a store that is down left unknown carry the health of the segment lookups in their
+// metadata (the path of the answer that writes it, see AllFlags.sent): the answers of version 1 all flags and the OFREP
+// bulk evaluation of a flag set with a dynamic segment whose store is unreachable. The flag that does not look at the
+// store has no status.
+func TestStatesWire_SegmentStatusIsSent(t *testing.T) {
+	t.Parallel()
+
+	rig := newV2With(t, &v2Options{connections: deadConnection(t), cold: true})
+	rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
+	rig.segments = map[string][]byte{segObjectName: []byte(segDocGood)}
+	rig.sets = []flagspec.FlagSet{{
+		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
+		APIKeys: []string{tenantKey},
+	}}
+
+	rig.publish(t)
+	rig.poll(t)
+
+	ends := newEndpoints(corehttp.NewAdapter(rig.source))
+	got := map[string]statesAnswer{}
+
+	for _, user := range []evalContext{{key: statesUser}, {key: "nobody"}} {
+		prefix := fmt.Sprintf("[%s] ", user.key)
+
+		rec := httptest.NewRecorder()
+		ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, user.ofrep(nil)))
+		got[prefix+"ofrep bulk"] = compactAnswer(record(rec), false)
+
+		rec = httptest.NewRecorder()
+		require.NoError(t, ends.all.Handler(rec, postBody(t, pathAllFlags, user.v1(nil))))
+		got[prefix+"v1 all"] = compactAnswer(record(rec), false)
+	}
+
+	raw, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
+	require.NoError(t, err)
+
+	assert.Contains(t, string(raw), "semaphore_segmentStatus", "the status of the lookups is sent")
+	fixture.Assert(t, fixturesFS, path.Join("states", "segment-status.json"), append(raw, '\n'))
 }
