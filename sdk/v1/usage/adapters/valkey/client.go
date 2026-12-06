@@ -27,6 +27,10 @@ var (
 	ErrNilClient = errors.New("usage: nil valkey client")
 	// ErrUnexpectedReply is returned for an answer that has not the shape of the command.
 	ErrUnexpectedReply = errors.New("usage: unexpected reply")
+	// ErrScanMoved is returned by Scan when concurrent writes moved the sorted set under every attempt to read a page
+	// at the cursor. The scan is exact or fails: no page is returned that may skip or repeat an entry. A retry may
+	// succeed. It is wrapped in [ErrStore] of the usage package.
+	ErrScanMoved = errors.New("usage: the last-use set kept changing under the scan, retry")
 	// ErrBadResolution is returned for a granularity that is neither hour nor day.
 	ErrBadResolution = errors.New("usage: unknown granularity")
 )

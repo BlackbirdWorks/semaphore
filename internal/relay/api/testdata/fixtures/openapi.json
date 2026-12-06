@@ -2207,12 +2207,12 @@
             }
           },
           {
-            "description": "Flags to read (repeat it; a comma is no separator). Absent: every flag seen.",
+            "description": "Flags to read (repeat it, no commas). Absent: every flag seen.",
             "explode": true,
             "in": "query",
             "name": "keys",
             "schema": {
-              "description": "Flags to read (repeat it; a comma is no separator). Absent: every flag seen.",
+              "description": "Flags to read (repeat it, no commas). Absent: every flag seen.",
               "items": {
                 "type": "string"
               },
@@ -2441,12 +2441,12 @@
             }
           },
           {
-            "description": "Flags to read (repeat it; a comma is no separator). Absent: all in the store.",
+            "description": "Flags to read (repeat it, no commas). Absent: all in the store.",
             "explode": true,
             "in": "query",
             "name": "keys",
             "schema": {
-              "description": "Flags to read (repeat it; a comma is no separator). Absent: all in the store.",
+              "description": "Flags to read (repeat it, no commas). Absent: all in the store.",
               "items": {
                 "type": "string"
               },

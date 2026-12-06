@@ -21,6 +21,9 @@ var (
 	// ErrUnexpectedReply is returned for a Valkey answer that has not the shape of the command. It is wrapped in
 	// [ErrStore] too.
 	ErrUnexpectedReply = valkeystore.ErrUnexpectedReply
+	// ErrScanMoved is returned, wrapped in [ErrStore], by a page of the unused flags when writes to the store moved
+	// the list under every attempt to read it. A retry may succeed; no page is returned that could skip a flag.
+	ErrScanMoved = valkeystore.ErrScanMoved
 )
 
 // NewValkey returns a client that reads what the relay's valkey usage exporter wrote, with the caller's Valkey client

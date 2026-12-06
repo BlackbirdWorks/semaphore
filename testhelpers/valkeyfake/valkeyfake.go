@@ -69,6 +69,7 @@ type Store struct {
 	log      []string
 	wg       sync.WaitGroup
 	mu       sync.Mutex
+	before   map[string]func()
 	nextErr  Fault
 	skip     int
 	served   int
@@ -126,6 +127,49 @@ func (s *Store) Inject(next Fault, skip int) {
 	defer s.mu.Unlock()
 
 	s.nextErr, s.skip = next, skip
+}
+
+// Before makes fn run before every execution of the command (an upper case name such as ZRANGE), outside the lock of
+// the store, so that fn can change the data with [Store.ZAdd] and [Store.ZRem]: a write that lands between two round
+// trips of a reader. A nil fn removes the hook. fn runs on the goroutine of the connection.
+func (s *Store) Before(command string, fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if fn == nil {
+		delete(s.before, command)
+
+		return
+	}
+
+	if s.before == nil {
+		s.before = map[string]func(){}
+	}
+
+	s.before[command] = fn
+}
+
+// ZAdd sets the score of a member of the sorted set at key, as a write of another client does.
+func (s *Store) ZAdd(key, member string, score int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	held := s.get(key)
+	if held.zset == nil {
+		held.zset = map[string]int64{}
+	}
+
+	held.zset[member] = score
+}
+
+// ZRem removes a member from the sorted set at key.
+func (s *Store) ZRem(key, member string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if held := s.data[key]; held != nil {
+		delete(held.zset, member)
+	}
 }
 
 // Commands is the log of the data commands, one line each.
@@ -254,6 +298,14 @@ func (s *Store) dispatch(args []string) (string, bool) {
 		return "-ERR This instance has cluster support disabled\r\n", true
 	case "PING":
 		return "+PONG\r\n", true
+	}
+
+	s.mu.Lock()
+	hook := s.before[name]
+	s.mu.Unlock()
+
+	if hook != nil {
+		hook()
 	}
 
 	s.mu.Lock()
