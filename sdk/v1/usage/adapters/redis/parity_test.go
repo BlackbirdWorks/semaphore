@@ -5,43 +5,27 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
-	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	redisadapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
-	valkeyadapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
 // parityRig is one server that the redis exporter wrote to, with both adapters on it.
 type parityRig struct {
-	viaRedis  *redisadapter.Store
-	viaValkey *valkeyadapter.Store
+	viaRedis  *redis.Store
+	viaValkey *valkey.Store
 }
 
 func newParityRig(t *testing.T, prefix string) parityRig {
 	t.Helper()
 
 	fake := valkeyfake.Start(t, now)
-	client := goredis.NewUniversalClient(&goredis.UniversalOptions{
-		Addrs: []string{fake.Addr()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
-	})
-
-	t.Cleanup(func() { assert.NoError(t, client.Close()) })
-
-	exp := &redisexporter.Exporter{
-		Dial:            func() (goredis.UniversalClient, error) { return client, nil },
-		KeyPrefix:       prefix,
-		HourlyRetention: usagefold.DefaultHourlyRetention,
-		DailyRetention:  usagefold.DefaultDailyRetention,
-		Now:             now,
-	}
+	drivers := parityClients(t, fake.Addr(), prefix)
 
 	rec := func(set, key string, count int64, used time.Time) exporter.ExportableEvent {
 		return exporter.NewUsageEvent(set, key, count, used, used.Add(-time.Minute), used)
@@ -61,18 +45,12 @@ func newParityRig(t *testing.T, prefix string) parityRig {
 		rec("odd set {}", "x", 2, day(nowDay-1, 9)), rec("other", "beta", 100, day(nowDay, 2)),
 	)
 
-	require.NoError(t, exp.Export(t.Context(), events))
+	require.NoError(t, drivers.exporter.Export(t.Context(), events))
 
-	other, err := valkey.NewClient(valkey.ClientOption{
-		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
-	})
-	require.NoError(t, err)
-	t.Cleanup(other.Close)
-
-	viaRedis, err := redisadapter.New(client, prefix)
+	viaRedis, err := redis.New(drivers.viaRedis, prefix)
 	require.NoError(t, err)
 
-	viaValkey, err := valkeyadapter.New(other, prefix)
+	viaValkey, err := valkey.New(drivers.viaValkey, prefix)
 	require.NoError(t, err)
 
 	return parityRig{viaRedis: viaRedis, viaValkey: viaValkey}

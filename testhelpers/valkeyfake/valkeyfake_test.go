@@ -30,10 +30,10 @@ func TestStore_PingFault(t *testing.T) {
 		inject  func(fake *valkeyfake.Store)
 		wantErr string
 	}{
-		"no fault":    {inject: func(*valkeyfake.Store) {}},
-		"error reply": {inject: func(f *valkeyfake.Store) { f.Inject(valkeyfake.FaultError, 0) }, wantErr: "boom"},
+		"no fault":              {inject: func(*valkeyfake.Store) {}},
+		"data faults skip ping": {inject: func(f *valkeyfake.Store) { f.Inject(valkeyfake.FaultError, 0) }},
 		"named reply": {
-			inject:  func(f *valkeyfake.Store) { f.InjectReply("NOPERM denied", 0) },
+			inject:  func(f *valkeyfake.Store) { f.InjectPingReply("NOPERM denied") },
 			wantErr: "NOPERM denied",
 		},
 	}

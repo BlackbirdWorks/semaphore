@@ -54,6 +54,13 @@ func TestStore_UnexpectedReplies(t *testing.T) {
 		"count that is no string": {
 			reply: "*1\r\n*0\r\n", call: func(s *adapter.Store) error { return hour(s, []string{"f"}) },
 		},
+		// the same two rows as the Valkey adapter has for its nil: a nil where no command can answer one
+		"counts reply that is a nil list": {
+			reply: "*-1\r\n", call: func(s *adapter.Store) error { return hour(s, []string{"f"}) },
+		},
+		"counts reply that is a nil string": {
+			reply: "$-1\r\n", call: func(s *adapter.Store) error { return hour(s, []string{"f"}) },
+		},
 		"scan of counts with an odd list": {
 			reply: "*2\r\n$1\r\n0\r\n*1\r\n$1\r\na\r\n", call: func(s *adapter.Store) error { return hour(s, nil) },
 		},

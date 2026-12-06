@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
@@ -44,36 +45,45 @@ var (
 	ErrBadResolution = kvstore.ErrBadResolution
 )
 
-// Client is a go-redis client whose Close has no result and that can be pinged with the error classes of the adapter. A
-// caller that dials with a time limit (a dial that has no context) needs that shape.
-type Client struct{ redis.UniversalClient }
-
-// Close closes the client; the error of a close is of no use to a caller that is done with the client.
-func (c Client) Close() { _ = c.UniversalClient.Close() }
-
-// Ping asks the server for an answer within ctx. A client does not connect when it is made, so this is how a caller
-// learns that the server is down. The error is reduced to a class: it holds no address.
-func (c Client) Ping(ctx context.Context) error {
-	err := ctx.Err()
-	if err != nil {
-		return fmt.Errorf("usage redis adapter: ping: %w", err)
-	}
-
-	err = c.UniversalClient.Ping(ctx).Err()
-	if err != nil {
-		return fmt.Errorf("usage redis adapter: ping: %w", reduce(ctx, err))
-	}
-
-	return nil
-}
-
 // Store implements [store.Store] on a Redis client. It is safe for concurrent use.
-// The methods Counts, LastUsed and Scan implement [store.Store]. The cursor of Scan names the last entry of the
+// The cursor of Scan names the last entry of the
 // previous page by (score, member), so a write between two pages moves no other entry; the first page is one
 // ZRANGEBYSCORE with a LIMIT and a later page ships O(limit) members however many flags share one second. A page is
 // exact or the call fails with [ErrScanMoved].
 type Store struct {
-	*kvstore.Store
+	inner *kvstore.Store
+}
+
+// Counts implements [store.Store].
+func (s *Store) Counts(
+	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
+) ([]store.KeySeries, error) {
+	series, err := s.inner.Counts(ctx, flagSet, res, from, until, keys)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return series, nil
+}
+
+// LastUsed implements [store.Store].
+func (s *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]store.KeyLastUsed, error) {
+	last, err := s.inner.LastUsed(ctx, flagSet, keys)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return last, nil
+}
+
+// Scan implements [store.Store].
+func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
+	res, err := s.inner.Scan(ctx, flagSet, before, page)
+	if err != nil {
+		return store.KeyPage{}, fmt.Errorf("%w", err)
+	}
+
+	return res, nil
 }
 
 var _ store.Store = (*Store)(nil)
@@ -90,5 +100,5 @@ func New(client redis.UniversalClient, prefix string) (*Store, error) {
 		return nil, fmt.Errorf("usage redis adapter: %w", err)
 	}
 
-	return &Store{Store: kvstore.New(commands{client: client}, keys, "redis")}, nil
+	return &Store{inner: kvstore.New(commands{client: client}, keys, "redis")}, nil
 }

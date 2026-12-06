@@ -119,22 +119,11 @@ func main() {
 }
 ```
 
-For a store that a `redis` exporter wrote, make the reader like this (`usageredis` is the package
-`github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis`); the calls are the same:
+For a store that a `redis` exporter wrote, make the reader with the Redis adapter (Redis 6.2 or later), imported as `usageredis`; the calls
+are the same. The code is on the [Redis exporter](../integrations/exporters/redis.md#reading-it-back) page.
 
-```go
-client := redis.NewUniversalClient(&redis.UniversalOptions{Addrs: []string{"127.0.0.1:6379"}})
-defer client.Close()
-store, err := usageredis.New(client, "") // the second argument is the keyPrefix of the exporter entry
-if err != nil {
-	log.Fatal(err)
-}
-
-reader := usage.New(store)
-```
-
-Other calls: `FlagsHourly` and `FlagsDaily` (a series per flag), `LastUsed`, and `NeverUsed` (which of the flags you
-name have no use). Use `usage.FlagSet{Name: ...}` in place of `usage.Flag{...}` for every flag.
+Other calls: `FlagsHourly` and `FlagsDaily` (a series per flag), `LastUsed`, `NeverUsed` (which named flags have no use).
+Pass `usage.FlagSet{Name: ...}` in place of `usage.Flag{...}` for every flag.
 
 ## Limits
 

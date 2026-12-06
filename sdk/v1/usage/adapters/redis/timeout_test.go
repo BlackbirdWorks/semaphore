@@ -1,0 +1,52 @@
+package redis_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	goredis "github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
+)
+
+// A read timeout of the client while the caller's context is alive is an unavailable store, not the deadline of the
+// caller: the caller did not set one.
+func TestStore_ClientTimeoutIsUnavailable(t *testing.T) {
+	t.Parallel()
+
+	const (
+		clientTimeout = 50 * time.Millisecond
+		safetyNet     = 30 * time.Second
+	)
+
+	for name := range storeCalls(context.Background()) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			server := newFake(t)
+			client := goredis.NewUniversalClient(&goredis.UniversalOptions{
+				Addrs: []string{server.store.Addr()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
+				ReadTimeout: clientTimeout,
+			})
+
+			t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+			store, err := adapter.New(client, "")
+			require.NoError(t, err)
+
+			server.store.Inject(valkeyfake.FaultHang, 0)
+
+			ctx, cancel := context.WithTimeout(t.Context(), safetyNet)
+			defer cancel()
+
+			err = storeCalls(ctx)[name](store)
+			require.ErrorIs(t, err, adapter.ErrUnavailable)
+			require.NotErrorIs(t, err, context.DeadlineExceeded)
+			require.NoError(t, ctx.Err(), "the caller's context was alive")
+		})
+	}
+}

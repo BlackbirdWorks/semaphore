@@ -45,7 +45,27 @@ those of the [Valkey exporter](valkey.md).
 The usage routes of the relay read a `redis` exporter, and so does the Go package: see
 [Reading usage](../../tracking/reading-usage.md). A relay reads with the connection of the exporter, so its user also
 needs `HMGET`, `HSCAN`, `ZMSCORE`, `ZSCAN`, `ZSCORE`, `ZRANK`, `ZCOUNT`, `ZRANGE`, `ZRANGEBYSCORE` and `PING` on the
-keys of `keyPrefix`.
+keys of `keyPrefix`. Reading needs Redis 6.2 or later (`ZMSCORE`).
+
+In Go, the adapter makes the store for the `usage` package; it and go-redis are both named `redis`, so import it as
+`usageredis` (it never closes the client; the calls are in [Reading usage](../../tracking/reading-usage.md#from-go)):
+
+```go
+import (
+	"github.com/redis/go-redis/v9"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	usageredis "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+)
+
+func newReader(client redis.UniversalClient) (*usage.Client, error) {
+	store, err := usageredis.New(client, "") // "" is the keyPrefix of the exporter entry
+	if err != nil {
+		return nil, err
+	}
+	return usage.New(store), nil
+}
+```
 
 ## Options
 

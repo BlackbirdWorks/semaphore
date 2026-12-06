@@ -1,6 +1,7 @@
 package events_test
 
 import (
+	"context"
 	"net"
 	"testing"
 	"time"
@@ -58,6 +59,7 @@ func TestUsageSource_RedisUnreachable(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 	assert.Contains(t, err.Error(), "unavailable")
+	assert.NotErrorIs(t, err, context.DeadlineExceeded)
 }
 
 // A server that refuses the ping fails the open with the class "replied" and its code word only: no address, no key.
@@ -71,7 +73,7 @@ func TestUsageSource_RedisRefusedPing(t *testing.T) {
 		wantText string
 	}{
 		"error reply": {
-			inject:   func(fake *valkeyfake.Store) { fake.InjectReply("NOPERM no access to 'secret-key'", 0) },
+			inject:   func(fake *valkeyfake.Store) { fake.InjectPingReply("NOPERM no access to 'secret-key'") },
 			wantText: "replied NOPERM",
 			wantIs:   redis.ErrReplied,
 		},
@@ -90,6 +92,48 @@ func TestUsageSource_RedisRefusedPing(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.wantText)
 			assert.NotContains(t, err.Error(), "127.0.0.1")
 			assert.NotContains(t, err.Error(), "secret-key")
+		})
+	}
+}
+
+// An open whose context is over gives the error of the context, which the relay logs as a timeout or a cancel; an
+// outage with a live context is never one of them.
+func TestUsageSource_RedisOpenContext(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		ctx    func(parent context.Context) (context.Context, context.CancelFunc)
+		wantIs error
+	}{
+		"cancelled": {
+			ctx: func(parent context.Context) (context.Context, context.CancelFunc) {
+				ctx, cancel := context.WithCancel(parent)
+				cancel()
+
+				return ctx, cancel
+			},
+			wantIs: context.Canceled,
+		},
+		"expired": {
+			ctx: func(parent context.Context) (context.Context, context.CancelFunc) {
+				return context.WithDeadline(parent, time.Unix(0, 0))
+			},
+			wantIs: context.DeadlineExceeded,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			source := openRedisSource(t, valkeyfake.Start(t, time.Now).Addr())
+
+			ctx, cancel := tt.ctx(t.Context())
+			defer cancel()
+
+			_, closer, err := source.Open(ctx)
+			require.ErrorIs(t, err, tt.wantIs)
+			assert.Nil(t, closer)
 		})
 	}
 }

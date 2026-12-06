@@ -40,3 +40,13 @@ func TestWithKlog(t *testing.T) {
 
 	assert.NotNil(t, opts.RouteLibraryLogs, "the process routes klog into the logger of the relay")
 }
+
+func TestWithRedisLog(t *testing.T) {
+	t.Parallel()
+
+	var opts relayapp.Options
+
+	relayapp.WithRedisLog()(&opts)
+
+	assert.NotNil(t, opts.RouteLibraryLogs, "the process routes the log of go-redis into the logger of the relay")
+}

@@ -73,6 +73,7 @@ type Store struct {
 	log       []string
 	wg        sync.WaitGroup
 	closeOnce sync.Once
+	pingFault bool
 	mu        sync.Mutex
 	nextErr   Fault
 	skip      int
@@ -120,7 +121,16 @@ func (s *Store) Inject(next Fault, skip int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.nextErr, s.skip = next, skip
+	s.nextErr, s.skip, s.pingFault = next, skip, false
+}
+
+// InjectPingReply makes the next PING (and no data command) answer the error reply text. A PING otherwise always
+// answers PONG, never consumes a fault and is not logged: valkey-go sends one by itself after an idle second.
+func (s *Store) InjectPingReply(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.nextErr, s.skip, s.reply, s.pingFault = FaultReply, 0, text, true
 }
 
 // InjectReply makes the data command after skip others answer the error reply text (for example
@@ -129,7 +139,7 @@ func (s *Store) InjectReply(text string, skip int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.nextErr, s.skip, s.reply = FaultReply, skip, text
+	s.nextErr, s.skip, s.reply, s.pingFault = FaultReply, skip, text, false
 }
 
 // Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
@@ -335,23 +345,28 @@ func (s *Store) dispatch(args []string) (string, bool) {
 
 	s.log = append(s.log, strings.Join(args, " "))
 
-	reply, handled := s.fault()
-	if handled {
-		return reply.text, reply.send
+	if !s.pingFault {
+		reply, handled := s.fault()
+		if handled {
+			return reply.text, reply.send
+		}
 	}
 
 	return s.apply(name, args), true
 }
 
-// ping answers PONG unless a fault is injected: a fault applies to the next command after its skip count, PING
-// included, but a PING is not logged.
+// ping answers PONG, unless [Store.InjectPingReply] asked for an error reply. A PING is not logged.
 func (s *Store) ping() (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	reply, handled := s.fault()
-	if handled {
-		return reply.text, reply.send
+	if s.pingFault {
+		reply, handled := s.fault()
+		if handled {
+			s.pingFault = false
+
+			return reply.text, reply.send
+		}
 	}
 
 	return "+PONG\r\n", true

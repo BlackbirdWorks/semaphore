@@ -8,6 +8,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // openRedisStore opens the reader store of a redis exporter: it dials with the dialer of the exporter and reads the
@@ -16,39 +17,47 @@ import (
 // reader.
 func openRedisStore(built *redisexporter.Exporter) openUsageStore {
 	return func(ctx context.Context) (usage.Store, io.Closer, error) {
-		dial := DialWithin(ctx, func() (redis.Client, error) {
-			client, err := built.Dial()
-			if err != nil {
-				return redis.Client{}, fmt.Errorf("%w", err)
-			}
-
-			if client == nil {
-				// DialWithin cannot see a nil inside the struct, which has no nil of its own
-				return redis.Client{}, errNilClient
-			}
-
-			return redis.Client{UniversalClient: client}, nil
-		})
+		dial := DialWithin(ctx, func() (redisReader, error) { return newRedisReader(built.Dial()) })
 		if dial.Err != nil {
 			return nil, nil, fmt.Errorf("dial: %w", dial.Err)
 		}
 
-		client := dial.Client
+		reader := dial.Client
 
-		err := client.Ping(ctx)
+		err := pingClass(ctx, reader.ping(ctx))
 		if err != nil {
-			client.Close()
+			reader.Close()
 
 			return nil, nil, fmt.Errorf("ping: %w", err)
 		}
 
-		store, err := redis.New(client.UniversalClient, built.KeyPrefix)
+		store, err := redis.New(reader.client, built.KeyPrefix)
 		if err != nil {
-			client.Close()
+			reader.Close()
 
 			return nil, nil, fmt.Errorf("usage store of prefix %q: %w", built.KeyPrefix, err)
 		}
 
-		return store, closeFunc(client.UniversalClient.Close), nil
+		return store, closeFunc(func() error {
+			reader.Close()
+
+			return nil
+		}), nil
 	}
+}
+
+// pingClass reduces the answer of a ping to a class that holds no address: the end of the context of the open passes
+// through (an open that ran out of its time is a timeout), a reply of the server is [redis.ErrReplied] with its code
+// word, and any other failure, a dial or read timeout of the client included, is [redis.ErrUnavailable].
+func pingClass(ctx context.Context, res pingResult) error {
+	switch {
+	case res.err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return fmt.Errorf("%w", ctx.Err())
+	case res.replied:
+		return fmt.Errorf("%w %s", redis.ErrReplied, replycode.Of(res.replyText))
+	}
+
+	return redis.ErrUnavailable
 }

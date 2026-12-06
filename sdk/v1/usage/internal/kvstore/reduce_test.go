@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,22 +26,20 @@ func TestReduce(t *testing.T) {
 		text      string
 		wantText  string
 		ended     bool
+		expired   bool
 		replied   bool
 		wantExact bool
 	}{
 		"no error":      {},
 		"context ended": {err: errPlanted, ended: true, wantIs: context.Canceled},
-		"canceled": {
-			err: fmt.Errorf("x 10.1.2.3: %w", context.Canceled), wantIs: context.Canceled, wantExact: true,
+		"canceled by a client with a live context": {
+			err: fmt.Errorf("x 10.1.2.3: %w", context.Canceled), wantIs: kvstore.ErrUnavailable, wantExact: true,
 		},
-		"deadline": {
-			err: fmt.Errorf(
-				"x 10.1.2.3: %w",
-				context.DeadlineExceeded,
-			),
-			wantIs:    context.DeadlineExceeded,
-			wantExact: true,
+		"dial or read timeout with a live context": {
+			err:    fmt.Errorf("dial tcp 10.1.2.3:6379: i/o timeout: %w", context.DeadlineExceeded),
+			wantIs: kvstore.ErrUnavailable, wantExact: true,
 		},
+		"deadline of the caller": {err: errPlanted, expired: true, wantIs: context.DeadlineExceeded},
 		"unexpected shape": {
 			err:    fmt.Errorf("%w: count", kvstore.ErrUnexpectedReply),
 			wantIs: kvstore.ErrUnexpectedReply,
@@ -67,6 +66,13 @@ func TestReduce(t *testing.T) {
 
 			if tt.ended {
 				cancel()
+			}
+
+			if tt.expired {
+				var stop context.CancelFunc
+
+				ctx, stop = context.WithDeadline(ctx, time.Unix(0, 0))
+				t.Cleanup(stop)
 			}
 
 			got := kvstore.Reduce(ctx, tt.err, tt.replied, tt.text)

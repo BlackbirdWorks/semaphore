@@ -23,6 +23,11 @@ var _ kvstore.Commands = commands{}
 
 // reduce turns the error of a command into a class, see [kvstore.Reduce].
 func reduce(ctx context.Context, err error) error {
+	if errors.Is(err, redis.Nil) {
+		// a nil where the command cannot answer one (the Valkey adapter says the same)
+		return fmt.Errorf("%w: unreadable reply", kvstore.ErrUnexpectedReply)
+	}
+
 	reply, replied := errors.AsType[redis.Error](err)
 	if !replied {
 		return fmt.Errorf("%w", kvstore.Reduce(ctx, err, false, ""))
