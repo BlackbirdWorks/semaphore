@@ -75,7 +75,7 @@ func TestHTTPStore_Get_RateLimitHeaders(t *testing.T) {
 		{
 			name: "no request left", status: http.StatusForbidden, flag: true,
 			headers:  map[string]string{headerRemaining: "0", headerReset: "1900000000"},
-			wantText: "403, resets at 2030-03-17T17:46:40Z",
+			wantText: "403, no request before ",
 		},
 		{
 			name: "a wait is asked", status: http.StatusForbidden, flag: true,

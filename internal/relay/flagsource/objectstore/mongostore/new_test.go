@@ -248,3 +248,55 @@ func longLivedPair(t *testing.T) pairPEM {
 type pairPEM struct{ CertPEM, KeyPEM []byte }
 
 func sprintf(verb string, value any) string { return strings.TrimSpace(fmtSprintf(verb, value)) }
+
+// A URI that turns the verification of the server certificate off is accepted, and the store says so (the core warns
+// once at the start and shows it in /info). Only what the driver applies counts; the URI is never logged.
+func TestMongoStore_New_InsecureTLS(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		query string
+		want  bool
+	}{
+		{name: "tlsInsecure", query: "tls=true&tlsInsecure=true", want: true},
+		{name: "sslInsecure", query: "ssl=true&sslInsecure=true", want: true},
+		{name: "semicolon", query: "tls=true;tlsInsecure=true", want: true},
+		{name: "mixed case key", query: "tls=true&TlsInsecure=true", want: true},
+		{name: "ignored by the driver", query: "tls=true&tlsAllowInvalidCertificates=true"},
+		{name: "set to false", query: "tls=true&tlsInsecure=false"},
+		{name: "plain TLS", query: "tls=true"},
+		{name: "no TLS", query: "appName=x"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := capturedLogger()
+			uri := "mongodb://planted-user:planted-secret@127.0.0.1:27017/?" + tt.query
+
+			store, err := mongostore.New(&mongostore.Config{
+				URI: storekit.NewSecret(uri), Database: database, Logger: logger,
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = store.Close(context.WithoutCancel(t.Context())) })
+
+			assert.Equal(t, tt.want, store.InsecureTLS())
+			assert.NotContains(t, logs.String(), "planted")
+			assert.Empty(t, logs.String(), "the store does not log it: the core does")
+		})
+	}
+}
+
+// A URI that the driver cannot parse is refused without a word of it in the error.
+func TestMongoStore_New_UnparsableURI(t *testing.T) {
+	t.Parallel()
+
+	_, err := mongostore.New(&mongostore.Config{
+		URI:      storekit.NewSecret("mongodb://planted-user:planted-secret@127.0.0.1:27017/?tls=true&tlsInsecure=%zz"),
+		Database: database,
+	})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "planted")
+}

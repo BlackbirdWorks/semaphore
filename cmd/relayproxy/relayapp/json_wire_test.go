@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -315,8 +316,13 @@ func wireSend(t *testing.T, rig *relayRig, req *wireRequest, etags map[string]st
 
 // wirePassCounters takes the two counters of polling rounds out of the answer of /info and asserts what holds whatever
 // the scheduling: the flag data has handled the end of every pass (passesSeen equals passes) and there was one. Their
-// values depend on how many rounds the reader ran before the test asked, so the golden does not pin them. No other
-// field is touched.
+// values depend on how many rounds the reader ran before the test asked, so the golden does not pin them.
+//
+// The count of applied reloads is taken out too. The engine takes the bootstrap file and the first content in one round
+// when both are waiting and in two rounds when the content arrives after the engine took the file (the admin keys make
+// that round a change of its own), so after the same two generations the count is 2 or 3. What holds whatever the
+// scheduling: a round that applies content raises the generation, so there are at most generation of them, plus at
+// most one round of the bootstrap file, and there was at least one. No other field is touched.
 func wirePassCounters(t *testing.T, text string) string {
 	t.Helper()
 
@@ -331,7 +337,35 @@ func wirePassCounters(t *testing.T, text string) string {
 	assert.NotEqual(t, "0", seen["passes"], "a pass ended")
 	assert.NotEmpty(t, seen["passes"])
 
-	return counters.ReplaceAllString(text, `"$1":<count>`)
+	wireAppliedReloads(t, text)
+
+	text = counters.ReplaceAllString(text, `"$1":<count>`)
+
+	return regexp.MustCompile(`"reloads":\{"applied":\d+`).ReplaceAllString(text, `"reloads":{"applied":<count>`)
+}
+
+// wireAppliedReloads asserts the relation between the applied reloads and the generation of /info that holds for every
+// interleaving of the rounds of the engine.
+func wireAppliedReloads(t *testing.T, text string) {
+	t.Helper()
+
+	applied := regexp.MustCompile(`"reloads":\{"applied":(\d+)`).FindStringSubmatch(text)
+	generation := regexp.MustCompile(`"generation":(\d+)`).FindStringSubmatch(text)
+
+	require.Len(t, applied, 2, "/info reports the applied reloads")
+	require.Len(t, generation, 2, "/info reports the generation")
+
+	count, err := strconv.Atoi(applied[1])
+	require.NoError(t, err)
+
+	running, err := strconv.Atoi(generation[1])
+	require.NoError(t, err)
+
+	// Minimum 2: generation 1 is awaited as a round of its own before generation 2 is published, and a content round
+	// raises the generation strictly. Maximum generation+1: one round per generation, plus the bootstrap file alone.
+	assert.GreaterOrEqual(t, running, 2, "the test ran to the second generation")
+	assert.GreaterOrEqual(t, count, 2, "one applied reload per content generation, the bootstrap file merged or not")
+	assert.LessOrEqual(t, count, running+1, "at most one applied reload per generation, plus the bootstrap file")
 }
 
 // Every answer of the relay that a client reads is pinned byte for byte, headers and ETags included: the fixtures were
