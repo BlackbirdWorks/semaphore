@@ -9,6 +9,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
@@ -47,8 +48,8 @@ func TestRoundTrip(t *testing.T) {
 	}
 
 	exp := &valkeyexporter.Exporter{
-		Dial: dial, HourlyRetention: valkeyexporter.DefaultHourlyRetention,
-		DailyRetention: valkeyexporter.DefaultDailyRetention, Now: now,
+		Dial: dial, HourlyRetention: usagefold.DefaultHourlyRetention,
+		DailyRetention: usagefold.DefaultDailyRetention, Now: now,
 	}
 
 	t.Cleanup(func() { _ = exp.Close() })

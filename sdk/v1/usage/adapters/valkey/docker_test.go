@@ -12,6 +12,7 @@ import (
 	valkeygo "github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
@@ -105,8 +106,8 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	exp := &valkeyexporter.Exporter{
 		Dial:            func() (valkeygo.Client, error) { return valkeygo.NewClient(srv.ValkeyOption()) },
 		KeyPrefix:       prefixOf(t),
-		HourlyRetention: valkeyexporter.DefaultHourlyRetention,
-		DailyRetention:  valkeyexporter.DefaultDailyRetention,
+		HourlyRetention: usagefold.DefaultHourlyRetention,
+		DailyRetention:  usagefold.DefaultDailyRetention,
 		Now:             now,
 	}
 

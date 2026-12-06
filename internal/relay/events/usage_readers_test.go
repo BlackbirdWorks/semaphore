@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"io"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -9,11 +10,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
 // closeFlag is the closer of an exporter: it records that the exporter left.
@@ -37,10 +38,10 @@ func usageDef(identity string, dialed *atomic.Value, closer *closeFlag) events.E
 		MaxFlushBackoff:  0,
 	})
 	built.EventType = events.EventTypeUsage
-	built.Usage = &events.UsageSource{Dial: func() (valkey.Client, error) {
+	built.Usage = &events.UsageSource{Open: func(context.Context) (usage.Store, io.Closer, error) {
 		dialed.Store(identity)
 
-		return valkey.NewClient(valkey.ClientOption{InitAddress: []string{"127.0.0.1:1"}, DisableCache: true})
+		return nil, nil, assert.AnError
 	}}
 
 	return built
@@ -84,7 +85,7 @@ func TestRuntime_Apply_OverlappingReloadsLeaveTheReadersOfTheirExporters(t *test
 			winner = idSecond
 		}
 
-		_, _, _ = runtime.UsageReader("u")
+		_, _, _ = runtime.UsageReader(context.Background(), "u")
 
 		assert.Equal(t, winner, dialed.Load(), "round %d: the reader belongs to the exporter that stayed", round)
 	}
@@ -111,7 +112,7 @@ func TestRuntime_Apply_ReadersFollowTheExporters(t *testing.T) {
 	}
 
 	read := func() string {
-		_, name, err := runtime.UsageReader("")
+		_, name, err := runtime.UsageReader(context.Background(), "")
 		require.Error(t, err, "the dial of the test never connects")
 		assert.Equal(t, "u", name)
 
