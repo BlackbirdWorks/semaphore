@@ -39,12 +39,12 @@ func TestValidator_Validate_AmbiguousKeys(t *testing.T) {
 	}{
 		{
 			name: "second reading invalid, first valid",
-			keys: map[string]map[string]rich{"a][b": {"c": {Name: good}}, "a": {"b][c": {Name: empty}}},
+			keys: map[string]map[string]rich{keyAB: {"c": {Name: good}}, "a": {keyBC: {Name: empty}}},
 			want: []string{"m.entries.a.b][c.name|required"},
 		},
 		{
 			name: "first reading invalid, second valid",
-			keys: map[string]map[string]rich{"a][b": {"c": {Name: empty}}, "a": {"b][c": {Name: good}}},
+			keys: map[string]map[string]rich{keyAB: {"c": {Name: empty}}, "a": {keyBC: {Name: good}}},
 			want: []string{"m.entries.a][b.c.name|required"},
 		},
 		{
@@ -52,7 +52,7 @@ func TestValidator_Validate_AmbiguousKeys(t *testing.T) {
 			keys: map[string]map[string]rich{
 				"a][b][c": {"d": {Name: empty}},
 				"a":       {"b][c][d": {Name: empty}},
-				"a][b":    {"c][d": {Name: good}},
+				keyAB:     {keyCD: {Name: good}},
 			},
 			want: []string{"m.entries.a.b][c][d.name|required", "m.entries.a][b][c.d.name|required"},
 		},
@@ -61,7 +61,7 @@ func TestValidator_Validate_AmbiguousKeys(t *testing.T) {
 			keys: map[string]map[string]rich{
 				"a][b][c": {"d": {Name: empty}},
 				"a":       {"b][c][d": {Name: empty}},
-				"a][b":    {"c][d": {Name: empty}},
+				keyAB:     {keyCD: {Name: empty}},
 			},
 			want: []string{
 				"m.entries.a.b][c][d.name|required", "m.entries.a][b.c][d.name|required",
@@ -70,17 +70,17 @@ func TestValidator_Validate_AmbiguousKeys(t *testing.T) {
 		},
 		{
 			name: "a different rule on each reading",
-			keys: map[string]map[string]rich{"a][b": {"c": {Name: empty}}, "a": {"b][c": {Name: short}}},
+			keys: map[string]map[string]rich{keyAB: {"c": {Name: empty}}, "a": {keyBC: {Name: short}}},
 			want: []string{"m.entries.a.b][c.name|min", "m.entries.a][b.c.name|required"},
 		},
 		{
 			name: "the same invalid value under both readings",
-			keys: map[string]map[string]rich{"a][b": {"c": {Name: short}}, "a": {"b][c": {Name: short}}},
+			keys: map[string]map[string]rich{keyAB: {"c": {Name: short}}, "a": {keyBC: {Name: short}}},
 			want: []string{"m.entries.a.b][c.name|min", "m.entries.a][b.c.name|min"},
 		},
 		{
 			name: "keys that are prefixes of each other",
-			keys: map[string]map[string]rich{"a": {"b": {Name: empty}}, "a][b": {"c": {Name: good}}},
+			keys: map[string]map[string]rich{"a": {"b": {Name: empty}}, keyAB: {"c": {Name: good}}},
 			want: []string{"m.entries.a.b.name|required"},
 		},
 		{

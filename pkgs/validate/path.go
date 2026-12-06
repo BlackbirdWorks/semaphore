@@ -89,13 +89,13 @@ func relativePaths(root reflect.Value, namespace string, reported any) []reading
 // walker follows a namespace along a type and, when it has one, along the value of that type. In strict mode a step
 // that the value cannot take fails, so that the caller tries another reading of a map key.
 type walker struct {
+	// leaf is the value at the end of the last complete walk
+	leaf reflect.Value
+	// skip is the number of complete readings that are passed over
+	skip   int
 	strict bool
 	// reached tells the walk of a map key that the walk below it has chosen its reading already
 	reached bool
-	// skip is the number of complete readings that are passed over
-	skip int
-	// leaf is the value at the end of the last complete walk
-	leaf reflect.Value
 }
 
 // passOver is called by the walk of a map key whose key led to a complete reading: the innermost key counts the

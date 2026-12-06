@@ -10,7 +10,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
-const keyAB = "a][b"
+const (
+	keyAB = "a][b"
+	keyBC = "b][c"
+	keyCD = "c][d"
+)
 
 // secretYAML decodes itself: the names below it are not Go fields.
 type secretYAML struct{ Raw string }
@@ -111,11 +115,11 @@ func TestValidator_Validate_LongestKeyFirst(t *testing.T) {
 			want: []string{"m.entries.a.b.name", "m.entries.a][b.c.name"},
 		},
 		{
-			name: "bracket in the inner key", keys: map[string]map[string]entry{"a": {"b][c": {}}},
+			name: "bracket in the inner key", keys: map[string]map[string]entry{"a": {keyBC: {}}},
 			want: []string{"m.entries.a.b][c.name"},
 		},
 		{
-			name: "brackets in both", keys: map[string]map[string]entry{keyAB: {"c][d": {}}},
+			name: "brackets in both", keys: map[string]map[string]entry{keyAB: {keyCD: {}}},
 			want: []string{"m.entries.a][b.c][d.name"},
 		},
 		{
@@ -128,7 +132,7 @@ func TestValidator_Validate_LongestKeyFirst(t *testing.T) {
 		},
 		{
 			name: "one namespace, two readings: each gets its own path",
-			keys: map[string]map[string]entry{keyAB: {"c": {}}, "a": {"b][c": {}}},
+			keys: map[string]map[string]entry{keyAB: {"c": {}}, "a": {keyBC: {}}},
 			want: []string{"m.entries.a.b][c.name", "m.entries.a][b.c.name"},
 		},
 	}

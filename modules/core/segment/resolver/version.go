@@ -78,10 +78,12 @@ func (r *Resolver) rotateAfterCursor(sorted []string) []string {
 //
 // Passes are meant to be serial (one caller drives them). Overlapping passes are safe: the cursor is last-writer-wins,
 // so two passes may start at the same name and a name may be read twice, but every pass stores the name it is about to
-// read, so no name is skipped for ever. It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a
-// step in flight. A version that was read while a newer one was set (a push, another refresh) is dropped, the newer one
-// wins. A segment whose version cannot be read keeps its current version (the time-to-live is the fallback); the
-// errors of all such segments are joined, and the step goes on after one.
+// read, so no name is skipped for ever.
+//
+// It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a step in flight. A
+// version that was read while a newer one was set (a push, another refresh) is dropped, the newer one wins. A segment
+// whose version cannot be read keeps its current version (the time-to-live is the fallback); the errors of all such
+// segments are joined, and the step goes on after one.
 func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versioner) error {
 	leave, err := r.enter()
 	if err != nil {
