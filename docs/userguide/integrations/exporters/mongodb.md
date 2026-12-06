@@ -89,7 +89,12 @@ make them (without them, create the collections and helper indexes yourself). Th
   repeat does not change them.
 - A write that the server refuses for good is dropped, not repeated: a validator of the collection (error `121`), a
   document over the size limit (`10334`), a count that holds no number (`14`) or would overflow (`2`). The relay logs
-  the number dropped and the code (never a key); the other counts are written once. Any other write error fails the flush.
+  the number dropped, the number dropped since the start and the code (never a key); the other counts are written once.
+  When every operation of a write was refused for good (a validator that refuses every document), the flush fails with
+  the code instead, and the relay tries it again with its usual back-off: dropping everything would look healthy. This
+  holds for a write of one operation too. Any other write error fails the flush.
+- A collection that is dropped while the relay runs fails the flush in flight (error `175`); its repeat can count again
+  what was applied. A server that cannot be selected before the timeout is reported as unavailable.
 - A flag set or key that is not valid UTF-8 or is longer than 1024 bytes is left out (logged once); the rest is stored.
 - MongoDB removes expired documents about once a minute. A failure of the server is logged as `store replied` and its
   numeric error code (`13` is unauthorized), nothing more.

@@ -15,6 +15,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -104,6 +105,41 @@ func TestExporter_Export_DropsWhatTheServerRefusesForGood(t *testing.T) {
 			wantErr: store.ErrReplied, wantCode: "11000",
 		},
 		{
+			name:      "every bucket operation refused for good: the flush fails with the code, all are counted",
+			bulkErrs:  []error{nil, writeErrs(map[int]int{0: 121, 1: 121, 2: 121, 3: 10334, 4: 121, 5: 121})},
+			wantBulks: 2, wantDropped: 6, wantDropCode: 121, wantErr: store.ErrReplied, wantCode: "121",
+		},
+		{
+			name:      "every last use refused for good: the flush fails and the buckets are not written",
+			bulkErrs:  []error{writeErrs(map[int]int{0: 14, 1: 14, 2: 2})},
+			wantBulks: 1, wantDropped: 3, wantDropCode: 14, wantErr: store.ErrReplied, wantCode: "14",
+		},
+		{
+			name:      "all but one refused for good: the flush succeeds",
+			bulkErrs:  []error{nil, writeErrs(map[int]int{0: 121, 1: 121, 2: 121, 3: 121, 4: 121})},
+			wantBulks: 2, wantDropped: 5, wantDropCode: 121,
+		},
+		{
+			name:      "a duplicate that is refused for good on its repeat: the flush succeeds",
+			bulkErrs:  []error{nil, writeErrs(map[int]int{0: 11000, 1: 121}), writeErrs(map[int]int{0: 121})},
+			wantBulks: 3, wantRetried: []int{0}, wantDropped: 2, wantDropCode: 121,
+		},
+		{
+			name:      "the repeat of a duplicate fails on the network",
+			bulkErrs:  []error{nil, writeErrs(map[int]int{0: 11000}), errDial},
+			wantBulks: 3, wantRetried: []int{0}, wantErr: store.ErrUnavailable,
+		},
+		{
+			name:      "the repeat of a duplicate gets a write error of another code",
+			bulkErrs:  []error{nil, writeErrs(map[int]int{0: 11000}), writeErrs(map[int]int{0: 13})},
+			wantBulks: 3, wantRetried: []int{0}, wantErr: store.ErrReplied, wantCode: "13",
+		},
+		{
+			name:      "the repeat of a duplicate is a bulk of only duplicates that succeeds",
+			bulkErrs:  []error{nil, writeErrs(map[int]int{0: 11000, 1: 11000, 2: 11000}), nil},
+			wantBulks: 3, wantRetried: []int{0, 1, 2},
+		},
+		{
 			name:      "an index out of range is no attribution",
 			bulkErrs:  []error{nil, writeErrs(map[int]int{7: 121})},
 			wantBulks: 2, wantErr: store.ErrReplied, wantCode: "121",
@@ -161,6 +197,31 @@ func TestExporter_Export_DropsWhatTheServerRefusesForGood(t *testing.T) {
 	}
 }
 
+// A bulk of one operation that the server refuses for good fails the flush (it is "all refused"): the known bad shapes
+// are left out before, so the cause is unknown, and the retry of the manager is the honest answer.
+func TestExporter_Export_SingleOperationRefusedFailsTheFlush(t *testing.T) {
+	t.Parallel()
+
+	var dials atomic.Int32
+
+	conn := &stub{bulkErrs: []error{writeErrs(map[int]int{0: 121})}}
+	exp := newExporter(conn, &dials, newClock(now()))
+	logger, logs := slogutil.NewObserver(-8)
+
+	err := exp.Export(logctx.With(t.Context(), logger), []exporter.ExportableEvent{
+		usageEvent("a", "f", 1, now().Add(-time.Second)),
+	})
+
+	require.ErrorIs(t, err, store.ErrReplied)
+	require.ErrorIs(t, err, mongoexporter.ErrWrite)
+
+	code, ok := store.ReplyCode(err)
+	assert.True(t, ok)
+	assert.Equal(t, "121", code)
+	require.Len(t, conn.seen(kindBulk), 1, "the one last use; the buckets are not written")
+	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts that").Len())
+}
+
 // The drop is logged when it starts, when its code changes and when it stops, not on every flush.
 func TestExporter_Export_DropLogsOnChange(t *testing.T) {
 	t.Parallel()
@@ -180,7 +241,10 @@ func TestExporter_Export_DropLogsOnChange(t *testing.T) {
 		require.NoError(t, exp.Export(ctx, events))
 	}
 
-	assert.Equal(t, 2, logs.FilterMessageSnippet("drops counts that").Len(), "121 starts it, 10334 changes it")
+	drops := logs.FilterMessageSnippet("drops counts that")
+	require.Equal(t, 2, drops.Len(), "121 starts it, 10334 changes it")
+	assert.Equal(t, int64(1), drops.All()[0].ContextMap()["total"])
+	assert.Equal(t, int64(3), drops.All()[1].ContextMap()["total"], "the count since the start, not of the flush")
 	assert.Equal(t, 1, logs.FilterMessageSnippet("drops no counts again").Len())
 }
 

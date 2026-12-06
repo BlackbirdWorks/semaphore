@@ -1,7 +1,7 @@
 package mongoexporter
 
 import (
-	"errors"
+	"fmt"
 	"regexp"
 	"time"
 	"unicode/utf8"
@@ -51,7 +51,8 @@ const DefaultKeyPrefix = "semaphore_usage"
 const MaxKeyPrefix = storekit.MaxMongoNamespace - storekit.MaxMongoDatabase - 1 - len(bucketsSuffix)
 
 // ErrInvalidKeyPrefix is returned for a key prefix that is not 1 to [MaxKeyPrefix] characters of [A-Za-z0-9_].
-var ErrInvalidKeyPrefix = errors.New("mongoexporter: the key prefix is not 1 to 183 characters of A-Z, a-z, 0-9 and _")
+var ErrInvalidKeyPrefix = fmt.Errorf(
+	"mongoexporter: the key prefix is not 1 to %d characters of A-Z, a-z, 0-9 and _", MaxKeyPrefix)
 
 var prefixRE = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 

@@ -38,6 +38,10 @@ func errorClass(err error) error {
 		return context.DeadlineExceeded
 	}
 
+	if refused, ok := errors.AsType[refusedAll](err); ok {
+		return fmt.Errorf("%w", store.Replied(strconv.Itoa(refused.code)))
+	}
+
 	server, replied := errors.AsType[mongo.ServerError](err)
 	if !replied {
 		return store.ErrUnavailable

@@ -50,7 +50,13 @@
 // error with the code 121, a validator of the collection; 10334, a document over the BSON size limit; 14, a count that
 // holds no number; 2, a count that would overflow) is DROPPED: counted, and logged on each state change with the count
 // and the numeric code, never a key; the flush reports success for the rest. The driver has no category for this, so
-// the set is explicit; any other code fails the flush. A flag set or key that is not valid UTF-8 or is longer than 1024
+// the set is explicit; any other code fails the flush. A bulk whose operations were ALL refused for good (a validator
+// that refuses every document, a server that answers 2 or 14 to every upsert) FAILS the flush with the code, as the
+// refusal of a server does, so that the manager counts it and backs off: a success would discard all usage for ever.
+// This holds for a bulk of one operation too: the shapes that are known to be bad are left out up front, so the lone
+// refusal has an unknown cause, and failing (a retry for ever) is the honest answer. When only some operations were
+// refused, the rest is applied and the flush succeeds. There is no stat of the drops: the log record of the state
+// change holds the count of the flush and the count since the start. A flag set or key that is not valid UTF-8 or is longer than 1024
 // bytes (the bound of the PostgreSQL exporter) is left out up front, counted in one log line on each state change.
 //
 // Counts are AT LEAST ONCE: when the answer to a flush is lost (a network error or a deadline, also in the middle of a
@@ -61,5 +67,7 @@
 // Errors hold no address, user, database, collection or flag key: a connection that cannot be made or broke, and a
 // server that cannot be selected (also when its timeout is the flush timeout) are [store.ErrUnavailable], an answer of
 // the server is [store.ErrReplied] followed by its numeric error code (for example 13 for Unauthorized) and nothing
-// else.
+// else. A collection that is dropped WHILE a flush runs fails that flush (code 175, a query killed), and its repeat can
+// count again what was applied (at least once). The selection of a server that ends at its timeout is reported as
+// unavailable, unlike the PostgreSQL exporter, which passes the end of a connect deadline through.
 package mongoexporter

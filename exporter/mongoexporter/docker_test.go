@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -460,6 +461,32 @@ func TestExporter_Real_RefusedDocumentIsDroppedAndTheRestCountsOnce(t *testing.T
 
 	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts that").Len(), "logged once, on the state change")
 	assert.Len(t, readAll[lastDoc](t, client, "p_last", bson.D{}), 6, "the last use has no validator")
+}
+
+// A validator that refuses every document makes the flush fail with the code of the server: nothing is dropped silently.
+func TestExporter_Real_ValidatorRefusingEverythingFailsTheFlush(t *testing.T) {
+	t.Parallel()
+
+	client, uri := startMongo(t)
+	exp := newReal(t, uri, newClock(now()))
+
+	t.Cleanup(func() { _ = exp.Close() })
+
+	err := client.Database(dbName).CreateCollection(t.Context(), "p_buckets", options.CreateCollection().SetValidator(
+		bson.D{{Key: "absent", Value: bson.D{{Key: "$exists", Value: true}}}}))
+	require.NoError(t, err)
+
+	events := []exporter.ExportableEvent{
+		usageEvent("s", "f1", 1, now().Add(-time.Second)), usageEvent("s", "f2", 1, now().Add(-time.Second)),
+	}
+
+	err = exp.Export(t.Context(), events)
+	require.ErrorIs(t, err, mongoexporter.ErrWrite)
+
+	code, ok := store.ReplyCode(err)
+	assert.True(t, ok)
+	assert.Equal(t, "121", code)
+	assert.Empty(t, readAll[bucketDoc](t, client, "p_buckets", bson.D{}))
 }
 
 // What the server does with a string that is not UTF-8, probed with the driver directly (the exporter leaves such a

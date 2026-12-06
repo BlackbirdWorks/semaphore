@@ -67,6 +67,8 @@ type Exporter struct {
 	Timeout time.Duration
 	// droppedCode is the code of the write errors that made the last flush drop operations, zero for none.
 	droppedCode int
+	// droppedTotal is the number of operations dropped since the start (it is in the log record, there is no stat).
+	droppedTotal int
 	mu          sync.Mutex
 	closed      bool
 	skipping    bool
@@ -210,6 +212,15 @@ func (d *drops) add(code int) {
 	d.count++
 }
 
+// merge adds the drops of one bulk; the code stays the first one.
+func (d *drops) merge(other drops) {
+	if d.count == 0 {
+		d.code = other.code
+	}
+
+	d.count += other.count
+}
+
 // write runs the bulk writes: the last uses first. A last use is written with $max, so that a repeat after a failure
 // of the buckets changes nothing; a repeat of buckets that were applied adds their counts again (see [bulk]).
 func write(ctx context.Context, database Database, names collections, ops models) (drops, error) {
@@ -230,11 +241,35 @@ func write(ctx context.Context, database Database, names collections, ops models
 // the race gets E11000 although the document now exists) are run once more, and only those: the others were applied;
 // operations that the server refuses for good are dropped and counted in lost. Any other failure, and a second
 // duplicate key, is returned: then the whole flush fails, and a repeat of it counts again what was applied.
+//
+// A bulk whose operations were ALL refused for good (also a bulk of one operation) is not a drop but a failure: it is
+// returned as [refusedAll], so that a validator or a server that refuses everything shows as a failing exporter (the
+// manager counts it, backs off and reports it) and does not discard all usage for ever with a success. The known bad
+// shapes are left out before (see [holdable]), so a refusal of a lone operation has an unknown cause too. The refused
+// operations are still counted in lost.
 func bulk(ctx context.Context, database Database, collection string, ops []mongo.WriteModel, lost *drops) error {
 	if len(ops) == 0 {
 		return nil
 	}
 
+	var refused drops
+
+	err := run(ctx, database, collection, ops, &refused)
+	lost.merge(refused)
+
+	if err != nil {
+		return err
+	}
+
+	if refused.count == len(ops) {
+		return refusedAll{code: refused.code}
+	}
+
+	return nil
+}
+
+// run is the bulk write and its one repeat of the duplicate keys, see [bulk].
+func run(ctx context.Context, database Database, collection string, ops []mongo.WriteModel, lost *drops) error {
 	err := database.BulkWrite(ctx, collection, ops)
 	if err == nil {
 		return nil
@@ -260,6 +295,15 @@ func bulk(ctx context.Context, database Database, collection string, ops []mongo
 	}
 
 	return nil
+}
+
+// refusedAll is the failure of a bulk whose operations the server all refused for good; code is the first code.
+type refusedAll struct {
+	code int
+}
+
+func (r refusedAll) Error() string {
+	return "mongoexporter: the server refused every operation of a bulk write for good"
 }
 
 // settle sorts the failure of a bulk write. It handles it only when the failure is a list of write errors, each of
@@ -398,11 +442,14 @@ func logIndex(ctx context.Context, change indexChange) {
 }
 
 // noteDropped logs when a flush first drops operations that the server refuses for good, and when the code changes
-// or a flush drops none again. The record holds the count and the numeric code, never a key.
+// or a flush drops none again. The record holds the count, the count since the start and the numeric code, never a
+// key.
 func (e *Exporter) noteDropped(ctx context.Context, lost drops) {
 	e.mu.Lock()
 	changed := lost.code != e.droppedCode
 	e.droppedCode = lost.code
+	e.droppedTotal += lost.count
+	total := e.droppedTotal
 	e.mu.Unlock()
 
 	if !changed {
@@ -418,6 +465,7 @@ func (e *Exporter) noteDropped(ctx context.Context, lost drops) {
 			"the usage exporter drops counts that the server refuses for good (for example a validator of the collection)",
 			slog.Int("operations", lost.count),
 			slog.Int("code", lost.code),
+			slog.Int("total", total),
 		)
 
 		return
