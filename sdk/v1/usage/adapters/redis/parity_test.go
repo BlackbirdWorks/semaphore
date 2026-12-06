@@ -47,7 +47,7 @@ func newParityRig(t *testing.T, prefix string) parityRig {
 		return exporter.NewUsageEvent(set, key, count, used, used.Add(-time.Minute), used)
 	}
 
-	var events []exporter.ExportableEvent
+	events := make([]exporter.ExportableEvent, 0, 84)
 
 	for i := range 40 {
 		events = append(events,
@@ -57,7 +57,7 @@ func newParityRig(t *testing.T, prefix string) parityRig {
 	}
 
 	events = append(events,
-		rec("main", "checkout", 5, day(nowDay-1, 9)), rec("main", "checkout", 7, day(nowDay-1, 10)),
+		rec("main", flagCheckout, 5, day(nowDay-1, 9)), rec("main", flagCheckout, 7, day(nowDay-1, 10)),
 		rec("odd set {}", "x", 2, day(nowDay-1, 9)), rec("other", "beta", 100, day(nowDay, 2)),
 	)
 
@@ -86,14 +86,14 @@ func TestStore_ParityWithValkeyAdapter(t *testing.T) {
 	from, until := day(nowDay-3, 0), day(nowDay+1, 0)
 
 	counts := map[string]struct {
-		res  usage.Granularity
 		keys []string
+		res  usage.Granularity
 	}{
-		"hours of named flags":       {res: usage.Hour, keys: []string{"checkout", "flag-03", "ghost"}},
+		"hours of named flags":       {res: usage.Hour, keys: []string{flagCheckout, "flag-03", realGhost}},
 		"hours of the whole set":     {res: usage.Hour},
-		"days of named flags":        {res: usage.Day, keys: []string{"checkout", "flag-39"}},
+		"days of named flags":        {res: usage.Day, keys: []string{flagCheckout, "flag-39"}},
 		"days of the whole set":      {res: usage.Day},
-		"days of no flag in the set": {res: usage.Day, keys: []string{"ghost"}},
+		"days of no flag in the set": {res: usage.Day, keys: []string{realGhost}},
 	}
 
 	for _, prefix := range []string{"", "acme"} {
@@ -112,7 +112,7 @@ func TestStore_ParityWithValkeyAdapter(t *testing.T) {
 				})
 			}
 
-			for _, keys := range [][]string{nil, {"checkout", "ghost", "flag-07"}} {
+			for _, keys := range [][]string{nil, {flagCheckout, realGhost, "flag-07"}} {
 				t.Run(fmt.Sprintf("last used/%q/%s/%d keys", prefix, set, len(keys)), func(t *testing.T) {
 					t.Parallel()
 

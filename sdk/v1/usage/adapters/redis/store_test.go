@@ -31,7 +31,11 @@ func (s seeder) Add(flag usage.Flag, moment time.Time, count int64) {
 	pipe := s.client.Pipeline()
 	pipe.HIncrBy(s.tb.Context(), s.keys.HourBucket(flag.FlagSet, moment).Key, flag.Key, count)
 	pipe.HIncrBy(s.tb.Context(), s.keys.DayBucket(flag.FlagSet, moment).Key, flag.Key, count)
-	pipe.ZAddGT(s.tb.Context(), s.keys.LastKey(flag.FlagSet), goredis.Z{Score: float64(moment.Unix()), Member: flag.Key})
+	pipe.ZAddGT(
+		s.tb.Context(),
+		s.keys.LastKey(flag.FlagSet),
+		goredis.Z{Score: float64(moment.Unix()), Member: flag.Key},
+	)
 
 	_, err := pipe.Exec(s.tb.Context())
 	require.NoError(s.tb, err)
@@ -216,8 +220,13 @@ func TestStore_ServerErrors(t *testing.T) {
 		text string
 		code string
 	}{
-		"refused by the ACL":    {text: "NOPERM this user has no permissions to access the '" + secretKey + "' key", code: "NOPERM"},
-		"wrong type":            {text: "WRONGTYPE Operation against a key holding the wrong kind of value", code: "WRONGTYPE"},
+		"refused by the ACL": {
+			text: "NOPERM this user has no permissions to access the '" + secretKey + "' key", code: "NOPERM",
+		},
+		"wrong type": {
+			text: "WRONGTYPE Operation against a key holding the wrong kind of value",
+			code: "WRONGTYPE",
+		},
 		"moved to another host": {text: "MOVED 3999 10.9.8.7:6381", code: "MOVED"},
 	}
 

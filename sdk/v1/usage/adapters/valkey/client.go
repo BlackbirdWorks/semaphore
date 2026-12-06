@@ -8,10 +8,8 @@
 package valkey
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/valkey-io/valkey-go"
 
@@ -35,8 +33,12 @@ var (
 )
 
 // Store implements [store.Store] on a Valkey client. It is safe for concurrent use.
+// The methods Counts, LastUsed and Scan implement [store.Store]. The cursor of Scan names the last entry of the
+// previous page by (score, member), so a write between two pages moves no other entry; the first page is one
+// ZRANGEBYSCORE with a LIMIT and a later page ships O(limit) members however many flags share one second. A page is
+// exact or the call fails with [ErrScanMoved].
 type Store struct {
-	shared *kvstore.Store
+	*kvstore.Store
 }
 
 var _ store.Store = (*Store)(nil)
@@ -53,24 +55,5 @@ func New(client valkey.Client, prefix string) (*Store, error) {
 		return nil, fmt.Errorf("usage valkey adapter: %w", err)
 	}
 
-	return &Store{shared: kvstore.New(commands{client: client}, keys, "valkey")}, nil
-}
-
-// Counts implements [store.Store].
-func (r *Store) Counts(
-	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
-) ([]store.KeySeries, error) {
-	return r.shared.Counts(ctx, flagSet, res, from, until, keys)
-}
-
-// LastUsed implements [store.Store].
-func (r *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]store.KeyLastUsed, error) {
-	return r.shared.LastUsed(ctx, flagSet, keys)
-}
-
-// Scan implements [store.Store]. The cursor names the last entry of the previous page by (score, member), so a write
-// between two pages moves no other entry. The first page is one ZRANGEBYSCORE with a LIMIT; a later page ships
-// O(limit) members however many flags share one second. A page is exact or the call fails with [ErrScanMoved].
-func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
-	return r.shared.Scan(ctx, flagSet, before, page)
+	return &Store{Store: kvstore.New(commands{client: client}, keys, "valkey")}, nil
 }

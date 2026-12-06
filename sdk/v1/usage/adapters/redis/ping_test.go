@@ -29,6 +29,7 @@ func TestClient_Ping(t *testing.T) {
 
 			server := newFake(t)
 			ctx, cancel := context.WithCancel(t.Context())
+
 			defer cancel()
 
 			if tt.cancelled {

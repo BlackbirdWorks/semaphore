@@ -21,11 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
-// The flag set and the unseen flag of the round trip.
-const (
-	realSet   = "default"
-	realGhost = "ghost"
-)
+// The flag set of the round trip.
+const realSet = "default"
 
 // prefixOf gives each test its own key prefix on a shared real server, so that a case starts on an empty store.
 func prefixOf(t *testing.T) string {
@@ -40,6 +37,7 @@ func realStore(srv *segmenttest.Server) func(t *testing.T) (usage.Store, usagete
 		t.Helper()
 
 		client := goredis.NewUniversalClient(srv.RedisOptions())
+
 		t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
 		prefix := prefixOf(t)
@@ -103,7 +101,9 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	}
 
 	exp := &redisexporter.Exporter{
-		Dial:            func() (goredis.UniversalClient, error) { return goredis.NewUniversalClient(srv.RedisOptions()), nil },
+		Dial: func() (goredis.UniversalClient, error) {
+			return goredis.NewUniversalClient(srv.RedisOptions()), nil
+		},
 		KeyPrefix:       prefixOf(t),
 		HourlyRetention: usagefold.DefaultHourlyRetention,
 		DailyRetention:  usagefold.DefaultDailyRetention,
@@ -113,13 +113,14 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{
-		rec(realSet, "checkout", 5, day(nowDay-1, 9)),
-		rec(realSet, "checkout", 7, day(nowDay-1, 10)),
+		rec(realSet, flagCheckout, 5, day(nowDay-1, 9)),
+		rec(realSet, flagCheckout, 7, day(nowDay-1, 10)),
 		rec(realSet, "legacy", 3, day(nowDay-1, 9)),
 		rec("other", "beta", 100, day(nowDay, 2)),
 	}))
 
 	client := goredis.NewUniversalClient(srv.RedisOptions())
+
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
 	store, err := adapter.New(client, prefixOf(t))
@@ -132,16 +133,16 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	require.NoError(t, err)
 	require.Len(t, totals, 3)
 	assert.Equal(t, []int64{12, 3, 100}, []int64{totals[0].Count, totals[1].Count, totals[2].Count})
-	assert.Equal(t, "checkout", totals[0].Flag.Key)
+	assert.Equal(t, flagCheckout, totals[0].Flag.Key)
 
 	last, err := reader.LastUsed(t.Context(),
-		usage.Flag{FlagSet: realSet, Key: "checkout"}, usage.Flag{FlagSet: realSet, Key: realGhost})
+		usage.Flag{FlagSet: realSet, Key: flagCheckout}, usage.Flag{FlagSet: realSet, Key: realGhost})
 	require.NoError(t, err)
 	assert.Equal(t, day(nowDay-1, 10), last[0].At)
 	assert.False(t, last[1].Seen)
 
 	never, err := reader.NeverUsed(t.Context(),
-		usage.Flag{FlagSet: realSet, Key: "checkout"}, usage.Flag{FlagSet: realSet, Key: realGhost})
+		usage.Flag{FlagSet: realSet, Key: flagCheckout}, usage.Flag{FlagSet: realSet, Key: realGhost})
 	require.NoError(t, err)
 	assert.Equal(t, []usage.Flag{{FlagSet: realSet, Key: realGhost}}, never)
 

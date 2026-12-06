@@ -19,7 +19,7 @@ const helloReply = "*2\r\n$6\r\nserver\r\n$5\r\nredis\r\n"
 
 // answerWith runs a server that answers the HELLO of a connection and then every read with the raw reply, and returns
 // a client on it.
-func answerWith(t *testing.T, reply string) goredis.UniversalClient {
+func answerWith(t *testing.T, reply string) *goredis.Client {
 	t.Helper()
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -56,8 +56,8 @@ func answerWith(t *testing.T, reply string) goredis.UniversalClient {
 		}
 	}()
 
-	client := goredis.NewUniversalClient(&goredis.UniversalOptions{
-		Addrs: []string{listener.Addr().String()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
+	client := goredis.NewClient(&goredis.Options{
+		Addr: listener.Addr().String(), Protocol: 2, DisableIdentity: true, MaxRetries: -1,
 		ReadTimeout: 2 * time.Second,
 	})
 
@@ -96,7 +96,8 @@ func TestStore_UnexpectedReplies(t *testing.T) {
 			reply: "*2\r\n$1\r\n0\r\n*1\r\n$1\r\na\r\n", call: func(s *adapter.Store) error { return hour(s, nil) },
 		},
 		"scan of counts with a count that is no number": {
-			reply: "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n$1\r\nx\r\n", call: func(s *adapter.Store) error { return hour(s, nil) },
+			reply: "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n$1\r\nx\r\n",
+			call:  func(s *adapter.Store) error { return hour(s, nil) },
 		},
 		"score that is no number": {
 			reply: "*1\r\n$1\r\nx\r\n", call: func(s *adapter.Store) error { return last(s, []string{"f"}) },
@@ -108,7 +109,8 @@ func TestStore_UnexpectedReplies(t *testing.T) {
 			reply: "*2\r\n$1\r\n0\r\n*1\r\n$1\r\na\r\n", call: func(s *adapter.Store) error { return last(s, nil) },
 		},
 		"scan of last use with a score that is no number": {
-			reply: "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n$1\r\nx\r\n", call: func(s *adapter.Store) error { return last(s, nil) },
+			reply: "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n$1\r\nx\r\n",
+			call:  func(s *adapter.Store) error { return last(s, nil) },
 		},
 	}
 

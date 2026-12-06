@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
 )
 
+// zmscoreHead is the number of words of a ZMSCORE before its members: the command and the key.
+const zmscoreHead = 2
+
 // commands are the reads of the shared store in the dialect of the go-redis client.
 type commands struct {
 	client redis.UniversalClient
@@ -233,7 +236,7 @@ func (c commands) ZMScore(ctx context.Context, key string, members []string, vis
 	for from := 0; from < len(members); from += kvstore.FieldChunk {
 		chunk := members[from:min(from+kvstore.FieldChunk, len(members))]
 
-		args := make([]any, 0, len(chunk)+2)
+		args := make([]any, 0, len(chunk)+zmscoreHead)
 		args = append(args, "zmscore", key)
 
 		for _, member := range chunk {

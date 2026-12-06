@@ -13,3 +13,9 @@ func now() time.Time { return time.Date(2099, 6, nowDay, 12, 0, 0, 0, time.UTC) 
 func day(d, hour int) time.Time {
 	return now().Truncate(24 * time.Hour).Add(time.Duration(d-nowDay)*24*time.Hour + time.Duration(hour)*time.Hour)
 }
+
+// flagCheckout is a flag key of the tests.
+const (
+	flagCheckout = "checkout"
+	realGhost    = "ghost"
+)

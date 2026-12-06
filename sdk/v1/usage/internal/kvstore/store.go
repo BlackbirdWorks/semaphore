@@ -86,10 +86,6 @@ func New(cmds Commands, keys layout.Layout, kind string) *Store {
 	return &Store{cmds: cmds, layout: keys, kind: kind}
 }
 
-func (r *Store) wrap(op string, err error) error {
-	return fmt.Errorf("usage %s adapter: %s: %w", r.kind, op, err)
-}
-
 // Counts implements [store.Store].
 func (r *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
@@ -136,20 +132,6 @@ func (r *Store) Counts(
 	}
 
 	return assemble(buckets, perBucket, keys), nil
-}
-
-// scanAll scans the buckets [ScanWindow] at a time.
-func (r *Store) scanAll(ctx context.Context, names []string, visit func(i int, counts map[string]int64)) error {
-	for from := 0; from < len(names); from += ScanWindow {
-		window := names[from:min(from+ScanWindow, len(names))]
-
-		err := r.cmds.HScanWindow(ctx, window, func(i int, counts map[string]int64) { visit(from+i, counts) })
-		if err != nil {
-			return fmt.Errorf("%w", err)
-		}
-	}
-
-	return nil
 }
 
 // assemble makes the zero-filled series of the keys (or of every key seen when keys is empty, sorted).
@@ -212,4 +194,22 @@ func (r *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 	}
 
 	return out, nil
+}
+
+func (r *Store) wrap(op string, err error) error {
+	return fmt.Errorf("usage %s adapter: %s: %w", r.kind, op, err)
+}
+
+// scanAll scans the buckets [ScanWindow] at a time.
+func (r *Store) scanAll(ctx context.Context, names []string, visit func(i int, counts map[string]int64)) error {
+	for from := 0; from < len(names); from += ScanWindow {
+		window := names[from:min(from+ScanWindow, len(names))]
+
+		err := r.cmds.HScanWindow(ctx, window, func(i int, counts map[string]int64) { visit(from+i, counts) })
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+	}
+
+	return nil
 }

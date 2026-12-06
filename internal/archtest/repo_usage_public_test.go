@@ -83,9 +83,18 @@ func usageProductFiles(t *testing.T) []string {
 // pkgGoRedis is the client library of the redis adapter, the only public usage package that may import it.
 const pkgGoRedis = "github.com/redis/go-redis/v9"
 
+// driverAllowed reports that the file may import the client library: go-redis in the redis adapter only, valkey-go
+// anywhere else.
+func driverAllowed(path, importPath string) bool {
+	inRedis := strings.Contains(filepath.ToSlash(path), "/adapters/redis/")
+
+	return (importPath == pkgValkeyGo && !inRedis) || (importPath == pkgGoRedis && inRedis)
+}
+
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go
 // (not in adapters/redis), go-redis (in adapters/redis only) and the other packages of the family: no internal package
-// of the repository, no relay, no exporter framework, no huma, no tracing library. Only usagetest (test support) may import package testing and a testing library.
+// of the repository, no relay, no exporter framework, no huma, no tracing library. Only usagetest (test support) may
+// import package testing and a testing library.
 func TestUsagePublic_ImportBoundary(t *testing.T) {
 	t.Parallel()
 
@@ -114,11 +123,7 @@ func TestUsagePublic_ImportBoundary(t *testing.T) {
 				standard = false
 			}
 
-			slashed := filepath.ToSlash(path)
-			driver := (importPath == pkgValkeyGo && !strings.Contains(slashed, "/adapters/redis/")) ||
-				(importPath == pkgGoRedis && strings.Contains(slashed, "/adapters/redis/"))
-
-			allowed := standard || driver || family || testSupport
+			allowed := standard || driverAllowed(path, importPath) || family || testSupport
 			assert.True(t, allowed, "%s imports %s", path, importPath)
 		}
 	}

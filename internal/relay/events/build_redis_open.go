@@ -19,7 +19,7 @@ func openRedisStore(built *redisexporter.Exporter) openUsageStore {
 		dial := DialWithin(ctx, func() (redis.Client, error) {
 			client, err := built.Dial()
 			if err != nil {
-				return redis.Client{}, err
+				return redis.Client{}, fmt.Errorf("%w", err)
 			}
 
 			return redis.Client{UniversalClient: client}, nil
