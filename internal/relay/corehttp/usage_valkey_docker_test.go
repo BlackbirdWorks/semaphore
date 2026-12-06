@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 )
 
 const firstFlag = "flag-0"
@@ -107,9 +108,9 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 	// the records are used five seconds after the epoch: their buckets are the hour and the day of that instant
 	usedAt := usageEpoch().Add(5 * time.Second)
 	hourStart, dayStart := usedAt.Truncate(time.Hour), usedAt.Truncate(24*time.Hour)
-	hourKey := "e2e:{tenant}:h:" + hourStart.Format("2006-01-02T15")
-	dayKey := "e2e:{tenant}:d:" + dayStart.Format(time.DateOnly)
-	lastKey := "e2e:{tenant}:last"
+	hourKey := "e2e:" + layout.Version + ":{tenant}:h:" + hourStart.Format("2006-01-02T15")
+	dayKey := "e2e:" + layout.Version + ":{tenant}:d:" + dayStart.Format(time.DateOnly)
+	lastKey := "e2e:" + layout.Version + ":{tenant}:last"
 
 	wantCounts := map[string]int64{firstFlag: 9, "flag-2": 6, "flag-4": 6}
 
