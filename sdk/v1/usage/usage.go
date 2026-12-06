@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -43,7 +44,14 @@ const (
 )
 
 // ParseGranularity reads "hour" or "day".
-func ParseGranularity(text string) (Granularity, error) { return store.ParseGranularity(text) }
+func ParseGranularity(text string) (Granularity, error) {
+	gran, err := store.ParseGranularity(text)
+	if err != nil {
+		return 0, fmt.Errorf("usage: %w", err)
+	}
+
+	return gran, nil
+}
 
 // Errors of the client; test them with [errors.Is].
 var (
@@ -116,7 +124,7 @@ type Reader interface {
 	// [Reader.NeverUsed] answers, or from [Reader.UnusedSince] pages, was not used since the horizon at most, and
 	// anything older is unknown. The zero time means the writer never prunes.
 	Horizon(ctx context.Context) (time.Time, error)
-	// NeverUsed (not used since [Reader.Horizon]) returns those of the known flags that the store has no last use for (never evaluated, or pruned),
-	// in the order given.
+	// NeverUsed returns those of the known flags that the store has no last use for (never evaluated, or pruned: not
+	// used since [Reader.Horizon] at most), in the order given.
 	NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error)
 }

@@ -27,8 +27,8 @@ type FlagLastUsed struct {
 type FlagPage struct {
 	// Horizon is [Reader.Horizon]: flags last used before it may be missing from the list.
 	Horizon time.Time
-	Flags   []FlagLastUsed
 	Next    string
+	Flags   []FlagLastUsed
 }
 
 // Period is a span of UTC time, From included and To excluded.

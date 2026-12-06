@@ -4,10 +4,10 @@ package usage
 type Window struct {
 	// Period is the effective period: the asked one rounded outward to whole hours (or days).
 	Period Period
-	// Granularity is the size of the finest buckets that answered: [Hour] unless every bucket was daily.
-	Granularity Granularity
 	// Totals has one entry per selected flag, in the order of the selectors.
 	Totals []FlagTotal
+	// Granularity is the size of the finest buckets that answered: [Hour] unless every bucket was daily.
+	Granularity Granularity
 	// Partial is true when the retention told to the client says that a bucket of the period may have expired, so a
 	// count can be too low. It is never true when no retention was told.
 	Partial bool

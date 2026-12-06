@@ -37,8 +37,8 @@ type config struct {
 // Option changes a [Client]; every constructor takes it.
 type Option func(*config)
 
-// ValkeyOption changes a client made by [NewValkey]: any [Option], or the [PrefixOption] of [WithKeyPrefix]. [New] takes
-// [Option] only, so a Valkey-only setting cannot be passed to it.
+// ValkeyOption changes a client made by [NewValkey]: any [Option], or the [PrefixOption] of [WithKeyPrefix]. [New]
+// takes [Option] only, so a Valkey-only setting cannot be passed to it.
 type ValkeyOption interface {
 	applyValkey(*config)
 }

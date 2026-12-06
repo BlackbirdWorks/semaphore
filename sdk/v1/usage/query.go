@@ -395,7 +395,7 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 	got, err := c.store.Scan(ctx, flagSet.Name, since.UTC(), page)
 	if err != nil {
 		if errors.Is(err, ErrInvalidPage) {
-			return FlagPage{}, err
+			return FlagPage{}, fmt.Errorf("usage: unused since: %w", err)
 		}
 
 		return FlagPage{}, storeErr(err)

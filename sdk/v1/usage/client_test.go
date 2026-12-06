@@ -379,20 +379,23 @@ func TestClient_BucketChoice(t *testing.T) {
 
 	// now is noon on nowDay; with 48 h of hourly retention an hour ends expired at or before noon two days earlier.
 	rows := []struct {
-		name       string
-		from, to   time.Time
-		gran       usage.Granularity
-		mixed      bool
-		partial    bool
-		want       int64
+		from, to time.Time
+		name     string
+		gran     usage.Granularity
+		want     int64
+		mixed    bool
+		partial  bool
 	}{
-		{"inside the hourly retention", at(15, 9, 30), at(15, 11, 0), usage.Hour, false, false, 7},
+		{name: "inside the hourly retention", from: at(15, 9, 30), to: at(15, 11, 0), gran: usage.Hour, want: 7},
 		{
-			"whole days in the middle come from daily buckets", at(14, 13, 0), at(16, 6, 0),
-			usage.Hour, true, false, 11,
+			name: "whole days in the middle come from daily buckets", from: at(14, 13, 0), to: at(16, 6, 0),
+			gran: usage.Hour, mixed: true, want: 11,
 		},
-		{"first hour expired: daily buckets answer", at(14, 11, 30), at(15, 0, 0), usage.Day, false, false, 3},
-		{"just inside the boundary", at(14, 12, 0), at(14, 13, 0), usage.Hour, false, false, 0},
+		{
+			name: "first hour expired: daily buckets answer", from: at(14, 11, 30), to: at(15, 0, 0),
+			gran: usage.Day, want: 3,
+		},
+		{name: "just inside the boundary", from: at(14, 12, 0), to: at(14, 13, 0), gran: usage.Hour},
 	}
 
 	for _, row := range rows {

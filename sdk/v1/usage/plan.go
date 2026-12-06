@@ -44,11 +44,11 @@ func (s segment) starts() []time.Time {
 
 // plan is the buckets that answer a window.
 type plan struct {
-	period     Period
-	segments   []segment
-	gran       Granularity
-	partial    bool
-	mixed      bool
+	period   Period
+	segments []segment
+	gran     Granularity
+	partial  bool
+	mixed    bool
 }
 
 // ret is the told retention of a granularity.
@@ -78,6 +78,7 @@ func (c *Client) keep(res Granularity) time.Duration {
 // (and never more than [MaxBuckets] buckets). It reports whether the start was moved, and whether nothing is left.
 func (c *Client) bound(from, until, now time.Time, res Granularity) (time.Time, time.Time, bool) {
 	step := res.Step()
+
 	if open := now.Add(time.Hour).Truncate(time.Hour); until.After(open) {
 		until = open // the end of the hour that holds now
 	}
@@ -142,7 +143,6 @@ func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
 }
 
 func (c *Client) planBounded(from, until, now time.Time, hourly, daily bool) *plan {
-
 	switch {
 	case hourly && daily:
 		return c.finish(c.mixed(from, until), now)

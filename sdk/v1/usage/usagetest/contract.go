@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,6 +27,10 @@ const (
 	thirty      = 30
 	fortyEight  = 48
 	fifty       = 50
+
+	subSecond     = 900 * time.Millisecond
+	halfSecond    = 500 * time.Millisecond
+	offsetSeconds = 5*3600 + 1800
 )
 
 // base is a UTC midnight far from any real clock; the contract only uses instants around it.
@@ -258,6 +263,8 @@ func contractScanTies(t *testing.T, store usage.Store, seed Seeder) {
 	t.Helper()
 
 	keys := []string{"k0", "k1", "k2", "k3", "k4", "k5", "k6"}
+	want := append(slices.Clone(keys), "z")
+
 	for _, key := range keys {
 		seed.Add(usage.Flag{FlagSet: "s", Key: key}, base().Add(hour), 1)
 	}
@@ -279,7 +286,7 @@ func contractScanTies(t *testing.T, store usage.Store, seed Seeder) {
 		page.Cursor = res.Next
 	}
 
-	assert.Equal(t, append(keys, "z"), got)
+	assert.Equal(t, want, got)
 }
 
 func keysOf(page usage.KeyPage) []string {
@@ -335,13 +342,13 @@ func contractSecondPrecision(t *testing.T, store usage.Store, seed Seeder) {
 	t.Helper()
 
 	moment := base().Add(hour + 10*time.Second)
-	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment.Add(900*time.Millisecond), 1)
+	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment.Add(subSecond), 1)
 
 	got, err := store.LastUsed(t.Context(), "s", []string{"f"})
 	require.NoError(t, err)
 	assert.True(t, moment.Equal(got[0].At), "sub-second part cut off: %s", got[0].At)
 
-	page, err := store.Scan(t.Context(), "s", moment.Add(500*time.Millisecond), usage.Page{})
+	page, err := store.Scan(t.Context(), "s", moment.Add(halfSecond), usage.Page{})
 	require.NoError(t, err)
 	assert.Empty(t, page.Keys, "before is cut to the second: use at S is not before S.5")
 
@@ -356,7 +363,7 @@ func contractUnalignedBounds(t *testing.T, store usage.Store, seed Seeder) {
 
 	seed.Add(usage.Flag{FlagSet: "s", Key: "f"}, base().Add(hour+time.Minute), two)
 
-	zone := time.FixedZone("plus5h30", 5*3600+1800)
+	zone := time.FixedZone("plus5h30", offsetSeconds)
 	from := base().Add(hour + 20*time.Minute).In(zone)
 	until := base().Add(hour + 40*time.Minute).In(zone)
 

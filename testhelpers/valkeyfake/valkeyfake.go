@@ -1,7 +1,7 @@
-// Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters: HINCRBY,
-// EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN and ZRANGEBYSCORE. It keeps the semantics of
-// the real commands for the shapes the exporter and the reader send; the docker tests are the judge against a real
-// server.
+// Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters:
+// HINCRBY, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN and ZRANGEBYSCORE. It keeps
+// the semantics of the real commands for the shapes the exporter and the reader send; the docker tests are the
+// judge against a real server.
 package valkeyfake
 
 import (
@@ -329,10 +329,13 @@ func (s *Store) hincrby(args []string) string {
 	return ":" + strconv.FormatInt(held.hash[args[2]], 10) + "\r\n"
 }
 
+// zeroReply is the integer 0.
+const zeroReply = ":0\r\n"
+
 func (s *Store) expireat(args []string) string {
 	held, ok := s.data[args[1]]
 	if !ok {
-		return ":0\r\n"
+		return zeroReply
 	}
 
 	held.expireAt, _ = strconv.ParseInt(args[2], 10, 64)
@@ -346,7 +349,7 @@ func (s *Store) expireat(args []string) string {
 func (s *Store) persist(args []string) string {
 	held, ok := s.data[args[1]]
 	if !ok || held.expireAt == 0 {
-		return ":0\r\n"
+		return zeroReply
 	}
 
 	held.expireAt = 0
@@ -385,7 +388,7 @@ func (s *Store) zadd(args []string) string {
 func (s *Store) zremrange(args []string) string {
 	held, ok := s.data[args[1]]
 	if !ok {
-		return ":0\r\n"
+		return zeroReply
 	}
 
 	if args[2] != "-inf" || !strings.HasPrefix(args[3], "(") {
@@ -518,7 +521,7 @@ func (s *Store) zmscore(args []string) string {
 }
 
 // scoreBound reads a ZRANGEBYSCORE bound: -inf, +inf, a whole score, or "(" and a whole score for an exclusive one.
-func scoreBound(text string) (value int64, exclusive, ok bool) {
+func scoreBound(text string) (int64, bool, bool) {
 	switch strings.ToLower(text) {
 	case "-inf":
 		return math.MinInt64, false, true
@@ -526,11 +529,34 @@ func scoreBound(text string) (value int64, exclusive, ok bool) {
 		return math.MaxInt64, false, true
 	}
 
-	exclusive = strings.HasPrefix(text, "(")
-
 	value, err := strconv.ParseInt(strings.TrimPrefix(text, "("), 10, 64)
 
-	return value, exclusive, err == nil
+	return value, strings.HasPrefix(text, "("), err == nil
+}
+
+// scoreRange is the bounds of a ZRANGEBYSCORE.
+type scoreRange struct {
+	low, high         int64
+	lowOpen, highOpen bool
+}
+
+// has reports that the score is inside the bounds.
+func (r scoreRange) has(score int64) bool {
+	return (score > r.low || (score == r.low && !r.lowOpen)) && (score < r.high || (score == r.high && !r.highOpen))
+}
+
+// limitOf reads the optional LIMIT offset count of a ZRANGEBYSCORE (everything when absent).
+func limitOf(args []string) (int, int) {
+	const limited = 8
+
+	if len(args) != limited {
+		return 0, math.MaxInt
+	}
+
+	offset, _ := strconv.Atoi(args[6])
+	count, _ := strconv.Atoi(args[7])
+
+	return offset, count
 }
 
 // zrangebyscore answers ZRANGEBYSCORE key min max WITHSCORES [LIMIT offset count]; equal scores sort by member bytes.
@@ -542,19 +568,18 @@ func (s *Store) zrangebyscore(args []string) string {
 		return "-ERR the fake takes ZRANGEBYSCORE key min max WITHSCORES [LIMIT offset count]\r\n"
 	}
 
-	low, lowOpen, lowOK := scoreBound(args[2])
-	high, highOpen, highOK := scoreBound(args[3])
+	var bounds scoreRange
+
+	var lowOK, highOK bool
+
+	bounds.low, bounds.lowOpen, lowOK = scoreBound(args[2])
+	bounds.high, bounds.highOpen, highOK = scoreBound(args[3])
 
 	if !lowOK || !highOK {
 		return "-ERR min or max is not a whole score\r\n"
 	}
 
-	offset, count := 0, math.MaxInt
-
-	if len(args) == limited {
-		offset, _ = strconv.Atoi(args[6])
-		count, _ = strconv.Atoi(args[7])
-	}
+	offset, count := limitOf(args)
 
 	held := s.data[args[1]]
 
@@ -562,7 +587,7 @@ func (s *Store) zrangebyscore(args []string) string {
 
 	if held != nil {
 		for member, score := range held.zset {
-			if (score > low || (score == low && !lowOpen)) && (score < high || (score == high && !highOpen)) {
+			if bounds.has(score) {
 				members = append(members, member)
 			}
 		}

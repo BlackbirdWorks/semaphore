@@ -47,11 +47,11 @@ func TestGranularity_Align(t *testing.T) {
 	zone := time.FixedZone("plus5", 5*3600)
 
 	tests := []struct {
-		name     string
-		gran     store.Granularity
 		from, to time.Time
 		wantFrom time.Time
 		wantTo   time.Time
+		name     string
+		gran     store.Granularity
 	}{
 		{
 			name: "hour rounds outward", gran: store.Hour,
@@ -84,10 +84,10 @@ func TestPage_Size(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr error
 		name    string
 		page    store.Page
 		want    int
-		wantErr error
 	}{
 		{name: "zero is the default", page: store.Page{}, want: store.DefaultPageLimit},
 		{name: "explicit", page: store.Page{Limit: 7}, want: 7},
@@ -110,18 +110,16 @@ func TestPage_Size(t *testing.T) {
 func TestParseCursor(t *testing.T) {
 	t.Parallel()
 
-	pos := store.Position{At: 4102444800, Key: "a:b/c é"}
+	const wantAt = int64(4102444800)
 
-	got, found, err := store.ParseCursor(pos.Cursor())
+	const wantKey = "a:b/c é"
+
+	at, key, err := store.ParseCursor(store.EncodeCursor(wantAt, wantKey))
 	require.NoError(t, err)
-	assert.True(t, found)
-	assert.Equal(t, pos, got)
+	assert.Equal(t, wantAt, at)
+	assert.Equal(t, wantKey, key)
 
-	_, found, err = store.ParseCursor("")
-	require.NoError(t, err)
-	assert.False(t, found)
-
-	for _, bad := range []string{"!!!", "bm9zZXA", "bm9wZTprZXk"} {
+	for _, bad := range []string{"", "!!!", "bm9zZXA", "bm9wZTprZXk"} {
 		_, _, err = store.ParseCursor(bad)
 		require.ErrorIs(t, err, store.ErrInvalidPage, bad)
 	}

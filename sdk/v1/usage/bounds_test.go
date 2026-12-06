@@ -89,7 +89,10 @@ func TestClient_BoundedPeriod(t *testing.T) {
 
 				return win.Period, win.Partial, failed(err)
 			},
-			wantPeriod:   usage.Period{From: now().Truncate(time.Hour).Add(time.Hour), To: now().Truncate(time.Hour).Add(time.Hour)},
+			wantPeriod: usage.Period{
+				From: now().Truncate(time.Hour).Add(time.Hour),
+				To:   now().Truncate(time.Hour).Add(time.Hour),
+			},
 			wantMaxAsked: 0,
 			wantPartial:  true,
 		},
@@ -167,7 +170,12 @@ func TestClient_Horizon(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantHorizon, horizon)
 
-			page, err := rig.client.UnusedSince(t.Context(), usage.FlagSet{Name: "a"}, now().Add(-30*24*time.Hour), usage.Page{})
+			page, err := rig.client.UnusedSince(
+				t.Context(),
+				usage.FlagSet{Name: "a"},
+				now().Add(-30*24*time.Hour),
+				usage.Page{},
+			)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantHorizon, page.Horizon)
 

@@ -56,8 +56,8 @@ func ParseGranularity(text string) (Granularity, error) {
 const dayStep = 24 * time.Hour
 
 // Step is the length of one bucket.
-func (r Granularity) Step() time.Duration {
-	if r == Day {
+func (g Granularity) Step() time.Duration {
+	if g == Day {
 		return dayStep
 	}
 
@@ -65,8 +65,8 @@ func (r Granularity) Step() time.Duration {
 }
 
 // Align rounds [from, to) outward to whole buckets of the granularity (UTC): from down, to up.
-func (r Granularity) Align(from, to time.Time) (time.Time, time.Time) {
-	step := r.Step()
+func (g Granularity) Align(from, to time.Time) (time.Time, time.Time) {
+	step := g.Step()
 	from, to = from.UTC().Truncate(step), to.UTC()
 
 	end := to.Truncate(step)
@@ -136,49 +136,32 @@ func (p Page) Size() (int, error) {
 // cursorSep splits the score from the member in a cursor.
 const cursorSep = ":"
 
-// Position is the place of an entry in the order of [Store.Scan]: its last use (whole Unix seconds) and its key.
-type Position struct {
-	Key string
-	At  int64
+// EncodeCursor encodes the place of the last entry of a page (its last use in whole Unix seconds and its key) as the
+// opaque cursor of the next page.
+func EncodeCursor(at int64, key string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(at, 10) + cursorSep + key))
 }
 
-// Before reports that the position sorts before the other: older, or the same second and a smaller key (bytewise).
-func (p Position) Before(other Position) bool {
-	if p.At != other.At {
-		return p.At < other.At
-	}
-
-	return p.Key < other.Key
-}
-
-// Cursor encodes the position of the last entry of a page as the opaque cursor of the next page.
-func (p Position) Cursor() string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(p.At, 10) + cursorSep + p.Key))
-}
-
-// ParseCursor reads a cursor made by [Position.Cursor]; empty is the first page (found false). A cursor that is not
-// one is [ErrInvalidPage].
-func ParseCursor(cursor string) (Position, bool, error) {
-	if cursor == "" {
-		return Position{}, false, nil
-	}
-
+// ParseCursor reads a non-empty cursor made by [EncodeCursor] (an empty one is the first page: the caller checks).
+// A cursor that is not one is [ErrInvalidPage]. The next page holds the entries that sort after (at, key): a later
+// second, or the same second and a key that is bytewise greater.
+func ParseCursor(cursor string) (int64, string, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
-		return Position{}, false, fmt.Errorf("%w: %w", ErrInvalidPage, err)
+		return 0, "", fmt.Errorf("%w: %w", ErrInvalidPage, err)
 	}
 
 	secs, key, ok := strings.Cut(string(raw), cursorSep)
 	if !ok {
-		return Position{}, false, ErrInvalidPage
+		return 0, "", ErrInvalidPage
 	}
 
 	at, err := strconv.ParseInt(secs, 10, 64)
 	if err != nil {
-		return Position{}, false, fmt.Errorf("%w: %w", ErrInvalidPage, err)
+		return 0, "", fmt.Errorf("%w: %w", ErrInvalidPage, err)
 	}
 
-	return Position{At: at, Key: key}, true, nil
+	return at, key, nil
 }
 
 // KeyPage is a page of flags last used before an instant, oldest use first (then by key).

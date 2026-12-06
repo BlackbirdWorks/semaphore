@@ -118,7 +118,7 @@ func TestUsageRead_Answers(t *testing.T) {
 
 	dial, reader := usageStore(t)
 	ctrl := semaphore.NewUsageRead(
-		usageReaders{reader: reader}, usageFlags{usageSet: {"f", "g", "never"}}, usageNow)
+		usageReaders{reader: reader}, usageFlags{usageSet: {"f", "g", usageNever}}, usageNow)
 
 	window := semaphore.UsageWindow{
 		From:        usageAt(9, 0).Format("2006-01-02T15:04:05"),
@@ -185,7 +185,10 @@ func TestUsageRead_Answers(t *testing.T) {
 	t.Run("last use", func(t *testing.T) {
 		t.Parallel()
 
-		out, err := ctrl.Last(t.Context(), &semaphore.UsageLastInput{FlagSet: usageSet, Keys: []string{"f", "never"}})
+		out, err := ctrl.Last(
+			t.Context(),
+			&semaphore.UsageLastInput{FlagSet: usageSet, Keys: []string{"f", usageNever}},
+		)
 		require.NoError(t, err)
 		assert.Equal(t, map[string]time.Time{"f": usageAt(10, 0)}, out.Body.LastUsed)
 	})
@@ -196,7 +199,7 @@ func TestUsageRead_Answers(t *testing.T) {
 		req := &semaphore.UsageUnusedInput{FlagSet: usageSet, Since: usageToday(), Limit: 1}
 		first, err := ctrl.Unused(t.Context(), req)
 		require.NoError(t, err)
-		assert.Equal(t, []string{"never"}, first.Body.NeverUsed)
+		assert.Equal(t, []string{usageNever}, first.Body.NeverUsed)
 		require.Len(t, first.Body.Flags, 1)
 		assert.Equal(t, "g", first.Body.Flags[0].Flag)
 		assert.NotEmpty(t, first.Body.Next)
@@ -312,3 +315,6 @@ func TestUsageRead_Errors(t *testing.T) {
 		})
 	}
 }
+
+// usageNever is the known flag that the store never saw.
+const usageNever = "never"

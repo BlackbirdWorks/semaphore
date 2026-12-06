@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	hour         = time.Hour
-	day          = 24 * time.Hour
+	hour = time.Hour
+	day  = 24 * time.Hour
 )
 
 // Seeder adds usage to a store the way the writer would: the count goes to the hourly and the daily bucket of the
@@ -187,12 +187,22 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 	limit, err := page.Size()
 	if err != nil {
-		return usage.KeyPage{}, err
+		return usage.KeyPage{}, fmt.Errorf("usagetest: scan: %w", err)
 	}
 
-	after, paged, err := store.ParseCursor(page.Cursor)
+	paged := page.Cursor != ""
+
+	var (
+		afterAt  int64
+		afterKey string
+	)
+
+	if paged {
+		afterAt, afterKey, err = store.ParseCursor(page.Cursor)
+	}
+
 	if err != nil {
-		return usage.KeyPage{}, err
+		return usage.KeyPage{}, fmt.Errorf("usagetest: scan: %w", err)
 	}
 
 	end := before.UTC().Unix()
@@ -200,8 +210,8 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	var all []usage.KeyLastUsed
 
 	for key, held := range s.sets[flagSet] {
-		position := store.Position{At: held.last.Unix(), Key: key}
-		if position.At < end && (!paged || after.Before(position)) {
+		at := held.last.Unix()
+		if at < end && (!paged || at > afterAt || (at == afterAt && key > afterKey)) {
 			all = append(all, usage.KeyLastUsed{Key: key, At: held.last, Seen: true})
 		}
 	}
@@ -216,7 +226,7 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 	out := usage.KeyPage{Keys: all[:min(limit, len(all))]}
 	if len(all) > limit {
-		out.Next = store.Position{At: out.Keys[limit-1].At.Unix(), Key: out.Keys[limit-1].Key}.Cursor()
+		out.Next = store.EncodeCursor(out.Keys[limit-1].At.Unix(), out.Keys[limit-1].Key)
 	}
 
 	return out, nil

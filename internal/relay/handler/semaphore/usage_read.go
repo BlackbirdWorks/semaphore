@@ -157,7 +157,7 @@ func (h *UsageRead) readTotals(
 	}
 
 	out := UsageTotals{
-		Counts: counts, FlagSet: flagSet, Exporter: name, Resolution: resolutionOf(res),
+		Counts: counts, FlagSet: flagSet, Exporter: name, Resolution: resolutionOf(&res),
 		Period: periodOf(res.Period), Partial: res.Partial,
 	}
 
@@ -302,7 +302,7 @@ func parseInstant(text string) (time.Time, error) {
 }
 
 // resolutionOf is the name that the API gives to the buckets that answered: "mixed" when hours and days did.
-func resolutionOf(win usage.Window) string {
+func resolutionOf(win *usage.Window) string {
 	if win.Mixed {
 		return "mixed"
 	}
