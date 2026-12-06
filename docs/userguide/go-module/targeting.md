@@ -26,7 +26,7 @@ func main() {
 
 	user := ffcontext.NewEvaluationContextBuilder("user-key").
 		AddCustom("email", "john.doe@example.com").
-		AddCustom("plan", "pro").
+		AddCustom("country", "FR").
 		Build()
 
 	enabled, err := client.BoolVariation("test-flag", user, false)

@@ -49,3 +49,5 @@ There is no setting to turn it on. A flag set is public when it has no `apiKeys`
   a gateway in front.
 - A request with a key never falls back to the public flags. A wrong key is `401`.
 - With no public flag set, a request without a key gets `401`.
+
+Next: [troubleshooting](troubleshooting.md).
