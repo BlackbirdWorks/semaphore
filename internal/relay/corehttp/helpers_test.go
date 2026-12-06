@@ -358,19 +358,17 @@ func (rig *v2) settle(tb testing.TB) {
 	}
 }
 
-// awaitRound receives the next round of the engine. The wait is bound by waitBound, a failure bound and never a pause:
-// on expiry (or when the test context ends) the test fails and the message says what was awaited.
-func (rig *v2) awaitRound(tb testing.TB, msg string) flagruntime.RoundResult {
+// awaitRound receives the next round of the engine. The caller owns the bound (a failure bound and never a pause), so
+// a loop over rounds shares one bound: on expiry (or when the test context ends) the test fails and the message says
+// what was awaited.
+func (rig *v2) awaitRound(ctx context.Context, tb testing.TB, msg string) flagruntime.RoundResult {
 	tb.Helper()
-
-	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
-	defer cancel()
 
 	select {
 	case res := <-rig.rounds:
 		return res
 	case <-ctx.Done():
-		require.FailNow(tb, msg, "nothing arrived within %s", waitBound)
+		require.FailNow(tb, msg, "nothing matched within %s", waitBound)
 	}
 
 	return flagruntime.RoundResult{}
@@ -712,8 +710,11 @@ func do(tb testing.TB, method, url, body string, headers http.Header) (int, http
 func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 	tb.Helper()
 
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
 	for {
-		res := rig.awaitRound(tb, fmt.Sprintf("the engine did not reject generation %d", gen))
+		res := rig.awaitRound(ctx, tb, fmt.Sprintf("no round rejected generation %d", gen))
 		if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
 			return
 		}
@@ -728,8 +729,11 @@ func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	require.NoError(tb, err)
 	require.NoError(tb, rig.core.Reload(cfg))
 
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
 	for {
-		res := rig.awaitRound(tb, "the engine did not apply the bootstrap file")
+		res := rig.awaitRound(ctx, tb, "no round applied the bootstrap file")
 		if res.Outcome == flagruntime.OutcomeApplied && !res.ContentApplied {
 			return
 		}
@@ -768,7 +772,10 @@ func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
 
 	switch {
 	case opts.raw:
-		rig.awaitRound(tb, "the engine did not run the bootstrap round")
+		ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+		defer cancel()
+
+		rig.awaitRound(ctx, tb, "the engine did not run the bootstrap round")
 	case !opts.cold:
 		rig.awaitGeneration(tb, 1)
 	case opts.cacheDir == "":

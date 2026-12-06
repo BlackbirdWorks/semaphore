@@ -257,8 +257,8 @@ func BenchmarkScaleFullSwap(b *testing.B) {
 }
 
 // BenchmarkScaleOneObjectChange reports the cost of the same one-object change (ten flag sets of 100 flags) in a
-// small fleet and in a large one. The work on the changed sets is identical, so allocs/op should stay close to flat
-// while the fleet grows; the figures are reported, not asserted.
+// small fleet and in a large one. It reports the allocations and bytes of the change at the two fleet sizes; nothing
+// is asserted.
 func BenchmarkScaleOneObjectChange(b *testing.B) {
 	const fleetFactor = 10
 
