@@ -294,3 +294,47 @@ func TestSpanAttributes_ReloadOfOnlyTheList(t *testing.T) {
 	assert.Equal(t, []string{"blue"}, attrs["http.request.header.x-experiment"], "the relay applied the new list")
 	assert.Equal(t, []string{spanWeb}, attrs[spanClientAttr])
 }
+
+// The span attributes of a flag are read from the three formats of the flag files.
+func TestSpanAttributes_FlagFileFormats(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		ext   string
+		flags string
+	}{
+		{
+			name: "json", ext: "json",
+			flags: `{"tagged":{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},` +
+				`"spanAttributes":{"requestHeaders":["X-Client-Name"]}}}`,
+		},
+		{
+			name: "toml", ext: "toml",
+			flags: "[tagged.variations]\non = true\noff = false\n[tagged.defaultRule]\nvariation = \"on\"\n" +
+				"[tagged.spanAttributes]\nrequestHeaders = [\"X-Client-Name\"]\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+			t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+			rig := newV2With(t, &v2Options{tracer: provider, flags: tt.flags, flagsExt: tt.ext, extra: spanBootstrap})
+
+			code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"tagged", plainBody,
+				headersOf("fmt", spanClientHeader, spanWeb))
+			require.Equal(t, http.StatusOK, code)
+
+			assert.Equal(t, map[string]any{
+				spanTenantAttr: []string{"fmt"},
+				spanClientAttr: []string{spanWeb},
+			}, chosen(spanOf(t, sink, "flagEvaluation", "fmt")))
+		})
+	}
+}
