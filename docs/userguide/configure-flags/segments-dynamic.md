@@ -32,8 +32,36 @@ flagSets:
     - {connection: control, prefix: flagsets/}
 ```
 
-`type` can be `redis`, `valkey` or `mongodb`. List the file in `segments` of a flag set file, as for a
+`type` can be `redis`, `valkey` or `mongodb`. The braces in `{beta}` are a hash tag: they keep the keys together on
+Redis Cluster. List the file in `segments` of a flag set file, as for a
 [static segment](segments-static.md).
+
+## MongoDB
+
+A segment is a collection. A member is the string `_id` of a document. The version is the field `version` of one
+document, named `<collection>/<_id>`.
+
+```yaml
+# segments file
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: beta
+    connection: mongo
+    key: beta
+    version: {key: versions/beta, interval: 5s}
+```
+
+```yaml
+# bootstrap file
+connections:
+  mongo: {type: mongodb, database: flags, uri: {fromEnv: MONGODB_URI}}
+```
+
+```js
+db.beta.insertMany([{ _id: "alice" }, { _id: "carol" }])
+db.versions.updateOne({ _id: "beta" }, { $set: { version: "2" } }, { upsert: true })
+```
 
 ## Fields of a definition
 
@@ -46,7 +74,7 @@ flagSets:
 | `mode` | `snapshot` or `lookup` | `snapshot` | `snapshot` keeps the whole set in memory. `lookup` asks the store and caches answers. MongoDB has `snapshot` only |
 | `missingKey` | `notMember` or `unknown` | `notMember` | What a segment that is not in the store means |
 | `onError` | `notMember`, `member`, `unknown` | `notMember` | What an unanswered lookup becomes |
-| `version.key` | string | none | A key the writer changes after it changes the members. MongoDB: `<collection>/<id>`, field `version` |
+| `version.key` | string | none | A version key: a key the writer changes after it changes the members. MongoDB: `<collection>/<id>`, field `version` |
 | `version.value` | string | none | A version written in the definition. Not with `version.key` |
 | `version.interval` | duration | `5s` | How often the version is read. 100ms to 24h. Needs `version.key` |
 | `lru` | object | see below | Cache of a `lookup` segment |
@@ -65,13 +93,12 @@ redis-cli SET semaphore:segment:beta:version "$(date +%s)"
   whole set at every refresh.
 - To replace a segment, build the new set under another key and rename it over the old one. Do not delete it and add
   members again. Redis and Valkey remove an empty set, so an emptied segment looks missing.
-- MongoDB: a member is a string `_id` of a document in the collection. Change `version` in the version document after a
-  change.
 - `semaphore-cli segment import` writes a set for you, see [segment](../tooling/segment.md).
 
 ## Cache of lookup segments
 
-`segments.lru` in the bootstrap file sets the cache for every `lookup` segment. A segment can override it with `lru`.
+`segments.lru` in the bootstrap file sets the cache for every `lookup` segment. A segment definition can override it
+with its own `lru` key.
 
 ```yaml
 version: 2
@@ -89,18 +116,32 @@ segments:
 
 ## Other settings
 
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `lookupTimeout` | duration | `100ms` | Bounds one lookup (Redis, Valkey) |
-| `keyPrefix` | string | `semaphore:segment:` | Prefix of default keys (Redis, Valkey) |
-| `segments.waitForStores` | bool | `true` | `/readyz` waits for the first connection to each store |
+Two keys go on the Redis or Valkey connection in the bootstrap file. One goes under `segments`:
+
+```yaml
+version: 2
+connections:
+  audiences:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    lookupTimeout: 100ms
+    keyPrefix: "semaphore:segment:"
+segments:
+  waitForStores: true
+```
+
+| Key | Where | Type | Default | Meaning |
+|---|---|---|---|---|
+| `lookupTimeout` | connection | duration | `100ms` | Bounds one lookup |
+| `keyPrefix` | connection | string | `semaphore:segment:` | Prefix of default keys. No `{` or `}` |
+| `waitForStores` | `segments` | bool | `true` | `/readyz` waits for the first connection to each store |
 
 Other connection keys are in [bootstrap config](../relay-proxy/bootstrap-config.md).
 
 ## Limits
 
-- An unreachable store means "not a member" by default. See [segments](segments.md) for `onError`.
-- A snapshot of more than 10,000,000 members is refused. The last good set keeps answering.
 - A definition whose connection is missing or cannot serve segments is rejected alone. The other segments and the flags
   still load. The segment answers "not a member".
 - The user needs read access only: `SMISMEMBER`/`SSCAN`/`GET` (Redis, Valkey) or `find` (MongoDB).
+
+Next: [segment command](../tooling/segment.md) to load members.

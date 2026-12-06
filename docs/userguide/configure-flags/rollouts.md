@@ -55,10 +55,11 @@ progressive-flag:
 | `initial.percentage` | number | `0` | Share of users on the end variation at the start |
 | `end.variation` | string | required | Variation the ramp moves to |
 | `end.date` | date | required | End of the ramp. Must be after `initial.date` |
-| `end.percentage` | number | `100` | Share of users on the end variation when the ramp ends |
+| `end.percentage` | number | `100` | Share of users on the end variation when the ramp ends. Set it whenever you set `initial.percentage` |
 
 Before `initial.date` everyone gets the initial variation. After `end.date` the share stays at `end.percentage`. The
-end percentage cannot be lower than the initial one.
+end percentage cannot be lower than the initial one. `0` counts as `100`. A file with
+`initial.percentage` and no `end.percentage` is refused.
 
 ## Scheduled
 
@@ -113,8 +114,6 @@ experimentation-flag:
 | `start` | date | required | The flag is active from here, included |
 | `end` | date | required | The flag is active until here, included |
 
-An `end` before `start` is accepted with a warning. The flag is then never active.
-
 ## Date formats
 
 | Where | Read as |
@@ -125,8 +124,9 @@ An `end` before `start` is accepted with a warning. The flag is then never activ
 
 ## Limits
 
-- A date with no time zone in JSON or in YAML text makes the whole flag set file refused.
-- A progressive rollout with missing dates, or an end not after its start, loads. Each evaluation then fails. Fix the
-  dates.
+- A date with no time zone in JSON or in quoted YAML text is refused.
 - The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context.
-- For time-based changes use polling clients or a short cache TTL, see client caching (OpenFeature section).
+- For time-based changes use polling clients or a short cache TTL. A client may keep an answer for a while when the
+  relay marks it cacheable (safe to reuse).
+
+Next: [custom bucketing](custom-bucketing.md) or [segments](segments.md).

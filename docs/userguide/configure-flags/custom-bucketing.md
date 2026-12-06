@@ -37,3 +37,5 @@ A nested attribute works with dots: `bucketingKey: company.id` reads `company` t
   `TARGETING_KEY_MISSING`. An SDK returns the caller's default value.
 - Groups of different size give an uneven split of users.
 - The same value always gets the same variation while the weights stay the same.
+
+Next: [rollouts](rollouts.md).

@@ -37,10 +37,10 @@ Use it in a rule: `query: targetingKey in segment("beta-testers")`, see [segment
 
 ## Limits
 
-- At most 100000 members and 4 MiB for each segment, and a member is at most 4096 bytes. Duplicates are refused.
-- A change reaches the relay at its next look at the bucket. A change of members counts as an update of the flags that
-  use the segment.
-- A flag set is served only when all its files have loaded. A segments file that later becomes invalid keeps serving its
-  last good members.
+- At most 100000 members for each segment. Duplicates are refused.
+- A change reaches the relay at its next look at the bucket.
+- A segments file that later becomes invalid keeps serving its last good members.
 - Several files can be listed. A later file wins on a repeated name.
 - In the Go module, see [Go module targeting](../go-module/targeting.md).
+
+Next: [dynamic segments](segments-dynamic.md).

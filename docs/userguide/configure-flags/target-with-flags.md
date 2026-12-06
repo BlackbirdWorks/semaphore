@@ -23,6 +23,9 @@ scream-level-feature:
     variation: low
 ```
 
+For the context `{"targetingKey": "12345"}` the first rule matches: the value is `high`, the reason is
+`TARGETING_MATCH`.
+
 ## Rule keys
 
 | Key | Type | Default | Meaning |
@@ -40,7 +43,7 @@ A rule must set one of `variation`, `percentage` or `progressiveRollout`. If it 
 
 ## Rules format
 
-Operators are not case sensitive. Join conditions with `and` and `or`, and group with parentheses.
+Write operators in lower case. Comparison operators and `not`/`in` may also be upper case. `and`, `or` and `pr` are lower case only. Join conditions with `and` and `or`, and group with parentheses.
 
 | Operator | Meaning |
 |---|---|
@@ -59,13 +62,14 @@ Operators are not case sensitive. Join conditions with `and` and `or`, and group
 | `in segment("name")` | is a member of a [segment](segments.md) |
 
 ```text
-key ew "@test.com" and role eq "engineer"
+email ew "@test.com" and role eq "engineer"
 anonymous ne true
 version gt 0.4.0-beta.1
 user.country in ["FR", "DE"]
 ```
 
 - A dot reads a nested attribute: `company.id`.
+- Version numbers like `0.4.0-beta.1` are compared as versions.
 - A query can run over several lines.
 - An attribute that is not in the context does not match.
 
@@ -90,7 +94,7 @@ For a segment use `{"inSegment": [{"var": "targetingKey"}, "beta-users"]}`.
 
 ## Environment
 
-Set `evaluation.environment` in the bootstrap file and every context gets an `env` attribute you can target:
+Set `evaluation.environment` in the bootstrap file (in the Go module: `Environment`, see [configuration](../go-module/configuration.md)) and every context gets an `env` attribute you can target:
 
 ```yaml
 version: 2
@@ -100,7 +104,8 @@ evaluation:
 
 ## Limits
 
-- A query that is too large is refused and its flag is invalid. The limits are 8 MiB of text, 200 levels of
-  parentheses and 500,000 list elements. Use a segment for a long list.
+- A very long query or list is refused and its flag is invalid. Use a [segment](segments.md) for a long list.
 - A syntax error makes the flag invalid. The flag keeps its last good version.
 - The evaluation date can be set with `semaphore.currentDateTime` in the context, to test dates.
+
+Next: [rollouts](rollouts.md).

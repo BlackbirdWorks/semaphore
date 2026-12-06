@@ -84,35 +84,19 @@ A flag whose variations mix types is refused.
 
 ## Span attributes
 
-`spanAttributes` adds request headers or flag metadata to the trace spans of this flag.
-
-```yaml
-checkout:
-  metadata:
-    owner: payments
-  spanAttributes:
-    requestHeaders: [x-tenant]
-    flagMetadata: [owner]
-  variations:
-    enabled: true
-    disabled: false
-  defaultRule:
-    variation: disabled
-```
-
-- The lists add to the lists of the bootstrap file. They never remove an entry.
-- Refused header names are the same as in [tracing](../relay-proxy/tracing.md). A flag that names one is invalid.
-- It is a relay setting. A scheduled step cannot set it.
+`spanAttributes` adds request headers (`requestHeaders`) or flag metadata (`flagMetadata`) to the trace spans of this
+flag. Details are in [tracing](../relay-proxy/tracing.md).
 
 ## Dates
 
 Write every date with a time zone, for example `2030-01-01T12:00:00Z`. A TOML date or time without an offset is read as
-UTC. A bare TOML time of day (`12:00:00`) in a date field is accepted and becomes `0000-01-01T12:00:00Z`.
+UTC.
 
 ## Limits
 
 - A flag that is invalid (mixed types, missing `defaultRule`, an unknown variation name) is not served. The flag keeps
   its last good version and the other flags in the file are served.
 - Keep the type of a flag stable after release. Clients expect the same type.
-- A TOML file with two keys of one table that differ only in case is refused.
 - Check files before you ship them with [`semaphore-cli lint`](../tooling/lint.md).
+
+Next: [target with flags](target-with-flags.md), then [rollouts](rollouts.md).
