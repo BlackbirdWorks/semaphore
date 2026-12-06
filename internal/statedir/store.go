@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // Names of the files of the layout (version 1).
@@ -479,7 +480,7 @@ func (s *Store) drain(ctx context.Context) {
 			return
 		}
 
-		res := s.write(ctx, job)
+		res := s.guardedWrite(ctx, job)
 
 		s.mu.Lock()
 		s.writing = false
@@ -509,6 +510,24 @@ func (s *Store) drain(ctx context.Context) {
 				slog.String("reason", res.reason))
 		}
 	}
+}
+
+// guardedWrite is [Store.write] under a recover: the unit of work of the writer is one job. A panic is a failed save
+// (counted as one, reason io): the directory is opened and validated again by the next write, and the writer takes the
+// next job, so the polling goes on and Flush callers are released.
+func (s *Store) guardedWrite(ctx context.Context, job *job) outcome {
+	var res outcome
+
+	perr := panicguard.Call(ctx, "cache directory save", func() { res = s.write(ctx, job) })
+	if perr != nil {
+		s.ioMu.Lock()
+		s.needReopen = true
+		s.ioMu.Unlock()
+
+		return outcome{written: true, reason: ReasonIO}
+	}
+
+	return res
 }
 
 // reasonOf maps an error of the file system to a closed code.

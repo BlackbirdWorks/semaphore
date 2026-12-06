@@ -19,6 +19,9 @@ const (
 	// ReasonDrain: the event was not delivered when its exporter closed: the drain deadline passed or the final
 	// flush failed.
 	ReasonDrain = "drain"
+	// ReasonPanic: a batch was lost because a worker of the dispatcher panicked while it offered the batch to the
+	// exporters (the events already offered to an exporter are counted by it too, so this is an upper bound).
+	ReasonPanic = "panic"
 )
 
 // Component states.
@@ -54,6 +57,7 @@ type Drops struct {
 	Overflow   uint64 `json:"overflow"`
 	Drain      uint64 `json:"drain"`
 	NotPublic  uint64 `json:"notPublic"`
+	Panic      uint64 `json:"panic"`
 	// BlockTimeout and RetryExhausted are the drops of an exporter, see [ReasonBlockTimeout] and
 	// [ReasonRetryExhausted].
 	BlockTimeout   uint64 `json:"blockTimeout"`
@@ -62,7 +66,7 @@ type Drops struct {
 
 // Total is the sum of every reason.
 func (d Drops) Total() uint64 {
-	return d.QueueFull + d.Shutdown + d.NoExporter + d.Overflow + d.Drain + d.NotPublic + d.BlockTimeout +
+	return d.QueueFull + d.Shutdown + d.NoExporter + d.Overflow + d.Drain + d.NotPublic + d.Panic + d.BlockTimeout +
 		d.RetryExhausted
 }
 

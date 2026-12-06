@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -28,7 +29,9 @@ var errHeld = errors.New("the request was held")
 type gatedStore struct {
 	*memStore
 
-	entered chan struct{}
+	// panicValue is what a read that fails by a panic raises; nil is a string.
+	panicValue any
+	entered    chan struct{}
 	// stopped gets a token when a held request ended because its context ended.
 	stopped  chan struct{}
 	hold     chan struct{}
@@ -37,6 +40,8 @@ type gatedStore struct {
 	// sawCancel is closed when a slow read that ignores its context saw the context end (see slowReadBlind).
 	sawCancel chan struct{}
 	slowBody  []byte
+	// panicBody makes the store panic on a read that would answer with that body.
+	panicBody []byte
 	inflight  atomic.Int64
 	// held is the number of requests that wait at the gate now.
 	held     atomic.Int64
@@ -45,6 +50,8 @@ type gatedStore struct {
 	gmu      sync.Mutex
 	slowDone atomic.Bool
 	blind    bool
+	// panicList makes every listing panic.
+	panicList bool
 }
 
 func newGatedStore(files map[string]string) *gatedStore {
@@ -66,8 +73,17 @@ func (g *gatedStore) Get(ctx context.Context, req objectstore.GetRequest) (objec
 	}
 
 	g.gmu.Lock()
-	slow, gate, blind, saw := g.slowBody, g.slowGate, g.blind, g.sawCancel
+	slow, gate, blind, saw, boom := g.slowBody, g.slowGate, g.blind, g.sawCancel, g.panicBody
+	value := g.panicValue
 	g.gmu.Unlock()
+
+	if boom != nil && bytes.Equal(obj.Bytes, boom) {
+		if value != nil {
+			panic(value)
+		}
+
+		panic("the store panics on this object")
+	}
 
 	if gate != nil && bytes.Equal(obj.Bytes, slow) && g.slowDone.CompareAndSwap(false, true) {
 		g.entered <- struct{}{}
@@ -114,6 +130,14 @@ func (g *gatedStore) List(ctx context.Context, req objectstore.ListRequest) (obj
 
 	defer finish()
 
+	g.gmu.Lock()
+	boom := g.panicList
+	g.gmu.Unlock()
+
+	if boom {
+		panic("the store panics on a listing")
+	}
+
 	return g.memStore.List(ctx, req)
 }
 
@@ -143,6 +167,33 @@ func (g *gatedStore) hangOn(ops ...string) {
 	for _, op := range ops {
 		g.ops[op] = true
 	}
+}
+
+// panicOnBody makes every read that would answer with body panic; an empty body stops that.
+func (g *gatedStore) panicOnBody(body string) {
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+
+	g.panicBody = nil
+	if body != "" {
+		g.panicBody = []byte(body)
+	}
+}
+
+// panicWith sets the value that the failing reads raise.
+func (g *gatedStore) panicWith(value any) {
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+
+	g.panicValue = value
+}
+
+// panicOnList makes every listing panic (or stops that).
+func (g *gatedStore) panicOnList(on bool) {
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+
+	g.panicList = on
 }
 
 // open lets the held requests go, and holds none again.
@@ -238,12 +289,25 @@ type laneRig struct {
 func startLanes(t *testing.T, stores map[string]*gatedStore, specs []polling.SourceSpec) *laneRig {
 	t.Helper()
 
+	return startLanesLogged(t, stores, specs, nil)
+}
+
+// startLanesLogged is startLanes with the logger of the source.
+func startLanesLogged(
+	t *testing.T,
+	stores map[string]*gatedStore,
+	specs []polling.SourceSpec,
+	logger *slog.Logger,
+) *laneRig {
+	t.Helper()
+
 	backends := map[string]polling.Backend{}
 	for name, store := range stores {
 		backends[name] = polling.Backend{Store: store, Lister: store}
 	}
 
-	src, err := polling.New(&polling.Config{Backends: backends, Sources: specs, Concurrency: 2, DisableJitter: true})
+	src, err := polling.New(&polling.Config{Backends: backends, Sources: specs, Concurrency: 2, DisableJitter: true,
+		Logger: logger})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -341,11 +405,18 @@ func statsOf(stats *flagsource.Stats) map[string]flagsource.SourceStats {
 func twoSources(t *testing.T) (*laneRig, *gatedStore, *gatedStore) {
 	t.Helper()
 
+	return twoSourcesLogged(t, nil)
+}
+
+// twoSourcesLogged is twoSources with the logger of the source.
+func twoSourcesLogged(t *testing.T, logger *slog.Logger) (*laneRig, *gatedStore, *gatedStore) {
+	t.Helper()
+
 	storeA := newGatedStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
 	storeB := newGatedStore(map[string]string{fileB: flagFile(2), setsPrefix + "b.yaml": setB})
-	rig := startLanes(t, map[string]*gatedStore{"a": storeA, "b": storeB}, []polling.SourceSpec{
+	rig := startLanesLogged(t, map[string]*gatedStore{"a": storeA, "b": storeB}, []polling.SourceSpec{
 		{Connection: "a", Prefix: setsPrefix}, {Connection: "b", Prefix: setsPrefix},
-	})
+	}, logger)
 
 	rig.awaitSet(t, flagsource.Ref{Connection: "a", Key: setsPrefix + "a.yaml"}, 1)
 	rig.awaitSet(t, flagsource.Ref{Connection: "b", Key: setsPrefix + "b.yaml"}, 2)

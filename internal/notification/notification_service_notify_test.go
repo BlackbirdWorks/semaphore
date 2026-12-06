@@ -71,3 +71,25 @@ func (n *notifierMock) Notify(context.Context, notifier.DiffCache) error {
 
 	return n.err
 }
+
+type panicNotifier struct{}
+
+func (panicNotifier) Notify(context.Context, notifier.DiffCache) error { panic("the notifier panics") }
+
+// A notifier that panics fails its own send: the other notifier is called, Close returns, and the next change is
+// notified again.
+func TestNotificationServiceNotify_NotifierPanic(t *testing.T) {
+	t.Parallel()
+
+	oldCache := map[string]flagdef.Flag{"yo": &flagdef.InternalFlag{Version: new("1.0")}}
+	newCache := map[string]flagdef.Flag{"yo-new": &flagdef.InternalFlag{Version: new("1.0")}}
+	good := &notifierMock{}
+	c := notification.NewDispatcher([]notifier.Notifier{panicNotifier{}, good})
+	logger := slog.New(slog.DiscardHandler)
+
+	c.Notify(oldCache, newCache, logger)
+	c.Notify(newCache, oldCache, logger)
+	c.Close()
+
+	assert.Equal(t, int32(2), good.calls.Load())
+}
