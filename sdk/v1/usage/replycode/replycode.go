@@ -1,5 +1,6 @@
-// Package replycode reduces the text of an error reply of a Redis-compatible server to its code word. Both usage
-// exporters share it, so that no reply text (which can name a key or an address) reaches an error or a log.
+// Package replycode reduces the text of an error reply of a Redis-compatible server to its code word. The usage
+// exporters and the usage adapters share it, so that no reply text (which can name a key or an address) reaches an
+// error or a log. It imports only the standard library, as the public usage family must.
 package replycode
 
 import "strings"

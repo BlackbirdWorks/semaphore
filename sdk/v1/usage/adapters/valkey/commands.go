@@ -17,6 +17,20 @@ type commands struct {
 
 var _ kvstore.Commands = commands{}
 
+// reduce turns the error of a command into a class, see [kvstore.Reduce].
+func reduce(ctx context.Context, err error) error {
+	if valkey.IsParseErr(err) || valkey.IsValkeyNil(err) {
+		return fmt.Errorf("%w: unreadable reply", kvstore.ErrUnexpectedReply)
+	}
+
+	reply, replied := valkey.IsValkeyErr(err)
+	if !replied {
+		return fmt.Errorf("%w", kvstore.Reduce(ctx, err, false, ""))
+	}
+
+	return fmt.Errorf("%w", kvstore.Reduce(ctx, err, true, reply.Error()))
+}
+
 // HMGet reads the named flags of each bucket in one pipeline.
 func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string]int64, error) {
 	size := (len(flags)/kvstore.FieldChunk + 1) * len(keys)
@@ -41,7 +55,7 @@ func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string
 	for seq, res := range c.client.DoMulti(ctx, cmds...) {
 		arr, err := res.ToArray()
 		if err != nil {
-			return nil, fmt.Errorf("%w", err)
+			return nil, reduce(ctx, err)
 		}
 
 		i := owner[seq]
@@ -104,7 +118,7 @@ func (c commands) HScanWindow(ctx context.Context, keys []string, visit func(i i
 
 			entry, err := res.AsScanEntry()
 			if err != nil {
-				return fmt.Errorf("%w", err)
+				return reduce(ctx, err)
 			}
 
 			err = mergePairs(held[i], entry.Elements)
@@ -161,7 +175,7 @@ func (c commands) ZMScore(ctx context.Context, key string, members []string, vis
 	for _, res := range c.client.DoMulti(ctx, cmds...) {
 		arr, err := res.ToArray()
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return reduce(ctx, err)
 		}
 
 		for pos, msg := range arr {
@@ -192,7 +206,7 @@ func (c commands) ZScanAll(ctx context.Context, key string, visit func(string, i
 
 		entry, err := c.client.Do(ctx, cmd).AsScanEntry()
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return reduce(ctx, err)
 		}
 
 		if len(entry.Elements)%2 != 0 {
@@ -222,7 +236,7 @@ func (c commands) ZRangeByScore(ctx context.Context, key string, end int64, want
 
 	scores, err := c.client.Do(ctx, cmd).AsZScores()
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, reduce(ctx, err)
 	}
 
 	return members(scores), nil
@@ -252,7 +266,7 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 
 	held, err := res[0].ToMessage()
 	if err != nil && !valkey.IsValkeyNil(err) {
-		return out, fmt.Errorf("%w", err)
+		return out, reduce(ctx, err)
 	}
 
 	if err == nil && !held.IsNil() {
@@ -266,19 +280,19 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 		if out.Score == score {
 			out.Rank, err = res[1].AsInt64()
 			if err != nil {
-				return out, fmt.Errorf("%w", err)
+				return out, reduce(ctx, err)
 			}
 		}
 	}
 
 	out.Below, err = res[2].AsInt64()
 	if err != nil {
-		return out, fmt.Errorf("%w", err)
+		return out, reduce(ctx, err)
 	}
 
 	out.Ties, err = res[3].AsInt64()
 	if err != nil {
-		return out, fmt.Errorf("%w", err)
+		return out, reduce(ctx, err)
 	}
 
 	return out, nil
@@ -291,7 +305,7 @@ func (c commands) ZRange(ctx context.Context, key string, first, last int64) ([]
 
 	scores, err := c.client.Do(ctx, cmd).AsZScores()
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, reduce(ctx, err)
 	}
 
 	return members(scores), nil

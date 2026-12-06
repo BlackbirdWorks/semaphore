@@ -63,19 +63,20 @@ type entry struct {
 
 // Store is a loopback server.
 type Store struct {
-	listener net.Listener
-	done     chan struct{}
-	data     map[string]*entry
-	conns    map[net.Conn]struct{}
-	now      func() time.Time
-	before   map[string]func()
-	reply    string
-	log      []string
-	wg       sync.WaitGroup
-	mu       sync.Mutex
-	nextErr  Fault
-	skip     int
-	served   int
+	listener  net.Listener
+	done      chan struct{}
+	data      map[string]*entry
+	conns     map[net.Conn]struct{}
+	now       func() time.Time
+	before    map[string]func()
+	reply     string
+	log       []string
+	wg        sync.WaitGroup
+	closeOnce sync.Once
+	mu        sync.Mutex
+	nextErr   Fault
+	skip      int
+	served    int
 }
 
 // Start runs a store until the end of the test. now is the clock that EXPIREAT compares with.
@@ -106,19 +107,9 @@ func New(ctx context.Context, now func() time.Time) (*Store, error) {
 	return store, nil
 }
 
-// Close stops the store and its connections.
+// Close stops the store and its connections; a second call does nothing.
 func (s *Store) Close() {
-	close(s.done)
-
-	_ = s.listener.Close()
-
-	s.mu.Lock()
-	for conn := range s.conns {
-		_ = conn.Close()
-	}
-	s.mu.Unlock()
-
-	s.wg.Wait()
+	s.closeOnce.Do(s.stop)
 }
 
 // Addr is the host:port of the store.
@@ -256,6 +247,20 @@ func (s *Store) Hash(key string) (map[string]int64, int64) {
 	return out, held.expireAt
 }
 
+func (s *Store) stop() {
+	close(s.done)
+
+	_ = s.listener.Close()
+
+	s.mu.Lock()
+	for conn := range s.conns {
+		_ = conn.Close()
+	}
+	s.mu.Unlock()
+
+	s.wg.Wait()
+}
+
 // runBefore runs the hook of the command, outside the lock.
 func (s *Store) runBefore(name string) {
 	s.mu.Lock()
@@ -320,7 +325,7 @@ func (s *Store) dispatch(args []string) (string, bool) {
 	case "CLUSTER":
 		return "-ERR This instance has cluster support disabled\r\n", true
 	case "PING":
-		return "+PONG\r\n", true
+		return s.ping()
 	}
 
 	s.runBefore(name)
@@ -336,6 +341,20 @@ func (s *Store) dispatch(args []string) (string, bool) {
 	}
 
 	return s.apply(name, args), true
+}
+
+// ping answers PONG unless a fault is injected: a fault applies to the next command after its skip count, PING
+// included, but a PING is not logged.
+func (s *Store) ping() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	reply, handled := s.fault()
+	if handled {
+		return reply.text, reply.send
+	}
+
+	return "+PONG\r\n", true
 }
 
 func (s *Store) get(key string) *entry {

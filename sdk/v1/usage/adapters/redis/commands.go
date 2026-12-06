@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/redis/go-redis/v9"
 
@@ -22,34 +21,14 @@ type commands struct {
 
 var _ kvstore.Commands = commands{}
 
-// reduce turns the error of a command into a class that holds no address, key name or credential: the end of the
-// context passes through, a reply of the server keeps its code word, the answer of a wrong shape stays, and any other
-// failure is [ErrUnavailable].
+// reduce turns the error of a command into a class, see [kvstore.Reduce].
 func reduce(ctx context.Context, err error) error {
-	switch {
-	case err == nil:
-		return nil
-	case ctx.Err() != nil:
-		// the client reports the timeout of the socket, not the end of the context, when the context ended first
-		return fmt.Errorf("%w", ctx.Err())
-	case errors.Is(err, context.Canceled):
-		return context.Canceled
-	case errors.Is(err, context.DeadlineExceeded):
-		return context.DeadlineExceeded
-	case errors.Is(err, kvstore.ErrUnexpectedReply):
-		return err
+	reply, replied := errors.AsType[redis.Error](err)
+	if !replied {
+		return fmt.Errorf("%w", kvstore.Reduce(ctx, err, false, ""))
 	}
 
-	if reply, replied := errors.AsType[redis.Error](err); replied {
-		code, _, _ := strings.Cut(strings.TrimSpace(reply.Error()), " ")
-		if code == "" {
-			code = "ERR"
-		}
-
-		return fmt.Errorf("%w %s", ErrReplied, code)
-	}
-
-	return ErrUnavailable
+	return fmt.Errorf("%w", kvstore.Reduce(ctx, err, true, reply.Error()))
 }
 
 // HMGet reads the named flags of each bucket in one pipeline.

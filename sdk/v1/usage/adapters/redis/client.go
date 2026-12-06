@@ -29,11 +29,11 @@ var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("usage: nil redis client")
 	// ErrUnavailable is the class of a failure that is neither a reply of the server nor the end of the context: a
-	// connection that was refused, broke or timed out.
-	ErrUnavailable = errors.New("usage: redis store unavailable")
+	// connection that was refused, broke or timed out. It is the value of the Valkey adapter too.
+	ErrUnavailable = kvstore.ErrUnavailable
 	// ErrReplied is the class of an error that the server answered (NOPERM, WRONGTYPE, MOVED); the code word follows
-	// in the text.
-	ErrReplied = errors.New("usage: redis store replied")
+	// in the text. It is the value of the Valkey adapter too.
+	ErrReplied = kvstore.ErrReplied
 	// ErrUnexpectedReply is returned for an answer that has not the shape of the command.
 	ErrUnexpectedReply = kvstore.ErrUnexpectedReply
 	// ErrScanMoved is returned by Scan when concurrent writes moved the sorted set under every attempt to read a page

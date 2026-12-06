@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -57,4 +58,38 @@ func TestUsageSource_RedisUnreachable(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 	assert.Contains(t, err.Error(), "unavailable")
+}
+
+// A server that refuses the ping fails the open with the class "replied" and its code word only: no address, no key.
+// (A dropped connection is retried by the client, so it cannot fail the ping once.)
+func TestUsageSource_RedisRefusedPing(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		wantIs   error
+		inject   func(fake *valkeyfake.Store)
+		wantText string
+	}{
+		"error reply": {
+			inject:   func(fake *valkeyfake.Store) { fake.InjectReply("NOPERM no access to 'secret-key'", 0) },
+			wantText: "replied NOPERM",
+			wantIs:   redis.ErrReplied,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := valkeyfake.Start(t, time.Now)
+			tt.inject(fake)
+
+			_, closer, err := openRedisSource(t, fake.Addr()).Open(t.Context())
+			require.ErrorIs(t, err, tt.wantIs)
+			assert.Nil(t, closer)
+			assert.Contains(t, err.Error(), tt.wantText)
+			assert.NotContains(t, err.Error(), "127.0.0.1")
+			assert.NotContains(t, err.Error(), "secret-key")
+		})
+	}
 }

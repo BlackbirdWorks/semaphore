@@ -22,6 +22,11 @@ func openRedisStore(built *redisexporter.Exporter) openUsageStore {
 				return redis.Client{}, fmt.Errorf("%w", err)
 			}
 
+			if client == nil {
+				// DialWithin cannot see a nil inside the struct, which has no nil of its own
+				return redis.Client{}, errNilClient
+			}
+
 			return redis.Client{UniversalClient: client}, nil
 		})
 		if dial.Err != nil {

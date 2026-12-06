@@ -2,7 +2,10 @@
 // exporter writes (see package layout) with a pipelined valkey-go client. It only fetches; every query decision
 // (bucket choice, summing, paging arithmetic) is made by the usage client.
 //
-// The adapter never closes the client and adds no spans: the caller's client carries the instrumentation. Cost: named
+// The adapter never closes the client and adds no spans: the caller's client carries the instrumentation. An error
+// never holds the address of the server, a key name, the prefix or a credential: a reply of the server is reduced to
+// its code word ([ErrReplied]), any other failure of the connection to [ErrUnavailable]; the end of the context passes
+// through. Cost: named
 // keys are one pipelined round trip per call (one HMGET per bucket and 1,000 keys); a whole flag set uses HSCAN pages
 // of 1,000 fields, 32 buckets at a time.
 package valkey
@@ -22,6 +25,12 @@ import (
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("usage: nil valkey client")
+	// ErrUnavailable is the class of a failure that is neither a reply of the server nor the end of the context: a
+	// connection that was refused, broke or timed out. It is the value of the Redis adapter too.
+	ErrUnavailable = kvstore.ErrUnavailable
+	// ErrReplied is the class of an error that the server answered (NOPERM, WRONGTYPE, MOVED); the code word follows
+	// in the text. It is the value of the Redis adapter too.
+	ErrReplied = kvstore.ErrReplied
 	// ErrUnexpectedReply is returned for an answer that has not the shape of the command.
 	ErrUnexpectedReply = kvstore.ErrUnexpectedReply
 	// ErrScanMoved is returned by Scan when concurrent writes moved the sorted set under every attempt to read a page

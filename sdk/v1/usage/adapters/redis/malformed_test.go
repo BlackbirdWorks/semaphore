@@ -1,8 +1,6 @@
 package redis_test
 
 import (
-	"io"
-	"net"
 	"testing"
 	"time"
 
@@ -12,52 +10,16 @@ import (
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
-
-// helloReply answers the HELLO that opens a connection.
-const helloReply = "*2\r\n$6\r\nserver\r\n$5\r\nredis\r\n"
 
 // answerWith runs a server that answers the HELLO of a connection and then every read with the raw reply, and returns
 // a client on it.
 func answerWith(t *testing.T, reply string) *goredis.Client {
 	t.Helper()
 
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
-
-	go func() {
-		for {
-			conn, acceptErr := listener.Accept()
-			if acceptErr != nil {
-				return
-			}
-
-			go func() {
-				defer func() { _ = conn.Close() }()
-
-				buf := make([]byte, 4096)
-				next := helloReply
-
-				for {
-					_, readErr := conn.Read(buf)
-					if readErr != nil {
-						return
-					}
-
-					_, writeErr := io.WriteString(conn, next)
-					if writeErr != nil {
-						return
-					}
-
-					next = reply
-				}
-			}()
-		}
-	}()
-
 	client := goredis.NewClient(&goredis.Options{
-		Addr: listener.Addr().String(), Protocol: 2, DisableIdentity: true, MaxRetries: -1,
+		Addr: respfake.Serve(t, respfake.HelloRESP2, reply), Protocol: 2, DisableIdentity: true, MaxRetries: -1,
 		ReadTimeout: 2 * time.Second,
 	})
 
