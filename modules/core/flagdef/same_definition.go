@@ -31,6 +31,13 @@ func (f *InternalFlag) SameDefinition(other *InternalFlag) bool {
 		reflect.DeepEqual(f.Metadata, other.Metadata)
 }
 
+// Equal is [InternalFlag.SameDefinition]. It is what cmp.Equal (the comparison of the flags before and after a reload)
+// calls, so that the data derived from the definition (the shared metadata of the answers, the compiled queries) is
+// left out and every field of the definition is compared.
+func (f *InternalFlag) Equal(other *InternalFlag) bool {
+	return f.SameDefinition(other)
+}
+
 func sameRules(left, right *[]Rule) bool {
 	if left == nil || right == nil {
 		return left == right

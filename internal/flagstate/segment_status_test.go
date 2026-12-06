@@ -23,7 +23,7 @@ func TestMetadataWithStatus(t *testing.T) {
 
 	tests := []struct {
 		input     map[string]any
-		wantInput map[string]any // the input map after the call: the status is written into it, not into a copy
+		wantInput map[string]any // the input map after the call: never changed, the status goes into a copy
 		wantSent  map[string]any
 		name      string
 		status    segment.Status
@@ -39,7 +39,7 @@ func TestMetadataWithStatus(t *testing.T) {
 		{
 			name: "store error, over a key of the same name", input: map[string]any{statusKey: itsOwn, "a": 1},
 			status:    segment.StatusStoreError,
-			wantInput: map[string]any{statusKey: "STORE_ERROR", "a": 1},
+			wantInput: map[string]any{statusKey: itsOwn, "a": 1},
 			wantSent:  map[string]any{statusKey: "STORE_ERROR", "a": 1},
 		},
 		{
@@ -71,16 +71,15 @@ func TestMetadataWithStatus(t *testing.T) {
 			assert.Equal(t, tt.wantInput, tt.input, "the map of the evaluation after the call")
 
 			if tt.input != nil {
-				assert.Equal(
-					t, reflect.ValueOf(tt.input).Pointer(), reflect.ValueOf(got).Pointer(),
-					"no second map: the status goes into the map of the evaluation",
-				)
+				samePointer := reflect.ValueOf(tt.input).Pointer() == reflect.ValueOf(got).Pointer()
+				assert.Equal(t, !tt.status.Reported(), samePointer,
+					"a map that gets the status is a copy, any other is returned as it is")
 			}
 		})
 	}
 }
 
-func TestAllFlagsSendsTheStatusInTheMapOfTheEvaluation(t *testing.T) {
+func TestAllFlagsSendsTheStatusWithoutChangingTheMapOfTheEvaluation(t *testing.T) {
 	t.Parallel()
 
 	own := map[string]any{"a": 1}
@@ -103,8 +102,8 @@ func TestAllFlagsSendsTheStatusInTheMapOfTheEvaluation(t *testing.T) {
 	assert.Contains(t, string(data), `"semaphore_segmentStatus":"NOT_CONFIGURED"`)
 	assert.Equal(
 		t,
-		map[string]any{"a": 1, statusKey: "NOT_CONFIGURED"},
+		map[string]any{"a": 1},
 		own,
-		"the map of the evaluation has the status",
+		"the map of the evaluation is not changed",
 	)
 }

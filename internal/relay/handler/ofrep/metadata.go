@@ -3,8 +3,8 @@ package ofrep
 // documentMetadata returns the metadata an OFREP response may carry: the pinned document types every entry of a
 // metadata object as a boolean, a string or a number, so an entry that holds an object, a list or null is left out
 // (the JavaScript providers drop such entries too). Metadata that is already valid is returned as it is, with no
-// allocation. With own set the map belongs to the caller and is changed in place; without it a map that has to change
-// is copied first, the metadata of a flag is shared and never changed.
+// allocation. With own set the map was made for this answer and is changed in place; without it a map that has to
+// change is copied first, the metadata of a flag and of its answers can be shared and is never changed.
 func documentMetadata(metadata map[string]any, own bool) map[string]any {
 	valid := true
 

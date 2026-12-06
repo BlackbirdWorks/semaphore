@@ -70,6 +70,7 @@ type Metrics struct {
 	flagChange               prom.Counter
 	flagCreateCounter        prom.Counter
 	forceRefreshCounter      prom.Counter
+	typedMetadataCounter     prom.Counter
 	Registry                 *prom.Registry
 	allFlagCounterWithFlag   prom.CounterVec
 	validateFlagsCounterVec  prom.CounterVec
@@ -89,6 +90,7 @@ type metricCounters struct {
 	flagDeleteCounter        prom.Counter
 	flagUpdateCounter        prom.Counter
 	forceRefreshCounter      prom.Counter
+	typedMetadataCounter     prom.Counter
 	flagConfigurationCounter prom.Counter
 	getManifestCounter       prom.Counter
 	tlsReloadFailureCounter  prom.Counter
@@ -152,6 +154,13 @@ func newMetricCounters() metricCounters {
 		forceRefreshCounter: prom.NewCounter(prom.CounterOpts{
 			Name:      "force_refresh_total",
 			Help:      "Counter that counts the number of force refresh.",
+			Subsystem: SubSystem,
+		}),
+		// counts the OFREP single answers whose metadata was sent from typed fields
+		typedMetadataCounter: prom.NewCounter(prom.CounterOpts{
+			Name: "ofrep_typed_metadata_answers_total",
+			Help: "Counter of the OFREP single answers whose metadata is sent from typed fields " +
+				"(a flag with no metadata of its own) and not from a map.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of call to the flag configuration endpoint
@@ -242,6 +251,7 @@ func registerMetricCollectors(
 		counterVecs.flagDeleteCounterVec,
 		counterVecs.flagCreateCounterVec,
 		counters.forceRefreshCounter,
+		counters.typedMetadataCounter,
 		counterVecs.validateFlagsCounterVec,
 		counterVecs.tlsCertExpiry,
 		counters.flagConfigurationCounter,
@@ -299,6 +309,7 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		flagDeleteCounterVec:     *counterVecs.flagDeleteCounterVec,
 		flagCreateCounterVec:     *counterVecs.flagCreateCounterVec,
 		forceRefreshCounter:      counters.forceRefreshCounter,
+		typedMetadataCounter:     counters.typedMetadataCounter,
 		validateFlagsCounterVec:  *counterVecs.validateFlagsCounterVec,
 		flagConfigurationCounter: counters.flagConfigurationCounter,
 		getManifestCounter:       counters.getManifestCounter,
@@ -347,6 +358,14 @@ func (m *Metrics) IncAllFlag(flagNames ...string) {
 func (m *Metrics) IncAllFlagCall() {
 	if m.allFlagCounter != nil {
 		m.allFlagCounter.Inc()
+	}
+}
+
+// IncTypedMetadataAnswer counts one OFREP single answer whose metadata was sent from typed fields: the answer of a flag
+// with no metadata of its own, which costs no map. A flag with metadata of its own is never counted.
+func (m *Metrics) IncTypedMetadataAnswer() {
+	if m.typedMetadataCounter != nil {
+		m.typedMetadataCounter.Inc()
 	}
 }
 

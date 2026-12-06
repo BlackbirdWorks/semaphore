@@ -45,7 +45,7 @@ func (g *Client) GetFlagStates(
 				continue
 			}
 
-			state := flagstate.FromFlagEvaluationAt(evaluatedAt, key, prepared, flagCtx, currentFlag)
+			state := flagstate.FromFlagEvaluationOwnedAt(evaluatedAt, key, prepared, flagCtx, currentFlag)
 			flagStates.AddFlag(key, &state)
 		}
 
@@ -62,7 +62,7 @@ func (g *Client) GetFlagStates(
 	allFlags := flagstate.NewAllFlagsSized(len(flags))
 
 	for key, currentFlag := range flags {
-		state := flagstate.FromFlagEvaluationAt(evaluatedAt, key, prepared, flagCtx, currentFlag)
+		state := flagstate.FromFlagEvaluationOwnedAt(evaluatedAt, key, prepared, flagCtx, currentFlag)
 
 		allFlags.AddFlag(key, &state)
 	}
