@@ -256,6 +256,28 @@ func BenchmarkScaleFullSwap(b *testing.B) {
 	b.ReportMetric(float64(peak)/(1<<20), "peak-heap-MB")
 }
 
+// BenchmarkScaleOneObjectChange reports the cost of the same one-object change (ten flag sets of 100 flags) in a
+// small fleet and in a large one. It reports the allocations and bytes of the change at the two fleet sizes; nothing
+// is asserted.
+func BenchmarkScaleOneObjectChange(b *testing.B) {
+	const fleetFactor = 10
+
+	for _, sets := range []int{scaleSets / fleetFactor, scaleSets} {
+		b.Run(fmt.Sprintf("sets=%d", sets), func(b *testing.B) {
+			base, next := scaleVariant(b, sets), scaleVariant(b, sets, 0)
+			builder := flagruntime.NewBuilder(newService(b), flagruntime.BuilderOptions{})
+			buildCommitted(b, builder, base)
+			b.ReportAllocs()
+
+			for b.Loop() {
+				built, err := builder.Build(b.Context(), next)
+				require.NoError(b, err)
+				require.Len(b, built.Rebuilt, scaleSetsPerObject)
+			}
+		})
+	}
+}
+
 // BenchmarkScaleReadersDuringSwaps evaluates through the evaluator from several goroutines while the engine swaps
 // whole generations, and reports the p99 latency of an evaluation: a figure for the report, never asserted.
 func BenchmarkScaleReadersDuringSwaps(b *testing.B) {

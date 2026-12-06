@@ -317,7 +317,7 @@ func (rig *v2) refreshWithoutChange(tb testing.TB) {
 	defer cancel()
 
 	res, err := rig.core.Refresh(ctx)
-	require.NoError(tb, err)
+	require.NoError(tb, err, "the pass without a change did not end within %s", waitBound)
 	require.False(tb, res.Poll.Changed, "the pass leaves the generation as it was")
 }
 
@@ -325,10 +325,13 @@ func (rig *v2) refreshWithoutChange(tb testing.TB) {
 func (rig *v2) poll(tb testing.TB) {
 	tb.Helper()
 
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
 	select {
 	case rig.sched.release <- struct{}{}:
-	case <-time.After(waitBound):
-		require.FailNow(tb, "the reader is not waiting for a tick")
+	case <-ctx.Done():
+		require.FailNow(tb, "the reader was not waiting for a tick", "no tick was taken within %s", waitBound)
 	}
 
 	rig.settle(tb)
@@ -345,11 +348,30 @@ func (rig *v2) poll(tb testing.TB) {
 func (rig *v2) settle(tb testing.TB) {
 	tb.Helper()
 
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
 	select {
 	case <-rig.sched.entered:
-	case <-time.After(waitBound):
-		require.FailNow(tb, "the reader did not end its round")
+	case <-ctx.Done():
+		require.FailNow(tb, "the reader did not end its round", "no round ended within %s", waitBound)
 	}
+}
+
+// awaitRound receives the next round of the engine. The caller owns the bound (a failure bound and never a pause), so
+// a loop over rounds shares one bound: on expiry (or when the test context ends) the test fails and the message says
+// what was awaited.
+func (rig *v2) awaitRound(ctx context.Context, tb testing.TB, msg string) flagruntime.RoundResult {
+	tb.Helper()
+
+	select {
+	case res := <-rig.rounds:
+		return res
+	case <-ctx.Done():
+		require.FailNow(tb, msg, "nothing matched within %s", waitBound)
+	}
+
+	return flagruntime.RoundResult{}
 }
 
 // awaitGeneration waits for the engine to apply the generation. A round that rejects the generation fails the test at
@@ -688,16 +710,13 @@ func do(tb testing.TB, method, url, body string, headers http.Header) (int, http
 func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 	tb.Helper()
 
-	timeout := time.After(waitBound)
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
 
 	for {
-		select {
-		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
-				return
-			}
-		case <-timeout:
-			require.FailNow(tb, "the engine did not reject the generation", "generation %d", gen)
+		res := rig.awaitRound(ctx, tb, fmt.Sprintf("no round rejected generation %d", gen))
+		if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
+			return
 		}
 	}
 }
@@ -710,16 +729,13 @@ func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	require.NoError(tb, err)
 	require.NoError(tb, rig.core.Reload(cfg))
 
-	timeout := time.After(waitBound)
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
 
 	for {
-		select {
-		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeApplied && !res.ContentApplied {
-				return
-			}
-		case <-timeout:
-			require.FailNow(tb, "the engine did not apply the bootstrap file")
+		res := rig.awaitRound(ctx, tb, "no round applied the bootstrap file")
+		if res.Outcome == flagruntime.OutcomeApplied && !res.ContentApplied {
+			return
 		}
 	}
 }
@@ -756,11 +772,10 @@ func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
 
 	switch {
 	case opts.raw:
-		select {
-		case <-rig.rounds:
-		case <-time.After(waitBound):
-			require.FailNow(tb, "the engine did not run the bootstrap round")
-		}
+		ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+		defer cancel()
+
+		rig.awaitRound(ctx, tb, "the engine did not run the bootstrap round")
 	case !opts.cold:
 		rig.awaitGeneration(tb, 1)
 	case opts.cacheDir == "":
