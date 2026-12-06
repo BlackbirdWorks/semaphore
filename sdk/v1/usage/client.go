@@ -8,7 +8,8 @@ import (
 const (
 	DefaultHourlyRetention = 168 * time.Hour
 	DefaultDailyRetention  = 720 * time.Hour
-	// DefaultLastUsedRetention is the writer's default retention of the last use of a flag: 365 days.
+	// DefaultLastUsedRetention is the relay exporter's default retention of the last use of a flag: 365 days. The
+	// client never assumes it: pass it to [WithLastUsedRetention] to say that the writer runs with the default.
 	DefaultLastUsedRetention = 8760 * time.Hour
 )
 
@@ -68,7 +69,7 @@ func WithDailyRetention(d time.Duration) Option {
 }
 
 // WithLastUsedRetention tells the client how long the writer keeps the last use of a flag; zero or less says it never
-// prunes. Without it the client assumes [DefaultLastUsedRetention] for [Reader.Horizon].
+// prunes. Without it [Reader.Horizon] is the zero time ("unknown": the client was not told that the writer forgets).
 func WithLastUsedRetention(d time.Duration) Option {
 	return func(c *config) { c.lastUsed = retention{d: d, known: true} }
 }

@@ -64,22 +64,19 @@ func (c *Client) ret(res Granularity) retention {
 	return c.hourly
 }
 
-// keep is the retention that bounds a lookback of a granularity: the told one, else the default.
+// keep is the span that bounds a lookback of a granularity: the told retention, else the longest span of
+// [MaxBuckets] buckets. A client that was told nothing reads what the store has and clamps only to [MaxBuckets].
 func (c *Client) keep(res Granularity) time.Duration {
 	told := c.ret(res)
 	if told.known {
 		return told.d
 	}
 
-	if res == Day {
-		return DefaultDailyRetention
-	}
-
-	return DefaultHourlyRetention
+	return MaxBuckets * res.Step()
 }
 
-// bound clamps a period to what can exist for buckets of the granularity: not after now, not before the retention
-// (and never more than [MaxBuckets] buckets). It reports whether the start was moved, and whether nothing is left.
+// bound clamps a period to what can exist for buckets of the granularity: not after now, not before the told
+// retention (and never more than [MaxBuckets] buckets). It reports whether the start was moved.
 func (c *Client) bound(from, until, now time.Time, res Granularity) (time.Time, time.Time, bool) {
 	step := res.Step()
 

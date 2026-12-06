@@ -53,7 +53,8 @@ func TestClient_BoundedPeriod(t *testing.T) {
 		wantPartial  bool
 	}{
 		{
-			name: "series of hours since year 1 is clamped to the hourly retention",
+			name: "series of hours since year 1 is clamped to the told hourly retention",
+			opts: toldDefaults(),
 			call: func(c *usage.Client) (usage.Period, bool, error) {
 				win, err := c.SeriesBetween(t.Context(), year1, now(), usage.Hour, flag("a", "f"))
 
@@ -64,7 +65,8 @@ func TestClient_BoundedPeriod(t *testing.T) {
 			wantPartial:  true,
 		},
 		{
-			name: "series of days since year 1 is clamped to the daily retention",
+			name: "series of days since year 1 is clamped to the told daily retention",
+			opts: toldDefaults(),
 			call: func(c *usage.Client) (usage.Period, bool, error) {
 				win, err := c.SeriesBetween(t.Context(), year1, now(), usage.Day, flag("a", "f"))
 
@@ -75,15 +77,37 @@ func TestClient_BoundedPeriod(t *testing.T) {
 			wantPartial:  true,
 		},
 		{
-			name: "totals since year 1 read few buckets",
+			name: "totals since year 1 read few buckets when the retention is told",
+			opts: toldDefaults(),
 			call: func(c *usage.Client) (usage.Period, bool, error) {
 				win, err := c.FlagsBetween(t.Context(), year1, now().Add(1000*time.Hour), flag("a", "f"))
 
 				return win.Period, win.Partial, failed(err)
 			},
-			wantPeriod:   usage.Period{From: dayFrom, To: now().Truncate(time.Hour).Add(time.Hour)},
+			wantPeriod:   usage.Period{From: dayFrom, To: now().Truncate(24 * time.Hour).Add(24 * time.Hour)},
 			wantMaxAsked: 800,
 			wantPartial:  true,
+		},
+		{
+			name: "no retention told: series of hours since year 1 is cut to MaxBuckets only",
+			call: func(c *usage.Client) (usage.Period, bool, error) {
+				win, err := c.SeriesBetween(t.Context(), year1, now(), usage.Hour, flag("a", "f"))
+
+				return win.Period, win.Partial, failed(err)
+			},
+			wantPeriod:   usage.Period{From: now().Truncate(time.Hour).Add(-usage.MaxBuckets * time.Hour), To: now()},
+			wantMaxAsked: usage.MaxBuckets + 1,
+			wantPartial:  true,
+		},
+		{
+			name: "no retention told: a period inside MaxBuckets is whole and not partial",
+			call: func(c *usage.Client) (usage.Period, bool, error) {
+				win, err := c.SeriesBetween(t.Context(), now().Add(-300*time.Hour), now(), usage.Hour, flag("a", "f"))
+
+				return win.Period, win.Partial, failed(err)
+			},
+			wantPeriod:   usage.Period{From: now().Add(-300 * time.Hour), To: now()},
+			wantMaxAsked: 300,
 		},
 		{
 			name: "a period wholly in the future is empty",
@@ -150,7 +174,12 @@ func TestClient_Horizon(t *testing.T) {
 		name        string
 		opts        []usage.Option
 	}{
-		{name: "default is 365 days", wantHorizon: now().Add(-usage.DefaultLastUsedRetention)},
+		{name: "not told: unknown, the zero time"},
+		{
+			name:        "told the default",
+			opts:        []usage.Option{usage.WithLastUsedRetention(usage.DefaultLastUsedRetention)},
+			wantHorizon: now().Add(-usage.DefaultLastUsedRetention),
+		},
 		{
 			name:        "told retention",
 			opts:        []usage.Option{usage.WithLastUsedRetention(48 * time.Hour)},
@@ -229,4 +258,45 @@ func TestClient_TotalsAreBatched(t *testing.T) {
 	assert.Equal(t, want, got)
 	assert.Greater(t, asked.asked, usage.MaxBuckets/2, "the long period was read")
 	assert.LessOrEqual(t, asked.widest, usage.CountsBatchBuckets, "no call holds more than one batch of buckets")
+}
+
+// TestClient_NoRetentionTold: a client that was told no retention reads what the store holds: a 100-day period gets
+// every count (the store keeps 365 days of daily buckets here) and is not partial.
+func TestClient_NoRetentionTold(t *testing.T) {
+	t.Parallel()
+
+	const days = 100
+
+	inner := usagetest.NewStore()
+	one := flag("a", "f")
+
+	var want int64
+
+	for d := 1; d <= days; d++ {
+		inner.Add(one, now().Truncate(24*time.Hour).Add(-time.Duration(d)*24*time.Hour+time.Hour), int64(d))
+
+		want += int64(d)
+	}
+
+	client := usage.New(inner, usage.WithClock(now))
+
+	win, err := client.FlagsBetween(t.Context(), now().Add(-(days+1)*24*time.Hour), now(), one)
+	require.NoError(t, err)
+	require.Len(t, win.Totals, 1)
+	assert.Equal(t, want, win.Totals[0].Count)
+	assert.False(t, win.Partial)
+
+	told := usage.New(inner, append(toldDefaults(), usage.WithClock(now))...)
+
+	win, err = told.FlagsBetween(t.Context(), now().Add(-(days+1)*24*time.Hour), now(), one)
+	require.NoError(t, err)
+	assert.Less(t, win.Totals[0].Count, want, "a told retention clamps")
+	assert.True(t, win.Partial)
+}
+
+// toldDefaults tells the client that the writer keeps the default retentions.
+func toldDefaults() []usage.Option {
+	return []usage.Option{
+		usage.WithHourlyRetention(usage.DefaultHourlyRetention), usage.WithDailyRetention(usage.DefaultDailyRetention),
+	}
 }

@@ -34,6 +34,7 @@
 //
 // A bucket that expired and a bucket with no use look the same in the store: a missing key. Told the writer's
 // retention ([WithHourlyRetention], [WithDailyRetention]), the client sets Partial when a period reaches back to a
-// bucket that may be gone; without it a zero near or beyond the retention may be missing data. Use [Reader.LastUsed]
-// to decide that a flag is unused.
+// bucket that may be gone; without it the client reads whatever the store holds, bounded only by [MaxBuckets], and a
+// zero near or beyond the writer's retention may be missing data. Use [Reader.LastUsed] to decide that a flag is
+// unused.
 package usage

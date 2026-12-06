@@ -122,7 +122,8 @@ type Reader interface {
 	UnusedSince(ctx context.Context, flagSet FlagSet, since time.Time, page Page) (FlagPage, error)
 	// Horizon is the oldest instant that the last-use data can still tell about: a flag that is absent from
 	// [Reader.NeverUsed] answers, or from [Reader.UnusedSince] pages, was not used since the horizon at most, and
-	// anything older is unknown. The zero time means the writer never prunes.
+	// anything older is unknown. The zero time means "unknown": the writer never prunes, or the client was not told
+	// that it does (see [WithLastUsedRetention]).
 	Horizon(ctx context.Context) (time.Time, error)
 	// NeverUsed returns those of the known flags that the store has no last use for (never evaluated, or pruned: not
 	// used since [Reader.Horizon] at most), in the order given.

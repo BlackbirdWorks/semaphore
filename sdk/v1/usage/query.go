@@ -508,14 +508,9 @@ func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
 		return time.Time{}, err
 	}
 
-	keep := DefaultLastUsedRetention
-	if c.lastUsed.known {
-		keep = c.lastUsed.d
+	if !c.lastUsed.known || c.lastUsed.d <= 0 {
+		return time.Time{}, nil // unknown, or the writer never prunes
 	}
 
-	if keep <= 0 {
-		return time.Time{}, nil
-	}
-
-	return c.nowUTC().Add(-keep), nil
+	return c.nowUTC().Add(-c.lastUsed.d), nil
 }

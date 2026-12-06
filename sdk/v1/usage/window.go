@@ -8,8 +8,9 @@ type Window struct {
 	Totals []FlagTotal
 	// Granularity is the size of the finest buckets that answered: [Hour] unless every bucket was daily.
 	Granularity Granularity
-	// Partial is true when the retention told to the client says that a bucket of the period may have expired, so a
-	// count can be too low. It is never true when no retention was told.
+	// Partial is true when a count can be too low: the period was cut to [MaxBuckets] buckets, or the retention told
+	// to the client says that a bucket of the period may have expired. Without a told retention (see
+	// [WithHourlyRetention]) the client reads whatever the store holds and only the [MaxBuckets] cut sets it.
 	Partial bool
 	// Mixed is true when whole days came from daily buckets and the edges from hourly ones: Granularity is [Hour]
 	// then.
