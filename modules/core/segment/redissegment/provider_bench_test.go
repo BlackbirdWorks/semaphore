@@ -3,6 +3,7 @@ package redissegment_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -13,7 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 )
 
-var errBenchEmptyPipeline = errors.New("the provider ran an empty pipeline")
+var (
+	errBenchEmptyPipeline     = errors.New("the provider ran an empty pipeline")
+	errBenchUnexpectedCommand = errors.New("the provider queued a command of an unexpected type")
+)
 
 // benchClient answers from constants and records nothing, so the benchmark counts the allocations of the
 // provider plus the one Cmd per command that go-redis also allocates.
@@ -37,9 +41,12 @@ func (prov *benchPipe) Do(ctx context.Context, args ...any) *redis.Cmd {
 }
 
 func (prov *benchPipe) Process(_ context.Context, cmd redis.Cmder) error {
-	if rc, ok := cmd.(*redis.Cmd); ok {
-		prov.cmds = append(prov.cmds, rc)
+	rc, ok := cmd.(*redis.Cmd)
+	if !ok {
+		return fmt.Errorf("%w: %T", errBenchUnexpectedCommand, cmd)
 	}
+
+	prov.cmds = append(prov.cmds, rc)
 
 	return nil
 }

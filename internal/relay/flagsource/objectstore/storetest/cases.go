@@ -905,6 +905,8 @@ func startRead(ctx context.Context, t TB, fixture Fixture) <-chan readResult {
 
 // waitEntered waits until a read has reached the backend. It keeps the normal bound whatever the bound of the
 // waits after a cancellation: a read that starts late is not a store that ignores its context.
+// It takes its bound from t.Context(), which is cancelled before cleanups run: call it from the test body, never
+// from a cleanup.
 func waitEntered(t TB, hang *Hang) {
 	t.Helper()
 
@@ -950,6 +952,8 @@ func waitBound(t TB) time.Duration {
 
 // awaitRead waits for a read whose context ended and returns its error. That no object came with it is checked
 // by the read itself.
+// It takes its bound from t.Context(), which is cancelled before cleanups run: call it from the test body, never
+// from a cleanup.
 func awaitRead(t TB, done <-chan readResult) error {
 	t.Helper()
 
@@ -969,6 +973,8 @@ func awaitRead(t TB, done <-chan readResult) error {
 // awaitIdle checks that no request of the hang is left. A store may return as soon as its context ends and let
 // the request it abandoned finish by itself (a server learns that its client is gone from the connection, later), so
 // the count is awaited on the departures of the hang, within the bound of the suite, before it must be zero.
+// It takes its bound from t.Context(), which is cancelled before cleanups run: call it from the test body, never
+// from a cleanup.
 func awaitIdle(t TB, hang *Hang, msg string) {
 	t.Helper()
 

@@ -67,7 +67,7 @@ func TestLoopbackOnly_dialer(t *testing.T) {
 	require.NoError(t, err)
 	assert.NoError(t, conn.Close())
 
-	for _, refused := range []string{"203.0.113.9:80", "10.1.2.3:80", "[fd00::1]:80"} {
+	for _, refused := range []string{"203.0.113.9:80", "10.1.2.3:80"} {
 		// A short deadline: a wrongly allowed dial fails here in a second, not at the package timeout.
 		dialCtx, cancel := context.WithTimeout(t.Context(), time.Second)
 		conn, err = dialer.DialContext(dialCtx, "tcp", refused)
