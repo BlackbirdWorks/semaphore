@@ -90,6 +90,11 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		}}, true
 	case ExporterMongoDB:
 		return exporterSpec{connType: TypeMongoDB, allowed: append(usageExporterKeys(), keyDatabase)}, true
+	case ExporterDynamoDB:
+		return exporterSpec{connType: TypeDynamoDB, allowed: []string{
+			keyConnection, keyTableName, "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
+			"dailyBuckets",
+		}}, true
 	}
 
 	return exporterSpec{}, false
@@ -245,6 +250,8 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 		v.usageStoreExporter(path, "a redis exporter", exp)
 	case ExporterPostgreSQL, ExporterMongoDB:
 		v.databaseExporter(path, exp)
+	case ExporterDynamoDB:
+		v.dynamoExporter(path, exp)
 	}
 }
 
@@ -284,6 +291,18 @@ func (v *validator) postgresExporter(path string, exp *Exporter) {
 		v.failf(path+".tableName", ErrInvalidValue,
 			"expected a PostgreSQL name of at most %d bytes (the tables are <tableName>_buckets and <tableName>_last)",
 			maxUsageTablePrefix)
+	}
+
+	v.usageBuckets(path, exp)
+}
+
+// dynamoExporter checks the keys of a dynamodb exporter: eventType, then the table name (a DynamoDB table name), then
+// the buckets.
+func (v *validator) dynamoExporter(path string, exp *Exporter) {
+	v.usageEventType(path, "a dynamodb exporter", exp)
+
+	if exp.TableName != "" && !storekit.ValidDynamoTable(exp.TableName) {
+		v.failf(path+".tableName", ErrInvalidValue, "expected a DynamoDB table name: 3 to 255 characters of A-Z, a-z, 0-9, _, - and .")
 	}
 
 	v.usageBuckets(path, exp)

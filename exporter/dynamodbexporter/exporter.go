@@ -313,7 +313,7 @@ func (e *Exporter) noteMissing(ctx context.Context, missing bool) {
 	logger := logctx.Component(logctx.From(ctx), componentExporter)
 
 	if missing {
-		logger.LogAttrs(ctx, slog.LevelError, ErrMissingTable.Error(), slogkit.Err(ErrMissingTable))
+		logger.LogAttrs(ctx, slog.LevelError, "the usage exporter finds no table to write to", slogkit.Err(ErrMissingTable))
 
 		return
 	}

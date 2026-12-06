@@ -36,7 +36,7 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 	for dir, name := range map[string]string{
 		"store": "store", "layout": "layout", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
 		"adapters/postgresstore": "postgresstore", "sqlstate": "sqlstate",
-		"adapters/mongostore": "mongostore", "mongoschema": "mongoschema",
+		"adapters/mongostore": "mongostore", "mongoschema": "mongoschema", "dynamoschema": "dynamoschema",
 		"usagetest": "usagetest", "internal/kvstore": "kvstore",
 	} {
 		leaf, globErr := filepath.Glob(filepath.Join(publicUsageDir, dir, "*.go"))

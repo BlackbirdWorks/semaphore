@@ -379,7 +379,7 @@ func TestExporter_Export_MissingTable(t *testing.T) {
 		assert.NotContains(t, err.Error(), "secret")
 	}
 
-	assert.Equal(t, 1, logs.FilterMessageSnippet("table does not exist").Len(), "logged when it starts")
+	assert.Equal(t, 1, logs.FilterMessageSnippet("finds no table to write to").Len(), "logged when it starts")
 
 	missing = false
 

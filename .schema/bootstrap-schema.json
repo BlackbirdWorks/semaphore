@@ -654,6 +654,55 @@
                     "if": {
                         "properties": {
                             "kind": {
+                                "const": "dynamodb"
+                            }
+                        },
+                        "required": [
+                            "kind"
+                        ]
+                    },
+                    "then": {
+                        "properties": {
+                            "headers": false,
+                            "kafka": false,
+                            "keyPrefix": false,
+                            "clusterIdentifier": false,
+                            "streamName": false,
+                            "format": false,
+                            "filename": false,
+                            "csvTemplate": false,
+                            "parquetCompressionCodec": false,
+                            "path": false,
+                            "outputDir": false,
+                            "logFormat": false,
+                            "tracerName": false,
+                            "container": false,
+                            "bucket": false,
+                            "accountName": false,
+                            "streamArn": false,
+                            "queueUrl": false,
+                            "projectId": false,
+                            "datasetId": false,
+                            "topic": false,
+                            "database": false,
+                            "workgroupName": false,
+                            "dbUser": false,
+                            "secretArn": false,
+                            "googleCredentials": false,
+                            "accountKey": false,
+                            "secret": false,
+                            "endpointUrl": false,
+                            "autoMigrate": false
+                        },
+                        "required": [
+                            "connection"
+                        ]
+                    }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "kind": {
                                 "const": "file"
                             }
                         },
@@ -1663,7 +1712,8 @@
                         "valkey",
                         "redis",
                         "postgresql",
-                        "mongodb"
+                        "mongodb",
+                        "dynamodb"
                     ]
                 },
                 "workgroupName": {

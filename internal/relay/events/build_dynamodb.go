@@ -1,0 +1,80 @@
+package events
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+)
+
+// dynamoExporter builds the exporter of the usage records of a dynamodb connection. The client is the one of the
+// connection factory (the same for every user of the connection, with the tracing of the SDK: one client span for each
+// call, under the root span of the flush, with no table name, key or item in it): building it makes no call, so a
+// DynamoDB that is down when the relay starts or reloads does not stop it, and the flush retries. The factory owns the
+// client and the exporter holds nothing to close. The credentials are resolved by the factory when it built the
+// configuration of the connection, and the build count of that configuration is part of the identity, so a rotated
+// credential or a changed endpoint rebuilds the exporter. The exporter writes a table that the operator makes; the entry
+// has no reader yet.
+func (b Builder) dynamoExporter(
+	ctx context.Context, id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+) (builtExporter, error) {
+	err := requireUsageEvents(exp, "a dynamodb exporter")
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	conn, err := connectionOf(conns, exp.Connection, bootstrap.TypeDynamoDB)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	ret, err := usageRetentions(exp)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	table := cmp.Or(exp.TableName, dynamodbexporter.DefaultTable)
+
+	err = dynamodbexporter.CheckTable(table)
+	if err != nil {
+		return builtExporter{}, settingsError("tableName", err.Error())
+	}
+
+	if b.Factory == nil {
+		return builtExporter{}, fmt.Errorf("%w: no connection factory", ErrConnectionClient)
+	}
+
+	client, err := b.Factory.DynamoDB(ctx, exp.Connection)
+	if err != nil {
+		return builtExporter{}, fmt.Errorf("%w: %q: %w", ErrConnectionClient, exp.Connection, err)
+	}
+
+	// after the factory built the configuration: its build count is part of the identity
+	err = b.connectionIdentity(id, exp.Connection, conn)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	return builtExporter{Exporter: &dynamodbexporter.Exporter{
+		Client:            client,
+		Table:             table,
+		Timeout:           awsRequestTimeout(conn.Cloud.DynamoDB().Timeouts),
+		HourlyRetention:   ret.hourly,
+		DailyRetention:    ret.daily,
+		LastUsedRetention: ret.lastUsed,
+		Now:               b.Now,
+	}}, nil
+}
+
+// awsRequestTimeout is the request timeout of an AWS connection, which bounds the calls of one flush; zero when the
+// connection sets none, so that the exporter uses its default.
+func awsRequestTimeout(t *bootstrap.Timeouts) time.Duration {
+	if t == nil || t.Request == nil {
+		return 0
+	}
+
+	return time.Duration(*t.Request)
+}

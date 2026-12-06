@@ -19,6 +19,7 @@ const (
 	ExporterRedis         = "redis"
 	ExporterPostgreSQL    = "postgresql"
 	ExporterMongoDB       = "mongodb"
+	ExporterDynamoDB      = "dynamodb"
 )
 
 // Exporter is an evaluation-data sink. Which keys apply depends on the kind. The AWS endpoint, region and
@@ -106,12 +107,14 @@ type Exporter struct {
 
 	Topic string `json:"topic,omitempty" validate:"-" yaml:"topic,omitempty"`
 
+	// TableName is the table of a bigquery or redshift exporter, the start of the two table names of a postgresql
+	// usage exporter, or the table of a dynamodb usage exporter (unset: semaphore_usage).
 	TableName string `json:"tableName,omitempty" validate:"-" yaml:"tableName,omitempty"`
 
 	// Database is the database of a redshift exporter, or of a mongodb one (unset: the database of its connection).
 	Database string `json:"database,omitempty" validate:"-" yaml:"database,omitempty"`
 
-	Kind string `json:"kind" jsonschema:"enum=file,enum=webhook,enum=log,enum=s3,enum=kinesis,enum=googleStorage,enum=sqs,enum=kafka,enum=pubsub,enum=bigquery,enum=redshift,enum=azureBlobStorage,enum=opentelemetry,enum=valkey,enum=redis,enum=postgresql,enum=mongodb" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
+	Kind string `json:"kind" jsonschema:"enum=file,enum=webhook,enum=log,enum=s3,enum=kinesis,enum=googleStorage,enum=sqs,enum=kafka,enum=pubsub,enum=bigquery,enum=redshift,enum=azureBlobStorage,enum=opentelemetry,enum=valkey,enum=redis,enum=postgresql,enum=mongodb,enum=dynamodb" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
 
 	WorkgroupName string `json:"workgroupName,omitempty" validate:"-" yaml:"workgroupName,omitempty"`
 
