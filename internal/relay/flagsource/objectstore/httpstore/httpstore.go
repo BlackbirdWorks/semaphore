@@ -562,30 +562,40 @@ func (s *Store) closed() error {
 	}
 }
 
-// maxResetHold is the longest that a reset time closes the store: the rate limit windows of the hosts last an hour.
+// maxResetHold is the longest that a reset time header closes the store: the rate limit windows of the hosts last an
+// hour. It bounds the hold that comes from the header only: a Retry-After wait keeps its own bound (maxRetry).
 const maxResetHold = time.Hour
 
 // hold remembers that the server asked for no request before the reset time or the wait of the answer, whichever
 // is the later. A time that is not in the future closes nothing. The reset time is a date of the server: it is
-// turned into a wait once, and the store then follows elapsed time.
-func (s *Store) hold(resp *http.Response, wait time.Duration) {
+// turned into a wait once, and the store then follows elapsed time. It returns the date at which the hold ends (zero
+// when nothing is held) and whether the reset time of the server was later and the hold was cut to maxResetHold.
+func (s *Store) hold(resp *http.Response, wait time.Duration) (time.Time, bool) {
 	now := s.current()
 	left := max(wait, 0)
+	capped := false
 
 	// no request remains, or a 429 that does not say how many remain: the reset time counts
 	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
 	if s.noneLeft(resp) || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
 		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
 		if err == nil && reset > 0 {
-			left = max(left, time.Unix(reset, 0).Sub(now))
+			// a reset time far away (a wrong clock, a hostile server) must not close the store for longer than one
+			// window; the test is made on the seconds, before they become a time, which would wrap for a huge value
+			var fromReset time.Duration
+
+			if reset > now.Unix()+int64(maxResetHold/time.Second) {
+				fromReset, capped = maxResetHold, true
+			} else {
+				fromReset = time.Unix(reset, 0).Sub(now)
+			}
+
+			left = max(left, fromReset)
 		}
 	}
 
-	// a reset time far away (a wrong clock, a hostile server) must not close the store for longer than one window
-	left = min(left, maxResetHold)
-
 	if left <= 0 {
-		return
+		return time.Time{}, false
 	}
 
 	until := s.elapsed().Add(left)
@@ -596,6 +606,8 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) {
 	if until.After(s.closedUntil) {
 		s.closedUntil = until
 	}
+
+	return now.Add(left).UTC(), capped
 }
 
 // errValidatorMoved says that a 304 came from another address than the one the held validator was recorded for.
@@ -731,12 +743,10 @@ func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Ob
 
 	switch {
 	case s.limitReached(resp):
-		s.hold(resp, wait)
+		until, capped := s.hold(resp, wait)
 
 		return objectstore.Object{}, &objectstore.FetchError{
-			Err: s.limitError(
-				resp,
-			),
+			Err:        s.limitError(resp, until, capped),
 			Reason:     objectstore.ReasonError,
 			Retryable:  true,
 			Throttled:  true,
@@ -798,9 +808,23 @@ func limitHeadersSayNone(resp *http.Response, remaining string, extra []string) 
 	return false
 }
 
-// limitError is the cause of a throttling answer; it names the reset time the server gives (X-Ratelimit-Reset, a Unix
-// time) and nothing else of the answer.
-func (s *Store) limitError(resp *http.Response) error {
+// limitError is the cause of a throttling answer. When the store holds, it names the date at which the hold ends (until,
+// in UTC): the one that the later reads show, so the owner never reads two dates for one hold; capped says that the
+// reset time of the server was later and was cut to maxResetHold. Without a hold it names the reset time of the server
+// (a Unix time), when the answer has one, and nothing else of the answer.
+func (s *Store) limitError(resp *http.Response, until time.Time, capped bool) error {
+	if !until.IsZero() {
+		stamp := until.Format(time.RFC3339)
+
+		if capped {
+			return fmt.Errorf(
+				"%w: %d, no request before %s (the reset time of the server is later, the wait is capped at %s)",
+				ErrHTTPRateLimited, resp.StatusCode, stamp, maxResetHold)
+		}
+
+		return fmt.Errorf("%w: %d, no request before %s", ErrHTTPRateLimited, resp.StatusCode, stamp)
+	}
+
 	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
 	if err != nil || reset <= 0 {
 		return fmt.Errorf("%w: %d", ErrHTTPRateLimited, resp.StatusCode)

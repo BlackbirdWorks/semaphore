@@ -3,6 +3,7 @@ package httpstore_test
 import (
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -95,7 +96,7 @@ func TestGitHubStore_Get_WaitsForTheReset(t *testing.T) {
 	fake.Throttle(reset)
 
 	_, err = read(t, store, "")
-	assertThrottled(t, err, "resets at "+reset.Format(time.RFC3339))
+	assertThrottled(t, err, "no request before "+reset.Format(time.RFC3339))
 	require.Len(t, fake.Requests(), 2, "the answer that said the limit is used up")
 
 	// the server is fine again, but the store keeps to the time it was given
@@ -174,6 +175,29 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			wantWait: time.Hour, // held for one window only
 		},
 		{
+			name: "a reset time near the largest int64", status: http.StatusForbidden,
+			header:   http.Header{headerRemaining: {"0"}, headerReset: {strconv.FormatInt(math.MaxInt64, 10)}},
+			wantWait: time.Hour, // not read as a time that is past
+		},
+		{
+			name: "a reset time of 2 to the 62", status: http.StatusForbidden,
+			header:   http.Header{headerRemaining: {"0"}, headerReset: {strconv.FormatInt(1<<62, 10)}},
+			wantWait: time.Hour,
+		},
+		{
+			name: "a reset time of exactly one hour", status: http.StatusForbidden,
+			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(time.Hour)}},
+			wantWait: time.Hour,
+		},
+		{
+			name: "a negative reset time", status: http.StatusForbidden,
+			header: http.Header{headerRemaining: {"0"}, headerReset: {"-5"}},
+		},
+		{
+			name: "a reset time of zero", status: http.StatusForbidden,
+			header: http.Header{headerRemaining: {"0"}, headerReset: {"0"}},
+		},
+		{
 			name: "a reset time that is not a number", status: http.StatusForbidden,
 			header: http.Header{headerRemaining: {"0"}, headerReset: {valueSoon}},
 		},
@@ -246,20 +270,24 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)
 
-			_, err = read(t, store, "")
-			require.Error(t, err)
+			_, first := read(t, store, "")
+			require.Error(t, first)
 			require.EqualValues(t, 1, requests.Load())
 
 			if tt.wantWait == 0 {
-				_, err = read(t, store, "")
+				_, err := read(t, store, "")
 				require.Error(t, err)
 				assert.EqualValues(t, 2, requests.Load(), "no wait: the next read goes out")
 
 				return
 			}
 
+			// the answer that sets the hold and the reads that follow name the same instant, the one the store waits for
+			until := now.Add(tt.wantWait).UTC().Format(time.RFC3339)
+			assert.Contains(t, first.Error(), until)
+
 			_, err = read(t, store, "")
-			assertThrottled(t, err, now.Add(tt.wantWait).UTC().Format(time.RFC3339))
+			assertThrottled(t, err, until)
 
 			var fetch *objectstore.FetchError
 
@@ -406,4 +434,45 @@ func TestHTTPStore_Get_DirectoryMedia(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+// The cap of one hour belongs to the reset time header only: a Retry-After wait keeps the bound of the store
+// (MaxRetryAfter, at most 10 minutes by validation), whatever the header asks for.
+func TestHTTPStore_Get_RetryAfterKeepsItsBound(t *testing.T) {
+	t.Parallel()
+
+	const bound = 10 * time.Minute
+
+	var requests atomic.Int64
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set(headerRetryAfter, strconv.Itoa(int((2 * time.Hour).Seconds())))
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+
+	clk := newGateClock()
+	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+		cfg.RateLimitHeaders, cfg.Now, cfg.MaxRetryAfter = true, clk.Now, bound
+	})
+
+	_, err := getHTTP(t.Context(), store, "a.yaml", "")
+	require.ErrorIs(t, err, httpstore.ErrHTTPRateLimited)
+
+	until := clocktest.Instant().Add(bound).UTC().Format(time.RFC3339)
+	assert.Contains(t, err.Error(), until)
+
+	clk.Advance(bound - time.Nanosecond)
+
+	_, err = getHTTP(t.Context(), store, "a.yaml", "")
+	require.ErrorIs(t, err, httpstore.ErrHTTPRateLimited)
+	assert.Contains(t, err.Error(), until)
+	assert.EqualValues(t, 1, requests.Load())
+
+	clk.Advance(time.Nanosecond)
+
+	_, err = getHTTP(t.Context(), store, "a.yaml", "")
+	require.Error(t, err)
+	assert.EqualValues(t, 2, requests.Load())
 }
