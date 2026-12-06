@@ -256,6 +256,7 @@ type Store struct {
 	mu          sync.Mutex
 	rateLimit   bool
 	segment     bool
+	closedCap   bool // the reset time of the server was cut to maxResetHold and decided closedUntil
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -568,8 +569,9 @@ const maxResetHold = time.Hour
 
 // hold remembers that the server asked for no request before the reset time or the wait of the answer, whichever
 // is the later. A time that is not in the future closes nothing. The reset time is a date of the server: it is
-// turned into a wait once, and the store then follows elapsed time. It returns the date at which the hold ends (zero
-// when nothing is held) and whether the reset time of the server was later and the hold was cut to maxResetHold.
+// turned into a wait once, and the store then follows elapsed time. It returns the date at which the hold in force
+// ends (zero when nothing is held; when answers cross, the later hold stays, not the one of this answer) and whether
+// the reset time of the server was later and cut to maxResetHold, for that hold in force.
 func (s *Store) hold(resp *http.Response, wait time.Duration) (time.Time, bool) {
 	now := s.current()
 	left := max(wait, 0)
@@ -600,16 +602,18 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) (time.Time, bool) 
 		return time.Time{}, false
 	}
 
-	until := s.elapsed().Add(left)
+	stamp := s.elapsed()
+	until := stamp.Add(left)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if until.After(s.closedUntil) {
-		s.closedUntil = until
+		s.closedUntil, s.closedCap = until, capped
 	}
 
-	return now.Add(left).UTC(), capped
+	// the hold in force, which a slower answer of another request may have set before this one
+	return now.Add(s.closedUntil.Sub(stamp)).UTC(), s.closedCap
 }
 
 // errValidatorMoved says that a 304 came from another address than the one the held validator was recorded for.

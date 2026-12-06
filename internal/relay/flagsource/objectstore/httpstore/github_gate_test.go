@@ -492,3 +492,96 @@ func TestHTTPStore_Get_RetryAfterKeepsItsBound(t *testing.T) {
 	require.Error(t, err)
 	assert.EqualValues(t, 2, requests.Load())
 }
+
+// Two answers of requests that were in flight together propose two holds: the later one stays, and the error of the
+// second answer names the hold in force (its instant and its cap), not the candidate of that answer. A capped
+// proposal is always an hour, and no wait is longer, so a capped proposal never loses: the tie keeps the capped hold.
+func TestHTTPStore_Get_CrossingAnswersNameTheHoldInForce(t *testing.T) {
+	t.Parallel()
+
+	now := clocktest.Instant()
+	far := 100 * 365 * 24 * time.Hour
+
+	tests := []struct {
+		name       string
+		first      time.Duration
+		second     time.Duration
+		wantWait   time.Duration
+		wantCapped bool
+	}{
+		{name: "50 then 10 minutes", first: 50 * time.Minute, second: 10 * time.Minute, wantWait: 50 * time.Minute},
+		{name: "10 then 50 minutes", first: 10 * time.Minute, second: 50 * time.Minute, wantWait: 50 * time.Minute},
+		{
+			name: "a capped hold then 10 minutes", first: far, second: 10 * time.Minute,
+			wantWait: time.Hour, wantCapped: true,
+		},
+		{
+			name: "50 minutes then a capped hold", first: 50 * time.Minute, second: far,
+			wantWait: time.Hour, wantCapped: true,
+		},
+		{name: "a capped hold twice", first: far, second: far, wantWait: time.Hour, wantCapped: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			offsets := [2]time.Duration{tt.first, tt.second}
+			release := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+			arrivals := make(chan struct{}, 2)
+
+			var arrived atomic.Int64
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				order := arrived.Add(1) - 1
+
+				arrivals <- struct{}{}
+
+				<-release[order]
+
+				w.Header().Set(headerRemaining, "0")
+				w.Header().Set(headerReset, strconv.FormatInt(now.Add(offsets[order]).Unix(), 10))
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			t.Cleanup(srv.Close)
+
+			store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+				cfg.RateLimitHeaders, cfg.Now = true, newGateClock().Now
+			})
+
+			var errs [2]chan error
+
+			// the requests are in flight together and are answered in the order of their arrival
+			for i := range errs {
+				errs[i] = make(chan error, 1)
+
+				go func() {
+					_, err := getHTTP(t.Context(), store, "a.yaml", "")
+					errs[i] <- err
+				}()
+
+				<-arrivals
+			}
+
+			close(release[0])
+			require.ErrorIs(t, <-errs[0], httpstore.ErrHTTPRateLimited)
+			close(release[1])
+
+			second := <-errs[1]
+			require.ErrorIs(t, second, httpstore.ErrHTTPRateLimited)
+
+			until := now.Add(tt.wantWait).UTC().Format(time.RFC3339)
+			assert.Contains(t, second.Error(), until)
+
+			if tt.wantCapped {
+				assert.Contains(t, second.Error(), "capped at 1h0m0s")
+			} else {
+				assert.NotContains(t, second.Error(), "capped at")
+			}
+
+			_, later := getHTTP(t.Context(), store, "a.yaml", "")
+			assertThrottled(t, later, until)
+			assert.EqualValues(t, 2, arrived.Load(), "no request while the store waits")
+		})
+	}
+}
