@@ -905,12 +905,17 @@ func startRead(ctx context.Context, t TB, fixture Fixture) <-chan readResult {
 
 // waitEntered waits until a read has reached the backend. It keeps the normal bound whatever the bound of the
 // waits after a cancellation: a read that starts late is not a store that ignores its context.
+// It takes its bound from t.Context(), which is cancelled before cleanups run: call it from the test body, never
+// from a cleanup.
 func waitEntered(t TB, hang *Hang) {
 	t.Helper()
 
+	bounded, cancel := context.WithTimeout(t.Context(), wait)
+	defer cancel()
+
 	select {
 	case <-hang.Entered():
-	case <-time.After(wait):
+	case <-bounded.Done():
 		require.FailNow(t, "[read-did-not-enter] the read did not reach the backend")
 	}
 }
@@ -947,13 +952,18 @@ func waitBound(t TB) time.Duration {
 
 // awaitRead waits for a read whose context ended and returns its error. That no object came with it is checked
 // by the read itself.
+// It takes its bound from t.Context(), which is cancelled before cleanups run: call it from the test body, never
+// from a cleanup.
 func awaitRead(t TB, done <-chan readResult) error {
 	t.Helper()
+
+	bounded, cancel := context.WithTimeout(t.Context(), waitBound(t))
+	defer cancel()
 
 	select {
 	case result := <-done:
 		return result.err
-	case <-time.After(waitBound(t)):
+	case <-bounded.Done():
 		require.FailNow(t, "[read-did-not-return] the read did not return after its context ended")
 
 		return nil
@@ -963,15 +973,18 @@ func awaitRead(t TB, done <-chan readResult) error {
 // awaitIdle checks that no request of the hang is left. A store may return as soon as its context ends and let
 // the request it abandoned finish by itself (a server learns that its client is gone from the connection, later), so
 // the count is awaited on the departures of the hang, within the bound of the suite, before it must be zero.
+// It takes its bound from t.Context(), which is cancelled before cleanups run: call it from the test body, never
+// from a cleanup.
 func awaitIdle(t TB, hang *Hang, msg string) {
 	t.Helper()
 
-	deadline := time.After(waitBound(t))
+	bounded, cancel := context.WithTimeout(t.Context(), waitBound(t))
+	defer cancel()
 
 	for hang.Active() != 0 {
 		select {
 		case <-hang.Left():
-		case <-deadline:
+		case <-bounded.Done():
 			assert.Equal(t, 0, hang.Active(), msg)
 
 			return

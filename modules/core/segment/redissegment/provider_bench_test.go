@@ -2,6 +2,8 @@ package redissegment_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -10,6 +12,11 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+)
+
+var (
+	errBenchEmptyPipeline     = errors.New("the provider ran an empty pipeline")
+	errBenchUnexpectedCommand = errors.New("the provider queued a command of an unexpected type")
 )
 
 // benchClient answers from constants and records nothing, so the benchmark counts the allocations of the
@@ -33,7 +40,24 @@ func (prov *benchPipe) Do(ctx context.Context, args ...any) *redis.Cmd {
 	return cmd
 }
 
+func (prov *benchPipe) Process(_ context.Context, cmd redis.Cmder) error {
+	rc, ok := cmd.(*redis.Cmd)
+	if !ok {
+		return fmt.Errorf("%w: %T", errBenchUnexpectedCommand, cmd)
+	}
+
+	prov.cmds = append(prov.cmds, rc)
+
+	return nil
+}
+
+func (prov *benchPipe) Len() int { return len(prov.cmds) }
+
 func (prov *benchPipe) Exec(context.Context) ([]redis.Cmder, error) {
+	if len(prov.cmds) == 0 {
+		return nil, errBenchEmptyPipeline
+	}
+
 	for _, cmd := range prov.cmds {
 		if cmd.Args()[0] == cmdExists {
 			cmd.SetVal(int64(1))
@@ -41,7 +65,12 @@ func (prov *benchPipe) Exec(context.Context) ([]redis.Cmder, error) {
 			continue
 		}
 
-		cmd.SetVal(make([]any, len(cmd.Args())-2))
+		replies := make([]any, len(cmd.Args())-2)
+		for i := range replies {
+			replies[i] = int64(1)
+		}
+
+		cmd.SetVal(replies)
 	}
 
 	return nil, nil
@@ -68,8 +97,26 @@ func BenchmarkContains(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_ = prov.Contains(ctx, lookups)
+				containsAnswered(ctx, b, prov, lookups)
 			}
 		})
+	}
+}
+
+// containsAnswered runs one call and fails the benchmark when the call fails or leaves a lookup unanswered: a broken
+// pipeline must not benchmark as a success.
+func containsAnswered(ctx context.Context, b *testing.B, prov *redissegment.Provider, lookups []segment.Lookup) {
+	b.Helper()
+
+	for i := range lookups {
+		lookups[i].State = segment.Unknown
+	}
+
+	require.NoError(b, prov.Contains(ctx, lookups))
+
+	for _, lk := range lookups {
+		if lk.State == segment.Unknown {
+			require.Fail(b, "a lookup was not answered", "lookup %q of %q", lk.ID, lk.Segment)
+		}
 	}
 }
