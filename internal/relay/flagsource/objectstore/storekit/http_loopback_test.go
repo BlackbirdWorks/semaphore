@@ -1,8 +1,10 @@
 package storekit_test
 
 import (
+	"context"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,8 +68,17 @@ func TestLoopbackOnly_dialer(t *testing.T) {
 	assert.NoError(t, conn.Close())
 
 	for _, refused := range []string{"203.0.113.9:80", "10.1.2.3:80", "[fd00::1]:80"} {
-		conn, err = dialer.DialContext(t.Context(), "tcp", refused)
-		require.ErrorIs(t, err, storekit.ErrHTTPCleartextRefused, refused)
+		// A short deadline: a wrongly allowed dial fails here in a second, not at the package timeout.
+		dialCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+		conn, err = dialer.DialContext(dialCtx, "tcp", refused)
+
+		cancel()
+
+		if conn != nil {
+			_ = conn.Close()
+		}
+
+		require.ErrorIs(t, err, storekit.ErrHTTPCleartextRefused, "dial of %s must be refused by the rule", refused)
 		assert.Nil(t, conn, refused)
 	}
 }

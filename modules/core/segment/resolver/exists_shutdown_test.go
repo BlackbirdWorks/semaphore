@@ -89,7 +89,7 @@ func receive[T any](t *testing.T, ch <-chan T, out *T, msg string) {
 func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 	t.Parallel()
 
-	const grace = 20 * time.Millisecond
+	const grace = 200 * time.Millisecond
 
 	tests := []struct {
 		wantErr error

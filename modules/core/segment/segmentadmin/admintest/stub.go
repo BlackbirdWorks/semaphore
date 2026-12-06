@@ -301,13 +301,24 @@ func (s *Stub) runDelete(name string, args []string) string {
 	case name == opUnlink && s.refuseUnlink:
 		return "-OOM command not allowed when used memory > 'maxmemory'\r\n"
 	case name == opUnlink && s.noUnlink:
-		// the text of Redis and Valkey: the name, then the start of the arguments
-		return "-ERR unknown command 'UNLINK', with args beginning with: '" + args[1] + "' \r\n"
+		return unknownCommand("UNLINK", args[1:])
 	case name == opUnlink, name == "DEL":
 		return s.del(args[1])
 	}
 
 	return "-ERR unknown command '" + name + "'\r\n"
+}
+
+// unknownCommand is the text of Redis and Valkey for a command that they do not know: the name, then every argument
+// in quotes, each followed by one space.
+func unknownCommand(name string, args []string) string {
+	var list strings.Builder
+
+	for _, arg := range args {
+		list.WriteString("'" + arg + "' ")
+	}
+
+	return "-ERR unknown command '" + name + "', with args beginning with: " + list.String() + "\r\n"
 }
 
 func (s *Stub) exists(key string) bool {
