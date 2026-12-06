@@ -1,0 +1,43 @@
+// Package valkeyexporter implements the exporter that writes the usage records of the flags (see
+// [exporter.UsageEvent]) to Valkey or Redis as counters in time buckets, so that the usage of a flag over a period, a
+// series over time, and the flags that were not used since an instant can be read from the store with plain commands.
+//
+// For each flag set and each flush it writes, in one pipelined batch (all times UTC):
+//
+//	HINCRBY  <prefix>:{<flagSet>}:h:<YYYY-MM-DDTHH>  <flagKey> <count>   hourly bucket (when hourly retention is on)
+//	HINCRBY  <prefix>:{<flagSet>}:d:<YYYY-MM-DD>     <flagKey> <count>   daily bucket (when daily retention is on)
+//	EXPIREAT <each bucket key of the flush>          <bucket end + retention>
+//	ZADD     <prefix>:{<flagSet>}:last GT <unix seconds> <flagKey>        last use, only moves forward
+//	EXPIREAT <prefix>:{<flagSet>}:last <now + longest retention>
+//	ZREMRANGEBYSCORE <prefix>:{<flagSet>}:last -inf (<now - longest retention>
+//
+// The exporter keeps no state: no disk, and no coordination between relay replicas. Replicas only send atomic
+// increments, so the counts of replicas add up on the server.
+//
+// Key layout. The hash tag {flagSet} puts every key of one flag set in one cluster slot, so a pipeline and a later
+// multi-key read work on a cluster; the price is that one flag set is one slot (a very hot flag set loads one node).
+// The flag set name is escaped (%, { and } as %25, %7B and %7D, an empty name as %) so that the tag is never empty or
+// cut short, and two flag sets never share a key. The prefix may not hold braces.
+//
+// The bucket of a record is the bucket of its lastUsed instant: a record is one count for a window of about a minute,
+// and it is not split across an hour or day boundary.
+//
+// Retention counts from the end of the bucket: EXPIREAT bucket end + retention, so a bucket disappears exactly that
+// long after its period whatever late writes touch it. Memory is bounded: the buckets expire, and the "last" sorted
+// set loses the members older than the longest retention at each flush and expires itself that long after the last
+// flush of the flag set (EXPIREAT with the clock of the relay, never a relative EXPIRE).
+//
+// Rolling change of LastUsedRetention. Replicas do not coordinate, so during a rolling restart replicas of the old and
+// the new setting write to the same key. Zero (never prune) sends PERSIST with every flush, so an expiry that a replica
+// of the old setting put back is removed again at the next flush of the new one, and no expiry outlives the old
+// replicas. A finite retention cannot be told from "never" without coordination, so a replica of the old finite setting
+// can still prune members older than its retention while it runs: data the new setting wanted kept can be lost for
+// the members that are older than the old retention, and only until every replica runs the new setting. Roll a change
+// from finite to never (or to a longer retention) with that in mind; the change itself needs no data migration.
+//
+// Failure behaviour: a batch is sent as one pipeline and fails as a whole when any command fails; the exporter never
+// retries a command itself, the retry policy of the exporter framework applies (retry, then keep or drop). Counts are
+// AT LEAST ONCE: HINCRBY is not idempotent, so a batch that the server applied in whole or in part and that then
+// fails (a timeout after the server answered, a connection that broke in the middle of the pipeline) is sent again
+// and counts twice. The exporter does not try to make the counts exact with stored state.
+package valkeyexporter

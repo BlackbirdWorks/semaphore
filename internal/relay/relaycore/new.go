@@ -247,7 +247,7 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		Logger:     c.log,
 		Broadcast:  deps.Broadcast,
 		NewManager: deps.NewManager,
-		Builder:    events.Builder{Factory: c.factory, Secrets: deps.Secrets},
+		Builder:    events.Builder{Factory: c.factory, Secrets: deps.Secrets, Now: deps.Now},
 		Usage:      c.usage,
 		UsageTicks: deps.UsageTicks,
 		Now:        deps.Now,

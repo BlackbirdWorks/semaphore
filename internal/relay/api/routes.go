@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"slices"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -20,9 +21,11 @@ import (
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
 // routeSet is the router of one listener and the huma API that describes and serves its operations.
@@ -323,6 +326,9 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 	routes.raw(operationValidate(api), "/admin/v1/flags/validate", helper.Handle(cValidateFlags.Handler, debug),
 		adminAuth.HTTP())
 
+	// /admin/v1/usage: the counters that the usage exporters wrote to their store, read with the usage package
+	s.addUsageRoutes(routes, adminAuth)
+
 	// /openfeature/v0: the tooling of OpenFeature, not a client SDK call
 	userAuth := s.userKeyAuth()
 	register(routes, optionalKey(userAuth, operationManifest()), cManifest.GetManifest, userAuth.Huma())
@@ -485,4 +491,38 @@ func collectorEventLimit(configured int) int {
 	}
 
 	return configured
+}
+
+// noUsage is the source of a server without a usage store: every read finds no exporter.
+type noUsage struct{}
+
+func (noUsage) UsageReader(string) (*usage.Client, string, error) {
+	return nil, "", service.ErrNoUsageStore
+}
+
+func (noUsage) FlagKeys(string) ([]string, bool) { return nil, false }
+
+// addUsageRoutes registers the usage endpoints of the admin API. They are always registered, so that the API document
+// does not depend on the exporters, which a reload changes: with no exporter that writes usage to a store they
+// answer 404.
+func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) {
+	source := s.usage
+	if source.readers == nil {
+		source.readers = noUsage{}
+	}
+
+	if source.flags == nil {
+		source.flags = noUsage{}
+	}
+
+	if source.now == nil {
+		source.now = time.Now
+	}
+
+	read := controller.NewUsageRead(source.readers, source.flags, source.now)
+
+	register(routes, operationUsageTotals(), read.Totals, adminAuth.Huma())
+	register(routes, operationUsageFlag(), read.Flag, adminAuth.Huma())
+	register(routes, operationUsageLast(), read.Last, adminAuth.Huma())
+	register(routes, operationUsageUnused(), read.Unused, adminAuth.Huma())
 }

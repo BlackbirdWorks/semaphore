@@ -158,8 +158,23 @@ func WithFlagSetResolver(resolver service.FlagSetResolver) Option {
 	return func(s *Server) { s.resolver = resolver }
 }
 
+// WithUsage makes the admin API read the usage counters: readers gives the reader of the store of each exporter that
+// writes them, flags lists the flags of a flag set, now is the clock of the end of a period that has none (nil is the
+// wall clock). Without it the usage endpoints answer that no exporter writes usage to a store.
+func WithUsage(readers service.UsageReaders, flags service.FlagKeyLister, now func() time.Time) Option {
+	return func(s *Server) { s.usage = usageSource{readers: readers, flags: flags, now: now} }
+}
+
+// usageSource is what the usage endpoints read from.
+type usageSource struct {
+	readers service.UsageReaders
+	flags   service.FlagKeyLister
+	now     func() time.Time
+}
+
 // Server is the struct that represents the API server.
 type Server struct {
+	usage    usageSource
 	resolver service.FlagSetResolver
 	services service.Services
 	// otelService is shared by every copy of the server (New returns it by value): the routes read its state after Init.

@@ -785,7 +785,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `kind` | string | required | `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry` |
+| `kind` | string | required | `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey` |
 | `meta` | map of string | none | metadata added to every event of the exporter |
 | `flushInterval` | duration | `60s` | positive; time between two flushes of the batch |
 | `maxEventInMemory` | integer | `100000` | 1 or more; a batch is flushed when it holds that many events |
@@ -818,6 +818,11 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `endpointUrl` | secret | required for `webhook` | URL the events are posted to |
 | `secret` | secret | none | `webhook`: signing secret |
 | `headers` | map of secret | none | `webhook`: extra request headers |
+| `keyPrefix` | string | `semaphore:usage` | `valkey`: start of every key; no `{` or `}` |
+| `hourlyRetention` | duration | `168h` | `valkey`: how long after its end an hourly bucket lives |
+| `dailyRetention` | duration | `720h` | `valkey`: how long after its end a daily bucket lives |
+| `lastUsedRetention` | duration | `8760h` | `valkey`: how long the last use of a flag is kept after that use; `0` keeps it for ever |
+| `hourlyBuckets`, `dailyBuckets` | boolean | `true` | `valkey`: `false` turns that kind of bucket off; not both |
 | `kafka` | object | required for `kafka` | see [Kafka producer settings](#exporters-name-kafka) |
 
 The pipeline settings of an exporter (see [Events and notifiers](../concepts/events-and-notifiers.md)):
@@ -847,6 +852,7 @@ The pipeline settings of an exporter (see [Events and notifiers](../concepts/eve
 | `bigquery` | | `projectId`, `datasetId` | `tableName`, `googleCredentials` (secret), `autoMigrate` |
 | `redshift` | `redshift` | `connection`, `database`, one of `clusterIdentifier` or `workgroupName` | `dbUser` (not with `workgroupName` or `secretArn`), `secretArn`, `tableName`, `autoMigrate` |
 | `opentelemetry` | | | `tracerName` |
+| `valkey` | `valkey` | `connection`, `eventType: usage` | `keyPrefix`, `hourlyRetention`, `dailyRetention`, `lastUsedRetention`, `hourlyBuckets`, `dailyBuckets` |
 
 `format` is `json` (default for the file, s3, googleStorage and azureBlobStorage kinds), `csv` or `parquet`. The `kinesis`, `kafka` and `sqs` kinds accept it but always write JSON (`sqs` also ignores it for its message body): `csv` and `parquet` are valid there and have no effect.
 

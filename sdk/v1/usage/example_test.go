@@ -1,0 +1,145 @@
+package usage_test
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
+)
+
+// exampleEnv is a Valkey client and the function that closes everything behind it.
+type exampleEnv struct {
+	client valkey.Client
+	done   func()
+}
+
+// exampleClient writes a little usage with the relay's exporter and returns a Valkey client on the same store. A real
+// control plane has its own client and never runs the exporter.
+func exampleClient() exampleEnv {
+	ctx := context.Background()
+	store, _ := valkeyfake.New(ctx, now)
+	dial := func() (valkey.Client, error) {
+		return valkey.NewClient(valkey.ClientOption{
+			InitAddress: []string{store.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+		})
+	}
+
+	exp := &valkeyexporter.Exporter{
+		Dial:            dial,
+		HourlyRetention: valkeyexporter.DefaultHourlyRetention,
+		DailyRetention:  valkeyexporter.DefaultDailyRetention,
+		Now:             now,
+	}
+
+	for _, rec := range roundTripRecords() {
+		_ = exp.Export(ctx, []exporter.ExportableEvent{rec})
+	}
+
+	client, _ := dial()
+
+	return exampleEnv{client: client, done: func() {
+		client.Close()
+		_ = exp.Close()
+		store.Close()
+	}}
+}
+
+func ExampleNewValkey() {
+	env := exampleClient()
+	defer env.done()
+
+	client := env.client
+
+	ctx := context.Background()
+	reader := usage.NewValkey(client, usage.WithClock(now))
+	since := at(nowDay-1, 0, 0)
+
+	checkout := usage.Flag{FlagSet: setDefault, Key: keyCheckout}
+
+	totals, _ := reader.FlagsFrom(ctx, since, checkout, usage.FlagSet{Name: "other"})
+
+	for _, total := range totals {
+		fmt.Println(total.Flag.FlagSet, total.Flag.Key, total.Count)
+	}
+
+	hourly, _ := reader.FlagsHourly(ctx, usage.Flag{FlagSet: setDefault, Key: keyCheckout})
+	fmt.Println(len(hourly[0].Buckets), "hourly buckets")
+	// Output:
+	// default checkout 25
+	// other beta 100
+	// 169 hourly buckets
+}
+
+func ExampleClient_UnusedSince() {
+	env := exampleClient()
+	defer env.done()
+
+	client := env.client
+
+	reader := usage.NewValkey(client, usage.WithClock(now))
+
+	page, _ := reader.UnusedSince(context.Background(), usage.FlagSet{Name: setDefault},
+		at(nowDay, 0, 0), usage.Page{Limit: 10})
+	for _, entry := range page.Flags {
+		fmt.Println(entry.Flag.Key, now().Sub(entry.At))
+	}
+
+	never, _ := reader.NeverUsed(context.Background(), usage.Flag{FlagSet: setDefault, Key: keyCheckout},
+		usage.Flag{FlagSet: "default", Key: "brand-new"})
+	fmt.Println(never)
+	// Output:
+	// legacy 27h0m0s
+	// [{default brand-new}]
+}
+
+// quietFlags is a function of a control plane: it depends on [usage.Reader], not on a Valkey client.
+func quietFlags(ctx context.Context, reader usage.Reader, flagSet string, since time.Time) ([]string, error) {
+	page, err := reader.UnusedSince(ctx, usage.FlagSet{Name: flagSet}, since, usage.Page{})
+	if err != nil {
+		return nil, fmt.Errorf("quiet flags: %w", err)
+	}
+
+	keys := make([]string, len(page.Flags))
+	for i, entry := range page.Flags {
+		keys[i] = entry.Flag.Key
+	}
+
+	return keys, nil
+}
+
+// A test of a control plane uses the in-memory store of package usagetest instead of a fake of [usage.Reader].
+func ExampleNew() {
+	store := usagetest.NewStore()
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "old"}, at(nowDay-5, 10, 0), 1)
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "busy"}, at(nowDay, 9, 0), 3)
+
+	reader := usage.New(store, usage.WithClock(now))
+	keys, _ := quietFlags(context.Background(), reader, setDefault, at(nowDay-1, 0, 0))
+
+	fmt.Println(keys)
+	// Output: [old]
+}
+
+// A [usage.FlagSet] selector reads every flag of a flag set that has usage.
+func ExampleFlagSet() {
+	store := usagetest.NewStore()
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "b"}, at(nowDay, 9, 0), 2)
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "a"}, at(nowDay, 9, 30), 1)
+
+	reader := usage.New(store, usage.WithClock(now))
+	totals, _ := reader.FlagsFrom(context.Background(), at(nowDay, 0, 0), usage.FlagSet{Name: setDefault})
+
+	for _, total := range totals {
+		fmt.Println(total.Flag.Key, total.Count)
+	}
+	// Output:
+	// a 1
+	// b 2
+}

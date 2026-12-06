@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
@@ -27,8 +28,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// usageEpoch is the start of the first window of the tests: the static instant of the package.
-func usageEpoch() time.Time { return clocktest.Instant() }
+// usageEpoch is the start of the first window of the tests, the one instant the others derive from: the static instant
+// of the package (clocktest.Instant) moved a century on. The docker tests run against a real server, which drops a key
+// whose expiry is already past on the clock of the machine, so the instant lies far in the future.
+func usageEpoch() time.Time { return clocktest.Instant().AddDate(100, 0, 0) }
 
 // usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
 const usageLayout = "2006-01-02T15:04:05.000Z07:00"
@@ -55,7 +58,7 @@ func (o *usageOptions) exporters() string {
 		line += ", flushInterval: " + o.flushInterval
 	}
 
-	return line + "}\n"
+	return line + "}\n" + o.more
 }
 
 // tune sets the clock and the ticks of the windows in the dependencies of the core; nothing for no options.
@@ -729,4 +732,45 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	assert.Equal(t, want, got, "the records of every window add up to the answers")
 	assert.Equal(t, int64(records), rig.core.Usage().Stats().Queued, "every record that was made reached the exporter")
 	assert.Zero(t, rig.core.Usage().Stats().Pending, "nothing is left in the counters")
+}
+
+// The flags of the rig of the public flag set test.
+const (
+	keyZero = "flag-0"
+	keyOne  = "flag-1"
+)
+
+// The usage of the public flag set (keyless requests count under its name) is looked up by that name: the ops routes
+// need the flag keys of the set to list the flags that were never used.
+func TestUsage_PublicFlagSetKeysAreFound(t *testing.T) {
+	t.Parallel()
+
+	rig := newUsageRig(t, loadtest.ManyFlagsYAML(2))
+	rig.sets = append(rig.sets, flagspec.FlagSet{Name: "keyless", Sources: []string{flagsObject}})
+	rig.publish(t)
+	rig.poll(t)
+
+	adapter := corehttp.NewAdapter(rig.core)
+	both := []string{keyZero, keyOne}
+
+	tests := []struct {
+		name     string
+		flagSet  string
+		wantKeys []string
+		wantOK   bool
+	}{
+		{name: "the public flag set", flagSet: flagruntime.PublicName, wantKeys: both, wantOK: true},
+		{name: "a flag set with a key", flagSet: setName, wantKeys: both, wantOK: true},
+		{name: "unknown", flagSet: "nope"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			keys, ok := adapter.FlagKeys(tt.flagSet)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.wantKeys, keys)
+		})
+	}
 }

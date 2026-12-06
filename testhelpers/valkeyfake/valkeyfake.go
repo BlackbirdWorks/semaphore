@@ -1,0 +1,844 @@
+// Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters:
+// HINCRBY, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN, ZSCORE, ZRANK, ZCOUNT, ZRANGE
+// (by index) and ZRANGEBYSCORE. It keeps
+// the semantics of the real commands for the shapes the exporter and the reader send; the docker tests are the
+// judge against a real server.
+package valkeyfake
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"math"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	// argsHeader is the number of leading arguments before the fields of a reply: the command and the key.
+	argsHeader = 2
+	// pairSize is the number of array elements of one member with its value.
+	pairSize = 2
+	// crlfLen is the length of the line end that follows a RESP bulk string.
+	crlfLen = 2
+)
+
+var errProtocol = errors.New("not a command")
+
+// Fault is what the fake does to the next data command it receives.
+type Fault int
+
+// The faults.
+const (
+	// FaultNone answers normally.
+	FaultNone Fault = iota
+	// FaultError answers -ERR boom.
+	FaultError
+	// FaultClose closes the connection without an answer.
+	FaultClose
+	// FaultHang reads and never answers.
+	FaultHang
+)
+
+// ScanPage is how many elements a scan returns before it hands out a cursor: small, so that tests walk several pages.
+const ScanPage = 3
+
+type entry struct {
+	hash     map[string]int64
+	zset     map[string]int64
+	expireAt int64
+}
+
+// Store is a loopback server.
+type Store struct {
+	listener net.Listener
+	done     chan struct{}
+	data     map[string]*entry
+	conns    map[net.Conn]struct{}
+	now      func() time.Time
+	before   map[string]func()
+	log      []string
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+	nextErr  Fault
+	skip     int
+	served   int
+}
+
+// Start runs a store until the end of the test. now is the clock that EXPIREAT compares with.
+func Start(tb testing.TB, now func() time.Time) *Store {
+	tb.Helper()
+
+	store, err := New(tb.Context(), now)
+	require.NoError(tb, err)
+	tb.Cleanup(store.Close)
+
+	return store
+}
+
+// New runs a store; stop it with [Store.Close]. For examples, which have no [testing.TB].
+func New(ctx context.Context, now func() time.Time) (*Store, error) {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("valkeyfake: %w", err)
+	}
+
+	store := &Store{
+		listener: listener, done: make(chan struct{}), now: now,
+		data: map[string]*entry{}, conns: map[net.Conn]struct{}{},
+	}
+
+	store.wg.Go(store.accept)
+
+	return store, nil
+}
+
+// Close stops the store and its connections.
+func (s *Store) Close() {
+	close(s.done)
+
+	_ = s.listener.Close()
+
+	s.mu.Lock()
+	for conn := range s.conns {
+		_ = conn.Close()
+	}
+	s.mu.Unlock()
+
+	s.wg.Wait()
+}
+
+// Addr is the host:port of the store.
+func (s *Store) Addr() string { return s.listener.Addr().String() }
+
+// Inject makes the data command after skip others do what the fault says.
+func (s *Store) Inject(next Fault, skip int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.nextErr, s.skip = next, skip
+}
+
+// Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
+// of the store, so that the hook can change the data with [Store.PutMember] and [Store.DropMember]: a write that lands
+// between two round trips of a reader. A nil hook removes it. The hook runs on the goroutine of the connection.
+func (s *Store) Before(command string, hook func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if hook == nil {
+		delete(s.before, command)
+
+		return
+	}
+
+	if s.before == nil {
+		s.before = map[string]func(){}
+	}
+
+	s.before[command] = hook
+}
+
+// PutMember sets the score of a member of the sorted set at key, as a write of another client does.
+func (s *Store) PutMember(key, member string, score int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	held := s.get(key)
+	if held.zset == nil {
+		held.zset = map[string]int64{}
+	}
+
+	held.zset[member] = score
+}
+
+// DropMember removes a member from the sorted set at key.
+func (s *Store) DropMember(key, member string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if held := s.data[key]; held != nil {
+		delete(held.zset, member)
+	}
+}
+
+// Commands is the log of the data commands, one line each.
+func (s *Store) Commands() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.log)
+}
+
+// Served is the number of sorted set members that the range commands (ZRANGE, ZRANGEBYSCORE) have sent so far: the
+// payload a reader makes the server ship, whatever the size of the set.
+func (s *Store) Served() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.served
+}
+
+// Keys is the number of keys held.
+func (s *Store) Keys() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.data)
+}
+
+// Entry is what a key holds: a hash or a sorted set (member to score), and its expiry (Unix seconds, zero for none).
+type Entry struct {
+	Hash     map[string]int64
+	ZSet     map[string]int64
+	ExpireAt int64
+}
+
+// Snapshot is a copy of every key held.
+func (s *Store) Snapshot() map[string]Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make(map[string]Entry, len(s.data))
+
+	for key, held := range s.data {
+		copied := Entry{ExpireAt: held.expireAt}
+
+		if held.hash != nil {
+			copied.Hash = maps.Clone(held.hash)
+		}
+
+		if held.zset != nil {
+			copied.ZSet = maps.Clone(held.zset)
+		}
+
+		out[key] = copied
+	}
+
+	return out
+}
+
+// Hash is a copy of the hash at the key and its expiry (Unix seconds, zero for none); nil when there is no such hash.
+func (s *Store) Hash(key string) (map[string]int64, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	held := s.data[key]
+	if held == nil || held.hash == nil {
+		return nil, 0
+	}
+
+	out := make(map[string]int64, len(held.hash))
+	maps.Copy(out, held.hash)
+
+	return out, held.expireAt
+}
+
+// runBefore runs the hook of the command, outside the lock.
+func (s *Store) runBefore(name string) {
+	s.mu.Lock()
+	hook := s.before[name]
+	s.mu.Unlock()
+
+	if hook != nil {
+		hook()
+	}
+}
+
+func (s *Store) accept() {
+	for {
+		conn, err := s.listener.Accept()
+		if err != nil {
+			return
+		}
+
+		s.mu.Lock()
+		s.conns[conn] = struct{}{}
+		s.mu.Unlock()
+
+		s.wg.Go(func() { s.serve(conn) })
+	}
+}
+
+func (s *Store) serve(conn net.Conn) {
+	defer conn.Close()
+
+	reader := bufio.NewReader(conn)
+
+	for {
+		args, err := readCommand(reader)
+		if err != nil {
+			return
+		}
+
+		reply, keep := s.dispatch(args)
+		if !keep {
+			return
+		}
+
+		_, err = io.WriteString(conn, reply)
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (s *Store) dispatch(args []string) (string, bool) {
+	name := strings.ToUpper(args[0])
+
+	switch name {
+	case "HELLO":
+		if len(args) > 1 && args[1] == "2" {
+			return "*2\r\n$6\r\nserver\r\n$6\r\nvalkey\r\n", true
+		}
+
+		return "%1\r\n+server\r\n+valkey\r\n", true
+	case "CLIENT", "SELECT", "AUTH":
+		return "+OK\r\n", true
+	case "CLUSTER":
+		return "-ERR This instance has cluster support disabled\r\n", true
+	case "PING":
+		return "+PONG\r\n", true
+	}
+
+	s.runBefore(name)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.log = append(s.log, strings.Join(args, " "))
+
+	if s.nextErr != FaultNone {
+		if s.skip > 0 {
+			s.skip--
+		} else {
+			applied := s.nextErr
+			s.nextErr = FaultNone
+
+			switch applied {
+			case FaultError:
+				return "-ERR boom\r\n", true
+			case FaultClose:
+				return "", false
+			case FaultHang:
+				s.mu.Unlock()
+				<-s.done
+				s.mu.Lock()
+
+				return "", false
+			case FaultNone:
+			}
+		}
+	}
+
+	return s.apply(name, args), true
+}
+
+func (s *Store) get(key string) *entry {
+	held := s.data[key]
+	if held == nil {
+		held = &entry{}
+		s.data[key] = held
+	}
+
+	return held
+}
+
+func (s *Store) apply(name string, args []string) string {
+	switch name {
+	case "HINCRBY":
+		return s.hincrby(args)
+	case "EXPIREAT":
+		return s.expireat(args)
+	case "PERSIST":
+		return s.persist(args)
+	case "ZADD":
+		return s.zadd(args)
+	case "ZREMRANGEBYSCORE":
+		return s.zremrange(args)
+	case "HMGET":
+		return s.hmget(args)
+	case "HSCAN":
+		return s.hscan(args)
+	case "ZMSCORE":
+		return s.zmscore(args)
+	case "ZSCAN":
+		return s.zscan(args)
+	case "ZRANGEBYSCORE":
+		return s.zrangebyscore(args)
+	}
+
+	return s.applyRanked(name, args)
+}
+
+// applyRanked is apply for the sorted set reads by rank and score.
+func (s *Store) applyRanked(name string, args []string) string {
+	switch name {
+	case "ZRANGE":
+		return s.zrange(args)
+	case "ZSCORE":
+		return s.zscore(args)
+	case "ZRANK":
+		return s.zrank(args)
+	case "ZCOUNT":
+		return s.zcount(args)
+	}
+
+	return "-ERR unknown command\r\n"
+}
+
+func integer(n int) string { return ":" + strconv.Itoa(n) + "\r\n" }
+
+func bulk(s string) string { return "$" + strconv.Itoa(len(s)) + "\r\n" + s + "\r\n" }
+
+func (s *Store) hincrby(args []string) string {
+	held := s.get(args[1])
+	if held.hash == nil {
+		held.hash = map[string]int64{}
+	}
+
+	n, _ := strconv.ParseInt(args[3], 10, 64)
+	held.hash[args[2]] += n
+
+	return ":" + strconv.FormatInt(held.hash[args[2]], 10) + "\r\n"
+}
+
+// zeroReply is the integer 0.
+const zeroReply = ":0\r\n"
+
+func (s *Store) expireat(args []string) string {
+	held, ok := s.data[args[1]]
+	if !ok {
+		return zeroReply
+	}
+
+	held.expireAt, _ = strconv.ParseInt(args[2], 10, 64)
+	if held.expireAt <= s.now().Unix() {
+		delete(s.data, args[1]) // a time in the past deletes the key, as on a real server
+	}
+
+	return ":1\r\n"
+}
+
+func (s *Store) persist(args []string) string {
+	held, ok := s.data[args[1]]
+	if !ok || held.expireAt == 0 {
+		return zeroReply
+	}
+
+	held.expireAt = 0
+
+	return ":1\r\n"
+}
+
+func (s *Store) zadd(args []string) string {
+	if !strings.EqualFold(args[2], "GT") {
+		return "-ERR the fake takes ZADD GT only\r\n"
+	}
+
+	held := s.get(args[1])
+	if held.zset == nil {
+		held.zset = map[string]int64{}
+	}
+
+	added := 0
+
+	for i := 3; i+1 < len(args); i += 2 {
+		score, _ := strconv.ParseInt(args[i], 10, 64)
+
+		old, exists := held.zset[args[i+1]]
+		if !exists {
+			added++
+		}
+
+		if !exists || score > old {
+			held.zset[args[i+1]] = score
+		}
+	}
+
+	return integer(added)
+}
+
+func (s *Store) zremrange(args []string) string {
+	held, ok := s.data[args[1]]
+	if !ok {
+		return zeroReply
+	}
+
+	if args[2] != "-inf" || !strings.HasPrefix(args[3], "(") {
+		return "-ERR the fake takes -inf and an exclusive bound only\r\n"
+	}
+
+	limit, _ := strconv.ParseInt(args[3][1:], 10, 64)
+	removed := 0
+
+	for member, score := range held.zset {
+		if score < limit {
+			delete(held.zset, member)
+
+			removed++
+		}
+	}
+
+	if len(held.zset) == 0 {
+		delete(s.data, args[1]) // an empty sorted set is no key
+	}
+
+	return integer(removed)
+}
+
+func (s *Store) hmget(args []string) string {
+	held := s.data[args[1]]
+
+	var out strings.Builder
+
+	out.WriteString("*" + strconv.Itoa(len(args)-argsHeader) + "\r\n")
+
+	for _, field := range args[2:] {
+		if held == nil {
+			out.WriteString("_\r\n")
+
+			continue
+		}
+
+		count, ok := held.hash[field]
+		if !ok {
+			out.WriteString("_\r\n")
+
+			continue
+		}
+
+		out.WriteString(bulk(strconv.FormatInt(count, 10)))
+	}
+
+	return out.String()
+}
+
+// scanReply pages the sorted members: the cursor is the index of the next member.
+func scanReply(args, members []string, value func(string) string) string {
+	cursor, _ := strconv.Atoi(args[2])
+	end := min(cursor+ScanPage, len(members))
+	next := end
+
+	if end >= len(members) {
+		next = 0
+	}
+
+	var out strings.Builder
+
+	out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(pairSize*(end-cursor)) + "\r\n")
+
+	for _, member := range members[min(cursor, len(members)):end] {
+		out.WriteString(bulk(member) + bulk(value(member)))
+	}
+
+	return out.String()
+}
+
+func (s *Store) hscan(args []string) string {
+	held := s.data[args[1]]
+	if held == nil {
+		return "*2\r\n" + bulk("0") + "*0\r\n"
+	}
+
+	members := make([]string, 0, len(held.hash))
+	for member := range held.hash {
+		members = append(members, member)
+	}
+
+	slices.Sort(members)
+
+	return scanReply(args, members, func(m string) string { return strconv.FormatInt(held.hash[m], 10) })
+}
+
+func (s *Store) zscan(args []string) string {
+	held := s.data[args[1]]
+	if held == nil {
+		return "*2\r\n" + bulk("0") + "*0\r\n"
+	}
+
+	members := make([]string, 0, len(held.zset))
+	for member := range held.zset {
+		members = append(members, member)
+	}
+
+	slices.Sort(members)
+
+	return scanReply(args, members, func(m string) string { return strconv.FormatInt(held.zset[m], 10) })
+}
+
+func (s *Store) zmscore(args []string) string {
+	held := s.data[args[1]]
+
+	var out strings.Builder
+
+	out.WriteString("*" + strconv.Itoa(len(args)-argsHeader) + "\r\n")
+
+	for _, member := range args[2:] {
+		if held == nil {
+			out.WriteString("_\r\n")
+
+			continue
+		}
+
+		score, ok := held.zset[member]
+		if !ok {
+			out.WriteString("_\r\n")
+
+			continue
+		}
+
+		out.WriteString(bulk(strconv.FormatInt(score, 10)))
+	}
+
+	return out.String()
+}
+
+// scoreBound reads a ZRANGEBYSCORE bound: -inf, +inf, a whole score, or "(" and a whole score for an exclusive one.
+func scoreBound(text string) (int64, bool, bool) {
+	switch strings.ToLower(text) {
+	case "-inf":
+		return math.MinInt64, false, true
+	case "+inf", "inf":
+		return math.MaxInt64, false, true
+	}
+
+	value, err := strconv.ParseInt(strings.TrimPrefix(text, "("), 10, 64)
+
+	return value, strings.HasPrefix(text, "("), err == nil
+}
+
+// scoreRange is the bounds of a ZRANGEBYSCORE.
+type scoreRange struct {
+	low, high         int64
+	lowOpen, highOpen bool
+}
+
+// has reports that the score is inside the bounds.
+func (r scoreRange) has(score int64) bool {
+	return (score > r.low || (score == r.low && !r.lowOpen)) && (score < r.high || (score == r.high && !r.highOpen))
+}
+
+// limitOf reads the optional LIMIT offset count of a ZRANGEBYSCORE (everything when absent).
+func limitOf(args []string) (int, int) {
+	const limited = 8
+
+	if len(args) != limited {
+		return 0, math.MaxInt
+	}
+
+	offset, _ := strconv.Atoi(args[6])
+	count, _ := strconv.Atoi(args[7])
+
+	return offset, count
+}
+
+// zrangebyscore answers ZRANGEBYSCORE key min max WITHSCORES [LIMIT offset count]; equal scores sort by member bytes.
+func (s *Store) zrangebyscore(args []string) string {
+	const plain, limited = 5, 8
+
+	if (len(args) != plain && len(args) != limited) || !strings.EqualFold(args[4], "WITHSCORES") ||
+		(len(args) == limited && !strings.EqualFold(args[5], "LIMIT")) {
+		return "-ERR the fake takes ZRANGEBYSCORE key min max WITHSCORES [LIMIT offset count]\r\n"
+	}
+
+	var bounds scoreRange
+
+	var lowOK, highOK bool
+
+	bounds.low, bounds.lowOpen, lowOK = scoreBound(args[2])
+	bounds.high, bounds.highOpen, highOK = scoreBound(args[3])
+
+	if !lowOK || !highOK {
+		return "-ERR min or max is not a whole score\r\n"
+	}
+
+	offset, count := limitOf(args)
+
+	held := s.data[args[1]]
+
+	var members []string
+
+	if held != nil {
+		for member, score := range held.zset {
+			if bounds.has(score) {
+				members = append(members, member)
+			}
+		}
+	}
+
+	sortMembers(members, held)
+
+	members = members[min(offset, len(members)):]
+	members = members[:min(count, len(members))]
+
+	return s.withScores(members, held)
+}
+
+// sortMembers orders members by score, then by member bytes: the order of a real sorted set.
+func sortMembers(members []string, held *entry) {
+	slices.SortFunc(members, func(a, b string) int {
+		if c := held.zset[a] - held.zset[b]; c != 0 {
+			return int(c)
+		}
+
+		return strings.Compare(a, b)
+	})
+}
+
+// withScores is the reply of a range command: member and score pairs. It counts the members served.
+func (s *Store) withScores(members []string, held *entry) string {
+	var out strings.Builder
+
+	s.served += len(members)
+
+	out.WriteString("*" + strconv.Itoa(pairSize*len(members)) + "\r\n")
+
+	for _, member := range members {
+		out.WriteString(bulk(member) + bulk(strconv.FormatInt(held.zset[member], 10)))
+	}
+
+	return out.String()
+}
+
+// ordered is the members of the sorted set at the key in order (nil for no set).
+func (s *Store) ordered(key string) ([]string, *entry) {
+	held := s.data[key]
+	if held == nil {
+		return nil, nil
+	}
+
+	members := slices.Collect(maps.Keys(held.zset))
+	sortMembers(members, held)
+
+	return members, held
+}
+
+// zrange answers ZRANGE key start stop WITHSCORES by index; a negative index counts from the end.
+func (s *Store) zrange(args []string) string {
+	const withScores = 5
+
+	if len(args) != withScores || !strings.EqualFold(args[4], "WITHSCORES") {
+		return "-ERR the fake takes ZRANGE key start stop WITHSCORES\r\n"
+	}
+
+	first, firstErr := strconv.Atoi(args[2])
+	last, lastErr := strconv.Atoi(args[3])
+
+	if firstErr != nil || lastErr != nil {
+		return "-ERR value is not an integer or out of range\r\n"
+	}
+
+	members, held := s.ordered(args[1])
+	if first < 0 {
+		first = max(len(members)+first, 0)
+	}
+
+	if last < 0 {
+		last += len(members)
+	}
+
+	last = min(last, len(members)-1)
+	if first > last {
+		return "*0\r\n"
+	}
+
+	return s.withScores(members[first:last+1], held)
+}
+
+func (s *Store) zscore(args []string) string {
+	if held := s.data[args[1]]; held != nil {
+		if score, ok := held.zset[args[2]]; ok {
+			return bulk(strconv.FormatInt(score, 10))
+		}
+	}
+
+	return "_\r\n"
+}
+
+func (s *Store) zrank(args []string) string {
+	members, _ := s.ordered(args[1])
+
+	if at := slices.Index(members, args[2]); at >= 0 {
+		return integer(at)
+	}
+
+	return "_\r\n"
+}
+
+// zcount answers ZCOUNT key min max with whole-score bounds.
+func (s *Store) zcount(args []string) string {
+	var bounds scoreRange
+
+	var lowOK, highOK bool
+
+	bounds.low, bounds.lowOpen, lowOK = scoreBound(args[2])
+	bounds.high, bounds.highOpen, highOK = scoreBound(args[3])
+
+	if !lowOK || !highOK {
+		return "-ERR min or max is not a whole score\r\n"
+	}
+
+	count := 0
+
+	if held := s.data[args[1]]; held != nil {
+		for _, score := range held.zset {
+			if bounds.has(score) {
+				count++
+			}
+		}
+	}
+
+	return integer(count)
+}
+
+func readCommand(reader *bufio.Reader) ([]string, error) {
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		return nil, fmt.Errorf("read: %w", err)
+	}
+
+	if !strings.HasPrefix(line, "*") {
+		return nil, errProtocol
+	}
+
+	count, err := strconv.Atoi(strings.TrimSpace(line[1:]))
+	if err != nil || count < 1 || count > math.MaxInt16 {
+		return nil, errProtocol
+	}
+
+	args := make([]string, 0, count)
+
+	for range count {
+		header, readErr := reader.ReadString('\n')
+		if readErr != nil {
+			return nil, fmt.Errorf("read: %w", readErr)
+		}
+
+		size, sizeErr := strconv.Atoi(strings.TrimSpace(header[1:]))
+		if sizeErr != nil || size < 0 {
+			return nil, errProtocol
+		}
+
+		buf := make([]byte, size+crlfLen)
+
+		_, err = io.ReadFull(reader, buf)
+		if err != nil {
+			return nil, fmt.Errorf("read: %w", err)
+		}
+
+		args = append(args, string(buf[:size]))
+	}
+
+	return args, nil
+}

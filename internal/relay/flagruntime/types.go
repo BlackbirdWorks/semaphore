@@ -58,8 +58,13 @@ type Runtime struct {
 	Snapshot uint64
 }
 
-// FlagSetByName returns the flag set with a name. It does not allocate.
+// FlagSetByName returns the flag set with a name; [PublicName] names the public flag set, when there is one. It does
+// not allocate.
 func (r *Runtime) FlagSetByName(name string) (*FlagSet, bool) {
+	if name == PublicName {
+		return r.Public, r.Public != nil
+	}
+
 	fs, ok := r.FlagSets[name]
 
 	return fs, ok

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
@@ -55,7 +56,9 @@ type Runtime struct {
 	Dispatcher    *Dispatcher
 	Notifications *Notifications
 	usage         *UsageEmitter
-	builder       Builder
+	// readers are the readers of the usage stores of the exporters now running.
+	readers atomic.Pointer[usageReaders]
+	builder Builder
 	// reloadMu serialises the reloads.
 	reloadMu sync.Mutex
 }
@@ -140,6 +143,7 @@ func (r *Runtime) Shutdown(
 	var wg sync.WaitGroup
 
 	r.endUsage()
+	r.closeReaders()
 
 	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
 
@@ -161,6 +165,7 @@ func (r *Runtime) DrainEvents(ctx context.Context) (ShutdownReport, error) {
 	var wg sync.WaitGroup
 
 	r.endUsage()
+	r.closeReaders()
 
 	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
 
@@ -203,6 +208,7 @@ type swapped struct {
 	report           ReloadReport
 	leavingExporters []*managed
 	leavingNotifiers []*notifierRun
+	leavingReaders   []*lazyReader
 }
 
 // Apply publishes the two sets of definitions, in one operation, and waits for the drains of what left: the part of a
@@ -212,6 +218,11 @@ func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []No
 	set, err := r.swapBoth(ctx, expDefs, notDefs)
 	if err != nil {
 		return ReloadReport{}, err
+	}
+
+	// the readers that went close here, after the lock: a read in flight on one ends with an error of its store
+	for _, gone := range set.leavingReaders {
+		gone.close()
 	}
 
 	// both drain waits start now, each with its deadline measured from the swap, and run at the same time: neither
@@ -258,6 +269,10 @@ func (r *Runtime) swapBoth(ctx context.Context, expDefs []ExporterDef, notDefs [
 
 	// in the same locked step as the swap, so that two overlapping reloads set the window in the order of the sets
 	r.syncUsage(expDefs)
+
+	// the readers go with the exporters, in the same step: a request never meets the exporters of one reload and the
+	// readers of another
+	out.leavingReaders = r.syncReaders(expDefs)
 
 	return out, nil
 }

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -35,6 +36,8 @@ func SpecsFrom(cfg *bootstrap.Config) Specs {
 type Builder struct {
 	// Factory gives the AWS clients and configurations of the connections. It is required for the AWS kinds.
 	Factory *connection.Factory
+	// Now is the clock of the exporters that expire data on a store (the valkey exporter); nil is [clock.Now].
+	Now func() time.Time
 	// Secrets reads the secrets of the entries (environment and files).
 	Secrets bootstrap.LoadOptions
 }

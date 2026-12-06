@@ -1721,6 +1721,202 @@
         ],
         "type": "object"
       },
+      "UsageLast": {
+        "additionalProperties": false,
+        "properties": {
+          "exporter": {
+            "type": "string"
+          },
+          "flagSet": {
+            "type": "string"
+          },
+          "lastUsed": {
+            "additionalProperties": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "lastUsed",
+          "flagSet",
+          "exporter"
+        ],
+        "type": "object"
+      },
+      "UsagePeriod": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "UsagePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "count"
+        ],
+        "type": "object"
+      },
+      "UsageSeries": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/UsagePoint"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "type": "object"
+          },
+          "granularity": {
+            "type": "string"
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "period": {
+            "$ref": "#/components/schemas/UsagePeriod"
+          }
+        },
+        "required": [
+          "period",
+          "flags",
+          "granularity",
+          "partial"
+        ],
+        "type": "object"
+      },
+      "UsageTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "exporter": {
+            "type": "string"
+          },
+          "flagSet": {
+            "type": "string"
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "period": {
+            "$ref": "#/components/schemas/UsagePeriod"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "series": {
+            "$ref": "#/components/schemas/UsageSeries"
+          }
+        },
+        "required": [
+          "period",
+          "counts",
+          "flagSet",
+          "exporter",
+          "resolution",
+          "partial"
+        ],
+        "type": "object"
+      },
+      "UsageUnused": {
+        "additionalProperties": false,
+        "properties": {
+          "exporter": {
+            "type": "string"
+          },
+          "flagSet": {
+            "type": "string"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/UsageUnusedFlag"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "horizon": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "neverUsed": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "flagSet",
+          "exporter",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "UsageUnusedFlag": {
+        "additionalProperties": false,
+        "properties": {
+          "flag": {
+            "type": "string"
+          },
+          "lastUsed": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastUsed",
+          "flag"
+        ],
+        "type": "object"
+      },
       "WithdrawnInfo": {
         "additionalProperties": false,
         "properties": {
@@ -1950,6 +2146,495 @@
           }
         ],
         "summary": "This endpoint is used to force the refresh of the flags in the cache.",
+        "tags": [
+          "Admin API to manage Semaphore"
+        ]
+      }
+    },
+    "/admin/v1/usage/{flagSet}/flags": {
+      "get": {
+        "description": "Counts the evaluations of the flags named by `keys` (repeat the parameter), or of every flag that the store has seen in the period when `keys` is absent.\nThe period is `[from, to)` in UTC: `from` and `to` are RFC 3339 times, a time without a zone is UTC. `to` is now when absent. The answer gives the effective period (the asked one rounded outward to whole hours, or whole days), its `resolution` (`hour`, `mixed` or `day`) and `partial`: true when the retention of the exporter says a bucket of the period may have expired, so a count can be too low. With `granularity` (`hour` or `day`) it also carries a zero-filled series. The counters are those of the exporter entry of `kind: valkey` named by `exporter`, the first by name when absent; the answers are the ones of the public `sdk/v1/usage` package. Only an admin key may call it.\n404: no exporter writes usage to a store, or none has that name. 503: the store does not answer.",
+        "operationId": "usageTotals",
+        "parameters": [
+          {
+            "description": "Start of the period, included. RFC 3339; a time without a zone is UTC.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of the period, included. RFC 3339; a time without a zone is UTC.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the period, excluded. RFC 3339; a time without a zone is UTC. Default: now.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of the period, excluded. RFC 3339; a time without a zone is UTC. Default: now.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "hour or day. With it, the answer carries a zero-filled series.",
+            "explode": false,
+            "in": "query",
+            "name": "granularity",
+            "schema": {
+              "description": "hour or day. With it, the answer carries a zero-filled series.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exporter entry to read. Default: the first by name.",
+            "explode": false,
+            "in": "query",
+            "name": "exporter",
+            "schema": {
+              "description": "Exporter entry to read. Default: the first by name.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the flag set.",
+            "in": "path",
+            "name": "flagSet",
+            "required": true,
+            "schema": {
+              "description": "Name of the flag set.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Flags to read (repeat it, no commas). Absent: every flag seen.",
+            "explode": true,
+            "in": "query",
+            "name": "keys",
+            "schema": {
+              "description": "Flags to read (repeat it, no commas). Absent: every flag seen.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageTotals"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Usage of many flags, or of every flag, of a flag set over a period",
+        "tags": [
+          "Admin API to manage Semaphore"
+        ]
+      }
+    },
+    "/admin/v1/usage/{flagSet}/flags/{flagKey}": {
+      "get": {
+        "description": "Counts the evaluations of one flag, with its series when `granularity` is given. The answer is the one of the totals endpoint for that flag. A flag key with a `/` is read with `keys` on the totals endpoint.\nThe period is `[from, to)` in UTC: `from` and `to` are RFC 3339 times, a time without a zone is UTC. `to` is now when absent. The answer gives the effective period (the asked one rounded outward to whole hours, or whole days), its `resolution` (`hour`, `mixed` or `day`) and `partial`: true when the retention of the exporter says a bucket of the period may have expired, so a count can be too low. With `granularity` (`hour` or `day`) it also carries a zero-filled series. The counters are those of the exporter entry of `kind: valkey` named by `exporter`, the first by name when absent; the answers are the ones of the public `sdk/v1/usage` package. Only an admin key may call it.",
+        "operationId": "usageFlag",
+        "parameters": [
+          {
+            "description": "Start of the period, included. RFC 3339; a time without a zone is UTC.",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "Start of the period, included. RFC 3339; a time without a zone is UTC.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the period, excluded. RFC 3339; a time without a zone is UTC. Default: now.",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "End of the period, excluded. RFC 3339; a time without a zone is UTC. Default: now.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "hour or day. With it, the answer carries a zero-filled series.",
+            "explode": false,
+            "in": "query",
+            "name": "granularity",
+            "schema": {
+              "description": "hour or day. With it, the answer carries a zero-filled series.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exporter entry to read. Default: the first by name.",
+            "explode": false,
+            "in": "query",
+            "name": "exporter",
+            "schema": {
+              "description": "Exporter entry to read. Default: the first by name.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the flag set.",
+            "in": "path",
+            "name": "flagSet",
+            "required": true,
+            "schema": {
+              "description": "Name of the flag set.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Key of the flag.",
+            "in": "path",
+            "name": "flagKey",
+            "required": true,
+            "schema": {
+              "description": "Key of the flag.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageTotals"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Usage of one flag over a period",
+        "tags": [
+          "Admin API to manage Semaphore"
+        ]
+      }
+    },
+    "/admin/v1/usage/{flagSet}/last-used": {
+      "get": {
+        "description": "The instant (UTC) of the last use of the flags named by `keys`, or of every flag in the store. A flag that the store has not seen, or has pruned after the retention, is absent.\nOnly an admin key may call it.",
+        "operationId": "usageLastUsed",
+        "parameters": [
+          {
+            "description": "Exporter entry to read. Default: the first by name.",
+            "explode": false,
+            "in": "query",
+            "name": "exporter",
+            "schema": {
+              "description": "Exporter entry to read. Default: the first by name.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the flag set.",
+            "in": "path",
+            "name": "flagSet",
+            "required": true,
+            "schema": {
+              "description": "Name of the flag set.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Flags to read (repeat it, no commas). Absent: all in the store.",
+            "explode": true,
+            "in": "query",
+            "name": "keys",
+            "schema": {
+              "description": "Flags to read (repeat it, no commas). Absent: all in the store.",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageLast"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Last use of flags",
+        "tags": [
+          "Admin API to manage Semaphore"
+        ]
+      }
+    },
+    "/admin/v1/usage/{flagSet}/unused": {
+      "get": {
+        "description": "Lists the flags last used before `since`, oldest first, with their `lastUsed`, one page at a time: `limit` (100 by default, 1000 at most) sizes the page and `next` is the `cursor` of the following page, absent on the last. The first page (no `cursor`) also has `neverUsed`: the flags of the loaded flag set that the store has no use for (never used, or pruned after the retention); it is not paged. 404 also when no flag set has the name.\nOnly an admin key may call it.",
+        "operationId": "usageUnused",
+        "parameters": [
+          {
+            "description": "Instant: flags not used since it. RFC 3339, UTC without a zone.",
+            "explode": false,
+            "in": "query",
+            "name": "since",
+            "schema": {
+              "description": "Instant: flags not used since it. RFC 3339, UTC without a zone.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exporter entry to read. Default: the first by name.",
+            "explode": false,
+            "in": "query",
+            "name": "exporter",
+            "schema": {
+              "description": "Exporter entry to read. Default: the first by name.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Name of the flag set.",
+            "in": "path",
+            "name": "flagSet",
+            "required": true,
+            "schema": {
+              "description": "Name of the flag set.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The next field of the previous answer; empty for the first page.",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "The next field of the previous answer; empty for the first page.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Size of a page of flags, 100 by default, 1000 at most.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "Size of a page of flags, 100 by default, 1000 at most.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageUnused"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Flags not used since an instant",
         "tags": [
           "Admin API to manage Semaphore"
         ]
