@@ -134,3 +134,46 @@ func TestClient_BoundedPeriod(t *testing.T) {
 		})
 	}
 }
+
+func TestClient_Horizon(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		opts        []usage.Option
+		wantHorizon time.Time
+	}{
+		{name: "default is 365 days", wantHorizon: now().Add(-usage.DefaultLastUsedRetention)},
+		{
+			name:        "told retention",
+			opts:        []usage.Option{usage.WithLastUsedRetention(48 * time.Hour)},
+			wantHorizon: now().Add(-48 * time.Hour),
+		},
+		{
+			name: "zero retention never prunes: no horizon",
+			opts: []usage.Option{usage.WithLastUsedRetention(0)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(tt.opts...)
+			stale := usage.Flag{FlagSet: "a", Key: "stale"}
+			rig.store.Add(stale, now().Add(-40*24*time.Hour), 1)
+
+			horizon, err := rig.client.Horizon(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantHorizon, horizon)
+
+			page, err := rig.client.UnusedSince(t.Context(), usage.FlagSet{Name: "a"}, now().Add(-30*24*time.Hour), usage.Page{})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantHorizon, page.Horizon)
+
+			never, err := rig.client.NeverUsed(t.Context(), stale)
+			require.NoError(t, err)
+			assert.Empty(t, never, "a flag last used 40 days ago is not never used")
+		})
+	}
+}

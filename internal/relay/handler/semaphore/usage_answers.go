@@ -27,7 +27,10 @@ type UsageUnusedFlag struct {
 
 // UsageUnused is a page of the flags not used since an instant.
 type UsageUnused struct {
-	Since    time.Time         `json:"since"`
+	Since time.Time `json:"since"`
+	// Horizon is the oldest instant that the store can still tell about: a flag marked neverUsed was not used since
+	// then at most. Absent when the writer never prunes.
+	Horizon  time.Time         `json:"horizon,omitzero"`
 	FlagSet  string            `json:"flagSet"`
 	Exporter string            `json:"exporter"`
 	Flags    []UsageUnusedFlag `json:"flags"`

@@ -68,10 +68,12 @@ type batch struct {
 	events []exporter.ExportableEvent
 	hourly time.Duration
 	daily  time.Duration
+	// last is the retention of the last-use set; zero never prunes.
+	last time.Duration
 }
 
 func std(events ...exporter.ExportableEvent) batch {
-	return batch{events: events, hourly: hourlyDefault, daily: dailyDefault}
+	return batch{events: events, hourly: hourlyDefault, daily: dailyDefault, last: dailyDefault}
 }
 
 type scenario struct {
@@ -289,7 +291,7 @@ func orderScenarios() []scenario {
 		},
 		{
 			name:    "hourly buckets off",
-			batches: []batch{{events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)}, daily: dailyDefault}},
+			batches: []batch{{events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)}, daily: dailyDefault, last: dailyDefault}},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
 					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
@@ -319,7 +321,7 @@ func settingScenarios() []scenario {
 		{
 			name: "daily buckets off keeps last for the hourly retention",
 			batches: []batch{
-				{events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)}, hourly: 48 * time.Hour},
+				{events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)}, hourly: 48 * time.Hour, last: 48 * time.Hour},
 			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
@@ -339,6 +341,7 @@ func settingScenarios() []scenario {
 					events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)},
 					hourly: time.Hour,
 					daily:  2 * time.Hour,
+					last:   2 * time.Hour,
 					prefix: "mine",
 				},
 			},
@@ -436,6 +439,43 @@ func settingScenarios() []scenario {
 			},
 		},
 		{
+			name:     "the last set outlives the buckets by its own retention",
+			fakeOnly: true,
+			batches: []batch{
+				{
+					events: []exporter.ExportableEvent{
+						usage("s", "old", 1, now().Add(-40*24*time.Hour)), usage("s", flagNew, 1, lastSeen),
+					},
+					hourly: hourlyDefault, daily: dailyDefault, last: valkeyexporter.DefaultLastUsedRetention,
+				},
+			},
+			want: func(prefix string) map[string]entry {
+				return map[string]entry{
+					hourKey(prefix, "s", hourStart.Format(hourText)): hourEntry(
+						hourStart.Add(time.Hour), hourlyDefault, map[string]int64{flagNew: 1}),
+					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
+						dayEnd, dailyDefault, map[string]int64{flagNew: 1}),
+					lastKey(prefix, "s"): lastEntry(valkeyexporter.DefaultLastUsedRetention,
+						map[string]int64{"old": unix(now().Add(-40 * 24 * time.Hour)), flagNew: unix(lastSeen)}),
+				}
+			},
+		},
+		{
+			name:     "a last retention of zero never prunes and keeps no expiry",
+			fakeOnly: true,
+			batches: []batch{
+				{
+					events: []exporter.ExportableEvent{usage("s", "old", 1, now().Add(-900*24*time.Hour))},
+					hourly: hourlyDefault, daily: dailyDefault,
+				},
+			},
+			want: func(prefix string) map[string]entry {
+				return map[string]entry{
+					lastKey(prefix, "s"): {ZSet: map[string]int64{"old": unix(now().Add(-900 * 24 * time.Hour))}},
+				}
+			},
+		},
+		{
 			name:     "a record older than every retention leaves nothing behind",
 			fakeOnly: true,
 			batches:  []batch{std(usage("s", "f", 1, midnightOf().Add(-40*24*time.Hour)))},
@@ -450,6 +490,7 @@ func settingScenarios() []scenario {
 					events: []exporter.ExportableEvent{usage("s", flagNew, 1, lastSeen)},
 					hourly: time.Hour,
 					daily:  240 * time.Hour,
+					last:   240 * time.Hour,
 				},
 			},
 			want: func(prefix string) map[string]entry {
@@ -498,7 +539,8 @@ func runScenarios(t *testing.T, newEnv func(t *testing.T) env, onRealStore bool)
 				}
 
 				exp := &valkeyexporter.Exporter{
-					Dial: store.dial, KeyPrefix: prefix, HourlyRetention: b.hourly, DailyRetention: b.daily, Now: now,
+					Dial: store.dial, KeyPrefix: prefix, HourlyRetention: b.hourly, DailyRetention: b.daily,
+					LastUsedRetention: b.last, Now: now,
 				}
 
 				t.Cleanup(func() { assert.NoError(t, exp.Close()) })

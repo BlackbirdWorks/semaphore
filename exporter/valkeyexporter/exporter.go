@@ -34,6 +34,8 @@ const (
 	DefaultKeyPrefix       = layout.DefaultPrefix
 	DefaultHourlyRetention = 7 * 24 * time.Hour
 	DefaultDailyRetention  = 30 * 24 * time.Hour
+	// DefaultLastUsedRetention is how long the "last use" of a flag is kept after its last use: 365 days.
+	DefaultLastUsedRetention = 365 * 24 * time.Hour
 )
 
 // Exporter writes usage records to Valkey. See the package documentation. Build it as a literal; it must not be
@@ -51,6 +53,9 @@ type Exporter struct {
 	HourlyRetention time.Duration
 	// DailyRetention is how long after its end a daily bucket lives; zero turns daily buckets off.
 	DailyRetention time.Duration
+	// LastUsedRetention is how long after its last use a flag stays in the "last use" set; zero never prunes it. It
+	// is independent of the bucket retentions: "unused for 90 days" needs more than the buckets keep.
+	LastUsedRetention time.Duration
 
 	mu     sync.Mutex
 	closed bool
@@ -242,15 +247,12 @@ func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBa
 	return sets, nil
 }
 
-// horizon is the longest retention: how long the "last" set keeps a member.
-func (e *Exporter) horizon() time.Duration { return max(e.HourlyRetention, e.DailyRetention) }
-
 func (e *Exporter) commands(
 	client valkey.Client, keys layout.Layout, sets map[string]*setBatch, now time.Time,
 ) []valkey.Completed {
 	var cmds []valkey.Completed
 
-	horizon := e.horizon()
+	horizon := e.LastUsedRetention
 	cutoff := now.Add(-horizon).Unix()
 
 	for _, name := range slices.Sorted(maps.Keys(sets)) {
@@ -273,8 +275,16 @@ func (e *Exporter) commands(
 			members = members.ScoreMember(float64(batch.last[flag]), flag)
 		}
 
+		cmds = append(cmds, members.Build())
+
+		if horizon <= 0 {
+			// never prune: a ttl left by an earlier setting goes
+			cmds = append(cmds, client.B().Persist().Key(lastKey).Build())
+
+			continue
+		}
+
 		cmds = append(cmds,
-			members.Build(),
 			client.B().Zremrangebyscore().Key(lastKey).Min("-inf").Max("("+strconv.FormatInt(cutoff, 10)).Build(),
 			client.B().Expireat().Key(lastKey).Timestamp(now.Add(horizon).Unix()).Build(),
 		)

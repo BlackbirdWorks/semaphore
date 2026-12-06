@@ -99,7 +99,11 @@ type Reader interface {
 	// UnusedSince lists the flags of the set last used before the instant, oldest first. Only flags used at least
 	// once and not yet pruned by the writer can be listed: see [Reader.NeverUsed].
 	UnusedSince(ctx context.Context, flagSet FlagSet, since time.Time, page Page) (FlagPage, error)
-	// NeverUsed returns those of the known flags that the store has no last use for (never evaluated, or pruned),
+	// Horizon is the oldest instant that the last-use data can still tell about: a flag that is absent from
+	// [Reader.NeverUsed] answers, or from [Reader.UnusedSince] pages, was not used since the horizon at most, and
+	// anything older is unknown. The zero time means the writer never prunes.
+	Horizon(ctx context.Context) (time.Time, error)
+	// NeverUsed (not used since [Reader.Horizon]) returns those of the known flags that the store has no last use for (never evaluated, or pruned),
 	// in the order given.
 	NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error)
 }

@@ -25,9 +25,11 @@ type FlagLastUsed struct {
 // FlagPage is a page of flags last used before an instant, oldest first. Next is the offset of the following page and
 // is meaningful only when More is true.
 type FlagPage struct {
-	Flags []FlagLastUsed
-	Next  int
-	More  bool
+	// Horizon is [Reader.Horizon]: flags last used before it may be missing from the list.
+	Horizon time.Time
+	Flags   []FlagLastUsed
+	Next    int
+	More    bool
 }
 
 // Period is a span of UTC time, From included and To excluded.

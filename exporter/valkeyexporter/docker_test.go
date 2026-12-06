@@ -121,7 +121,8 @@ func TestExporter_Export_Cluster(t *testing.T) {
 
 	exp := &valkeyexporter.Exporter{
 		Dial:      func() (valkey.Client, error) { return valkey.NewClient(srv.ValkeyOption()) },
-		KeyPrefix: "u", HourlyRetention: hourlyDefault, DailyRetention: dailyDefault, Now: now,
+		KeyPrefix: "u", HourlyRetention: hourlyDefault, DailyRetention: dailyDefault, LastUsedRetention: dailyDefault,
+		Now: now,
 	}
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
@@ -189,11 +190,12 @@ func TestExporter_Export_StoreMemory(t *testing.T) {
 
 			prefix := "m" + strconv.Itoa(flags)
 			exp := &valkeyexporter.Exporter{
-				Dial:            store.dial,
-				KeyPrefix:       prefix,
-				HourlyRetention: hourlyDefault,
-				DailyRetention:  dailyDefault,
-				Now:             now,
+				Dial:              store.dial,
+				KeyPrefix:         prefix,
+				HourlyRetention:   hourlyDefault,
+				DailyRetention:    dailyDefault,
+				LastUsedRetention: dailyDefault,
+				Now:               now,
 			}
 
 			defer func() { assert.NoError(t, exp.Close()) }()

@@ -66,6 +66,7 @@ func TestExporter_Export_Commands(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := &valkeyexporter.Exporter{
 		Dial: store.dial, KeyPrefix: "p", HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour,
+		LastUsedRetention: 2 * time.Hour,
 	}
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
@@ -225,11 +226,12 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 			fake.Inject(tt.fault, tt.skip)
 
 			exp := &valkeyexporter.Exporter{
-				Dial:            store.dial,
-				KeyPrefix:       "p",
-				HourlyRetention: time.Hour,
-				DailyRetention:  time.Hour,
-				Now:             now,
+				Dial:              store.dial,
+				KeyPrefix:         "p",
+				HourlyRetention:   time.Hour,
+				DailyRetention:    time.Hour,
+				LastUsedRetention: time.Hour,
+				Now:               now,
 			}
 
 			t.Cleanup(func() { assert.NoError(t, exp.Close()) })

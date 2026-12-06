@@ -1,5 +1,5 @@
 // Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters: HINCRBY,
-// EXPIREAT, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN and ZRANGEBYSCORE. It keeps the semantics of
+// EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN and ZRANGEBYSCORE. It keeps the semantics of
 // the real commands for the shapes the exporter and the reader send; the docker tests are the judge against a real
 // server.
 package valkeyfake
@@ -292,6 +292,8 @@ func (s *Store) apply(name string, args []string) string {
 		return s.hincrby(args)
 	case "EXPIREAT":
 		return s.expireat(args)
+	case "PERSIST":
+		return s.persist(args)
 	case "ZADD":
 		return s.zadd(args)
 	case "ZREMRANGEBYSCORE":
@@ -337,6 +339,17 @@ func (s *Store) expireat(args []string) string {
 	if held.expireAt <= s.now().Unix() {
 		delete(s.data, args[1]) // a time in the past deletes the key, as on a real server
 	}
+
+	return ":1\r\n"
+}
+
+func (s *Store) persist(args []string) string {
+	held, ok := s.data[args[1]]
+	if !ok || held.expireAt == 0 {
+		return ":0\r\n"
+	}
+
+	held.expireAt = 0
 
 	return ":1\r\n"
 }

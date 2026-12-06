@@ -31,6 +31,8 @@ type UsageSource struct {
 	KeyPrefix string
 	// HourlyRetention and DailyRetention are the retentions of the entry, zero for a kind that is off.
 	HourlyRetention, DailyRetention time.Duration
+	// LastUsedRetention is how long the last use of a flag is kept; zero keeps it for ever.
+	LastUsedRetention time.Duration
 }
 
 // lazyReader is the reader of one entry. The client is dialled by the first read, like the exporter does: a store
@@ -60,6 +62,7 @@ func (l *lazyReader) get() (*usage.Client, error) {
 		usage.WithKeyPrefix(l.source.KeyPrefix),
 		usage.WithHourlyRetention(l.source.HourlyRetention),
 		usage.WithDailyRetention(l.source.DailyRetention),
+		usage.WithLastUsedRetention(l.source.LastUsedRetention),
 	}
 	if l.source.Now != nil {
 		opts = append(opts, usage.WithClock(l.source.Now))

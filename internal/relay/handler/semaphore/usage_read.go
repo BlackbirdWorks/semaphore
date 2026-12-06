@@ -108,7 +108,12 @@ func (h *UsageRead) Unused(ctx context.Context, req *UsageUnusedInput) (*UsageUn
 		limit = defaultUnusedLimit
 	}
 
-	out := UsageUnused{Since: since, FlagSet: req.FlagSet, Exporter: name, Flags: []UsageUnusedFlag{}}
+	horizon, err := reader.Horizon(ctx)
+	if err != nil {
+		return nil, usageFailure(ctx, err)
+	}
+
+	out := UsageUnused{Horizon: horizon, Since: since, FlagSet: req.FlagSet, Exporter: name, Flags: []UsageUnusedFlag{}}
 
 	// one list to page through: the flags that were never seen first, then the ones that went quiet, oldest first
 	start := min(req.Offset, len(never))

@@ -71,7 +71,7 @@ func TestRuntime_UsageWindowEndsToTheValkeyExporterThatLeaves(t *testing.T) {
 		},
 		prefix + "last": {
 			ZSet:     map[string]int64{"a": used.Unix(), "b": used.Unix()},
-			ExpireAt: usageEpoch().Add(valkeyexporter.DefaultDailyRetention).Unix(),
+			ExpireAt: usageEpoch().Add(valkeyexporter.DefaultLastUsedRetention).Unix(),
 		},
 	}
 

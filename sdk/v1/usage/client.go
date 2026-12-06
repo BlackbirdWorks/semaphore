@@ -8,6 +8,8 @@ import (
 const (
 	DefaultHourlyRetention = 168 * time.Hour
 	DefaultDailyRetention  = 720 * time.Hour
+	// DefaultLastUsedRetention is the writer's default retention of the last use of a flag: 365 days.
+	DefaultLastUsedRetention = 8760 * time.Hour
 )
 
 // retention is what the client knows of the writer's retention of one resolution.
@@ -29,6 +31,7 @@ type config struct {
 	now           func() time.Time
 	prefix        string
 	hourly, daily retention
+	lastUsed      retention
 }
 
 // Option changes a [Client].
@@ -50,6 +53,12 @@ func WithDailyRetention(d time.Duration) Option {
 	return func(c *config) { c.daily = retention{d: d, known: true} }
 }
 
+// WithLastUsedRetention tells the client how long the writer keeps the last use of a flag; zero or less says it never
+// prunes. Without it the client assumes [DefaultLastUsedRetention] for [Reader.Horizon].
+func WithLastUsedRetention(d time.Duration) Option {
+	return func(c *config) { c.lastUsed = retention{d: d, known: true} }
+}
+
 // WithClock sets the clock; the default is [time.Now]. The client tests a bucket against the told retention with it.
 func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
 
@@ -59,6 +68,7 @@ type Client struct {
 	store         Store
 	now           func() time.Time
 	hourly, daily retention
+	lastUsed      retention
 }
 
 var _ Reader = (*Client)(nil)
@@ -68,7 +78,7 @@ var _ Reader = (*Client)(nil)
 func New(store Store, opts ...Option) *Client {
 	cfg := newConfig(opts)
 
-	return &Client{store: store, now: cfg.now, hourly: cfg.hourly, daily: cfg.daily}
+	return &Client{store: store, now: cfg.now, hourly: cfg.hourly, daily: cfg.daily, lastUsed: cfg.lastUsed}
 }
 
 func newConfig(opts []Option) *config {

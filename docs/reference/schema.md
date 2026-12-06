@@ -211,6 +211,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.version` | string |  |  | restart |  |  |
 | `exporters.<name>.keyPrefix` | string |  |  | restart |  | Only for `valkey`. |
 | `exporters.<name>.kind` | string | yes |  | restart | one of `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey` |  |
+| `exporters.<name>.lastUsedRetention` | duration |  |  | restart |  | Only for `valkey`. |
 | `exporters.<name>.logFormat` | string |  |  | restart |  | Only for `log`. |
 | `exporters.<name>.maxBytes` | size |  |  | restart |  |  |
 | `exporters.<name>.maxEventInMemory` | integer |  | `100000` | restart | at least 1 |  |

@@ -53,16 +53,23 @@ func (b Builder) valkeyExporter(
 		return builtExporter{}, settingsError("hourlyBuckets", "and dailyBuckets cannot both be false")
 	}
 
+	lastUsed := valkeyexporter.DefaultLastUsedRetention
+	if exp.LastUsedRetention != nil {
+		lastUsed = time.Duration(*exp.LastUsedRetention)
+	}
+
 	built := &valkeyexporter.Exporter{
 		Dial:            valkeydial.Dialer(conn.Valkey, b.Secrets, b.tracing()),
 		KeyPrefix:       cmp.Or(exp.KeyPrefix, valkeyexporter.DefaultKeyPrefix),
 		HourlyRetention: hourly,
 		DailyRetention:  daily,
 		Now:             b.Now,
+
+		LastUsedRetention: lastUsed,
 	}
 
 	source := &UsageSource{
-		Dial: built.Dial, KeyPrefix: built.KeyPrefix, HourlyRetention: hourly, DailyRetention: daily, Now: b.Now,
+		Dial: built.Dial, KeyPrefix: built.KeyPrefix, HourlyRetention: hourly, DailyRetention: daily, LastUsedRetention: lastUsed, Now: b.Now,
 	}
 
 	return builtExporter{Exporter: built, closer: built, usage: source}, nil

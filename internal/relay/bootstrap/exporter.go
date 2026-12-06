@@ -47,6 +47,10 @@ type Exporter struct {
 	// (30 days).
 	DailyRetention *Duration `json:"dailyRetention,omitempty" validate:"-" yaml:"dailyRetention,omitempty"`
 
+	// LastUsedRetention is how long after its last use a flag stays in the last-use set of a valkey exporter. Unset
+	// means 8760h (365 days); 0 never prunes. It is independent of the bucket retentions.
+	LastUsedRetention *Duration `json:"lastUsedRetention,omitempty" validate:"-" yaml:"lastUsedRetention,omitempty"`
+
 	// HourlyBuckets turns the hourly buckets of a valkey exporter off when false. Unset means on.
 	HourlyBuckets *bool `json:"hourlyBuckets,omitempty" validate:"-" yaml:"hourlyBuckets,omitempty"`
 

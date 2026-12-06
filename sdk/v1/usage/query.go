@@ -352,7 +352,12 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 		return FlagPage{}, storeErr(err)
 	}
 
-	out := FlagPage{Flags: make([]FlagLastUsed, len(got.Keys)), More: got.More}
+	horizon, err := c.Horizon(ctx)
+	if err != nil {
+		return FlagPage{}, err
+	}
+
+	out := FlagPage{Flags: make([]FlagLastUsed, len(got.Keys)), More: got.More, Horizon: horizon}
 	if got.More {
 		out.Next = got.Next
 	}
@@ -364,7 +369,8 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 	return out, nil
 }
 
-// NeverUsed implements [Reader].
+// NeverUsed implements [Reader]: a flag is never used when the store has no last use for it, so "never" means "not
+// since [Client.Horizon]".
 func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
 	sel := make([]Selector, len(known))
 	for i, flag := range known {
@@ -385,4 +391,23 @@ func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
 	}
 
 	return never, nil
+}
+
+// Horizon implements [Reader].
+func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
+	err := check(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+
+	keep := DefaultLastUsedRetention
+	if c.lastUsed.known {
+		keep = c.lastUsed.d
+	}
+
+	if keep <= 0 {
+		return time.Time{}, nil
+	}
+
+	return c.now().UTC().Add(-keep), nil
 }
