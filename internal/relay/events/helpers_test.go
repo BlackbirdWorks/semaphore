@@ -324,6 +324,16 @@ func bounded(tb testing.TB) context.Context {
 	return ctx
 }
 
+// waitDrains waits for the exporters that left the set to finish closing and returns what each of them did.
+func waitDrains(tb testing.TB, disp *events.Dispatcher) []events.DrainResult {
+	tb.Helper()
+
+	results, err := disp.WaitDrains(bounded(tb))
+	require.NoError(tb, err, "the exporters that left to finish closing")
+
+	return results
+}
+
 // labelled counts the goroutines that carry the label value, with the goroutine profile. A goroutine inherits
 // the labels of its creator, so the goroutines a component starts under [pprof.Do] are exactly those with the
 // label: the count does not depend on the other tests that run in parallel.

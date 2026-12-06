@@ -104,7 +104,7 @@ func TestDispatcher_ShutdownDeadlineCancelsAHungExport(t *testing.T) {
 	assert.Equal(t, int64(10), report.Undelivered, "the events that were not sent are counted")
 
 	// nothing is released by the test: the cancelled Export returns by itself and the instance finishes
-	require.NoError(t, disp.WaitDrains(bounded(t)))
+	waitDrains(t, disp)
 	await(t, hung.returned, "the cancelled Export call to return")
 	assert.True(t, hung.cancelled.Load(), "the Export call was cancelled")
 
