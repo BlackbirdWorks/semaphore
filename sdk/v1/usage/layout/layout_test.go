@@ -37,7 +37,9 @@ func TestLayout_Keys(t *testing.T) {
 		},
 		{
 			"empty set", "", "",
-			"semaphore:usage:v1:{%}:h:" + hourText, "semaphore:usage:v1:{%}:d:" + dayText, "semaphore:usage:v1:{%}:last",
+			"semaphore:usage:v1:{%}:h:" + hourText,
+			"semaphore:usage:v1:{%}:d:" + dayText,
+			"semaphore:usage:v1:{%}:last",
 		},
 	}
 
@@ -83,6 +85,9 @@ func TestLayout_GoldenKeys(t *testing.T) {
 	// a static instant in a zone that is not UTC: 2026-12-09 14:59 +05:30 is 09:29 UTC
 	moment := time.Date(2026, time.December, 9, 14, 59, 0, 0, time.FixedZone("plus-five-thirty", 5*3600+1800))
 
+	// a flag set name of a Latin letter with an accent and a CJK ideograph, built from code points
+	multiByte := string([]rune{0xe9, 0x4e16})
+
 	rows := []struct {
 		name, set, wantHour, wantDay, wantLast string
 	}{
@@ -98,8 +103,8 @@ func TestLayout_GoldenKeys(t *testing.T) {
 			"semaphore:usage:v1:{a%25b}:last"},
 		{"escape of an escape", "a%7Bb", "semaphore:usage:v1:{a%257Bb}:h:2026-12-09T09",
 			"semaphore:usage:v1:{a%257Bb}:d:2026-12-09", "semaphore:usage:v1:{a%257Bb}:last"},
-		{"unicode", "é世", "semaphore:usage:v1:{é世}:h:2026-12-09T09", "semaphore:usage:v1:{é世}:d:2026-12-09",
-			"semaphore:usage:v1:{é世}:last"},
+		{"unicode", multiByte, "semaphore:usage:v1:{" + multiByte + "}:h:2026-12-09T09",
+			"semaphore:usage:v1:{" + multiByte + "}:d:2026-12-09", "semaphore:usage:v1:{" + multiByte + "}:last"},
 	}
 
 	keys, err := layout.New("")

@@ -40,13 +40,13 @@ func TestClient_BoundedPeriod(t *testing.T) {
 	dayFrom := now().Truncate(24 * time.Hour).Add(-usage.DefaultDailyRetention)
 
 	tests := []struct {
+		wantPeriod   usage.Period
+		wantErr      error
 		call         func(c *usage.Client) (usage.Period, bool, error)
 		name         string
 		opts         []usage.Option
-		wantPeriod   usage.Period
 		wantMaxAsked int
 		wantPartial  bool
-		wantErr      error
 	}{
 		{
 			name: "series of hours since year 1 is clamped to the hourly retention",
@@ -142,9 +142,9 @@ func TestClient_Horizon(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantHorizon time.Time
 		name        string
 		opts        []usage.Option
-		wantHorizon time.Time
 	}{
 		{name: "default is 365 days", wantHorizon: now().Add(-usage.DefaultLastUsedRetention)},
 		{

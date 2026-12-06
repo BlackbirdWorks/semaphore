@@ -69,7 +69,12 @@ func (b Builder) valkeyExporter(
 	}
 
 	source := &UsageSource{
-		Dial: built.Dial, KeyPrefix: built.KeyPrefix, HourlyRetention: hourly, DailyRetention: daily, LastUsedRetention: lastUsed, Now: b.Now,
+		Dial:              built.Dial,
+		KeyPrefix:         built.KeyPrefix,
+		HourlyRetention:   hourly,
+		DailyRetention:    daily,
+		LastUsedRetention: lastUsed,
+		Now:               b.Now,
 	}
 
 	return builtExporter{Exporter: built, closer: built, usage: source}, nil
