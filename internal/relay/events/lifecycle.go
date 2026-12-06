@@ -305,14 +305,14 @@ func (d *Dispatcher) awaitInstance(ctx context.Context, inst *managed) DrainResu
 
 	// an instance that finished is not cut, whatever the deadline: with both ready, select would pick at random
 	if inst.isFinished() {
-		settle(ctx, inst, &res)
+		settle(inst, &res)
 
 		return res
 	}
 
 	select {
 	case <-inst.finished:
-		settle(ctx, inst, &res)
+		settle(inst, &res)
 	case <-ctx.Done():
 		d.cut(ctx, inst, &res)
 	case <-inst.haltDone():
@@ -322,20 +322,22 @@ func (d *Dispatcher) awaitInstance(ctx context.Context, inst *managed) DrainResu
 	return res
 }
 
-// settle fills the result of an instance that finished closing. When the deadline of ctx has passed and events are
-// left that were neither delivered nor counted as lost, the deadline cancelled the last flush and the instance unwound
-// by itself, faster than the wait for it noticed the deadline. It is reported as cut all the same, so that the
-// shutdown says that data was dropped whatever the order of the two.
-func settle(ctx context.Context, inst *managed, res *DrainResult) {
+// settle fills the result of an instance that finished closing. An instance whose drain deadline passed before its
+// last flush was done (it reports that itself, see [managed.abandoned]) and that has events left that were neither
+// delivered nor counted as lost is cut, whichever of the deadline and the end of the cancelled flush the wait sees
+// first: the shutdown says that data was dropped whatever the order of the two. The fact comes from the instance and
+// not from the context of the wait, because the drain deadline of an exporter can pass while that context does not
+// (its own drain timeout is shorter), and the context can end for no fault of the exporter.
+func settle(inst *managed, res *DrainResult) {
 	res.Undelivered = asInt(inst.undelivered.Load())
-	res.Cut = res.Undelivered > 0 && ctx.Err() != nil
+	res.Cut = res.Undelivered > 0 && inst.abandoned.Load()
 }
 
 // cut records that the drain of the instance passed its deadline: it keeps closing in the background.
 func (d *Dispatcher) cut(ctx context.Context, inst *managed, res *DrainResult) {
 	// the end of the drain deadline of an instance that has just finished is not a cut
 	if inst.isFinished() {
-		settle(ctx, inst, res)
+		settle(inst, res)
 
 		return
 	}
