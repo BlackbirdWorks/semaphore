@@ -2,6 +2,7 @@ package usage
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -112,6 +113,67 @@ func (c *Client) finish(out *plan, now time.Time) *plan {
 	return out
 }
 
+// widest is the granularity whose retention reaches furthest back among those that are on: a period is cut to what
+// the longer of the two retentions can still hold, and the plan then reads each part from the resolution that has it.
+func (c *Client) widest() Granularity {
+	if !c.daily.off() && (c.hourly.off() || c.keep(Day) > c.keep(Hour)) {
+		return Day
+	}
+
+	return Hour
+}
+
+// hourlyWhereDailyExpired turns the days of a daily segment whose daily buckets are known to be gone into hourly
+// segments: with a daily retention shorter than the hourly one, the hourly buckets still hold them.
+func (c *Client) hourlyWhereDailyExpired(out *plan, now time.Time) *plan {
+	if !c.daily.known || c.hourly.off() {
+		return out
+	}
+
+	var segs []segment
+
+	for _, seg := range out.segments {
+		if seg.res != Day {
+			segs = appendSegment(segs, seg)
+
+			continue
+		}
+
+		cut := seg.from
+		for cut.Before(seg.to) && c.daily.expired(cut.Add(day), now) {
+			cut = cut.Add(day)
+		}
+
+		if cut.After(seg.from) {
+			segs = appendSegment(segs, segment{res: Hour, from: seg.from, to: cut})
+		}
+
+		if cut.Before(seg.to) {
+			segs = appendSegment(segs, segment{res: Day, from: cut, to: seg.to})
+		}
+	}
+
+	out.segments = segs
+	out.mixed = len(segs) > 1 && slices.ContainsFunc(segs, func(s segment) bool { return s.res == Day })
+
+	if !out.mixed {
+		out.gran = segs[0].res
+	}
+
+	return out
+}
+
+// appendSegment adds a segment, joining it to a contiguous one of the same resolution before it.
+func appendSegment(segs []segment, seg segment) []segment {
+	if n := len(segs); n > 0 && segs[n-1].res == seg.res && segs[n-1].to.Equal(seg.from) {
+		segs[n-1].to = seg.to
+
+		return segs
+	}
+
+	return append(segs, seg)
+}
+
 // planTotal chooses the buckets of a total. A period that is not aligned is rounded OUTWARD to whole hours (and to
 // whole days when only daily buckets can answer); whole UTC days are read from daily buckets, the edges from hourly.
 func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
@@ -127,10 +189,7 @@ func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
 		return nil, ErrResolutionUnavailable
 	}
 
-	res := Hour
-	if daily {
-		res = Day
-	}
+	res := c.widest()
 
 	from, until, clamped := c.bound(from, until, now, res)
 	if !from.Before(until) {
@@ -146,7 +205,7 @@ func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
 func (c *Client) planBounded(from, until, now time.Time, hourly, daily bool) *plan {
 	switch {
 	case hourly && daily:
-		return c.finish(c.mixed(from, until), now)
+		return c.finish(c.hourlyWhereDailyExpired(c.mixed(from, until), now), now)
 	case hourly:
 		return c.finish(single(Hour, from, until), now)
 	}
