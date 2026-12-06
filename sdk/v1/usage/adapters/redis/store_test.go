@@ -1,0 +1,305 @@
+package redis_test
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"testing"
+	"time"
+
+	goredis "github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
+)
+
+// seeder writes what the exporter writes: hour and day buckets, and the last use with GT.
+type seeder struct {
+	tb     testing.TB
+	client goredis.UniversalClient
+	keys   layout.Layout
+}
+
+func (s seeder) Add(flag usage.Flag, moment time.Time, count int64) {
+	s.tb.Helper()
+
+	pipe := s.client.Pipeline()
+	pipe.HIncrBy(s.tb.Context(), s.keys.HourBucket(flag.FlagSet, moment).Key, flag.Key, count)
+	pipe.HIncrBy(s.tb.Context(), s.keys.DayBucket(flag.FlagSet, moment).Key, flag.Key, count)
+	pipe.ZAddGT(s.tb.Context(), s.keys.LastKey(flag.FlagSet), goredis.Z{Score: float64(moment.Unix()), Member: flag.Key})
+
+	_, err := pipe.Exec(s.tb.Context())
+	require.NoError(s.tb, err)
+}
+
+// failed passes the error of a call under test on, wrapped, so that a table of calls can return it.
+func failed(err error) error {
+	if err != nil {
+		return fmt.Errorf("call: %w", err)
+	}
+
+	return nil
+}
+
+// fakeServer is a fake server and a client of it.
+type fakeServer struct {
+	store  *valkeyfake.Store
+	client goredis.UniversalClient
+}
+
+func newFake(t *testing.T) fakeServer {
+	t.Helper()
+
+	fake := valkeyfake.Start(t, now)
+	client := goredis.NewUniversalClient(&goredis.UniversalOptions{
+		Addrs: []string{fake.Addr()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
+	})
+
+	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+	return fakeServer{store: fake, client: client}
+}
+
+func newStore(t *testing.T) (*adapter.Store, seeder) {
+	t.Helper()
+
+	client := newFake(t).client
+
+	store, err := adapter.New(client, "")
+	require.NoError(t, err)
+
+	keys, err := layout.New("")
+	require.NoError(t, err)
+
+	return store, seeder{tb: t, client: client, keys: keys}
+}
+
+func TestStore_Contract(t *testing.T) {
+	t.Parallel()
+
+	usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+		t.Helper()
+
+		store, seed := newStore(t)
+
+		return store, seed
+	})
+}
+
+func TestNew_Refuses(t *testing.T) {
+	t.Parallel()
+
+	client := newFake(t).client
+
+	_, err := adapter.New(nil, "")
+	require.ErrorIs(t, err, adapter.ErrNilClient)
+
+	_, err = adapter.New(client, "a{b")
+	require.ErrorIs(t, err, layout.ErrBadPrefix)
+}
+
+func TestStore_Prefix(t *testing.T) {
+	t.Parallel()
+
+	client := newFake(t).client
+	moment := day(nowDay-1, 9)
+
+	keys, err := layout.New("other:prefix")
+	require.NoError(t, err)
+
+	seeder{tb: t, client: client, keys: keys}.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment, 4)
+
+	prefixes := map[string]int64{"other:prefix": 4, "": 0}
+	for prefix, want := range prefixes {
+		store, newErr := adapter.New(client, prefix)
+		require.NoError(t, newErr)
+
+		got, countErr := store.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
+		require.NoError(t, countErr)
+		assert.Equal(t, want, got[0].Buckets[0].Count, "prefix %q", prefix)
+	}
+}
+
+func TestStore_BadResolution(t *testing.T) {
+	t.Parallel()
+
+	store, _ := newStore(t)
+	moment := day(nowDay-1, 9)
+
+	_, err := store.Counts(t.Context(), "s", usage.Granularity(9), moment, moment.Add(time.Hour), nil)
+	require.ErrorIs(t, err, adapter.ErrBadResolution)
+}
+
+func TestStore_Big(t *testing.T) {
+	t.Parallel()
+
+	store, seed := newStore(t)
+	moment := day(nowDay-1, 0)
+
+	// more flags than one HMGET chunk and more buckets than one scan window
+	const flags = 1100
+
+	keys := make([]string, flags)
+	for i := range flags {
+		keys[i] = "flag-" + strconv.Itoa(1000+i)
+		seed.Add(usage.Flag{FlagSet: "big", Key: keys[i]}, moment.Add(time.Duration(i%40)*time.Hour), 1)
+	}
+
+	named, err := store.Counts(t.Context(), "big", usage.Hour, moment, moment.Add(40*time.Hour), keys)
+	require.NoError(t, err)
+	require.Len(t, named, flags)
+
+	whole, err := store.Counts(t.Context(), "big", usage.Hour, moment, moment.Add(40*time.Hour), nil)
+	require.NoError(t, err)
+	assert.Equal(t, named, whole, "the named and whole-set reads agree")
+
+	last, err := store.LastUsed(t.Context(), "big", keys)
+	require.NoError(t, err)
+	require.Len(t, last, flags)
+
+	all, err := store.LastUsed(t.Context(), "big", nil)
+	require.NoError(t, err)
+	assert.Len(t, all, flags)
+}
+
+// storeCalls is one call of every method of the store, each with the error it returns.
+func storeCalls(ctx context.Context) map[string]func(store usage.Store) error {
+	moment := day(nowDay-1, 9)
+	dayStart := moment.Truncate(24 * time.Hour)
+
+	return map[string]func(store usage.Store) error{
+		"counts named": func(s usage.Store) error {
+			_, err := s.Counts(ctx, "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
+
+			return failed(err)
+		},
+		"counts whole": func(s usage.Store) error {
+			_, err := s.Counts(ctx, "s", usage.Day, dayStart, dayStart.Add(24*time.Hour), nil)
+
+			return failed(err)
+		},
+		"last named": func(s usage.Store) error {
+			_, err := s.LastUsed(ctx, "s", []string{"f"})
+
+			return failed(err)
+		},
+		"last whole": func(s usage.Store) error {
+			_, err := s.LastUsed(ctx, "s", nil)
+
+			return failed(err)
+		},
+		"scan": func(s usage.Store) error {
+			_, err := s.Scan(ctx, "s", moment, usage.Page{})
+
+			return failed(err)
+		},
+		"scan after cursor": func(s usage.Store) error {
+			cursor := usagetestCursor()
+			_, err := s.Scan(ctx, "s", moment, usage.Page{Cursor: cursor})
+
+			return failed(err)
+		},
+	}
+}
+
+func TestStore_ServerErrors(t *testing.T) {
+	t.Parallel()
+
+	const secretKey = "the-secret-key"
+
+	replies := map[string]struct {
+		text string
+		code string
+	}{
+		"refused by the ACL":    {text: "NOPERM this user has no permissions to access the '" + secretKey + "' key", code: "NOPERM"},
+		"wrong type":            {text: "WRONGTYPE Operation against a key holding the wrong kind of value", code: "WRONGTYPE"},
+		"moved to another host": {text: "MOVED 3999 10.9.8.7:6381", code: "MOVED"},
+	}
+
+	for replyName, reply := range replies {
+		for callName, call := range storeCalls(context.Background()) {
+			t.Run(replyName+"/"+callName, func(t *testing.T) {
+				t.Parallel()
+
+				server := newFake(t)
+				store, err := adapter.New(server.client, secretKey)
+				require.NoError(t, err)
+
+				server.store.InjectReply(reply.text, 0)
+
+				err = call(store)
+				require.ErrorIs(t, err, adapter.ErrReplied)
+				assert.Contains(t, err.Error(), reply.code)
+				assert.NotContains(t, err.Error(), secretKey, "no key name in the error")
+				assert.NotContains(t, err.Error(), "10.9.8.7", "no address in the error")
+			})
+		}
+	}
+}
+
+func TestStore_ConnectionErrors(t *testing.T) {
+	t.Parallel()
+
+	for name, call := range storeCalls(context.Background()) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake, err := valkeyfake.New(t.Context(), now)
+			require.NoError(t, err)
+
+			addr := fake.Addr()
+			client := goredis.NewUniversalClient(&goredis.UniversalOptions{
+				Addrs: []string{addr}, Protocol: 2, DisableIdentity: true, MaxRetries: -1, DialerRetries: 1,
+			})
+
+			t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+			store, err := adapter.New(client, "")
+			require.NoError(t, err)
+
+			fake.Close()
+
+			err = call(store)
+			require.ErrorIs(t, err, adapter.ErrUnavailable)
+			assert.NotContains(t, err.Error(), addr, "no address in the error")
+		})
+	}
+}
+
+func TestStore_CancelledContext(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for name, call := range storeCalls(ctx) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store, _ := newStore(t)
+			require.ErrorIs(t, call(store), context.Canceled)
+		})
+	}
+}
+
+func TestStore_Faults(t *testing.T) {
+	t.Parallel()
+
+	for name, call := range storeCalls(context.Background()) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			server := newFake(t)
+			store, err := adapter.New(server.client, "")
+			require.NoError(t, err)
+
+			server.store.Inject(valkeyfake.FaultError, 0)
+			require.Error(t, call(store))
+		})
+	}
+}

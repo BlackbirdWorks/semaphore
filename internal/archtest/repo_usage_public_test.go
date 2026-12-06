@@ -34,7 +34,8 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 
 	// the leaf packages of the family keep their names
 	for dir, name := range map[string]string{
-		"store": "store", "layout": "layout", "adapters/valkey": "valkey", "usagetest": "usagetest",
+		"store": "store", "layout": "layout", "adapters/valkey": "valkey", "adapters/redis": "redis",
+		"usagetest": "usagetest", "internal/kvstore": "kvstore",
 	} {
 		leaf, globErr := filepath.Glob(filepath.Join(publicUsageDir, dir, "*.go"))
 		require.NoError(t, globErr)
@@ -79,9 +80,12 @@ func usageProductFiles(t *testing.T) []string {
 	return files
 }
 
+// pkgGoRedis is the client library of the redis adapter, the only public usage package that may import it.
+const pkgGoRedis = "github.com/redis/go-redis/v9"
+
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go
-// and the other packages of the family: no internal package, no relay, no exporter framework, no huma, no tracing
-// library. Only usagetest (test support) may import package testing and a testing library.
+// (not in adapters/redis), go-redis (in adapters/redis only) and the other packages of the family: no internal package
+// of the repository, no relay, no exporter framework, no huma, no tracing library. Only usagetest (test support) may import package testing and a testing library.
 func TestUsagePublic_ImportBoundary(t *testing.T) {
 	t.Parallel()
 
@@ -110,7 +114,11 @@ func TestUsagePublic_ImportBoundary(t *testing.T) {
 				standard = false
 			}
 
-			allowed := standard || importPath == pkgValkeyGo || family || testSupport
+			slashed := filepath.ToSlash(path)
+			driver := (importPath == pkgValkeyGo && !strings.Contains(slashed, "/adapters/redis/")) ||
+				(importPath == pkgGoRedis && strings.Contains(slashed, "/adapters/redis/"))
+
+			allowed := standard || driver || family || testSupport
 			assert.True(t, allowed, "%s imports %s", path, importPath)
 		}
 	}
