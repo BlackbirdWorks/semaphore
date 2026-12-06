@@ -325,6 +325,18 @@ func (s *Store) dispatch(args []string) (string, bool) {
 
 	s.runBefore(name)
 
+	reply := s.step(name, args)
+	if reply.hang {
+		<-s.done
+
+		return "", false
+	}
+
+	return reply.text, reply.send
+}
+
+// step logs the command and answers it, with the lock held for the whole step.
+func (s *Store) step(name string, args []string) faultReply {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -332,10 +344,10 @@ func (s *Store) dispatch(args []string) (string, bool) {
 
 	reply, handled := s.fault()
 	if handled {
-		return reply.text, reply.send
+		return reply
 	}
 
-	return s.apply(name, args), true
+	return faultReply{text: s.apply(name, args), send: true}
 }
 
 func (s *Store) get(key string) *entry {
@@ -837,10 +849,12 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	return args, nil
 }
 
-// faultReply is what a fault answers: the text and whether the connection stays open.
+// faultReply is what a step answers: the text, whether the connection stays open, and whether the caller must hang
+// (wait for the store to close) outside the lock.
 type faultReply struct {
 	text string
 	send bool
+	hang bool
 }
 
 // fault applies the fault that is due, if one is; the caller holds the lock. handled is false when the command goes
@@ -865,11 +879,7 @@ func (s *Store) fault() (faultReply, bool) {
 	case FaultReply:
 		return faultReply{text: "-" + s.reply + "\r\n", send: true}, true
 	case FaultHang:
-		s.mu.Unlock()
-		<-s.done
-		s.mu.Lock()
-
-		return faultReply{}, true
+		return faultReply{hang: true}, true
 	case FaultClose:
 		return faultReply{}, true
 	case FaultNone:
