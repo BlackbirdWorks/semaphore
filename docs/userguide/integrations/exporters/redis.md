@@ -40,6 +40,13 @@ semaphore:usage:{default}:last                sorted set: flag key -> time of la
 Several relay replicas add to the same keys, so the counts are the sum over all replicas. The keys are the same as
 those of the [Valkey exporter](valkey.md).
 
+## Reading it back
+
+The usage routes of the relay read a `redis` exporter, and so does the Go package: see
+[Reading usage](../../tracking/reading-usage.md). A relay reads with the connection of the exporter, so its user also
+needs `HMGET`, `HSCAN`, `ZMSCORE`, `ZSCAN`, `ZSCORE`, `ZRANK`, `ZCOUNT`, `ZRANGE`, `ZRANGEBYSCORE` and `PING` on the
+keys of `keyPrefix`.
+
 ## Options
 
 | Key | Type | Default | Meaning |
@@ -68,6 +75,5 @@ The relay writes with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and `PER
 - Counts are at least once: a batch that fails after the server applied it is sent again and counts twice.
 - All the keys of one flag set are in one cluster slot, so a very busy flag set loads one node.
 - A connection of type `valkey` needs `kind: valkey`, and a connection of type `redis` needs `kind: redis`.
-- Reading usage back from a `redis` exporter is not available yet; use the `valkey` kind, which also works against a Redis server, if you need the usage routes.
 
 Next: [Notifiers](../notifiers/README.md).

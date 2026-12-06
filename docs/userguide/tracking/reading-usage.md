@@ -10,7 +10,7 @@ The relay needs a connection and an exporter of a usage kind with `eventType: us
 | Kind | Store | Connection type | Page |
 |---|---|---|---|
 | `valkey` | Valkey or Redis | `valkey` | [Valkey exporter](../integrations/exporters/valkey.md) |
-| `redis` | Redis (the usage routes do not read it yet) | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
+| `redis` | Redis | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
 
 For example, with `valkey`:
 
@@ -117,6 +117,20 @@ func main() {
 	}
 	fmt.Println(unused.Flags)
 }
+```
+
+For a store that a `redis` exporter wrote, make the reader like this (`usageredis` is the package
+`github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis`); the calls are the same:
+
+```go
+client := redis.NewUniversalClient(&redis.UniversalOptions{Addrs: []string{"127.0.0.1:6379"}})
+defer client.Close()
+store, err := usageredis.New(client, "") // the second argument is the keyPrefix of the exporter entry
+if err != nil {
+	log.Fatal(err)
+}
+
+reader := usage.New(store)
 ```
 
 Other calls: `FlagsHourly` and `FlagsDaily` (a series per flag), `LastUsed`, and `NeverUsed` (which of the flags you
