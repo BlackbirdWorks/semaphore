@@ -362,19 +362,8 @@ func metadataCallKind(
 ) string {
 	name, pkg := calleeName(call)
 
-	switch {
-	case pkg == "" && (name == deleteBuiltin || name == clearBuiltin):
-		if len(call.Args) > 0 && isMetadataName(call.Args[0], aliases) {
-			return name + " of the map"
-		}
-
-		return ""
-	case pkg == mapsPackage && isMapsWriter(name):
-		if len(call.Args) > 0 && isMetadataName(call.Args[0], aliases) {
-			return "maps." + name + " into the map"
-		}
-
-		return ""
+	if direct, isWriter := directWriterKind(call, name, pkg, aliases); isWriter {
+		return direct
 	}
 
 	if scope.isReadOnlyFunc(name, pkg) || (name == "Any" && writers[pkg]) {
@@ -388,6 +377,27 @@ func metadataCallKind(
 	}
 
 	return ""
+}
+
+// directWriterKind handles the calls that are known to write into their first argument (delete, clear, maps.Copy and
+// its kind): isWriter is true for them, and kind is "" when the first argument is not the metadata.
+func directWriterKind(call *ast.CallExpr, name, pkg string, aliases map[string]bool) (kind string, isWriter bool) {
+	var text string
+
+	switch {
+	case pkg == "" && (name == deleteBuiltin || name == clearBuiltin):
+		text = name + " of the map"
+	case pkg == mapsPackage && isMapsWriter(name):
+		text = "maps." + name + " into the map"
+	default:
+		return "", false
+	}
+
+	if len(call.Args) > 0 && isMetadataName(call.Args[0], aliases) {
+		return text, true
+	}
+
+	return "", true
 }
 
 const (
@@ -597,7 +607,9 @@ func TestMetadataWriteCount(t *testing.T) {
 		},
 		{
 			name: "a reverse-order chain of five aliases in a loop",
-			src:  "package p\nfunc f(r R) { for range 5 {\n" + aliasChain(5) + " if v0 != nil { v0[\"k\"] = 1 } } }", want: 1,
+			src: "package p\nfunc f(r R) { for range 5 {\n" + aliasChain(5) +
+				" if v0 != nil { v0[\"k\"] = 1 } } }",
+			want: 1,
 		},
 		{
 			name: "a reverse-order chain of nine aliases",
@@ -666,15 +678,15 @@ func TestMetadataWriteCount(t *testing.T) {
 	}
 }
 
-// aliasChain is the source of a chain of n variables written in reverse order: v0 = v1, v1 = v2, ..., vn = r.Metadata.
-func aliasChain(n int) string {
+// aliasChain is the source of a chain of length variables written in reverse order: v0 = v1, v1 = v2, ..., vlength = r.Metadata.
+func aliasChain(length int) string {
 	var out strings.Builder
 
-	for i := range n {
+	for i := range length {
 		fmt.Fprintf(&out, " v%d = v%d\n", i, i+1)
 	}
 
-	fmt.Fprintf(&out, " v%d = r.Metadata\n", n)
+	fmt.Fprintf(&out, " v%d = r.Metadata\n", length)
 
 	return out.String()
 }
