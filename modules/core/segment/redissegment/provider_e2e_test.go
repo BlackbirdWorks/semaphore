@@ -1046,10 +1046,13 @@ func (e *snapEnv) seed(name string, ids []string) error {
 	return nil
 }
 
-//nolint:paralleltest // the suite measures the allocations of the whole process in one case, and the stores are shared
 func TestSnapshotAgainstRealStores(t *testing.T) {
+	t.Parallel()
+
 	for _, image := range []string{valkeyImage, redisImage} {
-		t.Run(image, func(t *testing.T) { //nolint:paralleltest // sequential: see the test
+		t.Run(image, func(t *testing.T) {
+			t.Parallel()
+
 			srv := startServerImage(t, image)
 			ids := &atomic.Int64{}
 

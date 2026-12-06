@@ -81,8 +81,9 @@ func snapProvider(
 	return prov
 }
 
-//nolint:paralleltest // the suite measures the allocations of the whole process in one case
 func TestSnapshotSourceSuite(t *testing.T) {
+	t.Parallel()
+
 	segmenttest.RunSnapshotSource(t, func() (segmenttest.SnapshotFixture, error) {
 		store, segs := snapStore(0)
 		prov, err := redissegment.New(store, &redissegment.Options{Segments: segs})
