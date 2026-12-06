@@ -21,8 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
