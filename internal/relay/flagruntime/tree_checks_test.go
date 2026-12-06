@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -125,19 +124,11 @@ func TestBuilder_Build_ChecksOfDatedFlags(t *testing.T) {
 func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 	t.Parallel()
 
-	// flag writes a flag with n variations more than the smallest one: each of them is one step.
+	// flag writes a flag with a list of n zeros more than the smallest one in its metadata: each of them is one step,
+	// and a list of scalars is the cheapest way to take a step, in bytes and in what the reader builds for it.
 	flag := func(name string, n int, extra string) string {
-		var b strings.Builder
-
-		b.WriteString(name + ":\n  variations: {v: 1, w: 0")
-
-		for i := range n {
-			b.WriteString(", p" + strconv.Itoa(i) + ": 0")
-		}
-
-		b.WriteString("}\n  defaultRule: {variation: v}\n" + extra)
-
-		return b.String()
+		return name + ":\n  variations: {v: 1, w: 0}\n  defaultRule: {variation: v}\n" +
+			"  metadata: {m: [" + strings.TrimSuffix(strings.Repeat("0,", n), ",") + "]}\n" + extra
 	}
 
 	tree, parseErr := flagspec.ParseFlagsTree([]byte(flag("a", 0, "")))
