@@ -4,6 +4,7 @@ package postgresexporter_test
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/url"
 	"sync"
@@ -336,6 +337,35 @@ func TestExporter_Export_RealServer_PoisonKey(t *testing.T) {
 
 	assert.Equal(t, int64(2), count(t, admin, sum, "good"))
 	assert.Equal(t, int64(3), count(t, admin, sum, "also-good"))
+	assert.Equal(
+		t,
+		int64(4),
+		count(t, admin, "SELECT count(*) FROM semaphore_usage_buckets"),
+		"two flags, two resolutions",
+	)
+	assert.Equal(t, int64(2), count(t, admin, "SELECT count(*) FROM semaphore_usage_last"))
+}
+
+// A flag key that no index entry can hold does not fail the flush: the good keys of the same batch are stored. The
+// key is made of bytes that do not compress; the same key fails the statement on the server when it is not left out.
+func TestExporter_Export_RealServer_OversizedKey(t *testing.T) {
+	t.Parallel()
+
+	clock := newClock(now())
+	exp, admin := newDatabase(t, clock, true)
+	used := now().Add(-30 * time.Second)
+
+	long := make([]byte, 3000)
+	_, err := rand.Read(long)
+	require.NoError(t, err)
+
+	for i := range long {
+		long[i] = 0x21 + long[i]%94
+	}
+
+	require.NoError(t, export(t, exp, usageEvent("s", "good", 2, used), usageEvent("s", string(long), 7, used),
+		usageEvent("s", "also-good", 3, used)))
+
 	assert.Equal(
 		t,
 		int64(4),

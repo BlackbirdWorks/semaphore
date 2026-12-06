@@ -258,17 +258,26 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 
 // WaitDrains waits until every exporter that left the set has finished closing, including the ones whose drain
 // was cut, and the ones a shutdown is closing. The exporters that are still in the set are not waited for. It
-// returns the error of ctx when that comes first.
-func (d *Dispatcher) WaitDrains(ctx context.Context) error {
-	for _, inst := range d.state.Load().retired {
+// returns what each of them did, judged once it finished by the rule that fills [ReloadSet.Cut] and the shutdown
+// report: an exporter whose drain deadline passed with events left is cut. Exporters that left earlier and are
+// not pruned yet are listed too. It returns no results and the error of ctx when that comes first.
+func (d *Dispatcher) WaitDrains(ctx context.Context) ([]DrainResult, error) {
+	retired := d.state.Load().retired
+	out := make([]DrainResult, 0, len(retired))
+
+	for _, inst := range retired {
 		select {
 		case <-inst.finished:
 		case <-ctx.Done():
-			return ctx.Err() //nolint:wrapcheck // the context error says it
+			return nil, ctx.Err() //nolint:wrapcheck // the context error says it
 		}
+
+		res := DrainResult{Name: inst.def.Name, Kind: inst.def.Kind}
+		settle(inst, &res)
+		out = append(out, res)
 	}
 
-	return nil
+	return out, nil
 }
 
 // Status returns a snapshot of the queue and of the exporters, without blocking on anything slower than a

@@ -16,9 +16,12 @@ import (
 // openPostgresStore opens the reader store of a postgresql exporter: it makes a pool on the connection of the entry and
 // reads the tables of its prefix. A pool does not connect when it is made, so the open pings the server within its
 // context: a database that is down fails the open (and the pool is closed), not the first query. The pool is closed
-// with the reader. The reads that follow run on the context of the request, so the statements are client spans under
-// the request; the open is bounded and traced by the usage source.
-func openPostgresStore(newPool func() (*pgxpool.Pool, error), prefix string, now func() time.Time) openUsageStore {
+// with the reader. Each read is bound by readTimeout (the request timeout of the connection), so a read that waits on
+// a table lock frees its pool connection. The reads that follow run on the context of the request, so the statements
+// are client spans under the request; the open is bounded and traced by the usage source.
+func openPostgresStore(
+	newPool func() (*pgxpool.Pool, error), prefix string, now func() time.Time, readTimeout time.Duration,
+) openUsageStore {
 	return func(ctx context.Context) (usage.Store, io.Closer, error) {
 		dial := DialWithin(ctx, newPool)
 		if dial.Err != nil {
@@ -46,7 +49,12 @@ func openPostgresStore(newPool func() (*pgxpool.Pool, error), prefix string, now
 			return nil, nil, fmt.Errorf("ping: %w", sqlstate.Reduce(err))
 		}
 
-		usageStore, err := postgresstore.New(pool.Query, prefix, postgresstore.WithNow(now))
+		usageStore, err := postgresstore.New(
+			pool.Query,
+			prefix,
+			postgresstore.WithNow(now),
+			postgresstore.WithReadTimeout(readTimeout),
+		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("usage store: %w", err)
 		}

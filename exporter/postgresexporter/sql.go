@@ -85,7 +85,7 @@ type lastRows struct {
 
 // upserts are the statements of one flush, in the order they run. The rows are sorted by the primary key of their
 // table (flag set, resolution, bucket start, flag; flag set, flag), so that replicas that flush the same keys lock the
-// rows in the same order. A table with no row gets no statement. A flag whose flag set or key PostgreSQL text cannot
+// rows in the same order. A table with no row gets no statement. A flag whose flag set or key the tables cannot
 // hold (see [holdable]) is left out of both tables, and counted in skipped: one such name would fail the whole array.
 func (t tables) upserts(batch usagefold.Batch) ([]statement, int) {
 	var (
@@ -141,10 +141,18 @@ func (t tables) upserts(batch usagefold.Batch) ([]statement, int) {
 	return out, skipped
 }
 
-// holdable reports whether PostgreSQL text can hold the name: valid UTF-8 and no NUL byte. One name that it cannot
-// hold fails the whole unnest of a flush (SQLSTATE 22021).
+// maxNameBytes is the longest flag key or flag set name that is stored. Both names are columns of one primary key, and
+// PostgreSQL refuses a B-tree entry above 2,704 bytes (SQLSTATE 54000, program_limit_exceeded; checked on a real
+// server with names that do not compress: 1,300 bytes each pass, 1,500 each fail at a row size of 3,032). With two
+// names of 1,024 bytes, the 8 bytes of the bucket start, the 2 of the resolution and the 32 of overhead that the
+// server reported are 2,138 bytes at most, under the limit with a wide margin. One longer name would fail the whole
+// multi-row statement on every flush, so it is left out like a name that the text type cannot hold.
+const maxNameBytes = 1024
+
+// holdable reports whether the tables can hold the name: valid UTF-8, no NUL byte (SQLSTATE 22021 for the whole unnest
+// otherwise) and at most [maxNameBytes] bytes.
 func holdable(name string) bool {
-	return utf8.ValidString(name) && strings.IndexByte(name, 0) < 0
+	return len(name) <= maxNameBytes && utf8.ValidString(name) && strings.IndexByte(name, 0) < 0
 }
 
 // add appends the rows of the buckets of one flag set and resolution, oldest bucket first, flags in bytewise order.

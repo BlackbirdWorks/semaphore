@@ -249,8 +249,9 @@ func TestBuilder_ValkeyExporter_OpenHonoursContext(t *testing.T) {
 
 		close(accepted)
 
-		buf := make([]byte, 1)
-		_, _ = conn.Read(buf)
+		// the peer holds the connection open and silent until the test ends: a peer that closed it when the client
+		// spoke would fail the dial by itself, and the test would race the failure of the dial against the cancel
+		<-t.Context().Done()
 	}()
 
 	cfg, opts := parseDoc(t, "version: 2\nconnections:\n  store: {type: valkey, addresses: [\""+

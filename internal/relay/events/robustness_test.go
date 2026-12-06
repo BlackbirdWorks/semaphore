@@ -331,7 +331,7 @@ func TestRuntimeShutdownClosesHealthyExportersWhileANotifierIsStuck(t *testing.T
 
 	// the exporter is being closed while the notifier still holds its call, and its close completes
 	await(t, fac.stopEntered, "the exporter to be closed while the notifier is stuck")
-	require.NoError(t, runtime.Dispatcher.WaitDrains(bounded(t)))
+	waitDrains(t, runtime.Dispatcher)
 
 	// only now does the deadline pass
 	cancel()

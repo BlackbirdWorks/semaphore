@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 )
 
@@ -33,8 +34,9 @@ func (b Builder) postgresExporter(
 		return builtExporter{}, err
 	}
 
-	// the URI is part of the identity: a rotated secret rebuilds the exporter
-	_, err = b.secret(id, "connection.uri", conn.Cloud.PostgreSQL().URI)
+	// the URI is part of the identity: a rotated secret rebuilds the exporter. The pool is made from this same value,
+	// not from a second read, so the identity always names the database that the exporter writes to.
+	uri, err := b.secret(id, "connection.uri", conn.Cloud.PostgreSQL().URI)
 	if err != nil {
 		return builtExporter{}, err
 	}
@@ -60,15 +62,19 @@ func (b Builder) postgresExporter(
 	startCtx := context.WithoutCancel(ctx)
 	pgConn, secrets, providers := conn.Cloud.PostgreSQL(), b.Secrets, b.tracing()
 
-	// the pool opens no connection here; the context only bounds its start
+	// the context only bounds the start of the pool, which opens a connection only for a minConns above zero; the uri is
+	// the value of the identity, read once at build time, for the writer and the reader alike
 	newPool := func() (*pgxpool.Pool, error) {
-		pool, dialErr := storebuild.PostgreSQLPool(startCtx, pgConn, secrets, providers)
+		pool, dialErr := storebuild.PostgreSQLPool(startCtx, pgConn, uri, secrets, providers)
 		if dialErr != nil {
 			return nil, fmt.Errorf("postgresql: %w", dialErr)
 		}
 
 		return pool, nil
 	}
+
+	// a read waits at most as long as a write: the request timeout of the connection, or the default of the writer
+	readTimeout := cmp.Or(requestTimeout(pgConn.Timeouts), storekit.DefaultCloudRequestTimeout)
 
 	built := &postgresexporter.Exporter{
 		Dial: func() (postgresexporter.Querier, error) {
@@ -90,7 +96,7 @@ func (b Builder) postgresExporter(
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
-		usage:    ret.source(openPostgresStore(newPool, prefix, b.Now), b.Now, b.tracing()),
+		usage:    ret.source(openPostgresStore(newPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
 	}, nil
 }
 

@@ -56,7 +56,8 @@ var (
 type QueryFunc func(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 
 type config struct {
-	now func() time.Time
+	now     func() time.Time
+	timeout time.Duration
 }
 
 // Option changes how [New] builds the store.
@@ -72,12 +73,20 @@ func WithNow(now func() time.Time) Option {
 	}
 }
 
+// WithReadTimeout bounds each call of the store ([store.Store.Counts], [store.Store.LastUsed], [store.Store.Scan], all
+// its statements together): a read that is not over by then fails with the deadline of the context, whatever the
+// server does (a table lock holds a read otherwise until the caller's context ends). Zero or less sets no bound.
+func WithReadTimeout(timeout time.Duration) Option {
+	return func(c *config) { c.timeout = max(timeout, 0) }
+}
+
 // Store implements [store.Store] on a [QueryFunc]. It is safe for concurrent use when the function is.
 type Store struct {
 	query   QueryFunc
 	now     func() time.Time
 	buckets string
 	last    string
+	timeout time.Duration
 }
 
 var _ store.Store = (*Store)(nil)
@@ -107,16 +116,20 @@ func New(query QueryFunc, prefix string, opts ...Option) (*Store, error) {
 	return &Store{
 		query:   query,
 		now:     cfg.now,
+		timeout: cfg.timeout,
 		buckets: pgx.Identifier{buckets}.Sanitize(),
 		last:    pgx.Identifier{last}.Sanitize(),
 	}, nil
 }
 
-// holdable reports whether PostgreSQL text can hold the name: valid UTF-8 and no NUL byte. Such a name is never in
-// the tables (the exporter leaves it out), and sending it fails the statement (SQLSTATE 22021): it is answered as
-// absent without a statement.
+// maxName is the longest flag set or key, in bytes, that the exporter stores (it leaves out a longer one).
+const maxName = 1024
+
+// holdable reports whether the tables can hold the name: valid UTF-8, no NUL byte and at most [maxName] bytes. Such a
+// name is never in the tables (the exporter leaves it out). A NUL byte or invalid UTF-8 fails the statement (SQLSTATE
+// 22021) and a long name only costs a query that finds nothing: it is answered as absent without a statement.
 func holdable(name string) bool {
-	return utf8.ValidString(name) && strings.IndexByte(name, 0) < 0
+	return len(name) <= maxName && utf8.ValidString(name) && strings.IndexByte(name, 0) < 0
 }
 
 // maxIdentifier is the longest name PostgreSQL keeps (NAMEDATALEN - 1), in bytes.
@@ -132,6 +145,15 @@ func validIdentifier(name string) bool {
 
 // instant is the clock reading, in UTC.
 func (s *Store) instant() time.Time { return s.now().UTC() }
+
+// bound limits the context of one call to the read timeout of the store, if it has one.
+func (s *Store) bound(ctx context.Context) (context.Context, context.CancelFunc) {
+	if s.timeout <= 0 {
+		return ctx, func() {}
+	}
+
+	return context.WithTimeout(ctx, s.timeout)
+}
 
 // run sends one statement and calls visit with each row. The rows are closed on every exit. A failure to send or to
 // read is reduced to a class; a row that visit cannot read is [store.ErrUnexpectedReply].

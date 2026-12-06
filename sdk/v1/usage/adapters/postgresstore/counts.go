@@ -16,8 +16,15 @@ import (
 func (s *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
 ) ([]store.KeySeries, error) {
+	ctx, cancel := s.bound(ctx)
+	defer cancel()
+
 	if res != store.Hour && res != store.Day {
 		return nil, wrap("counts", store.ErrInvalidGranularity)
+	}
+
+	if !from.Before(until) {
+		return nil, wrap("counts", store.ErrInvalidPeriod)
 	}
 
 	from, until = res.Align(from, until)

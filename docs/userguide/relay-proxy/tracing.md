@@ -63,3 +63,5 @@ observability:
 - With no endpoint and no `OTEL_*` variable, nothing is sent.
 - Export never blocks the relay. A full queue drops spans.
 - Bulk OFREP answers carry the configured request headers only, never flag metadata.
+
+Next: [security](security.md).

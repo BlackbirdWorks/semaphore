@@ -183,7 +183,8 @@ func (e *Exporter) noteSkipped(ctx context.Context, skipped int) {
 		logger.LogAttrs(
 			ctx,
 			slog.LevelWarn,
-			"the usage exporter leaves out flags whose flag set or key PostgreSQL cannot store (invalid UTF-8 or a NUL byte)",
+			"the usage exporter leaves out flags whose flag set or key the tables cannot store "+
+				"(invalid UTF-8, a NUL byte or over 1024 bytes)",
 			slog.Int("flags", skipped),
 		)
 

@@ -1,0 +1,65 @@
+// Command client asks a running relay for flag values through the OpenFeature Go SDK and its OFREP provider.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/open-feature/go-sdk-contrib/providers/ofrep"
+	"github.com/open-feature/go-sdk/openfeature"
+
+	"github.com/blackbirdworks/semaphore/examples/full/client/demo"
+)
+
+const (
+	requestTimeout  = 10 * time.Second
+	shutdownTimeout = 5 * time.Second
+)
+
+func main() {
+	url := flag.String("url", "http://127.0.0.1:1031", "client address of the relay")
+	key := flag.String("key", "example-api-key-change-me", "API key of the flag set")
+
+	flag.Parse()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
+	err := run(ctx, *url, *key)
+
+	stop()
+
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "client:", err)
+		os.Exit(1)
+	}
+}
+
+// run is the program: register the OFREP provider with the OpenFeature SDK, evaluate the flags, shut the SDK down.
+func run(ctx context.Context, url, key string) error {
+	provider := ofrep.NewProvider(url, ofrep.WithApiKeyAuth(key), ofrep.WithTimeout(requestTimeout))
+
+	err := openfeature.SetProviderWithContextAndWait(ctx, provider)
+	if err != nil {
+		return fmt.Errorf("register provider: %w", err)
+	}
+
+	// a fresh context: the one of the program may be cancelled already
+	defer func() {
+		down, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+
+		_ = openfeature.ShutdownWithContext(down)
+	}()
+
+	err = demo.Print(ctx, openfeature.NewDefaultClient(), os.Stdout)
+	if err != nil {
+		return fmt.Errorf("print: %w", err)
+	}
+
+	return nil
+}

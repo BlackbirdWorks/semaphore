@@ -205,6 +205,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/flagmanifest/...", Layer: layerCore},
 
 		{Path: "cmd/...", Layer: layerApp},
+		{Path: "examples/...", Layer: layerApp},
 		{Path: "internal/relay/...", Layer: layerApp},
 	}
 }

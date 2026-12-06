@@ -1,0 +1,37 @@
+# A boolean flag with a default: everyone gets "enabled".
+new-checkout:
+  variations:
+    enabled: true
+    disabled: false
+  defaultRule:
+    variation: enabled
+
+# A string flag with one targeting rule: visitors whose "country" attribute is "FR" get the French text.
+banner-text:
+  variations:
+    standard: "Welcome"
+    french: "Bienvenue"
+  targeting:
+    - name: french visitors
+      query: country eq "FR"
+      variation: french
+  defaultRule:
+    variation: standard
+
+# A JSON flag: each variation is an object, here two sets of limits.
+checkout-limits:
+  variations:
+    small: {maxItems: 10, maxTotal: 500}
+    large: {maxItems: 100, maxTotal: 5000}
+  defaultRule:
+    variation: small
+
+# A percentage rollout: half of the users (chosen by their targetingKey) get true, the other half false.
+new-search:
+  variations:
+    enabled: true
+    disabled: false
+  defaultRule:
+    percentage:
+      enabled: 50
+      disabled: 50
