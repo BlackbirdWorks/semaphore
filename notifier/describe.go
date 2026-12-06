@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 const (
@@ -198,7 +199,29 @@ func (d *describer) flag(before, after *flagdef.InternalFlag) {
 
 	oldMetadata, newMetadata := withoutUpdatedBy(before.GetMetadata()), withoutUpdatedBy(after.GetMetadata())
 	mapChanges(d, "Metadata", oldMetadata, newMetadata, ReadableValue, stepNote)
+	mapChanges(d, "Span attributes", spanLists(before.SpanAttributes), spanLists(after.SpanAttributes), identity, stepNote)
 }
+
+// spanLists is the lists of a span attribute entry by list name, joined; the empty lists are left out.
+func spanLists(lists *spanattr.AttributeLists) map[string]string {
+	out := map[string]string{}
+
+	if lists == nil {
+		return out
+	}
+
+	if len(lists.RequestHeaders) > 0 {
+		out["requestHeaders"] = strings.Join(lists.RequestHeaders, ", ")
+	}
+
+	if len(lists.FlagMetadata) > 0 {
+		out["flagMetadata"] = strings.Join(lists.FlagMetadata, ", ")
+	}
+
+	return out
+}
+
+func identity(value string) string { return value }
 
 // toggle describes an optional boolean. Setting or removing it without changing its
 // effective value is still a change to the flag file, so it gets its own sentence.

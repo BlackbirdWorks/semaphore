@@ -448,6 +448,8 @@ stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for
 | `tracing.otlpEndpoint` | string | none | left out: `OTEL_EXPORTER_OTLP_ENDPOINT`. `host:port`, or an `http`/`https` URL, without credentials |
 | `tracing.serviceName` | string | none | left out: `OTEL_SERVICE_NAME`, then `service.name` of `OTEL_RESOURCE_ATTRIBUTES`, then `semaphore` |
 | `tracing.sampler` | string | none | left out: `OTEL_TRACES_SAMPLER`, then `parentbased_always_on`. One of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |
+| `tracing.spanAttributes.requestHeaders` | list of string | none | request header names; each goes on the evaluation spans as `http.request.header.<lowercase name>`. `Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie` and `X-API-Key` are refused at load |
+| `tracing.spanAttributes.flagMetadata` | list of string | none | flag metadata keys; each goes on the span of a single flag evaluation as `flagEvaluation.metadata.<key>`. A flag can add to both lists with its own `spanAttributes` |
 
 A key set here wins over its `OTEL_*` variable (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`); a key left out lets the variable apply, and the standard variables alone switch OpenTelemetry on, see [observability](observability.md#tracing). Only an endpoint or an exporter setting (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_EXPORTER`) switches a signal on: a service name or a sampler alone, from the file or from a variable, leaves OpenTelemetry off; the ratio of the `traceidratio` samplers comes from `OTEL_TRACES_SAMPLER_ARG`.
 
