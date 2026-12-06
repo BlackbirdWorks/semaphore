@@ -28,7 +28,7 @@ type metadataKeeper struct {
 	maps map[string]map[string]any
 }
 
-func (k *metadataKeeper) Expect(int) {}
+func (*metadataKeeper) Expect(int) {}
 
 func (k *metadataKeeper) Visit(key string, state *flagstate.FlagState) {
 	if k.maps == nil {

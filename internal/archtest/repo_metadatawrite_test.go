@@ -101,8 +101,8 @@ func readOnlyFuncs() map[string][]string {
 	}
 }
 
-// ownPackageDirs are the directories of the packages in readOnlyFuncs that are in the repository: a call of one of their
-// functions without a qualifier is a call of the function of that package only in a file of that directory.
+// ownPackageDirs are the directories of the packages in readOnlyFuncs that are in the repository: a call of one of
+// their functions without a qualifier is a call of the function of that package only in a file of that directory.
 func ownPackageDirs() map[string]string {
 	return map[string]string{
 		flagstatePath: "internal/flagstate",
@@ -110,12 +110,12 @@ func ownPackageDirs() map[string]string {
 	}
 }
 
-// fileScope is what the scan knows of the file around a function: the packages it imports and its directory. A callee is
-// known by the package or the type it comes from, never by its name alone: a local function named like a read-only
+// fileScope is what the scan knows of the file around a function: the packages it imports and its directory. A callee
+// is known by the package or the type it comes from, never by its name alone: a local function named like a read-only
 // one is not read-only.
 type fileScope struct {
-	dir     string
 	imports map[string]importedPackage
+	dir     string
 }
 
 type importedPackage struct {
@@ -126,7 +126,7 @@ type importedPackage struct {
 }
 
 func newFileScope(path string, file *ast.File) fileScope {
-	scope := fileScope{dir: filepath.ToSlash(filepath.Dir(path)), imports: map[string]importedPackage{}}
+	scope := fileScope{imports: map[string]importedPackage{}, dir: filepath.ToSlash(filepath.Dir(path))}
 
 	for _, spec := range file.Imports {
 		importPath := strings.Trim(spec.Path.Value, "\"`")
@@ -191,42 +191,27 @@ func (s fileScope) isObjectWriterType(expr ast.Expr) bool {
 // writersIn finds the variables of the function that are a flagstate.ObjectWriter, the encoder of the response, whose
 // Any method only encodes the value it is given: the parameters of that type, and the variables assigned from
 // flagstate.NewObjectWriter.
-func (s fileScope) writersIn(fn *ast.FuncDecl) map[string]bool {
+func (s fileScope) writersIn(decl *ast.FuncDecl) map[string]bool {
 	writers := map[string]bool{}
 
-	if fn.Type.Params != nil {
-		for _, field := range fn.Type.Params.List {
-			if s.isObjectWriterType(field.Type) {
-				for _, name := range field.Names {
-					writers[name.Name] = true
-				}
+	if decl.Type.Params != nil {
+		for _, field := range decl.Type.Params.List {
+			if !s.isObjectWriterType(field.Type) {
+				continue
+			}
+
+			for _, name := range field.Names {
+				writers[name.Name] = true
 			}
 		}
 	}
 
-	ast.Inspect(fn.Body, func(node ast.Node) bool {
-		assign, ok := node.(*ast.AssignStmt)
-		if !ok || len(assign.Lhs) != len(assign.Rhs) {
-			return true
-		}
-
-		for i, right := range assign.Rhs {
-			call, isCall := right.(*ast.CallExpr)
-			left, isIdent := assign.Lhs[i].(*ast.Ident)
-
-			if !isCall || !isIdent {
-				continue
-			}
-
-			name, qualifier := calleeName(call)
-			if name != "NewObjectWriter" {
-				continue
-			}
-
-			pkg, imported := s.imports[qualifier]
-			if (imported && pkg.path == flagstatePath && !pkg.aliased) ||
-				(qualifier == "" && strings.HasSuffix(s.dir, ownPackageDirs()[flagstatePath])) {
-				writers[left.Name] = true
+	ast.Inspect(decl.Body, func(node ast.Node) bool {
+		if assign, ok := node.(*ast.AssignStmt); ok && len(assign.Lhs) == len(assign.Rhs) {
+			for i, right := range assign.Rhs {
+				if left, isIdent := assign.Lhs[i].(*ast.Ident); isIdent && s.makesObjectWriter(right) {
+					writers[left.Name] = true
+				}
 			}
 		}
 
@@ -236,19 +221,37 @@ func (s fileScope) writersIn(fn *ast.FuncDecl) map[string]bool {
 	return writers
 }
 
+// makesObjectWriter tells whether the expression is a call of flagstate.NewObjectWriter.
+func (s fileScope) makesObjectWriter(expr ast.Expr) bool {
+	call, isCall := expr.(*ast.CallExpr)
+	if !isCall {
+		return false
+	}
+
+	name, qualifier := calleeName(call)
+	if name != "NewObjectWriter" {
+		return false
+	}
+
+	pkg, imported := s.imports[qualifier]
+
+	return (imported && pkg.path == flagstatePath && !pkg.aliased) ||
+		(qualifier == "" && strings.HasSuffix(s.dir, ownPackageDirs()[flagstatePath]))
+}
+
 type foundWrite struct {
 	kind string
 	pos  token.Pos
 }
 
 // writesInFunction lists the writes into a metadata map in one function (its closures included).
-func writesInFunction(fn *ast.FuncDecl, scope fileScope) []foundWrite {
-	aliases := aliasesIn(fn)
-	writers := scope.writersIn(fn)
+func writesInFunction(decl *ast.FuncDecl, scope fileScope) []foundWrite {
+	aliases := aliasesIn(decl)
+	writers := scope.writersIn(decl)
 
 	var found []foundWrite
 
-	ast.Inspect(fn.Body, func(node ast.Node) bool {
+	ast.Inspect(decl.Body, func(node ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.AssignStmt:
 			for _, left := range typed.Lhs {
@@ -274,14 +277,14 @@ func writesInFunction(fn *ast.FuncDecl, scope fileScope) []foundWrite {
 
 // aliasesIn finds the variables of the function that hold the metadata map of an answer, aliases of aliases included.
 // The passes go to a fixed point: `n := m` before `m := r.Metadata` in the text is still an alias of an alias.
-func aliasesIn(fn *ast.FuncDecl) map[string]bool {
+func aliasesIn(decl *ast.FuncDecl) map[string]bool {
 	aliases := map[string]bool{}
 
 	// every pass either adds an alias or ends the loop, and a function names finitely many identifiers
 	for before := -1; before != len(aliases); {
 		before = len(aliases)
 
-		ast.Inspect(fn.Body, func(node ast.Node) bool {
+		ast.Inspect(decl.Body, func(node ast.Node) bool {
 			switch typed := node.(type) {
 			case *ast.AssignStmt:
 				rememberAliases(typed.Lhs, typed.Rhs, aliases)
@@ -354,7 +357,9 @@ func calleeName(call *ast.CallExpr) (string, string) {
 }
 
 // metadataCallKind tells how a call writes into the metadata of an answer, or "" when it does not.
-func metadataCallKind(call *ast.CallExpr, aliases map[string]bool, scope fileScope, writers map[string]bool) string {
+func metadataCallKind(
+	call *ast.CallExpr, aliases map[string]bool, scope fileScope, writers map[string]bool,
+) string {
 	name, pkg := calleeName(call)
 
 	switch {
@@ -372,12 +377,7 @@ func metadataCallKind(call *ast.CallExpr, aliases map[string]bool, scope fileSco
 		return ""
 	}
 
-	// the encoder of the response writes the metadata to the wire and keeps nothing of it
-	if name == "Any" && writers[pkg] {
-		return ""
-	}
-
-	if scope.isReadOnlyFunc(name, pkg) {
+	if scope.isReadOnlyFunc(name, pkg) || (name == "Any" && writers[pkg]) {
 		return ""
 	}
 
@@ -512,6 +512,12 @@ func TestMetadataWrites_Repository(t *testing.T) {
 	}
 }
 
+const (
+	withMaps      = "package p\nimport \"maps\"\n"
+	withFlagstate = "package p\nimport \"" + flagstatePath + "\"\n"
+	withFlagdef   = "package p\nimport \"" + flagdefPath + "\"\n"
+)
+
 func TestMetadataWriteCount(t *testing.T) {
 	t.Parallel()
 
@@ -534,37 +540,40 @@ func TestMetadataWriteCount(t *testing.T) {
 			name: "an alias of GetMetadata",
 			src:  "package p\nfunc f(r R) { m := r.GetMetadata()\n m[\"k\"] += 1 }", want: 1,
 		},
-		{name: "in a closure", src: "package p\nfunc f(r R) { g := func() { r.Metadata[\"k\"] = 1 }\n g() }", want: 1},
-		{name: "a read", src: "package p\nfunc f(r R) { _ = r.Metadata[\"k\"]; n := len(r.Metadata); _ = n }", want: 0},
+		{name: "in a closure", src: "package p\n" +
+			"func f(r R) { g := func() { r.Metadata[\"k\"] = 1 }\n g() }", want: 1},
+		{name: "a read", src: "package p\n" +
+			"func f(r R) { _ = r.Metadata[\"k\"]; n := len(r.Metadata); _ = n }", want: 0},
 		{name: "another map", src: "package p\nfunc f(m M) { m[\"k\"] = 1; delete(m, \"j\") }", want: 0},
 		// the allowed copy-writers: the copy is the writer's own
 		{
 			name: "a copy made by CopyMetadata",
-			src:  "package p\nimport \"github.com/blackbirdworks/semaphore/internal/flagstate\"\nfunc f(r R) { m := flagstate.CopyMetadata(r.Metadata, 1)\n m[\"k\"] = 1 }", want: 0,
+			src:  withFlagstate + "func f(r R) { m := flagstate.CopyMetadata(r.Metadata, 1)\n m[\"k\"] = 1 }", want: 0,
 		},
 		{
 			name: "a copy made by maps.Clone",
-			src:  "package p\nimport \"maps\"\nfunc f(r R) { m := maps.Clone(r.Metadata)\n m[\"k\"] = 1\n delete(m, \"j\") }", want: 0,
+			src:  withMaps + "func f(r R) { m := maps.Clone(r.Metadata)\n m[\"k\"] = 1\n delete(m, \"j\") }", want: 0,
 		},
 		{
 			name: "a copy made by CloneMetadata",
-			src:  "package p\nimport \"github.com/blackbirdworks/semaphore/modules/core/flagdef\"\nfunc f(r R) { m := flagdef.CloneMetadata(r.GetMetadata())\n clear(m) }", want: 0,
+			src:  withFlagdef + "func f(r R) { m := flagdef.CloneMetadata(r.GetMetadata())\n clear(m) }", want: 0,
 		},
 		{
 			name: "a read-only call",
-			src:  "package p\nimport \"maps\"\nfunc f(r R) { n := len(r.Metadata)\n _ = maps.Keys(r.Metadata) }", want: 0,
+			src:  withMaps + "func f(r R) { n := len(r.Metadata)\n _ = maps.Keys(r.Metadata) }", want: 0,
 		},
 		{
 			name: "the map as a source of a copy",
-			src:  "package p\nimport \"maps\"\nfunc f(r R, x M) { maps.Copy(x, r.Metadata) }", want: 0,
+			src:  withMaps + "func f(r R, x M) { maps.Copy(x, r.Metadata) }", want: 0,
 		},
 		// the shapes that review 402 found to pass, and the others of the same kind
-		{name: "maps.Copy into the map", src: "package p\nimport \"maps\"\nfunc f(r R, x M) { maps.Copy(r.Metadata, x) }", want: 1},
-		{name: "maps.Insert into the map", src: "package p\nimport \"maps\"\nfunc f(r R, x M) { maps.Insert(r.Metadata, x) }", want: 1},
-		{name: "maps.DeleteFunc on the map", src: "package p\nimport \"maps\"\nfunc f(r R) { maps.DeleteFunc(r.Metadata, g) }", want: 1},
+		{name: "maps.Copy into the map", src: withMaps + "func f(r R, x M) { maps.Copy(r.Metadata, x) }", want: 1},
+		{name: "maps.Insert into the map", src: withMaps + "func f(r R, x M) { maps.Insert(r.Metadata, x) }", want: 1},
+		{name: "maps.DeleteFunc on the map", src: withMaps + "func f(r R) { maps.DeleteFunc(r.Metadata, g) }", want: 1},
 		{name: "clear of the map", src: "package p\nfunc f(r R) { clear(r.Metadata) }", want: 1},
 		{name: "a write through the getter", src: "package p\nfunc f(r R) { r.GetMetadata()[\"k\"] = 1 }", want: 1},
-		{name: "an increment through the getter", src: "package p\nfunc f(r R) { r.GetMetadata()[\"k\"]++ }", want: 1},
+		{name: "an increment through the getter", src: "package p\n" +
+			"func f(r R) { r.GetMetadata()[\"k\"]++ }", want: 1},
 		{
 			name: "a hand-off to a function whose parameter has another name",
 			src:  "package p\nfunc f(r R) { g(r.Metadata) }\nfunc g(meta M) { meta[\"k\"] = 1 }", want: 1,
@@ -587,16 +596,12 @@ func TestMetadataWriteCount(t *testing.T) {
 			want: 1,
 		},
 		{
-			name: "a reverse-order chain of five aliases",
-			src: "package p\nfunc f(r R) { for range 5 { a = b\n b = c\n c = d\n d = e\n e = r.Metadata\n" +
-				" if a != nil { a[\"k\"] = 1 } } }",
-			want: 1,
+			name: "a reverse-order chain of five aliases in a loop",
+			src:  "package p\nfunc f(r R) { for range 5 {\n" + aliasChain(5) + " if v0 != nil { v0[\"k\"] = 1 } } }", want: 1,
 		},
 		{
 			name: "a reverse-order chain of nine aliases",
-			src: "package p\nfunc f(r R) { a = b\n b = c\n c = d\n d = e\n e = f2\n f2 = g\n g = h\n h = i\n" +
-				" i = r.Metadata\n a[\"k\"] = 1 }",
-			want: 1,
+			src:  "package p\nfunc f(r R) {\n" + aliasChain(9) + " v0[\"k\"] = 1 }", want: 1,
 		},
 		{
 			name: "a local function named like the encoder",
@@ -608,7 +613,8 @@ func TestMetadataWriteCount(t *testing.T) {
 		},
 		{
 			name: "a local function named like a copy helper",
-			src:  "package p\nfunc f(r R) { CopyMetadata(r.Metadata) }\nfunc CopyMetadata(m M) { m[\"k\"] = 1 }", want: 1,
+			src: "package p\n" +
+				"func f(r R) { CopyMetadata(r.Metadata) }\nfunc CopyMetadata(m M) { m[\"k\"] = 1 }", want: 1,
 		},
 		{
 			name: "the package qualifier is a local variable named like an exempt package",
@@ -620,13 +626,13 @@ func TestMetadataWriteCount(t *testing.T) {
 		},
 		{
 			name: "the encoder made by flagstate.NewObjectWriter",
-			src: "package p\nimport \"github.com/blackbirdworks/semaphore/internal/flagstate\"\n" +
+			src: withFlagstate + "" +
 				"func f(r R) { w := flagstate.NewObjectWriter(e)\n w.Any(r.Metadata) }",
 			want: 0,
 		},
 		{
 			name: "the encoder received as a parameter",
-			src: "package p\nimport \"github.com/blackbirdworks/semaphore/internal/flagstate\"\n" +
+			src: withFlagstate + "" +
 				"func f(r R, w *flagstate.ObjectWriter) { w.Any(r.Metadata) }",
 			want: 0,
 		},
@@ -658,6 +664,19 @@ func TestMetadataWriteCount(t *testing.T) {
 			assert.Equal(t, tt.want, metadataWriteCount(t, fileA, tt.src))
 		})
 	}
+}
+
+// aliasChain is the source of a chain of n variables written in reverse order: v0 = v1, v1 = v2, ..., vn = r.Metadata.
+func aliasChain(n int) string {
+	var out strings.Builder
+
+	for i := range n {
+		fmt.Fprintf(&out, " v%d = v%d\n", i, i+1)
+	}
+
+	fmt.Fprintf(&out, " v%d = r.Metadata\n", n)
+
+	return out.String()
 }
 
 // A finding names the line of the write, so that the failure of the repository scan can name it.
