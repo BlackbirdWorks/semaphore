@@ -101,7 +101,7 @@ flags:
   sources:
     - {connection: team-a, prefix: flags/}
     - {connection: team-a, key: shared/flags.yaml}
-  apiKeys: [replace-with-a-key]   # plain strings are fine here
+  apiKeys: [example-api-key-change-me]   # plain strings are fine here
 ```
 
 | Key | Type | Default | Meaning |
@@ -231,3 +231,5 @@ restart. See [run, reload and stop](run-reload-stop.md).
 - A port is written as digits from 1 to 65535. `:0` is refused.
 - A URL in the file must not hold a user name or password.
 - A bare number is not a duration. Write `30s`.
+
+Next: [flag sources](flag-sources.md) and [endpoints](endpoints.md).

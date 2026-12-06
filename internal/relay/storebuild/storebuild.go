@@ -481,23 +481,22 @@ func PostgreSQL(
 }
 
 // PostgreSQLPool builds the pool of a postgresql connection for a writer that is not the flag store (the usage
-// exporter): the same URI, TLS setting, client section and tracing as [PostgreSQL], and no connection until the pool is
-// first used. The caller closes the pool.
+// exporter): the same TLS setting, client section and tracing as [PostgreSQL], and no connection until the pool is
+// first used (unless the client section sets minConns or minIdleConns). uri is the value the caller already resolved,
+// so that a secret that changes between the caller's read and this call cannot send the pool to another database; it
+// is wrapped as a secret here. The caller closes the pool.
 func PostgreSQLPool(
-	ctx context.Context, conn *bootstrap.PostgreSQLConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	ctx context.Context, conn *bootstrap.PostgreSQLConnection, uri string, opts bootstrap.LoadOptions,
+	providers tracing.Providers,
 ) (*pgxpool.Pool, error) {
-	uri, err := resolveCredential(conn.URI, opts)
-	if err != nil {
-		return nil, fmt.Errorf("uri: %w", err)
-	}
-
 	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
 
 	pool, err := postgresstore.NewPool(ctx, &postgresstore.Config{
-		Tracing: providers, URI: uri, CABundlePEM: caBundle, MinTLSVersion: minTLS, Client: conn.Client,
+		Tracing: providers, URI: storekit.NewSecret(uri), CABundlePEM: caBundle, MinTLSVersion: minTLS,
+		Client: conn.Client,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("postgresql pool: %w", err)
