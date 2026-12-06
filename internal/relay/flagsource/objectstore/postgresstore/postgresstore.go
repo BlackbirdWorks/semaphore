@@ -133,13 +133,33 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		return nil, fmt.Errorf("%w: a column is not a valid PostgreSQL name", objectstore.ErrInvalidConfig)
 	case cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout:
 		return nil, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
-	case !cfg.URI.IsSet():
-		return nil, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
 	}
 
 	timeout := cfg.RequestTimeout
 	if timeout == 0 {
 		timeout = storekit.DefaultCloudRequestTimeout
+	}
+
+	pool, err := NewPool(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Store{
+		pool:    pool,
+		columns: columns,
+		timeout: timeout,
+		logger:  logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentPostgres),
+	}, nil
+}
+
+// NewPool checks the connection setting of cfg (the URI, the TLS setting, the client section and the tracing; the
+// columns and the request timeout are not read) and returns the pool of the driver, set up as the store sets it up. The
+// pool opens no connection before its first use. It is how a writer of another kind, such as the usage exporter, gets
+// a pool that is traced and limited the same way. The caller closes the pool.
+func NewPool(ctx context.Context, cfg *Config) (*pgxpool.Pool, error) {
+	if !cfg.URI.IsSet() {
+		return nil, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
 	}
 
 	poolCfg, err := cfg.poolConfig()
@@ -152,12 +172,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		return nil, ErrClient
 	}
 
-	return &Store{
-		pool:    pool,
-		columns: columns,
-		timeout: timeout,
-		logger:  logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentPostgres),
-	}, nil
+	return pool, nil
 }
 
 // poolConfig is the setting of the driver. The driver does not retry: the reader owns the retries and their budget, so

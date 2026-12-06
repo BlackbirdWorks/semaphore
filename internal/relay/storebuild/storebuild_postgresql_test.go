@@ -109,3 +109,42 @@ func TestPostgreSQL_StoreFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestPostgreSQLPool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		env         envMap
+		extra       string
+		wantContain string
+	}{
+		{name: "a pool with the settings of the connection", env: envMap{pgURIEnv: barePGURI}, extra: "    client: {maxConns: 5}\n"},
+		{name: "the URI is not in the environment", env: envMap{}, wantContain: pgURIField},
+		{name: "the URI is empty", env: envMap{pgURIEnv: "  "}, wantContain: pgURIField},
+		{name: "a URI the driver cannot parse", env: envMap{pgURIEnv: "postgres://u@h:notaport/db"}, wantContain: "postgresql pool"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := options(tt.env, nil)
+
+			cfg, err := bootstrap.Parse([]byte(pgDoc(tt.extra)), nil, opts)
+			require.NoError(t, err)
+
+			pool, err := storebuild.PostgreSQLPool(t.Context(), cfg.Connections["db"].Cloud.Postgres, opts, tracing.Providers{})
+			if tt.wantContain != "" {
+				require.ErrorContains(t, err, tt.wantContain)
+				assert.Nil(t, pool)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, int32(5), pool.Config().MaxConns)
+			pool.Close()
+		})
+	}
+}

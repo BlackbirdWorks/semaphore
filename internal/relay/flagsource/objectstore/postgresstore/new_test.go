@@ -333,3 +333,56 @@ func longLivedPair(t *testing.T) pairPEM {
 }
 
 type pairPEM struct{ CertPEM, KeyPEM []byte }
+
+func TestNewPool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		cfg     postgresstore.Config
+		name    string
+	}{
+		{name: "a valid setting", cfg: postgresstore.Config{URI: storekit.NewSecret("postgres://127.0.0.1:5432/flags")}},
+		{
+			name: "the client section is applied",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret("postgres://127.0.0.1:5432/flags"), Client: map[string]any{"maxConns": 3},
+			},
+		},
+		{name: "no URI", cfg: postgresstore.Config{}, wantErr: objectstore.ErrInvalidConfig},
+		{
+			name: "a URI the driver cannot parse", cfg: postgresstore.Config{URI: storekit.NewSecret("postgres://u@h:notaport/db")},
+			wantErr: postgresstore.ErrURI,
+		},
+		{
+			name: "a client key that does not exist",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret("postgres://127.0.0.1:5432/flags"), Client: map[string]any{"nope": 1},
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pool, err := postgresstore.NewPool(t.Context(), &tt.cfg)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, pool)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, pool)
+
+			if tt.cfg.Client != nil {
+				assert.Equal(t, int32(3), pool.Config().MaxConns)
+			}
+
+			pool.Close()
+		})
+	}
+}
