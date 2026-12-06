@@ -17,6 +17,17 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 | A bootstrap change has no effect after `SIGHUP` | The setting needs a restart, or the reload was rejected (for example a `fromEnv` variable that is not set). A rejected reload can still apply changed sources | Look at `pendingRestart` and `lastRejected` in `/info` and at the log, then restart if needed |
 | `/info` says `admin-key-collision` | An admin key is also a flag set key | Give the admin key a different value |
 
+## A panic inside the relay
+
+A bug can make a request handler or a background task panic. The relay keeps serving.
+
+- A request that panics is answered with `500` and the error body of the relay. The body never shows the panic.
+- The log has a record `panic recovered` at the error level, with the request ID, the panic value and a stack.
+- `semaphore_http_panics_recovered_total` counts these requests, by `listener` (`main` or `ops`).
+- A background task (a poll of a source, an event delivery, a stream send) logs `panic recovered in background work` at the error level, with a `work` name and a stack.
+- That pass or batch is lost. A loop that panics counts the pass as failed, waits longer before the next one, and goes on.
+- A panic does not change `/readyz`. Search the log for both messages and report them with the stack.
+
 ## Check a flag file before you ship it
 
 ```shell
