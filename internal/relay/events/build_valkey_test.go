@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"net"
 	"testing"
 	"time"
 
@@ -224,4 +225,51 @@ func TestBuilder_ValkeyExporter_UnreachableStore(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 	assert.NotContains(t, err.Error(), "s3cret-pass-value")
+}
+
+// The open of the reader store ends with its context while the dial is still waiting for the server: the open timeout
+// is the one of the context, not the connect timeout of the client.
+func TestBuilder_ValkeyExporter_OpenHonoursContext(t *testing.T) {
+	t.Parallel()
+
+	// a server that takes the connection and never answers
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	accepted := make(chan struct{})
+
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+
+		defer conn.Close()
+
+		close(accepted)
+
+		buf := make([]byte, 1)
+		_, _ = conn.Read(buf)
+	}()
+
+	cfg, opts := parseDoc(t, "version: 2\nconnections:\n  store: {type: valkey, addresses: [\""+
+		listener.Addr().String()+"\"]}\nexporters:\n  e: {kind: valkey, connection: store, eventType: usage}\n", nil)
+
+	defs, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.NotNil(t, defs[0].Usage)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	failed := make(chan error, 1)
+
+	go func() {
+		_, _, openErr := defs[0].Usage.Open(ctx)
+		failed <- openErr
+	}()
+
+	<-accepted
+	cancel()
+
+	require.ErrorIs(t, <-failed, context.Canceled)
 }

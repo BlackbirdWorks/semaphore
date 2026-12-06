@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 )
 
 func record(set, key string, count int64, used time.Time) *exporter.UsageEvent {
@@ -39,12 +40,12 @@ func TestFold(t *testing.T) {
 	midnight := time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		want   map[string]usagefold.Set
+		want   map[string]*usagefold.Set
 		name   string
 		events []exporter.ExportableEvent
 		opts   usagefold.Options
 	}{
-		{name: "no events", opts: both, want: map[string]usagefold.Set{}},
+		{name: "no events", opts: both, want: map[string]*usagefold.Set{}},
 		{
 			name: "counts add up inside a bucket and the newest use wins",
 			events: []exporter.ExportableEvent{
@@ -53,7 +54,7 @@ func TestFold(t *testing.T) {
 				record("s", "g", 1, base),
 			},
 			opts: both,
-			want: map[string]usagefold.Set{"s": {
+			want: map[string]*usagefold.Set{"s": {
 				Hours: []usagefold.Bucket{bucket(hourStart, 2*time.Hour, map[string]int64{"f": 5, "g": 1})},
 				Days:  []usagefold.Bucket{bucket(dayStart, 26*time.Hour, map[string]int64{"f": 5, "g": 1})},
 				Last:  map[string]int64{"f": later.Unix(), "g": base.Unix()},
@@ -65,7 +66,7 @@ func TestFold(t *testing.T) {
 				record("a", "f", 1, nextHour), record("a", "f", 1, base), record("b", "f", 1, base),
 			},
 			opts: hourOnly,
-			want: map[string]usagefold.Set{
+			want: map[string]*usagefold.Set{
 				"a": {
 					Hours: []usagefold.Bucket{
 						bucket(hourStart, 2*time.Hour, map[string]int64{"f": 1}),
@@ -85,7 +86,7 @@ func TestFold(t *testing.T) {
 			name:   "an older record after a newer one keeps the newer use",
 			events: []exporter.ExportableEvent{record("s", "f", 1, later), record("s", "f", 1, base)},
 			opts:   hourOnly,
-			want: map[string]usagefold.Set{"s": {
+			want: map[string]*usagefold.Set{"s": {
 				Hours: []usagefold.Bucket{bucket(hourStart, 2*time.Hour, map[string]int64{"f": 2})},
 				Days:  []usagefold.Bucket{},
 				Last:  map[string]int64{"f": later.Unix()},
@@ -95,7 +96,7 @@ func TestFold(t *testing.T) {
 			name:   "a record of no count makes nothing",
 			events: []exporter.ExportableEvent{record("s", "f", 0, base), record("s", "f", -4, base)},
 			opts:   both,
-			want:   map[string]usagefold.Set{},
+			want:   map[string]*usagefold.Set{},
 		},
 		{
 			name: "a skipped record leaves no set while another set keeps its own",
@@ -103,7 +104,7 @@ func TestFold(t *testing.T) {
 				record("skipped", "f", -1, base), record("kept", "f", 1, base),
 			},
 			opts: dayOnly,
-			want: map[string]usagefold.Set{"kept": {
+			want: map[string]*usagefold.Set{"kept": {
 				Hours: []usagefold.Bucket{},
 				Days:  []usagefold.Bucket{bucket(dayStart, 25*time.Hour, map[string]int64{"f": 1})},
 				Last:  map[string]int64{"f": base.Unix()},
@@ -115,7 +116,7 @@ func TestFold(t *testing.T) {
 				&exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "2026-03-04T07:06:07+02:00"},
 			},
 			opts: dayOnly,
-			want: map[string]usagefold.Set{"s": {
+			want: map[string]*usagefold.Set{"s": {
 				Hours: []usagefold.Bucket{},
 				Days:  []usagefold.Bucket{bucket(dayStart, 25*time.Hour, map[string]int64{"f": 1})},
 				Last:  map[string]int64{"f": base.Unix()},
@@ -127,7 +128,7 @@ func TestFold(t *testing.T) {
 				&exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "2026-03-04T23:30:00-05:00"},
 			},
 			opts: dayOnly,
-			want: map[string]usagefold.Set{"s": {
+			want: map[string]*usagefold.Set{"s": {
 				Hours: []usagefold.Bucket{},
 				Days: []usagefold.Bucket{
 					bucket(midnight, 25*time.Hour, map[string]int64{"f": 1}),
@@ -139,7 +140,7 @@ func TestFold(t *testing.T) {
 			name:   "an instant exactly on the hour and the day starts that bucket",
 			events: []exporter.ExportableEvent{record("s", "f", 1, midnight)},
 			opts:   both,
-			want: map[string]usagefold.Set{"s": {
+			want: map[string]*usagefold.Set{"s": {
 				Hours: []usagefold.Bucket{bucket(midnight, 2*time.Hour, map[string]int64{"f": 1})},
 				Days:  []usagefold.Bucket{bucket(midnight, 26*time.Hour, map[string]int64{"f": 1})},
 				Last:  map[string]int64{"f": midnight.Unix()},
@@ -149,7 +150,7 @@ func TestFold(t *testing.T) {
 			name:   "one nanosecond before the boundary stays in the earlier bucket",
 			events: []exporter.ExportableEvent{record("s", "f", 1, midnight.Add(-time.Nanosecond))},
 			opts:   both,
-			want: map[string]usagefold.Set{"s": {
+			want: map[string]*usagefold.Set{"s": {
 				Hours: []usagefold.Bucket{bucket(lastHour.Truncate(time.Hour), 2*time.Hour, map[string]int64{"f": 1})},
 				Days:  []usagefold.Bucket{bucket(dayStart, 26*time.Hour, map[string]int64{"f": 1})},
 				Last:  map[string]int64{"f": lastHour.Unix()},
@@ -159,7 +160,7 @@ func TestFold(t *testing.T) {
 			name:   "the last use drops the fraction of a second",
 			events: []exporter.ExportableEvent{record("s", "f", 1, frac)},
 			opts:   hourOnly,
-			want: map[string]usagefold.Set{"s": {
+			want: map[string]*usagefold.Set{"s": {
 				Hours: []usagefold.Bucket{bucket(hourStart, 2*time.Hour, map[string]int64{"f": 1})},
 				Days:  []usagefold.Bucket{},
 				Last:  map[string]int64{"f": base.Unix()},
@@ -169,7 +170,7 @@ func TestFold(t *testing.T) {
 			name:   "both buckets off writes the last use only",
 			events: []exporter.ExportableEvent{record("s", "f", 1, base)},
 			opts:   usagefold.Options{},
-			want: map[string]usagefold.Set{"s": {
+			want: map[string]*usagefold.Set{"s": {
 				Hours: []usagefold.Bucket{},
 				Days:  []usagefold.Bucket{},
 				Last:  map[string]int64{"f": base.Unix()},
@@ -179,7 +180,7 @@ func TestFold(t *testing.T) {
 			name:   "an empty flag key and an empty flag set name are taken as they are",
 			events: []exporter.ExportableEvent{record("", "", 2, base)},
 			opts:   hourOnly,
-			want: map[string]usagefold.Set{"": {
+			want: map[string]*usagefold.Set{"": {
 				Hours: []usagefold.Bucket{bucket(hourStart, 2*time.Hour, map[string]int64{"": 2})},
 				Days:  []usagefold.Bucket{},
 				Last:  map[string]int64{"": base.Unix()},
@@ -245,13 +246,13 @@ func TestBatch_SetNames(t *testing.T) {
 
 	tests := []struct {
 		name string
-		sets map[string]usagefold.Set
+		sets map[string]*usagefold.Set
 		want []string
 	}{
 		{name: "none", sets: nil, want: nil},
 		{
 			name: "bytewise",
-			sets: map[string]usagefold.Set{"b": {}, "B": {}, "a": {}, "": {}},
+			sets: map[string]*usagefold.Set{"b": {}, "B": {}, "a": {}, "": {}},
 			want: []string{"", "B", "a", "b"},
 		},
 	}
@@ -271,12 +272,36 @@ func TestSetAndBucket_FlagKeys(t *testing.T) {
 	counts := map[string]int64{"z": 1, "Z": 2, "a": 3, "": 4}
 	want := []string{"", "Z", "a", "z"}
 
-	set, empty := usagefold.Set{Last: counts}, usagefold.Set{}
+	set, empty := &usagefold.Set{Last: counts}, &usagefold.Set{}
 
 	assert.Equal(t, want, set.FlagKeys())
 	assert.Equal(t, want, usagefold.Bucket{Counts: counts}.FlagKeys())
+
+	batch := usagefold.Batch{Sets: map[string]*usagefold.Set{"s": set}}
+
+	assert.Equal(t, want, batch.Sets["s"].FlagKeys(), "a map element")
 	assert.Empty(t, empty.FlagKeys())
 	assert.Empty(t, usagefold.Bucket{}.FlagKeys())
+}
+
+// A nil entry of a batch built by hand is a set with nothing in it, not a panic.
+func TestSet_NilHasNoKeysAndNoBuckets(t *testing.T) {
+	t.Parallel()
+
+	keys, err := layout.New("p")
+	require.NoError(t, err)
+
+	batch := usagefold.Batch{Sets: map[string]*usagefold.Set{"nil": nil, "empty": {}}}
+
+	for _, name := range batch.SetNames() {
+		assert.Empty(t, batch.Sets[name].FlagKeys(), name)
+		assert.Empty(t, batch.Sets[name].KeyedBuckets(keys, name), name)
+	}
+
+	var none *usagefold.Set
+
+	assert.Nil(t, none.FlagKeys())
+	assert.Nil(t, none.KeyedBuckets(keys, "s"))
 }
 
 func TestDefaults(t *testing.T) {
@@ -343,4 +368,32 @@ func TestFold_Rejected(t *testing.T) {
 			assert.Equal(t, usagefold.Batch{}, got)
 		})
 	}
+}
+
+func TestSet_KeyedBuckets(t *testing.T) {
+	t.Parallel()
+
+	keys, err := layout.New("p")
+	require.NoError(t, err)
+
+	start := time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC)
+	hours := bucket(start, time.Hour, map[string]int64{"f": 1})
+	days := bucket(start.Truncate(24*time.Hour), 24*time.Hour, map[string]int64{"f": 2})
+
+	set := &usagefold.Set{Hours: []usagefold.Bucket{hours}, Days: []usagefold.Bucket{days}}
+	got := set.KeyedBuckets(keys, "s")
+
+	assert.Equal(t, []usagefold.KeyedBucket{
+		{Key: "p:v1:{s}:d:2030-01-02", Bucket: days},
+		{Key: "p:v1:{s}:h:2030-01-02T03", Bucket: hours},
+	}, got)
+	assert.Empty(t, (&usagefold.Set{}).KeyedBuckets(keys, "s"))
+}
+
+func TestCutoff(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC)
+
+	assert.Equal(t, at.Add(-time.Hour).Unix(), usagefold.Cutoff(at, time.Hour))
 }

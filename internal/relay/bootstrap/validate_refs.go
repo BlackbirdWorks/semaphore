@@ -78,13 +78,33 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 	case ExporterOTel:
 		return exporterSpec{allowed: []string{"tracerName"}}, true
 	case ExporterValkey:
-		return exporterSpec{connType: TypeValkey, allowed: []string{
-			keyConnection, "keyPrefix", "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
-			"dailyBuckets",
-		}}, true
+		return exporterSpec{connType: TypeValkey, allowed: usageExporterKeys()}, true
+	case ExporterRedis:
+		return exporterSpec{connType: TypeRedis, allowed: usageExporterKeys()}, true
 	}
 
 	return exporterSpec{}, false
+}
+
+// usageExporterKeys are the keys of an exporter of usage counters in a keyed store (valkey, redis).
+func usageExporterKeys() []string {
+	return []string{
+		keyConnection, "keyPrefix", "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
+		"dailyBuckets",
+	}
+}
+
+// otherStoreKind is the kind of usage exporter that takes the connection when a valkey or redis exporter names the
+// connection of the other one: it tells the user which kind to write, instead of "not of type".
+func otherStoreKind(kind, connType string) (string, bool) {
+	switch {
+	case kind == ExporterValkey && connType == TypeRedis:
+		return ExporterRedis, true
+	case kind == ExporterRedis && connType == TypeValkey:
+		return ExporterValkey, true
+	}
+
+	return "", false
 }
 
 // connectionRef checks a reference to a connection by name and returns the connection.
@@ -132,10 +152,27 @@ func (v *validator) exporter(path string, exp *Exporter) {
 	var conn Connection
 
 	if spec.connType != "" {
-		conn, _ = v.connectionRef(path+".connection", exp.Connection, spec.connType)
+		conn, _ = v.exporterConnection(path, exp, spec.connType)
 	}
 
 	v.exporterRequired(path, exp, conn)
+}
+
+// exporterConnection checks the connection of an exporter. A valkey exporter on a redis connection, and the other way
+// round, is told which kind to use.
+func (v *validator) exporterConnection(path string, exp *Exporter, connType string) (Connection, bool) {
+	other, found := v.cfg.Connections[exp.Connection]
+
+	use, hint := otherStoreKind(exp.Kind, other.Type())
+	if found && hint {
+		v.failf(path+".connection", ErrWrongConnectionType,
+			"connection %q is of type %s: use kind: %s for it, or name a connection of type %s",
+			exp.Connection, other.Type(), use, connType)
+
+		return Connection{}, false
+	}
+
+	return v.connectionRef(path+".connection", exp.Connection, connType)
 }
 
 func (v *validator) require(path string, set bool, what string) {
@@ -185,7 +222,9 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 		v.require(path+".container", exp.Container != "", "")
 		v.require(path+".accountName", exp.AccountName != "", "")
 	case ExporterValkey:
-		v.valkeyExporter(path, exp)
+		v.usageStoreExporter(path, "a valkey exporter", exp)
+	case ExporterRedis:
+		v.usageStoreExporter(path, "a redis exporter", exp)
 	}
 }
 
@@ -203,11 +242,11 @@ func (v *validator) usageBuckets(path string, exp *Exporter) {
 	}
 }
 
-// valkeyExporter checks the keys of a valkey exporter, in the order they were reported before the kinds shared the
-// checks: eventType, then the prefix (no brace: the hash tag of the keys is the flag set), then the buckets. A kind
-// with its own keys calls the two shared checks around its own.
-func (v *validator) valkeyExporter(path string, exp *Exporter) {
-	v.usageEventType(path, "a valkey exporter", exp)
+// usageStoreExporter checks the keys of a valkey or redis exporter, in the order they were reported before the kinds
+// shared the checks: eventType, then the prefix (no brace: the hash tag of the keys is the flag set), then the buckets.
+// A kind with its own keys calls the two shared checks around its own.
+func (v *validator) usageStoreExporter(path, what string, exp *Exporter) {
+	v.usageEventType(path, what, exp)
 
 	if strings.ContainsAny(exp.KeyPrefix, "{}") {
 		v.failf(path+".keyPrefix", ErrInvalidValue, "must not contain { or }")

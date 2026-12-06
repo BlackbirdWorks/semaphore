@@ -6,12 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -26,6 +32,12 @@ var (
 // or the runtime stopped). It wraps [usage.ErrStore], so the ops routes answer 503 as they do for a store that is down.
 var ErrUsageReaderClosed = errors.New("events: usage reader closed")
 
+// ErrUsageOpenPanic is the error of an open whose Open panicked. It wraps nothing of the panic.
+var ErrUsageOpenPanic = errors.New("events: usage store open panicked")
+
+// errOpenFailed is the error that a span of a failed open records, with the class of the failure.
+var errOpenFailed = errors.New("events: usage store open failed")
+
 // usageOpenTimeout bounds one open of a usage store: the default connect timeout of the relay. The open runs under it
 // whatever the context of the request that started it.
 const usageOpenTimeout = bootstrap.DefaultConnectTimeout
@@ -38,16 +50,26 @@ type UsageSource struct {
 	//   - On error it releases everything it acquired and returns a nil store and a nil closer: nobody closes
 	//     what a failed open made.
 	//   - The context bounds only the open (the dial, the ping). The store and its client must not keep it: it is
-	//     cancelled when the open ends. It carries the trace and the logger of the request that started the open, not
-	//     its cancellation.
+	//     cancelled when the open ends. It is not the context of the request that started the open: it carries a
+	//     root span of its own (linked to the span of that request) and nothing else of it.
+	//   - It must not panic; when it does, the reader turns the panic into an error of that open.
 	//   - The closer is closed once, when the reader leaves.
 	Open func(ctx context.Context) (usage.Store, io.Closer, error)
 	// Now is the clock of the reader; nil is the wall clock.
 	Now func() time.Time
+	// Tracing starts the root span of an open; the zero value (tracing off) starts none.
+	Tracing tracing.Providers
 	// HourlyRetention and DailyRetention are the retentions of the entry, zero for a kind that is off.
 	HourlyRetention, DailyRetention time.Duration
 	// LastUsedRetention is how long the last use of a flag is kept; zero keeps it for ever.
 	LastUsedRetention time.Duration
+}
+
+// openResult is what an Open gave.
+type openResult struct {
+	store  usage.Store
+	closer io.Closer
+	err    error
 }
 
 // opening is one open in flight: the requests that wait for it share it.
@@ -60,13 +82,20 @@ type opening struct {
 // that is down when the relay starts does not stop the relay, and the next request opens it again. One open runs at a
 // time and it belongs to no request: a request that gives up leaves, the open goes on for the next one.
 type lazyReader struct {
-	source   *UsageSource
-	closer   io.Closer
-	reader   *usage.Client
-	opening  *opening
+	source  *UsageSource
+	closer  io.Closer
+	reader  *usage.Client
+	opening *opening
+	// logger is the logger of the runtime: the open is background work and logs through it, not through a request.
+	logger   *slog.Logger
+	name     string
+	kind     string
 	identity string
-	mu       sync.Mutex
-	closed   bool
+	// lastClass is the class of the failure that was logged last, empty when the last open worked (or none failed). It
+	// is read and written under mu.
+	lastClass string
+	mu        sync.Mutex
+	closed    bool
 }
 
 func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
@@ -90,8 +119,8 @@ func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
 			wait = &opening{done: make(chan struct{})}
 			l.opening = wait
 
-			// the open keeps what the request carries (trace, logger) but not its end
-			go l.open(context.WithoutCancel(ctx), wait)
+			// the open belongs to no request: it gets a link to the trace of this one and nothing else
+			go l.open(ctx, wait)
 		}
 
 		l.mu.Unlock()
@@ -108,11 +137,9 @@ func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
 }
 
 // open runs the open of the source and publishes the result to the requests that wait for it.
-func (l *lazyReader) open(ctx context.Context, wait *opening) {
-	ctx, cancel := context.WithTimeout(ctx, usageOpenTimeout)
-	store, closer, err := l.source.Open(ctx)
-
-	cancel()
+func (l *lazyReader) open(request context.Context, wait *opening) {
+	res := l.callOpen(request)
+	store, closer, err := res.store, res.closer, res.err
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -143,6 +170,106 @@ func (l *lazyReader) open(ctx context.Context, wait *opening) {
 
 		l.closer, l.reader = closer, usage.New(store, opts...)
 	}
+}
+
+// callOpen runs the Open of the source on a context of its own: the values of the request go (its span is replaced by
+// a root span that links to it, its logger by the logger of the runtime), the cancellation goes, and the open timeout
+// bounds it. A panic of Open is an error of this open, so that the waiting requests are released and the next read
+// tries again. A failed open is logged once, with its class, and marks the span; neither holds the text of the error,
+// which can carry an address.
+func (l *lazyReader) callOpen(request context.Context) openResult {
+	detached := logctx.With(context.WithoutCancel(request), l.logger)
+
+	ctx, span := l.source.Tracing.Background(
+		detached, tracing.ComponentExporter, "usage open", trace.WithLinks(trace.LinkFromContext(request)))
+	ctx, cancel := context.WithTimeout(ctx, usageOpenTimeout)
+
+	defer func() {
+		cancel()
+		span.End()
+	}()
+
+	var out openResult
+
+	l.safeOpen(ctx, &out)
+
+	if out.err != nil {
+		l.reportFailure(ctx, span, out.err)
+	} else if l.markReachable() {
+		l.logger.LogAttrs(ctx, slog.LevelInfo, "the usage store is reachable again",
+			slog.String("exporter", l.name), slog.String("kind", l.kind))
+	}
+
+	return out
+}
+
+// markReachable clears the class of the last logged failure and reports whether there was one.
+func (l *lazyReader) markReachable() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	had := l.lastClass != ""
+	l.lastClass = ""
+
+	return had
+}
+
+// markFailed keeps the class of a failure and reports whether it differs from the one logged last.
+func (l *lazyReader) markFailed(class string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	changed := class != l.lastClass
+	l.lastClass = class
+
+	return changed
+}
+
+// reportFailure marks the span of a failed open, and logs the failure when its class is not the one logged last: a
+// store that stays down logs once, not once per request. The class is one of a fixed set; for a panic the type of the
+// panic value is the only thing kept of it.
+func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err error) {
+	class := openFailureClass(err)
+
+	attrs := []slog.Attr{
+		slog.String("exporter", l.name), slog.String("kind", l.kind), slog.String("class", class),
+	}
+	if typ := panicType(err); typ != "" {
+		attrs = append(attrs, slog.String("type", typ))
+	}
+
+	if l.markFailed(class) {
+		l.logger.LogAttrs(ctx, slog.LevelError, "the usage store could not be opened", attrs...)
+	}
+
+	span.RecordError(fmt.Errorf("%w: %s", errOpenFailed, class))
+	span.SetStatus(codes.Error, class)
+}
+
+// openFailureClass is the class of the error of an open: timeout, cancelled, panic or unavailable.
+func openFailureClass(err error) string {
+	switch {
+	case errors.Is(err, ErrUsageOpenPanic):
+		return "panic"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	default:
+		return "unavailable"
+	}
+}
+
+// safeOpen calls Open and turns a panic into [ErrUsageOpenPanic]; the panic value can hold anything, so only its type
+// is kept.
+func (l *lazyReader) safeOpen(ctx context.Context, out *openResult) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			*out = openResult{err: newPanicError(rec)}
+		}
+	}()
+
+	out.store, out.closer, out.err = l.source.Open(ctx)
 }
 
 // close ends the reader: it closes the store that is open, and a store that is still opening when it is called is
@@ -183,7 +310,10 @@ func (r *Runtime) syncReaders(defs []ExporterDef) []*lazyReader {
 		if prev, ok := old.find(def.Name); ok && prev.identity == def.Identity {
 			next.byName[def.Name] = prev
 		} else {
-			next.byName[def.Name] = &lazyReader{source: def.Usage, identity: def.Identity}
+			next.byName[def.Name] = &lazyReader{
+				source: def.Usage, identity: def.Identity, name: def.Name, kind: def.Kind,
+				logger: logctx.Component(r.logger, tracing.ComponentExporter),
+			}
 		}
 
 		next.names = append(next.names, def.Name)
