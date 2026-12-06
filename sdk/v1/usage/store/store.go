@@ -29,6 +29,23 @@ const (
 // ErrInvalidGranularity is returned for a granularity that is neither [Hour] nor [Day].
 var ErrInvalidGranularity = errors.New("usage: unknown granularity")
 
+// Classes of a failure of a store; every adapter returns these values, so [errors.Is] tells them apart whichever
+// adapter the client was built on. The error text holds no address, key name, prefix or credential.
+var (
+	// ErrUnavailable is the class of a failure that is neither a reply of the server nor the end of the context: a
+	// connection that was refused, broke or timed out.
+	ErrUnavailable = errors.New("usage: store unavailable")
+	// ErrReplied is the class of an error that the server answered (NOPERM, WRONGTYPE, MOVED); the code word follows
+	// in the text.
+	ErrReplied = errors.New("usage: store replied")
+	// ErrUnexpectedReply is returned for an answer that has not the shape of the command.
+	ErrUnexpectedReply = errors.New("usage: unexpected reply")
+	// ErrScanMoved is returned by Scan when concurrent writes moved the sorted set under every attempt to read a page
+	// at the cursor. The scan is exact or fails: no page is returned that may skip or repeat an entry. A retry may
+	// succeed.
+	ErrScanMoved = errors.New("usage: the last-use set kept changing under the scan, retry")
+)
+
 // String is the name used in APIs: "hour" or "day".
 func (g Granularity) String() string {
 	switch g {

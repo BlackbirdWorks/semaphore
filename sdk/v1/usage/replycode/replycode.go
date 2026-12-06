@@ -1,5 +1,8 @@
-// Package replycode reduces the text of an error reply of a Redis-compatible server to its code word. Both usage
-// exporters share it, so that no reply text (which can name a key or an address) reaches an error or a log.
+// Package replycode reduces the text of an error reply of a Redis-compatible server to its code word. The usage
+// exporters and the usage adapters share it, so that no reply text (which can name a key or an address) reaches an
+// error or a log. It imports only the standard library, as the public usage family must. It is exported only so that
+// the exporters of the relay and the usage adapters can both import it (Go's internal rule does not reach from the
+// exporters into this tree): it carries no compatibility promise for outside callers and may change without notice.
 package replycode
 
 import "strings"

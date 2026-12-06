@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/exporter/internal/replycode"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 const errCode = "ERR"

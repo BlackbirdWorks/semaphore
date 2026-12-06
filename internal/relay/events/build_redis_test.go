@@ -74,7 +74,7 @@ func TestBuilder_RedisExporter(t *testing.T) {
 			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterRedis, built[0].Kind)
 			assert.Same(t, got, built[0].Closer)
-			assert.Nil(t, built[0].Usage, "no reader is wired for the kind yet")
+			assert.NotNil(t, built[0].Usage, "the kind serves the usage read routes")
 		})
 	}
 }

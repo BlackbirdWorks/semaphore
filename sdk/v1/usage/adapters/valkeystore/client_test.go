@@ -1,4 +1,4 @@
-package valkey_test
+package valkeystore_test
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 	valkeygo "github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
@@ -68,12 +68,12 @@ func newFake(t *testing.T) fakeServer {
 	return fakeServer{store: fake, client: client}
 }
 
-func newStore(t *testing.T) (*adapter.Store, seeder) {
+func newStore(t *testing.T) (*valkeystore.Store, seeder) {
 	t.Helper()
 
 	client := newFake(t).client
 
-	store, err := adapter.New(client, "")
+	store, err := valkeystore.New(client, "")
 	require.NoError(t, err)
 
 	keys, err := layout.New("")
@@ -99,10 +99,10 @@ func TestNew_Refuses(t *testing.T) {
 
 	client := newFake(t).client
 
-	_, err := adapter.New(nil, "")
-	require.ErrorIs(t, err, adapter.ErrNilClient)
+	_, err := valkeystore.New(nil, "")
+	require.ErrorIs(t, err, valkeystore.ErrNilClient)
 
-	_, err = adapter.New(client, "a{b")
+	_, err = valkeystore.New(client, "a{b")
 	require.ErrorIs(t, err, layout.ErrBadPrefix)
 }
 
@@ -111,7 +111,7 @@ func TestStore_Prefix(t *testing.T) {
 
 	client := newFake(t).client
 
-	store, err := adapter.New(client, "other:prefix")
+	store, err := valkeystore.New(client, "other:prefix")
 	require.NoError(t, err)
 
 	keys, err := layout.New("other:prefix")
@@ -124,7 +124,7 @@ func TestStore_Prefix(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), got[0].Buckets[0].Count)
 
-	plain, err := adapter.New(client, "")
+	plain, err := valkeystore.New(client, "")
 	require.NoError(t, err)
 
 	got, err = plain.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
@@ -139,7 +139,7 @@ func TestStore_BadResolution(t *testing.T) {
 	moment := day(nowDay-1, 9)
 
 	_, err := store.Counts(t.Context(), "s", usage.Granularity(9), moment, moment.Add(time.Hour), nil)
-	require.ErrorIs(t, err, adapter.ErrBadResolution)
+	require.ErrorIs(t, err, valkeystore.ErrBadResolution)
 }
 
 func TestStore_Big(t *testing.T) {
@@ -213,7 +213,7 @@ func TestStore_StoreFaults(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			store, err := adapter.New(server.client, "")
+			store, err := valkeystore.New(server.client, "")
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultError, 0)

@@ -1,4 +1,4 @@
-package valkey_test
+package valkeystore_test
 
 import "time"
 

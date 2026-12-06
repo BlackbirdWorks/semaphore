@@ -10,7 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 )
 
 // valkeyExporter builds the exporter of the usage records of a valkey connection. The connection is dialled at the
@@ -83,7 +83,7 @@ func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
 
 		client := dial.Client
 
-		store, err := valkey.New(client, built.KeyPrefix)
+		store, err := valkeystore.New(client, built.KeyPrefix)
 		if err != nil {
 			client.Close()
 

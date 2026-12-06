@@ -10,7 +10,7 @@ The relay needs a connection and an exporter of a usage kind with `eventType: us
 | Kind | Store | Connection type | Page |
 |---|---|---|---|
 | `valkey` | Valkey or Redis | `valkey` | [Valkey exporter](../integrations/exporters/valkey.md) |
-| `redis` | Redis (the usage routes do not read it yet) | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
+| `redis` | Redis | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
 
 For example, with `valkey`:
 
@@ -119,8 +119,11 @@ func main() {
 }
 ```
 
-Other calls: `FlagsHourly` and `FlagsDaily` (a series per flag), `LastUsed`, and `NeverUsed` (which of the flags you
-name have no use). Use `usage.FlagSet{Name: ...}` in place of `usage.Flag{...}` for every flag.
+For a store that a `redis` exporter wrote, make the reader with the Redis adapter (Redis 6.2 or later), imported as `redisstore`; the calls
+are the same. The code is on the [Redis exporter](../integrations/exporters/redis.md#reading-it-back) page.
+
+Other calls: `FlagsHourly` and `FlagsDaily` (a series per flag), `LastUsed`, `NeverUsed` (which named flags have no use).
+Pass `usage.FlagSet{Name: ...}` in place of `usage.Flag{...}` for every flag.
 
 ## Limits
 

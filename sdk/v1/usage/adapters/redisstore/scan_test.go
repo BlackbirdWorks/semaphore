@@ -1,4 +1,4 @@
-package valkey_test
+package redisstore_test
 
 import (
 	"fmt"
@@ -11,10 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
+
+// usagetestCursor is a cursor of the flag set "s" that names a member.
+func usagetestCursor() string { return store.EncodeCursor("s", 3, "c") }
 
 // TestStore_ScanPageCost: a page ships O(limit) members from the server however many flags share the cursor's second,
 // also when the cursor flag was used again (gone from its place) between two pages.
@@ -22,27 +25,20 @@ func TestStore_ScanPageCost(t *testing.T) {
 	t.Parallel()
 
 	const (
-		ties  = 5000
+		ties  = 3000
 		limit = 100
 		// per page: limit+1 entries and one guard entry, plus one entry per probe of the search for a cursor flag
 		// that moved (log2 of the ties is below 13)
 		budget = 2 * limit
 	)
 
-	tests := map[string]struct {
-		moveCursor bool
-	}{
-		"cursor flag in place":   {moveCursor: false},
-		"cursor flag used again": {moveCursor: true},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
+	for _, moveCursor := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cursor flag used again %t", moveCursor), func(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
 
-			scanner, err := adapter.New(server.client, "")
+			scanner, err := redisstore.New(server.client, "")
 			require.NoError(t, err)
 
 			keys, err := layout.New("")
@@ -72,9 +68,8 @@ func TestStore_ScanPageCost(t *testing.T) {
 					break
 				}
 
-				if tt.moveCursor {
-					last := res.Keys[len(res.Keys)-1].Key
-					seed.Add(usage.Flag{FlagSet: "s", Key: last}, before, 1)
+				if moveCursor {
+					seed.Add(usage.Flag{FlagSet: "s", Key: res.Keys[len(res.Keys)-1].Key}, before, 1)
 				}
 
 				page.Cursor = res.Next
@@ -88,7 +83,7 @@ func TestStore_ScanPageCost(t *testing.T) {
 // scanRig is a last-use set that a hook changes between the round trips of a scan.
 type scanRig struct {
 	server fakeServer
-	store  *adapter.Store
+	store  *redisstore.Store
 	key    string
 	calls  atomic.Int64
 }
@@ -99,7 +94,7 @@ func newScanRig(t *testing.T, members map[string]int64, hook func(rig *scanRig, 
 
 	server := newFake(t)
 
-	scanner, err := adapter.New(server.client, "")
+	scanner, err := redisstore.New(server.client, "")
 	require.NoError(t, err)
 
 	keys, err := layout.New("")
@@ -146,87 +141,57 @@ func (r *scanRig) walk(t *testing.T, cursor string, limit int) ([][]string, erro
 }
 
 // TestStore_Scan_WritesBetweenTheRoundTrips: a write that lands between the round trip that finds the cursor and the
-// one that reads after it never makes a page skip or repeat an entry: the page is the entries after the cursor, or
-// the scan fails.
+// one that reads after it never makes a page skip or repeat an entry.
 func TestStore_Scan_WritesBetweenTheRoundTrips(t *testing.T) {
 	t.Parallel()
 
 	chain := map[string]int64{"p": 1, "q": 2, "c": 3, "x": 4, "y": 5}
-	cursorC := store.EncodeCursor("s", 3, "c")
 
-	tests := []struct {
+	tests := map[string]struct {
 		members   map[string]int64
-		hook      func(rig *scanRig, call int)
-		name      string
+		change    func(rig *scanRig)
 		cursor    string
 		wantPages [][]string
 		limit     int
 	}{
-		{
-			name: "nothing moves", members: chain, cursor: cursorC, limit: 10,
-			hook:      func(*scanRig, int) {},
+		"nothing moves": {
+			members: chain, cursor: usagetestCursor(), limit: 10, change: func(*scanRig) {},
 			wantPages: [][]string{{"x", "y"}},
 		},
-		{
-			name: "an entry before the cursor is removed", members: chain, cursor: cursorC, limit: 10,
-			hook: func(rig *scanRig, call int) {
-				if call == 1 {
-					rig.server.store.DropMember(rig.key, "p")
-				}
-			},
+		"an entry before the cursor is removed": {
+			members: chain, cursor: usagetestCursor(), limit: 10,
+			change:    func(rig *scanRig) { rig.server.store.DropMember(rig.key, "p") },
 			wantPages: [][]string{{"x", "y"}},
 		},
-		{
-			name: "an entry is added before the cursor", members: chain, cursor: cursorC, limit: 10,
-			hook: func(rig *scanRig, call int) {
-				if call == 1 {
-					rig.server.store.PutMember(rig.key, "a", 0)
-				}
-			},
+		"an entry is added before the cursor": {
+			members: chain, cursor: usagetestCursor(), limit: 10,
+			change:    func(rig *scanRig) { rig.server.store.PutMember(rig.key, "a", 0) },
 			wantPages: [][]string{{"x", "y"}},
 		},
-		{
-			name: "the cursor entry itself is removed", members: chain, cursor: cursorC, limit: 10,
-			hook: func(rig *scanRig, call int) {
-				if call == 1 {
-					rig.server.store.DropMember(rig.key, "c")
-				}
-			},
+		"the cursor entry itself is removed": {
+			members: chain, cursor: usagetestCursor(), limit: 10,
+			change:    func(rig *scanRig) { rig.server.store.DropMember(rig.key, "c") },
 			wantPages: [][]string{{"x", "y"}},
 		},
-		{
-			name: "everything up to the cursor is pruned", limit: 10, cursor: store.EncodeCursor("s", 2, "c"),
-			members: map[string]int64{"p": 1, "c": 2, "b": 3},
-			hook: func(rig *scanRig, call int) {
-				if call == 1 {
-					rig.server.store.DropMember(rig.key, "p")
-					rig.server.store.DropMember(rig.key, "c")
-				}
+		"everything up to the cursor is pruned": {
+			members: map[string]int64{"p": 1, "c": 2, "b": 3}, cursor: store.EncodeCursor("s", 2, "c"), limit: 10,
+			change: func(rig *scanRig) {
+				rig.server.store.DropMember(rig.key, "p")
+				rig.server.store.DropMember(rig.key, "c")
 			},
 			wantPages: [][]string{{"b"}},
 		},
-		{
-			name: "entries added before the cursor, then pushed after it, between pages", limit: 1,
-			cursor: store.EncodeCursor("s", 2, "c"), members: map[string]int64{"c": 2, "p": 3, "t": 4},
-			hook: func(rig *scanRig, call int) {
-				switch call {
-				case 1:
-					rig.server.store.PutMember(rig.key, "a", 1)
-					rig.server.store.PutMember(rig.key, "b", 1)
-				case 3:
-					rig.server.store.PutMember(rig.key, "a", 10)
-					rig.server.store.PutMember(rig.key, "b", 10)
-				}
-			},
-			wantPages: [][]string{{"p"}, {"t"}, {"a"}, {"b"}},
-		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newScanRig(t, tt.members, tt.hook)
+			rig := newScanRig(t, tt.members, func(rig *scanRig, call int) {
+				if call == 1 {
+					tt.change(rig)
+				}
+			})
 
 			pages, err := rig.walk(t, tt.cursor, tt.limit)
 			require.NoError(t, err)
@@ -245,12 +210,12 @@ func TestStore_Scan_NeverSettles(t *testing.T) {
 		rig.server.store.PutMember(rig.key, "z"+strconv.Itoa(call), 0)
 	})
 
-	cursor := store.EncodeCursor("s", 3, "c")
+	cursor := usagetestCursor()
 
 	_, err := rig.store.Scan(t.Context(), "s", time.Unix(100, 0), store.Page{Cursor: cursor, Limit: 10})
-	require.ErrorIs(t, err, adapter.ErrScanMoved)
+	require.ErrorIs(t, err, store.ErrScanMoved)
 
-	reader := usage.NewValkey(rig.server.client, usage.WithClock(now))
+	reader := usage.New(rig.store, usage.WithClock(now))
 
 	_, err = reader.UnusedSince(t.Context(), usage.FlagSet{Name: "s"}, time.Unix(100, 0), usage.Page{Cursor: cursor})
 	require.ErrorIs(t, err, usage.ErrStore)

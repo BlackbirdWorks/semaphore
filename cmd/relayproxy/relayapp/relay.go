@@ -18,6 +18,7 @@ import (
 	"k8s.io/klog/v2"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/redislog"
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -100,6 +101,29 @@ type Option func(*Options)
 // shows what client-go logs at verbosity 1 to 4; the default shows its warnings and errors).
 func WithKlog() Option {
 	return func(opts *Options) { opts.RouteLibraryLogs = klog.SetSlogLogger }
+}
+
+// WithRedisLog routes the internal log of go-redis (which has one logger for the whole process, and quotes server
+// addresses) into the logger of the relay at debug level, with the arguments dropped. It runs after any hook that is
+// already set, so it combines with [WithKlog]. Only the process uses it; the libraries and the tests change no logger.
+func WithRedisLog() Option {
+	return WithRedisLogSetter(redislog.Install)
+}
+
+// WithRedisLogSetter is [WithRedisLog] with the function that makes the logger the one of go-redis: a test passes its
+// own, so that no test changes the global of go-redis.
+func WithRedisLogSetter(set func(redislog.Logger)) Option {
+	return func(opts *Options) {
+		previous := opts.RouteLibraryLogs
+
+		opts.RouteLibraryLogs = func(logger *slog.Logger) {
+			if previous != nil {
+				previous(logger)
+			}
+
+			set(redislog.New(logger))
+		}
+	}
 }
 
 const banner = `█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀
