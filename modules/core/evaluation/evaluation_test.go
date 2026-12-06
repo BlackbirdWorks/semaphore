@@ -328,8 +328,8 @@ func TestEvaluate_SaysWhichMetadataBelongsToTheResult(t *testing.T) {
 	}{
 		{name: "shared map", keys: 3, wantOwned: false},
 		{name: "map built for the answer", keys: 70, wantOwned: true},
-		{name: "library call, shared map", keys: 3, owned: true, wantOwned: false},
-		{name: "library call, map built for the answer", keys: 70, owned: true, wantOwned: false},
+		{name: "library call, shared map (copied for the caller)", keys: 3, owned: true, wantOwned: true},
+		{name: "library call, map built for the answer", keys: 70, owned: true, wantOwned: true},
 	}
 
 	for _, tt := range tests {

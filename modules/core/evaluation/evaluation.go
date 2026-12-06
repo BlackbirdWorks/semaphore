@@ -108,8 +108,8 @@ func evaluateFlag[T model.JSONType](
 		Cacheable:     resolutionDetails.Cacheable,
 		Metadata:      metadata,
 		SegmentStatus: resolutionDetails.SegmentStatus,
-		// the relay entry point says which maps it can write into (not the one that the flag shares); the library
-		// hands out maps that are the caller's, which the relay never sees
-		MetadataOwned: metadata != nil && !owned && !resolutionDetails.MetadataShared,
+		// true for every map that belongs to this result alone: the copy that EvaluateOwned made, and a map that was
+		// built for the answer; false for the map that the flag shares with all its answers
+		MetadataOwned: metadata != nil && (owned || !resolutionDetails.MetadataShared),
 	}, nil
 }
