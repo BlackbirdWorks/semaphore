@@ -1,7 +1,11 @@
 package events_test
 
 import (
+	"context"
+	"net"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -234,5 +238,137 @@ func TestBuilder_PostgresExporter_Timeout(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, tt.wantTimeout, got.Timeout)
 		})
+	}
+}
+
+// The pool dials the URI that the identity was built from, not a second read of the secret: a URI that changes between
+// the build and the first flush does not move the writes to another database.
+func TestBuilder_PostgresExporter_DialsBuildTimeURI(t *testing.T) {
+	t.Parallel()
+
+	lc := net.ListenConfig{}
+
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
+
+	var current atomic.Pointer[string]
+
+	buildURI := "postgres://usr:pw@" + listener.Addr().String() + "/db?sslmode=disable&connect_timeout=1"
+	current.Store(&buildURI)
+
+	opts := bootstrap.LoadOptions{
+		LookupEnv: func(name string) (string, bool) {
+			if name != envPGURI {
+				return "", false
+			}
+
+			return *current.Load(), true
+		},
+		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+	}
+
+	cfg, err := bootstrap.Parse([]byte(postgresConnections+
+		"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage}\n"), nil, opts)
+	require.NoError(t, err)
+
+	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+	// the secret now names another database, which nothing listens on
+	later := pgURI
+	current.Store(&later)
+
+	accepted := make(chan struct{})
+
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr == nil {
+			close(accepted)
+
+			_ = conn.Close()
+		}
+	}()
+
+	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	err = built[0].Config.Exporter.Export(t.Context(),
+		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+	require.Error(t, err, "the listener is not a database")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	select {
+	case <-accepted:
+	case <-ctx.Done():
+		require.Fail(t, "the pool did not dial the URI of the build")
+	}
+}
+
+// The reader dials the URI that the identity was built from as well: a URI that changes between the build and the
+// first read does not move the reads to another database.
+func TestBuilder_PostgresExporter_ReaderDialsBuildTimeURI(t *testing.T) {
+	t.Parallel()
+
+	lc := net.ListenConfig{}
+
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
+
+	var current atomic.Pointer[string]
+
+	buildURI := "postgres://usr:pw@" + listener.Addr().String() + "/db?sslmode=disable&connect_timeout=1"
+	current.Store(&buildURI)
+
+	opts := bootstrap.LoadOptions{
+		LookupEnv: func(name string) (string, bool) {
+			if name != envPGURI {
+				return "", false
+			}
+
+			return *current.Load(), true
+		},
+		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+	}
+
+	cfg, err := bootstrap.Parse([]byte(postgresConnections+
+		"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage}\n"), nil, opts)
+	require.NoError(t, err)
+
+	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.NotNil(t, built[0].Usage)
+
+	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+	// the secret now names another database, which nothing listens on
+	later := pgURI
+	current.Store(&later)
+
+	accepted := make(chan struct{})
+
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr == nil {
+			close(accepted)
+
+			_ = conn.Close()
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	_, _, err = built[0].Usage.Open(ctx)
+	require.Error(t, err, "the listener is not a database")
+
+	select {
+	case <-accepted:
+	case <-ctx.Done():
+		require.Fail(t, "the reader did not dial the URI of the build")
 	}
 }

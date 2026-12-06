@@ -24,13 +24,13 @@ auth:
 A flag set file with an API key:
 
 ```yaml
-apiKeys: [replace-with-a-key]
+apiKeys: [example-api-key-change-me]
 flags:
   - key: flags/checkout.yaml
 ```
 
 Start the relay with `SEMAPHORE_ADMIN_KEY` set as above, and send the same value to the ops port.
-Send a key in the `X-API-Key` header or as `Authorization: Bearer <key>`.
+Send a key in the `X-API-Key` header or as `Authorization: Bearer example-api-key-change-me`.
 
 - A request with an unknown, empty or removed key gets `401`, with no hint of the reason.
 - A flag set file with no `apiKeys` is [public](public-flag-sets.md).
@@ -90,3 +90,5 @@ server:
 - A URL of a source in a log or a trace shows scheme, host and path only. Do not put a secret in a URL path.
 - The request log masks the `apiKey` query parameter and no other: other query parameters are logged as sent. Send no secret
   in a query. A key in a query can also appear in proxy logs. Use a header when you can.
+
+Next: [run, reload and stop](run-reload-stop.md) and [public flag sets](public-flag-sets.md).

@@ -5,12 +5,12 @@ admin, monitoring and the profiler. Define it in the [bootstrap file](bootstrap-
 
 ```shell
 curl -s -X POST http://localhost:1031/ofrep/v1/evaluate/flags/new-checkout \
-  -H 'Content-Type: application/json' -H 'X-API-Key: <api-key>' \
+  -H 'Content-Type: application/json' -H 'X-API-Key: example-api-key-change-me' \
   -d '{"context": {"targetingKey": "user-123"}}'
 ```
 
-An API key goes in the `X-API-Key` header or as `Authorization: Bearer <key>`. A flag set without keys needs none, see
-[public flag sets](public-flag-sets.md). A wrong key answers `401`.
+An API key goes in the `X-API-Key` header or as `Authorization: Bearer example-api-key-change-me`. A flag set without
+keys needs none, see [public flag sets](public-flag-sets.md). A wrong key answers `401`.
 
 ## Main listener
 
@@ -74,3 +74,5 @@ curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" -H 'Content-Type: applicati
 - An admin key does not evaluate flags (it answers `403`), and an API key never opens an admin path.
 - A flag set key opens one flag set only.
 - Bodies over the limits of `server.validateFlags` and `server.collector` get `413`.
+
+Next: [probes and metrics](probes-and-metrics.md) and [security](security.md).

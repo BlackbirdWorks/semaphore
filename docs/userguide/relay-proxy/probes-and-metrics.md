@@ -77,3 +77,5 @@ key on the bulk evaluation counter) or `perSegmentLabels` (segment names, capped
 - `/readyz` never shows an outage of a source after the start. Alert on `semaphore_config_age_seconds` instead.
 - Without an `ops` listener there is no `/info` and no `/metrics`.
 - `/readyz` and `/startupz` show fixed words only. Read `/info` for the sources a start still waits for.
+
+Next: [tracing](tracing.md) and [run, reload and stop](run-reload-stop.md).

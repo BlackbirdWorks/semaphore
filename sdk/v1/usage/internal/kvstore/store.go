@@ -77,6 +77,10 @@ func New(cmds Commands, keys layout.Layout, kind string) *Store {
 func (r *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
 ) ([]store.KeySeries, error) {
+	if !from.Before(until) {
+		return nil, r.wrap("counts", store.ErrInvalidPeriod)
+	}
+
 	var buckets []layout.BucketKey
 
 	step := res.Step()

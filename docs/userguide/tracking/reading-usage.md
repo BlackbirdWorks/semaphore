@@ -46,8 +46,8 @@ to read, default the first by name). Without a usage exporter they answer `404`.
 Counts since the start of the day, for every flag:
 
 ```shell
-curl -s -H 'X-API-Key: admin-key-1' \
-  'http://127.0.0.1:28732/admin/v1/usage/shop/flags?from=2026-12-06T00:00:00Z&to=2026-12-07T00:00:00Z'
+curl -s -H 'X-API-Key: example-admin-key-change-me' \
+  'http://127.0.0.1:1032/admin/v1/usage/shop/flags?from=2026-12-06T00:00:00Z&to=2026-12-07T00:00:00Z'
 ```
 
 ```json
@@ -62,7 +62,7 @@ Flags not used since an instant, oldest first. `neverUsed` (first page only) lis
 the store; `horizon` is the oldest time the store can tell about:
 
 ```shell
-curl -s -H 'X-API-Key: admin-key-1' 'http://127.0.0.1:28732/admin/v1/usage/shop/unused?since=2026-12-06T05:00:00Z&limit=10'
+curl -s -H 'X-API-Key: example-admin-key-change-me' 'http://127.0.0.1:1032/admin/v1/usage/shop/unused?since=2026-12-06T05:00:00Z&limit=10'
 ```
 
 ```json
@@ -121,14 +121,15 @@ func main() {
 }
 ```
 
-For a `redis`, `postgresql` or `mongodb` exporter, make the store with its adapter and pass it to `usage.New`. The
-adapters only read and never close what you give them. Redis (6.2 or later): see its [page](../integrations/exporters/redis.md#reading-it-back).
-PostgreSQL: `postgresstore.New(pool.Query, "")`, with a `*pgxpool.Pool`. MongoDB, with `db` a `*mongo.Database` of the
-v2 driver; `""` is the `tableName` or `keyPrefix` of the entry:
+For a `redis`, `postgresql` or `mongodb` exporter, make the store with its adapter and pass it to `usage.New`; the calls
+are the same. Redis (Redis 6.2 or later, adapter package `redisstore`): see its [page](../integrations/exporters/redis.md#reading-it-back).
+PostgreSQL: `pool` is a `*pgxpool.Pool`, the adapter only runs `SELECT` and never closes it, and `""` is only the
+default table, `semaphore_usage`: pass the `tableName` of the entry. MongoDB: `db` is a `*mongo.Database` of the v2
+driver, never closed by the adapter; pass the `keyPrefix` of the entry (`""` if it sets none):
 
 ```go
 // import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"
-store, err := mongostore.New(mongostore.DatabaseFind(db), "")
+store, err := mongostore.New(mongostore.DatabaseFind(db), "") // "" only if the entry sets no keyPrefix
 if err != nil {
 	log.Fatal(err)
 }

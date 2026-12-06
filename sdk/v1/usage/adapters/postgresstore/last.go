@@ -19,6 +19,9 @@ func (s *Store) lastRows() string {
 
 // LastUsed implements [store.Store].
 func (s *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]store.KeyLastUsed, error) {
+	ctx, cancel := s.bound(ctx)
+	defer cancel()
+
 	seen := map[string]time.Time{}
 
 	if holdable(flagSet) {

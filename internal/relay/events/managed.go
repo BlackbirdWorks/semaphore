@@ -51,6 +51,9 @@ type managed struct {
 	mgrFinal atomic.Uint64
 	// undelivered is the number of events the instance could not deliver, known once it finished.
 	undelivered atomic.Uint64
+	// abandoned says that the drain deadline of the instance passed before its last flush was done, so that the
+	// flush was cancelled: set before the instance finishes, by the goroutine that finishes it.
+	abandoned atomic.Bool
 	// drain is the deadline of the drain of the instance.
 	drain     time.Duration
 	batch     int
@@ -501,6 +504,8 @@ func (m *managed) stopManager(drain context.Context) {
 	if drain.Err() == nil {
 		return // the last flush failed, the deadline did not pass: nothing was cancelled
 	}
+
+	m.abandoned.Store(true)
 
 	// the calls were cancelled: this waits for them to return and flushes nothing more
 	_ = m.mgr.Stop(context.WithoutCancel(drain))

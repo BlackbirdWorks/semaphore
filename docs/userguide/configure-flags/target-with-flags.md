@@ -14,8 +14,8 @@ scream-level-feature:
     - name: testers
       query: targetingKey eq "12345"
       variation: high
-    - name: pro users in prod
-      query: plan eq "pro" and env eq "prod"
+    - name: french users in prod
+      query: country eq "FR" and env eq "prod"
       percentage:
         medium: 30
         high: 70
@@ -56,7 +56,7 @@ Write operators in lower case. Comparison operators and `not`/`in` may also be u
 | `co` | contains |
 | `sw` | starts with |
 | `ew` | ends with |
-| `in` | is in a list, for example `env in ["pre", "pro"]` |
+| `in` | is in a list, for example `env in ["pre", "prod"]` |
 | `pr` | is present |
 | `not` | negation |
 | `in segment("name")` | is a member of a [segment](segments.md) |
@@ -84,7 +84,7 @@ beta-flag:
     enabled: true
     disabled: false
   targeting:
-    - query: '{"and": [{"==": [{"var": "plan"}, "pro"]}, {"==": [{"var": "env"}, "pro"]}]}'
+    - query: '{"and": [{"==": [{"var": "country"}, "FR"]}, {"==": [{"var": "env"}, "prod"]}]}'
       variation: enabled
   defaultRule:
     variation: disabled

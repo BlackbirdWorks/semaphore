@@ -58,7 +58,7 @@ import (
 )
 
 func newReader(client redis.UniversalClient) (*usage.Client, error) {
-	store, err := redisstore.New(client, "") // "" is the keyPrefix of the exporter entry
+	store, err := redisstore.New(client, "") // pass the keyPrefix of the entry; "" is only the default
 	if err != nil {
 		return nil, err
 	}

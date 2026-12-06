@@ -46,7 +46,7 @@ Leave out `--flag` to evaluate every flag.
 | `--path`, `-p` | string | none | Flag file path. Required for `file` |
 | `--format`, `-f` | string | `yaml` | `yaml`, `json` or `toml` |
 | `--flag` | string | all flags | Flag to evaluate |
-| `--ctx` | JSON | `{}` | Evaluation context, for example `{"targetingKey":"user-1","plan":"pro"}` |
+| `--ctx` | JSON | `{}` | Evaluation context, for example `{"targetingKey":"user-1","country":"FR"}` |
 | `--check-mode` | bool | `false` | Print the configuration that was read and do not evaluate |
 
 Each other kind has its own options:

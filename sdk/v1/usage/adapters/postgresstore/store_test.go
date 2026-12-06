@@ -176,10 +176,6 @@ func TestStore_Counts(t *testing.T) {
 				{Start: hourStart(1)}, {Start: hourStart(2), Count: 4},
 			}}},
 		},
-		{
-			name: "an empty range asks nothing", keys: []string{flagA}, from: hourStart(2), to: hourStart(2),
-			res: store.Hour, wantSeries: []store.KeySeries{{Key: flagA, Buckets: []store.Bucket{}}},
-		},
 	}
 
 	for _, tt := range tests {
@@ -223,7 +219,7 @@ func zeros(first, n int) []store.Bucket {
 func TestStore_Counts_Absent(t *testing.T) {
 	t.Parallel()
 
-	poison := []string{"a\x00b", "\xff\xfe"}
+	poison := []string{"a\x00b", "\xff\xfe", strings.Repeat("k", 1025)}
 	tests := []struct {
 		name      string
 		flagSet   string
@@ -238,6 +234,18 @@ func TestStore_Counts_Absent(t *testing.T) {
 		{name: "only poison keys ask nothing", flagSet: flagSetName, keys: poison, wantKeys: poison},
 		{name: "a poison flag set asks nothing", flagSet: "s\x00", keys: []string{flagA}, wantKeys: []string{flagA}},
 		{name: "a poison flag set with no keys is empty", flagSet: "s\xff"},
+		{name: "a flag set over 1024 bytes asks nothing", flagSet: strings.Repeat("s", 1025),
+			keys: []string{flagA}, wantKeys: []string{flagA}},
+		{
+			name:    "a key of exactly 1024 bytes is sent",
+			flagSet: flagSetName,
+			keys:    []string{strings.Repeat("k", 1024)},
+			wantKeys: []string{
+				strings.Repeat("k", 1024),
+			},
+			wantCalls: 1,
+			wantArgs:  [][]string{{strings.Repeat("k", 1024)}},
+		},
 	}
 
 	for _, tt := range tests {
@@ -271,6 +279,23 @@ func TestStore_Counts_Absent(t *testing.T) {
 			}
 
 			assert.ElementsMatch(t, tt.wantArgs, sent)
+		})
+	}
+}
+
+func TestStore_Counts_InvalidPeriod(t *testing.T) {
+	t.Parallel()
+
+	for name, until := range map[string]time.Time{"reversed": hourStart(1), "equal": hourStart(4)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newStub()
+			reader := newStore(t, fake, newClock(at()))
+
+			_, err := reader.Counts(t.Context(), flagSetName, store.Hour, hourStart(4), until, nil)
+			require.ErrorIs(t, err, store.ErrInvalidPeriod)
+			assert.Empty(t, fake.calls)
 		})
 	}
 }
@@ -320,6 +345,10 @@ func TestStore_LastUsed(t *testing.T) {
 			},
 		},
 		{name: "a poison flag set is empty and asks nothing", flagSet: "x\x00", want: []store.KeyLastUsed{}},
+		{
+			name: "a key over 1024 bytes is unseen and asks nothing", flagSet: flagSetName,
+			keys: []string{strings.Repeat("k", 3000)}, want: []store.KeyLastUsed{{Key: strings.Repeat("k", 3000)}},
+		},
 		{
 			name: "a poison flag set with keys has no use", flagSet: "x\xff", keys: []string{flagA},
 			want: []store.KeyLastUsed{{Key: flagA}},
@@ -629,4 +658,56 @@ func failed(err error) error {
 	}
 
 	return nil
+}
+
+// A read that the server holds (a table lock) ends at the read timeout with the deadline, for every method.
+func TestStore_ReadTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]func(ctx context.Context, reader *postgresstore.Store) error{
+		"a counts read": func(ctx context.Context, reader *postgresstore.Store) error {
+			_, err := reader.Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
+
+			return fmt.Errorf("%w", err)
+		},
+		"a last used read": func(ctx context.Context, reader *postgresstore.Store) error {
+			_, err := reader.LastUsed(ctx, flagSetName, nil)
+
+			return fmt.Errorf("%w", err)
+		},
+		"a scan read": func(ctx context.Context, reader *postgresstore.Store) error {
+			_, err := reader.Scan(ctx, flagSetName, at(), store.Page{})
+
+			return fmt.Errorf("%w", err)
+		},
+	}
+
+	for name, read := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			held := func(ctx context.Context, _ string, _ ...any) (pgx.Rows, error) {
+				<-ctx.Done()
+
+				return nil, fmt.Errorf("held: %w", ctx.Err())
+			}
+
+			reader, err := postgresstore.New(held, "", postgresstore.WithReadTimeout(10*time.Millisecond))
+			require.NoError(t, err)
+
+			done := make(chan error, 1)
+
+			go func() { done <- read(t.Context(), reader) }()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+
+			select {
+			case err = <-done:
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			case <-ctx.Done():
+				require.FailNow(t, "the read outlived its timeout")
+			}
+		})
+	}
 }

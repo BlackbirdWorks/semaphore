@@ -92,6 +92,10 @@ func (s *Store) Counts(
 		return nil, err
 	}
 
+	if !from.Before(until) {
+		return nil, usage.ErrInvalidPeriod
+	}
+
 	set := s.sets[flagSet]
 	step := res.Step()
 	from, until = res.Align(from, until)
