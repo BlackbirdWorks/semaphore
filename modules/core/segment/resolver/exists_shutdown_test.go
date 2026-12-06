@@ -89,7 +89,7 @@ func receive[T any](t *testing.T, ch <-chan T, out *T, msg string) {
 func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 	t.Parallel()
 
-	const grace = 20 * time.Millisecond
+	const grace = 200 * time.Millisecond
 
 	tests := []struct {
 		wantErr error
@@ -97,6 +97,9 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 		callerContext func() (context.Context, context.CancelFunc)
 		wantDeadline  time.Time // zero: the deadline of the store's context is only asserted to exist
 		name          string
+		// graceFromCall: the caller has no deadline, so the store's deadline is the grace after the call: it lies
+		// between the grace after the instants read before and after the call
+		graceFromCall bool
 		// endCaller ends the context of the caller once the store has been reached
 		endCaller bool
 	}{
@@ -121,6 +124,7 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 			name:          "a caller without a deadline",
 			callerContext: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
 			wantErr:       context.DeadlineExceeded,
+			graceFromCall: true,
 		},
 	}
 
@@ -140,6 +144,8 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 
 			done := make(chan error, 1)
 
+			notBefore := time.Now()
+
 			go pprof.Do(ctx, pprof.Labels("test", label), func(ctx context.Context) {
 				done <- res.Shutdown(ctx)
 			})
@@ -149,10 +155,21 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 
 			receive(t, store.entered, &call, "the store's Shutdown was never called")
 
+			notAfter := time.Now()
+
 			assert.True(t, call.hasLimit, "the context of the store has a deadline")
 
 			if !tt.wantDeadline.IsZero() {
 				assert.Equal(t, tt.wantDeadline, call.deadline)
+			}
+
+			if tt.graceFromCall {
+				assert.False(
+					t, call.deadline.Before(notBefore.Add(grace)), "the grace counts from the call, not before",
+				)
+				assert.False(
+					t, call.deadline.After(notAfter.Add(grace)), "the grace counts from the call, not later",
+				)
 			}
 
 			if tt.endCaller {

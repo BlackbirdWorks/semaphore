@@ -433,6 +433,7 @@ func mongoDBWatchInfo(watches []relaycore.MongoDBWatchStatus) []model.MongoDBWat
 		out = append(out, model.MongoDBWatchInfo{
 			Connection: one.Connection, State: one.Watch.State, Reason: one.Watch.Reason, Since: one.Watch.Since,
 			Events: one.Watch.Events, Streams: one.Watch.Streams, Received: one.Watch.Received,
+			InsecureTLS: one.InsecureTLS,
 		})
 	}
 
