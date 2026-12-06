@@ -98,3 +98,56 @@ func TestDispatcher_ManagerPanic(t *testing.T) {
 	_, err = disp.Shutdown(t.Context())
 	require.NoError(t, err)
 }
+
+// stopPanicManager is a manager whose Stop panics.
+type stopPanicManager struct{ *fakeManager }
+
+func (stopPanicManager) Stop(context.Context) error { panic("stop failed") }
+
+// TestDispatcher_StopPanic: an exporter whose manager panics when it is stopped does not hang the shutdown or crash
+// it: the close of that instance ends (its channel is closed), the panic is logged, and the shutdown returns.
+func TestDispatcher_StopPanic(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	mgr := stopPanicManager{&fakeManager{signal: make(chan struct{}, 8)}}
+	disp := events.NewDispatcher(&events.DispatcherConfig{
+		Logger:     logger,
+		NewManager: func(string, exporter.Config, *slog.Logger) events.EventManager { return mgr },
+	})
+
+	require.NoError(t, disp.Start(t.Context()))
+
+	_, err := disp.Apply(t.Context(), defs("a"))
+	require.NoError(t, err)
+
+	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_, _ = disp.Shutdown(bound)
+	}()
+
+	select {
+	case <-done:
+	case <-bound.Done():
+		require.Fail(t, "the shutdown did not return after a panic of the manager")
+	}
+
+	var panics int
+
+	for _, entry := range logs.All() {
+		if entry.Message == panicguard.Message {
+			panics++
+
+			assert.Equal(t, slog.LevelError, entry.Level)
+			assert.Contains(t, entry.ContextMap()["work"], "close the exporter instance")
+		}
+	}
+
+	assert.Equal(t, 1, panics)
+}
