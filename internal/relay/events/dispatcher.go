@@ -141,6 +141,7 @@ type Dispatcher struct {
 	dropNoExporter atomic.Uint64
 	dropDrain      atomic.Uint64
 	dropNotPublic  atomic.Uint64
+	dropPanic      atomic.Uint64
 	// inflight counts the collectors between their check of closed and the end of their send.
 	inflight atomic.Int64
 	// mu guards the delivery of a batch (read) against the swap of the set (write).
@@ -293,7 +294,7 @@ func (d *Dispatcher) Status() Status {
 			Accepted: d.accepted.Load(),
 			Dropped: Drops{
 				QueueFull: d.dropFull.Load(), Shutdown: d.dropShutdown.Load(),
-				NoExporter: d.dropNoExporter.Load(), Drain: d.dropDrain.Load(), NotPublic: d.dropNotPublic.Load(),
+				NoExporter: d.dropNoExporter.Load(), Drain: d.dropDrain.Load(), NotPublic: d.dropNotPublic.Load(), Panic: d.dropPanic.Load(),
 			},
 		},
 		Exporters: make([]ExporterStatus, 0, len(names)),
@@ -335,6 +336,29 @@ func (d *Dispatcher) exportersFor(event Event) *atomic.Int64 {
 	return &d.activeFeature
 }
 
+// readLocked reads the counters that the fold of a finished manager changes, under the lock of the name, which a
+// deferred unlock releases also when a manager panics when it is asked for its drops.
+func (e *nameEntry) readLocked(running []*managed) (held, overflow, exported, drain uint64) {
+	stats := &e.stats
+
+	stats.mu.Lock()
+	defer stats.mu.Unlock()
+
+	var instanceDrops uint64
+
+	for _, inst := range running {
+		if inst.name == e && !inst.finalized.Load() {
+			instHeld, instDrops := inst.queueHeld()
+			held += instHeld
+			instanceDrops += instDrops
+		}
+	}
+
+	overflow = stats.mgrDropped + stats.handoff.Load() + instanceDrops
+
+	return held, overflow, stats.exported.Load(), stats.drain.Load()
+}
+
 // status returns the cumulative state of the name; running are the instances that may still hold events.
 //
 // Every counter that only grows is read before the counter of the events handed, which is read last, and the part of
@@ -345,22 +369,7 @@ func (d *Dispatcher) exportersFor(event Event) *atomic.Int64 {
 func (e *nameEntry) status(running []*managed) ExporterStatus {
 	stats := &e.stats
 
-	stats.mu.Lock()
-
-	var held, instanceDrops uint64
-
-	for _, inst := range running {
-		if inst.name == e && !inst.finalized.Load() {
-			instHeld, instDrops := inst.queueHeld()
-			held += instHeld
-			instanceDrops += instDrops
-		}
-	}
-
-	overflow := stats.mgrDropped + stats.handoff.Load() + instanceDrops
-	exported, drain := stats.exported.Load(), stats.drain.Load()
-
-	stats.mu.Unlock()
+	held, overflow, exported, drain := e.readLocked(running)
 
 	blocked, exhausted := stats.blocked.Load(), stats.exhausted.Load()
 	// last: everything that leaves Queued was read before
@@ -421,7 +430,10 @@ func (d *Dispatcher) worker(ctx context.Context) {
 // deliverGuarded is deliver for a worker: a panic is logged and the batch is lost, the worker takes the next one (the
 // relay keeps exporting; the exporters that did not panic got their share before it).
 func (d *Dispatcher) deliverGuarded(ctx context.Context, batch []Event) {
-	_ = panicguard.Call(ctx, "event dispatcher deliver", func() { d.deliver(batch) })
+	if panicguard.Call(ctx, "event dispatcher deliver", func() { d.deliver(batch) }) != nil {
+		// the events that were not offered are lost: they count as dropped, with the reason panic
+		d.dropPanic.Add(uint64(len(batch)))
+	}
 }
 
 // fill appends the events that are already waiting, up to the batch size.

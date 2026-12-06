@@ -95,6 +95,12 @@ func TestDispatcher_ManagerPanic(t *testing.T) {
 	assert.Equal(t, 1, wantPanics)
 	assert.Len(t, mgr.got(), 1)
 
+	// the lost batch is a drop an operator sees, and it is not left in the queued count for ever
+	status := disp.Status()
+	require.Len(t, status.Exporters, 1)
+	assert.Equal(t, uint64(1), status.Exporters[0].Dropped.Overflow)
+	assert.Equal(t, uint64(1), status.Exporters[0].Queued, "only the batch that the fake manager took is queued")
+
 	_, err = disp.Shutdown(t.Context())
 	require.NoError(t, err)
 }
@@ -150,4 +156,45 @@ func TestDispatcher_StopPanic(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, panics)
+}
+
+// closePanicManager is a manager whose Stop and DroppedEvents panic: the close folds the instance in its name, and the
+// lock of the name must not stay held.
+type closePanicManager struct{ *fakeManager }
+
+func (closePanicManager) Stop(context.Context) error { panic("stop failed") }
+
+func (closePanicManager) DroppedEvents() int64 { panic("count failed") }
+
+// TestDispatcher_DroppedCountPanicKeepsStatusReadable: a status read returns after the close of an instance whose
+// manager panicked when it was asked for its drops.
+func TestDispatcher_DroppedCountPanicKeepsStatusReadable(t *testing.T) {
+	t.Parallel()
+
+	mgr := closePanicManager{&fakeManager{signal: make(chan struct{}, 8)}}
+	disp := events.NewDispatcher(&events.DispatcherConfig{
+		Logger:     slog.New(slog.DiscardHandler),
+		NewManager: func(string, exporter.Config, *slog.Logger) events.EventManager { return mgr },
+	})
+
+	require.NoError(t, disp.Start(t.Context()))
+
+	_, err := disp.Apply(t.Context(), defs("a"))
+	require.NoError(t, err)
+
+	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+
+	_, _ = disp.Shutdown(bound)
+
+	read := make(chan events.Status, 1)
+
+	go func() { read <- disp.Status() }()
+
+	select {
+	case status := <-read:
+		assert.Len(t, status.Exporters, 1)
+	case <-bound.Done():
+		require.Fail(t, "the status read hangs after a panic of the manager")
+	}
 }

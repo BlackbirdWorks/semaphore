@@ -10,7 +10,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -85,12 +87,20 @@ func (e *UsageEmitter) FlushTo(deliver func(Event) bool) {
 
 	records := e.ledger.Drain(e.date())
 
+	// the window ends also when a record panics the hand-over: the ledger is never left waiting for it
+	defer func() { e.ledger.Ended(queued) }()
+
+	ctx := logctx.With(context.Background(), e.logger)
+
 	// the records that were refused before carry the start of their first window: they go first, so that a queue that
 	// has room for part of the batch does not serve the same flags every window
 	slices.SortStableFunc(records, func(a, b usage.Record) int { return a.Start.Compare(b.Start) })
 
 	for i := range records {
-		if deliver(records[i].Event()) {
+		// a panic of the hand-over is a record that the exporters refused: it stays in the ledger for the next window
+		taken := false
+
+		if panicguard.Call(ctx, "usage record hand-over", func() { taken = deliver(records[i].Event()) }) == nil && taken {
 			queued++
 
 			continue
@@ -98,8 +108,6 @@ func (e *UsageEmitter) FlushTo(deliver func(Event) bool) {
 
 		e.ledger.Defer(&records[i])
 	}
-
-	e.ledger.Ended(queued)
 }
 
 // Start runs the loop of the windows; the end of ctx or [UsageEmitter.Stop] ends it. It does nothing when the loop runs
