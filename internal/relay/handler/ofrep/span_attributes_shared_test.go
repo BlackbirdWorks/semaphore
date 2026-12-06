@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -38,8 +39,26 @@ func (s *sharedAnswerSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
 ) (coremodel.RawVarResult, error) {
 	return coremodel.RawVarResult{
-		Value: true, VariationType: "on", Reason: "STATIC", Cacheable: true, Metadata: s.shared,
+		TrackEvents: false, VariationType: "on", Failed: false, Version: "", Reason: reasonStatic,
+		ErrorCode: "", ErrorDetails: "", Value: true, Cacheable: true, Metadata: s.shared,
+		SegmentStatus: segment.StatusNone, MetadataOwned: false,
 	}, nil
+}
+
+// typedCount is the number of answers sent from the typed response.
+func typedCount(t *testing.T, metrics *metric.Metrics) float64 {
+	t.Helper()
+
+	families, err := metrics.Registry.Gather()
+	require.NoError(t, err)
+
+	for _, family := range families {
+		if family.GetName() == typedAnswers && len(family.GetMetric()) > 0 {
+			return family.GetMetric()[0].GetCounter().GetValue()
+		}
+	}
+
+	return 0
 }
 
 // answerWithSpan makes one request and returns the body, the spans and the typed-answer counter.
@@ -92,8 +111,8 @@ func TestEvaluate_SpanAttributesOnTypedAnswer(t *testing.T) {
 	assert.Equal(t,
 		append(plainSpans[0].Attributes, attribute.StringSlice("http.request.header.x-tenant-id", []string{spanAcme})),
 		spans[0].Attributes)
-	assert.InDelta(t, 1, counterValue(t, metrics, typedAnswers), 0)
-	assert.InDelta(t, 1, counterValue(t, plainMetrics, typedAnswers), 0)
+	assert.InDelta(t, 1, typedCount(t, metrics), 0)
+	assert.InDelta(t, 1, typedCount(t, plainMetrics), 0)
 	assert.Equal(t, plain, body)
 }
 
@@ -102,7 +121,7 @@ func TestEvaluate_SpanAttributesOnTypedAnswer(t *testing.T) {
 func TestEvaluate_SpanAttributesLeaveTheSharedMap(t *testing.T) {
 	t.Parallel()
 
-	shared := map[string]any{spanTeamKey: spanTeamCore, "level": 2}
+	shared := map[string]any{spanTeamKey: spanTeamCore, "tier": 2}
 	before := maps.Clone(shared)
 	lists := &spanattr.AttributeLists{FlagMetadata: []string{spanTeamKey}}
 	set := &sharedAnswerSet{Spanned: mock.NewSpanned(nil, lists, nil), shared: shared}
@@ -119,5 +138,5 @@ func TestEvaluate_SpanAttributesLeaveTheSharedMap(t *testing.T) {
 	assert.Equal(t, first, second)
 	assert.Contains(t, second, `"team":"core"`)
 	assert.Equal(t, before, shared)
-	assert.InDelta(t, 0, counterValue(t, metrics, typedAnswers), 0)
+	assert.InDelta(t, 0, typedCount(t, metrics), 0)
 }

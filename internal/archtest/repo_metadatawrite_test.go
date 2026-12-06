@@ -425,7 +425,8 @@ func metadataWriteAllowList() []readAllAllowed {
 		},
 		{
 			File: "internal/relay/helper/span.go", Count: 1,
-			Reason: reasonReads + " (spanattr.Set.Record reads the configured keys; pkgs/spanattr tests assert the map is unchanged)",
+			Reason: reasonReads + " (spanattr.Set.Record reads the configured keys; the pkgs/spanattr tests assert the " +
+				"map is unchanged)",
 		},
 		{File: "internal/relay/events/build_kafka.go", Count: 1, Reason: reasonUnrelated + " (Kafka)"},
 		{

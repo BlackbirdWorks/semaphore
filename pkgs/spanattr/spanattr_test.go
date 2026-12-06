@@ -384,9 +384,9 @@ func TestCapIsAfterRepair(t *testing.T) {
 func TestRecordDoesNotWriteTheMetadata(t *testing.T) {
 	t.Parallel()
 
-	metadata := map[string]any{"str": "s", "int": 1, "list": []any{1}, "map": map[string]any{"a": 1}}
-	before := map[string]any{"str": "s", "int": 1, "list": []any{1}, "map": map[string]any{"a": 1}}
-	set := spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: []string{"str", "int", "list", "map", "absent"}},
+	metadata := map[string]any{"s1": "s", "n": 1, "l": []any{1}, "m": map[string]any{"a": 1}}
+	before := map[string]any{"s1": "s", "n": 1, "l": []any{1}, "m": map[string]any{"a": 1}}
+	set := spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: []string{"s1", "n", "l", "m", "absent"}},
 		nil, nil)
 
 	for range 8 {
