@@ -252,7 +252,8 @@ func usageFailure(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, usage.ErrInvalidPeriod), errors.Is(err, usage.ErrInvalidGranularity),
 		errors.Is(err, usage.ErrResolutionUnavailable), errors.Is(err, usage.ErrEmptyKey),
-		errors.Is(err, usage.ErrEmptyFlagSet), errors.Is(err, usage.ErrInvalidPage):
+		errors.Is(err, usage.ErrEmptyFlagSet), errors.Is(err, usage.ErrInvalidPage),
+		errors.Is(err, usage.ErrPeriodTooLarge):
 		return badRequest(err.Error())
 	}
 

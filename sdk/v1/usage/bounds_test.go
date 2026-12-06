@@ -1,0 +1,136 @@
+package usage_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+)
+
+// bucketsAsked adds up the buckets that the client asked the store for.
+type bucketsAsked struct {
+	usage.Store
+
+	asked int
+}
+
+func (b *bucketsAsked) Counts(
+	ctx context.Context, set string, res usage.Resolution, from, to time.Time, keys []string,
+) ([]usage.KeySeries, error) {
+	b.asked += int(to.Sub(from) / res.Step())
+
+	got, err := b.Store.Counts(ctx, set, res, from, to, keys)
+	if err != nil {
+		return nil, fmt.Errorf("asked store: %w", err)
+	}
+
+	return got, nil
+}
+
+func TestClient_BoundedPeriod(t *testing.T) {
+	t.Parallel()
+
+	year1 := time.Date(1, 1, 2, 0, 0, 0, 0, time.UTC)
+	hourFrom := now().Truncate(time.Hour).Add(-usage.DefaultHourlyRetention)
+	dayFrom := now().Truncate(24 * time.Hour).Add(-usage.DefaultDailyRetention)
+
+	tests := []struct {
+		call         func(c *usage.Client) (usage.Period, bool, error)
+		name         string
+		opts         []usage.Option
+		wantPeriod   usage.Period
+		wantMaxAsked int
+		wantPartial  bool
+		wantErr      error
+	}{
+		{
+			name: "series of hours since year 1 is clamped to the hourly retention",
+			call: func(c *usage.Client) (usage.Period, bool, error) {
+				win, err := c.SeriesBetween(t.Context(), year1, now(), usage.Hour, flag("a", "f"))
+
+				return win.Period, win.Partial, failed(err)
+			},
+			wantPeriod:   usage.Period{From: hourFrom, To: now()},
+			wantMaxAsked: 170,
+			wantPartial:  true,
+		},
+		{
+			name: "series of days since year 1 is clamped to the daily retention",
+			call: func(c *usage.Client) (usage.Period, bool, error) {
+				win, err := c.SeriesBetween(t.Context(), year1, now(), usage.Day, flag("a", "f"))
+
+				return win.Period, win.Partial, failed(err)
+			},
+			wantPeriod:   usage.Period{From: dayFrom, To: now().Truncate(24 * time.Hour).Add(24 * time.Hour)},
+			wantMaxAsked: 731,
+			wantPartial:  true,
+		},
+		{
+			name: "totals since year 1 read few buckets",
+			call: func(c *usage.Client) (usage.Period, bool, error) {
+				win, err := c.FlagsBetween(t.Context(), year1, now().Add(1000*time.Hour), flag("a", "f"))
+
+				return win.Period, win.Partial, failed(err)
+			},
+			wantPeriod:   usage.Period{From: dayFrom, To: now().Truncate(time.Hour).Add(time.Hour)},
+			wantMaxAsked: 800,
+			wantPartial:  true,
+		},
+		{
+			name: "a period wholly in the future is empty",
+			call: func(c *usage.Client) (usage.Period, bool, error) {
+				win, err := c.SeriesBetween(t.Context(), now().Add(48*time.Hour), now().Add(72*time.Hour), usage.Hour,
+					flag("a", "f"))
+
+				return win.Period, win.Partial, failed(err)
+			},
+			wantPeriod:   usage.Period{From: now().Truncate(time.Hour).Add(time.Hour), To: now().Truncate(time.Hour).Add(time.Hour)},
+			wantMaxAsked: 0,
+			wantPartial:  true,
+		},
+		{
+			name: "to before from is refused",
+			call: func(c *usage.Client) (usage.Period, bool, error) {
+				_, err := c.SeriesBetween(t.Context(), now(), year1, usage.Hour, flag("a", "f"))
+
+				return usage.Period{}, false, failed(err)
+			},
+			wantErr: usage.ErrInvalidPeriod,
+		},
+		{
+			name: "an hourly series of a whole flag set over a long period is refused",
+			opts: []usage.Option{usage.WithHourlyRetention(365 * 24 * time.Hour)},
+			call: func(c *usage.Client) (usage.Period, bool, error) {
+				_, err := c.SeriesBetween(t.Context(), year1, now(), usage.Hour, usage.FlagSet{Name: "a"})
+
+				return usage.Period{}, false, failed(err)
+			},
+			wantErr: usage.ErrPeriodTooLarge,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			asked := &bucketsAsked{Store: newRig().store}
+			got, partial, err := tt.call(usage.New(asked, append([]usage.Option{usage.WithClock(now)}, tt.opts...)...))
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPeriod, got)
+			assert.Equal(t, tt.wantPartial, partial)
+			assert.LessOrEqual(t, asked.asked, tt.wantMaxAsked)
+		})
+	}
+}

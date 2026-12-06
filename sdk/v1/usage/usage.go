@@ -49,6 +49,8 @@ var (
 	// ErrResolutionUnavailable is returned when the retention told to the client says that the buckets the call needs
 	// are off.
 	ErrResolutionUnavailable = errors.New("usage: no buckets of the needed resolution")
+	// ErrPeriodTooLarge is returned when a series of a whole flag set asks for more than [MaxWholeSetBuckets] buckets.
+	ErrPeriodTooLarge = errors.New("usage: period too large for a whole flag set")
 	// ErrStore wraps a failure of the store: a connection, a timeout, an error answer. The cause is wrapped too.
 	ErrStore = errors.New("usage: store failed")
 )

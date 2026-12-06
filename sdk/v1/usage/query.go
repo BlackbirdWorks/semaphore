@@ -73,6 +73,17 @@ func groupSelectors(sel []Selector) (grouped, error) {
 	return out, nil
 }
 
+// hasWhole reports that a selector names a whole flag set.
+func (g grouped) hasWhole() bool {
+	for _, held := range g.sets {
+		if held.whole {
+			return true
+		}
+	}
+
+	return false
+}
+
 // check passes a cancelled context through before any store call.
 func check(ctx context.Context) error {
 	err := ctx.Err()
@@ -197,7 +208,7 @@ func (c *Client) SeriesBetween(
 		return SeriesWindow{}, err
 	}
 
-	chosen, err := c.planSeries(from, until, c.now().UTC(), gran)
+	chosen, err := c.planSeries(from, until, c.now().UTC(), gran, groups.hasWhole())
 	if err != nil {
 		return SeriesWindow{}, err
 	}
@@ -216,7 +227,11 @@ func (c *Client) SeriesBetween(
 		}
 	}
 
-	starts := chosen.segments[0].starts() // a series has one segment
+	var starts []time.Time // a series has at most one segment
+	if len(chosen.segments) > 0 {
+		starts = chosen.segments[0].starts()
+	}
+
 	flags := expand(sel, byName, func(got counts) []string { return got.keys })
 	out := SeriesWindow{
 		Series: make([]FlagSeries, len(flags)), Period: chosen.period, Granularity: gran, Partial: chosen.partial,
