@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,6 +56,20 @@ func TestExporter_Export_PoisonRecords(t *testing.T) {
 				usage("a", "f", 1, used), usage(poisonSetName, "f", 1, used), usage(poisonSetName, "g", 1, used),
 			},
 			wantSets: []string{"a"}, wantFlags: []string{"f"}, wantSkipped: 2,
+		},
+		{
+			name: "a key over the bound of the index entry, and one at the bound",
+			events: []exporter.ExportableEvent{
+				usage("s", strings.Repeat("k", 1025), 1, used), usage("s", strings.Repeat("k", 1024), 1, used),
+			},
+			wantSets: []string{"s"}, wantFlags: []string{strings.Repeat("k", 1024)}, wantSkipped: 1,
+		},
+		{
+			name: "a flag set name over the bound takes its flags with it",
+			events: []exporter.ExportableEvent{
+				usage("a", "f", 1, used), usage(strings.Repeat("s", 1025), "f", 1, used),
+			},
+			wantSets: []string{"a"}, wantFlags: []string{"f"}, wantSkipped: 1,
 		},
 		{
 			name:        "only poison",

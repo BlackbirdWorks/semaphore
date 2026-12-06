@@ -12,9 +12,11 @@
 // res is 1 for an hourly bucket and 2 for a daily bucket. The expiry of a row never moves back; a NULL expiry of the
 // last use (a last use retention of zero) never expires.
 //
-// PostgreSQL has no time to live. After a flush, and at most once an hour by the injected clock, the exporter deletes
-// the rows whose expires_at is in the past, in a transaction of its own: a failed delete is logged when it starts and
-// when it ends, and never fails the flush, so the counts of the flush are not sent twice.
+// PostgreSQL has no time to live. After a flush that had usage records, and at most once an hour by the injected clock
+// after a delete that worked, the exporter deletes the rows whose expires_at is in the past, in a transaction of its
+// own. A failed delete is tried again at the next flush, is logged when it starts and when it ends, and never fails the
+// flush, so the counts of the flush are not sent twice. A flush with no records deletes nothing: with no usage, expired
+// rows stay until the next flush (the readers skip them).
 //
 // Counts are AT LEAST ONCE: a flush whose commit the relay did not see is sent again and counts twice.
 //

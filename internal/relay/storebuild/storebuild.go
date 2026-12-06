@@ -482,8 +482,9 @@ func PostgreSQL(
 
 // PostgreSQLPool builds the pool of a postgresql connection for a writer that is not the flag store (the usage
 // exporter): the same TLS setting, client section and tracing as [PostgreSQL], and no connection until the pool is
-// first used. uri is the value the caller already resolved, so that a secret that changes between the caller's read and
-// this call cannot send the pool to another database; it is wrapped as a secret here. The caller closes the pool.
+// first used (unless the client section sets minConns or minIdleConns). uri is the value the caller already resolved,
+// so that a secret that changes between the caller's read and this call cannot send the pool to another database; it
+// is wrapped as a secret here. The caller closes the pool.
 func PostgreSQLPool(
 	ctx context.Context, conn *bootstrap.PostgreSQLConnection, uri string, opts bootstrap.LoadOptions,
 	providers tracing.Providers,

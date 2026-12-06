@@ -155,8 +155,9 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 // NewPool checks the connection setting of cfg (the URI, the TLS setting, the client section and the tracing; the
 // columns and the request timeout are not read) and returns the pool of the driver, set up as the store sets it up. The
-// pool opens no connection before its first use. It is how a writer of another kind, such as the usage exporter, gets
-// a pool that is traced and limited the same way. The caller closes the pool.
+// pool opens no connection before its first use, unless the client section sets minConns or minIdleConns above zero:
+// then the driver opens that many connections in the background at once. It is how a writer of another kind, such as
+// the usage exporter, gets a pool that is traced and limited the same way. The caller closes the pool.
 func NewPool(ctx context.Context, cfg *Config) (*pgxpool.Pool, error) {
 	if !cfg.URI.IsSet() {
 		return nil, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)

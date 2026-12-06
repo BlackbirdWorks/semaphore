@@ -59,7 +59,7 @@ func (b Builder) postgresExporter(
 
 	built := &postgresexporter.Exporter{
 		Dial: func() (postgresexporter.Querier, error) {
-			// the pool opens no connection here; the context only bounds its start
+			// the context only bounds the start of the pool, which opens a connection here only for a minConns above zero
 			pool, dialErr := storebuild.PostgreSQLPool(startCtx, pgConn, uri, secrets, providers)
 			if dialErr != nil {
 				return nil, fmt.Errorf("postgresql: %w", dialErr)
