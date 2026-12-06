@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -246,7 +247,8 @@ func (n *Notifications) consume(ctx context.Context, changes <-chan flagruntime.
 				return
 			}
 
-			n.dispatch(ctx, change)
+			// a panic of the broadcast hook or of a notifier setup is logged; the next change is still handled
+			_ = panicguard.Call(ctx, "notifications dispatch", func() { n.dispatch(ctx, change) })
 		case <-ctx.Done():
 			return
 		case <-n.stop:

@@ -105,10 +105,10 @@ type Status struct {
 	Source SourceStatus `json:"source"`
 	// FlagSources is the status of the change source and of the flag data it feeds.
 	FlagSources FlagSourcesStatus `json:"flagSources"`
-	// Events is the status of the exporters and notifiers.
-	Events events.Status `json:"events"`
 	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
 	Segments SegmentsStatus `json:"segments"`
+	// Events is the status of the exporters and notifiers.
+	Events events.Status `json:"events"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
 	ShuttingDown bool `json:"shuttingDown"`
 	// Bootstrapped is true once the first round that carried the bootstrap file ended, whatever its outcome. It is a

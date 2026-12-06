@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // ErrStop is returned by a tick to end [Run] with a nil error.
@@ -58,7 +59,8 @@ type Config struct {
 
 // Run calls tick until ctx is done or tick returns [ErrStop]. It returns nil for a stop by tick, and an error that
 // wraps the cause of the context for the other stops. Other errors of tick are not returned: they count as a failure
-// for the backoff. A refused [Config.Interval] or [Config.Backoff] is returned before the first tick.
+// for the backoff. A tick that panics is recovered and logged (see [panicguard]) and counts as a failed tick too.
+// A refused [Config.Interval] or [Config.Backoff] is returned before the first tick.
 func Run(ctx context.Context, cfg *Config, tick func(ctx context.Context) error) error {
 	return loop(ctx, cfg, tick)
 }
@@ -105,7 +107,7 @@ func loop(ctx context.Context, cfg *Config, tick func(ctx context.Context) error
 
 		first = false
 
-		tickErr := tick(ctx)
+		tickErr := safeTick(ctx, tick)
 
 		switch {
 		case errors.Is(tickErr, ErrStop):
@@ -118,6 +120,18 @@ func loop(ctx context.Context, cfg *Config, tick func(ctx context.Context) error
 	}
 
 	return ctxErr(ctx)
+}
+
+// safeTick calls tick; a panic is logged and counts as a failed pass, so that the loop backs off and goes on.
+func safeTick(ctx context.Context, tick func(ctx context.Context) error) error {
+	var err error
+
+	panicErr := panicguard.Call(ctx, "poller tick", func() { err = tick(ctx) })
+	if panicErr != nil {
+		return fmt.Errorf("poller: %w", panicErr)
+	}
+
+	return err
 }
 
 func ctxErr(ctx context.Context) error {

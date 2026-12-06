@@ -85,21 +85,34 @@ func (e *UsageEmitter) FlushTo(deliver func(Event) bool) {
 
 	records := e.ledger.Drain(e.date())
 
+	// the first record that the hand-over did not finish with: when the hand-over panics, this one and the ones after it
+	// stay in the ledger for the next window, and the window ends, so the ledger is never left waiting for it (the
+	// panic goes on to the caller, which is guarded: the loop of the windows runs under the poller)
+	next := 0
+
+	defer func() {
+		for ; next < len(records); next++ {
+			e.ledger.Defer(&records[next])
+		}
+
+		e.ledger.Ended(queued)
+	}()
+
 	// the records that were refused before carry the start of their first window: they go first, so that a queue that
 	// has room for part of the batch does not serve the same flags every window
 	slices.SortStableFunc(records, func(a, b usage.Record) int { return a.Start.Compare(b.Start) })
 
-	for i := range records {
-		if deliver(records[i].Event()) {
-			queued++
+	for next < len(records) {
+		taken := deliver(records[next].Event())
 
-			continue
+		if taken {
+			queued++
+		} else {
+			e.ledger.Defer(&records[next])
 		}
 
-		e.ledger.Defer(&records[i])
+		next++
 	}
-
-	e.ledger.Ended(queued)
 }
 
 // Start runs the loop of the windows; the end of ctx or [UsageEmitter.Stop] ends it. It does nothing when the loop runs

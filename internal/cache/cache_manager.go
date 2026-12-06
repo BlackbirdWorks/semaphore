@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -9,13 +10,16 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"go.opentelemetry.io/otel/trace"
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 var (
@@ -80,8 +84,8 @@ func New(
 
 // UpdateCache replaces the cached flags with the flags of the new configuration.
 func (c *Manager) UpdateCache(
+	ctx context.Context,
 	newFlags map[string]dto.DTO,
-	log *slog.Logger,
 	notifyChanges bool,
 ) {
 	newCache := NewInMemoryCache(c.service, c.logger)
@@ -100,11 +104,11 @@ func (c *Manager) UpdateCache(
 
 	if notifyChanges {
 		// notify the changes
-		c.notificationService.Notify(oldCacheFlags, newCacheFlags, log)
+		c.notificationService.Notify(oldCacheFlags, newCacheFlags, logctx.From(ctx))
 	}
 	// persist the cache on disk
 	if c.persistentFlagConfigurationFile != "" {
-		c.PersistCache(oldCacheFlags, newCacheFlags)
+		c.PersistCache(ctx, oldCacheFlags, newCacheFlags)
 	}
 }
 
@@ -166,32 +170,43 @@ func (c *Manager) GetLatestUpdateDate() time.Time {
 // It is useful to have a fallback in case of a problem with the retrievers, such as a network issue.
 //
 // The persistence is done in a goroutine to not block the main thread.
-func (c *Manager) PersistCache(oldCache, newCache map[string]flagdef.Flag) {
+func (c *Manager) PersistCache(ctx context.Context, oldCache, newCache map[string]flagdef.Flag) {
 	c.persistWg.Go(func() {
-		_, statErr := os.Stat(c.persistentFlagConfigurationFile)
-		if !os.IsNotExist(statErr) && cmp.Equal(oldCache, newCache) {
-			c.logger.Debug("No change in the cache, skipping the persist")
-
-			return
-		}
-
-		data, err := yaml.Marshal(newCache)
-		if err != nil {
-			c.logger.Error("Error while marshalling flags to persist", slog.Any("error", err))
-
-			return
-		}
-
-		err = os.WriteFile(c.persistentFlagConfigurationFile, data, 0o600)
-		if err != nil {
-			c.logger.Error("Error while writing flags to file", slog.Any("error", err))
-
-			return
-		}
-
-		c.logger.Info(
-			"Flags cache persisted to file",
-			slog.String("file", c.persistentFlagConfigurationFile),
-		)
+		// a panic of the marshalling or of the write ends this persist with a record: the cache in memory serves, the
+		// file keeps its last content, and the next change persists again
+		// the persist is background work: it keeps the logger and the values of the caller, not its span, so that no
+		// record of it carries the trace of the poll that caused it
+		detached := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
+		guarded := logctx.With(detached, c.logger)
+		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(oldCache, newCache) })
 	})
+}
+
+// persist writes the flags to the file of the manager when they changed.
+func (c *Manager) persist(oldCache, newCache map[string]flagdef.Flag) {
+	_, statErr := os.Stat(c.persistentFlagConfigurationFile)
+	if !os.IsNotExist(statErr) && cmp.Equal(oldCache, newCache) {
+		c.logger.Debug("No change in the cache, skipping the persist")
+
+		return
+	}
+
+	data, err := yaml.Marshal(newCache)
+	if err != nil {
+		c.logger.Error("Error while marshalling flags to persist", slog.Any("error", err))
+
+		return
+	}
+
+	err = os.WriteFile(c.persistentFlagConfigurationFile, data, 0o600)
+	if err != nil {
+		c.logger.Error("Error while writing flags to file", slog.Any("error", err))
+
+		return
+	}
+
+	c.logger.Info(
+		"Flags cache persisted to file",
+		slog.String("file", c.persistentFlagConfigurationFile),
+	)
 }

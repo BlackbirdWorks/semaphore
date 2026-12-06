@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -329,18 +330,40 @@ func (e *Engine) Run(ctx context.Context) {
 			var cfg *bootstrap.Config
 
 			takeLatest(e.boot, &cfg)
-			e.round(ctx, content, cfg)
+			e.guardedRound(ctx, content, cfg)
 		case cfg := <-e.boot:
 			var content *Content
 
 			takeLatest(e.content, &content)
-			e.round(ctx, content, cfg)
+			e.guardedRound(ctx, content, cfg)
 		case out <- head:
 			e.delivered(front)
 		case <-e.sched.wake:
 			e.takeScheduled()
 		}
 	}
+}
+
+// guardedRound is [Engine.round] under a recover: the unit of work of the loop is one round. A panic of the round
+// (the build, the swap, a hook) drops that round: the runtime stored before the panic keeps serving, the round is
+// logged and ends as a rejected one, so that the callers that wait for its decision are released and the loop takes
+// the next input.
+func (e *Engine) guardedRound(ctx context.Context, content *Content, cfg *bootstrap.Config) {
+	perr := panicguard.Call(ctx, "reconcile round", func() { e.round(ctx, content, cfg) })
+	if perr == nil {
+		return
+	}
+
+	rej := Reload{
+		Outcome: OutcomeRejected, Code: CodeBuildFailed, Generation: e.cur.Generation, Snapshot: e.cur.Snapshot,
+		Detail: perr.Error(),
+	}
+	e.noteRejected(rej)
+
+	e.roundRejected = &rej
+
+	// the finish itself runs under a guard: a hook that panics there must not end the loop either
+	_ = panicguard.Call(ctx, "end of the reconcile round", func() { e.finish(ctx, []Reload{rej}, nil, 0) })
 }
 
 // delivered takes a change that was handed to the consumer out of the queue.
@@ -469,23 +492,33 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 
 	prior := e.disabledAdminKeys()
 
-	// the one store: a reader sees the old Runtime or the new one, never a mix
+	// the one store: a reader sees the old Runtime or the new one, never a mix. From here on the round is applied: the
+	// bookkeeping that says so comes first and cannot panic, and each step that can (the log, the hook, the queue) runs
+	// under its own guard, so that a panic never leaves the new runtime serving under a round reported as rejected.
 	e.holder.store(ctx, candidate)
 	e.cur = candidate
 	e.snapshot = candidate.Snapshot
 	e.heldByKey, e.heldSets, e.heldAdmin = e.nextByKey, e.nextSets, e.nextAdmin
-	e.logCollisions(ctx, candidate.Generation, e.nextCollided, candidate.Status.DisabledAdminKeys, prior)
+
+	if plan.built != nil {
+		e.running = plan.running
+	}
+
+	_ = panicguard.Call(ctx, "log the admin key collisions", func() {
+		e.logCollisions(ctx, candidate.Generation, e.nextCollided, candidate.Status.DisabledAdminKeys, prior)
+	})
 
 	if e.hooks.AfterSwap != nil {
-		e.hooks.AfterSwap(candidate)
+		_ = panicguard.Call(ctx, "after swap hook", func() { e.hooks.AfterSwap(candidate) })
 	}
 
 	events := 0
 
 	if plan.built != nil {
-		e.builder.Commit(plan.built)
-		e.running = plan.running
-		events, e.roundStats = e.enqueue(plan.built, candidate)
+		_ = panicguard.Call(ctx, "queue the changes of the swap", func() {
+			e.builder.Commit(plan.built)
+			events, e.roundStats = e.enqueue(plan.built, candidate)
+		})
 	}
 
 	return nil, events
@@ -579,6 +612,8 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 		}
 	}
 
+	// a panic while the content is built (a parser, a compiler, the OnParse hook) is caught by [Engine.guardedRound]: the
+	// content is rejected, the runtime that serves stays
 	built, err := e.builder.Build(ctx, content)
 	if err != nil {
 		return e.reject(content.Generation, CodeBuildFailed, err)

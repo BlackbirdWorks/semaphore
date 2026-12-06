@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 const (
@@ -238,7 +239,19 @@ func (t *GitHubAppTokens) withoutExchange(now time.Time) (string, error) {
 func (t *GitHubAppTokens) run(
 	ctx context.Context, client *http.Client, flight *tokenFlight, now time.Time, hadToken bool,
 ) {
-	got, err := t.exchange(ctx, client, now, hadToken)
+	var got grant
+
+	var err error
+
+	// a panic of the exchange is its error: the flight still ends and its waiters are released
+	panicErr := panicguard.Call(ctx, "github app token exchange", func() {
+		got, err = t.exchange(ctx, client, now, hadToken)
+	})
+	if panicErr != nil {
+		err = &objectstore.FetchError{
+			Err: fmt.Errorf("%w: %w", ErrGitHubAppExchange, panicErr), Reason: objectstore.ReasonError, Retryable: true,
+		}
+	}
 
 	t.mu.Lock()
 	defer t.mu.Unlock()

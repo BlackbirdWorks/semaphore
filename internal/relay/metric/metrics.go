@@ -63,6 +63,7 @@ type Metrics struct {
 	getManifestCounter       prom.Counter
 	tlsReloadFailureCounter  prom.Counter
 	tlsCertExpiry            *prom.GaugeVec
+	httpPanics               *prom.CounterVec
 	allFlagCounter           prom.Counter
 	bulkNotModifiedCounter   prom.Counter
 	flagDeleteCounter        prom.Counter
@@ -104,6 +105,7 @@ type metricCounterVecs struct {
 	flagCreateCounterVec    *prom.CounterVec
 	validateFlagsCounterVec *prom.CounterVec
 	tlsCertExpiry           *prom.GaugeVec
+	httpPanics              *prom.CounterVec
 }
 
 func newMetricCounters() metricCounters {
@@ -191,7 +193,9 @@ func newMetricCounterVecs() metricCounterVecs {
 			Name:      "tls_certificate_expiry_timestamp_seconds",
 			Help:      "End of the validity of the certificate a TLS listener serves, in Unix seconds.",
 			Subsystem: SubSystem,
-		}, []string{"listener"}),
+		}, []string{labelListener}),
+		// the panics of a request that the relay recovered, by listener
+		httpPanics: newHTTPPanics(),
 		// counts the number of flag evaluations
 		flagEvaluationCounter: prom.NewCounterVec(prom.CounterOpts{
 			Name:      "flag_evaluations_total",
@@ -254,6 +258,7 @@ func registerMetricCollectors(
 		counters.typedMetadataCounter,
 		counterVecs.validateFlagsCounterVec,
 		counterVecs.tlsCertExpiry,
+		counterVecs.httpPanics,
 		counters.flagConfigurationCounter,
 		counters.getManifestCounter,
 		counters.tlsReloadFailureCounter,
@@ -315,6 +320,7 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		getManifestCounter:       counters.getManifestCounter,
 		tlsReloadFailureCounter:  counters.tlsReloadFailureCounter,
 		tlsCertExpiry:            counterVecs.tlsCertExpiry,
+		httpPanics:               counterVecs.httpPanics,
 		Registry:                 customRegistry,
 	}, nil
 }
@@ -401,7 +407,20 @@ func (m *Metrics) IncTLSReloadFailure() {
 // SetTLSCertificateExpiry records the end of the validity of the certificate that the named listener serves.
 func (m *Metrics) SetTLSCertificateExpiry(listener string, notAfter time.Time) {
 	if m.tlsCertExpiry != nil {
-		m.tlsCertExpiry.With(prom.Labels{"listener": listener}).Set(float64(notAfter.Unix()))
+		m.tlsCertExpiry.With(prom.Labels{labelListener: listener}).Set(float64(notAfter.Unix()))
+	}
+}
+
+// IncHTTPPanic counts a panic of a request that the relay recovered, for a listener (ListenerAPI, ListenerOps). Both
+// series are present at zero from the start.
+func (m *Metrics) IncHTTPPanic(listener string) {
+	if m == nil || m.httpPanics == nil {
+		return
+	}
+
+	counter, err := m.httpPanics.GetMetricWithLabelValues(listener)
+	if err == nil {
+		counter.Inc()
 	}
 }
 

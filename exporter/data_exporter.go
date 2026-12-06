@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -131,7 +132,8 @@ func (d *DataExporter[T]) Start() {
 			}
 
 			// the periodic flush has no caller: the abort of Stop cancels it through the flights
-			d.Flush(context.Background())
+			ctx := logctx.With(context.Background(), d.logger)
+			_ = panicguard.Call(ctx, "exporter periodic flush", func() { d.Flush(ctx) })
 		case <-d.daemonChan:
 			// stop the daemon
 			return
@@ -281,8 +283,20 @@ func (d *DataExporter[T]) sendEvents(ctx context.Context, events []T) error {
 		exportableEvents[i] = ExportableEvent(event)
 	}
 
-	// the exporter logs through the logger of its own process, which carries its type
-	err := d.exporter.Exporter.Export(logctx.With(ctx, d.logger), exportableEvents)
+	// a panic of the exporter is an error of the export, which the event store treats as any other failed export (the
+	// events are kept or dropped as it defines, the flush backs off), so the periodic flush and the count trigger go on.
+	// The exporter logs through the logger of its own process, which carries its type.
+	exportCtx := logctx.With(ctx, d.logger)
+
+	var err error
+
+	perr := panicguard.Call(exportCtx, "exporter export", func() {
+		err = d.exporter.Exporter.Export(exportCtx, exportableEvents)
+	})
+	if perr != nil {
+		err = perr
+	}
+
 	if err != nil {
 		return fmt.Errorf("error while exporting data: %w", err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,7 +14,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 var errTick = errors.New("tick failed")
@@ -459,12 +463,99 @@ func TestRunTicks(t *testing.T) {
 	require.ErrorIs(t, <-done, context.Canceled)
 }
 
-func TestRunPanicIsNotSwallowed(t *testing.T) {
+// TestRun_Panic: a tick that panics is logged and counts as a failed pass; the loop goes on.
+func TestRun_Panic(t *testing.T) {
 	t.Parallel()
 
-	assert.PanicsWithValue(t, "boom", func() {
-		_ = poller.Run(t.Context(), &poller.Config{Immediate: true}, func(context.Context) error { panic("boom") })
-	})
+	const interval = 10 * time.Second
+
+	tests := []struct {
+		name          string
+		panics        func(call int) bool
+		wantWaits     []time.Duration
+		wantTicks     int
+		wantPanicLogs int
+	}{
+		{
+			name: "panics once then succeeds", panics: func(call int) bool { return call == 1 }, wantTicks: 4,
+			wantWaits:     []time.Duration{time.Second, interval, interval, interval},
+			wantPanicLogs: 1,
+		},
+		{
+			name: "panics every time and backs off", panics: func(int) bool { return true }, wantTicks: 4,
+			wantWaits:     []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 5 * time.Second},
+			wantPanicLogs: 4,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			ctx, cancel := context.WithCancel(logctx.With(t.Context(), logger))
+			rec := &recorder{cancel: cancel, after: 4}
+			cfg := poller.Config{
+				Interval: interval, Immediate: true, Wait: rec.wait,
+				Backoff: poller.Backoff{Base: time.Second, Max: 5 * time.Second},
+			}
+
+			var calls int
+
+			err := poller.Run(ctx, &cfg, func(context.Context) error {
+				calls++
+				if tt.panics(calls) {
+					panic("boom")
+				}
+
+				return nil
+			})
+
+			require.ErrorIs(t, err, context.Canceled)
+			assert.Equal(t, tt.wantTicks, calls)
+			assert.Equal(t, tt.wantWaits, rec.waits)
+
+			var panics int
+
+			for _, entry := range logs.All() {
+				fields := entry.ContextMap()
+
+				assert.Equal(t, slog.LevelError, entry.Level)
+				assert.Equal(t, panicguard.Message, entry.Message)
+				assert.Equal(t, "string", fields["panicType"])
+				assert.Contains(t, fields["stack"], "goroutine")
+
+				panics++
+			}
+
+			assert.Equal(t, tt.wantPanicLogs, panics)
+		})
+	}
+}
+
+// TestRun_PanicThenStop: a pass that panics while the context ends leaves the loop with the context error.
+func TestRun_PanicThenStop(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+
+	go func() {
+		done <- poller.Run(ctx, &poller.Config{Immediate: true, Interval: time.Hour}, func(context.Context) error {
+			cancel()
+			panic("boom")
+		})
+	}()
+
+	bound, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-bound.Done():
+		assert.Fail(t, "the loop did not stop after a panicking pass")
+	}
 }
 
 func TestWaitAndTicker(t *testing.T) {

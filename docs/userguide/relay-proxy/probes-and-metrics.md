@@ -66,7 +66,8 @@ and build information.
 | `semaphore_config_reload_total` | Rounds by `result`: `applied`, `rejected`, `ignored` |
 | `semaphore_flags_rejected` | Flags rejected in the running state, by `reason` |
 | `semaphore_object_status` | Source files by state: `ok`, `stale`, `missing`, `pending`, `invalid` |
-| `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` |
+| `semaphore_http_panics_recovered_total` | Request panics that the relay recovered, by `listener` (`api`, `ops`). Both series start at 0. Alert on any increase |
+| `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` (`retry_exhausted`, `not_public`, `drain`, `panic` and the others) |
 
 Series carry connection and exporter names, never a flag, flag set or key, unless you turn on `perFlagLabels` (flag
 key on the bulk evaluation counter) or `perSegmentLabels` (segment names, capped by `maxSegmentLabels`). Set
