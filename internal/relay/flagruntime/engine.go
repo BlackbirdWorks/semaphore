@@ -117,9 +117,11 @@ type Engine struct {
 	hooks     Hooks
 	builder   *Builder
 	announced map[string]struct{}
-	content   chan *Content
-	boot      chan *bootstrap.Config
-	changes   chan Change
+	// toldRejections is the checksum of each segments object whose rejection the log told (owned by the loop).
+	toldRejections map[string]string
+	content        chan *Content
+	boot           chan *bootstrap.Config
+	changes        chan Change
 	// sched holds the changes of the schedule ticks that the loop of the engine has not taken yet.
 	sched     *schedule
 	queue     *pendingQueue
@@ -582,13 +584,35 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 		return e.reject(content.Generation, CodeBuildFailed, err)
 	}
 
-	for i := range built.SegmentRejections {
-		rejection := &built.SegmentRejections[i]
+	e.noteRejections(ctx, content, built.SegmentRejections)
+
+	return contentPlan{built: built, running: describe(content)}
+}
+
+// noteRejections tells each rejected segments object once for each version (its name and checksum): the same object
+// that is met again in a later round (a round that was not kept builds it again) is not told again. An object that is
+// gone or has other content is forgotten, so that a rejection that returns is told.
+func (e *Engine) noteRejections(ctx context.Context, content *Content, rejections []SegmentRejection) {
+	for name, told := range e.toldRejections {
+		if obj, ok := content.Objects[name]; !ok || obj.Checksum != told {
+			delete(e.toldRejections, name)
+		}
+	}
+
+	for i := range rejections {
+		rejection := &rejections[i]
+		if e.toldRejections[rejection.Object] == rejection.Checksum {
+			continue
+		}
+
+		if e.toldRejections == nil {
+			e.toldRejections = map[string]string{}
+		}
+
+		e.toldRejections[rejection.Object] = rejection.Checksum
 
 		e.logRejection(ctx, rejection, content.Generation)
 	}
-
-	return contentPlan{built: built, running: describe(content)}
 }
 
 // logRejection logs a segments object that the build met with a problem: rejected whole (its last good content stays)

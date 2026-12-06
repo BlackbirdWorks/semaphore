@@ -121,7 +121,7 @@ func main() {
 ```
 
 For a `redis` or `postgresql` exporter, make the store with its adapter and pass it to `usage.New`; the calls are the
-same. Redis: see its [page](../integrations/exporters/redis.md#reading-it-back). PostgreSQL: `pool` is a
+same. Redis (Redis 6.2 or later, adapter package `redisstore`): see its [page](../integrations/exporters/redis.md#reading-it-back). PostgreSQL: `pool` is a
 `*pgxpool.Pool`, the adapter only runs `SELECT`, never closes it, and `""` is the `tableName` of the entry:
 
 ```go

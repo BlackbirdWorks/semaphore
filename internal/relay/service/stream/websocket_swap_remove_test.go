@@ -2,7 +2,6 @@ package stream_test
 
 import (
 	"context"
-	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -193,6 +192,7 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 	const (
 		clients = 60
 		swaps   = 30
+		set     = "a-0"
 	)
 
 	svc := stream.NewWebsocketBroker()
@@ -203,7 +203,7 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 
 	for i := range conns {
 		conns[i] = newMockConn()
-		svc.Register(conns[i], "a-"+strconv.Itoa(0))
+		svc.Register(conns[i], set)
 	}
 
 	done := make(chan struct{})
@@ -217,7 +217,7 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 	}()
 
 	for swap := range uint64(swaps) {
-		svc.BroadcastChange("a-0", swap+1, genDiff(swap+1))
+		svc.BroadcastChange(set, swap+1, genDiff(swap+1))
 	}
 
 	<-done
@@ -232,4 +232,34 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 	}
 
 	assert.Equal(t, clients/2, svc.Connections())
+
+	// a visit queues the message: a client that was written to was visited, and a client that was removed after its
+	// visit may not have been written to yet, so the writes are at most the visits
+	var heard int64
+
+	for _, conn := range conns {
+		heard += conn.writes.Load()
+	}
+
+	visits := svc.Stats().Visited
+
+	assert.LessOrEqual(t, uint64(heard), visits, "no client was written to without a visit")
+	assert.LessOrEqual(t, visits, uint64(clients*swaps), "no client was visited twice for one change")
+	assert.GreaterOrEqual(t, visits, uint64(clients/2*swaps), "the clients that stayed were visited for every change")
+
+	// a removed client is not visited after its removal: one more broadcast visits the clients that stayed only
+	svc.BroadcastChange(set, swaps+1, genDiff(swaps+1))
+	waitIdle(t, svc)
+
+	assert.Equal(t, visits+clients/2, svc.Stats().Visited, "the removed clients are not visited again")
+
+	for i := 1; i < clients; i += 2 {
+		assert.Equal(
+			t,
+			int64(swaps+1),
+			conns[i].writes.Load(),
+			"client %d stayed for the broadcast after the removals",
+			i,
+		)
+	}
 }

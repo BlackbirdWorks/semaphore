@@ -11,6 +11,11 @@
     "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
     "status": 200
   },
+  "[user-1|vip] ofrep bulk revalidated": {
+    "etag": "\"558-04d63eeb61311d29fb72ee8b08e6acb5a7c26cf4\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-1|vip] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -35,6 +40,11 @@
     "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
     "status": 200
   },
+  "[user-2|basic] ofrep bulk revalidated": {
+    "etag": "\"523-164d7c30af3b917a9ff886a5796c989421b3a2d7\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-2|basic] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -58,6 +68,11 @@
     "contentType": "application/json",
     "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
     "status": 200
+  },
+  "[|] ofrep bulk revalidated": {
+    "etag": "\"523-164d7c30af3b917a9ff886a5796c989421b3a2d7\"",
+    "contentType": "",
+    "status": 304
   },
   "[|] v1 all": {
     "etag": "",

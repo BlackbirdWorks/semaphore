@@ -1,4 +1,4 @@
-package redis_test
+package redisstore_test
 
 import (
 	"testing"
@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
@@ -34,53 +34,53 @@ func TestStore_UnexpectedReplies(t *testing.T) {
 	t.Parallel()
 
 	moment := day(nowDay-1, 9)
-	hour := func(s *adapter.Store, keys []string) error {
+	hour := func(s *redisstore.Store, keys []string) error {
 		_, err := s.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), keys)
 
 		return failed(err)
 	}
-	last := func(s *adapter.Store, keys []string) error {
+	last := func(s *redisstore.Store, keys []string) error {
 		_, err := s.LastUsed(t.Context(), "s", keys)
 
 		return failed(err)
 	}
 
 	tests := map[string]struct {
-		call  func(s *adapter.Store) error
+		call  func(s *redisstore.Store) error
 		reply string
 	}{
 		"count that is no number": {
-			reply: "*1\r\n$3\r\nabc\r\n", call: func(s *adapter.Store) error { return hour(s, []string{"f"}) },
+			reply: "*1\r\n$3\r\nabc\r\n", call: func(s *redisstore.Store) error { return hour(s, []string{"f"}) },
 		},
 		"count that is no string": {
-			reply: "*1\r\n*0\r\n", call: func(s *adapter.Store) error { return hour(s, []string{"f"}) },
+			reply: "*1\r\n*0\r\n", call: func(s *redisstore.Store) error { return hour(s, []string{"f"}) },
 		},
 		// the same two rows as the Valkey adapter has for its nil: a nil where no command can answer one
 		"counts reply that is a nil list": {
-			reply: "*-1\r\n", call: func(s *adapter.Store) error { return hour(s, []string{"f"}) },
+			reply: "*-1\r\n", call: func(s *redisstore.Store) error { return hour(s, []string{"f"}) },
 		},
 		"counts reply that is a nil string": {
-			reply: "$-1\r\n", call: func(s *adapter.Store) error { return hour(s, []string{"f"}) },
+			reply: "$-1\r\n", call: func(s *redisstore.Store) error { return hour(s, []string{"f"}) },
 		},
 		"scan of counts with an odd list": {
-			reply: "*2\r\n$1\r\n0\r\n*1\r\n$1\r\na\r\n", call: func(s *adapter.Store) error { return hour(s, nil) },
+			reply: "*2\r\n$1\r\n0\r\n*1\r\n$1\r\na\r\n", call: func(s *redisstore.Store) error { return hour(s, nil) },
 		},
 		"scan of counts with a count that is no number": {
 			reply: "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n$1\r\nx\r\n",
-			call:  func(s *adapter.Store) error { return hour(s, nil) },
+			call:  func(s *redisstore.Store) error { return hour(s, nil) },
 		},
 		"score that is no number": {
-			reply: "*1\r\n$1\r\nx\r\n", call: func(s *adapter.Store) error { return last(s, []string{"f"}) },
+			reply: "*1\r\n$1\r\nx\r\n", call: func(s *redisstore.Store) error { return last(s, []string{"f"}) },
 		},
 		"score that is no string": {
-			reply: "*1\r\n*0\r\n", call: func(s *adapter.Store) error { return last(s, []string{"f"}) },
+			reply: "*1\r\n*0\r\n", call: func(s *redisstore.Store) error { return last(s, []string{"f"}) },
 		},
 		"scan of last use with an odd list": {
-			reply: "*2\r\n$1\r\n0\r\n*1\r\n$1\r\na\r\n", call: func(s *adapter.Store) error { return last(s, nil) },
+			reply: "*2\r\n$1\r\n0\r\n*1\r\n$1\r\na\r\n", call: func(s *redisstore.Store) error { return last(s, nil) },
 		},
 		"scan of last use with a score that is no number": {
 			reply: "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n$1\r\nx\r\n",
-			call:  func(s *adapter.Store) error { return last(s, nil) },
+			call:  func(s *redisstore.Store) error { return last(s, nil) },
 		},
 	}
 
@@ -88,7 +88,7 @@ func TestStore_UnexpectedReplies(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			reader, err := adapter.New(answerWith(t, tt.reply), "")
+			reader, err := redisstore.New(answerWith(t, tt.reply), "")
 			require.NoError(t, err)
 
 			require.ErrorIs(t, tt.call(reader), store.ErrUnexpectedReply)

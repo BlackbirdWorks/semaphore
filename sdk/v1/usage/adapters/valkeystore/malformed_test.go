@@ -1,4 +1,4 @@
-package valkey_test
+package valkeystore_test
 
 import (
 	"testing"
@@ -9,7 +9,7 @@ import (
 	valkeygo "github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
@@ -21,7 +21,7 @@ const (
 
 // storeOn runs a server that answers the HELLO of a connection and then every read with the raw reply, and returns
 // the adapter on a client of it.
-func storeOn(t *testing.T, reply, prefix string) *adapter.Store {
+func storeOn(t *testing.T, reply, prefix string) *valkeystore.Store {
 	t.Helper()
 
 	client, err := valkeygo.NewClient(valkeygo.ClientOption{
@@ -31,25 +31,25 @@ func storeOn(t *testing.T, reply, prefix string) *adapter.Store {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	reader, err := adapter.New(client, prefix)
+	reader, err := valkeystore.New(client, prefix)
 	require.NoError(t, err)
 
 	return reader
 }
 
 // calls are the reads of the store.
-func calls(t *testing.T) map[string]func(s *adapter.Store, keys []string) error {
+func calls(t *testing.T) map[string]func(s *valkeystore.Store, keys []string) error {
 	t.Helper()
 
 	moment := day(nowDay-1, 9)
 
-	return map[string]func(s *adapter.Store, keys []string) error{
-		callCounts: func(s *adapter.Store, keys []string) error {
+	return map[string]func(s *valkeystore.Store, keys []string) error{
+		callCounts: func(s *valkeystore.Store, keys []string) error {
 			_, err := s.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), keys)
 
 			return failed(err)
 		},
-		callLast: func(s *adapter.Store, keys []string) error {
+		callLast: func(s *valkeystore.Store, keys []string) error {
 			_, err := s.LastUsed(t.Context(), "s", keys)
 
 			return failed(err)
@@ -82,7 +82,7 @@ func TestStore_UnexpectedReplies(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			require.ErrorIs(t, calls(t)[tt.call](storeOn(t, tt.reply, ""), tt.keys), adapter.ErrUnexpectedReply)
+			require.ErrorIs(t, calls(t)[tt.call](storeOn(t, tt.reply, ""), tt.keys), valkeystore.ErrUnexpectedReply)
 		})
 	}
 }

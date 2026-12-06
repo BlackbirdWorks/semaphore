@@ -53,6 +53,7 @@ type claimant struct {
 	keep   *variant
 	unt    *unit
 	reason string
+	kind   ProblemKind
 }
 
 // picked is what the claimants chose: the versions to build into the generation, and the files that are not served as
@@ -77,7 +78,10 @@ func pick(claimants []*claimant) *picked {
 		if !claim.unt.ghost && (chosen == nil || chosen != claim.unt.cur) {
 			got.invalid = append(
 				got.invalid,
-				Problem{File: claim.unt.label, Reason: claim.reason, KeptPrevious: chosen != nil && !chosen.stub},
+				Problem{
+					File: claim.unt.label, Reason: claim.reason, Kind: claim.kind,
+					KeptPrevious: chosen != nil && !chosen.stub,
+				},
 			)
 		}
 	}
@@ -104,7 +108,7 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 		claim := &claimant{unt: unt, keep: c.lastGood[unt.id]}
 
 		if unt.err != nil {
-			claim.reason = unt.err.Error()
+			claim.reason, claim.kind = unt.err.Error(), unt.kind
 		}
 
 		claimants = append(claimants, claim)
@@ -136,7 +140,7 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 
 	c.lastGood = next
 
-	return res, invalid[:min(len(invalid), maxProblems)], nil
+	return res, invalid, nil
 }
 
 // claimedBy is the words of the reason of a file that lost a claim, before the name of the file that has it.
@@ -206,7 +210,7 @@ func (c *Consumer) assignClaims(claimants []*claimant) {
 
 		if label, owner := firstLoss(last, claim, owners); owner != nil {
 			// the file is not readable now: the owner is the reason it is not served
-			claim.reason = ""
+			claim.reason, claim.kind = "", ""
 			claim.lose(label, owner)
 
 			continue
@@ -266,7 +270,10 @@ func register(owners map[string]*claimant, vari *variant, claim *claimant) {
 // lose marks a file that lost a claim to another file: it is not served, and the reason is the first problem it has.
 func (c *claimant) lose(label string, owner *claimant) {
 	c.chosen = nil
-	c.reason = cmp.Or(c.reason, lostReason(label, owner, c))
+
+	if c.reason == "" {
+		c.reason, c.kind = lostReason(label, owner, c), ProblemLost
+	}
 }
 
 // claimsOfVariant lists what a version claims, each as an identity of its kind: its name, the hash of each API key, and

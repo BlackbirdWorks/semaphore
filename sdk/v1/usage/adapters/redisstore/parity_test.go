@@ -1,4 +1,4 @@
-package redis_test
+package redisstore_test
 
 import (
 	"fmt"
@@ -10,15 +10,15 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
 // parityRig is one server that the redis exporter wrote to, with both adapters on it.
 type parityRig struct {
-	viaRedis  *redis.Store
-	viaValkey *valkey.Store
+	viaRedis  *redisstore.Store
+	viaValkey *valkeystore.Store
 }
 
 func newParityRig(t *testing.T, prefix string) parityRig {
@@ -47,10 +47,10 @@ func newParityRig(t *testing.T, prefix string) parityRig {
 
 	require.NoError(t, drivers.exporter.Export(t.Context(), events))
 
-	viaRedis, err := redis.New(drivers.viaRedis, prefix)
+	viaRedis, err := redisstore.New(drivers.viaRedis, prefix)
 	require.NoError(t, err)
 
-	viaValkey, err := valkey.New(drivers.viaValkey, prefix)
+	viaValkey, err := valkeystore.New(drivers.viaValkey, prefix)
 	require.NoError(t, err)
 
 	return parityRig{viaRedis: viaRedis, viaValkey: viaValkey}

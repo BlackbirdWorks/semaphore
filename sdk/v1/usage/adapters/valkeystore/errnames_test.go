@@ -1,4 +1,4 @@
-package valkey_test
+package valkeystore_test
 
 import (
 	"fmt"
@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -19,7 +19,7 @@ import (
 func TestStore_ErrorNames(t *testing.T) {
 	t.Parallel()
 
-	lastUsed := func(t *testing.T, reader *adapter.Store) error {
+	lastUsed := func(t *testing.T, reader *valkeystore.Store) error {
 		t.Helper()
 
 		_, err := reader.LastUsed(t.Context(), "s", []string{"f"})
@@ -53,7 +53,7 @@ func TestStore_ErrorNames(t *testing.T) {
 
 				return lastUsed(t, storeOn(t, "*1\r\n*0\r\n", ""))
 			},
-			names: []error{store.ErrUnexpectedReply, usage.ErrUnexpectedReply, adapter.ErrUnexpectedReply},
+			names: []error{store.ErrUnexpectedReply, usage.ErrUnexpectedReply, valkeystore.ErrUnexpectedReply},
 		},
 		"scan moved": {
 			fail: func(t *testing.T) error {
@@ -68,7 +68,7 @@ func TestStore_ErrorNames(t *testing.T) {
 
 				return wrap(err)
 			},
-			names: []error{store.ErrScanMoved, usage.ErrScanMoved, adapter.ErrScanMoved},
+			names: []error{store.ErrScanMoved, usage.ErrScanMoved, valkeystore.ErrScanMoved},
 		},
 		"unknown granularity": {
 			fail: func(t *testing.T) error {
@@ -81,7 +81,7 @@ func TestStore_ErrorNames(t *testing.T) {
 
 				return wrap(err)
 			},
-			names: []error{store.ErrInvalidGranularity, usage.ErrInvalidGranularity, adapter.ErrBadResolution},
+			names: []error{store.ErrInvalidGranularity, usage.ErrInvalidGranularity, valkeystore.ErrBadResolution},
 		},
 	}
 
