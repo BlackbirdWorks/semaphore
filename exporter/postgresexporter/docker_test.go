@@ -109,7 +109,12 @@ func export(t *testing.T, exp *postgresexporter.Exporter, events ...exporter.Exp
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
 	defer cancel()
 
-	return exp.Export(ctx, events)
+	err := exp.Export(ctx, events)
+	if err != nil {
+		return fmt.Errorf("export: %w", err)
+	}
+
+	return nil
 }
 
 func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int64 {
@@ -141,7 +146,12 @@ func TestExporter_Export_RealServer_CountsAdd(t *testing.T) {
 	assert.Equal(t, int64(9), count(t, admin, sum, "f", 1))
 	assert.Equal(t, int64(9), count(t, admin, sum, "f", 2))
 	assert.Equal(t, int64(1), count(t, admin, sum, "g", 1))
-	assert.Equal(t, int64(4), count(t, admin, "SELECT count(*) FROM semaphore_usage_buckets"), "a row for each flag and resolution")
+	assert.Equal(
+		t,
+		int64(4),
+		count(t, admin, "SELECT count(*) FROM semaphore_usage_buckets"),
+		"a row for each flag and resolution",
+	)
 
 	hourStart := used.Truncate(time.Hour)
 	assert.Equal(t, int64(2), count(t, admin,
@@ -161,14 +171,22 @@ func TestExporter_Export_RealServer_LastUseNeverMovesBack(t *testing.T) {
 	require.NoError(t, export(t, exp, usage("s", "f", 1, older)))
 
 	assert.Equal(t, newer.Unix(), count(t, admin, "SELECT last_used FROM semaphore_usage_last WHERE flag = 'f'"))
-	assert.Equal(t, int64(1), count(t, admin,
-		"SELECT count(*) FROM semaphore_usage_last WHERE flag = 'f' AND expires_at = $1", now().Add(time.Minute+3*time.Hour)),
+	assert.Equal(t, int64(1), count(
+		t,
+		admin,
+		"SELECT count(*) FROM semaphore_usage_last WHERE flag = 'f' AND expires_at = $1",
+		now().Add(time.Minute+3*time.Hour),
+	),
 		"the expiry moved forward with the later flush")
 
 	clock.Advance(-30 * time.Minute)
 	require.NoError(t, export(t, exp, usage("s", "f", 1, older)))
-	assert.Equal(t, int64(1), count(t, admin,
-		"SELECT count(*) FROM semaphore_usage_last WHERE flag = 'f' AND expires_at = $1", now().Add(time.Minute+3*time.Hour)),
+	assert.Equal(t, int64(1), count(
+		t,
+		admin,
+		"SELECT count(*) FROM semaphore_usage_last WHERE flag = 'f' AND expires_at = $1",
+		now().Add(time.Minute+3*time.Hour),
+	),
 		"an earlier expiry never replaces a later one")
 }
 
@@ -246,7 +264,7 @@ func TestExporter_Export_RealServer_ConcurrentOverlap(t *testing.T) {
 	used := now().Add(-time.Second)
 	flags := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
 	events := func(reverse bool) []exporter.ExportableEvent {
-		var out []exporter.ExportableEvent
+		out := make([]exporter.ExportableEvent, 0, len(flags))
 
 		for i := range flags {
 			flag := flags[i]
@@ -296,7 +314,7 @@ func TestExporter_Export_RealServer_ConcurrentOverlap(t *testing.T) {
 	close(errs)
 
 	for err := range errs {
-		assert.NoError(t, err)
+		require.NoError(t, err)
 	}
 
 	assert.Equal(t, int64(2*rounds*len(flags)), count(t, admin,

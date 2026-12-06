@@ -23,7 +23,7 @@ connections:
 func TestExporterKinds_PostgreSQL(t *testing.T) {
 	t.Parallel()
 
-	const pg = "kind: postgresql\n    eventType: usage\n    "
+	const body = "kind: postgresql\n    eventType: usage\n    "
 
 	tests := []struct {
 		name       string
@@ -32,16 +32,21 @@ func TestExporterKinds_PostgreSQL(t *testing.T) {
 		wantPath   string
 		wantDetail string
 	}{
-		{name: "defaults", body: pg + "connection: pg"},
+		{name: "defaults", body: body + "connection: pg"},
 		{
-			name: "every setting",
-			body: pg + "connection: pg\n    tableName: my_usage\n    hourlyRetention: 24h\n    dailyRetention: 720h\n" +
+			name: "postgres with every setting",
+			body: body + "connection: pg\n    tableName: my_usage\n    hourlyRetention: 24h\n    dailyRetention: 720h\n" +
 				"    lastUsedRetention: 0s\n    dailyBuckets: false",
 		},
-		{name: "the longest table name", body: pg + "connection: pg\n    tableName: " + strings.Repeat("x", 55)},
-		{name: "no connection", body: pg[:len(pg)-4], wantErr: bootstrap.ErrMissingValue, wantPath: pathExporterConn},
+		{name: "the longest table name", body: body + "connection: pg\n    tableName: " + strings.Repeat("x", 55)},
 		{
-			name: "a redis connection", body: pg + "connection: r", wantErr: bootstrap.ErrWrongConnectionType,
+			name:     "postgres without a connection",
+			body:     body[:len(body)-4],
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: pathExporterConn,
+		},
+		{
+			name: "a redis connection", body: body + "connection: r", wantErr: bootstrap.ErrWrongConnectionType,
 			wantPath: pathExporterConn, wantDetail: `connection "r" is not of type postgresql`,
 		},
 		{
@@ -50,17 +55,19 @@ func TestExporterKinds_PostgreSQL(t *testing.T) {
 			wantDetail: "a postgresql exporter takes usage records only: set eventType: usage",
 		},
 		{
-			name: "a table name that is too long", body: pg + "connection: pg\n    tableName: " + strings.Repeat("x", 56),
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.tableName",
+			name:       "a table name that is too long",
+			body:       body + "connection: pg\n    tableName: " + strings.Repeat("x", 56),
+			wantErr:    bootstrap.ErrInvalidValue,
+			wantPath:   "exporters.e.tableName",
 			wantDetail: "expected a PostgreSQL name of at most 55 bytes",
 		},
 		{
-			name: "a key prefix", body: pg + "connection: pg\n    keyPrefix: a", wantErr: bootstrap.ErrNotAllowed,
-			wantPath: "exporters.e.keyPrefix",
+			name: "a key prefix", body: body + "connection: pg\n    keyPrefix: a", wantErr: bootstrap.ErrNotAllowed,
+			wantPath: pathExporter + ".keyPrefix",
 		},
 		{
 			name:       "both bucket kinds off",
-			body:       pg + "connection: pg\n    hourlyBuckets: false\n    dailyBuckets: false",
+			body:       body + "connection: pg\n    hourlyBuckets: false\n    dailyBuckets: false",
 			wantErr:    bootstrap.ErrInvalidValue,
 			wantPath:   pathExporter,
 			wantDetail: "hourlyBuckets and dailyBuckets cannot both be false",

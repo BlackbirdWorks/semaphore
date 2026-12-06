@@ -339,10 +339,13 @@ func TestNewPool(t *testing.T) {
 
 	tests := []struct {
 		wantErr error
-		cfg     postgresstore.Config
 		name    string
+		cfg     postgresstore.Config
 	}{
-		{name: "a valid setting", cfg: postgresstore.Config{URI: storekit.NewSecret("postgres://127.0.0.1:5432/flags")}},
+		{
+			name: "a valid setting",
+			cfg:  postgresstore.Config{URI: storekit.NewSecret("postgres://127.0.0.1:5432/flags")},
+		},
 		{
 			name: "the client section is applied",
 			cfg: postgresstore.Config{
@@ -351,7 +354,8 @@ func TestNewPool(t *testing.T) {
 		},
 		{name: "no URI", cfg: postgresstore.Config{}, wantErr: objectstore.ErrInvalidConfig},
 		{
-			name: "a URI the driver cannot parse", cfg: postgresstore.Config{URI: storekit.NewSecret("postgres://u@h:notaport/db")},
+			name:    "a URI the driver cannot parse",
+			cfg:     postgresstore.Config{URI: storekit.NewSecret("postgres://u@h:notaport/db")},
 			wantErr: postgresstore.ErrURI,
 		},
 		{

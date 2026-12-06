@@ -23,7 +23,7 @@ const (
 const postgresConnections = `version: 2
 connections:
   db: {type: postgresql, uri: {fromEnv: ` + envPGURI + `}, client: {maxConns: 2}}
-  other: {type: valkey, addresses: ["127.0.0.1:2"]}
+  valkeyconn: {type: valkey, addresses: ["127.0.0.1:2"]}
 `
 
 func TestBuilder_PostgresExporter(t *testing.T) {
@@ -38,19 +38,19 @@ func TestBuilder_PostgresExporter(t *testing.T) {
 		wantLast   time.Duration
 	}{
 		{
-			name:       "defaults",
+			name:       "pg defaults",
 			body:       "{kind: postgresql, connection: db, eventType: usage}",
 			wantPrefix: postgresexporter.DefaultTablePrefix, wantHourly: 7 * 24 * time.Hour,
 			wantDaily: 30 * 24 * time.Hour, wantLast: 365 * 24 * time.Hour,
 		},
 		{
-			name: "every setting",
-			body: "{kind: postgresql, connection: db, eventType: usage, tableName: acme, hourlyRetention: 12h, " +
+			name: "pg every setting",
+			body: "{kind: postgresql, connection: db, eventType: usage, tableName: acme_pg, hourlyRetention: 12h, " +
 				"dailyRetention: 48h, lastUsedRetention: 0s}",
-			wantPrefix: "acme", wantHourly: 12 * time.Hour, wantDaily: 48 * time.Hour,
+			wantPrefix: "acme_pg", wantHourly: 12 * time.Hour, wantDaily: 48 * time.Hour,
 		},
 		{
-			name:       "hourly buckets off",
+			name:       "pg hourly buckets off",
 			body:       "{kind: postgresql, connection: db, eventType: usage, hourlyBuckets: false}",
 			wantPrefix: postgresexporter.DefaultTablePrefix, wantDaily: 30 * 24 * time.Hour,
 			wantLast: 365 * 24 * time.Hour,
@@ -93,7 +93,11 @@ func TestBuilder_PostgresExporter_Errors(t *testing.T) {
 	}
 
 	usageExp := func(change func(*bootstrap.Exporter)) bootstrap.Exporter {
-		exp := bootstrap.Exporter{Kind: bootstrap.ExporterPostgreSQL, Connection: "db", EventType: events.EventTypeUsage}
+		exp := bootstrap.Exporter{
+			Kind:       bootstrap.ExporterPostgreSQL,
+			Connection: "db",
+			EventType:  events.EventTypeUsage,
+		}
 		change(&exp)
 
 		return exp
@@ -104,13 +108,13 @@ func TestBuilder_PostgresExporter_Errors(t *testing.T) {
 		wantErr error
 		exp     bootstrap.Exporter
 	}{
-		{name: "the feature event type", wantErr: events.ErrInvalidSettings,
+		{name: "pg feature event type", wantErr: events.ErrInvalidSettings,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature })},
-		{name: "an unknown connection", wantErr: events.ErrUnknownConnection,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "nope" })},
-		{name: "a connection of another type", wantErr: events.ErrWrongConnectionKind,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "other" })},
-		{name: "both bucket kinds off", wantErr: events.ErrInvalidSettings,
+		{name: "pg unknown connection", wantErr: events.ErrUnknownConnection,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "absent" })},
+		{name: "pg connection of another type", wantErr: events.ErrWrongConnectionKind,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "valkeyconn" })},
+		{name: "pg both bucket kinds off", wantErr: events.ErrInvalidSettings,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) })},
 		{name: "a table name that is too long", wantErr: events.ErrInvalidSettings,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = strings.Repeat("x", 56) })},

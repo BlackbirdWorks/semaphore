@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
@@ -43,27 +44,17 @@ const componentExporter = "exporter"
 // Exporter writes usage records to PostgreSQL. See the package documentation. Build it as a literal; it must not be
 // copied after its first use.
 type Exporter struct {
-	// Dial makes the client. It runs at the first export (and again after a failed dial), never when the exporter is
-	// built, so a database that is down at start does not stop the relay.
-	Dial func() (Querier, error)
-	// Now is the clock of the expiry of the rows and of the hourly delete; nil takes [clock.Now].
-	Now    func() time.Time
-	client Querier
-	// TablePrefix starts the names of the two tables. Empty takes [DefaultTablePrefix].
-	TablePrefix string
-	// HourlyRetention is how long after its end an hourly bucket lives; zero turns hourly buckets off.
-	HourlyRetention time.Duration
-	// DailyRetention is how long after its end a daily bucket lives; zero turns daily buckets off.
-	DailyRetention time.Duration
-	// LastUsedRetention is how long after the flush that wrote it a last use stays; zero never expires it.
+	lastPrune         time.Time
+	client            Querier
+	Dial              func() (Querier, error)
+	Now               func() time.Time
+	TablePrefix       string
+	HourlyRetention   time.Duration
+	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
-
-	mu     sync.Mutex
-	closed bool
-	// lastPrune is when the expired rows were last deleted, the zero time before the first delete.
-	lastPrune time.Time
-	// pruneFailing is true while the last delete failed: the log line is for the change.
-	pruneFailing bool
+	mu                sync.Mutex
+	closed            bool
+	pruneFailing      bool
 }
 
 // IsBulk reports true: the records are written once for each flush.
@@ -111,7 +102,11 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	client, err := e.connect()
+	e.mu.Lock()
+	err = e.open()
+	client := e.client
+	e.mu.Unlock()
+
 	if err != nil {
 		return err
 	}
@@ -126,27 +121,24 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	return nil
 }
 
-// connect gives the client, made at the first call.
-func (e *Exporter) connect() (Querier, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
+// open makes the client when there is none; the caller holds the lock.
+func (e *Exporter) open() error {
 	if e.closed {
-		return nil, ErrClosed
+		return ErrClosed
 	}
 
 	if e.client != nil {
-		return e.client, nil
+		return nil
 	}
 
 	client, err := e.Dial()
 	if err != nil {
-		return nil, fmt.Errorf("postgresexporter: connect: %w", err)
+		return fmt.Errorf("postgresexporter: connect: %w", err)
 	}
 
 	e.client = client
 
-	return client, nil
+	return nil
 }
 
 func (e *Exporter) clockNow() time.Time {
@@ -189,7 +181,7 @@ func (e *Exporter) prune(ctx context.Context, client Querier, names tables, now 
 
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelWarn, "the usage exporter could not delete the expired rows",
-			slog.String("error", errorClass(err).Error()))
+			slogkit.Err(errorClass(err)))
 
 		return
 	}

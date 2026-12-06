@@ -33,7 +33,16 @@ func usage(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEve
 	return exporter.NewUsageEvent(set, flag, count, lastUsed, lastUsed.Add(-time.Minute), lastUsed)
 }
 
-// call is one thing the stub saw: "begin", "commit", "rollback", "close" or a statement.
+// The kinds of a [call].
+const (
+	kindBegin    = "begin"
+	kindExec     = "exec"
+	kindCommit   = "commit"
+	kindRollback = "rollback"
+	kindClose    = "close"
+)
+
+// call is one thing the stub saw: a transaction step, the close, or a statement with its arguments.
 type call struct {
 	kind string
 	sql  string
@@ -42,12 +51,51 @@ type call struct {
 
 // stub is a [postgresexporter.Querier] that records what it is asked and answers from a script.
 type stub struct {
-	mu    sync.Mutex
-	calls []call
 	// beginErr fails Begin; execErr fails the statement whose text contains the key; commitErr fails Commit.
 	beginErr  error
 	execErr   map[string]error
 	commitErr error
+	calls     []call
+	mu        sync.Mutex
+}
+
+func (s *stub) Begin(context.Context) (postgresexporter.Tx, error) {
+	s.record(call{kind: kindBegin})
+
+	if s.beginErr != nil {
+		return postgresexporter.Tx{}, s.beginErr
+	}
+
+	return postgresexporter.Tx{
+		Exec: func(_ context.Context, sql string, args ...any) error {
+			s.record(call{kind: kindExec, sql: sql, args: args})
+
+			return s.scripted(sql)
+		},
+		Commit: func(context.Context) error {
+			s.record(call{kind: kindCommit})
+
+			return s.commitErr
+		},
+		Rollback: func(context.Context) error {
+			s.record(call{kind: kindRollback})
+
+			return nil
+		},
+	}, nil
+}
+
+func (s *stub) Close() { s.record(call{kind: kindClose}) }
+
+// scripted is the error the script has for the statement.
+func (s *stub) scripted(sql string) error {
+	for part, err := range s.execErr {
+		if strings.Contains(sql, part) {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *stub) record(c call) {
@@ -65,11 +113,12 @@ func (s *stub) seen() []call {
 	return append([]call(nil), s.calls...)
 }
 
-// kinds are the kinds of the calls, with every statement as "exec".
+// kinds are the kinds of the calls.
 func (s *stub) kinds() []string {
-	var out []string
+	seen := s.seen()
+	out := make([]string, 0, len(seen))
 
-	for _, c := range s.seen() {
+	for _, c := range seen {
 		out = append(out, c.kind)
 	}
 
@@ -81,50 +130,12 @@ func (s *stub) statements() []call {
 	var out []call
 
 	for _, c := range s.seen() {
-		if c.kind == "exec" {
+		if c.kind == kindExec {
 			out = append(out, c)
 		}
 	}
 
 	return out
-}
-
-func (s *stub) Begin(context.Context) (postgresexporter.Tx, error) {
-	s.record(call{kind: "begin"})
-
-	if s.beginErr != nil {
-		return nil, s.beginErr
-	}
-
-	return stubTx{s: s}, nil
-}
-
-func (s *stub) Close() { s.record(call{kind: "close"}) }
-
-type stubTx struct{ s *stub }
-
-func (t stubTx) Exec(_ context.Context, sql string, args ...any) error {
-	t.s.record(call{kind: "exec", sql: sql, args: args})
-
-	for part, err := range t.s.execErr {
-		if strings.Contains(sql, part) {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (t stubTx) Commit(context.Context) error {
-	t.s.record(call{kind: "commit"})
-
-	return t.s.commitErr
-}
-
-func (t stubTx) Rollback(context.Context) error {
-	t.s.record(call{kind: "rollback"})
-
-	return nil
 }
 
 // render writes the statements as text, one argument array to a line, with the times in UTC and a NULL as NULL.
@@ -143,18 +154,18 @@ func render(calls []call) string {
 }
 
 func renderArg(arg any) string {
-	switch v := arg.(type) {
+	switch got := arg.(type) {
 	case []time.Time:
-		parts := make([]string, len(v))
-		for i, t := range v {
+		parts := make([]string, len(got))
+		for i, t := range got {
 			parts[i] = t.UTC().Format(time.RFC3339)
 		}
 
 		return fmt.Sprint(parts)
 	case []*time.Time:
-		parts := make([]string, len(v))
+		parts := make([]string, len(got))
 
-		for i, t := range v {
+		for i, t := range got {
 			parts[i] = "NULL"
 			if t != nil {
 				parts[i] = t.UTC().Format(time.RFC3339)
@@ -163,7 +174,7 @@ func renderArg(arg any) string {
 
 		return fmt.Sprint(parts)
 	case time.Time:
-		return v.UTC().Format(time.RFC3339)
+		return got.UTC().Format(time.RFC3339)
 	}
 
 	return fmt.Sprint(arg)

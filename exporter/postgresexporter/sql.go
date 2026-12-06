@@ -176,23 +176,23 @@ const rollbackTimeout = 5 * time.Second
 
 // write runs the statements in one transaction. A failed statement rolls it back.
 func write(ctx context.Context, client Querier, statements []statement) error {
-	tx, err := client.Begin(ctx)
+	txn, err := client.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
 
 	for _, stmt := range statements {
-		err = tx.Exec(ctx, stmt.sql, stmt.args...)
+		err = txn.Exec(ctx, stmt.sql, stmt.args...)
 		if err != nil {
-			rollback(ctx, tx)
+			rollback(ctx, txn)
 
 			return fmt.Errorf("exec: %w", err)
 		}
 	}
 
-	err = tx.Commit(ctx)
+	err = txn.Commit(ctx)
 	if err != nil {
-		rollback(ctx, tx)
+		rollback(ctx, txn)
 
 		return fmt.Errorf("commit: %w", err)
 	}
@@ -202,9 +202,9 @@ func write(ctx context.Context, client Querier, statements []statement) error {
 
 // rollback ends the transaction; its failure changes nothing, the connection of a failed transaction is discarded by
 // the pool.
-func rollback(ctx context.Context, tx Tx) {
+func rollback(ctx context.Context, txn Tx) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 	defer cancel()
 
-	_ = tx.Rollback(ctx)
+	_ = txn.Rollback(ctx)
 }

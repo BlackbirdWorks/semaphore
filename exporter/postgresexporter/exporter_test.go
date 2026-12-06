@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"strings"
@@ -28,6 +29,13 @@ import (
 
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
+
+const insertStatement = "INSERT"
+
+var (
+	errDial    = errors.New("dial refused")
+	errRefused = errors.New("refused")
+)
 
 func newExporter(s *stub, dials *atomic.Int32, clock *testClock) *postgresexporter.Exporter {
 	return &postgresexporter.Exporter{
@@ -55,14 +63,14 @@ func TestExporter_Export_Statements(t *testing.T) {
 				usage("a", "f1", 4, last.Add(-time.Second)),
 			},
 			wantFile:  "export_both.txt",
-			wantKinds: []string{"begin", "exec", "exec", "commit"},
+			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit},
 		},
 		{
 			name:      "hourly buckets off",
 			mutate:    func(e *postgresexporter.Exporter) { e.HourlyRetention = 0 },
 			events:    []exporter.ExportableEvent{usage("a", "f", 1, last)},
 			wantFile:  "export_daily_only.txt",
-			wantKinds: []string{"begin", "exec", "exec", "commit"},
+			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit},
 		},
 		{
 			name: "a last use retention of zero never expires and the default prefix is used",
@@ -72,14 +80,14 @@ func TestExporter_Export_Statements(t *testing.T) {
 			},
 			events:    []exporter.ExportableEvent{usage("a", "f", 1, last)},
 			wantFile:  "export_never_expires.txt",
-			wantKinds: []string{"begin", "exec", "exec", "commit"},
+			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit},
 		},
 		{
 			name:      "an odd prefix is quoted as an identifier",
 			mutate:    func(e *postgresexporter.Exporter) { e.TablePrefix = `a"; DROP TABLE x; --` },
 			events:    []exporter.ExportableEvent{usage("a", "f", 1, last)},
 			wantFile:  "export_quoted_prefix.txt",
-			wantKinds: []string{"begin", "exec", "exec", "commit"},
+			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit},
 		},
 	}
 
@@ -89,8 +97,8 @@ func TestExporter_Export_Statements(t *testing.T) {
 
 			var dials atomic.Int32
 
-			db := &stub{}
-			exp := newExporter(db, &dials, newClock(now()))
+			conn := &stub{}
+			exp := newExporter(conn, &dials, newClock(now()))
 
 			if tt.mutate != nil {
 				tt.mutate(exp)
@@ -99,9 +107,9 @@ func TestExporter_Export_Statements(t *testing.T) {
 			// the delete of the first flush follows the upserts: it is not part of what this row says
 			require.NoError(t, exp.Export(t.Context(), tt.events))
 
-			upserts := db.statements()[:2]
+			upserts := conn.statements()[:2]
 			fixture.Assert(t, fixturesFS, tt.wantFile, render(upserts))
-			assert.Equal(t, tt.wantKinds, db.kinds()[:len(tt.wantKinds)])
+			assert.Equal(t, tt.wantKinds, conn.kinds()[:len(tt.wantKinds)])
 		})
 	}
 }
@@ -123,12 +131,12 @@ func TestExporter_Export_NoWork(t *testing.T) {
 
 			var dials atomic.Int32
 
-			db := &stub{}
-			exp := newExporter(db, &dials, newClock(now()))
+			conn := &stub{}
+			exp := newExporter(conn, &dials, newClock(now()))
 
 			require.NoError(t, exp.Export(t.Context(), tt.events))
 			assert.Zero(t, dials.Load(), "nothing to write: the database is not dialled")
-			assert.Empty(t, db.seen())
+			assert.Empty(t, conn.seen())
 		})
 	}
 }
@@ -138,14 +146,14 @@ func TestExporter_Export_Errors(t *testing.T) {
 
 	const secret = "secret-table-and-host"
 
-	refused := &net.OpError{Op: "dial", Err: errors.New("connection refused " + secret)}
+	refused := &net.OpError{Op: "dial", Err: fmt.Errorf("%w %s", errRefused, secret)}
 	replied := func(code string) error {
 		return &pgconn.PgError{Code: code, Message: "relation " + secret + " denied", Detail: secret, Hint: secret}
 	}
 
 	tests := []struct {
 		name       string
-		db         *stub
+		conn       *stub
 		events     []exporter.ExportableEvent
 		wantIs     []error
 		wantText   string
@@ -153,49 +161,58 @@ func TestExporter_Export_Errors(t *testing.T) {
 		wantNotErr []error
 	}{
 		{
-			name: "begin refused", db: &stub{beginErr: refused}, wantIs: []error{postgresexporter.ErrWrite, store.ErrUnavailable},
-			wantKinds: []string{"begin"},
+			name:      "begin refused",
+			conn:      &stub{beginErr: refused},
+			wantIs:    []error{postgresexporter.ErrWrite, store.ErrUnavailable},
+			wantKinds: []string{kindBegin},
 		},
 		{
-			name: "missing table", db: &stub{execErr: map[string]error{"INSERT": replied("42P01")}},
+			name: "missing table", conn: &stub{execErr: map[string]error{insertStatement: replied("42P01")}},
 			wantIs:    []error{postgresexporter.ErrWrite, postgresexporter.ErrMissingTables},
-			wantKinds: []string{"begin", "exec", "rollback"},
+			wantKinds: []string{kindBegin, kindExec, kindRollback},
 		},
 		{
-			name: "a refused privilege keeps the code only", db: &stub{execErr: map[string]error{"INSERT": replied("42501")}},
-			wantIs: []error{postgresexporter.ErrWrite, store.ErrReplied}, wantText: "usage: store replied 42501",
-			wantKinds: []string{"begin", "exec", "rollback"}, wantNotErr: []error{store.ErrUnavailable},
+			name:       "a refused privilege keeps the code only",
+			conn:       &stub{execErr: map[string]error{insertStatement: replied("42501")}},
+			wantIs:     []error{postgresexporter.ErrWrite, store.ErrReplied},
+			wantText:   "usage: store replied 42501",
+			wantKinds:  []string{kindBegin, kindExec, kindRollback},
+			wantNotErr: []error{store.ErrUnavailable},
 		},
 		{
-			name: "a code that is no SQLSTATE", db: &stub{execErr: map[string]error{"INSERT": replied("bad-code")}},
-			wantIs: []error{store.ErrUnexpectedReply}, wantKinds: []string{"begin", "exec", "rollback"},
+			name:      "a code that is no SQLSTATE",
+			conn:      &stub{execErr: map[string]error{insertStatement: replied("bad-code")}},
+			wantIs:    []error{store.ErrUnexpectedReply},
+			wantKinds: []string{kindBegin, kindExec, kindRollback},
 		},
 		{
-			name: "a code of the wrong length", db: &stub{execErr: map[string]error{"INSERT": replied("4250")}},
-			wantIs: []error{store.ErrUnexpectedReply}, wantKinds: []string{"begin", "exec", "rollback"},
+			name:      "a code of the wrong length",
+			conn:      &stub{execErr: map[string]error{insertStatement: replied("4250")}},
+			wantIs:    []error{store.ErrUnexpectedReply},
+			wantKinds: []string{kindBegin, kindExec, kindRollback},
 		},
 		{
-			name: "a code in lower case", db: &stub{execErr: map[string]error{"INSERT": replied("42p01")}},
-			wantIs: []error{store.ErrUnexpectedReply}, wantKinds: []string{"begin", "exec", "rollback"},
+			name: "a code in lower case", conn: &stub{execErr: map[string]error{insertStatement: replied("42p01")}},
+			wantIs: []error{store.ErrUnexpectedReply}, wantKinds: []string{kindBegin, kindExec, kindRollback},
 		},
 		{
 			name: "a broken connection in the second statement",
-			db:   &stub{execErr: map[string]error{"_last": refused}}, wantIs: []error{store.ErrUnavailable},
-			wantKinds: []string{"begin", "exec", "exec", "rollback"},
+			conn: &stub{execErr: map[string]error{"_last": refused}}, wantIs: []error{store.ErrUnavailable},
+			wantKinds: []string{kindBegin, kindExec, kindExec, kindRollback},
 		},
 		{
-			name: "commit fails", db: &stub{commitErr: replied("40001")},
+			name: "commit fails", conn: &stub{commitErr: replied("40001")},
 			wantIs: []error{store.ErrReplied}, wantText: "usage: store replied 40001",
-			wantKinds: []string{"begin", "exec", "exec", "commit", "rollback"},
+			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit, kindRollback},
 		},
 		{
-			name: "the context ended", db: &stub{execErr: map[string]error{"INSERT": context.Canceled}},
+			name: "the context ended", conn: &stub{execErr: map[string]error{insertStatement: context.Canceled}},
 			wantIs: []error{context.Canceled}, wantNotErr: []error{store.ErrUnavailable},
-			wantKinds: []string{"begin", "exec", "rollback"},
+			wantKinds: []string{kindBegin, kindExec, kindRollback},
 		},
 		{
-			name: "a deadline", db: &stub{beginErr: context.DeadlineExceeded},
-			wantIs: []error{context.DeadlineExceeded}, wantKinds: []string{"begin"},
+			name: "a deadline", conn: &stub{beginErr: context.DeadlineExceeded},
+			wantIs: []error{context.DeadlineExceeded}, wantKinds: []string{kindBegin},
 		},
 	}
 
@@ -205,17 +222,17 @@ func TestExporter_Export_Errors(t *testing.T) {
 
 			var dials atomic.Int32
 
-			exp := newExporter(tt.db, &dials, newClock(now()))
+			exp := newExporter(tt.conn, &dials, newClock(now()))
 			err := exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, now().Add(-time.Second))})
 
 			require.Error(t, err)
 
 			for _, want := range tt.wantIs {
-				assert.ErrorIs(t, err, want)
+				require.ErrorIs(t, err, want)
 			}
 
 			for _, not := range tt.wantNotErr {
-				assert.NotErrorIs(t, err, not)
+				require.NotErrorIs(t, err, not)
 			}
 
 			if tt.wantText != "" {
@@ -223,7 +240,7 @@ func TestExporter_Export_Errors(t *testing.T) {
 			}
 
 			assert.NotContains(t, err.Error(), secret, "no text of the server or the driver reaches the error")
-			assert.Equal(t, tt.wantKinds, tt.db.kinds())
+			assert.Equal(t, tt.wantKinds, tt.conn.kinds())
 		})
 	}
 }
@@ -231,14 +248,13 @@ func TestExporter_Export_Errors(t *testing.T) {
 func TestExporter_Export_Setup(t *testing.T) {
 	t.Parallel()
 
-	errDial := errors.New("dial refused")
 	longPrefix := strings.Repeat("x", 60)
 
 	tests := []struct {
-		name    string
-		mutate  func(*postgresexporter.Exporter)
-		events  []exporter.ExportableEvent
 		wantErr error
+		mutate  func(*postgresexporter.Exporter)
+		name    string
+		events  []exporter.ExportableEvent
 	}{
 		{
 			name: "dial fails", mutate: func(e *postgresexporter.Exporter) {
@@ -258,12 +274,14 @@ func TestExporter_Export_Setup(t *testing.T) {
 		},
 		{
 			name:    "an event that is not a usage record",
-			events:  []exporter.ExportableEvent{&exporter.FeatureEvent{}},
+			events:  []exporter.ExportableEvent{new(exporter.FeatureEvent)},
 			wantErr: usagefold.ErrUnsupportedEvent,
 		},
 		{
-			name:    "a record whose time cannot be read",
-			events:  []exporter.ExportableEvent{&exporter.UsageEvent{FlagSet: "a", Key: "f", Count: 1, LastUsed: "never"}},
+			name: "a record whose time cannot be read",
+			events: []exporter.ExportableEvent{
+				&exporter.UsageEvent{FlagSet: "a", Key: "f", Count: 1, LastUsed: "never"},
+			},
 			wantErr: usagefold.ErrBadRecord,
 		},
 		{
@@ -300,18 +318,18 @@ func TestExporter_Close(t *testing.T) {
 
 	var dials atomic.Int32
 
-	db := &stub{}
-	exp := newExporter(db, &dials, newClock(now()))
+	conn := &stub{}
+	exp := newExporter(conn, &dials, newClock(now()))
 
 	require.NoError(t, exp.Close(), "close before any client was made")
 	assert.True(t, exp.IsBulk())
 
-	exp = newExporter(db, &dials, newClock(now()))
+	exp = newExporter(conn, &dials, newClock(now()))
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, now())}))
 	require.NoError(t, exp.Close())
 	require.NoError(t, exp.Close(), "a second close")
 
-	assert.Equal(t, 1, strings.Count(strings.Join(db.kinds(), " "), "close"), "the client is closed once")
+	assert.Equal(t, 1, strings.Count(strings.Join(conn.kinds(), " "), "close"), "the client is closed once")
 }
 
 func TestExporter_Export_DeleteOncePerHour(t *testing.T) {
@@ -319,9 +337,9 @@ func TestExporter_Export_DeleteOncePerHour(t *testing.T) {
 
 	var dials atomic.Int32
 
-	db := &stub{}
+	conn := &stub{}
 	clock := newClock(now())
-	exp := newExporter(db, &dials, clock)
+	exp := newExporter(conn, &dials, clock)
 	events := func() []exporter.ExportableEvent {
 		return []exporter.ExportableEvent{usage("a", "f", 1, clock.Now().Add(-time.Second))}
 	}
@@ -329,7 +347,7 @@ func TestExporter_Export_DeleteOncePerHour(t *testing.T) {
 	deletes := func() []call {
 		var out []call
 
-		for _, c := range db.statements() {
+		for _, c := range conn.statements() {
 			if strings.HasPrefix(c.sql, "DELETE") {
 				out = append(out, c)
 			}
@@ -368,10 +386,10 @@ func TestExporter_Export_DeleteFailure(t *testing.T) {
 
 	var dials atomic.Int32
 
-	errRefused := &net.OpError{Op: "dial", Err: errors.New("refused")}
-	db := &stub{execErr: map[string]error{"DELETE": errRefused}}
+	refusedErr := &net.OpError{Op: "dial", Err: errRefused}
+	conn := &stub{execErr: map[string]error{"DELETE": refusedErr}}
 	clock := newClock(now())
-	exp := newExporter(db, &dials, clock)
+	exp := newExporter(conn, &dials, clock)
 
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
@@ -387,9 +405,9 @@ func TestExporter_Export_DeleteFailure(t *testing.T) {
 	assert.Equal(t, map[string]any{"error": "usage: store unavailable"}, attrs(failed.All()[0]))
 	assert.Equal(t, "exporter", logs.All()[0].ContextMap()["component"])
 
-	db.mu.Lock()
-	db.execErr = nil
-	db.mu.Unlock()
+	conn.mu.Lock()
+	conn.execErr = nil
+	conn.mu.Unlock()
 
 	require.NoError(t, flush())
 	require.NoError(t, flush())
@@ -398,7 +416,7 @@ func TestExporter_Export_DeleteFailure(t *testing.T) {
 
 	deletes := 0
 
-	for _, c := range db.statements() {
+	for _, c := range conn.statements() {
 		if strings.HasPrefix(c.sql, "DELETE FROM \"p_buckets\"") {
 			deletes++
 		}
@@ -419,8 +437,8 @@ func TestExporter_Export_Concurrent(t *testing.T) {
 
 	var dials atomic.Int32
 
-	db := &stub{}
-	exp := newExporter(db, &dials, newClock(now()))
+	conn := &stub{}
+	exp := newExporter(conn, &dials, newClock(now()))
 	errs := make(chan error, 8)
 
 	for range cap(errs) {
@@ -435,7 +453,7 @@ func TestExporter_Export_Concurrent(t *testing.T) {
 	for range cap(errs) {
 		select {
 		case err := <-errs:
-			assert.NoError(t, err)
+			require.NoError(t, err)
 		case <-ctx.Done():
 			require.Fail(t, "the exports did not finish within 30 seconds")
 		}
@@ -448,7 +466,7 @@ func TestNewQuerier(t *testing.T) {
 	t.Parallel()
 
 	// a pool opens no connection until it is used; nothing listens on port 1, so the first use is refused
-	pool, err := pgxpool.New(t.Context(), "postgres://u:p@127.0.0.1:1/db?connect_timeout=2&sslmode=disable")
+	pool, err := pgxpool.New(t.Context(), "postgres://u:p@127.0.0.1:1/conn?connect_timeout=2&sslmode=disable")
 	require.NoError(t, err)
 
 	exp := &postgresexporter.Exporter{
@@ -482,9 +500,9 @@ func TestCheckTablePrefix(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr error
 		name    string
 		prefix  string
-		wantErr error
 	}{
 		{name: "the default", prefix: ""},
 		{name: "a name", prefix: "my_usage"},
@@ -516,12 +534,12 @@ func TestExporter_Export_ClockOfTheRepository(t *testing.T) {
 
 	var dials atomic.Int32
 
-	db := &stub{}
-	exp := &postgresexporter.Exporter{Dial: dialTo(db, &dials), HourlyRetention: time.Hour}
+	conn := &stub{}
+	exp := &postgresexporter.Exporter{Dial: dialTo(conn, &dials), HourlyRetention: time.Hour}
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, clocktest.Instant())}))
 
-	statements := db.statements()
+	statements := conn.statements()
 	require.Len(t, statements, 4, "two upserts and the two deletes of the first flush")
 	assert.Equal(t, []any{clocktest.Instant()}, statements[2].args)
 }

@@ -16,7 +16,7 @@ import (
 // under the root span of the flush, and no statement text, parameter or table name is recorded. The exporter has no
 // reader yet, so the entry has no usage source.
 func (b Builder) postgresExporter(
-	id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+	ctx context.Context, id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (builtExporter, error) {
 	err := requireUsageEvents(exp, "a postgresql exporter")
 	if err != nil {
@@ -51,12 +51,14 @@ func (b Builder) postgresExporter(
 		return builtExporter{}, settingsError("tableName", err.Error())
 	}
 
+	// the pool starts when the first flush runs, after the build is over: only the values of the context stay
+	startCtx := context.WithoutCancel(ctx)
 	pgConn, secrets, providers := conn.Cloud.PostgreSQL(), b.Secrets, b.tracing()
 
 	built := &postgresexporter.Exporter{
 		Dial: func() (postgresexporter.Querier, error) {
 			// the pool opens no connection here; the context only bounds its start
-			pool, dialErr := storebuild.PostgreSQLPool(context.Background(), pgConn, secrets, providers)
+			pool, dialErr := storebuild.PostgreSQLPool(startCtx, pgConn, secrets, providers)
 			if dialErr != nil {
 				return nil, fmt.Errorf("postgresql: %w", dialErr)
 			}

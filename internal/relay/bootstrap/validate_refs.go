@@ -70,11 +70,11 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{allowed: []string{keyProjectID, "topic", keyGoogleCredentials}}, true
 	case ExporterBigQuery:
 		return exporterSpec{
-			allowed: []string{keyProjectID, "datasetId", "tableName", keyGoogleCredentials, "autoMigrate"},
+			allowed: []string{keyProjectID, "datasetId", keyTableName, keyGoogleCredentials, "autoMigrate"},
 		}, true
 	case ExporterRedshift:
 		return exporterSpec{connType: TypeRedshift, allowed: []string{keyConnection, "database", "clusterIdentifier",
-			"workgroupName", "dbUser", "secretArn", "tableName", "autoMigrate"}}, true
+			"workgroupName", "dbUser", "secretArn", keyTableName, "autoMigrate"}}, true
 	case ExporterAzure:
 		return exporterSpec{allowed: append([]string{keyAccountName, "accountKey", keyContainer}, formats...)}, true
 	case ExporterOTel:
@@ -85,7 +85,7 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{connType: TypeRedis, allowed: usageExporterKeys()}, true
 	case ExporterPostgreSQL:
 		return exporterSpec{connType: TypePostgreSQL, allowed: []string{
-			keyConnection, "tableName", "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
+			keyConnection, keyTableName, "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
 			"dailyBuckets",
 		}}, true
 	}
