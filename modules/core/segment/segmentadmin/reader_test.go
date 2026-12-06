@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 type wantRecord struct {
@@ -249,4 +250,18 @@ func TestKeyCounter(t *testing.T) {
 			assert.Equal(t, tt.wantMore, counter.More())
 		})
 	}
+}
+
+// panicReader is a source whose read panics.
+type panicReader struct{}
+
+func (panicReader) Read([]byte) (int, error) { panic("read failed") }
+
+// TestWithContext_SourcePanic: a source that panics fails that read with an error (the caller is not left waiting,
+// the process is not taken down).
+func TestWithContext_SourcePanic(t *testing.T) {
+	t.Parallel()
+
+	_, err := segmentadmin.WithContext(t.Context(), panicReader{}).Read(make([]byte, 8))
+	require.ErrorIs(t, err, panicguard.ErrPanic)
 }

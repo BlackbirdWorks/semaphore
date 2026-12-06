@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 var _ Service = (*Dispatcher)(nil)
@@ -94,7 +95,14 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 		c.waitGroup.Go(func() {
 			defer c.forget(id)
 
-			err := notif.Notify(sendCtx, diff)
+			// a panic of a notifier is the failed send of that notifier: the others and the next change are not affected
+			var err error
+
+			perr := panicguard.Call(sendCtx, "notifier send", func() { err = notif.Notify(sendCtx, diff) })
+			if perr != nil {
+				err = perr
+			}
+
 			if err != nil {
 				logctx.From(sendCtx).ErrorContext(sendCtx, "error while calling the notifier", slog.Any("error", err))
 			}

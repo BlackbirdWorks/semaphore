@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // ReloadSet says what a reload did with the exporters (or the notifiers), by name.
@@ -179,7 +181,7 @@ func (d *Dispatcher) swapSetLocked(ctx context.Context, defs []ExporterDef) (Rel
 			continue
 		}
 
-		next = append(next, d.launch(&defs[i]))
+		next = append(next, d.launch(ctx, &defs[i]))
 
 		if prev == nil {
 			set.Added = append(set.Added, defs[i].Name)
@@ -217,7 +219,7 @@ func (d *Dispatcher) swapSetLocked(ctx context.Context, defs []ExporterDef) (Rel
 }
 
 // launch builds and starts the instance of an exporter, and records it under its name.
-func (d *Dispatcher) launch(def *ExporterDef) *managed {
+func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 	names := *d.names.Load()
 
 	entry := names[def.Name]
@@ -247,10 +249,10 @@ func (d *Dispatcher) launch(def *ExporterDef) *managed {
 	mgr := d.cfg.NewManager(def.Name, mgrCfg, d.cfg.Logger.With(slog.String("exporter", def.Name)))
 	mgr.Start()
 
-	inst := newManaged(def, mgr, entry, limits{
+	inst := newManaged(logctx.With(ctx, d.cfg.Logger), def, mgr, entry, limits{
 		after: d.cfg.After, now: d.cfg.Now, stopRetries: stopRetries, handoff: d.cfg.HandoffSize,
 		batch: d.cfg.BatchSize, drain: d.cfg.DrainTimeout,
-	}, d.cfg.Logger)
+	})
 	entry.latest.Store(inst)
 
 	return inst

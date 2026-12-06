@@ -75,6 +75,22 @@ updates:
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/ofrep"
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag"
 
+  # Go modules: the example client module
+  - package-ecosystem: gomod
+    directory: "/examples/full/client"
+    multi-ecosystem-group: server
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "github.com/blackbirdworks/semaphore*"
+      - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
+      - dependency-name: "github.com/go-feature-flag/*"
+
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"

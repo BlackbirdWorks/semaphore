@@ -576,3 +576,37 @@ func TestValkeyStore_SlowDial(t *testing.T) {
 	_, err = read(t.Context(), store, keyFlagsA, "")
 	require.Error(t, err)
 }
+
+// A dialer that panics fails that read with a retryable error (the reader that waits is released), and the next read
+// dials again: the store and the process live on.
+func TestValkeyStore_DialPanic(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put(keyFlagsA, "a: 1\n")
+
+	opt := optionOn(stub.Address(), func(_ *valkey.ClientOption) {})
+	dials := 0
+
+	store, err := valkeystore.New(&valkeystore.Config{Dial: func() (valkey.Client, error) {
+		dials++
+
+		if dials == 1 {
+			panic("dial failed")
+		}
+
+		return valkey.NewClient(opt)
+	}})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { assert.NoError(t, store.Close(context.Background())) })
+
+	_, err = read(t.Context(), store, keyFlagsA, "")
+	fetch, ok := errorAs(err)
+	require.True(t, ok)
+	assert.True(t, fetch.Retryable)
+
+	got, err := read(t.Context(), store, keyFlagsA, "")
+	require.NoError(t, err)
+	assert.Equal(t, "a: 1\n", string(got.Bytes))
+}

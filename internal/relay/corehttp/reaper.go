@@ -4,6 +4,8 @@ import (
 	"context"
 	"runtime/pprof"
 	"sync"
+
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // reaper runs the closes of the connections that a revalidation took out of the lists. A close can take time (a
@@ -28,7 +30,7 @@ func startReaper(labels context.Context, label string) *reaper {
 		pprof.Do(
 			labelsOrBackground(labels),
 			pprof.Labels("corehttp_streams", label),
-			func(context.Context) { out.run() },
+			func(ctx context.Context) { out.run(ctx) },
 		)
 	}()
 
@@ -82,21 +84,25 @@ func (r *reaper) take() []func() {
 	return out
 }
 
-func (r *reaper) run() {
+func (r *reaper) run(ctx context.Context) {
 	for {
-		for _, closeOne := range r.take() {
-			closeOne()
-		}
+		r.closeAll(ctx)
 
 		select {
 		case <-r.stop:
 			// what was queued before the stop is closed too
-			for _, closeOne := range r.take() {
-				closeOne()
-			}
+			r.closeAll(ctx)
 
 			return
 		case <-r.wake:
 		}
+	}
+}
+
+// closeAll runs the queued closes. A close that panics is logged and the others still run: the reaper keeps
+// serving, and the connection of the failed close is left to its own timeouts.
+func (r *reaper) closeAll(ctx context.Context) {
+	for _, closeOne := range r.take() {
+		_ = panicguard.Call(ctx, "corehttp stream close", closeOne)
 	}
 }
