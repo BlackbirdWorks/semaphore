@@ -44,22 +44,23 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) (usage.Store, Se
 	cases := map[string]func(t *testing.T, store usage.Store, seed Seeder){
 		"counts of named keys are zero-filled in order": contractNamedCounts,
 		"counts of a whole set hold the keys with data": contractWholeCounts,
-		"daily counts":                                  contractDailyCounts,
-		"an unknown set is empty":                       contractUnknownSet,
-		"last used of named keys and of the whole set":  contractLastUsed,
-		"scan lists the flags last used before, by age": contractScan,
-		"scan pages by cursor":                          contractScanPages,
-		"scan pages are stable under writes":            contractScanStable,
-		"scan ties across a page edge":                  contractScanTies,
-		"scan limit default, maximum and negative":      contractScanLimits,
-		"scan with a malformed cursor":                  contractScanBadCursor,
-		"last uses have second precision":               contractSecondPrecision,
-		"counts bounds are rounded outward in UTC":      contractUnalignedBounds,
-		"nil and empty keys mean every key":             contractEmptyKeys,
-		"more than 1,000 keys and 32 buckets":           contractManyKeys,
-		"flag set names with odd characters stay apart": contractOddNames,
-		"last use never moves back":                     contractLastMonotone,
-		"a cancelled context is an error":               contractCancelled,
+		"daily counts":                                   contractDailyCounts,
+		"an unknown set is empty":                        contractUnknownSet,
+		"last used of named keys and of the whole set":   contractLastUsed,
+		"scan lists the flags last used before, by age":  contractScan,
+		"scan pages by cursor":                           contractScanPages,
+		"scan pages are stable under writes":             contractScanStable,
+		"scan ties across a page edge":                   contractScanTies,
+		"scan pages through ties far larger than a page": contractScanManyTies,
+		"scan limit default, maximum and negative":       contractScanLimits,
+		"scan with a malformed cursor":                   contractScanBadCursor,
+		"last uses have second precision":                contractSecondPrecision,
+		"counts bounds are rounded outward in UTC":       contractUnalignedBounds,
+		"nil and empty keys mean every key":              contractEmptyKeys,
+		"more than 1,000 keys and 32 buckets":            contractManyKeys,
+		"flag set names with odd characters stay apart":  contractOddNames,
+		"last use never moves back":                      contractLastMonotone,
+		"a cancelled context is an error":                contractCancelled,
 	}
 
 	for name, run := range cases {
@@ -287,6 +288,65 @@ func contractScanTies(t *testing.T, store usage.Store, seed Seeder) {
 	}
 
 	assert.Equal(t, want, got)
+}
+
+// Sizes of the many-ties row: ties far larger than a page.
+const (
+	manyTies          = 5000
+	manyTiesLimit     = 100
+	pagesBeforeWrites = 5
+	earlyTie          = 200
+	lateTie           = 3000
+)
+
+// contractScanManyTies: 5,000 flags share one second (a whole flag set first used in one flush), pages of 100, and
+// writes between the pages. Every flag that stays stale and sorts after the cursor comes back exactly once, in order.
+func contractScanManyTies(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	name := func(i int) string { return fmt.Sprintf("t%04d", i) }
+
+	for i := range manyTies {
+		seed.Add(usage.Flag{FlagSet: "s", Key: name(i)}, base().Add(hour), 1)
+	}
+
+	before := base().Add(twentyThree * hour)
+
+	var got []string
+
+	page := usage.Page{Limit: manyTiesLimit}
+
+	for pageNo := 1; ; pageNo++ {
+		res, err := store.Scan(t.Context(), "s", before, page)
+		require.NoError(t, err)
+
+		got = append(got, keysOf(res)...)
+		if res.Next == "" {
+			break
+		}
+
+		page.Cursor = res.Next
+
+		if pageNo == pagesBeforeWrites {
+			// a returned flag and a flag ahead are used again (they leave the list), one flag appears behind the
+			// cursor and one ahead of the whole tie; the cursor flag itself is used again too.
+			seed.Add(usage.Flag{FlagSet: "s", Key: name(manyTiesLimit*pagesBeforeWrites - 1)}, before, 1)
+			seed.Add(usage.Flag{FlagSet: "s", Key: name(earlyTie)}, before, 1)
+			seed.Add(usage.Flag{FlagSet: "s", Key: name(lateTie)}, before, 1)
+			seed.Add(usage.Flag{FlagSet: "s", Key: "a0"}, base().Add(hour), 1)
+			seed.Add(usage.Flag{FlagSet: "s", Key: "u0"}, base().Add(hour), 1)
+		}
+	}
+
+	var want []string
+
+	for i := range manyTies {
+		if i != lateTie { // 200 and the cursor flag were returned before they were used again
+			want = append(want, name(i))
+		}
+	}
+
+	assert.Equal(t, append(want, "u0"), got)
 }
 
 func keysOf(page usage.KeyPage) []string {

@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -154,85 +153,6 @@ func (r *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 		at, ok := seen[key]
 		out[i] = store.KeyLastUsed{Key: key, At: at, Seen: ok}
 	}
-
-	return out, nil
-}
-
-// scanCommands is the most commands of one Scan: the ties of the cursor second, then the later seconds.
-const scanCommands = 2
-
-// Scan implements [store.Store]. The cursor names the last entry of the previous page by (score, member): the next
-// page holds the members of that score that sort after the member (Valkey orders equal scores bytewise), then the
-// higher scores, so a write between two pages moves no other entry.
-func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
-	limit, err := page.Size()
-	if err != nil {
-		return store.KeyPage{}, fmt.Errorf("usage valkey adapter: scan: %w", err)
-	}
-
-	paged := page.Cursor != ""
-
-	var (
-		afterAt  int64
-		afterKey string
-	)
-
-	if paged {
-		afterAt, afterKey, err = store.ParseCursor(page.Cursor)
-	}
-
-	if err != nil {
-		return store.KeyPage{}, fmt.Errorf("usage valkey adapter: scan: %w", err)
-	}
-
-	lastKey := r.layout.LastKey(flagSet)
-	end := before.UTC().Unix() // exclusive: a use at whole second S is listed when S < end
-	lower := "-inf"
-	cmds := make([]valkey.Completed, 0, scanCommands)
-
-	if paged {
-		if afterAt >= end {
-			return store.KeyPage{}, nil
-		}
-
-		// the members that share the score of the cursor and sort after it
-		score := strconv.FormatInt(afterAt, 10)
-		cmds = append(cmds, r.client.B().Zrangebyscore().Key(lastKey).Min(score).Max(score).Withscores().Build())
-		lower = strconv.FormatInt(afterAt+1, 10)
-	}
-
-	// one more than the page tells whether a next page exists
-	cmds = append(cmds, r.client.B().Zrangebyscore().Key(lastKey).Min(lower).Max("("+strconv.FormatInt(end, 10)).
-		Withscores().Limit(0, int64(limit)+1).Build())
-
-	var entries []store.KeyLastUsed
-
-	for i, row := range r.client.DoMulti(ctx, cmds...) {
-		scores, scoreErr := row.AsZScores()
-		if scoreErr != nil {
-			return store.KeyPage{}, fmt.Errorf("usage valkey adapter: scan: %w", scoreErr)
-		}
-
-		for _, entry := range scores {
-			if i == 0 && paged && entry.Member <= afterKey {
-				continue
-			}
-
-			entries = append(entries, store.KeyLastUsed{
-				Key: entry.Member, At: time.Unix(int64(entry.Score), 0).UTC(), Seen: true,
-			})
-		}
-	}
-
-	out := store.KeyPage{}
-
-	if len(entries) > limit {
-		entries = entries[:limit]
-		last := entries[limit-1]
-		out.Next = store.EncodeCursor(last.At.Unix(), last.Key)
-	}
-
-	out.Keys = entries
 
 	return out, nil
 }

@@ -1,5 +1,6 @@
 // Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters:
-// HINCRBY, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN and ZRANGEBYSCORE. It keeps
+// HINCRBY, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN, ZSCORE, ZRANK, ZCOUNT, ZRANGE
+// (by index) and ZRANGEBYSCORE. It keeps
 // the semantics of the real commands for the shapes the exporter and the reader send; the docker tests are the
 // judge against a real server.
 package valkeyfake
@@ -70,6 +71,7 @@ type Store struct {
 	mu       sync.Mutex
 	nextErr  Fault
 	skip     int
+	served   int
 }
 
 // Start runs a store until the end of the test. now is the clock that EXPIREAT compares with.
@@ -132,6 +134,15 @@ func (s *Store) Commands() []string {
 	defer s.mu.Unlock()
 
 	return slices.Clone(s.log)
+}
+
+// Served is the number of sorted set members that the range commands (ZRANGE, ZRANGEBYSCORE) have sent so far: the
+// payload a reader makes the server ship, whatever the size of the set.
+func (s *Store) Served() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.served
 }
 
 // Keys is the number of keys held.
@@ -308,6 +319,22 @@ func (s *Store) apply(name string, args []string) string {
 		return s.zscan(args)
 	case "ZRANGEBYSCORE":
 		return s.zrangebyscore(args)
+	}
+
+	return s.applyRanked(name, args)
+}
+
+// applyRanked is apply for the sorted set reads by rank and score.
+func (s *Store) applyRanked(name string, args []string) string {
+	switch name {
+	case "ZRANGE":
+		return s.zrange(args)
+	case "ZSCORE":
+		return s.zscore(args)
+	case "ZRANK":
+		return s.zrank(args)
+	case "ZCOUNT":
+		return s.zcount(args)
 	}
 
 	return "-ERR unknown command\r\n"
@@ -593,6 +620,16 @@ func (s *Store) zrangebyscore(args []string) string {
 		}
 	}
 
+	sortMembers(members, held)
+
+	members = members[min(offset, len(members)):]
+	members = members[:min(count, len(members))]
+
+	return s.withScores(members, held)
+}
+
+// sortMembers orders members by score, then by member bytes: the order of a real sorted set.
+func sortMembers(members []string, held *entry) {
 	slices.SortFunc(members, func(a, b string) int {
 		if c := held.zset[a] - held.zset[b]; c != 0 {
 			return int(c)
@@ -600,11 +637,13 @@ func (s *Store) zrangebyscore(args []string) string {
 
 		return strings.Compare(a, b)
 	})
+}
 
-	members = members[min(offset, len(members)):]
-	members = members[:min(count, len(members))]
-
+// withScores is the reply of a range command: member and score pairs. It counts the members served.
+func (s *Store) withScores(members []string, held *entry) string {
 	var out strings.Builder
+
+	s.served += len(members)
 
 	out.WriteString("*" + strconv.Itoa(pairSize*len(members)) + "\r\n")
 
@@ -613,6 +652,97 @@ func (s *Store) zrangebyscore(args []string) string {
 	}
 
 	return out.String()
+}
+
+// ordered is the members of the sorted set at the key in order (nil for no set).
+func (s *Store) ordered(key string) ([]string, *entry) {
+	held := s.data[key]
+	if held == nil {
+		return nil, nil
+	}
+
+	members := slices.Collect(maps.Keys(held.zset))
+	sortMembers(members, held)
+
+	return members, held
+}
+
+// zrange answers ZRANGE key start stop WITHSCORES by index; a negative index counts from the end.
+func (s *Store) zrange(args []string) string {
+	const withScores = 5
+
+	if len(args) != withScores || !strings.EqualFold(args[4], "WITHSCORES") {
+		return "-ERR the fake takes ZRANGE key start stop WITHSCORES\r\n"
+	}
+
+	first, firstErr := strconv.Atoi(args[2])
+	last, lastErr := strconv.Atoi(args[3])
+
+	if firstErr != nil || lastErr != nil {
+		return "-ERR value is not an integer or out of range\r\n"
+	}
+
+	members, held := s.ordered(args[1])
+	if first < 0 {
+		first = max(len(members)+first, 0)
+	}
+
+	if last < 0 {
+		last += len(members)
+	}
+
+	last = min(last, len(members)-1)
+	if first > last {
+		return "*0\r\n"
+	}
+
+	return s.withScores(members[first:last+1], held)
+}
+
+func (s *Store) zscore(args []string) string {
+	if held := s.data[args[1]]; held != nil {
+		if score, ok := held.zset[args[2]]; ok {
+			return bulk(strconv.FormatInt(score, 10))
+		}
+	}
+
+	return "_\r\n"
+}
+
+func (s *Store) zrank(args []string) string {
+	members, _ := s.ordered(args[1])
+
+	if at := slices.Index(members, args[2]); at >= 0 {
+		return integer(at)
+	}
+
+	return "_\r\n"
+}
+
+// zcount answers ZCOUNT key min max with whole-score bounds.
+func (s *Store) zcount(args []string) string {
+	var bounds scoreRange
+
+	var lowOK, highOK bool
+
+	bounds.low, bounds.lowOpen, lowOK = scoreBound(args[2])
+	bounds.high, bounds.highOpen, highOK = scoreBound(args[3])
+
+	if !lowOK || !highOK {
+		return "-ERR min or max is not a whole score\r\n"
+	}
+
+	count := 0
+
+	if held := s.data[args[1]]; held != nil {
+		for _, score := range held.zset {
+			if bounds.has(score) {
+				count++
+			}
+		}
+	}
+
+	return integer(count)
 }
 
 func readCommand(reader *bufio.Reader) ([]string, error) {
