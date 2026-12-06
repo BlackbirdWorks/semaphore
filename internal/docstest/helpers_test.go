@@ -22,6 +22,9 @@ const (
 	gettingPage = docsRoot + "/relay-proxy/getting-started.md"
 	// gettingFilePage is the variant of the page that needs no emulator.
 	gettingFilePage = docsRoot + "/relay-proxy/getting-started-file-store.md"
+	// guideGettingPage and guideGettingFilePage are the quick starts of the user guide.
+	guideGettingPage     = docsRoot + "/userguide/relay-proxy/getting-started-s3.md"
+	guideGettingFilePage = docsRoot + "/userguide/relay-proxy/getting-started.md"
 
 	markerPrefix = "<!-- docs-test: "
 	markerRun    = "run"
@@ -167,12 +170,12 @@ func readTrimmed(path string) string {
 }
 
 // runPage follows a page literally: every shell block of the page runs, in order, in one shell, against the binaries
-// that buildBinaries built from this tree (first on PATH). The port that the page shows (examplePort) is replaced by a
-// free
-// port of this run, so that pages and shards that run together cannot collide.
+// that buildBinaries built from this tree (first on PATH). Every host port that a page shows (the client port, the ops
+// port, the emulator port) is replaced by a port of the slot of this run, so that pages and shards that run together
+// cannot collide.
 // The text block after a shell block is what that block prints.
 // cleanup removes what a failed run leaves behind besides the relay process.
-func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Context)) {
+func runPage(t *testing.T, page string, slot int, cleanup func(ctx context.Context)) {
 	t.Helper()
 
 	bin := buildBinaries(t)
@@ -203,7 +206,10 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 
 	require.NotEmpty(t, wantOutputs)
 
-	runnable := strings.ReplaceAll(script.String(), examplePort, pagePort(examplePort))
+	runnable := script.String()
+	for _, port := range shownPorts() {
+		runnable = strings.ReplaceAll(runnable, port, pagePort(port, slot))
+	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), e2eTimeout)
 	t.Cleanup(cancel)
@@ -244,12 +250,25 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 	}
 }
 
-// pagePort is the port that the run of a page uses instead of the port of its example: the example port with a 3 in
-// front (1031 gives 31031). It is below the range that the kernel gives to the outgoing connections of the other tests
-// (from 32768) and above the ports of the emulators of the tests, and every page has a port of its own, so no search
-// for a free port is needed: a port that was found free and released could be taken by another test before the relay
-// bound it, and the page then failed with a relay that did not start.
-func pagePort(examplePort string) string { return "3" + examplePort }
+// shownPorts are the host ports that the pages show: the default client port, the ops port of the pages, the ports of
+// the old quick starts and the S3 emulator.
+func shownPorts() []string { return []string{"1031", "1032", "1041", "1042", "9100"} }
+
+// pagePort is the port that the run of a page uses instead of a port that the page shows: 30000 plus 100 times the slot
+// of the page plus the last two digits of the shown port (1031 in slot 2 gives 30231). Every slot has ports of its own
+// and the range is below the range that the kernel gives to the outgoing connections of the other tests (from
+// 32768), so no search for a free port is needed: a port that was found free and released could be taken by another
+// test before the relay bound it, and the page then failed with a relay that did not start.
+func pagePort(shown string, slot int) string {
+	const base, perSlot, modulus = 30000, 100, 100
+
+	number, err := strconv.Atoi(shown)
+	if err != nil {
+		return shown
+	}
+
+	return strconv.Itoa(base + slot*perSlot + number%modulus)
+}
 
 // logsOf is the text of the files of the directory of a run that a failure may be explained by (the log of the relay).
 func logsOf(dir string) string {
