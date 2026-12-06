@@ -16,10 +16,12 @@
 // that is finite, whole and within 2^53, is read), a negative count or use time, an _id that is not a document of
 // exactly the exporter's key fields in the exporter's order (MongoDB takes the same fields in another order for
 // another key, so it would count twice beside the exporter's own document), a name that is not valid UTF-8 or is over
-// 1,024 bytes, an expiry that is not a date. The rest of the answer is read, so one stray
-// document never makes the usage unreadable. A read for a name that is never stored is answered as absent without a
-// query. A scan asks the server for the exporter's _id shape only (exactly the fields of the key, in order, with the
-// flag set, and a whole-number use time), so a document of another shape never shares the position of a valid entry
+// 1,024 bytes, an expiry that is not a scalar date (an array that holds one is no date), a use time that is an array, a
+// text or another type, or a double above 2^53 (a scan leaves these out in the query). The rest of the answer is read,
+// so one stray document never makes the usage unreadable. A read for a name that is never stored is answered as absent
+// without a query. A scan asks the server for the exporter's _id shape only (exactly the fields of the key, in order,
+// with the flag set, and a use time that is a number a read takes), so a document of another shape never shares the
+// position of a valid entry
 // and a page cannot step over one; the documents that have the shape and cannot be kept (a name that is not stored) are
 // skipped in rounds that grow, so a long run of them costs a few queries (18 for ten thousand at a page of one), not
 // one for each entry of the page.
@@ -49,6 +51,13 @@ const DefaultKeyPrefix = mongoschema.DefaultPrefix
 
 // opGreater is the operator of the paging bounds.
 const opGreater = "$gt"
+
+// The operators of the bounds and of the conjunction that the filters name more than twice.
+const (
+	opGte = "$gte"
+	opLt  = "$lt"
+	opAnd = "$and"
+)
 
 // keyChunk is the number of named keys of one query.
 const keyChunk = 1000
@@ -158,11 +167,19 @@ func (s *Store) bound(ctx context.Context) (context.Context, context.CancelFunc)
 // instant is the clock reading, in UTC.
 func (s *Store) instant() time.Time { return s.now().UTC() }
 
-// notExpired is the filter on the expiry: a document without one never expires, the others expire at their date.
+// notExpired is the filter on the expiry: a document without one never expires, the others expire at their date. The
+// date is a scalar date: a field that is an array matches the comparison through its elements, and the projection
+// drops the field, so a document with a future date inside an array would pass as a live one. The type check is a
+// residual condition: the bounds on the other fields still drive the index.
 func (s *Store) notExpired() bson.D {
 	return bson.D{{Key: "$or", Value: bson.A{
 		bson.D{{Key: mongoschema.FieldExp, Value: bson.D{{Key: "$exists", Value: false}}}},
-		bson.D{{Key: mongoschema.FieldExp, Value: bson.D{{Key: opGreater, Value: s.instant()}}}},
+		bson.D{{Key: opAnd, Value: bson.A{
+			bson.D{{Key: mongoschema.FieldExp, Value: bson.D{{Key: opGreater, Value: s.instant()}}}},
+			bson.D{{Key: "$expr", Value: bson.D{{Key: opEqual, Value: bson.A{
+				bson.D{{Key: opType, Value: "$" + mongoschema.FieldExp}}, "date",
+			}}}}},
+		}}},
 	}}}
 }
 

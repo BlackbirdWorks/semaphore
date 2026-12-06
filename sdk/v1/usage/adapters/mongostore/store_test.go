@@ -347,6 +347,8 @@ func TestStore_ForeignDocuments(t *testing.T) {
 		"an at that is null":      lastDoc(flagA, nil),
 		"an at that is not whole": lastDoc(flagA, 7.5),
 		"an at that is NaN":       lastDoc(flagA, math.NaN()),
+		"an at above 2^53":        lastDoc(flagA, 9007199254740994.0),
+		"an at that is an array":  lastDoc(flagA, bson.A{int64(100)}),
 		"an _id with no flag":     {{Key: fieldID, Value: lastID("s")}, {Key: "at", Value: int64(7)}},
 		"an _id that is text":     {{Key: fieldID, Value: "x"}, {Key: "at", Value: int64(7)}},
 	}
