@@ -89,11 +89,11 @@ The user needs `insert` and `update` (and `find`, to read) on the two collection
   the numbers dropped and the code, never a key. A write refused whole fails the flush (retried), as other errors do.
 - A collection dropped while the relay runs fails the flush in flight (error `175`); the repeat can count twice.
 - A name that is not valid UTF-8 or is over 1024 bytes is left out (logged once). A read skips, with no error, a
-  document that the relay could not have written (a field of another type, a negative count, an `_id` in other order).
-- MongoDB removes expired documents about once a minute; reads leave out expired ones, removed or not.
-- Reading uses a second client with its own pool, from the same URI. The connection has no `client:` section: set the
-  pool with `maxPoolSize` in the URI (driver default 100). A failure of the server is logged as `store replied` and
-  `mongocode` (`13` is unauthorized).
+  document the relay could not write (a count that is not whole, a negative one, an `_id` of other order or fields) and
+  reads whole doubles up to 2^53. MongoDB removes expired documents about once a minute; reads leave out expired ones.
+- Reading uses a second client with its own pool, from the same URI; the connection has no `client:` section, so set
+  the pool with `maxPoolSize` in the URI (default 100). A server failure is logged as `store replied` and `mongocode`
+  (`13` is unauthorized).
 - Tested against MongoDB 9 in a container without authentication (writes, reads, indexes, expiry) and a stand-in for
   the driver, not other versions or permissions. No client spans for now.
 

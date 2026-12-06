@@ -26,13 +26,30 @@ type mongoReaderClient struct{ client *mongo.Client }
 // Close disconnects the client. It is the close of [DialWithin], for a dial that finished after its caller left.
 func (c mongoReaderClient) Close() { disconnect(context.Background(), c.client) }
 
-// disconnect disconnects the client within [mongoCloseTimeout], whatever the state of ctx. Its failure changes nothing:
-// the connections are released either way.
+// disconnect disconnects the client and waits at most [mongoCloseTimeout] for it, whatever the state of ctx. The
+// driver's Disconnect does not honour its context while it waits for the monitor of the server: a monitor that is in
+// the middle of a handshake with a server that never answers ends only when the connect timeout of the client does (60
+// seconds were seen with connectTimeoutMS=60000). So the wait is bounded here, and the driver ends the monitor by
+// itself later; the connections of the pool are closed at the bound either way. Its failure changes nothing.
 func disconnect(ctx context.Context, client *mongo.Client) {
 	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mongoCloseTimeout)
 	defer cancel()
 
-	_ = client.Disconnect(closeCtx)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		// a panic of the driver must not take the process down from a goroutine nobody waits for
+		defer func() { _ = recover() }()
+
+		_ = client.Disconnect(closeCtx)
+	}()
+
+	select {
+	case <-done:
+	case <-closeCtx.Done():
+	}
 }
 
 // openMongoStore opens the reader store of a mongodb exporter: it makes a client of its own on the connection of the

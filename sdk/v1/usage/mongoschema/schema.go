@@ -46,9 +46,10 @@ const (
 	maxNamespace = 255
 )
 
-// MaxPrefix is the longest key prefix: the longer suffix and the longest database name still make a namespace that
-// MongoDB accepts.
-const MaxPrefix = maxNamespace - maxDatabase - 1 - len(bucketsSuffix)
+// maxPrefix is the longest key prefix: the longer suffix and the longest database name still make a namespace that
+// MongoDB accepts. The exporter states the same number as its MaxKeyPrefix, and a test of the exporter pins that the
+// reader and the writer take the same prefixes.
+const maxPrefix = maxNamespace - maxDatabase - 1 - len(bucketsSuffix)
 
 var prefixRE = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
@@ -58,13 +59,13 @@ type Collections struct {
 }
 
 // CollectionsOf checks the prefix ([DefaultPrefix] for an empty one) and names the two collections; it is false for a
-// prefix that is not 1 to [MaxPrefix] characters of [A-Za-z0-9_].
+// prefix that is not 1 to 183 characters of [A-Za-z0-9_].
 func CollectionsOf(prefix string) (Collections, bool) {
 	if prefix == "" {
 		prefix = DefaultPrefix
 	}
 
-	if len(prefix) > MaxPrefix || !prefixRE.MatchString(prefix) {
+	if len(prefix) > maxPrefix || !prefixRE.MatchString(prefix) {
 		return Collections{}, false
 	}
 
@@ -85,6 +86,6 @@ func LastKey(flagSet, flag string) bson.D {
 	return bson.D{{Key: "s", Value: flagSet}, {Key: "f", Value: flag}}
 }
 
-// Holdable reports whether a BSON string can hold the name: valid UTF-8 and at most 1,024 bytes bytes. The exporter
+// Holdable reports whether a BSON string can hold the name: valid UTF-8 and at most 1,024 bytes. The exporter
 // leaves any other name out, so none is ever stored.
 func Holdable(name string) bool { return len(name) <= maxNameBytes && utf8.ValidString(name) }
