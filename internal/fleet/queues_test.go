@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"regexp"
+	"slices"
 	"sync"
 	"testing"
 
@@ -46,9 +47,16 @@ type tap struct {
 	listener net.Listener
 	upstream string
 	conns    []net.Conn
-	sent     bytes.Buffer
+	records  []*record
 	wg       sync.WaitGroup
-	mu       sync.Mutex
+	// mu guards conns and records only: it is never held across a write to the network
+	mu sync.Mutex
+}
+
+// record is what one client connection sent; its lock guards the buffer only and is never held across a write.
+type record struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
 }
 
 func newTap(t *testing.T, upstream string) *tap {
@@ -79,14 +87,18 @@ func (p *tap) accept(ctx context.Context) {
 			return
 		}
 
+		sent := &record{}
+
 		p.mu.Lock()
 		p.conns = append(p.conns, client, server)
+		p.records = append(p.records, sent)
 		p.mu.Unlock()
 
 		p.wg.Go(func() {
 			// the tap records a request before the broker sees it: a broker that has answered a request (the relay then
-			// counts it as sent) has no request that events() cannot read yet
-			_, _ = io.Copy(io.MultiWriter(&lockedWriter{mu: &p.mu, buf: &p.sent}, server), client)
+			// counts it as sent) has no request that events() cannot read yet. A request that could not be forwarded is
+			// taken back, so that events() holds only what reached the broker
+			_, _ = io.Copy(&forwardWriter{rec: sent, server: server}, client)
 			_ = server.Close()
 		})
 		p.wg.Go(func() {
@@ -96,22 +108,31 @@ func (p *tap) accept(ctx context.Context) {
 	}
 }
 
-// lockedWriter appends to a buffer under a lock.
-type lockedWriter struct {
-	mu  *sync.Mutex
-	buf *bytes.Buffer
+// forwardWriter records what it is given and forwards it to the broker; a write that the broker side refuses is taken
+// out of the record again, so that the record holds only forwarded requests. The lock of the record is held for the
+// edits of the buffer, not for the write: a broker that stops reading blocks this connection only. The writes of one
+// connection are serial (io.Copy), so the length that the failed write cuts back to is still the end of its data.
+type forwardWriter struct {
+	rec    *record
+	server io.Writer
 }
 
-func (w *lockedWriter) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+func (w *forwardWriter) Write(data []byte) (int, error) {
+	w.rec.mu.Lock()
+	before := w.rec.buf.Len()
+	w.rec.buf.Write(data)
+	w.rec.mu.Unlock()
 
-	got, err := w.buf.Write(p)
+	sent, err := w.server.Write(data)
 	if err != nil {
-		return got, fmt.Errorf("write: %w", err)
+		w.rec.mu.Lock()
+		w.rec.buf.Truncate(before + sent)
+		w.rec.mu.Unlock()
+
+		return sent, fmt.Errorf("forward: %w", err)
 	}
 
-	return got, nil
+	return sent, nil
 }
 
 // close ends the proxy and its connections.
@@ -119,10 +140,12 @@ func (p *tap) close() {
 	_ = p.listener.Close()
 
 	p.mu.Lock()
-	for _, conn := range p.conns {
+	conns := slices.Clone(p.conns)
+	p.mu.Unlock()
+
+	for _, conn := range conns {
 		_ = conn.Close()
 	}
-	p.mu.Unlock()
 
 	p.wg.Wait()
 }
@@ -130,13 +153,19 @@ func (p *tap) close() {
 // events returns the events of the messages the clients sent, as "flag|user", one for each message sent.
 func (p *tap) events() []string {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	records := slices.Clone(p.records)
+	p.mu.Unlock()
 
-	matches := kafkaEvent.FindAllSubmatch(p.sent.Bytes(), -1)
-	out := make([]string, 0, len(matches))
+	out := []string{}
 
-	for _, match := range matches {
-		out = append(out, string(match[2])+"|"+string(match[1]))
+	for _, rec := range records {
+		rec.mu.Lock()
+		data := bytes.Clone(rec.buf.Bytes())
+		rec.mu.Unlock()
+
+		for _, match := range kafkaEvent.FindAllSubmatch(data, -1) {
+			out = append(out, string(match[2])+"|"+string(match[1]))
+		}
 	}
 
 	return out

@@ -53,12 +53,37 @@ func installOn(sst *segState, token string, gen *uint64) bool {
 	return true
 }
 
+// rotateAfterCursor starts the pass after the name that the previous pass attempted last, so that when reads hang or
+// the budget of a pass runs out, the names at the end of the order get their turn in a later pass instead of always
+// starving behind the same first names. The order stays sorted, only the start moves.
+func (r *Resolver) rotateAfterCursor(sorted []string) []string {
+	last := r.versionCursor.Load()
+	if last == nil {
+		return sorted
+	}
+
+	start, _ := slices.BinarySearch(sorted, *last)
+	if start < len(sorted) && sorted[start] == *last {
+		start++
+	}
+
+	return append(slices.Clone(sorted[start:]), sorted[:start]...)
+}
+
 // RefreshVersions is one step of the version watcher, driven by the caller off the request path (the resolver has no
-// timer): it asks versioner for the version of each segment that has [SegmentOptions.Versioned] set, in name order, and
-// applies it. It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a step in
-// flight. A version that was read while a newer one was set (a push, another refresh) is dropped, the newer one wins.
-// A segment whose version cannot be read keeps its current version (the time-to-live is the fallback); the errors of
-// all such segments are joined, and the step goes on after one.
+// timer): it asks versioner for the version of each segment that has [SegmentOptions.Versioned] set, in name order
+// rotated to start after the segment that the previous pass attempted last, and applies it. A pass cut short therefore
+// does not starve the same names; a pass that completes reads every name once, from that start (so the order of the
+// joined errors can differ from one pass to the next).
+//
+// Passes are meant to be serial (one caller drives them). Overlapping passes are safe: the cursor is last-writer-wins,
+// so two passes may start at the same name and a name may be read twice, but every pass stores the name it is about to
+// read, so no name is skipped for ever.
+//
+// It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a step in flight. A
+// version that was read while a newer one was set (a push, another refresh) is dropped, the newer one wins. A segment
+// whose version cannot be read keeps its current version (the time-to-live is the fallback); the errors of all such
+// segments are joined, and the step goes on after one.
 func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versioner) error {
 	leave, err := r.enter()
 	if err != nil {
@@ -77,6 +102,8 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 
 	slices.Sort(names)
 
+	names = r.rotateAfterCursor(names)
+
 	var errs []error
 
 	for _, name := range names {
@@ -84,6 +111,8 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 		if ctxErr != nil {
 			return errors.Join(append(errs, fmt.Errorf("segment %q: %w", name, ctxErr))...)
 		}
+
+		r.versionCursor.Store(&name)
 
 		// the object that the read is for: a reload that replaces it meanwhile gets no token of the old definition
 		sst := states[name]
