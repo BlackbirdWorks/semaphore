@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -85,6 +86,28 @@ func TestInternalFlag_IsValid_OperatorRefusedHeader(t *testing.T) {
 	defer plain.Close()
 
 	require.NoError(t, spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-internal"}}).IsValid(plain))
+}
+
+// A scheduled step cannot change the span attributes: a step that sets them makes the flag invalid, and names the step.
+func TestInternalFlag_IsValid_StepSpanAttributes(t *testing.T) {
+	t.Parallel()
+
+	svc := flagdef.NewService()
+	defer svc.Close()
+
+	date := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	step := func(lists *spanattr.AttributeLists) flagdef.ScheduledStep {
+		return flagdef.ScheduledStep{InternalFlag: flagdef.InternalFlag{SpanAttributes: lists}, Date: &date}
+	}
+
+	flag := spanFlag(nil)
+	flag.Scheduled = &[]flagdef.ScheduledStep{step(nil), step(&spanattr.AttributeLists{RequestHeaders: []string{"x-a"}})}
+
+	err := flag.IsValid(svc)
+	require.EqualError(t, err, "span attributes cannot change in a scheduled step: scheduledRollout[1]")
+
+	flag.Scheduled = &[]flagdef.ScheduledStep{step(nil)}
+	require.NoError(t, flag.IsValid(svc))
 }
 
 func TestInternalFlag_DeepCopy_SpanAttributes(t *testing.T) {

@@ -250,9 +250,6 @@
                 "metadata": {
                     "type": "object"
                 },
-                "spanAttributes": {
-                    "$ref": "#/$defs/AttributeLists"
-                },
                 "date": {
                     "type": "string",
                     "format": "date-time"

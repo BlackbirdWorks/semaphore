@@ -89,7 +89,10 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 		return ErrEmptyLocation
 	}
 
-	jsonSchema, err := jsonschema.Reflect(map[string]dto.DTO{}).MarshalJSON()
+	reflected := jsonschema.Reflect(map[string]dto.DTO{})
+	dropStepOnlyKeys(reflected)
+
+	jsonSchema, err := reflected.MarshalJSON()
 	if err != nil {
 		return fmt.Errorf("impossible to parse jsonschema: %w", err)
 	}
@@ -128,6 +131,22 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 	}
 
 	return writeFlagspec(logger, cfg, bootstrapSchema)
+}
+
+// stepIgnoredKeys are the keys of a flag that a scheduled step embeds but cannot change: the schema does not offer them
+// in a step, and the validation of the flag refuses them there.
+func stepIgnoredKeys() []string { return []string{"spanAttributes"} }
+
+// dropStepOnlyKeys removes the keys that a scheduled step cannot change from the definition of the step.
+func dropStepOnlyKeys(schema *jsonschema.Schema) {
+	step := schema.Definitions["ScheduledStep"]
+	if step == nil || step.Properties == nil {
+		return
+	}
+
+	for _, key := range stepIgnoredKeys() {
+		step.Properties.Delete(key)
+	}
 }
 
 // prettyString indents the JSON.
