@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // FlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
@@ -207,7 +208,15 @@ type dialCall struct {
 
 // makeClient calls the dialer and keeps the client, unless the store was closed meanwhile: then it closes it.
 func (s *Store) makeClient(call *dialCall) {
-	client, err := s.dial()
+	var client valkey.Client
+
+	var err error
+
+	// a panic of the dial is its error: the waiters of the call are released and the next read dials again
+	panicErr := panicguard.Call(context.Background(), "valkey store dial", func() { client, err = s.dial() })
+	if panicErr != nil {
+		client, err = nil, panicErr
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

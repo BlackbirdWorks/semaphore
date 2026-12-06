@@ -17,6 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -971,7 +973,7 @@ func (w *WebsocketBroker) serve(client *wsClient) bool {
 
 	client.mu.Unlock()
 
-	err := client.conn.WritePrepared(entry.msg, w.writeTimeout)
+	err := w.write(client.conn, entry.msg)
 
 	client.mu.Lock()
 	client.writing = false
@@ -990,6 +992,20 @@ func (w *WebsocketBroker) serve(client *wsClient) bool {
 	w.done(1)
 
 	return again && !failed
+}
+
+// write sends one prepared message. A panic of the connection is the error of this write, which drops this client
+// only: the writer goes on with the next one (a writer that died would leave its clients waiting for ever).
+func (w *WebsocketBroker) write(conn WebsocketConnector, msg *websocket.PreparedMessage) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			panicguard.Report(logctx.With(context.Background(), w.log), "websocket write", v)
+
+			err = fmt.Errorf("websocket write: %w", panicguard.ErrPanic)
+		}
+	}()
+
+	return conn.WritePrepared(msg, w.writeTimeout)
 }
 
 // settle counts the end of a write and closes the client when the write failed; it reports whether the client was

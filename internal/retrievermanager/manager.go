@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
@@ -395,6 +396,15 @@ func retrieve(
 	for index, r := range retrievers {
 		// Launching GO routines to retrieve all files in parallel.
 		wg.Go(func() {
+			// a panic of a retriever is the error of its result: the call returns it, the application goes on
+			defer func() {
+				if v := recover(); v != nil {
+					panicguard.Report(ctx, "retrieve the flags", v)
+
+					resultsChan <- Results{Error: fmt.Errorf("retrieve the flags: %w", panicguard.ErrPanic), Index: index}
+				}
+			}()
+
 			// If the retriever is not ready, we ignore it
 			if !r.Ready() {
 				resultsChan <- Results{Error: nil, Value: map[string]dto.DTO{}, Index: index}

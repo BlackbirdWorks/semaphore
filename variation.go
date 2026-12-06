@@ -15,6 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 const (
@@ -446,7 +448,7 @@ func (g *Client) runEventWorker() {
 			batch = append(batch[:0], event)
 
 			drain()
-			g.queueEvents(batch)
+			g.queueGuarded(batch)
 		case <-g.eventWorkerStop:
 			for {
 				batch = batch[:0]
@@ -457,10 +459,19 @@ func (g *Client) runEventWorker() {
 					return
 				}
 
-				g.queueEvents(batch)
+				g.queueGuarded(batch)
 			}
 		}
 	}
+}
+
+// queueGuarded hands a batch to the exporters. A panic of an exporter is logged by the logger of the client and drops
+// that batch: the worker goes on with the next one, so that a bug of an exporter never crashes the application that
+// embeds the client.
+func (g *Client) queueGuarded(batch []*exporter.FeatureEvent) {
+	ctx := logctx.With(context.Background(), g.config.internalLogger)
+
+	_ = panicguard.Call(ctx, "queue evaluation events", func() { g.queueEvents(batch) })
 }
 
 // enqueueEvent hands the event to the worker without ever blocking the evaluation. The caller checked that the

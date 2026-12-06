@@ -477,9 +477,12 @@ func (m *managed) startClose(ctx context.Context) {
 			m.blockers.Wait()
 			close(m.in)
 			<-m.consumed
-			m.stopManager(drain)
-			m.release(context.WithoutCancel(ctx))
-			m.finalize()
+
+			// a panic of a step (an exporter that panics in its flush or its close) ends that step with a record, not the
+			// process: the steps after it still run and the channel of the instance is still closed
+			_ = panicguard.Call(logctx.With(ctx, m.logger), "close the exporter instance: stop", func() { m.stopManager(drain) })
+			_ = panicguard.Call(logctx.With(ctx, m.logger), "close the exporter instance: release", func() { m.release(context.WithoutCancel(ctx)) })
+			_ = panicguard.Call(ctx, "close the exporter instance: finalize", m.finalize)
 		}()
 	})
 }

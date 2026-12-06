@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // Format is how the input of an import is laid out.
@@ -151,7 +153,16 @@ func (r *ctxReader) Read(buf []byte) (int, error) {
 	go func() {
 		own := make([]byte, len(buf))
 
-		n, readErr := r.src.Read(own)
+		var n int
+
+		var readErr error
+
+		// a panic of the source is the error of this read: the reader that waits is released
+		panicErr := panicguard.Call(context.Background(), "read the input", func() { n, readErr = r.src.Read(own) })
+		if panicErr != nil {
+			n, readErr = 0, panicErr
+		}
+
 		done <- readResult{data: own[:n], err: readErr}
 	}()
 
