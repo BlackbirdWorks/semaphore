@@ -1,7 +1,6 @@
 package mongoschema_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +23,7 @@ func TestCollectionsOf(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantErr     error
+		wantInvalid bool
 		name        string
 		prefix      string
 		wantBuckets string
@@ -37,50 +36,74 @@ func TestCollectionsOf(t *testing.T) {
 			wantBuckets: strings.Repeat("p", 183) + "_buckets", wantLast: strings.Repeat("p", 183) + "_last",
 		},
 		{
-			name:    "one too long",
-			prefix:  strings.Repeat("p", mongoschema.MaxPrefix+1),
-			wantErr: mongoschema.ErrInvalidPrefix,
+			name:        "one too long",
+			prefix:      strings.Repeat("p", mongoschema.MaxPrefix+1),
+			wantInvalid: true,
 		},
-		{name: "a dollar", prefix: "a$b", wantErr: mongoschema.ErrInvalidPrefix},
+		{name: "a dollar", prefix: "a$b", wantInvalid: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := mongoschema.CollectionsOf(tt.prefix)
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
+			got, ok := mongoschema.CollectionsOf(tt.prefix)
+			assert.Equal(t, !tt.wantInvalid, ok)
 
+			if tt.wantInvalid {
 				return
 			}
 
-			require.NoError(t, err)
 			assert.Equal(t, mongoschema.Collections{Buckets: tt.wantBuckets, Last: tt.wantLast}, got)
 		})
 	}
 }
 
-// The order of the fields of the _id is part of the key.
+// The order of the fields of the _id is part of the key: MongoDB compares embedded documents field by field, in order,
+// and JSON equality would not see it. The names are pinned in order and the text of the document exactly.
 func TestKeys(t *testing.T) {
 	t.Parallel()
 
-	raw, err := bson.MarshalExtJSON(mongoschema.BucketKey("s", "h", 7, "f"), false, false)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"s":"s","r":"h","b":7,"f":"f"}`, string(raw))
-	assert.Less(t, bytes.Index(raw, []byte(`"r"`)), bytes.Index(raw, []byte(`"b"`)), "the fields keep their order")
+	tests := []struct {
+		key       bson.D
+		name      string
+		wantText  string
+		wantNames []string
+	}{
+		{
+			name: "a bucket", key: mongoschema.BucketKey("s", "h", 7, "f"),
+			wantNames: []string{"s", "r", "b", "f"}, wantText: `{"s":"s","r":"h","b":7,"f":"f"}`,
+		},
+		{
+			name: "a last use", key: mongoschema.LastKey("s", "f"),
+			wantNames: []string{"s", "f"}, wantText: `{"s":"s","f":"f"}`,
+		},
+	}
 
-	raw, err = bson.MarshalExtJSON(mongoschema.LastKey("s", "f"), false, false)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"s":"s","f":"f"}`, string(raw))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			names := make([]string, 0, len(tt.key))
+			for _, field := range tt.key {
+				names = append(names, field.Key)
+			}
+
+			assert.Equal(t, tt.wantNames, names)
+
+			raw, err := bson.MarshalExtJSON(tt.key, false, false)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantText, string(raw))
+		})
+	}
 }
 
 func TestHoldable(t *testing.T) {
 	t.Parallel()
 
 	assert.True(t, mongoschema.Holdable("a.b$c\x00"))
-	assert.True(t, mongoschema.Holdable(strings.Repeat("a", mongoschema.MaxNameBytes)))
-	assert.False(t, mongoschema.Holdable(strings.Repeat("a", mongoschema.MaxNameBytes+1)))
+	assert.True(t, mongoschema.Holdable(strings.Repeat("a", 1024)))
+	assert.False(t, mongoschema.Holdable(strings.Repeat("a", 1024+1)))
 	assert.False(t, mongoschema.Holdable("bad\xff"))
 }
 

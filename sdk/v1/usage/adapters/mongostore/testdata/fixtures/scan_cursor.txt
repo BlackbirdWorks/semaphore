@@ -1,5 +1,5 @@
 -- find 1 on _last
-filter: {"_id.s":"default","at":{"$gte":1000,"$lt":4085294400},"$and":[{"$or":[{"at":{"$gt":1000}},{"_id.f":{"$gt":"a"}}]},{"$or":[{"exp":{"$exists":false}},{"exp":{"$gt":{"$date":"2099-06-16T12:00:00Z"}}}]}]}
+filter: {"_id.s":"default","at":{"$gte":1000,"$lt":4085294400,"$type":["int","long"]},"$and":[{"_id.f":{"$type":"string"}},{"$or":[{"at":{"$gt":1000}},{"_id.f":{"$gt":"a"}}]},{"$or":[{"exp":{"$exists":false}},{"exp":{"$gt":{"$date":"2099-06-16T12:00:00Z"}}}]}]}
 sort: {"at":1,"_id.f":1}
 projection: {"at":1}
 collation: simple

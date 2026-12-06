@@ -11,9 +11,14 @@
 // the "scan" helper index (flag set, last use, flag) that the exporter makes, exact, and it never fails with
 // [store.ErrScanMoved]. Without the helper indexes every read is still right, but scans the collection.
 //
-// A document that has not the shape of the exporter's (a foreign writer, a missing field, a field of another type) is
-// [store.ErrUnexpectedReply]; a name that is not valid UTF-8 or is over 1,024 bytes is never stored, so a document with
-// one is skipped, and a read for one is answered as absent without a query.
+// A document that the exporter could not have written is skipped by every read (Counts, LastUsed and Scan alike), with
+// no error and no trace: a count or use time that is not an integer (64 or 32 bits), a negative count or use time, an
+// _id that is not a document of exactly the exporter's key fields in the exporter's order (MongoDB takes the same
+// fields in another order for another key, so it would count twice beside the exporter's own document), a name that is
+// not valid UTF-8 or is over 1,024 bytes, an expiry that is not a date. The rest of the answer is read, so one stray
+// document never makes the usage unreadable. A read for a name that is never stored is answered as absent without a
+// query. A scan skips in rounds that grow, so a long run of such documents costs a few queries (18 for ten thousand
+// at a page of one), not one for each entry of the page.
 //
 // An error never holds the address of the server, a database, a collection, a filter or a key name: a reply of the
 // server is reduced to its numeric error code ([store.ErrReplied]; 13 is Unauthorized), a server that cannot be
@@ -108,8 +113,8 @@ func New(find FindFunc, prefix string, opts ...Option) (*Store, error) {
 		return nil, ErrNilClient
 	}
 
-	names, err := mongoschema.CollectionsOf(prefix)
-	if err != nil {
+	names, ok := mongoschema.CollectionsOf(prefix)
+	if !ok {
 		return nil, ErrInvalidKeyPrefix
 	}
 

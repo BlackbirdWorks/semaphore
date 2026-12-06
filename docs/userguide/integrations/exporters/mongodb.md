@@ -86,15 +86,15 @@ The user needs `insert` and `update` (and `find`, to read) on the two collection
   the applied counts add twice. The last uses use `$max`: a repeat does not change them.
 - A write that the server refuses for good is dropped, not repeated: a validator of the collection (error `121`), a
   document over the size limit (`10334`), a count that holds no number (`14`) or would overflow (`2`). The relay logs
-  the numbers dropped (of the flush, since the start) and the code, never a key. If every operation of a write is
-  refused (also one), the flush fails with the code and is retried. Other errors fail it.
-- A collection dropped while the relay runs fails the flush in flight (error `175`), and the repeat can count twice.
-- A flag set or key that is not valid UTF-8 or is longer than 1024 bytes is left out (logged once); the rest is stored.
+  the numbers dropped and the code, never a key. A write refused whole fails the flush (retried), as other errors do.
+- A collection dropped while the relay runs fails the flush in flight (error `175`); the repeat can count twice.
+- A name that is not valid UTF-8 or is over 1024 bytes is left out (logged once). A read skips, with no error, a
+  document that the relay could not have written (a field of another type, a negative count, an `_id` in other order).
 - MongoDB removes expired documents about once a minute; reads leave out expired ones, removed or not.
-- Reading uses a second client, made at the first read with the same connection settings and disconnected with the
-  reader: up to two clients' connections per relay. A failure of the server is logged as `store replied` and its code
-  (`13` is unauthorized), as `code` for a failed open.
+- Reading uses a second client with its own pool, from the same URI. The connection has no `client:` section: set the
+  pool with `maxPoolSize` in the URI (driver default 100). A failure of the server is logged as `store replied` and
+  `mongocode` (`13` is unauthorized).
 - Tested against MongoDB 9 in a container without authentication (writes, reads, indexes, expiry) and a stand-in for
-  the driver; not other versions or the permissions above. No client spans for now.
+  the driver, not other versions or permissions. No client spans for now.
 
 Next: [Notifiers](../notifiers/README.md).

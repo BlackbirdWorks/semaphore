@@ -19,7 +19,7 @@ func TestUsageReplyKey(t *testing.T) {
 		wantKey string
 	}{
 		{kind: "postgresql", wantKey: "sqlstate"},
-		{kind: "mongodb", wantKey: "code"},
+		{kind: "mongodb", wantKey: "mongocode"},
 		{kind: "redis", wantKey: replyKey},
 		{kind: "valkey", wantKey: replyKey},
 		{kind: "", wantKey: replyKey},

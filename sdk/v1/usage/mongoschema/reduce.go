@@ -40,11 +40,11 @@ func Reduce(err error) error {
 		return store.ErrUnexpectedReply
 	}
 
-	return ReplyCode(codes[0])
+	return replyCode(codes[0])
 }
 
-// ReplyCode is the class of an answer of the server with that numeric code.
-func ReplyCode(code int) error {
+// replyCode is the class of an answer of the server with that numeric code.
+func replyCode(code int) error {
 	if code <= 0 || code > maxCode {
 		return store.ErrUnexpectedReply
 	}

@@ -13,7 +13,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -34,7 +33,7 @@ func TestRuntime_UsageReader_OpenFailureLogsTheReplyCode(t *testing.T) {
 	missing := sqlstate.Reduce(&pgconn.PgError{Code: "42P01"})
 	denied := sqlstate.Reduce(&pgconn.PgError{Code: "42501"})
 	word := store.Replied("NOPERM")
-	unauthorized := mongoschema.ReplyCode(13)
+	unauthorized := store.Replied("13")
 
 	tests := []struct {
 		name  string
@@ -51,7 +50,7 @@ func TestRuntime_UsageReader_OpenFailureLogsTheReplyCode(t *testing.T) {
 		{name: "a key-value reply word", kind: "redis", steps: []error{word, word},
 			want: redisLine + "unavailable reply=NOPERM\n"},
 		{name: "a mongodb server code", kind: "mongodb", steps: []error{unauthorized, unauthorized},
-			want: mongoLine + "unavailable code=13\n"},
+			want: mongoLine + "unavailable mongocode=13\n"},
 		{name: "a wrapped reply is found", kind: kindPG, steps: []error{fmt.Errorf("ping: %w", missing)},
 			want: pgLine + "unavailable sqlstate=42P01\n"},
 	}

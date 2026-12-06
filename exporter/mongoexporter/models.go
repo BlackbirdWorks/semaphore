@@ -47,8 +47,8 @@ type collections struct {
 
 // collectionsOf checks the prefix (the default for an empty one) and names the two collections.
 func collectionsOf(prefix string) (collections, error) {
-	names, err := mongoschema.CollectionsOf(prefix)
-	if err != nil {
+	names, ok := mongoschema.CollectionsOf(prefix)
+	if !ok {
 		return collections{}, ErrInvalidKeyPrefix
 	}
 

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // errorClass reduces the error of a call to a class that holds no address, user, database, collection or key (see
@@ -13,7 +15,7 @@ import (
 func errorClass(err error) error {
 	if refused, ok := errors.AsType[refusedAllError](err); ok && !errors.Is(err, context.Canceled) &&
 		!errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("%w", mongoschema.ReplyCode(refused.code))
+		return fmt.Errorf("%w", store.Replied(strconv.Itoa(refused.code)))
 	}
 
 	return fmt.Errorf("%w", mongoschema.Reduce(err))

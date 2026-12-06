@@ -30,7 +30,7 @@ func UsageReplyKey(kind string) string {
 	case "postgresql":
 		return "sqlstate"
 	case "mongodb":
-		return "code"
+		return "mongocode"
 	default:
 		return "reply"
 	}

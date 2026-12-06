@@ -325,41 +325,132 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 	assert.True(t, got[0].Seen, "a last use with no expiry never expires")
 }
 
-// TestStore_RealServer_ForeignDocuments: a writer that stores the numbers as other BSON types is read, a document of
-// the wrong shape is an unexpected reply, and a name that BSON text cannot hold is skipped.
+// TestStore_RealServer_ForeignDocuments: documents that the exporter could not have written are skipped by Counts,
+// LastUsed and Scan alike, and the documents beside them are read.
 func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 	t.Parallel()
 
 	rig := newServers(t).pairOn(t, 0, readNow)
 	ctx := t.Context()
 	start := readNow().Add(-2 * time.Hour).Truncate(time.Hour)
-	key := func(flag string) bson.D {
+	bucketKey := func(res, flag string) bson.D {
 		return bson.D{
-			{Key: "s", Value: "s"},
-			{Key: "r", Value: "h"},
-			{Key: "b", Value: start.Unix()},
-			{Key: "f", Value: flag},
+			{Key: "s", Value: "s"}, {Key: "r", Value: res}, {Key: "b", Value: start.Unix()}, {Key: "f", Value: flag},
 		}
 	}
+	reordered := bson.D{
+		{Key: "f", Value: "reordered"}, {Key: "s", Value: "s"}, {Key: "r", Value: "h"}, {Key: "b", Value: start.Unix()},
+	}
+	bucketDoc := func(key bson.D, n any) bson.D { return bson.D{{Key: idField, Value: key}, {Key: "n", Value: n}} }
 
-	buckets := rig.base.Collection("semaphore_usage_buckets")
-	_, err := buckets.InsertMany(ctx, []any{
-		bson.D{{Key: idField, Value: key("int32")}, {Key: "n", Value: int32(3)}},
-		bson.D{{Key: idField, Value: key("double")}, {Key: "n", Value: 4.0}},
-		bson.D{{Key: idField, Value: key("bad\xff")}, {Key: "n", Value: int64(5)}},
+	_, err := rig.base.Collection("semaphore_usage_buckets").InsertMany(ctx, []any{
+		bucketDoc(bucketKey("h", "good"), int64(3)),
+		bucketDoc(bucketKey("h", "int32"), int32(4)),
+		bucketDoc(bucketKey("h", "double"), 4.0),
+		bucketDoc(bucketKey("h", "text"), "seven"),
+		bucketDoc(bucketKey("h", "negative"), int64(-5)),
+		bucketDoc(bucketKey("h", "bad\xff"), int64(5)),
+		bucketDoc(bucketKey("w", "week"), int64(5)),
+		bucketDoc(reordered, int64(5)),
+		bson.D{{Key: idField, Value: bucketKey("h", "nullexp")}, {Key: "n", Value: int64(5)}, {Key: "exp", Value: nil}},
+		bson.D{{Key: idField, Value: "not a key"}, {Key: "n", Value: int64(5)}},
 	})
 	require.NoError(t, err)
 
 	series, err := rig.reader.Counts(ctx, "s", store.Hour, start, start.Add(time.Hour), nil)
 	require.NoError(t, err)
-	require.Len(t, series, 2)
-	assert.Equal(t, []int64{3, 4}, []int64{series[1].Buckets[0].Count, series[0].Buckets[0].Count})
 
-	_, err = buckets.InsertOne(ctx, bson.D{{Key: idField, Value: key("text")}, {Key: "n", Value: "seven"}})
+	got := map[string]int64{}
+	for _, one := range series {
+		got[one.Key] = one.Buckets[0].Count
+	}
+
+	assert.Equal(t, map[string]int64{"good": 3, "int32": 4}, got)
+
+	lastKey := func(flag string) bson.D { return bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: flag}} }
+	lastDoc := func(key bson.D, at any) bson.D { return bson.D{{Key: idField, Value: key}, {Key: "at", Value: at}} }
+
+	_, err = rig.base.Collection("semaphore_usage_last").InsertMany(ctx, []any{
+		lastDoc(lastKey("good"), int64(100)),
+		lastDoc(lastKey("int32"), int32(101)),
+		lastDoc(lastKey("double"), 102.0),
+		lastDoc(lastKey("text"), "now"),
+		lastDoc(lastKey("negative"), int64(-1)),
+		lastDoc(lastKey("bad\xff"), int64(103)),
+		lastDoc(bson.D{{Key: "f", Value: "reordered"}, {Key: "s", Value: "s"}}, int64(104)),
+		bson.D{{Key: idField, Value: lastKey("nullexp")}, {Key: "at", Value: int64(105)}, {Key: "exp", Value: nil}},
+		lastDoc(bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: int64(7)}}, int64(106)),
+	})
 	require.NoError(t, err)
 
-	_, err = rig.reader.Counts(ctx, "s", store.Hour, start, start.Add(time.Hour), nil)
-	require.ErrorIs(t, err, store.ErrUnexpectedReply)
+	last, err := rig.reader.LastUsed(ctx, "s", nil)
+	require.NoError(t, err)
+
+	lastKeys := make([]string, 0, len(last))
+	for _, one := range last {
+		lastKeys = append(lastKeys, one.Key)
+	}
+
+	assert.Equal(t, []string{"good", "int32"}, lastKeys)
+
+	var scanned []string
+
+	page := store.Page{Limit: 1}
+
+	for {
+		out, scanErr := rig.reader.Scan(ctx, "s", readNow(), page)
+		require.NoError(t, scanErr)
+
+		for _, one := range out.Keys {
+			scanned = append(scanned, one.Key)
+		}
+
+		if out.Next == "" {
+			break
+		}
+
+		page.Cursor = out.Next
+	}
+
+	assert.Equal(t, []string{"good", "int32"}, scanned)
+}
+
+// TestStore_RealServer_ScanBoundedOnForeignRun: ten thousand last uses of a name that the exporter never writes before
+// the one good entry (the case that took 5,001 queries) cost a handful of queries for a page of one.
+func TestStore_RealServer_ScanBoundedOnForeignRun(t *testing.T) {
+	t.Parallel()
+
+	rig := newServers(t).pairOn(t, 0, readNow)
+
+	const poison = 10_000
+
+	docs := make([]any, 0, poison+1)
+	for i := range poison {
+		docs = append(docs, bson.D{
+			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: fmt.Sprintf("bad\xff%d", i)}}},
+			{Key: "at", Value: int64(i + 1)},
+		})
+	}
+
+	docs = append(docs, bson.D{
+		{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: "good"}}},
+		{Key: "at", Value: int64(poison + 10)},
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	_, err := rig.base.Collection("semaphore_usage_last").InsertMany(ctx, docs)
+	require.NoError(t, err)
+
+	before := len(rig.finds.calls)
+
+	out, err := rig.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, out.Keys, 1)
+	assert.Equal(t, "good", out.Keys[0].Key)
+	t.Logf("queries for one scan over %d foreign documents: %d", poison, len(rig.finds.calls)-before)
+	assert.LessOrEqual(t, len(rig.finds.calls)-before, 30, "5,001 queries before the rounds grew")
 }
 
 // TestStore_RealServer_Denied: an answer of the server reaches the caller as its code, with no collection name.

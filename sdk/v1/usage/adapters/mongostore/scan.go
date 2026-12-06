@@ -2,6 +2,7 @@ package mongostore
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -19,14 +20,29 @@ const firstCursorAt = int64(-1)
 // not serve it.
 const collationSimple = "simple"
 
+// The BSON types that the scan query asks for, so that every document it returns has a flag name and a use time of
+// the types that the exporter writes to move on from.
+const (
+	typeString = "string"
+	typeInt    = "int"
+	typeLong   = "long"
+)
+
+// maxRound is the most documents that one round of a scan fetches: the round that finds nothing to keep asks for twice
+// as many, up to this.
+const maxRound = 1000
+
 // scanFilter is the filter of the last uses of a flag set that come after (afterAt, afterKey) in the order (last use,
 // flag) and before the instant. The range on the last use is the bound of the index; the flag condition cuts the
 // entries of the same second that the cursor has passed.
 func (s *Store) scanFilter(flagSet string, before, afterAt int64, afterKey string) bson.D {
 	return bson.D{
 		{Key: mongoschema.PathSet, Value: flagSet},
-		{Key: mongoschema.FieldAt, Value: bson.D{{Key: "$gte", Value: afterAt}, {Key: "$lt", Value: before}}},
+		{Key: mongoschema.FieldAt, Value: bson.D{
+			{Key: "$gte", Value: afterAt}, {Key: "$lt", Value: before}, {Key: "$type", Value: bson.A{typeInt, typeLong}},
+		}},
 		{Key: "$and", Value: bson.A{
+			bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: "$type", Value: typeString}}}},
 			bson.D{{Key: "$or", Value: bson.A{
 				bson.D{{Key: mongoschema.FieldAt, Value: bson.D{{Key: opGreater, Value: afterAt}}}},
 				bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: opGreater, Value: afterKey}}}},
@@ -36,13 +52,13 @@ func (s *Store) scanFilter(flagSet string, before, afterAt int64, afterKey strin
 	}
 }
 
-// scanOptions orders by (last use, flag) with the simple collation, one more document than the size.
-func scanOptions(size int) *options.FindOptionsBuilder {
+// scanOptions orders by (last use, flag) with the simple collation, at most fetch documents.
+func scanOptions(fetch int) *options.FindOptionsBuilder {
 	return options.Find().
 		SetProjection(projection(mongoschema.FieldAt)).
 		SetSort(bson.D{{Key: mongoschema.FieldAt, Value: 1}, {Key: mongoschema.PathFlag, Value: 1}}).
 		SetCollation(&options.Collation{Locale: collationSimple}).
-		SetLimit(int64(size) + 1)
+		SetLimit(int64(fetch))
 }
 
 // Scan implements [store.Store]. The cursor names the last entry of the previous page by (last use, flag), and the
@@ -90,22 +106,34 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	return out, nil
 }
 
-// collect reads limit+1 entries after the position. A document of a name that the exporter never writes is skipped, so
-// when a query holds one it is asked again from the position of the last document it read, until the entries are
-// found or the collection has no more.
+// collect reads limit+1 entries after the position. A document that the exporter could not have written is skipped, so
+// when a round holds some it asks again from the position of the last document it read, and each round that did not
+// fill the page asks for twice as many documents as the one before (up to maxRound): a long run of skipped documents
+// costs a few queries and not one for each page entry. The context is checked before every round.
 func (s *Store) collect(
 	ctx context.Context, flagSet string, before int64, limit int, afterAt int64, afterKey string,
 ) ([]store.KeyLastUsed, error) {
 	var entries []store.KeyLastUsed
 
-	for {
-		read, want := 0, limit+1-len(entries)
+	fetch := limit + 1
 
-		err := s.run(ctx, s.last, s.scanFilter(flagSet, before, afterAt, afterKey), scanOptions(want-1),
+	for {
+		err := ctx.Err()
+		if err != nil {
+			return nil, fmt.Errorf("%w", err)
+		}
+
+		read := 0
+
+		err = s.run(ctx, s.last, s.scanFilter(flagSet, before, afterAt, afterKey), scanOptions(fetch),
 			func(cursor *mongo.Cursor) error {
 				found, readErr := readLast(cursor)
 				if readErr != nil {
 					return readErr
+				}
+
+				if !found.placed {
+					return errShape
 				}
 
 				read++
@@ -122,8 +150,10 @@ func (s *Store) collect(
 		}
 
 		// enough entries is the answer; a query that gave fewer documents than it asked for means no more are left
-		if len(entries) > limit || read < want {
+		if len(entries) > limit || read < fetch {
 			return entries, nil
 		}
+
+		fetch = max(limit+1-len(entries), min(fetch*2, maxRound))
 	}
 }

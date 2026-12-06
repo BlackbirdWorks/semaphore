@@ -3,6 +3,7 @@ package mongostore_test
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,7 +169,7 @@ func TestStore_Counts(t *testing.T) {
 			docs: []any{
 				bucket("h", start(2), flagB, int64(4)),
 				bucket("h", start(1), flagA, int32(2)),
-				bucket("h", start(1), flagA, 3.0),
+				bucket("h", start(1), flagA, int32(3)),
 			},
 			wantSeries: []store.KeySeries{series(flagA, 5, 0), series(flagB, 0, 4)},
 		},
@@ -229,9 +230,9 @@ func TestStore_LastUsed(t *testing.T) {
 			},
 		},
 		{
-			name: "the whole set is sorted, a foreign number type is read, a poison key is left out",
+			name: "the whole set is sorted, a 32-bit integer is read, a poison key is left out",
 			docs: []any{
-				lastDoc(flagB, int32(5_000)), lastDoc(flagA, 5000.0),
+				lastDoc(flagB, int32(5_000)), lastDoc(flagA, int64(5_000)),
 				lastDoc("bad\xff", int64(1)),
 			},
 			wantLast: []store.KeyLastUsed{{Key: flagA, At: used, Seen: true}, {Key: flagB, At: used, Seen: true}},
@@ -249,19 +250,26 @@ func TestStore_LastUsed(t *testing.T) {
 	}
 }
 
-// Documents of the wrong shape are an unexpected reply, never a panic and never a zero.
-func TestStore_BadDocuments(t *testing.T) {
+// A document that the exporter could not have written is skipped by every read, with no error and with the good
+// documents beside it still read: one stray document does not make the usage unreadable.
+func TestStore_ForeignDocuments(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	noID := bson.D{{Key: "n", Value: int64(1)}}
-	badKey := func(field string, value any) bson.D {
-		id := bson.D{
-			{Key: "s", Value: flagSetName},
-			{Key: "r", Value: "h"},
-			{Key: "b", Value: hourStart(1).Unix()},
-			{Key: "f", Value: flagA},
+	goodBucket := bucket("h", hourStart(1).Unix(), flagB, int64(5))
+	goodLast := lastDoc(flagB, int64(5_000))
+	ordered := func(names ...string) bson.D {
+		values := map[string]any{"s": flagSetName, "r": "h", "b": hourStart(1).Unix(), "f": flagA}
+		id := bson.D{}
+
+		for _, name := range names {
+			id = append(id, bson.E{Key: name, Value: values[name]})
 		}
+
+		return id
+	}
+	badKey := func(field string, value any) bson.D {
+		id := ordered("s", "r", "b", "f")
 		for i := range id {
 			if id[i].Key == field {
 				id[i].Value = value
@@ -271,54 +279,145 @@ func TestStore_BadDocuments(t *testing.T) {
 		return bson.D{{Key: fieldID, Value: id}, {Key: "n", Value: int64(1)}}
 	}
 
-	badBuckets := map[string]bson.D{
-		"no _id":                  noID,
-		"an _id that is a text":   {{Key: fieldID, Value: "x"}, {Key: "n", Value: int64(1)}},
-		"no count":                {{Key: fieldID, Value: badKey("f", flagA)[0].Value}},
-		"a count that is text":    bucket("h", hourStart(1).Unix(), flagA, "7"),
-		"a fractional count":      bucket("h", hourStart(1).Unix(), flagA, 1.5),
-		"a flag that is a number": badKey("f", int64(3)),
-		"a start that is text":    badKey("b", "soon"),
+	// the buckets: counts skip each of them
+	foreignBuckets := map[string]bson.D{
+		"no _id":                        {{Key: "n", Value: int64(1)}},
+		"an _id that is a text":         {{Key: fieldID, Value: "x"}, {Key: "n", Value: int64(1)}},
+		"no count":                      {{Key: fieldID, Value: ordered("s", "r", "b", "f")}},
+		"a count that is text":          bucket("h", hourStart(1).Unix(), flagA, "7"),
+		"a count that is null":          bucket("h", hourStart(1).Unix(), flagA, nil),
+		"a fractional count":            bucket("h", hourStart(1).Unix(), flagA, 1.5),
+		"a whole double count":          bucket("h", hourStart(1).Unix(), flagA, 2.0),
+		"a negative count":              bucket("h", hourStart(1).Unix(), flagA, int64(-5)),
+		"a flag that is a number":       badKey("f", int64(3)),
+		"a start that is text":          badKey("b", "soon"),
+		"an unknown resolution":         bucket("w", hourStart(1).Unix(), flagA, int64(1)),
+		"the _id fields in another way": {{Key: fieldID, Value: ordered("s", "b", "r", "f")}, {Key: "n", Value: int64(1)}},
+		"the _id fields reversed":       {{Key: fieldID, Value: ordered("f", "b", "r", "s")}, {Key: "n", Value: int64(1)}},
+		"an _id with a field too many":  {{Key: fieldID, Value: append(ordered("s", "r", "b", "f"), bson.E{Key: "x", Value: 1})}},
 	}
 
-	for name, doc := range badBuckets {
+	for name, doc := range foreignBuckets {
 		t.Run("counts "+name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := newStore(
-				t,
-				newStub(reply{docs: []any{doc}}),
-			).Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(3), nil)
-			require.ErrorIs(t, err, store.ErrUnexpectedReply)
+			got, err := newStore(t, newStub(reply{docs: []any{doc, goodBucket}})).
+				Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(3), nil)
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, flagB, got[0].Key)
+			assert.Equal(t, int64(5), got[0].Buckets[0].Count)
 		})
 	}
 
-	badLast := map[string]bson.D{
-		"no at": {
-			{Key: fieldID, Value: bson.D{{Key: "s", Value: flagSetName}, {Key: "f", Value: flagA}}},
-		},
-		"an at that is text": lastDoc(flagA, "now"),
-		"an _id with no flag": {
-			{Key: fieldID, Value: bson.D{{Key: "s", Value: flagSetName}}},
-			{Key: "at", Value: int64(1)},
-		},
+	// the last uses that a query can return and that the reader still skips: a scan can read their position
+	lastID := func(names ...string) bson.D {
+		values := map[string]any{"s": flagSetName, "f": flagA}
+		id := bson.D{}
+
+		for _, name := range names {
+			id = append(id, bson.E{Key: name, Value: values[name]})
+		}
+
+		return id
+	}
+	placedLast := map[string]bson.D{
+		"a negative at":                 {{Key: fieldID, Value: lastID("s", "f")}, {Key: "at", Value: int64(-1)}},
+		"the _id fields in another way": {{Key: fieldID, Value: lastID("f", "s")}, {Key: "at", Value: int64(7)}},
+		"an _id with no set":            {{Key: fieldID, Value: lastID("f")}, {Key: "at", Value: int64(7)}},
+		"an _id with a field too many": {{Key: fieldID, Value: append(lastID("s", "f"), bson.E{Key: "x", Value: 1})},
+			{Key: "at", Value: int64(7)}},
+	}
+	// the last uses that a scan never gets, because its query asks for a flag name and a use time
+	unplacedLast := map[string]bson.D{
+		"no at":                  {{Key: fieldID, Value: lastID("s", "f")}},
+		"an at that is text":     lastDoc(flagA, "now"),
+		"an at that is null":     lastDoc(flagA, nil),
+		"an at that is a double": lastDoc(flagA, 7.0),
+		"an _id with no flag":    {{Key: fieldID, Value: lastID("s")}, {Key: "at", Value: int64(7)}},
+		"an _id that is text":    {{Key: fieldID, Value: "x"}, {Key: "at", Value: int64(7)}},
 	}
 
-	for name, doc := range badLast {
+	wantLast := []store.KeyLastUsed{{Key: flagB, At: time.Unix(5_000, 0).UTC(), Seen: true}}
+
+	for name, doc := range placedLast {
 		t.Run("last used "+name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := newStore(t, newStub(reply{docs: []any{doc}})).LastUsed(ctx, flagSetName, nil)
-			require.ErrorIs(t, err, store.ErrUnexpectedReply)
+			got, err := newStore(t, newStub(reply{docs: []any{doc, goodLast}})).LastUsed(ctx, flagSetName, nil)
+			require.NoError(t, err)
+			assert.Equal(t, wantLast, got)
 		})
 
 		t.Run("scan "+name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := newStore(t, newStub(reply{docs: []any{doc}})).Scan(ctx, flagSetName, at(), store.Page{})
-			require.ErrorIs(t, err, store.ErrUnexpectedReply)
+			got, err := newStore(t, newStub(reply{docs: []any{doc, goodLast}})).Scan(ctx, flagSetName, at(), store.Page{})
+			require.NoError(t, err)
+			assert.Equal(t, wantLast, got.Keys)
 		})
 	}
+
+	for name, doc := range unplacedLast {
+		t.Run("last used "+name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newStore(t, newStub(reply{docs: []any{doc, goodLast}})).LastUsed(ctx, flagSetName, nil)
+			require.NoError(t, err)
+			assert.Equal(t, wantLast, got)
+		})
+	}
+}
+
+// A run of documents that the reader skips costs a few queries and not one for each entry of the page: the rounds
+// grow, and the context ends the call between them.
+func TestStore_Scan_ForeignRunIsBounded(t *testing.T) {
+	t.Parallel()
+
+	const poison = 10_000
+
+	var queries atomic.Int64
+
+	next := 0
+	find := func(
+		_ context.Context, _ string, _ bson.D, opts *options.FindOptionsBuilder,
+	) (*mongo.Cursor, error) {
+		queries.Add(1)
+
+		var applied options.FindOptions
+
+		for _, apply := range opts.List() {
+			require.NoError(t, apply(&applied))
+		}
+
+		docs := []any{}
+
+		for ; len(docs) < int(*applied.Limit) && next < poison; next++ {
+			docs = append(docs, lastDoc("bad\xff", int64(next)))
+		}
+
+		if next == poison && len(docs) < int(*applied.Limit) {
+			docs = append(docs, lastDoc(flagA, int64(poison)))
+			next++
+		}
+
+		return mongo.NewCursorFromDocuments(docs, nil, nil)
+	}
+
+	reader, err := mongostore.New(find, "", mongostore.WithNow(newClock(at()).Now))
+	require.NoError(t, err)
+
+	got, err := reader.Scan(t.Context(), flagSetName, at(), store.Page{Limit: 1})
+	require.NoError(t, err)
+	require.Len(t, got.Keys, 1)
+	assert.Equal(t, flagA, got.Keys[0].Key)
+	assert.LessOrEqual(t, queries.Load(), int64(30), "the review's case made 5,001 queries")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = reader.Scan(ctx, flagSetName, at(), store.Page{Limit: 1})
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 // More than 1,000 named keys go in chunks of 1,000, and a later chunk that fails ends the call with the class.

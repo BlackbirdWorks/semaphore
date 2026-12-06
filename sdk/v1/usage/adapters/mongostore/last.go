@@ -2,7 +2,6 @@ package mongostore
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -26,32 +25,8 @@ func (s *Store) lastFilter(flagSet string, flags []string) bson.D {
 	return append(filter, s.notExpired()...)
 }
 
-// lastRead is a decoded document of the last use collection: the flag and its use time in unix seconds. held is false
-// for a name that the exporter never writes.
-type lastRead struct {
-	flag string
-	secs int64
-	held bool
-}
-
 func (l lastRead) entry() store.KeyLastUsed {
 	return store.KeyLastUsed{Key: l.flag, At: time.Unix(l.secs, 0).UTC(), Seen: true}
-}
-
-// readLast decodes a document of the last use collection.
-func readLast(cursor *mongo.Cursor) (lastRead, error) {
-	var doc lastDoc
-
-	err := cursor.Decode(&doc)
-	if err != nil {
-		return lastRead{}, fmt.Errorf("%w", err)
-	}
-
-	if doc.ID.S == nil || doc.ID.F == nil || doc.At == nil {
-		return lastRead{}, errShape
-	}
-
-	return lastRead{flag: *doc.ID.F, secs: *doc.At, held: mongoschema.Holdable(*doc.ID.F)}, nil
 }
 
 // LastUsed implements [store.Store].

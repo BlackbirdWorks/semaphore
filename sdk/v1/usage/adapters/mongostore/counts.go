@@ -2,8 +2,6 @@ package mongostore
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -15,9 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
-
-// errShape is the reason of a document that has not the shape of the exporter's; it never reaches the caller.
-var errShape = errors.New("document shape")
 
 // Counts implements [store.Store].
 func (s *Store) Counts(
@@ -79,7 +74,7 @@ func (s *Store) fillCounts(
 	ctx context.Context, found map[string][]int64, flagSet string, res store.Granularity, from, until time.Time,
 	keys []string,
 ) error {
-	opts := options.Find().SetProjection(projection(mongoschema.FieldN))
+	opts := options.Find().SetProjection(projection(fieldN))
 	reader := countReader{
 		found: found,
 		res:   res,
@@ -114,35 +109,29 @@ type countReader struct {
 	width int
 }
 
-// decode reads one document of the buckets collection.
+// decode reads one document of the buckets collection; a document that is not the exporter's, or not in the range, is
+// skipped.
 func (r countReader) decode(cursor *mongo.Cursor) error {
-	var doc bucketDoc
-
-	err := cursor.Decode(&doc)
+	doc, held, err := readBucket(cursor)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
-	id := doc.ID
-	if id.S == nil || id.R == nil || id.B == nil || id.F == nil || doc.N == nil {
-		return errShape
-	}
-
-	start := time.Unix(*id.B, 0).UTC()
+	start := time.Unix(doc.start, 0).UTC()
 	pos := int(start.Sub(r.from) / r.step)
 
-	if !mongoschema.Holdable(*id.F) || *id.R != resField(r.res) || pos < 0 || pos >= r.width ||
+	if !held || doc.res != resField(r.res) || pos < 0 || pos >= r.width ||
 		!start.Equal(r.from.Add(time.Duration(pos)*r.step)) {
-		return nil // not a bucket of the range, or of a key the exporter writes none of
+		return nil
 	}
 
-	counts, ok := r.found[*id.F]
+	counts, ok := r.found[doc.flag]
 	if !ok {
 		counts = make([]int64, r.width)
-		r.found[*id.F] = counts
+		r.found[doc.flag] = counts
 	}
 
-	counts[pos] += *doc.N
+	counts[pos] += doc.n
 
 	return nil
 }
