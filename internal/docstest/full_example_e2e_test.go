@@ -31,7 +31,7 @@ const (
 
 // ready reports whether the ready route of the relay answers 200.
 func ready(ctx context.Context, url string) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return false
 	}
@@ -76,6 +76,7 @@ func startExampleRelay(t *testing.T) string {
 
 	t.Cleanup(func() {
 		cancel()
+
 		_ = cmd.Wait()
 	})
 
@@ -116,7 +117,8 @@ func runExampleClient(t *testing.T, args ...string) (string, error) {
 	run := exec.CommandContext(ctx, binary, args...)
 	run.Stdout, run.Stderr = &stdout, &stderr
 
-	if err = run.Run(); err != nil {
+	err = run.Run()
+	if err != nil {
 		return stdout.String(), fmt.Errorf("client: %w: %s", err, stderr.String())
 	}
 

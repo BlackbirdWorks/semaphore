@@ -13,9 +13,15 @@ import (
 	"os"
 	"os/signal"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-const requestTimeout = 10 * time.Second
+const (
+	requestTimeout = 10 * time.Second
+	maxAnswerBytes = 1 << 20
+)
 
 var (
 	errStatus     = errors.New("unexpected status")
@@ -43,7 +49,7 @@ type bulkResponse struct {
 
 // call sends one OFREP request and decodes the JSON answer into out.
 func call(ctx context.Context, base, path, key string, body evalRequest, out any) error {
-	payload, err := json.Marshal(body)
+	payload, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("encode request: %w", err)
 	}
@@ -65,7 +71,7 @@ func call(ctx context.Context, base, path, key string, body evalRequest, out any
 	}
 	defer resp.Body.Close()
 
-	data, err := io.ReadAll(resp.Body)
+	data, err := boundedio.Read(resp.Body, maxAnswerBytes)
 	if err != nil {
 		return fmt.Errorf("read answer of %s: %w", path, err)
 	}
@@ -74,7 +80,7 @@ func call(ctx context.Context, base, path, key string, body evalRequest, out any
 		return fmt.Errorf("call %s: %w %d: %s", path, errStatus, resp.StatusCode, data)
 	}
 
-	err = json.Unmarshal(data, out)
+	err = json.Unmarshal(data, out, jsonkit.Lenient())
 	if err != nil {
 		return fmt.Errorf("decode answer of %s: %w", path, err)
 	}
