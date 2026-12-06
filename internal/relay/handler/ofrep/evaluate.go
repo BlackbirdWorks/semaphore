@@ -136,6 +136,10 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	countUsage(ctx, flagset, flagKey)
 
 	if flagValue.Reason == flagdef.ReasonError {
+		// the failing evaluations are the ones that an operator filters the traces for: they get the request headers
+		// of the bootstrap (the flag, if there is one, has no metadata on an error)
+		helper.SpanRequestHeaders(span, flagset, r)
+
 		details := "Error while evaluating the flag: " + flagKey
 
 		if flagValue.ErrorCode == flagdef.ErrorCodeFlagNotFound {

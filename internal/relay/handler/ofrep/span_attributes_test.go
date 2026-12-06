@@ -57,6 +57,18 @@ func sendSpanned(
 ) []tracetest.SpanStub {
 	t.Helper()
 
+	code, spans := sendSpannedCode(t, set, sampler, path, headers)
+	require.Equal(t, http.StatusOK, code)
+
+	return spans
+}
+
+// sendSpannedCode is sendSpanned for a request of any answer: it returns the status as well.
+func sendSpannedCode(
+	t *testing.T, set *mock.Spanned, sampler sdktrace.Sampler, path string, headers http.Header,
+) (int, []tracetest.SpanStub) {
+	t.Helper()
+
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
 	providers := tracing.New(provider, nil, nil)
@@ -75,9 +87,32 @@ func sendSpanned(
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code)
 
-	return exporter.GetSpans()
+	return rec.Code, exporter.GetSpans()
+}
+
+// A flag that is not found has the request headers of the bootstrap on its span: an operator filters the traces by
+// them for the failing evaluations most. There is no flag metadata, and the entries of the flag do not apply.
+func TestEvaluate_SpanAttributesOnError(t *testing.T) {
+	t.Parallel()
+
+	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}}, nil)
+	set.Missing = "gone"
+
+	code, spans := sendSpannedCode(t, set, sdktrace.AlwaysSample(), ofrepEvaluatePrefix+"gone",
+		http.Header{spanTenantHeader: {spanAcme}})
+	require.Equal(t, http.StatusNotFound, code)
+	require.Len(t, spans, 1)
+	assert.Equal(t,
+		[]attribute.KeyValue{attribute.StringSlice("http.request.header.x-tenant-id", []string{spanAcme})},
+		spans[0].Attributes)
+
+	// a span that does not record has nothing looked up for it
+	code, spans = sendSpannedCode(t, set, sdktrace.NeverSample(), ofrepEvaluatePrefix+"gone",
+		http.Header{spanTenantHeader: {spanAcme}})
+	require.Equal(t, http.StatusNotFound, code)
+	assert.Empty(t, spans)
 }
 
 func TestEvaluate_SpanAttributes(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
@@ -18,6 +19,8 @@ type Spanned struct {
 
 	// Metadata is the metadata of every answer.
 	Metadata map[string]any
+	// Missing is the key of the flag that does not exist: its evaluation fails with the error "flag not found".
+	Missing string
 	base     *spanattr.Set
 	flags    map[string]*spanattr.Set
 }
@@ -54,8 +57,12 @@ func (s *Spanned) BaseSpanAttributes() *spanattr.Set { return s.base }
 
 // RawVariation answers true with a copy of the metadata: the answer of an evaluation belongs to its caller.
 func (s *Spanned) RawVariation(
-	_ context.Context, _ string, _ ffcontext.Context, _ any,
+	_ context.Context, key string, _ ffcontext.Context, _ any,
 ) (model.RawVarResult, error) {
+	if s.Missing != "" && key == s.Missing {
+		return model.RawVarResult{Reason: flagdef.ReasonError, ErrorCode: flagdef.ErrorCodeFlagNotFound}, nil
+	}
+
 	return model.RawVarResult{
 		Value: true, VariationType: "on", Reason: "STATIC", Metadata: maps.Clone(s.Metadata),
 	}, nil
