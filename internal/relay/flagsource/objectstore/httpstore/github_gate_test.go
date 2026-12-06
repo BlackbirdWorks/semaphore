@@ -140,7 +140,8 @@ func TestGitHubStore_Get_WaitsForTheReset(t *testing.T) {
 
 // The wait the answer asks for: the Retry-After in seconds or as a date, the X-RateLimit-Reset time when no request
 // remains, the later of them when both come, no wait for a time that is past, and the bound of the store for a
-// Retry-After. The reset time itself is taken as the server gives it, as GO Feature Flag does.
+// Retry-After. The reset time is taken as the server gives it, up to one hour (a far reset time closes the store for
+// an hour only).
 func TestGitHubStore_Get_Gate(t *testing.T) {
 	t.Parallel()
 
@@ -170,7 +171,7 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 		{
 			name: "a reset time that is far away", status: http.StatusForbidden,
 			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(far)}},
-			wantWait: far,
+			wantWait: time.Hour, // held for one window only
 		},
 		{
 			name: "a reset time that is not a number", status: http.StatusForbidden,

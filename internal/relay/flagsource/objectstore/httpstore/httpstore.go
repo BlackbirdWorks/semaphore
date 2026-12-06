@@ -562,6 +562,9 @@ func (s *Store) closed() error {
 	}
 }
 
+// maxResetHold is the longest that a reset time closes the store: the rate limit windows of the hosts last an hour.
+const maxResetHold = time.Hour
+
 // hold remembers that the server asked for no request before the reset time or the wait of the answer, whichever
 // is the later. A time that is not in the future closes nothing. The reset time is a date of the server: it is
 // turned into a wait once, and the store then follows elapsed time.
@@ -577,6 +580,9 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) {
 			left = max(left, time.Unix(reset, 0).Sub(now))
 		}
 	}
+
+	// a reset time far away (a wrong clock, a hostile server) must not close the store for longer than one window
+	left = min(left, maxResetHold)
 
 	if left <= 0 {
 		return
