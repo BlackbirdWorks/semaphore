@@ -48,6 +48,8 @@ const (
 	FaultClose
 	// FaultHang reads and never answers.
 	FaultHang
+	// FaultReply answers the error text set by InjectReply.
+	FaultReply
 )
 
 // ScanPage is how many elements a scan returns before it hands out a cursor: small, so that tests walk several pages.
@@ -71,6 +73,7 @@ type Store struct {
 	wg       sync.WaitGroup
 	mu       sync.Mutex
 	nextErr  Fault
+	reply    string
 	skip     int
 	served   int
 }
@@ -127,6 +130,15 @@ func (s *Store) Inject(next Fault, skip int) {
 	defer s.mu.Unlock()
 
 	s.nextErr, s.skip = next, skip
+}
+
+// InjectReply makes the data command after skip others answer the error reply text (for example
+// "NOPERM no permissions to access the 'k' key"): the text is sent as it is, after a minus sign.
+func (s *Store) InjectReply(text string, skip int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.nextErr, s.skip, s.reply = FaultReply, skip, text
 }
 
 // Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
@@ -328,6 +340,8 @@ func (s *Store) dispatch(args []string) (string, bool) {
 			switch applied {
 			case FaultError:
 				return "-ERR boom\r\n", true
+			case FaultReply:
+				return "-" + s.reply + "\r\n", true
 			case FaultClose:
 				return "", false
 			case FaultHang:

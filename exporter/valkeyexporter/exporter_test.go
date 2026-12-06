@@ -345,3 +345,62 @@ func TestExporter_IsBulk(t *testing.T) {
 
 	assert.True(t, (&valkeyexporter.Exporter{}).IsBulk())
 }
+
+// A reply of the server reaches the error as its code word only: the text of a reply can hold a key name (the flag set
+// and the prefix) or an address.
+func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
+	t.Parallel()
+
+	const prefix = "secretprefix"
+
+	tests := []struct {
+		name  string
+		reply string
+		code  string
+		leaks []string
+	}{
+		{
+			name:  "an ACL refusal that names the key",
+			reply: "NOPERM User u has no permissions to access the '" + prefix + ":v1:{flagset-x}:h:2099' key",
+			code:  "NOPERM",
+			leaks: []string{prefix, "flagset-x", "User u"},
+		},
+		{
+			name:  "a redirection that holds an address",
+			reply: "MOVED 3999 10.9.8.7:6381",
+			code:  "MOVED",
+			leaks: []string{"10.9.8.7", "6381", "3999"},
+		},
+		{
+			name:  "a wrong type of key",
+			reply: "WRONGTYPE Operation against " + prefix + " key holding the wrong kind of value",
+			code:  "WRONGTYPE",
+			leaks: []string{prefix},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, fake := fakeEnv(t)
+
+			fake.InjectReply(tt.reply, 1)
+
+			exp := &valkeyexporter.Exporter{
+				Dial: store.dial, KeyPrefix: prefix, HourlyRetention: time.Hour, DailyRetention: time.Hour,
+				LastUsedRetention: time.Hour, Now: now,
+			}
+
+			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+			err := exp.Export(t.Context(), []exporter.ExportableEvent{usage("flagset-x", "f", 1, now().Add(-time.Minute))})
+			require.ErrorIs(t, err, valkeyexporter.ErrBatch)
+			assert.Contains(t, err.Error(), "valkeyexporter: store replied "+tt.code)
+
+			for _, leak := range append(tt.leaks, fake.Addr()) {
+				assert.NotContains(t, err.Error(), leak)
+			}
+		})
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -132,8 +133,23 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	return fmt.Errorf("%w: %d of %d commands failed: %w", ErrBatch, failed, len(cmds), errorClass(err))
 }
 
-// errorClass keeps the error of a command that the server answered (it holds no address) and the end of the context,
-// and reduces any other failure to [ErrUnavailable].
+// replyError is the error of a command that the server answered. It keeps the code word of the reply only: the text of
+// a reply can hold a key name (an ACL refusal names the key, and so the flag set) or an address (MOVED).
+type replyError struct{ code string }
+
+func (e *replyError) Error() string { return "redisexporter: store replied " + e.code }
+
+// replyCode is the first word of a reply text (NOPERM, MOVED, WRONGTYPE, ERR), "ERR" when there is none.
+func replyCode(text string) string {
+	if code, _, _ := strings.Cut(strings.TrimSpace(text), " "); code != "" {
+		return code
+	}
+
+	return "ERR"
+}
+
+// errorClass reduces the error of a command that the server answered to its code word, keeps the end of the context,
+// and reduces any other failure (the error of the client holds the address) to [ErrUnavailable].
 func errorClass(err error) error {
 	switch {
 	case errors.Is(err, context.Canceled):
@@ -142,8 +158,8 @@ func errorClass(err error) error {
 		return context.DeadlineExceeded
 	}
 
-	if _, replied := errors.AsType[redis.Error](err); replied {
-		return err
+	if reply, replied := errors.AsType[redis.Error](err); replied {
+		return &replyError{code: replyCode(reply.Error())}
 	}
 
 	return ErrUnavailable

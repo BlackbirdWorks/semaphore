@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -116,7 +117,7 @@ func (e *Exporter) flush(ctx context.Context, keys layout.Layout, batch usagefol
 	)
 
 	for _, res := range client.DoMulti(ctx, cmds...) {
-		resErr := res.Error()
+		resErr := replyOnly(res.Error())
 		if resErr != nil {
 			failed++
 
@@ -213,4 +214,29 @@ func (e *Exporter) commands(
 	}
 
 	return cmds
+}
+
+// replyError is the error of a command that the server answered. It keeps the code word of the reply only: the text of
+// a reply can hold a key name (an ACL refusal names the key, and so the flag set) or an address (MOVED).
+type replyError struct{ code string }
+
+func (e *replyError) Error() string { return "valkeyexporter: store replied " + e.code }
+
+// replyOnly reduces a reply of the server to its code word (NOPERM, MOVED, WRONGTYPE, ERR); any other error, such as
+// the end of a context, is returned as it is.
+func replyOnly(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	if _, replied := valkey.IsValkeyErr(err); !replied {
+		return err
+	}
+
+	code, _, _ := strings.Cut(strings.TrimSpace(err.Error()), " ")
+	if code == "" {
+		code = "ERR"
+	}
+
+	return &replyError{code: code}
 }
