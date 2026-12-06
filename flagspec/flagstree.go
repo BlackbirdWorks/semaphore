@@ -268,7 +268,9 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 
 // Checked gives the check that [FlagsTree.ReadEntries] made of the entry, when it read it and the file passed: the
 // result is the one of [FlagsTree.CheckEntry] for the same text, without a second walk and decode of the flag. It
-// reports false for any other entry, and the caller checks it by [FlagsTree.CheckEntry].
+// reports false for any other entry (another text of the same name, a tree that nobody read, a tree that was released),
+// and the caller checks it by [FlagsTree.CheckEntry]. The unknown paths of the result are the ones that the tree holds,
+// shared with every other caller of the same entry: the caller reads them and never writes into them.
 func (t *FlagsTree) Checked(entry *FlagEntry) (FlagCheck, bool) {
 	got, ok := t.checked[entry.Name]
 	if !ok || got.digest != entry.Digest {

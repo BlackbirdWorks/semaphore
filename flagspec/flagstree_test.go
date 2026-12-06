@@ -792,3 +792,89 @@ func TestFlagsTree_Checked(t *testing.T) {
 		})
 	}
 }
+
+// TestFlagsTree_Checked_OtherText holds that the memory of a read answers for the text that was read and for no other:
+// an entry of the same name with another digest, or the text of another tree, is not answered.
+func TestFlagsTree_Checked_OtherText(t *testing.T) {
+	t.Parallel()
+
+	const body = "  variations: {v: 1, w: 2}\n  defaultRule: {variation: v}\n"
+
+	read, err := flagspec.ParseFlagsTree([]byte("a:\n" + body))
+	require.NoError(t, err)
+
+	entries, plain := read.Entries()
+	require.True(t, plain)
+
+	_, _, err = read.ReadEntries(entries)
+	require.NoError(t, err)
+
+	_, ok := read.Checked(&entries[0])
+	require.True(t, ok)
+
+	changed, err := flagspec.ParseFlagsTree([]byte("a:\n" + body + "  extra: 1\n"))
+	require.NoError(t, err)
+
+	other, plain := changed.Entries()
+	require.True(t, plain)
+	require.Equal(t, entries[0].Name, other[0].Name)
+	require.NotEqual(t, entries[0].Digest, other[0].Digest)
+
+	_, ok = read.Checked(&other[0])
+	assert.False(t, ok, "the same name with another text")
+
+	moved := entries[0]
+	moved.Digest[0]++
+
+	_, ok = read.Checked(&moved)
+	assert.False(t, ok, "the same name with another digest")
+
+	renamed := entries[0]
+	renamed.Name = "b"
+
+	_, ok = read.Checked(&renamed)
+	assert.False(t, ok, "another name")
+}
+
+// TestFlagsTree_Checked_NotPlain holds that a file that is not a plain mapping of flags (a name twice, a second
+// document) gives no entries to read, so nothing is remembered and the answer for any entry is false.
+func TestFlagsTree_Checked_NotPlain(t *testing.T) {
+	t.Parallel()
+
+	const body = "  variations: {v: 1, w: 2}\n  defaultRule: {variation: v}\n"
+
+	tests := []struct {
+		name string
+		data string
+		// plain tells whether the file lists entries
+		plain bool
+	}{
+		{name: "a name twice", data: "a:\n" + body + "a:\n" + body},
+		{name: "a second document", data: "a:\n" + body + "---\nb:\n" + body, plain: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := flagspec.ParseFlagsTree([]byte(tt.data))
+			require.NoError(t, err)
+
+			entries, plain := tree.Entries()
+			require.Equal(t, tt.plain, plain)
+
+			_, _, err = tree.ReadEntries(entries)
+			if tt.plain {
+				require.Error(t, err, "a file with a second document is refused")
+			}
+
+			for i := range entries {
+				_, ok := tree.Checked(&entries[i])
+				assert.False(t, ok)
+			}
+
+			_, ok := tree.Checked(&flagspec.FlagEntry{Name: "a"})
+			assert.False(t, ok)
+		})
+	}
+}
