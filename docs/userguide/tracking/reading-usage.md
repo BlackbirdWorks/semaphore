@@ -121,12 +121,12 @@ func main() {
 ```
 
 For a `redis` or `postgresql` exporter, make the store with its adapter and pass it to `usage.New`; the calls are the
-same. Redis: see its [page](../integrations/exporters/redis.md#reading-it-back). PostgreSQL: `pool` is a `*pgxpool.Pool`
-(or a `*pgx.Conn`), the adapter only runs `SELECT`, never closes it, and `""` is the `tableName` of the entry:
+same. Redis: see its [page](../integrations/exporters/redis.md#reading-it-back). PostgreSQL: `pool` is a
+`*pgxpool.Pool`, the adapter only runs `SELECT`, never closes it, and `""` is the `tableName` of the entry:
 
 ```go
 // import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
-store, err := postgres.New(pool, "")
+store, err := postgres.New(pool.Query, "")
 if err != nil {
 	log.Fatal(err)
 }

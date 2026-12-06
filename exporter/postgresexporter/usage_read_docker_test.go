@@ -68,7 +68,7 @@ func (d *databases) fresh(t *testing.T) *pgxpool.Pool {
 }
 
 // storeOn builds the exporter and the adapter on one pool of a fresh database.
-func (d *databases) storeOn(t *testing.T, lastUsedRetention time.Duration) (usage.Store, usagetest.Seeder) {
+func (d *databases) storeOn(t *testing.T, lastUsedRetention time.Duration) (*postgres.Store, exporterSeeder) {
 	t.Helper()
 
 	pool := d.fresh(t)
@@ -84,7 +84,7 @@ func (d *databases) storeOn(t *testing.T, lastUsedRetention time.Duration) (usag
 	// the pool is closed by the cleanup of openPool, after the exporter: the exporter must not close it first
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
-	reader, err := postgres.New(pool, "", postgres.WithNow(readNow))
+	reader, err := postgres.New(pool.Query, "", postgres.WithNow(readNow))
 	require.NoError(t, err)
 
 	return reader, exporterSeeder{tb: t, exp: exp}
@@ -137,7 +137,7 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
-	reader, err := postgres.New(pool, "", postgres.WithNow(clock.Now))
+	reader, err := postgres.New(pool.Query, "", postgres.WithNow(clock.Now))
 	require.NoError(t, err)
 
 	used := readNow().Add(-10 * time.Minute)
@@ -148,7 +148,14 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usageEvent("s", "f", 4, used)}))
 
 	hourly := func() int64 {
-		series, countErr := reader.Counts(ctx, "s", usage.Hour, used.Truncate(time.Hour), used.Add(time.Hour), []string{"f"})
+		series, countErr := reader.Counts(
+			ctx,
+			"s",
+			usage.Hour,
+			used.Truncate(time.Hour),
+			used.Add(time.Hour),
+			[]string{"f"},
+		)
 		require.NoError(t, countErr)
 
 		return series[0].Buckets[0].Count
@@ -163,7 +170,9 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 	assert.Equal(t, int64(4), hourly())
 	assert.True(t, last())
 
-	clock.Advance(90 * time.Minute) // past the hourly bucket (one hour after its end), before the last use (three hours)
+	clock.Advance(
+		90 * time.Minute,
+	) // past the hourly bucket (one hour after its end), before the last use (three hours)
 	assert.Equal(t, int64(0), hourly(), "the bucket expired, the server still holds the row")
 	assert.True(t, last())
 
@@ -178,11 +187,11 @@ func TestStore_RealServer_MissingTables(t *testing.T) {
 
 	pool := openPool(t, startDatabase(t))
 
-	reader, err := postgres.New(pool, "", postgres.WithNow(readNow))
+	reader, err := postgres.New(pool.Query, "", postgres.WithNow(readNow))
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), "s", nil)
 	require.ErrorIs(t, err, store.ErrReplied)
-	assert.ErrorContains(t, err, "42P01")
+	require.ErrorContains(t, err, "42P01")
 	assert.NotContains(t, err.Error(), "semaphore_usage")
 }

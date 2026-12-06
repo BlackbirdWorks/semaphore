@@ -35,7 +35,7 @@ func openPostgresStore(newPool func() (*pgxpool.Pool, error), prefix string, now
 			return nil, nil, fmt.Errorf("ping: %w", sqlstate.Reduce(err))
 		}
 
-		usageStore, err := postgres.New(pool, prefix, postgres.WithNow(now))
+		usageStore, err := postgres.New(pool.Query, prefix, postgres.WithNow(now))
 		if err != nil {
 			pool.Close()
 

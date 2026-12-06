@@ -3,11 +3,10 @@ package postgresexporter_test
 import (
 	"context"
 	"errors"
-
-	"github.com/jackc/pgx/v5"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -40,7 +39,8 @@ func TestTablePrefix_ReaderAgrees(t *testing.T) {
 			t.Parallel()
 
 			wrote := postgresexporter.CheckTablePrefix(tt.prefix)
-			_, read := postgres.New(&noQuery{}, tt.prefix)
+			noQuery := func(context.Context, string, ...any) (pgx.Rows, error) { return nil, errNoQuery }
+			_, read := postgres.New(noQuery, tt.prefix)
 
 			assert.Equal(t, wrote == nil, read == nil, "the exporter says %v, the reader says %v", wrote, read)
 
@@ -52,10 +52,5 @@ func TestTablePrefix_ReaderAgrees(t *testing.T) {
 
 	assert.Equal(t, postgresexporter.DefaultTablePrefix, postgres.DefaultTablePrefix)
 }
-
-// noQuery is a querier that is never asked.
-type noQuery struct{}
-
-func (*noQuery) Query(context.Context, string, ...any) (pgx.Rows, error) { return nil, errNoQuery }
 
 var errNoQuery = errors.New("not asked")

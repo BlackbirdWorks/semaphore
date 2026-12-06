@@ -22,7 +22,9 @@ func opsPostgresUsageRig(tb testing.TB, uri string) *v2 {
 	return buildV2(tb, &v2Options{
 		flags:       loadtest.ManyFlagsYAML(3),
 		connections: "  usagestore: {type: postgresql, uri: {fromEnv: " + opsPostgresEnv + "}, timeouts: {request: 5s}}\n",
-		secrets:     bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { return uri, name == opsPostgresEnv }},
+		secrets: bootstrap.LoadOptions{
+			LookupEnv: func(name string) (string, bool) { return uri, name == opsPostgresEnv },
+		},
 		usage: &usageOptions{
 			now: usageEpoch,
 			more: "  pgusage: {kind: postgresql, connection: usagestore, eventType: usage, tableName: " +
@@ -40,6 +42,8 @@ func TestUsageOps_PostgresDown(t *testing.T) {
 	require.NoError(t, err)
 
 	gone := listener.Addr().String()
+	host, _, err := net.SplitHostPort(gone)
+	require.NoError(t, err)
 	require.NoError(t, listener.Close())
 
 	rig := opsPostgresUsageRig(t, "postgres://pg-user7:pg-secret7@"+gone+"/pgdb7?sslmode=disable&connect_timeout=1")
@@ -47,7 +51,7 @@ func TestUsageOps_PostgresDown(t *testing.T) {
 	status, body := opsGet(t, rig.opsURL, opsUsageLast, adminKey)
 	assert.Equal(t, http.StatusServiceUnavailable, status, body)
 
-	for _, secret := range []string{"127.0.0.1", "pg-user7", "pg-secret7", "pgdb7"} {
+	for _, secret := range []string{host, "pg-user7", "pg-secret7", "pgdb7"} {
 		assert.NotContains(t, body, secret)
 	}
 }

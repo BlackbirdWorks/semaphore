@@ -14,8 +14,16 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+var (
+	errRefused = errors.New("dial tcp secret-host:5432: refused")
+	errNoReply = errors.New("refused")
+)
+
 func replied(code string) error {
-	return fmt.Errorf("call: %w", &pgconn.PgError{Code: code, Message: "secret-table is missing", Detail: "secret-host"})
+	return fmt.Errorf(
+		"call: %w",
+		&pgconn.PgError{Code: code, Message: "secret-table is missing", Detail: "secret-host"},
+	)
 }
 
 func TestReduce(t *testing.T) {
@@ -30,11 +38,16 @@ func TestReduce(t *testing.T) {
 		{name: "a cancelled context", err: fmt.Errorf("x: %w", context.Canceled), wantIs: context.Canceled},
 		{name: "a deadline", err: fmt.Errorf("x: %w", context.DeadlineExceeded), wantIs: context.DeadlineExceeded},
 		{name: "a reply", err: replied("42501"), wantIs: store.ErrReplied, wantText: "usage: store replied 42501"},
-		{name: "a missing table is a reply too", err: replied("42P01"), wantIs: store.ErrReplied, wantText: "usage: store replied 42P01"},
+		{
+			name:     "a missing table is a reply too",
+			err:      replied("42P01"),
+			wantIs:   store.ErrReplied,
+			wantText: "usage: store replied 42P01",
+		},
 		{name: "a reply with a short code", err: replied("42"), wantIs: store.ErrUnexpectedReply},
 		{name: "a reply with a lower case code", err: replied("42p01"), wantIs: store.ErrUnexpectedReply},
 		{name: "a reply with a symbol in the code", err: replied("42-01"), wantIs: store.ErrUnexpectedReply},
-		{name: "a broken connection", err: errors.New("dial tcp secret-host:5432: refused"), wantIs: store.ErrUnavailable},
+		{name: "a broken connection", err: errRefused, wantIs: store.ErrUnavailable},
 	}
 
 	for _, tt := range tests {
@@ -45,7 +58,7 @@ func TestReduce(t *testing.T) {
 			require.ErrorIs(t, got, tt.wantIs)
 
 			if tt.wantText != "" {
-				assert.EqualError(t, got, tt.wantText)
+				require.EqualError(t, got, tt.wantText)
 			}
 
 			assert.NotContains(t, got.Error(), "secret")
@@ -63,7 +76,7 @@ func TestIsUndefinedTable(t *testing.T) {
 	}{
 		{name: "a missing table", err: replied("42P01"), want: true},
 		{name: "another reply", err: replied("42501")},
-		{name: "no reply", err: errors.New("refused")},
+		{name: "no reply", err: errNoReply},
 		{name: "no error"},
 	}
 

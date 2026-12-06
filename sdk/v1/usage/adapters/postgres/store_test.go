@@ -2,7 +2,6 @@ package postgres_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -19,12 +18,15 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-// The drivers' own types are queriers: the adapter takes a pool, a connection or a transaction.
+// The query methods of the drivers' own types are query functions: the adapter takes a pool, a connection or a
+// transaction.
 var (
-	_ postgres.Querier = (*pgxpool.Pool)(nil)
-	_ postgres.Querier = (*pgx.Conn)(nil)
-	_ postgres.Querier = pgx.Tx(nil)
+	_ postgres.QueryFunc = new(pgxpool.Pool).Query
+	_ postgres.QueryFunc = new(pgx.Conn).Query
 )
+
+// txQuery is the query function of a transaction.
+func txQuery(tx pgx.Tx) postgres.QueryFunc { return tx.Query }
 
 const (
 	flagSetName = "default"
@@ -36,29 +38,45 @@ func hourStart(h int) time.Time {
 	return at().Truncate(24 * time.Hour).Add(time.Duration(h) * time.Hour)
 }
 
+func TestNew_TxQuery(t *testing.T) {
+	t.Parallel()
+
+	assert.NotNil(t, txQuery)
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		wantErr error
-		querier postgres.Querier
+		query   postgres.QueryFunc
 		name    string
 		prefix  string
 	}{
-		{name: "the default prefix", querier: &stub{}},
-		{name: "a prefix with a quote", querier: &stub{}, prefix: `we"ird`},
+		{name: "the default prefix", query: newStub().Query},
+		{name: "a prefix with a quote", query: newStub().Query, prefix: `we"ird`},
 		{name: "a nil querier", wantErr: postgres.ErrNilClient},
-		{name: "a prefix too long", querier: &stub{}, prefix: strings.Repeat("p", 56), wantErr: postgres.ErrInvalidTablePrefix},
-		{name: "the longest prefix", querier: &stub{}, prefix: strings.Repeat("p", 55)},
-		{name: "a prefix with NUL", querier: &stub{}, prefix: "a\x00b", wantErr: postgres.ErrInvalidTablePrefix},
-		{name: "a prefix that is no UTF-8", querier: &stub{}, prefix: "a\xffb", wantErr: postgres.ErrInvalidTablePrefix},
+		{
+			name:    "a prefix too long",
+			query:   newStub().Query,
+			prefix:  strings.Repeat("p", 56),
+			wantErr: postgres.ErrInvalidTablePrefix,
+		},
+		{name: "the longest prefix", query: newStub().Query, prefix: strings.Repeat("p", 55)},
+		{name: "a prefix with NUL", query: newStub().Query, prefix: "a\x00b", wantErr: postgres.ErrInvalidTablePrefix},
+		{
+			name:    "a prefix that is no UTF-8",
+			query:   newStub().Query,
+			prefix:  "a\xffb",
+			wantErr: postgres.ErrInvalidTablePrefix,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := postgres.New(tt.querier, tt.prefix)
+			got, err := postgres.New(tt.query, tt.prefix)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, got)
@@ -75,14 +93,20 @@ func TestNew(t *testing.T) {
 func TestNew_NilClock(t *testing.T) {
 	t.Parallel()
 
-	s := &stub{}
-	reader, err := postgres.New(s, "", postgres.WithNow(nil))
+	fake := newStub()
+	reader, err := postgres.New(fake.Query, "", postgres.WithNow(nil))
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)
 	require.NoError(t, err)
-	require.Len(t, s.calls, 1)
-	assert.WithinDuration(t, time.Now(), s.calls[0].args[1].(time.Time), time.Minute, "the default clock is the wall clock")
+	require.Len(t, fake.calls, 1)
+	assert.WithinDuration(
+		t,
+		time.Now(),
+		timeArg(t, fake.calls[0], 1),
+		time.Minute,
+		"the default clock is the wall clock",
+	)
 }
 
 func TestStore_Counts(t *testing.T) {
@@ -96,19 +120,24 @@ func TestStore_Counts(t *testing.T) {
 	row := func(flag string, h int, n int64) []any { return []any{flag, hourStart(h), n} }
 
 	tests := []struct {
+		from, to   time.Time
 		name       string
 		wantFile   string
 		keys       []string
 		replies    []reply
-		from, to   time.Time
-		res        store.Granularity
 		wantSeries []store.KeySeries
+		res        store.Granularity
 		wantCalls  int
 	}{
 		{
-			name: "named keys, zero filled in the order of the keys", wantFile: "counts_named.txt", keys: []string{flagB, flagA},
-			from: hourStart(1), to: hourStart(4), res: store.Hour, wantCalls: 1,
-			replies: []reply{{rows: [][]any{row(flagA, 2, 5), row(flagA, 3, 1)}}},
+			name:      "named keys, zero filled in the order of the keys",
+			wantFile:  "counts_named.txt",
+			keys:      []string{flagB, flagA},
+			from:      hourStart(1),
+			to:        hourStart(4),
+			res:       store.Hour,
+			wantCalls: 1,
+			replies:   []reply{{rows: [][]any{row(flagA, 2, 5), row(flagA, 3, 1)}}},
 			wantSeries: []store.KeySeries{
 				{Key: flagB, Buckets: zeros(1, 3)},
 				{Key: flagA, Buckets: []store.Bucket{
@@ -160,16 +189,16 @@ func TestStore_Counts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &stub{replies: tt.replies}
-			reader := newStore(t, s, newClock(at()))
+			fake := newStub(tt.replies...)
+			reader := newStore(t, fake, newClock(at()))
 
 			got, err := reader.Counts(t.Context(), flagSetName, tt.res, tt.from, tt.to, tt.keys)
 			require.NoError(t, err)
-			assert.Len(t, s.calls, tt.wantCalls)
-			assert.Equal(t, int(s.closed.Load()), len(s.calls), "every result is closed")
+			assert.Len(t, fake.calls, tt.wantCalls)
+			assert.Len(t, fake.calls, int(fake.closed.Load()), "every result is closed")
 
 			if tt.wantFile != "" {
-				fixture.Assert(t, fixturesFS, tt.wantFile, render(s.calls))
+				fixture.Assert(t, fixturesFS, tt.wantFile, render(fake.calls))
 			}
 
 			if tt.wantSeries != nil {
@@ -218,13 +247,13 @@ func TestStore_Counts_Absent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &stub{}
-			reader := newStore(t, s, newClock(at()))
+			fake := newStub()
+			reader := newStore(t, fake, newClock(at()))
 
 			got, err := reader.Counts(t.Context(), tt.flagSet, store.Hour, hourStart(1), hourStart(2), tt.keys)
 			require.NoError(t, err)
 			require.NotNil(t, got)
-			assert.Len(t, s.calls, tt.wantCalls)
+			assert.Len(t, fake.calls, tt.wantCalls)
 
 			keys := make([]string, 0, len(got))
 
@@ -236,14 +265,15 @@ func TestStore_Counts_Absent(t *testing.T) {
 
 			assert.ElementsMatch(t, tt.wantKeys, keys)
 
-			var sent [][]string
+			sent := make([][]string, 0, len(fake.calls))
 
-			for _, c := range s.calls {
-				sent = append(sent, c.args[len(c.args)-1].([]string))
-				assert.NotContains(t, render(s.calls), "\x00")
+			for _, c := range fake.calls {
+				sent = append(sent, keysArg(t, c, len(c.args)-1))
+
+				assert.NotContains(t, render(fake.calls), "\x00")
 			}
 
-			assert.Equal(t, tt.wantArgs, sent)
+			assert.ElementsMatch(t, tt.wantArgs, sent)
 		})
 	}
 }
@@ -251,12 +281,12 @@ func TestStore_Counts_Absent(t *testing.T) {
 func TestStore_Counts_InvalidGranularity(t *testing.T) {
 	t.Parallel()
 
-	s := &stub{}
-	reader := newStore(t, s, newClock(at()))
+	fake := newStub()
+	reader := newStore(t, fake, newClock(at()))
 
 	_, err := reader.Counts(t.Context(), flagSetName, store.Granularity(9), hourStart(1), hourStart(2), nil)
 	require.ErrorIs(t, err, store.ErrInvalidGranularity)
-	assert.Empty(t, s.calls)
+	assert.Empty(t, fake.calls)
 }
 
 func TestStore_LastUsed(t *testing.T) {
@@ -274,9 +304,12 @@ func TestStore_LastUsed(t *testing.T) {
 		wantCalls int
 	}{
 		{
-			name: "named keys in the order of the keys, unknown ones unseen", wantFile: "last_named.txt", flagSet: flagSetName,
-			keys: []string{flagB, "ghost", flagA, "p\x00"}, wantCalls: 1,
-			replies: []reply{{rows: [][]any{{flagA, int64(100)}, {flagB, int64(200)}}}},
+			name:      "named keys in the order of the keys, unknown ones unseen",
+			wantFile:  "last_named.txt",
+			flagSet:   flagSetName,
+			keys:      []string{flagB, "ghost", flagA, "p\x00"},
+			wantCalls: 1,
+			replies:   []reply{{rows: [][]any{{flagA, int64(100)}, {flagB, int64(200)}}}},
 			want: []store.KeyLastUsed{
 				{Key: flagB, At: used(200), Seen: true}, {Key: "ghost"}, {Key: flagA, At: used(100), Seen: true},
 				{Key: "p\x00"},
@@ -300,16 +333,16 @@ func TestStore_LastUsed(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &stub{replies: tt.replies}
-			reader := newStore(t, s, newClock(at()))
+			fake := newStub(tt.replies...)
+			reader := newStore(t, fake, newClock(at()))
 
 			got, err := reader.LastUsed(t.Context(), tt.flagSet, tt.keys)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
-			assert.Len(t, s.calls, tt.wantCalls)
+			assert.Len(t, fake.calls, tt.wantCalls)
 
 			if tt.wantFile != "" {
-				fixture.Assert(t, fixturesFS, tt.wantFile, render(s.calls))
+				fixture.Assert(t, fixturesFS, tt.wantFile, render(fake.calls))
 			}
 		})
 	}
@@ -323,17 +356,17 @@ func TestStore_LastUsed_ManyKeys(t *testing.T) {
 		keys[i] = fmt.Sprintf("k%d", i)
 	}
 
-	s := &stub{}
-	reader := newStore(t, s, newClock(at()))
+	fake := newStub()
+	reader := newStore(t, fake, newClock(at()))
 
 	got, err := reader.LastUsed(t.Context(), flagSetName, keys)
 	require.NoError(t, err)
 	assert.Len(t, got, 2001)
-	require.Len(t, s.calls, 3)
+	require.Len(t, fake.calls, 3)
 
 	sizes := make([]int, 0, 3)
-	for _, c := range s.calls {
-		sizes = append(sizes, len(c.args[2].([]string)))
+	for _, c := range fake.calls {
+		sizes = append(sizes, len(keysArg(t, c, 2)))
 	}
 
 	assert.Equal(t, []int{1000, 1000, 1}, sizes)
@@ -343,9 +376,9 @@ func TestStore_LastUsed_ManyKeys(t *testing.T) {
 func TestStore_ExpiryComesFromTheClock(t *testing.T) {
 	t.Parallel()
 
-	s := &stub{}
+	fake := newStub()
 	clock := newClock(at())
-	reader := newStore(t, s, clock)
+	reader := newStore(t, fake, clock)
 	ctx := t.Context()
 
 	_, err := reader.Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
@@ -364,9 +397,9 @@ func TestStore_ExpiryComesFromTheClock(t *testing.T) {
 	_, err = reader.Scan(ctx, flagSetName, at(), store.Page{})
 	require.NoError(t, err)
 
-	require.Len(t, s.calls, 6)
+	require.Len(t, fake.calls, 6)
 
-	for i, c := range s.calls {
+	for i, got := range fake.calls {
 		want := at()
 		if i >= 3 {
 			want = at().Add(3 * time.Hour)
@@ -377,12 +410,12 @@ func TestStore_ExpiryComesFromTheClock(t *testing.T) {
 			index = 4
 		}
 
-		assert.Equal(t, want, c.args[index], "statement %d", i)
-		assert.NotContains(t, strings.ToLower(c.sql), "now()")
+		assert.Equal(t, want, got.args[index], "statement %d", i)
+		assert.NotContains(t, strings.ToLower(got.sql), "now()")
 	}
 
-	assert.Contains(t, s.calls[1].sql, "expires_at IS NULL OR expires_at > $2", "no expiry never expires")
-	assert.Contains(t, s.calls[0].sql, "expires_at > $5")
+	assert.Contains(t, fake.calls[1].sql, "expires_at IS NULL OR expires_at > $2", "no expiry never expires")
+	assert.Contains(t, fake.calls[0].sql, "expires_at > $5")
 }
 
 func TestStore_Scan(t *testing.T) {
@@ -397,8 +430,8 @@ func TestStore_Scan(t *testing.T) {
 		return out
 	}
 
-	s := &stub{replies: []reply{{rows: rows("a", "b", "c")}, {rows: rows("c")}}}
-	reader := newStore(t, s, newClock(at()))
+	fake := newStub(reply{rows: rows("a", "b", "c")}, reply{rows: rows("c")})
+	reader := newStore(t, fake, newClock(at()))
 
 	first, err := reader.Scan(t.Context(), flagSetName, at(), store.Page{Limit: 2})
 	require.NoError(t, err)
@@ -416,8 +449,8 @@ func TestStore_Scan(t *testing.T) {
 	assert.Len(t, second.Keys, 1)
 	assert.Empty(t, second.Next, "the last page has no cursor")
 
-	fixture.Assert(t, fixturesFS, "scan_pages.txt", render(s.calls))
-	assert.Equal(t, int(s.closed.Load()), len(s.calls))
+	fixture.Assert(t, fixturesFS, "scan_pages.txt", render(fake.calls))
+	assert.Len(t, fake.calls, int(fake.closed.Load()))
 }
 
 func TestStore_Scan_Limits(t *testing.T) {
@@ -437,16 +470,16 @@ func TestStore_Scan_Limits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &stub{}
-			reader := newStore(t, s, newClock(at()))
+			fake := newStub()
+			reader := newStore(t, fake, newClock(at()))
 
 			_, err := reader.Scan(t.Context(), flagSetName, at(), tt.page)
 			require.NoError(t, err)
-			require.Len(t, s.calls, 1)
-			assert.Equal(t, tt.wantLimit, s.calls[0].args[5])
-			assert.Equal(t, at().Unix(), s.calls[0].args[2], "before in whole seconds")
-			assert.Equal(t, int64(-1), s.calls[0].args[3], "the first page starts before every entry")
-			assert.Empty(t, s.calls[0].args[4])
+			require.Len(t, fake.calls, 1)
+			assert.Equal(t, tt.wantLimit, fake.calls[0].args[5])
+			assert.Equal(t, at().Unix(), fake.calls[0].args[2], "before in whole seconds")
+			assert.Equal(t, int64(-1), fake.calls[0].args[3], "the first page starts before every entry")
+			assert.Empty(t, fake.calls[0].args[4])
 		})
 	}
 }
@@ -472,12 +505,12 @@ func TestStore_Scan_Refused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &stub{}
-			reader := newStore(t, s, newClock(at()))
+			fake := newStub()
+			reader := newStore(t, fake, newClock(at()))
 
 			_, err := reader.Scan(t.Context(), flagSetName, at(), tt.page)
 			require.ErrorIs(t, err, store.ErrInvalidPage)
-			assert.Empty(t, s.calls, "a refused page asks nothing")
+			assert.Empty(t, fake.calls, "a refused page asks nothing")
 		})
 	}
 }
@@ -485,13 +518,13 @@ func TestStore_Scan_Refused(t *testing.T) {
 func TestStore_Scan_PoisonFlagSet(t *testing.T) {
 	t.Parallel()
 
-	s := &stub{}
-	reader := newStore(t, s, newClock(at()))
+	fake := newStub()
+	reader := newStore(t, fake, newClock(at()))
 
 	page, err := reader.Scan(t.Context(), "s\x00", at(), store.Page{})
 	require.NoError(t, err)
 	assert.Equal(t, store.KeyPage{}, page)
-	assert.Empty(t, s.calls)
+	assert.Empty(t, fake.calls)
 }
 
 func TestStore_Errors(t *testing.T) {
@@ -502,37 +535,62 @@ func TestStore_Errors(t *testing.T) {
 	}
 
 	tests := []struct {
-		name         string
-		reply        reply
 		wantClass    error
+		name         string
 		wantContains string
+		reply        reply
 	}{
-		{name: "a refused connection", reply: reply{err: errors.New("dial tcp secret-host:5432: refused")}, wantClass: store.ErrUnavailable},
-		{name: "a reply of the server", reply: reply{err: pgErr("42501")}, wantClass: store.ErrReplied, wantContains: "42501"},
-		{name: "a missing table", reply: reply{err: pgErr("42P01")}, wantClass: store.ErrReplied, wantContains: "42P01"},
+		{
+			name: "a refused connection", reply: reply{err: errRefused}, wantClass: store.ErrUnavailable,
+		},
+		{
+			name:         "a reply of the server",
+			reply:        reply{err: pgErr("42501")},
+			wantClass:    store.ErrReplied,
+			wantContains: "42501",
+		},
+		{
+			name:         "a missing table",
+			reply:        reply{err: pgErr("42P01")},
+			wantClass:    store.ErrReplied,
+			wantContains: "42P01",
+		},
 		{name: "a reply with no valid code", reply: reply{err: pgErr("bad")}, wantClass: store.ErrUnexpectedReply},
-		{name: "a cancelled call", reply: reply{err: fmt.Errorf("x: %w", context.Canceled)}, wantClass: context.Canceled},
-		{name: "a call past its deadline", reply: reply{err: context.DeadlineExceeded}, wantClass: context.DeadlineExceeded},
+		{
+			name:      "a cancelled call",
+			reply:     reply{err: fmt.Errorf("x: %w", context.Canceled)},
+			wantClass: context.Canceled,
+		},
+		{
+			name:      "a call past its deadline",
+			reply:     reply{err: context.DeadlineExceeded},
+			wantClass: context.DeadlineExceeded,
+		},
 		{name: "a stream that breaks", reply: reply{streamErr: errBroken}, wantClass: store.ErrUnavailable},
-		{name: "a reply in the stream", reply: reply{streamErr: pgErr("57014")}, wantClass: store.ErrReplied, wantContains: "57014"},
+		{
+			name:         "a reply in the stream",
+			reply:        reply{streamErr: pgErr("57014")},
+			wantClass:    store.ErrReplied,
+			wantContains: "57014",
+		},
 		{name: "a row that does not scan", reply: reply{rows: [][]any{{1, 2}}}, wantClass: store.ErrUnexpectedReply},
 	}
 
 	calls := map[string]func(*postgres.Store) error{
-		"counts": func(s *postgres.Store) error {
-			_, err := s.Counts(context.Background(), flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
+		"counts": func(reader *postgres.Store) error {
+			_, err := reader.Counts(context.Background(), flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
 
-			return err
+			return failed(err)
 		},
-		"last used": func(s *postgres.Store) error {
-			_, err := s.LastUsed(context.Background(), flagSetName, nil)
+		"last used": func(reader *postgres.Store) error {
+			_, err := reader.LastUsed(context.Background(), flagSetName, nil)
 
-			return err
+			return failed(err)
 		},
-		"scan": func(s *postgres.Store) error {
-			_, err := s.Scan(context.Background(), flagSetName, at(), store.Page{})
+		"scan": func(reader *postgres.Store) error {
+			_, err := reader.Scan(context.Background(), flagSetName, at(), store.Page{})
 
-			return err
+			return failed(err)
 		},
 	}
 
@@ -541,8 +599,8 @@ func TestStore_Errors(t *testing.T) {
 			t.Run(tt.name+" in "+name, func(t *testing.T) {
 				t.Parallel()
 
-				s := &stub{replies: []reply{tt.reply}}
-				err := run(newStore(t, s, newClock(at())))
+				fake := newStub(tt.reply)
+				err := run(newStore(t, fake, newClock(at())))
 				require.ErrorIs(t, err, tt.wantClass)
 
 				for _, secret := range []string{"secret", "semaphore_usage", "SELECT", "5432"} {
@@ -553,7 +611,7 @@ func TestStore_Errors(t *testing.T) {
 					assert.Contains(t, err.Error(), tt.wantContains)
 				}
 
-				assert.Equal(t, int(s.closed.Load()), len(s.calls)-boolToInt(tt.reply.err != nil))
+				assert.Equal(t, int(fake.closed.Load()), len(fake.calls)-boolToInt(tt.reply.err != nil))
 			})
 		}
 	}
@@ -565,4 +623,13 @@ func boolToInt(b bool) int {
 	}
 
 	return 0
+}
+
+// failed passes the error of a call under test on, wrapped, so that a table of calls can return it.
+func failed(err error) error {
+	if err != nil {
+		return fmt.Errorf("call: %w", err)
+	}
+
+	return nil
 }

@@ -1,6 +1,8 @@
 package postgresexporter
 
 import (
+	"fmt"
+
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
 )
 
@@ -12,5 +14,5 @@ func errorClass(err error) error {
 		return ErrMissingTables
 	}
 
-	return sqlstate.Reduce(err)
+	return fmt.Errorf("%w", sqlstate.Reduce(err))
 }

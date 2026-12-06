@@ -16,8 +16,11 @@ import (
 func openPostgresSource(t *testing.T, uri string) *events.UsageSource {
 	t.Helper()
 
-	cfg, opts := parseDoc(t, postgresConnections+"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage}\n",
-		map[string]string{envPGURI: uri})
+	cfg, opts := parseDoc(
+		t,
+		postgresConnections+"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage}\n",
+		map[string]string{envPGURI: uri},
+	)
 
 	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 	require.NoError(t, err)

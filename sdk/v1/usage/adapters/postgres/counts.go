@@ -40,6 +40,21 @@ func (s *Store) Counts(
 	return assemble(starts, found, keys), nil
 }
 
+// The res column of a bucket: the granularity of its width, as the exporter writes it.
+const (
+	resHour = int16(store.Hour)
+	resDay  = int16(store.Day)
+)
+
+// resColumn is the value of the res column of the granularity.
+func resColumn(res store.Granularity) int16 {
+	if res == store.Day {
+		return resDay
+	}
+
+	return resHour
+}
+
 // fillCounts reads the counts of the range into found, one slice of counts for each key, in bucket order.
 func (s *Store) fillCounts(
 	ctx context.Context, found map[string][]int64, flagSet string, res store.Granularity, from, until time.Time,
@@ -47,7 +62,7 @@ func (s *Store) fillCounts(
 ) error {
 	step := res.Step()
 	width := int(until.Sub(from) / step)
-	args := []any{flagSet, int16(res), from, until, s.instant()}
+	args := []any{flagSet, resColumn(res), from, until, s.instant()}
 	sql := "SELECT flag, bucket_start, n FROM " + s.buckets +
 		" WHERE flag_set = $1 AND res = $2 AND bucket_start >= $3 AND bucket_start < $4 AND expires_at > $5"
 
@@ -55,16 +70,16 @@ func (s *Store) fillCounts(
 		var (
 			flag  string
 			start time.Time
-			n     int64
+			count int64
 		)
 
-		err := rows.Scan(&flag, &start, &n)
+		err := rows.Scan(&flag, &start, &count)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		at := int(start.Sub(from) / step)
-		if at < 0 || at >= width || !start.Equal(from.Add(time.Duration(at)*step)) {
+		pos := int(start.Sub(from) / step)
+		if pos < 0 || pos >= width || !start.Equal(from.Add(time.Duration(pos)*step)) {
 			return nil // not a bucket of the range: the exporter writes none
 		}
 
@@ -74,7 +89,7 @@ func (s *Store) fillCounts(
 			found[flag] = counts
 		}
 
-		counts[at] += n
+		counts[pos] += count
 
 		return nil
 	}

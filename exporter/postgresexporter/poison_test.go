@@ -52,7 +52,14 @@ func TestExporter_Export_PoisonRecords(t *testing.T) {
 		{
 			name: "a poison flag set takes its flags with it",
 			events: []exporter.ExportableEvent{
-				usageEvent("a", "f", 1, used), usageEvent(poisonSetName, "f", 1, used), usageEvent(poisonSetName, "g", 1, used),
+				usageEvent(
+					"a",
+					"f",
+					1,
+					used,
+				),
+				usageEvent(poisonSetName, "f", 1, used),
+				usageEvent(poisonSetName, "g", 1, used),
 			},
 			wantSets: []string{"a"}, wantFlags: []string{"f"}, wantSkipped: 2,
 		},

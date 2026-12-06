@@ -54,15 +54,15 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 	visit := func(rows pgx.Rows) error {
 		var (
 			flag string
-			at   int64
+			secs int64
 		)
 
-		err := rows.Scan(&flag, &at)
+		err := rows.Scan(&flag, &secs)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		seen[flag] = time.Unix(at, 0).UTC()
+		seen[flag] = time.Unix(secs, 0).UTC()
 
 		return nil
 	}

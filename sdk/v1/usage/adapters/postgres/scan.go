@@ -47,15 +47,15 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	err = s.run(ctx, sql, args, func(rows pgx.Rows) error {
 		var (
 			flag string
-			at   int64
+			secs int64
 		)
 
-		scanErr := rows.Scan(&flag, &at)
+		scanErr := rows.Scan(&flag, &secs)
 		if scanErr != nil {
 			return fmt.Errorf("%w", scanErr)
 		}
 
-		entries = append(entries, store.KeyLastUsed{Key: flag, At: time.Unix(at, 0).UTC(), Seen: true})
+		entries = append(entries, store.KeyLastUsed{Key: flag, At: time.Unix(secs, 0).UTC(), Seen: true})
 
 		return nil
 	})

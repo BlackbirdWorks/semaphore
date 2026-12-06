@@ -43,18 +43,17 @@ const (
 const keyChunk = 1000
 
 var (
-	// ErrNilClient is returned by [New] for a nil querier.
+	// ErrNilClient is returned by [New] for a nil query function.
 	ErrNilClient = errors.New("usage: nil postgres client")
 	// ErrInvalidTablePrefix is returned by [New] for a table prefix that is not a PostgreSQL name once a table suffix
 	// is added.
 	ErrInvalidTablePrefix = errors.New("usage: the table prefix is not a valid PostgreSQL name")
 )
 
-// Querier is what the adapter needs of the driver: a query that returns rows. A [*pgxpool.Pool], a [*pgx.Conn] and a
-// [pgx.Tx] are queriers. The adapter never closes the rows of a call it did not finish.
-type Querier interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-}
+// QueryFunc is what the adapter needs of the driver: a function that runs a query and returns its rows. The method
+// Query of a [*pgxpool.Pool], of a [*pgx.Conn] and of a [pgx.Tx] is one: pass it as a method value, as in
+// postgres.New(pool.Query, ""). The adapter closes the rows of every call.
+type QueryFunc func(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 
 type config struct {
 	now func() time.Time
@@ -73,9 +72,9 @@ func WithNow(now func() time.Time) Option {
 	}
 }
 
-// Store implements [store.Store] on a [Querier]. It is safe for concurrent use when the querier is.
+// Store implements [store.Store] on a [QueryFunc]. It is safe for concurrent use when the function is.
 type Store struct {
-	querier Querier
+	query   QueryFunc
 	now     func() time.Time
 	buckets string
 	last    string
@@ -83,10 +82,11 @@ type Store struct {
 
 var _ store.Store = (*Store)(nil)
 
-// New returns the adapter on the querier for the table prefix of the exporter (empty takes [DefaultTablePrefix]). A
-// nil querier is [ErrNilClient]; a prefix that makes no valid table name is [ErrInvalidTablePrefix].
-func New(querier Querier, prefix string, opts ...Option) (*Store, error) {
-	if querier == nil {
+// New returns the adapter on the query function for the table prefix of the exporter (empty takes
+// [DefaultTablePrefix]). A nil function is [ErrNilClient]; a prefix that makes no valid table name is
+// [ErrInvalidTablePrefix].
+func New(query QueryFunc, prefix string, opts ...Option) (*Store, error) {
+	if query == nil {
 		return nil, ErrNilClient
 	}
 
@@ -105,7 +105,7 @@ func New(querier Querier, prefix string, opts ...Option) (*Store, error) {
 	}
 
 	return &Store{
-		querier: querier,
+		query:   query,
 		now:     cfg.now,
 		buckets: pgx.Identifier{buckets}.Sanitize(),
 		last:    pgx.Identifier{last}.Sanitize(),
@@ -136,9 +136,9 @@ func (s *Store) instant() time.Time { return s.now().UTC() }
 // run sends one statement and calls visit with each row. The rows are closed on every exit. A failure to send or to
 // read is reduced to a class; a row that visit cannot read is [store.ErrUnexpectedReply].
 func (s *Store) run(ctx context.Context, sql string, args []any, visit func(pgx.Rows) error) error {
-	rows, err := s.querier.Query(ctx, sql, args...)
+	rows, err := s.query(ctx, sql, args...)
 	if err != nil {
-		return sqlstate.Reduce(err)
+		return reduced(err)
 	}
 
 	defer rows.Close()
@@ -152,11 +152,14 @@ func (s *Store) run(ctx context.Context, sql string, args []any, visit func(pgx.
 
 	err = rows.Err()
 	if err != nil {
-		return sqlstate.Reduce(err)
+		return reduced(err)
 	}
 
 	return nil
 }
+
+// reduced is the class of the error of the driver, as the exporter reduces it.
+func reduced(err error) error { return fmt.Errorf("%w", sqlstate.Reduce(err)) }
 
 func wrap(op string, err error) error {
 	return fmt.Errorf("usage postgres adapter: %s: %w", op, err)

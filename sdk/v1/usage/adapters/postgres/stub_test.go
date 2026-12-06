@@ -22,7 +22,13 @@ import (
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
 
-var errBroken = errors.New("broken stream with secret-host:5432")
+var (
+	errBroken      = errors.New("broken stream with secret-host:5432")
+	errRefused     = errors.New("dial tcp secret-host:5432: refused")
+	errColumns     = errors.New("wrong number of columns")
+	errColumnType  = errors.New("wrong column type")
+	errDestination = errors.New("unknown destination")
+)
 
 // call is one statement the stub received.
 type call struct {
@@ -38,33 +44,39 @@ type reply struct {
 	rows      [][]any
 }
 
-// stub is a hand-written [postgres.Querier]: it records the statements, answers them in order from the replies (an
-// empty answer after the last), and counts the rows it was asked to close.
+// stub is a hand-written query function: it records the statements, answers them in order from the replies (an empty
+// answer after the last), and counts the rows it was asked to close. Its Query is a function value, as the adapter
+// takes the method of a pool.
 type stub struct {
+	Query   postgres.QueryFunc
 	replies []reply
 	calls   []call
 	mu      sync.Mutex
 	closed  atomic.Int32
 }
 
-var _ postgres.Querier = (*stub)(nil)
+func newStub(replies ...reply) *stub {
+	fake := &stub{replies: replies}
 
-func (s *stub) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	fake.Query = func(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
 
-	s.calls = append(s.calls, call{sql: sql, args: args})
+		fake.calls = append(fake.calls, call{sql: sql, args: args})
 
-	var answer reply
-	if len(s.replies) >= len(s.calls) {
-		answer = s.replies[len(s.calls)-1]
+		var answer reply
+		if len(fake.replies) >= len(fake.calls) {
+			answer = fake.replies[len(fake.calls)-1]
+		}
+
+		if answer.err != nil {
+			return nil, answer.err
+		}
+
+		return &stubRows{rows: answer.rows, err: answer.streamErr, closed: &fake.closed, pos: -1}, nil
 	}
 
-	if answer.err != nil {
-		return nil, answer.err
-	}
-
-	return &stubRows{rows: answer.rows, err: answer.streamErr, closed: &s.closed, pos: -1}, nil
+	return fake
 }
 
 // stubRows replays rows and checks the type of every destination, as the driver does.
@@ -98,34 +110,34 @@ func (r *stubRows) Next() bool {
 func (r *stubRows) Scan(dest ...any) error {
 	row := r.rows[r.pos]
 	if len(row) != len(dest) {
-		return fmt.Errorf("%d columns for %d destinations", len(row), len(dest))
+		return fmt.Errorf("%w: %d columns for %d destinations", errColumns, len(row), len(dest))
 	}
 
 	for i, value := range row {
-		switch d := dest[i].(type) {
+		switch dst := dest[i].(type) {
 		case *string:
-			v, ok := value.(string)
+			val, ok := value.(string)
 			if !ok {
-				return fmt.Errorf("column %d is %T", i, value)
+				return fmt.Errorf("%w: column %d is %T", errColumnType, i, value)
 			}
 
-			*d = v
+			*dst = val
 		case *int64:
-			v, ok := value.(int64)
+			val, ok := value.(int64)
 			if !ok {
-				return fmt.Errorf("column %d is %T", i, value)
+				return fmt.Errorf("%w: column %d is %T", errColumnType, i, value)
 			}
 
-			*d = v
+			*dst = val
 		case *time.Time:
-			v, ok := value.(time.Time)
+			val, ok := value.(time.Time)
 			if !ok {
-				return fmt.Errorf("column %d is %T", i, value)
+				return fmt.Errorf("%w: column %d is %T", errColumnType, i, value)
 			}
 
-			*d = v
+			*dst = val
 		default:
-			return fmt.Errorf("destination %d is %T", i, dest[i])
+			return fmt.Errorf("%w: destination %d is %T", errDestination, i, dest[i])
 		}
 	}
 
@@ -157,15 +169,15 @@ func render(calls []call) string {
 }
 
 func show(arg any) string {
-	switch v := arg.(type) {
+	switch val := arg.(type) {
 	case time.Time:
-		return v.Format(time.RFC3339)
+		return val.Format(time.RFC3339)
 	case []string:
-		if len(v) > 3 {
-			return fmt.Sprintf("[%d keys: %q ... %q]", len(v), v[0], v[len(v)-1])
+		if len(val) > 3 {
+			return fmt.Sprintf("[%d keys: %q ... %q]", len(val), val[0], val[len(val)-1])
 		}
 
-		return fmt.Sprintf("%q", v)
+		return fmt.Sprintf("%q", val)
 	}
 
 	return fmt.Sprintf("%#v", arg)
@@ -188,11 +200,31 @@ func (c *testClock) Advance(d time.Duration) { c.nanos.Add(int64(d)) }
 // at is the clock of the tests at the start.
 func at() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
 
-func newStore(t *testing.T, s *stub, clock *testClock) *postgres.Store {
+func newStore(t *testing.T, fake *stub, clock *testClock) *postgres.Store {
 	t.Helper()
 
-	store, err := postgres.New(s, "", postgres.WithNow(clock.Now))
+	store, err := postgres.New(fake.Query, "", postgres.WithNow(clock.Now))
 	require.NoError(t, err)
 
 	return store
+}
+
+// timeArg is the argument of a statement at the index, as a time.
+func timeArg(t *testing.T, c call, index int) time.Time {
+	t.Helper()
+
+	val, ok := c.args[index].(time.Time)
+	require.True(t, ok, "argument %d is %T", index, c.args[index])
+
+	return val
+}
+
+// keysArg is the argument of a statement at the index, as a list of keys.
+func keysArg(t *testing.T, c call, index int) []string {
+	t.Helper()
+
+	val, ok := c.args[index].([]string)
+	require.True(t, ok, "argument %d is %T", index, c.args[index])
+
+	return val
 }

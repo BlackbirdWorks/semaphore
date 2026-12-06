@@ -537,7 +537,10 @@ func TestExporter_Export_ClockOfTheRepository(t *testing.T) {
 	conn := &stub{}
 	exp := &postgresexporter.Exporter{Dial: dialTo(conn, &dials), HourlyRetention: time.Hour}
 
-	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, clocktest.Instant())}))
+	require.NoError(
+		t,
+		exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, clocktest.Instant())}),
+	)
 
 	statements := conn.statements()
 	require.Len(t, statements, 4, "two upserts and the two deletes of the first flush")

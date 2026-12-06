@@ -104,16 +104,16 @@ func TestUsageOps_PostgresExporter(t *testing.T) {
 				`"flagSet":"tenant","exporter":"pgusage","resolution":"hour","partial":false}`,
 		},
 		{
-			name: "one flag", path: opsUsageFlag + opsUsageWindow(),
+			name: "counts of one flag", path: opsUsageFlag + opsUsageWindow(),
 			want: `{"period":{"from":"{from}","to":"{to}"},"counts":{"flag-0":7},` +
 				`"flagSet":"tenant","exporter":"pgusage","resolution":"hour","partial":false}`,
 		},
 		{
-			name: "last use", path: opsUsageLast + "?keys=flag-0&keys=flag-2",
+			name: "last use of two flags", path: opsUsageLast + "?keys=flag-0&keys=flag-2",
 			want: `{"lastUsed":{"flag-0":"{lastA}"},"flagSet":"tenant","exporter":"pgusage"}`,
 		},
 		{
-			name: "unused", path: opsUsageUnused + "?since=" + opsInstant(0),
+			name: "flags unused since", path: opsUsageUnused + "?since=" + opsInstant(0),
 			want: `{"since":"{mid}","horizon":"{horizon}","flagSet":"tenant","exporter":"pgusage",` +
 				`"neverUsed":["flag-2"],"flags":[{"lastUsed":"{lastB}","flag":"flag-1"},` +
 				`{"lastUsed":"{lastA}","flag":"flag-0"}]}`,
