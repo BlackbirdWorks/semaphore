@@ -337,3 +337,50 @@ func TestRefreshVersionsDropsATokenReadForAReplacedObject(t *testing.T) {
 
 	assert.Empty(t, res.Status().Segments[segAlphaName].Version, "the token of the old definition is dropped")
 }
+
+// budgetVersioner hangs every read until its context ends and cancels the pass once budget reads have started, as a
+// store whose reads time out does: the rest of the pass is cut short.
+type budgetVersioner struct {
+	cancel context.CancelFunc
+	seen   map[string]int
+	budget int
+	calls  int
+	mu     sync.Mutex
+}
+
+func (v *budgetVersioner) Version(ctx context.Context, name string) (string, error) {
+	v.mu.Lock()
+	v.seen[name]++
+	v.calls++
+
+	if v.calls%v.budget == 0 {
+		v.cancel()
+	}
+
+	v.mu.Unlock()
+
+	<-ctx.Done()
+
+	return "", ctx.Err()
+}
+
+func TestRefreshVersionsCutShortStillReachesEveryName(t *testing.T) {
+	t.Parallel()
+
+	names := []string{"a", "b", "c", "d", "e"}
+	src := segmenttest.NewMemorySource(map[string][]string{"a": {"1"}, "b": {"1"}, "c": {"1"}, "d": {"1"}, "e": {"1"}})
+	res := versioned(t, src, names...)
+	vers := &budgetVersioner{seen: map[string]int{}, budget: 2}
+
+	for range len(names) {
+		ctx, cancel := context.WithCancel(context.Background())
+		vers.cancel = cancel
+
+		require.Error(t, res.RefreshVersions(ctx, vers))
+		cancel()
+	}
+
+	for _, name := range names {
+		assert.Positive(t, vers.seen[name], "%s was never attempted: the same first names took every pass", name)
+	}
+}

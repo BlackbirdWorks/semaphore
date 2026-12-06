@@ -125,6 +125,7 @@ type Resolver struct {
 	inner         atomic.Pointer[providerRef]
 	drained       chan struct{}
 	states        atomic.Pointer[map[string]*segState]
+	versionCursor atomic.Pointer[string]
 	stopDone      chan struct{}
 	firstStop     *shutdownbound.Bound
 	now           func() time.Time
