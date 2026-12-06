@@ -47,9 +47,6 @@ type Exporter struct {
 	// Now is the clock of the pruning and of the expiry of the "last" set; nil takes [clock.Now].
 	Now    func() time.Time
 	client valkey.Client
-	// persisted holds the "last" keys whose ttl this process has removed (LastUsedRetention zero): the PERSIST goes
-	// out once for each flag set, not with every flush.
-	persisted map[string]struct{}
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// HourlyRetention is how long after its end an hourly bucket lives; zero turns hourly buckets off.
@@ -139,8 +136,7 @@ func (e *Exporter) flush(ctx context.Context, sets map[string]*setBatch) error {
 		return err
 	}
 
-	fresh := e.unpersisted(keys, sets)
-	cmds := e.commands(client, keys, sets, e.clockNow(), fresh)
+	cmds := e.commands(client, keys, sets, e.clockNow())
 
 	var (
 		failed int
@@ -162,46 +158,7 @@ func (e *Exporter) flush(ctx context.Context, sets map[string]*setBatch) error {
 		return fmt.Errorf("%w: %d of %d commands failed: %w", ErrBatch, failed, len(cmds), first)
 	}
 
-	e.markPersisted(fresh)
-
 	return nil
-}
-
-// unpersisted lists the "last" keys of the sets that still need their PERSIST (only when nothing is pruned).
-func (e *Exporter) unpersisted(keys layout.Layout, sets map[string]*setBatch) map[string]struct{} {
-	if e.LastUsedRetention > 0 {
-		return nil
-	}
-
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	fresh := map[string]struct{}{}
-
-	for name := range sets {
-		lastKey := keys.LastKey(name)
-		if _, done := e.persisted[lastKey]; !done {
-			fresh[lastKey] = struct{}{}
-		}
-	}
-
-	return fresh
-}
-
-// markPersisted records that the PERSIST of the keys went through.
-func (e *Exporter) markPersisted(fresh map[string]struct{}) {
-	if len(fresh) == 0 {
-		return
-	}
-
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	if e.persisted == nil {
-		e.persisted = map[string]struct{}{}
-	}
-
-	maps.Copy(e.persisted, fresh)
 }
 
 // open makes the client when there is none; the caller holds the lock.
@@ -291,7 +248,7 @@ func (e *Exporter) collect(events []exporter.ExportableEvent) (map[string]*setBa
 }
 
 func (e *Exporter) commands(
-	client valkey.Client, keys layout.Layout, sets map[string]*setBatch, now time.Time, fresh map[string]struct{},
+	client valkey.Client, keys layout.Layout, sets map[string]*setBatch, now time.Time,
 ) []valkey.Completed {
 	var cmds []valkey.Completed
 
@@ -321,10 +278,8 @@ func (e *Exporter) commands(
 		cmds = append(cmds, members.Build())
 
 		if horizon <= 0 {
-			// never prune: a ttl left by an earlier setting goes, once for each flag set and process
-			if _, due := fresh[lastKey]; due {
-				cmds = append(cmds, client.B().Persist().Key(lastKey).Build())
-			}
+			// never prune: a ttl that a replica of an older setting put back goes with every flush
+			cmds = append(cmds, client.B().Persist().Key(lastKey).Build())
 
 			continue
 		}

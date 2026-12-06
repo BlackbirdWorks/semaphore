@@ -27,6 +27,14 @@
 // set loses the members older than the longest retention at each flush and expires itself that long after the last
 // flush of the flag set (EXPIREAT with the clock of the relay, never a relative EXPIRE).
 //
+// Rolling change of LastUsedRetention. Replicas do not coordinate, so during a rolling restart replicas of the old and
+// the new setting write to the same key. Zero (never prune) sends PERSIST with every flush, so an expiry that a replica
+// of the old setting put back is removed again at the next flush of the new one, and no expiry outlives the old
+// replicas. A finite retention cannot be told from "never" without coordination, so a replica of the old finite setting
+// can still prune members older than its retention while it runs: data the new setting wanted kept can be lost for
+// the members that are older than the old retention, and only until every replica runs the new setting. Roll a change
+// from finite to never (or to a longer retention) with that in mind; the change itself needs no data migration.
+//
 // Failure behaviour: a batch is sent as one pipeline and fails as a whole when any command fails; the exporter never
 // retries a command itself, the retry policy of the exporter framework applies (retry, then keep or drop). Counts are
 // AT LEAST ONCE: HINCRBY is not idempotent, so a batch that the server applied in whole or in part and that then

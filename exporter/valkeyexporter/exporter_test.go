@@ -93,42 +93,35 @@ func TestExporter_Export_Commands(t *testing.T) {
 	}, fake.Commands())
 }
 
-// TestExporter_Export_PersistOnce: with no last-use pruning the PERSIST of a flag set goes out with its first flush
-// only; a failed flush does not count.
-func TestExporter_Export_PersistOnce(t *testing.T) {
+// TestExporter_Export_RollingRetention: replicas of two settings write to one store during a rolling change. A
+// replica that never prunes removes the expiry of the last-use key with every flush, so an expiry that a replica of
+// the old setting put back goes at the next flush of the new one and does not outlive the old replicas.
+func TestExporter_Export_RollingRetention(t *testing.T) {
 	t.Parallel()
 
 	store, fake := fakeEnv(t)
-	exp := &valkeyexporter.Exporter{Dial: store.dial, KeyPrefix: "p", DailyRetention: 2 * time.Hour}
-
-	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
-
-	persists := func() int {
-		count := 0
-
-		for _, cmd := range fake.Commands() {
-			if strings.HasPrefix(cmd, "PERSIST ") {
-				count++
-			}
-		}
-
-		return count
+	keep := &valkeyexporter.Exporter{Dial: store.dial, Now: now, KeyPrefix: "p", DailyRetention: 2 * time.Hour}
+	prune := &valkeyexporter.Exporter{
+		Dial: store.dial, Now: now, KeyPrefix: "p", DailyRetention: 2 * time.Hour, LastUsedRetention: 24 * time.Hour,
 	}
 
-	recent := clocktest.Instant().Add(-time.Minute)
+	t.Cleanup(func() {
+		assert.NoError(t, keep.Close())
+		assert.NoError(t, prune.Close())
+	})
+
+	recent := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{usage("s", "f", 1, recent)}
-	more := []exporter.ExportableEvent{usage("s", "f", 1, recent), usage("t", "f", 1, recent)}
+	last := lastKey("p", "s")
 
-	fake.Inject(valkeyfake.FaultError, 0) // the first command of the first flush fails
-	require.Error(t, exp.Export(t.Context(), events))
-	assert.Equal(t, 1, persists(), "the failed flush tried the PERSIST")
+	require.NoError(t, keep.Export(t.Context(), events))
+	assert.Zero(t, fake.Snapshot()[last].ExpireAt, "never pruning leaves no expiry")
 
-	require.NoError(t, exp.Export(t.Context(), events))
-	assert.Equal(t, 2, persists(), "a failed flush is not counted: the next one sends it again")
+	require.NoError(t, prune.Export(t.Context(), events))
+	assert.NotZero(t, fake.Snapshot()[last].ExpireAt, "a replica of the old setting sets its expiry")
 
-	require.NoError(t, exp.Export(t.Context(), events))
-	require.NoError(t, exp.Export(t.Context(), more))
-	assert.Equal(t, 3, persists(), "later flushes send none for a known set; a new set sends its own")
+	require.NoError(t, keep.Export(t.Context(), events))
+	assert.Zero(t, fake.Snapshot()[last].ExpireAt, "the next flush of the new setting removes it again")
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
