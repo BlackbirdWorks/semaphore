@@ -18,12 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 )
 
-// Errors of the exporter.
+// Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
+// [usagefold.ErrBadRecord], wrapped with the prefix "valkeyexporter: ".
 var (
-	// ErrUnsupportedEvent is returned for an event that is not a usage record.
-	ErrUnsupportedEvent = usagefold.ErrUnsupportedEvent
-	// ErrBadRecord is returned for a usage record whose lastUsed is not an RFC 3339 instant.
-	ErrBadRecord = usagefold.ErrBadRecord
 	// ErrClosed is returned by an export after Close.
 	ErrClosed = errors.New("valkeyexporter: closed")
 	// ErrBatch is wrapped around the first failed command of a batch.
@@ -85,8 +82,11 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return err
 	}
 
+	now := e.clockNow()
+
 	batch, err := usagefold.Fold(events, usagefold.Options{
 		HourlyRetention: e.HourlyRetention, DailyRetention: e.DailyRetention,
+		LastUsedRetention: e.LastUsedRetention, Now: func() time.Time { return now },
 	})
 	if err != nil {
 		return fmt.Errorf("valkeyexporter: %w", err)
@@ -96,11 +96,11 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	return e.flush(ctx, keys, batch.Sets)
+	return e.flush(ctx, keys, batch, now)
 }
 
 // flush sends the batch of the sets as one pipeline.
-func (e *Exporter) flush(ctx context.Context, keys layout.Layout, sets map[string]*usagefold.Set) error {
+func (e *Exporter) flush(ctx context.Context, keys layout.Layout, batch usagefold.Batch, now time.Time) error {
 	e.mu.Lock()
 	err := e.open()
 	client := e.client
@@ -110,7 +110,7 @@ func (e *Exporter) flush(ctx context.Context, keys layout.Layout, sets map[strin
 		return err
 	}
 
-	cmds := e.commands(client, keys, sets, e.clockNow())
+	cmds := e.commands(client, keys, batch, now)
 
 	var (
 		failed int
@@ -174,15 +174,15 @@ func (e *Exporter) layout() (layout.Layout, error) {
 }
 
 func (e *Exporter) commands(
-	client valkey.Client, keys layout.Layout, sets map[string]*usagefold.Set, now time.Time,
+	client valkey.Client, keys layout.Layout, folded usagefold.Batch, now time.Time,
 ) []valkey.Completed {
 	var cmds []valkey.Completed
 
 	horizon := e.LastUsedRetention
 	cutoff := now.Add(-horizon).Unix()
 
-	for _, name := range slices.Sorted(maps.Keys(sets)) {
-		batch := sets[name]
+	for _, name := range folded.SetNames() {
+		batch := folded.Sets[name]
 
 		byKey := map[string]usagefold.Bucket{}
 
@@ -197,7 +197,7 @@ func (e *Exporter) commands(
 		for _, key := range slices.Sorted(maps.Keys(byKey)) {
 			data := byKey[key]
 
-			for _, flag := range slices.Sorted(maps.Keys(data.Counts)) {
+			for _, flag := range data.FlagKeys() {
 				cmds = append(cmds, client.B().Hincrby().Key(key).Field(flag).Increment(data.Counts[flag]).Build())
 			}
 
@@ -207,7 +207,7 @@ func (e *Exporter) commands(
 		lastKey := keys.LastKey(name)
 		members := client.B().Zadd().Key(lastKey).Gt().ScoreMember()
 
-		for _, flag := range slices.Sorted(maps.Keys(batch.Last)) {
+		for _, flag := range batch.FlagKeys() {
 			members = members.ScoreMember(float64(batch.Last[flag]), flag)
 		}
 
@@ -222,7 +222,7 @@ func (e *Exporter) commands(
 
 		cmds = append(cmds,
 			client.B().Zremrangebyscore().Key(lastKey).Min("-inf").Max("("+strconv.FormatInt(cutoff, 10)).Build(),
-			client.B().Expireat().Key(lastKey).Timestamp(now.Add(horizon).Unix()).Build(),
+			client.B().Expireat().Key(lastKey).Timestamp(batch.LastExpireAt.Unix()).Build(),
 		)
 	}
 

@@ -3,26 +3,31 @@ package usagefold
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
-// Errors of the fold.
+// Errors of the fold. They are the only sentinels of the usage exporters: an exporter wraps them with its own prefix
+// ("valkeyexporter: %w") and a caller matches them with [errors.Is]. The texts carry no prefix of their own.
 var (
 	// ErrUnsupportedEvent is returned for an event that is not a usage record.
-	ErrUnsupportedEvent = errors.New("usagefold: only usage records are exported")
+	ErrUnsupportedEvent = errors.New("only usage records are exported")
 	// ErrBadRecord is returned for a usage record whose lastUsed is not an RFC 3339 instant.
-	ErrBadRecord = errors.New("usagefold: unreadable usage record")
+	ErrBadRecord = errors.New("unreadable usage record")
 )
 
-// Defaults of the usage exporters, used by the relay when the entry does not set them.
+// Defaults of the usage exporters, used by the relay when the entry does not set them. They are the constants of the
+// reader ([usage.DefaultHourlyRetention] and its siblings), so the two sides cannot drift.
 const (
-	DefaultHourlyRetention = 7 * 24 * time.Hour
-	DefaultDailyRetention  = 30 * 24 * time.Hour
+	DefaultHourlyRetention = usage.DefaultHourlyRetention
+	DefaultDailyRetention  = usage.DefaultDailyRetention
 	// DefaultLastUsedRetention is how long the "last use" of a flag is kept after its last use: 365 days.
-	DefaultLastUsedRetention = 365 * 24 * time.Hour
+	DefaultLastUsedRetention = usage.DefaultLastUsedRetention
 )
 
 const (
@@ -30,43 +35,77 @@ const (
 	day  = 24 * time.Hour
 )
 
-// Options say which buckets the fold makes.
+// Options say which buckets the fold makes. The zero value makes no hourly and no daily bucket (a retention of zero
+// or less is off) and keeps the last use for ever: every set then holds only Last, and a store writes nothing for the
+// empty Hours and Days without looking at the options again. Having both kinds of bucket off is the caller's to
+// refuse: the relay refuses it when it reads the entry; the fold accepts it.
 type Options struct {
+	// Now is the clock of the expiry of the last use; nil takes [clock.Now].
+	Now func() time.Time
 	// HourlyRetention is how long after its end an hourly bucket lives; zero makes no hourly bucket.
 	HourlyRetention time.Duration
 	// DailyRetention is how long after its end a daily bucket lives; zero makes no daily bucket.
 	DailyRetention time.Duration
+	// LastUsedRetention is how long the last use of a flag is kept after the fold ran; zero keeps it for ever.
+	LastUsedRetention time.Duration
+}
+
+func (o Options) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+
+	return clock.Now()
 }
 
 // Bucket is the counts of one hourly or daily bucket of one flag set.
 type Bucket struct {
-	// Start is the first instant of the bucket (UTC).
+	// Start is the first instant of the bucket, an hour or day boundary in UTC.
 	Start time.Time
-	// ExpireAt is the end of the bucket plus the retention of its resolution.
+	// ExpireAt is the end of the bucket plus the retention of its resolution, a UTC instant.
 	ExpireAt time.Time
 	// Counts is the sum of the counts of each flag key in the bucket.
 	Counts map[string]int64
 }
 
+// FlagKeys are the flag keys of the bucket in bytewise order.
+func (b Bucket) FlagKeys() []string { return slices.Sorted(maps.Keys(b.Counts)) }
+
 // Set is what one flush writes for one flag set.
 type Set struct {
-	// Last is the newest use of each flag key, in Unix seconds.
+	// Last is the newest use of each flag key, in whole Unix seconds.
 	Last map[string]int64
+	// LastExpireAt is when the last use entries expire: the time of the fold plus the last-use retention, in UTC.
+	// The zero time means they never expire (a retention of zero).
+	LastExpireAt time.Time
 	// Hours are the hourly buckets, oldest first.
 	Hours []Bucket
 	// Days are the daily buckets, oldest first.
 	Days []Bucket
 }
 
-// Batch is what one flush writes, by flag set name.
+// FlagKeys are the flag keys of Last in bytewise order.
+func (s Set) FlagKeys() []string { return slices.Sorted(maps.Keys(s.Last)) }
+
+// Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and
+// slices it returns. Sets holds values, like Hours and Days, so ranging over any of them copies a small header and
+// shares the maps, and none of the three is the odd one out.
 type Batch struct {
-	Sets map[string]*Set
+	Sets map[string]Set
 }
+
+// SetNames are the names of the flag sets in bytewise order.
+func (b Batch) SetNames() []string { return slices.Sorted(maps.Keys(b.Sets)) }
 
 // Fold folds the events into a batch. A record with a count of zero or less is skipped. An event that is not a usage
 // record, or a record whose lastUsed cannot be read, fails the whole fold.
 func Fold(events []exporter.ExportableEvent, opts Options) (Batch, error) {
 	acc := map[string]*accum{}
+
+	var lastExpire time.Time
+	if opts.LastUsedRetention > 0 {
+		lastExpire = opts.now().UTC().Add(opts.LastUsedRetention)
+	}
 
 	for _, event := range events {
 		rec, ok := event.(*exporter.UsageEvent)
@@ -102,9 +141,11 @@ func Fold(events []exporter.ExportableEvent, opts Options) (Batch, error) {
 		held.last[rec.Key] = max(held.last[rec.Key], used.Unix())
 	}
 
-	batch := Batch{Sets: make(map[string]*Set, len(acc))}
+	batch := Batch{Sets: make(map[string]Set, len(acc))}
 	for name, held := range acc {
-		batch.Sets[name] = &Set{Hours: held.sorted(held.hours), Days: held.sorted(held.days), Last: held.last}
+		batch.Sets[name] = Set{
+			Hours: sorted(held.hours), Days: sorted(held.days), Last: held.last, LastExpireAt: lastExpire,
+		}
 	}
 
 	return batch, nil
@@ -126,7 +167,7 @@ func add(into map[int64]*Bucket, start time.Time, span time.Duration, rec *expor
 	held.Counts[rec.Key] += rec.Count
 }
 
-func (*accum) sorted(from map[int64]*Bucket) []Bucket {
+func sorted(from map[int64]*Bucket) []Bucket {
 	out := make([]Bucket, 0, len(from))
 	for _, held := range from {
 		out = append(out, *held)

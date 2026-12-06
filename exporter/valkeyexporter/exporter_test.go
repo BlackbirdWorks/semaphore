@@ -14,6 +14,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
@@ -130,21 +131,24 @@ func TestExporter_Export_Rejected(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantErr error
-		name    string
-		events  []exporter.ExportableEvent
+		wantErr  error
+		name     string
+		wantText string
+		events   []exporter.ExportableEvent
 	}{
 		{
-			name:    "a feature event",
+			name:     "a feature event",
+			wantText: "valkeyexporter: only usage records are exported: *exporter.FeatureEvent",
 			events:  []exporter.ExportableEvent{new(exporter.FeatureEvent)},
-			wantErr: valkeyexporter.ErrUnsupportedEvent,
+			wantErr: usagefold.ErrUnsupportedEvent,
 		},
 		{
-			name: "an unreadable lastUsed",
+			name:     "an unreadable lastUsed",
+			wantText: `valkeyexporter: unreadable usage record: lastUsed "yesterday"`,
 			events: []exporter.ExportableEvent{
 				&exporter.UsageEvent{Kind: "usage", FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday"},
 			},
-			wantErr: valkeyexporter.ErrBadRecord,
+			wantErr: usagefold.ErrBadRecord,
 		},
 	}
 
@@ -162,6 +166,7 @@ func TestExporter_Export_Rejected(t *testing.T) {
 
 			err := exp.Export(t.Context(), tt.events)
 			require.ErrorIs(t, err, tt.wantErr)
+			assert.EqualError(t, err, tt.wantText, "the operator reads the text of the exporter before the fold")
 			assert.Zero(t, dials.Load(), "a rejected batch is not sent: the store is not dialled")
 		})
 	}

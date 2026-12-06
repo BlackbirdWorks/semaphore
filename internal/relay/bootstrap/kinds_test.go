@@ -546,3 +546,56 @@ func TestExporterKinds_LastUsedRetentionValue(t *testing.T) {
 		})
 	}
 }
+
+// TestExporterKinds_ValkeyFaultOrder pins the order and the text of the errors of a valkey entry with several faults:
+// eventType, then keyPrefix, then the buckets (path and detail, which is what an operator reads).
+func TestExporterKinds_ValkeyFaultOrder(t *testing.T) {
+	t.Parallel()
+
+	const (
+		eventType = "exporters.e.eventType: a valkey exporter takes usage records only: set eventType: usage"
+		prefix    = "exporters.e.keyPrefix: must not contain { or }"
+		buckets   = "exporters.e: hourlyBuckets and dailyBuckets cannot both be false"
+	)
+
+	tests := []struct {
+		name      string
+		body      string
+		wantTexts []string
+	}{
+		{
+			name:      "event type and prefix",
+			body:      "eventType: feature\n    keyPrefix: 'a{b'",
+			wantTexts: []string{eventType, prefix},
+		},
+		{
+			name:      "prefix and buckets",
+			body:      "eventType: usage\n    keyPrefix: 'a{b'\n    hourlyBuckets: false\n    dailyBuckets: false",
+			wantTexts: []string{prefix, buckets},
+		},
+		{
+			name:      "all three",
+			body:      "eventType: feature\n    keyPrefix: 'a}'\n    hourlyBuckets: false\n    dailyBuckets: false",
+			wantTexts: []string{eventType, prefix, buckets},
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := kindConns + "exporters:\n  e:\n    kind: valkey\n    connection: v\n    " + tcase.body + "\n"
+
+			_, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.Error(t, err)
+
+			var got []string
+			for _, pe := range pathErrors(err) {
+				require.ErrorIs(t, pe, bootstrap.ErrInvalidValue)
+				got = append(got, pe.Path+": "+pe.Detail)
+			}
+
+			assert.Equal(t, tcase.wantTexts, got)
+		})
+	}
+}
