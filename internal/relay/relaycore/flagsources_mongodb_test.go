@@ -99,3 +99,35 @@ func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 
 	assert.Equal(t, map[string]bool{"weak": true, "sound": false}, got)
 }
+
+// A mongodb connection that only the segments use (no flag source names it) is checked like any other: a URI that turns
+// the verification of the server certificate off is said once, with the name of the connection and nothing of the URI.
+func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
+	t.Parallel()
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{
+		hookEnv: hookURL, mongoURIEnv: "mongodb://user:PLANTED@127.0.0.1:1/?tls=true&tlsInsecure=true",
+	})
+	deps, _ := newDeps(t, opts)
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	deps.Logger = logger
+
+	doc := "version: 2\nconnections:\n  segonly:\n    type: mongodb\n    database: flags\n" +
+		"    uri: {fromEnv: MONGO_URI}\n  files: {type: file, path: " + t.TempDir() + "}\n" +
+		flagTail("    - {connection: files, prefix: flagsets/}\n", "")
+
+	core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = core.Shutdown(context.WithoutCancel(t.Context())) })
+
+	warned := logs.FilterMessageSnippet("skips the verification").All()
+	require.Len(t, warned, 1)
+	assert.Equal(t, "segonly", warned[0].ContextMap()["connection"])
+
+	for _, one := range logs.All() {
+		assert.NotContains(t, one.Message, "PLANTED")
+		assert.NotContains(t, fmt.Sprint(one.ContextMap()), "PLANTED")
+		assert.NotContains(t, fmt.Sprint(one.ContextMap()), "127.0.0.1")
+	}
+}

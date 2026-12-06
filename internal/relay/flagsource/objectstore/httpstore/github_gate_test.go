@@ -155,6 +155,8 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 		name     string
 		status   int
 		wantWait time.Duration
+		// wantCapped: the reset time was cut to one hour and decides the hold, so the error says so
+		wantCapped bool
 	}{
 		{
 			name: "a reset time", status: http.StatusForbidden,
@@ -172,17 +174,17 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 		{
 			name: "a reset time that is far away", status: http.StatusForbidden,
 			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(far)}},
-			wantWait: time.Hour, // held for one window only
+			wantWait: time.Hour, wantCapped: true, // held for one window only
 		},
 		{
 			name: "a reset time near the largest int64", status: http.StatusForbidden,
 			header:   http.Header{headerRemaining: {"0"}, headerReset: {strconv.FormatInt(math.MaxInt64, 10)}},
-			wantWait: time.Hour, // not read as a time that is past
+			wantWait: time.Hour, wantCapped: true, // not read as a time that is past
 		},
 		{
 			name: "a reset time of 2 to the 62", status: http.StatusForbidden,
 			header:   http.Header{headerRemaining: {"0"}, headerReset: {strconv.FormatInt(1<<62, 10)}},
-			wantWait: time.Hour,
+			wantWait: time.Hour, wantCapped: true,
 		},
 		{
 			name: "a reset time of exactly one hour", status: http.StatusForbidden,
@@ -243,6 +245,13 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			wantWait: 2 * time.Minute,
 		},
 		{
+			name: "both, the capped reset time is the later", status: http.StatusForbidden,
+			header: http.Header{
+				headerRetryAfter: {"120"}, headerRemaining: {"0"}, headerReset: {unix(far)},
+			},
+			wantWait: time.Hour, wantCapped: true,
+		},
+		{
 			name: "a refusal that is no limit", status: http.StatusForbidden,
 			header: http.Header{headerRemaining: {"4999"}, headerReset: {unix(time.Hour)}},
 		},
@@ -285,6 +294,13 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			// the answer that sets the hold and the reads that follow name the same instant, the one the store waits for
 			until := now.Add(tt.wantWait).UTC().Format(time.RFC3339)
 			assert.Contains(t, first.Error(), until)
+
+			// the cap is named when, and only when, the reset time cut to one hour decides the hold
+			if tt.wantCapped {
+				assert.Contains(t, first.Error(), "capped at 1h0m0s")
+			} else {
+				assert.NotContains(t, first.Error(), "capped at")
+			}
 
 			_, err = read(t, store, "")
 			assertThrottled(t, err, until)

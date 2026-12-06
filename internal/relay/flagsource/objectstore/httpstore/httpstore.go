@@ -590,6 +590,8 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) (time.Time, bool) 
 				fromReset = time.Unix(reset, 0).Sub(now)
 			}
 
+			// the suffix names the cap only when the capped reset time decides the hold: a longer wait wins
+			capped = capped && fromReset >= left
 			left = max(left, fromReset)
 		}
 	}

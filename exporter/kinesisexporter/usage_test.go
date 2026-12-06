@@ -28,6 +28,9 @@ func TestExporter_Export_Usage(t *testing.T) {
 	assert.Equal(t, [][]string{{usagefixture.JSONFirst(), usagefixture.JSONSecond()}}, fake.dataOf())
 }
 
+// wantDefault is the partition key that Kinesis gets when a record has no key of its own.
+const wantDefault = "default"
+
 // A usage record has the key of its flag as partition key, the name of its flag set without a key, and "default" with
 // neither; a feature event keeps "default", as in GO Feature Flag. A key over the 256 characters that Kinesis takes is
 // cut at a character boundary. A flag set name is at most 63 characters in the flag file validation (so it never needs
@@ -50,7 +53,7 @@ func TestDefaultPartitionKey(t *testing.T) {
 	}{
 		{name: "a usage record", event: usage("tenant", "my-flag"), want: "my-flag"},
 		{name: "a usage record without a key", event: usage("tenant", ""), want: "tenant"},
-		{name: "a usage record without either", event: usage("", ""), want: "default"},
+		{name: "a usage record without either", event: usage("", ""), want: wantDefault},
 		{name: "a key of 256", event: usage("", strings.Repeat("k", 256)), want: strings.Repeat("k", 256)},
 		{name: "a key of 257", event: usage("", strings.Repeat("k", 257)), want: strings.Repeat("k", 256)},
 		{
@@ -58,7 +61,11 @@ func TestDefaultPartitionKey(t *testing.T) {
 			want: strings.Repeat("s", 63),
 		},
 		{name: "a key cut inside a character", event: usage("", wide), want: strings.Repeat("\u20ac", 85)},
-		{name: "a feature event", event: newEvents(1)[0], want: "default"},
+		{
+			name: "a long key of continuation bytes only", event: usage("", strings.Repeat("\x80", 300)),
+			want: wantDefault,
+		},
+		{name: "a feature event", event: newEvents(1)[0], want: wantDefault},
 	}
 
 	for _, tt := range tests {

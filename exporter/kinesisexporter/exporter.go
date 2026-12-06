@@ -77,6 +77,11 @@ func DefaultPartitionKey(_ context.Context, event exporter.ExportableEvent) stri
 		end--
 	}
 
+	if end == 0 {
+		// a key of continuation bytes only (invalid UTF-8) has no boundary: Kinesis refuses an empty key
+		return defaultKey
+	}
+
 	return key[:end]
 }
 
@@ -121,7 +126,8 @@ type Settings struct {
 // Option changes the settings of the Kinesis exporter.
 type Option = func(Settings) Settings
 
-// WithPartitionKey sets the function that computes the partition key of an event.
+// WithPartitionKey sets the function that computes the partition key of an event. The function must return 1 to 256
+// characters: the cut of DefaultPartitionKey is not applied to its result.
 func WithPartitionKey(partitionKey PartitionKeyFunc) Option {
 	return func(s Settings) Settings {
 		s.PartitionKey = partitionKey
