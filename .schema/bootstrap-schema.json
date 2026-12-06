@@ -31,24 +31,6 @@
                 }
             ]
         },
-        "AttributeLists": {
-            "properties": {
-                "requestHeaders": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array"
-                },
-                "flagMetadata": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
-        },
         "Auth": {
             "properties": {
                 "adminKeys": {
@@ -3046,6 +3028,30 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "SpanAttributes": {
+            "properties": {
+                "requestHeaders": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "flagMetadata": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                "refusedHeaders": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "StoreSentinel": {
             "properties": {
                 "addresses": {
@@ -3199,7 +3205,7 @@
                     ]
                 },
                 "spanAttributes": {
-                    "$ref": "#/$defs/AttributeLists"
+                    "$ref": "#/$defs/SpanAttributes"
                 }
             },
             "additionalProperties": false,

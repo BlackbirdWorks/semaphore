@@ -29,22 +29,91 @@ const (
 var (
 	// ErrRefusedHeader is the error of a header that carries a credential.
 	ErrRefusedHeader = errors.New("header is refused, it carries credentials")
+	// ErrOperatorRefused is the error of a header that the operator refuses with refusedHeaders in the bootstrap.
+	ErrOperatorRefused = errors.New("header is refused by the operator (spanAttributes.refusedHeaders)")
 	// ErrInvalidHeader is the error of a header name that is empty, a wildcard or not an HTTP token.
 	ErrInvalidHeader = errors.New("not a header name")
 	// ErrInvalidKey is the error of an empty metadata key.
 	ErrInvalidKey = errors.New("empty metadata key")
 )
 
-// isCredentialHeader reports whether the lower case name is a header that never goes on a span: the credentials of
-// the HTTP protocol, and the headers that the relay reads its API keys and admin keys from (the X-API-Key header and
-// the bearer token of the Authorization header).
+// isCredentialHeader reports whether the lower case name is a header that never goes on a span: a header whose value
+// is a credential (a password, a token, a session, a signed identity). The operator adds more names with
+// [NewRefusals]. The names, sorted:
+//
+//	authorization                   the HTTP credentials, and the bearer token the relay reads its keys from
+//	cookie                          session cookies
+//	proxy-authorization             the credentials for a proxy
+//	set-cookie                      session cookies
+//	x-access-token                  an access token
+//	x-amz-security-token            a temporary AWS credential
+//	x-amzn-oidc-data                the signed identity token of an AWS load balancer
+//	x-api-key                       the API key (the relay reads its API keys and admin keys here)
+//	x-auth-token                    an authentication token
+//	x-csrf-token                    an anti-forgery token
+//	x-forwarded-authorization       the credentials that a proxy forwards
+//	x-goog-iam-authorization-token  a Google IAM token
+//	x-jwt-assertion                 a signed identity token
+//	x-original-authorization        the credentials that a proxy forwards
+//	x-vault-token                   a Vault token
+//	x-xsrf-token                    an anti-forgery token
+//
+// Headers that carry no credential stay allowed, for example x-forwarded-for, x-request-id and the tenant headers.
 func isCredentialHeader(lower string) bool {
 	switch lower {
-	case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key":
+	case "authorization", "cookie", "proxy-authorization", "set-cookie", "x-access-token", "x-amz-security-token",
+		"x-amzn-oidc-data", "x-api-key", "x-auth-token", "x-csrf-token", "x-forwarded-authorization",
+		"x-goog-iam-authorization-token", "x-jwt-assertion", "x-original-authorization", "x-vault-token",
+		"x-xsrf-token":
 		return true
 	default:
 		return false
 	}
+}
+
+// Refusals are the header names that the operator refuses besides the built-in ones. The zero value and nil refuse
+// nothing more. It is read only after it is made.
+type Refusals struct {
+	names map[string]struct{}
+}
+
+// NewRefusals makes the refusals of the names (any case). It returns nil when there is no name.
+func NewRefusals(names []string) *Refusals {
+	if len(names) == 0 {
+		return nil
+	}
+
+	refusals := &Refusals{names: make(map[string]struct{}, len(names))}
+	for _, name := range names {
+		refusals.names[strings.ToLower(name)] = struct{}{}
+	}
+
+	return refusals
+}
+
+// Has reports whether the operator refuses the header name (any case).
+func (r *Refusals) Has(name string) bool {
+	if r == nil {
+		return false
+	}
+
+	_, found := r.names[strings.ToLower(name)]
+
+	return found
+}
+
+// CheckHeader is [CheckHeader] with the names that the operator refuses.
+func (r *Refusals) CheckHeader(name string) error {
+	err := CheckHeader(name)
+	if err != nil {
+		return err
+	}
+
+	if r.Has(name) {
+		return ErrOperatorRefused
+	}
+
+	return nil
 }
 
 // AttributeLists are the entries that an operator chose.
@@ -59,6 +128,21 @@ type AttributeLists struct {
 
 // CheckHeader tells why a header name can not go on a span: nil when it can.
 func CheckHeader(name string) error {
+	err := CheckName(name)
+	if err != nil {
+		return err
+	}
+
+	if isCredentialHeader(strings.ToLower(name)) {
+		return ErrRefusedHeader
+	}
+
+	return nil
+}
+
+// CheckName tells whether a name is a header name (an HTTP token, no wildcard): nil when it is. It does not look at
+// the refused names.
+func CheckName(name string) error {
 	switch {
 	case name == "":
 		return fmt.Errorf("%w: empty", ErrInvalidHeader)
@@ -66,10 +150,6 @@ func CheckHeader(name string) error {
 		return fmt.Errorf("%w: wildcards are not allowed", ErrInvalidHeader)
 	case !isToken(name):
 		return fmt.Errorf("%w: it has characters that an HTTP header name can not have", ErrInvalidHeader)
-	}
-
-	if isCredentialHeader(strings.ToLower(name)) {
-		return ErrRefusedHeader
 	}
 
 	return nil
@@ -101,7 +181,10 @@ func isToken(s string) bool {
 }
 
 // Check returns the problems of the lists, each naming its entry, nil when there is none.
-func (l *AttributeLists) Check() error {
+func (l *AttributeLists) Check() error { return l.CheckWith(nil) }
+
+// CheckWith is Check with the names that the operator refuses besides the built-in ones.
+func (l *AttributeLists) CheckWith(refusals *Refusals) error {
 	if l == nil {
 		return nil
 	}
@@ -109,7 +192,7 @@ func (l *AttributeLists) Check() error {
 	var errs []error
 
 	for i, name := range l.RequestHeaders {
-		err := CheckHeader(name)
+		err := refusals.CheckHeader(name)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("requestHeaders[%d] %q: %w", i, name, err))
 		}
@@ -153,9 +236,9 @@ type Set struct {
 }
 
 // Resolve merges the lists of the bootstrap and the ones of a flag (either may be nil): the entries of both, the
-// duplicates once. An entry that [AttributeLists.Check] refuses is left out. It returns nil when nothing is left, so
+// duplicates once. An entry that [AttributeLists.CheckWith] refuses is left out. It returns nil when nothing is left, so
 // the request path takes one branch.
-func Resolve(base, extra *AttributeLists) *Set {
+func Resolve(base, extra *AttributeLists, refusals *Refusals) *Set {
 	if base.IsEmpty() && extra.IsEmpty() {
 		return nil
 	}
@@ -171,7 +254,7 @@ func Resolve(base, extra *AttributeLists) *Set {
 
 		for _, name := range lists.RequestHeaders {
 			lower := strings.ToLower(name)
-			if _, dup := seenHeader[lower]; dup || CheckHeader(name) != nil {
+			if _, dup := seenHeader[lower]; dup || refusals.CheckHeader(name) != nil {
 				continue
 			}
 
@@ -254,8 +337,13 @@ func (s *Set) appendHeaders(attrs []attribute.KeyValue, headers http.Header) []a
 	return attrs
 }
 
-// capValue cuts a value at [MaxValueBytes] on a character boundary and makes it valid UTF-8.
+// capValue makes a value valid UTF-8 and cuts it at [MaxValueBytes] on a character boundary. The cut comes after the
+// repair, which can make the bytes longer, so the result is never longer than the limit.
 func capValue(value string) string {
+	if !utf8.ValidString(value) {
+		value = strings.ToValidUTF8(value, "\uFFFD")
+	}
+
 	if len(value) > MaxValueBytes {
 		end := MaxValueBytes
 		for end > 0 && !utf8.RuneStart(value[end]) {
@@ -263,10 +351,6 @@ func capValue(value string) string {
 		}
 
 		value = value[:end]
-	}
-
-	if !utf8.ValidString(value) {
-		value = strings.ToValidUTF8(value, "�")
 	}
 
 	return value

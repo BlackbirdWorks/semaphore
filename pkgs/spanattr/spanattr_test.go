@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +45,20 @@ func TestCheckHeader(t *testing.T) {
 		{name: "cookie", header: "COOKIE", wantErr: spanattr.ErrRefusedHeader},
 		{name: "set cookie", header: "Set-Cookie", wantErr: spanattr.ErrRefusedHeader},
 		{name: "api key", header: "X-API-Key", wantErr: spanattr.ErrRefusedHeader},
+		{name: "auth token", header: "x-auth-token", wantErr: spanattr.ErrRefusedHeader},
+		{name: "forwarded authorization", header: "X-Forwarded-Authorization", wantErr: spanattr.ErrRefusedHeader},
+		{name: "original authorization", header: "X-Original-Authorization", wantErr: spanattr.ErrRefusedHeader},
+		{name: "amz security token", header: "X-Amz-Security-Token", wantErr: spanattr.ErrRefusedHeader},
+		{name: "vault token", header: "X-Vault-Token", wantErr: spanattr.ErrRefusedHeader},
+		{name: "csrf token", header: "X-CSRF-Token", wantErr: spanattr.ErrRefusedHeader},
+		{name: "xsrf token", header: "X-XSRF-Token", wantErr: spanattr.ErrRefusedHeader},
+		{name: "google iam token", header: "X-Goog-Iam-Authorization-Token", wantErr: spanattr.ErrRefusedHeader},
+		{name: "access token", header: "X-Access-Token", wantErr: spanattr.ErrRefusedHeader},
+		{name: "jwt assertion", header: "X-Jwt-Assertion", wantErr: spanattr.ErrRefusedHeader},
+		{name: "oidc data", header: "X-Amzn-Oidc-Data", wantErr: spanattr.ErrRefusedHeader},
+		{name: "forwarded for stays allowed", header: "X-Forwarded-For"},
+		{name: "forwarded stays allowed", header: "Forwarded"},
+		{name: "request id stays allowed", header: "X-Request-Id"},
 		{name: "empty", header: "", wantErr: spanattr.ErrInvalidHeader},
 		{name: "wildcard", header: "*", wantErr: spanattr.ErrInvalidHeader},
 		{name: "wildcard prefix", header: "x-*", wantErr: spanattr.ErrInvalidHeader},
@@ -109,11 +124,11 @@ func TestIsEmpty(t *testing.T) {
 func TestResolveNothing(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, spanattr.Resolve(nil, nil))
-	assert.Nil(t, spanattr.Resolve(&spanattr.AttributeLists{}, &spanattr.AttributeLists{}))
+	assert.Nil(t, spanattr.Resolve(nil, nil, nil))
+	assert.Nil(t, spanattr.Resolve(&spanattr.AttributeLists{}, &spanattr.AttributeLists{}, nil))
 	// entries that are refused are left out: nothing is left
 	assert.Nil(t, spanattr.Resolve(
-		&spanattr.AttributeLists{RequestHeaders: []string{"cookie"}, FlagMetadata: []string{""}}, nil))
+		&spanattr.AttributeLists{RequestHeaders: []string{"cookie"}, FlagMetadata: []string{""}}, nil, nil))
 }
 
 func TestRecord(t *testing.T) {
@@ -190,7 +205,7 @@ func TestRecord(t *testing.T) {
 			t.Parallel()
 
 			got := &span{}
-			spanattr.Resolve(tt.base, tt.extra).Record(got, header, tt.metadata)
+			spanattr.Resolve(tt.base, tt.extra, nil).Record(got, header, tt.metadata)
 			assert.Equal(t, tt.want, got.attrs)
 		})
 	}
@@ -211,7 +226,7 @@ func TestRecordMetadataKinds(t *testing.T) {
 	}
 
 	got := &span{}
-	spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: keys}, nil).Record(got, nil, metadata)
+	spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: keys}, nil, nil).Record(got, nil, metadata)
 
 	want := []attribute.KeyValue{
 		attribute.String("flagEvaluation.metadata.str", "s"),
@@ -250,7 +265,7 @@ func TestValuesAreCapped(t *testing.T) {
 	set := spanattr.Resolve(&spanattr.AttributeLists{
 		RequestHeaders: []string{"x-long", "x-straddle", "x-invalid", "x-many"},
 		FlagMetadata:   []string{"long", "straddle"},
-	}, nil)
+	}, nil, nil)
 
 	got := &span{}
 	set.Record(got, header, map[string]any{"long": long, "straddle": straddle})
@@ -275,12 +290,88 @@ func TestRecordHeaders(t *testing.T) {
 	assert.Empty(t, got.attrs, "a nil set adds nothing")
 
 	set := spanattr.Resolve(
-		&spanattr.AttributeLists{RequestHeaders: []string{hdrA, "x-b"}, FlagMetadata: []string{"k"}}, nil)
+		&spanattr.AttributeLists{RequestHeaders: []string{hdrA, "x-b"}, FlagMetadata: []string{"k"}}, nil, nil)
 	set.RecordHeaders(got, http.Header{keyHdrA: {"1"}})
 	assert.Equal(t, []attribute.KeyValue{attribute.StringSlice("http.request.header.x-a", []string{"1"})}, got.attrs)
 
 	// the metadata keys do not apply to a span that answers many flags
-	only := spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: []string{"k"}}, nil)
+	only := spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: []string{"k"}}, nil, nil)
 	only.RecordHeaders(got, http.Header{keyHdrA: {"1"}})
 	assert.Len(t, got.attrs, 1)
+}
+
+func TestRefusals(t *testing.T) {
+	t.Parallel()
+
+	var none *spanattr.Refusals
+
+	assert.Nil(t, spanattr.NewRefusals(nil))
+	assert.False(t, none.Has(hdrA))
+	require.NoError(t, none.CheckHeader(hdrA))
+	require.ErrorIs(t, none.CheckHeader(hdrCookie), spanattr.ErrRefusedHeader)
+
+	refusals := spanattr.NewRefusals([]string{"X-Internal", "x-Other"})
+
+	assert.True(t, refusals.Has("x-internal"))
+	assert.True(t, refusals.Has("X-OTHER"))
+	assert.False(t, refusals.Has(hdrA))
+	require.NoError(t, refusals.CheckHeader(hdrA))
+	require.ErrorIs(t, refusals.CheckHeader("X-INTERNAL"), spanattr.ErrOperatorRefused)
+	require.ErrorIs(t, refusals.CheckHeader(hdrCookie), spanattr.ErrRefusedHeader)
+	require.ErrorIs(t, refusals.CheckHeader("x y"), spanattr.ErrInvalidHeader)
+
+	err := (&spanattr.AttributeLists{RequestHeaders: []string{hdrA, "x-internal"}}).CheckWith(refusals)
+	require.ErrorIs(t, err, spanattr.ErrOperatorRefused)
+	assert.Contains(t, err.Error(), `requestHeaders[1] "x-internal"`)
+	assert.Contains(t, err.Error(), "refused by the operator")
+	require.NoError(t, (&spanattr.AttributeLists{RequestHeaders: []string{"x-internal"}}).Check())
+}
+
+// A name that the operator refuses is left out of the resolved set, whatever list it comes from.
+func TestResolveWithRefusals(t *testing.T) {
+	t.Parallel()
+
+	refusals := spanattr.NewRefusals([]string{"x-internal"})
+	header := http.Header{"X-Internal": {"1"}, keyHdrA: {"2"}}
+
+	got := &span{}
+	spanattr.Resolve(
+		&spanattr.AttributeLists{RequestHeaders: []string{"x-internal"}},
+		&spanattr.AttributeLists{RequestHeaders: []string{hdrA}}, refusals,
+	).Record(got, header, nil)
+	assert.Equal(t, []attribute.KeyValue{attribute.StringSlice("http.request.header.x-a", []string{"2"})}, got.attrs)
+
+	assert.Nil(t, spanattr.Resolve(&spanattr.AttributeLists{RequestHeaders: []string{"X-Internal"}}, nil, refusals))
+}
+
+// The cut comes after the repair: a value never goes over the limit and is valid UTF-8.
+func TestCapIsAfterRepair(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{name: "invalid byte then wide runes", value: "\xff" + strings.Repeat("日", 200)},
+		{name: "many invalid bytes apart", value: strings.Repeat("a\xff", 200)},
+		{name: "wide runes only", value: strings.Repeat("日", 200)},
+		{name: "exactly the limit", value: strings.Repeat("a", spanattr.MaxValueBytes)},
+		{name: "short", value: "ok"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := &span{}
+			spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: []string{"k"}}, nil, nil).
+				Record(got, nil, map[string]any{"k": tt.value})
+
+			require.Len(t, got.attrs, 1)
+
+			value := got.attrs[0].Value.AsString()
+			assert.LessOrEqual(t, len(value), spanattr.MaxValueBytes)
+			assert.True(t, utf8.ValidString(value))
+		})
+	}
 }

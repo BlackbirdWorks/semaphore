@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // The span attributes of the tracing section: read as written, and each entry that can not go on a span is refused
@@ -25,14 +24,15 @@ func TestTracingSpanAttributes(t *testing.T) {
 		name    string
 		doc     string
 		wantErr string
-		want    spanattr.AttributeLists
+		want    bootstrap.SpanAttributes
 	}{
 		{name: "not set", doc: base},
 		{
 			name: "both lists",
 			doc:  section("      requestHeaders: [x-tenant-id, X-Client-Name]\n      flagMetadata: [team, owner]\n"),
-			want: spanattr.AttributeLists{
+			want: bootstrap.SpanAttributes{
 				RequestHeaders: []string{"x-tenant-id", "X-Client-Name"}, FlagMetadata: []string{"team", "owner"},
+				RefusedHeaders: nil,
 			},
 		},
 		{
@@ -54,6 +54,29 @@ func TestTracingSpanAttributes(t *testing.T) {
 			name:    "set-cookie and proxy-authorization",
 			doc:     section("      requestHeaders: [set-cookie, Proxy-Authorization]\n"),
 			wantErr: `"Proxy-Authorization": header is refused`,
+		},
+		{
+			name: "more refused names",
+			doc:  section("      requestHeaders: [x-tenant-id]\n      refusedHeaders: [X-Tenant-Secret, x-internal]\n"),
+			want: bootstrap.SpanAttributes{
+				RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: nil,
+				RefusedHeaders: []string{"X-Tenant-Secret", "x-internal"},
+			},
+		},
+		{
+			name:    "a built-in credential header",
+			doc:     section("      requestHeaders: [X-Auth-Token]\n"),
+			wantErr: `"X-Auth-Token": header is refused, it carries credentials`,
+		},
+		{
+			name:    "a header in both lists",
+			doc:     section("      requestHeaders: [x-a, X-Tenant]\n      refusedHeaders: [x-tenant]\n"),
+			wantErr: `requestHeaders[1] (line 9): invalid value: "X-Tenant": header is refused by the operator`,
+		},
+		{
+			name:    "a refused name that is not a header name",
+			doc:     section("      refusedHeaders: ['x y']\n"),
+			wantErr: `refusedHeaders[0] (line 9): invalid value: "x y": not a header name`,
 		},
 		{
 			name:    "a wildcard",

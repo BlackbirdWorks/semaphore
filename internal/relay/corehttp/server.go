@@ -38,6 +38,9 @@ type Config struct {
 	// SpanAttributes are the request headers and flag metadata keys that the evaluation spans carry, from the
 	// bootstrap configuration; nil for none. The flags add their own.
 	SpanAttributes *spanattr.AttributeLists
+	// SpanRefusals are the header names that the operator refuses on span attributes besides the built-in ones; nil
+	// for none. A flag that was accepted under another list never puts such a header on a span.
+	SpanRefusals *spanattr.Refusals
 }
 
 // New builds the HTTP server of a core. The server serves the evaluation API, the flag configuration, the flag change,
@@ -66,7 +69,7 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 
 	// the views count on the series that they resolve when they are made
 	adapter.CountWith(metrics)
-	adapter.SpanAttributesWith(cfg.SpanAttributes)
+	adapter.SpanAttributesWith(cfg.SpanAttributes, cfg.SpanRefusals)
 	adapter.UsageWith(cfg.Usage)
 
 	ready := cfg.Readiness

@@ -363,17 +363,26 @@ func metricsRule(metrics *Metrics, report validate.Report) {
 	}
 }
 
-// spanAttributesRule: every header and metadata key of the span attributes can go on a span. The text names the entry
-// and never a value of the request.
-func spanAttributesRule(lists *spanattr.AttributeLists, report validate.Report) {
-	for i, name := range lists.RequestHeaders {
-		err := spanattr.CheckHeader(name)
+// spanAttributesRule: every header and metadata key of the span attributes can go on a span, and every refused name is
+// a header name. The text names the entry and never a value of the request.
+func spanAttributesRule(attrs *SpanAttributes, report validate.Report) {
+	for i, name := range attrs.RefusedHeaders {
+		err := spanattr.CheckName(name)
+		if err != nil {
+			report("refusedHeaders["+strconv.Itoa(i)+"]", tagSpanAttribute, strconv.Quote(name)+": "+err.Error())
+		}
+	}
+
+	refusals := attrs.Refusals()
+
+	for i, name := range attrs.RequestHeaders {
+		err := refusals.CheckHeader(name)
 		if err != nil {
 			report("requestHeaders["+strconv.Itoa(i)+"]", tagSpanAttribute, strconv.Quote(name)+": "+err.Error())
 		}
 	}
 
-	for i, key := range lists.FlagMetadata {
+	for i, key := range attrs.FlagMetadata {
 		err := spanattr.CheckKey(key)
 		if err != nil {
 			report("flagMetadata["+strconv.Itoa(i)+"]", tagSpanAttribute, strconv.Quote(key)+": "+err.Error())

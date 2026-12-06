@@ -16,7 +16,9 @@ type spanTable struct {
 
 // resolveSpans resolves the span attributes of the flags of a flag set. It returns nil when nothing is configured, in
 // the bootstrap or in a flag, so that the view answers nil without a lookup.
-func resolveSpans(set *flagruntime.FlagSet, base *spanattr.AttributeLists, baseSet *spanattr.Set) *spanTable {
+func resolveSpans(
+	set *flagruntime.FlagSet, base *spanattr.AttributeLists, refusals *spanattr.Refusals, baseSet *spanattr.Set,
+) *spanTable {
 	var flags map[string]*spanattr.Set
 
 	for key, flag := range set.Flags {
@@ -28,7 +30,7 @@ func resolveSpans(set *flagruntime.FlagSet, base *spanattr.AttributeLists, baseS
 			flags = map[string]*spanattr.Set{}
 		}
 
-		flags[key] = spanattr.Resolve(base, flag.SpanAttributes)
+		flags[key] = spanattr.Resolve(base, flag.SpanAttributes, refusals)
 	}
 
 	if baseSet == nil && flags == nil {

@@ -261,7 +261,7 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return errMissingDefaultRule
 	}
 
-	err = f.SpanAttributes.Check()
+	err = f.SpanAttributes.CheckWith(svc.spanRefusals)
 	if err != nil {
 		return fmt.Errorf("spanAttributes: %w", err)
 	}

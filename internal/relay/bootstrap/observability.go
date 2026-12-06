@@ -42,5 +42,25 @@ type Tracing struct {
 	// SpanAttributes are what the evaluation spans carry besides their own attributes: request headers
 	// (http.request.header.<lowercase name>) and keys of the flag metadata (flagEvaluation.metadata.<key>). A flag
 	// can add its own entries to these. Read when the relay starts.
-	SpanAttributes spanattr.AttributeLists `json:"spanAttributes,omitzero" yaml:"spanAttributes,omitempty"`
+	SpanAttributes SpanAttributes `json:"spanAttributes,omitzero" yaml:"spanAttributes,omitempty"`
 }
+
+// SpanAttributes is the span attribute setup of the bootstrap: the entries of every evaluation span, and the header
+// names that the operator refuses.
+type SpanAttributes struct {
+	// RequestHeaders go on every evaluation span as http.request.header.<lowercase name>.
+	RequestHeaders []string `json:"requestHeaders,omitempty" validate:"-" yaml:"requestHeaders,omitempty"`
+	// FlagMetadata are keys of the flag metadata that go on the span as flagEvaluation.metadata.<key>.
+	FlagMetadata []string `json:"flagMetadata,omitempty" validate:"-" yaml:"flagMetadata,omitempty"`
+	// RefusedHeaders are header names (any case) that the operator refuses besides the built-in ones (authorization,
+	// cookie and the other headers that carry a credential): neither requestHeaders nor a flag may ask for them.
+	RefusedHeaders []string `json:"refusedHeaders,omitempty" validate:"-" yaml:"refusedHeaders,omitempty"`
+}
+
+// Lists returns the entries that the spans carry.
+func (s *SpanAttributes) Lists() *spanattr.AttributeLists {
+	return &spanattr.AttributeLists{RequestHeaders: s.RequestHeaders, FlagMetadata: s.FlagMetadata}
+}
+
+// Refusals returns the header names that the operator refuses, nil when there is none.
+func (s *SpanAttributes) Refusals() *spanattr.Refusals { return spanattr.NewRefusals(s.RefusedHeaders) }

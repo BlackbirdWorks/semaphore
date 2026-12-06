@@ -66,6 +66,8 @@ type Adapter struct {
 	spans *spanattr.Set
 	// base are the lists that spans was resolved from; guarded by rebuild.
 	base *spanattr.AttributeLists
+	// refusals are the header names that the operator refuses besides the built-in ones; guarded by rebuild.
+	refusals *spanattr.Refusals
 	// ledger, when set, is what the views count the answers that hold their flags on, see [Adapter.UsageWith];
 	// guarded by rebuild.
 	ledger *usage.Ledger
@@ -122,15 +124,15 @@ func (a *Adapter) CountWith(metrics *metric.Metrics) {
 
 // SpanAttributesWith sets the span attributes of the bootstrap configuration (nil: none): the views resolve, when they
 // are made, the set of each flag, that is these entries and the ones the flag adds.
-func (a *Adapter) SpanAttributesWith(base *spanattr.AttributeLists) {
+func (a *Adapter) SpanAttributesWith(base *spanattr.AttributeLists, refusals *spanattr.Refusals) {
 	a.rebuild.Lock()
 	defer a.rebuild.Unlock()
 
-	a.base = base
-	a.spans = spanattr.Resolve(base, nil)
+	a.base, a.refusals = base, refusals
+	a.spans = spanattr.Resolve(base, nil, refusals)
 
 	for _, held := range a.table.Load().viewsOf() {
-		held.spans.Store(resolveSpans(held.set, a.base, a.spans))
+		held.spans.Store(resolveSpans(held.set, a.base, a.refusals, a.spans))
 	}
 }
 
@@ -319,7 +321,7 @@ func (a *Adapter) makeViews(prev *viewTable, current *flagruntime.Runtime) map[*
 // newView makes the view of a flag set, with the span attributes of its flags resolved once, here.
 func (a *Adapter) newView(set *flagruntime.FlagSet, snapshot uint64) *view {
 	made := &view{adapter: a, set: set, date: set.ModifiedAt, snapshot: snapshot}
-	made.spans.Store(resolveSpans(set, a.base, a.spans))
+	made.spans.Store(resolveSpans(set, a.base, a.refusals, a.spans))
 
 	return made
 }

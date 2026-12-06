@@ -67,6 +67,26 @@ func TestInternalFlag_IsValid_SpanAttributes(t *testing.T) {
 	}
 }
 
+// A header that the operator refuses makes the flag invalid; the error names the header and who refuses it.
+func TestInternalFlag_IsValid_OperatorRefusedHeader(t *testing.T) {
+	t.Parallel()
+
+	svc := flagdef.NewService(flagdef.WithSpanRefusals(spanattr.NewRefusals([]string{"X-Internal"})))
+	defer svc.Close()
+
+	err := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id", "x-INTERNAL"}}).IsValid(svc)
+	require.ErrorIs(t, err, spanattr.ErrOperatorRefused)
+	require.ErrorContains(t, err, `requestHeaders[1] "x-INTERNAL": header is refused by the operator`)
+
+	require.NoError(t, spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}}).IsValid(svc))
+
+	// without the refusal the same header is allowed
+	plain := flagdef.NewService()
+	defer plain.Close()
+
+	require.NoError(t, spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-internal"}}).IsValid(plain))
+}
+
 func TestInternalFlag_DeepCopy_SpanAttributes(t *testing.T) {
 	t.Parallel()
 

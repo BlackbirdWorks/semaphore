@@ -385,7 +385,8 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 
 	serverCfg := &corehttp.Config{
 		Settings: &settings, Logger: logger, Streams: streams, Metrics: metrics, Readiness: rel.ready,
-		SpanAttributes: &cfg.Observability.Tracing.SpanAttributes,
+		SpanAttributes: cfg.Observability.Tracing.SpanAttributes.Lists(),
+		SpanRefusals:   cfg.Observability.Tracing.SpanAttributes.Refusals(),
 		Usage:          core.Usage(),
 	}
 

@@ -26,10 +26,10 @@ type Spanned struct {
 func NewSpanned(
 	metadata map[string]any, base *spanattr.AttributeLists, perFlag map[string]*spanattr.AttributeLists,
 ) *Spanned {
-	spanned := &Spanned{Metadata: metadata, base: spanattr.Resolve(base, nil), flags: map[string]*spanattr.Set{}}
+	spanned := &Spanned{Metadata: metadata, base: spanattr.Resolve(base, nil, nil), flags: map[string]*spanattr.Set{}}
 
 	for key, extra := range perFlag {
-		spanned.flags[key] = spanattr.Resolve(base, extra)
+		spanned.flags[key] = spanattr.Resolve(base, extra, nil)
 	}
 
 	return spanned

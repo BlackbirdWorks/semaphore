@@ -274,6 +274,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `observability.tracing.serviceName` | string |  |  | restart |  |  |
 | `observability.tracing.spanAttributes` | object |  |  | restart |  |  |
 | `observability.tracing.spanAttributes.flagMetadata` | list of string |  |  | restart |  |  |
+| `observability.tracing.spanAttributes.refusedHeaders` | list of string |  |  | restart |  |  |
 | `observability.tracing.spanAttributes.requestHeaders` | list of string |  |  | restart |  |  |
 | `segments` | object |  |  | restart |  |  |
 | `segments.lru` | object |  |  | restart |  |  |
