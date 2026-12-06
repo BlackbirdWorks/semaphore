@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -335,40 +336,43 @@ test-flag:
   defaultRule:
     variation: false_var`
 
-	flagFile, _ := os.CreateTemp(t.TempDir(), "impossible")
-	_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
+	synctest.Test(t, func(t *testing.T) {
+		flagFile, _ := os.CreateTemp(t.TempDir(), "impossible")
+		_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
 
-	gffClient1, _ := semaphore.New(&semaphore.Config{
-		PollingInterval: 1 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: flagFile.Name()},
-		LeveledLogger:   slog.Default(),
+		gffClient1, _ := semaphore.New(&semaphore.Config{
+			PollingInterval: 1 * time.Second,
+			Retriever:       &fileretriever.Retriever{Path: flagFile.Name()},
+			LeveledLogger:   slog.Default(),
+		})
+		defer gffClient1.Close()
+
+		flagValue, _ := gffClient1.BoolVariation(
+			fixtures.FlagKeyTest,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			false,
+		)
+		assert.True(t, flagValue)
+
+		flagValue, _ = gffClient1.BoolVariation(
+			fixtures.FlagKeyTest,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			false,
+		)
+		assert.True(t, flagValue)
+
+		// remove file we should still take the last version in consideration
+		require.NoError(t, os.Remove(flagFile.Name()))
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+
+		flagValue, _ = gffClient1.BoolVariation(
+			fixtures.FlagKeyTest,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			false,
+		)
+		assert.True(t, flagValue)
 	})
-	defer gffClient1.Close()
-
-	flagValue, _ := gffClient1.BoolVariation(
-		fixtures.FlagKeyTest,
-		ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-		false,
-	)
-	assert.True(t, flagValue)
-
-	flagValue, _ = gffClient1.BoolVariation(
-		fixtures.FlagKeyTest,
-		ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-		false,
-	)
-	assert.True(t, flagValue)
-
-	// remove file we should still take the last version in consideration
-	require.NoError(t, os.Remove(flagFile.Name()))
-	time.Sleep(2 * time.Second)
-
-	flagValue, _ = gffClient1.BoolVariation(
-		fixtures.FlagKeyTest,
-		ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-		false,
-	)
-	assert.True(t, flagValue)
 }
 
 func TestFlagFileUnreachable(t *testing.T) {
@@ -555,23 +559,26 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 func TestClient_SetOffline(t *testing.T) {
 	t.Parallel()
 
-	gffClient, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 1 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-		LeveledLogger:   slog.Default(),
-		Offline:         false,
+	synctest.Test(t, func(t *testing.T) {
+		gffClient, err := semaphore.New(&semaphore.Config{
+			PollingInterval: 1 * time.Second,
+			Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+			LeveledLogger:   slog.Default(),
+			Offline:         false,
+		})
+		require.NoError(t, err)
+
+		defer gffClient.Close()
+
+		gffClient.SetOffline(true)
+		assert.True(t, gffClient.IsOffline())
+
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+
+		gffClient.SetOffline(false)
+		assert.False(t, gffClient.IsOffline())
 	})
-	require.NoError(t, err)
-
-	defer gffClient.Close()
-
-	gffClient.SetOffline(true)
-	assert.True(t, gffClient.IsOffline())
-
-	time.Sleep(2 * time.Second)
-
-	gffClient.SetOffline(false)
-	assert.False(t, gffClient.IsOffline())
 }
 
 func Test_GetPollingInterval(t *testing.T) {
@@ -899,16 +906,18 @@ func Test_DisableNotifierOnInit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			mockNotifier := &mock.Notifier{}
-			tt.config.Notifiers = []notifier.Notifier{mockNotifier}
+			synctest.Test(t, func(t *testing.T) {
+				mockNotifier := &mock.Notifier{}
+				tt.config.Notifiers = []notifier.Notifier{mockNotifier}
 
-			gffClient, err := semaphore.New(tt.config)
-			require.NoError(t, err)
+				gffClient, err := semaphore.New(tt.config)
+				require.NoError(t, err)
 
-			defer gffClient.Close()
+				defer gffClient.Close()
 
-			time.Sleep(2 * time.Second) // wait for the goroutine to call Notify()
-			assert.Equal(t, tt.expectedNotifyCalled, mockNotifier.GetNotifyCalls() > 0)
+				synctest.Wait() // the goroutine of the client has called Notify() or has nothing to call
+				assert.Equal(t, tt.expectedNotifyCalled, mockNotifier.GetNotifyCalls() > 0)
+			})
 		})
 	}
 }
