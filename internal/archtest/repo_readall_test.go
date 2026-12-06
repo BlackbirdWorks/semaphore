@@ -82,18 +82,18 @@ func readAllCount(t *testing.T, path string, src any) int {
 			name = spec.Name.Name
 		}
 
+		if name == "." {
+			return 1 // every call is then a bare ReadAll: the file is listed, or it does not use the package so
+		}
+
 		names[name] = true
 	}
 
 	count := 0
 
 	ast.Inspect(file, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-
-		sel, ok := call.Fun.(*ast.SelectorExpr)
+		// every reference counts once, called or taken as a value (a variable or an argument: the call is made elsewhere)
+		sel, ok := node.(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "ReadAll" {
 			return true
 		}
@@ -222,6 +222,9 @@ func TestReadAllCount(t *testing.T) {
 			want: 0,
 		},
 		{name: "method named ReadAll", src: "package p\nfunc f(v T) { v.ReadAll() }", want: 0},
+		{name: "taken as a value", src: "package p\nimport \"io\"\nvar read = io.ReadAll", want: 1},
+		{name: "passed as an argument", src: "package p\nimport \"io\"\nfunc f() { use(io.ReadAll) }", want: 1},
+		{name: "io dot import", src: "package p\nimport . \"io\"\nfunc f(r Reader) { _, _ = ReadAll(r) }", want: 1},
 	}
 
 	for _, tt := range tests {
