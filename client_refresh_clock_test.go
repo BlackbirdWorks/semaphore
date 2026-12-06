@@ -26,7 +26,11 @@ const (
 // moves it, so a refresh that happens is seen as a later date, and no real time has to pass for the date to differ.
 
 func TestClient_GetCacheRefreshDate_PollRefreshes(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
 		gff, err := semaphore.New(&semaphore.Config{
 			PollingInterval: time.Second,
 			Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
@@ -46,7 +50,11 @@ func TestClient_GetCacheRefreshDate_PollRefreshes(t *testing.T) {
 }
 
 func TestClient_GetCacheRefreshDate_NotBeforeTheInterval(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
 		gff, err := semaphore.New(&semaphore.Config{
 			PollingInterval: 30 * time.Second,
 			Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
@@ -65,7 +73,11 @@ func TestClient_GetCacheRefreshDate_NotBeforeTheInterval(t *testing.T) {
 }
 
 func TestClient_GetCacheRefreshDate_Offline(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
 		gff, err := semaphore.New(&semaphore.Config{
 			PollingInterval: 30 * time.Second,
 			Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
@@ -85,7 +97,11 @@ func TestClient_GetCacheRefreshDate_Offline(t *testing.T) {
 }
 
 func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
 		content, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
 		require.NoError(t, err)
 
@@ -122,7 +138,11 @@ func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
 }
 
 func Test_ForceRefreshCache(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
 		tempFile, err := os.CreateTemp(t.TempDir(), "")
 		require.NoError(t, err)
 		// close the handle before reusing/removing it: Windows cannot write to or delete a file that is still open
