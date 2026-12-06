@@ -40,8 +40,8 @@ func TestConsumer_StepLimitOfTheWholeFile(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		zeros  int
 		reason string
+		zeros  int
 	}{
 		{name: "at the limit", zeros: longest},
 		{
@@ -57,8 +57,15 @@ func TestConsumer_StepLimitOfTheWholeFile(t *testing.T) {
 			rig := newRig(t)
 			rig.feed(setEvent(setOne, setNoName, map[string]string{fileA: flag(tt.zeros)}), pass(setOne))
 
-			got, _ := reasonOf(statusOf(rig.cons), setOne)
-			assert.Equal(t, tt.reason, got)
+			refused := statusOf(rig.cons).Invalid
+			if tt.reason == "" {
+				assert.Empty(t, refused)
+
+				return
+			}
+
+			require.Len(t, refused, 1)
+			assert.Equal(t, tt.reason, refused[0].Reason)
 		})
 	}
 }

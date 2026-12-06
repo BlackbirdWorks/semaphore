@@ -2,6 +2,7 @@ package semaphore_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"sync/atomic"
@@ -33,7 +34,12 @@ type countingRetriever struct {
 func (r *countingRetriever) Retrieve(ctx context.Context) ([]byte, error) {
 	r.calls.Add(1)
 
-	return r.file.Retrieve(ctx)
+	body, err := r.file.Retrieve(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the file: %w", err)
+	}
+
+	return body, nil
 }
 
 func TestClient_GetCacheRefreshDate_PollRefreshes(t *testing.T) {
