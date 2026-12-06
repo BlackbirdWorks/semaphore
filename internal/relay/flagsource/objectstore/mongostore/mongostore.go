@@ -89,8 +89,6 @@ type Config struct {
 // and ".json" (flags.json reads the collection flags); the store answers with one JSON document, the flag file, built
 // from every document of the collection. See [Store.Get] for the rules.
 type Store struct {
-	// insecure is true when the URI turns the verification of the server certificate off.
-	insecure bool
 	client   *mongo.Client
 	logger   *slog.Logger
 	database *mongo.Database
@@ -109,6 +107,8 @@ type Store struct {
 	mu        sync.Mutex
 	closed    bool
 	direct    bool
+	// insecure is true when the URI turns the verification of the server certificate off.
+	insecure bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)

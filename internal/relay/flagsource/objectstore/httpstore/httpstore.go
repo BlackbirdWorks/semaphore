@@ -808,10 +808,10 @@ func limitHeadersSayNone(resp *http.Response, remaining string, extra []string) 
 	return false
 }
 
-// limitError is the cause of a throttling answer. When the store holds, it names the date at which the hold ends (until,
-// in UTC): the one that the later reads show, so the owner never reads two dates for one hold; capped says that the
-// reset time of the server was later and was cut to maxResetHold. Without a hold it names the reset time of the server
-// (a Unix time), when the answer has one, and nothing else of the answer.
+// limitError is the cause of a throttling answer. When the store holds, it names the date at which the hold ends
+// (until, in UTC): the one that the later reads show, so the owner never reads two dates for one hold. capped says
+// that the reset time of the server was later and was cut to maxResetHold. Without a hold it names the reset time of
+// the server (a Unix time), when the answer has one, and nothing else of the answer.
 func (s *Store) limitError(resp *http.Response, until time.Time, capped bool) error {
 	if !until.IsZero() {
 		stamp := until.Format(time.RFC3339)

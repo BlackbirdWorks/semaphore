@@ -53,7 +53,10 @@ func TestDefaultPartitionKey(t *testing.T) {
 		{name: "a usage record without either", event: usage("", ""), want: "default"},
 		{name: "a key of 256", event: usage("", strings.Repeat("k", 256)), want: strings.Repeat("k", 256)},
 		{name: "a key of 257", event: usage("", strings.Repeat("k", 257)), want: strings.Repeat("k", 256)},
-		{name: "a flag set of the longest valid name", event: usage(strings.Repeat("s", 63), ""), want: strings.Repeat("s", 63)},
+		{
+			name: "a flag set of the longest valid name", event: usage(strings.Repeat("s", 63), ""),
+			want: strings.Repeat("s", 63),
+		},
 		{name: "a key cut inside a character", event: usage("", wide), want: strings.Repeat("\u20ac", 85)},
 		{name: "a feature event", event: newEvents(1)[0], want: "default"},
 	}

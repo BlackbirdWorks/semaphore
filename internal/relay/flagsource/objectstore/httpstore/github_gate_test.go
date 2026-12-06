@@ -275,8 +275,8 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			require.EqualValues(t, 1, requests.Load())
 
 			if tt.wantWait == 0 {
-				_, err := read(t, store, "")
-				require.Error(t, err)
+				_, second := read(t, store, "")
+				require.Error(t, second)
 				assert.EqualValues(t, 2, requests.Load(), "no wait: the next read goes out")
 
 				return

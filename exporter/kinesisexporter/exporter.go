@@ -59,8 +59,8 @@ const maxPartitionKey = 256
 // DefaultPartitionKey is the partition key function used when none is configured. A feature event has the key
 // "default", as in GO Feature Flag. A usage record has the key of its flag, or the name of its flag set when the key is
 // empty, so that the records spread over the shards even with one flag set (a usage record is an aggregate: the order
-// of the records of different flags does not matter); "default" is the key of a record that has neither (Kinesis refuses
-// an empty key). A key longer than Kinesis takes is cut at a character boundary.
+// of the records of different flags does not matter); "default" is the key of a record that has neither (Kinesis
+// refuses an empty key). A key longer than Kinesis takes is cut at a character boundary.
 func DefaultPartitionKey(_ context.Context, event exporter.ExportableEvent) string {
 	usage, isUsage := event.(*exporter.UsageEvent)
 	if !isUsage {
