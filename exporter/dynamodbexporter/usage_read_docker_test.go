@@ -1,0 +1,212 @@
+//go:build docker
+
+package dynamodbexporter_test
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
+)
+
+// readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
+// around the 15th of June 2099.
+func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
+
+// exporterSeeder writes through the real exporter: every Add is one flush.
+type exporterSeeder struct {
+	tb  testing.TB
+	exp *dynamodbexporter.Exporter
+}
+
+func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
+	s.tb.Helper()
+
+	ctx, cancel := context.WithTimeout(s.tb.Context(), bound)
+	defer cancel()
+
+	require.NoError(s.tb, s.exp.Export(ctx, []exporter.ExportableEvent{
+		exporter.NewUsageEvent(flag.FlagSet, flag.Key, count, when, when.Add(-time.Minute), when),
+	}))
+}
+
+// readPair is the real exporter and the adapter on one fresh table of the emulator, with the clock of both.
+func readPair(t *testing.T, lastUsedRetention time.Duration) (table, *dynamodbstore.Store, exporterSeeder) {
+	t.Helper()
+
+	tbl := newTable(t, true)
+	exp := &dynamodbexporter.Exporter{
+		Client: tbl.client, Table: tbl.name, Now: readNow, Timeout: bound,
+		HourlyRetention: usagefold.DefaultHourlyRetention, DailyRetention: usagefold.DefaultDailyRetention,
+		LastUsedRetention: lastUsedRetention,
+	}
+
+	reader, err := dynamodbstore.New(tbl.client, tbl.name, dynamodbstore.WithNow(readNow), dynamodbstore.WithReadTimeout(bound))
+	require.NoError(t, err)
+
+	return tbl, reader, exporterSeeder{tb: t, exp: exp}
+}
+
+// TestStore_ContractEmulator runs the contract that every store passes on the emulator, with items written by the real
+// exporter: the reader and the writer agree on the key, the resolution, the seconds and the expiry.
+func TestStore_ContractEmulator(t *testing.T) {
+	t.Parallel()
+
+	for name, retention := range map[string]time.Duration{
+		"last use never expires": 0, "last use expires later": usagefold.DefaultLastUsedRetention,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+				t.Helper()
+
+				_, reader, seed := readPair(t, retention)
+
+				return reader, seed
+			})
+		})
+	}
+}
+
+// put writes one item as it is, whatever the exporter would write.
+func (tb table) put(t *testing.T, it map[string]types.AttributeValue) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	_, err := tb.client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(tb.name), Item: it})
+	require.NoError(t, err)
+}
+
+func numAttr(value int64) types.AttributeValue {
+	return &types.AttributeValueMemberN{Value: strconv.FormatInt(value, 10)}
+}
+
+// lastRow is an item of a last use, with an expiry when exp is not zero.
+func lastRow(set, flag string, at, exp int64) map[string]types.AttributeValue {
+	gsk, _ := dynamoschema.LastGSK(at, flag)
+	row := map[string]types.AttributeValue{
+		"pk": strAttr(dynamoschema.LastPK(set)), "sk": strAttr(flag), "at": numAttr(at),
+		"gpk": strAttr(dynamoschema.LastPK(set)), "gsk": strAttr(gsk),
+	}
+
+	if exp != 0 {
+		row["exp"] = numAttr(exp)
+	}
+
+	return row
+}
+
+// A scan reads every entry once, in the order of (last use, key), at every page size, with entries that share a second
+// and with expired and foreign entries between them: the filter takes a share of what a page evaluates, and the pages
+// still do not repeat or skip an entry.
+func TestStore_ScanPagesEmulator(t *testing.T) {
+	t.Parallel()
+
+	tbl, reader, seed := readPair(t, 0)
+	base := time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC)
+
+	var want []string
+
+	for second := range 8 {
+		for _, flag := range []string{"a", "b", "c"} {
+			key := fmt.Sprintf("%s%d", flag, second)
+			seed.Add(usage.Flag{FlagSet: "web", Key: key}, base.Add(time.Duration(second)*time.Second), 1)
+
+			want = append(want, key)
+
+			// between the valid entries of each second: one that has expired (but is not deleted yet), and the foreign
+			tbl.put(t, lastRow("web", "aa-expired"+key, base.Unix()+int64(second), readNow().Unix()-1))
+			tbl.put(t, map[string]types.AttributeValue{
+				"pk": strAttr(dynamoschema.LastPK("web")), "sk": strAttr("ab-foreign" + key),
+				"gpk": strAttr(dynamoschema.LastPK("web")), "gsk": strAttr(fmt.Sprintf("%020d#other", base.Unix()+int64(second))),
+				"at": strAttr("text"),
+			})
+		}
+	}
+
+	for _, size := range []int{1, 7, 1000} {
+		var (
+			got    []string
+			cursor string
+		)
+
+		for range 100 {
+			ctx, cancel := context.WithTimeout(t.Context(), bound)
+			page, err := reader.Scan(ctx, "web", base.Add(time.Hour), store.Page{Limit: size, Cursor: cursor})
+
+			cancel()
+			require.NoError(t, err, "page size %d", size)
+
+			for _, one := range page.Keys {
+				got = append(got, one.Key)
+			}
+
+			if page.Next == "" {
+				break
+			}
+
+			cursor = page.Next
+		}
+
+		assert.Equal(t, want, got, "page size %d", size)
+	}
+}
+
+// An item that has expired but is not deleted yet (the time to live of the service is lazy) is invisible to every read.
+func TestStore_LazyExpiryEmulator(t *testing.T) {
+	t.Parallel()
+
+	tbl, reader, seed := readPair(t, 0)
+	hour := time.Date(2099, 6, 15, 3, 0, 0, 0, time.UTC)
+	gone := readNow().Unix() - 1
+
+	seed.Add(usage.Flag{FlagSet: "web", Key: "live"}, hour, 4)
+	tbl.put(t, lastRow("web", "gone", hour.Unix(), gone))
+	tbl.put(t, map[string]types.AttributeValue{
+		"pk": strAttr(dynamoschema.HourPK("web", hour)), "sk": strAttr("gone"), "n": numAttr(9), "exp": numAttr(gone),
+	})
+
+	require.NotNil(t, tbl.get(t, dynamoschema.HourPK("web", hour), "gone"), "the item is still in the table")
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	series, err := reader.Counts(ctx, "web", store.Hour, hour, hour.Add(time.Hour), nil)
+	require.NoError(t, err)
+	require.Len(t, series, 1)
+	assert.Equal(t, "live", series[0].Key)
+
+	named, err := reader.Counts(ctx, "web", store.Hour, hour, hour.Add(time.Hour), []string{"gone", "live"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, named[0].Buckets[0].Count)
+	assert.EqualValues(t, 4, named[1].Buckets[0].Count)
+
+	last, err := reader.LastUsed(ctx, "web", []string{"gone", "live"})
+	require.NoError(t, err)
+	assert.False(t, last[0].Seen)
+	assert.True(t, last[1].Seen)
+
+	page, err := reader.Scan(ctx, "web", hour.Add(time.Hour), store.Page{})
+	require.NoError(t, err)
+	require.Len(t, page.Keys, 1)
+	assert.Equal(t, "live", page.Keys[0].Key)
+}
