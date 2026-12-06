@@ -1,0 +1,132 @@
+# Rollouts
+
+A rollout changes what users get over time or by share. Four kinds exist: percentage, progressive, scheduled and
+experimentation. Write every date with a time zone, for example `2030-01-01T12:00:00Z`.
+
+## Percentage
+
+Put `percentage` in a rule. Keys are variation names, values are weights. Weights do not need to add up to 100: each is
+a share of the total.
+
+```yaml
+percentage-flag:
+  variations:
+    disabled: false
+    enabled: true
+  targeting:
+    - query: admin eq true
+      percentage:
+        disabled: 50
+        enabled: 50
+  defaultRule:
+    percentage:
+      disabled: 99
+      enabled: 1
+```
+
+- The same `targetingKey` (or `bucketingKey` value, see [custom bucketing](custom-bucketing.md)) gets the same variation
+  while the weights stay the same.
+- Different flags split users independently.
+- Weights must be finite and not negative, and not all zero. Changing weights can move users.
+
+## Progressive
+
+A ramp from one variation to another between two dates.
+
+```yaml
+progressive-flag:
+  variations:
+    variationA: A
+    variationB: B
+  defaultRule:
+    progressiveRollout:
+      initial:
+        variation: variationA
+        date: 2030-01-01T05:00:00Z
+      end:
+        variation: variationB
+        date: 2030-01-05T05:00:00Z
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `initial.variation` | string | required | Variation before and at the start |
+| `initial.date` | date | required | Start of the ramp |
+| `initial.percentage` | number | `0` | Share of users on the end variation at the start |
+| `end.variation` | string | required | Variation the ramp moves to |
+| `end.date` | date | required | End of the ramp. Must be after `initial.date` |
+| `end.percentage` | number | `100` | Share of users on the end variation when the ramp ends. Set it whenever you set `initial.percentage` |
+
+Before `initial.date` everyone gets the initial variation. After `end.date` the share stays at `end.percentage`. The
+end percentage cannot be lower than the initial one. `0` counts as `100`. A file with
+`initial.percentage` and no `end.percentage` is refused.
+
+## Scheduled
+
+`scheduledRollout` is a list of steps. Each step has a `date` and any flag fields to change from that date.
+
+```yaml
+scheduled-flag:
+  variations:
+    variationA: A
+    variationB: B
+  defaultRule:
+    name: defaultRule
+    variation: variationA
+  scheduledRollout:
+    - date: 2030-04-10T00:00:00Z
+      targeting:
+        - name: rule1
+          query: beta eq "true"
+          variation: variationB
+    - date: 2030-05-12T15:36:00Z
+      targeting:
+        - name: rule1
+          query: beta eq "false"
+```
+
+- A step changes the fields it names. To change a rule, give it the same `name`.
+- A step without a `date` never applies. The file still loads and the relay logs a warning.
+- The change happens at the date with no file edit. Notifiers receive the change.
+- Polling clients see it at their next request. Streaming clients are told within about a second.
+- A step cannot set `spanAttributes`, and steps cannot be nested.
+
+## Experimentation
+
+A time window in which the flag is active. Outside it the caller gets its own default value.
+
+```yaml
+experimentation-flag:
+  variations:
+    enabled: true
+    disabled: false
+  defaultRule:
+    percentage:
+      enabled: 50
+      disabled: 50
+  experimentation:
+    start: 2030-03-20T00:00:00Z
+    end: 2030-03-21T00:00:00Z
+```
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `start` | date | required | The flag is active from here, included |
+| `end` | date | required | The flag is active until here, included |
+
+## Date formats
+
+| Where | Read as |
+|---|---|
+| JSON, quoted YAML or quoted TOML | RFC 3339 with a time zone |
+| Unquoted YAML | RFC 3339, or `2030-01-01 12:00:00` or `2030-01-01` as UTC |
+| Unquoted TOML | A TOML date or date-time. Without an offset it is read as UTC |
+
+## Limits
+
+- A date with no time zone in JSON or in quoted YAML text is refused.
+- The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context.
+- For time-based changes use polling clients or a short cache TTL. A client may keep an answer for a while when the
+  relay marks it cacheable (safe to reuse).
+
+Next: [custom bucketing](custom-bucketing.md) or [segments](segments.md).
