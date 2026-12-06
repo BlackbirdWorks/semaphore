@@ -369,43 +369,11 @@ func TestMongoFakeServer_CloseTwice(t *testing.T) {
 func TestMongoFakeServer_CloseWhileClientsConnect(t *testing.T) {
 	t.Parallel()
 
-	const (
-		rounds  = 40
-		dialers = 4
-	)
+	const rounds = 40
 
 	for range rounds {
 		srv := mongofake.New(t)
-		addr := srv.Host()
-
-		var (
-			dialing sync.WaitGroup
-			mu      sync.Mutex
-			held    []net.Conn
-		)
-
-		stop := make(chan struct{})
-
-		for range dialers {
-			dialing.Go(func() {
-				for {
-					select {
-					case <-stop:
-						return
-					default:
-					}
-
-					conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
-					if err != nil {
-						continue
-					}
-
-					mu.Lock()
-					held = append(held, conn)
-					mu.Unlock()
-				}
-			})
-		}
+		held := dialUntilClosed(t, srv.Host())
 
 		closed := make(chan struct{})
 
@@ -424,12 +392,55 @@ func TestMongoFakeServer_CloseWhileClientsConnect(t *testing.T) {
 			}
 		}, closeBound, time.Millisecond)
 
+		for _, conn := range held() {
+			_ = conn.Close()
+		}
+	}
+}
+
+// dialUntilClosed connects to addr from four goroutines, as fast as it can and keeping every connection open, until
+// the test ends or the returned function is called; that function stops the goroutines and returns the connections.
+func dialUntilClosed(t *testing.T, addr string) func() []net.Conn {
+	t.Helper()
+
+	const dialers = 4
+
+	var (
+		dialing sync.WaitGroup
+		mu      sync.Mutex
+		conns   []net.Conn
+	)
+
+	stop := make(chan struct{})
+
+	for range dialers {
+		dialing.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+				if err != nil {
+					continue
+				}
+
+				mu.Lock()
+
+				conns = append(conns, conn)
+
+				mu.Unlock()
+			}
+		})
+	}
+
+	return func() []net.Conn {
 		close(stop)
 		dialing.Wait()
 
-		for _, conn := range held {
-			_ = conn.Close()
-		}
+		return conns
 	}
 }
 

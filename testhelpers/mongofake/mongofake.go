@@ -288,6 +288,7 @@ func (s *Server) accept() {
 		case <-s.done:
 			// Close took its list of connections before this one was in it: nobody else closes it
 			s.mu.Unlock()
+
 			_ = conn.Close()
 
 			return
