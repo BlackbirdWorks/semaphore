@@ -49,17 +49,13 @@ func (readerOnly) HandleBuild(
 ) (middleware.BuildOutput, middleware.Metadata, error) {
 	replaced, err := hideWriteTo(input.Request)
 	if err != nil {
-		return middleware.BuildOutput{}, middleware.Metadata{}, err
+		return middleware.BuildOutput{}, middleware.Metadata{}, fmt.Errorf("build the request: %w", err)
 	}
 
 	input.Request = replaced
 
-	out, metadata, err := next.HandleBuild(ctx, input)
-	if err != nil {
-		return out, metadata, fmt.Errorf("build the request: %w", err)
-	}
-
-	return out, metadata, nil
+	// the rest of the stack (finalize, send, deserialize) runs inside next: its errors are not ours to wrap
+	return next.HandleBuild(ctx, input)
 }
 
 // hideWriteTo returns the request with a stream that has no WriteTo, or the request itself when its stream has none.
