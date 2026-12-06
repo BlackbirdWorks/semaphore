@@ -88,6 +88,7 @@ const (
 type Server struct {
 	listener net.Listener
 	done     chan struct{}
+	closed   chan struct{}
 	hold     func(context.Context) error
 	data     map[string][]bson.D
 	cursors  map[int64]*cursor
@@ -140,6 +141,7 @@ func start(tb testing.TB, cfg *tls.Config) *Server {
 		listener: listener,
 		secure:   cfg != nil,
 		done:     make(chan struct{}),
+		closed:   make(chan struct{}),
 		data:     map[string][]bson.D{},
 		cursors:  map[int64]*cursor{},
 		nextID:   1,
@@ -245,13 +247,15 @@ func (s *Server) OpenCursors() int {
 	return len(s.cursors)
 }
 
-// Close stops the server and closes its connections. It is safe to call twice.
+// Close stops the server and closes its connections, and returns when every goroutine of the server has ended. It is
+// safe to call twice, also at the same time: each call returns only after the first one has finished.
 func (s *Server) Close() {
 	s.mu.Lock()
 
 	select {
 	case <-s.done:
 		s.mu.Unlock()
+		<-s.closed
 
 		return
 	default:
@@ -268,6 +272,7 @@ func (s *Server) Close() {
 	}
 
 	s.wg.Wait()
+	close(s.closed)
 }
 
 // SetSecondary makes hello answer as a secondary (true) or as a primary (false), from the next answer on: a step-down.

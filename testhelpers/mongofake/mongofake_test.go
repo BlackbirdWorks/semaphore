@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -364,6 +365,82 @@ func TestMongoFakeServer_CloseTwice(t *testing.T) {
 	srv.Close()
 }
 
+// A second Close, also one at the same time, returns only after the first one has finished: every goroutine of the
+// server has ended then. The hook of the test holds the goroutine of a connection; it ends after both calls started.
+func TestMongoFakeServer_ConcurrentCloseWaitsForTheFirst(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, "c")
+
+	var (
+		entered      = make(chan struct{}, 1)
+		release      = make(chan struct{})
+		hookReturned atomic.Bool
+		closers      sync.WaitGroup
+		early        atomic.Int32
+	)
+
+	srv.Hold(func(context.Context) error {
+		entered <- struct{}{}
+
+		<-release // the hook ignores the end of its context: the goroutine of the connection stays
+
+		hookReturned.Store(true)
+
+		return nil
+	})
+
+	go func() {
+		_, _ = connect(t, srv.URI(), nil).Database(database).Collection("c").Find(t.Context(), bson.D{})
+	}()
+
+	<-entered
+
+	started := make(chan struct{}, 2)
+
+	closeAndCheck := func() {
+		defer closers.Done()
+
+		started <- struct{}{}
+
+		srv.Close()
+
+		if !hookReturned.Load() {
+			early.Add(1)
+		}
+	}
+
+	closers.Add(1)
+
+	go closeAndCheck()
+
+	<-started
+
+	// the first Close has closed the listener when a connection is refused
+	require.Eventually(t, func() bool {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Host())
+		if err != nil {
+			return true
+		}
+
+		_ = conn.Close()
+
+		return false
+	}, closeBound, time.Millisecond)
+
+	closers.Add(1)
+
+	go closeAndCheck()
+
+	<-started
+
+	close(release)
+	closers.Wait()
+
+	assert.Zero(t, early.Load(), "a Close returned before the goroutine of the connection had ended")
+}
+
 // Close returns even when clients connect while it runs, and keep their connections open: a connection that was
 // accepted after Close took its list of connections is closed too.
 func TestMongoFakeServer_CloseWhileClientsConnect(t *testing.T) {
@@ -390,7 +467,7 @@ func TestMongoFakeServer_CloseWhileClientsConnect(t *testing.T) {
 			default:
 				return false
 			}
-		}, closeBound, time.Millisecond)
+		}, closeBound, time.Millisecond, "Close did not return: a connection accepted during Close was left open")
 
 		for _, conn := range held() {
 			_ = conn.Close()
