@@ -84,21 +84,17 @@ make them (without them, create the collections and helper indexes yourself). Th
 ## Limits
 
 - Counts are at least once, as for the Valkey kind. When the relay does not learn what the server did (a network error
-  or timeout, also in the middle of a large write that the driver sends in several commands), or a write concern or
-  command fails, the flush is sent again and the counts the server had applied add twice. The last uses use `$max`: a
-  repeat does not change them.
+  or timeout, also in the middle of a large write), or a write concern or command fails, the flush is sent again and
+  the applied counts add twice. The last uses use `$max`: a repeat does not change them.
 - A write that the server refuses for good is dropped, not repeated: a validator of the collection (error `121`), a
   document over the size limit (`10334`), a count that holds no number (`14`) or would overflow (`2`). The relay logs
-  the number dropped, the number dropped since the start and the code (never a key); the other counts are written once.
-  When every operation of a write was refused for good (a validator that refuses every document), the flush fails with
-  the code instead, and the relay tries it again with its usual back-off: dropping everything would look healthy. This
-  holds for a write of one operation too. Any other write error fails the flush.
-- A collection that is dropped while the relay runs fails the flush in flight (error `175`); its repeat can count again
-  what was applied. A server that cannot be selected before the timeout is reported as unavailable.
+  the numbers dropped (of the flush, since the start) and the code, never a key. If every operation of a write is
+  refused (also one), the flush fails with the code and is retried. Other errors fail it.
+- A collection dropped while the relay runs fails the flush in flight (error `175`), and the repeat can count twice.
 - A flag set or key that is not valid UTF-8 or is longer than 1024 bytes is left out (logged once); the rest is stored.
 - MongoDB removes expired documents about once a minute. A failure of the server is logged as `store replied` and its
-  numeric error code (`13` is unauthorized), nothing more.
-- Tested against MongoDB 9 in a container without authentication (indexes, dropped collection, four writers, a refused
-  document) and a stand-in for the driver; not other versions or the permissions above. No client spans for now.
+  code (`13` is unauthorized).
+- Tested against MongoDB 9 in a container without authentication (indexes, dropped collection, four writers, refused
+  documents) and a stand-in for the driver; not other versions or the permissions above. No client spans for now.
 
 Next: [Notifiers](../notifiers/README.md).
