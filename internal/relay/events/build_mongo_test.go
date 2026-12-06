@@ -23,8 +23,9 @@ const (
 	envMongoURI     = "USAGE_MONGO_URI"
 	unreachableHost = "127.0.0.1"
 	mongoUser       = "usr"
+	mongoPassword   = "s3cret-mongo-pass"
 	connDB          = "conndb7"
-	mongoURI        = "mongodb://usr:s3cret-mongo-pass@127.0.0.1:1/?connectTimeoutMS=200"
+	mongoURI        = "mongodb://usr:" + mongoPassword + "@127.0.0.1:1/?connectTimeoutMS=200"
 )
 
 const mongoConnections = `version: 2
@@ -87,7 +88,7 @@ func TestBuilder_MongoExporter(t *testing.T) {
 			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterMongoDB, built[0].Kind)
 			assert.Same(t, got, built[0].Closer)
-			assert.Nil(t, built[0].Usage, "reading is not available for MongoDB yet")
+			assert.NotNil(t, built[0].Usage, "the entry reads what it writes")
 		})
 	}
 }
@@ -188,7 +189,7 @@ func TestBuilder_MongoExporter_UnreachableDatabase(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrUnavailable)
 	require.NotErrorIs(t, err, context.DeadlineExceeded)
 
-	for _, secret := range []string{unreachableHost, "s3cret-mongo-pass", mongoUser, "conndb7"} {
+	for _, secret := range []string{unreachableHost, mongoPassword, mongoUser, "conndb7"} {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }
@@ -199,7 +200,7 @@ func TestBuilder_MongoExporter_BadURI(t *testing.T) {
 
 	cfg, opts := parseDoc(t, mongoConnections+
 		"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
-		map[string]string{envMongoURI: "mongodb://usr:s3cret-mongo-pass@h:notaport/"})
+		map[string]string{envMongoURI: "mongodb://usr:" + mongoPassword + "@h:notaport/"})
 
 	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 	require.NoError(t, err)
@@ -211,7 +212,7 @@ func TestBuilder_MongoExporter_BadURI(t *testing.T) {
 	err = built[0].Config.Exporter.Export(t.Context(),
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "s3cret-mongo-pass")
+	assert.NotContains(t, err.Error(), mongoPassword)
 }
 
 // The client dials the URI that the identity was built from, not a second read of the secret: a URI that changes
@@ -286,7 +287,7 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 func TestBuilder_MongoExporter_WriteConcern(t *testing.T) {
 	t.Parallel()
 
-	const base = "mongodb://usr:s3cret-mongo-pass@127.0.0.1:1/?connectTimeoutMS=200&serverSelectionTimeoutMS=300"
+	const base = "mongodb://usr:" + mongoPassword + "@127.0.0.1:1/?connectTimeoutMS=200&serverSelectionTimeoutMS=300"
 
 	tests := []struct {
 		wantErr error
@@ -323,7 +324,7 @@ func TestBuilder_MongoExporter_WriteConcern(t *testing.T) {
 				[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 			require.ErrorIs(t, err, tt.wantErr)
 
-			for _, secret := range []string{unreachableHost, "s3cret-mongo-pass", mongoUser, connDB} {
+			for _, secret := range []string{unreachableHost, mongoPassword, mongoUser, connDB} {
 				assert.NotContains(t, err.Error(), secret)
 			}
 		})

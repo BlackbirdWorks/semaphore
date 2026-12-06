@@ -23,6 +23,18 @@ import (
 
 const mongoWireBound = 90 * time.Second
 
+// mongoWireEntry is the one usage exporter of the entry tests.
+const mongoWireEntry = "exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n"
+
+// mongoWireConnections is [mongoConnections] with a request timeout that a first flush on a fresh server survives: the
+// first flush connects, makes the indexes and writes, and a loaded runner took longer than the 1 s of the unit
+// connections (the failed export said "context deadline exceeded" at the first write). Those tests pin the close and
+// the wiring, not the request timeout (TestBuilder_MongoUsageReader_ReadTimeout pins that one).
+const mongoWireConnections = `version: 2
+connections:
+  db: {type: mongodb, uri: {fromEnv: ` + envMongoURI + `}, database: conndb7, timeouts: {request: 60s}}
+`
+
 // The exporter that the relay builds from a mongodb entry writes through the client of the connection, into the
 // database of the entry when it names one and into the one of the connection when it does not, and its close
 // disconnects the client.
@@ -43,7 +55,7 @@ func TestBuilder_MongoExporter_Real(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
-	cfg, opts := parseDoc(t, mongoConnections+`exporters:
+	cfg, opts := parseDoc(t, mongoWireConnections+`exporters:
   one: {kind: mongodb, connection: db, eventType: usage, keyPrefix: wired}
   two: {kind: mongodb, connection: db, eventType: usage, keyPrefix: wired, database: entrydb7}
 `, map[string]string{envMongoURI: uri})
@@ -102,7 +114,7 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
-	cfg, opts := parseDoc(t, mongoConnections+"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+	cfg, opts := parseDoc(t, mongoWireConnections+mongoWireEntry,
 		map[string]string{envMongoURI: uri})
 
 	built, err := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
@@ -128,6 +140,144 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 
 		return countErr == nil && now <= before
 	}, mongoWireBound, 100*time.Millisecond, "the server still holds the connections of a closed exporter")
+}
+
+// The reader of a built mongodb exporter makes a client of its own when the first read comes, reads what the exporter
+// wrote, and its closer disconnects that client: the server holds as many connections after the close as before the
+// open.
+func TestBuilder_MongoUsageReader_CloseDisconnectsTheClient(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
+	defer cancel()
+
+	ctr, err := mongodb.Run(ctx, "mongo:9")
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
+
+	uri, err := ctr.ConnectionString(ctx)
+	require.NoError(t, err)
+
+	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
+
+	cfg, opts := parseDoc(t, mongoWireConnections+mongoWireEntry,
+		map[string]string{envMongoURI: uri})
+
+	built, err := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.NotNil(t, built[0].Usage)
+
+	before, err := serverConnections(ctx, admin)
+	require.NoError(t, err)
+
+	reader, closer, err := built[0].Usage.Open(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, closer)
+
+	_, err = reader.LastUsed(ctx, "s", nil)
+	require.NoError(t, err, "a database with no collection reads as empty")
+
+	during, err := serverConnections(ctx, admin)
+	require.NoError(t, err)
+	require.Greater(t, during, before, "the reader holds connections while it is open")
+
+	require.NoError(t, closer.Close())
+
+	require.Eventually(t, func() bool {
+		now, countErr := serverConnections(ctx, admin)
+
+		return countErr == nil && now <= before
+	}, mongoWireBound, 100*time.Millisecond, "the server still holds the connections of a closed reader")
+}
+
+// failPoint blocks the next find on the server for the time given, so that a read has something to wait for that no
+// client timing can race: it is how the test makes a read exceed its bound. The server runs with enableTestCommands.
+func failPoint(ctx context.Context, admin *mongo.Client, block time.Duration) error {
+	err := admin.Database("admin").RunCommand(ctx, bson.D{
+		{Key: "configureFailPoint", Value: "failCommand"},
+		{Key: "mode", Value: bson.D{{Key: "times", Value: 1}}},
+		{Key: "data", Value: bson.D{
+			{Key: "failCommands", Value: bson.A{"find"}},
+			{Key: "blockConnection", Value: true},
+			{Key: "blockTimeMS", Value: block.Milliseconds()},
+		}},
+	}).Err()
+	if err != nil {
+		return fmt.Errorf("fail point: %w", err)
+	}
+
+	return nil
+}
+
+// The request timeout of the connection bounds every read of the usage reader that the relay builds: a find that the
+// server holds for longer ends with the deadline class (and the read after it, without the hold, works), while a
+// connection with no request timeout reads with the default bound and the same hold succeeds. A reader without the
+// bound would wait for the hold and succeed in the first case.
+func TestBuilder_MongoUsageReader_ReadTimeout(t *testing.T) {
+	t.Parallel()
+
+	const hold = 1500 * time.Millisecond
+
+	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
+	defer cancel()
+
+	ctr, err := mongodb.Run(ctx, "mongo:9", testcontainers.WithCmd("mongod", "--setParameter", "enableTestCommands=1"))
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
+
+	uri, err := ctr.ConnectionString(ctx)
+	require.NoError(t, err)
+
+	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
+
+	tests := []struct {
+		name        string
+		timeouts    string
+		wantTimeout bool
+	}{
+		{name: "a short request timeout", timeouts: ", timeouts: {request: 100ms}", wantTimeout: true},
+		{name: "the default request timeout"},
+	}
+
+	for _, tt := range tests {
+		cfg, opts := parseDoc(t, `version: 2
+connections:
+  db: {type: mongodb, uri: {fromEnv: `+envMongoURI+`}, database: readtimeout`+tt.timeouts+`}
+exporters:
+  e: {kind: mongodb, connection: db, eventType: usage}
+`, map[string]string{envMongoURI: uri})
+
+		built, buildErr := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
+		require.NoError(t, buildErr, tt.name)
+		require.NotNil(t, built[0].Usage, tt.name)
+
+		reader, closer, openErr := built[0].Usage.Open(ctx)
+		require.NoError(t, openErr, tt.name)
+
+		require.NoError(t, failPoint(ctx, admin, hold), tt.name)
+
+		_, readErr := reader.LastUsed(ctx, "s", nil)
+
+		if tt.wantTimeout {
+			require.ErrorIs(
+				t,
+				readErr,
+				context.DeadlineExceeded,
+				"%s: the read waited for the hold of the server",
+				tt.name,
+			)
+		} else {
+			require.NoError(t, readErr, "%s: the default bound is far above the hold", tt.name)
+		}
+
+		_, again := reader.LastUsed(ctx, "s", nil)
+		require.NoError(t, again, "%s: the read after the hold works", tt.name)
+		require.NoError(t, closer.Close(), tt.name)
+	}
 }
 
 // A URI with w=0 makes the exporter refuse to write against a real server, and one with w=majority and journaling
@@ -163,7 +313,7 @@ func TestBuilder_MongoExporter_WriteConcernReal(t *testing.T) {
 
 			cfg, opts := parseDoc(
 				t,
-				mongoConnections+"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+				mongoWireConnections+mongoWireEntry,
 				map[string]string{envMongoURI: uri + tt.query},
 			)
 

@@ -24,13 +24,16 @@ type UsageReaders interface {
 }
 
 // UsageReplyKey is the key of the log attribute that holds the reply code of a usage store of the exporter kind: the
-// SQLSTATE of PostgreSQL, the code word of a Redis-compatible store.
+// SQLSTATE of PostgreSQL, the numeric error code of MongoDB, the code word of a Redis-compatible store.
 func UsageReplyKey(kind string) string {
-	if kind == "postgresql" {
+	switch kind {
+	case "postgresql":
 		return "sqlstate"
+	case "mongodb":
+		return "mongocode"
+	default:
+		return "reply"
 	}
-
-	return "reply"
 }
 
 // FlagKeyLister lists the flags of the flag sets that are loaded.

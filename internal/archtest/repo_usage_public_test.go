@@ -36,6 +36,7 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 	for dir, name := range map[string]string{
 		"store": "store", "layout": "layout", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
 		"adapters/postgresstore": "postgresstore", "sqlstate": "sqlstate",
+		"adapters/mongostore": "mongostore", "mongoschema": "mongoschema",
 		"usagetest": "usagetest", "internal/kvstore": "kvstore",
 	} {
 		leaf, globErr := filepath.Glob(filepath.Join(publicUsageDir, dir, "*.go"))
@@ -88,16 +89,36 @@ const pkgGoRedis = "github.com/redis/go-redis/v9"
 // postgresstore adapter and the sqlstate package that it shares with the exporter.
 const pkgPgx = "github.com/jackc/pgx/v5"
 
+// pkgMongo is the module of the MongoDB driver, the only public usage packages that may import it are the mongostore
+// adapter and the mongoschema package that it shares with the exporter.
+const pkgMongo = "go.mongodb.org/mongo-driver/v2"
+
 // driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in
-// the postgresstore adapter and sqlstate only, valkey-go anywhere else.
+// the postgresstore adapter and sqlstate only, the MongoDB driver in the mongostore adapter and mongoschema only,
+// valkey-go anywhere else.
 func driverAllowed(path, importPath string) bool {
 	slashed := filepath.ToSlash(path)
 	inRedis := strings.Contains(slashed, "/adapters/redisstore/")
 	inPgx := strings.Contains(slashed, "/adapters/postgresstore/") || strings.Contains(slashed, "/sqlstate/")
-	isPgx := importPath == pkgPgx || strings.HasPrefix(importPath, pkgPgx+"/")
+	inMongo := strings.Contains(slashed, "/adapters/mongostore/") || strings.Contains(slashed, "/mongoschema/")
 
-	return (importPath == pkgValkeyGo && !inRedis && !inPgx) || (importPath == pkgGoRedis && inRedis) ||
-		(isPgx && inPgx)
+	switch {
+	case importPath == pkgGoRedis:
+		return inRedis
+	case underModule(importPath, pkgPgx):
+		return inPgx
+	case underModule(importPath, pkgMongo):
+		return inMongo
+	case importPath == pkgValkeyGo:
+		return !inRedis && !inPgx && !inMongo
+	}
+
+	return false
+}
+
+// underModule reports that the import path is the module or a package of it.
+func underModule(importPath, module string) bool {
+	return importPath == module || strings.HasPrefix(importPath, module+"/")
 }
 
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go

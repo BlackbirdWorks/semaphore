@@ -1,0 +1,6 @@
+-- find 1 on _last
+filter: {"_id.s":"default","at":{"$gte":-1,"$lt":4085294400,"$type":["int","long","double"]},"$and":[{"_id.f":{"$type":"string"}},{"$or":[{"at":{"$gt":-1}},{"_id.f":{"$gt":""}}]},{"$expr":{"$and":[{"$cond":[{"$eq":[{"$type":"$_id"},"object"]},{"$eq":[{"$objectToArray":"$_id"},[{"k":"s","v":{"$literal":"default"}},{"k":"f","v":"$_id.f"}]]},false]},{"$cond":[{"$isNumber":"$at"},{"$cond":[{"$eq":[{"$type":"$at"},"double"]},{"$and":[{"$eq":[{"$trunc":"$at"},"$at"]},{"$gte":["$at",-9.007199254740992E+15]},{"$lte":["$at",9.007199254740992E+15]}]},true]},false]}]}},{"$or":[{"exp":{"$exists":false}},{"$and":[{"exp":{"$gt":{"$date":"2099-06-16T12:00:00Z"}}},{"$expr":{"$eq":[{"$type":"$exp"},"date"]}}]}]}]}
+sort: {"at":1,"_id.f":1}
+projection: {"at":1}
+collation: simple
+limit: 3

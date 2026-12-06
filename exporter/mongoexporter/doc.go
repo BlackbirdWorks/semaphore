@@ -1,6 +1,7 @@
 // Package mongoexporter implements the exporter that writes the usage records of the flags (see
-// [exporter.UsageEvent]) to MongoDB, as counters in time buckets in two collections. This is the write side: reading
-// the counters back is not available for MongoDB yet.
+// [exporter.UsageEvent]) to MongoDB, as counters in time buckets in two collections. The read side is the adapter
+// package mongostore (sdk/v1/usage/adapters/mongostore); both use package mongoschema for the names, the keys and the
+// error classes, and a test here pins that both accept the same key prefixes.
 //
 // With the key prefix p, the collections are p_buckets and p_last (the prefix is 1 to 183 characters of [A-Za-z0-9_],
 // so that the longer name stays within the 255 bytes of a namespace; the default is "semaphore_usage"). All times are
@@ -19,7 +20,7 @@
 // document).
 // The flag key is a value, never a field name, so keys with a dot or a dollar sign need no care.
 //
-// READ SIDE (the next change): the key fields are read through their paths in the _id, and are NOT repeated at the top
+// READ SIDE: the key fields are read through their paths in the _id, and are NOT repeated at the top
 // of the document. A real server (MongoDB 9, checked with explain) serves these from plain, non-unique indexes on the
 // dotted paths, with no collection scan and no sort stage:
 //
@@ -34,7 +35,7 @@
 // at most once an hour (the injected clock) otherwise: "read" and "exp_ttl" (a time to live of zero seconds on exp) on
 // p_buckets, "scan" and "exp_ttl" on p_last. They are helpers only. A missing one never corrupts a count: without
 // "exp_ttl" the documents of that collection never expire (the collection grows), without "read" or "scan" the reads
-// of the next change are slow. A collection that was dropped while the relay runs is made again by the next upsert
+// of the adapter are slow. A collection that was dropped while the relay runs is made again by the next upsert
 // with the _id index only, and the next check (at most an hour later) makes the helpers again. An operator may make
 // the helpers (the user guide gives the statements). When the server refuses one (code 85 or 86 for an index of the
 // operator under our name with other options, code 13 for a user that may not create indexes) the exporter logs it

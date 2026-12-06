@@ -22,6 +22,7 @@ const (
 	openError = `level=ERROR msg="the usage store could not be opened" component=exporter exporter=u `
 	pgLine    = openError + `kind=postgresql class=`
 	redisLine = openError + `kind=redis class=`
+	mongoLine = openError + `kind=mongodb class=`
 )
 
 // The code of an answer of the server is part of the class of a failed open: another code is another record, the
@@ -32,6 +33,7 @@ func TestRuntime_UsageReader_OpenFailureLogsTheReplyCode(t *testing.T) {
 	missing := sqlstate.Reduce(&pgconn.PgError{Code: "42P01"})
 	denied := sqlstate.Reduce(&pgconn.PgError{Code: "42501"})
 	word := store.Replied("NOPERM")
+	unauthorized := store.Replied("13")
 
 	tests := []struct {
 		name  string
@@ -47,6 +49,8 @@ func TestRuntime_UsageReader_OpenFailureLogsTheReplyCode(t *testing.T) {
 			want: pgLine + "unavailable\n" + pgLine + "unavailable sqlstate=42P01\n"},
 		{name: "a key-value reply word", kind: "redis", steps: []error{word, word},
 			want: redisLine + "unavailable reply=NOPERM\n"},
+		{name: "a mongodb server code", kind: "mongodb", steps: []error{unauthorized, unauthorized},
+			want: mongoLine + "unavailable mongocode=13\n"},
 		{name: "a wrapped reply is found", kind: kindPG, steps: []error{fmt.Errorf("ping: %w", missing)},
 			want: pgLine + "unavailable sqlstate=42P01\n"},
 	}
