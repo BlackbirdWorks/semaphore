@@ -64,7 +64,7 @@ func benchGetFlagSerial(b *testing.B, flags map[string]dto.DTO) {
 	b.Helper()
 
 	cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-	cacheMgr.UpdateCache(flags, nil, false)
+	cacheMgr.UpdateCache(b.Context(), flags, false)
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -82,7 +82,7 @@ func benchGetFlagParallel(b *testing.B, flags map[string]dto.DTO) {
 	b.Helper()
 
 	cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-	cacheMgr.UpdateCache(flags, nil, false)
+	cacheMgr.UpdateCache(b.Context(), flags, false)
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -103,7 +103,7 @@ func benchGetFlagParallelWithUpdates(b *testing.B, flags map[string]dto.DTO) {
 	b.Helper()
 
 	cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-	cacheMgr.UpdateCache(flags, nil, false)
+	cacheMgr.UpdateCache(b.Context(), flags, false)
 
 	var (
 		stop atomic.Bool
@@ -111,7 +111,7 @@ func benchGetFlagParallelWithUpdates(b *testing.B, flags map[string]dto.DTO) {
 	)
 	wg.Go(func() {
 		for !stop.Load() {
-			cacheMgr.UpdateCache(flags, nil, false)
+			cacheMgr.UpdateCache(b.Context(), flags, false)
 		}
 	})
 	b.ReportAllocs()

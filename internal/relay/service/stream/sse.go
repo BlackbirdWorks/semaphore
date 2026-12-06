@@ -15,6 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // SSEService is the service interface that handles SSE connections.
@@ -496,7 +498,12 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, streamID string, start 
 	defer s.hub.unsubscribe(streamID, observer)
 
 	if callback := s.onSubscribe.Load(); callback != nil {
-		s.callbacks.Go(func() { (*callback)(streamID) })
+		// the callback belongs to the owner of the service: its panic is logged and ends this call only
+		callbackCtx := logctx.With(context.WithoutCancel(r.Context()), s.log)
+
+		s.callbacks.Go(func() {
+			_ = panicguard.Call(callbackCtx, "stream subscribe callback", func() { (*callback)(streamID) })
+		})
 	}
 
 	ctx := r.Context()

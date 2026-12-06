@@ -43,8 +43,10 @@
 // The collection must have the default (simple) collation, as the exporter makes it: the _id compares bytewise.
 //
 // One flush is one unordered BulkWrite of upserts on each collection, p_last first. The driver splits a large bulk
-// into several commands. A failure of the second call after the first one succeeded leaves only a last use that a
-// repeat writes again with the same value ($max, idempotent), never a count twice. An operation that fails with a
+// into several commands. A failure of the second call that applied no operation before it failed (the first call
+// succeeded) leaves only a last use that a repeat writes again with the same value ($max, idempotent), never a count
+// twice. A bucket bulk that applied some operations before it failed is counted again by the repeat: see the next
+// paragraph. An operation that fails with a
 // duplicate key (two relays upsert the same new key at once) is tried once more, and only those that failed.
 //
 // An operation that the server refuses for a reason that no repeat changes, as ONE operation of the bulk (a write
@@ -65,6 +67,15 @@
 // bulk that the driver split into several commands), or a write concern or a command fails, or a write error has a
 // code that is not known to be permanent, the flush fails as a whole and its manager sends it again, so the counts of
 // the operations that were applied are added again, as for the Valkey exporter (HINCRBY is not idempotent either).
+//
+// The write concern must acknowledge writes: with w=0 the driver answers a bulk write that the server refused with no
+// error, so the counts would be taken for stored. The relay refuses a URI with w=0 when it makes the client of the
+// exporter (the first flush fails with [ErrUnacknowledged], whose text names nothing), and [ClientDatabase] fails a
+// bulk whose result is unacknowledged with the same error. Any other write concern, "majority" and journaling
+// included, is fine. The client is made in a goroutine, so that a URI whose setup blocks (mongodb+srv does DNS
+// lookups that take no context) fails the flush at its timeout, which starts before the setup; the client that
+// arrives late is kept for the next flush (closed instead when Close came first), at most one setup is in flight, and
+// Close waits for a disconnect at most [Exporter.CloseTimeout] (then it returns [ErrCloseTimeout]).
 //
 // Errors hold no address, user, database, collection or flag key: a connection that cannot be made or broke, and a
 // server that cannot be selected (also when its timeout is the flush timeout) are [store.ErrUnavailable], an answer of

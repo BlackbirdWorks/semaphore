@@ -269,8 +269,21 @@ func TestBuilder_ValkeyExporter_OpenHonoursContext(t *testing.T) {
 		failed <- openErr
 	}()
 
-	<-accepted
+	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+
+	select {
+	case <-accepted:
+	case <-bound.Done():
+		require.FailNow(t, "the server did not take the connection")
+	}
+
 	cancel()
 
-	require.ErrorIs(t, <-failed, context.Canceled)
+	select {
+	case openErr := <-failed:
+		require.ErrorIs(t, openErr, context.Canceled)
+	case <-bound.Done():
+		require.FailNow(t, "the open did not end with its context")
+	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -186,7 +187,7 @@ func (s *Store) Watch(ctx context.Context, changed func()) {
 	w := &watcher{store: s, changed: changed, log: logctx.From(ctx)}
 
 	for ctx.Err() == nil {
-		out := w.stream(ctx)
+		out := w.guardedStream(ctx)
 		if ctx.Err() != nil {
 			break
 		}
@@ -313,6 +314,20 @@ type outcome struct {
 	// restart tells that the stream was ended on purpose, to open it again with the collections that the store reads
 	// now: there is nothing to wait for.
 	restart bool
+}
+
+// guardedStream is [watcher.stream] under a recover: the unit of work of the loop is one stream. A panic is a failed
+// stream (it is logged, and the pause that grows with the failures follows), so the watch goes on and the polling
+// stays the safety net.
+func (w *watcher) guardedStream(ctx context.Context) outcome {
+	var out outcome
+
+	perr := panicguard.Call(ctx, "watch stream", func() { out = w.stream(ctx) })
+	if perr != nil {
+		return outcome{err: perr}
+	}
+
+	return out
 }
 
 // stream opens one stream and reads it until it ends. The span is the work of the attempt to open it: it ends when the
