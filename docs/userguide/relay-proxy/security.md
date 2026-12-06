@@ -29,16 +29,16 @@ flags:
   - key: flags/checkout.yaml
 ```
 
+Start the relay with `SEMAPHORE_ADMIN_KEY` set as above, and send the same value to the ops port.
 Send a key in the `X-API-Key` header or as `Authorization: Bearer <key>`.
 
 - A request with an unknown, empty or removed key gets `401`, with no hint of the reason.
-- A key that is both an admin key and a flag set key grants nothing until you fix it.
 - A flag set file with no `apiKeys` is [public](public-flag-sets.md).
 
 ## Rotate an API key
 
 1. Add the new key next to the old one in `apiKeys` and save the file.
-2. Wait until every replica has looked at the file again (one `pollInterval`).
+2. Wait until every relay you run has looked at the file again (one `pollInterval`).
 3. Move your clients to the new key.
 4. Remove the old key. It answers `401` at the next look.
 
@@ -63,21 +63,20 @@ server:
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `tls.certFile`, `tls.keyFile` | string | none | PEM files. They are read again when they change |
-| `tls.cert`, `tls.key` | secret | none | PEM text from `fromEnv` or `fromEnvB64`, read once at start |
+| `tls.cert`, `tls.key` | secret | none | PEM text from `fromEnv`, `fromEnvB64` or `fromFile`, read once at start |
 | `tls.selfSigned.hosts` | list | none | Extra names for a generated certificate |
 | `tls.minVersion` | string | `"1.2"` | `"1.2"` or `"1.3"` |
 
-- `tls: {}` or `h2` alone serves a self-signed certificate made at start. The traffic is encrypted, but a client
-  cannot tell the relay from an attacker unless it pins that certificate. Use real certificates on an open network.
+- `tls: {}` or `h2` alone serves a self-signed certificate made at start. Use real certificates on an open network.
 - `h2c` (HTTP/2 without TLS) cannot be combined with `tls` or `h2`.
 
 ## Good practice
 
 - Give the relay read access to the bucket and nothing more. Whoever can read a flag set file can read its keys.
 - Write secrets as `fromEnv`, `fromEnvB64` or `fromFile`.
-- Keep the `ops` listener on a private address.
-- Treat `cacheDir` as sensitive. It holds a copy of the flag set files, with their keys. The relay writes it with mode
-  `0700` for the directory and `0600` for the files.
+- Do not expose the `ops` listener to a public network. Only `/admin/v1/*` needs a key: `/info` and `/metrics` are open.
+  Bind it to a private address.
+- Treat `cacheDir` as sensitive. It holds a copy of the flag set files, with their keys.
 - Put a rate limit per address and a body size limit in front of the relay.
 
 ## Limits

@@ -13,10 +13,10 @@ curl -s http://localhost:1031/readyz
 |---|---|---|
 | `/livez` | While the process serves. It never depends on a source | Never |
 | `/readyz` | Ready. `state` is `empty`, `serving` or `degraded` | `reason` is `starting`, `waiting-for-flag-sets`, `waiting-for-segment-stores` or `shutting-down` |
-| `/startupz` | The first round has ended | `reason` is `starting` |
+| `/startupz` | The bootstrap file is applied (a source may not have answered yet) | `reason` is `starting` |
 | `/health` | `{"initialized": true}` | Never |
 
-- The relay is ready when every source has answered once, or when `startTimeout` has passed.
+- `/readyz` is 200 when every source has answered once, or when `startTimeout` has passed. Use `/readyz`, not `/startupz`, to wait for the first load.
 - Once ready it stays ready through a source outage and serves the last good flags.
 - `degraded` means a source or a file has a problem. Read `/info`.
 - A relay with no flag sets is ready (`empty`).
@@ -55,19 +55,21 @@ error. Useful parts of its `config` section:
 ## Metrics
 
 Turn them on with `observability.metrics.enabled` (default `true`). Prometheus scrapes `/metrics` on the `ops` listener.
-A scrape evaluates no flag.
+A scrape evaluates no flag. The table lists the main metrics; the relay also exports evaluation and exporter counters
+and build information.
 
 | Metric | Meaning |
 |---|---|
-| `semaphore_config_generation` | Generation served (`layer="applied"`) |
+| `semaphore_config_generation` | Number of the configuration served; it rises on every applied change |
 | `semaphore_config_age_seconds` | Seconds since a look at the source last confirmed what the relay holds. Alert on it |
 | `semaphore_config_reload_total` | Rounds by `result`: `applied`, `rejected`, `ignored` |
 | `semaphore_flags_rejected` | Flags rejected in the running state, by `reason` |
 | `semaphore_object_status` | Source files by state: `ok`, `stale`, `missing`, `pending`, `invalid` |
 | `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` |
 
-Series carry connection and exporter names, never a flag, flag set or key. Set `metrics.legacyNames: true` to also
-write the old `gofeatureflag_` names.
+Series carry connection and exporter names, never a flag, flag set or key, unless you turn on `perFlagLabels` (flag
+key on the bulk evaluation counter) or `perSegmentLabels` (segment names, capped by `maxSegmentLabels`). Set
+`metrics.legacyNames: true` to also write the old `gofeatureflag_` names.
 
 ## Limits
 

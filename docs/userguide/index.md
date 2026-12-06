@@ -11,7 +11,7 @@ hero:
       link: /relay-proxy/getting-started
     - theme: alt
       text: Guide overview
-      link: /overview
+      link: /README
 
 features:
   - title: Files, not a database

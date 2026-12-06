@@ -1,7 +1,7 @@
 # Public flag sets
 
 A flag set with no API key is public. A request without a key is served from the public flag sets. It is the simplest
-way to run the relay, and the way GO Feature Flag runs without `flagsets`.
+way to run the relay.
 
 ```yaml
 version: 2
@@ -27,7 +27,7 @@ curl -s -X POST http://localhost:1031/ofrep/v1/evaluate/flags/new-checkout \
 
 ## What a caller without a key can do
 
-- Evaluate the public flags: one flag, all flags, OFREP, and the legacy relay proxy API.
+- Evaluate the public flags: one flag, all flags, OFREP, and the legacy API.
 - Read their configuration and change hash, and follow their changes on the change streams.
 - Send evaluation events and tracking events to `POST /v1/data/collector`.
 
@@ -45,10 +45,7 @@ There is no setting to turn it on. A flag set is public when it has no `apiKeys`
 
 ## Limits
 
-- All public flag sets form one namespace. A flag key that two of them define is an error: the file that comes first
-  wins and the other is invalid.
-- A request with a key never falls back to the public flags. A wrong key is `401`.
-- With no public flag set, a request without a key gets `401`.
 - Anyone who can reach the relay can read the public flags and send events to your exporters. Keep it private, or put
   a gateway in front.
-- `/info` shows the public flag sets under `public`.
+- A request with a key never falls back to the public flags. A wrong key is `401`.
+- With no public flag set, a request without a key gets `401`.

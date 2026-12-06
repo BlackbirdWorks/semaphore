@@ -91,6 +91,9 @@ connections:
 
 ## `flags`
 
+Which to use: `flags` for one flag set, public or with a few keys, that you list in this file. `flagSets` when each team
+needs its own flag set and keys: the relay then finds the flag set files itself. You can use both.
+
 The plain form: the flag files you list make one public flag set named `default`.
 
 ```yaml
@@ -98,7 +101,7 @@ flags:
   sources:
     - {connection: team-a, prefix: flags/}
     - {connection: team-a, key: shared/flags.yaml}
-  apiKeys: [replace-with-a-key]
+  apiKeys: [replace-with-a-key]   # plain strings are fine here
 ```
 
 | Key | Type | Default | Meaning |
@@ -128,6 +131,8 @@ flagSets:
 | `pollInterval` | duration | `60s` | Time between two looks, at least `1s` |
 | `jitter` | number | `0.1` | Random share of the interval, from 0 up to but not including 1 |
 | `maxObjects` | integer | `20000` | Most files the relay reads from one source in a look |
+| `eventAccelerator.connection` | string | none | Name of an `sqs` connection whose queue gets S3 change events, so a change is seen before the next look. Off when left out |
+| `eventAccelerator.minInterval` | duration | `10s` | Shortest time between two looks that events cause, from `1s` to `1h` |
 
 When two files claim the same flag set name or API key, the source listed first wins.
 
@@ -143,6 +148,7 @@ When two files claim the same flag set name or API key, the source listed first 
 | `shutdown.drainDelay` | duration | `0s` | How long to keep serving after `SIGTERM`, up to `10m` |
 | `shutdown.timeout` | duration | `15s` | How long requests in flight may take, up to `10m` |
 | `unixSocketPath` | string | none | Serve the API on a unix socket instead of an `api` listener |
+| `unixSocketMode` | string | `0660` | Permission bits of the socket file, three or four octal digits |
 | `ops.pprof.enabled` | boolean | `false` | Serve the Go profiler on the `ops` listener |
 | `hideBanner` | boolean | `false` | Keep the banner out of standard output |
 | `validateFlags.maxJsonBodySize` | size | `1MiB` | Largest body of the flag validate call (JSON) |
@@ -151,6 +157,8 @@ When two files claim the same flag set name or API key, the source listed first 
 | `collector.maxBodySize` | size | `16MiB` | Largest body of `POST /v1/data/collector` |
 | `collector.maxEvents` | integer | `20000` | Most events in one collector request |
 | `streams.maxConnections` | integer | `10000` | Most open change streams, `0` for no cap |
+| `streams.reconnectMin` | duration | `1s` | Shortest delay a stream tells its client to wait before it reconnects |
+| `streams.reconnectMax` | duration | `15s` | Longest such delay, up to `10m`. `0s` sends no hint |
 | `ofrepEventStream.baseUrl` | string | none | Public URL of the relay. When set, OFREP answers tell clients about the change stream |
 
 ```yaml
@@ -172,6 +180,8 @@ One `api` listener and at most one `ops` listener are allowed. Without an `ops` 
 | `metrics.enabled` | boolean | `true` | Serve `/metrics` on the `ops` listener |
 | `metrics.legacyNames` | boolean | `false` | Also write the old `gofeatureflag_` metric names |
 | `metrics.perFlagLabels` | boolean | `false` | Add the flag key as a label to the bulk evaluation counter |
+| `metrics.perSegmentLabels` | boolean | `false` | Add series labelled by segment name |
+| `metrics.maxSegmentLabels` | integer | `100` | Most segment names on those series. The rest count as `other`. Needs `perSegmentLabels` |
 | `tracing.otlpEndpoint` | string | none | Where to send traces, see [tracing](tracing.md) |
 | `tracing.serviceName` | string | none | Service name of the traces |
 | `tracing.sampler` | string | none | Sampler of the traces |
@@ -180,9 +190,9 @@ One `api` listener and at most one `ops` listener are allowed. Without an `ops` 
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `contextEnrichment` | map | none | Values merged into every evaluation context. They win over a request value of the same name |
+| `contextEnrichment` | map | none | Values merged into the evaluation context of every flag set that has no enrichment of its own. They win over a request value of the same name |
 | `environment` | string | none | Added to the enrichment under the key `env` |
-| `disableSemaphoreMetadata` | boolean | `false` | Leave `semaphore_cacheable` out of OFREP answers |
+| `disableSemaphoreMetadata` | boolean | `false` | Leave the relay's own entries out of the `metadata` of OFREP answers |
 
 ## `auth`
 
@@ -194,10 +204,20 @@ One `api` listener and at most one `ops` listener are allowed. Without an `ops` 
 
 - `cacheDir`: the relay keeps everything in memory. With a directory it also saves a copy and serves it at once after a restart.
 - `startTimeout`: positive. When it ends, `/readyz` answers 200 even if a source has not answered yet.
-- `segments.waitForStores` (default `true`): `/readyz` waits for the first connection to each segment store.
 - `exporters` and `notifiers`: each entry has a `kind`. Exporters: `file`, `webhook`, `log`, `s3`, `kinesis`,
   `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey`.
-  Notifiers: `slack`, `microsoftteams`, `webhook`, `discord`.
+  Notifiers: `slack`, `microsoftteams`, `webhook`, `discord`. They are described in a later part of this guide.
+
+## `segments`
+
+Segments are named groups of users that flags can target. The definitions are in segments files, not here. This section
+holds the settings the relay applies to all of them. The segment pages of this guide cover the rest.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `waitForStores` | boolean | `true` | `/readyz` waits for the first connection to each segment store |
+| `lru` | object | see segment pages | Cache settings every segment starts from |
+| `resolver` | object | see segment pages | Timeouts, limits and breaker settings of the store calls |
 
 ## Which changes apply on reload
 

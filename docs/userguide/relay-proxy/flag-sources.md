@@ -49,7 +49,7 @@ for each flag set file. To add or remove such a file, edit the bootstrap file an
 
 ## Minimal connections
 
-Every secret is a reference, never a value. This file loads as written.
+Every secret is a reference, never a value. This file passes `semaphore-cli config validate`.
 
 ```yaml
 version: 2
@@ -88,7 +88,7 @@ flags:
 ## Flag set files
 
 A flag set file turns flag files into a named flag set with its own API keys. The file name is the name of the flag
-set. It is YAML, JSON or TOML.
+set. It is YAML or JSON (flag files may also be TOML).
 
 ```yaml
 apiKeys: [replace-with-a-key]
@@ -100,6 +100,8 @@ flags:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `name` | string | file name without extension | Name of the flag set |
+| `segments[]` | list | none | Segments files, with the same `connection`, `prefix` and `key` as `flags[]` |
 | `apiKeys` | list of strings | none | Keys that select this flag set. Without keys the flag set is [public](public-flag-sets.md) |
 | `flags[].connection` | string | the source's connection | Where to read the flag files |
 | `flags[].key` | string | none | One flag file |

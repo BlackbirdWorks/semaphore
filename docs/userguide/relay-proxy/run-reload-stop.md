@@ -1,6 +1,7 @@
 # Run, reload and stop
 
-Start the relay with the path of the [bootstrap file](bootstrap-config.md). It runs until it gets a stop signal.
+Start the relay with the path of the [bootstrap file](bootstrap-config.md). It runs in the foreground until it gets a
+stop signal (press Ctrl+C to stop it).
 
 ```shell
 semaphore --config bootstrap.yaml
@@ -15,20 +16,20 @@ semaphore --config bootstrap.yaml
 
 ## Reload
 
-Send `SIGHUP` to read the bootstrap file again.
+Send `SIGHUP` to read the bootstrap file again. Use the process id you saved, or `pkill -HUP semaphore`.
 
 ```shell
 kill -HUP "$(cat relay.pid)"
 ```
 
-| Applies live | Needs a restart |
-|---|---|
-| `auth`, `flags`, `flagSets.sources` | everything else, including `connections`, `server`, `observability`, `exporters`, `notifiers`, `evaluation`, `segments`, `cacheDir`, `startTimeout` and the other keys of `flagSets` |
+- Applies live: `auth`, `flags` and `flagSets.sources`.
+- Needs a restart: everything else, including `connections`, `server`, `observability`, `exporters`, `notifiers`,
+  `evaluation`, `segments`, `cacheDir`, `startTimeout` and the other keys of `flagSets`.
 
 - A new source may only use a connection that the running relay already has.
 - A setting that changed but needs a restart is listed in `pendingRestart` in `/info`.
 - A file that does not load is logged and refused. The relay keeps what it has.
-- A change of the file on disk alone is not noticed. Flag files and flag set files in your sources need no signal.
+- Changing the bootstrap file on disk does nothing until you send `SIGHUP`. Flag files need no signal.
 - To look at the sources now instead of at the next poll, call `POST /admin/v1/retriever/refresh` with an admin key.
 
 ## Stop
@@ -50,6 +51,6 @@ A clean shutdown exits with 0. A shutdown that cut a request or an exporter exit
 
 ## Limits
 
-- The longest shutdown is about `drainDelay + timeout + the longest drainTimeout + 3 seconds`. In Kubernetes set
-  `terminationGracePeriodSeconds` above it.
+- With the defaults a shutdown takes about 30 seconds at most. If you change `drainDelay`, `timeout` or a `drainTimeout`,
+  add them up and a few seconds. In Kubernetes set `terminationGracePeriodSeconds` above it.
 - A new connection (a bucket, a database) always needs a restart.

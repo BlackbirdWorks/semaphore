@@ -14,16 +14,20 @@ An API key goes in the `X-API-Key` header or as `Authorization: Bearer <key>`. A
 
 ## Main listener
 
-| Method and path | Use |
-|---|---|
-| `POST /ofrep/v1/evaluate/flags/{key}` | OFREP evaluation of one flag |
-| `POST /ofrep/v1/evaluate/flags` | OFREP evaluation of all flags |
-| `POST /v1/feature/{flag_key}/eval` | Evaluate one flag (relay proxy API) |
-| `POST /v1/allflags` | Evaluate all flags (relay proxy API) |
-| `POST /v1/data/collector` | Send evaluation and tracking events to the exporters |
-| `GET /v1/flag/change` | Hash of the current flags, for cheap change detection |
-| `POST /v1/flag/configuration` | The current flag configuration |
-| `GET /health`, `/livez`, `/readyz`, `/startupz` | Health and probes, no key needed |
+"Key" is the API key of the flag set (none needed when the flag set is public).
+
+| Method and path | Use | Auth |
+|---|---|---|
+| `POST /ofrep/v1/evaluate/flags/{key}` | OFREP evaluation of one flag | Key |
+| `POST /ofrep/v1/evaluate/flags` | OFREP evaluation of all flags | Key |
+| `POST /v1/feature/{flag_key}/eval` | Evaluate one flag (legacy API) | Key |
+| `POST /v1/allflags` | Evaluate all flags (legacy API) | Key |
+| `POST /v1/data/collector` | Send evaluation and tracking events to the exporters | Key |
+| `GET /v1/flag/change` | Hash of the current flags, for cheap change detection (legacy API) | Key |
+| `POST /v1/flag/configuration` | The current flag configuration (legacy API) | Key |
+| `GET /health`, `/livez`, `/readyz`, `/startupz` | Health and probes | None |
+
+The legacy API is the one of the earlier relay proxy that existing clients call. New clients use OFREP.
 
 An evaluation body is at most 1 MiB. A larger body gets `413` on the relay proxy API and `400` on OFREP.
 
@@ -42,25 +46,31 @@ parameter. A server-sent event carries an `id`. After a reconnect, send it as `L
 
 ## Ops listener
 
-| Method and path | Use |
-|---|---|
-| `POST /admin/v1/flags/validate` | Check a flag file (YAML, JSON or TOML) without serving it. Admin key |
-| `POST /admin/v1/retriever/refresh` | Look at the flag sources now. Admin key |
-| `GET /info` | Status of the relay |
-| `GET /metrics` | Prometheus metrics, when `observability.metrics.enabled` is true |
-| `GET /openfeature/v0/manifest` | OpenFeature flag manifest for tooling |
-| `GET /debug/pprof/` | Go profiler, when `server.ops.pprof.enabled` is true |
-| `GET /health`, `/livez`, `/readyz`, `/startupz` | The same probes as on the main listener |
+| Method and path | Use | Auth |
+|---|---|---|
+| `POST /admin/v1/flags/validate` | Check a flag file (YAML, JSON or TOML) without serving it | Admin key |
+| `POST /admin/v1/retriever/refresh` | Look at the flag sources now | Admin key |
+| `GET /admin/v1/usage/{flagSet}/flags` | Usage totals per flag, from a usage exporter's store | Admin key |
+| `GET /admin/v1/usage/{flagSet}/flags/{flagKey}` | Usage of one flag | Admin key |
+| `GET /admin/v1/usage/{flagSet}/last-used` | When each flag was last used | Admin key |
+| `GET /admin/v1/usage/{flagSet}/unused` | Flags with no use in the period | Admin key |
+| `GET /info` | Status of the relay | None |
+| `GET /metrics` | Prometheus metrics, when `observability.metrics.enabled` is true | None |
+| `GET /openfeature/v0/manifest` | OpenFeature flag manifest for tooling | Key |
+| `GET /debug/pprof/` | Go profiler, when `server.ops.pprof.enabled` is true | None |
+| `GET /health`, `/livez`, `/readyz`, `/startupz` | The same probes as on the main listener | None |
+
+Keep the ops listener on a private address: `/info` and `/metrics` need no key. See [security](security.md).
 
 ```shell
-curl -s -X POST -H "X-API-Key: $ADMIN_KEY" http://localhost:1032/admin/v1/retriever/refresh
-curl -s -X POST -H "X-API-Key: $ADMIN_KEY" -H 'Content-Type: application/yaml' \
+curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" http://localhost:1032/admin/v1/retriever/refresh
+curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" -H 'Content-Type: application/yaml' \
   --data-binary @checkout.yaml http://localhost:1032/admin/v1/flags/validate
 ```
 
 ## Limits
 
 - Without an `ops` listener, ops paths on the main port answer `404`.
-- An admin key does not evaluate flags, and an API key never opens an admin path.
+- An admin key does not evaluate flags (it answers `403`), and an API key never opens an admin path.
 - A flag set key opens one flag set only.
 - Bodies over the limits of `server.validateFlags` and `server.collector` get `413`.
