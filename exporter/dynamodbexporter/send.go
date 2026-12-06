@@ -2,6 +2,8 @@ package dynamodbexporter
 
 import (
 	"context"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 )
 
 // state is what the exporter makes of the answer to one item.
@@ -57,9 +59,9 @@ func settle(item item, err error) outcome {
 		return outcome{state: stateDone}
 	}
 
-	class := errorClass(err)
+	class := dynamoschema.Reduce(err)
 
-	code, replied := codeOf(err)
+	code, replied := dynamoschema.ErrorCode(err)
 	if !replied {
 		return outcome{state: stateRetry, class: class}
 	}
