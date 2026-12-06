@@ -305,14 +305,14 @@ func (d *Dispatcher) awaitInstance(ctx context.Context, inst *managed) DrainResu
 
 	// an instance that finished is not cut, whatever the deadline: with both ready, select would pick at random
 	if inst.isFinished() {
-		res.Undelivered = asInt(inst.undelivered.Load())
+		settle(ctx, inst, &res)
 
 		return res
 	}
 
 	select {
 	case <-inst.finished:
-		res.Undelivered = asInt(inst.undelivered.Load())
+		settle(ctx, inst, &res)
 	case <-ctx.Done():
 		d.cut(ctx, inst, &res)
 	case <-inst.haltDone():
@@ -322,11 +322,20 @@ func (d *Dispatcher) awaitInstance(ctx context.Context, inst *managed) DrainResu
 	return res
 }
 
+// settle fills the result of an instance that finished closing. When the deadline of ctx has passed and events are
+// left that were neither delivered nor counted as lost, the deadline cancelled the last flush and the instance unwound
+// by itself, faster than the wait for it noticed the deadline. It is reported as cut all the same, so that the
+// shutdown says that data was dropped whatever the order of the two.
+func settle(ctx context.Context, inst *managed, res *DrainResult) {
+	res.Undelivered = asInt(inst.undelivered.Load())
+	res.Cut = res.Undelivered > 0 && ctx.Err() != nil
+}
+
 // cut records that the drain of the instance passed its deadline: it keeps closing in the background.
 func (d *Dispatcher) cut(ctx context.Context, inst *managed, res *DrainResult) {
 	// the end of the drain deadline of an instance that has just finished is not a cut
 	if inst.isFinished() {
-		res.Undelivered = asInt(inst.undelivered.Load())
+		settle(ctx, inst, res)
 
 		return
 	}
