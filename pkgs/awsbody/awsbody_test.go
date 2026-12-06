@@ -298,7 +298,9 @@ func TestConfig_KeepsTheConnectionWhenTheAnswerComesFirst(t *testing.T) {
 					return
 				}
 
-				assert.Greater(t, harness.connections.Load(), int32(1), "the connection is closed under the response")
+				assert.Greater(t, harness.connections.Load(), int32(1),
+					"smithy-go no longer closes the connection without the middleware: the SDK bug is fixed upstream; "+
+						"delete pkgs/awsbody and its call sites")
 			})
 		}
 	}
