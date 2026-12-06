@@ -11,6 +11,17 @@ import "reflect"
 // steps apply in order). A pointer to a nil list and a pointer to an empty list are the same (reflect.DeepEqual
 // tells them apart): both have no rules, and a list is read by its length.
 func (f *InternalFlag) SameDefinition(other *InternalFlag) bool {
+	return f.compareDefinition(other, true)
+}
+
+// SameForClients reports whether the two flags are the same as a client sees them: [InternalFlag.SameDefinition]
+// without the settings of the relay that no client reads (the span attributes). The flag configuration, the hash of
+// a flag and the ETag are made of what clients see.
+func (f *InternalFlag) SameForClients(other *InternalFlag) bool {
+	return f.compareDefinition(other, false)
+}
+
+func (f *InternalFlag) compareDefinition(other *InternalFlag, withRelaySettings bool) bool {
 	if f == other {
 		return true
 	}
@@ -25,7 +36,13 @@ func (f *InternalFlag) SameDefinition(other *InternalFlag) bool {
 		sameRule(f.DefaultRule, other.DefaultRule) &&
 		reflect.DeepEqual(f.Experimentation, other.Experimentation) &&
 		sameScheduled(f.Scheduled, other.Scheduled) &&
-		reflect.DeepEqual(f.TrackEvents, other.TrackEvents) &&
+		f.sameSettings(other) &&
+		(!withRelaySettings || reflect.DeepEqual(f.SpanAttributes, other.SpanAttributes))
+}
+
+// sameSettings compares the plain settings of the flag.
+func (f *InternalFlag) sameSettings(other *InternalFlag) bool {
+	return reflect.DeepEqual(f.TrackEvents, other.TrackEvents) &&
 		reflect.DeepEqual(f.Disable, other.Disable) &&
 		reflect.DeepEqual(f.Version, other.Version) &&
 		reflect.DeepEqual(f.Metadata, other.Metadata)

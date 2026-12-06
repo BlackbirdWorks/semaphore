@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -800,7 +801,7 @@ func TestDescribeChanges_coversEveryField(t *testing.T) {
 			name: fixtures.FlagKeyBare,
 			typ:  reflect.TypeFor[flagdef.InternalFlag](),
 			wantHandled: []string{"BucketingKey", "DefaultRule", disable, "Experimentation", "Metadata",
-				"Rules", "Scheduled", "TrackEvents", "Variations", "Version"},
+				"Rules", "Scheduled", "SpanAttributes", "TrackEvents", "Variations", "Version"},
 		},
 		{
 			name: "rule",
@@ -873,6 +874,20 @@ func TestDescribeChangesPlain(t *testing.T) {
 			name:   "should keep backticks that are part of a value",
 			update: func(f *flagdef.InternalFlag) { f.Metadata = &map[string]any{owner: "a`"} },
 			want:   []string{"Metadata owner changed from \"a\" to \"a`\""},
+		},
+		{
+			name: "should describe the span attributes of a flag",
+			update: func(f *flagdef.InternalFlag) {
+				f.SpanAttributes = &spanattr.AttributeLists{RequestHeaders: []string{"x-a", "x-b"}}
+			},
+			want: []string{"Span attributes requestHeaders added: x-a, x-b"},
+		},
+		{
+			name: "should escape the metadata keys of the span attributes",
+			update: func(f *flagdef.InternalFlag) {
+				f.SpanAttributes = &spanattr.AttributeLists{FlagMetadata: []string{"squad", "a`b", "line\nbreak"}}
+			},
+			want: []string{"Span attributes flagMetadata added: squad, \"a`b\", \"line\\nbreak\""},
 		},
 	}
 	for _, tt := range tests {

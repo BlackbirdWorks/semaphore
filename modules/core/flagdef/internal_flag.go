@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -22,6 +23,7 @@ var (
 	errAllVariationsShouldHave = errors.New("all variations should have the same type")
 	errNoVariationAvailable    = errors.New("no variation available")
 	errMissingDefaultRule      = errors.New("missing default rule")
+	errStepSpanAttributes      = errors.New("span attributes cannot change in a scheduled step")
 	errDuplicatedRuleName      = errors.New("duplicated rule name")
 	errInvalidBucketingKey     = errors.New("invalid bucketing key")
 )
@@ -73,6 +75,12 @@ type InternalFlag struct {
 
 	// Metadata is a field containing information about your flag such as an issue tracker link, a description, etc ...
 	Metadata *map[string]any `json:"metadata,omitzero" toml:"metadata,omitempty" yaml:"metadata,omitempty"`
+
+	// SpanAttributes (optional) adds request headers and flag metadata keys to the spans of the evaluations of this
+	// flag, to the ones that the bootstrap configuration names. It never removes any of them. It is a setting of the
+	// relay: it is not part of the JSON form of the flag (the flag configuration, the flag change hashes and the ETag
+	// of the clients), and a change of it alone is not a change that a client can see.
+	SpanAttributes *spanattr.AttributeLists `json:"-" yaml:"spanAttributes,omitempty"`
 
 	// outcomes is the metadata of every answer of the flag, built when the flag is validated. Derived data, see
 	// [OutcomeMetadata]: it is not part of the definition, so the comparison of two flags (see [InternalFlag.Equal])
@@ -249,6 +257,16 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 	// Validate that we have a default Rule
 	if f.GetDefaultRule() == nil {
 		return errMissingDefaultRule
+	}
+
+	err = f.SpanAttributes.CheckWith(svc.spanRefusals)
+	if err != nil {
+		return fmt.Errorf("spanAttributes: %w", err)
+	}
+
+	err = f.checkStepsSpanAttributes()
+	if err != nil {
+		return err
 	}
 
 	// Retained before the rules are validated, so the parses made by the validation
@@ -449,7 +467,8 @@ func (f *InternalFlag) isCacheable() bool {
 // selectVariation is doing the magic to select the variation that should be used for this specific user
 // to always affect the user to the same segment we are using a hash of the flag name + key.
 func (f *InternalFlag) selectVariation(
-	svc *Service, flagName, key string, ctx ffcontext.Context, flagCtx *Context) (variationSelection, error) {
+	svc *Service, flagName, key string, ctx ffcontext.Context, flagCtx *Context,
+) (variationSelection, error) {
 	hasRule := len(f.GetRules()) != 0
 	// Shared by all the rules below: the context is converted to a map at most once.
 	queryCtx := &queryContext{
@@ -604,6 +623,22 @@ func (f *InternalFlag) deepCopyViaJSON() (*InternalFlag, error) {
 	}
 
 	return flagCopy, nil
+}
+
+// checkStepsSpanAttributes refuses a scheduled step that sets span attributes: a step cannot change them, so the key
+// would do nothing.
+func (f *InternalFlag) checkStepsSpanAttributes() error {
+	if f.Scheduled == nil {
+		return nil
+	}
+
+	for i := range *f.Scheduled {
+		if (*f.Scheduled)[i].SpanAttributes != nil {
+			return fmt.Errorf("%w: scheduledRollout[%d]", errStepSpanAttributes, i)
+		}
+	}
+
+	return nil
 }
 
 // applyScheduledStep merges the fields that steps sets into the flag.

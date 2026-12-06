@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
@@ -43,6 +44,7 @@ const (
 	tagBackoffOrder      = "backoff_order"
 	tagCloudKeyJSON      = "cloudkeyjson"
 	tagCloudPrefix       = "cloudprefix"
+	tagSpanAttribute     = "span_attribute_problem"
 )
 
 // customRule is the sentinel and the text of a tag of this package.
@@ -81,6 +83,7 @@ func customRules() []customRule {
 		{ErrInvalidValue, tagMaxLabelsMin, "expected at least 1"},
 		{ErrInvalidValue, tagMaxLabelsNeed, "needs observability.metrics.perSegmentLabels: true"},
 		{ErrInvalidValue, tagEndpointProblem, "{param}"},
+		{ErrInvalidValue, tagSpanAttribute, "{param}"},
 		{ErrNotAllowed, tagContextNoConfig, "a context belongs to a kubeconfig file: set kubeconfig"},
 		{ErrNotAllowed, tagServiceAuth, "a service account brings its own token: set endpoint to use a token file"},
 		{ErrNotAllowed, tagServiceCA, "a service account brings its own CA: set endpoint to use a CA bundle"},
@@ -141,6 +144,7 @@ func newRules() *validate.Validator {
 	validate.Struct(rules, redisRule)
 	validate.Struct(rules, valkeyRule)
 	validate.Struct(rules, metricsRule)
+	validate.Struct(rules, spanAttributesRule)
 	validate.Struct(rules, googleRule)
 	validate.Struct(rules, azureRule)
 	validate.Struct(rules, configMapRule)
@@ -356,6 +360,33 @@ func metricsRule(metrics *Metrics, report validate.Report) {
 		report("maxSegmentLabels", tagMaxLabelsMin, "")
 	case metrics.MaxSegmentLabels > 0 && !metrics.PerSegmentLabels:
 		report("maxSegmentLabels", tagMaxLabelsNeed, "")
+	}
+}
+
+// spanAttributesRule: every header and metadata key of the span attributes can go on a span, and every refused name is
+// a header name. The text names the entry and never a value of the request.
+func spanAttributesRule(attrs *SpanAttributes, report validate.Report) {
+	for i, name := range attrs.RefusedHeaders {
+		err := spanattr.CheckName(name)
+		if err != nil {
+			report("refusedHeaders["+strconv.Itoa(i)+"]", tagSpanAttribute, strconv.Quote(name)+": "+err.Error())
+		}
+	}
+
+	refusals := attrs.Refusals()
+
+	for i, name := range attrs.RequestHeaders {
+		err := refusals.CheckHeader(name)
+		if err != nil {
+			report("requestHeaders["+strconv.Itoa(i)+"]", tagSpanAttribute, strconv.Quote(name)+": "+err.Error())
+		}
+	}
+
+	for i, key := range attrs.FlagMetadata {
+		err := spanattr.CheckKey(key)
+		if err != nil {
+			report("flagMetadata["+strconv.Itoa(i)+"]", tagSpanAttribute, strconv.Quote(key)+": "+err.Error())
+		}
 	}
 }
 

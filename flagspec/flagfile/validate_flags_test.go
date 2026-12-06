@@ -33,6 +33,7 @@ func TestValidateFlags(t *testing.T) {
 		Scheduled:       nil,
 		Experimentation: nil,
 		Metadata:        nil,
+		SpanAttributes:  nil,
 	}
 	valid := dto.DTO{
 		Variations:      &map[string]*any{"a": new(any(true))},
@@ -46,6 +47,7 @@ func TestValidateFlags(t *testing.T) {
 		Scheduled:       nil,
 		Experimentation: nil,
 		Metadata:        nil,
+		SpanAttributes:  nil,
 	}
 	invalid := dto.DTO{
 		Variations:      &map[string]*any{"a": new(any(true))},
@@ -59,6 +61,7 @@ func TestValidateFlags(t *testing.T) {
 		Scheduled:       nil,
 		Experimentation: nil,
 		Metadata:        nil,
+		SpanAttributes:  nil,
 	}
 
 	tests := []struct {
@@ -173,6 +176,7 @@ func TestValidateFlagsReportsASegmentTerm(t *testing.T) {
 			Scheduled:       nil,
 			Experimentation: nil,
 			Metadata:        nil,
+			SpanAttributes:  nil,
 		},
 		"bad": {
 			Variations: &map[string]*any{"a": new(any(true))},
@@ -188,6 +192,7 @@ func TestValidateFlagsReportsASegmentTerm(t *testing.T) {
 			Scheduled:       nil,
 			Experimentation: nil,
 			Metadata:        nil,
+			SpanAttributes:  nil,
 		},
 	}
 

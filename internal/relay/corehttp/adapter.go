@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // The errors of the lookup of a flag set. The texts are part of the contract: the handlers answer
@@ -62,6 +63,12 @@ type Adapter struct {
 	table atomic.Pointer[viewTable]
 	// metrics, when set, are what the views count their evaluations on, see [Adapter.CountWith]; guarded by rebuild.
 	metrics *metric.Metrics
+	// spans is the set of the span attributes of the bootstrap, see [Adapter.SpanAttributesWith]; guarded by rebuild.
+	spans *spanattr.Set
+	// base are the lists that spans was resolved from; guarded by rebuild.
+	base *spanattr.AttributeLists
+	// refusals are the header names that the operator refuses besides the built-in ones; guarded by rebuild.
+	refusals *spanattr.Refusals
 	// ledger, when set, is what the views count the answers that hold their flags on, see [Adapter.UsageWith];
 	// guarded by rebuild.
 	ledger *usage.Ledger
@@ -113,6 +120,20 @@ func (a *Adapter) CountWith(metrics *metric.Metrics) {
 
 	for _, held := range a.table.Load().viewsOf() {
 		held.attach(metrics, nil)
+	}
+}
+
+// SpanAttributesWith sets the span attributes of the bootstrap configuration (nil: none): the views resolve, when they
+// are made, the set of each flag, that is these entries and the ones the flag adds.
+func (a *Adapter) SpanAttributesWith(base *spanattr.AttributeLists, refusals *spanattr.Refusals) {
+	a.rebuild.Lock()
+	defer a.rebuild.Unlock()
+
+	a.base, a.refusals = base, refusals
+	a.spans = spanattr.Resolve(base, nil, refusals)
+
+	for _, held := range a.table.Load().viewsOf() {
+		held.spans.Store(resolveSpans(held.set, a.base, a.refusals, a.spans))
 	}
 }
 
@@ -300,18 +321,26 @@ func (a *Adapter) makeViews(prev *viewTable, current *flagruntime.Runtime) map[*
 			continue
 		}
 
-		views[set] = &view{adapter: a, set: set, date: set.ModifiedAt, snapshot: current.Snapshot}
+		views[set] = a.newView(set, current.Snapshot)
 	}
 
 	if public := current.Public; public != nil {
 		if old, reused := prev.viewOf(public); reused && old.date.Equal(public.ModifiedAt) {
 			views[public] = old
 		} else {
-			views[public] = &view{adapter: a, set: public, date: public.ModifiedAt, snapshot: current.Snapshot}
+			views[public] = a.newView(public, current.Snapshot)
 		}
 	}
 
 	return views
+}
+
+// newView makes the view of a flag set, with the span attributes of its flags resolved once, here.
+func (a *Adapter) newView(set *flagruntime.FlagSet, snapshot uint64) *view {
+	made := &view{adapter: a, set: set, date: set.ModifiedAt, snapshot: snapshot}
+	made.spans.Store(resolveSpans(set, a.base, a.refusals, a.spans))
+
+	return made
 }
 
 // lookup routes a key to the view of its flag set. A flag set that is known but not loaded (pending) is routed too:
@@ -351,6 +380,8 @@ type view struct {
 	// series are the series of the flags of the flag set, held from the moment the view is kept in the table until
 	// the table drops it; nil before and without metrics.
 	series atomic.Pointer[metric.FlagSeries]
+	// spans are the span attributes of the flags, resolved when the view was made; nil when none is configured.
+	spans atomic.Pointer[spanTable]
 	// usage are the usage counters of the flags of the flag set, held like the series; nil before and without a ledger.
 	usage atomic.Pointer[usage.Set]
 	// snapshot is the snapshot of the swap that made the view: the one that rebuilt the flag set.
@@ -373,7 +404,7 @@ func (v *view) CountUsageList(flagKeys []string) { v.usage.Load().CountList(flag
 func (v *view) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{
 		Public: v, Segments: v, Versioned: v, Events: v, Changes: v, ChangeTags: v, ChangeBodies: v,
-		ConfigTags: v, ConfigBodies: v, Tagger: v, Values: v, Ordered: v, Counters: v, Usage: v,
+		ConfigTags: v, ConfigBodies: v, Tagger: v, Values: v, Ordered: v, Counters: v, Spans: v, Usage: v,
 	}
 }
 
@@ -632,4 +663,5 @@ var (
 	_ service.EvaluationTagger = (*view)(nil)
 	_ service.OrderedEvaluator = (*view)(nil)
 	_ service.FlagCounter      = (*view)(nil)
+	_ service.SpanAttributer   = (*view)(nil)
 )

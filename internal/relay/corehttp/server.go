@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // ErrNoStreams is returned by [New] when the configuration has no streams: the server does not make services
@@ -37,6 +38,12 @@ type Config struct {
 	// Readiness is the readiness the probes answer from. The caller keeps it to call [Readiness.BeginShutdown] first
 	// on SIGTERM, before the listeners close; nil makes one that follows the core only ([relaycore.Status]).
 	Readiness *Readiness
+	// SpanAttributes are the request headers and flag metadata keys that the evaluation spans carry, from the
+	// bootstrap configuration; nil for none. The flags add their own.
+	SpanAttributes *spanattr.AttributeLists
+	// SpanRefusals are the header names that the operator refuses on span attributes besides the built-in ones; nil
+	// for none. A flag that was accepted under another list never puts such a header on a span.
+	SpanRefusals *spanattr.Refusals
 }
 
 // New builds the HTTP server of a core. The server serves the evaluation API, the flag configuration, the flag change,
@@ -65,6 +72,7 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 
 	// the views count on the series that they resolve when they are made
 	adapter.CountWith(metrics)
+	adapter.SpanAttributesWith(cfg.SpanAttributes, cfg.SpanRefusals)
 	adapter.UsageWith(cfg.Usage)
 
 	ready := cfg.Readiness
