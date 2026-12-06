@@ -57,7 +57,7 @@ func pingClass(ctx context.Context, res pingResult) error {
 	case ctx.Err() != nil:
 		return fmt.Errorf("%w", ctx.Err())
 	case res.replied:
-		return fmt.Errorf("%w %s", store.ErrReplied, replycode.Of(res.replyText))
+		return fmt.Errorf("%w", store.Replied(replycode.Of(res.replyText))) // the text is that of the reply error
 	}
 
 	return store.ErrUnavailable

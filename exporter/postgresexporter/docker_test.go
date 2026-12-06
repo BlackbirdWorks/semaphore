@@ -138,9 +138,9 @@ func TestExporter_Export_RealServer_CountsAdd(t *testing.T) {
 	exp, admin := newDatabase(t, clock, true)
 	used := now().Add(-30 * time.Second)
 
-	require.NoError(t, export(t, exp, usage("s", "f", 2, used), usage("s", "f", 3, used.Add(-time.Second)),
-		usage("s", "g", 1, used)))
-	require.NoError(t, export(t, exp, usage("s", "f", 4, used)), "a second flush adds up")
+	require.NoError(t, export(t, exp, usageEvent("s", "f", 2, used), usageEvent("s", "f", 3, used.Add(-time.Second)),
+		usageEvent("s", "g", 1, used)))
+	require.NoError(t, export(t, exp, usageEvent("s", "f", 4, used)), "a second flush adds up")
 
 	const sum = "SELECT COALESCE(sum(n), 0) FROM semaphore_usage_buckets WHERE flag_set = 's' AND flag = $1 AND res = $2"
 
@@ -167,9 +167,9 @@ func TestExporter_Export_RealServer_LastUseNeverMovesBack(t *testing.T) {
 	exp, admin := newDatabase(t, clock, true)
 	newer, older := now().Add(-10*time.Second), now().Add(-5*time.Minute)
 
-	require.NoError(t, export(t, exp, usage("s", "f", 1, newer)))
+	require.NoError(t, export(t, exp, usageEvent("s", "f", 1, newer)))
 	clock.Advance(time.Minute)
-	require.NoError(t, export(t, exp, usage("s", "f", 1, older)))
+	require.NoError(t, export(t, exp, usageEvent("s", "f", 1, older)))
 
 	assert.Equal(t, newer.Unix(), count(t, admin, "SELECT last_used FROM semaphore_usage_last WHERE flag = 'f'"))
 	assert.Equal(t, int64(1), count(
@@ -181,7 +181,7 @@ func TestExporter_Export_RealServer_LastUseNeverMovesBack(t *testing.T) {
 		"the expiry moved forward with the later flush")
 
 	clock.Advance(-30 * time.Minute)
-	require.NoError(t, export(t, exp, usage("s", "f", 1, older)))
+	require.NoError(t, export(t, exp, usageEvent("s", "f", 1, older)))
 	assert.Equal(t, int64(1), count(
 		t,
 		admin,
@@ -197,12 +197,12 @@ func TestExporter_Export_RealServer_ExpiryDelete(t *testing.T) {
 	clock := newClock(now())
 	exp, admin := newDatabase(t, clock, true)
 
-	require.NoError(t, export(t, exp, usage("s", "old", 1, now().Add(-time.Second))))
+	require.NoError(t, export(t, exp, usageEvent("s", "old", 1, now().Add(-time.Second))))
 
 	// the hourly bucket of "old" ends at 12:00 and lives an hour more; the daily one lives until the day ends plus two
 	// hours; its last use lives three hours after its flush
 	clock.Advance(2*time.Hour + time.Second)
-	require.NoError(t, export(t, exp, usage("s", "fresh", 1, clock.Now().Add(-time.Second))))
+	require.NoError(t, export(t, exp, usageEvent("s", "fresh", 1, clock.Now().Add(-time.Second))))
 
 	query := "SELECT count(*) FROM semaphore_usage_buckets WHERE flag = $1 AND res = $2"
 
@@ -214,7 +214,7 @@ func TestExporter_Export_RealServer_ExpiryDelete(t *testing.T) {
 		"the last use of old lives three hours after its flush, which is not over")
 
 	clock.Advance(time.Hour)
-	require.NoError(t, export(t, exp, usage("s", "fresh", 1, clock.Now().Add(-time.Second))))
+	require.NoError(t, export(t, exp, usageEvent("s", "fresh", 1, clock.Now().Add(-time.Second))))
 	assert.Zero(t, count(t, admin, "SELECT count(*) FROM semaphore_usage_last WHERE flag = 'old'"),
 		"an hour later the delete ran again: the last use of old is past its expiry")
 }
@@ -224,7 +224,7 @@ func TestExporter_Export_RealServer_MissingTables(t *testing.T) {
 
 	exp, _ := newDatabase(t, newClock(now()), false)
 
-	err := export(t, exp, usage("s", "f", 1, now().Add(-time.Second)))
+	err := export(t, exp, usageEvent("s", "f", 1, now().Add(-time.Second)))
 	require.ErrorIs(t, err, postgresexporter.ErrMissingTables)
 	assert.NotContains(t, err.Error(), "semaphore_usage")
 	assert.NotContains(t, err.Error(), "127.0.0.1")
@@ -246,7 +246,7 @@ func TestExporter_Export_RealServer_RefusedPrivilege(t *testing.T) {
 	readerURI := "postgres://reader:reader-planted-secret@" + uri[len("postgres://root:root-planted-secret@"):]
 	exp := newPoolExporter(t, readerURI, newClock(now()))
 
-	err = export(t, exp, usage("s", "f", 1, now().Add(-time.Second)))
+	err = export(t, exp, usageEvent("s", "f", 1, now().Add(-time.Second)))
 	require.ErrorIs(t, err, store.ErrReplied)
 	assert.Contains(t, err.Error(), "42501")
 	assert.NotContains(t, err.Error(), "reader")
@@ -273,7 +273,7 @@ func TestExporter_Export_RealServer_ConcurrentOverlap(t *testing.T) {
 				flag = flags[len(flags)-1-i]
 			}
 
-			out = append(out, usage("s", flag, 1, used))
+			out = append(out, usageEvent("s", flag, 1, used))
 		}
 
 		return out
@@ -330,8 +330,8 @@ func TestExporter_Export_RealServer_PoisonKey(t *testing.T) {
 	exp, admin := newDatabase(t, clock, true)
 	used := now().Add(-30 * time.Second)
 
-	require.NoError(t, export(t, exp, usage("s", "good", 2, used), usage("s", "a\x00b", 7, used),
-		usage("s", "also-good", 3, used), usage("s", "a\xffb", 1, used)))
+	require.NoError(t, export(t, exp, usageEvent("s", "good", 2, used), usageEvent("s", "a\x00b", 7, used),
+		usageEvent("s", "also-good", 3, used), usageEvent("s", "a\xffb", 1, used)))
 
 	const sum = "SELECT COALESCE(sum(n), 0) FROM semaphore_usage_buckets WHERE flag_set = 's' AND flag = $1 AND res = 1"
 
@@ -363,8 +363,8 @@ func TestExporter_Export_RealServer_OversizedKey(t *testing.T) {
 		long[i] = 0x21 + long[i]%94
 	}
 
-	require.NoError(t, export(t, exp, usage("s", "good", 2, used), usage("s", string(long), 7, used),
-		usage("s", "also-good", 3, used)))
+	require.NoError(t, export(t, exp, usageEvent("s", "good", 2, used), usageEvent("s", string(long), 7, used),
+		usageEvent("s", "also-good", 3, used)))
 
 	assert.Equal(
 		t,

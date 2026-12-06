@@ -29,7 +29,7 @@ func Reduce(ctx context.Context, err error, replied bool, replyText string) erro
 	case errors.Is(err, store.ErrUnexpectedReply):
 		return err
 	case replied:
-		return fmt.Errorf("%w %s", store.ErrReplied, replycode.Of(replyText))
+		return fmt.Errorf("%w", store.Replied(replycode.Of(replyText))) // the text is that of the reply error
 	}
 
 	return store.ErrUnavailable

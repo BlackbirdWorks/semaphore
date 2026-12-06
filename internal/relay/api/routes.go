@@ -499,6 +499,8 @@ func (noUsage) UsageReader(context.Context, string) (*usage.Client, string, erro
 	return nil, "", service.ErrNoUsageStore
 }
 
+func (noUsage) UsageKind(string) string { return "" }
+
 func (noUsage) FlagKeys(string) ([]string, bool) { return nil, false }
 
 // addUsageRoutes registers the usage endpoints of the admin API. They are always registered, so that the API document

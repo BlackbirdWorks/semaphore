@@ -2,12 +2,14 @@ package usage_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
@@ -113,4 +115,16 @@ func TestClient_NilOptions(t *testing.T) {
 	remote := usage.NewValkey(env.client, nil, nilOption, usage.WithClock(now))
 	_, err = remote.FlagsFrom(t.Context(), at(nowDay-1, 0, 0), flag("s", "f"))
 	require.NoError(t, err)
+}
+
+// ReplyCode is the function of package store, reachable from package usage.
+func TestReplyCode(t *testing.T) {
+	t.Parallel()
+
+	code, ok := usage.ReplyCode(fmt.Errorf("read: %w", store.Replied("NOPERM")))
+	assert.True(t, ok)
+	assert.Equal(t, "NOPERM", code)
+
+	_, ok = usage.ReplyCode(usage.ErrReplied)
+	assert.False(t, ok)
 }

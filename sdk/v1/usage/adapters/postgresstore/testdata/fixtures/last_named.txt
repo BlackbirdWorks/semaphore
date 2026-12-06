@@ -1,0 +1,5 @@
+-- statement 1
+SELECT flag, last_used FROM "semaphore_usage_last" WHERE flag_set = $1 AND (expires_at IS NULL OR expires_at > $2) AND flag = ANY($3)
+$1 = "default"
+$2 = 2099-06-16T12:00:00Z
+$3 = ["b" "ghost" "a"]

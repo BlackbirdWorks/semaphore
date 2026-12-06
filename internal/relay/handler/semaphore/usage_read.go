@@ -62,7 +62,7 @@ func (h *UsageRead) Last(ctx context.Context, req *UsageLastInput) (*UsageLastOu
 
 	seen, err := reader.LastUsed(ctx, selectorsOf(req.FlagSet, req.Keys)...)
 	if err != nil {
-		return nil, usageFailure(ctx, err)
+		return nil, usageFailure(ctx, h.readers.UsageKind(name), err)
 	}
 
 	last := map[string]time.Time{}
@@ -106,7 +106,7 @@ func (h *UsageRead) Unused(ctx context.Context, req *UsageUnusedInput) (*UsageUn
 	page, err := reader.UnusedSince(ctx, usage.FlagSet{Name: req.FlagSet}, since,
 		usage.Page{Cursor: req.Cursor, Limit: limit})
 	if err != nil {
-		return nil, usageFailure(ctx, err)
+		return nil, usageFailure(ctx, h.readers.UsageKind(name), err)
 	}
 
 	out := UsageUnused{
@@ -119,7 +119,7 @@ func (h *UsageRead) Unused(ctx context.Context, req *UsageUnusedInput) (*UsageUn
 	}
 
 	if req.Cursor == "" {
-		out.NeverUsed, err = neverSeen(ctx, reader, req.FlagSet, known)
+		out.NeverUsed, err = h.neverSeen(ctx, reader, name, req.FlagSet, known)
 		if err != nil {
 			return nil, err
 		}
@@ -148,7 +148,7 @@ func (h *UsageRead) readTotals(
 
 	res, err := reader.FlagsBetween(ctx, span.from, span.until, sel...)
 	if err != nil {
-		return UsageTotals{}, usageFailure(ctx, err)
+		return UsageTotals{}, usageFailure(ctx, h.readers.UsageKind(name), err)
 	}
 
 	counts := map[string]int64{}
@@ -167,7 +167,7 @@ func (h *UsageRead) readTotals(
 
 	series, err := reader.SeriesBetween(ctx, span.from, span.until, span.gran, sel...)
 	if err != nil {
-		return UsageTotals{}, usageFailure(ctx, err)
+		return UsageTotals{}, usageFailure(ctx, h.readers.UsageKind(name), err)
 	}
 
 	out.Series = &UsageSeries{
@@ -183,7 +183,9 @@ func (h *UsageRead) readTotals(
 }
 
 // neverSeen is the keys of the known flags that the store has no last use for.
-func neverSeen(ctx context.Context, reader *usage.Client, flagSet string, known []string) ([]string, error) {
+func (h *UsageRead) neverSeen(
+	ctx context.Context, reader *usage.Client, name, flagSet string, known []string,
+) ([]string, error) {
 	knownFlags := make([]usage.Flag, len(known))
 	for i, key := range known {
 		knownFlags[i] = usage.Flag{FlagSet: flagSet, Key: key}
@@ -191,7 +193,7 @@ func neverSeen(ctx context.Context, reader *usage.Client, flagSet string, known 
 
 	neverFlags, err := reader.NeverUsed(ctx, knownFlags...)
 	if err != nil {
-		return nil, usageFailure(ctx, err)
+		return nil, usageFailure(ctx, h.readers.UsageKind(name), err)
 	}
 
 	never := make([]string, len(neverFlags))
@@ -212,7 +214,7 @@ func (h *UsageRead) readerOf(ctx context.Context, name string) (*usage.Client, s
 	case errors.Is(err, service.ErrUnknownUsageStore):
 		return nil, "", httpFailure(http.StatusNotFound, "no exporter of that name writes usage to a store")
 	case err != nil:
-		return nil, "", usageFailure(ctx, err)
+		return nil, "", usageFailure(ctx, h.readers.UsageKind(resolved), err)
 	}
 
 	return reader, resolved, nil
@@ -220,7 +222,7 @@ func (h *UsageRead) readerOf(ctx context.Context, name string) (*usage.Client, s
 
 // usageFailure is the error of a failed read: a bad question is a 400, a store that does not answer is a 503. The
 // body and the log never carry the error of the store: it can name an address.
-func usageFailure(ctx context.Context, err error) error {
+func usageFailure(ctx context.Context, kind string, err error) error {
 	switch {
 	case errors.Is(err, usage.ErrInvalidPage):
 		return badRequest("invalid cursor") // a fixed text: the cursor and the adapter's wrapping are not echoed
@@ -230,9 +232,17 @@ func usageFailure(ctx context.Context, err error) error {
 		return badRequest(err.Error())
 	}
 
-	requestlog.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the usage store did not answer",
+	attrs := []slog.Attr{
 		slog.Bool("timeout", errors.Is(err, context.DeadlineExceeded)),
-		slog.Bool("canceled", errors.Is(err, context.Canceled)))
+		slog.Bool("canceled", errors.Is(err, context.Canceled)),
+	}
+
+	// the code of an answer of the server (a SQLSTATE, a reply word) tells a missing table or grant from an outage
+	if code, ok := usage.ReplyCode(err); ok {
+		attrs = append(attrs, slog.String(service.UsageReplyKey(kind), code))
+	}
+
+	requestlog.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the usage store did not answer", attrs...)
 
 	return httpFailure(http.StatusServiceUnavailable, "the usage store is not available")
 }

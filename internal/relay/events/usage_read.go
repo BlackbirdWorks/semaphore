@@ -238,7 +238,16 @@ func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err e
 		attrs = append(attrs, slog.String("type", typ))
 	}
 
-	if l.markFailed(class) {
+	// the code of an answer of the server (a SQLSTATE, a reply word) is part of the class: a missing table and a missing
+	// grant are two failures, the same code twice is one
+	key := class
+
+	if code, ok := usage.ReplyCode(err); ok {
+		attrs = append(attrs, slog.String(service.UsageReplyKey(l.kind), code))
+		key += " " + code
+	}
+
+	if l.markFailed(key) {
 		l.logger.LogAttrs(ctx, slog.LevelError, "the usage store could not be opened", attrs...)
 	}
 
@@ -365,6 +374,21 @@ func (r *Runtime) UsageReader(ctx context.Context, name string) (*usage.Client, 
 	reader, err := found.get(ctx)
 
 	return reader, name, err
+}
+
+// UsageKind returns the exporter kind of the entry with the name, and "" for a name that is not one.
+func (r *Runtime) UsageKind(name string) string {
+	current := r.readers.Load()
+	if current == nil {
+		return ""
+	}
+
+	found, ok := current.find(name)
+	if !ok {
+		return ""
+	}
+
+	return found.kind
 }
 
 // UsageStoreNames are the names of the entries that write usage to a store, sorted.

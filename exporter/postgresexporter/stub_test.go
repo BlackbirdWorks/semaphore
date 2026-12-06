@@ -29,7 +29,7 @@ func (c *testClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
 
 func (c *testClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
 
-func usage(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
+func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
 	return exporter.NewUsageEvent(set, flag, count, lastUsed, lastUsed.Add(-time.Minute), lastUsed)
 }
 

@@ -29,6 +29,9 @@ const (
 // ErrInvalidGranularity is returned for a granularity that is neither [Hour] nor [Day].
 var ErrInvalidGranularity = errors.New("usage: unknown granularity")
 
+// ErrInvalidPeriod is returned when from is not before until.
+var ErrInvalidPeriod = errors.New("usage: period must have from before to")
+
 // Classes of a failure of a store; every adapter returns these values, so [errors.Is] tells them apart whichever
 // adapter the client was built on. The error text holds no address, key name, prefix or credential.
 var (

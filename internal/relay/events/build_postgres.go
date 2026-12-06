@@ -6,16 +6,21 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 )
 
 // postgresExporter builds the exporter of the usage records of a postgresql connection. The pool is made at the first
 // flush, not here: a database that is down when the relay starts or reloads does not stop it, and the flush retries.
 // The pool is the one of the connection (storebuild.PostgreSQLPool), with its tracing: the statements are client spans
-// under the root span of the flush, and no statement text, parameter or table name is recorded. The exporter has no
-// reader yet, so the entry has no usage source.
+// under the root span of the flush, and no statement text, parameter or table name is recorded. The entry reads what
+// the exporter writes: its usage source opens a pool of its own on the same connection when the first read comes, as
+// the redis and valkey entries open a client of their own, and closes it when the reader leaves. The exporter closes
+// the pool it made; neither pool is shared, so neither close can cut off the other.
 func (b Builder) postgresExporter(
 	ctx context.Context, id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (builtExporter, error) {
@@ -57,12 +62,25 @@ func (b Builder) postgresExporter(
 	startCtx := context.WithoutCancel(ctx)
 	pgConn, secrets, providers := conn.Cloud.PostgreSQL(), b.Secrets, b.tracing()
 
+	// the context only bounds the start of the pool, which opens a connection only for a minConns above zero; the uri is
+	// the value of the identity, read once at build time, for the writer and the reader alike
+	newPool := func() (*pgxpool.Pool, error) {
+		pool, dialErr := storebuild.PostgreSQLPool(startCtx, pgConn, uri, secrets, providers)
+		if dialErr != nil {
+			return nil, fmt.Errorf("postgresql: %w", dialErr)
+		}
+
+		return pool, nil
+	}
+
+	// a read waits at most as long as a write: the request timeout of the connection, or the default of the writer
+	readTimeout := cmp.Or(requestTimeout(pgConn.Timeouts), storekit.DefaultCloudRequestTimeout)
+
 	built := &postgresexporter.Exporter{
 		Dial: func() (postgresexporter.Querier, error) {
-			// the context only bounds the start of the pool, which opens a connection here only for a minConns above zero
-			pool, dialErr := storebuild.PostgreSQLPool(startCtx, pgConn, uri, secrets, providers)
+			pool, dialErr := newPool()
 			if dialErr != nil {
-				return nil, fmt.Errorf("postgresql: %w", dialErr)
+				return nil, dialErr
 			}
 
 			return postgresexporter.NewQuerier(pool), nil
@@ -75,7 +93,11 @@ func (b Builder) postgresExporter(
 		Now:               b.Now,
 	}
 
-	return builtExporter{Exporter: built, closer: built}, nil
+	return builtExporter{
+		Exporter: built,
+		closer:   built,
+		usage:    ret.source(openPostgresStore(newPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
+	}, nil
 }
 
 // requestTimeout is the request timeout of the connection, which bounds the database calls of one flush; zero when

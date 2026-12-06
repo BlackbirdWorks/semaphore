@@ -59,8 +59,8 @@ func TestExporter_Export_Statements(t *testing.T) {
 		{
 			name: "both bucket kinds and the last use, in any order of arrival",
 			events: []exporter.ExportableEvent{
-				usage("b", "g", 1, last), usage("a", "f2", 2, last), usage("a", "f1", 3, last),
-				usage("a", "f1", 4, last.Add(-time.Second)),
+				usageEvent("b", "g", 1, last), usageEvent("a", "f2", 2, last), usageEvent("a", "f1", 3, last),
+				usageEvent("a", "f1", 4, last.Add(-time.Second)),
 			},
 			wantFile:  "export_both.txt",
 			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit},
@@ -68,7 +68,7 @@ func TestExporter_Export_Statements(t *testing.T) {
 		{
 			name:      "hourly buckets off",
 			mutate:    func(e *postgresexporter.Exporter) { e.HourlyRetention = 0 },
-			events:    []exporter.ExportableEvent{usage("a", "f", 1, last)},
+			events:    []exporter.ExportableEvent{usageEvent("a", "f", 1, last)},
 			wantFile:  "export_daily_only.txt",
 			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit},
 		},
@@ -78,14 +78,14 @@ func TestExporter_Export_Statements(t *testing.T) {
 				e.LastUsedRetention = 0
 				e.TablePrefix = ""
 			},
-			events:    []exporter.ExportableEvent{usage("a", "f", 1, last)},
+			events:    []exporter.ExportableEvent{usageEvent("a", "f", 1, last)},
 			wantFile:  "export_never_expires.txt",
 			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit},
 		},
 		{
 			name:      "an odd prefix is quoted as an identifier",
 			mutate:    func(e *postgresexporter.Exporter) { e.TablePrefix = `a"; DROP TABLE x; --` },
-			events:    []exporter.ExportableEvent{usage("a", "f", 1, last)},
+			events:    []exporter.ExportableEvent{usageEvent("a", "f", 1, last)},
 			wantFile:  "export_quoted_prefix.txt",
 			wantKinds: []string{kindBegin, kindExec, kindExec, kindCommit},
 		},
@@ -122,7 +122,7 @@ func TestExporter_Export_NoWork(t *testing.T) {
 		events []exporter.ExportableEvent
 	}{
 		{name: "no events"},
-		{name: "only records of a count of zero", events: []exporter.ExportableEvent{usage("a", "f", 0, now())}},
+		{name: "only records of a count of zero", events: []exporter.ExportableEvent{usageEvent("a", "f", 0, now())}},
 	}
 
 	for _, tt := range tests {
@@ -223,7 +223,7 @@ func TestExporter_Export_Errors(t *testing.T) {
 			var dials atomic.Int32
 
 			exp := newExporter(tt.conn, &dials, newClock(now()))
-			err := exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, now().Add(-time.Second))})
+			err := exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))})
 
 			require.Error(t, err)
 
@@ -304,7 +304,7 @@ func TestExporter_Export_Setup(t *testing.T) {
 
 			events := tt.events
 			if events == nil {
-				events = []exporter.ExportableEvent{usage("a", "f", 1, now().Add(-time.Second))}
+				events = []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}
 			}
 
 			err := exp.Export(t.Context(), events)
@@ -325,7 +325,7 @@ func TestExporter_Close(t *testing.T) {
 	assert.True(t, exp.IsBulk())
 
 	exp = newExporter(conn, &dials, newClock(now()))
-	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, now())}))
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
 	require.NoError(t, exp.Close())
 	require.NoError(t, exp.Close(), "a second close")
 
@@ -341,7 +341,7 @@ func TestExporter_Export_DeleteOncePerHour(t *testing.T) {
 	clock := newClock(now())
 	exp := newExporter(conn, &dials, clock)
 	events := func() []exporter.ExportableEvent {
-		return []exporter.ExportableEvent{usage("a", "f", 1, clock.Now().Add(-time.Second))}
+		return []exporter.ExportableEvent{usageEvent("a", "f", 1, clock.Now().Add(-time.Second))}
 	}
 
 	deletes := func() []call {
@@ -394,7 +394,7 @@ func TestExporter_Export_DeleteFailure(t *testing.T) {
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
 	flush := func() error {
-		return exp.Export(ctx, []exporter.ExportableEvent{usage("a", "f", 1, clock.Now().Add(-time.Second))})
+		return exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, clock.Now().Add(-time.Second))})
 	}
 
 	require.NoError(t, flush(), "a failed delete never fails the flush: the counts are committed")
@@ -443,7 +443,7 @@ func TestExporter_Export_Concurrent(t *testing.T) {
 
 	for range cap(errs) {
 		go func() {
-			errs <- exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, now().Add(-time.Second))})
+			errs <- exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))})
 		}()
 	}
 
@@ -477,7 +477,7 @@ func TestNewQuerier(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	err = exp.Export(ctx, []exporter.ExportableEvent{usage("a", "f", 1, now().Add(-time.Second))})
+	err = exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))})
 	require.ErrorIs(t, err, store.ErrUnavailable)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 	assert.NotContains(t, err.Error(), "5432")
@@ -537,7 +537,10 @@ func TestExporter_Export_ClockOfTheRepository(t *testing.T) {
 	conn := &stub{}
 	exp := &postgresexporter.Exporter{Dial: dialTo(conn, &dials), HourlyRetention: time.Hour}
 
-	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, clocktest.Instant())}))
+	require.NoError(
+		t,
+		exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, clocktest.Instant())}),
+	)
 
 	statements := conn.statements()
 	require.Len(t, statements, 4, "two upserts and the two deletes of the first flush")

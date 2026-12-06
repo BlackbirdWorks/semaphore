@@ -35,6 +35,7 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 	// the leaf packages of the family keep their names
 	for dir, name := range map[string]string{
 		"store": "store", "layout": "layout", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
+		"adapters/postgresstore": "postgresstore", "sqlstate": "sqlstate",
 		"usagetest": "usagetest", "internal/kvstore": "kvstore",
 	} {
 		leaf, globErr := filepath.Glob(filepath.Join(publicUsageDir, dir, "*.go"))
@@ -83,12 +84,20 @@ func usageProductFiles(t *testing.T) []string {
 // pkgGoRedis is the client library of the redisstore adapter, the only public usage package that may import it.
 const pkgGoRedis = "github.com/redis/go-redis/v9"
 
-// driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, valkey-go
-// anywhere else.
-func driverAllowed(path, importPath string) bool {
-	inRedis := strings.Contains(filepath.ToSlash(path), "/adapters/redisstore/")
+// pkgPgx is the module of the PostgreSQL driver, the only public usage packages that may import it are the
+// postgresstore adapter and the sqlstate package that it shares with the exporter.
+const pkgPgx = "github.com/jackc/pgx/v5"
 
-	return (importPath == pkgValkeyGo && !inRedis) || (importPath == pkgGoRedis && inRedis)
+// driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in
+// the postgresstore adapter and sqlstate only, valkey-go anywhere else.
+func driverAllowed(path, importPath string) bool {
+	slashed := filepath.ToSlash(path)
+	inRedis := strings.Contains(slashed, "/adapters/redisstore/")
+	inPgx := strings.Contains(slashed, "/adapters/postgresstore/") || strings.Contains(slashed, "/sqlstate/")
+	isPgx := importPath == pkgPgx || strings.HasPrefix(importPath, pkgPgx+"/")
+
+	return (importPath == pkgValkeyGo && !inRedis && !inPgx) || (importPath == pkgGoRedis && inRedis) ||
+		(isPgx && inPgx)
 }
 
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go
