@@ -190,14 +190,8 @@ launch:
 			break launch
 		}
 
-		wg.Add(1)
-
-		go func() {
-			defer func() {
-				<-slots
-
-				wg.Done()
-			}()
+		wg.Go(func() {
+			defer func() { <-slots }()
 
 			defer func() {
 				if recover() != nil {
@@ -209,7 +203,7 @@ launch:
 			if err != nil {
 				fail(err)
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -218,5 +212,15 @@ launch:
 		return failure
 	}
 
-	return ctx.Err()
+	return wrapContext(ctx)
+}
+
+// wrapContext is the error of the context that has ended, nil while it has not.
+func wrapContext(ctx context.Context) error {
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
 }

@@ -20,6 +20,11 @@ type answer struct{ code, text string }
 func (a *answer) Error() string     { return a.text }
 func (a *answer) ErrorCode() string { return a.code }
 
+var (
+	errNoAnswer = errors.New(secretText)
+	errPlain    = errors.New("plain")
+)
+
 const secretText = "table secret_table key secret-flag https://secret-host.example:8000"
 
 func TestReduce(t *testing.T) {
@@ -31,12 +36,30 @@ func TestReduce(t *testing.T) {
 		name     string
 		wantCode string
 	}{
-		{name: "an answer", err: fmt.Errorf("op: %w", &answer{"AccessDeniedException", secretText}), wantIs: store.ErrReplied, wantCode: "AccessDeniedException"},
-		{name: "a code with a dot", err: &answer{"com.amazon.Throttle", secretText}, wantIs: store.ErrReplied, wantCode: "com.amazon.Throttle"},
-		{name: "a code that is no token", err: &answer{"has space: " + secretText, ""}, wantIs: store.ErrUnexpectedReply},
-		{name: "a code that is too long", err: &answer{"A" + strings.Repeat("b", 64), ""}, wantIs: store.ErrUnexpectedReply},
+		{
+			name:     "an answer",
+			err:      fmt.Errorf("op: %w", &answer{"AccessDeniedException", secretText}),
+			wantIs:   store.ErrReplied,
+			wantCode: "AccessDeniedException",
+		},
+		{
+			name:     "a code with a dot",
+			err:      &answer{"com.amazon.Throttle", secretText},
+			wantIs:   store.ErrReplied,
+			wantCode: "com.amazon.Throttle",
+		},
+		{
+			name:   "a code that is no token",
+			err:    &answer{"has space: " + secretText, ""},
+			wantIs: store.ErrUnexpectedReply,
+		},
+		{
+			name:   "a code that is too long",
+			err:    &answer{"A" + strings.Repeat("b", 64), ""},
+			wantIs: store.ErrUnexpectedReply,
+		},
 		{name: "no code", err: &answer{"", secretText}, wantIs: store.ErrUnexpectedReply},
-		{name: "no answer", err: errors.New(secretText), wantIs: store.ErrUnavailable},
+		{name: "no answer", err: errNoAnswer, wantIs: store.ErrUnavailable},
 		{name: "cancelled", err: fmt.Errorf("x: %w", context.Canceled), wantIs: context.Canceled},
 		{name: "deadline", err: fmt.Errorf("x: %w", context.DeadlineExceeded), wantIs: context.DeadlineExceeded},
 	}
@@ -65,7 +88,7 @@ func TestErrorCode(t *testing.T) {
 	assert.True(t, ok)
 	assert.Equal(t, "ValidationException", code)
 
-	code, ok = dynamoschema.ErrorCode(errors.New("plain"))
+	code, ok = dynamoschema.ErrorCode(errPlain)
 	assert.False(t, ok)
 	assert.Empty(t, code)
 }

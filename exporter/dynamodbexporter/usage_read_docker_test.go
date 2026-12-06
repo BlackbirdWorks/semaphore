@@ -25,6 +25,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
+// liveFlag is the flag of the items that a read must still return.
+const liveFlag = "live"
+
 // readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
 // around the 15th of June 2099.
 func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
@@ -57,7 +60,12 @@ func readPair(t *testing.T, lastUsedRetention time.Duration) (table, *dynamodbst
 		LastUsedRetention: lastUsedRetention,
 	}
 
-	reader, err := dynamodbstore.New(tbl.client, tbl.name, dynamodbstore.WithNow(readNow), dynamodbstore.WithReadTimeout(bound))
+	reader, err := dynamodbstore.New(
+		tbl.client,
+		tbl.name,
+		dynamodbstore.WithNow(readNow),
+		dynamodbstore.WithReadTimeout(bound),
+	)
 	require.NoError(t, err)
 
 	return tbl, reader, exporterSeeder{tb: t, exp: exp}
@@ -86,17 +94,17 @@ func TestStore_ContractEmulator(t *testing.T) {
 }
 
 // put writes one item as it is, whatever the exporter would write.
-func (tb table) put(t *testing.T, it map[string]types.AttributeValue) {
+func (tb table) put(t *testing.T, row map[string]types.AttributeValue) {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
 	defer cancel()
 
-	_, err := tb.client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(tb.name), Item: it})
+	_, err := tb.client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(tb.name), Item: row})
 	require.NoError(t, err)
 }
 
-func numAttr(value int64) types.AttributeValue {
+func numAttr(value int64) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: strconv.FormatInt(value, 10)}
 }
 
@@ -124,7 +132,7 @@ func TestStore_ScanPagesEmulator(t *testing.T) {
 	tbl, reader, seed := readPair(t, 0)
 	base := time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC)
 
-	var want []string
+	want := make([]string, 0, 24)
 
 	for second := range 8 {
 		for _, flag := range []string{"a", "b", "c"} {
@@ -136,9 +144,13 @@ func TestStore_ScanPagesEmulator(t *testing.T) {
 			// between the valid entries of each second: one that has expired (but is not deleted yet), and the foreign
 			tbl.put(t, lastRow("web", "aa-expired"+key, base.Unix()+int64(second), readNow().Unix()-1))
 			tbl.put(t, map[string]types.AttributeValue{
-				"pk": strAttr(dynamoschema.LastPK("web")), "sk": strAttr("ab-foreign" + key),
-				"gpk": strAttr(dynamoschema.LastPK("web")), "gsk": strAttr(fmt.Sprintf("%020d#other", base.Unix()+int64(second))),
-				"at": strAttr("text"),
+				"pk": strAttr(dynamoschema.LastPK("web")),
+				"sk": strAttr("ab-foreign" + key),
+				"gpk": strAttr(
+					dynamoschema.LastPK("web"),
+				),
+				"gsk": strAttr(fmt.Sprintf("%020d#other", base.Unix()+int64(second))),
+				"at":  strAttr("text"),
 			})
 		}
 	}
@@ -179,7 +191,7 @@ func TestStore_LazyExpiryEmulator(t *testing.T) {
 	hour := time.Date(2099, 6, 15, 3, 0, 0, 0, time.UTC)
 	gone := readNow().Unix() - 1
 
-	seed.Add(usage.Flag{FlagSet: "web", Key: "live"}, hour, 4)
+	seed.Add(usage.Flag{FlagSet: "web", Key: liveFlag}, hour, 4)
 	tbl.put(t, lastRow("web", "gone", hour.Unix(), gone))
 	tbl.put(t, map[string]types.AttributeValue{
 		"pk": strAttr(dynamoschema.HourPK("web", hour)), "sk": strAttr("gone"), "n": numAttr(9), "exp": numAttr(gone),
@@ -193,14 +205,14 @@ func TestStore_LazyExpiryEmulator(t *testing.T) {
 	series, err := reader.Counts(ctx, "web", store.Hour, hour, hour.Add(time.Hour), nil)
 	require.NoError(t, err)
 	require.Len(t, series, 1)
-	assert.Equal(t, "live", series[0].Key)
+	assert.Equal(t, liveFlag, series[0].Key)
 
-	named, err := reader.Counts(ctx, "web", store.Hour, hour, hour.Add(time.Hour), []string{"gone", "live"})
+	named, err := reader.Counts(ctx, "web", store.Hour, hour, hour.Add(time.Hour), []string{"gone", liveFlag})
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, named[0].Buckets[0].Count)
 	assert.EqualValues(t, 4, named[1].Buckets[0].Count)
 
-	last, err := reader.LastUsed(ctx, "web", []string{"gone", "live"})
+	last, err := reader.LastUsed(ctx, "web", []string{"gone", liveFlag})
 	require.NoError(t, err)
 	assert.False(t, last[0].Seen)
 	assert.True(t, last[1].Seen)
@@ -208,5 +220,5 @@ func TestStore_LazyExpiryEmulator(t *testing.T) {
 	page, err := reader.Scan(ctx, "web", hour.Add(time.Hour), store.Page{})
 	require.NoError(t, err)
 	require.Len(t, page.Keys, 1)
-	assert.Equal(t, "live", page.Keys[0].Key)
+	assert.Equal(t, liveFlag, page.Keys[0].Key)
 }

@@ -8,8 +8,8 @@
 //
 // Expiry is exact at the time of the read. DynamoDB removes items whose "exp" has passed up to days late, so every read
 // leaves them out by the clock of the adapter ([WithNow]): a Query carries the filter that "exp" is absent or in the
-// future, and a BatchGetItem, which has no filter, is checked here. An item without "exp" (a last use with a retention of
-// 0) never expires.
+// future, and a BatchGetItem, which has no filter, is checked here. An item without "exp" (a last use with a
+// retention of 0) never expires.
 //
 // Consistency: the counters and the last uses of named flags are read from the table with strongly consistent reads
 // (a read unit is 4 KB for a strongly consistent read, twice the price of an eventually consistent one). Scan reads the
@@ -19,9 +19,9 @@
 // the table is not read again to check it, because that check would race with the next write just the same. The
 // pages of one scan never repeat or skip an entry that did not change; the cursor is a position, not a rank.
 //
-// Cost: counts are one BatchGetItem for each 100 named keys and bucket, or one Query for each bucket of a whole flag set
-// (at most 32 run at once); LastUsed is one BatchGetItem for 100 keys or one Query; a page of Scan is one Query on the
-// index, more only when the filter or a foreign item takes up the page (see [Store.Scan]).
+// Cost: counts are one BatchGetItem for each 100 named keys and bucket, or one Query for each bucket of a whole flag
+// set (at most 32 run at once); LastUsed is one BatchGetItem for 100 keys or one Query; a page of Scan is one Query on
+// the index, more only when the filter or a foreign item takes up the page (see [Store.Scan]).
 //
 // An item that the exporter could not have written is skipped by every read (Counts, LastUsed and Scan alike), with no
 // error and no trace: an attribute of another type, a count or use time that is not a whole number of 64 bits (a

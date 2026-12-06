@@ -2,9 +2,10 @@ package dynamodbstore_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,28 +58,14 @@ type fakeTable struct {
 
 var _ dynamodbstore.Client = (*fakeTable)(nil)
 
-func (f *fakeTable) enter(ctx context.Context, kind, text string) error {
-	f.mu.Lock()
-	f.calls = append(f.calls, text)
-	n := len(f.calls)
-	before, block, boom := f.before, f.block, f.boom
-	f.mu.Unlock()
-
-	if boom {
-		panic("client crashed")
+// strOf is the string of an attribute value.
+func strOf(attr types.AttributeValue) string {
+	got, _ := attr.(*types.AttributeValueMemberS)
+	if got == nil {
+		return ""
 	}
 
-	if block {
-		<-ctx.Done()
-
-		return fmt.Errorf("blocked: %w", ctx.Err())
-	}
-
-	if before != nil {
-		return before(n, kind)
-	}
-
-	return nil
+	return got.Value
 }
 
 func str(item item, name string) string {
@@ -107,9 +94,9 @@ func indexKey(it item) string {
 }
 
 func (f *fakeTable) Query(
-	ctx context.Context, in *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, params *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
-	err := f.enter(ctx, "query", renderQuery(in))
+	err := f.enter(ctx, "query", renderQuery(params))
 	if err != nil {
 		return nil, err
 	}
@@ -124,38 +111,12 @@ func (f *fakeTable) Query(
 		return &dynamodb.QueryOutput{LastEvaluatedKey: item{"pk": strAttr("x"), "sk": strAttr("y")}}, nil
 	}
 
-	partition := str(map[string]types.AttributeValue{"v": in.ExpressionAttributeValues[":p"]}, "v")
-	indexed := in.IndexName != nil
-
-	var rows []item
-
-	for _, held := range f.items {
-		switch {
-		case indexed && str(held, "gpk") == partition && str(held, "gsk") < str(
-			map[string]types.AttributeValue{"v": in.ExpressionAttributeValues[":end"]}, "v"):
-			rows = append(rows, held)
-		case !indexed && str(held, "pk") == partition:
-			rows = append(rows, held)
-		}
-	}
-
-	order := func(it item) string {
-		if indexed {
-			return indexKey(it)
-		}
-
-		return str(it, "sk")
-	}
-
-	sort.Slice(rows, func(i, j int) bool { return order(rows[i]) < order(rows[j]) })
-
-	if start := in.ExclusiveStartKey; start != nil {
-		rows = slices.DeleteFunc(rows, func(it item) bool { return order(it) <= order(start) })
-	}
+	indexed := params.IndexName != nil
+	rows := f.queryRows(params)
 
 	limit := len(rows)
-	if in.Limit != nil {
-		limit = min(limit, int(*in.Limit))
+	if params.Limit != nil {
+		limit = min(limit, int(*params.Limit))
 	}
 
 	if !indexed && f.page > 0 {
@@ -165,7 +126,7 @@ func (f *fakeTable) Query(
 	evaluated := rows[:limit]
 	out := &dynamodb.QueryOutput{}
 
-	if limit < len(rows) || (in.Limit != nil && limit == int(*in.Limit)) {
+	if limit < len(rows) || (params.Limit != nil && limit == int(*params.Limit)) {
 		last := evaluated[len(evaluated)-1]
 		out.LastEvaluatedKey = item{"pk": last["pk"], "sk": last["sk"]}
 
@@ -174,26 +135,35 @@ func (f *fakeTable) Query(
 		}
 	}
 
-	now, _ := intValue(in.ExpressionAttributeValues[":now"])
+	out.Items = live(evaluated, params)
+
+	return out, nil
+}
+
+// live is the evaluated items that pass the filter of the query (when it has one): no expiry, or one in the future.
+func live(evaluated []item, params *dynamodb.QueryInput) []item {
+	now, _ := intValue(params.ExpressionAttributeValues[":now"])
+
+	var out []item
 
 	for _, held := range evaluated {
 		_, hasExp := held["exp"]
 		exp, isNumber := intValue(held["exp"])
 
-		if in.FilterExpression != nil && hasExp && !(isNumber && exp > now) {
+		if params.FilterExpression != nil && hasExp && (!isNumber || exp <= now) {
 			continue
 		}
 
-		out.Items = append(out.Items, held)
+		out = append(out, held)
 	}
 
-	return out, nil
+	return out
 }
 
 func (f *fakeTable) BatchGetItem(
-	ctx context.Context, in *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, params *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
-	err := f.enter(ctx, "batch", renderBatch(in))
+	err := f.enter(ctx, "batch", renderBatch(params))
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +174,7 @@ func (f *fakeTable) BatchGetItem(
 		return none, nil
 	}
 
-	request := in.RequestItems[tableName]
+	request := params.RequestItems[tableName]
 	seen := map[string]bool{}
 
 	if len(request.Keys) > 100 {
@@ -221,6 +191,7 @@ func (f *fakeTable) BatchGetItem(
 	}
 
 	left := 0
+
 	if f.leave != nil {
 		f.mu.Lock()
 		left = f.leave(len(f.calls), len(request.Keys))
@@ -263,7 +234,7 @@ func renderMap(values map[string]types.AttributeValue) string {
 		keys = append(keys, key)
 	}
 
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	parts := make([]string, len(keys))
 	for i, key := range keys {
@@ -273,39 +244,39 @@ func renderMap(values map[string]types.AttributeValue) string {
 	return "{" + strings.Join(parts, " ") + "}"
 }
 
-func renderQuery(in *dynamodb.QueryInput) string {
+func renderQuery(params *dynamodb.QueryInput) string {
 	var out strings.Builder
 
-	fmt.Fprintf(&out, "query\n")
+	fmt.Fprint(&out, "query\n")
 
-	if in.IndexName != nil {
-		fmt.Fprintf(&out, "index: %s\n", *in.IndexName)
+	if params.IndexName != nil {
+		fmt.Fprintf(&out, "index: %s\n", *params.IndexName)
 	}
 
-	fmt.Fprintf(&out, "key: %s\n", *in.KeyConditionExpression)
+	fmt.Fprintf(&out, "key: %s\n", *params.KeyConditionExpression)
 
-	if in.FilterExpression != nil {
-		fmt.Fprintf(&out, "filter: %s\n", *in.FilterExpression)
+	if params.FilterExpression != nil {
+		fmt.Fprintf(&out, "filter: %s\n", *params.FilterExpression)
 	}
 
-	fmt.Fprintf(&out, "project: %s\n", *in.ProjectionExpression)
-	fmt.Fprintf(&out, "names: %v\n", sortedNames(in.ExpressionAttributeNames))
-	fmt.Fprintf(&out, "values: %s\n", renderMap(in.ExpressionAttributeValues))
+	fmt.Fprintf(&out, "project: %s\n", *params.ProjectionExpression)
+	fmt.Fprintf(&out, "names: %v\n", sortedNames(params.ExpressionAttributeNames))
+	fmt.Fprintf(&out, "values: %s\n", renderMap(params.ExpressionAttributeValues))
 
-	if in.Limit != nil {
-		fmt.Fprintf(&out, "limit: %d\n", *in.Limit)
+	if params.Limit != nil {
+		fmt.Fprintf(&out, "limit: %d\n", *params.Limit)
 	}
 
-	if in.ExclusiveStartKey != nil {
-		fmt.Fprintf(&out, "start: %s\n", renderMap(in.ExclusiveStartKey))
+	if params.ExclusiveStartKey != nil {
+		fmt.Fprintf(&out, "start: %s\n", renderMap(params.ExclusiveStartKey))
 	}
 
-	if in.ConsistentRead != nil {
-		fmt.Fprintf(&out, "consistent: %t\n", *in.ConsistentRead)
+	if params.ConsistentRead != nil {
+		fmt.Fprintf(&out, "consistent: %t\n", *params.ConsistentRead)
 	}
 
-	if in.ScanIndexForward != nil {
-		fmt.Fprintf(&out, "forward: %t\n", *in.ScanIndexForward)
+	if params.ScanIndexForward != nil {
+		fmt.Fprintf(&out, "forward: %t\n", *params.ScanIndexForward)
 	}
 
 	return out.String()
@@ -317,15 +288,15 @@ func sortedNames(names map[string]string) []string {
 		out = append(out, key+"="+value)
 	}
 
-	sort.Strings(out)
+	slices.Sort(out)
 
 	return out
 }
 
-func renderBatch(in *dynamodb.BatchGetItemInput) string {
+func renderBatch(params *dynamodb.BatchGetItemInput) string {
 	var out strings.Builder
 
-	for table, request := range in.RequestItems {
+	for table, request := range params.RequestItems {
 		_ = table
 
 		fmt.Fprintf(&out, "batch get\nconsistent: %t\nproject: %s\nnames: %v\nkeys: %d\n", *request.ConsistentRead,
@@ -362,9 +333,13 @@ func now() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
 
 func hourStart(h int) time.Time { return time.Date(2099, 6, 15, h, 0, 0, 0, time.UTC) }
 
-func strAttr(value string) types.AttributeValue { return &types.AttributeValueMemberS{Value: value} }
+func strAttr(value string) *types.AttributeValueMemberS {
+	return &types.AttributeValueMemberS{Value: value}
+}
 
-func numAttr(value string) types.AttributeValue { return &types.AttributeValueMemberN{Value: value} }
+func numAttr(value string) *types.AttributeValueMemberN {
+	return &types.AttributeValueMemberN{Value: value}
+}
 
 // bucketItem is a counter as the exporter writes it, with the count as the text of a DynamoDB number.
 func bucketItem(partition, flag, count string) item {
@@ -382,11 +357,8 @@ func lastItem(set, flag string, at int64) item {
 	}
 }
 
-func withAttr(it item, name string, value types.AttributeValue) item {
-	out := make(item, len(it)+1)
-	for key, held := range it {
-		out[key] = held
-	}
+func withAttr(held item, name string, value types.AttributeValue) item {
+	out := maps.Clone(held)
 
 	if value == nil {
 		delete(out, name)
@@ -395,17 +367,6 @@ func withAttr(it item, name string, value types.AttributeValue) item {
 	}
 
 	return out
-}
-
-// rendered is the calls of the fake, sorted: the buckets of one read run in parallel, in no fixed order.
-func (f *fakeTable) rendered() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	calls := slices.Clone(f.calls)
-	sort.Strings(calls)
-
-	return strings.Join(calls, "-- next call\n")
 }
 
 var _ usagetest.Seeder = (*fakeTable)(nil)
@@ -449,4 +410,85 @@ func (f *fakeTable) upsert(partition, sortKey string, build func(item) item) {
 	}
 
 	f.items = append(f.items, build(nil))
+}
+
+func (f *fakeTable) enter(ctx context.Context, kind, text string) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, text)
+	count := len(f.calls)
+	before, block, boom := f.before, f.block, f.boom
+	f.mu.Unlock()
+
+	if boom {
+		panic("client crashed")
+	}
+
+	if block {
+		<-ctx.Done()
+
+		return fmt.Errorf("blocked: %w", ctx.Err())
+	}
+
+	if before != nil {
+		return before(count, kind)
+	}
+
+	return nil
+}
+
+// rendered is the calls of the fake, sorted: the buckets of one read run in parallel, in no fixed order.
+func (f *fakeTable) rendered() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	calls := slices.Clone(f.calls)
+	slices.Sort(calls)
+
+	return strings.Join(calls, "-- next call\n")
+}
+
+// errRefused is the failure of a connection that was refused, with an address in its text.
+var errRefused = errors.New("dial tcp secret-host.example:8000: refused")
+
+// passed hands the error of a call on, wrapped, so that it keeps its class and a nil stays nil.
+func passed(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w", err)
+}
+
+// queryRows is the items of the key condition of the query, in key order, after its start key.
+func (f *fakeTable) queryRows(params *dynamodb.QueryInput) []item {
+	partition := strOf(params.ExpressionAttributeValues[":p"])
+	indexed := params.IndexName != nil
+
+	var rows []item
+
+	for _, held := range f.items {
+		inIndex := indexed && str(held, "gpk") == partition &&
+			str(held, "gsk") < strOf(params.ExpressionAttributeValues[":end"])
+		inTable := !indexed && str(held, "pk") == partition
+
+		if inIndex || inTable {
+			rows = append(rows, held)
+		}
+	}
+
+	order := func(held item) string {
+		if indexed {
+			return indexKey(held)
+		}
+
+		return str(held, "sk")
+	}
+
+	slices.SortFunc(rows, func(left, right item) int { return strings.Compare(order(left), order(right)) })
+
+	if start := params.ExclusiveStartKey; start != nil {
+		rows = slices.DeleteFunc(rows, func(held item) bool { return order(held) <= order(start) })
+	}
+
+	return rows
 }

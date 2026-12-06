@@ -28,7 +28,8 @@ var errRounds = fmt.Errorf("%w: too many skipped items in the range", store.ErrU
 
 // Scan implements [store.Store]. The cursor names the last entry of the previous page by (last use, flag key); the next
 // page is the part of the index "last-index" after that position (ExclusiveStartKey) and before the instant, in the
-// order (last use, flag key), so a write between two pages moves no other entry and the scan is never [store.ErrScanMoved].
+// order (last use, flag key), so a write between two pages moves no other entry and the scan is never
+// [store.ErrScanMoved].
 //
 // A query with Limit evaluates that many index entries and filters afterwards, so a page can come back short while more
 // are left: the scan asks again from the LastEvaluatedKey until it has limit+1 entries (the one more tells that a next
@@ -50,7 +51,7 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	endSecs := before.UTC().Unix()
 
 	if page.Cursor != "" {
-		start, err = s.position(flagSet, page.Cursor)
+		start, err = position(flagSet, page.Cursor)
 		if err != nil {
 			return store.KeyPage{}, wrap("scan", err)
 		}
@@ -93,7 +94,7 @@ func startBefore(start item, end string) bool {
 // position is the ExclusiveStartKey of the cursor: the key of the table and of the index of the entry it names, which
 // no check of the table can trust, so it holds only a flag that the exporter can have stored and a time that it can
 // have written.
-func (s *Store) position(flagSet, cursor string) (item, error) {
+func position(flagSet, cursor string) (item, error) {
 	at, flag, err := store.ParseCursor(flagSet, cursor)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
@@ -126,9 +127,20 @@ func (s *Store) scanQuery(partition, end string, start item, fetch int) *dynamod
 			valP: strAttr(partition), valEnd: strAttr(end), valNow: numAttr(s.instant()),
 		},
 		ExclusiveStartKey: start,
-		Limit:             aws.Int32(int32(fetch)),
+		Limit:             roundLimit(fetch),
 		ScanIndexForward:  aws.Bool(true),
 	}
+}
+
+// roundLimit is the Limit of a query that evaluates fetch entries: at least one, at most [maxRound].
+func roundLimit(fetch int) *int32 {
+	size := int32(maxRound)
+
+	if fetch > 0 && fetch < maxRound {
+		size = int32(fetch)
+	}
+
+	return aws.Int32(size)
 }
 
 // collect reads limit+1 valid entries from the index after start, in rounds.
@@ -147,7 +159,7 @@ func (s *Store) collect(
 			return nil, fmt.Errorf("%w", err)
 		}
 
-		out, err := s.client.Query(ctx, s.scanQuery(partition, end, start, min(fetch, maxRound)))
+		out, err := s.client.Query(ctx, s.scanQuery(partition, end, start, fetch))
 		if err != nil {
 			return nil, reduced(err)
 		}

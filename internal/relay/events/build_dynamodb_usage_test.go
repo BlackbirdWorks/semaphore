@@ -23,7 +23,7 @@ func holdingService(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 		w.WriteHeader(http.StatusOK)
-		w.(http.Flusher).Flush()
+		assert.NoError(t, http.NewResponseController(w).Flush())
 
 		<-r.Context().Done()
 	}))

@@ -66,7 +66,8 @@ const maxShift = 19
 // wholeNumber reads the number of DynamoDB (a decimal that may have a fraction and an exponent, such as "42", "1.0" or
 // "1E+3") when it is a whole number within int64, exactly: no float is involved.
 func wholeNumber(raw string) (int64, bool) {
-	if value, err := strconv.ParseInt(raw, 10, 64); err == nil {
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err == nil {
 		return value, true
 	}
 
@@ -74,42 +75,60 @@ func wholeNumber(raw string) (int64, bool) {
 		return 0, false
 	}
 
-	mantissa, exponent := raw, 0
-
-	if cut := strings.IndexAny(raw, "eE"); cut >= 0 {
-		parsed, err := strconv.Atoi(raw[cut+1:])
-		if err != nil || parsed < -maxNumberText || parsed > maxNumberText {
-			return 0, false
-		}
-
-		mantissa, exponent = raw[:cut], parsed
+	mantissa, exponent, ok := splitExponent(raw)
+	if !ok {
+		return 0, false
 	}
 
 	sign, mantissa := signOf(mantissa)
 	whole, fraction, _ := strings.Cut(mantissa, ".")
 	digits := whole + fraction
-	shift := exponent - len(fraction)
 
 	if digits == "" || strings.Trim(digits, "0123456789") != "" {
 		return 0, false
 	}
 
-	digits = strings.TrimLeft(digits, "0")
-
-	switch {
-	case digits == "":
-		return 0, true
-	case shift >= 0 && shift <= maxShift:
-		digits += strings.Repeat("0", shift)
-	case shift < 0 && -shift <= len(digits) && strings.Trim(digits[len(digits)+shift:], "0") == "":
-		digits = digits[:len(digits)+shift]
-	default:
+	digits, ok = scaled(strings.TrimLeft(digits, "0"), exponent-len(fraction))
+	if !ok {
 		return 0, false
 	}
 
-	value, err := strconv.ParseInt(sign+digits, 10, 64)
+	if digits == "" {
+		return 0, true
+	}
+
+	value, err = strconv.ParseInt(sign+digits, 10, 64)
 
 	return value, err == nil
+}
+
+// splitExponent cuts the exponent ("E+3") off the number: the mantissa and the exponent, 0 for none.
+func splitExponent(raw string) (string, int, bool) {
+	cut := strings.IndexAny(raw, "eE")
+	if cut < 0 {
+		return raw, 0, true
+	}
+
+	exponent, err := strconv.Atoi(raw[cut+1:])
+	if err != nil || exponent < -maxNumberText || exponent > maxNumberText {
+		return "", 0, false
+	}
+
+	return raw[:cut], exponent, true
+}
+
+// scaled is the digits times ten to the shift as the digits of a whole number: false when it is not whole or too long.
+func scaled(digits string, shift int) (string, bool) {
+	switch {
+	case digits == "":
+		return "", true
+	case shift >= 0 && shift <= maxShift:
+		return digits + strings.Repeat("0", shift), true
+	case shift < 0 && -shift <= len(digits) && strings.Trim(digits[len(digits)+shift:], "0") == "":
+		return digits[:len(digits)+shift], true
+	}
+
+	return "", false
 }
 
 func signOf(text string) (string, string) {
@@ -144,15 +163,15 @@ type bucketItem struct {
 // readBucket reads an item of a counter at the partition: a flag that is storable, a count that is a whole number
 // that is not negative, a live expiry.
 func readBucket(item map[string]types.AttributeValue, partition string, now int64) (bucketItem, bool) {
-	pk, okPK := text(item, dynamoschema.AttrPK)
+	key, okPK := text(item, dynamoschema.AttrPK)
 	flag, okSK := text(item, dynamoschema.AttrSK)
-	n, okN := number(item, dynamoschema.AttrN)
+	count, okN := number(item, dynamoschema.AttrN)
 
-	if !okPK || !okSK || !okN || pk != partition || n < 0 || !dynamoschema.HoldableFlag(flag) || !live(item, now) {
+	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.HoldableFlag(flag) || !live(item, now) {
 		return bucketItem{}, false
 	}
 
-	return bucketItem{flag: flag, n: n}, true
+	return bucketItem{flag: flag, n: count}, true
 }
 
 // lastItem is a last use of the exporter.
@@ -164,21 +183,21 @@ type lastItem struct {
 // readLast reads an item of a last use of the flag set: the key, the time and the keys of the index agree.
 func readLast(item map[string]types.AttributeValue, flagSet string, now int64) (lastItem, bool) {
 	partition := dynamoschema.LastPK(flagSet)
-	pk, okPK := text(item, dynamoschema.AttrPK)
+	key, okPK := text(item, dynamoschema.AttrPK)
 	flag, okSK := text(item, dynamoschema.AttrSK)
 	gpk, okGPK := text(item, dynamoschema.AttrGPK)
 	gsk, okGSK := text(item, dynamoschema.AttrGSK)
-	at, okAt := number(item, dynamoschema.AttrAt)
+	usedAt, okAt := number(item, dynamoschema.AttrAt)
 
-	if !okPK || !okSK || !okGPK || !okGSK || !okAt || pk != partition || gpk != partition ||
+	if !okPK || !okSK || !okGPK || !okGSK || !okAt || key != partition || gpk != partition ||
 		!dynamoschema.HoldableFlag(flag) || !live(item, now) {
 		return lastItem{}, false
 	}
 
-	want, ok := dynamoschema.LastGSK(at, flag)
+	want, ok := dynamoschema.LastGSK(usedAt, flag)
 	if !ok || gsk != want {
 		return lastItem{}, false
 	}
 
-	return lastItem{flag: flag, at: at}, true
+	return lastItem{flag: flag, at: usedAt}, true
 }

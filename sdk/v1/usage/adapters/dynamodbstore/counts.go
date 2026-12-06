@@ -55,7 +55,7 @@ type tally struct {
 	mu     sync.Mutex
 }
 
-func (t *tally) add(flag string, pos int, n int64) {
+func (t *tally) add(flag string, pos int, count int64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
@@ -65,7 +65,7 @@ func (t *tally) add(flag string, pos int, n int64) {
 		t.counts[flag] = held
 	}
 
-	held[pos] += n
+	held[pos] += count
 }
 
 // partitionOf is the partition key of the bucket that starts at start.
@@ -114,7 +114,7 @@ func (s *Store) fillCounts(
 			return
 		}
 
-		if got, ok := readBucket(held, partition, now); ok {
+		if got, valid := readBucket(held, partition, now); valid {
 			found.add(got.flag, pos, got.n)
 		}
 	}

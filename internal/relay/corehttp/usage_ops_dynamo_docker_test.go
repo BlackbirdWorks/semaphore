@@ -23,8 +23,8 @@ import (
 
 const opsDynamoBound = 90 * time.Second
 
-// opsDynamoUsageTable starts an emulator, makes the table of the user guide, writes the usage with the DynamoDB exporter
-// and returns the endpoint and the name of the table.
+// opsDynamoUsageTable starts an emulator, makes the table of the user guide, writes the usage with the DynamoDB
+// exporter and returns the endpoint and the name of the table.
 func opsDynamoUsageTable(tb testing.TB) (string, string) {
 	tb.Helper()
 
@@ -109,16 +109,16 @@ func TestUsageOps_DynamoDBExporter(t *testing.T) {
 				`"flagSet":"tenant","exporter":"dynamousage","resolution":"hour","partial":false}`,
 		},
 		{
-			name: "counts of one flag", path: opsUsageFlag + opsUsageWindow(),
+			name: "one flag counted", path: opsUsageFlag + opsUsageWindow(),
 			want: `{"period":{"from":"{from}","to":"{to}"},"counts":{"flag-0":7},` +
 				`"flagSet":"tenant","exporter":"dynamousage","resolution":"hour","partial":false}`,
 		},
 		{
-			name: "last use of two flags", path: opsUsageLast + "?keys=flag-0&keys=flag-2",
+			name: "two flags last used", path: opsUsageLast + "?keys=flag-0&keys=flag-2",
 			want: `{"lastUsed":{"flag-0":"{lastA}"},"flagSet":"tenant","exporter":"dynamousage"}`,
 		},
 		{
-			name: "flags unused since", path: opsUsageUnused + "?since=" + opsInstant(0),
+			name: "unused flags since", path: opsUsageUnused + "?since=" + opsInstant(0),
 			want: `{"since":"{mid}","horizon":"{horizon}","flagSet":"tenant","exporter":"dynamousage",` +
 				`"neverUsed":["flag-2"],"flags":[{"lastUsed":"{lastB}","flag":"flag-1"},` +
 				`{"lastUsed":"{lastA}","flag":"flag-0"}]}`,

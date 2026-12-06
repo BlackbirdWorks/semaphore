@@ -24,7 +24,11 @@ func opsDynamoUsageRig(tb testing.TB, endpoint, region, accessKey, secretKey, ta
 			"    credentials: {type: static, accessKeyId: {fromEnv: OPS_USAGE_DDB_AK}, " +
 			"secretAccessKey: {fromEnv: OPS_USAGE_DDB_SK}}\n",
 		secrets: bootstrap.LoadOptions{
-			LookupEnv: func(name string) (string, bool) { value, ok := env[name]; return value, ok },
+			LookupEnv: func(name string) (string, bool) {
+				value, ok := env[name]
+
+				return value, ok
+			},
 		},
 		usage: &usageOptions{
 			now: usageEpoch,
@@ -38,7 +42,14 @@ func opsDynamoUsageRig(tb testing.TB, endpoint, region, accessKey, secretKey, ta
 func TestUsageOps_DynamoDown(t *testing.T) {
 	t.Parallel()
 
-	rig := opsDynamoUsageRig(t, "http://ddb-host7.invalid:8000", "eu-west-1", "AKIAddbkey7", "ddb-secret7", "ddb-table7")
+	rig := opsDynamoUsageRig(
+		t,
+		"http://ddb-host7.invalid:8000",
+		"eu-west-1",
+		"AKIAddbkey7",
+		"ddb-secret7",
+		"ddb-table7",
+	)
 
 	status, body := opsGet(t, rig.opsURL, opsUsageLast, adminKey)
 	assert.Equal(t, http.StatusServiceUnavailable, status, body)
