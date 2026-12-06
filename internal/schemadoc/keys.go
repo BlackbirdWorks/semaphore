@@ -38,7 +38,7 @@ func leafType(name string) (string, bool) {
 	switch name {
 	case "Secret":
 		return "secret", true
-	case "Duration", "Delay":
+	case "Duration", "Delay", "Retention":
 		return "duration", true
 	case "ByteSize":
 		return "size", true

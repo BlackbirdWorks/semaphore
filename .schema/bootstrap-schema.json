@@ -1404,7 +1404,7 @@
                     "$ref": "#/$defs/Duration"
                 },
                 "lastUsedRetention": {
-                    "$ref": "#/$defs/Duration"
+                    "$ref": "#/$defs/Retention"
                 },
                 "hourlyBuckets": {
                     "type": "boolean"
@@ -2903,6 +2903,11 @@
             "required": [
                 "type"
             ]
+        },
+        "Retention": {
+            "type": "string",
+            "pattern": "^(0|\\+?(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$",
+            "description": "Duration string, for example 720h, or 0 for no limit. Negative durations are rejected."
         },
         "Retry": {
             "properties": {

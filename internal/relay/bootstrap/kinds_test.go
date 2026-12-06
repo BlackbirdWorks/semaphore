@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -229,6 +230,24 @@ func TestExporterKinds(t *testing.T) {
 			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    hourlyRetention: 0s",
 			wantErr:  bootstrap.ErrInvalidDuration,
 			wantPath: "exporters.e.hourlyRetention",
+		},
+		{
+			name: "valkey with last-use retention 0s never prunes",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    lastUsedRetention: 0s",
+		},
+		{
+			name: "valkey with last-use retention 0 never prunes",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    lastUsedRetention: \"0\"",
+		},
+		{
+			name: "valkey with a last-use retention",
+			body: "kind: valkey\n    connection: v\n    eventType: usage\n    lastUsedRetention: 2160h",
+		},
+		{
+			name:     "valkey with a negative last-use retention",
+			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    lastUsedRetention: -1h",
+			wantErr:  bootstrap.ErrInvalidDuration,
+			wantPath: "exporters.e.lastUsedRetention",
 		},
 		{
 			name:     "valkey with both bucket kinds off",
@@ -498,3 +517,34 @@ func bodyValue(body, key string) string {
 
 	return ""
 }
+
+// TestExporterKinds_LastUsedRetentionValue: unset stays nil (the exporter takes its default), and 0 is a value of its
+// own that never prunes.
+func TestExporterKinds_LastUsedRetentionValue(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		line string
+		want *bootstrap.Retention
+	}{
+		{name: "unset", line: ""},
+		{name: "zero seconds", line: "\n    lastUsedRetention: 0s", want: new(bootstrap.Retention)},
+		{name: "bare zero", line: "\n    lastUsedRetention: \"0\"", want: new(bootstrap.Retention)},
+		{name: "days", line: "\n    lastUsedRetention: 48h", want: ptrTo(bootstrap.Retention(48 * time.Hour))},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := kindConns + "exporters:\n  e:\n    kind: valkey\n    connection: v\n    eventType: usage" + tcase.line + "\n"
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+			assert.Equal(t, tcase.want, cfg.Exporters["e"].LastUsedRetention)
+		})
+	}
+}
+
+func ptrTo[T any](v T) *T { return &v }
