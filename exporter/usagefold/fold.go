@@ -84,11 +84,18 @@ type Set struct {
 	Days []Bucket
 }
 
-// FlagKeys are the flag keys of Last in bytewise order.
-func (s *Set) FlagKeys() []string { return slices.Sorted(maps.Keys(s.Last)) }
+// FlagKeys are the flag keys of Last in bytewise order. A nil set has none.
+func (s *Set) FlagKeys() []string {
+	if s == nil {
+		return nil
+	}
+
+	return slices.Sorted(maps.Keys(s.Last))
+}
 
 // Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and
-// slices it returns. Sets holds pointers, so that a method of a set is called on a map element
+// slices it returns. [Fold] never stores a nil set; a nil entry of a batch built by hand is a set with no keys and no
+// buckets for the methods of [Set]. Sets holds pointers, so that a method of a set is called on a map element
 // (batch.Sets[name].FlagKeys()) and a set is not copied.
 type Batch struct {
 	Sets map[string]*Set

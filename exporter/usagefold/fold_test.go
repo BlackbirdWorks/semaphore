@@ -284,6 +284,26 @@ func TestSetAndBucket_FlagKeys(t *testing.T) {
 	assert.Empty(t, usagefold.Bucket{}.FlagKeys())
 }
 
+// A nil entry of a batch built by hand is a set with nothing in it, not a panic.
+func TestSet_NilHasNoKeysAndNoBuckets(t *testing.T) {
+	t.Parallel()
+
+	keys, err := layout.New("p")
+	require.NoError(t, err)
+
+	batch := usagefold.Batch{Sets: map[string]*usagefold.Set{"nil": nil, "empty": {}}}
+
+	for _, name := range batch.SetNames() {
+		assert.Empty(t, batch.Sets[name].FlagKeys(), name)
+		assert.Empty(t, batch.Sets[name].KeyedBuckets(keys, name), name)
+	}
+
+	var none *usagefold.Set
+
+	assert.Nil(t, none.FlagKeys())
+	assert.Nil(t, none.KeyedBuckets(keys, "s"))
+}
+
 func TestDefaults(t *testing.T) {
 	t.Parallel()
 
