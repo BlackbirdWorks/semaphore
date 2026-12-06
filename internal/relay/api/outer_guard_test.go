@@ -1,14 +1,11 @@
 package api_test
 
 import (
-	"bytes"
 	"context"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,6 +24,7 @@ import (
 const (
 	partialBody     = "partial"
 	layerAttr       = "layer"
+	panicValue      = "boom"
 	layerMiddleware = "middleware"
 	hijackedLogPart = "hijacked"
 )
@@ -79,7 +77,9 @@ type fakeSSE struct {
 
 func (f fakeSSE) ServeHTTP(w http.ResponseWriter, _ *http.Request) { f.serve(w) }
 
-func (f fakeSSE) ServeKeyed(w http.ResponseWriter, _ *http.Request, _ string, _ func() bool) { f.serve(w) }
+func (f fakeSSE) ServeKeyed(w http.ResponseWriter, _ *http.Request, _ string, _ func() bool) {
+	f.serve(w)
+}
 
 func (f fakeSSE) serve(w http.ResponseWriter) {
 	switch f.behaviour {
@@ -94,31 +94,11 @@ func (f fakeSSE) serve(w http.ResponseWriter) {
 			_ = conn.Close()
 		}
 	case behavePanic:
-		panic("boom")
+		panic(panicValue)
 	case behaveNothing:
 	}
 
 	f.armed.Store(true)
-}
-
-// lockedBuffer is the error log of the test server.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	return b.buf.String()
 }
 
 // panicSeries returns the count of every series of the panics counter, keyed "listener/layer".
@@ -157,42 +137,29 @@ func panicSeries(t *testing.T, registry *prometheus.Registry) map[string]float64
 func TestServer_OuterGuard(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name          string
-		value         any
-		behaviour     streamBehaviour
-		armEarly      bool
-		wantStatus    int
-		wantBody      string
-		wantBodyPart  string
-		wantClientErr bool
-		wantMiddle    float64
-		wantHandler   float64
-		wantRecord    bool
-		wantLayerAttr bool
-	}{
+	tests := []outerCase{
 		{
-			name: "before any write", value: "boom", armEarly: true,
+			name: "before any write", value: panicValue, armEarly: true,
 			wantStatus: http.StatusInternalServerError, wantBodyPart: "Internal Server Error",
 			wantMiddle: 1, wantRecord: true, wantLayerAttr: true,
 		},
 		{
-			name: "after a body write", value: "boom", behaviour: behaveWrite,
+			name: "after a body write", value: panicValue, behaviour: behaveWrite,
 			wantStatus: http.StatusOK, wantBody: partialBody, wantRecord: true, wantLayerAttr: true,
 		},
 		{
-			name: "after the status and a flush", value: "boom", behaviour: behaveFlush,
+			name: "after the status and a flush", value: panicValue, behaviour: behaveFlush,
 			wantStatus: http.StatusTeapot, wantBody: "", wantRecord: true, wantLayerAttr: true,
 		},
 		{
-			name: "after a hijack", value: "boom", behaviour: behaveHijack,
+			name: "after a hijack", value: panicValue, behaviour: behaveHijack,
 			wantClientErr: true, wantRecord: true, wantLayerAttr: true,
 		},
 		{
 			name: "abort passes", value: http.ErrAbortHandler, behaviour: behaveWrite, wantClientErr: true,
 		},
 		{
-			name: "panic of the handler", value: "boom", behaviour: behavePanic,
+			name: "panic of the handler", value: panicValue, behaviour: behavePanic,
 			wantStatus: http.StatusInternalServerError, wantBodyPart: "Internal Server Error",
 			wantHandler: 1, wantRecord: true,
 		},
@@ -202,82 +169,21 @@ func TestServer_OuterGuard(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			metrics, err := metric.NewMetrics()
-			require.NoError(t, err)
+			run := serveOuterCase(t, &tt)
 
-			base, logs := slogutil.NewObserver(slog.LevelDebug)
-			armed := &atomic.Bool{}
-			logger := slog.New(failOnPanicLog{Handler: base.Handler(), armed: armed, value: tt.value})
-			conf := testConfig(t)
-			conf.flags = newDefaultFlags(t, nil)
-
-			services := &service.Services{
-				Metrics:    metrics,
-				SSEService: fakeSSE{armed: armed, behaviour: tt.behaviour},
-			}
-			srv := newTestServer(t, conf, services, logger)
-
-			errLog := &lockedBuffer{}
-			// the chain is done with the request (the outer guard recovered, the record is written) when done is closed:
-			// a client that was cut off or a hijacked connection does not tell it
-			done := make(chan struct{})
-			chain := srv.Handler()
-			ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				defer close(done)
-
-				chain.ServeHTTP(w, r)
-			}))
-			ts.Config.ErrorLog = log.New(errLog, "", 0)
-			ts.Start()
-			t.Cleanup(ts.Close)
-
-			if tt.armEarly {
-				armed.Store(true)
-			}
-
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+streamV1Sse, http.NoBody)
-			require.NoError(t, err)
-
-			resp, err := testclient.New(t).Do(req)
-
-			if err == nil {
-				defer func() { _ = resp.Body.Close() }()
-			}
-
-			body := ""
-
-			if err == nil {
-				raw, readErr := io.ReadAll(resp.Body)
-				if tt.wantClientErr {
-					require.Error(t, readErr)
-				} else {
-					require.NoError(t, readErr)
-				}
-
-				body = string(raw)
-
-				assert.Equal(t, tt.wantStatus, resp.StatusCode)
-			} else {
-				assert.True(t, tt.wantClientErr, "the request failed: %v", err)
-			}
+			assert.Equal(t, tt.wantStatus, run.status)
 
 			if tt.wantBodyPart != "" {
-				assert.Contains(t, body, tt.wantBodyPart)
+				assert.Contains(t, run.body, tt.wantBodyPart)
 			} else {
-				assert.Equal(t, tt.wantBody, body)
+				assert.Equal(t, tt.wantBody, run.body)
 			}
 
-			select {
-			case <-done:
-			case <-time.After(10 * time.Second):
-				require.Fail(t, "the chain did not finish the request")
-			}
-
-			armed.Store(false)
+			assert.Equal(t, tt.wantClientErr, run.clientErr)
 
 			records, withLayer := 0, 0
 
-			for _, entry := range logs.FilterMessage(panicRecoveredMessage).All() {
+			for _, entry := range run.logs.FilterMessage(panicRecoveredMessage).All() {
 				records++
 
 				assert.Equal(t, slog.LevelError, entry.Level)
@@ -289,13 +195,104 @@ func TestServer_OuterGuard(t *testing.T) {
 
 			assert.Equal(t, boolCount(tt.wantRecord), records, "records of the panic")
 			assert.Equal(t, boolCount(tt.wantLayerAttr), withLayer, "records of the outer guard")
-			assert.NotContains(t, errLog.String(), hijackedLogPart)
+			assert.Zero(t, run.logs.FilterMessageSnippet(hijackedLogPart).Len(),
+				"net/http logged a write to a hijacked connection")
 
-			series := panicSeries(t, metrics.Registry)
+			series := panicSeries(t, run.registry)
 			assert.InDelta(t, tt.wantMiddle, series["api/middleware"], 0)
 			assert.InDelta(t, tt.wantHandler, series["api/handler"], 0)
 		})
 	}
+}
+
+// outerCase is a row of TestServer_OuterGuard.
+type outerCase struct {
+	value         any
+	name          string
+	wantBody      string
+	wantBodyPart  string
+	behaviour     streamBehaviour
+	wantStatus    int
+	wantMiddle    float64
+	wantHandler   float64
+	armEarly      bool
+	wantClientErr bool
+	wantRecord    bool
+	wantLayerAttr bool
+}
+
+// outerRun is what a request of a row did.
+type outerRun struct {
+	registry  *prometheus.Registry
+	logs      *slogutil.ObservedLogs
+	body      string
+	status    int
+	clientErr bool
+}
+
+// serveOuterCase sends one request to the real chain on a real server and waits for the chain to be done with it.
+func serveOuterCase(t *testing.T, tt *outerCase) outerRun {
+	t.Helper()
+
+	metrics, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	base, logs := slogutil.NewObserver(slog.LevelDebug)
+	armed := &atomic.Bool{}
+	logger := slog.New(failOnPanicLog{Handler: base.Handler(), armed: armed, value: tt.value})
+	conf := testConfig(t)
+	conf.flags = newDefaultFlags(t, nil)
+
+	srv := newTestServer(t, conf, &service.Services{
+		Metrics:    metrics,
+		SSEService: fakeSSE{armed: armed, behaviour: tt.behaviour},
+	}, logger)
+
+	// the chain is done with the request (the outer guard recovered, the record is written) when done is closed: a
+	// client that was cut off or a hijacked connection does not tell it
+	done := make(chan struct{})
+	chain := srv.Handler()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+
+		chain.ServeHTTP(w, r)
+	}))
+	// net/http reports a write to a hijacked connection in its error log
+	server.Config.ErrorLog = slog.NewLogLogger(base.Handler(), slog.LevelError)
+	server.Start()
+	t.Cleanup(server.Close)
+
+	if tt.armEarly {
+		armed.Store(true)
+	}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+streamV1Sse, http.NoBody)
+	require.NoError(t, err)
+
+	run := outerRun{registry: metrics.Registry, logs: logs}
+
+	resp, err := testclient.New(t).Do(req)
+	if err != nil {
+		run.clientErr = true
+	} else {
+		defer func() { _ = resp.Body.Close() }()
+
+		raw, readErr := io.ReadAll(resp.Body)
+
+		run.clientErr = readErr != nil
+		run.body = string(raw)
+		run.status = resp.StatusCode
+	}
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		require.Fail(t, "the chain did not finish the request")
+	}
+
+	armed.Store(false)
+
+	return run
 }
 
 func boolCount(b bool) int {
