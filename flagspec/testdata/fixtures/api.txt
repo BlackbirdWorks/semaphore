@@ -114,6 +114,7 @@ func (e *ValidationError) Error() string
 func (l *LRUSettings) Problems() []LRUProblem
 func (l *SegmentLRU) Disabled() bool
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
+func (t *FlagsTree) Checked(entry *FlagEntry) (FlagCheck, bool)
 func (t *FlagsTree) Decode(out any) error
 func (t *FlagsTree) Entries() ([]FlagEntry, bool)
 func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error)

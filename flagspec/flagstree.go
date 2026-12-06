@@ -30,6 +30,9 @@ type FlagsTree struct {
 	second error
 	// fields is what the checks of the flags learned of the flag type, shared by them.
 	fields map[reflect.Type]map[string]reflect.Type
+	// checked holds the format check of the entries that [FlagsTree.ReadEntries] read, by flag name, for
+	// [FlagsTree.Checked].
+	checked map[string]checkedEntry
 	// stack is the path stack of the checks, kept between them.
 	stack []pathElem
 	// entries is the list of [FlagsTree.Entries], once listed is true.
@@ -50,6 +53,12 @@ type FlagEntry struct {
 	// flags with the same digest decode and check the same, whatever line they sit on and whatever the text around
 	// them is. The anchor is in it because the check of a time reads it (an anchored time is refused).
 	Digest [sha256.Size]byte
+}
+
+// checkedEntry is the check of one entry as [FlagsTree.ReadEntries] made it, with the digest of the text it checked.
+type checkedEntry struct {
+	check  FlagCheck
+	digest [sha256.Size]byte
 }
 
 // FlagCheck is what the format check of one flag found.
@@ -214,11 +223,12 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 
 	walk := walker{fields: t.fields, stack: t.stack[:0]}
 	steps := make([]int, len(entries))
+	checks := make([]FlagCheck, len(entries))
 
 	var err error
 
 	for i := range entries {
-		before := walk.steps
+		before, unknown := walk.steps, len(walk.unknown)
 
 		err = walk.walk(childPath(nil, entries[i].Name), entries[i].value, reflect.TypeFor[Flags]().Elem(), 1)
 		if err != nil {
@@ -226,6 +236,11 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 		}
 
 		steps[i] = walk.steps - before
+		checks[i] = FlagCheck{Steps: steps[i]}
+
+		if len(walk.unknown) > unknown {
+			checks[i].Unknown = slices.Clone(walk.unknown[unknown:])
+		}
 	}
 
 	t.fields, t.stack = walk.fields, walk.stack[:0]
@@ -246,7 +261,21 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 		return nil, nil, err
 	}
 
+	t.remember(entries, checks)
+
 	return flags, steps, nil
+}
+
+// Checked gives the check that [FlagsTree.ReadEntries] made of the entry, when it read it and the file passed: the
+// result is the one of [FlagsTree.CheckEntry] for the same text, without a second walk and decode of the flag. It
+// reports false for any other entry, and the caller checks it by [FlagsTree.CheckEntry].
+func (t *FlagsTree) Checked(entry *FlagEntry) (FlagCheck, bool) {
+	got, ok := t.checked[entry.Name]
+	if !ok || got.digest != entry.Digest {
+		return FlagCheck{}, false
+	}
+
+	return got.check, true
 }
 
 // CheckEntry checks one flag of the file against the flag format, as [FlagsTree.UnknownFields] checks it as a part
@@ -280,8 +309,19 @@ func (t *FlagsTree) Take() bool { return !t.taken.Swap(true) }
 // Release lets go of the nodes of the tree, so that the memory of a tree that was read is free as soon as its reader is
 // done, and not when the last holder of the tree is. The tree is empty afterwards: the caller reads it no more.
 func (t *FlagsTree) Release() {
-	t.doc, t.entries, t.fields, t.stack = nil, nil, nil, nil
+	t.doc, t.entries, t.fields, t.stack, t.checked = nil, nil, nil, nil, nil
 	t.listed, t.plain = true, false
+}
+
+// remember keeps the checks that [FlagsTree.ReadEntries] made, for [FlagsTree.Checked].
+func (t *FlagsTree) remember(entries []FlagEntry, checks []FlagCheck) {
+	if t.checked == nil {
+		t.checked = make(map[string]checkedEntry, len(entries))
+	}
+
+	for i := range entries {
+		t.checked[entries[i].Name] = checkedEntry{check: checks[i], digest: entries[i].Digest}
+	}
 }
 
 // listEntries makes the list of [FlagsTree.Entries].

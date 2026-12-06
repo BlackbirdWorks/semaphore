@@ -721,3 +721,74 @@ func FuzzFlagsTree_ReadEntries(f *testing.F) {
 		require.Equal(t, want, got)
 	})
 }
+
+// TestFlagsTree_Checked holds the check that ReadEntries remembers to the one of CheckEntry on a tree that nobody read:
+// the same unknown fields and steps for every flag. Only the entries of a read that passed are remembered, and only for
+// the text that was read.
+func TestFlagsTree_Checked(t *testing.T) {
+	t.Parallel()
+
+	const good = "variations: {v: 1, w: 2}\n  defaultRule: {variation: v}\n"
+
+	tests := []struct {
+		name string
+		data string
+		// remembered tells whether the read of the whole file passes, so that its checks are remembered
+		remembered bool
+	}{
+		{
+			name:       "no unknown field",
+			data:       "a:\n  " + good,
+			remembered: true,
+		},
+		{
+			name:       "unknown fields in two flags",
+			data:       "b:\n  extra: 1\n  " + good + "a:\n  other: {x: [1]}\n  " + good,
+			remembered: true,
+		},
+		{
+			name:       "a time in a step",
+			data:       "a:\n  " + good + "  scheduledRollout:\n    - {date: \"2030-01-01T12:00:00Z\", variations: {v: 3}}\n",
+			remembered: true,
+		},
+		{name: "a flag that the read refuses", data: "a:\n  disable: [1]\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fresh, err := flagspec.ParseFlagsTree([]byte(tt.data))
+			require.NoError(t, err)
+
+			read, err := flagspec.ParseFlagsTree([]byte(tt.data))
+			require.NoError(t, err)
+
+			wantEntries, plain := fresh.Entries()
+			require.True(t, plain)
+
+			entries, _ := read.Entries()
+			_, _, readErr := read.ReadEntries(entries)
+
+			for i := range entries {
+				got, ok := read.Checked(&entries[i])
+				assert.Equal(t, tt.remembered, ok)
+				assert.Equal(t, readErr == nil, ok)
+
+				if !ok {
+					continue
+				}
+
+				want, checkErr := fresh.CheckEntry(&wantEntries[i])
+				require.NoError(t, checkErr)
+				assert.Equal(t, want, got, "the check of %s", entries[i].Name)
+			}
+
+			// a tree that was not read is not answered
+			for i := range wantEntries {
+				_, ok := fresh.Checked(&wantEntries[i])
+				assert.False(t, ok, "a tree that was not read")
+			}
+		})
+	}
+}
