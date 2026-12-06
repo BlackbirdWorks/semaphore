@@ -66,7 +66,7 @@ and build information.
 | `semaphore_config_reload_total` | Rounds by `result`: `applied`, `rejected`, `ignored` |
 | `semaphore_flags_rejected` | Flags rejected in the running state, by `reason` |
 | `semaphore_object_status` | Source files by state: `ok`, `stale`, `missing`, `pending`, `invalid` |
-| `semaphore_http_panics_recovered_total` | Request panics answered with `500`, by `listener` (`main`, `ops`). Alert on a rise above 0 |
+| `semaphore_http_panics_recovered_total` | Request panics answered with `500`, by `listener`: `main` and `ops` for a handler, `main_outer` and `ops_outer` for the layers around the handlers. Alert on a rise above 0 |
 | `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` |
 
 Series carry connection and exporter names, never a flag, flag set or key, unless you turn on `perFlagLabels` (flag
