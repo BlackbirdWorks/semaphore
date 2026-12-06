@@ -138,8 +138,10 @@ func TestGroup_ForgetRetainStats(t *testing.T) {
 	}
 
 	keys := func() []string {
-		var out []string
-		for _, ks := range group.Stats() {
+		stats := group.Stats()
+		out := make([]string, 0, len(stats))
+
+		for _, ks := range stats {
 			out = append(out, ks.Key)
 		}
 

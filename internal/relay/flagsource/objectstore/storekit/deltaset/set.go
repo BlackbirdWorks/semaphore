@@ -66,25 +66,6 @@ func (s *Set) Plan() Plan {
 	return Plan{Full: true, Reason: reason}
 }
 
-// fullReason is why the next pass is a full read, or [ReasonNone]. An age below zero (a source that went back) counts
-// as due, so that a non-monotonic source does not starve the backstop.
-func (s *Set) fullReason(age time.Duration) Reason {
-	switch {
-	case !s.synced:
-		return ReasonFirst
-	case s.forceFull:
-		return ReasonMismatch
-	case s.stats.ItemsWithoutUpdate > 0:
-		return ReasonNoUpdateTime
-	case age < 0 || age >= s.cfg.BackstopEvery:
-		return ReasonBackstop
-	case s.cfg.Mode == TombstoneMode && age >= s.cfg.ReconcileEvery:
-		return ReasonReconcile
-	default:
-		return ReasonNone
-	}
-}
-
 // Full replaces the held items by a full read. The read is authoritative for which items exist and what they hold: a
 // held item the read lacks goes, a held tombstone the read lacks goes (the store's own expiry removed it), a live item
 // replaces a held tombstone, and a lower version than the held one is still what the store has now. The sync mark is
@@ -107,7 +88,7 @@ func (s *Set) Full(r Read) Result {
 	changed := fullChanged(s.items, got.next)
 	top, future := s.scan(r)
 
-	before := s.stats
+	before := s.state()
 	s.items, s.mark = got.next, top
 	s.modified = max(s.modified, top)
 	s.synced, s.forceFull = true, false
@@ -123,15 +104,6 @@ func (s *Set) Full(r Read) Result {
 	s.setOffset(r)
 
 	return s.finish(before, Committed, changed, future)
-}
-
-// plannedMark is the elapsed mark at which the full read being committed was planned.
-func (s *Set) plannedMark() time.Duration {
-	if s.planned {
-		return s.plannedAt
-	}
-
-	return s.cfg.Elapsed()
 }
 
 // fullChanged tells whether the live content of two held maps differs.
@@ -159,32 +131,6 @@ func hasKey(items map[string]Item, key string) bool {
 	return ok
 }
 
-// setOffset records the count offset of a full read and spaces the full reads out when it keeps changing.
-func (s *Set) setOffset(r Read) {
-	if s.cfg.Mode != CountMode || !r.HasCount {
-		return
-	}
-
-	offset := r.Count - s.live
-
-	switch {
-	case s.hasOffset && offset != s.offset:
-		s.flaps++
-		s.stats.PersistentMismatches++
-
-		s.spacing = 0
-		if s.flaps >= minFlaps {
-			s.spacing = 1 << min(s.flaps-minFlaps, maxSpacingShift)
-		}
-	default:
-		s.flaps, s.spacing = 0, 0
-	}
-
-	s.offset, s.hasOffset = offset, true
-	s.stats.CountOffset = offset
-	s.stats.Unreconciled = offset != 0
-}
-
 // Delta applies the items read since [Plan.Since] and commits them when, in [CountMode], the count of the store less
 // the live items after the delta equals the offset of the last full read. A difference leaves the state as it was,
 // asks for a full read and returns [NeedFull]; so does a delta without a count in count mode, and a delta before the
@@ -209,7 +155,7 @@ func (s *Set) Delta(r Read) Result {
 		return s.needFull(r.HasCount, ReasonMismatch)
 	}
 
-	before := s.stats
+	before := s.state()
 	top, future := s.scan(r)
 	s.items, s.mark = next, max(s.mark, top)
 	s.modified = max(s.modified, top)
@@ -222,6 +168,100 @@ func (s *Set) Delta(r Read) Result {
 	}
 
 	return s.finish(before, Committed, applied.liveChanged, future)
+}
+
+// Live is a copy of the live items, sorted by key, with copied definitions: what the adapter assembles the flag file
+// from.
+func (s *Set) Live() []Item {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make([]Item, 0, s.live)
+
+	for _, held := range s.items {
+		if !held.Deleted {
+			out = append(out, held.clone())
+		}
+	}
+
+	slices.SortFunc(out, func(a, b Item) int { return strings.Compare(a.Key, b.Key) })
+
+	return out
+}
+
+// Modified is the largest update time the set has seen as a UTC time, zero when unknown. It never goes back, and when
+// the store time is known it is never past the store time plus the overlap.
+func (s *Set) Modified() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.modified <= 0 {
+		return time.Time{}
+	}
+
+	return time.UnixMilli(s.modified).UTC()
+}
+
+// Stats is a copy of the counters.
+func (s *Set) Stats() Stats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.stats
+}
+
+// fullReason is why the next pass is a full read, or [ReasonNone]. An age below zero (a source that went back) counts
+// as due, so that a non-monotonic source does not starve the backstop.
+func (s *Set) fullReason(age time.Duration) Reason {
+	switch {
+	case !s.synced:
+		return ReasonFirst
+	case s.forceFull:
+		return ReasonMismatch
+	case s.stats.ItemsWithoutUpdate > 0:
+		return ReasonNoUpdateTime
+	case age < 0 || age >= s.cfg.BackstopEvery:
+		return ReasonBackstop
+	case s.cfg.Mode == TombstoneMode && age >= s.cfg.ReconcileEvery:
+		return ReasonReconcile
+	default:
+		return ReasonNone
+	}
+}
+
+// plannedMark is the elapsed mark at which the full read being committed was planned.
+func (s *Set) plannedMark() time.Duration {
+	if s.planned {
+		return s.plannedAt
+	}
+
+	return s.cfg.Elapsed()
+}
+
+// setOffset records the count offset of a full read and spaces the full reads out when it keeps changing.
+func (s *Set) setOffset(r Read) {
+	if s.cfg.Mode != CountMode || !r.HasCount {
+		return
+	}
+
+	offset := r.Count - s.live
+
+	switch {
+	case s.hasOffset && offset != s.offset:
+		s.flaps++
+		s.stats.PersistentMismatches++
+
+		s.spacing = 0
+		if s.flaps >= minFlaps {
+			s.spacing = 1 << min(s.flaps-minFlaps, maxSpacingShift)
+		}
+	default:
+		s.flaps, s.spacing = 0, 0
+	}
+
+	s.offset, s.hasOffset = offset, true
+	s.stats.CountOffset = offset
+	s.stats.Unreconciled = offset != 0
 }
 
 // countAgrees tells whether a delta may commit in count mode: the count agrees with the offset, or the full reads are
@@ -285,7 +325,7 @@ func (s *Set) scan(r Read) (int64, int) {
 }
 
 // finish fills the gauges that depend on the pass, builds the result and computes the transitions against before.
-func (s *Set) finish(before Stats, outcome Outcome, changed bool, future int) Result {
+func (s *Set) finish(before state, outcome Outcome, changed bool, future int) Result {
 	s.stats.HighWater = s.mark
 	s.stats.FutureItems += future
 	s.stats.FutureSeen = future > 0
@@ -295,52 +335,25 @@ func (s *Set) finish(before Stats, outcome Outcome, changed bool, future int) Re
 		Changed:     changed,
 		FutureItems: future,
 		Transitions: Transitions{
-			EnteredUnreconciled:   !before.Unreconciled && s.stats.Unreconciled,
-			LeftUnreconciled:      before.Unreconciled && !s.stats.Unreconciled,
-			WithoutUpdateAppeared: before.ItemsWithoutUpdate == 0 && s.stats.ItemsWithoutUpdate > 0,
-			WithoutUpdateCleared:  before.ItemsWithoutUpdate > 0 && s.stats.ItemsWithoutUpdate == 0,
-			FutureAppeared:        !before.FutureSeen && s.stats.FutureSeen,
-			FutureCleared:         before.FutureSeen && !s.stats.FutureSeen,
+			EnteredUnreconciled:   !before.unreconciled && s.stats.Unreconciled,
+			LeftUnreconciled:      before.unreconciled && !s.stats.Unreconciled,
+			WithoutUpdateAppeared: before.withoutUpdate == 0 && s.stats.ItemsWithoutUpdate > 0,
+			WithoutUpdateCleared:  before.withoutUpdate > 0 && s.stats.ItemsWithoutUpdate == 0,
+			FutureAppeared:        !before.futureSeen && s.stats.FutureSeen,
+			FutureCleared:         before.futureSeen && !s.stats.FutureSeen,
 		},
 	}
 }
 
-// Live is a copy of the live items, sorted by key, with copied definitions: what the adapter assembles the flag file
-// from.
-func (s *Set) Live() []Item {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	out := make([]Item, 0, s.live)
-
-	for _, held := range s.items {
-		if !held.Deleted {
-			out = append(out, held.clone())
-		}
-	}
-
-	slices.SortFunc(out, func(a, b Item) int { return strings.Compare(a.Key, b.Key) })
-
-	return out
+// state is the gauges whose changes a pass reports as transitions.
+type state struct {
+	withoutUpdate int
+	unreconciled  bool
+	futureSeen    bool
 }
 
-// Modified is the largest update time the set has seen as a UTC time, zero when unknown. It never goes back, and when
-// the store time is known it is never past the store time plus the overlap.
-func (s *Set) Modified() time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.modified <= 0 {
-		return time.Time{}
+func (s *Set) state() state {
+	return state{
+		withoutUpdate: s.stats.ItemsWithoutUpdate, unreconciled: s.stats.Unreconciled, futureSeen: s.stats.FutureSeen,
 	}
-
-	return time.UnixMilli(s.modified).UTC()
-}
-
-// Stats is a copy of the counters.
-func (s *Set) Stats() Stats {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.stats
 }

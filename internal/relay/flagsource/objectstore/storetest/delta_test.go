@@ -36,37 +36,6 @@ type deltaStore struct {
 	hasNow   bool
 }
 
-func (s *deltaStore) read(since int64, full bool) []deltaset.Item {
-	var out []deltaset.Item
-
-	for key, r := range s.records {
-		if !full && (r.updated <= 0 || r.updated < since) {
-			continue
-		}
-
-		out = append(out, deltaset.Item{
-			Key: key, Definition: jsontext.Value(r.definition), Updated: r.updated, Rev: r.rev, Deleted: r.deleted,
-		})
-	}
-
-	s.reads += len(out)
-
-	return out
-}
-
-// count is the number of live items (a tombstone is not live) plus the skew.
-func (s *deltaStore) count() int {
-	total := s.skew
-
-	for _, r := range s.records {
-		if !r.deleted {
-			total++
-		}
-	}
-
-	return total
-}
-
 func (s *deltaStore) Put(key, definition string, updated, rev int64) {
 	s.records[key] = deltaRecord{definition: definition, updated: updated, rev: rev}
 }
@@ -82,14 +51,14 @@ func (s *deltaStore) Reads() int { return s.reads }
 // countStore is a store with a counter that can be skewed and a server clock.
 type countStore struct{ *deltaStore }
 
-func (s countStore) SkewCount(n int) { s.skew = n }
+func (s *countStore) SkewCount(n int) { s.skew = n }
 
-func (s countStore) SetStoreNow(ms int64) { s.storeNow, s.hasNow = ms, true }
+func (s *countStore) SetStoreNow(ms int64) { s.storeNow, s.hasNow = ms, true }
 
 // tombstoneStore has delete markers.
 type tombstoneStore struct{ *deltaStore }
 
-func (s tombstoneStore) Tombstone(key string, updated int64) {
+func (s *tombstoneStore) Tombstone(key string, updated int64) {
 	s.records[key] = deltaRecord{updated: updated, deleted: true}
 }
 
@@ -99,8 +68,8 @@ type deltaAdapter struct {
 	group   *deltaset.Group
 	flags   map[string]string
 	other   *deltaAdapter
-	mode    deltaset.Mode
 	clock   *time.Duration
+	mode    deltaset.Mode
 	fail    bool
 	boom    bool
 	changed bool
@@ -117,30 +86,6 @@ func newDeltaAdapter(store *deltaStore, mode deltaset.Mode, clock *time.Duration
 }
 
 func (a *deltaAdapter) Mode() deltaset.Mode { return a.mode }
-
-func (a *deltaAdapter) rd(items []deltaset.Item) deltaset.Read {
-	r := deltaset.Read{Items: items, StoreNow: a.store.storeNow, HasStoreNow: a.store.hasNow}
-	if a.mode == deltaset.CountMode {
-		r.Count, r.HasCount = a.store.count(), true
-	}
-
-	return r
-}
-
-func (a *deltaAdapter) pass(set *deltaset.Set) {
-	plan := set.Plan()
-
-	if !plan.Full {
-		res := set.Delta(a.rd(a.store.read(plan.Since, false)))
-		if res.Outcome == deltaset.Committed {
-			a.changed = res.Changed
-
-			return
-		}
-	}
-
-	a.changed = set.Full(a.rd(a.store.read(0, true))).Changed
-}
 
 func (a *deltaAdapter) Get(context.Context) (map[string]string, bool, error) {
 	if a.fail {
@@ -208,15 +153,19 @@ func (a *deltaAdapter) SecondFile() storetest.DeltaFixture {
 		a.other = other
 	}
 
-	return storetest.DeltaFixture{Store: storeFor(a.mode, a.other.store), Adapter: a.other}
+	return fixtureFor(a.mode, a.other)
 }
 
-func storeFor(mode deltaset.Mode, store *deltaStore) storetest.DeltaStore {
+func fixtureFor(mode deltaset.Mode, adapter *deltaAdapter) storetest.DeltaFixture {
+	fixture := storetest.DeltaFixture{Adapter: adapter}
+
 	if mode == deltaset.CountMode {
-		return countStore{store}
+		fixture.Store = &countStore{adapter.store}
+	} else {
+		fixture.Store = &tombstoneStore{adapter.store}
 	}
 
-	return tombstoneStore{store}
+	return fixture
 }
 
 func newDeltaFake(t *testing.T, mode deltaset.Mode) storetest.DeltaFixture {
@@ -227,7 +176,7 @@ func newDeltaFake(t *testing.T, mode deltaset.Mode) storetest.DeltaFixture {
 	adapter, err := newDeltaAdapter(store, mode, new(time.Duration))
 	require.NoError(t, err)
 
-	return storetest.DeltaFixture{Store: storeFor(mode, store), Adapter: adapter}
+	return fixtureFor(mode, adapter)
 }
 
 func TestRunDeltaContract(t *testing.T) {
@@ -244,4 +193,59 @@ func TestRunDeltaContract(t *testing.T) {
 			})
 		})
 	}
+}
+
+func (a *deltaAdapter) rd(items []deltaset.Item) deltaset.Read {
+	r := deltaset.Read{Items: items, StoreNow: a.store.storeNow, HasStoreNow: a.store.hasNow}
+	if a.mode == deltaset.CountMode {
+		r.Count, r.HasCount = a.store.count(), true
+	}
+
+	return r
+}
+
+func (a *deltaAdapter) pass(set *deltaset.Set) {
+	plan := set.Plan()
+
+	if !plan.Full {
+		res := set.Delta(a.rd(a.store.read(plan.Since, false)))
+		if res.Outcome == deltaset.Committed {
+			a.changed = res.Changed
+
+			return
+		}
+	}
+
+	a.changed = set.Full(a.rd(a.store.read(0, true))).Changed
+}
+
+func (s *deltaStore) read(since int64, full bool) []deltaset.Item {
+	var out []deltaset.Item
+
+	for key, r := range s.records {
+		if !full && (r.updated <= 0 || r.updated < since) {
+			continue
+		}
+
+		out = append(out, deltaset.Item{
+			Key: key, Definition: jsontext.Value(r.definition), Updated: r.updated, Rev: r.rev, Deleted: r.deleted,
+		})
+	}
+
+	s.reads += len(out)
+
+	return out
+}
+
+// count is the number of live items (a tombstone is not live) plus the skew.
+func (s *deltaStore) count() int {
+	total := s.skew
+
+	for _, r := range s.records {
+		if !r.deleted {
+			total++
+		}
+	}
+
+	return total
 }

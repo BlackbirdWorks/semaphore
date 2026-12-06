@@ -11,7 +11,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
-const minute = int64(60_000)
+const (
+	minute = int64(60_000)
+	newDef = "new"
+)
 
 // elapsed is an injected elapsed source the test advances.
 type elapsed struct {

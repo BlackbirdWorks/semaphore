@@ -1,6 +1,7 @@
 package deltaset
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -38,38 +39,19 @@ func NewGroup(cfg Config) (*Group, error) {
 	return &Group{cfg: cfg, members: map[string]*member{}}, nil
 }
 
-// Pass runs fn with the set of key, created when the key is new. Passes of one key run one at a time, so Plan, the read
-// and Full or Delta are one unit; passes of other keys are not held up. A panic in fn releases the key and leaves the
-// set as it was (the set changes only inside Full and Delta). The error of fn is returned as it is.
-func (g *Group) Pass(key string, fn func(set *Set) error) error {
-	m, err := g.member(key)
+// Pass runs run with the set of key, created when the key is new. Passes of one key run one at a time, so Plan, the
+// read and Full or Delta are one unit; passes of other keys are not held up. A panic in run releases the key and
+// leaves the set as it was (the set changes only inside Full and Delta). The error of run is returned as it is.
+func (g *Group) Pass(key string, run func(set *Set) error) error {
+	mem, err := g.member(key)
 	if err != nil {
 		return err
 	}
 
-	m.pass.Lock()
-	defer m.pass.Unlock()
+	mem.pass.Lock()
+	defer mem.pass.Unlock()
 
-	return fn(m.set)
-}
-
-func (g *Group) member(key string) (*member, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-
-	if m, ok := g.members[key]; ok {
-		return m, nil
-	}
-
-	set, err := New(g.cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	m := &member{set: set}
-	g.members[key] = m
-
-	return m, nil
+	return run(mem.set)
 }
 
 // Forget drops the set of key. A pass in flight finishes on the set it holds; the next pass of the key starts afresh.
@@ -95,20 +77,35 @@ func (g *Group) Retain(keys []string) {
 // Stats is the stats of every set, sorted by key.
 func (g *Group) Stats() []KeyStats {
 	g.mu.Lock()
-	members := make(map[string]*member, len(g.members))
-
-	for key, m := range g.members {
-		members[key] = m
-	}
+	members := maps.Clone(g.members)
 
 	g.mu.Unlock()
 
 	out := make([]KeyStats, 0, len(members))
-	for key, m := range members {
-		out = append(out, KeyStats{Key: key, Stats: m.set.Stats()})
+	for key, mem := range members {
+		out = append(out, KeyStats{Key: key, Stats: mem.set.Stats()})
 	}
 
 	slices.SortFunc(out, func(a, b KeyStats) int { return strings.Compare(a.Key, b.Key) })
 
 	return out
+}
+
+func (g *Group) member(key string) (*member, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if m, ok := g.members[key]; ok {
+		return m, nil
+	}
+
+	set, err := New(g.cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	m := &member{set: set}
+	g.members[key] = m
+
+	return m, nil
 }

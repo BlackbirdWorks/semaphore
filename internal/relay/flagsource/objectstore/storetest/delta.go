@@ -93,6 +93,7 @@ type DeltaFactory func(t *testing.T) DeltaFixture
 
 const (
 	deltaSecondRev = 2
+	deltaSkew      = 2
 	deltaBase      = int64(1_700_000_000_000)
 	deltaMinute    = int64(60_000)
 	deltaLater     = deltaBase + 10*60_000
@@ -312,18 +313,21 @@ func deltaDeleteRows() []deltaRow {
 // deltaAuthorityRows are the rows of the rule that a full read is the truth.
 func deltaAuthorityRows() []deltaRow {
 	return []deltaRow{
-		{name: "full read is authoritative: a re-created item with a lower update time appears", run: func(env deltaCase) {
-			env.seed()
-			env.deleteKey("a", deltaLater+deltaFar)
-			flags, _ := env.get()
-			require.NotContains(env.t, flags, "a")
+		{
+			name: "full read is authoritative: a re-created item with a lower update time appears",
+			run: func(env deltaCase) {
+				env.seed()
+				env.deleteKey("a", deltaLater+deltaFar)
+				flags, _ := env.get()
+				require.NotContains(env.t, flags, "a")
 
-			env.store.Put("a", "a-new", deltaBase, 0)
-			env.fullDue()
+				env.store.Put("a", "a-new", deltaBase, 0)
+				env.fullDue()
 
-			flags, _ = env.get()
-			assert.Equal(env.t, "a-new", flags["a"])
-		}},
+				flags, _ = env.get()
+				assert.Equal(env.t, "a-new", flags["a"])
+			},
+		},
 		{name: "full read is authoritative: a store restored to older content is served", run: func(env deltaCase) {
 			env.seed()
 			env.store.Put("a", "a-new", deltaLater+deltaFar, 0)
@@ -439,7 +443,7 @@ func deltaFaultRows() []deltaRow {
 			require.Error(env.t, err)
 
 			env.get()
-			assert.Equal(env.t, 2, env.adapter.Stats().FullPasses)
+			assert.Equal(env.t, deltaSecondRev, env.adapter.Stats().FullPasses)
 			assert.Equal(env.t, deltaset.ReasonBackstop, env.adapter.Stats().LastFullReason)
 		}},
 		{name: "a panic in the store read leaves the previous content served", run: func(env deltaCase) {
@@ -458,6 +462,11 @@ func deltaFaultRows() []deltaRow {
 			assert.Equal(env.t, "a2", flags["a"], "the pass after the panic is not stuck")
 			assert.Equal(env.t, "b-def", flags["b"])
 		}},
+	}
+}
+
+func deltaCountRows() []deltaRow {
+	return []deltaRow{
 		{name: "two files are independent: one failing does not stall the other", run: func(env deltaCase) {
 			second, ok := env.adapter.(SecondFile)
 			if !ok {
@@ -490,7 +499,7 @@ func deltaFaultRows() []deltaRow {
 			}
 
 			env.seed()
-			skewer.SkewCount(2)
+			skewer.SkewCount(deltaSkew)
 
 			env.store.Put("a", "a1", deltaLater+deltaMinute, 0)
 			env.get() // the mismatch costs one full read, which records the offset
@@ -498,15 +507,16 @@ func deltaFaultRows() []deltaRow {
 			fulls := env.adapter.Stats().FullPasses
 
 			for i := range deltaLoopPass {
-				env.store.Put("a", fmt.Sprintf("a%d", i+2), deltaLater+int64(i+2)*deltaMinute, 0)
+				step := i + deltaSkew
+				env.store.Put("a", fmt.Sprintf("a%d", step), deltaLater+int64(step)*deltaMinute, 0)
 				flags, _ := env.get()
-				require.Equal(env.t, fmt.Sprintf("a%d", i+2), flags["a"])
+				require.Equal(env.t, fmt.Sprintf("a%d", step), flags["a"])
 			}
 
 			st := env.adapter.Stats()
 			assert.Equal(env.t, fulls, st.FullPasses, "no further full read")
 			assert.True(env.t, st.Unreconciled)
-			assert.Equal(env.t, 2, st.CountOffset)
+			assert.Equal(env.t, deltaSkew, st.CountOffset)
 
 			env.store.HardDelete("b")
 
@@ -517,5 +527,5 @@ func deltaFaultRows() []deltaRow {
 }
 
 func deltaRows() []deltaRow {
-	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaAuthorityRows(), deltaFaultRows())
+	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaAuthorityRows(), deltaFaultRows(), deltaCountRows())
 }

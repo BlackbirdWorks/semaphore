@@ -84,16 +84,16 @@ func (m *model) write() {
 		updated = max(updated, cur.updated+1)
 	}
 
-	switch op := m.rng.IntN(10); {
-	case op < 5:
+	switch kind := m.rng.IntN(10); {
+	case kind < 5:
 		if !held || cur.deleted {
 			m.inserted = true
 		}
 
 		m.store.rows[key] = modelRecord{def: def, updated: updated}
-	case op < 7 && m.mode == deltaset.TombstoneMode:
+	case kind < 7 && m.mode == deltaset.TombstoneMode:
 		m.store.rows[key] = modelRecord{updated: updated, deleted: true}
-	case op < 7 && held && !cur.deleted:
+	case kind < 7 && held && !cur.deleted:
 		delete(m.store.rows, key)
 
 		m.hardDeleted = true
@@ -173,7 +173,7 @@ func (m *model) run() {
 			require.Equal(m.t, want, got, "a full read is the store")
 		case !m.wild && m.mode == deltaset.TombstoneMode:
 			require.Equal(m.t, want, got, "disciplined tombstone writers: every committed pass is the store")
-		case !m.wild && !(m.inserted && m.hardDeleted):
+		case !m.wild && (!m.inserted || !m.hardDeleted):
 			require.Equal(m.t, want, got, "disciplined count writers: the count sees a delete")
 		}
 
@@ -183,6 +183,7 @@ func (m *model) run() {
 			require.GreaterOrEqual(m.t, mod.UnixMilli(), m.lastModified, "Modified never goes back")
 			m.lastModified = mod.UnixMilli()
 		}
+
 		m.now += minute
 	}
 
@@ -202,17 +203,14 @@ func TestSet_Model(t *testing.T) {
 
 				for seed := range uint64(modelSeeds) {
 					set, clk := newSet(t, mode)
-					m := &model{
+					sim := &model{
 						t: t, rng: rand.New(rand.NewPCG(seed, 7)), store: &modelStore{rows: map[string]modelRecord{}},
 						set: set, clk: clk, mode: mode, now: 1_000_000 * minute, wild: wild,
 						fullTombs: seed%2 == 0,
 					}
 
-					m.run()
-
-					if t.Failed() {
-						t.Fatalf("seed %d", seed)
-					}
+					sim.run()
+					require.False(t, t.Failed(), "seed %d", seed)
 				}
 			})
 		}

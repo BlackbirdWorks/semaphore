@@ -14,16 +14,16 @@ func TestSet_Plan(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		prepare    func(set *deltaset.Set, clk *elapsed)
 		name       string
 		mode       deltaset.Mode
-		prepare    func(set *deltaset.Set, clk *elapsed)
 		wantReason deltaset.Reason
 		wantSince  int64
 	}{
 		{name: "first pass", mode: deltaset.CountMode, wantReason: deltaset.ReasonFirst},
 		{
 			name: "delta reaches back by the overlap from the mark", mode: deltaset.CountMode,
-			prepare: func(set *deltaset.Set, _ *elapsed) { set.Full(counted(1, item("a", 10*minute, 0, "{}"))) },
+			prepare:   func(set *deltaset.Set, _ *elapsed) { set.Full(counted(1, item("a", 10*minute, 0, "{}"))) },
 			wantSince: 8 * minute,
 		},
 		{
@@ -150,15 +150,15 @@ func TestSet_Full(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantDefs    map[string]string
 		name        string
-		mode        deltaset.Mode
 		first       []deltaset.Item
 		then        []deltaset.Item
 		second      []deltaset.Item
-		wantDefs    map[string]string
-		wantChanged bool
+		mode        deltaset.Mode
 		wantMark    int64
 		wantTombs   int
+		wantChanged bool
 	}{
 		{
 			name: "replaces the held set by the read", mode: deltaset.CountMode,
@@ -189,7 +189,7 @@ func TestSet_Full(t *testing.T) {
 		},
 		{
 			name: "content restored from a backup is served", mode: deltaset.CountMode,
-			first:    []deltaset.Item{item("a", 900, 0, "new")},
+			first:    []deltaset.Item{item("a", 900, 0, newDef)},
 			second:   []deltaset.Item{item("a", 100, 0, "old")},
 			wantDefs: map[string]string{"a": "old"}, wantChanged: true, wantMark: 100,
 		},
@@ -237,20 +237,20 @@ func TestSet_Delta_ApplyRule(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantDefs    map[string]string
 		name        string
 		held        deltaset.Item
 		change      deltaset.Item
-		wantDefs    map[string]string
 		wantChanged bool
 	}{
-		{name: "greater update time", held: item("a", 100, 0, "old"), change: item("a", 200, 0, "new"),
-			wantDefs: map[string]string{"a": "new"}, wantChanged: true},
-		{name: "older is refused", held: item("a", 200, 0, "new"), change: item("a", 100, 0, "old"),
-			wantDefs: map[string]string{"a": "new"}},
-		{name: "greater revision", held: item("a", 100, 1, "old"), change: item("a", 100, 2, "new"),
-			wantDefs: map[string]string{"a": "new"}, wantChanged: true},
-		{name: "lower revision is refused", held: item("a", 100, 2, "new"), change: item("a", 100, 1, "old"),
-			wantDefs: map[string]string{"a": "new"}},
+		{name: "greater update time", held: item("a", 100, 0, "old"), change: item("a", 200, 0, newDef),
+			wantDefs: map[string]string{"a": newDef}, wantChanged: true},
+		{name: "older is refused", held: item("a", 200, 0, newDef), change: item("a", 100, 0, "old"),
+			wantDefs: map[string]string{"a": newDef}},
+		{name: "greater revision", held: item("a", 100, 1, "old"), change: item("a", 100, 2, newDef),
+			wantDefs: map[string]string{"a": newDef}, wantChanged: true},
+		{name: "lower revision is refused", held: item("a", 100, 2, newDef), change: item("a", 100, 1, "old"),
+			wantDefs: map[string]string{"a": newDef}},
 		{name: "identical is no change", held: item("a", 100, 1, "same"), change: item("a", 100, 1, "same"),
 			wantDefs: map[string]string{"a": "same"}},
 		{name: "equal version, other bytes replaces", held: item("a", 100, 0, "one"), change: item("a", 100, 0, "two"),

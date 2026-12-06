@@ -98,12 +98,12 @@ type Transitions struct {
 
 // Result is what a pass did.
 type Result struct {
-	// Transitions are the state changes of this pass.
-	Transitions Transitions
-	// FutureItems is the number of items of this pass whose update time is past the store time plus the overlap.
-	FutureItems int
 	// Outcome is [Committed] or [NeedFull].
 	Outcome Outcome
+	// FutureItems is the number of items of this pass whose update time is past the store time plus the overlap.
+	FutureItems int
+	// Transitions are the state changes of this pass.
+	Transitions Transitions
 	// Changed tells that the live content differs from before the pass: when false the adapter answers not modified
 	// without assembling the file again.
 	Changed bool

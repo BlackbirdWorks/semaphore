@@ -19,8 +19,8 @@ func TestSet_Delta_Offset(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		fullCount      int
 		delta          deltaset.Read
+		fullCount      int
 		wantOutcome    deltaset.Outcome
 		wantOffset     int
 		wantMismatches int
@@ -136,15 +136,15 @@ func TestSet_Offset_MatchingDeltaClearsTheSpacing(t *testing.T) {
 	t.Parallel()
 
 	set, _ := newSet(t, deltaset.CountMode)
-	a := item("a", minute, 0, "a")
-	set.Full(counted(1, a))
-	set.Full(counted(2, a))
-	set.Full(counted(3, a)) // two changes in a row: one mismatching delta is tolerated
+	held := item("a", minute, 0, "a")
+	set.Full(counted(1, held))
+	set.Full(counted(2, held))
+	set.Full(counted(3, held)) // two changes in a row: one mismatching delta is tolerated
 
 	require.Equal(t, deltaset.Committed, set.Delta(counted(3)).Outcome, "matches the offset 2")
 	assert.Equal(t, deltaset.NeedFull, set.Delta(counted(9)).Outcome, "the match cleared the tolerance")
 
-	set.Full(counted(3, a))
+	set.Full(counted(3, held))
 	assert.Equal(t, deltaset.NeedFull, set.Delta(counted(9)).Outcome, "and the flaps started again from zero")
 }
 
@@ -152,13 +152,13 @@ func TestSet_Offset_SpacingGrowsAndFullRestoresIt(t *testing.T) {
 	t.Parallel()
 
 	set, _ := newSet(t, deltaset.CountMode)
-	a := item("a", minute, 0, "a")
-	set.Full(counted(1, a))
+	held := item("a", minute, 0, "a")
+	set.Full(counted(1, held))
 
-	runs := []int{}
+	runs := make([]int, 0, 4)
 
 	for i := 2; i < 6; i++ {
-		set.Full(counted(i, a))
+		set.Full(counted(i, held))
 
 		run := 0
 		for set.Delta(counted(100)).Outcome == deltaset.Committed {
@@ -208,14 +208,14 @@ func TestSet_StoreNow(t *testing.T) {
 			t.Parallel()
 
 			set, clk := newSet(t, deltaset.CountMode)
-			rd := func(storeNow int64, count int, items ...deltaset.Item) deltaset.Read {
+			readFor := func(storeNow int64, count int, items ...deltaset.Item) deltaset.Read {
 				return deltaset.Read{Items: items, Count: count, HasCount: true,
 					StoreNow: storeNow, HasStoreNow: tt.withStoreNow}
 			}
 
-			set.Full(rd(start, 2, item("a", start, 0, "a1"), item("b", start, 0, "b1")))
+			set.Full(readFor(start, 2, item("a", start, 0, "a1"), item("b", start, 0, "b1")))
 			require.Equal(t, deltaset.Committed,
-				set.Delta(rd(start+minute, 2, item("b", start+year, 0, "b2"))).Outcome)
+				set.Delta(readFor(start+minute, 2, item("b", start+year, 0, "b2"))).Outcome)
 			assert.Equal(t, tt.wantMark, set.Stats().HighWater)
 			assert.Equal(t, tt.wantFuture, set.Stats().FutureItems)
 
@@ -232,7 +232,7 @@ func TestSet_StoreNow(t *testing.T) {
 					items = append(items, update)
 				}
 
-				set.Delta(rd(start+3*minute, 2, items...))
+				set.Delta(readFor(start+3*minute, 2, items...))
 
 				if defs(set)["a"] == "a2" && seen == 0 {
 					seen = pass
@@ -244,7 +244,7 @@ func TestSet_StoreNow(t *testing.T) {
 			// the next full read serves it either way
 			clk.advance(deltaset.DefaultBackstopEvery)
 			require.True(t, set.Plan().Full)
-			set.Full(rd(start+3*minute, 2, update, item("b", start+year, 0, "b2")))
+			set.Full(readFor(start+3*minute, 2, update, item("b", start+year, 0, "b2")))
 			assert.Equal(t, "a2", defs(set)["a"])
 		})
 	}
