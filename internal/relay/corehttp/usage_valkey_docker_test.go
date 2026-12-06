@@ -18,7 +18,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
@@ -145,7 +145,7 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 
 	assert.Equal(t, hourStart.Add(time.Hour+7*24*time.Hour).Unix(), expire(hourKey))
 	assert.Equal(t, dayStart.Add(24*time.Hour+30*24*time.Hour).Unix(), expire(dayKey))
-	assert.Equal(t, usageEpoch().Add(time.Minute+valkeyexporter.DefaultLastUsedRetention).Unix(), expire(lastKey))
+	assert.Equal(t, usageEpoch().Add(time.Minute+usagefold.DefaultLastUsedRetention).Unix(), expire(lastKey))
 
 	// the client span of the writes: named by commands, holding no flag name and no key
 	clientSpans := func() []sdktrace.ReadOnlySpan {
