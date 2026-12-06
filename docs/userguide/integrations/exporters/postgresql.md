@@ -44,9 +44,9 @@ CREATE INDEX ON semaphore_usage_last (expires_at);
 CREATE INDEX ON semaphore_usage_last (flag_set, last_used, flag);
 ```
 
-The tables are `<tableName>_buckets` and `<tableName>_last`; the names above are for the default `tableName`, in the
-first schema of the `search_path` (a `tableName` is a name, not `schema.name`). The relay quotes the names: put yours in
-place of `semaphore_usage`, and quote it in `CREATE TABLE` unless it is lower case letters, digits and `_`.
+The tables are `<tableName>_buckets` and `<tableName>_last`, in the first schema of the `search_path` (a `tableName`
+is a name, not `schema.name`); the names above are for the default. The relay quotes the names: put yours in place of
+`semaphore_usage`, and quote it in `CREATE TABLE` unless it is lower case letters, digits and `_`.
 
 ## What arrives
 
@@ -55,12 +55,6 @@ one transaction, with UTC times. A row of `_buckets` is a flag set, a flag and a
 is `2`); `n` is the count. A row of `_last` is a flag set and a flag; `last_used` is unix seconds, and `expires_at` is
 the time of the flush plus `lastUsedRetention`, or `NULL` when that is `0`. Several relay replicas add to the same rows, so the counts are the sum over all replicas. A
 last use and an expiry never move back.
-
-## Expiry
-
-PostgreSQL has no time to live. After a flush, and at most once an hour, the relay deletes the rows whose `expires_at`
-is in the past, so an expired row can stay up to an hour. A delete that fails is logged and tried again at the next
-flush; it never fails the flush.
 
 ## Options
 
@@ -81,20 +75,24 @@ flush; it never fails the flush.
 
 ## Credentials and permissions
 
-The relay needs `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the two tables, and nothing else (`SELECT` is for the upsert and the delete of
-expired rows); it never needs the right to create tables:
+The relay needs `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the two tables, and nothing else (it reads them back);
+it never needs the right to create tables:
 
 ```sql
 GRANT INSERT, UPDATE, DELETE, SELECT ON semaphore_usage_buckets, semaphore_usage_last TO semaphore;
 ```
+
+A consumer that only reads (the Go package) needs `SELECT` on the same two tables.
 
 ## Limits
 
 - Counts are at least once: a flush whose commit the relay did not see is sent again and counts twice.
 - A flag set or key with a NUL byte or invalid UTF-8 is left out (the count is logged once); the rest is stored.
 - A flag that nobody uses leaves `_last` `lastUsedRetention` after the last flush that wrote it.
-- Reading usage from PostgreSQL is not available yet: the usage routes and the Go package read `valkey` and `redis`
-  exporters only. A query reads the tables meanwhile.
+- PostgreSQL has no time to live: after a flush, at most once an hour, the relay deletes rows whose `expires_at` is
+  past (a failed delete is logged and never fails the flush). Reads leave out expired rows, deleted or not.
+- The usage routes of the relay and the [Go package](../../tracking/reading-usage.md#from-go) read the tables back;
+  the relay reads with the connection of the exporter.
 - Tested against PostgreSQL 19 in a container, and against a recording stand-in for the driver.
 
 Next: [Notifiers](../notifiers/README.md).

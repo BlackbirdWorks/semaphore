@@ -11,7 +11,7 @@ The relay needs a connection and an exporter of a usage kind with `eventType: us
 |---|---|---|---|
 | `valkey` | Valkey or Redis | `valkey` | [Valkey exporter](../integrations/exporters/valkey.md) |
 | `redis` | Redis | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
-| `postgresql` | PostgreSQL (writing only for now) | `postgresql` | [PostgreSQL exporter](../integrations/exporters/postgresql.md) |
+| `postgresql` | PostgreSQL | `postgresql` | [PostgreSQL exporter](../integrations/exporters/postgresql.md) |
 
 For example, with `valkey`:
 
@@ -120,11 +120,20 @@ func main() {
 }
 ```
 
-For a store that a `redis` exporter wrote, make the reader with the Redis adapter (Redis 6.2 or later), imported as `usageredis`; the calls
-are the same. The code is on the [Redis exporter](../integrations/exporters/redis.md#reading-it-back) page.
+For a `redis` or `postgresql` exporter, make the store with its adapter and pass it to `usage.New`; the calls are the
+same. Redis: see its [page](../integrations/exporters/redis.md#reading-it-back). PostgreSQL: `pool` is a `*pgxpool.Pool`
+(or a `*pgx.Conn`), the adapter only runs `SELECT`, never closes it, and `""` is the `tableName` of the entry:
 
-Other calls: `FlagsHourly` and `FlagsDaily` (a series per flag), `LastUsed`, `NeverUsed` (which named flags have no use).
-Pass `usage.FlagSet{Name: ...}` in place of `usage.Flag{...}` for every flag.
+```go
+// import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
+store, err := postgres.New(pool, "")
+if err != nil {
+	log.Fatal(err)
+}
+reader := usage.New(store)
+```
+
+Other calls: `FlagsHourly`, `FlagsDaily` (a series per flag), `LastUsed`, `NeverUsed`; pass `usage.FlagSet{Name: ...}` for every flag.
 
 ## Limits
 
