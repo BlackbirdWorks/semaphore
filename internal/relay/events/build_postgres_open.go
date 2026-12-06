@@ -27,20 +27,27 @@ func openPostgresStore(newPool func() (*pgxpool.Pool, error), prefix string, now
 
 		pool := dial.Client
 
+		// every exit but the success closes the pool, a panic of the driver or of the adapter included
+		opened := false
+
+		defer func() {
+			if !opened {
+				pool.Close()
+			}
+		}()
+
 		err := pool.Ping(ctx)
 		if err != nil {
-			pool.Close()
-
 			// the error of a ping can quote the address: only its class is kept
 			return nil, nil, fmt.Errorf("ping: %w", sqlstate.Reduce(err))
 		}
 
 		usageStore, err := postgresstore.New(pool.Query, prefix, postgresstore.WithNow(now))
 		if err != nil {
-			pool.Close()
-
 			return nil, nil, fmt.Errorf("usage store: %w", err)
 		}
+
+		opened = true
 
 		return usageStore, closeFunc(func() error {
 			pool.Close()
