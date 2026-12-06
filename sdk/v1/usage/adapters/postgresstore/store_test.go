@@ -665,20 +665,20 @@ func TestStore_ReadTimeout(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]func(ctx context.Context, reader *postgresstore.Store) error{
-		"counts": func(ctx context.Context, reader *postgresstore.Store) error {
+		"a counts read": func(ctx context.Context, reader *postgresstore.Store) error {
 			_, err := reader.Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
 
-			return err
+			return fmt.Errorf("%w", err)
 		},
-		"last used": func(ctx context.Context, reader *postgresstore.Store) error {
+		"a last used read": func(ctx context.Context, reader *postgresstore.Store) error {
 			_, err := reader.LastUsed(ctx, flagSetName, nil)
 
-			return err
+			return fmt.Errorf("%w", err)
 		},
-		"scan": func(ctx context.Context, reader *postgresstore.Store) error {
+		"a scan read": func(ctx context.Context, reader *postgresstore.Store) error {
 			_, err := reader.Scan(ctx, flagSetName, at(), store.Page{})
 
-			return err
+			return fmt.Errorf("%w", err)
 		},
 	}
 
@@ -706,7 +706,7 @@ func TestStore_ReadTimeout(t *testing.T) {
 			case err = <-done:
 				require.ErrorIs(t, err, context.DeadlineExceeded)
 			case <-ctx.Done():
-				t.Fatal("the read outlived its timeout")
+				require.FailNow(t, "the read outlived its timeout")
 			}
 		})
 	}

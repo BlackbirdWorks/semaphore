@@ -84,9 +84,9 @@ func WithReadTimeout(timeout time.Duration) Option {
 type Store struct {
 	query   QueryFunc
 	now     func() time.Time
-	timeout time.Duration
 	buckets string
 	last    string
+	timeout time.Duration
 }
 
 var _ store.Store = (*Store)(nil)

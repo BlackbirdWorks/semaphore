@@ -49,7 +49,12 @@ func openPostgresStore(
 			return nil, nil, fmt.Errorf("ping: %w", sqlstate.Reduce(err))
 		}
 
-		usageStore, err := postgresstore.New(pool.Query, prefix, postgresstore.WithNow(now), postgresstore.WithReadTimeout(readTimeout))
+		usageStore, err := postgresstore.New(
+			pool.Query,
+			prefix,
+			postgresstore.WithNow(now),
+			postgresstore.WithReadTimeout(readTimeout),
+		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("usage store: %w", err)
 		}

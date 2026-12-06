@@ -57,7 +57,7 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) (usage.Store, Se
 		"scan with a malformed cursor":                   contractScanBadCursor,
 		"last uses have second precision":                contractSecondPrecision,
 		"counts bounds are rounded outward in UTC":       contractUnalignedBounds,
-		"counts of a period that is not forward":        contractBackwardPeriod,
+		"counts of a period that is not forward":         contractBackwardPeriod,
 		"nil and empty keys mean every key":              contractEmptyKeys,
 		"more than 1,000 keys and 32 buckets":            contractManyKeys,
 		"flag set names with odd characters stay apart":  contractOddNames,
