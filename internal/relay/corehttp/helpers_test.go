@@ -313,8 +313,11 @@ func (rig *v2) refreshWithoutChange(tb testing.TB) {
 
 	rig.write(tb)
 
-	res, err := rig.core.Refresh(tb.Context())
-	require.NoError(tb, err)
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
+	res, err := rig.core.Refresh(ctx)
+	require.NoError(tb, err, "the pass without a change did not end within %s", waitBound)
 	require.False(tb, res.Poll.Changed, "the pass leaves the generation as it was")
 }
 
@@ -322,10 +325,13 @@ func (rig *v2) refreshWithoutChange(tb testing.TB) {
 func (rig *v2) poll(tb testing.TB) {
 	tb.Helper()
 
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
 	select {
 	case rig.sched.release <- struct{}{}:
-	case <-tb.Context().Done():
-		require.FailNow(tb, "the test ended while the reader was not waiting for a tick")
+	case <-ctx.Done():
+		require.FailNow(tb, "the reader was not waiting for a tick", "no tick was taken within %s", waitBound)
 	}
 
 	rig.settle(tb)
@@ -342,23 +348,29 @@ func (rig *v2) poll(tb testing.TB) {
 func (rig *v2) settle(tb testing.TB) {
 	tb.Helper()
 
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
+
 	select {
 	case <-rig.sched.entered:
-	case <-tb.Context().Done():
-		require.FailNow(tb, "the test ended before the reader ended its round")
+	case <-ctx.Done():
+		require.FailNow(tb, "the reader did not end its round", "no round ended within %s", waitBound)
 	}
 }
 
-// awaitRound receives the next round of the engine. A slow machine only makes it wait longer: a hang ends with the
-// test context (the deadline of go test) and the message says what was awaited.
+// awaitRound receives the next round of the engine. The wait is bound by waitBound, a failure bound and never a pause:
+// on expiry (or when the test context ends) the test fails and the message says what was awaited.
 func (rig *v2) awaitRound(tb testing.TB, msg string) flagruntime.RoundResult {
 	tb.Helper()
+
+	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	defer cancel()
 
 	select {
 	case res := <-rig.rounds:
 		return res
-	case <-tb.Context().Done():
-		require.FailNow(tb, msg)
+	case <-ctx.Done():
+		require.FailNow(tb, msg, "nothing arrived within %s", waitBound)
 	}
 
 	return flagruntime.RoundResult{}
@@ -701,7 +713,7 @@ func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 	tb.Helper()
 
 	for {
-		res := rig.awaitRound(tb, fmt.Sprintf("the test ended before the engine rejected generation %d", gen))
+		res := rig.awaitRound(tb, fmt.Sprintf("the engine did not reject generation %d", gen))
 		if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
 			return
 		}
@@ -717,7 +729,7 @@ func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	require.NoError(tb, rig.core.Reload(cfg))
 
 	for {
-		res := rig.awaitRound(tb, "the test ended before the engine applied the bootstrap file")
+		res := rig.awaitRound(tb, "the engine did not apply the bootstrap file")
 		if res.Outcome == flagruntime.OutcomeApplied && !res.ContentApplied {
 			return
 		}
@@ -756,7 +768,7 @@ func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
 
 	switch {
 	case opts.raw:
-		rig.awaitRound(tb, "the test ended before the engine ran the bootstrap round")
+		rig.awaitRound(tb, "the engine did not run the bootstrap round")
 	case !opts.cold:
 		rig.awaitGeneration(tb, 1)
 	case opts.cacheDir == "":

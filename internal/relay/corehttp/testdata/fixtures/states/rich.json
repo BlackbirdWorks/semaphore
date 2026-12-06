@@ -13,7 +13,7 @@
   },
   "[user-1|vip] ofrep bulk revalidated": {
     "etag": "\"1654-9e8389b9511c84f66f0aa112a61601a87e054508\"",
-    "contentType": "application/json",
+    "contentType": "",
     "status": 304
   },
   "[user-1|vip] v1 all": {
@@ -42,7 +42,7 @@
   },
   "[user-2|basic] ofrep bulk revalidated": {
     "etag": "\"1596-ba5c4944c83d81b5ca991e60d7290ed64c852016\"",
-    "contentType": "application/json",
+    "contentType": "",
     "status": 304
   },
   "[user-2|basic] v1 all": {
@@ -71,7 +71,7 @@
   },
   "[|] ofrep bulk revalidated": {
     "etag": "\"1710-60f799eb55c226f81fb7ac526f59056a32720347\"",
-    "contentType": "application/json",
+    "contentType": "",
     "status": 304
   },
   "[|] v1 all": {

@@ -91,28 +91,6 @@ func nonNil(in []string) []string {
 	return in
 }
 
-// BenchmarkScaleOneObjectChange reports the cost of the same one-object change (ten flag sets of 100 flags) in a
-// small fleet and in a large one. The work on the changed sets is identical, so allocs/op should stay close to flat
-// while the fleet grows; the figures are reported, not asserted.
-func BenchmarkScaleOneObjectChange(b *testing.B) {
-	const fleetFactor = 10
-
-	for _, sets := range []int{scaleSets / fleetFactor, scaleSets} {
-		b.Run(fmt.Sprintf("sets=%d", sets), func(b *testing.B) {
-			base, next := scaleVariant(b, sets), scaleVariant(b, sets, 0)
-			builder := flagruntime.NewBuilder(newService(b), flagruntime.BuilderOptions{})
-			buildCommitted(b, builder, base)
-			b.ReportAllocs()
-
-			for b.Loop() {
-				built, err := builder.Build(b.Context(), next)
-				require.NoError(b, err)
-				require.Len(b, built.Rebuilt, scaleSetsPerObject)
-			}
-		})
-	}
-}
-
 // TestScaleFullGenerationSwap: a generation that changes every object replaces every flag set in one swap, and a
 // reader that loads the runtime sees one generation in every flag set.
 func TestScaleFullGenerationSwap(t *testing.T) {

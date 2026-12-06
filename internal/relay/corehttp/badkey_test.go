@@ -301,7 +301,9 @@ func sendRefused(
 // maxGrowth of what it was after the warm-up. It is not parallel on purpose: the heap is a process-wide number, and
 // the parallel tests of the package only start after the serial ones ended, so none runs beside it.
 func TestBadKey_Flood(t *testing.T) {
-	// setting an environment variable forbids t.Parallel and, unlike t.Chdir, changes nothing the test reads
+	// The test is serial because it measures the heap of the whole process: no parallel test may run beside it. Setting
+	// an environment variable forbids t.Parallel (as the other serial tests of the repository do) and, unlike
+	// t.Chdir, changes nothing the test reads.
 	t.Setenv("SEMAPHORE_BADKEY_FLOOD_SERIAL", "1")
 
 	const (

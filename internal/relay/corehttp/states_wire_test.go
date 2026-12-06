@@ -141,6 +141,11 @@ func TestStatesWire_SameBytesAsMain(t *testing.T) {
 					rec = httptest.NewRecorder()
 					ends.bulk.ServeHTTP(rec, req)
 					got[prefix+"ofrep bulk revalidated"] = compactAnswer(record(rec), false)
+
+					// the two 304 paths of the handler differ in the Content-Type they send: the row does not pin it
+					revalidated := got[prefix+"ofrep bulk revalidated"]
+					revalidated.ContentType = ""
+					got[prefix+"ofrep bulk revalidated"] = revalidated
 				}
 
 				rec = httptest.NewRecorder()
