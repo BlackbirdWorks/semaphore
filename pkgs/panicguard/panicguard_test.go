@@ -30,15 +30,14 @@ func TestCall(t *testing.T) {
 		wantPanic string
 		wantLogs  int
 		wantErr   bool
-		wantCut   bool
 	}{
 		{name: "no panic", run: func() {}},
-		{name: "string", run: func() { panic("boom") }, wantErr: true, wantLogs: 1, wantPanic: "boom"},
-		{name: "error", run: func() { panic(errBad) }, wantErr: true, wantLogs: 1, wantPanic: "bad"},
-		{name: "custom type", run: func() { panic(custom{code: 7}) }, wantErr: true, wantLogs: 1, wantPanic: "{7}"},
+		{name: "string", run: func() { panic("boom") }, wantErr: true, wantLogs: 1, wantPanic: "string"},
+		{name: "error", run: func() { panic(errBad) }, wantErr: true, wantLogs: 1, wantPanic: "*errors.errorString"},
+		{name: "custom type", run: func() { panic(custom{code: 7}) }, wantErr: true, wantLogs: 1, wantPanic: "panicguard_test.custom"},
 		{
-			name: "long value is cut", run: func() { panic(strings.Repeat("x", 5000)) }, wantErr: true, wantLogs: 1,
-			wantCut: true,
+			name: "a long value is not logged", run: func() { panic(strings.Repeat("x", 5000)) }, wantErr: true,
+			wantLogs: 1, wantPanic: "string",
 		},
 	}
 
@@ -65,11 +64,10 @@ func TestCall(t *testing.T) {
 				assert.Equal(t, panicguard.Message, entry.Message)
 				assert.Equal(t, "work", fields["work"])
 
-				if tt.wantCut {
-					assert.Less(t, len(fmt.Sprint(fields["panic"])), 600)
-				} else {
-					assert.Equal(t, tt.wantPanic, fields["panic"])
-				}
+				assert.Equal(t, tt.wantPanic, fields["panicType"])
+				assert.NotContains(t, fields, "panic", "the value of the panic is never logged")
+				assert.NotContains(t, fmt.Sprint(fields["stack"]), "xxxx")
+				assert.LessOrEqual(t, len(fmt.Sprint(fields["stack"])), 4100)
 			}
 		})
 	}
@@ -118,5 +116,35 @@ func TestReportOutside(t *testing.T) {
 	assert.Equal(t, panicguard.MessageOutside, entries[0].Message)
 	assert.Equal(t, slog.LevelError, entries[0].Level)
 	assert.Equal(t, "main", entries[0].ContextMap()["work"])
-	assert.Equal(t, "boom", entries[0].ContextMap()["panic"])
+	assert.Equal(t, "string", entries[0].ContextMap()["panicType"])
+}
+
+// panicHandler is a log handler that panics when it writes a record.
+type panicHandler struct{ slog.Handler }
+
+func (panicHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (panicHandler) Handle(context.Context, slog.Record) error { panic("handler") }
+
+// A log handler that panics does not make the guard fail: the work's panic is still the returned error.
+func TestCall_HandlerPanicDoesNotEscape(t *testing.T) {
+	t.Parallel()
+
+	ctx := logctx.With(t.Context(), slog.New(panicHandler{}))
+
+	err := panicguard.Call(ctx, "work", func() { panic("boom") })
+	require.ErrorIs(t, err, panicguard.ErrPanic)
+}
+
+// The stack of the record starts at the code that panicked, not in the guard.
+func TestCall_StackSkipsTheGuard(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+
+	_ = panicguard.Call(logctx.With(t.Context(), logger), "work", func() { panic("boom") })
+
+	entries := logs.All()
+	require.Len(t, entries, 1)
+	assert.NotContains(t, fmt.Sprint(entries[0].ContextMap()["stack"]), "panicguard.stack")
 }

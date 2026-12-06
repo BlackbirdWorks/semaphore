@@ -522,7 +522,7 @@ func TestRun_Panic(t *testing.T) {
 
 				assert.Equal(t, slog.LevelError, entry.Level)
 				assert.Equal(t, panicguard.Message, entry.Message)
-				assert.Equal(t, "boom", fields["panic"])
+				assert.Equal(t, "string", fields["panicType"])
 				assert.Contains(t, fields["stack"], "goroutine")
 
 				panics++
