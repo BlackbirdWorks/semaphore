@@ -1,0 +1,122 @@
+package events_test
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+)
+
+// closeFlag is the closer of an exporter: it records that the exporter left.
+type closeFlag struct{ closed atomic.Bool }
+
+func (c *closeFlag) Close() error {
+	c.closed.Store(true)
+
+	return nil
+}
+
+// usageDef is an exporter of usage records of one entry whose reader dials through dialed when it is first read.
+func usageDef(identity string, dialed *atomic.Value, closer *closeFlag) events.ExporterDef {
+	built := events.NewExporterDef("u", "valkey", identity, echoExporter{}, closer, exporter.Config{})
+	built.EventType = events.EventTypeUsage
+	built.Usage = &events.UsageSource{Dial: func() (valkey.Client, error) {
+		dialed.Store(identity)
+
+		return valkey.NewClient(valkey.ClientOption{InitAddress: []string{"127.0.0.1:1"}, DisableCache: true})
+	}}
+
+	return built
+}
+
+// Two reloads that overlap leave the reader of the exporter that the last of them published: the readers are
+// published in the same serialised step as the exporters, so the ops routes never read through the store of an
+// exporter that left.
+func TestRuntime_Apply_OverlappingReloadsLeaveTheReadersOfTheirExporters(t *testing.T) {
+	t.Parallel()
+
+	runtime := events.NewRuntime(&events.RuntimeConfig{})
+	changes := make(chan flagruntime.Change)
+
+	require.NoError(t, runtime.Start(context.Background(), changes))
+	shutdownOnCleanup(t, runtime)
+
+	for round := range 200 {
+		var dialed atomic.Value
+
+		first, second := &closeFlag{}, &closeFlag{}
+		idFirst, idSecond := "a"+strconv.Itoa(round), "b"+strconv.Itoa(round)
+		start := make(chan struct{})
+
+		var wg sync.WaitGroup
+
+		for _, def := range []events.ExporterDef{usageDef(idFirst, &dialed, first), usageDef(idSecond, &dialed, second)} {
+			wg.Go(func() {
+				<-start
+
+				_, err := runtime.Apply(context.Background(), []events.ExporterDef{def}, nil)
+				assert.NoError(t, err)
+			})
+		}
+
+		close(start)
+		wg.Wait()
+
+		winner := idFirst
+		if first.closed.Load() {
+			winner = idSecond
+		}
+
+		_, _, _ = runtime.UsageReader("u")
+
+		assert.Equal(t, winner, dialed.Load(), "round %d: the reader belongs to the exporter that stayed", round)
+	}
+}
+
+// A reload that replaces the exporter of usage records reads through the new one when it returns, and a reload that
+// keeps it (same identity) keeps its reader: the route never answers from a removed exporter and never loses one that
+// stays.
+func TestRuntime_Apply_ReadersFollowTheExporters(t *testing.T) {
+	t.Parallel()
+
+	runtime := events.NewRuntime(&events.RuntimeConfig{})
+
+	require.NoError(t, runtime.Start(context.Background(), make(chan flagruntime.Change)))
+	shutdownOnCleanup(t, runtime)
+
+	var dialed atomic.Value
+
+	apply := func(identity string) {
+		_, err := runtime.Apply(context.Background(), []events.ExporterDef{usageDef(identity, &dialed, &closeFlag{})}, nil)
+		require.NoError(t, err)
+	}
+
+	read := func() string {
+		_, name, err := runtime.UsageReader("")
+		require.Error(t, err, "the dial of the test never connects")
+		assert.Equal(t, "u", name)
+
+		got, _ := dialed.Load().(string)
+
+		return got
+	}
+
+	apply("one")
+	assert.Equal(t, "one", read())
+	assert.Equal(t, []string{"u"}, runtime.UsageStoreNames())
+
+	apply("two")
+	assert.Equal(t, "two", read(), "after the reload the route reads through the new exporter")
+
+	apply("two")
+	assert.Equal(t, []string{"u"}, runtime.UsageStoreNames(), "an exporter that stays keeps its reader")
+}

@@ -92,9 +92,11 @@ type usageReaders struct {
 	names  []string
 }
 
-// syncReaders makes the readers of the exporters that write to a store. A reader of an entry that did not change is
-// kept, and the ones of entries that went are closed.
-func (r *Runtime) syncReaders(defs []ExporterDef) {
+// syncReaders makes the readers of the exporters that write to a store and publishes them. A reader of an entry that
+// did not change is kept. It returns the readers that went: the caller closes them after it released the lock, so that
+// the readers are published in the step that publishes the exporters, and two reloads can never publish them in the
+// other order. The reload lock is held.
+func (r *Runtime) syncReaders(defs []ExporterDef) []*lazyReader {
 	old := r.readers.Load()
 	next := &usageReaders{byName: map[string]*lazyReader{}}
 
@@ -117,14 +119,18 @@ func (r *Runtime) syncReaders(defs []ExporterDef) {
 	r.readers.Store(next)
 
 	if old == nil {
-		return
+		return nil
 	}
+
+	var leaving []*lazyReader
 
 	for name, prev := range old.byName {
 		if kept, ok := next.byName[name]; !ok || kept != prev {
-			prev.close()
+			leaving = append(leaving, prev)
 		}
 	}
+
+	return leaving
 }
 
 func (u *usageReaders) find(name string) (*lazyReader, bool) {
