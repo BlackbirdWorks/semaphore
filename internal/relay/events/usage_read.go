@@ -93,6 +93,9 @@ type lazyReader struct {
 	identity string
 	mu       sync.Mutex
 	closed   bool
+	// lastClass is the class of the failure that was logged last, empty when the last open worked (or none failed). It
+	// is read and written under mu.
+	lastClass string
 }
 
 func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
@@ -192,13 +195,39 @@ func (l *lazyReader) callOpen(request context.Context) openResult {
 
 	if out.err != nil {
 		l.reportFailure(ctx, span, out.err)
+	} else if l.markReachable() {
+		l.logger.LogAttrs(ctx, slog.LevelInfo, "the usage store is reachable again",
+			slog.String("exporter", l.name), slog.String("kind", l.kind))
 	}
 
 	return out
 }
 
-// reportFailure logs a failed open once and marks its span. The class is one of a fixed set; for a panic the type of
-// the panic value is the only thing kept of it.
+// markReachable clears the class of the last logged failure and reports whether there was one.
+func (l *lazyReader) markReachable() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	had := l.lastClass != ""
+	l.lastClass = ""
+
+	return had
+}
+
+// markFailed keeps the class of a failure and reports whether it differs from the one logged last.
+func (l *lazyReader) markFailed(class string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	changed := class != l.lastClass
+	l.lastClass = class
+
+	return changed
+}
+
+// reportFailure marks the span of a failed open, and logs the failure when its class is not the one logged last: a
+// store that stays down logs once, not once per request. The class is one of a fixed set; for a panic the type of the
+// panic value is the only thing kept of it.
 func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err error) {
 	class := openFailureClass(err)
 
@@ -209,7 +238,9 @@ func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err e
 		attrs = append(attrs, slog.String("type", typ))
 	}
 
-	l.logger.LogAttrs(ctx, slog.LevelError, "the usage store could not be opened", attrs...)
+	if l.markFailed(class) {
+		l.logger.LogAttrs(ctx, slog.LevelError, "the usage store could not be opened", attrs...)
+	}
 
 	span.RecordError(fmt.Errorf("%w: %s", errOpenFailed, class))
 	span.SetStatus(codes.Error, class)
@@ -280,7 +311,8 @@ func (r *Runtime) syncReaders(defs []ExporterDef) []*lazyReader {
 			next.byName[def.Name] = prev
 		} else {
 			next.byName[def.Name] = &lazyReader{
-				source: def.Usage, identity: def.Identity, name: def.Name, kind: def.Kind, logger: r.logger,
+				source: def.Usage, identity: def.Identity, name: def.Name, kind: def.Kind,
+				logger: logctx.Component(r.logger, tracing.ComponentExporter),
 			}
 		}
 

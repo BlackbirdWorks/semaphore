@@ -88,6 +88,9 @@ type Dialed[C interface{ Close() }] struct {
 	Err    error
 }
 
+// errNilClient is the error of a dial that returned a nil client and no error.
+var errNilClient = errors.New("events: usage store dial returned no client")
+
 // panicError is the error of a dial or an open that panicked. It is [ErrUsageOpenPanic] for [errors.Is] and keeps the
 // type of the panic value, never the value: the value can hold anything.
 type panicError struct{ typ string }
@@ -110,7 +113,7 @@ func panicType(err error) string {
 
 // DialWithin runs a dial that takes no context, on a goroutine of its own, and gives up on it when ctx ends first:
 // the open timeout is real, not the connect timeout of the client. It is for every kind of store.
-//   - The dial returns its client or an error; the result is in [Dialed].
+//   - The dial returns its client or an error; the result is in [Dialed]. A nil client without an error is an error.
 //   - A panic of the dial is recovered on that goroutine and is the error [ErrUsageOpenPanic] (with the type of the
 //     panic value only), the same error as a panic of the open itself.
 //   - When ctx ends first, Err is the cause of ctx. A client that the dial makes after that is closed by a goroutine of
@@ -126,6 +129,11 @@ func DialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, err
 		}()
 
 		client, err := dial()
+		if err == nil && any(client) == nil {
+			// a dial that gives neither a client nor an error: nobody can use or close it
+			err = errNilClient
+		}
+
 		done <- Dialed[C]{Client: client, Err: err}
 	}()
 
@@ -135,6 +143,8 @@ func DialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, err
 	case <-ctx.Done():
 		go func() {
 			// the dial that comes after the caller left has nobody to close its client
+			defer func() { _ = recover() }()
+
 			if got := <-done; got.Err == nil {
 				got.Client.Close()
 			}
