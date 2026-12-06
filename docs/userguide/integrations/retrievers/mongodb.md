@@ -66,8 +66,5 @@ on a server without a replica set, only the poll applies.
 ## Limits
 
 - A collection that does not exist is not found; an empty one removes its flags.
-- Two documents with the same `flag`: the one with the greater `_id` wins.
-- A `Date`, `ObjectId` or `Decimal128` value is written as text: use strings for scheduled dates.
-- Verified against MongoDB 7.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

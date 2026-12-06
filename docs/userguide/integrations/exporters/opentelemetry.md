@@ -38,7 +38,7 @@ for each metadata entry. When the default value was served, the span has the sta
 | `tracerName` | string | `semaphore` | The name of the tracer, which appears as the scope of the spans |
 
 The exporter also takes the [settings every exporter takes](README.md#settings-every-exporter-takes), except that
-`eventType: usage` is refused.
+it takes `feature` events only: `eventType: tracking` makes no spans and `usage` is refused.
 
 ## Limits
 

@@ -45,8 +45,6 @@ new-checkout:
 | `timeouts.connect`, `responseHeader`, `request` | duration | `10s`, `20s`, `30s` | Time limits of one request |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the HTTP transport.
-
 ## Credentials and permissions
 
 A public repository needs no token. For a private one use a fine-grained token limited to the repository with
@@ -59,7 +57,6 @@ The relay asks again at every `flagSets.pollInterval`. A file that did not chang
 ## Limits
 
 - Every file is named with `key`; a `prefix` is refused.
-- GitHub's rate limit applies; with a token an unchanged file costs nothing against it.
 - A file that GitHub stops serving keeps its last flags until you remove its `key` line and send `SIGHUP`.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

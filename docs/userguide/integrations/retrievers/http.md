@@ -47,11 +47,9 @@ new-checkout:
 | `maxRedirects` | integer | `3` | 0 to 10; same origin only |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the HTTP transport.
-
 ## Credentials and permissions
 
-Send a token in `headers` (for example `Authorization`). The server must answer `GET` for each key.
+Send a token in `headers`. The variable holds the whole header value, for example `Bearer <token>`. The server must answer `GET` for each key.
 
 ## How changes are picked up
 

@@ -47,8 +47,6 @@ new-checkout:
 | `timeouts.request` | duration | `30s` | Time for one request, at most `10m` |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the HTTP transport.
-
 ## Credentials and permissions
 
 With `accountKey` the relay signs requests with the shared key. Without it the relay uses the default Azure
@@ -62,8 +60,8 @@ again.
 
 ## Limits
 
-- A removed blob removes its flags at the next look.
-- One source reads at most `flagSets.maxObjects` objects (default 20000) in a look.
+- A removed blob removes its flags at the next poll.
+- One source reads at most `flagSets.maxObjects` objects (default 20000) in a poll.
 - An emulator on `http` needs `accountKey`.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

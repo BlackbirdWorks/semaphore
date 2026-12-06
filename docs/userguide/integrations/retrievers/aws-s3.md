@@ -48,15 +48,14 @@ new-checkout:
 | `pathStyle` | boolean | `false` | Addresses the bucket by path, as MinIO needs |
 | `credentials.type` | string | `chain` | `chain`, `static`, `assumeRole` or `webIdentity` |
 | `credentials.accessKeyId`, `secretAccessKey`, `sessionToken` | secret | none | For `static` |
-| `credentials.roleArn`, `sessionName`, `externalId`, `tokenFile` | string | none | For `assumeRole` and `webIdentity` |
+| `credentials.externalId` | secret | none | For `assumeRole` |
+| `credentials.roleArn`, `sessionName`, `tokenFile` | string | none | For `assumeRole` and `webIdentity` |
 | `caBundleFile` | string | system roots | A PEM file of extra certificate authorities |
 | `timeouts.connect` | duration | `10s` | Time to open a connection |
 | `timeouts.request` | duration | `30s` | Time for one request |
 | `retry.maxAttempts` | integer | `3` | 1 to 20 |
 | `retry.maxBackoff` | duration | `20s` | Longest wait between tries |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
-
-A `client` block takes more options of the AWS client.
 
 ## MinIO and S3-compatible stores
 
@@ -89,12 +88,13 @@ objects below them.
 ## How changes are picked up
 
 The relay lists the prefixes at every `flagSets.pollInterval` and reads only objects that changed. Optionally,
-`flagSets.eventAccelerator` makes it look at once when an SQS queue reports an S3 event.
+`flagSets.eventAccelerator` makes it poll at once when an SQS queue reports an S3 event. It needs an S3 entry in
+`flagSets.sources` (see the [bootstrap file](../../relay-proxy/bootstrap-config.md)).
 
 ## Limits
 
-- A removed object removes its flags at the next look.
-- One source reads at most `flagSets.maxObjects` objects (default 20000) in a look.
+- A removed object removes its flags at the next poll.
+- One source reads at most `flagSets.maxObjects` objects (default 20000) in a poll.
 - A flag set file larger than 1 MiB is refused.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

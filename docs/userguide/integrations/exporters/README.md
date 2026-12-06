@@ -50,7 +50,7 @@ exporters:
 | `tracking` | The events of the OpenFeature Tracking API |
 | `usage` | One record for each flag used in a time window: flag set, flag key, count, last use, window start and end |
 
-`opentelemetry` does not take `usage`, and `valkey` takes only `usage`. Any other value of `eventType` is refused.
+`opentelemetry` takes `feature` events only (`tracking` makes no spans) and refuses `usage`. `valkey` takes only `usage`. Any other value of `eventType` is refused.
 
 ## Settings every exporter takes
 
@@ -58,7 +58,7 @@ exporters:
 |---|---|---|---|
 | `kind` | string | required | One of the kinds above |
 | `eventType` | string | `feature` | See above |
-| `flushInterval` | duration | `60s` | Time between two sends of the events that waited. For `usage`, it is also the length of the window |
+| `flushInterval` | duration | `60s` | Time between two sends of the events that waited. For `usage`, the window is the shortest `flushInterval` of your usage exporters |
 | `maxEventInMemory` | integer | `100000` | Events that wait in memory before a send starts |
 | `maxBytes` | size | none | Largest batch, in bytes of its events as JSON |
 | `overflowPolicy` | string | `dropNewest` | What a full queue does: `dropNewest`, `dropOldest` or `block` |

@@ -50,12 +50,13 @@ To store one flag in each key instead, give the connection `flagFiles: [{key: fl
 | `tls.enable` | boolean | `false` | Turns TLS on |
 | `tls.caBundleFile` | string | system roots | A PEM file; needs `tls.enable` |
 | `tls.serverName` | string | none | Needs `tls.enable` |
-| `timeouts.connect`, `read`, `write` | duration | `5s` | At least `1s` |
+| `timeouts.connect` | duration | `5s` | Time for one dial, at least `1s` |
+| `timeouts.read` | duration | `3s` | At least `1s` |
+| `timeouts.write` | duration | same as `read` | At least `1s` |
 | `flagFiles[].key`, `flagFiles[].prefix` | string | none | One flag for each key, see above |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the Redis client. `keyPrefix`, `atomic`, `script` and `lookupTimeout` are for
-segments only.
+`keyPrefix`, `atomic`, `script` and `lookupTimeout` are for segments only.
 
 ## Credentials and permissions
 
@@ -65,7 +66,8 @@ The relay only reads, with `SCAN`, `STRLEN`, `GETRANGE` and `EXISTS`:
 redis-cli ACL SETUSER semaphore on '>change-me' '~flags/*' -@all +getrange +strlen +exists +scan
 ```
 
-Keep every `prefix` inside the key patterns of the user.
+Keep every `prefix` inside the key patterns of the user. A single server needs nothing more. For a cluster, add
+`+cluster|slots` to the line.
 
 ## How changes are picked up
 
@@ -76,6 +78,5 @@ loaded again only when its content changed.
 
 - A listing reads every value under its prefix at each poll: keep the prefix to flag files and the database small.
 - A key without one of the four extensions is refused.
-- Verified against a real Redis 7 for single servers; a cluster only against a stand-in.
 
 Next: [Valkey](valkey.md).

@@ -50,7 +50,7 @@ changed when its size or modification time changed.
 ## Limits
 
 - Only `.yaml`, `.yml`, `.json` and `.toml` files are read; files whose name starts with a dot are ignored.
-- A removed file removes its flags at the next look.
+- A removed file removes its flags at the next poll.
 - Keep flag set files and flag files under different prefixes.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

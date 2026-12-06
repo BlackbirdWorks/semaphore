@@ -3,7 +3,8 @@
 A flag source, also called a retriever, is a place the relay reads flag files from: a bucket, a directory, a Git
 repository, a ConfigMap or a database. You name each place once as a connection in the
 [bootstrap file](../../relay-proxy/bootstrap-config.md), then point `flags.sources` or `flagSets.sources` at it. A
-flag file is a file of flag definitions, written as in [create flags](../../configure-flags/create-flags.md).
+flag file is a file of flag definitions, written as in [create flags](../../configure-flags/create-flags.md). A flag set
+file names one flag set and its API keys; see [flag sources](../../relay-proxy/flag-sources.md).
 
 ## Example
 
@@ -51,20 +52,35 @@ new-checkout:
 ## Two ways to use a connection
 
 - `flags.sources` names flag files. The relay serves them all as one flag set called `default`. Every kind works here.
-- `flagSets.sources` names flag set files, one for each flag set, each with its own API keys. The kinds `s3`, `file`,
-  `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey`, `http`, `github`, `gitlab` and
-  `bitbucket` work here. `mongodb`, `postgresql` and `dynamodb` hold flag files only.
+- `flagSets.sources` names flag set files, one for each flag set, each with its own API keys. Every kind except
+  `mongodb`, `postgresql` and `dynamodb` works here.
 
-An entry has a `prefix` (every file below it) or a `key` (one file). A store that cannot list its files (`http`,
-`github`, `gitlab`, `bitbucket`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`) takes `key` only.
+```yaml
+flagSets:
+  sources:
+    - {connection: files, prefix: flagsets/}
+```
+
+How an entry names files:
+
+| Kind | `flags.sources` | `flagSets.sources` |
+|---|---|---|
+| `s3`, `file`, `googleStorage`, `azureBlobStorage` | `prefix` or `key` | `prefix` only |
+| `redis`, `valkey` | `prefix` or `key` | `prefix` or `key` |
+| `http`, `github`, `gitlab`, `bitbucket`, `kubernetesConfigMap` | `key` only | `key` only |
+| `mongodb`, `postgresql`, `dynamodb` | `key` only | not allowed |
+
+A flag set file key ends in `.yaml`, `.yml` or `.json`; a flag file may also end in `.toml`.
 
 ## Settings every kind shares
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `flagSets.pollInterval` | duration | `60s` | Time between two looks at the stores, at least `1s` |
-| `connections.<name>.maxRequestsPerSecond` | integer | none | Caps the requests of one connection; a request over the cap waits for the next look |
+| `flagSets.pollInterval` | duration | `60s` | Time between two polls of the stores, at least `1s` |
+| `flagSets.maxObjects` | integer | `20000` | Most files the relay reads from one source in a poll |
+| `connections.<name>.maxRequestsPerSecond` | integer | none | Caps the requests of one connection; a request over the cap waits for the next poll |
 
-Secrets are never written in the file: use `{fromEnv: NAME}` or `{fromFile: PATH}`.
+Secrets are never written in the file: use `{fromEnv: NAME}`, `{fromEnvB64: NAME}` (a base64 value) or
+`{fromFile: PATH}`.
 
 Next: [AWS S3](aws-s3.md).

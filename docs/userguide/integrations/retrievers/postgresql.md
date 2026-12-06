@@ -51,8 +51,6 @@ INSERT INTO flags (flag_name, flagset, config) VALUES (
 | `timeouts.request` | duration | `30s` | Time for one read, at most `10m` |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the connection pool.
-
 ## Credentials and permissions
 
 The relay only reads, with one `SELECT` for each table and poll:
@@ -71,8 +69,6 @@ content did not change is not loaded again.
 
 ## Limits
 
-- A table or schema name has at most 63 bytes and cannot contain a dot or a slash.
 - A table that does not exist keeps the flags it served; an empty table removes its flags.
-- Verified against PostgreSQL 16.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

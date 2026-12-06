@@ -45,8 +45,6 @@ new-checkout:
 | `timeouts.request` | duration | `30s` | Time for one request, at most `10m` |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the HTTP transport.
-
 ## Credentials and permissions
 
 Without `credentialsJson` the relay uses the application default credentials of its environment (the service account
@@ -60,8 +58,8 @@ downloaded again.
 
 ## Limits
 
-- A removed object removes its flags at the next look.
-- One source reads at most `flagSets.maxObjects` objects (default 20000) in a look.
+- A removed object removes its flags at the next poll.
+- One source reads at most `flagSets.maxObjects` objects (default 20000) in a poll.
 - With an `endpoint` and no `credentialsJson` the relay sends no credentials (for emulators).
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

@@ -42,8 +42,6 @@ new-checkout:
 | `timeouts.connect`, `responseHeader`, `request` | duration | `10s`, `20s`, `30s` | Time limits of one request |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the HTTP transport.
-
 ## Credentials and permissions
 
 A public project needs no token. For a private one use a project, group or personal access token with the scope

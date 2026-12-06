@@ -52,8 +52,6 @@ binary attribute (`B`, `BS`), is left out and its flag is not served.
 | `retry.maxBackoff` | duration | `20s` | Longest wait between tries |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the AWS client.
-
 ## Credentials and permissions
 
 The default `chain` uses the environment of the relay. The relay only reads, and needs one action on each table:

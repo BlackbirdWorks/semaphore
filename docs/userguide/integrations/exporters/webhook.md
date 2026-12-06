@@ -25,11 +25,11 @@ exporters:
 ## What arrives
 
 At each flush the relay sends one `POST` with `Content-Type: application/json`. The body holds the `meta` of the
-exporter and the events of the batch:
+exporter, with `hostname` added unless you set it, and the events of the batch:
 
 ```json
 {
-  "meta": {"region": "eu-west-1"},
+  "meta": {"hostname": "relay-1", "region": "eu-west-1"},
   "events": [
     {"kind":"feature","userKey":"u1","creationDate":1617970547,"key":"new-checkout","variation":"enabled","value":true,"default":false,"version":"","source":"SERVER"}
   ]
@@ -47,7 +47,7 @@ made with the secret as key. Check it on your side before you trust a request.
 | `endpointUrl` | secret | required | The URL; `fromEnv`, `fromEnvB64` or `fromFile` |
 | `secret` | secret | none | The key of the signature |
 | `headers` | map of secrets | none | More request headers |
-| `meta` | map of strings | none | Sent as `meta` in the body |
+| `meta` | map of strings | none | Sent as `meta` in the body, next to `hostname` |
 
 The exporter also takes the [settings every exporter takes](README.md#settings-every-exporter-takes).
 

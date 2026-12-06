@@ -42,8 +42,6 @@ new-checkout:
 | `timeouts.connect`, `responseHeader`, `request` | duration | `10s`, `20s`, `30s` | Time limits of one request |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-A `client` block takes more options of the HTTP transport.
-
 ## Credentials and permissions
 
 A public repository needs no token. For a private one use a repository or workspace access token with read access;
@@ -56,7 +54,6 @@ The relay asks again at every `flagSets.pollInterval`. A file that did not chang
 ## Limits
 
 - Every file is named with `key`; a `prefix` is refused.
-- Use a commit hash as `branch` when the branch name contains a slash: that case was not checked against Bitbucket.
 - A file that Bitbucket stops serving keeps its last flags until you remove its `key` line and send `SIGHUP`.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).
