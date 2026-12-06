@@ -64,10 +64,10 @@ The relay writes with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and `PER
 
 ## Limits
 
-- Redis 6.2 or later is needed.
+- Redis 6.2 or later is needed: the `ZADD` command with `GT` fails with `ERR syntax error` on an older server.
 - Counts are at least once: a batch that fails after the server applied it is sent again and counts twice.
 - All the keys of one flag set are in one cluster slot, so a very busy flag set loads one node.
 - A connection of type `valkey` needs `kind: valkey`, and a connection of type `redis` needs `kind: redis`.
-- This page covers writing. It was checked against a real Redis server and against a test fake.
+- Reading usage back from a `redis` exporter is not available yet; use the `valkey` kind, which also works against a Redis server, if you need the usage routes.
 
 Next: [Notifiers](../notifiers/README.md).
