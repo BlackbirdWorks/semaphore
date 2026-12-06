@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/pprof"
 	"slices"
 	"sync"
@@ -88,14 +89,21 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 
 	out.reaper = startReaper(cfg.Labels, cfg.Label+"/reaper")
 	out.lane[0] = startLane(cfg.Labels, cfg.Label+"/websocket", limit, func(change *flagruntime.Change) {
+		// a change of a setting of the relay that no client reads (the span attributes of a flag) is not told
+		seen, _ := clientVisible(change)
+
 		// a merged change that undid itself has nothing to tell: the diff is the websocket message
-		if !change.Diff.HasDiff() {
+		if !seen.Diff.HasDiff() {
 			return
 		}
 
-		out.ws.BroadcastChange(change.FlagSet, change.Snapshot, change.Diff)
+		out.ws.BroadcastChange(seen.FlagSet, seen.Snapshot, seen.Diff)
 	})
 	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", limit, func(change *flagruntime.Change) {
+		if _, relayOnly := clientVisible(change); relayOnly {
+			return
+		}
+
 		// a change that undid itself still tells the client to fetch again: it may have fetched the flag meanwhile
 		// the SSE service fails only when it can not encode its fixed event, it has nothing to tell the core
 		var config stream.ConfigIdentity
@@ -461,4 +469,35 @@ func labelsOrBackground(ctx context.Context) context.Context {
 	}
 
 	return context.WithoutCancel(ctx)
+}
+
+// clientVisible returns the change as the clients of the streams see it: the flags that changed only in a setting of
+// the relay that no client reads (see [flagdef.InternalFlag.SameForClients]) are not in its diff. relayOnly says that
+// the change had updates and every one of them was of that kind: nothing is to be told then.
+func clientVisible(change *flagruntime.Change) (seen *flagruntime.Change, relayOnly bool) {
+	var kept map[string]notifier.DiffUpdated
+
+	for key, update := range change.Diff.Updated {
+		before, okBefore := update.Before.(*flagdef.InternalFlag)
+		after, okAfter := update.After.(*flagdef.InternalFlag)
+
+		if !okBefore || !okAfter || !before.SameForClients(after) {
+			continue
+		}
+
+		if kept == nil {
+			kept = maps.Clone(change.Diff.Updated)
+		}
+
+		delete(kept, key)
+	}
+
+	if kept == nil {
+		return change, false
+	}
+
+	view := *change
+	view.Diff.Updated = kept
+
+	return &view, !view.Diff.HasDiff()
 }

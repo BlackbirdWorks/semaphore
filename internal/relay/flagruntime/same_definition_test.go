@@ -493,8 +493,10 @@ func stepRows() []stepRow {
 			flag: definitionFlag(partVars, partDefault, stepLines(step("metadata: {owner: team-b}"))),
 		},
 		{
-			field: "InternalFlag.SpanAttributes", name: stepNotApplied,
-			flag: definitionFlag(partVars, partDefault, stepLines(step("spanAttributes: {requestHeaders: [x-a]}"))),
+			// a step cannot set them (the flag is invalid then): the lists of the flag stay what they are
+			field: "InternalFlag.SpanAttributes", name: "a step does not touch the lists of the flag",
+			flag: definitionFlag(partVars, partDefault, "  spanAttributes: {requestHeaders: [x-a]}",
+				stepLines(step("defaultRule: {variation: a}"))),
 		},
 		{
 			field: "Rule.Name", name: "the name is the key of the rule that a step edits: a new name adds a rule",

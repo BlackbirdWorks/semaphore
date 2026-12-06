@@ -32,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -321,7 +322,9 @@ func TestStreams_OverflowKeepsTheNewest(t *testing.T) {
 func TestStreams_MergeKeepsTheNetEffect(t *testing.T) {
 	t.Parallel()
 
-	one, two, three := &flagdef.InternalFlag{}, &flagdef.InternalFlag{}, &flagdef.InternalFlag{}
+	// the flags differ in what a client sees: a change between flags that look alike to clients is not told
+	one, two := &flagdef.InternalFlag{Version: new("1")}, &flagdef.InternalFlag{Version: new("2")}
+	three := &flagdef.InternalFlag{Version: new("3")}
 	names := map[flagdef.Flag]string{one: "one", two: "two", three: "three"}
 
 	addOf := func(f flagdef.Flag) notifier.DiffCache {
@@ -1210,4 +1213,58 @@ func TestStreams_ServicesGetTheSnapshotOfTheChange(t *testing.T) {
 
 	assert.EqualValues(t, 42, recv(t, socket.got, "the websocket delivery").snapshot)
 	assert.EqualValues(t, 42, recv(t, sse.got, "the SSE delivery").snapshot)
+}
+
+// A flag that changed only in a setting of the relay that no client reads (its span attributes) is not told to the
+// streams, and a change that has such a flag next to one that did change tells only the latter.
+func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
+	t.Parallel()
+
+	socket, sse := newFakeWebsocket(t, false), newFakeSSE(t, false)
+	streams := newStreams(t, "relayonly", socket, sse, 0)
+
+	t.Cleanup(func() { closeStreams(t, streams) })
+
+	before := &flagdef.InternalFlag{}
+	spanned := &flagdef.InternalFlag{SpanAttributes: &spanattr.AttributeLists{RequestHeaders: []string{"x-a"}}}
+	disabled := &flagdef.InternalFlag{Disable: new(true)}
+
+	streams.Broadcast(flagruntime.Change{
+		FlagSet: "relay", Diff: notifier.DiffCache{Updated: map[string]notifier.DiffUpdated{
+			"k": {Before: before, After: spanned},
+		}},
+	})
+	streams.Broadcast(flagruntime.Change{
+		FlagSet: "mixed", Diff: notifier.DiffCache{Updated: map[string]notifier.DiffUpdated{
+			"k":     {Before: before, After: spanned},
+			"other": {Before: before, After: disabled},
+		}},
+	})
+	streams.Broadcast(added("marker", "m", before))
+
+	collect := func(ch <-chan delivery) []delivery {
+		var got []delivery
+
+		for next := recv(t, ch, "a delivery"); next.name != "marker"; next = recv(t, ch, "a delivery") {
+			got = append(got, next)
+		}
+
+		return got
+	}
+
+	names := func(got []delivery) []string {
+		out := make([]string, 0, len(got))
+		for _, d := range got {
+			out = append(out, d.name)
+		}
+
+		return out
+	}
+
+	assert.Equal(t, []string{"mixed"}, names(collect(sse.got)), "SSE: nothing for the change of the relay only")
+
+	told := collect(socket.got)
+	require.Equal(t, []string{"mixed"}, names(told), "websocket: nothing for the change of the relay only")
+	assert.Equal(
+		t, []string{"other"}, slices.Collect(maps.Keys(told[0].diff.Updated)), "the flag of the relay only is left out")
 }

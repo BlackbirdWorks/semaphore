@@ -77,8 +77,10 @@ type InternalFlag struct {
 	Metadata *map[string]any `json:"metadata,omitzero" toml:"metadata,omitempty" yaml:"metadata,omitempty"`
 
 	// SpanAttributes (optional) adds request headers and flag metadata keys to the spans of the evaluations of this
-	// flag, to the ones that the bootstrap configuration names. It never removes any of them.
-	SpanAttributes *spanattr.AttributeLists `json:"spanAttributes,omitzero" yaml:"spanAttributes,omitempty"`
+	// flag, to the ones that the bootstrap configuration names. It never removes any of them. It is a setting of the
+	// relay: it is not part of the JSON form of the flag (the flag configuration, the flag change hashes and the ETag
+	// of the clients), and a change of it alone is not a change that a client can see.
+	SpanAttributes *spanattr.AttributeLists `json:"-" yaml:"spanAttributes,omitempty"`
 }
 
 // Value is returning the Value associate to the flag.

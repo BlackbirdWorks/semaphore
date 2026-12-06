@@ -1,6 +1,7 @@
 package flagdef_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
@@ -108,6 +110,35 @@ func TestInternalFlag_IsValid_StepSpanAttributes(t *testing.T) {
 
 	flag.Scheduled = &[]flagdef.ScheduledStep{step(nil)}
 	require.NoError(t, flag.IsValid(svc))
+}
+
+// The span attributes are a setting of the relay: the JSON form of the flag (the flag configuration, the hashes of the
+// clients) is the same with and without them, and only SameForClients ignores a difference of them.
+func TestInternalFlag_SpanAttributes_NotInTheClientForm(t *testing.T) {
+	t.Parallel()
+
+	plain := spanFlag(nil)
+	spanned := spanFlag(&spanattr.AttributeLists{RequestHeaders: []string{"x-a"}, FlagMetadata: []string{"k"}})
+
+	want, err := jsonv2.Marshal(plain, jsonkit.Wire())
+	require.NoError(t, err)
+
+	got, err := jsonv2.Marshal(spanned, jsonkit.Wire())
+	require.NoError(t, err)
+
+	assert.Equal(t, string(want), string(got))
+	assert.NotContains(t, string(got), "spanAttributes")
+	assert.NotContains(t, string(got), "x-a")
+
+	assert.True(t, plain.SameForClients(spanned))
+	assert.False(t, plain.SameDefinition(spanned))
+	assert.True(t, spanned.SameDefinition(spanned.DeepCopy()))
+
+	other := spanFlag(nil)
+	other.Disable = new(true)
+
+	assert.False(t, plain.SameForClients(other))
+	assert.False(t, spanned.SameForClients(nil))
 }
 
 func TestInternalFlag_DeepCopy_SpanAttributes(t *testing.T) {

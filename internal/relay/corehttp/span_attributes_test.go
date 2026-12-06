@@ -254,3 +254,43 @@ func TestSpanAttributes_NothingConfigured(t *testing.T) {
 		}
 	}
 }
+
+// The span attributes of a flag are a setting of the relay: the flag configuration and the flag change do not carry
+// them, a change of only them leaves the ETag and the hashes of the clients as they were, and the next evaluation span
+// has the new attribute.
+func TestSpanAttributes_ReloadOfOnlyTheList(t *testing.T) {
+	t.Parallel()
+
+	rig, sink := spanRig(t, spanBootstrap)
+
+	configBody := `{"flags":["tagged"]}`
+
+	first, _ := conditionalGet(t, rig, http.MethodPost, pathConfig, configBody, tenantKey, "")
+	require.Equal(t, http.StatusOK, first.status)
+	assert.NotContains(t, first.body, "spanAttributes", "the list is not in the flag configuration")
+	assert.NotContains(t, first.body, "X-Client-Name")
+
+	change, _ := conditionalGet(t, rig, http.MethodGet, pathChange, "", tenantKey, "")
+	require.Equal(t, http.StatusOK, change.status)
+	assert.NotContains(t, change.body, "spanAttributes")
+
+	// only the list of the flag changes
+	rig.flags[flagsObject] = []byte(strings.Replace(
+		spanFlagsYAML, "requestHeaders: [X-Client-Name]", "requestHeaders: [X-Client-Name, X-Experiment]", 1))
+	rig.publish(t)
+	rig.poll(t)
+
+	again, _ := conditionalGet(t, rig, http.MethodPost, pathConfig, configBody, tenantKey, first.tag)
+	assert.Equal(t, http.StatusNotModified, again.status, "the ETag of the clients is the same")
+
+	changed, _ := conditionalGet(t, rig, http.MethodGet, pathChange, "", tenantKey, "")
+	assert.Equal(t, change.body, changed.body, "the flag change hashes are the same")
+
+	code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"tagged", plainBody,
+		headersOf("later", "X-Experiment", "blue", spanClientHeader, spanWeb))
+	require.Equal(t, http.StatusOK, code)
+
+	attrs := chosen(spanOf(t, sink, "flagEvaluation", "later"))
+	assert.Equal(t, []string{"blue"}, attrs["http.request.header.x-experiment"], "the relay applied the new list")
+	assert.Equal(t, []string{spanWeb}, attrs[spanClientAttr])
+}
