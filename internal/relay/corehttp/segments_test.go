@@ -539,7 +539,11 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 			require.ErrorIs(t, <-failed, context.Canceled)
 
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
-				waiting, _ := series(t, rig, "semaphore_segment_unknown_total", "reason", "waiting")
+				waiting, _, err := trySeries(rig, "semaphore_segment_unknown_total", "reason", "waiting")
+				if !assert.NoError(collect, err) {
+					return
+				}
+
 				assert.InDelta(collect, 1, waiting, 0, "the evaluation left with its request")
 			}, waitBound, time.Millisecond)
 

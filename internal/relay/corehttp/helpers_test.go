@@ -313,10 +313,7 @@ func (rig *v2) refreshWithoutChange(tb testing.TB) {
 
 	rig.write(tb)
 
-	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
-	defer cancel()
-
-	res, err := rig.core.Refresh(ctx)
+	res, err := rig.core.Refresh(tb.Context())
 	require.NoError(tb, err)
 	require.False(tb, res.Poll.Changed, "the pass leaves the generation as it was")
 }
@@ -327,8 +324,8 @@ func (rig *v2) poll(tb testing.TB) {
 
 	select {
 	case rig.sched.release <- struct{}{}:
-	case <-time.After(waitBound):
-		require.FailNow(tb, "the reader is not waiting for a tick")
+	case <-tb.Context().Done():
+		require.FailNow(tb, "the test ended while the reader was not waiting for a tick")
 	}
 
 	rig.settle(tb)
@@ -345,11 +342,24 @@ func (rig *v2) poll(tb testing.TB) {
 func (rig *v2) settle(tb testing.TB) {
 	tb.Helper()
 
+	awaitValue(tb, rig.sched.entered, "the test ended before the reader ended its round")
+}
+
+// awaitValue receives from ch. A slow machine only makes it wait longer: a hang ends with the test context (the
+// deadline of go test) and the message says what was awaited.
+func awaitValue[T any](tb testing.TB, ch <-chan T, msg string) T {
+	tb.Helper()
+
 	select {
-	case <-rig.sched.entered:
-	case <-time.After(waitBound):
-		require.FailNow(tb, "the reader did not end its round")
+	case v := <-ch:
+		return v
+	case <-tb.Context().Done():
+		require.FailNow(tb, msg)
 	}
+
+	var zero T
+
+	return zero
 }
 
 // awaitGeneration waits for the engine to apply the generation. A round that rejects the generation fails the test at
@@ -688,16 +698,10 @@ func do(tb testing.TB, method, url, body string, headers http.Header) (int, http
 func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 	tb.Helper()
 
-	timeout := time.After(waitBound)
-
 	for {
-		select {
-		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
-				return
-			}
-		case <-timeout:
-			require.FailNow(tb, "the engine did not reject the generation", "generation %d", gen)
+		res := awaitValue(tb, rig.rounds, fmt.Sprintf("the test ended before the engine rejected generation %d", gen))
+		if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
+			return
 		}
 	}
 }
@@ -710,16 +714,10 @@ func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	require.NoError(tb, err)
 	require.NoError(tb, rig.core.Reload(cfg))
 
-	timeout := time.After(waitBound)
-
 	for {
-		select {
-		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeApplied && !res.ContentApplied {
-				return
-			}
-		case <-timeout:
-			require.FailNow(tb, "the engine did not apply the bootstrap file")
+		res := awaitValue(tb, rig.rounds, "the test ended before the engine applied the bootstrap file")
+		if res.Outcome == flagruntime.OutcomeApplied && !res.ContentApplied {
+			return
 		}
 	}
 }
@@ -756,11 +754,7 @@ func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
 
 	switch {
 	case opts.raw:
-		select {
-		case <-rig.rounds:
-		case <-time.After(waitBound):
-			require.FailNow(tb, "the engine did not run the bootstrap round")
-		}
+		awaitValue(tb, rig.rounds, "the test ended before the engine ran the bootstrap round")
 	case !opts.cold:
 		rig.awaitGeneration(tb, 1)
 	case opts.cacheDir == "":
