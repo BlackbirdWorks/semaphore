@@ -92,7 +92,9 @@ A consumer that only reads (the Go package) needs `SELECT` on the same two table
 - PostgreSQL has no time to live: after a flush, at most once an hour, the relay deletes rows whose `expires_at` is
   past (a failed delete is logged and never fails the flush). Reads leave out expired rows, deleted or not.
 - The usage routes of the relay and the [Go package](../../tracking/reading-usage.md#from-go) read the tables back;
-  the relay reads with the connection of the exporter.
+  the relay opens a second pool for reads, at the first read, with the same `client` settings, so one relay can hold up to
+  twice `client.maxConns` connections.
+- `sqlstate=42P01` in the log means the tables are missing: run the DDL above.
 - Tested against PostgreSQL 19 in a container, and against a recording stand-in for the driver.
 
 Next: [Notifiers](../notifiers/README.md).

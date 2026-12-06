@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
 )
 
@@ -35,7 +35,7 @@ func openPostgresStore(newPool func() (*pgxpool.Pool, error), prefix string, now
 			return nil, nil, fmt.Errorf("ping: %w", sqlstate.Reduce(err))
 		}
 
-		usageStore, err := postgres.New(pool.Query, prefix, postgres.WithNow(now))
+		usageStore, err := postgresstore.New(pool.Query, prefix, postgresstore.WithNow(now))
 		if err != nil {
 			pool.Close()
 

@@ -1,4 +1,4 @@
-// Package postgres is the PostgreSQL adapter of the usage store port: it reads the two tables that the relay's
+// Package postgresstore is the PostgreSQL adapter of the usage store port: it reads the two tables that the relay's
 // postgresql usage exporter writes, with the pool, connection or transaction of the pgx driver. It only fetches; every
 // query decision (bucket choice, summing, paging arithmetic) is made by the usage client.
 //
@@ -13,7 +13,7 @@
 // An error never holds the address of the server, a table name, a statement or a key name: a reply of the server is
 // reduced to its SQLSTATE ([store.ErrReplied]; a missing table is the code 42P01), any other failure of the connection
 // to [store.ErrUnavailable]; the end of the context passes through.
-package postgres
+package postgresstore
 
 import (
 	"context"
@@ -52,7 +52,7 @@ var (
 
 // QueryFunc is what the adapter needs of the driver: a function that runs a query and returns its rows. The method
 // Query of a [*pgxpool.Pool], of a [*pgx.Conn] and of a [pgx.Tx] is one: pass it as a method value, as in
-// postgres.New(pool.Query, ""). The adapter closes the rows of every call.
+// postgresstore.New(pool.Query, ""). The adapter closes the rows of every call.
 type QueryFunc func(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 
 type config struct {
@@ -162,5 +162,5 @@ func (s *Store) run(ctx context.Context, sql string, args []any, visit func(pgx.
 func reduced(err error) error { return fmt.Errorf("%w", sqlstate.Reduce(err)) }
 
 func wrap(op string, err error) error {
-	return fmt.Errorf("usage postgres adapter: %s: %w", op, err)
+	return fmt.Errorf("usage postgresstore adapter: %s: %w", op, err)
 }

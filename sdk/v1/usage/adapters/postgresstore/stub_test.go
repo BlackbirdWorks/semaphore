@@ -1,4 +1,4 @@
-package postgres_test
+package postgresstore_test
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
 )
 
 //go:embed testdata/fixtures
@@ -48,7 +48,7 @@ type reply struct {
 // answer after the last), and counts the rows it was asked to close. Its Query is a function value, as the adapter
 // takes the method of a pool.
 type stub struct {
-	Query   postgres.QueryFunc
+	Query   postgresstore.QueryFunc
 	replies []reply
 	calls   []call
 	mu      sync.Mutex
@@ -200,10 +200,10 @@ func (c *testClock) Advance(d time.Duration) { c.nanos.Add(int64(d)) }
 // at is the clock of the tests at the start.
 func at() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
 
-func newStore(t *testing.T, fake *stub, clock *testClock) *postgres.Store {
+func newStore(t *testing.T, fake *stub, clock *testClock) *postgresstore.Store {
 	t.Helper()
 
-	store, err := postgres.New(fake.Query, "", postgres.WithNow(clock.Now))
+	store, err := postgresstore.New(fake.Query, "", postgresstore.WithNow(clock.Now))
 	require.NoError(t, err)
 
 	return store

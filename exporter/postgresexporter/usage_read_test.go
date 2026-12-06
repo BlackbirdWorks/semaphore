@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
 )
 
 // The exporter and the reader accept the same table prefixes: a prefix one of them takes and the other refuses would
@@ -40,17 +40,17 @@ func TestTablePrefix_ReaderAgrees(t *testing.T) {
 
 			wrote := postgresexporter.CheckTablePrefix(tt.prefix)
 			noQuery := func(context.Context, string, ...any) (pgx.Rows, error) { return nil, errNoQuery }
-			_, read := postgres.New(noQuery, tt.prefix)
+			_, read := postgresstore.New(noQuery, tt.prefix)
 
 			assert.Equal(t, wrote == nil, read == nil, "the exporter says %v, the reader says %v", wrote, read)
 
 			if wrote != nil {
-				require.ErrorIs(t, read, postgres.ErrInvalidTablePrefix)
+				require.ErrorIs(t, read, postgresstore.ErrInvalidTablePrefix)
 			}
 		})
 	}
 
-	assert.Equal(t, postgresexporter.DefaultTablePrefix, postgres.DefaultTablePrefix)
+	assert.Equal(t, postgresexporter.DefaultTablePrefix, postgresstore.DefaultTablePrefix)
 }
 
 var errNoQuery = errors.New("not asked")

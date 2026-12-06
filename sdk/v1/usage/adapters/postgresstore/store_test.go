@@ -1,4 +1,4 @@
-package postgres_test
+package postgresstore_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
@@ -21,12 +21,12 @@ import (
 // The query methods of the drivers' own types are query functions: the adapter takes a pool, a connection or a
 // transaction.
 var (
-	_ postgres.QueryFunc = new(pgxpool.Pool).Query
-	_ postgres.QueryFunc = new(pgx.Conn).Query
+	_ postgresstore.QueryFunc = new(pgxpool.Pool).Query
+	_ postgresstore.QueryFunc = new(pgx.Conn).Query
 )
 
 // txQuery is the query function of a transaction.
-func txQuery(tx pgx.Tx) postgres.QueryFunc { return tx.Query }
+func txQuery(tx pgx.Tx) postgresstore.QueryFunc { return tx.Query }
 
 const (
 	flagSetName = "default"
@@ -49,26 +49,26 @@ func TestNew(t *testing.T) {
 
 	tests := []struct {
 		wantErr error
-		query   postgres.QueryFunc
+		query   postgresstore.QueryFunc
 		name    string
 		prefix  string
 	}{
 		{name: "the default prefix", query: newStub().Query},
 		{name: "a prefix with a quote", query: newStub().Query, prefix: `we"ird`},
-		{name: "a nil querier", wantErr: postgres.ErrNilClient},
+		{name: "a nil querier", wantErr: postgresstore.ErrNilClient},
 		{
 			name:    "a prefix too long",
 			query:   newStub().Query,
 			prefix:  strings.Repeat("p", 56),
-			wantErr: postgres.ErrInvalidTablePrefix,
+			wantErr: postgresstore.ErrInvalidTablePrefix,
 		},
 		{name: "the longest prefix", query: newStub().Query, prefix: strings.Repeat("p", 55)},
-		{name: "a prefix with NUL", query: newStub().Query, prefix: "a\x00b", wantErr: postgres.ErrInvalidTablePrefix},
+		{name: "a prefix with NUL", query: newStub().Query, prefix: "a\x00b", wantErr: postgresstore.ErrInvalidTablePrefix},
 		{
 			name:    "a prefix that is no UTF-8",
 			query:   newStub().Query,
 			prefix:  "a\xffb",
-			wantErr: postgres.ErrInvalidTablePrefix,
+			wantErr: postgresstore.ErrInvalidTablePrefix,
 		},
 	}
 
@@ -76,7 +76,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := postgres.New(tt.query, tt.prefix)
+			got, err := postgresstore.New(tt.query, tt.prefix)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, got)
@@ -94,7 +94,7 @@ func TestNew_NilClock(t *testing.T) {
 	t.Parallel()
 
 	fake := newStub()
-	reader, err := postgres.New(fake.Query, "", postgres.WithNow(nil))
+	reader, err := postgresstore.New(fake.Query, "", postgresstore.WithNow(nil))
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)
@@ -576,18 +576,18 @@ func TestStore_Errors(t *testing.T) {
 		{name: "a row that does not scan", reply: reply{rows: [][]any{{1, 2}}}, wantClass: store.ErrUnexpectedReply},
 	}
 
-	calls := map[string]func(*postgres.Store) error{
-		"counts": func(reader *postgres.Store) error {
+	calls := map[string]func(*postgresstore.Store) error{
+		"counts": func(reader *postgresstore.Store) error {
 			_, err := reader.Counts(context.Background(), flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
 
 			return failed(err)
 		},
-		"last used": func(reader *postgres.Store) error {
+		"last used": func(reader *postgresstore.Store) error {
 			_, err := reader.LastUsed(context.Background(), flagSetName, nil)
 
 			return failed(err)
 		},
-		"scan": func(reader *postgres.Store) error {
+		"scan": func(reader *postgresstore.Store) error {
 			_, err := reader.Scan(context.Background(), flagSetName, at(), store.Page{})
 
 			return failed(err)

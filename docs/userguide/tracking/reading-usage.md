@@ -125,8 +125,8 @@ same. Redis (Redis 6.2 or later, adapter package `redisstore`): see its [page](.
 `*pgxpool.Pool`, the adapter only runs `SELECT`, never closes it, and `""` is the `tableName` of the entry:
 
 ```go
-// import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
-store, err := postgres.New(pool.Query, "")
+// import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
+store, err := postgresstore.New(pool.Query, "")
 if err != nil {
 	log.Fatal(err)
 }

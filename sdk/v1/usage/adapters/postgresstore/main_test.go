@@ -1,4 +1,4 @@
-package postgres_test
+package postgresstore_test
 
 import (
 	"testing"
