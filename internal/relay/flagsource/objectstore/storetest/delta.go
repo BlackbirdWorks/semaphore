@@ -37,39 +37,39 @@ type DeltaStore interface {
 	// Reads is the number of items the adapter has read from the store since the fixture was made (a counting
 	// wrapper of the client or the emulator).
 	Reads() int
+	// Tombstone, SkewCount and SetStoreNow are the optional capabilities: embed [NoStoreCapabilities] for the ones
+	// the store cannot do. A row that needs one the store lacks is skipped.
+	Tombstone(key string, updated int64) bool
+	SkewCount(n int) bool
+	SetStoreNow(ms int64) bool
 }
 
-// Tombstoner is implemented by a store that has a delete marker (tombstone mode adapters).
-type Tombstoner interface {
-	// Tombstone marks the item deleted with an update time.
-	Tombstone(key string, updated int64)
-}
+// NoStoreCapabilities is embedded by a [DeltaStore] to say it has none of the optional capabilities; it overrides
+// the methods it can do. Each method returns whether the store did the thing.
+type NoStoreCapabilities struct{}
 
-// CountSkewer is implemented by a store whose count can differ from its items (a separate index or counter, as a
-// Valkey sorted set has). A SQL or document store that counts its own rows cannot.
-type CountSkewer interface {
-	// SkewCount makes the count the store gives differ from the number of live items by n.
-	SkewCount(n int)
-}
+// Tombstone marks the item deleted with an update time, for a store that has delete markers (tombstone mode
+// adapters).
+func (NoStoreCapabilities) Tombstone(string, int64) bool { return false }
 
-// StoreClock is implemented by a store whose adapter reads the time of the store with each pass (a database server
-// clock) and gives it to the set.
-type StoreClock interface {
-	// SetStoreNow sets the time of the store, in UTC milliseconds.
-	SetStoreNow(ms int64)
-}
+// SkewCount makes the count the store gives differ from the number of live items by n, for a store whose count can
+// differ from its items (a separate index or counter, as a Valkey sorted set has; a SQL or document store that counts
+// its own rows cannot).
+func (NoStoreCapabilities) SkewCount(int) bool { return false }
 
-// ReadPanicker is implemented by an adapter whose next store read can be made to panic.
-type ReadPanicker interface {
-	// PanicNextRead makes the next [DeltaAdapter.Get] panic while it reads.
-	PanicNextRead()
-}
+// SetStoreNow sets the time of the store, in UTC milliseconds, for a store whose adapter reads the time of the store
+// with each pass (a database server clock) and gives it to the set.
+func (NoStoreCapabilities) SetStoreNow(int64) bool { return false }
 
-// SecondFile is implemented by an adapter that serves more than one file.
-type SecondFile interface {
-	// SecondFile is a fixture over another file of the SAME adapter instance (its own data and read faults).
-	SecondFile() DeltaFixture
-}
+// NoAdapterCapabilities is embedded by a [DeltaAdapter] to say it has none of the optional capabilities.
+type NoAdapterCapabilities struct{}
+
+// PanicNextRead makes the next [DeltaAdapter.Get] panic while it reads, and reports whether it can.
+func (NoAdapterCapabilities) PanicNextRead() bool { return false }
+
+// SecondFile is a fixture over another file of the SAME adapter instance (its own data and read faults), and reports
+// whether the adapter serves more than one file.
+func (NoAdapterCapabilities) SecondFile() (DeltaFixture, bool) { return DeltaFixture{}, false }
 
 // DeltaAdapter is the adapter under test.
 type DeltaAdapter interface {
@@ -86,6 +86,10 @@ type DeltaAdapter interface {
 	FailNextRead()
 	// Stats is the [deltaset.Stats] of the set of the file.
 	Stats() deltaset.Stats
+	// PanicNextRead and SecondFile are the optional capabilities: embed [NoAdapterCapabilities] for the ones the
+	// adapter lacks.
+	PanicNextRead() bool
+	SecondFile() (DeltaFixture, bool)
 }
 
 // DeltaFactory makes a fresh fixture over empty data.
@@ -158,9 +162,7 @@ func (c deltaCase) get() (map[string]string, bool) {
 func (c deltaCase) deleteKey(key string, updated int64) {
 	c.t.Helper()
 
-	if tomb, ok := c.store.(Tombstoner); ok && c.adapter.Mode() == deltaset.TombstoneMode {
-		tomb.Tombstone(key, updated)
-
+	if c.adapter.Mode() == deltaset.TombstoneMode && c.store.Tombstone(key, updated) {
 		return
 	}
 
@@ -236,13 +238,11 @@ func deltaDeleteRows() []deltaRow {
 			assert.NotContains(env.t, flags, "b")
 		}},
 		{name: "tombstone seen at the next pass", run: func(env deltaCase) {
-			tomb, ok := env.store.(Tombstoner)
-			if !ok {
-				env.t.Skip("the store does not implement Tombstoner")
-			}
-
 			env.seed()
-			tomb.Tombstone("b", deltaLater)
+
+			if !env.store.Tombstone("b", deltaLater) {
+				env.t.Skip("the store has no delete markers (Tombstone)")
+			}
 
 			flags, notModified := env.get()
 			assert.False(env.t, notModified)
@@ -344,10 +344,7 @@ func deltaAuthorityRows() []deltaRow {
 		{name: "a far-future update time does not hide later updates", run: func(env deltaCase) {
 			env.seed()
 
-			clock, hasClock := env.store.(StoreClock)
-			if hasClock {
-				clock.SetStoreNow(deltaLater)
-			}
+			hasClock := env.store.SetStoreNow(deltaLater)
 
 			env.store.Put("b", "b-poison", deltaLater+deltaYear, 0)
 			flags, _ := env.get()
@@ -447,14 +444,12 @@ func deltaFaultRows() []deltaRow {
 			assert.Equal(env.t, deltaset.ReasonBackstop, env.adapter.Stats().LastFullReason)
 		}},
 		{name: "a panic in the store read leaves the previous content served", run: func(env deltaCase) {
-			panicker, ok := env.adapter.(ReadPanicker)
-			if !ok {
-				env.t.Skip("the adapter does not implement ReadPanicker")
-			}
-
 			env.seed()
 			env.store.Put("a", "a2", deltaLater, 0)
-			panicker.PanicNextRead()
+
+			if !env.adapter.PanicNextRead() {
+				env.t.Skip("the adapter cannot panic in a read (PanicNextRead)")
+			}
 
 			assert.Panics(env.t, func() { _, _, _ = env.adapter.Get(env.t.Context()) })
 
@@ -468,12 +463,11 @@ func deltaFaultRows() []deltaRow {
 func deltaCountRows() []deltaRow {
 	return []deltaRow{
 		{name: "two files are independent: one failing does not stall the other", run: func(env deltaCase) {
-			second, ok := env.adapter.(SecondFile)
+			other, ok := env.adapter.SecondFile()
 			if !ok {
-				env.t.Skip("the adapter does not implement SecondFile")
+				env.t.Skip("the adapter serves one file (SecondFile)")
 			}
 
-			other := second.SecondFile()
 			otherCase := deltaCase{t: env.t, store: other.Store, adapter: other.Adapter}
 
 			env.seed()
@@ -493,13 +487,15 @@ func deltaCountRows() []deltaRow {
 			assert.Equal(env.t, "other-a2", flags["a"], "the second recovers by itself")
 		}},
 		{name: "constant count offset costs one full read and a later hard delete is seen", run: func(env deltaCase) {
-			skewer, ok := env.store.(CountSkewer)
-			if !ok || env.adapter.Mode() != deltaset.CountMode {
-				env.t.Skip("needs a count mode adapter over a CountSkewer store")
+			if env.adapter.Mode() != deltaset.CountMode {
+				env.t.Skip("tombstone mode has no count to skew")
 			}
 
 			env.seed()
-			skewer.SkewCount(deltaSkew)
+
+			if !env.store.SkewCount(deltaSkew) {
+				env.t.Skip("the store cannot skew its count (SkewCount)")
+			}
 
 			env.store.Put("a", "a1", deltaLater+deltaMinute, 0)
 			env.get() // the mismatch costs one full read, which records the offset

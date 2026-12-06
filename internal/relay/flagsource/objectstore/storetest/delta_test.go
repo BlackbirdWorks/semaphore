@@ -29,6 +29,8 @@ type deltaRecord struct {
 // deltaStore is one flag file in the fake store: a delta query by update time (an item without one is in no delta, as
 // in a sparse index), a count and an optional store clock. It survives a restart.
 type deltaStore struct {
+	storetest.NoStoreCapabilities
+
 	records  map[string]deltaRecord
 	reads    int
 	skew     int
@@ -51,19 +53,31 @@ func (s *deltaStore) Reads() int { return s.reads }
 // countStore is a store with a counter that can be skewed and a server clock.
 type countStore struct{ *deltaStore }
 
-func (s *countStore) SkewCount(n int) { s.skew = n }
+func (s *countStore) SkewCount(n int) bool {
+	s.skew = n
 
-func (s *countStore) SetStoreNow(ms int64) { s.storeNow, s.hasNow = ms, true }
+	return true
+}
+
+func (s *countStore) SetStoreNow(ms int64) bool {
+	s.storeNow, s.hasNow = ms, true
+
+	return true
+}
 
 // tombstoneStore has delete markers.
 type tombstoneStore struct{ *deltaStore }
 
-func (s *tombstoneStore) Tombstone(key string, updated int64) {
+func (s *tombstoneStore) Tombstone(key string, updated int64) bool {
 	s.records[key] = deltaRecord{updated: updated, deleted: true}
+
+	return true
 }
 
 // deltaAdapter is a minimal adapter: the pass logic every real adapter has, over the fake store.
 type deltaAdapter struct {
+	storetest.NoAdapterCapabilities
+
 	store   *deltaStore
 	group   *deltaset.Group
 	flags   map[string]string
@@ -137,11 +151,15 @@ func (a *deltaAdapter) Restart() {
 
 func (a *deltaAdapter) FailNextRead() { a.fail = true }
 
-func (a *deltaAdapter) PanicNextRead() { a.boom = true }
+func (a *deltaAdapter) PanicNextRead() bool {
+	a.boom = true
+
+	return true
+}
 
 func (a *deltaAdapter) Stats() deltaset.Stats { return a.group.Stats()[0].Stats }
 
-func (a *deltaAdapter) SecondFile() storetest.DeltaFixture {
+func (a *deltaAdapter) SecondFile() (storetest.DeltaFixture, bool) {
 	if a.other == nil {
 		store := &deltaStore{records: map[string]deltaRecord{}}
 
@@ -153,7 +171,7 @@ func (a *deltaAdapter) SecondFile() storetest.DeltaFixture {
 		a.other = other
 	}
 
-	return fixtureFor(a.mode, a.other)
+	return fixtureFor(a.mode, a.other), true
 }
 
 func fixtureFor(mode deltaset.Mode, adapter *deltaAdapter) storetest.DeltaFixture {
