@@ -30,8 +30,8 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 		path   string
 		body   string
 	}{
-		{name: "flag change", method: http.MethodGet, path: v1FlagChange},
-		{name: "flag configuration", method: http.MethodPost, path: v1FlagConfiguration, body: `{}`},
+		{name: "change route", method: http.MethodGet, path: v1FlagChange},
+		{name: "configuration route", method: http.MethodPost, path: v1FlagConfiguration, body: `{}`},
 	}
 
 	keys := []struct {
@@ -45,11 +45,11 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 	}
 
 	for _, route := range routes {
-		for _, k := range keys {
-			t.Run(route.name+"/"+k.name, func(t *testing.T) {
+		for _, cred := range keys {
+			t.Run(route.name+"/"+cred.name, func(t *testing.T) {
 				t.Parallel()
 
-				do := func(apiKey, ifNoneMatch string) *http.Response {
+				send := func(apiKey, ifNoneMatch string) *http.Response {
 					req, err := http.NewRequestWithContext(
 						t.Context(), route.method, baseURL+route.path, strings.NewReader(route.body),
 					)
@@ -71,7 +71,7 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 					return resp
 				}
 
-				first := do(fixtureEvalKey, "")
+				first := send(fixtureEvalKey, "")
 				_, _ = io.Copy(io.Discard, first.Body)
 				_ = first.Body.Close()
 
@@ -79,13 +79,13 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 				require.Equal(t, http.StatusOK, first.StatusCode)
 				require.NotEmpty(t, tag)
 
-				resp := do(k.apiKey, tag)
+				resp := send(cred.apiKey, tag)
 
 				defer func() { _ = resp.Body.Close() }()
 
-				assert.Equal(t, k.wantStatus, resp.StatusCode)
+				assert.Equal(t, cred.wantStatus, resp.StatusCode)
 
-				if k.wantStatus == http.StatusUnauthorized {
+				if cred.wantStatus == http.StatusUnauthorized {
 					assert.Empty(t, resp.Header.Get(protocol.HeaderETag), "a refusal carries no tag")
 				}
 			})

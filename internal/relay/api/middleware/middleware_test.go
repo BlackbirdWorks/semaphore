@@ -986,10 +986,10 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 	tests := []struct {
 		name        string
 		key         string
-		ifNoneMatch []string
 		wantBody    string
 		wantETag    string
 		wantKey     string
+		ifNoneMatch []string
 		wantStatus  int
 		wantBuilt   int
 		anonymous   bool
@@ -1011,7 +1011,7 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 			wantETag: tag, wantKey: good,
 		},
 		{
-			name: "star", key: good, ifNoneMatch: []string{"*"}, wantStatus: http.StatusNotModified, wantETag: tag,
+			name: "any tag", key: good, ifNoneMatch: []string{"*"}, wantStatus: http.StatusNotModified, wantETag: tag,
 			wantKey: good,
 		},
 		{
@@ -1035,7 +1035,7 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 			wantBody: `{"message":"missing value in request header"}` + "\n",
 		},
 		{
-			name: "refused with star", key: badKey, ifNoneMatch: []string{"*"}, wantStatus: http.StatusUnauthorized,
+			name: "refused with any tag", key: badKey, ifNoneMatch: []string{"*"}, wantStatus: http.StatusUnauthorized,
 			wantBody: messageUnauthorized + "\n",
 		},
 		{
