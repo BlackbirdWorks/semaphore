@@ -1,12 +1,18 @@
 # Reading usage
 
-The `valkey` exporter (see [Valkey exporter](../integrations/exporters/valkey.md)) writes the number of evaluations of
-each flag to a Valkey store. Two ways read it back: the admin routes of the relay, and a Go package. Both answer
-questions such as "how often was this flag used this week?" and "which flags nobody uses any more?".
+A usage exporter writes the number of evaluations of each flag to a store. Two ways read it back: the admin routes of
+the relay, and a Go package. Both answer questions such as "how often was this flag used this week?" and "which flags
+nobody uses any more?".
 
 ## Turn it on
 
-The relay needs a `valkey` connection and an exporter of that kind with `eventType: usage`, in the bootstrap file:
+The relay needs a connection and an exporter of a usage kind with `eventType: usage`, in the bootstrap file. The kinds:
+
+| Kind | Store | Connection type | Page |
+|---|---|---|---|
+| `valkey` | Valkey or Redis | `valkey` | [Valkey exporter](../integrations/exporters/valkey.md) |
+
+For example, with `valkey`:
 
 ```yaml
 version: 2
@@ -20,7 +26,7 @@ exporters:
 
 The routes are on the ops port (a listener with `role: ops`, see [endpoints](../relay-proxy/endpoints.md)) and need an
 admin key (`auth.adminKeys`) in `X-API-Key`. `{flagSet}` is the flag set name. Every route takes `exporter` (the exporter
-entry to read, default the first by name). Without a `valkey` usage exporter they answer `404`.
+entry to read, default the first by name). Without a usage exporter they answer `404`.
 
 | Route | Query parameters | Answers |
 |---|---|---|
@@ -73,8 +79,8 @@ curl -s -H 'X-API-Key: admin-key-1' 'http://127.0.0.1:28732/admin/v1/usage/shop/
 
 ## From Go
 
-The package `github.com/blackbirdworks/semaphore/sdk/v1/usage` reads the same store without the relay. It never closes
-the Valkey client you give it.
+The package `github.com/blackbirdworks/semaphore/sdk/v1/usage` reads the same store without the relay. The example
+reads a `valkey` store and never closes the Valkey client you give it.
 
 ```go
 package main
@@ -115,34 +121,27 @@ func main() {
 		fmt.Println(total.Flag.Key, total.Count)
 	}
 
-	// Flags of the set not used for a week, 100 per page.
+	// The first 100 flags of the set not used for a week; pass unused.Next as Cursor for the next page.
 	cutoff := time.Now().UTC().Add(-7 * 24 * time.Hour)
-	page := usage.Page{Limit: 100}
-	for {
-		unused, err := reader.UnusedSince(ctx, usage.FlagSet{Name: "shop"}, cutoff, page)
-		if err != nil {
-			log.Fatal(err)
-		}
-		for _, entry := range unused.Flags {
-			fmt.Println("unused:", entry.Flag.Key, entry.At.Format(time.RFC3339))
-		}
-		if unused.Next == "" {
-			break
-		}
-		page.Cursor = unused.Next
+	unused, err := reader.UnusedSince(ctx, usage.FlagSet{Name: "shop"}, cutoff, usage.Page{Limit: 100})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, entry := range unused.Flags {
+		fmt.Println("unused:", entry.Flag.Key, entry.At.Format(time.RFC3339))
 	}
 }
 ```
 
 Other calls: `FlagsHourly` and `FlagsDaily` (a series per flag), `LastUsed`, and `NeverUsed` (which of the flags you
-name have no use). Use `usage.FlagSet{Name: ...}` in place of `usage.Flag{...}` for every flag of a set.
+name have no use). Use `usage.FlagSet{Name: ...}` in place of `usage.Flag{...}` for every flag.
 
 ## Limits
 
 - A call reads at most `usage.MaxBuckets` (10000) buckets per flag; a longer period is cut and `partial` says so.
 - Counts are kept for `hourlyRetention` (7 days by default) and `dailyRetention` (30 days); a zero older than that can
   mean "expired". Last-use times have whole-second precision and are pruned after `lastUsedRetention`. These are
-  settings of the `valkey` [exporter](../integrations/exporters/valkey.md); the ops routes know them.
+  settings of the usage [exporter](../integrations/exporters/README.md); the ops routes know them.
 - The Go client above is not told them: it reads whatever the store holds, `Partial` is set only when a call is cut to
   `usage.MaxBuckets`, and `Horizon` is the zero time (unknown).
 - Counts can be higher than the true number after a retry, because delivery is at least once.

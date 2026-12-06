@@ -38,7 +38,7 @@ exporters:
 | `azureBlobStorage` | An Azure Blob Storage container | [Azure Blob Storage](azure-blob-storage.md) |
 | `kafka` | A Kafka topic | [Apache Kafka](kafka.md) |
 | `opentelemetry` | OpenTelemetry spans, one for each evaluation | [OpenTelemetry](opentelemetry.md) |
-| `valkey` | Per-flag usage counts in Valkey or Redis | [Valkey](valkey.md) |
+| `valkey` | Per-flag usage counts in Valkey or Redis (a usage exporter) | [Valkey](valkey.md) |
 
 ## Event types
 
@@ -50,7 +50,7 @@ exporters:
 | `tracking` | The events of the OpenFeature Tracking API |
 | `usage` | One record for each flag used in a time window: flag set, flag key, count, last use, window start and end |
 
-`opentelemetry` takes `feature` events only (`tracking` makes no spans) and refuses `usage`. `valkey` takes only `usage`. Any other value of `eventType` is refused.
+`opentelemetry` takes `feature` events only (`tracking` makes no spans) and refuses `usage`. A usage exporter (`valkey`) takes only `usage`; [reading usage](../../tracking/reading-usage.md) says how to read the counts back. Any other value of `eventType` is refused.
 
 ## Settings every exporter takes
 
