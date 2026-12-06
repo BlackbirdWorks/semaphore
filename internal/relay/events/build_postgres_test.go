@@ -287,6 +287,7 @@ func TestBuilder_PostgresExporter_DialsBuildTimeURI(t *testing.T) {
 		conn, acceptErr := listener.Accept()
 		if acceptErr == nil {
 			close(accepted)
+
 			_ = conn.Close()
 		}
 	}()
@@ -303,6 +304,6 @@ func TestBuilder_PostgresExporter_DialsBuildTimeURI(t *testing.T) {
 	select {
 	case <-accepted:
 	case <-ctx.Done():
-		t.Fatal("the pool did not dial the URI of the build")
+		require.Fail(t, "the pool did not dial the URI of the build")
 	}
 }

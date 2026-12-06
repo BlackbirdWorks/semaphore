@@ -121,7 +121,11 @@ func TestPostgreSQLPool(t *testing.T) {
 	}{
 		{name: "a pool with the settings of the connection", uri: barePGURI, extra: "    client: {maxConns: 5}\n"},
 		{name: "pool: the URI is empty", uri: "", wantContain: "postgresql pool"},
-		{name: "pool: a URI the driver cannot parse", uri: "postgres://u@h:notaport/db", wantContain: "postgresql pool"},
+		{
+			name:        "pool: a URI the driver cannot parse",
+			uri:         "postgres://u@h:notaport/db",
+			wantContain: "postgresql pool",
+		},
 	}
 
 	for _, tt := range tests {
