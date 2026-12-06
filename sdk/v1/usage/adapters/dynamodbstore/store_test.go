@@ -1,0 +1,739 @@
+package dynamodbstore_test
+
+import (
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
+)
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+func TestNew(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		client  dynamodbstore.Client
+		table   string
+		wantErr error
+	}{
+		{name: "nil client", table: "usage", wantErr: dynamodbstore.ErrNilClient},
+		{name: "default table", client: &fakeTable{}},
+		{name: "named table", client: &fakeTable{}, table: "acme.usage-1_x"},
+		{name: "too short", client: &fakeTable{}, table: "ab", wantErr: dynamodbstore.ErrInvalidTable},
+		{name: "too long", client: &fakeTable{}, table: strings.Repeat("a", 256), wantErr: dynamodbstore.ErrInvalidTable},
+		{name: "bad character", client: &fakeTable{}, table: "my table", wantErr: dynamodbstore.ErrInvalidTable},
+		{name: "bad slash", client: &fakeTable{}, table: "a/b/c", wantErr: dynamodbstore.ErrInvalidTable},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := dynamodbstore.New(tt.client, tt.table)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.NotNil(t, got)
+		})
+	}
+}
+
+// The calls that each read sends: key conditions, filter, index, limit, start key, consistent read, projection.
+func TestStore_Calls(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	cursor := store.EncodeCursor(setName, 1000, flagA)
+
+	tests := []struct {
+		run      func(*dynamodbstore.Store) error
+		name     string
+		wantFile string
+	}{
+		{name: "named hourly counts", wantFile: "counts_named.txt", run: func(r *dynamodbstore.Store) error {
+			_, err := r.Counts(ctx, setName, store.Hour, hourStart(1), hourStart(3), []string{flagA, flagB})
+
+			return err
+		}},
+		{name: "whole daily counts", wantFile: "counts_whole.txt", run: func(r *dynamodbstore.Store) error {
+			_, err := r.Counts(ctx, setName, store.Day, hourStart(5), hourStart(5).Add(48*time.Hour), nil)
+
+			return err
+		}},
+		{name: "named last uses", wantFile: "last_named.txt", run: func(r *dynamodbstore.Store) error {
+			_, err := r.LastUsed(ctx, setName, []string{flagA})
+
+			return err
+		}},
+		{name: "whole last uses", wantFile: "last_whole.txt", run: func(r *dynamodbstore.Store) error {
+			_, err := r.LastUsed(ctx, setName, nil)
+
+			return err
+		}},
+		{name: "first scan page", wantFile: "scan_first.txt", run: func(r *dynamodbstore.Store) error {
+			_, err := r.Scan(ctx, setName, now(), store.Page{Limit: 2})
+
+			return err
+		}},
+		{name: "scan page after a cursor", wantFile: "scan_cursor.txt", run: func(r *dynamodbstore.Store) error {
+			_, err := r.Scan(ctx, setName, now(), store.Page{Limit: 2, Cursor: cursor})
+
+			return err
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeTable{}
+			require.NoError(t, tt.run(newStore(t, fake)))
+			fixture.Assert(t, fixturesFS, tt.wantFile, fake.rendered())
+		})
+	}
+}
+
+func counts(series []store.KeySeries) map[string][]int64 {
+	out := map[string][]int64{}
+
+	for _, one := range series {
+		for _, bucket := range one.Buckets {
+			out[one.Key] = append(out[one.Key], bucket.Count)
+		}
+	}
+
+	return out
+}
+
+func TestStore_Counts(t *testing.T) {
+	t.Parallel()
+
+	h1, h2 := dynamoschema.HourPK(setName, hourStart(1)), dynamoschema.HourPK(setName, hourStart(2))
+	expired := func(it item) item { return withAttr(it, "exp", numAttr("4085294400")) }
+
+	tests := []struct {
+		name  string
+		items []item
+		keys  []string
+		want  map[string][]int64
+	}{
+		{
+			name:  "whole set, sorted, zero filled",
+			items: []item{bucketItem(h1, flagB, "2"), bucketItem(h1, flagA, "5"), bucketItem(h2, flagA, "3")},
+			want:  map[string][]int64{flagA: {5, 3}, flagB: {2, 0}},
+		},
+		{
+			name:  "named keys, a missing one and a repeated one",
+			items: []item{bucketItem(h1, flagA, "5"), bucketItem(h2, flagA, "3")},
+			keys:  []string{flagA, "missing", flagA},
+			want:  map[string][]int64{flagA: {5, 3, 5, 3}, "missing": {0, 0}},
+		},
+		{
+			name: "numbers DynamoDB can return for a whole count",
+			items: []item{
+				bucketItem(h1, "plain", "42"), bucketItem(h2, "plain", "1.0"), bucketItem(h1, "exponent", "1E+3"),
+				bucketItem(h2, "exponent", "10E-1"), bucketItem(h1, "plus", "+7"), bucketItem(h1, "zero", "0.000"),
+				bucketItem(h1, "max", "9223372036854775807"),
+			},
+			want: map[string][]int64{
+				"plain": {42, 1}, "exponent": {1000, 1}, "plus": {7, 0}, "zero": {0, 0},
+				"max": {9223372036854775807, 0},
+			},
+		},
+		{
+			name: "items the exporter cannot have written are skipped",
+			items: []item{
+				bucketItem(h1, flagA, "1"), bucketItem(h1, "fraction", "1.5"), bucketItem(h1, "negative", "-3"),
+				bucketItem(h1, "huge", "9223372036854775808"), bucketItem(h1, "exp-big", "1E+400"),
+				bucketItem(h1, "text", "abc"), bucketItem(h1, "empty", ""), bucketItem(h1, "twodots", "1.2.3"),
+				bucketItem(h1, "half", "5E-1"), bucketItem(h1, "deep", "1E-30"), bucketItem(h1, "sign", "--1"),
+				withAttr(bucketItem(h1, "string-n", "1"), "n", strAttr("1")),
+				withAttr(bucketItem(h1, "no-n", "1"), "n", nil),
+				withAttr(bucketItem(h1, "exp-string", "1"), "exp", strAttr("4085380800")),
+				withAttr(bucketItem(h1, "sk-number", "1"), "sk", numAttr("1")),
+				bucketItem(h1, "", "1"), bucketItem(h1, "bad\xffutf8", "1"),
+				bucketItem(h1, strings.Repeat("k", dynamoschema.MaxFlagBytes+1), "1"),
+				bucketItem(dynamoschema.HourPK("other", hourStart(1)), "foreign", "9"),
+			},
+			want: map[string][]int64{flagA: {1, 0}},
+		},
+		{
+			name: "expiry is exact: an item at its expiry is gone, one second before it is not",
+			items: []item{
+				expired(bucketItem(h1, "gone", "1")), withAttr(bucketItem(h1, "late", "2"), "exp", numAttr("4085294401")),
+				withAttr(bucketItem(h1, "forever", "3"), "exp", nil),
+			},
+			want: map[string][]int64{"late": {2, 0}, "forever": {3, 0}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeTable{items: tt.items, page: 2}
+			reader := newStore(t, fake)
+
+			if tt.keys == nil {
+				whole, err := reader.Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(3), nil)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, counts(whole))
+			}
+
+			// the same flags asked for by name: the answer is the same, with a zero series for the ones that are not held
+			keys := tt.keys
+			want := tt.want
+
+			if keys == nil {
+				want = map[string][]int64{"absent": {0, 0}}
+
+				for _, held := range tt.items {
+					if flag := str(held, "sk"); dynamoschema.HoldableFlag(flag) && str(held, "pk") != "" {
+						series, ok := tt.want[flag]
+						if !ok {
+							series = []int64{0, 0}
+						}
+
+						want[flag] = series
+					}
+				}
+
+				keys = append(slices.Sorted(maps.Keys(want)))
+			}
+
+			named, err := reader.Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(3), keys)
+			require.NoError(t, err)
+			assert.Equal(t, want, counts(named))
+		})
+	}
+}
+
+func TestStore_Counts_DaysAndChunks(t *testing.T) {
+	t.Parallel()
+
+	t.Run("daily buckets read the day partition", func(t *testing.T) {
+		t.Parallel()
+
+		day := hourStart(0)
+		fake := &fakeTable{items: []item{bucketItem(dynamoschema.DayPK(setName, day), flagA, "4")}}
+
+		got, err := newStore(t, fake).Counts(t.Context(), setName, store.Day, day, day.Add(24*time.Hour), nil)
+		require.NoError(t, err)
+		assert.Equal(t, map[string][]int64{flagA: {4}}, counts(got))
+	})
+
+	chunks := []struct {
+		name      string
+		keys      int
+		hours     int
+		wantCalls int
+	}{
+		{name: "up to a hundred keys is one call", keys: 100, hours: 1, wantCalls: 1},
+		{name: "a hundred and one is two", keys: 101, hours: 1, wantCalls: 2},
+		{name: "keys of several hours share chunks", keys: 60, hours: 2, wantCalls: 2},
+		{name: "three chunks", keys: 250, hours: 1, wantCalls: 3},
+	}
+
+	for _, tt := range chunks {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			keys := make([]string, tt.keys)
+			for i := range keys {
+				keys[i] = fmt.Sprintf("flag-%03d", i)
+			}
+
+			fake := &fakeTable{items: []item{bucketItem(dynamoschema.HourPK(setName, hourStart(1)), "flag-007", "9")}}
+			got, err := newStore(t, fake).
+				Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(1+tt.hours), keys)
+			require.NoError(t, err)
+			require.Len(t, got, tt.keys)
+			assert.Equal(t, int64(9), got[7].Buckets[0].Count)
+			assert.Len(t, fake.calls, tt.wantCalls, "no chunk is over 100 keys: the fake refuses it")
+		})
+	}
+
+	t.Run("unprocessed keys are sent again", func(t *testing.T) {
+		t.Parallel()
+
+		fake := &fakeTable{
+			items: []item{bucketItem(dynamoschema.HourPK(setName, hourStart(1)), flagB, "6")},
+			leave: func(n, keys int) int {
+				if n == 1 {
+					return keys - 1
+				}
+
+				return 0
+			},
+		}
+
+		got, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA, flagB})
+		require.NoError(t, err)
+		assert.Equal(t, map[string][]int64{flagA: {0}, flagB: {6}}, counts(got))
+		assert.Len(t, fake.calls, 2)
+	})
+
+	t.Run("a remainder that stays unprocessed fails the read", func(t *testing.T) {
+		t.Parallel()
+
+		fake := &fakeTable{leave: func(_, keys int) int { return keys }}
+
+		_, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
+		require.ErrorIs(t, err, store.ErrUnavailable)
+		assert.Len(t, fake.calls, 6, "bounded rounds")
+	})
+
+	t.Run("a cancelled context ends the pause between rounds", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		fake := &fakeTable{leave: func(_, keys int) int { return keys }}
+		fake.before = func(int, string) error {
+			cancel()
+
+			return nil
+		}
+
+		_, err := newStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestStore_Counts_Arguments(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		set      string
+		res      store.Granularity
+		from     time.Time
+		until    time.Time
+		wantErr  error
+		wantCall bool
+	}{
+		{name: "unknown granularity", set: setName, res: 9, from: hourStart(1), until: hourStart(2), wantErr: store.ErrInvalidGranularity},
+		{name: "empty period", set: setName, res: store.Hour, from: hourStart(1), until: hourStart(1), wantErr: store.ErrInvalidPeriod},
+		{name: "reversed period", set: setName, res: store.Hour, from: hourStart(2), until: hourStart(1), wantErr: store.ErrInvalidPeriod},
+		{name: "a flag set that cannot be stored is read as empty, with no call", set: "bad\xff", res: store.Hour, from: hourStart(1), until: hourStart(2)},
+		{name: "a good flag set queries", set: setName, res: store.Hour, from: hourStart(1), until: hourStart(2), wantCall: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeTable{}
+			_, err := newStore(t, fake).Counts(t.Context(), tt.set, tt.res, tt.from, tt.until, nil)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantCall, len(fake.calls) > 0)
+		})
+	}
+}
+
+func lastCounts(got []store.KeyLastUsed) map[string]int64 {
+	out := map[string]int64{}
+
+	for _, one := range got {
+		if one.Seen {
+			out[one.Key] = one.At.Unix()
+		}
+	}
+
+	return out
+}
+
+func TestStore_LastUsed(t *testing.T) {
+	t.Parallel()
+
+	good := lastItem(setName, flagA, 1000)
+	wrongGSK := withAttr(lastItem(setName, "wrong-gsk", 1000), "gsk", strAttr("00000000000000000999#wrong-gsk"))
+
+	tests := []struct {
+		name  string
+		items []item
+		want  map[string]int64
+	}{
+		{
+			name: "last uses, expired and foreign items left out",
+			items: []item{
+				good, lastItem(setName, flagB, 2000), lastItem("other", "foreign", 5),
+				withAttr(lastItem(setName, "gone", 1), "exp", numAttr("4085294400")),
+				withAttr(lastItem(setName, "later", 7), "exp", numAttr(farFuture)),
+				wrongGSK,
+				withAttr(lastItem(setName, "wrong-gpk", 1000), "gpk", strAttr("u1#last#other")),
+				withAttr(lastItem(setName, "no-gsk", 1000), "gsk", nil),
+				withAttr(lastItem(setName, "string-at", 1000), "at", strAttr("1000")),
+				withAttr(lastItem(setName, "negative", 1000), "at", numAttr("-1")),
+				withAttr(lastItem(setName, "fraction", 1000), "at", numAttr("1000.5")),
+				withAttr(lastItem(setName, "exp-text", 1), "exp", strAttr("x")),
+				withAttr(lastItem(setName, "whole-float", 1000), "at", numAttr("1.000E+3")),
+			},
+			want: map[string]int64{flagA: 1000, flagB: 2000, "later": 7, "whole-float": 1000},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeTable{items: tt.items, page: 3}
+			reader := newStore(t, fake)
+
+			whole, err := reader.LastUsed(t.Context(), setName, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, lastCounts(whole))
+
+			keys := []string{flagB, "absent", flagA, flagB, "gone", "later"}
+			named, err := reader.LastUsed(t.Context(), setName, keys)
+			require.NoError(t, err)
+			require.Len(t, named, len(keys))
+
+			for i, one := range named {
+				assert.Equal(t, keys[i], one.Key)
+				_, seen := tt.want[one.Key]
+				assert.Equal(t, seen, one.Seen, one.Key)
+
+				if seen {
+					assert.Equal(t, time.Unix(tt.want[one.Key], 0).UTC(), one.At)
+				}
+			}
+		})
+	}
+
+	t.Run("a flag set that cannot be stored has no last use", func(t *testing.T) {
+		t.Parallel()
+
+		fake := &fakeTable{}
+		got, err := newStore(t, fake).LastUsed(t.Context(), "bad\xff", []string{flagA})
+		require.NoError(t, err)
+		assert.False(t, got[0].Seen)
+		assert.Empty(t, fake.calls)
+	})
+}
+
+// scanItems is seven valid entries (three of them share a second) and five that a scan must skip.
+func scanItems() []item {
+	return []item{
+		lastItem(setName, "x", 50), lastItem(setName, flagB, 100), lastItem(setName, flagA, 100),
+		lastItem(setName, "c", 100), lastItem(setName, "d", 200), lastItem(setName, "e", 300),
+		lastItem(setName, "after", 400),
+		withAttr(lastItem(setName, "expired", 150), "exp", numAttr("4085294400")),
+		withAttr(lastItem(setName, "wrong-gsk", 120), "gsk", strAttr("00000000000000000121#wrong-gsk")),
+		withAttr(lastItem(setName, "string-at", 130), "at", strAttr("130")),
+		withAttr(lastItem(setName, "zzz-text-exp", 140), "exp", strAttr("later")),
+		lastItem("other", "foreign", 90),
+	}
+}
+
+func scanAll(t *testing.T, reader *dynamodbstore.Store, before time.Time, size int) ([]string, int) {
+	t.Helper()
+
+	var (
+		keys   []string
+		cursor string
+		pages  int
+	)
+
+	for range 100 {
+		page, err := reader.Scan(t.Context(), setName, before, store.Page{Limit: size, Cursor: cursor})
+		require.NoError(t, err)
+
+		pages++
+
+		for _, one := range page.Keys {
+			assert.True(t, one.Seen)
+			keys = append(keys, fmt.Sprintf("%s@%d", one.Key, one.At.Unix()))
+		}
+
+		if page.Next == "" {
+			return keys, pages
+		}
+
+		cursor = page.Next
+	}
+
+	require.Fail(t, "the scan does not end")
+
+	return nil, 0
+}
+
+func TestStore_Scan(t *testing.T) {
+	t.Parallel()
+
+	want := []string{"x@50", "a@100", "b@100", "c@100", "d@200", "e@300"}
+
+	for _, size := range []int{1, 2, 4, 6, 7, 1000} {
+		t.Run(fmt.Sprintf("pages of %d: every entry once, in order of last use and key", size), func(t *testing.T) {
+			t.Parallel()
+
+			reader := newStore(t, &fakeTable{items: scanItems()})
+			got, pages := scanAll(t, reader, time.Unix(350, 0), size)
+			assert.Equal(t, want, got)
+			assert.Equal(t, (len(want)+size-1)/size, pages)
+		})
+	}
+
+	t.Run("a long run of skipped entries costs rounds, not pages", func(t *testing.T) {
+		t.Parallel()
+
+		items := []item{lastItem(setName, "valid", 5000)}
+
+		for i := range 3000 {
+			items = append(items, withAttr(lastItem(setName, fmt.Sprintf("junk-%04d", i), int64(i+1)), "exp", numAttr("1")))
+		}
+
+		fake := &fakeTable{items: items}
+		page, err := newStore(t, fake).Scan(t.Context(), setName, time.Unix(9000, 0), store.Page{Limit: 1})
+		require.NoError(t, err)
+		require.Len(t, page.Keys, 1)
+		assert.Equal(t, "valid", page.Keys[0].Key)
+		assert.Empty(t, page.Next)
+		assert.Less(t, len(fake.calls), 20)
+	})
+
+	t.Run("a range that never ends fails after the bound on rounds", func(t *testing.T) {
+		t.Parallel()
+
+		fake := &fakeTable{stuck: true}
+		_, err := newStore(t, fake).Scan(t.Context(), setName, time.Unix(350, 0), store.Page{})
+		require.ErrorIs(t, err, store.ErrUnexpectedReply)
+		assert.Len(t, fake.calls, 1000)
+	})
+
+	t.Run("an instant before the epoch or a cursor past the instant holds nothing", func(t *testing.T) {
+		t.Parallel()
+
+		fake := &fakeTable{items: scanItems()}
+		reader := newStore(t, fake)
+
+		page, err := reader.Scan(t.Context(), setName, time.Unix(-5, 0), store.Page{})
+		require.NoError(t, err)
+		assert.Empty(t, page.Keys)
+
+		page, err = reader.Scan(t.Context(), setName, time.Unix(100, 0), store.Page{Cursor: store.EncodeCursor(setName, 100, "a")})
+		require.NoError(t, err)
+		assert.Empty(t, page.Keys)
+		assert.Empty(t, fake.calls)
+	})
+
+	t.Run("a flag set that cannot be stored has no entries", func(t *testing.T) {
+		t.Parallel()
+
+		page, err := newStore(t, &fakeTable{}).Scan(t.Context(), "bad\xff", time.Unix(350, 0), store.Page{})
+		require.NoError(t, err)
+		assert.Empty(t, page.Keys)
+	})
+
+	badPages := []struct {
+		name string
+		page store.Page
+	}{
+		{name: "negative limit", page: store.Page{Limit: -1}},
+		{name: "not a cursor", page: store.Page{Cursor: "!!"}},
+		{name: "cursor of another flag set", page: store.Page{Cursor: store.EncodeCursor("other", 100, "a")}},
+		{name: "cursor longer than the bound", page: store.Page{Cursor: strings.Repeat("A", store.MaxCursorLen+1)}},
+		{name: "cursor with an empty key", page: store.Page{Cursor: store.EncodeCursor(setName, 100, "")}},
+		{name: "cursor with a key that is not valid UTF-8", page: store.Page{Cursor: store.EncodeCursor(setName, 100, "\xff")}},
+	}
+
+	for _, tt := range badPages {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeTable{items: scanItems()}
+			_, err := newStore(t, fake).Scan(t.Context(), setName, time.Unix(350, 0), tt.page)
+			require.ErrorIs(t, err, store.ErrInvalidPage)
+			assert.Empty(t, fake.calls)
+		})
+	}
+}
+
+func TestStore_Errors(t *testing.T) {
+	t.Parallel()
+
+	reads := map[string]func(*dynamodbstore.Store) error{
+		"named counts": func(r *dynamodbstore.Store) error {
+			_, err := r.Counts(context.Background(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
+
+			return err
+		},
+		"whole counts": func(r *dynamodbstore.Store) error {
+			_, err := r.Counts(context.Background(), setName, store.Hour, hourStart(1), hourStart(2), nil)
+
+			return err
+		},
+		"named last": func(r *dynamodbstore.Store) error {
+			_, err := r.LastUsed(context.Background(), setName, []string{flagA})
+
+			return err
+		},
+		"whole last": func(r *dynamodbstore.Store) error {
+			_, err := r.LastUsed(context.Background(), setName, nil)
+
+			return err
+		},
+		"scan": func(r *dynamodbstore.Store) error {
+			_, err := r.Scan(context.Background(), setName, now(), store.Page{})
+
+			return err
+		},
+	}
+
+	failures := []struct {
+		fail     error
+		wantIs   error
+		name     string
+		wantCode string
+	}{
+		{name: "denied", fail: hostile("AccessDeniedException"), wantIs: store.ErrReplied, wantCode: "AccessDeniedException"},
+		{name: "no table", fail: hostile("ResourceNotFoundException"), wantIs: store.ErrReplied, wantCode: "ResourceNotFoundException"},
+		{name: "a code that is no token", fail: hostile("secret host: x"), wantIs: store.ErrUnexpectedReply},
+		{name: "refused connection", fail: errors.New("dial tcp secret-host.example:8000: refused"), wantIs: store.ErrUnavailable},
+		{name: "deadline", fail: fmt.Errorf("op: %w", context.DeadlineExceeded), wantIs: context.DeadlineExceeded},
+		{name: "cancelled", fail: fmt.Errorf("op: %w", context.Canceled), wantIs: context.Canceled},
+	}
+
+	for readName, read := range reads {
+		for _, tt := range failures {
+			t.Run(readName+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				fake := &fakeTable{before: func(int, string) error { return tt.fail }}
+				err := read(newStore(t, fake))
+				require.ErrorIs(t, err, tt.wantIs)
+
+				for _, secret := range []string{"secret", tableName, "AKIA", "8000"} {
+					assert.NotContains(t, err.Error(), secret)
+				}
+
+				if tt.wantCode != "" {
+					code, ok := store.ReplyCode(err)
+					assert.True(t, ok)
+					assert.Equal(t, tt.wantCode, code)
+				}
+			})
+		}
+
+		t.Run(readName+" empty answer", func(t *testing.T) {
+			t.Parallel()
+
+			require.ErrorIs(t, read(newStore(t, &fakeTable{nilOut: true})), store.ErrUnexpectedReply)
+		})
+	}
+
+	t.Run("a call that panics is the error of the read", func(t *testing.T) {
+		t.Parallel()
+
+		err := reads["named counts"](newStore(t, &fakeTable{boom: true}))
+		require.ErrorIs(t, err, store.ErrUnexpectedReply)
+	})
+}
+
+func TestStore_WithReadTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		timeout time.Duration
+		wantErr error
+	}{
+		{name: "a bound ends a read that the service holds", timeout: 20 * time.Millisecond, wantErr: context.DeadlineExceeded},
+		{name: "the caller's context still ends it with no bound", wantErr: context.Canceled},
+	}
+
+	reads := map[string]func(context.Context, *dynamodbstore.Store) error{
+		"counts": func(ctx context.Context, r *dynamodbstore.Store) error {
+			_, err := r.Counts(ctx, setName, store.Hour, hourStart(1), hourStart(5), []string{flagA})
+
+			return err
+		},
+		"whole counts": func(ctx context.Context, r *dynamodbstore.Store) error {
+			_, err := r.Counts(ctx, setName, store.Hour, hourStart(1), hourStart(5), nil)
+
+			return err
+		},
+		"last": func(ctx context.Context, r *dynamodbstore.Store) error {
+			_, err := r.LastUsed(ctx, setName, nil)
+
+			return err
+		},
+		"scan": func(ctx context.Context, r *dynamodbstore.Store) error {
+			_, err := r.Scan(ctx, setName, now(), store.Page{})
+
+			return err
+		},
+	}
+
+	for _, tt := range tests {
+		for name, read := range reads {
+			t.Run(tt.name+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx, cancel := context.WithCancel(t.Context())
+
+				if tt.timeout == 0 {
+					time.AfterFunc(10*time.Millisecond, cancel)
+				}
+
+				defer cancel()
+
+				reader := newStore(t, &fakeTable{block: true}, dynamodbstore.WithReadTimeout(tt.timeout))
+				require.ErrorIs(t, read(ctx, reader), tt.wantErr)
+			})
+		}
+	}
+
+	t.Run("a negative bound is no bound, a nil clock keeps the default", func(t *testing.T) {
+		t.Parallel()
+
+		reader, err := dynamodbstore.New(&fakeTable{}, "", dynamodbstore.WithReadTimeout(-time.Second), dynamodbstore.WithNow(nil))
+		require.NoError(t, err)
+
+		_, err = reader.LastUsed(t.Context(), setName, nil)
+		require.NoError(t, err)
+	})
+}
+
+// the shared contract of every store, on the in-memory table that the seeder fills as the exporter does
+func TestStore_Contract(t *testing.T) {
+	t.Parallel()
+
+	usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+		t.Helper()
+
+		fake := &fakeTable{page: 3}
+		reader, err := dynamodbstore.New(fake, tableName, dynamodbstore.WithNow(now))
+		require.NoError(t, err)
+
+		return reader, fake
+	})
+}
