@@ -1,0 +1,3 @@
+-- find 1 on _buckets
+filter: {"_id.s":"default","_id.r":"d","_id.b":{"$gte":4085164800,"$lt":4085424000},"$or":[{"exp":{"$exists":false}},{"exp":{"$gt":{"$date":"2099-06-16T12:00:00Z"}}}]}
+projection: {"n":1}
