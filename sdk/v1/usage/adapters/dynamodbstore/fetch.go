@@ -69,7 +69,7 @@ func (s *Store) queryAll(ctx context.Context, input *dynamodb.QueryInput, each f
 }
 
 // partitionQuery is the query of every live item of a partition of the table, read consistently.
-func (s *Store) partitionQuery(partition string) *dynamodb.QueryInput {
+func (s *Store) partitionQuery(partition string, now int64) *dynamodb.QueryInput {
 	return &dynamodb.QueryInput{
 		TableName:                aws.String(s.table),
 		KeyConditionExpression:   aws.String(partitionEq),
@@ -77,7 +77,7 @@ func (s *Store) partitionQuery(partition string) *dynamodb.QueryInput {
 		ProjectionExpression:     aws.String(nameProject),
 		ExpressionAttributeNames: names(),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			valP: strAttr(partition), valNow: numAttr(s.instant()),
+			valP: strAttr(partition), valNow: numAttr(now),
 		},
 		ConsistentRead: aws.Bool(true),
 	}
@@ -193,13 +193,7 @@ launch:
 		wg.Go(func() {
 			defer func() { <-slots }()
 
-			defer func() {
-				if recover() != nil {
-					fail(errPanic)
-				}
-			}()
-
-			err := task(ctx)
+			err := guarded(func() error { return task(ctx) })
 			if err != nil {
 				fail(err)
 			}
@@ -213,6 +207,17 @@ launch:
 	}
 
 	return wrapContext(ctx)
+}
+
+// guarded runs the call and turns a panic in it (in the client) into [errPanic], with no word of the panic value.
+func guarded(call func() error) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errPanic
+		}
+	}()
+
+	return call()
 }
 
 // wrapContext is the error of the context that has ended, nil while it has not.

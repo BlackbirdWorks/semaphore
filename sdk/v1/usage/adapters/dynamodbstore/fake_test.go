@@ -112,6 +112,11 @@ func (f *fakeTable) Query(
 	}
 
 	indexed := params.IndexName != nil
+
+	if indexed && !hasIndexKeys(params.ExclusiveStartKey) {
+		return nil, errStartKey
+	}
+
 	rows := f.queryRows(params)
 
 	limit := len(rows)
@@ -138,6 +143,25 @@ func (f *fakeTable) Query(
 	out.Items = live(evaluated, params)
 
 	return out, nil
+}
+
+// errStartKey is the refusal of a start key of an index query that lacks a key of the table or of the index (DynamoDB
+// answers ValidationException); refusing it here ends a mutated adapter at once instead of looping over one page.
+var errStartKey = errors.New("fake: the start key of an index query lacks a key")
+
+// hasIndexKeys reports that the start key is none, or holds the keys of the table and of the index.
+func hasIndexKeys(start item) bool {
+	if start == nil {
+		return true
+	}
+
+	for _, name := range []string{"pk", "sk", "gpk", "gsk"} {
+		if _, ok := start[name]; !ok {
+			return false
+		}
+	}
+
+	return true
 }
 
 // live is the evaluated items that pass the filter of the query (when it has one): no expiry, or one in the future.

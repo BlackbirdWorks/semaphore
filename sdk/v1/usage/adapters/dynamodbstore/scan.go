@@ -115,7 +115,7 @@ func position(flagSet, cursor string) (item, error) {
 
 // scanQuery is the query of the index for the entries before end, from start (nil for the first), evaluating at most
 // fetch entries. An index cannot be read consistently, so the query does not ask for it.
-func (s *Store) scanQuery(partition, end string, start item, fetch int) *dynamodb.QueryInput {
+func (s *Store) scanQuery(partition, end string, now int64, start item, fetch int) *dynamodb.QueryInput {
 	return &dynamodb.QueryInput{
 		TableName:                aws.String(s.table),
 		IndexName:                aws.String(dynamoschema.LastIndex),
@@ -124,7 +124,7 @@ func (s *Store) scanQuery(partition, end string, start item, fetch int) *dynamod
 		ProjectionExpression:     aws.String(nameProject),
 		ExpressionAttributeNames: names(),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			valP: strAttr(partition), valEnd: strAttr(end), valNow: numAttr(s.instant()),
+			valP: strAttr(partition), valEnd: strAttr(end), valNow: numAttr(now),
 		},
 		ExclusiveStartKey: start,
 		Limit:             roundLimit(fetch),
@@ -159,9 +159,20 @@ func (s *Store) collect(
 			return nil, fmt.Errorf("%w", err)
 		}
 
-		out, err := s.client.Query(ctx, s.scanQuery(partition, end, start, fetch))
+		var out *dynamodb.QueryOutput
+
+		err = guarded(func() error {
+			var callErr error
+
+			out, callErr = s.client.Query(ctx, s.scanQuery(partition, end, now, start, fetch))
+			if callErr != nil {
+				return reduced(callErr)
+			}
+
+			return nil
+		})
 		if err != nil {
-			return nil, reduced(err)
+			return nil, err
 		}
 
 		if out == nil {

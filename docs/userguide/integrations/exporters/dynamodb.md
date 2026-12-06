@@ -64,17 +64,17 @@ last use only moves forward, and its attributes change together in one condition
 | `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
 | `lastUsedRetention` | duration | `8760h` (365 days) | How long after a flush a last use stays; `0` never removes it |
 
-Both bucket switches cannot be `false`. `timeouts.request` of the connection bounds a flush and each read (30 seconds by default).
-See also the [settings every exporter takes](README.md#settings-every-exporter-takes).
+Both bucket switches cannot be `false`. `timeouts.request` of the connection bounds a flush and each read (30 seconds by default). See also the [settings every exporter takes](README.md#settings-every-exporter-takes).
 
 ## Credentials and permissions
 
-Writing needs `dynamodb:UpdateItem` on the table; reading needs `dynamodb:Query` and `dynamodb:BatchGetItem` on it and its index:
+Writing needs `dynamodb:UpdateItem`; reading needs `dynamodb:Query` and `dynamodb:BatchGetItem` on the table, `dynamodb:Query` on its index:
 
 ```json
 {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:BatchGetItem"],
-  "Resource": ["arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_usage",
-    "arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_usage/index/last-index"]}]}
+    "Resource": "arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_usage"},
+  {"Effect": "Allow", "Action": "dynamodb:Query",
+    "Resource": "arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_usage/index/last-index"}]}
 ```
 
 Cost: a counter is one write unit (under 1 KB), a last use two or three (it writes the index): about four to five for each flag in each flush.
@@ -94,7 +94,7 @@ Cost: a counter is one write unit (under 1 KB), a last use two or three (it writ
 - DynamoDB removes expired items up to 48 hours late; reads leave them out at once, by the clock of the relay. The newest
   write sets `exp`: relays that share a table must agree on retentions and clocks.
 - Reads of counts and named last uses are strongly consistent (twice the read cost). The unused list reads the index, which is
-  only eventually consistent: a flag used a moment ago can still show its older last use.
+  only eventually consistent: a flag used a moment ago can still show its older last use. A page that needs over 1,000 queries fails.
 - Errors show only a code, never the table, a key or an address. Tested against the gopherstack emulator, not AWS itself.
 
 Next: [Notifiers](../notifiers/README.md).

@@ -93,7 +93,7 @@ func (s *Store) fillCounts(
 	if len(keys) == 0 {
 		for partition, pos := range position {
 			tasks = append(tasks, func(ctx context.Context) error {
-				return s.queryAll(ctx, s.partitionQuery(partition), func(held item) bool {
+				return s.queryAll(ctx, s.partitionQuery(partition, now), func(held item) bool {
 					if got, ok := readBucket(held, partition, now); ok {
 						found.add(got.flag, pos, got.n)
 					}

@@ -747,13 +747,19 @@ func TestStore_Errors(t *testing.T) {
 		})
 	}
 
-	t.Run("a call that panics is the error of the read", func(t *testing.T) {
-		t.Parallel()
+	for readName, read := range reads {
+		t.Run(readName+" a call that panics is the error of the read", func(t *testing.T) {
+			t.Parallel()
 
-		err := reads["named counts"](newStore(t, &fakeTable{boom: true}))
-		require.ErrorIs(t, err, store.ErrUnexpectedReply)
-	})
+			err := read(newStore(t, &fakeTable{boom: true}))
+			require.ErrorIs(t, err, store.ErrUnexpectedReply)
+			assert.NotContains(t, err.Error(), "client crashed")
+		})
+	}
 }
+
+// outerBound is how long a test waits for a read whose own bound did not work.
+const outerBound = 5 * time.Second
 
 func TestStore_WithReadTimeout(t *testing.T) {
 	t.Parallel()
@@ -803,12 +809,19 @@ func TestStore_WithReadTimeout(t *testing.T) {
 
 				if tt.timeout == 0 {
 					time.AfterFunc(10*time.Millisecond, cancel)
+				} else {
+					// a read without a working bound ends here, with a failure, not at the test timeout
+					ctx, cancel = context.WithTimeout(t.Context(), outerBound)
 				}
 
 				defer cancel()
 
 				reader := newStore(t, &fakeTable{block: true}, dynamodbstore.WithReadTimeout(tt.timeout))
 				require.ErrorIs(t, read(ctx, reader), tt.wantErr)
+
+				if tt.timeout > 0 {
+					require.NoError(t, ctx.Err(), "the read ended by the outer bound: the read timeout did not work")
+				}
 			})
 		}
 	}
@@ -833,7 +846,9 @@ func TestStore_WithReadTimeout(t *testing.T) {
 func TestStore_Contract(t *testing.T) {
 	t.Parallel()
 
-	usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+	cfg := usagetest.Config{MaxKeyBytes: dynamoschema.MaxFlagBytes}
+
+	usagetest.RunStoreContractWith(t, cfg, func(t *testing.T) (usage.Store, usagetest.Seeder) {
 		t.Helper()
 
 		fake := &fakeTable{page: 3}

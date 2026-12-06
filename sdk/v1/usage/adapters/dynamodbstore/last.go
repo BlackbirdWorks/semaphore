@@ -64,10 +64,12 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 	}
 
 	if len(keys) == 0 {
-		return s.queryAll(ctx, s.partitionQuery(dynamoschema.LastPK(flagSet)), func(held item) bool {
-			keep(held)
+		return guarded(func() error {
+			return s.queryAll(ctx, s.partitionQuery(dynamoschema.LastPK(flagSet), now), func(held item) bool {
+				keep(held)
 
-			return true
+				return true
+			})
 		})
 	}
 

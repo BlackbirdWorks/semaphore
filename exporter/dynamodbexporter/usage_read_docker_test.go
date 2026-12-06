@@ -82,7 +82,9 @@ func TestStore_ContractEmulator(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+			cfg := usagetest.Config{MaxKeyBytes: dynamoschema.MaxFlagBytes}
+
+			usagetest.RunStoreContractWith(t, cfg, func(t *testing.T) (usage.Store, usagetest.Seeder) {
 				t.Helper()
 
 				_, reader, seed := readPair(t, retention)

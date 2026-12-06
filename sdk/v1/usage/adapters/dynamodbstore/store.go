@@ -4,7 +4,11 @@
 // by the usage client.
 //
 // The adapter never closes the client and adds no spans: the caller's client carries the instrumentation. A read needs
-// the actions dynamodb:Query and dynamodb:BatchGetItem on the table and on its index "last-index".
+// the actions dynamodb:Query and dynamodb:BatchGetItem on the table, and dynamodb:Query alone on its index
+// "last-index".
+//
+// A read for a flag set or a flag key that can never be stored (a flag key of more than 1,003 bytes, an empty one, or
+// one that is not valid UTF-8) is answered as absent, without a call.
 //
 // Expiry is exact at the time of the read. DynamoDB removes items whose "exp" has passed up to days late, so every read
 // leaves them out by the clock of the adapter ([WithNow]): a Query carries the filter that "exp" is absent or in the
@@ -21,7 +25,9 @@
 //
 // Cost: counts are one BatchGetItem for each 100 named keys and bucket, or one Query for each bucket of a whole flag
 // set (at most 32 run at once); LastUsed is one BatchGetItem for 100 keys or one Query; a page of Scan is one Query on
-// the index, more only when the filter or a foreign item takes up the page (see [Store.Scan]).
+// the index, more only when the filter or a foreign item takes up the page (see [Store.Scan]). Counts takes any
+// period, like the other adapters (the usage client clamps it to its bucket limit first): a direct caller that asks for
+// a very long period or many keys allocates all of its buckets and key items before the first call.
 //
 // An item that the exporter could not have written is skipped by every read (Counts, LastUsed and Scan alike), with no
 // error and no trace: an attribute of another type, a count or use time that is not a whole number of 64 bits (a

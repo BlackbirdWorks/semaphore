@@ -100,8 +100,7 @@ const pkgAWS = "github.com/aws/aws-sdk-go-v2"
 
 // driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in
 // the postgresstore adapter and sqlstate only, the MongoDB driver in the mongostore adapter and mongoschema only, the
-// AWS SDK in the dynamodbstore adapter only,
-// valkey-go anywhere else.
+// AWS SDK in the dynamodbstore adapter only, and valkey-go anywhere else.
 func driverAllowed(path, importPath string) bool {
 	slashed := filepath.ToSlash(path)
 	inRedis := strings.Contains(slashed, "/adapters/redisstore/")
