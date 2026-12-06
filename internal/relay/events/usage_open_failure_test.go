@@ -245,7 +245,8 @@ func TestRuntime_UsageReader_FailedOpenIsVisible(t *testing.T) {
 			_, _, err = runtime.UsageReader(t.Context(), "u")
 			require.ErrorIs(t, err, usage.ErrStore)
 
-			want := `level=ERROR msg="the usage store could not be opened" exporter=u kind=valkey ` + tt.line + "\n"
+			want := `level=ERROR msg="the usage store could not be opened" component=exporter exporter=u kind=valkey ` +
+				tt.line + "\n"
 			assert.Equal(t, want, sink.String(), "exactly one record")
 			assert.NotContains(t, sink.String(), "hunter2")
 			assert.NotContains(t, sink.String(), "10.1.2.3")

@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/internal/replycode"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
@@ -139,15 +139,6 @@ type replyError struct{ code string }
 
 func (e *replyError) Error() string { return "redisexporter: store replied " + e.code }
 
-// replyCode is the first word of a reply text (NOPERM, MOVED, WRONGTYPE, ERR), "ERR" when there is none.
-func replyCode(text string) string {
-	if code, _, _ := strings.Cut(strings.TrimSpace(text), " "); code != "" {
-		return code
-	}
-
-	return "ERR"
-}
-
 // errorClass reduces the error of a command that the server answered to its code word, keeps the end of the context,
 // and reduces any other failure (the error of the client holds the address) to [ErrUnavailable].
 func errorClass(err error) error {
@@ -159,7 +150,7 @@ func errorClass(err error) error {
 	}
 
 	if reply, replied := errors.AsType[redis.Error](err); replied {
-		return &replyError{code: replyCode(reply.Error())}
+		return &replyError{code: replycode.Of(reply.Error())}
 	}
 
 	return ErrUnavailable

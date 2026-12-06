@@ -409,6 +409,12 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			code:  "WRONGTYPE",
 			leaks: []string{prefix},
 		},
+		{
+			name:  "a code that is not a word of codes",
+			reply: "tenant:" + prefix + " too many",
+			code:  "ERR",
+			leaks: []string{"tenant", prefix},
+		},
 	}
 
 	for _, tt := range tests {
