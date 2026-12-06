@@ -1,6 +1,6 @@
 # Full example
 
-The full example is a bootstrap file, a flag file and a small Go client that calls the relay. You can copy the two
+The full example is a bootstrap file, a flag file and a small Go client that uses the OpenFeature SDK to call the relay. You can copy the two
 `.example.yaml` files and start your own setup from them. All files are in the repository, in
 [examples/full](https://github.com/BlackbirdWorks/semaphore/tree/main/examples/full).
 
@@ -39,28 +39,28 @@ Start it from the directory of the files. If you start the relay from another di
 
 ## Run the client
 
-The client uses only the standard library of Go plus two small packages of this repository (JSON options and a bounded
-read). It evaluates `banner-text` for two users, one from the US and one from France, and then every flag in one call. It has two
-settings: `-url` (default `http://127.0.0.1:1031`) and `-key` (default `example-api-key-change-me`). It exits with a
-non-zero status when a call fails. In a second shell:
+The client is a Go module of its own that imports the OpenFeature Go SDK and its OFREP provider, and nothing of this
+repository. It evaluates `banner-text` for two users, one from the US and one from France, then `new-checkout` and
+`checkout-limits`. Its settings are `-url` (default `http://127.0.0.1:1031`) and `-key` (default
+`example-api-key-change-me`). It exits with a non-zero status when the relay is unreachable, refuses the key or does not
+know a flag. In a second shell:
 
 ```shell
-cd examples/full
-go run ./client
+cd examples/full/client
+go run .
 ```
 
 ```text
 banner-text for user-1 (country US): Welcome (variant standard)
 banner-text for user-2 (country FR): Bienvenue (variant french)
-all flags for user-1: 4
-  banner-text = Welcome (STATIC)
-  checkout-limits = map[maxItems:10 maxTotal:500] (STATIC)
-  new-checkout = true (STATIC)
-  new-search = false (SPLIT)
+new-checkout for user-1: true (variant enabled)
+checkout-limits for user-1: map[maxItems:10 maxTotal:500] (variant small)
 ```
 
-The two users get two answers because the rule `country eq "FR"` matches only the second one. `new-search` depends on the
-`targetingKey`: another key may get `true`.
+The two users get two answers because the rule `country eq "FR"` matches only the second one. This is the code of the
+client:
+
+<<< @/../../examples/full/client/demo/demo.go{go}
 
 ## The same calls with curl
 
@@ -74,10 +74,5 @@ curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/banner-text \
 {"key":"banner-text","value":"Bienvenue","reason":"TARGETING_MATCH","variant":"french","metadata":{"evaluatedRuleName":"french visitors","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 ```
 
-To use the client in your own project: it imports two helper packages of this repository (`pkgs/jsonkit`,
-`pkgs/boundedio`) and `encoding/json/v2`. Either run `go get github.com/blackbirdworks/semaphore` and keep the imports,
-or replace them with the standard `encoding/json` and `io.LimitReader`. Any OpenFeature SDK with an OFREP provider can
-take the place of this client: see [OFREP](../openfeature/ofrep.md).
-
-The call is an [OFREP](../openfeature/ofrep.md) evaluation. To use the flags from an application, use an OpenFeature SDK
-as shown there.
+To use the flags in your own application, copy this code. Any OpenFeature SDK with an OFREP provider works the same way:
+see [OFREP](../openfeature/ofrep.md).

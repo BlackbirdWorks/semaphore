@@ -3,7 +3,7 @@ version: '3'
 vars:
   GOCMD: go
   DOCKERCMD: docker
-  ALL_GO_MOD_DIRS: ./ ./openfeature/provider_tests/go-integration-tests/
+  ALL_GO_MOD_DIRS: ./ ./openfeature/provider_tests/go-integration-tests/ ./examples/full/client/
   GO_TAG_SETS: none docker,bench pgo
   GOLANGCI_LINT_VERSION: '2.15.0'
   APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261121134650-e1094eeca1b5
@@ -49,12 +49,13 @@ tasks:
     deps: [build-modules, build-relayproxy, build-jsonschema-generator, build-cli]
 
   build-modules:
-    desc: Build every package of the root module and of the integration-test module
+    desc: Build every package of the root module, of the integration-test module and of the example client module
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
       - cd openfeature/provider_tests/go-integration-tests && CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
+      - cd examples/full/client && CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
 
   build-relayproxy:
     desc: Build the relay proxy in out/bin/

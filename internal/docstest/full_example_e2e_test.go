@@ -26,7 +26,7 @@ const (
 	exampleSlot      = 4
 	exampleReadyWait = time.Minute
 	exampleReadyTick = 100 * time.Millisecond
-	exampleClientRun = 30 * time.Second
+	exampleClientRun = 2 * time.Minute
 )
 
 // ready reports whether the ready route of the relay answers 200.
@@ -97,27 +97,25 @@ func startExampleRelay(t *testing.T) string {
 	return "http://" + api
 }
 
-// runExampleClient builds the client of the example and runs it with the arguments; it returns what it printed.
+// runExampleClient runs the client of the example as a user does: go run in its directory, which is a module of its own
+// that takes the OpenFeature SDK and the OFREP provider from the module proxy. A client that cannot be built fails the
+// test. It returns what the client printed.
 func runExampleClient(t *testing.T, args ...string) (string, error) {
 	t.Helper()
-
-	binary := filepath.Join(t.TempDir(), "client")
-
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./examples/full/client")
-	build.Dir = "../.."
-
-	out, err := build.CombinedOutput()
-	require.NoError(t, err, "build the client: %s", out)
 
 	ctx, cancel := context.WithTimeout(t.Context(), exampleClientRun)
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
 
-	run := exec.CommandContext(ctx, binary, args...)
-	run.Stdout, run.Stderr = &stdout, &stderr
+	run := exec.CommandContext(ctx, "go", append([]string{"run", "."}, args...)...)
+	run.Dir = filepath.Join(exampleDir, "client")
 
-	err = run.Run()
+	run.Env = append(os.Environ(), "GOWORK=off")
+	run.Stdout, run.Stderr = &stdout, &stderr
+	run.WaitDelay = pipeWait
+
+	err := run.Run()
 	if err != nil {
 		return stdout.String(), fmt.Errorf("client: %w: %s", err, stderr.String())
 	}
@@ -126,7 +124,7 @@ func runExampleClient(t *testing.T, args ...string) (string, error) {
 }
 
 // The README of the example is true: the relay starts from the two example files as they are, the client gets two
-// answers for the two users and the whole flag set, and the output of the README is the output of the client.
+// answers for the two users and the values of two more flags, and the output of the README is the output of the client.
 func TestFullExampleRunsAsWritten(t *testing.T) {
 	t.Parallel()
 
@@ -135,12 +133,10 @@ func TestFullExampleRunsAsWritten(t *testing.T) {
 	got, err := runExampleClient(t, "-url", address)
 	require.NoError(t, err)
 
-	assert.Contains(t, got, "banner-text for user-1 (country US): Welcome (variant standard)")
-	assert.Contains(t, got, "banner-text for user-2 (country FR): Bienvenue (variant french)")
-
-	for _, flagKey := range []string{"banner-text", "checkout-limits", "new-checkout", "new-search"} {
-		assert.Contains(t, got, "  "+flagKey+" = ", "the bulk answer holds %s", flagKey)
-	}
+	assert.Equal(t, "banner-text for user-1 (country US): Welcome (variant standard)\n"+
+		"banner-text for user-2 (country FR): Bienvenue (variant french)\n"+
+		"new-checkout for user-1: true (variant enabled)\n"+
+		"checkout-limits for user-1: map[maxItems:10 maxTotal:500] (variant small)\n", got)
 
 	var shown string
 

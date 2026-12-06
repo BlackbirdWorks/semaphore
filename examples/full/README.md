@@ -1,6 +1,6 @@
 # Full example
 
-A relay with one flag set, four flags and a small Go client that calls it. Copy the two `.example.yaml` files to start
+A relay with one flag set, four flags and a small Go client that calls it through the OpenFeature SDK. Copy the two `.example.yaml` files to start
 your own setup. The relay reads `flags.example.yaml` from the directory of the bootstrap file, so nothing needs a
 rename. Before you use the files for real, read "Change before real use" below.
 
@@ -8,7 +8,7 @@ rename. Before you use the files for real, read "Change before real use" below.
 |---|---|
 | `bootstrap.example.yaml` | Bootstrap file of the relay: a `file` connection, one flag set, one API key, two listeners |
 | `flags.example.yaml` | Four flags: a boolean, a string with a targeting rule, a JSON flag, a 50/50 percentage rollout |
-| `client/main.go`, `client/ofrep/` | Go program that evaluates flags over OFREP with the standard library only: `main.go` starts it, `ofrep/` holds the code |
+| `client/` | Go module of its own: a program that evaluates the flags with the OpenFeature Go SDK and the OFREP provider (`client/demo/demo.go` holds the code, `client/main.go` starts it) |
 
 ## 1. Run the relay
 
@@ -27,26 +27,25 @@ If you start the relay from another directory, for example the repository root w
 
 ## 2. Run the client
 
-In a second shell, in `examples/full`. Flags: `-url` (default `http://127.0.0.1:1031`) and `-key` (default
-`example-api-key-change-me`). The program exits with a non-zero status when a call fails.
+In a second shell. The client is a Go module of its own (`client/go.mod`) that imports the OpenFeature Go SDK and the
+OFREP provider, nothing of this repository. Flags: `-url` (default `http://127.0.0.1:1031`) and `-key` (default
+`example-api-key-change-me`). The program exits with a non-zero status when the relay is unreachable, refuses the key or
+does not know a flag.
 
 ```shell
-cd examples/full
-go run ./client
+cd examples/full/client
+go run .
 ```
 
 ```text
 banner-text for user-1 (country US): Welcome (variant standard)
 banner-text for user-2 (country FR): Bienvenue (variant french)
-all flags for user-1: 4
-  banner-text = Welcome (STATIC)
-  checkout-limits = map[maxItems:10 maxTotal:500] (STATIC)
-  new-checkout = true (STATIC)
-  new-search = false (SPLIT)
+new-checkout for user-1: true (variant enabled)
+checkout-limits for user-1: map[maxItems:10 maxTotal:500] (variant small)
 ```
 
-The two users get two answers for `banner-text`: the rule `country eq "FR"` matches only the second one. `new-search`
-depends on the `targetingKey`, so another key may get `true`.
+The two users get two answers for `banner-text`: the rule `country eq "FR"` matches only the second one. The flag
+`new-search` (a 50/50 rollout by `targetingKey`) is in the flag file for you to try.
 
 ## The same calls with curl
 
@@ -76,10 +75,9 @@ Edit `flags.example.yaml` while the relay runs: it serves the change within abou
 
 ## Use the client in your own project
 
-`client/ofrep` imports two helper packages of this repository (`pkgs/jsonkit`, `pkgs/boundedio`) and `encoding/json/v2`.
-In your own module either run `go get github.com/blackbirdworks/semaphore` and keep the imports, or replace them with
-the standard `encoding/json` and `io.LimitReader`. Any OpenFeature SDK with an OFREP provider can take the place of this
-client: see [OFREP](../../docs/userguide/openfeature/ofrep.md).
+Copy `client/demo/demo.go` and run `go get github.com/open-feature/go-sdk github.com/open-feature/go-sdk-contrib/providers/ofrep`
+in your module. Any OpenFeature SDK with an OFREP provider works the same way: see
+[OFREP](../../docs/userguide/openfeature/ofrep.md).
 
 ## Change before real use
 
