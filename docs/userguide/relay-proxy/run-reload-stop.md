@@ -54,3 +54,5 @@ A clean shutdown exits with 0. A shutdown that cut a request or an exporter exit
 - With the defaults a shutdown takes about 30 seconds at most. If you change `drainDelay`, `timeout` or a `drainTimeout`,
   add them up and a few seconds. In Kubernetes set `terminationGracePeriodSeconds` above it.
 - A new connection (a bucket, a database) always needs a restart.
+
+Next: [public flag sets](public-flag-sets.md) and [troubleshooting](troubleshooting.md).

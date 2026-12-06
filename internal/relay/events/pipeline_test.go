@@ -535,7 +535,7 @@ func TestDispatcher_Drain(t *testing.T) {
 			}
 
 			safeClose(gate)
-			require.NoError(t, disp.WaitDrains(bounded(t)))
+			waitDrains(t, disp)
 
 			got := statusOf(t, new(disp.Status()), "a")
 			assert.Equal(t, tt.wantDrained, got.Dropped.Drain)
@@ -595,7 +595,7 @@ func TestDispatcher_RetryEndsAtTheDrainDeadline(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			require.NoError(t, disp.WaitDrains(bounded(t)))
+			waitDrains(t, disp)
 
 			got := statusOf(t, new(disp.Status()), "a")
 			assert.Equal(t, tt.wantDrained, got.Dropped.Drain)
@@ -904,7 +904,7 @@ func TestDispatcher_NoAttemptAfterTheDrainDeadline(t *testing.T) {
 			require.True(t, report.Drained[0].Cut, "the drain deadline passed")
 
 			close(sink.gate)
-			require.NoError(t, disp.WaitDrains(bounded(t)))
+			waitDrains(t, disp)
 
 			got := statusOf(t, new(disp.Status()), "a")
 			assert.Equal(t, tt.wantCalls, sink.calls.Load(), "no attempt started after the deadline")
@@ -1137,7 +1137,7 @@ func TestDispatcher_BlockedSenderLeaves(t *testing.T) {
 	assert.Equal(t, []string{"a"}, set.Removed)
 
 	close(fac.gate)
-	require.NoError(t, disp.WaitDrains(bounded(t)))
+	waitDrains(t, disp)
 
 	got := statusOf(t, new(disp.Status()), "a")
 	// the batch being placed when the exporter closed may still find room as the gate opens: it is exported or drained
@@ -1300,7 +1300,7 @@ func TestDispatcher_RetryWaitEndsAtTheDrainDeadline(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			require.NoError(t, disp.WaitDrains(bounded(t)), "the exporter finished closing")
+			waitDrains(t, disp)
 
 			got := statusOf(t, new(disp.Status()), "a")
 			assert.Equal(t, uint64(1), got.Dropped.Drain)
@@ -1411,7 +1411,7 @@ func TestDispatcher_ShutdownWithAnExporterThatWaits(t *testing.T) {
 	assert.True(t, report.Drained[0].Cut, "the exporter is held by its manager: the drain is cut")
 
 	close(fac.gate)
-	require.NoError(t, disp.WaitDrains(bounded(t)))
+	waitDrains(t, disp)
 
 	got := statusOf(t, new(disp.Status()), "a")
 	assert.Equal(t, got.Handed, got.Exported+got.Dropped.Total(), "exported + dropped by reason = handed")

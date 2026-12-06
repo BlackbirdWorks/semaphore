@@ -5,10 +5,9 @@ cloud account. You write a [bootstrap file](bootstrap-config.md) and a flag, sta
 change it. Nothing restarts.
 
 Run each block in the same shell and the same directory. To read from an S3 bucket instead, see
-[getting started with S3](getting-started-s3.md).
+[getting started with S3](getting-started-s3.md). A complete, runnable example with a client: [full example](full-example.md).
 
-A flag set is a named group of flags that the relay serves together, optionally with its own API keys. This guide uses
-one flag set, `default`.
+This guide uses one [flag set](../overview.md) (a named group of flags with its own API keys), `default`.
 
 You need the programs `semaphore` (the relay) and `semaphore-cli` on your `PATH`. [Install](install.md) them first: it
 takes a download and an unpack.
@@ -67,7 +66,7 @@ YAML
 ## 3. Start the relay
 
 The relay runs in the background here, and writes its log to `relay.log`. `--listen` sets the address of the client API
-(1031 is the default port). `--ops-listen` adds a second listener, the ops port, for probes and admin routes; there is
+(1031 is the default port). `--ops-listen` adds the [ops port](../overview.md), for probes and admin routes; there is
 none unless you set it. `/readyz` answers 200 when the relay is ready.
 
 <!-- docs-test: run -->
@@ -79,8 +78,7 @@ until curl -sf http://127.0.0.1:1032/readyz > /dev/null; do sleep 1; done
 
 ## 4. Evaluate a flag
 
-The flag set is public, so the call needs no key. The call is an [OFREP](../openfeature/ofrep.md) evaluation. OFREP, the OpenFeature Remote
-Evaluation Protocol, is the HTTP API that the standard OpenFeature SDKs use. The reply has the form
+The flag set is public, so the call needs no key. The call is an [OFREP](../overview.md) (OpenFeature Remote Evaluation Protocol) evaluation. The reply has the form
 `{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled",...}`; `value` is the answer and `variant`
 names the variation that matched. The command prints only the value.
 
@@ -135,6 +133,7 @@ rm -rf store bootstrap.yaml relay.log relay.pid value.txt
 - Put the files in an S3 bucket instead: [getting started with S3](getting-started-s3.md).
 - Give each team its own flag set and API key: [security](security.md) and [public flag sets](public-flag-sets.md).
 - Write flags, targeting and rollouts: [flag format](../configure-flags/create-flags.md) and [rollouts](../configure-flags/rollouts.md).
-- Call the relay from an SDK: [OFREP](../openfeature/ofrep.md).
+- Run a complete setup with a client: [full example](full-example.md).
+- Call it from your app: [OpenFeature SDKs and OFREP](../openfeature/ofrep.md).
 - Read the [bootstrap file page](bootstrap-config.md) and the [list of flag sources](flag-sources.md).
 - Keep the files in git and copy them to the directory or the bucket from your CI: the relay only reads.
