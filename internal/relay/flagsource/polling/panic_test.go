@@ -81,7 +81,8 @@ func TestSource_Run_PanickingObjectsDoNotHideAHealthyOne(t *testing.T) {
 	}
 
 	store := newGatedStore(files)
-	rig := startLanes(t, map[string]*gatedStore{"a": store}, []polling.SourceSpec{{Connection: "a", Prefix: setsPrefix}})
+	rig := startLanes(t, map[string]*gatedStore{"a": store},
+		[]polling.SourceSpec{{Connection: "a", Prefix: setsPrefix}})
 
 	for _, ref := range refs {
 		rig.awaitSet(t, ref, 1)
@@ -140,7 +141,8 @@ func TestSource_Run_AReadThatPanicsIsLoggedOnAChange(t *testing.T) {
 		last := stacks[len(stacks)-1]
 		assert.Equal(t, slog.LevelError, last.Level)
 		assert.NotEmpty(t, last.ContextMap()["stack"])
-		assert.NotContains(t, fmt.Sprint(last.ContextMap()), "the store panics on this object", "the value is not logged")
+		assert.NotContains(t, fmt.Sprint(last.ContextMap()), "the store panics on this object",
+			"the value is not logged")
 	}
 
 	storeA.panicOnBody("")

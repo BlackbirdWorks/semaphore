@@ -40,8 +40,9 @@ import (
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500.
 //
-// A panic inside a middleware above the recovery (CORS, metrics, access log, request logger) is not recovered here: net/http
-// recovers it per connection, closes that connection and logs through the ErrorLog of the server, which goes to slog.
+// A panic inside a middleware above the recovery (CORS, metrics, access log, request logger) is not recovered here:
+// net/http recovers it per connection, closes that connection and logs through the ErrorLog of the server, which goes
+// to slog.
 // A guard around the whole chain would cost one allocation per request on the evaluation handlers, which the rule
 // of AGENTS.md ("Performance") forbids.
 //

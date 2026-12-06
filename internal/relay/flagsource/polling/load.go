@@ -271,7 +271,7 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return ent, nil
 	}
 
-	if panicked := (*readPanic)(nil); errors.As(err, &panicked) {
+	if panicked, isPanic := errors.AsType[*readPanicError](err); isPanic {
 		run.notePanic(w.ref.Connection, fmt.Sprintf("the read of %s panicked (%s)",
 			flagsource.Label(w.ref.String()), panicked.kind))
 
@@ -288,40 +288,48 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 	return unavailable(detail), nil
 }
 
-// readPanic is the error of a read that panicked: the type of the panic value, never the value.
-type readPanic struct{ kind string }
+// readPanicError is the error of a read that panicked: the type of the panic value, never the value.
+type readPanicError struct{ kind string }
 
-func (e *readPanic) Error() string { return "flag source read: panic recovered (" + e.kind + ")" }
+func (e *readPanicError) Error() string { return "flag source read: panic recovered (" + e.kind + ")" }
 
-func (e *readPanic) Unwrap() error { return panicguard.ErrPanic }
+func (*readPanicError) Unwrap() error { return panicguard.ErrPanic }
 
 // guardedRead is [lane.read] under a recover: a panic of a store is the failed read of that object only (not a fault
 // of its connection, see [loadRun.notePanic]): the object is unavailable and the last good content of its flag sets
 // keeps serving. The stack is logged when the object starts to panic, or panics with another type; the first read
 // that works again after it is logged too, so a store that panics on one object on every pass writes two records.
-func (s *lane) guardedRead(ctx context.Context, w *want) (ent *entry, err error) {
+func (s *lane) guardedRead(ctx context.Context, w *want) (*entry, error) {
 	key := w.cacheKey()
 
-	defer func() {
-		v := recover()
-		if v == nil {
-			if s.panickedBefore(key) {
-				s.log.LogAttrs(ctx, slog.LevelInfo, "flag source: an object whose read panicked is read again",
-					slog.String("object", flagsource.Label(w.ref.String())))
+	var ent *entry
+
+	var err error
+
+	func() {
+		defer func() {
+			value := recover()
+			if value == nil {
+				return
 			}
 
-			return
-		}
+			kind := fmt.Sprintf("%T", value)
+			ent, err = nil, &readPanicError{kind: kind}
 
-		kind := fmt.Sprintf("%T", v)
-		ent, err = nil, &readPanic{kind: kind}
+			if s.panicChanged(key, kind) {
+				panicguard.Report(logctx.With(ctx, s.log), "flag source read", value)
+			}
+		}()
 
-		if s.panicChanged(key, kind) {
-			panicguard.Report(logctx.With(ctx, s.log), "flag source read", v)
-		}
+		ent, err = s.read(ctx, w)
 	}()
 
-	return s.read(ctx, w)
+	if err == nil && s.panickedBefore(key) {
+		s.log.LogAttrs(ctx, slog.LevelInfo, "flag source: an object whose read panicked is read again",
+			slog.String("object", flagsource.Label(w.ref.String())))
+	}
+
+	return ent, err
 }
 
 // panicChanged records that the read of an object panicked with a type of value, and reports whether that is news: the

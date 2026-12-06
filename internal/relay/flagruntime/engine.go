@@ -344,10 +344,10 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 }
 
-// guardedRound is [Engine.round] under a recover: the unit of work of the loop is one round. A panic of the round (the build,
-// the swap, a hook) drops that round: the runtime stored before the panic keeps serving, the
-// round is logged and ends as a rejected one, so that the callers that wait for its decision are released and the loop
-// takes the next input.
+// guardedRound is [Engine.round] under a recover: the unit of work of the loop is one round. A panic of the round
+// (the build, the swap, a hook) drops that round: the runtime stored before the panic keeps serving, the round is
+// logged and ends as a rejected one, so that the callers that wait for its decision are released and the loop takes
+// the next input.
 func (e *Engine) guardedRound(ctx context.Context, content *Content, cfg *bootstrap.Config) {
 	perr := panicguard.Call(ctx, "reconcile round", func() { e.round(ctx, content, cfg) })
 	if perr == nil {

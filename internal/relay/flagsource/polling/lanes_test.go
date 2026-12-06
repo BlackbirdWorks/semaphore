@@ -29,7 +29,9 @@ var errHeld = errors.New("the request was held")
 type gatedStore struct {
 	*memStore
 
-	entered chan struct{}
+	// panicValue is what a read that fails by a panic raises; nil is a string.
+	panicValue any
+	entered    chan struct{}
 	// stopped gets a token when a held request ended because its context ended.
 	stopped  chan struct{}
 	hold     chan struct{}
@@ -50,8 +52,6 @@ type gatedStore struct {
 	blind    bool
 	// panicList makes every listing panic.
 	panicList bool
-	// panicValue is what a read that panics panics with; nil is a string.
-	panicValue any
 }
 
 func newGatedStore(files map[string]string) *gatedStore {
@@ -180,7 +180,7 @@ func (g *gatedStore) panicOnBody(body string) {
 	}
 }
 
-// panicWith sets what the reads that panic panic with.
+// panicWith sets the value that the failing reads raise.
 func (g *gatedStore) panicWith(value any) {
 	g.gmu.Lock()
 	defer g.gmu.Unlock()
