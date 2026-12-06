@@ -1,6 +1,7 @@
 package events_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -92,22 +93,47 @@ func TestBuilder_DynamoDBExporter(t *testing.T) {
 func TestBuilder_DynamoDBExporter_Timeout(t *testing.T) {
 	t.Parallel()
 
-	cfg, opts := parseDoc(
-		t,
-		dynamoConnections+"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage}\n",
-		dynamoEnv(),
+	const (
+		withRequest = "    timeouts: {request: 1s}\n"
+		// the bootstrap gives a connection with no request timeout this one, so the exporter always gets a bound
+		defaultRequest = 30 * time.Second
 	)
 
-	built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
-		Exporters(t.Context(), events.SpecsFrom(cfg))
-	require.NoError(t, err)
+	tests := []struct {
+		name        string
+		connections string
+		want        time.Duration
+	}{
+		{name: "timeouts.request of the connection", connections: dynamoConnections, want: time.Second},
+		{
+			name:        "no timeouts: the default of the connection",
+			connections: strings.Replace(dynamoConnections, withRequest, "", 1), want: defaultRequest,
+		},
+		{
+			name:        "timeouts with no request: the default of the connection",
+			connections: strings.Replace(dynamoConnections, withRequest, "    timeouts: {}\n", 1), want: defaultRequest,
+		},
+	}
 
-	assert.Equal(
-		t,
-		time.Second,
-		inner[*dynamodbexporter.Exporter](t, &built[0]).Timeout,
-		"timeouts.request of the connection",
-	)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			require.NotEmpty(t, tt.connections)
+
+			cfg, opts := parseDoc(
+				t,
+				tt.connections+"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage}\n",
+				dynamoEnv(),
+			)
+
+			built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
+				Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, inner[*dynamodbexporter.Exporter](t, &built[0]).Timeout)
+		})
+	}
 }
 
 func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
@@ -160,13 +186,14 @@ func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
 	}
 }
 
-// The identity follows the entry: another table is another exporter. The build count of the connection (a rotated
-// credential or a changed endpoint makes the factory build it again) is part of it, as for the other AWS kinds.
+// The identity follows the entry: another table is another exporter, and so is another connection (here another
+// region). The build count of the connection (a rotated credential or a changed endpoint makes the factory build it
+// again) is part of it, as for the other AWS kinds.
 func TestBuilder_DynamoDBExporter_Identity(t *testing.T) {
 	t.Parallel()
 
-	build := func(table string) string {
-		cfg, opts := parseDoc(t, dynamoConnections+
+	build := func(connections, table string) string {
+		cfg, opts := parseDoc(t, connections+
 			"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage, tableName: "+table+"}\n", dynamoEnv())
 
 		built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
@@ -176,9 +203,11 @@ func TestBuilder_DynamoDBExporter_Identity(t *testing.T) {
 		return built[0].Identity
 	}
 
-	same := build("table-a")
-	assert.Equal(t, same, build("table-a"), "the same entry is the same exporter")
-	assert.NotEqual(t, same, build("table-b"), "another table is another exporter")
+	same := build(dynamoConnections, "table-a")
+	assert.Equal(t, same, build(dynamoConnections, "table-a"), "the same entry is the same exporter")
+	assert.NotEqual(t, same, build(dynamoConnections, "table-b"), "another table is another exporter")
+	assert.NotEqual(t, same, build(strings.Replace(dynamoConnections, "eu-west-1", "us-east-1", 1), "table-a"),
+		"another connection is another exporter")
 }
 
 // Building never calls the endpoint; the flush fails with the class of the failure, with no address and no secret.

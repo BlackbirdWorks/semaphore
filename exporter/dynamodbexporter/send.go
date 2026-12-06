@@ -13,7 +13,9 @@ const (
 	stateRetry state = iota
 	// stateDone is an item that was applied, or whose condition failed (a last use that is older than the stored one).
 	stateDone
-	// stateRefused is an item that DynamoDB refuses for good: no repeat changes the answer.
+	// stateRefused is an item that DynamoDB refuses for good: no repeat changes the answer. An answer that may be a fault
+	// of the configuration (AccessDeniedException, UnrecognizedClientException) is NOT one: it normally hits every item,
+	// so it fails the flush (stateRetry).
 	stateRefused
 	// stateMissing is the answer that the table does not exist.
 	stateMissing
@@ -34,7 +36,7 @@ func send(ctx context.Context, client Client, item item) outcome {
 	func() {
 		defer func() {
 			if recover() != nil {
-				out = outcome{state: stateRetry, class: ErrPanic}
+				out = outcome{state: stateRetry, class: errPanic}
 			}
 		}()
 
@@ -67,7 +69,7 @@ func settle(item item, err error) outcome {
 		return outcome{state: stateDone}
 	case code == codeNoTable:
 		return outcome{state: stateMissing, class: class}
-	case code == codeValidation:
+	case code == codeValidation, code == codeCollectionFull:
 		return outcome{state: stateRefused, code: code, class: class}
 	}
 

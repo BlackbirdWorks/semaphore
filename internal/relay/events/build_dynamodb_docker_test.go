@@ -53,13 +53,24 @@ func TestBuilder_DynamoDBExporter_WritesAndTraces(t *testing.T) {
 	_, err := admin.CreateTable(ctx, &dynamodb.CreateTableInput{
 		TableName: aws.String(table), BillingMode: types.BillingModePayPerRequest,
 		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("sk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(dynamoschema.AttrPK), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(dynamoschema.AttrSK), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(dynamoschema.AttrGPK), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(dynamoschema.AttrGSK), AttributeType: types.ScalarAttributeTypeS},
 		},
 		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
+			{AttributeName: aws.String(dynamoschema.AttrPK), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String(dynamoschema.AttrSK), KeyType: types.KeyTypeRange},
 		},
+		// the table of the user guide: the index of the last uses is part of what the wired exporter writes to
+		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{{
+			IndexName: aws.String(dynamoschema.LastIndex),
+			KeySchema: []types.KeySchemaElement{
+				{AttributeName: aws.String(dynamoschema.AttrGPK), KeyType: types.KeyTypeHash},
+				{AttributeName: aws.String(dynamoschema.AttrGSK), KeyType: types.KeyTypeRange},
+			},
+			Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+		}},
 	})
 	require.NoError(t, err)
 
@@ -121,15 +132,40 @@ exporters:
 	for _, span := range sink.Ended() {
 		if span.SpanKind() == trace.SpanKindClient && strings.Contains(span.Name(), "UpdateItem") {
 			clients++
+
+			assert.Equal(t, root.SpanContext().TraceID(), span.SpanContext().TraceID(), "the trace of the flush")
+			assert.Equal(
+				t, root.SpanContext().SpanID(), span.Parent().SpanID(), "the client span is a child of the flush",
+			)
 		}
 
-		assert.NotContains(t, span.Name(), table, "no table name in a span name")
-
-		for _, kv := range span.Attributes() {
-			assert.NotContains(t, kv.Value.String(), "secret-flag-key", "attribute %s", kv.Key)
-			assert.NotContains(t, kv.Value.String(), table, "attribute %s", kv.Key)
-		}
+		assertNoSecrets(t, span, table)
 	}
 
 	assert.GreaterOrEqual(t, clients, 3, "a last use, an hourly and a daily bucket")
+}
+
+// assertNoSecrets checks that nothing of a span (name, attributes, events, status) holds the table or a flag key.
+func assertNoSecrets(t *testing.T, span sdktrace.ReadOnlySpan, table string) {
+	t.Helper()
+
+	check := func(where, text string) {
+		assert.NotContains(t, text, table, "the table name in %s of span %q", where, span.Name())
+		assert.NotContains(t, text, "secret-flag-key", "a flag key in %s of span %q", where, span.Name())
+	}
+
+	check("the name", span.Name())
+	check("the status", span.Status().Description)
+
+	for _, kv := range span.Attributes() {
+		check("attribute "+string(kv.Key), fmt.Sprint(kv.Value.AsInterface()))
+	}
+
+	for _, event := range span.Events() {
+		check("an event name", event.Name)
+
+		for _, kv := range event.Attributes {
+			check("event attribute "+string(kv.Key), fmt.Sprint(kv.Value.AsInterface()))
+		}
+	}
 }

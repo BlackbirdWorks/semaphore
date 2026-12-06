@@ -13,7 +13,6 @@ The relay needs a connection and an exporter of a usage kind with `eventType: us
 | `redis` | Redis | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
 | `postgresql` | PostgreSQL | `postgresql` | [PostgreSQL exporter](../integrations/exporters/postgresql.md) |
 | `mongodb` | MongoDB | `mongodb` | [MongoDB exporter](../integrations/exporters/mongodb.md) |
-| `dynamodb` | DynamoDB (writing only for now) | `dynamodb` | [DynamoDB exporter](../integrations/exporters/dynamodb.md) |
 
 For example, with `valkey`:
 
@@ -55,8 +54,9 @@ curl -s -H 'X-API-Key: example-admin-key-change-me' \
 {"period":{"from":"2026-12-06T00:00:00Z","to":"2026-12-06T05:00:00Z"},"counts":{"banner-text":1,"new-checkout":3},"flagSet":"shop","exporter":"counts","resolution":"hour","partial":false}
 ```
 
-The period ends at the end of the current hour. `partial: true` means part of it is older than the store keeps, so a
-count can be too low. With `granularity=hour` the reply has a zero-filled `series` of counts per hour for each flag.
+The period ends at the end of the current hour, since the future has no counts. `partial: true` means part of the
+period is older than the store keeps, so a count can be too low. With `granularity=hour` the reply also has a
+zero-filled `series` of counts per hour for each flag.
 
 Flags not used since an instant, oldest first. `neverUsed` (first page only) lists flags of the flag set with no use in
 the store; `horizon` is the oldest time the store can tell about:

@@ -191,8 +191,10 @@ func (b Builder) databaseExporter(
 		return b.postgresExporter(ctx, id, exp, conns)
 	case bootstrap.ExporterMongoDB:
 		return b.mongoExporter(id, exp, conns)
-	default: // bootstrap.ExporterDynamoDB
+	case bootstrap.ExporterDynamoDB:
 		return b.dynamoExporter(ctx, id, exp, conns)
+	default:
+		return builtExporter{}, fmt.Errorf("%w: %q", ErrUnknownKind, exp.Kind)
 	}
 }
 

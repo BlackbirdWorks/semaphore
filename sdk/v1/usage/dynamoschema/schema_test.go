@@ -50,53 +50,20 @@ func TestKeys(t *testing.T) {
 	}
 }
 
-func TestSetOf_RoundTrip(t *testing.T) {
-	t.Parallel()
-
-	sets := []string{
-		"",
-		"web",
-		"a#b",
-		"%",
-		"%23",
-		"%2523",
-		"##",
-		"h#2026-12-09T14#web",
-		"last",
-		"\u65e5\u672c\u8a9e#\u2713",
-		"a b/c",
-	}
-
-	for _, set := range sets {
-		for _, pk := range keysOf(set) {
-			got, ok := dynamoschema.SetOf(pk)
-			require.True(t, ok, pk)
-			assert.Equal(t, set, got, pk)
-		}
-	}
-}
-
 func TestKeys_NeverCollide(t *testing.T) {
 	t.Parallel()
 
 	seen := map[string]string{}
 
-	for _, set := range []string{"a", "a#", "#a", "a%23", "a#h", "%", "%25", "a#b", "a%23b"} {
+	for _, set := range []string{
+		"", "a", "a#", "#a", "a%23", "a#h", "%", "%25", "%2523", "##", "a#b", "a%23b", "h#2026-12-09T14#web", "last",
+	} {
 		for _, pk := range keysOf(set) {
 			other, dup := seen[pk]
 			assert.False(t, dup, "%q and %q make the key %q", set, other, pk)
 
 			seen[pk] = set
 		}
-	}
-}
-
-func TestSetOf_ForeignKeys(t *testing.T) {
-	t.Parallel()
-
-	for _, pk := range []string{"", "x", "u1", "u1#h", "u1#h#2026-12-09T14", "u2#last#web", "u1#x#a#b"} {
-		_, ok := dynamoschema.SetOf(pk)
-		assert.False(t, ok, pk)
 	}
 }
 

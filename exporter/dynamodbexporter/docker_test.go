@@ -307,10 +307,6 @@ func TestDocker_UnusualNames(t *testing.T) {
 			item := tbl.get(t, dynamoschema.HourPK(set, used.Truncate(time.Hour)), flag)
 			require.NotNil(t, item, "set %q flag %q", set, flag)
 			assert.EqualValues(t, 4, intOf(t, item, "n"), "set %q flag %q", set, flag)
-
-			got, ok := dynamoschema.SetOf(dynamoschema.LastPK(set))
-			require.True(t, ok)
-			assert.Equal(t, set, got)
 		}
 	}
 }

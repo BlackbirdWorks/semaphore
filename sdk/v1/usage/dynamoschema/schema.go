@@ -54,21 +54,10 @@ const (
 // longest time (a five digit year, to be safe) and the separators.
 const longestPrefix = len(version+sep+hourTag+sep) + len("12345-01-02T15") + len(sep)
 
-// The parts of a partition key, and how many a split of it makes: the version, the resolution or "last", the bucket
-// start (not for a last use) and the flag set.
-const (
-	lastParts   = 3
-	bucketParts = 4
-)
-
 // escape writes the characters that the key syntax uses in their percent form ("%" first, so that the "%" of an escape
-// is not escaped again); unescape is its inverse ("%23" first, so that "%2523" is "%23" and not "#").
+// is not escaped again), so that two flag sets never make the same key.
 func escape(name string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(name, "%", "%25"), "#", "%23")
-}
-
-func unescape(name string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(name, "%23", "#"), "%25", "%")
 }
 
 // HourPK is the partition key of the counters of the hour that starts at start (UTC) in a flag set. The flag set is
@@ -96,26 +85,6 @@ func LastGSK(at int64, flag string) (string, bool) {
 	}
 
 	return fmt.Sprintf("%0*d", gsKeyPad, at) + sep + flag, true
-}
-
-// SetOf is the flag set that a partition key made by [HourPK], [DayPK] or [LastPK] names; it is false for any other
-// key.
-func SetOf(partition string) (string, bool) {
-	parts := strings.SplitN(partition, sep, bucketParts)
-	if len(parts) < lastParts || parts[0] != version {
-		return "", false
-	}
-
-	switch parts[1] {
-	case lastTag:
-		return unescape(strings.SplitN(partition, sep, lastParts)[2]), true
-	case hourTag, dayTag:
-		if len(parts) == bucketParts {
-			return unescape(parts[3]), true
-		}
-	}
-
-	return "", false
 }
 
 // HoldableFlag reports whether a flag key can be stored: not empty (a key of DynamoDB cannot be), valid UTF-8, and at

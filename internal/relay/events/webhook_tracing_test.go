@@ -63,26 +63,10 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 		name string
 		body string
 	}{
-		{
-			name: "the webhook exporter",
-			send: sendExport,
-			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}}\n",
-		},
-		{
-			name: "the slack notifier",
-			send: sendNotify,
-			body: "notifiers:\n  n: {kind: slack, webhookUrl: {fromEnv: URL}}\n",
-		},
-		{
-			name: "the discord notifier",
-			send: sendNotify,
-			body: "notifiers:\n  n: {kind: discord, webhookUrl: {fromEnv: URL}}\n",
-		},
-		{
-			name: "the webhook notifier",
-			send: sendNotify,
-			body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}}\n",
-		},
+		{name: "the webhook exporter", send: sendExport, body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}}\n"},
+		{name: "the slack notifier", send: sendNotify, body: "notifiers:\n  n: {kind: slack, webhookUrl: {fromEnv: URL}}\n"},
+		{name: "the discord notifier", send: sendNotify, body: "notifiers:\n  n: {kind: discord, webhookUrl: {fromEnv: URL}}\n"},
+		{name: "the webhook notifier", send: sendNotify, body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}}\n"},
 	}
 
 	for _, tt := range tests {
@@ -107,12 +91,7 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 			bag, err := baggage.New(member)
 			require.NoError(t, err)
 
-			ctx, span := providers.Start(
-				baggage.ContextWithBaggage(t.Context(), bag),
-				"test",
-				"request",
-				trace.SpanKindServer,
-			)
+			ctx, span := providers.Start(baggage.ContextWithBaggage(t.Context(), bag), "test", "request", trace.SpanKindServer)
 			defer span.End()
 
 			require.NoError(t, tt.send(ctx, t, builder, tt.body, server.URL+"/hooks/"+hookSecret+"?key="+hookSecret))

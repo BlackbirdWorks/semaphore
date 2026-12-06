@@ -25,10 +25,9 @@ import (
 var (
 	// ErrWrite is wrapped around the failure of the writes of a flush.
 	ErrWrite = errors.New("dynamodbexporter: write failed")
-	// ErrNoClient is returned by an export of an exporter that has no client.
+	// ErrNoClient is returned by an export of an exporter that has no client (a literal that was built without one), as
+	// the siblings return their ErrClosed for a misuse.
 	ErrNoClient = errors.New("dynamodbexporter: no client")
-	// ErrPanic is the failure of one write that panicked in the client.
-	ErrPanic = errors.New("dynamodbexporter: a write panicked")
 	// ErrMissingTable is the failure of a flush into a table that does not exist. The text is fixed: it names no table,
 	// so that nothing of the connection reaches a log.
 	ErrMissingTable = errors.New(
@@ -40,11 +39,14 @@ var (
 	)
 )
 
+// errPanic is the failure of one write that panicked in the client, under [ErrWrite].
+var errPanic = errors.New("dynamodbexporter: a write panicked")
+
 const (
 	// DefaultTable is the table of an entry that sets none.
 	DefaultTable = dynamoschema.DefaultTable
-	// MaxInFlight is the number of UpdateItem calls of one flush that run at once.
-	MaxInFlight = 16
+	// maxInFlight is the number of UpdateItem calls of one flush that run at once.
+	maxInFlight = 16
 	// rounds is the number of times an item that failed for a reason that may pass is sent in one flush: the first
 	// time and one repeat. The SDK client repeats a throttled call by itself, with a backoff, inside each of them.
 	rounds = 2
@@ -87,7 +89,7 @@ func CheckTable(name string) error {
 }
 
 // Export writes the records: one UpdateItem for each last use and each bucket of each flag, with at most
-// [MaxInFlight] in flight.
+// 16 in flight.
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	if len(events) == 0 {
 		return nil
@@ -175,6 +177,14 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 
 	e.noteMissing(ctx, false)
 
+	// a flush that fails judges no state change of the drops: the manager sends it again, and the next flush that
+	// completes says whether the drops go on
+	for _, got := range results {
+		if got.state == stateRetry {
+			return fmt.Errorf("%w: %w", ErrWrite, got.class)
+		}
+	}
+
 	var lost drops
 
 	for _, got := range results {
@@ -185,12 +195,6 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 
 	e.noteDropped(ctx, lost)
 
-	for _, got := range results {
-		if got.state == stateRetry {
-			return fmt.Errorf("%w: %w", ErrWrite, got.class)
-		}
-	}
-
 	// every item was refused for good: a validator or a limit that refuses all is a failing exporter, not a drop
 	if lost.count == len(items) {
 		return fmt.Errorf("%w: %w", ErrWrite, store.Replied(lost.code))
@@ -199,7 +203,7 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 	return nil
 }
 
-// fanOut sends the pending items with at most [MaxInFlight] in flight and waits for all workers before it returns. A
+// fanOut sends the pending items with at most 16 in flight and waits for all workers before it returns. A
 // table that does not exist stops the sending of the rest. The workers write the slots of their own items only.
 func (e *Exporter) fanOut(ctx context.Context, items []item, pending []int, results []outcome) {
 	// the sending stops at once for a missing table: the items that were not sent get the error of the stop
@@ -215,7 +219,7 @@ func (e *Exporter) fanOut(ctx context.Context, items []item, pending []int, resu
 
 	var group sync.WaitGroup
 
-	for range min(MaxInFlight, len(pending)) {
+	for range min(maxInFlight, len(pending)) {
 		group.Go(func() {
 			for i := range jobs {
 				results[i] = send(ctx, e.Client, items[i])

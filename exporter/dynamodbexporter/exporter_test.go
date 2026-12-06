@@ -168,14 +168,11 @@ func TestCheckTable(t *testing.T) {
 	require.ErrorIs(t, dynamodbexporter.CheckTable(strings.Repeat("t", 256)), dynamodbexporter.ErrInvalidTable)
 }
 
-// The fan out never has more than 16 calls in flight. The fake holds each call until 16 are in flight at once, so a
-// smaller fan out would stop at the timeout of the flush and fail the test.
+// The fan out is wide and bounded, observed as relations. The fake holds each call until 8 are in flight at once, so a
+// fan out narrower than 8 would stop at the timeout of the flush and fail the test; and when no call is ever released,
+// the calls in flight at the end are far fewer than the items: the fan out is not one goroutine for each item.
 func TestExporter_Export_FanOutBound(t *testing.T) {
 	t.Parallel()
-
-	client := withBarrier(dynamodbexporter.MaxInFlight)
-	exp := newExporter(client)
-	exp.Timeout = time.Minute
 
 	events := make([]exporter.ExportableEvent, 0, 40)
 
@@ -183,9 +180,27 @@ func TestExporter_Export_FanOutBound(t *testing.T) {
 		events = append(events, usageEvent("a", "flag"+strconv.Itoa(i), 1, now()))
 	}
 
-	require.NoError(t, exp.Export(t.Context(), events))
-	assert.LessOrEqual(t, int(client.peak.Load()), dynamodbexporter.MaxInFlight)
-	assert.Equal(t, 40*3, client.seen(), "a last use, an hourly and a daily bucket for each flag, once each")
+	t.Run("at least 8 calls in flight at once", func(t *testing.T) {
+		t.Parallel()
+
+		client := withBarrier(8)
+		exp := newExporter(client)
+		exp.Timeout = time.Minute
+
+		require.NoError(t, exp.Export(t.Context(), events))
+		assert.Equal(t, 40*3, client.seen(), "a last use, an hourly and a daily bucket for each flag, once each")
+	})
+
+	t.Run("far fewer calls in flight than items", func(t *testing.T) {
+		t.Parallel()
+
+		client := withBarrier(1000) // never reached: every call that is sent waits for the end of the flush
+		exp := newExporter(client)
+		exp.Timeout = 100 * time.Millisecond
+
+		require.Error(t, exp.Export(t.Context(), events))
+		assert.Less(t, int(client.peak.Load())*2, 40*3)
+	})
 }
 
 func TestExporter_Export_Partial(t *testing.T) {
@@ -451,7 +466,8 @@ func TestExporter_Export_Panic(t *testing.T) {
 	events := []exporter.ExportableEvent{usageEvent("a", "f1", 1, now()), usageEvent("a", "f2", 1, now())}
 
 	err := newExporter(client).Export(t.Context(), events)
-	require.ErrorIs(t, err, dynamodbexporter.ErrPanic)
+	require.ErrorIs(t, err, dynamodbexporter.ErrWrite)
+	assert.Contains(t, err.Error(), "panicked")
 	assert.NotContains(t, err.Error(), "secret")
 	assert.Equal(t, 1, client.tried("u1#last#a | f1"))
 	assert.Equal(t, 1, client.tried("u1#d#2099-06-15#a | f1"))

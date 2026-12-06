@@ -21,6 +21,9 @@ const (
 	// codeValidation is the answer to ONE item that cannot be stored: a key over its size limit, an item over 400 KB,
 	// a number that would overflow. A repeat changes nothing.
 	codeValidation = "ValidationException"
+	// codeCollectionFull is the answer to ONE item whose item collection is over its size limit (a table with a local
+	// secondary index; this table has none, so it is a defensive class). A repeat changes nothing.
+	codeCollectionFull = "ItemCollectionSizeLimitExceededException"
 )
 
 // codeRE bounds what is reported of an error code: a short token, as the service names them. Anything else is not
