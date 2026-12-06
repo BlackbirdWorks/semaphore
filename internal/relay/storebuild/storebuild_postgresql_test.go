@@ -115,29 +115,20 @@ func TestPostgreSQLPool(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		env         envMap
+		uri         string
 		extra       string
 		wantContain string
 	}{
-		{
-			name:  "a pool with the settings of the connection",
-			env:   envMap{pgURIEnv: barePGURI},
-			extra: "    client: {maxConns: 5}\n",
-		},
-		{name: "pool: the URI is not in the environment", env: envMap{}, wantContain: pgURIField},
-		{name: "pool: the URI is empty", env: envMap{pgURIEnv: "  "}, wantContain: pgURIField},
-		{
-			name:        "pool: a URI the driver cannot parse",
-			env:         envMap{pgURIEnv: "postgres://u@h:notaport/db"},
-			wantContain: "postgresql pool",
-		},
+		{name: "a pool with the settings of the connection", uri: barePGURI, extra: "    client: {maxConns: 5}\n"},
+		{name: "pool: the URI is empty", uri: "", wantContain: "postgresql pool"},
+		{name: "pool: a URI the driver cannot parse", uri: "postgres://u@h:notaport/db", wantContain: "postgresql pool"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			opts := options(tt.env, nil)
+			opts := options(envMap{pgURIEnv: barePGURI}, nil)
 
 			cfg, err := bootstrap.Parse([]byte(pgDoc(tt.extra)), nil, opts)
 			require.NoError(t, err)
@@ -145,6 +136,7 @@ func TestPostgreSQLPool(t *testing.T) {
 			pool, err := storebuild.PostgreSQLPool(
 				t.Context(),
 				cfg.Connections["db"].Cloud.Postgres,
+				tt.uri,
 				opts,
 				tracing.Providers{},
 			)
