@@ -303,3 +303,50 @@ func TestStore_Faults(t *testing.T) {
 		})
 	}
 }
+
+// A reply without a code word is reported as ERR.
+func TestStore_ReplyWithoutCode(t *testing.T) {
+	t.Parallel()
+
+	server := newFake(t)
+	store, err := adapter.New(server.client, "")
+	require.NoError(t, err)
+
+	server.store.InjectReply("", 0)
+
+	_, err = store.LastUsed(t.Context(), "s", []string{"f"})
+	require.ErrorIs(t, err, adapter.ErrReplied)
+	assert.Contains(t, err.Error(), "ERR")
+}
+
+// A server that never answers ends with the deadline of the context, not with a class of the connection.
+func TestStore_DeadlinePassesThrough(t *testing.T) {
+	t.Parallel()
+
+	const bound = 100 * time.Millisecond
+
+	for name := range storeCalls(context.Background()) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			server := newFake(t)
+			client := goredis.NewUniversalClient(&goredis.UniversalOptions{
+				Addrs: []string{server.store.Addr()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
+				ContextTimeoutEnabled: true,
+			})
+
+			t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+			store, err := adapter.New(client, "")
+			require.NoError(t, err)
+
+			server.store.Inject(valkeyfake.FaultHang, 0)
+
+			ctx, cancel := context.WithTimeout(t.Context(), bound)
+			defer cancel()
+
+			err = storeCalls(ctx)[name](store)
+			require.ErrorIs(t, err, context.DeadlineExceeded, "%s of a server that hangs", name)
+		})
+	}
+}

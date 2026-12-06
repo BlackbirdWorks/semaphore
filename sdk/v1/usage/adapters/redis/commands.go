@@ -22,10 +22,13 @@ var _ kvstore.Commands = commands{}
 // reduce turns the error of a command into a class that holds no address, key name or credential: the end of the
 // context passes through, a reply of the server keeps its code word, the answer of a wrong shape stays, and any other
 // failure is [ErrUnavailable].
-func reduce(err error) error {
+func reduce(ctx context.Context, err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case ctx.Err() != nil:
+		// the client reports the timeout of the socket, not the end of the context, when the context ended first
+		return fmt.Errorf("%w", ctx.Err())
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
 	case errors.Is(err, context.DeadlineExceeded):
@@ -75,7 +78,7 @@ func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string
 	for seq, cmd := range cmds {
 		arr, cmdErr := cmd.Result()
 		if cmdErr != nil {
-			return nil, reduce(cmdErr)
+			return nil, reduce(ctx, cmdErr)
 		}
 
 		i := owner[seq]
@@ -109,7 +112,7 @@ func exec(ctx context.Context, pipe redis.Pipeliner) error {
 
 	_, err = pipe.Exec(ctx)
 	if err != nil && !errors.Is(err, redis.Nil) {
-		return reduce(err)
+		return reduce(ctx, err)
 	}
 
 	return nil
@@ -178,7 +181,7 @@ func (c commands) HScanWindow(ctx context.Context, keys []string, visit func(i i
 
 			elems, cursor, cmdErr := cmd.Result()
 			if cmdErr != nil {
-				return reduce(cmdErr)
+				return reduce(ctx, cmdErr)
 			}
 
 			cmdErr = mergePairs(held[i], elems)
@@ -250,7 +253,7 @@ func (c commands) ZMScore(ctx context.Context, key string, members []string, vis
 	for _, cmd := range cmds {
 		arr, cmdErr := cmd.Slice()
 		if cmdErr != nil {
-			return reduce(cmdErr)
+			return reduce(ctx, cmdErr)
 		}
 
 		for pos, item := range arr {
@@ -284,7 +287,7 @@ func (c commands) ZScanAll(ctx context.Context, key string, visit func(string, i
 
 		elems, next, scanErr := c.client.ZScan(ctx, key, cursor, "", kvstore.ScanCount).Result()
 		if scanErr != nil {
-			return reduce(scanErr)
+			return reduce(ctx, scanErr)
 		}
 
 		if len(elems)%2 != 0 {
@@ -318,7 +321,7 @@ func (c commands) ZRangeByScore(ctx context.Context, key string, end int64, want
 		Min: "-inf", Max: "(" + strconv.FormatInt(end, 10), Count: int64(want),
 	}).Result()
 	if err != nil {
-		return nil, reduce(err)
+		return nil, reduce(ctx, err)
 	}
 
 	return members(scores)
@@ -360,26 +363,26 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 	switch {
 	case errors.Is(err, redis.Nil):
 	case err != nil:
-		return out, reduce(err)
+		return out, reduce(ctx, err)
 	default:
 		out.Held, out.Score = true, int64(current)
 
 		if out.Score == score {
 			out.Rank, err = rank.Result()
 			if err != nil {
-				return out, reduce(err)
+				return out, reduce(ctx, err)
 			}
 		}
 	}
 
 	out.Below, err = below.Result()
 	if err != nil {
-		return out, reduce(err)
+		return out, reduce(ctx, err)
 	}
 
 	out.Ties, err = ties.Result()
 	if err != nil {
-		return out, reduce(err)
+		return out, reduce(ctx, err)
 	}
 
 	return out, nil
@@ -394,7 +397,7 @@ func (c commands) ZRange(ctx context.Context, key string, first, last int64) ([]
 
 	scores, err := c.client.ZRangeWithScores(ctx, key, first, last).Result()
 	if err != nil {
-		return nil, reduce(err)
+		return nil, reduce(ctx, err)
 	}
 
 	return members(scores)
