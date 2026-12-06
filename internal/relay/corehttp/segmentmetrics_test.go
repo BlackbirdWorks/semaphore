@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"regexp"
@@ -25,8 +26,19 @@ import (
 func series(t *testing.T, rig *v2, family, label, value string) (float64, bool) {
 	t.Helper()
 
-	families, err := rig.metrics.Registry.Gather()
+	got, found, err := trySeries(rig, family, label, value)
 	require.NoError(t, err)
+
+	return got, found
+}
+
+// trySeries is series for a function that a poll runs off the test goroutine: it returns the error of the gather
+// instead of ending the test, so the caller reports it on its collector.
+func trySeries(rig *v2, family, label, value string) (float64, bool, error) {
+	families, err := rig.metrics.Registry.Gather()
+	if err != nil {
+		return 0, false, fmt.Errorf("gather: %w", err)
+	}
 
 	for _, fam := range families {
 		if fam.GetName() != family {
@@ -35,18 +47,18 @@ func series(t *testing.T, rig *v2, family, label, value string) (float64, bool) 
 
 		for _, metric := range fam.GetMetric() {
 			if label == "" && len(metric.GetLabel()) == 0 {
-				return metric.GetGauge().GetValue() + metric.GetCounter().GetValue(), true
+				return metric.GetGauge().GetValue() + metric.GetCounter().GetValue(), true, nil
 			}
 
 			for _, l := range metric.GetLabel() {
 				if l.GetName() == label && l.GetValue() == value {
-					return metric.GetGauge().GetValue() + metric.GetCounter().GetValue(), true
+					return metric.GetGauge().GetValue() + metric.GetCounter().GetValue(), true, nil
 				}
 			}
 		}
 	}
 
-	return 0, false
+	return 0, false, nil
 }
 
 // The dynamic segments are in /info and in the metrics: the state of each store, the served segments by health, and
@@ -89,7 +101,11 @@ func TestE2E_DynamicSegmentsAreObservable(t *testing.T) {
 
 		assert.Equal(collect, &model.DynamicStatesInfo{Valid: 1, StoreError: 1}, counts.DynamicStates)
 
-		got, found := series(t, rig, "semaphore_segment_dynamic", "status", "store_error")
+		got, found, err := trySeries(rig, "semaphore_segment_dynamic", "status", "store_error")
+		if !assert.NoError(collect, err) {
+			return
+		}
+
 		assert.True(collect, found)
 		assert.InDelta(collect, 1, got, 0)
 	}, waitBound, time.Millisecond, "the dead store was never seen failing")

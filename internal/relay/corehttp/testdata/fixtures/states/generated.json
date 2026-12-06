@@ -11,6 +11,11 @@
     "body": "{\"flags\":[{\"key\":\"gen-00\",\"value\":{\"second\":[1.5e+300,\"é日本😀\"],\"wrapped\":367},\"reason\":\"TARGETING_MATCH\",\"variant\":\"B\"},{\"key\":\"gen-01\",\"value\":{\"second\":324,\"wrapped\":null},\"reason\":\"TARGETING_MATCH\",\"variant\":\"B\"},{\"key\":\"gen-02\",\"value\":\"true\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"B\"}]}\n",
     "status": 200
   },
+  "[user-1|vip] ofrep bulk revalidated": {
+    "etag": "\"3765-909612f6553702a14cee01cd30f44d20f8351505\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-1|vip] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -35,6 +40,11 @@
     "body": "{\"flags\":[{\"key\":\"gen-00\",\"value\":{\"second\":-1,\"wrapped\":null},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"gen-01\",\"value\":{\"second\":-222,\"wrapped\":272},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"gen-02\",\"value\":\"a\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
     "status": 200
   },
+  "[user-2|basic] ofrep bulk revalidated": {
+    "etag": "\"3416-2abd2c607d92eb625632d5e29bf78f9c01443d97\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-2|basic] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -58,6 +68,11 @@
     "contentType": "application/json",
     "body": "{\"flags\":[{\"key\":\"gen-00\",\"value\":{\"second\":-1,\"wrapped\":null},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"gen-01\",\"value\":{\"second\":-222,\"wrapped\":272},\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"gen-02\",\"value\":\"a\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
     "status": 200
+  },
+  "[|] ofrep bulk revalidated": {
+    "etag": "\"3416-2abd2c607d92eb625632d5e29bf78f9c01443d97\"",
+    "contentType": "",
+    "status": 304
   },
   "[|] v1 all": {
     "etag": "",

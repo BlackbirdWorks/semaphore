@@ -55,6 +55,75 @@ func TestLibraryHasNoHTTPFramework(t *testing.T) {
 	}
 }
 
+// loggerUses counts the ways a file of the request path gets the logger out of a context with pkgs/logctx: a call of
+// From or Lookup, the same taken as a value (a variable, an argument, a field: the call is then made elsewhere), and a
+// dot import of the package, which hides the package name from every call.
+func loggerUses(t *testing.T, path string, src any) int {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	name := importAliases(t, file)[logctxImport]
+	if name == "." {
+		return 1
+	}
+
+	count := 0
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		// a call is a selector too: every reference is counted once, whether it is called or not
+		if expr, ok := node.(*ast.SelectorExpr); ok &&
+			(isSelector(expr, name, "From") || isSelector(expr, name, "Lookup")) {
+			count++
+		}
+
+		return true
+	})
+
+	return count
+}
+
+// TestLoggerUses is the self-test of the rule: the ways to reach the logger of a context that it must find, and the
+// code that it must let through.
+func TestLoggerUses(t *testing.T) {
+	t.Parallel()
+
+	const head = "package p\nimport \"" + logctxImport + "\"\n"
+
+	tests := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{name: "a call of From", src: head + "func f(c C) { _ = logctx.From(c) }", want: 1},
+		{name: "a call of Lookup", src: head + "func f(c C) { _, _ = logctx.Lookup(c) }", want: 1},
+		{name: "From as a value", src: head + "var get = logctx.From", want: 1},
+		{name: "From as an argument", src: head + "func f() { use(logctx.From) }", want: 1},
+		{name: "Lookup as a value", src: head + "var get = logctx.Lookup", want: 1},
+		{
+			name: "an aliased import",
+			src:  "package p\nimport lc \"" + logctxImport + "\"\nfunc f(c C) { _ = lc.From(c) }", want: 1,
+		},
+		{
+			name: "logctx dot import",
+			src:  "package p\nimport . \"" + logctxImport + "\"\nfunc f(c C) { _ = From(c) }", want: 1,
+		},
+		{name: "two uses", src: head + "func f(c C) { _ = logctx.From(c); _ = logctx.From(c) }", want: 2},
+		{name: "With puts a logger in", src: head + "func f(c C, l L) { _ = logctx.With(c, l) }", want: 0},
+		{name: "another From", src: "package p\nimport \"x/y\"\nfunc f(c C) { _ = y.From(c) }", want: 0},
+		{name: "a method named From", src: head + "func f(v V) { _ = v.From() }", want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, loggerUses(t, "p.go", tt.src))
+		})
+	}
+}
+
 // TestRequestPathLoggerFromRequestlog fails when the handlers, helpers, services and HTTP layer of the relay pull
 // the logger of a request with logctx.From: a request context carries the request logger of the logging middleware,
 // which only requestlog.From knows, so logctx.From would hand them the default logger and their lines would lose the
@@ -81,20 +150,10 @@ func TestRequestPathLoggerFromRequestlog(t *testing.T) {
 				return nil
 			}
 
-			file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
-			require.NoError(t, parseErr)
-
-			names := importAliases(t, file)
-
-			ast.Inspect(file, func(node ast.Node) bool {
-				call, ok := node.(*ast.CallExpr)
-				if ok && isSelector(call.Fun, names[logctxImport], "From") {
-					rel, _ := filepath.Rel("../..", path)
-					found = append(found, filepath.ToSlash(rel))
-				}
-
-				return true
-			})
+			if loggerUses(t, path, nil) > 0 {
+				rel, _ := filepath.Rel("../..", path)
+				found = append(found, filepath.ToSlash(rel))
+			}
 
 			return nil
 		})
