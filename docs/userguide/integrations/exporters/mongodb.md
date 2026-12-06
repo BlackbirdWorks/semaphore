@@ -22,8 +22,7 @@ exporters:
     eventType: usage
 ```
 
-`eventType: usage` is required. The connection takes the options of the
-[MongoDB flag source](../retrievers/mongodb.md). The collections are in the `database` of the connection, or of the
+`eventType: usage` is required. The connection takes the options of the [MongoDB flag source](../retrievers/mongodb.md). The collections are in the `database` of the connection, or of the
 exporter, and the first write creates them.
 
 ## What arrives
