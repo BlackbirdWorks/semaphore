@@ -125,7 +125,9 @@ func TestBadKey(t *testing.T) {
 type countingListener struct {
 	net.Listener
 
+	// closed is closed once, when the first connection of the listener closes.
 	closed chan struct{}
+	once   sync.Once
 	read   atomic.Int64
 }
 
@@ -133,7 +135,6 @@ type countingConn struct {
 	net.Conn
 
 	owner *countingListener
-	once  sync.Once
 }
 
 func (l *countingListener) Accept() (net.Conn, error) {
@@ -161,7 +162,7 @@ func (c *countingConn) Read(p []byte) (int, error) {
 }
 
 func (c *countingConn) Close() error {
-	c.once.Do(func() { close(c.owner.closed) })
+	c.owner.once.Do(func() { close(c.owner.closed) })
 
 	err := c.Conn.Close()
 	if err != nil {
