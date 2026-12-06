@@ -83,6 +83,7 @@ func New(
 
 // UpdateCache replaces the cached flags with the flags of the new configuration.
 func (c *Manager) UpdateCache(
+	ctx context.Context,
 	newFlags map[string]dto.DTO,
 	log *slog.Logger,
 	notifyChanges bool,
@@ -107,7 +108,7 @@ func (c *Manager) UpdateCache(
 	}
 	// persist the cache on disk
 	if c.persistentFlagConfigurationFile != "" {
-		c.PersistCache(oldCacheFlags, newCacheFlags)
+		c.PersistCache(ctx, oldCacheFlags, newCacheFlags)
 	}
 }
 
@@ -169,12 +170,12 @@ func (c *Manager) GetLatestUpdateDate() time.Time {
 // It is useful to have a fallback in case of a problem with the retrievers, such as a network issue.
 //
 // The persistence is done in a goroutine to not block the main thread.
-func (c *Manager) PersistCache(oldCache, newCache map[string]flagdef.Flag) {
+func (c *Manager) PersistCache(ctx context.Context, oldCache, newCache map[string]flagdef.Flag) {
 	c.persistWg.Go(func() {
 		// a panic of the marshalling or of the write ends this persist with a record: the cache in memory serves, the
 		// file keeps its last content, and the next change persists again
-		ctx := logctx.With(context.Background(), c.logger)
-		_ = panicguard.Call(ctx, "persist the flag cache", func() { c.persist(oldCache, newCache) })
+		guarded := logctx.With(context.WithoutCancel(ctx), c.logger)
+		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(oldCache, newCache) })
 	})
 }
 

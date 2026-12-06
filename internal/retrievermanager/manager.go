@@ -286,14 +286,15 @@ func (m *Manager) retrieveFlagsAndUpdateCache(ctx context.Context, isInit bool) 
 		return err
 	}
 
-	m.updateCacheWithRetriever(newFlags, isInit)
+	m.updateCacheWithRetriever(ctx, newFlags, isInit)
 
 	return nil
 }
 
 // updateCacheWithRetriever is a function that will update the cache with the new flags received from the retriever.
-func (m *Manager) updateCacheWithRetriever(newFlags map[string]dto.DTO, isInit bool) {
+func (m *Manager) updateCacheWithRetriever(ctx context.Context, newFlags map[string]dto.DTO, isInit bool) {
 	m.cacheManager.UpdateCache(
+		ctx,
 		newFlags,
 		m.logger,
 		!isInit || !m.config.DisableNotifierOnInit,
@@ -346,7 +347,7 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 				return retrieveErr
 			}
 
-			m.updateCacheWithRetriever(newFlags, true)
+			m.updateCacheWithRetriever(ctx, newFlags, true)
 
 			return nil
 		}

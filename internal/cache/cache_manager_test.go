@@ -292,7 +292,7 @@ variation = "false_var"
 				return
 			}
 
-			fCache.UpdateCache(newFlags, nil, true)
+			fCache.UpdateCache(t.Context(), newFlags, nil, true)
 
 			require.NoError(t, err, updateCacheErrorVWantErr, err, tt.wantErr)
 			// If no error we compare with expected
@@ -465,7 +465,7 @@ test-flag2:
 				return
 			}
 
-			fCache.UpdateCache(newFlags, slog.Default(), true)
+			fCache.UpdateCache(t.Context(), newFlags, slog.Default(), true)
 
 			allFlags, err := fCache.AllFlags()
 			if tt.wantErr {
@@ -511,7 +511,7 @@ func Test_cacheManager_GetLatestUpdateDate(t *testing.T) {
 	fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
 	timeBefore := fCache.GetLatestUpdateDate()
 	newFlags, _ := dto.ConvertToFlagStruct(loadedFlags, protocol.FormatYAML)
-	fCache.UpdateCache(newFlags, slog.Default(), true)
+	fCache.UpdateCache(t.Context(), newFlags, slog.Default(), true)
 	timeAfter := fCache.GetLatestUpdateDate()
 
 	assert.True(t, timeBefore.Before(timeAfter))
@@ -544,7 +544,7 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 	require.NoError(t, err)
 
 	fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), file.Name(), nil)
-	fCache.UpdateCache(loadedFlagsMap, slog.Default(), true)
+	fCache.UpdateCache(t.Context(), loadedFlagsMap, slog.Default(), true)
 	allFlags1, err := fCache.AllFlags()
 	require.NoError(t, err)
 
@@ -566,7 +566,7 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 	err = yaml.Unmarshal(content, &loadedFlagsMap2)
 	require.NoError(t, err)
 	require.Len(t, loadedFlagsMap2, 1)
-	fCache2.UpdateCache(loadedFlagsMap2, slog.Default(), true)
+	fCache2.UpdateCache(t.Context(), loadedFlagsMap2, slog.Default(), true)
 	allFlags2, err := fCache2.AllFlags()
 	require.NoError(t, err)
 
@@ -771,9 +771,9 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 				slog.Default(),
 			)
 
-			cacheMgr.UpdateCache(tt.initialFlags, nil, false)
+			cacheMgr.UpdateCache(t.Context(), tt.initialFlags, nil, false)
 
-			cacheMgr.UpdateCache(tt.updatedFlags, nil, false)
+			cacheMgr.UpdateCache(t.Context(), tt.updatedFlags, nil, false)
 			assert.Equal(
 				t,
 				0,
@@ -794,9 +794,9 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 				slog.Default(),
 			)
 
-			cacheMgr.UpdateCache(tt.initialFlags, nil, false)
+			cacheMgr.UpdateCache(t.Context(), tt.initialFlags, nil, false)
 
-			cacheMgr.UpdateCache(tt.updatedFlags, nil, true)
+			cacheMgr.UpdateCache(t.Context(), tt.updatedFlags, nil, true)
 			assert.Equal(
 				t,
 				1,
@@ -834,7 +834,7 @@ func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
 			maps.Copy(flags, benchFlagsMap(t, tt.flags))
 
 			mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			mgr.UpdateCache(flags, nil, false)
+			mgr.UpdateCache(t.Context(), flags, nil, false)
 
 			var (
 				stop atomic.Bool
@@ -849,7 +849,7 @@ func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
 			}
 
 			for range 50 {
-				mgr.UpdateCache(flags, nil, false)
+				mgr.UpdateCache(t.Context(), flags, nil, false)
 			}
 
 			if tt.close {
@@ -967,7 +967,7 @@ func TestCacheManagerPersist(t *testing.T) {
 			logger := slog.New(handler)
 			m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, logger)
 
-			m.UpdateCache(tt.flags(t), logger, false)
+			m.UpdateCache(t.Context(), tt.flags(t), logger, false)
 			m.Close() // waits for the persistence goroutine
 
 			handler.AssertMessage(tt.wantMessage)
