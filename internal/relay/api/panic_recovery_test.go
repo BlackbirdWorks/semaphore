@@ -15,7 +15,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-const panicsMetric = "semaphore_http_panics_recovered_total"
+const (
+	panicRecoveredMessage = "panic recovered"
+	panicsMetric          = "semaphore_http_panics_recovered_total"
+)
 
 // TestServer_PanicRecovery: a handler that panics is answered with a 500 that does not show the panic, is logged at
 // the error level without the query string, and is counted for its listener; a handler that does not panic leaves no
@@ -50,7 +53,7 @@ func TestServer_PanicRecovery(t *testing.T) {
 			srv := newTestServer(t, conf, &service.Services{MonitoringService: tt.monitoring, Metrics: metrics}, logger)
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath+"?token=SECRET-MARKER", nil)
-			req.Header.Set("X-API-Key", "KEY-MARKER")
+			req.Header.Set("X-Api-Key", "KEY-MARKER")
 
 			rec := httptest.NewRecorder()
 			srv.OpsHandler().ServeHTTP(rec, req)
@@ -80,7 +83,7 @@ func TestServer_PanicRecovery(t *testing.T) {
 			var panicLogs int
 
 			for _, entry := range logs.All() {
-				if entry.Message == "panic recovered" {
+				if entry.Message == panicRecoveredMessage {
 					panicLogs++
 
 					assert.NotContains(t, fmt.Sprint(entry.Attrs), "SECRET-MARKER", entry.Message)

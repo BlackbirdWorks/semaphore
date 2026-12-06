@@ -552,7 +552,7 @@ func TestRun_PanicThenStop(t *testing.T) {
 
 	select {
 	case err := <-done:
-		assert.ErrorIs(t, err, context.Canceled)
+		require.ErrorIs(t, err, context.Canceled)
 	case <-bound.Done():
 		assert.Fail(t, "the loop did not stop after a panicking pass")
 	}

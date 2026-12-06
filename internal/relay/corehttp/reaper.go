@@ -99,8 +99,8 @@ func (r *reaper) run(ctx context.Context) {
 	}
 }
 
-// closeAll runs the queued closes. A close that panics is logged and the others still run: the reaper keeps serving, and
-// the connection of the failed close is left to its own timeouts.
+// closeAll runs the queued closes. A close that panics is logged and the others still run: the reaper keeps
+// serving, and the connection of the failed close is left to its own timeouts.
 func (r *reaper) closeAll(ctx context.Context) {
 	for _, closeOne := range r.take() {
 		_ = panicguard.Call(ctx, "corehttp stream close", closeOne)

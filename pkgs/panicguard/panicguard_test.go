@@ -17,6 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+var errBad = errors.New("bad")
+
 type custom struct{ code int }
 
 func TestCall(t *testing.T) {
@@ -32,7 +34,7 @@ func TestCall(t *testing.T) {
 	}{
 		{name: "no panic", run: func() {}},
 		{name: "string", run: func() { panic("boom") }, wantErr: true, wantLogs: 1, wantPanic: "boom"},
-		{name: "error", run: func() { panic(errors.New("bad")) }, wantErr: true, wantLogs: 1, wantPanic: "bad"},
+		{name: "error", run: func() { panic(errBad) }, wantErr: true, wantLogs: 1, wantPanic: "bad"},
 		{name: "custom type", run: func() { panic(custom{code: 7}) }, wantErr: true, wantLogs: 1, wantPanic: "{7}"},
 		{
 			name: "long value is cut", run: func() { panic(strings.Repeat("x", 5000)) }, wantErr: true, wantLogs: 1,

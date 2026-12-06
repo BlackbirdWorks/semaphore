@@ -59,7 +59,8 @@ type Config struct {
 
 // Run calls tick until ctx is done or tick returns [ErrStop]. It returns nil for a stop by tick, and an error that
 // wraps the cause of the context for the other stops. Other errors of tick are not returned: they count as a failure
-// for the backoff. A tick that panics is recovered and logged (see [panicguard]) and counts as a failed tick too. A refused [Config.Interval] or [Config.Backoff] is returned before the first tick.
+// for the backoff. A tick that panics is recovered and logged (see [panicguard]) and counts as a failed tick too.
+// A refused [Config.Interval] or [Config.Backoff] is returned before the first tick.
 func Run(ctx context.Context, cfg *Config, tick func(ctx context.Context) error) error {
 	return loop(ctx, cfg, tick)
 }
@@ -127,7 +128,7 @@ func safeTick(ctx context.Context, tick func(ctx context.Context) error) error {
 
 	panicErr := panicguard.Call(ctx, "poller tick", func() { err = tick(ctx) })
 	if panicErr != nil {
-		return panicErr
+		return fmt.Errorf("poller: %w", panicErr)
 	}
 
 	return err

@@ -890,8 +890,8 @@ func Test_AccessLog(t *testing.T) {
 			name: "panic", monitoring: panicMonitoring{}, target: healthPath, wantRequest: getHealthRoute,
 			wantStatus: http.StatusInternalServerError,
 			wantRecords: map[string]slog.Level{
-				"panic recovered": slog.LevelError,
-				serverError:       slog.LevelError,
+				panicRecoveredMessage: slog.LevelError,
+				serverError:           slog.LevelError,
 			},
 		},
 	}
@@ -929,7 +929,7 @@ func Test_AccessLog(t *testing.T) {
 				}
 
 				got[entry.Message] = entry.Level
-				if entry.Message == "panic recovered" {
+				if entry.Message == panicRecoveredMessage {
 					continue
 				}
 

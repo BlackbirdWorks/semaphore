@@ -34,7 +34,7 @@ var ErrPanic = errors.New("panic recovered")
 
 // Call runs f. A panic of f is logged (see [Report]) and returned as an error that wraps [ErrPanic]; a function that
 // returns normally yields nil. name says which work it was.
-func Call(ctx context.Context, name string, f func()) (err error) {
+func Call(ctx context.Context, name string, work func()) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			Report(ctx, name, v)
@@ -43,14 +43,14 @@ func Call(ctx context.Context, name string, f func()) (err error) {
 		}
 	}()
 
-	f()
+	work()
 
 	return nil
 }
 
 // Go starts f in a new goroutine under [Call]: a panic is logged and the goroutine ends, the process lives on.
-func Go(ctx context.Context, name string, f func()) {
-	go func() { _ = Call(ctx, name, f) }()
+func Go(ctx context.Context, name string, work func()) {
+	go func() { _ = Call(ctx, name, work) }()
 }
 
 // Report logs a recovered panic value v of the work called name. It must be called by the deferred function that

@@ -97,7 +97,7 @@ func stateName(state int32) string {
 // newManaged returns an instance and starts the goroutine of its hand-off; it takes the clock and the drain
 // deadline of the dispatcher.
 func newManaged(
-	def *ExporterDef, mgr EventManager, entry *nameEntry, sizes limits, logger *slog.Logger,
+	ctx context.Context, def *ExporterDef, mgr EventManager, entry *nameEntry, sizes limits, logger *slog.Logger,
 ) *managed {
 	life, retire := context.WithCancel(context.Background())
 
@@ -123,7 +123,7 @@ func newManaged(
 
 	inst.queue = mgr.QueueEvents
 
-	go inst.run()
+	go inst.run(logctx.With(context.WithoutCancel(ctx), logger))
 
 	if def.Pipeline.policy() == bootstrap.OverflowBlock {
 		inst.parked = make(chan parkedBatch, parkedBatches)
@@ -138,7 +138,7 @@ func newManaged(
 const parkedBatches = 64
 
 // run moves the events of the hand-off to the manager, in batches, until the hand-off is closed and empty.
-func (m *managed) run() {
+func (m *managed) run(ctx context.Context) {
 	defer close(m.consumed)
 
 	batch := make([]Event, 0, m.batch)
@@ -146,7 +146,7 @@ func (m *managed) run() {
 	for event := range m.in {
 		batch = append(batch[:0], event)
 		batch = m.fill(batch)
-		m.queueGuarded(batch)
+		m.queueGuarded(ctx, batch)
 		// counted once the manager returned: the events are in its store or counted as dropped by it
 		m.instance.taken.Add(uint64(len(batch)))
 	}
@@ -154,9 +154,7 @@ func (m *managed) run() {
 
 // queueGuarded hands the batch to the manager. A panic of the manager is logged with the logger of the instance and
 // the batch is lost: the hand-off keeps running and the next batch goes through.
-func (m *managed) queueGuarded(batch []Event) {
-	ctx := logctx.With(context.Background(), m.logger)
-
+func (m *managed) queueGuarded(ctx context.Context, batch []Event) {
 	_ = panicguard.Call(ctx, "event exporter hand-off", func() { m.queue(batch) })
 }
 

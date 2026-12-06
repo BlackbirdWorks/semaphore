@@ -15,6 +15,15 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+const keyBoom = "boom"
+
+func featureEvent(key string) *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Key: key, Kind: "", ContextKind: "", UserKey: "", CreationDate: 0, Variation: "", Value: nil,
+		Default: false, Version: "", Source: "", Metadata: nil,
+	}
+}
+
 // panicOnceManager panics for the batch that holds the key "boom" and records the others.
 type panicOnceManager struct {
 	*fakeManager
@@ -24,7 +33,7 @@ type panicOnceManager struct {
 
 func (p *panicOnceManager) QueueEvents(batch []events.Event) {
 	for _, event := range batch {
-		if feature, ok := event.(*exporter.FeatureEvent); ok && feature.Key == "boom" {
+		if feature, ok := event.(*exporter.FeatureEvent); ok && feature.Key == keyBoom {
 			close(p.panicked)
 
 			panic("manager failed")
@@ -56,7 +65,7 @@ func TestDispatcher_ManagerPanic(t *testing.T) {
 	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 
-	require.True(t, disp.Collect(&exporter.FeatureEvent{Key: "boom"}))
+	require.True(t, disp.Collect(featureEvent(keyBoom)))
 
 	select {
 	case <-mgr.panicked:
@@ -64,7 +73,7 @@ func TestDispatcher_ManagerPanic(t *testing.T) {
 		require.Fail(t, "the manager was not called")
 	}
 
-	require.True(t, disp.Collect(&exporter.FeatureEvent{Key: "fine"}))
+	require.True(t, disp.Collect(featureEvent("fine")))
 
 	select {
 	case <-mgr.signal:
