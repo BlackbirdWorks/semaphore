@@ -248,3 +248,47 @@ func longLivedPair(t *testing.T) pairPEM {
 type pairPEM struct{ CertPEM, KeyPEM []byte }
 
 func sprintf(verb string, value any) string { return strings.TrimSpace(fmtSprintf(verb, value)) }
+
+// A URI that turns a part of the certificate verification off is accepted and tells the owner once at the start, with
+// the names of the parameters and nothing of the URI.
+func TestMongoStore_New_WarnsOfWeakTLS(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		query    string
+		wantWarn bool
+	}{
+		{name: "tlsInsecure", query: "tls=true&tlsInsecure=true", wantWarn: true},
+		{name: "invalid certificates", query: "tls=true&tlsAllowInvalidCertificates=true", wantWarn: true},
+		{name: "invalid host names", query: "tls=true&tlsallowinvalidhostnames=TRUE", wantWarn: true},
+		{name: "set to false", query: "tls=true&tlsInsecure=false"},
+		{name: "plain TLS", query: "tls=true"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := capturedLogger()
+			uri := "mongodb://planted-user:planted-secret@127.0.0.1:27017/?" + tt.query
+
+			store, err := mongostore.New(&mongostore.Config{
+				URI: storekit.NewSecret(uri), Database: database, Logger: logger,
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = store.Close(context.WithoutCancel(t.Context())) })
+
+			assert.NotContains(t, logs.String(), "planted")
+
+			if !tt.wantWarn {
+				assert.Empty(t, logs.String())
+
+				return
+			}
+
+			assert.Equal(t, 1, strings.Count(logs.String(), "skips a part of the verification"))
+			assert.Contains(t, logs.String(), `"level":"WARN"`)
+		})
+	}
+}

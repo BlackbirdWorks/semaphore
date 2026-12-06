@@ -133,6 +133,15 @@ func New(cfg *Config) (*Store, error) {
 		return nil, err
 	}
 
+	logger := logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB)
+
+	weak := mongoclient.WeakTLSParams(cfg.URI.Reveal())
+	if len(weak) > 0 {
+		logger.LogAttrs(context.Background(), slog.LevelWarn,
+			"the MongoDB URI skips a part of the verification of the server certificate: remove these parameters",
+			slog.Any("parameters", weak))
+	}
+
 	client, err := mongo.Connect(opts)
 	if err != nil {
 		return nil, ErrClient
@@ -143,7 +152,7 @@ func New(cfg *Config) (*Store, error) {
 		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
 		served: map[string]struct{}{}, state: &watchState{}, grown: make(chan struct{}, 1),
 		hosts: strings.Join(opts.Hosts, ","), direct: mongoclient.Direct(opts),
-		logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
+		logger: logger,
 	}, nil
 }
 

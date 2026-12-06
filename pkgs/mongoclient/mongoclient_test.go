@@ -192,3 +192,36 @@ func TestRequirePrimary(t *testing.T) {
 		})
 	}
 }
+
+func TestWeakTLSParams(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		uri  string
+		want []string
+	}{
+		{name: "no query", uri: plainURI},
+		{name: "an unrelated query", uri: plainURI + "/?tls=true&appName=x"},
+		{name: "insecure", uri: plainURI + "/?tlsInsecure=true", want: []string{"tlsInsecure"}},
+		{name: "false", uri: plainURI + "/?tlsInsecure=false"},
+		{
+			name: "all three, any case, any order",
+			uri:  plainURI + "/?TLSALLOWINVALIDHOSTNAMES=true&tlsallowinvalidcertificates=True&tlsInsecure=true",
+			want: []string{"tlsInsecure", "tlsAllowInvalidCertificates", "tlsAllowInvalidHostnames"},
+		},
+		{
+			name: "a repeated parameter", uri: plainURI + "/?tlsInsecure=true&tlsinsecure=true",
+			want: []string{"tlsInsecure"},
+		},
+		{name: "a broken query", uri: plainURI + "/?tlsInsecure=%zz"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, mongoclient.WeakTLSParams(tt.uri))
+		})
+	}
+}

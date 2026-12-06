@@ -9,6 +9,9 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -64,6 +67,43 @@ type TLS struct {
 	CABundlePEM []byte
 	// MinVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinVersion uint16
+}
+
+// weakTLSParams are the URI parameters that switch a part of the verification of the server certificate off, in the
+// spelling of the connection string specification (the names of the parameters are not case sensitive).
+var weakTLSParams = []string{"tlsInsecure", "tlsAllowInvalidCertificates", "tlsAllowInvalidHostnames"}
+
+// WeakTLSParams names the parameters of the URI that turn the verification of the server certificate (or of its host
+// name) off, in the order of the specification, for the caller to tell the owner once at the start. A parameter that is
+// set to false is not named. It never returns a value of the URI.
+func WeakTLSParams(uri string) []string {
+	_, query, found := strings.Cut(uri, "?")
+	if !found {
+		return nil
+	}
+
+	values, err := url.ParseQuery(query)
+	if err != nil {
+		return nil
+	}
+
+	var named []string
+
+	isTrue := func(v string) bool { return strings.EqualFold(v, "true") }
+
+	for key, list := range values {
+		for _, want := range weakTLSParams {
+			if strings.EqualFold(key, want) && slices.ContainsFunc(list, isTrue) {
+				named = append(named, want)
+			}
+		}
+	}
+
+	slices.SortFunc(named, func(a, b string) int {
+		return slices.Index(weakTLSParams, a) - slices.Index(weakTLSParams, b)
+	})
+
+	return slices.Compact(named)
 }
 
 // Options is the setting of the driver for the URI. The retries of the driver are off: the reader owns the retries
