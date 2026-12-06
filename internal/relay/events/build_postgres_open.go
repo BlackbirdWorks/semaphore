@@ -27,7 +27,11 @@ func openPostgresStore(newPool func() (*pgxpool.Pool, error), prefix string, now
 
 		pool := dial.Client
 
-		// every exit but the success closes the pool, a panic of the driver or of the adapter included
+		// every exit but the success closes the pool, a panic of the driver or of the adapter included. A ping that
+		// ends with its context leaves the connection that the pool was still making: the pool finishes it in the
+		// background and keeps it, so only Close ends it (a test holds a server that never answers and sees the
+		// socket closed). A failure of the adapter after a good ping cannot happen (it checks the prefix the way the
+		// exporter does), so that exit is not covered by a test.
 		opened := false
 
 		defer func() {

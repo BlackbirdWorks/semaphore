@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,7 +32,8 @@ const (
 	pgReadTable  = "readusage"
 	pgReadPass   = "read-planted-secret"
 	pgReadKey    = "distinctkey-7"
-	pgReadApp    = "usage-reader-pool-test"
+	pgReadApp    = "usage-reader-pool"
+	pgReadTick   = 50 * time.Millisecond
 	pgReadAdmin  = "usage-reader-admin"
 	pgReadSchema = `
 CREATE TABLE ` + pgReadTable + `_buckets (
@@ -42,6 +44,20 @@ CREATE TABLE ` + pgReadTable + `_last (
   flag_set text COLLATE "C" NOT NULL, flag text COLLATE "C" NOT NULL, last_used bigint NOT NULL,
   expires_at timestamptz, PRIMARY KEY (flag_set, flag));`
 )
+
+// pgReadAppOf is the application name of the sessions of a test: the name of the test is part of it, so that tests
+// that run in parallel never count each other's sessions.
+func pgReadAppOf(t *testing.T) string {
+	t.Helper()
+
+	return pgReadApp + "-" + strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+
+		return '-'
+	}, t.Name())
+}
 
 // connectionsOf counts the server sessions of an application name, asking on the admin pool.
 func connectionsOf(ctx context.Context, admin *pgxpool.Pool, app string) (int, error) {
@@ -72,6 +88,7 @@ func TestUsageSource_PostgresReaderPool(t *testing.T) {
 	host, err := ctr.PortEndpoint(ctx, "5432/tcp", "")
 	require.NoError(t, err)
 
+	app := pgReadAppOf(t)
 	base := "postgres://" + url.UserPassword("root", pgReadPass).String() + "@" + host + "/usage?sslmode=disable"
 
 	admin, err := pgxpool.New(ctx, base+"&application_name="+pgReadAdmin)
@@ -90,7 +107,7 @@ func TestUsageSource_PostgresReaderPool(t *testing.T) {
 		t,
 		postgresConnections+"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage, "+
 			"tableName: "+pgReadTable+"}\n",
-		map[string]string{envPGURI: base + "&application_name=" + pgReadApp},
+		map[string]string{envPGURI: base + "&application_name=" + app},
 	)
 
 	fac := connection.New(connection.WithTracing(tracing.New(provider, nil, nil)))
@@ -113,30 +130,44 @@ func TestUsageSource_PostgresReaderPool(t *testing.T) {
 
 	request.End()
 
-	open, err := connectionsOf(ctx, admin, pgReadApp)
+	open, err := connectionsOf(ctx, admin, app)
 	require.NoError(t, err)
 	assert.Positive(t, open, "the open reader holds sessions")
 
 	require.NoError(t, closer.Close())
 
-	// the server notices the closed sockets a moment later: ask until none is left, bounded by the context
-	drain, stop := context.WithTimeout(ctx, pgReadDrain)
+	// the server notices the closed sockets a moment later: ask until none is left, bounded by the context. A failed
+	// query is "not yet", and is part of the message when the wait fails, so it never reads as zero sessions.
+	drain, stop := context.WithTimeout(t.Context(), pgReadDrain)
 	defer stop()
 
-	left := open
+	var (
+		lastCount atomic.Int64
+		lastErr   atomic.Pointer[error]
+	)
 
-	for left > 0 {
-		counted, countErr := connectionsOf(drain, admin, pgReadApp)
+	lastCount.Store(int64(open))
+
+	gone := assert.Eventually(t, func() bool {
+		counted, countErr := connectionsOf(drain, admin, app)
 		if countErr != nil {
-			require.ErrorIs(t, countErr, context.DeadlineExceeded, "only the bound may end the wait")
+			lastErr.Store(&countErr)
 
-			break
+			return false
 		}
 
-		left = counted
-	}
+		lastErr.Store(nil)
+		lastCount.Store(int64(counted))
 
-	assert.Zero(t, left, "the closer ended every session of the reader pool")
+		return counted == 0
+	}, pgReadDrain, pgReadTick, "the closer ended every session of the reader pool")
+	if !gone {
+		if failed := lastErr.Load(); failed != nil {
+			assert.Fail(t, "the last count of sessions failed", "%v", *failed)
+		}
+
+		assert.Zero(t, lastCount.Load(), "sessions left after the closer ran")
+	}
 
 	assertReadSpans(t, sink.Ended(), request.SpanContext())
 }
@@ -159,6 +190,8 @@ func assertReadSpans(t *testing.T, spans []sdktrace.ReadOnlySpan, request trace.
 		assert.NotContains(t, strings.ToUpper(span.Name()), " FROM ", "no statement text in a span name")
 
 		for _, kv := range span.Attributes() {
+			assert.NotContains(t, []string{"db.query.text", "db.statement"}, string(kv.Key), "no statement attribute")
+
 			value := kv.Value.String()
 			assert.NotContains(t, value, pgReadTable, "attribute %s", kv.Key)
 			assert.NotContains(t, value, pgReadPass, "attribute %s", kv.Key)
