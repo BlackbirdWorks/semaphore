@@ -85,8 +85,9 @@ func (p *tap) accept(ctx context.Context) {
 
 		p.wg.Go(func() {
 			// the tap records a request before the broker sees it: a broker that has answered a request (the relay then
-			// counts it as sent) has no request that events() cannot read yet
-			_, _ = io.Copy(io.MultiWriter(&lockedWriter{mu: &p.mu, buf: &p.sent}, server), client)
+			// counts it as sent) has no request that events() cannot read yet. A request that could not be forwarded is
+			// taken back, so that events() holds only what reached the broker
+			_, _ = io.Copy(&forwardWriter{mu: &p.mu, buf: &p.sent, server: server}, client)
 			_ = server.Close()
 		})
 		p.wg.Go(func() {
@@ -96,22 +97,29 @@ func (p *tap) accept(ctx context.Context) {
 	}
 }
 
-// lockedWriter appends to a buffer under a lock.
-type lockedWriter struct {
-	mu  *sync.Mutex
-	buf *bytes.Buffer
+// forwardWriter records what it is given and forwards it to the broker, under one lock; a write that the broker side
+// refuses is taken out of the record again, so that the record holds only forwarded requests.
+type forwardWriter struct {
+	mu     *sync.Mutex
+	buf    *bytes.Buffer
+	server io.Writer
 }
 
-func (w *lockedWriter) Write(p []byte) (int, error) {
+func (w *forwardWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	got, err := w.buf.Write(p)
+	before := w.buf.Len()
+	w.buf.Write(p)
+
+	sent, err := w.server.Write(p)
 	if err != nil {
-		return got, fmt.Errorf("write: %w", err)
+		w.buf.Truncate(before + sent)
+
+		return sent, fmt.Errorf("forward: %w", err)
 	}
 
-	return got, nil
+	return sent, nil
 }
 
 // close ends the proxy and its connections.
