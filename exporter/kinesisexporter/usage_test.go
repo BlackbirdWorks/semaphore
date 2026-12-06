@@ -44,7 +44,7 @@ func TestDefaultPartitionKey(t *testing.T) {
 		{name: "a usage record", event: usage("tenant", "my-flag"), want: "tenant"},
 		{name: "a usage record without a flag set", event: usage("", "my-flag"), want: "my-flag"},
 		{name: "a usage record without either", event: usage("", ""), want: "default"},
-		{name: "a feature event", event: &exporter.FeatureEvent{Kind: "feature", UserKey: "u", Key: "f"}, want: "default"},
+		{name: "a feature event", event: newEvents(1)[0], want: "default"},
 	}
 
 	for _, tt := range tests {

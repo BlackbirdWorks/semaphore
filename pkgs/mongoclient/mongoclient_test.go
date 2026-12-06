@@ -20,6 +20,7 @@ import (
 const (
 	wantTimeout = 7 * time.Second
 	plainURI    = "mongodb://127.0.0.1:27017"
+	keyInsecure = "tlsInsecure"
 )
 
 func TestOptions(t *testing.T) {
@@ -203,16 +204,16 @@ func TestWeakTLSParams(t *testing.T) {
 	}{
 		{name: "no query", uri: plainURI},
 		{name: "an unrelated query", uri: plainURI + "/?tls=true&appName=x"},
-		{name: "insecure", uri: plainURI + "/?tlsInsecure=true", want: []string{"tlsInsecure"}},
+		{name: "insecure", uri: plainURI + "/?tlsInsecure=true", want: []string{keyInsecure}},
 		{name: "false", uri: plainURI + "/?tlsInsecure=false"},
 		{
 			name: "all three, any case, any order",
 			uri:  plainURI + "/?TLSALLOWINVALIDHOSTNAMES=true&tlsallowinvalidcertificates=True&tlsInsecure=true",
-			want: []string{"tlsInsecure", "tlsAllowInvalidCertificates", "tlsAllowInvalidHostnames"},
+			want: []string{keyInsecure, "tlsAllowInvalidCertificates", "tlsAllowInvalidHostnames"},
 		},
 		{
 			name: "a repeated parameter", uri: plainURI + "/?tlsInsecure=true&tlsinsecure=true",
-			want: []string{"tlsInsecure"},
+			want: []string{keyInsecure},
 		},
 		{name: "a broken query", uri: plainURI + "/?tlsInsecure=%zz"},
 	}

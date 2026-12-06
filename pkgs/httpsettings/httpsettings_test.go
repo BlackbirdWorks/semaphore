@@ -19,11 +19,13 @@ import (
 )
 
 const (
-	keyMaxIdle  = "maxIdleConns"
-	keyProxy    = "proxy"
-	refusedText = "refused: "
-	root        = "client"
-	wantRefused = "client.proxy: invalid client setting: refused: the client section never changes where"
+	keyMaxIdle   = "maxIdleConns"
+	keyProxy     = "proxy"
+	keyHandshake = "tlsHandshakeTimeout"
+	keyHeader    = "responseHeaderTimeout"
+	refusedText  = "refused: "
+	root         = "client"
+	wantRefused  = "client.proxy: invalid client setting: refused: the client section never changes where"
 )
 
 // typedSettings are the keys that the connection has a setting of its own for.
@@ -100,10 +102,10 @@ func TestApply(t *testing.T) {
 			wantErr: "the checksums of the objects",
 		},
 		{name: "header bytes", raw: map[string]any{"maxResponseHeaderBytes": 5}, wantErr: "a size limit of the relay"},
-		{name: "typed handshake", raw: map[string]any{"tlsHandshakeTimeout": "1s"}, wantErr: "use timeouts.connect"},
+		{name: "typed handshake", raw: map[string]any{keyHandshake: "1s"}, wantErr: "use timeouts.connect"},
 		{
 			name:    "typed header",
-			raw:     map[string]any{"responseHeaderTimeout": "1s"},
+			raw:     map[string]any{keyHeader: "1s"},
 			wantErr: "use timeouts.responseHeader",
 		},
 		{
@@ -241,28 +243,28 @@ func TestApply_UntypedWaits(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name: "handshake off", raw: map[string]any{"tlsHandshakeTimeout": "0s"},
+			name: "handshake off", raw: map[string]any{keyHandshake: "0s"},
 			check: func(t *testing.T, got *http.Transport) {
 				t.Helper()
 				assert.Zero(t, got.TLSHandshakeTimeout)
 			},
 		},
 		{
-			name: "response header off", raw: map[string]any{"responseHeaderTimeout": "0s"},
+			name: "response header off", raw: map[string]any{keyHeader: "0s"},
 			check: func(t *testing.T, got *http.Transport) {
 				t.Helper()
 				assert.Zero(t, got.ResponseHeaderTimeout)
 			},
 		},
 		{
-			name: "handshake 5s", raw: map[string]any{"tlsHandshakeTimeout": "5s"},
+			name: "handshake 5s", raw: map[string]any{keyHandshake: "5s"},
 			check: func(t *testing.T, got *http.Transport) {
 				t.Helper()
 				assert.Equal(t, 5*time.Second, got.TLSHandshakeTimeout)
 			},
 		},
 		{
-			name: "response header too long", raw: map[string]any{"responseHeaderTimeout": "2m"},
+			name: "response header too long", raw: map[string]any{keyHeader: "2m"},
 			wantErr: "expected a duration from 0s to 1m0s",
 		},
 	}

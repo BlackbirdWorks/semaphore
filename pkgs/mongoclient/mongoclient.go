@@ -69,9 +69,11 @@ type TLS struct {
 	MinVersion uint16
 }
 
-// weakTLSParams are the URI parameters that switch a part of the verification of the server certificate off, in the
+// specWeakNames are the URI parameters that switch a part of the verification of the server certificate off, in the
 // spelling of the connection string specification (the names of the parameters are not case sensitive).
-var weakTLSParams = []string{"tlsInsecure", "tlsAllowInvalidCertificates", "tlsAllowInvalidHostnames"}
+func specWeakNames() []string {
+	return []string{"tlsInsecure", "tlsAllowInvalidCertificates", "tlsAllowInvalidHostnames"}
+}
 
 // WeakTLSParams names the parameters of the URI that turn the verification of the server certificate (or of its host
 // name) off, in the order of the specification, for the caller to tell the owner once at the start. A parameter that is
@@ -89,10 +91,11 @@ func WeakTLSParams(uri string) []string {
 
 	var named []string
 
+	known := specWeakNames()
 	isTrue := func(v string) bool { return strings.EqualFold(v, "true") }
 
 	for key, list := range values {
-		for _, want := range weakTLSParams {
+		for _, want := range known {
 			if strings.EqualFold(key, want) && slices.ContainsFunc(list, isTrue) {
 				named = append(named, want)
 			}
@@ -100,7 +103,7 @@ func WeakTLSParams(uri string) []string {
 	}
 
 	slices.SortFunc(named, func(a, b string) int {
-		return slices.Index(weakTLSParams, a) - slices.Index(weakTLSParams, b)
+		return slices.Index(known, a) - slices.Index(known, b)
 	})
 
 	return slices.Compact(named)
