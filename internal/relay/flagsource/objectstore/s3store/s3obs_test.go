@@ -286,9 +286,20 @@ func TestS3Store_NoGoroutineLeak(t *testing.T) {
 			done <- err
 		}()
 
-		<-inFlight
+		select {
+		case <-inFlight:
+		case <-t.Context().Done():
+			require.FailNow(t, "the test ended before the request reached the server")
+		}
+
 		cancel()
-		assert.ErrorIs(t, <-done, context.Canceled)
+
+		select {
+		case err := <-done:
+			assert.ErrorIs(t, err, context.Canceled)
+		case <-t.Context().Done():
+			require.FailNow(t, "the test ended before the cancelled request returned")
+		}
 	})
 
 	fac.Remove(s3Conn)
