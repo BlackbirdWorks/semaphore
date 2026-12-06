@@ -30,7 +30,7 @@ func TestLoopbackOnly(t *testing.T) {
 		{name: "unspecified ipv4", address: "0.0.0.0:80", wantErr: true},
 		{name: "a name is not an address", address: "localhost:80", wantErr: true},
 		{name: "no port", address: "127.0.0.1", wantErr: true},
-		{name: "empty", address: "", wantErr: true},
+		{name: "no address at all", address: "", wantErr: true},
 	}
 
 	for _, tt := range tests {

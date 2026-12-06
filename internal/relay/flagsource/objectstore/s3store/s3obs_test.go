@@ -296,7 +296,7 @@ func TestS3Store_NoGoroutineLeak(t *testing.T) {
 
 		select {
 		case err := <-done:
-			assert.ErrorIs(t, err, context.Canceled)
+			require.ErrorIs(t, err, context.Canceled)
 		case <-t.Context().Done():
 			require.FailNow(t, "the test ended before the cancelled request returned")
 		}

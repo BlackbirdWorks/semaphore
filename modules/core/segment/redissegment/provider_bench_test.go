@@ -90,21 +90,26 @@ func BenchmarkContains(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				for i := range lookups {
-					lookups[i].State = segment.Unknown
-				}
-
-				err := prov.Contains(ctx, lookups)
-				if err != nil {
-					b.Fatalf("Contains failed: %v", err)
-				}
-
-				for _, lk := range lookups {
-					if lk.State == segment.Unknown {
-						b.Fatalf("lookup %q of %q was not answered", lk.ID, lk.Segment)
-					}
-				}
+				containsAnswered(ctx, b, prov, lookups)
 			}
 		})
+	}
+}
+
+// containsAnswered runs one call and fails the benchmark when the call fails or leaves a lookup unanswered: a broken
+// pipeline must not benchmark as a success.
+func containsAnswered(ctx context.Context, b *testing.B, prov *redissegment.Provider, lookups []segment.Lookup) {
+	b.Helper()
+
+	for i := range lookups {
+		lookups[i].State = segment.Unknown
+	}
+
+	require.NoError(b, prov.Contains(ctx, lookups))
+
+	for _, lk := range lookups {
+		if lk.State == segment.Unknown {
+			require.Fail(b, "a lookup was not answered", "lookup %q of %q", lk.ID, lk.Segment)
+		}
 	}
 }

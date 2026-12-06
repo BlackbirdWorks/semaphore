@@ -123,7 +123,8 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 		{
 			name:          "a caller without a deadline",
 			callerContext: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
-			wantErr:       context.DeadlineExceeded, graceFromCall: true,
+			wantErr:       context.DeadlineExceeded,
+			graceFromCall: true,
 		},
 	}
 
@@ -163,8 +164,12 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 			}
 
 			if tt.graceFromCall {
-				assert.False(t, call.deadline.Before(notBefore.Add(grace)), "the grace counts from the call, not before it")
-				assert.False(t, call.deadline.After(notAfter.Add(grace)), "the grace counts from the call, not after the store was reached")
+				assert.False(
+					t, call.deadline.Before(notBefore.Add(grace)), "the grace counts from the call, not before",
+				)
+				assert.False(
+					t, call.deadline.After(notAfter.Add(grace)), "the grace counts from the call, not later",
+				)
 			}
 
 			if tt.endCaller {

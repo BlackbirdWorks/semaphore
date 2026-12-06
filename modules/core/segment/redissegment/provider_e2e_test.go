@@ -1057,6 +1057,8 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 			ids := &atomic.Int64{}
 
 			t.Run("snapshot source suite", func(t *testing.T) {
+				t.Parallel()
+
 				segmenttest.RunSnapshotSource(t, func() (segmenttest.SnapshotFixture, error) {
 					env := newSnapEnv(t, srv, ids.Add(1))
 
@@ -1065,6 +1067,8 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 			})
 
 			t.Run("versioner suite", func(t *testing.T) {
+				t.Parallel()
+
 				segmenttest.RunVersioner(t, func() (segmenttest.VersionerFixture, error) {
 					env := newSnapEnv(t, srv, ids.Add(1))
 
@@ -1073,6 +1077,8 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 			})
 
 			t.Run("a holder follows the writer", func(t *testing.T) {
+				t.Parallel()
+
 				env := newSnapEnv(t, srv, ids.Add(1))
 				holder, err := snapshot.New("alpha", env.prov, snapshot.Options{})
 				require.NoError(t, err)
