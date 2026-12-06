@@ -2,6 +2,7 @@ package redissegment_test
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"testing"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 )
+
+var errBenchEmptyPipeline = errors.New("the provider ran an empty pipeline")
 
 // benchClient answers from constants and records nothing, so the benchmark counts the allocations of the
 // provider plus the one Cmd per command that go-redis also allocates.
@@ -33,7 +36,21 @@ func (prov *benchPipe) Do(ctx context.Context, args ...any) *redis.Cmd {
 	return cmd
 }
 
+func (prov *benchPipe) Process(_ context.Context, cmd redis.Cmder) error {
+	if rc, ok := cmd.(*redis.Cmd); ok {
+		prov.cmds = append(prov.cmds, rc)
+	}
+
+	return nil
+}
+
+func (prov *benchPipe) Len() int { return len(prov.cmds) }
+
 func (prov *benchPipe) Exec(context.Context) ([]redis.Cmder, error) {
+	if len(prov.cmds) == 0 {
+		return nil, errBenchEmptyPipeline
+	}
+
 	for _, cmd := range prov.cmds {
 		if cmd.Args()[0] == cmdExists {
 			cmd.SetVal(int64(1))
@@ -41,7 +58,12 @@ func (prov *benchPipe) Exec(context.Context) ([]redis.Cmder, error) {
 			continue
 		}
 
-		cmd.SetVal(make([]any, len(cmd.Args())-2))
+		replies := make([]any, len(cmd.Args())-2)
+		for i := range replies {
+			replies[i] = int64(1)
+		}
+
+		cmd.SetVal(replies)
 	}
 
 	return nil, nil
@@ -68,7 +90,20 @@ func BenchmarkContains(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_ = prov.Contains(ctx, lookups)
+				for i := range lookups {
+					lookups[i].State = segment.Unknown
+				}
+
+				err := prov.Contains(ctx, lookups)
+				if err != nil {
+					b.Fatalf("Contains failed: %v", err)
+				}
+
+				for _, lk := range lookups {
+					if lk.State == segment.Unknown {
+						b.Fatalf("lookup %q of %q was not answered", lk.ID, lk.Segment)
+					}
+				}
 			}
 		})
 	}
