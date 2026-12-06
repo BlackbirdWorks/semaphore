@@ -4,9 +4,7 @@ This guide runs a relay on your machine against an S3-compatible bucket, and cha
 [bootstrap file](bootstrap-config.md) that names the bucket, put a flag in it, start the relay, evaluate the flag and
 change it. Nothing restarts.
 
-Run each block in the same shell and directory.
-
-You need:
+Run each block in the same shell and directory. You need:
 
 - Docker, for a local S3 emulator. Without Docker use [getting started](getting-started.md).
 - The binaries `semaphore` (the relay) and `semaphore-cli` on your `PATH`. Build them with
