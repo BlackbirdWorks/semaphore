@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -248,7 +249,7 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return unavailable("the source is over its budget"), nil
 	}
 
-	ent, err := s.read(ctx, w)
+	ent, err := s.guardedRead(ctx, w)
 	if err == nil {
 		return ent, nil
 	}
@@ -261,6 +262,21 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 	run.markDown(w.ref.Connection, detail)
 
 	return unavailable(detail), nil
+}
+
+// guardedRead is [lane.read] under a recover: a panic of a store is the failed read of that object, which the caller
+// treats like any other failed read (the object is unavailable, its connection is down for the rest of the pass, the
+// last good content of its flag sets keeps serving).
+func (s *lane) guardedRead(ctx context.Context, w *want) (*entry, error) {
+	var ent *entry
+
+	var err error
+
+	if perr := panicguard.Call(ctx, "flag source read", func() { ent, err = s.read(ctx, w) }); perr != nil {
+		return nil, perr
+	}
+
+	return ent, err
 }
 
 // unavailable is the entry of an object that could not be read now.

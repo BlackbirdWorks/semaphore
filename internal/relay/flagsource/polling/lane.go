@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -304,7 +305,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 		clear(s.misses)
 	}
 
-	err := s.pass(ctx, out, causes)
+	err := s.guardedPass(ctx, out, causes)
 
 	s.starting.Store(false)
 	s.countForced(ctx, err)
@@ -318,6 +319,23 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	close(s.endCh)
 	s.endCh = make(chan struct{})
 	s.mu.Unlock()
+
+	return err
+}
+
+// guardedPass runs the pass under a recover: a panic is a failed pass like any other (counted, logged once, the previous
+// state stays), so the end of the pass in [lane.runPass] runs, the waiters are released and the poller backs off.
+func (s *lane) guardedPass(ctx context.Context, out outlet, causes []trace.Link) error {
+	var err error
+
+	if perr := panicguard.Call(ctx, "flag source pass", func() { err = s.pass(ctx, out, causes) }); perr != nil {
+		err = fmt.Errorf("%w: %w", ErrPass, perr)
+		s.failed(ctx, err, false)
+
+		if ctx.Err() == nil {
+			out.failed(ctx, s)
+		}
+	}
 
 	return err
 }

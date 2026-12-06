@@ -37,6 +37,9 @@ type gatedStore struct {
 	// sawCancel is closed when a slow read that ignores its context saw the context end (see slowReadBlind).
 	sawCancel chan struct{}
 	slowBody  []byte
+	// panicBody and panicList make the store panic: a read that would answer with that body, every listing.
+	panicBody []byte
+	panicList bool
 	inflight  atomic.Int64
 	// held is the number of requests that wait at the gate now.
 	held     atomic.Int64
@@ -66,8 +69,12 @@ func (g *gatedStore) Get(ctx context.Context, req objectstore.GetRequest) (objec
 	}
 
 	g.gmu.Lock()
-	slow, gate, blind, saw := g.slowBody, g.slowGate, g.blind, g.sawCancel
+	slow, gate, blind, saw, boom := g.slowBody, g.slowGate, g.blind, g.sawCancel, g.panicBody
 	g.gmu.Unlock()
+
+	if boom != nil && bytes.Equal(obj.Bytes, boom) {
+		panic("the store panics on this object")
+	}
 
 	if gate != nil && bytes.Equal(obj.Bytes, slow) && g.slowDone.CompareAndSwap(false, true) {
 		g.entered <- struct{}{}
@@ -114,6 +121,14 @@ func (g *gatedStore) List(ctx context.Context, req objectstore.ListRequest) (obj
 
 	defer finish()
 
+	g.gmu.Lock()
+	boom := g.panicList
+	g.gmu.Unlock()
+
+	if boom {
+		panic("the store panics on a listing")
+	}
+
 	return g.memStore.List(ctx, req)
 }
 
@@ -143,6 +158,25 @@ func (g *gatedStore) hangOn(ops ...string) {
 	for _, op := range ops {
 		g.ops[op] = true
 	}
+}
+
+// panicOnBody makes every read that would answer with body panic; an empty body stops that.
+func (g *gatedStore) panicOnBody(body string) {
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+
+	g.panicBody = nil
+	if body != "" {
+		g.panicBody = []byte(body)
+	}
+}
+
+// panicOnList makes every listing panic (or stops that).
+func (g *gatedStore) panicOnList(on bool) {
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+
+	g.panicList = on
 }
 
 // open lets the held requests go, and holds none again.
