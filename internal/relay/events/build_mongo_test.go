@@ -185,7 +185,7 @@ func TestBuilder_MongoExporter_UnreachableDatabase(t *testing.T) {
 	// the driver gives up on the server after the request timeout, as the flush does: either one ends it first, and
 	// both are an unavailable server
 	require.ErrorIs(t, err, store.ErrUnavailable)
-	assert.NotErrorIs(t, err, context.DeadlineExceeded)
+	require.NotErrorIs(t, err, context.DeadlineExceeded)
 
 	for _, secret := range []string{unreachableHost, "s3cret-mongo-pass", mongoUser, "conndb7"} {
 		assert.NotContains(t, err.Error(), secret)
@@ -259,6 +259,7 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 		conn, acceptErr := listener.Accept()
 		if acceptErr == nil {
 			close(accepted)
+
 			_ = conn.Close()
 		}
 	}()
@@ -275,6 +276,6 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 	select {
 	case <-accepted:
 	case <-ctx.Done():
-		t.Fatal("the client did not dial the URI of the build")
+		require.NoError(t, ctx.Err(), "the client did not dial the URI of the build")
 	}
 }

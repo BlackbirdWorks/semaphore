@@ -55,21 +55,21 @@ type Exporter struct {
 	client  Database
 	Dial    func() (Database, error)
 	Now     func() time.Time
+	// failing holds the roles of the helper indexes that the server refused at the last check.
+	failing map[string]bool
 	// KeyPrefix is the start of the two collection names; empty means [DefaultKeyPrefix].
-	KeyPrefix string
-	// Timeout bounds the database calls of one flush, the check of the indexes included. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
-	Timeout           time.Duration
+	KeyPrefix         string
 	HourlyRetention   time.Duration
 	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
-	mu                sync.Mutex
-	closed            bool
-	skipping          bool
-	// failing holds the roles of the helper indexes that the server refused at the last check.
-	failing map[string]bool
+	// Timeout bounds the database calls of one flush, the check of the indexes included. Zero means
+	// [storekit.DefaultCloudRequestTimeout].
+	Timeout time.Duration
 	// droppedCode is the code of the write errors that made the last flush drop operations, zero for none.
 	droppedCode int
+	mu          sync.Mutex
+	closed      bool
+	skipping    bool
 }
 
 // IsBulk reports true: the records are written once for each flush.
@@ -220,7 +220,9 @@ func write(ctx context.Context, database Database, names collections, ops models
 		return lost, err
 	}
 
-	return lost, bulk(ctx, database, names.buckets, ops.buckets, &lost)
+	err = bulk(ctx, database, names.buckets, ops.buckets, &lost)
+
+	return lost, err
 }
 
 // bulk runs the models as one unordered bulk write and settles the failures that name single operations (see
@@ -276,16 +278,16 @@ func settle(err error, ops []mongo.WriteModel, lost *drops) ([]mongo.WriteModel,
 		codes []int
 	)
 
-	for _, we := range exc.WriteErrors {
-		if we.Index < 0 || we.Index >= len(ops) {
+	for _, failure := range exc.WriteErrors {
+		if failure.Index < 0 || failure.Index >= len(ops) {
 			return nil, fmt.Errorf("%w", err)
 		}
 
 		switch {
-		case we.Code == duplicateKey:
-			again = append(again, ops[we.Index])
-		case permanent(we.Code):
-			codes = append(codes, we.Code)
+		case failure.Code == duplicateKey:
+			again = append(again, ops[failure.Index])
+		case permanent(failure.Code):
+			codes = append(codes, failure.Code)
 		default:
 			return nil, fmt.Errorf("%w", err)
 		}
@@ -330,13 +332,13 @@ func (e *Exporter) ensureIndexes(ctx context.Context, database Database, names c
 	refused := make(map[string]error)
 	list := helpers()
 
-	for _, h := range list {
+	for _, index := range list {
 		collection := names.buckets
-		if h.last {
+		if index.last {
 			collection = names.last
 		}
 
-		err := database.CreateIndexes(ctx, collection, []mongo.IndexModel{h.model})
+		err := database.CreateIndexes(ctx, collection, []mongo.IndexModel{index.model})
 		if err == nil {
 			continue
 		}
@@ -346,7 +348,7 @@ func (e *Exporter) ensureIndexes(ctx context.Context, database Database, names c
 			return class
 		}
 
-		refused[h.role] = class
+		refused[index.role] = class
 	}
 
 	e.mu.Lock()
@@ -358,13 +360,13 @@ func (e *Exporter) ensureIndexes(ctx context.Context, database Database, names c
 
 	var changes []indexChange
 
-	for _, h := range list {
-		class, isRefused := refused[h.role]
-		if isRefused != e.failing[h.role] {
-			changes = append(changes, indexChange{role: h.role, class: class})
+	for _, index := range list {
+		class, isRefused := refused[index.role]
+		if isRefused != e.failing[index.role] {
+			changes = append(changes, indexChange{role: index.role, class: class})
 		}
 
-		e.failing[h.role] = isRefused
+		e.failing[index.role] = isRefused
 	}
 	e.mu.Unlock()
 
@@ -410,9 +412,13 @@ func (e *Exporter) noteDropped(ctx context.Context, lost drops) {
 	logger := logctx.Component(logctx.From(ctx), componentExporter)
 
 	if lost.count > 0 {
-		logger.LogAttrs(ctx, slog.LevelWarn,
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
 			"the usage exporter drops counts that the server refuses for good (for example a validator of the collection)",
-			slog.Int("operations", lost.count), slog.Int("code", lost.code))
+			slog.Int("operations", lost.count),
+			slog.Int("code", lost.code),
+		)
 
 		return
 	}
@@ -438,7 +444,7 @@ func (e *Exporter) noteSkipped(ctx context.Context, skipped int) {
 		logger.LogAttrs(
 			ctx,
 			slog.LevelWarn,
-			"the usage exporter leaves out flags whose flag set or key MongoDB cannot store (invalid UTF-8) or that is longer than the bound",
+			"the usage exporter leaves out flags whose flag set or key MongoDB cannot store (invalid UTF-8, or too long)",
 			slog.Int("flags", skipped),
 		)
 

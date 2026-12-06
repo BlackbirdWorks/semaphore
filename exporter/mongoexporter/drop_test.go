@@ -2,6 +2,7 @@ package mongoexporter_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync/atomic"
@@ -29,7 +30,7 @@ func writeErrs(codes map[int]int) error {
 		}
 
 		exc.WriteErrors = append(exc.WriteErrors, mongo.BulkWriteError{
-			WriteError: mongo.WriteError{Index: index, Code: code, Message: "refused secret-flag"},
+			Index: index, Code: code, Message: "refused secret-flag",
 		})
 	}
 
@@ -50,12 +51,12 @@ func TestExporter_Export_DropsWhatTheServerRefusesForGood(t *testing.T) {
 	}
 
 	tests := []struct {
-		name         string
-		bulkErrs     []error
 		wantErr      error
+		name         string
 		wantCode     string
-		wantBulks    int
+		bulkErrs     []error
 		wantRetried  []int
+		wantBulks    int
 		wantDropped  int
 		wantDropCode int64
 	}{
@@ -92,7 +93,7 @@ func TestExporter_Export_DropsWhatTheServerRefusesForGood(t *testing.T) {
 			name: "a write concern error fails the flush",
 			bulkErrs: []error{nil, mongo.BulkWriteException{
 				WriteConcernError: &mongo.WriteConcernError{Code: 64},
-				WriteErrors:       []mongo.BulkWriteError{{WriteError: mongo.WriteError{Index: 1, Code: 121}}},
+				WriteErrors:       []mongo.BulkWriteError{{Index: 1, Code: 121}},
 			}},
 			wantBulks: 2, wantErr: store.ErrReplied, wantCode: "121",
 		},
@@ -189,9 +190,9 @@ func TestExporter_Export_ServerSelection(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
 		err    error
 		wantIs error
+		name   string
 	}{
 		{
 			name:   "selection timeout",
@@ -222,7 +223,7 @@ func TestExporter_Export_ServerSelection(t *testing.T) {
 			err := exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())})
 			require.ErrorIs(t, err, tt.wantIs)
 
-			if tt.wantIs == store.ErrUnavailable {
+			if errors.Is(tt.wantIs, store.ErrUnavailable) {
 				require.NotErrorIs(t, err, context.DeadlineExceeded)
 			}
 		})
@@ -256,7 +257,10 @@ func TestExporter_Export_TooLongNameIsLeftOut(t *testing.T) {
 			logger, logs := slogutil.NewObserver(-8)
 			used := now().Add(-time.Second)
 
-			events := []exporter.ExportableEvent{usageEvent("ok", "good", 1, used), usageEvent(tt.set, tt.flag, 1, used)}
+			events := []exporter.ExportableEvent{
+				usageEvent("ok", "good", 1, used),
+				usageEvent(tt.set, tt.flag, 1, used),
+			}
 			require.NoError(t, exp.Export(logctx.With(t.Context(), logger), events))
 
 			buckets := 0

@@ -15,7 +15,8 @@
 // THE KEY IS THE _id. MongoDB keeps a unique index on _id on every collection, also on one that it makes again on an
 // upsert after the collection was dropped, so a count never depends on an index that the exporter has to keep alive:
 // the upsert of a key is always one document, and a count is never split. The fields of the _id have a fixed order
-// (a document is equal to another only with the same fields in the same order; the exporter writes it from a struct).
+// (a document is equal to another only with the same fields in the same order; the exporter writes an ordered
+// document).
 // The flag key is a value, never a field name, so keys with a dot or a dollar sign need no care.
 //
 // READ SIDE (the next change): the key fields are read through their paths in the _id, and are NOT repeated at the top

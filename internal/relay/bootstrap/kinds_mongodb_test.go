@@ -43,7 +43,10 @@ func TestExporterKinds_MongoDB(t *testing.T) {
 			body: body + "connection: mg\n    keyPrefix: my_usage1\n    database: other\n    hourlyRetention: 24h\n" +
 				"    dailyRetention: 720h\n    lastUsedRetention: 0s\n    dailyBuckets: false",
 		},
-		{name: "the longest prefix", body: body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", mongoexporter.MaxKeyPrefix)},
+		{
+			name: "the longest prefix",
+			body: body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", mongoexporter.MaxKeyPrefix),
+		},
 		{
 			name:     "without a connection",
 			body:     body[:len(body)-4],

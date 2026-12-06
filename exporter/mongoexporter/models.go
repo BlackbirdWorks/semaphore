@@ -82,17 +82,22 @@ func CheckKeyPrefix(prefix string) error {
 }
 
 // bucketKey is the _id of a bucket document. The order of its fields is part of the key (MongoDB compares embedded
-// documents field by field, in order), so it is a struct with a fixed order and never a map.
-type bucketKey struct {
-	Set   string `bson:"s"`
-	Res   string `bson:"r"`
-	Start int64  `bson:"b"`
-	Flag  string `bson:"f"`
+// documents field by field, in order), so it is an ordered document and not a struct (the field alignment of a struct
+// would reorder it) and never a map.
+func bucketKey(flagSet, res string, start int64, flag string) bson.D {
+	return bson.D{
+		{Key: "s", Value: flagSet}, {Key: "r", Value: res}, {Key: "b", Value: start}, {Key: "f", Value: flag},
+	}
+}
+
+// lastKey is the _id of a last use document (fixed field order, like [bucketKey]).
+func lastKey(flagSet, flag string) bson.D {
+	return bson.D{{Key: "s", Value: flagSet}, {Key: "f", Value: flag}}
 }
 
 // idFilter is the filter of an upsert: the _id alone.
-type idFilter[K any] struct {
-	ID K `bson:"_id"`
+func idFilter(id bson.D) bson.D {
+	return bson.D{{Key: "_id", Value: id}}
 }
 
 // count is the $inc of a bucket.
@@ -103,12 +108,6 @@ type count struct {
 // expiry is the $max of a bucket: the later expiry wins.
 type expiry struct {
 	Exp time.Time `bson:"exp"`
-}
-
-// lastKey is the _id of a last use document (fixed field order, like [bucketKey]).
-type lastKey struct {
-	Set  string `bson:"s"`
-	Flag string `bson:"f"`
 }
 
 // lastUse is the $max of a last use: the use time never moves back, and neither does the expiry. A nil expiry is
@@ -179,7 +178,7 @@ func (m *models) addBuckets(flagSet, res string, held []usagefold.Bucket) {
 			}
 
 			m.buckets = append(m.buckets, mongo.NewUpdateOneModel().
-				SetFilter(idFilter[bucketKey]{ID: bucketKey{Set: flagSet, Res: res, Start: bucket.Start.Unix(), Flag: flag}}).
+				SetFilter(idFilter(bucketKey(flagSet, res, bucket.Start.Unix(), flag))).
 				SetUpdate(bson.D{
 					{Key: "$inc", Value: count{N: bucket.Counts[flag]}},
 					{Key: "$max", Value: expiry{Exp: bucket.ExpireAt.UTC()}},
@@ -195,12 +194,15 @@ func lastModel(flagSet, flag string, used int64, expires *time.Time) *mongo.Upda
 		update = append(update, bson.E{Key: "$unset", Value: noExpiry{}})
 	}
 
-	return mongo.NewUpdateOneModel().SetFilter(idFilter[lastKey]{ID: lastKey{Set: flagSet, Flag: flag}}).SetUpdate(update).SetUpsert(true)
+	return mongo.NewUpdateOneModel().
+		SetFilter(idFilter(lastKey(flagSet, flag))).
+		SetUpdate(update).
+		SetUpsert(true)
 }
 
-// holdable reports whether a BSON string can hold the name: valid UTF-8 and at most [maxNameBytes] bytes, as the BSON specification says. MongoDB 9
-// accepts other bytes through the driver and a unique index (the docker test probes it), but a server or a reader that
-// checks the text would refuse the whole bulk write of the flush, again at every flush: the flag is left out, and
-// counted. A NUL byte is legal in the value of a BSON string (the string has a length), and a dot or a dollar sign is
-// no problem for a value.
+// holdable reports whether a BSON string can hold the name: valid UTF-8 and at most [maxNameBytes] bytes, as the BSON
+// specification says. MongoDB 9 accepts other bytes through the driver (the docker test probes it), but a server or a
+// reader that checks the text would refuse the whole bulk write of the flush, again at every flush: the flag is left
+// out, and counted. A NUL byte is legal in the value of a BSON string (the string has a length), and a dot or a dollar
+// sign is no problem for a value.
 func holdable(name string) bool { return len(name) <= maxNameBytes && utf8.ValidString(name) }

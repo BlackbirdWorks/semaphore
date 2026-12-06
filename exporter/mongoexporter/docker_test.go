@@ -30,6 +30,14 @@ const (
 	flagPlain  = "plain"
 )
 
+// The paths of the key fields in the _id, as the read side names them.
+const (
+	pathSet   = "_id.s"
+	pathRes   = "_id.r"
+	pathStart = "_id.b"
+	pathFlag  = "_id.f"
+)
+
 // startMongo starts a server and returns a client of it. The container is removed when the test ends.
 func startMongo(t *testing.T) (*mongo.Client, string) {
 	t.Helper()
@@ -72,8 +80,8 @@ func newReal(t *testing.T, uri string, clock *testClock) *mongoexporter.Exporter
 type bucketID struct {
 	Set   string `bson:"s"`
 	Res   string `bson:"r"`
-	Start int64  `bson:"b"`
 	Flag  string `bson:"f"`
+	Start int64  `bson:"b"`
 }
 
 type bucketDoc struct {
@@ -149,7 +157,7 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 	older := now().Add(-time.Hour)
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("set.one", flagPlain, 1, older)}))
 
-	buckets := readAll[bucketDoc](t, client, "p_buckets", bson.D{{Key: "_id.r", Value: "h"}})
+	buckets := readAll[bucketDoc](t, client, "p_buckets", bson.D{{Key: pathRes, Value: "h"}})
 	require.Len(t, buckets, len(keys))
 
 	for _, doc := range buckets {
@@ -174,7 +182,7 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("set.one", flagPlain, 1, now())}))
 
-	after := readAll[lastDoc](t, client, "p_last", bson.D{{Key: "_id.f", Value: flagPlain}})
+	after := readAll[lastDoc](t, client, "p_last", bson.D{{Key: pathFlag, Value: flagPlain}})
 	require.Len(t, after, 1)
 	assert.Equal(t, now().Unix(), after[0].At)
 }
@@ -236,14 +244,18 @@ func TestExporter_Real_Indexes(t *testing.T) {
 
 	// a range of buckets of one flag set and resolution, with and without a list of flags, in the order of the read
 	for _, filter := range []bson.D{
-		{{Key: "_id.s", Value: "s"}, {Key: "_id.r", Value: "h"}, {Key: "_id.b", Value: bson.D{{Key: "$gte", Value: hour}}}},
+		{{Key: pathSet, Value: "s"}, {Key: pathRes, Value: "h"}, {Key: pathStart, Value: bson.D{{Key: "$gte", Value: hour}}}},
 		{
-			{Key: "_id.s", Value: "s"}, {Key: "_id.r", Value: "h"}, {Key: "_id.b", Value: bson.D{{Key: "$gte", Value: hour}}},
-			{Key: "_id.f", Value: bson.D{{Key: "$in", Value: bson.A{"f01", "f07"}}}},
+			{Key: pathSet, Value: "s"}, {Key: pathRes, Value: "h"}, {Key: pathStart, Value: bson.D{{Key: "$gte", Value: hour}}},
+			{Key: pathFlag, Value: bson.D{{Key: "$in", Value: bson.A{"f01", "f07"}}}},
 		},
 	} {
 		plan := explained(t, client, "p_buckets", bson.D{
-			{Key: "filter", Value: filter}, {Key: "sort", Value: bson.D{{Key: "_id.f", Value: 1}, {Key: "_id.b", Value: 1}}},
+			{
+				Key:   "filter",
+				Value: filter,
+			},
+			{Key: "sort", Value: bson.D{{Key: pathFlag, Value: 1}, {Key: pathStart, Value: 1}}},
 		})
 		assert.Contains(t, plan, "IXSCAN")
 		assert.NotContains(t, plan, "COLLSCAN")
@@ -252,8 +264,8 @@ func TestExporter_Real_Indexes(t *testing.T) {
 
 	// the scan of last uses in the order (use time, flag) of one flag set
 	plan := explained(t, client, "p_last", bson.D{
-		{Key: "filter", Value: bson.D{{Key: "_id.s", Value: "s"}}},
-		{Key: "sort", Value: bson.D{{Key: "at", Value: 1}, {Key: "_id.f", Value: 1}}},
+		{Key: "filter", Value: bson.D{{Key: pathSet, Value: "s"}}},
+		{Key: "sort", Value: bson.D{{Key: "at", Value: 1}, {Key: pathFlag, Value: 1}}},
 		{Key: "collation", Value: bson.D{{Key: "locale", Value: "simple"}}},
 		{Key: "limit", Value: 10},
 	})
@@ -421,10 +433,12 @@ func TestExporter_Real_RefusedDocumentIsDroppedAndTheRestCountsOnce(t *testing.T
 	t.Cleanup(func() { _ = exp.Close() })
 
 	err := client.Database(dbName).CreateCollection(t.Context(), "p_buckets", options.CreateCollection().SetValidator(
-		bson.D{{Key: "_id.f", Value: bson.D{{Key: "$ne", Value: "bad"}}}}))
+		bson.D{{Key: pathFlag, Value: bson.D{{Key: "$ne", Value: "bad"}}}}))
 	require.NoError(t, err)
 
-	events := []exporter.ExportableEvent{usageEvent("s", "bad", 1, now().Add(-time.Second))}
+	events := make([]exporter.ExportableEvent, 0, 6)
+	events = append(events, usageEvent("s", "bad", 1, now().Add(-time.Second)))
+
 	for i := range 5 {
 		events = append(events, usageEvent("s", fmt.Sprintf("good%d", i), 1, now().Add(-time.Second)))
 	}

@@ -28,11 +28,11 @@ const collationSimple = "simple"
 // helper is one index of the exporter. None of them is needed for a count to be right: the key of a document is its
 // _id, which MongoDB always indexes and keeps unique. A missing helper costs the operator one thing (see each).
 type helper struct {
+	model mongo.IndexModel
 	// role names the index in the log.
 	role string
 	// last tells the collection: the last use collection when true, the buckets collection when false.
-	last  bool
-	model mongo.IndexModel
+	last bool
 }
 
 // helpers are the indexes the exporter creates, each with its own command so that a conflict with an index of the
@@ -59,8 +59,10 @@ func helpers() []helper {
 			role: roleLastScan,
 			last: true,
 			model: mongo.IndexModel{
-				Keys:    bson.D{{Key: pathSet, Value: 1}, {Key: fieldAt, Value: 1}, {Key: pathFlag, Value: 1}},
-				Options: options.Index().SetName(indexLastScan).SetCollation(&options.Collation{Locale: collationSimple}),
+				Keys: bson.D{{Key: pathSet, Value: 1}, {Key: fieldAt, Value: 1}, {Key: pathFlag, Value: 1}},
+				Options: options.Index().
+					SetName(indexLastScan).
+					SetCollation(&options.Collation{Locale: collationSimple}),
 			},
 		},
 		{role: roleLastTTL, last: true, model: ttlIndex(indexLastTTL)},

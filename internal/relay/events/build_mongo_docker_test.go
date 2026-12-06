@@ -4,6 +4,7 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -74,8 +75,11 @@ func serverConnections(ctx context.Context, admin *mongo.Client) (int32, error) 
 	}
 
 	err := admin.Database("admin").RunCommand(ctx, bson.D{{Key: "serverStatus", Value: 1}}).Decode(&status)
+	if err != nil {
+		return 0, fmt.Errorf("server status: %w", err)
+	}
 
-	return status.Connections.Current, err
+	return status.Connections.Current, nil
 }
 
 // The closer of a built mongodb exporter disconnects its client: the server holds fewer connections after the close
