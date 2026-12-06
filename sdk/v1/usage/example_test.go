@@ -3,12 +3,14 @@ package usage_test
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -95,4 +97,49 @@ func ExampleClient_UnusedSince() {
 	// Output:
 	// legacy 27h0m0s
 	// [{default brand-new}]
+}
+
+// quietFlags is a function of a control plane: it depends on [usage.Reader], not on a Valkey client.
+func quietFlags(ctx context.Context, reader usage.Reader, flagSet string, since time.Time) ([]string, error) {
+	page, err := reader.UnusedSince(ctx, usage.FlagSet{Name: flagSet}, since, usage.Page{})
+	if err != nil {
+		return nil, fmt.Errorf("quiet flags: %w", err)
+	}
+
+	keys := make([]string, len(page.Flags))
+	for i, entry := range page.Flags {
+		keys[i] = entry.Flag.Key
+	}
+
+	return keys, nil
+}
+
+// A test of a control plane uses the in-memory store of package usagetest instead of a fake of [usage.Reader].
+func ExampleNew() {
+	store := usagetest.NewStore()
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "old"}, at(nowDay-5, 10, 0), 1)
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "busy"}, at(nowDay, 9, 0), 3)
+
+	reader := usage.New(store, usage.WithClock(now))
+	keys, _ := quietFlags(context.Background(), reader, setDefault, at(nowDay-1, 0, 0))
+
+	fmt.Println(keys)
+	// Output: [old]
+}
+
+// A [usage.FlagSet] selector reads every flag of a flag set that has usage.
+func ExampleFlagSet() {
+	store := usagetest.NewStore()
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "b"}, at(nowDay, 9, 0), 2)
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "a"}, at(nowDay, 9, 30), 1)
+
+	reader := usage.New(store, usage.WithClock(now))
+	totals, _ := reader.FlagsFrom(context.Background(), at(nowDay, 0, 0), usage.FlagSet{Name: setDefault})
+
+	for _, total := range totals {
+		fmt.Println(total.Flag.Key, total.Count)
+	}
+	// Output:
+	// a 1
+	// b 2
 }

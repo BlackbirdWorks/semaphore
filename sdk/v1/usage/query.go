@@ -286,11 +286,21 @@ func (c *Client) series(
 
 // FlagsHourly implements [Reader]: every hourly bucket that the retention keeps, up to the current hour.
 func (c *Client) FlagsHourly(ctx context.Context, sel ...Selector) ([]FlagSeries, error) {
+	err := c.ready()
+	if err != nil {
+		return nil, err
+	}
+
 	return c.retained(ctx, Hour, c.hourly, DefaultHourlyRetention, sel)
 }
 
 // FlagsDaily implements [Reader]: every daily bucket that the retention keeps, up to the current day.
 func (c *Client) FlagsDaily(ctx context.Context, sel ...Selector) ([]FlagSeries, error) {
+	err := c.ready()
+	if err != nil {
+		return nil, err
+	}
+
 	return c.retained(ctx, Day, c.daily, DefaultDailyRetention, sel)
 }
 
