@@ -378,3 +378,26 @@ func TestCapIsAfterRepair(t *testing.T) {
 		})
 	}
 }
+
+// Record only reads the metadata map: parallel recorders share one map, which is the same after they all ran (and the
+// race detector sees no write).
+func TestRecordDoesNotWriteTheMetadata(t *testing.T) {
+	t.Parallel()
+
+	metadata := map[string]any{"str": "s", "int": 1, "list": []any{1}, "map": map[string]any{"a": 1}}
+	before := map[string]any{"str": "s", "int": 1, "list": []any{1}, "map": map[string]any{"a": 1}}
+	set := spanattr.Resolve(&spanattr.AttributeLists{FlagMetadata: []string{"str", "int", "list", "map", "absent"}},
+		nil, nil)
+
+	for range 8 {
+		t.Run("recorder", func(t *testing.T) {
+			t.Parallel()
+
+			got := &span{}
+			set.Record(got, nil, metadata)
+			assert.Len(t, got.attrs, 2)
+		})
+	}
+
+	t.Cleanup(func() { assert.Equal(t, before, metadata) })
+}
