@@ -11,6 +11,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // managed is a running instance of an exporter: its definition, its engine manager, its own bounded hand-off
@@ -144,10 +146,18 @@ func (m *managed) run() {
 	for event := range m.in {
 		batch = append(batch[:0], event)
 		batch = m.fill(batch)
-		m.queue(batch)
+		m.queueGuarded(batch)
 		// counted once the manager returned: the events are in its store or counted as dropped by it
 		m.instance.taken.Add(uint64(len(batch)))
 	}
+}
+
+// queueGuarded hands the batch to the manager. A panic of the manager is logged with the logger of the instance and
+// the batch is lost: the hand-off keeps running and the next batch goes through.
+func (m *managed) queueGuarded(batch []Event) {
+	ctx := logctx.With(context.Background(), m.logger)
+
+	_ = panicguard.Call(ctx, "event exporter hand-off", func() { m.queue(batch) })
 }
 
 // fill appends the events that are already waiting, up to the batch size.

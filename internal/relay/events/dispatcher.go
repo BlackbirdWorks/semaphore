@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // Defaults of the dispatcher.
@@ -242,7 +243,7 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 	d.workers.Add(d.cfg.Workers)
 
 	for range d.cfg.Workers {
-		go d.worker()
+		go d.worker(ctx)
 	}
 
 	// no goroutine waits for the end of the context: the function runs once, when it ends
@@ -393,7 +394,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 	return status
 }
 
-func (d *Dispatcher) worker() {
+func (d *Dispatcher) worker(ctx context.Context) {
 	defer d.workers.Done()
 
 	batch := make([]Event, 0, d.cfg.BatchSize)
@@ -409,12 +410,18 @@ func (d *Dispatcher) worker() {
 					return
 				}
 
-				d.deliver(batch)
+				d.deliverGuarded(ctx, batch)
 			}
 		}
 
-		d.deliver(d.fill(batch))
+		d.deliverGuarded(ctx, d.fill(batch))
 	}
+}
+
+// deliverGuarded is deliver for a worker: a panic is logged and the batch is lost, the worker takes the next one (the
+// relay keeps exporting; the exporters that did not panic got their share before it).
+func (d *Dispatcher) deliverGuarded(ctx context.Context, batch []Event) {
+	_ = panicguard.Call(ctx, "event dispatcher deliver", func() { d.deliver(batch) })
 }
 
 // fill appends the events that are already waiting, up to the batch size.
