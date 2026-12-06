@@ -148,6 +148,22 @@ func TestGuidePagesExist(t *testing.T) {
 	}
 }
 
+// Every page is linked from the README of its section.
+func TestGuideSectionReadmeLinksEveryPage(t *testing.T) {
+	t.Parallel()
+
+	for _, row := range guidePages() {
+		t.Run(row.section+"/"+row.kind, func(t *testing.T) {
+			t.Parallel()
+
+			readme, err := os.ReadFile(filepath.Join(guideRoot, filepath.Dir(row.file), "README.md"))
+			require.NoError(t, err)
+
+			assert.Contains(t, string(readme), "]("+filepath.Base(row.file)+")")
+		})
+	}
+}
+
 func rowsOf(rows []guideKind, section, kind string) []guideKind {
 	var out []guideKind
 
