@@ -70,6 +70,9 @@ type parsedFlags struct {
 	rejected      []rejection
 	unknownFields []string
 	unknownCount  int
+	// checksReused is the number of flags whose format check was made by the validation of the file, on the tree that
+	// was handed over, and not again by the build.
+	checksReused int
 	// treeTaken says that the object was read from the tree that its caller handed over, not parsed from its bytes.
 	treeTaken bool
 	// reused is the number of flags taken over from the previous generation without being decoded or validated.

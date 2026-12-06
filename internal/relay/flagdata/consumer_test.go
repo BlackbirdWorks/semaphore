@@ -631,6 +631,7 @@ func TestConsumer_FlagsReused(t *testing.T) {
 			require.NoError(t, err)
 			builder.Commit(first)
 			assert.Zero(t, first.Stats.FlagsReused, "a first build reuses nothing")
+			assert.Equal(t, count, first.Stats.ChecksReused, "every flag was checked by the validation only")
 
 			rig.feed(tt.set(map[string]string{fileA: manyFlags(count, "flag007")}), tt.passOf())
 
@@ -641,6 +642,7 @@ func TestConsumer_FlagsReused(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, count-1, second.Stats.FlagsReused, "the flags of the file that did not change")
+			assert.Equal(t, 1, second.Stats.ChecksReused, "the one flag that changed was checked once")
 		})
 	}
 }
