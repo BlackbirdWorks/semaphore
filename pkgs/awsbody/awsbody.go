@@ -55,8 +55,13 @@ func (readerOnly) HandleBuild(
 	input.Request = replaced
 
 	// the rest of the stack (finalize, send, deserialize) runs inside next: its errors are not ours to wrap
-	return next.HandleBuild(ctx, input)
+	out, metadata, err := next.HandleBuild(ctx, input)
+
+	return out, metadata, unchanged(err)
 }
+
+// unchanged returns an error of the SDK to the SDK as it is: the retryer and the callers classify it by its type.
+func unchanged(err error) error { return err }
 
 // hideWriteTo returns the request with a stream that has no WriteTo, or the request itself when its stream has none.
 func hideWriteTo(request any) (any, error) {

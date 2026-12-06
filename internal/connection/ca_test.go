@@ -455,7 +455,7 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 				}
 
 				return &http.Response{
-					StatusCode: http.StatusOK, Header: http.Header{headerType: {"text/xml"}},
+					StatusCode: http.StatusOK, Header: http.Header{headerType: {contentXML}},
 					Body: io.NopCloser(strings.NewReader(body)), Request: req,
 				}, nil
 			})
@@ -722,7 +722,7 @@ func TestFactory_AssumeRoleHops(t *testing.T) {
 			caSTS, caS3 := newTestCA(t, "CA STS"), newTestCA(t, "CA S3")
 
 			sts := caSTS.startCounting(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set(headerType, "text/xml")
+				w.Header().Set(headerType, contentXML)
 				_, _ = io.WriteString(w, assumeRoleXML)
 			}))
 			s3srv := caS3.startCounting(t, okHandler())

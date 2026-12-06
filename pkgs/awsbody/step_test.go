@@ -3,6 +3,7 @@ package awsbody_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +24,7 @@ import (
 )
 
 // stackOf applies the API options of cfg to a new stack, as a client does for each operation.
-func stackOf(t *testing.T, cfg aws.Config) *middleware.Stack {
+func stackOf(t *testing.T, cfg *aws.Config) *middleware.Stack {
 	t.Helper()
 
 	stack := middleware.NewStack("test", smithyhttp.NewStackRequest)
@@ -66,36 +67,63 @@ func runStep(t *testing.T, stack *middleware.Stack, request any) (any, error) {
 
 	var got any
 
-	_, _, err := step.HandleBuild(t.Context(), middleware.BuildInput{Request: request},
-		handleFunc(func(_ context.Context, in middleware.BuildInput) (middleware.BuildOutput, middleware.Metadata, error) {
-			got = in.Request
+	_, _, err := step.HandleBuild(
+		t.Context(),
+		middleware.BuildInput{Request: request},
+		handleFunc(
+			func(_ context.Context, input middleware.BuildInput) (middleware.BuildOutput, middleware.Metadata, error) {
+				got = input.Request
 
-			return middleware.BuildOutput{}, middleware.Metadata{}, nil
-		}))
+				return middleware.BuildOutput{}, middleware.Metadata{}, nil
+			},
+		),
+	)
+	if err != nil {
+		return got, fmt.Errorf("run the step: %w", err)
+	}
 
-	return got, err
+	return got, nil
 }
 
 // writerToReader is a stream with WriteTo and no Seek.
 type writerToReader struct{ io.Reader }
 
-func (w writerToReader) WriteTo(dst io.Writer) (int64, error) { return io.Copy(dst, w.Reader) }
+func (w writerToReader) WriteTo(dst io.Writer) (int64, error) {
+	written, err := io.Copy(dst, w.Reader)
+	if err != nil {
+		return written, fmt.Errorf("copy: %w", err)
+	}
+
+	return written, nil
+}
 
 // brokenSeeker is a stream with WriteTo that seeks until broken is set, and then fails.
 type brokenSeeker struct {
-	io.Reader
+	io.ReadSeeker
 
 	broken bool
 }
 
-func (b *brokenSeeker) WriteTo(dst io.Writer) (int64, error) { return io.Copy(dst, b.Reader) }
+func (b *brokenSeeker) WriteTo(dst io.Writer) (int64, error) {
+	written, err := io.Copy(dst, b.ReadSeeker)
+	if err != nil {
+		return written, fmt.Errorf("copy: %w", err)
+	}
 
-func (b *brokenSeeker) Seek(int64, int) (int64, error) {
+	return written, nil
+}
+
+func (b *brokenSeeker) Seek(offset int64, whence int) (int64, error) {
 	if b.broken {
 		return 0, errSeek
 	}
 
-	return 0, nil
+	position, err := b.ReadSeeker.Seek(offset, whence)
+	if err != nil {
+		return position, fmt.Errorf("seek: %w", err)
+	}
+
+	return position, nil
 }
 
 var errSeek = errors.New("seek failed")
@@ -124,8 +152,8 @@ func TestConfig_AppliedTwiceRegistersTheStepOnce(t *testing.T) {
 	twice := awsbody.Config(&once)
 
 	assert.Empty(t, base.APIOptions, "the argument is not modified")
-	assert.Equal(t, 1, stepIDs(stackOf(t, once)))
-	assert.Equal(t, 1, stepIDs(stackOf(t, twice)))
+	assert.Equal(t, 1, stepIDs(stackOf(t, &once)))
+	assert.Equal(t, 1, stepIDs(stackOf(t, &twice)))
 }
 
 func TestConfig_ClientOfAConfigAppliedTwiceWorks(t *testing.T) {
@@ -137,7 +165,7 @@ func TestConfig_ClientOfAConfigAppliedTwiceWorks(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	cfg := aws.Config{
-		Region:       "us-east-1",
+		Region:       region,
 		Credentials:  credentials.NewStaticCredentialsProvider("id", "secret", ""),
 		HTTPClient:   server.Client(),
 		BaseEndpoint: aws.String(server.URL),
@@ -194,34 +222,42 @@ func TestConfig_StepOnTheStream(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "a request without a stream is passed as it is",
-			request: func(t *testing.T) any { return requestWith(t, nil) },
-			check: func(t *testing.T, in, got any) {
+			name: "a request without a stream is passed as it is",
+			request: func(t *testing.T) any {
 				t.Helper()
-				assert.Same(t, in, got)
+
+				return requestWith(t, nil)
+			},
+			check: func(t *testing.T, input, got any) {
+				t.Helper()
+				assert.Same(t, input, got)
 			},
 		},
 		{
 			name: "a stream without WriteTo is passed as it is",
 			request: func(t *testing.T) any {
+				t.Helper()
+
 				return requestWith(t, struct{ io.Reader }{plain})
 			},
-			check: func(t *testing.T, in, got any) {
+			check: func(t *testing.T, input, got any) {
 				t.Helper()
-				assert.Same(t, in, got)
+				assert.Same(t, input, got)
 			},
 		},
 		{
 			name:    "a request that is not an HTTP request is passed as it is",
 			request: func(*testing.T) any { return "not a request" },
-			check: func(t *testing.T, in, got any) {
+			check: func(t *testing.T, input, got any) {
 				t.Helper()
-				assert.Equal(t, in, got)
+				assert.Equal(t, input, got)
 			},
 		},
 		{
 			name: "a stream with WriteTo and without Seek is replaced by one that reads only",
 			request: func(t *testing.T) any {
+				t.Helper()
+
 				return requestWith(t, writerToReader{strings.NewReader("data")})
 			},
 			check: func(t *testing.T, _, got any) {
@@ -239,6 +275,8 @@ func TestConfig_StepOnTheStream(t *testing.T) {
 		{
 			name: "a stream with WriteTo and Seek keeps Seek",
 			request: func(t *testing.T) any {
+				t.Helper()
+
 				return requestWith(t, strings.NewReader("data"))
 			},
 			check: func(t *testing.T, _, got any) {
@@ -250,9 +288,11 @@ func TestConfig_StepOnTheStream(t *testing.T) {
 			},
 		},
 		{
-			name:    "a stream that cannot seek again is an error",
+			name: "a stream that cannot seek again is an error",
 			request: func(t *testing.T) any {
-				stream := &brokenSeeker{Reader: strings.NewReader("data")}
+				t.Helper()
+
+				stream := &brokenSeeker{ReadSeeker: strings.NewReader("data")}
 				request := requestWith(t, stream)
 				stream.broken = true
 
@@ -266,10 +306,11 @@ func TestConfig_StepOnTheStream(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			stack := stackOf(t, awsbody.Config(&aws.Config{}))
-			in := tt.request(t)
+			cfg := awsbody.Config(&aws.Config{})
+			stack := stackOf(t, &cfg)
+			input := tt.request(t)
 
-			got, err := runStep(t, stack, in)
+			got, err := runStep(t, stack, input)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				require.ErrorIs(t, err, errSeek)
@@ -279,7 +320,7 @@ func TestConfig_StepOnTheStream(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			tt.check(t, in, got)
+			tt.check(t, input, got)
 		})
 	}
 }
@@ -308,13 +349,15 @@ func TestConfig_ErrorsOfTheRestOfTheStackAreNotChanged(t *testing.T) {
 	gone.Close()
 
 	tests := []struct {
+		as   func(error) bool
 		name string
 		url  string
-		as   func(error) bool
 	}{
 		{name: "an error answer", url: failing.URL, as: func(err error) bool {
-			var apiErr smithy.APIError
-			var respErr *awshttp.ResponseError
+			var (
+				apiErr  smithy.APIError
+				respErr *awshttp.ResponseError
+			)
 
 			return errors.As(err, &apiErr) && errors.As(err, &respErr) && apiErr.ErrorCode() == "AccessDenied"
 		}},
@@ -330,7 +373,7 @@ func TestConfig_ErrorsOfTheRestOfTheStackAreNotChanged(t *testing.T) {
 			t.Parallel()
 
 			put := func(cfg aws.Config) error {
-				cfg.Region = "us-east-1"
+				cfg.Region = region
 				cfg.Credentials = credentials.NewStaticCredentialsProvider("id", "secret", "")
 				cfg.BaseEndpoint = aws.String(tt.url)
 				cfg.Retryer = func() aws.Retryer { return aws.NopRetryer{} }
@@ -340,8 +383,11 @@ func TestConfig_ErrorsOfTheRestOfTheStackAreNotChanged(t *testing.T) {
 				_, err := client.PutObject(t.Context(), &s3.PutObjectInput{
 					Bucket: aws.String("b"), Key: aws.String("k"), Body: strings.NewReader("data"),
 				})
+				if err != nil {
+					return fmt.Errorf("put object: %w", err)
+				}
 
-				return err
+				return nil
 			}
 
 			plain := put(aws.Config{})

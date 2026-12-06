@@ -391,9 +391,9 @@ func TestMongoFakeServer_ConcurrentCloseWaitsForTheFirst(t *testing.T) {
 		return nil
 	})
 
-	go func() {
-		_, _ = connect(t, srv.URI(), nil).Database(database).Collection("c").Find(t.Context(), bson.D{})
-	}()
+	coll := connect(t, srv.URI(), nil).Database(database).Collection("c")
+
+	go func() { _, _ = coll.Find(t.Context(), bson.D{}) }()
 
 	<-entered
 

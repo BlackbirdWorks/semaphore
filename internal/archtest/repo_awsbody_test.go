@@ -46,8 +46,10 @@ func awsBodyProducers() map[string]string {
 
 // awsBodyScan is what the guard found in one file.
 type awsBodyScan struct {
-	problems []string
+	fset     *token.FileSet
 	used     map[string]bool // the producers that a call matched
+	rel      string
+	problems []string
 }
 
 // isConfigCall tells whether the expression is a call of awsbody.Config.
@@ -82,83 +84,110 @@ func isNewFromConfig(call *ast.CallExpr, names map[string]string) bool {
 // unwrap removes the parentheses, stars and address-of operators around an expression.
 func unwrap(expr ast.Expr) ast.Expr {
 	for {
-		switch e := expr.(type) {
+		switch inner := expr.(type) {
 		case *ast.ParenExpr:
-			expr = e.X
+			expr = inner.X
 		case *ast.StarExpr:
-			expr = e.X
+			expr = inner.X
 		case *ast.UnaryExpr:
-			if e.Op != token.AND {
+			if inner.Op != token.AND {
 				return expr
 			}
 
-			expr = e.X
+			expr = inner.X
 		default:
 			return expr
 		}
 	}
 }
 
-// bodyNames returns the identifiers that every assignment in the declaration gives the result of awsbody.Config; an
-// identifier that is also assigned something else is not one of them. The second result lists the lines where the
-// result of awsbody.Config is dropped (a statement, or an assignment to the blank identifier).
-func bodyNames(decl ast.Decl, names map[string]string, fset *token.FileSet) (map[string]bool, []int) {
-	allConfig := map[string]bool{}
-	assigned := map[string]bool{}
+// assignments is what a declaration does with awsbody.Config: which identifiers get its result, and where it is
+// dropped.
+type assignments struct {
+	names     map[string]string
+	fset      *token.FileSet
+	allConfig map[string]bool // an identifier that every assignment gives the result of awsbody.Config
+	assigned  map[string]bool
+	dropped   []int
+}
 
-	var dropped []int
+// note records one assignment of rhs to lhs.
+func (a *assignments) note(lhs, rhs ast.Expr) {
+	isCfg := isConfigCall(rhs, a.names)
 
-	note := func(lhs, rhs ast.Expr) {
-		isCfg := isConfigCall(rhs, names)
-
-		ident, ok := lhs.(*ast.Ident)
-		if !ok {
-			return
-		}
-
-		if ident.Name == "_" {
-			if isCfg {
-				dropped = append(dropped, fset.Position(rhs.Pos()).Line)
-			}
-
-			return
-		}
-
-		if !assigned[ident.Name] {
-			assigned[ident.Name], allConfig[ident.Name] = true, isCfg
-
-			return
-		}
-
-		allConfig[ident.Name] = allConfig[ident.Name] && isCfg
+	ident, ok := lhs.(*ast.Ident)
+	if !ok {
+		return
 	}
 
-	ast.Inspect(decl, func(node ast.Node) bool {
-		switch n := node.(type) {
-		case *ast.ExprStmt:
-			if isConfigCall(n.X, names) {
-				dropped = append(dropped, fset.Position(n.Pos()).Line)
-			}
-		case *ast.AssignStmt:
-			for i, lhs := range n.Lhs {
-				if len(n.Rhs) == len(n.Lhs) {
-					note(lhs, n.Rhs[i])
-				} else {
-					note(lhs, n.Rhs[0])
-				}
-			}
-		case *ast.ValueSpec:
-			for i, name := range n.Names {
-				if i < len(n.Values) {
-					note(name, n.Values[i])
-				}
+	switch {
+	case ident.Name == "_":
+		if isCfg {
+			a.dropped = append(a.dropped, a.fset.Position(rhs.Pos()).Line)
+		}
+	case a.assigned[ident.Name]:
+		a.allConfig[ident.Name] = a.allConfig[ident.Name] && isCfg
+	default:
+		a.assigned[ident.Name], a.allConfig[ident.Name] = true, isCfg
+	}
+}
+
+// visit reads one node of the declaration.
+func (a *assignments) visit(node ast.Node) bool {
+	switch stmt := node.(type) {
+	case *ast.ExprStmt:
+		if isConfigCall(stmt.X, a.names) {
+			a.dropped = append(a.dropped, a.fset.Position(stmt.Pos()).Line)
+		}
+	case *ast.AssignStmt:
+		for i, lhs := range stmt.Lhs {
+			if len(stmt.Rhs) == len(stmt.Lhs) {
+				a.note(lhs, stmt.Rhs[i])
+			} else {
+				a.note(lhs, stmt.Rhs[0])
 			}
 		}
+	case *ast.ValueSpec:
+		for i, name := range stmt.Names {
+			if i < len(stmt.Values) {
+				a.note(name, stmt.Values[i])
+			}
+		}
+	}
 
-		return true
-	})
+	return true
+}
 
-	return allConfig, dropped
+// assignmentsIn reads the assignments of one declaration. An identifier that is also assigned something else is not
+// one that holds the result of awsbody.Config.
+func assignmentsIn(decl ast.Decl, names map[string]string, fset *token.FileSet) *assignments {
+	found := &assignments{
+		names: names, fset: fset, allConfig: map[string]bool{}, assigned: map[string]bool{},
+	}
+
+	ast.Inspect(decl, found.visit)
+
+	return found
+}
+
+// aliasProblems lists the imports of pkgs/awsbody and of AWS service packages that have a name of their own.
+func aliasProblems(t *testing.T, file *ast.File, rel string, fset *token.FileSet) []string {
+	t.Helper()
+
+	var problems []string
+
+	for _, spec := range file.Imports {
+		importPath, err := strconv.Unquote(spec.Path.Value)
+		require.NoError(t, err)
+
+		if spec.Name != nil && (importPath == awsBodyPackage || strings.HasPrefix(importPath, awsServicePrefix)) {
+			problems = append(problems, fmt.Sprintf("%s:%d imports %s under the name %q: import it under "+
+				"its own name, the guard of awsbody.Config does not resolve aliases",
+				rel, fset.Position(spec.Pos()).Line, importPath, spec.Name.Name))
+		}
+	}
+
+	return problems
 }
 
 // awsBodyScanFile reads one file for the construction of AWS service clients: the argument of each NewFromConfig is
@@ -172,52 +201,26 @@ func awsBodyScanFile(t *testing.T, path, rel string, src any, producers map[stri
 	file, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 	require.NoError(t, err)
 
-	scan := awsBodyScan{used: map[string]bool{}}
 	names := importNames(t, file)
-
-	for _, spec := range file.Imports {
-		importPath, unquoteErr := strconv.Unquote(spec.Path.Value)
-		require.NoError(t, unquoteErr)
-
-		if spec.Name != nil && (importPath == awsBodyPackage || strings.HasPrefix(importPath, awsServicePrefix)) {
-			scan.problems = append(scan.problems, fmt.Sprintf("%s:%d imports %s under the name %q: import it under "+
-				"its own name, the guard of awsbody.Config does not resolve aliases",
-				rel, fset.Position(spec.Pos()).Line, importPath, spec.Name.Name))
-		}
-	}
+	scan := awsBodyScan{fset: fset, rel: rel, used: map[string]bool{}, problems: aliasProblems(t, file, rel, fset)}
 
 	for _, decl := range file.Decls {
-		fn := ""
-		if fd, ok := decl.(*ast.FuncDecl); ok {
-			fn = fd.Name.Name
+		funcName := ""
+		if declared, ok := decl.(*ast.FuncDecl); ok {
+			funcName = declared.Name.Name
 		}
 
-		fromBody, dropped := bodyNames(decl, names, fset)
+		found := assignmentsIn(decl, names, fset)
 
-		for _, line := range dropped {
+		for _, line := range found.dropped {
 			scan.problems = append(scan.problems, fmt.Sprintf("%s:%d drops the result of awsbody.Config: "+
 				"pass it to NewFromConfig, the argument is not modified", rel, line))
 		}
 
 		ast.Inspect(decl, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
-			if !ok || !isNewFromConfig(call, names) || len(call.Args) == 0 {
-				return true
-			}
-
-			arg := unwrap(call.Args[0])
-			key := rel + "|" + fn + "|" + types.ExprString(call.Args[0])
-
-			switch ident, isIdent := arg.(*ast.Ident); {
-			case isConfigCall(arg, names), isIdent && fromBody[ident.Name]:
-			case producers[key] != "":
-				scan.used[key] = true
-			default:
-				scan.problems = append(scan.problems, fmt.Sprintf("%s:%d builds an AWS service client from %q, which "+
-					"did not go through awsbody.Config in this function: pass the configuration through it (the SDK closes "+
-					"the request body when the answer arrives, and net/http then closes the connection under the answer), "+
-					"or list the call in awsBodyProducers with the reason", rel, fset.Position(call.Pos()).Line,
-					types.ExprString(call.Args[0])))
+			if ok && isNewFromConfig(call, names) && len(call.Args) > 0 {
+				scan.checkCall(call, funcName, found, producers)
 			}
 
 			return true
@@ -225,6 +228,27 @@ func awsBodyScanFile(t *testing.T, path, rel string, src any, producers map[stri
 	}
 
 	return scan
+}
+
+// checkCall checks the configuration that one NewFromConfig call of the function gets.
+func (scan *awsBodyScan) checkCall(
+	call *ast.CallExpr, funcName string, found *assignments, producers map[string]string,
+) {
+	arg := unwrap(call.Args[0])
+	text := types.ExprString(call.Args[0])
+	key := scan.rel + "|" + funcName + "|" + text
+	ident, isIdent := arg.(*ast.Ident)
+
+	switch {
+	case isConfigCall(arg, found.names), isIdent && found.allConfig[ident.Name]:
+	case producers[key] != "":
+		scan.used[key] = true
+	default:
+		scan.problems = append(scan.problems, fmt.Sprintf("%s:%d builds an AWS service client from %q, which did not "+
+			"go through awsbody.Config in this function: pass the configuration through it (the SDK closes the request "+
+			"body when the answer arrives, and net/http then closes the connection under the answer), or list the "+
+			"call in awsBodyProducers with the reason", scan.rel, scan.fset.Position(call.Pos()).Line, text))
+	}
 }
 
 // goFiles calls visit with the path and the slash path of each non-test Go file of the repository that is code of the
@@ -293,8 +317,8 @@ func awsBodyProblems(t *testing.T, root string) []string {
 }
 
 // TestAWSBody_Repository fails when non-test code builds an AWS service client from a configuration that did not pass
-// through awsbody.Config in the same function (or is listed with a reason), which keeps the connections of the clients alive when the answer to a request comes before
-// its body is done.
+// through awsbody.Config in the same function (or is listed with a reason), which keeps the connections of the clients
+// alive when the answer to a request comes before its body is done.
 func TestAWSBody_Repository(t *testing.T) {
 	t.Parallel()
 
@@ -335,7 +359,9 @@ func TestAWSBody_Fixtures(t *testing.T) {
 	}{
 		{name: "a client without the helper", want: []string{"builds an AWS service client from \"cfg\""}, src: `
 func build(cfg aws.Config) *s3.Client { return s3.NewFromConfig(cfg) }`},
-		{name: "the helper applied to another configuration", want: []string{"builds an AWS service client from \"cfg\""},
+		{
+			name: "the helper applied to another configuration",
+			want: []string{"builds an AWS service client from \"cfg\""},
 			src: `
 func build(cfg, other aws.Config) *s3.Client {
 	hardened := awsbody.Config(&other)
@@ -354,11 +380,15 @@ func build(other aws.Config) *s3.Client {
 func build(cfg aws.Config) {
 	awsbody.Config(&cfg)
 }`},
-		{name: "the result dropped into the blank identifier", want: []string{"drops the result of awsbody.Config"}, src: `
+		{
+			name: "the result dropped into the blank identifier",
+			want: []string{"drops the result of awsbody.Config"},
+			src: `
 func build(cfg aws.Config) {
 	_ = awsbody.Config(&cfg)
-}`},
-		{name: "an aliased import of awsbody", want: []string{"imports github.com/blackbirdworks/semaphore/pkgs/awsbody under the name \"ab\""},
+}`,
+		},
+		{name: "an aliased import of awsbody", want: []string{"pkgs/awsbody under the name \"ab\""},
 			header: `package fixture
 
 import (

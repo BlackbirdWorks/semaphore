@@ -29,6 +29,7 @@ const (
 	calls      = 3
 	eventually = 10 * time.Second
 	tick       = time.Millisecond
+	region     = "us-east-1"
 )
 
 // rig is a server that answers a request only after the client has read the last byte of the request body, and a
@@ -108,7 +109,7 @@ func (rg *rig) config(hardened bool) aws.Config {
 	}}
 
 	cfg := aws.Config{
-		Region:       "us-east-1",
+		Region:       region,
 		Credentials:  credentials.NewStaticCredentialsProvider("id", "secret", ""),
 		HTTPClient:   &http.Client{Transport: &holdingTransport{base: transport, rig: rg}},
 		BaseEndpoint: aws.String(rg.server.URL),

@@ -654,7 +654,7 @@ func TestFactory_Credentials(t *testing.T) {
 				mu.Unlock()
 
 				return &http.Response{
-					StatusCode: http.StatusOK, Header: http.Header{headerType: {"text/xml"}},
+					StatusCode: http.StatusOK, Header: http.Header{headerType: {contentXML}},
 					Body: io.NopCloser(stringsReader(tt.stsResponse)), Request: req,
 				}, nil
 			})

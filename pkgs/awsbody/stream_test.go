@@ -122,7 +122,7 @@ func TestConfig_StreamsLargeBodiesUnchanged(t *testing.T) {
 			t.Cleanup(server.Close)
 
 			cfg := aws.Config{
-				Region:       "us-east-1",
+				Region:       region,
 				Credentials:  credentials.NewStaticCredentialsProvider("id", "secret", ""),
 				HTTPClient:   server.Client(),
 				BaseEndpoint: aws.String(server.URL),

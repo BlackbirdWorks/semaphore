@@ -58,7 +58,7 @@ func TestFactory_STSClientsHideWriteToOfRequestBodies(t *testing.T) {
 				mu.Unlock()
 
 				return &http.Response{
-					StatusCode: http.StatusOK, Header: http.Header{headerType: {"text/xml"}},
+					StatusCode: http.StatusOK, Header: http.Header{headerType: {contentXML}},
 					Body: io.NopCloser(stringsReader(tt.response)), Request: req,
 				}, nil
 			})
