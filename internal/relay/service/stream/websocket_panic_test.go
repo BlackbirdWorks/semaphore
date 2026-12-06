@@ -16,7 +16,9 @@ import (
 // panicConn is a client whose connection panics when it is written to.
 type panicConn struct{}
 
-func (panicConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error { panic("write failed") }
+func (panicConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
+	panic("write failed")
+}
 
 func (panicConn) Close() error { return nil }
 

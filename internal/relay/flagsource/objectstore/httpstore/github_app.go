@@ -244,7 +244,9 @@ func (t *GitHubAppTokens) run(
 	var err error
 
 	// a panic of the exchange is its error: the flight still ends and its waiters are released
-	panicErr := panicguard.Call(ctx, "github app token exchange", func() { got, err = t.exchange(ctx, client, now, hadToken) })
+	panicErr := panicguard.Call(ctx, "github app token exchange", func() {
+		got, err = t.exchange(ctx, client, now, hadToken)
+	})
 	if panicErr != nil {
 		err = &objectstore.FetchError{
 			Err: fmt.Errorf("%w: %w", ErrGitHubAppExchange, panicErr), Reason: objectstore.ReasonError, Retryable: true,

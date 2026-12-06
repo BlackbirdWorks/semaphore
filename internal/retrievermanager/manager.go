@@ -378,18 +378,10 @@ func (p persistentFile) Retrieve(context.Context) ([]byte, error) {
 func retrieve(
 	ctx context.Context, retrievers []retriever.Managed, fileFormat string, isInit bool,
 ) (map[string]dto.DTO, error) {
-	// Results is the type that will receive the results when calling
-	// all the retrievers.
-	type Results struct {
-		Error error
-		Value map[string]dto.DTO
-		Index int
-	}
-
 	// resultsChan is the channel that will receive all the results.
 	// It has room for one result per retriever: we return on the first error without waiting for the
 	// other retrievers, which must still be able to send their result and return.
-	resultsChan := make(chan Results, len(retrievers))
+	resultsChan := make(chan retrieveResult, len(retrievers))
 
 	var wg sync.WaitGroup
 
@@ -397,30 +389,24 @@ func retrieve(
 		// Launching GO routines to retrieve all files in parallel.
 		wg.Go(func() {
 			// a panic of a retriever is the error of its result: the call returns it, the application goes on
-			defer func() {
-				if v := recover(); v != nil {
-					panicguard.Report(ctx, "retrieve the flags", v)
-
-					resultsChan <- Results{Error: fmt.Errorf("retrieve the flags: %w", panicguard.ErrPanic), Index: index}
-				}
-			}()
+			defer func() { failRetrieve(ctx, resultsChan, index, recover()) }()
 
 			// If the retriever is not ready, we ignore it
 			if !r.Ready() {
-				resultsChan <- Results{Error: nil, Value: map[string]dto.DTO{}, Index: index}
+				resultsChan <- retrieveResult{Error: nil, Value: map[string]dto.DTO{}, Index: index}
 
 				return
 			}
 
 			rawValue, err := r.Source.Retrieve(ctx)
 			if err != nil {
-				resultsChan <- Results{Error: err, Value: nil, Index: index}
+				resultsChan <- retrieveResult{Error: err, Value: nil, Index: index}
 
 				return
 			}
 
 			if !isInit && len(bytes.TrimSpace(rawValue)) == 0 {
-				resultsChan <- Results{Error: retriever.ErrEmptyContent, Value: nil, Index: index}
+				resultsChan <- retrieveResult{Error: retriever.ErrEmptyContent, Value: nil, Index: index}
 
 				return
 			}
@@ -431,7 +417,7 @@ func retrieve(
 				err = retriever.ErrEmptyContent
 			}
 
-			resultsChan <- Results{Error: err, Value: convertedFlag, Index: index}
+			resultsChan <- retrieveResult{Error: err, Value: convertedFlag, Index: index}
 		})
 	}
 
@@ -459,4 +445,21 @@ func retrieve(
 	}
 
 	return newFlags, nil
+}
+
+// retrieveResult is the result of one retriever of a call to all of them.
+type retrieveResult struct {
+	Error error
+	Value map[string]dto.DTO
+	Index int
+}
+
+// failRetrieve is called by the deferred function of the goroutine of a retriever with what recover returned: a panic
+// becomes the error of its result.
+func failRetrieve(ctx context.Context, out chan<- retrieveResult, index int, recovered any) {
+	if v := recovered; v != nil {
+		panicguard.Report(ctx, "retrieve the flags", v)
+
+		out <- retrieveResult{Error: fmt.Errorf("retrieve the flags: %w", panicguard.ErrPanic), Index: index}
+	}
 }

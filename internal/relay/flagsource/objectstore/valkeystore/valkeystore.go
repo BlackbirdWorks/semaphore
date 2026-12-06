@@ -182,7 +182,7 @@ func (s *Store) conn(ctx context.Context) (*connection, error) {
 		call = &dialCall{done: make(chan struct{})}
 		s.dialing = call
 
-		go s.makeClient(call)
+		go s.makeClient(context.WithoutCancel(ctx), call)
 	}
 
 	s.mu.Unlock()
@@ -207,13 +207,13 @@ type dialCall struct {
 }
 
 // makeClient calls the dialer and keeps the client, unless the store was closed meanwhile: then it closes it.
-func (s *Store) makeClient(call *dialCall) {
+func (s *Store) makeClient(ctx context.Context, call *dialCall) {
 	var client valkey.Client
 
 	var err error
 
 	// a panic of the dial is its error: the waiters of the call are released and the next read dials again
-	panicErr := panicguard.Call(context.Background(), "valkey store dial", func() { client, err = s.dial() })
+	panicErr := panicguard.Call(ctx, "valkey store dial", func() { client, err = s.dial() })
 	if panicErr != nil {
 		client, err = nil, panicErr
 	}

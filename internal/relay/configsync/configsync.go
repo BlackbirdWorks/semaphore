@@ -307,7 +307,7 @@ func (g *Gate) check(ctx context.Context, next job) {
 
 	rnd := next.rnd
 
-	// a panic of the refresher is a failed check: the requests that wait are still told, and answer with what the relay has
+	// a panic of the refresher is a failed check: the requests that wait are told, and answer with what the relay has
 	var err error
 
 	panicErr := panicguard.Call(ctx, "flag source check", func() { _, err = next.refresher.Refresh(ctx) })

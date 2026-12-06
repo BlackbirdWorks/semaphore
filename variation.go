@@ -411,13 +411,16 @@ func (g *Client) startEventWorker(ctx context.Context) {
 	g.eventWorkerStop = make(chan struct{})
 
 	g.dropSignal = make(chan struct{}, 1)
+	// the workers outlive the initialization: they keep the values of ctx but not its cancellation
+	logCtx := logctx.With(context.WithoutCancel(ctx), g.config.internalLogger)
+
 	go g.reportDrops(ctx)
 	// A single worker adds about 600k events/s to the exporters (one mutex and a copy of the event
 	// per event): a few workers keep up with an evaluation rate of millions per second.
 	workers := max(1, min(maxWorkers, runtime.GOMAXPROCS(0)/workersDivisor))
 	for range workers {
 		g.evalExporterWg.Add(1)
-		go g.runEventWorker()
+		go g.runEventWorker(logCtx)
 	}
 }
 
@@ -427,7 +430,7 @@ const eventBatchSize = 256
 // runEventWorker moves the events of the queue to the exporters until the client is closed,
 // then drains what is left in the queue. The events that are already waiting are handed over
 // together, which takes the lock of the exporter's store once per batch instead of once per event.
-func (g *Client) runEventWorker() {
+func (g *Client) runEventWorker(ctx context.Context) {
 	defer g.evalExporterWg.Done()
 
 	batch := make([]*exporter.FeatureEvent, 0, eventBatchSize)
@@ -448,7 +451,7 @@ func (g *Client) runEventWorker() {
 			batch = append(batch[:0], event)
 
 			drain()
-			g.queueGuarded(batch)
+			g.queueGuarded(ctx, batch)
 		case <-g.eventWorkerStop:
 			for {
 				batch = batch[:0]
@@ -459,7 +462,7 @@ func (g *Client) runEventWorker() {
 					return
 				}
 
-				g.queueGuarded(batch)
+				g.queueGuarded(ctx, batch)
 			}
 		}
 	}
@@ -468,9 +471,7 @@ func (g *Client) runEventWorker() {
 // queueGuarded hands a batch to the exporters. A panic of an exporter is logged by the logger of the client and drops
 // that batch: the worker goes on with the next one, so that a bug of an exporter never crashes the application that
 // embeds the client.
-func (g *Client) queueGuarded(batch []*exporter.FeatureEvent) {
-	ctx := logctx.With(context.Background(), g.config.internalLogger)
-
+func (g *Client) queueGuarded(ctx context.Context, batch []*exporter.FeatureEvent) {
 	_ = panicguard.Call(ctx, "queue evaluation events", func() { g.queueEvents(batch) })
 }
 

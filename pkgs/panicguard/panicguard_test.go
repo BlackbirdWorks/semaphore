@@ -97,3 +97,26 @@ func TestGo(t *testing.T) {
 		assert.Fail(t, "goroutine did not run")
 	}
 }
+
+// TestReportOutside: the record of the guard around the middleware has its own message, at the error level, with the
+// same attributes.
+func TestReportOutside(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+
+	func() {
+		defer func() {
+			panicguard.ReportOutside(logctx.With(t.Context(), logger), "main", recover())
+		}()
+
+		panic("boom")
+	}()
+
+	entries := logs.All()
+	require.Len(t, entries, 1)
+	assert.Equal(t, panicguard.MessageOutside, entries[0].Message)
+	assert.Equal(t, slog.LevelError, entries[0].Level)
+	assert.Equal(t, "main", entries[0].ContextMap()["work"])
+	assert.Equal(t, "boom", entries[0].ContextMap()["panic"])
+}

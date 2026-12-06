@@ -1005,7 +1005,12 @@ func (w *WebsocketBroker) write(conn WebsocketConnector, msg *websocket.Prepared
 		}
 	}()
 
-	return conn.WritePrepared(msg, w.writeTimeout)
+	err = conn.WritePrepared(msg, w.writeTimeout)
+	if err != nil {
+		return fmt.Errorf("websocket write: %w", err)
+	}
+
+	return nil
 }
 
 // settle counts the end of a write and closes the client when the write failed; it reports whether the client was

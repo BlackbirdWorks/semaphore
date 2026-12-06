@@ -585,7 +585,7 @@ func TestValkeyStore_DialPanic(t *testing.T) {
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.Put(keyFlagsA, "a: 1\n")
 
-	opt := optionOn(stub.Address(), nil)
+	opt := optionOn(stub.Address(), func(_ *valkey.ClientOption) {})
 	dials := 0
 
 	store, err := valkeystore.New(&valkeystore.Config{Dial: func() (valkey.Client, error) {

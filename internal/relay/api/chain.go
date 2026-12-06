@@ -198,9 +198,17 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(
-		mux,
-		append(append([]middleware.Func{s.outerGuard(listenerMain)}, chain...), middleware.CORS(), s.recovery(listenerMain))...)
+	return middleware.Chain(mux, s.withGuards(listenerMain, chain)...)
+}
+
+// withGuards puts the outer guard in front of the middleware of a listener, and CORS and the recovery of a handler
+// behind them.
+func (s *Server) withGuards(listener string, chain []middleware.Func) []middleware.Func {
+	out := make([]middleware.Func, 0, len(chain)+extraGuards)
+	out = append(out, s.outerGuard(listener))
+	out = append(out, chain...)
+
+	return append(out, middleware.CORS(), s.recovery(listener))
 }
 
 // httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
@@ -252,9 +260,7 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(
-		mux,
-		append(append([]middleware.Func{s.outerGuard(listenerOps)}, chain...), middleware.CORS(), s.recovery(listenerOps))...)
+	return middleware.Chain(mux, s.withGuards(listenerOps, chain)...)
 }
 
 // The values of the listener label of the recovered panics counter: the recovery of a handler counts under the name of
@@ -265,8 +271,8 @@ const (
 
 	outerSuffix = "_outer"
 
-	// outerMessage is the text of the record of a panic that the outer guard recovered.
-	outerMessage = "panic recovered outside the request middleware"
+	// extraGuards is the number of guards that withGuards adds to the chain: the outer guard, CORS and the recovery.
+	extraGuards = 3
 )
 
 // panicsCounter registers the counter of the panics that the recovery answered with a 500, by listener (main, ops), and
@@ -340,11 +346,11 @@ func (s *Server) outerGuard(listener string) middleware.Func {
 					return
 				}
 
-				if err, ok := recovered.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+				if isAbort(recovered) {
 					panic(recovered)
 				}
 
-				panicguard.Log(ctx, outerMessage, listener, recovered)
+				panicguard.ReportOutside(ctx, listener, recovered)
 
 				if panics != nil {
 					panics.WithLabelValues(listener + outerSuffix).Inc()
@@ -356,4 +362,11 @@ func (s *Server) outerGuard(listener string) middleware.Func {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// isAbort reports whether a recovered value is the panic that net/http uses to abort a response.
+func isAbort(recovered any) bool {
+	err, ok := recovered.(error)
+
+	return ok && errors.Is(err, http.ErrAbortHandler)
 }

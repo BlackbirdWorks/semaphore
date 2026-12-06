@@ -5,74 +5,87 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-const (
-	outerMessage    = "panic recovered outside the request middleware"
-	panicPathMarker = "/panic-marker"
-)
+const unknownPathName = "/no-such-route"
 
-// panicOnMarker is a log handler that panics when a record carries the marker in one of its values: the access log
-// writes its record after the handler returned, in a middleware that sits inside the outer guard.
-type panicOnMarker struct {
+// panicOnWarn is a log handler that panics when it is asked about the warning level while it is armed: the access log
+// asks it after the answer of an unknown path was sent, in a middleware that sits inside the outer guard.
+type panicOnWarn struct {
 	slog.Handler
+
+	armed *atomic.Bool
 	value any
 }
 
-func (h panicOnMarker) Handle(ctx context.Context, rec slog.Record) error {
-	hit := false
-
-	rec.Attrs(func(attr slog.Attr) bool {
-		if strings.Contains(attr.Value.String(), panicPathMarker) {
-			hit = true
-		}
-
-		return !hit
-	})
-
-	if hit {
+func (h panicOnWarn) Enabled(ctx context.Context, level slog.Level) bool {
+	if level == slog.LevelWarn && h.armed.Load() {
 		panic(h.value)
 	}
 
-	return h.Handler.Handle(ctx, rec)
+	return h.Handler.Enabled(ctx, level)
 }
 
-func (h panicOnMarker) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return panicOnMarker{Handler: h.Handler.WithAttrs(attrs), value: h.value}
+func (h panicOnWarn) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return panicOnWarn{Handler: h.Handler.WithAttrs(attrs), armed: h.armed, value: h.value}
 }
 
-func (h panicOnMarker) WithGroup(name string) slog.Handler {
-	return panicOnMarker{Handler: h.Handler.WithGroup(name), value: h.value}
+func (h panicOnWarn) WithGroup(name string) slog.Handler {
+	return panicOnWarn{Handler: h.Handler.WithGroup(name), armed: h.armed, value: h.value}
+}
+
+// panicSeries returns the values of the label and the counts of the series of the panics counter.
+func panicSeries(t *testing.T, registry *prometheus.Registry) map[string]float64 {
+	t.Helper()
+
+	families, err := registry.Gather()
+	require.NoError(t, err)
+
+	out := map[string]float64{}
+
+	for _, family := range families {
+		if family.GetName() != panicsMetric {
+			continue
+		}
+
+		for _, series := range family.GetMetric() {
+			out[series.GetLabel()[0].GetValue()] += series.GetCounter().GetValue()
+		}
+	}
+
+	return out
 }
 
 // TestServer_OuterGuard: a panic of a middleware above the recovery (here the access log, through a log handler that
-// panics) is recovered, logged once under its own message and counted under the outer label; the request
-// that follows is served; the abort panic of net/http passes through.
+// panics) is recovered, logged once under its own message and counted under the outer label; the request that
+// follows is served; the abort panic of net/http passes through.
 func TestServer_OuterGuard(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		value      any
-		name       string
-		path       string
-		wantAbort  bool
-		wantStatus int
-		wantOuter  int
+		value     any
+		name      string
+		path      string
+		wantAbort bool
+		wantOuter int
+		wantCode  int
 	}{
 		// the access log writes its record after the answer was sent: the 404 of the unknown path stays, the panic is
-		// logged and counted (the 500 for a panic before the first byte cannot be reached without a seam in the chain)
-		{name: "panic after the headers", value: "boom", path: panicPathMarker, wantStatus: http.StatusNotFound, wantOuter: 1},
-		{name: "no panic", value: "boom", path: healthPath, wantStatus: http.StatusOK},
-		{name: "abort passes", value: http.ErrAbortHandler, path: panicPathMarker, wantAbort: true},
+		// logged and counted (a 500 for a panic before the first byte needs a seam in the chain)
+		{name: "panic after the headers", value: "boom", path: unknownPathName, wantCode: 404, wantOuter: 1},
+		{name: "no panic", value: "boom", path: healthPath, wantCode: http.StatusOK},
+		{name: "abort passes", value: http.ErrAbortHandler, path: unknownPathName, wantAbort: true},
 	}
 
 	for _, tt := range tests {
@@ -83,10 +96,14 @@ func TestServer_OuterGuard(t *testing.T) {
 			require.NoError(t, err)
 
 			base, logs := slogutil.NewObserver(slog.LevelDebug)
-			logger := slog.New(panicOnMarker{Handler: base.Handler(), value: tt.value})
+			armed := &atomic.Bool{}
+			logger := slog.New(panicOnWarn{Handler: base.Handler(), armed: armed, value: tt.value})
 			conf := testConfig(t)
 			conf.settings.MonitoringPort = 1
-			srv := newTestServer(t, conf, &service.Services{MonitoringService: okMonitoring{}, Metrics: metrics}, logger)
+			services := &service.Services{MonitoringService: okMonitoring{}, Metrics: metrics}
+			srv := newTestServer(t, conf, services, logger)
+
+			armed.Store(true)
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil)
 			rec := httptest.NewRecorder()
@@ -99,13 +116,13 @@ func TestServer_OuterGuard(t *testing.T) {
 
 			srv.OpsHandler().ServeHTTP(rec, req)
 
-			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantCode, rec.Code)
 			assert.NotContains(t, rec.Body.String(), "boom")
 
 			outer := 0
 
 			for _, entry := range logs.All() {
-				if entry.Message == outerMessage {
+				if entry.Message == panicguard.MessageOutside {
 					outer++
 
 					assert.Equal(t, slog.LevelError, entry.Level)
@@ -114,28 +131,15 @@ func TestServer_OuterGuard(t *testing.T) {
 
 			assert.Equal(t, tt.wantOuter, outer)
 
-			var counted float64
-
-			families, err := metrics.Registry.Gather()
-			require.NoError(t, err)
-
-			for _, family := range families {
-				if family.GetName() != panicsMetric {
-					continue
-				}
-
-				for _, series := range family.GetMetric() {
-					assert.Equal(t, "ops_outer", series.GetLabel()[0].GetValue())
-
-					counted += series.GetCounter().GetValue()
-				}
-			}
-
-			assert.InDelta(t, float64(tt.wantOuter), counted, 0)
+			series := panicSeries(t, metrics.Registry)
+			assert.InDelta(t, float64(tt.wantOuter), series["ops_outer"], 0)
+			assert.Len(t, series, min(tt.wantOuter, 1))
 
 			// the guard did not take the server down: the next request is served
-			next := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath, nil)
+			armed.Store(false)
+
 			again := httptest.NewRecorder()
+			next := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath, nil)
 			srv.OpsHandler().ServeHTTP(again, next)
 
 			assert.Equal(t, http.StatusOK, again.Code)

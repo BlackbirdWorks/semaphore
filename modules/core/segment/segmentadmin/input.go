@@ -129,6 +129,8 @@ type ctxReader struct {
 	src  io.Reader
 	done <-chan struct{}
 	err  func() error
+	// guard runs a read of the source so that its panic is an error, logged with the logger of the context.
+	guard func(work func()) error
 }
 
 type readResult struct {
@@ -139,7 +141,10 @@ type readResult struct {
 // WithContext returns a reader of src whose Read returns the error of ctx as soon as ctx ends, even when src blocks (a
 // pipe that no one closes). The read of src that is still in flight ends when src gives a value or is closed.
 func WithContext(ctx context.Context, src io.Reader) io.Reader {
-	return &ctxReader{src: src, done: ctx.Done(), err: ctx.Err}
+	return &ctxReader{
+		src: src, done: ctx.Done(), err: ctx.Err,
+		guard: func(work func()) error { return panicguard.Call(ctx, "read the input", work) },
+	}
 }
 
 func (r *ctxReader) Read(buf []byte) (int, error) {
@@ -153,17 +158,17 @@ func (r *ctxReader) Read(buf []byte) (int, error) {
 	go func() {
 		own := make([]byte, len(buf))
 
-		var n int
+		var count int
 
 		var readErr error
 
 		// a panic of the source is the error of this read: the reader that waits is released
-		panicErr := panicguard.Call(context.Background(), "read the input", func() { n, readErr = r.src.Read(own) })
+		panicErr := r.guard(func() { count, readErr = r.src.Read(own) })
 		if panicErr != nil {
-			n, readErr = 0, panicErr
+			count, readErr = 0, panicErr
 		}
 
-		done <- readResult{data: own[:n], err: readErr}
+		done <- readResult{data: own[:count], err: readErr}
 	}()
 
 	select {

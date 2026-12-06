@@ -498,9 +498,11 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, streamID string, start 
 	defer s.hub.unsubscribe(streamID, observer)
 
 	if callback := s.onSubscribe.Load(); callback != nil {
+		// the callback belongs to the owner of the service: its panic is logged and ends this call only
+		callbackCtx := logctx.With(context.WithoutCancel(r.Context()), s.log)
+
 		s.callbacks.Go(func() {
-			// the callback belongs to the owner of the service: its panic is logged and ends this call only
-			_ = panicguard.Call(logctx.With(context.Background(), s.log), "stream subscribe callback", func() { (*callback)(streamID) })
+			_ = panicguard.Call(callbackCtx, "stream subscribe callback", func() { (*callback)(streamID) })
 		})
 	}
 
