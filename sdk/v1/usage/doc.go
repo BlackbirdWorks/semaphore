@@ -10,7 +10,7 @@
 //   - [Reader] is the interface a caller depends on; [Client] implements it. All query logic (bucket choice, summing,
 //     grouping, ordering, paging, never-used) is in [Client], once.
 //   - [Store] is the port an adapter implements: fetch only. [NewValkey] uses the Valkey adapter
-//     (package adapters/valkey); [New] takes any store. The data types of the port live in package store and are
+//     (package adapters/valkeystore); [New] takes any store. The data types of the port live in package store and are
 //     aliased here, so one import is enough.
 //   - Package usagetest has an in-memory store, a contract suite every adapter must pass, and so tests of a caller
 //     need no Valkey.

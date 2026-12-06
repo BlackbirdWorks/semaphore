@@ -11,10 +11,10 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/exporter/internal/replycode"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or

@@ -75,7 +75,8 @@ func (b Builder) redisExporter(
 	return builtExporter{Exporter: built, closer: built, usage: redisUsageSource(built, ret, b)}, nil
 }
 
-// redisUsageSource is the reader source of a redis exporter. It is nil until the read adapter of the kind is wired in
-// here (it will be ret.source(openRedisStore(built), b.Now, b.tracing()), as the valkey kind does), so the entry writes
-// usage and serves no read route.
-func redisUsageSource(*redisexporter.Exporter, usageRetention, Builder) *UsageSource { return nil }
+// redisUsageSource is the reader source of a redis exporter: it reads, with the client of the exporter, the keys that
+// the exporter writes.
+func redisUsageSource(built *redisexporter.Exporter, ret usageRetention, b Builder) *UsageSource {
+	return ret.source(openRedisStore(built), b.Now, b.tracing())
+}

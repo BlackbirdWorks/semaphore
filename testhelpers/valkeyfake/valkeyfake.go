@@ -63,19 +63,22 @@ type entry struct {
 
 // Store is a loopback server.
 type Store struct {
-	listener net.Listener
-	done     chan struct{}
-	data     map[string]*entry
-	conns    map[net.Conn]struct{}
-	now      func() time.Time
-	before   map[string]func()
-	reply    string
-	log      []string
-	wg       sync.WaitGroup
-	mu       sync.Mutex
-	nextErr  Fault
-	skip     int
-	served   int
+	listener  net.Listener
+	done      chan struct{}
+	data      map[string]*entry
+	conns     map[net.Conn]struct{}
+	connsMove chan struct{}
+	now       func() time.Time
+	before    map[string]func()
+	reply     string
+	log       []string
+	wg        sync.WaitGroup
+	closeOnce sync.Once
+	pingFault bool
+	mu        sync.Mutex
+	nextErr   Fault
+	skip      int
+	served    int
 }
 
 // Start runs a store until the end of the test. now is the clock that EXPIREAT compares with.
@@ -98,7 +101,7 @@ func New(ctx context.Context, now func() time.Time) (*Store, error) {
 
 	store := &Store{
 		listener: listener, done: make(chan struct{}), now: now,
-		data: map[string]*entry{}, conns: map[net.Conn]struct{}{},
+		data: map[string]*entry{}, conns: map[net.Conn]struct{}{}, connsMove: make(chan struct{}),
 	}
 
 	store.wg.Go(store.accept)
@@ -106,19 +109,26 @@ func New(ctx context.Context, now func() time.Time) (*Store, error) {
 	return store, nil
 }
 
-// Close stops the store and its connections.
+// Close stops the store and its connections; a second call does nothing.
 func (s *Store) Close() {
-	close(s.done)
+	s.closeOnce.Do(s.stop)
+}
 
-	_ = s.listener.Close()
+// WaitOpenConns returns once exactly want client connections are open, or with the error of ctx. It waits on the
+// connections coming and going, not on a timer: bound it with a context that has a timeout.
+func (s *Store) WaitOpenConns(ctx context.Context, want int) error {
+	for {
+		open, moved := s.openConns()
+		if open == want {
+			return nil
+		}
 
-	s.mu.Lock()
-	for conn := range s.conns {
-		_ = conn.Close()
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return fmt.Errorf("%d client connections are open, want %d: %w", open, want, ctx.Err())
+		}
 	}
-	s.mu.Unlock()
-
-	s.wg.Wait()
 }
 
 // Addr is the host:port of the store.
@@ -129,7 +139,16 @@ func (s *Store) Inject(next Fault, skip int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.nextErr, s.skip = next, skip
+	s.nextErr, s.skip, s.pingFault = next, skip, false
+}
+
+// InjectPingReply makes the next PING (and no data command) answer the error reply text. A PING otherwise always
+// answers PONG, never consumes a fault and is not logged: valkey-go sends one by itself after an idle second.
+func (s *Store) InjectPingReply(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.nextErr, s.skip, s.reply, s.pingFault = FaultReply, 0, text, true
 }
 
 // InjectReply makes the data command after skip others answer the error reply text (for example
@@ -138,7 +157,7 @@ func (s *Store) InjectReply(text string, skip int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.nextErr, s.skip, s.reply = FaultReply, skip, text
+	s.nextErr, s.skip, s.reply, s.pingFault = FaultReply, skip, text, false
 }
 
 // Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
@@ -256,6 +275,20 @@ func (s *Store) Hash(key string) (map[string]int64, int64) {
 	return out, held.expireAt
 }
 
+func (s *Store) stop() {
+	close(s.done)
+
+	_ = s.listener.Close()
+
+	s.mu.Lock()
+	for conn := range s.conns {
+		_ = conn.Close()
+	}
+	s.mu.Unlock()
+
+	s.wg.Wait()
+}
+
 // runBefore runs the hook of the command, outside the lock.
 func (s *Store) runBefore(name string) {
 	s.mu.Lock()
@@ -274,15 +307,37 @@ func (s *Store) accept() {
 			return
 		}
 
-		s.mu.Lock()
-		s.conns[conn] = struct{}{}
-		s.mu.Unlock()
+		s.track(conn, true)
 
 		s.wg.Go(func() { s.serve(conn) })
 	}
 }
 
+// track records that a client connection came or went and wakes the waiters of [Store.WaitOpenConns].
+func (s *Store) track(conn net.Conn, open bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if open {
+		s.conns[conn] = struct{}{}
+	} else {
+		delete(s.conns, conn)
+	}
+
+	close(s.connsMove)
+	s.connsMove = make(chan struct{})
+}
+
+// openConns is the number of open client connections and a channel that is closed when it changes.
+func (s *Store) openConns() (int, <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.conns), s.connsMove
+}
+
 func (s *Store) serve(conn net.Conn) {
+	defer s.track(conn, false)
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
@@ -320,7 +375,7 @@ func (s *Store) dispatch(args []string) (string, bool) {
 	case "CLUSTER":
 		return "-ERR This instance has cluster support disabled\r\n", true
 	case "PING":
-		return "+PONG\r\n", true
+		return s.ping()
 	}
 
 	s.runBefore(name)
@@ -342,12 +397,31 @@ func (s *Store) step(name string, args []string) faultReply {
 
 	s.log = append(s.log, strings.Join(args, " "))
 
-	reply, handled := s.fault()
-	if handled {
-		return reply
+	if !s.pingFault {
+		reply, handled := s.fault()
+		if handled {
+			return reply
+		}
 	}
 
 	return faultReply{text: s.apply(name, args), send: true}
+}
+
+// ping answers PONG, unless [Store.InjectPingReply] asked for an error reply. A PING is not logged.
+func (s *Store) ping() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.pingFault {
+		reply, handled := s.fault()
+		if handled {
+			s.pingFault = false
+
+			return reply.text, reply.send
+		}
+	}
+
+	return "+PONG\r\n", true
 }
 
 func (s *Store) get(key string) *entry {
