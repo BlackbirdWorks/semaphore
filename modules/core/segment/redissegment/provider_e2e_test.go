@@ -35,6 +35,10 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
 
+// e2eTimeout bounds one call of a provider whose test is not about the timeout: the default of 100 ms is a
+// production value that a loaded runner under the race detector can exceed with a healthy server.
+const e2eTimeout = 5 * time.Second
+
 const (
 	valkeyImage = "docker.io/valkey/valkey:9-alpine"
 	redisImage  = "docker.io/redis:8-alpine"
@@ -228,6 +232,10 @@ func e2eProvider(t *testing.T, srv *server, opts *redissegment.Options) *redisse
 
 	if opts == nil {
 		opts = &redissegment.Options{MissingKey: redissegment.MissingUnknown}
+	}
+
+	if opts.Timeout == 0 {
+		opts.Timeout = e2eTimeout
 	}
 
 	if opts.Segments == nil {

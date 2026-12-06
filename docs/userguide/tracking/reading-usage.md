@@ -10,6 +10,7 @@ The relay needs a connection and an exporter of a usage kind with `eventType: us
 | Kind | Store | Connection type | Page |
 |---|---|---|---|
 | `valkey` | Valkey or Redis | `valkey` | [Valkey exporter](../integrations/exporters/valkey.md) |
+| `redis` | Redis (the usage routes do not read it yet) | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
 
 For example, with `valkey`:
 

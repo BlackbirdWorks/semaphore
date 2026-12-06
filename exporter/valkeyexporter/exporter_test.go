@@ -243,7 +243,7 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 			name:     "a connection that closes fails the batch",
 			fault:    valkeyfake.FaultClose,
 			skip:     1,
-			wantErrs: []error{valkeyexporter.ErrBatch},
+			wantErrs: []error{valkeyexporter.ErrBatch, valkeyexporter.ErrUnavailable},
 		},
 		{
 			name:     "a store that never answers fails at the deadline",
@@ -344,4 +344,127 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	assert.True(t, (&valkeyexporter.Exporter{}).IsBulk())
+}
+
+// A reply of the server reaches the error as its code word only: the text of a reply can hold a key name (the flag set
+// and the prefix) or an address.
+func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
+	t.Parallel()
+
+	const prefix = "secretprefix"
+
+	tests := []struct {
+		name  string
+		reply string
+		code  string
+		leaks []string
+	}{
+		{
+			name:  "an ACL refusal that names the key",
+			reply: "NOPERM User u has no permissions to access the '" + prefix + ":v1:{flagset-x}:h:2099' key",
+			code:  "NOPERM",
+			leaks: []string{prefix, "flagset-x", "User u"},
+		},
+		{
+			name:  "a redirection that holds an address",
+			reply: "MOVED 3999 10.9.8.7:6381",
+			code:  "MOVED",
+			leaks: []string{"10.9.8.7", "6381", "3999"},
+		},
+		{
+			name:  "a wrong type of key",
+			reply: "WRONGTYPE Operation against " + prefix + " key holding the wrong kind of value",
+			code:  "WRONGTYPE",
+			leaks: []string{prefix},
+		},
+		{
+			name:  "a code that is not a word of codes",
+			reply: "tenant:" + prefix + " too many",
+			code:  "ERR",
+			leaks: []string{"tenant", prefix},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, fake := fakeEnv(t)
+
+			fake.InjectReply(tt.reply, 1)
+
+			exp := &valkeyexporter.Exporter{
+				Dial: store.dial, KeyPrefix: prefix, HourlyRetention: time.Hour, DailyRetention: time.Hour,
+				LastUsedRetention: time.Hour, Now: now,
+			}
+
+			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+			record := usage("flagset-x", "f", 1, now().Add(-time.Minute))
+			err := exp.Export(t.Context(), []exporter.ExportableEvent{record})
+			require.ErrorIs(t, err, valkeyexporter.ErrBatch)
+			assert.Contains(t, err.Error(), "valkeyexporter: store replied "+tt.code)
+
+			for _, leak := range append(tt.leaks, fake.Addr()) {
+				assert.NotContains(t, err.Error(), leak)
+			}
+		})
+	}
+}
+
+// A flush that fails without a reply of the server is the class unavailable: the error of the client holds the address.
+func TestExporter_Export_NonReplyFailureIsUnavailable(t *testing.T) {
+	t.Parallel()
+
+	const prefix = "secretprefix"
+
+	tests := []struct {
+		want    error
+		notWant error
+		name    string
+		cancel  bool
+	}{
+		{name: "a connection that closes mid flush", want: valkeyexporter.ErrUnavailable, notWant: context.Canceled},
+		{
+			name: "a context that is cancelled", cancel: true,
+			want: context.Canceled, notWant: valkeyexporter.ErrUnavailable,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, fake := fakeEnv(t)
+			ctx := t.Context()
+
+			if tt.cancel {
+				var cancel context.CancelFunc
+
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			} else {
+				fake.Inject(valkeyfake.FaultClose, 1)
+			}
+
+			exp := &valkeyexporter.Exporter{
+				Dial: store.dial, KeyPrefix: prefix, HourlyRetention: time.Hour, DailyRetention: time.Hour,
+				LastUsedRetention: time.Hour, Now: now,
+			}
+
+			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+			err := exp.Export(ctx, []exporter.ExportableEvent{usage("flagset-x", "f", 1, now().Add(-time.Minute))})
+			require.ErrorIs(t, err, valkeyexporter.ErrBatch)
+			require.ErrorIs(t, err, tt.want)
+			require.NotErrorIs(t, err, tt.notWant)
+
+			host, port, found := strings.Cut(fake.Addr(), ":")
+			require.True(t, found)
+
+			for _, leak := range []string{host, port, fake.Addr(), prefix, "flagset-x", "dial", "tcp"} {
+				assert.NotContains(t, err.Error(), leak)
+			}
+		})
+	}
 }

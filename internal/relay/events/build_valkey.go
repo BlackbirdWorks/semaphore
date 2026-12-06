@@ -65,17 +65,23 @@ func (b Builder) valkeyExporter(
 		Now:               b.Now,
 	}
 
-	return builtExporter{Exporter: built, closer: built, usage: ret.source(openValkeyStore(built), b.Now)}, nil
+	return builtExporter{
+		Exporter: built,
+		closer:   built,
+		usage:    ret.source(openValkeyStore(built), b.Now, b.tracing()),
+	}, nil
 }
 
 // openValkeyStore opens the reader store of a valkey exporter: it dials with the dialer of the exporter and reads the
 // keys of its prefix. The client is closed with the reader.
 func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
-	return func(context.Context) (usage.Store, io.Closer, error) {
-		client, err := built.Dial()
-		if err != nil {
-			return nil, nil, fmt.Errorf("dial: %w", err)
+	return func(ctx context.Context) (usage.Store, io.Closer, error) {
+		dial := DialWithin(ctx, built.Dial)
+		if dial.Err != nil {
+			return nil, nil, fmt.Errorf("dial: %w", dial.Err)
 		}
+
+		client := dial.Client
 
 		store, err := valkey.New(client, built.KeyPrefix)
 		if err != nil {

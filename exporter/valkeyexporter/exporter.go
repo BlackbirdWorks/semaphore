@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -13,6 +11,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/internal/replycode"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
@@ -23,6 +22,10 @@ import (
 var (
 	// ErrClosed is returned by an export after Close.
 	ErrClosed = errors.New("valkeyexporter: closed")
+	// ErrUnavailable is the class of a failure that is not a reply of the server and not the end of the context: a
+	// connection that was refused, broke or timed out. The error of the client holds the address of the server, so
+	// only the class reaches a log.
+	ErrUnavailable = errors.New("valkeyexporter: store unavailable")
 	// ErrBatch is wrapped around the first failed command of a batch.
 	ErrBatch = errors.New("valkeyexporter: write failed")
 )
@@ -118,7 +121,7 @@ func (e *Exporter) flush(ctx context.Context, keys layout.Layout, batch usagefol
 	)
 
 	for _, res := range client.DoMulti(ctx, cmds...) {
-		resErr := res.Error()
+		resErr := replyOnly(res.Error())
 		if resErr != nil {
 			failed++
 
@@ -179,29 +182,17 @@ func (e *Exporter) commands(
 	var cmds []valkey.Completed
 
 	horizon := e.LastUsedRetention
-	cutoff := now.Add(-horizon).Unix()
+	cutoff := usagefold.Cutoff(now, horizon)
 
 	for _, name := range folded.SetNames() {
 		batch := folded.Sets[name]
 
-		byKey := map[string]usagefold.Bucket{}
-
-		for _, held := range batch.Hours {
-			byKey[keys.HourBucket(name, held.Start).Key] = held
-		}
-
-		for _, held := range batch.Days {
-			byKey[keys.DayBucket(name, held.Start).Key] = held
-		}
-
-		for _, key := range slices.Sorted(maps.Keys(byKey)) {
-			data := byKey[key]
-
-			for _, flag := range data.FlagKeys() {
-				cmds = append(cmds, client.B().Hincrby().Key(key).Field(flag).Increment(data.Counts[flag]).Build())
+		for _, held := range batch.KeyedBuckets(keys, name) {
+			for _, flag := range held.FlagKeys() {
+				cmds = append(cmds, client.B().Hincrby().Key(held.Key).Field(flag).Increment(held.Counts[flag]).Build())
 			}
 
-			cmds = append(cmds, client.B().Expireat().Key(key).Timestamp(data.ExpireAt.Unix()).Build())
+			cmds = append(cmds, client.B().Expireat().Key(held.Key).Timestamp(held.ExpireAt.Unix()).Build())
 		}
 
 		lastKey := keys.LastKey(name)
@@ -227,4 +218,30 @@ func (e *Exporter) commands(
 	}
 
 	return cmds
+}
+
+// replyError is the error of a command that the server answered. It keeps the code word of the reply only: the text of
+// a reply can hold a key name (an ACL refusal names the key, and so the flag set) or an address (MOVED).
+type replyError struct{ code string }
+
+func (e *replyError) Error() string { return "valkeyexporter: store replied " + e.code }
+
+// replyOnly reduces the error of a command. A reply of the server is reduced to its code word (NOPERM, MOVED,
+// WRONGTYPE, ERR) and the end of a context is kept; any other failure (the error of the client holds the address of the
+// server) is [ErrUnavailable].
+func replyOnly(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, context.DeadlineExceeded):
+		return context.DeadlineExceeded
+	}
+
+	if _, replied := valkey.IsValkeyErr(err); replied {
+		return &replyError{code: replycode.Of(err.Error())}
+	}
+
+	return ErrUnavailable
 }

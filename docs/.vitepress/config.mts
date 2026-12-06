@@ -224,6 +224,7 @@ export default withMermaid({
           { text: 'Kafka', link: '/integrations/exporters/kafka' },
           { text: 'Log', link: '/integrations/exporters/log' },
           { text: 'OpenTelemetry', link: '/integrations/exporters/opentelemetry' },
+          { text: 'Redis', link: '/integrations/exporters/redis' },
           { text: 'Valkey', link: '/integrations/exporters/valkey' },
           { text: 'Webhook', link: '/integrations/exporters/webhook' },
         ],

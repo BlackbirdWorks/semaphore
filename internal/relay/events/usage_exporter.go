@@ -2,11 +2,14 @@ package events
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -30,10 +33,11 @@ type usageRetention struct {
 type openUsageStore func(ctx context.Context) (usage.Store, io.Closer, error)
 
 // source is the reader source of an entry with these retentions: a builder of a kind gives it its open and the clock.
-func (r usageRetention) source(open openUsageStore, now func() time.Time) *UsageSource {
+func (r usageRetention) source(open openUsageStore, now func() time.Time, providers tracing.Providers) *UsageSource {
 	return &UsageSource{
 		Open:              open,
 		Now:               now,
+		Tracing:           providers,
 		HourlyRetention:   r.hourly,
 		DailyRetention:    r.daily,
 		LastUsedRetention: r.lastUsed,
@@ -76,4 +80,76 @@ func retentionOf(on *bool, set *bootstrap.Duration, def time.Duration) time.Dura
 	}
 
 	return def
+}
+
+// Dialed is the result of [DialWithin].
+type Dialed[C interface{ Close() }] struct {
+	Client C
+	Err    error
+}
+
+// errNilClient is the error of a dial that returned a nil client and no error.
+var errNilClient = errors.New("events: usage store dial returned no client")
+
+// panicError is the error of a dial or an open that panicked. It is [ErrUsageOpenPanic] for [errors.Is] and keeps the
+// type of the panic value, never the value: the value can hold anything.
+type panicError struct{ typ string }
+
+func (*panicError) Error() string { return ErrUsageOpenPanic.Error() }
+
+func (*panicError) Unwrap() error { return ErrUsageOpenPanic }
+
+// newPanicError is the error of a panic whose recovered value is rec.
+func newPanicError(rec any) error { return &panicError{typ: fmt.Sprintf("%T", rec)} }
+
+// panicType is the type of the panic value of an error of [newPanicError], empty for any other error.
+func panicType(err error) string {
+	if perr, ok := errors.AsType[*panicError](err); ok {
+		return perr.typ
+	}
+
+	return ""
+}
+
+// DialWithin runs a dial that takes no context, on a goroutine of its own, and gives up on it when ctx ends first:
+// the open timeout is real, not the connect timeout of the client. It is for every kind of store.
+//   - The dial returns its client or an error; the result is in [Dialed]. A nil client without an error is an error.
+//   - A panic of the dial is recovered on that goroutine and is the error [ErrUsageOpenPanic] (with the type of the
+//     panic value only), the same error as a panic of the open itself.
+//   - When ctx ends first, Err is the cause of ctx. A client that the dial makes after that is closed by a goroutine of
+//     its own; the caller never sees it.
+func DialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, error)) Dialed[C] {
+	done := make(chan Dialed[C], 1)
+
+	go func() {
+		defer func() {
+			if rec := recover(); rec != nil {
+				done <- Dialed[C]{Err: newPanicError(rec)}
+			}
+		}()
+
+		client, err := dial()
+		if err == nil && any(client) == nil {
+			// a dial that gives neither a client nor an error: nobody can use or close it
+			err = errNilClient
+		}
+
+		done <- Dialed[C]{Client: client, Err: err}
+	}()
+
+	select {
+	case got := <-done:
+		return got
+	case <-ctx.Done():
+		go func() {
+			// the dial that comes after the caller left has nobody to close its client
+			defer func() { _ = recover() }()
+
+			if got := <-done; got.Err == nil {
+				got.Client.Close()
+			}
+		}()
+
+		return Dialed[C]{Err: fmt.Errorf("%w", context.Cause(ctx))}
+	}
 }

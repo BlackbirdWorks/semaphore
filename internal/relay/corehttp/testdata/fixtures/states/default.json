@@ -11,6 +11,11 @@
     "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
     "status": 200
   },
+  "[user-1|vip] ofrep bulk revalidated": {
+    "etag": "\"803-9fd5e565f4f916cda2c7d40c79b0a6f9ad8ac64f\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-1|vip] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -35,6 +40,11 @@
     "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
     "status": 200
   },
+  "[user-2|basic] ofrep bulk revalidated": {
+    "etag": "\"770-10368d8b6f2ac0649ca09c33b8de7d08c091d9f3\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-2|basic] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -58,6 +68,11 @@
     "contentType": "application/json",
     "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
     "status": 200
+  },
+  "[|] ofrep bulk revalidated": {
+    "etag": "\"837-a00aa25bbe181964abc1a20e5eec351f3200b633\"",
+    "contentType": "",
+    "status": 304
   },
   "[|] v1 all": {
     "etag": "",

@@ -151,6 +151,8 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 		)
 	}
 
+	dcfg.OnReady = c.firstPullComplete
+
 	if c.writer != nil {
 		dcfg.OnGeneration = c.offerGeneration
 	}
