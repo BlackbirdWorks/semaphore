@@ -363,7 +363,7 @@ func (e *Exporter) initializeProducer(ctx context.Context) error {
 	}
 
 	if e.client == nil {
-		e.client = kinesis.NewFromConfig(*e.AwsConfig, e.KinesisOptions...)
+		e.client = kinesis.NewFromConfig(*e.AwsConfig, append([]func(*kinesis.Options){withoutWriterTo}, e.KinesisOptions...)...)
 	}
 
 	e.initDone = true
