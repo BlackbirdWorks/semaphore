@@ -361,7 +361,10 @@ func wireAppliedReloads(t *testing.T, text string) {
 	running, err := strconv.Atoi(generation[1])
 	require.NoError(t, err)
 
-	assert.GreaterOrEqual(t, count, 1, "a reload was applied")
+	// Minimum 2: generation 1 is awaited as a round of its own before generation 2 is published, and a content round
+	// raises the generation strictly. Maximum generation+1: one round per generation, plus the bootstrap file alone.
+	assert.GreaterOrEqual(t, running, 2, "the test ran to the second generation")
+	assert.GreaterOrEqual(t, count, 2, "one applied reload per content generation, the bootstrap file merged or not")
 	assert.LessOrEqual(t, count, running+1, "at most one applied reload per generation, plus the bootstrap file")
 }
 
