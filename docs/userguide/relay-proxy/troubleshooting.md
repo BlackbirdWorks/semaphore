@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text of a failure. `/info` shows codes only.
+Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text of a failure. `/info` shows codes only. The log reports a flag set file that is not usable once a read is complete, never while the first pull is still open, and again only when the problem changes or comes back; `/info` shows it at every moment.
 
 | Symptom | Cause | Fix |
 |---|---|---|
