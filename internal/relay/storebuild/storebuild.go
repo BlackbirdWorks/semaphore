@@ -448,22 +448,18 @@ func MongoDB(
 }
 
 // MongoDBClient builds the driver client of a mongodb connection for a writer that is not the flag store (the usage
-// exporter): the same URI, TLS setting and options as [MongoDB], and no command until the client is first used. The
-// commands have no client span for now (the stock instrumentation of driver v2 is not released). The caller
-// disconnects the client.
-func MongoDBClient(conn *bootstrap.MongoDBConnection, opts bootstrap.LoadOptions) (*mongo.Client, error) {
-	uri, err := resolveCredential(conn.URI, opts)
-	if err != nil {
-		return nil, fmt.Errorf("uri: %w", err)
-	}
-
+// exporter): the same TLS setting and options as [MongoDB], and no command until the client is first used. uri is the
+// value the caller already resolved, so that a secret that changes between the caller's read and this call cannot send
+// the client to another database; it is wrapped as a secret here. The commands have no client span for now (the stock
+// instrumentation of driver v2 is not released). The caller disconnects the client.
+func MongoDBClient(conn *bootstrap.MongoDBConnection, uri string, opts bootstrap.LoadOptions) (*mongo.Client, error) {
 	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
 
 	client, err := mongostore.NewClient(&mongostore.Config{
-		URI: uri, Database: conn.Database, CABundlePEM: caBundle, MinTLSVersion: minTLS,
+		URI: storekit.NewSecret(uri), Database: conn.Database, CABundlePEM: caBundle, MinTLSVersion: minTLS,
 		RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 	})
 	if err != nil {

@@ -3,7 +3,10 @@ package events_test
 import (
 	"context"
 	"errors"
+	"net"
+	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -207,4 +210,70 @@ func TestBuilder_MongoExporter_BadURI(t *testing.T) {
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "s3cret-mongo-pass")
+}
+
+// The client dials the URI that the identity was built from, not a second read of the secret: a URI that changes
+// between the build and the first flush does not move the writes to another database.
+func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
+	t.Parallel()
+
+	lc := net.ListenConfig{}
+
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
+
+	var current atomic.Pointer[string]
+
+	buildURI := "mongodb://" + listener.Addr().String() + "/?directConnection=true&serverSelectionTimeoutMS=2000"
+	current.Store(&buildURI)
+
+	opts := bootstrap.LoadOptions{
+		LookupEnv: func(name string) (string, bool) {
+			if name != envMongoURI {
+				return "", false
+			}
+
+			return *current.Load(), true
+		},
+		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+	}
+
+	cfg, err := bootstrap.Parse([]byte(mongoConnections+
+		"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n"), nil, opts)
+	require.NoError(t, err)
+
+	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+	// the secret now names another server, which nothing listens on
+	later := mongoURI
+	current.Store(&later)
+
+	accepted := make(chan struct{})
+
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr == nil {
+			close(accepted)
+			_ = conn.Close()
+		}
+	}()
+
+	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	err = built[0].Config.Exporter.Export(t.Context(),
+		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+	require.Error(t, err, "the listener is not a database")
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	select {
+	case <-accepted:
+	case <-ctx.Done():
+		t.Fatal("the client did not dial the URI of the build")
+	}
 }

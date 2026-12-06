@@ -31,8 +31,9 @@ func (b Builder) mongoExporter(
 
 	mongoConn := conn.Cloud.MongoDB()
 
-	// the URI is part of the identity: a rotated secret rebuilds the exporter
-	_, err = b.secret(id, "connection.uri", mongoConn.URI)
+	// the URI is part of the identity: a rotated secret rebuilds the exporter. The client is made from this same value,
+	// not from a second read, so the identity always names the database that the exporter writes to.
+	uri, err := b.secret(id, "connection.uri", mongoConn.URI)
 	if err != nil {
 		return builtExporter{}, err
 	}
@@ -63,7 +64,7 @@ func (b Builder) mongoExporter(
 
 	built := &mongoexporter.Exporter{
 		Dial: func() (mongoexporter.Database, error) {
-			client, dialErr := storebuild.MongoDBClient(mongoConn, secrets)
+			client, dialErr := storebuild.MongoDBClient(mongoConn, uri, secrets)
 			if dialErr != nil {
 				return nil, fmt.Errorf("mongodb: %w", dialErr)
 			}
