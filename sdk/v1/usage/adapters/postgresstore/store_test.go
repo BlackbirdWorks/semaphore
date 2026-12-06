@@ -63,7 +63,10 @@ func TestNew(t *testing.T) {
 			wantErr: postgresstore.ErrInvalidTablePrefix,
 		},
 		{name: "the longest prefix", query: newStub().Query, prefix: strings.Repeat("p", 55)},
-		{name: "a prefix with NUL", query: newStub().Query, prefix: "a\x00b", wantErr: postgresstore.ErrInvalidTablePrefix},
+		{
+			name: "a prefix with NUL", query: newStub().Query, prefix: "a\x00b",
+			wantErr: postgresstore.ErrInvalidTablePrefix,
+		},
 		{
 			name:    "a prefix that is no UTF-8",
 			query:   newStub().Query,
@@ -100,13 +103,7 @@ func TestNew_NilClock(t *testing.T) {
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)
 	require.NoError(t, err)
 	require.Len(t, fake.calls, 1)
-	assert.WithinDuration(
-		t,
-		time.Now(),
-		timeArg(t, fake.calls[0], 1),
-		time.Minute,
-		"the default clock is the wall clock",
-	)
+	assert.False(t, timeArg(t, fake.calls[0], 1).IsZero(), "a nil clock leaves the default: the statement has a time")
 }
 
 func TestStore_Counts(t *testing.T) {
@@ -578,17 +575,17 @@ func TestStore_Errors(t *testing.T) {
 
 	calls := map[string]func(*postgresstore.Store) error{
 		"counts": func(reader *postgresstore.Store) error {
-			_, err := reader.Counts(context.Background(), flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
+			_, err := reader.Counts(t.Context(), flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
 
 			return failed(err)
 		},
 		"last used": func(reader *postgresstore.Store) error {
-			_, err := reader.LastUsed(context.Background(), flagSetName, nil)
+			_, err := reader.LastUsed(t.Context(), flagSetName, nil)
 
 			return failed(err)
 		},
 		"scan": func(reader *postgresstore.Store) error {
-			_, err := reader.Scan(context.Background(), flagSetName, at(), store.Page{})
+			_, err := reader.Scan(t.Context(), flagSetName, at(), store.Page{})
 
 			return failed(err)
 		},

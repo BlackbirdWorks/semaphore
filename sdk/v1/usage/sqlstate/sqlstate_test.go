@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -87,4 +88,20 @@ func TestIsUndefinedTable(t *testing.T) {
 			assert.Equal(t, tt.want, sqlstate.IsUndefinedTable(tt.err))
 		})
 	}
+}
+
+// The code of a reply is a typed field of the error, named sqlstate, and only a reply has one.
+func TestReduce_ReplyCode(t *testing.T) {
+	t.Parallel()
+
+	got, ok := replycode.Reply(fmt.Errorf("read: %w", sqlstate.Reduce(replied("42P01"))))
+	require.True(t, ok)
+	assert.Equal(t, "42P01", got.Code)
+	assert.Equal(t, "sqlstate", got.Name)
+
+	_, ok = replycode.Reply(sqlstate.Reduce(errRefused))
+	assert.False(t, ok, "an outage has no code")
+
+	_, ok = replycode.Reply(sqlstate.Reduce(replied("42")))
+	assert.False(t, ok, "a reply without a valid code has none")
 }

@@ -195,3 +195,29 @@ func TestStore_RealServer_MissingTables(t *testing.T) {
 	require.ErrorContains(t, err, "42P01")
 	assert.NotContains(t, err.Error(), "semaphore_usage")
 }
+
+// TestStore_RealServer_PoisonKeys: a key that PostgreSQL text cannot hold (a NUL byte, invalid UTF-8) is answered as
+// absent, with no statement that the server would refuse (SQLSTATE 22021).
+func TestStore_RealServer_PoisonKeys(t *testing.T) {
+	t.Parallel()
+
+	reader, _ := newDatabases(t).storeOn(t, usagefold.DefaultLastUsedRetention)
+	poison := []string{"a\x00b", "\xff\xfe"}
+	start := readNow().Truncate(time.Hour)
+
+	counts, err := reader.Counts(t.Context(), "set", store.Hour, start, start.Add(time.Hour), poison)
+	require.NoError(t, err)
+	require.Len(t, counts, len(poison))
+
+	for i, series := range counts {
+		assert.Equal(t, poison[i], series.Key)
+		assert.Equal(t, []store.Bucket{{Start: start}}, series.Buckets, "a zero bucket, not an error")
+	}
+
+	last, err := reader.LastUsed(t.Context(), "set", poison)
+	require.NoError(t, err)
+
+	for _, entry := range last {
+		assert.False(t, entry.Seen, "a poison key was never used")
+	}
+}

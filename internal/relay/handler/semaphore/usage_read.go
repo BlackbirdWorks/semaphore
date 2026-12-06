@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // The paging of the list of unused flags.
@@ -230,9 +231,17 @@ func usageFailure(ctx context.Context, err error) error {
 		return badRequest(err.Error())
 	}
 
-	requestlog.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the usage store did not answer",
+	attrs := []slog.Attr{
 		slog.Bool("timeout", errors.Is(err, context.DeadlineExceeded)),
-		slog.Bool("canceled", errors.Is(err, context.Canceled)))
+		slog.Bool("canceled", errors.Is(err, context.Canceled)),
+	}
+
+	// the code of an answer of the server (a SQLSTATE, a reply word) tells a missing table or grant from an outage
+	if replied, ok := replycode.Reply(err); ok {
+		attrs = append(attrs, slog.String(replied.Name, replied.Code))
+	}
+
+	requestlog.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the usage store did not answer", attrs...)
 
 	return httpFailure(http.StatusServiceUnavailable, "the usage store is not available")
 }

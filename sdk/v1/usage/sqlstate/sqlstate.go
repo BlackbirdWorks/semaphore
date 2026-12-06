@@ -7,10 +7,10 @@ package sqlstate
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -40,7 +40,7 @@ func Reduce(err error) error {
 		return store.ErrUnexpectedReply
 	}
 
-	return fmt.Errorf("%w %s", store.ErrReplied, server.Code)
+	return &replycode.Error{Code: server.Code, Name: "sqlstate"}
 }
 
 // IsUndefinedTable reports whether the error is the answer of the server for a table that does not exist.

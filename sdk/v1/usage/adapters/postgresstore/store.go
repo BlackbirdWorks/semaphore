@@ -43,7 +43,7 @@ const (
 const keyChunk = 1000
 
 var (
-	// ErrNilClient is returned by [New] for a nil query function.
+	// ErrNilClient is returned by [New] when the query function (the Query method of the pool or connection) is nil.
 	ErrNilClient = errors.New("usage: nil postgres client")
 	// ErrInvalidTablePrefix is returned by [New] for a table prefix that is not a PostgreSQL name once a table suffix
 	// is added.

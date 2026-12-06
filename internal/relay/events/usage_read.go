@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 var (
@@ -238,7 +239,16 @@ func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err e
 		attrs = append(attrs, slog.String("type", typ))
 	}
 
-	if l.markFailed(class) {
+	// the code of an answer of the server (a SQLSTATE, a reply word) is part of the class: a missing table and a missing
+	// grant are two failures, the same code twice is one
+	key := class
+
+	if replied, ok := replycode.Reply(err); ok {
+		attrs = append(attrs, slog.String(replied.Name, replied.Code))
+		key += " " + replied.Code
+	}
+
+	if l.markFailed(key) {
 		l.logger.LogAttrs(ctx, slog.LevelError, "the usage store could not be opened", attrs...)
 	}
 

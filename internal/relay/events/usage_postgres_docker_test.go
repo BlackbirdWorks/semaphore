@@ -4,6 +4,7 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strings"
 	"testing"
@@ -44,11 +45,14 @@ CREATE TABLE ` + pgReadTable + `_last (
 
 // connectionsOf counts the server sessions of an application name, asking on the admin pool.
 func connectionsOf(ctx context.Context, admin *pgxpool.Pool, app string) (int, error) {
-	var n int
+	var count int
 
-	err := admin.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1", app).Scan(&n)
+	err := admin.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1", app).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count sessions: %w", err)
+	}
 
-	return n, err
+	return count, nil
 }
 
 // The reader pool of a postgresql usage source holds server sessions while the reader is open and none after its

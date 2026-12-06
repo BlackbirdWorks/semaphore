@@ -88,8 +88,8 @@ const pkgGoRedis = "github.com/redis/go-redis/v9"
 // postgresstore adapter and the sqlstate package that it shares with the exporter.
 const pkgPgx = "github.com/jackc/pgx/v5"
 
-// driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in the
-// postgresstore adapter and sqlstate only, valkey-go anywhere else.
+// driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in
+// the postgresstore adapter and sqlstate only, valkey-go anywhere else.
 func driverAllowed(path, importPath string) bool {
 	slashed := filepath.ToSlash(path)
 	inRedis := strings.Contains(slashed, "/adapters/redisstore/")
