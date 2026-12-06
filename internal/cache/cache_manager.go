@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"go.opentelemetry.io/otel/trace"
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/notification"
@@ -173,7 +174,10 @@ func (c *Manager) PersistCache(ctx context.Context, oldCache, newCache map[strin
 	c.persistWg.Go(func() {
 		// a panic of the marshalling or of the write ends this persist with a record: the cache in memory serves, the
 		// file keeps its last content, and the next change persists again
-		guarded := logctx.With(context.WithoutCancel(ctx), c.logger)
+		// the persist is background work: it keeps the logger and the values of the caller, not its span, so that no
+		// record of it carries the trace of the poll that caused it
+		detached := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
+		guarded := logctx.With(detached, c.logger)
 		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(oldCache, newCache) })
 	})
 }

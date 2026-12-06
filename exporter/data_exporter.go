@@ -283,9 +283,9 @@ func (d *DataExporter[T]) sendEvents(ctx context.Context, events []T) error {
 		exportableEvents[i] = ExportableEvent(event)
 	}
 
-	// the exporter logs through the logger of its own process, which carries its type
 	// a panic of the exporter is an error of the export, which the event store treats as any other failed export (the
-	// events are kept or dropped as it defines, the flush backs off), so the periodic flush and the count trigger go on
+	// events are kept or dropped as it defines, the flush backs off), so the periodic flush and the count trigger go on.
+	// The exporter logs through the logger of its own process, which carries its type.
 	exportCtx := logctx.With(ctx, d.logger)
 
 	var err error
