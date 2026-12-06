@@ -45,6 +45,29 @@ var (
 	ErrBadResolution = kvstore.ErrBadResolution
 )
 
+// Client is a go-redis client whose Close has no result and that can be pinged with the error classes of the adapter. A
+// caller that dials with a time limit (a dial that has no context) needs that shape.
+type Client struct{ redis.UniversalClient }
+
+// Close closes the client; the error of a close is of no use to a caller that is done with the client.
+func (c Client) Close() { _ = c.UniversalClient.Close() }
+
+// Ping asks the server for an answer within ctx. A client does not connect when it is made, so this is how a caller
+// learns that the server is down. The error is reduced to a class: it holds no address.
+func (c Client) Ping(ctx context.Context) error {
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("usage redis adapter: ping: %w", err)
+	}
+
+	err = c.UniversalClient.Ping(ctx).Err()
+	if err != nil {
+		return fmt.Errorf("usage redis adapter: ping: %w", reduce(ctx, err))
+	}
+
+	return nil
+}
+
 // Store implements [store.Store] on a Redis client. It is safe for concurrent use.
 type Store struct {
 	shared *kvstore.Store
