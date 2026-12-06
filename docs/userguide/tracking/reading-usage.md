@@ -1,11 +1,11 @@
 # Reading usage
 
-A usage exporter writes the number of evaluations of each flag to a store. The admin routes of the relay and a Go
-package read it back: "how often was this flag used this week?", "which flags does nobody use any more?".
+A usage exporter writes the evaluations of each flag to a store. The admin routes of the relay and a Go package read
+them back: "how often was this flag used this week?", "which flags does nobody use any more?".
 
 ## Turn it on
 
-The relay needs a connection and an exporter of a usage kind with `eventType: usage`, in the bootstrap file. The kinds:
+The bootstrap file needs a connection and an exporter of a usage kind with `eventType: usage`. The kinds:
 
 | Kind | Store | Connection type | Page |
 |---|---|---|---|
@@ -38,7 +38,7 @@ to read, default the first by name). Without a usage exporter they answer `404`.
 | `GET /admin/v1/usage/{flagSet}/unused` | `since` (required), `cursor`, `limit` | flags not used since an instant |
 
 - `from`, `to` and `since` are RFC 3339 times in UTC; `to` defaults to now. A period is widened to whole hours.
-- `granularity` is `hour` or `day` and adds a series of counts per hour or day.
+  `granularity` is `hour` or `day` and adds a series of counts per hour or day.
 - `keys` is repeated, once for each flag (`keys=a&keys=b`, never a comma list); without it every flag with usage.
 - `limit` is 100 by default and 1000 at most; pass the `next` of the reply as `cursor` for the next page.
 - A bad or missing parameter gives `400`; a missing key `401`; a store that does not answer `503`.
@@ -83,26 +83,19 @@ import (
 	"log"
 	"time"
 
-	"github.com/valkey-io/valkey-go"
-
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/valkey-io/valkey-go"
 )
 
 func main() {
 	ctx := context.Background()
-
-	client, err := valkey.NewClient(valkey.ClientOption{
-		InitAddress:       []string{"127.0.0.1:6379"},
-		ForceSingleClient: true,
-	})
+	client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{"127.0.0.1:6379"}, ForceSingleClient: true})
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer client.Close()
-
 	// Add usage.WithKeyPrefix("...") when the exporter entry sets keyPrefix.
 	reader := usage.NewValkey(client)
-
 	// Uses of one flag since the start of the day (UTC).
 	day := time.Now().UTC().Truncate(24 * time.Hour)
 	totals, err := reader.FlagsFrom(ctx, day, usage.Flag{FlagSet: "shop", Key: "new-checkout"})
@@ -110,7 +103,6 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Println(totals)
-
 	// The first 100 flags of the set not used for a week; pass unused.Next as Cursor for the next page.
 	cutoff := time.Now().UTC().Add(-7 * 24 * time.Hour)
 	unused, err := reader.UnusedSince(ctx, usage.FlagSet{Name: "shop"}, cutoff, usage.Page{Limit: 100})
@@ -121,13 +113,22 @@ func main() {
 }
 ```
 
-For a `redis`, `postgresql` or `mongodb` exporter, make the store with its adapter and pass it to `usage.New`; the calls
-are the same. Redis (6.2 or later, package `redisstore`): see its [page](../integrations/exporters/redis.md#reading-it-back).
-PostgreSQL: `pool` is a `*pgxpool.Pool`; pass the `tableName` of the entry (`""` is only the default). MongoDB: `db` is
-a `*mongo.Database` of the v2 driver. The adapters only read and never close what you give them:
+For a `redis`, `postgresql` or `mongodb` exporter, make the store with its adapter (packages `redisstore`,
+`postgresstore`, `mongostore` under `github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/`) and pass it to
+`usage.New`; the calls are the same, and the adapters never close what you give them. Redis (6.2 or later): see its
+[page](../integrations/exporters/redis.md#reading-it-back). PostgreSQL: `pool` is a `*pgxpool.Pool` and the adapter
+only runs `SELECT`; pass the `tableName` of the entry, `""` is only the default, `semaphore_usage`. MongoDB: `db` is a
+`*mongo.Database` of the v2 driver and the adapter only reads; `""` is only the default `keyPrefix`, `semaphore_usage`:
 
 ```go
-// import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"
+store, err := postgresstore.New(pool.Query, "") // "" only if the entry sets no tableName
+if err != nil {
+	log.Fatal(err)
+}
+reader := usage.New(store)
+```
+
+```go
 store, err := mongostore.New(mongostore.DatabaseFind(db), "") // "" only if the entry sets no keyPrefix
 if err != nil {
 	log.Fatal(err)
@@ -141,10 +142,9 @@ Other calls: `FlagsHourly`, `FlagsDaily` (a series per flag), `LastUsed`, `Never
 
 - A call reads at most `usage.MaxBuckets` (10000) buckets per flag; a longer period is cut and `partial` says so.
 - Counts are kept for `hourlyRetention` (7 days by default) and `dailyRetention` (30 days); a zero older than that can
-  mean "expired". Last-use times have whole-second precision and are pruned after `lastUsedRetention`. These are
-  settings of the usage [exporter](../integrations/exporters/README.md); the ops routes know them.
+  mean "expired". Last-use times have whole-second precision, pruned after `lastUsedRetention`. These are settings of
+  the usage [exporter](../integrations/exporters/README.md); the ops routes know them.
 - The Go client is not told them: it reads what the store holds, `Partial` is set only when a call is cut to
-  `usage.MaxBuckets`, and `Horizon` is the zero time (unknown).
-- Counts can be higher than the true number after a retry, because delivery is at least once.
+  `usage.MaxBuckets`, `Horizon` is zero (unknown); counts can be too high after a retry (delivery is at least once).
 
 Next: [exporters](../integrations/exporters/README.md).

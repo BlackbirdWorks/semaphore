@@ -32,12 +32,12 @@ func TestCollectionsOf(t *testing.T) {
 		{name: "empty is the default", wantBuckets: "semaphore_usage_buckets", wantLast: "semaphore_usage_last"},
 		{name: "a prefix", prefix: "acme_9", wantBuckets: "acme_9_buckets", wantLast: "acme_9_last"},
 		{
-			name: "the longest", prefix: strings.Repeat("p", mongoschema.MaxPrefix),
+			name: "the longest", prefix: strings.Repeat("p", 183),
 			wantBuckets: strings.Repeat("p", 183) + "_buckets", wantLast: strings.Repeat("p", 183) + "_last",
 		},
 		{
 			name:        "one too long",
-			prefix:      strings.Repeat("p", mongoschema.MaxPrefix+1),
+			prefix:      strings.Repeat("p", 184),
 			wantInvalid: true,
 		},
 		{name: "a dollar", prefix: "a$b", wantInvalid: true},

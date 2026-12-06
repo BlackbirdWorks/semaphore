@@ -33,8 +33,9 @@ const (
 const DefaultKeyPrefix = mongoschema.DefaultPrefix
 
 // MaxKeyPrefix is the longest key prefix: the longer suffix and the longest database name still make a namespace
-// that MongoDB accepts.
-const MaxKeyPrefix = mongoschema.MaxPrefix
+// that MongoDB accepts (255 bytes of namespace, less 63 of database, the dot and the 8 of "_buckets"). The reader takes
+// the same prefixes: a test pins that.
+const MaxKeyPrefix = 183
 
 // ErrInvalidKeyPrefix is returned for a key prefix that is not 1 to [MaxKeyPrefix] characters of [A-Za-z0-9_].
 var ErrInvalidKeyPrefix = fmt.Errorf(
