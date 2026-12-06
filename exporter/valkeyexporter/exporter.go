@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/internal/replycode"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
@@ -22,6 +22,10 @@ import (
 var (
 	// ErrClosed is returned by an export after Close.
 	ErrClosed = errors.New("valkeyexporter: closed")
+	// ErrUnavailable is the class of a failure that is not a reply of the server and not the end of the context: a
+	// connection that was refused, broke or timed out. The error of the client holds the address of the server, so
+	// only the class reaches a log.
+	ErrUnavailable = errors.New("valkeyexporter: store unavailable")
 	// ErrBatch is wrapped around the first failed command of a batch.
 	ErrBatch = errors.New("valkeyexporter: write failed")
 )
@@ -222,21 +226,22 @@ type replyError struct{ code string }
 
 func (e *replyError) Error() string { return "valkeyexporter: store replied " + e.code }
 
-// replyOnly reduces a reply of the server to its code word (NOPERM, MOVED, WRONGTYPE, ERR); any other error, such as
-// the end of a context, is returned as it is.
+// replyOnly reduces the error of a command. A reply of the server is reduced to its code word (NOPERM, MOVED,
+// WRONGTYPE, ERR) and the end of a context is kept; any other failure (the error of the client holds the address of the
+// server) is [ErrUnavailable].
 func replyOnly(err error) error {
-	if err == nil {
+	switch {
+	case err == nil:
 		return nil
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, context.DeadlineExceeded):
+		return context.DeadlineExceeded
 	}
 
-	if _, replied := valkey.IsValkeyErr(err); !replied {
-		return err
+	if _, replied := valkey.IsValkeyErr(err); replied {
+		return &replyError{code: replycode.Of(err.Error())}
 	}
 
-	code, _, _ := strings.Cut(strings.TrimSpace(err.Error()), " ")
-	if code == "" {
-		code = "ERR"
-	}
-
-	return &replyError{code: code}
+	return ErrUnavailable
 }
