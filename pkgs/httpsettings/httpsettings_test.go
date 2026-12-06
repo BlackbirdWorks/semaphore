@@ -228,3 +228,61 @@ func TestCheck(t *testing.T) {
 	require.NoError(t, httpsettings.Check(map[string]any{keyMaxIdle: 2}, nil, root))
 	require.ErrorIs(t, httpsettings.Check(map[string]any{keyProxy: "x"}, nil, root), optyaml.ErrSetting)
 }
+
+// Without a typed setting for them, tlsHandshakeTimeout and responseHeaderTimeout take 0s like every other wait of the
+// section: the transport then sets no limit on that wait. A value over a minute is refused.
+func TestApply_UntypedWaits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		raw     map[string]any
+		check   func(t *testing.T, got *http.Transport)
+		name    string
+		wantErr string
+	}{
+		{
+			name: "handshake off", raw: map[string]any{"tlsHandshakeTimeout": "0s"},
+			check: func(t *testing.T, got *http.Transport) {
+				t.Helper()
+				assert.Zero(t, got.TLSHandshakeTimeout)
+			},
+		},
+		{
+			name: "response header off", raw: map[string]any{"responseHeaderTimeout": "0s"},
+			check: func(t *testing.T, got *http.Transport) {
+				t.Helper()
+				assert.Zero(t, got.ResponseHeaderTimeout)
+			},
+		},
+		{
+			name: "handshake 5s", raw: map[string]any{"tlsHandshakeTimeout": "5s"},
+			check: func(t *testing.T, got *http.Transport) {
+				t.Helper()
+				assert.Equal(t, 5*time.Second, got.TLSHandshakeTimeout)
+			},
+		},
+		{
+			name: "response header too long", raw: map[string]any{"responseHeaderTimeout": "2m"},
+			wantErr: "expected a duration from 0s to 1m0s",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := &http.Transport{TLSHandshakeTimeout: time.Second, ResponseHeaderTimeout: time.Second}
+			err := httpsettings.Apply(got, tt.raw, nil, root)
+
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, optyaml.ErrSetting)
+				assert.Contains(t, err.Error(), tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			tt.check(t, got)
+		})
+	}
+}
