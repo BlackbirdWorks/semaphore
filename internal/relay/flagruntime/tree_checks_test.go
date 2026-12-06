@@ -2,6 +2,10 @@ package flagruntime_test
 
 import (
 	"context"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -85,4 +89,121 @@ func TestBuilder_Build_NoChecksFromRefusedRead(t *testing.T) {
 
 	assert.Zero(t, handed.Stats.ChecksReused)
 	assert.Equal(t, answerOf(t, plain), answerOf(t, handed))
+}
+
+// A flag with a scheduled step whose date is a quoted string, and one whose date is not, are checked by the validation
+// before the build: the check that the build takes from the tree is the one it makes itself on the bytes.
+func TestBuilder_Build_ChecksOfDatedFlags(t *testing.T) {
+	t.Parallel()
+
+	step := func(date string) string {
+		return "  scheduledRollout:\n    - {date: " + date + ", variations: {v: 3}}\n  bogus: 1\n"
+	}
+
+	text := treeFlag("a", 1, step(`"2030-01-01T12:00:00Z"`)) + treeFlag("b", 2, step("2031-01-01T12:00:00Z"))
+
+	plain, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+		Build(context.Background(), treeContent(t, 1, "yaml", text))
+	require.NoError(t, err)
+
+	handed, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+		Build(context.Background(), treeHandoffContent(t, 2, text, readFlags(t, text, 2)))
+	require.NoError(t, err)
+
+	assert.Equal(t, 2, handed.Stats.ChecksReused)
+	assert.Equal(t, answerOf(t, plain).flags, answerOf(t, handed).flags)
+	assert.Len(t, handed.Runtime.Status.Objects[treeFlagsName].UnknownFieldPaths, 2)
+	assert.Equal(t,
+		plain.Runtime.Status.Objects[treeFlagsName].UnknownFieldPaths,
+		handed.Runtime.Status.Objects[treeFlagsName].UnknownFieldPaths,
+	)
+}
+
+// A file whose flags take as many steps as the check of a file allows, less one and exactly: the build takes the step
+// count of each flag from the tree, so it reports the unknown fields of the first and none of the second, as a build
+// from the bytes does.
+func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
+	t.Parallel()
+
+	// flag writes a flag with n variations more than the smallest one: each of them is one step.
+	flag := func(name string, n int, extra string) string {
+		var b strings.Builder
+
+		b.WriteString(name + ":\n  variations: {v: 1, w: 0")
+
+		for i := range n {
+			b.WriteString(", p" + strconv.Itoa(i) + ": 0")
+		}
+
+		b.WriteString("}\n  defaultRule: {variation: v}\n" + extra)
+
+		return b.String()
+	}
+
+	tree, err := flagspec.ParseFlagsTree([]byte(flag("a", 0, "")))
+	require.NoError(t, err)
+
+	entries, _ := tree.Entries()
+	_, steps, err := tree.ReadEntries(entries)
+	require.NoError(t, err)
+
+	const (
+		bound = 2_000_000
+		each  = 500
+	)
+
+	base := steps[0]
+	over := sort.Search(bound, func(total int) bool { return flagspec.StepsExceeded(total) })
+	require.Less(t, over, bound)
+
+	// build gives a file of flags that take target steps, the first with an unknown field
+	build := func(target int) (string, int) {
+		count := (target - base) / (base + each)
+		last := target - count*(base+each) - base
+
+		var b strings.Builder
+
+		b.WriteString(flag("f0000", each, "  bogus: 1\n"))
+
+		for i := 1; i < count; i++ {
+			b.WriteString(flag(fmt.Sprintf("f%04d", i), each, ""))
+		}
+
+		b.WriteString(flag("g", last, ""))
+
+		return b.String(), count + 1
+	}
+
+	tests := []struct {
+		name    string
+		target  int
+		unknown int
+	}{
+		{name: "one step under the limit", target: over - 1, unknown: 1},
+		{name: "at the limit", target: over, unknown: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			text, flags := build(tt.target)
+
+			plain, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+				Build(context.Background(), treeContent(t, 1, "yaml", text))
+			require.NoError(t, err)
+
+			handed, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+				Build(context.Background(), treeHandoffContent(t, 2, text, readFlags(t, text, flags)))
+			require.NoError(t, err)
+
+			assert.Equal(t, flags, handed.Stats.ChecksReused)
+			assert.Len(t, plain.Runtime.Status.Objects[treeFlagsName].UnknownFieldPaths, tt.unknown)
+			assert.Equal(t,
+				plain.Runtime.Status.Objects[treeFlagsName].UnknownFieldPaths,
+				handed.Runtime.Status.Objects[treeFlagsName].UnknownFieldPaths,
+			)
+			assert.Equal(t, answerOf(t, plain).flags, answerOf(t, handed).flags)
+		})
+	}
 }
