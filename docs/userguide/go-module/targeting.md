@@ -1,15 +1,41 @@
 # Evaluate flags and target users in Go
 
-Build an evaluation context and call a typed method of the client.
+Build an evaluation context and call a typed method of the client. `ffcontext` is
+`github.com/blackbirdworks/semaphore/modules/core/ffcontext`.
 
 ```go
-user := ffcontext.NewEvaluationContextBuilder("user-key").
-	AddCustom("email", "john.doe@example.com").
-	AddCustom("plan", "pro").
-	Build()
+package main
 
-enabled, err := client.BoolVariation("my-flag", user, false)
+import (
+	"fmt"
+	"log"
+
+	"github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
+)
+
+func main() {
+	client, err := semaphore.New(&semaphore.Config{
+		Retriever: &fileretriever.Retriever{Path: "flag-config.yaml"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close()
+
+	user := ffcontext.NewEvaluationContextBuilder("user-key").
+		AddCustom("email", "john.doe@example.com").
+		AddCustom("plan", "pro").
+		Build()
+
+	enabled, err := client.BoolVariation("test-flag", user, false)
+	fmt.Println(enabled, err)
+}
 ```
+
+With the flag file of [get started](getting-started.md) `user-key` gets `false <nil>`: 20% of
+users get `true`.
 
 The key is the `targetingKey`. Use a stable id per user. Percentage and progressive rollouts need it unless the flag
 sets a [`bucketingKey`](../configure-flags/custom-bucketing.md). Mark an anonymous user with
@@ -27,6 +53,12 @@ sets a [`bucketingKey`](../configure-flags/custom-bucketing.md). Mark an anonymo
 | `JSONVariation` | object |
 
 Each has a `...Details` form that returns the value and how it was found:
+
+```go
+details, err := client.BoolVariationDetails("test-flag", user, false)
+fmt.Println(details.Value, details.Reason, details.VariationType, err)
+// false SPLIT my-old-feature <nil>
+```
 
 | Field | Meaning |
 |---|---|
@@ -84,3 +116,5 @@ client, err := semaphore.New(&semaphore.Config{
 - Without a `SegmentProvider` every segment answers "not a member".
 - A rule can use at most 32 segment terms and none in the `defaultRule`, see [segments](../configure-flags/segments.md).
 - A context attribute named `semaphore` is reserved.
+
+Next: [segments](../configure-flags/segments.md).
