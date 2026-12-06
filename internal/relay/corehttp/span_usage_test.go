@@ -14,6 +14,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
+const (
+	allFlagsBody = `{"evaluationContext":{"key":"u"}}`
+	spanAllFlags = "AllFlagsState"
+)
+
 // A route with a span attribute configured and a usage exporter does both: the span carries the header attribute and
 // the usage records count the answers once.
 func TestSpanAttributes_WithUsageCounting(t *testing.T) {
@@ -40,15 +45,17 @@ func TestSpanAttributes_WithUsageCounting(t *testing.T) {
 	}
 
 	tests := []struct {
-		name       string
 		run        func(t *testing.T, rig *usageRig)
+		wantCounts map[string]int64
+		name       string
 		wantSpan   string
 		wantTenant string
-		wantCounts map[string]int64
 	}{
 		{
 			name: "ofrep single",
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"tagged", plainBody, headersOf(tenant))
 				require.Equal(t, http.StatusOK, code)
 			},
@@ -58,6 +65,8 @@ func TestSpanAttributes_WithUsageCounting(t *testing.T) {
 		{
 			name: "legacy eval",
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				code, _, _ := do(t, http.MethodPost, rig.url+fmt.Sprintf(pathEval, "tagged"),
 					`{"evaluationContext":{"targetingKey":"u"},"defaultValue":false}`, headersOf(tenant))
 				require.Equal(t, http.StatusOK, code)
@@ -66,28 +75,36 @@ func TestSpanAttributes_WithUsageCounting(t *testing.T) {
 			wantCounts: map[string]int64{tagged: 1},
 		},
 		{
-			name:       "ofrep bulk 200",
-			run:        func(t *testing.T, rig *usageRig) { bulk(t, rig, tenant, "") },
-			wantSpan:   "AllFlagsState",
+			name: "ofrep bulk 200",
+			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
+				bulk(t, rig, tenant, "")
+			},
+			wantSpan:   spanAllFlags,
 			wantCounts: map[string]int64{tagged: 1, plain: 1},
 		},
 		{
 			name: "ofrep bulk 304",
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				bulk(t, rig, "revalidate", bulk(t, rig, tenant, "").Get("ETag"))
 			},
-			wantSpan:   "AllFlagsState",
+			wantSpan:   spanAllFlags,
 			wantTenant: "revalidate",
 			wantCounts: map[string]int64{tagged: 2, plain: 2},
 		},
 		{
 			name: "legacy all flags",
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				code, _, _ := do(t, http.MethodPost, rig.url+pathAllFlags,
-					`{"evaluationContext":{"key":"u"}}`, headersOf(tenant))
+					allFlagsBody, headersOf(tenant))
 				require.Equal(t, http.StatusOK, code)
 			},
-			wantSpan:   "AllFlagsState",
+			wantSpan:   spanAllFlags,
 			wantCounts: map[string]int64{tagged: 1, plain: 1},
 		},
 	}

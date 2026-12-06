@@ -434,8 +434,8 @@ func TestUsage_EveryRouteCountsEveryServedFlag(t *testing.T) {
 			run: func(t *testing.T, rig *usageRig) {
 				t.Helper()
 
-				rig.allFlags(t, `{"evaluationContext":{"key":"u"}}`)
-				rig.allFlags(t, `{"evaluationContext":{"key":"u"}}`)
+				rig.allFlags(t, allFlagsBody)
+				rig.allFlags(t, allFlagsBody)
 			},
 			want: map[string]int64{keyFlag0: 2, keyFlag1: 2, keyFlag2: 2, keyFlag3: 2},
 		},
@@ -458,7 +458,7 @@ func TestUsage_EveryRouteCountsEveryServedFlag(t *testing.T) {
 
 				rig.single(t, "flag-0")
 				rig.eval(t, "flag-3")
-				rig.allFlags(t, `{"evaluationContext":{"key":"u"}}`)
+				rig.allFlags(t, allFlagsBody)
 				bulkPost(t, rig.v2, tenantKey, bulkList("flag-1"), "")
 			},
 			want: map[string]int64{keyFlag0: 2, keyFlag1: 2, keyFlag2: 1, keyFlag3: 2},
@@ -569,7 +569,7 @@ func TestUsage_ShutdownFlushesPendingCounts(t *testing.T) {
 
 	rig.clk.at(30 * time.Second)
 	rig.single(t, "flag-0")
-	rig.allFlags(t, `{"evaluationContext":{"key":"u"}}`)
+	rig.allFlags(t, allFlagsBody)
 
 	rig.clk.at(45 * time.Second)
 
@@ -617,7 +617,7 @@ func (u *usageRig) serveMixed(tb testing.TB, kind int, list, tag string) {
 	case 0:
 		headers.Set("If-None-Match", tag)
 	case 1:
-		path, body = pathAllFlags, `{"evaluationContext":{"key":"u"}}`
+		path, body = pathAllFlags, allFlagsBody
 	default:
 		path, body = pathOFREPOne+"flag-2", userCtx
 	}

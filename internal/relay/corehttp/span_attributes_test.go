@@ -163,7 +163,7 @@ func TestSpanAttributes_Routes(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 
 	want := map[string]any{spanTenantAttr: []string{"bulk"}}
-	assert.Equal(t, want, chosen(spanOf(t, sink, "AllFlagsState", "bulk")))
+	assert.Equal(t, want, chosen(spanOf(t, sink, spanAllFlags, "bulk")))
 
 	// the short answer of a client that holds the tag has them too
 	require.NotEmpty(t, first.Get("ETag"))
@@ -175,14 +175,14 @@ func TestSpanAttributes_Routes(t *testing.T) {
 	require.Equal(t, http.StatusNotModified, code)
 
 	want = map[string]any{spanTenantAttr: []string{"revalidate"}}
-	assert.Equal(t, want, chosen(spanOf(t, sink, "AllFlagsState", "revalidate")))
+	assert.Equal(t, want, chosen(spanOf(t, sink, spanAllFlags, "revalidate")))
 
 	code, _, _ = do(t, http.MethodPost, rig.url+pathAllFlags,
-		`{"evaluationContext":{"key":"u"}}`, headersOf("all", creds...))
+		allFlagsBody, headersOf("all", creds...))
 	require.Equal(t, http.StatusOK, code)
 
 	want = map[string]any{spanTenantAttr: []string{"all"}}
-	assert.Equal(t, want, chosen(spanOf(t, sink, "AllFlagsState", "all")))
+	assert.Equal(t, want, chosen(spanOf(t, sink, spanAllFlags, "all")))
 
 	for _, span := range sink.Ended() {
 		for _, kv := range span.Attributes() {
@@ -241,7 +241,7 @@ func TestSpanAttributes_NothingConfigured(t *testing.T) {
 	headers := headersOf("none", "X-Client-Name", spanWeb)
 
 	for _, call := range []struct{ path, body string }{
-		{pathOFREPOne + "tagged", plainBody}, {pathOFREPBulk, plainBody}, {pathAllFlags, `{"evaluationContext":{"key":"u"}}`},
+		{pathOFREPOne + "tagged", plainBody}, {pathOFREPBulk, plainBody}, {pathAllFlags, allFlagsBody},
 	} {
 		code, _, _ := do(t, http.MethodPost, rig.url+call.path, call.body, headers)
 		require.Equal(t, http.StatusOK, code)
