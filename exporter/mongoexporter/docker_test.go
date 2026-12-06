@@ -516,3 +516,21 @@ func TestExporter_Real_ProbeInvalidUTF8(t *testing.T) {
 		assert.Equal(t, flag, doc.Flag)
 	}
 }
+
+// With w=0 the driver answers a bulk write with no error and an unacknowledged result, whatever the server did with
+// it: the database reports it, so the flush fails and the counts are not taken for stored.
+func TestExporter_Export_UnacknowledgedWriteConcern(t *testing.T) {
+	t.Parallel()
+
+	_, uri := startMongo(t)
+
+	exp := newReal(t, uri+"/?w=0", newClock(now()))
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	err := exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))})
+	require.ErrorIs(t, err, mongoexporter.ErrUnacknowledged)
+	require.ErrorIs(t, err, mongoexporter.ErrWrite)
+}

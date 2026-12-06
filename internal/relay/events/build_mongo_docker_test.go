@@ -17,6 +17,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
@@ -127,4 +128,59 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 
 		return countErr == nil && now <= before
 	}, mongoWireBound, 100*time.Millisecond, "the server still holds the connections of a closed exporter")
+}
+
+// A URI with w=0 makes the exporter refuse to write against a real server, and one with w=majority and journaling
+// writes: the refusal is the rule of the exporter, not a limit of the server.
+func TestBuilder_MongoExporter_WriteConcernReal(t *testing.T) {
+	t.Parallel()
+
+	startCtx, startCancel := context.WithTimeout(t.Context(), mongoWireBound)
+	t.Cleanup(startCancel)
+
+	ctr, err := mongodb.Run(startCtx, "mongo:9")
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
+
+	uri, err := ctr.ConnectionString(startCtx)
+	require.NoError(t, err)
+
+	tests := []struct {
+		wantErr error
+		name    string
+		query   string
+	}{
+		{name: "w=0", query: "/?w=0", wantErr: mongoexporter.ErrUnacknowledged},
+		{name: "majority with journaling", query: "/?w=majority&journal=true"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
+			defer cancel()
+
+			cfg, opts := parseDoc(
+				t,
+				mongoConnections+"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+				map[string]string{envMongoURI: uri + tt.query},
+			)
+
+			built, buildErr := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
+			require.NoError(t, buildErr)
+
+			used := time.Now().UTC().Add(-time.Minute)
+			exportErr := built[0].Config.Exporter.Export(ctx,
+				[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, exportErr, tt.wantErr)
+			} else {
+				require.NoError(t, exportErr)
+			}
+
+			require.NoError(t, built[0].Closer.Close())
+		})
+	}
 }

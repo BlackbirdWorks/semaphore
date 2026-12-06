@@ -28,6 +28,8 @@ func isServerSelection(err error) bool {
 // is [store.ErrUnavailable]. The text of the driver error quotes the address and sometimes the document: it is dropped.
 func errorClass(err error) error {
 	switch {
+	case errors.Is(err, ErrUnacknowledged):
+		return ErrUnacknowledged
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
 	case isServerSelection(err):

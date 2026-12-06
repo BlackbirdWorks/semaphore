@@ -73,8 +73,9 @@ same new document can meet on a duplicate key: the relay repeats those writes on
 | `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
 | `lastUsedRetention` | duration | `8760h` (365 days) | How long after a flush a last use stays; `0` never removes it |
 
-Both bucket switches cannot be `false`. `timeouts.request` bounds one flush (30 seconds by default). See also the
-[settings every exporter takes](README.md#settings-every-exporter-takes).
+Both bucket switches cannot be `false`. `timeouts.request` bounds one flush (30 seconds by default). A URI with `w=0`
+is refused at the first flush (refused writes would go unseen); `w=1`, `majority` and `journal=true` are fine. See
+[the settings every exporter takes](README.md#settings-every-exporter-takes).
 
 ## Credentials and permissions
 
@@ -84,17 +85,16 @@ make them (without them, create the collections and helper indexes yourself). Th
 ## Limits
 
 - Counts are at least once, as for the Valkey kind. When the relay does not learn what the server did (a network error
-  or timeout, also in the middle of a large write), or a write concern or command fails, the flush is sent again and
-  the applied counts add twice. The last uses use `$max`: a repeat does not change them.
-- A write that the server refuses for good is dropped, not repeated: a validator of the collection (error `121`), a
-  document over the size limit (`10334`), a count that holds no number (`14`) or would overflow (`2`). The relay logs
-  the numbers dropped (of the flush, since the start) and the code, never a key. If every operation of a write is
-  refused (also one), the flush fails with the code and is retried. Other errors fail it.
-- A collection dropped while the relay runs fails the flush in flight (error `175`), and the repeat can count twice.
-- A flag set or key that is not valid UTF-8 or is longer than 1024 bytes is left out (logged once); the rest is stored.
+  or timeout, also in the middle of a large write, or a failed second write of the buckets), or a write concern or
+  command fails, the flush is sent again and the applied counts add twice. Last uses use `$max`: a repeat is safe.
+- A write the server refuses for good is dropped, not repeated: a validator (`121`), a document over the size limit
+  (`10334`), a count that holds no number (`14`) or would overflow (`2`). Logged: the numbers dropped (flush, total) and the
+  code, never a key. A write with all operations refused (also one) fails the flush with the code, retried; others fail it.
+- A collection dropped while the relay runs fails the flush in flight (`175`); the repeat can count twice.
+- A flag set or key that is not valid UTF-8 or longer than 1024 bytes is left out (logged once); the rest is stored.
 - MongoDB removes expired documents about once a minute. A failure of the server is logged as `store replied` and its
-  code (`13` is unauthorized).
+  code (`13` is unauthorized). No client spans for now.
 - Tested against MongoDB 9 in a container without authentication (indexes, dropped collection, four writers, refused
-  documents) and a stand-in for the driver; not other versions or the permissions above. No client spans for now.
+  documents, `w=0`) and a stand-in for the driver; not other versions or the permissions above.
 
 Next: [Notifiers](../notifiers/README.md).

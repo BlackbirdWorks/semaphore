@@ -35,11 +35,19 @@ func NewDatabase(client *mongo.Client, name string) ClientDatabase {
 	return ClientDatabase{client: client, db: client.Database(name)}
 }
 
-// BulkWrite runs the models as one unordered bulk write.
+// BulkWrite runs the models as one unordered bulk write. An unacknowledged result is [ErrUnacknowledged].
 func (d ClientDatabase) BulkWrite(ctx context.Context, collection string, models []mongo.WriteModel) error {
-	_, err := d.db.Collection(collection).BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false))
+	result, err := d.db.Collection(collection).BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false))
+	if err != nil {
+		return wrapped(err)
+	}
 
-	return wrapped(err)
+	// an unacknowledged write (w=0) gets no error for a bulk that the server refused: the counts are not stored
+	if result != nil && !result.Acknowledged {
+		return ErrUnacknowledged
+	}
+
+	return nil
 }
 
 // CreateIndexes creates the indexes in one command.
