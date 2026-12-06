@@ -180,9 +180,12 @@ func (e *Exporter) noteSkipped(ctx context.Context, skipped int) {
 	logger := logctx.Component(logctx.From(ctx), componentExporter)
 
 	if skipped > 0 {
-		logger.LogAttrs(ctx, slog.LevelWarn,
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
 			"the usage exporter leaves out flags whose flag set or key PostgreSQL cannot store (invalid UTF-8 or a NUL byte)",
-			slog.Int("flags", skipped))
+			slog.Int("flags", skipped),
+		)
 
 		return
 	}

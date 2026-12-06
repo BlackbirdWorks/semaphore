@@ -87,8 +87,10 @@ type lastRows struct {
 // table (flag set, resolution, bucket start, flag; flag set, flag), so that replicas that flush the same keys lock the
 // rows in the same order. A table with no row gets no statement. A flag whose flag set or key PostgreSQL text cannot
 // hold (see [holdable]) is left out of both tables, and counted in skipped: one such name would fail the whole array.
-func (t tables) upserts(batch usagefold.Batch) (out []statement, skipped int) {
+func (t tables) upserts(batch usagefold.Batch) ([]statement, int) {
 	var (
+		out     []statement
+		skipped int
 		buckets bucketRows
 		last    lastRows
 	)
@@ -122,7 +124,6 @@ func (t tables) upserts(batch usagefold.Batch) (out []statement, skipped int) {
 			last.used = append(last.used, set.Last[flag])
 			last.expires = append(last.expires, expires)
 		}
-
 	}
 
 	if len(buckets.flags) > 0 {

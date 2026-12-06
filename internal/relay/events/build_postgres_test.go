@@ -197,3 +197,42 @@ func TestBuilder_PostgresExporter_BadURI(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "s3cret-pg-pass")
 }
+
+// The request timeout of the connection (30s when it sets none) bounds the database calls of a flush.
+func TestBuilder_PostgresExporter_Timeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		connection  string
+		wantTimeout time.Duration
+	}{
+		{
+			name:        "none (the default of the connection)",
+			connection:  "{type: postgresql, uri: {fromEnv: " + envPGURI + "}}",
+			wantTimeout: 30 * time.Second,
+		},
+		{
+			name:        "the request timeout",
+			connection:  "{type: postgresql, uri: {fromEnv: " + envPGURI + "}, timeouts: {request: 9s}}",
+			wantTimeout: 9 * time.Second,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, opts := parseDoc(t, "version: 2\nconnections:\n  db: "+tt.connection+"\n"+
+				"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage}\n",
+				map[string]string{envPGURI: pgURI})
+
+			built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+
+			got, ok := built[0].Inner.Unseal().(*postgresexporter.Exporter)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantTimeout, got.Timeout)
+		})
+	}
+}

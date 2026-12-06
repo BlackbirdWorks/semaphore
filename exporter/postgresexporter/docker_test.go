@@ -336,6 +336,11 @@ func TestExporter_Export_RealServer_PoisonKey(t *testing.T) {
 
 	assert.Equal(t, int64(2), count(t, admin, sum, "good"))
 	assert.Equal(t, int64(3), count(t, admin, sum, "also-good"))
-	assert.Equal(t, int64(4), count(t, admin, "SELECT count(*) FROM semaphore_usage_buckets"), "two flags, two resolutions")
+	assert.Equal(
+		t,
+		int64(4),
+		count(t, admin, "SELECT count(*) FROM semaphore_usage_buckets"),
+		"two flags, two resolutions",
+	)
 	assert.Equal(t, int64(2), count(t, admin, "SELECT count(*) FROM semaphore_usage_last"))
 }

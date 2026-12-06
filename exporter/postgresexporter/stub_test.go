@@ -44,11 +44,10 @@ const (
 
 // call is one thing the stub saw: a transaction step, the close, or a statement with its arguments.
 type call struct {
-	kind string
-	sql  string
-	args []any
-	// ctxErr is the error of the context the call ran with, and bounded tells whether that context had a deadline.
 	ctxErr  error
+	kind    string
+	sql     string
+	args    []any
 	bounded bool
 }
 
@@ -68,7 +67,7 @@ type stub struct {
 
 func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 	_, bounded := ctx.Deadline()
-	s.record(call{kind: kindBegin, ctxErr: ctx.Err(), bounded: bounded})
+	s.record(&call{kind: kindBegin, ctxErr: ctx.Err(), bounded: bounded})
 
 	if s.beginErr != nil {
 		return postgresexporter.Tx{}, s.beginErr
@@ -81,7 +80,7 @@ func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 
 	return postgresexporter.Tx{
 		Exec: func(_ context.Context, sql string, args ...any) error {
-			s.record(call{kind: kindExec, sql: sql, args: args})
+			s.record(&call{kind: kindExec, sql: sql, args: args})
 
 			if s.beforeExec != nil {
 				s.beforeExec()
@@ -94,7 +93,7 @@ func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 			return s.scripted(sql)
 		},
 		Commit: func(context.Context) error {
-			s.record(call{kind: kindCommit})
+			s.record(&call{kind: kindCommit})
 
 			if s.afterCommit != nil && s.commitErr == nil {
 				s.afterCommit()
@@ -103,15 +102,15 @@ func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 			return s.commitErr
 		},
 		Rollback: func(ctx context.Context) error {
-			_, bounded := ctx.Deadline()
-			s.record(call{kind: kindRollback, ctxErr: ctx.Err(), bounded: bounded})
+			_, limited := ctx.Deadline()
+			s.record(&call{kind: kindRollback, ctxErr: ctx.Err(), bounded: limited})
 
 			return nil
 		},
 	}, nil
 }
 
-func (s *stub) Close() { s.record(call{kind: kindClose}) }
+func (s *stub) Close() { s.record(&call{kind: kindClose}) }
 
 // scripted is the error the script has for the statement.
 func (s *stub) scripted(sql string) error {
@@ -124,11 +123,11 @@ func (s *stub) scripted(sql string) error {
 	return nil
 }
 
-func (s *stub) record(c call) {
+func (s *stub) record(c *call) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.calls = append(s.calls, c)
+	s.calls = append(s.calls, *c)
 }
 
 // seen are the calls so far.

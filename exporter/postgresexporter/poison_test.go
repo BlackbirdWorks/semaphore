@@ -3,6 +3,7 @@ package postgresexporter_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
+
+var errBadURI = errors.New("cannot parse")
 
 const (
 	poisonNUL     = "a\x00b"
@@ -75,7 +78,7 @@ func TestExporter_Export_PoisonRecords(t *testing.T) {
 			var upserts []call
 
 			for _, c := range conn.statements() {
-				if c.args != nil && len(c.args) > 1 {
+				if len(c.args) > 1 {
 					upserts = append(upserts, c)
 				}
 			}
@@ -143,14 +146,18 @@ func TestExporter_Export_Rollback(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
 		conn         *stub
+		name         string
+		wantRollback int
 		cancelled    bool
 		wantPanic    bool
-		wantRollback int
 		wantFresh    bool
 	}{
-		{name: "failing statement", conn: &stub{execErr: map[string]error{insertStatement: errRefused}}, wantRollback: 1},
+		{
+			name:         "failing statement",
+			conn:         &stub{execErr: map[string]error{insertStatement: errRefused}},
+			wantRollback: 1,
+		},
 		{
 			name: "cancelled context", conn: &stub{execErr: map[string]error{insertStatement: context.Canceled}},
 			cancelled: true, wantRollback: 1, wantFresh: true,
@@ -194,7 +201,7 @@ func TestExporter_Export_Rollback(t *testing.T) {
 			require.Len(t, rollbacks, tt.wantRollback)
 
 			if tt.wantFresh {
-				assert.NoError(t, rollbacks[0].ctxErr, "the rollback does not run on the done context")
+				require.NoError(t, rollbacks[0].ctxErr, "the rollback does not run on the done context")
 				assert.True(t, rollbacks[0].bounded, "and it is bounded")
 			}
 		})
@@ -258,7 +265,7 @@ func TestExporter_Export_DialErrorIsReduced(t *testing.T) {
 		Dial: func() (postgresexporter.Querier, error) {
 			dials.Add(1)
 
-			return nil, errors.New("cannot parse postgres://user:" + password + "@" + host + "/db")
+			return nil, fmt.Errorf("%w postgres://user:%s@%s/db", errBadURI, password, host)
 		},
 		Now: now,
 	}
