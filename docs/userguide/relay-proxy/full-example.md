@@ -7,7 +7,9 @@ The full example is a bootstrap file, a flag file and a small Go client that cal
 ## The bootstrap file
 
 `bootstrap.example.yaml` has one `file` connection (the directory of the file), one flag set with one API key, and two
-listeners: the client API on port 1031 and the ops port on 1032. Change the API key before you use it for real.
+listeners: the client API on port 1031 and the ops port on 1032. Before real use, change the API key and the two
+listen addresses: `127.0.0.1` accepts local connections only, so in Docker or on a server set the address that your
+clients reach for the main listener, and keep the ops port private.
 
 <<< @/../../examples/full/bootstrap.example.yaml{yaml}
 
@@ -67,6 +69,11 @@ curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/banner-text \
   -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
   -d '{"context":{"targetingKey":"user-2","country":"FR"}}'
 ```
+
+To use the client in your own project: it imports two helper packages of this repository (`pkgs/jsonkit`,
+`pkgs/boundedio`) and `encoding/json/v2`. Either run `go get github.com/blackbirdworks/semaphore` and keep the imports,
+or replace them with the standard `encoding/json` and `io.LimitReader`. Any OpenFeature SDK with an OFREP provider can
+take the place of this client: see [OFREP](../openfeature/ofrep.md).
 
 The call is an [OFREP](../openfeature/ofrep.md) evaluation. To use the flags from an application, use an OpenFeature SDK
 as shown there.

@@ -17,7 +17,8 @@ flags:
 flagSets:
   pollInterval: 2s
 
-# The client API (OFREP) and the ops listener (probes such as /readyz).
+# The client API (OFREP) and the ops listener (probes such as /readyz). 127.0.0.1 accepts local connections only: in
+# Docker or on a server set the address your clients reach for main, and keep ops private.
 server:
   listeners:
     - {name: main, address: "127.0.0.1:1031"}
