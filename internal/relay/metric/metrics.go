@@ -194,7 +194,7 @@ func newMetricCounterVecs() metricCounterVecs {
 			Help:      "End of the validity of the certificate a TLS listener serves, in Unix seconds.",
 			Subsystem: SubSystem,
 		}, []string{labelListener}),
-		// the panics of a request that the relay recovered, by listener and layer
+		// the panics of a request that the relay recovered, by listener
 		httpPanics: newHTTPPanics(),
 		// counts the number of flag evaluations
 		flagEvaluationCounter: prom.NewCounterVec(prom.CounterOpts{
@@ -411,14 +411,14 @@ func (m *Metrics) SetTLSCertificateExpiry(listener string, notAfter time.Time) {
 	}
 }
 
-// IncHTTPPanic counts a panic of a request that the relay recovered, for a listener (ListenerAPI, ListenerOps) and a
-// layer (PanicLayerHandler, PanicLayerMiddleware). Every combination of those values is present at zero from the start.
-func (m *Metrics) IncHTTPPanic(listener, layer string) {
+// IncHTTPPanic counts a panic of a request that the relay recovered, for a listener (ListenerAPI, ListenerOps). Both
+// series are present at zero from the start.
+func (m *Metrics) IncHTTPPanic(listener string) {
 	if m == nil || m.httpPanics == nil {
 		return
 	}
 
-	counter, err := m.httpPanics.GetMetricWithLabelValues(listener, layer)
+	counter, err := m.httpPanics.GetMetricWithLabelValues(listener)
 	if err == nil {
 		counter.Inc()
 	}

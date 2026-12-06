@@ -86,7 +86,7 @@ func TestServer_PanicCounterSharedMetrics(t *testing.T) {
 	}
 
 	series := panicSeries(t, metrics.Registry)
-	assert.InDelta(t, 2, series["ops/handler"], 0)
-	assert.InDelta(t, 0, series["api/handler"], 0)
-	assert.Len(t, series, 4)
+	assert.InDelta(t, 2, series["ops"], 0)
+	assert.InDelta(t, 0, series["api"], 0)
+	assert.Len(t, series, 2)
 }

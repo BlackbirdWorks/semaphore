@@ -62,8 +62,8 @@ func TestServer_PanicRecovery(t *testing.T) {
 			assert.NotContains(t, rec.Body.String(), "boom")
 
 			series := panicSeries(t, metrics.Registry)
-			assert.InDelta(t, tt.wantPanics, series["ops/handler"], 0)
-			assert.Len(t, series, 4, "every listener and layer is present from the start")
+			assert.InDelta(t, tt.wantPanics, series["ops"], 0)
+			assert.Len(t, series, 2, "every listener is present from the start")
 
 			var panicLogs int
 

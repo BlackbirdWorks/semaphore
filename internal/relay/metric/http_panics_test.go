@@ -9,7 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 )
 
-// TestMetrics_IncHTTPPanic: every listener and layer is present at zero from the start, a count shows in its own series
+// TestMetrics_IncHTTPPanic: both listeners are present at zero from the start, a count shows in its own series
 // only, and a missing metrics object counts nothing.
 func TestMetrics_IncHTTPPanic(t *testing.T) {
 	t.Parallel()
@@ -18,18 +18,16 @@ func TestMetrics_IncHTTPPanic(t *testing.T) {
 	require.NoError(t, err)
 
 	want := map[string]float64{
-		"semaphore_http_panics_recovered_total{layer=handler,listener=api}":    0,
-		"semaphore_http_panics_recovered_total{layer=middleware,listener=api}": 0,
-		"semaphore_http_panics_recovered_total{layer=handler,listener=ops}":    1,
-		"semaphore_http_panics_recovered_total{layer=middleware,listener=ops}": 0,
+		"semaphore_http_panics_recovered_total{listener=api}": 0,
+		"semaphore_http_panics_recovered_total{listener=ops}": 1,
 	}
 
-	metrics.IncHTTPPanic(metric.ListenerOps, metric.PanicLayerHandler)
+	metrics.IncHTTPPanic(metric.ListenerOps)
 
 	assert.Equal(t, want, series(t, metrics, "semaphore_http_panics_recovered_total"))
 
 	assert.NotPanics(t, func() {
-		(*metric.Metrics)(nil).IncHTTPPanic(metric.ListenerAPI, metric.PanicLayerHandler)
-		(&metric.Metrics{}).IncHTTPPanic(metric.ListenerAPI, metric.PanicLayerHandler)
+		(*metric.Metrics)(nil).IncHTTPPanic(metric.ListenerAPI)
+		(&metric.Metrics{}).IncHTTPPanic(metric.ListenerAPI)
 	})
 }

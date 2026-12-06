@@ -37,10 +37,13 @@ import (
 //     recovered panic included;
 //  6. the request body dump (debug level) and the HTTP metrics (API listener only);
 //  7. CORS (answers the preflight requests, so these are logged, traced and counted too);
-//  0. the outer guard, outermost: it acts only when a panic escapes the whole chain (a panic of one of the middleware
-//     below, which the recovery of 8 does not cover), and writes its 500 only when no byte of the response was sent;
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500.
+//
+// A panic inside a middleware above the recovery (CORS, metrics, access log, request logger) is not recovered here: net/http
+// recovers it per connection, closes that connection and logs through the ErrorLog of the server, which goes to slog.
+// A guard around the whole chain would cost one allocation per request on the evaluation handlers, which the rule
+// of AGENTS.md ("Performance") forbids.
 //
 // The order matters: the mux sets the route of the request ([http.Request.Pattern]) on the request it receives.
 // The middleware that copy the request (tracing, request logger, cleanpath) give the pattern back to the request they
@@ -195,17 +198,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, s.withGuards(metric.ListenerAPI, chain)...)
-}
-
-// withGuards puts the outer guard in front of the middleware of a listener, and CORS and the recovery of a handler
-// behind them.
-func (s *Server) withGuards(listener string, chain []middleware.Func) []middleware.Func {
-	out := make([]middleware.Func, 0, len(chain)+extraGuards)
-	out = append(out, s.outerGuard(listener))
-	out = append(out, chain...)
-
-	return append(out, middleware.CORS(), s.recovery(listener))
+	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(metric.ListenerAPI))...)
 }
 
 // httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
@@ -257,19 +250,15 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, s.withGuards(metric.ListenerOps, chain)...)
+	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(metric.ListenerOps))...)
 }
-
-// extraGuards is the number of guards that withGuards adds to the chain: the outer guard, CORS and the recovery.
-const extraGuards = 3
 
 // recovery turns a panic of a handler into a 500 with the error body of the relay proxy; the library logs it with
 // the error level through the request logger and marks the span. A panic that is recovered before the response had
 // started is counted for the listener (the library calls the handler below only then; a panic after the response
 // started is logged and not counted, because counting it needs a log handler of our own, whose Handle method takes a
 // large [slog.Record] by value and so trips the hugeParam linter). The recovery is inside the access log, the span and
-// the HTTP metrics, which see the 500 like any other. A panic of a middleware outside it (CORS, the metrics, the
-// access log, the request logger) is the business of [Server.outerGuard].
+// the HTTP metrics, which see the 500 like any other.
 func (s *Server) recovery(listener string) middleware.Func {
 	debug := s.settings.Debug
 	metrics := s.services.Metrics
@@ -278,32 +267,9 @@ func (s *Server) recovery(listener string) middleware.Func {
 		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
 			err := &recovery.PanicError{Value: recovered}
 			requestlog.RecordError(r.Context(), err)
-			metrics.IncHTTPPanic(listener, metric.PanicLayerHandler)
+			metrics.IncHTTPPanic(listener)
 
 			helper.WriteError(w, r, err, debug)
-		}),
-	)
-}
-
-// outerGuard is the outermost middleware of a listener: the recovery of the library again, for a panic that escapes
-// every other middleware (CORS, the metrics, the access log, the request logger, cleanpath; a panic of a handler is
-// recovered inside, see [Server.recovery], and never reaches it). Like the inner one it writes the 500 of the relay
-// only when nothing of the response was sent (no status, no body byte, no flush, no hijack), so that it can not add
-// bytes to a stream or to a connection that was taken over. The library logs the panic once, with its own message
-// ("panic recovered") through the logger of the server (the logger of the request may not exist yet); the two records
-// are told apart by the attribute layer=middleware, which only this instance adds. The panic is counted when the 500
-// is written, like the one of a handler. The panic that net/http uses to abort a response ([http.ErrAbortHandler]) is
-// passed on, as it is the way to end a connection.
-func (s *Server) outerGuard(listener string) middleware.Func {
-	debug := s.settings.Debug
-	metrics := s.services.Metrics
-
-	return recovery.Handler(
-		recovery.WithLogger(s.logger.With(slog.String("layer", metric.PanicLayerMiddleware))),
-		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
-			metrics.IncHTTPPanic(listener, metric.PanicLayerMiddleware)
-
-			helper.WriteError(w, r, &recovery.PanicError{Value: recovered}, debug)
 		}),
 	)
 }
