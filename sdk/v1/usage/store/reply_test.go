@@ -11,6 +11,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+var errRefused = errors.New("dial 10.0.0.1: refused")
+
 // The code of an answer of the server is found through any wrapping, a bare class and any other error have none, and
 // the answer is a [store.ErrReplied] whose text is the class and the code.
 func TestReplyCode(t *testing.T) {
@@ -24,7 +26,7 @@ func TestReplyCode(t *testing.T) {
 	}{
 		{name: "nil", err: nil},
 		{name: "the bare class", err: store.ErrReplied},
-		{name: "an unrelated error", err: errors.New("dial 10.0.0.1: refused")},
+		{name: "an unrelated error", err: errRefused},
 		{name: "another class", err: store.ErrUnavailable},
 		{name: "with a code", err: store.Replied("NOPERM"), wantCode: "NOPERM", wantOK: true},
 		{name: "wrapped once", err: fmt.Errorf("read: %w", store.Replied("42P01")), wantCode: "42P01", wantOK: true},
@@ -35,7 +37,7 @@ func TestReplyCode(t *testing.T) {
 		},
 		{
 			name:     "joined with another error",
-			err:      errors.Join(errors.New("first"), store.Replied("MOVED")),
+			err:      errors.Join(errRefused, store.Replied("MOVED")),
 			wantCode: "MOVED", wantOK: true,
 		},
 	}

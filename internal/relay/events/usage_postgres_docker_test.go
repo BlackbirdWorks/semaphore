@@ -189,14 +189,14 @@ func assertReadSpans(t *testing.T, spans []sdktrace.ReadOnlySpan, request trace.
 		assert.NotContains(t, strings.ToLower(span.Name()), pgReadTable, "no table name in a span name")
 		assert.NotContains(t, strings.ToUpper(span.Name()), " FROM ", "no statement text in a span name")
 
-		for _, kv := range span.Attributes() {
-			assert.NotContains(t, []string{"db.query.text", "db.statement"}, string(kv.Key), "no statement attribute")
+		for _, attr := range span.Attributes() {
+			assert.NotContains(t, []string{"db.query.text", "db.statement"}, string(attr.Key), "no statement key")
 
-			value := kv.Value.String()
-			assert.NotContains(t, value, pgReadTable, "attribute %s", kv.Key)
-			assert.NotContains(t, value, pgReadPass, "attribute %s", kv.Key)
-			assert.NotContains(t, strings.ToUpper(value), " FROM ", "attribute %s", kv.Key)
-			assert.NotContains(t, value, pgReadKey, "attribute %s", kv.Key)
+			value := attr.Value.String()
+			assert.NotContains(t, value, pgReadTable, "attribute %s", attr.Key)
+			assert.NotContains(t, value, pgReadPass, "attribute %s", attr.Key)
+			assert.NotContains(t, strings.ToUpper(value), " FROM ", "attribute %s", attr.Key)
+			assert.NotContains(t, value, pgReadKey, "attribute %s", attr.Key)
 		}
 	}
 

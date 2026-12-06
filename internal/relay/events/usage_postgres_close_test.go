@@ -44,8 +44,10 @@ func startStallServer(t *testing.T) *stallServer {
 			server.accepted <- struct{}{}
 
 			go func() {
-				_, _ = io.Copy(io.Discard, conn) // reads the start-up message, answers nothing, ends when the client closes
+				// reads the start-up message, answers nothing, ends when the client closes
+				_, _ = io.Copy(io.Discard, conn)
 				_ = conn.Close()
+
 				server.gone <- struct{}{}
 			}()
 		}
