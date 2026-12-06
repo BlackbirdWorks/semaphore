@@ -193,7 +193,7 @@ func newMetricCounterVecs() metricCounterVecs {
 			Name:      "tls_certificate_expiry_timestamp_seconds",
 			Help:      "End of the validity of the certificate a TLS listener serves, in Unix seconds.",
 			Subsystem: SubSystem,
-		}, []string{"listener"}),
+		}, []string{labelListener}),
 		// the panics of a request that the relay recovered, by listener and layer
 		httpPanics: newHTTPPanics(),
 		// counts the number of flag evaluations
@@ -407,24 +407,21 @@ func (m *Metrics) IncTLSReloadFailure() {
 // SetTLSCertificateExpiry records the end of the validity of the certificate that the named listener serves.
 func (m *Metrics) SetTLSCertificateExpiry(listener string, notAfter time.Time) {
 	if m.tlsCertExpiry != nil {
-		m.tlsCertExpiry.With(prom.Labels{"listener": listener}).Set(float64(notAfter.Unix()))
+		m.tlsCertExpiry.With(prom.Labels{labelListener: listener}).Set(float64(notAfter.Unix()))
 	}
 }
 
-// HTTPPanic returns the counter of the panics of a request that the relay recovered, for a listener (ListenerAPI,
-// ListenerOps) and a layer (PanicLayerHandler, PanicLayerMiddleware); nil when the metrics are not set up. Every
-// combination of those values is present at zero from the start.
-func (m *Metrics) HTTPPanic(listener, layer string) prom.Counter {
+// IncHTTPPanic counts a panic of a request that the relay recovered, for a listener (ListenerAPI, ListenerOps) and a
+// layer (PanicLayerHandler, PanicLayerMiddleware). Every combination of those values is present at zero from the start.
+func (m *Metrics) IncHTTPPanic(listener, layer string) {
 	if m == nil || m.httpPanics == nil {
-		return nil
+		return
 	}
 
 	counter, err := m.httpPanics.GetMetricWithLabelValues(listener, layer)
-	if err != nil {
-		return nil
+	if err == nil {
+		counter.Inc()
 	}
-
-	return counter
 }
 
 // IncValidateFlags increment the number of call to the validate flags endpoint for the given outcome

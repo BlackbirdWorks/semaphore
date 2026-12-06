@@ -9,9 +9,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 )
 
-// TestMetrics_HTTPPanic: every listener and layer is present at zero from the start, a count shows in its own series
-// only, and a missing metrics object gives no counter.
-func TestMetrics_HTTPPanic(t *testing.T) {
+// TestMetrics_IncHTTPPanic: every listener and layer is present at zero from the start, a count shows in its own series
+// only, and a missing metrics object counts nothing.
+func TestMetrics_IncHTTPPanic(t *testing.T) {
 	t.Parallel()
 
 	metrics, err := metric.NewMetrics()
@@ -24,12 +24,12 @@ func TestMetrics_HTTPPanic(t *testing.T) {
 		"semaphore_http_panics_recovered_total{layer=middleware,listener=ops}": 0,
 	}
 
-	counter := metrics.HTTPPanic(metric.ListenerOps, metric.PanicLayerHandler)
-	require.NotNil(t, counter)
-	counter.Inc()
+	metrics.IncHTTPPanic(metric.ListenerOps, metric.PanicLayerHandler)
 
 	assert.Equal(t, want, series(t, metrics, "semaphore_http_panics_recovered_total"))
 
-	assert.Nil(t, (*metric.Metrics)(nil).HTTPPanic(metric.ListenerAPI, metric.PanicLayerHandler))
-	assert.Nil(t, (&metric.Metrics{}).HTTPPanic(metric.ListenerAPI, metric.PanicLayerHandler))
+	assert.NotPanics(t, func() {
+		(*metric.Metrics)(nil).IncHTTPPanic(metric.ListenerAPI, metric.PanicLayerHandler)
+		(&metric.Metrics{}).IncHTTPPanic(metric.ListenerAPI, metric.PanicLayerHandler)
+	})
 }

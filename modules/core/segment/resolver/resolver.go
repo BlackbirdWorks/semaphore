@@ -138,12 +138,12 @@ type Resolver struct {
 	shutdownGrace time.Duration
 	inflight      atomic.Int64
 	overdue       atomic.Int64
-	panicking     atomic.Bool
 	rawLimit      int
 	admit         sync.RWMutex
 	stopOnce      sync.Once
 	drainOnce     sync.Once
 	mu            sync.Mutex
+	panicking     atomic.Bool
 	closed        bool
 }
 

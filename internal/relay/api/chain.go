@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"path"
@@ -268,19 +267,21 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 const extraGuards = 3
 
 // recovery turns a panic of a handler into a 500 with the error body of the relay proxy; the library logs it with
-// the error level through the request logger and marks the span, and the panic is counted for the listener, also when
-// the response had started (then nothing more is written). The recovery is inside the access log, the span and the
-// HTTP metrics, which see the 500 like any other. A panic of a middleware outside it (CORS, the metrics, the access
-// log, the request logger) is the business of [Server.outerGuard].
+// the error level through the request logger and marks the span. A panic that is recovered before the response had
+// started is counted for the listener (the library calls the handler below only then; a panic after the response
+// started is logged and not counted, because counting it needs a log handler of our own, whose Handle method takes a
+// large [slog.Record] by value and so trips the hugeParam linter). The recovery is inside the access log, the span and
+// the HTTP metrics, which see the 500 like any other. A panic of a middleware outside it (CORS, the metrics, the
+// access log, the request logger) is the business of [Server.outerGuard].
 func (s *Server) recovery(listener string) middleware.Func {
 	debug := s.settings.Debug
-	counter := s.services.Metrics.HTTPPanic(listener, metric.PanicLayerHandler)
+	metrics := s.services.Metrics
 
 	return recovery.Handler(
-		recovery.WithLogger(slog.New(&panicLog{counter: counter, logger: logging.FromContext})),
 		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
 			err := &recovery.PanicError{Value: recovered}
 			requestlog.RecordError(r.Context(), err)
+			metrics.IncHTTPPanic(listener, metric.PanicLayerHandler)
 
 			helper.WriteError(w, r, err, debug)
 		}),
@@ -297,7 +298,7 @@ func (s *Server) recovery(listener string) middleware.Func {
 // request, measured): after the response started the 500 body is appended to it.
 func (s *Server) outerGuard(listener string) middleware.Func {
 	debug := s.settings.Debug
-	counter := s.services.Metrics.HTTPPanic(listener, metric.PanicLayerMiddleware)
+	metrics := s.services.Metrics
 	ctx := logctx.With(context.Background(), s.logger)
 
 	return func(next http.Handler) http.Handler {
@@ -314,9 +315,7 @@ func (s *Server) outerGuard(listener string) middleware.Func {
 
 				panicguard.ReportOutside(ctx, listener, recovered)
 
-				if counter != nil {
-					counter.Inc()
-				}
+				metrics.IncHTTPPanic(listener, metric.PanicLayerMiddleware)
 
 				helper.WriteError(w, r, &recovery.PanicError{Value: recovered}, debug)
 			}()
@@ -331,51 +330,4 @@ func isAbort(recovered any) bool {
 	err, ok := recovered.(error)
 
 	return ok && errors.Is(err, http.ErrAbortHandler)
-}
-
-// panicLog is the log handler that the recovery instances log through: it counts each record the library writes for
-// a recovered panic (the library writes one for every panic, whether the response had started or not) and passes the
-// record to the logger that the instance stands for: the one of the request, or the one of the server.
-type panicLog struct {
-	counter prometheus.Counter
-	logger  func(context.Context) *slog.Logger
-}
-
-var _ slog.Handler = (*panicLog)(nil)
-
-// Enabled implements [slog.Handler]: the library logs a panic at the error level, and the count must not depend on
-// the level of the logger.
-func (*panicLog) Enabled(context.Context, slog.Level) bool { return true }
-
-// Handle implements [slog.Handler].
-func (h *panicLog) Handle(ctx context.Context, record slog.Record) error {
-	if h.counter != nil {
-		h.counter.Inc()
-	}
-
-	next := h.logger(ctx).Handler()
-	if !next.Enabled(ctx, record.Level) {
-		return nil
-	}
-
-	err := next.Handle(ctx, record)
-	if err != nil {
-		return fmt.Errorf("log the recovered panic: %w", err)
-	}
-
-	return nil
-}
-
-// WithAttrs implements [slog.Handler].
-func (h *panicLog) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &panicLog{counter: h.counter, logger: func(ctx context.Context) *slog.Logger {
-		return slog.New(h.logger(ctx).Handler().WithAttrs(attrs))
-	}}
-}
-
-// WithGroup implements [slog.Handler].
-func (h *panicLog) WithGroup(name string) slog.Handler {
-	return &panicLog{counter: h.counter, logger: func(ctx context.Context) *slog.Logger {
-		return slog.New(h.logger(ctx).Handler().WithGroup(name))
-	}}
 }

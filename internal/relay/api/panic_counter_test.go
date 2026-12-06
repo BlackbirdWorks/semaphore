@@ -41,10 +41,12 @@ func TestServer_PanicBody(t *testing.T) {
 			conf := testConfig(t)
 			conf.settings.MonitoringPort = 1
 			conf.settings.Debug = tt.debug
-			srv := newTestServer(t, conf, &service.Services{MonitoringService: panicMonitoring{}, Metrics: metrics}, logger)
+			services := &service.Services{MonitoringService: panicMonitoring{}, Metrics: metrics}
+			srv := newTestServer(t, conf, services, logger)
 
 			rec := httptest.NewRecorder()
-			srv.OpsHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath, nil))
+			srv.OpsHandler().
+				ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath, nil))
 
 			assert.Equal(t, http.StatusInternalServerError, rec.Code)
 			assert.Contains(t, rec.Body.String(), "Internal Server Error")

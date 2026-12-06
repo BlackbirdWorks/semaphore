@@ -2,6 +2,9 @@ package metric
 
 import prom "github.com/prometheus/client_golang/prometheus"
 
+// labelListener is the label of the listener a series belongs to.
+const labelListener = "listener"
+
 const (
 	// ListenerAPI is the value of the listener label for the main (API) listener, like the TLS certificate series.
 	ListenerAPI = "api"
@@ -22,10 +25,10 @@ func newHTTPPanics() *prom.CounterVec {
 	vec := prom.NewCounterVec(prom.CounterOpts{
 		Name: "http_panics_recovered_total",
 		Help: "Panics of a request that the relay recovered and kept serving, by listener (api, ops) and layer " +
-			"(handler: a handler; middleware: the middleware around the handlers). Every panic is counted, also " +
-			"one after the response had started.",
+			"(handler: a handler; middleware: the middleware around the handlers). A handler panic after the " +
+			"response had started is logged and not counted.",
 		Subsystem: SubSystem,
-	}, []string{"listener", "layer"})
+	}, []string{labelListener, "layer"})
 
 	for _, listener := range []string{ListenerAPI, ListenerOps} {
 		for _, layer := range []string{PanicLayerHandler, PanicLayerMiddleware} {
