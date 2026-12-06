@@ -2,6 +2,7 @@ package resolver_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -336,4 +337,168 @@ func TestRefreshVersionsDropsATokenReadForAReplacedObject(t *testing.T) {
 	require.NoError(t, <-done)
 
 	assert.Empty(t, res.Status().Segments[segAlphaName].Version, "the token of the old definition is dropped")
+}
+
+// budgetVersioner hangs every read until its context ends and cancels the pass once budget reads have started, as a
+// store whose reads time out does: the rest of the pass is cut short.
+type budgetVersioner struct {
+	cancel context.CancelFunc
+	seen   map[string]int
+	budget int
+	calls  int
+	mu     sync.Mutex
+}
+
+func (v *budgetVersioner) Version(ctx context.Context, name string) (string, error) {
+	v.mu.Lock()
+	v.seen[name]++
+	v.calls++
+
+	if v.calls%v.budget == 0 {
+		v.cancel()
+	}
+
+	v.mu.Unlock()
+
+	<-ctx.Done()
+
+	return "", fmt.Errorf("version of %s: %w", name, ctx.Err())
+}
+
+func TestRefreshVersionsCutShortStillReachesEveryName(t *testing.T) {
+	t.Parallel()
+
+	names := []string{"a", "b", "c", "d", "e"}
+	src := segmenttest.NewMemorySource(map[string][]string{"a": {"1"}, "b": {"1"}, "c": {"1"}, "d": {"1"}, "e": {"1"}})
+	res := versioned(t, src, names...)
+	vers := &budgetVersioner{seen: map[string]int{}, budget: 2}
+
+	for range names {
+		ctx, cancel := context.WithCancel(context.Background())
+		vers.cancel = cancel
+
+		require.Error(t, res.RefreshVersions(ctx, vers))
+		cancel()
+	}
+
+	for _, name := range names {
+		assert.Positive(t, vers.seen[name], "%s was never attempted: the same first names took every pass", name)
+	}
+}
+
+// recordingVersioner answers at once and writes down the names it is asked for, in order. When a limit is set, the
+// pass is cancelled by the read that reaches it, so that the pass is cut short as one whose budget ran out.
+type recordingVersioner struct {
+	cancel context.CancelFunc
+	asked  []string
+	limit  int
+}
+
+func (v *recordingVersioner) Version(_ context.Context, name string) (string, error) {
+	v.asked = append(v.asked, name)
+
+	if v.limit > 0 && len(v.asked) == v.limit {
+		v.cancel()
+	}
+
+	return "", nil
+}
+
+// A pass starts at the successor of the name that the previous pass attempted last, and a pass reads every name once.
+func TestRefreshVersions_Order(t *testing.T) {
+	t.Parallel()
+
+	type step struct {
+		keep  []string // the segments after a reload before the pass; nil: no reload
+		want  []string
+		limit int // reads before the pass is cut short; 0: the pass runs to its end
+	}
+
+	all := []string{"a", "b", "c", "d", "e"}
+
+	tests := []struct {
+		name  string
+		names []string
+		steps []step
+	}{
+		{
+			name: "cut-short passes continue after the last attempted name", names: all,
+			steps: []step{
+				{limit: 2, want: []string{"a", "b"}},
+				{limit: 2, want: []string{"c", "d"}},
+				{limit: 2, want: []string{"e", "a"}},
+				{limit: 2, want: []string{"b", "c"}},
+			},
+		},
+		{
+			name: "one name", names: []string{"a"},
+			steps: []step{{limit: 1, want: []string{"a"}}, {want: []string{"a"}}, {limit: 1, want: []string{"a"}}},
+		},
+		{
+			name: "after a pass that completes the next pass reads every name once", names: all,
+			steps: []step{
+				{want: []string{"a", "b", "c", "d", "e"}},
+				{want: []string{"a", "b", "c", "d", "e"}},
+			},
+		},
+		{
+			name: "a complete pass after a cut-short one starts at the successor", names: all,
+			steps: []step{
+				{limit: 2, want: []string{"a", "b"}},
+				{want: []string{"c", "d", "e", "a", "b"}},
+				{want: []string{"c", "d", "e", "a", "b"}},
+			},
+		},
+		{
+			name: "the cursor name is removed: the pass resumes at its successor", names: all,
+			steps: []step{
+				{limit: 2, want: []string{"a", "b"}},
+				{keep: []string{"a", "c", "d", "e"}, want: []string{"c", "d", "e", "a"}},
+			},
+		},
+		{
+			name: "the successor is removed: the pass resumes at the next one", names: all,
+			steps: []step{
+				{limit: 2, want: []string{"a", "b"}},
+				{keep: []string{"a", "b", "d", "e"}, want: []string{"d", "e", "a", "b"}},
+			},
+		},
+		{
+			name: "the cursor name is the last one and is removed", names: all,
+			steps: []step{
+				{limit: 5, want: []string{"a", "b", "c", "d", "e"}},
+				{keep: []string{"a", "b", "c", "d"}, want: []string{"a", "b", "c", "d"}},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			res := versioned(t, segmenttest.NewMemorySource(nil), tt.names...)
+
+			for index, step := range tt.steps {
+				if step.keep != nil {
+					segments := map[string]resolver.SegmentOptions{}
+					for _, name := range step.keep {
+						segments[name] = resolver.SegmentOptions{Versioned: true}
+					}
+
+					apply, err := res.PrepareReconfigure(nil, segments)
+					require.NoError(t, err)
+					apply()
+				}
+
+				ctx, cancel := context.WithCancel(context.Background())
+				vers := &recordingVersioner{cancel: cancel, limit: step.limit}
+
+				_ = res.RefreshVersions(ctx, vers)
+
+				cancel()
+
+				assert.Equal(t, step.want, vers.asked, "pass %d", index+1)
+			}
+		})
+	}
 }
