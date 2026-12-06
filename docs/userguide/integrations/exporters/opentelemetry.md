@@ -16,7 +16,7 @@ flags:
     - {connection: files, key: flags/checkout.yaml}
 observability:
   tracing:
-    otlpEndpoint: otel-collector:4317
+    otlpEndpoint: http://otel-collector:4318
 exporters:
   evaluations:
     kind: opentelemetry
