@@ -74,7 +74,7 @@ The evaluation reports how the lookups went in the metadata key `semaphore_segme
 - A segment term is not allowed in the `defaultRule`.
 - A segment name that no definition declares loads with a warning and matches nobody.
 - Put cheap conditions first in the query.
-- A flag that uses a dynamic segment is never cacheable: clients ask the relay every time.
+- A flag that uses a dynamic segment is never cacheable: clients ask the relay every time ([caching in an SDK](../openfeature/client-caching.md)).
 - The Go module can use segments too, see [Go module targeting](../go-module/targeting.md).
 
 Next: [static segments](segments-static.md) or [dynamic segments](segments-dynamic.md).

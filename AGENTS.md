@@ -150,7 +150,7 @@ Tags, releases and images are created only by the release workflow, run by hand 
 
 ## Documentation
 
-- `docs/` is both plain GitHub Markdown and the VitePress site at `https://semaphore.blackbirdworks.dev/` (auto-deployed on stable releases; run `task docs-dev` to preview, `task docs-deploy` to publish).
+- The VitePress site at `https://semaphore.blackbirdworks.dev/` is built from `docs/userguide/` (auto-deployed on stable releases; run `task docs-dev` to preview, `task docs-deploy` to publish). The other pages under `docs/` are developer material and are not published.
 - **Style**: be concise and direct. Use simple, plain language, prefer bullet lists over long prose, and show quick code snippets for examples.
 - Keep `docs/**/*.md` valid plain Markdown (no VitePress frontmatter outside `docs/index.md`, relative `.md` links, no blank lines inside HTML `<table>` blocks).
 - When adding, removing, or renaming a page, update `docs/README.md` and the sidebar in `docs/.vitepress/config.mts`, then check with `task docs-build`.

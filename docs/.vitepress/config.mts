@@ -45,11 +45,11 @@ export default withMermaid({
   description: 'Self-hosted feature flag relay proxy and Go engine with OpenFeature OFREP support',
   cleanUrls: true,
   lastUpdated: true,
+  srcDir: 'userguide',
   srcExclude: ['**/node_modules/**'],
   ignoreDeadLinks: [/^https?:\/\/localhost/],
 
   rewrites: {
-    'README.md': 'overview.md',
     ':dir(.*)/README.md': ':dir/index.md',
   },
 
@@ -86,11 +86,7 @@ export default withMermaid({
             const [rawPath, hash] = href.split('#');
             const dir = path.posix.dirname(env.relativePath);
             const resolved = path.posix.normalize(path.posix.join(dir === '.' ? '' : dir, rawPath));
-            if (resolved === 'README.md') {
-              // The root README.md is published as /overview (see rewrites), not as the home page.
-              const anchor = hash ? `#${hash}` : '';
-              token.attrSet('href', `${path.posix.relative(dir === '.' ? '' : dir, 'overview') || 'overview'}${anchor}`);
-            } else if (resolved.startsWith('../')) {
+            if (resolved.startsWith('../')) {
               const repoRel = resolved.replace(/^(\.\.\/)+/, '');
               const anchor = hash ? `#${hash}` : '';
               token.attrSet('href', `https://github.com/BlackbirdWorks/semaphore/blob/main/${repoRel}${anchor}`);
@@ -136,25 +132,15 @@ export default withMermaid({
     },
 
     nav: [
-      { text: 'Docs', link: '/relay-proxy/getting-started', activeMatch: '^/(relay-proxy|concepts|configure-flags)/' },
-      {
-        text: 'Integrations',
-        activeMatch: '^/integrations/',
-        items: [
-          { text: 'Store Flags (Retrievers)', link: '/integrations/retrievers/' },
-          { text: 'Export Data (Exporters)', link: '/integrations/exporters/' },
-          { text: 'Notify Changes (Notifiers)', link: '/integrations/notifiers/' },
-        ],
-      },
+      { text: 'Guide', link: '/overview', activeMatch: '^/(overview|relay-proxy|configure-flags)' },
+      { text: 'Integrations', link: '/integrations/retrievers/', activeMatch: '^/integrations/' },
       { text: 'SDKs & OFREP', link: '/openfeature/ofrep', activeMatch: '^/(openfeature|tracking)/' },
-      { text: 'Go Module', link: '/go-module/getting-started', activeMatch: '^/go-module/' },
+      { text: 'Go module', link: '/go-module/getting-started', activeMatch: '^/go-module/' },
       { text: 'Tooling', link: '/tooling/cli', activeMatch: '^/tooling/' },
       {
         text: version,
         items: [
-          { text: 'Documentation Index', link: '/overview' },
-          { text: 'Performance', link: '/performance' },
-          { text: 'Contributing / internals', link: '/dev/' },
+          { text: 'Guide overview', link: '/overview' },
           { text: 'GitHub Releases', link: 'https://github.com/BlackbirdWorks/semaphore/releases' },
         ],
       },
@@ -162,202 +148,145 @@ export default withMermaid({
 
     sidebar: [
       {
-        text: 'Getting Started',
+        text: 'Getting started',
         collapsed: false,
         items: [
-          { text: 'Documentation Index', link: '/overview' },
-          { text: 'Quick Start', link: '/relay-proxy/getting-started' },
-          { text: 'Quick Start (directory)', link: '/relay-proxy/getting-started-file-store' },
-          { text: 'Installation', link: '/relay-proxy/install' },
-          { text: 'Architecture', link: '/concepts/architecture' },
+          { text: 'Overview', link: '/overview' },
+          { text: 'Quick start', link: '/relay-proxy/getting-started' },
+          { text: 'Quick start with S3', link: '/relay-proxy/getting-started-s3' },
+          { text: 'Install', link: '/relay-proxy/install' },
         ],
       },
       {
-        text: 'Relay Proxy',
+        text: 'Relay proxy',
         collapsed: false,
         items: [
-          { text: 'Overview', link: '/relay-proxy/' },
-          { text: 'Bootstrap File', link: '/relay-proxy/bootstrap-config' },
-          { text: 'Client Settings of a Connection', link: '/relay-proxy/connection-client-settings' },
-          { text: 'Flag Sets from Your Buckets', link: '/relay-proxy/flag-sources' },
-          { text: 'Flag Sets from Google Cloud Storage', link: '/relay-proxy/flag-sources-gcs' },
-          { text: 'Flag Sets from Azure Blob Storage', link: '/relay-proxy/flag-sources-azure' },
-          { text: 'Flag Sets from an HTTP Server', link: '/relay-proxy/flag-sources-http' },
-          { text: 'Flag Sets from GitHub', link: '/relay-proxy/flag-sources-github' },
-          { text: 'Flag Sets from GitLab', link: '/relay-proxy/flag-sources-gitlab' },
-          { text: 'Flag Sets from Bitbucket', link: '/relay-proxy/flag-sources-bitbucket' },
-          { text: 'Flag Sets from a Kubernetes ConfigMap', link: '/relay-proxy/flag-sources-kubernetes-configmap' },
-          { text: 'Flag Sets from Redis', link: '/relay-proxy/flag-sources-redis' },
-          { text: 'Flags from MongoDB', link: '/relay-proxy/flag-sources-mongodb' },
-          { text: 'Flags from PostgreSQL', link: '/relay-proxy/flag-sources-postgresql' },
-          { text: 'Flags from DynamoDB', link: '/relay-proxy/flag-sources-dynamodb' },
-          { text: 'Schema Reference', link: '/reference/schema' },
-          { text: 'Relay Core', link: '/relay-proxy/relay-core' },
-          { text: 'Probes', link: '/relay-proxy/probes' },
-          { text: 'Runbook', link: '/relay-proxy/runbook' },
+          { text: 'Bootstrap file', link: '/relay-proxy/bootstrap-config' },
+          { text: 'Endpoints', link: '/relay-proxy/endpoints' },
+          { text: 'Probes and metrics', link: '/relay-proxy/probes-and-metrics' },
+          { text: 'Tracing', link: '/relay-proxy/tracing' },
           { text: 'Security', link: '/relay-proxy/security' },
-          { text: 'API Endpoints', link: '/relay-proxy/endpoints' },
-          { text: 'Change Stream Limits', link: '/relay-proxy/stream-limits' },
-          { text: 'Event Accelerator', link: '/relay-proxy/event-accelerator' },
-          { text: 'Client Compatibility', link: '/relay-proxy/client-compatibility' },
-          { text: 'Observability', link: '/relay-proxy/observability' },
-          { text: 'Profiling', link: '/relay-proxy/profiling' },
-          { text: 'Advanced Usage', link: '/relay-proxy/advanced-usage' },
+          { text: 'Run, reload and stop', link: '/relay-proxy/run-reload-stop' },
+          { text: 'Public flag sets', link: '/relay-proxy/public-flag-sets' },
+          { text: 'Troubleshooting', link: '/relay-proxy/troubleshooting' },
         ],
       },
       {
-        text: 'Configure Flags',
+        text: 'Configure flags',
         collapsed: false,
         items: [
-          { text: 'Flag Format', link: '/configure-flags/create-flags' },
-          { text: 'Targeting Rules', link: '/configure-flags/target-with-flags' },
+          { text: 'Flag format', link: '/configure-flags/create-flags' },
+          { text: 'Targeting rules', link: '/configure-flags/target-with-flags' },
+          { text: 'Rollouts', link: '/configure-flags/rollouts' },
           { text: 'Segments', link: '/configure-flags/segments' },
-          { text: 'Segments - static', link: '/configure-flags/segments-static' },
-          { text: 'Inline lists or dynamic segments', link: '/configure-flags/segments-choosing' },
-          {
-            text: 'Segments - dynamic',
-            link: '/configure-flags/segments-dynamic',
-            collapsed: true,
-            items: [
-              { text: 'Redis', link: '/configure-flags/segments-redis' },
-              { text: 'Valkey', link: '/configure-flags/segments-valkey' },
-              { text: 'MongoDB', link: '/configure-flags/segments-mongodb' },
-            ],
-          },
-          { text: 'Custom Bucketing', link: '/configure-flags/custom-bucketing' },
-          {
-            text: 'Rollout Strategies',
-            collapsed: false,
-            items: [
-              { text: 'Overview', link: '/configure-flags/rollout-strategies/' },
-              { text: 'Percentage', link: '/configure-flags/rollout-strategies/percentage' },
-              { text: 'Progressive', link: '/configure-flags/rollout-strategies/progressive' },
-              { text: 'Scheduled', link: '/configure-flags/rollout-strategies/scheduled' },
-              { text: 'Experimentation', link: '/configure-flags/rollout-strategies/experimentation' },
-            ],
-          },
+          { text: 'Static segments', link: '/configure-flags/segments-static' },
+          { text: 'Dynamic segments', link: '/configure-flags/segments-dynamic' },
+          { text: 'Custom bucketing', link: '/configure-flags/custom-bucketing' },
         ],
       },
       {
-        text: 'Store Flags (Retrievers)',
+        text: 'Flag sources',
         collapsed: true,
         items: [
-          { text: 'All Retrievers', link: '/integrations/retrievers/' },
-          { text: 'File System', link: '/integrations/retrievers/file' },
-          { text: 'HTTP(S)', link: '/integrations/retrievers/http' },
+          { text: 'Choosing a flag source', link: '/relay-proxy/flag-sources' },
+          { text: 'All flag sources', link: '/integrations/retrievers/' },
           { text: 'AWS S3', link: '/integrations/retrievers/aws-s3' },
-          { text: 'MinIO', link: '/integrations/retrievers/minio' },
-          { text: 'Google Cloud Storage', link: '/integrations/retrievers/google-cloud-storage' },
           { text: 'Azure Blob Storage', link: '/integrations/retrievers/azure-blob-storage' },
+          { text: 'Bitbucket', link: '/integrations/retrievers/bitbucket' },
+          { text: 'DynamoDB', link: '/integrations/retrievers/dynamodb' },
+          { text: 'File system', link: '/integrations/retrievers/file' },
           { text: 'GitHub', link: '/integrations/retrievers/github' },
           { text: 'GitLab', link: '/integrations/retrievers/gitlab' },
-          { text: 'Bitbucket', link: '/integrations/retrievers/bitbucket' },
+          { text: 'Google Cloud Storage', link: '/integrations/retrievers/google-cloud-storage' },
+          { text: 'HTTP(S)', link: '/integrations/retrievers/http' },
           { text: 'Kubernetes ConfigMap', link: '/integrations/retrievers/kubernetes-configmap' },
           { text: 'MongoDB', link: '/integrations/retrievers/mongodb' },
           { text: 'PostgreSQL', link: '/integrations/retrievers/postgresql' },
           { text: 'Redis', link: '/integrations/retrievers/redis' },
+          { text: 'Valkey', link: '/integrations/retrievers/valkey' },
         ],
       },
       {
-        text: 'Export Data (Exporters)',
+        text: 'Exporters',
         collapsed: true,
         items: [
-          { text: 'All Exporters', link: '/integrations/exporters/' },
-          { text: 'File', link: '/integrations/exporters/file' },
-          { text: 'Log', link: '/integrations/exporters/log' },
-          { text: 'Webhook', link: '/integrations/exporters/webhook' },
-          { text: 'OpenTelemetry', link: '/integrations/exporters/opentelemetry' },
-          { text: 'AWS S3', link: '/integrations/exporters/aws-s3' },
+          { text: 'All exporters', link: '/integrations/exporters/' },
           { text: 'AWS Kinesis', link: '/integrations/exporters/aws-kinesis' },
-          { text: 'AWS SQS', link: '/integrations/exporters/aws-sqs' },
           { text: 'AWS Redshift', link: '/integrations/exporters/aws-redshift' },
-          { text: 'MinIO', link: '/integrations/exporters/minio' },
-          { text: 'Google Cloud Storage', link: '/integrations/exporters/google-cloud-storage' },
-          { text: 'Google Cloud Pub/Sub', link: '/integrations/exporters/google-cloud-pubsub' },
-          { text: 'Google Cloud BigQuery', link: '/integrations/exporters/google-cloud-bigquery' },
+          { text: 'AWS S3', link: '/integrations/exporters/aws-s3' },
+          { text: 'AWS SQS', link: '/integrations/exporters/aws-sqs' },
           { text: 'Azure Blob Storage', link: '/integrations/exporters/azure-blob-storage' },
+          { text: 'File', link: '/integrations/exporters/file' },
+          { text: 'Google Cloud BigQuery', link: '/integrations/exporters/google-cloud-bigquery' },
+          { text: 'Google Cloud Pub/Sub', link: '/integrations/exporters/google-cloud-pubsub' },
+          { text: 'Google Cloud Storage', link: '/integrations/exporters/google-cloud-storage' },
           { text: 'Kafka', link: '/integrations/exporters/kafka' },
+          { text: 'Log', link: '/integrations/exporters/log' },
+          { text: 'OpenTelemetry', link: '/integrations/exporters/opentelemetry' },
+          { text: 'Valkey', link: '/integrations/exporters/valkey' },
+          { text: 'Webhook', link: '/integrations/exporters/webhook' },
         ],
       },
       {
-        text: 'Notify Changes (Notifiers)',
+        text: 'Notifiers',
         collapsed: true,
         items: [
-          { text: 'All Notifiers', link: '/integrations/notifiers/' },
-          { text: 'Slack', link: '/integrations/notifiers/slack' },
+          { text: 'All notifiers', link: '/integrations/notifiers/' },
           { text: 'Discord', link: '/integrations/notifiers/discord' },
           { text: 'Microsoft Teams', link: '/integrations/notifiers/microsoft-teams' },
+          { text: 'Slack', link: '/integrations/notifiers/slack' },
           { text: 'Webhook', link: '/integrations/notifiers/webhook' },
         ],
       },
       {
-        text: 'SDKs & Tracking',
-        collapsed: true,
+        text: 'OpenFeature and clients',
+        collapsed: false,
         items: [
-          { text: 'OpenFeature Overview', link: '/openfeature/' },
-          { text: 'OpenFeature OFREP', link: '/openfeature/ofrep' },
+          { text: 'OFREP', link: '/openfeature/ofrep' },
           { text: 'Caching in an SDK', link: '/openfeature/client-caching' },
-          { text: 'Flag Usage Tracking', link: '/tracking/flag-usage-tracking' },
+        ],
+      },
+      {
+        text: 'Tracking and usage',
+        collapsed: false,
+        items: [
+          { text: 'Flag usage tracking', link: '/tracking/flag-usage-tracking' },
           { text: 'Tracking API', link: '/tracking/tracking-api' },
+          { text: 'Reading usage', link: '/tracking/reading-usage' },
         ],
       },
       {
-        text: 'Go Module',
-        collapsed: true,
+        text: 'Go module',
+        collapsed: false,
         items: [
-          { text: 'Getting Started', link: '/go-module/getting-started' },
+          { text: 'Getting started', link: '/go-module/getting-started' },
           { text: 'Configuration', link: '/go-module/configuration' },
-          { text: 'Store Flags', link: '/go-module/store_file' },
-          { text: 'Target a User', link: '/go-module/target_user' },
-          { text: 'Data Collection', link: '/go-module/data_collection' },
-          { text: 'Notifiers', link: '/go-module/notifier' },
-          { text: 'Segment Stores', link: '/go-module/segment-stores' },
-          { text: 'Flag and Segments Files', link: '/go-module/flagspec' },
-        ],
-      },
-      {
-        text: 'Concepts',
-        collapsed: true,
-        items: [
-          { text: 'Flag Evaluation', link: '/concepts/flag-evaluation' },
-          { text: 'Evaluation Context', link: '/concepts/evaluation-context' },
-          { text: 'Flag Sets', link: '/concepts/flagset' },
-          { text: 'Live Reload', link: '/concepts/live-reload' },
-          { text: 'Connections', link: '/concepts/connections' },
-          { text: 'Events and Notifiers', link: '/concepts/events-and-notifiers' },
-          { text: 'How Changes Are Picked Up', link: '/concepts/picking-up-changes' },
-          { text: 'Directory as Flag Source', link: '/concepts/directory-flag-source' },
-          { text: 'Retrievers', link: '/concepts/retriever' },
-          { text: 'Exporters', link: '/concepts/exporter' },
-          { text: 'Notifiers', link: '/concepts/notifier' },
+          { text: 'Targeting', link: '/go-module/targeting' },
         ],
       },
       {
         text: 'Tooling',
-        collapsed: true,
+        collapsed: false,
         items: [
-          { text: 'CLI Overview', link: '/tooling/cli' },
-          { text: 'Evaluate Flags', link: '/tooling/evaluate' },
-          { text: 'Lint Flags', link: '/tooling/linter' },
-          { text: 'Generate Manifest', link: '/tooling/generate' },
+          { text: 'CLI overview', link: '/tooling/cli' },
+          { text: 'Evaluate flags', link: '/tooling/evaluate' },
+          { text: 'Lint flags', link: '/tooling/lint' },
           { text: 'Config', link: '/tooling/config' },
           { text: 'Segment', link: '/tooling/segment' },
-          { text: 'JSON Schema Autocomplete', link: '/tooling/autocomplete' },
         ],
       },
       {
-        text: 'Reference & Migration',
-        collapsed: true,
+        text: 'Reference',
+        collapsed: false,
         items: [
-          { text: 'Performance', link: '/performance' },
+          { text: 'Schema reference', link: '/reference/schema' },
+        ],
+      },
+      {
+        text: 'Migration',
+        collapsed: false,
+        items: [
           { text: 'Migrate from GO Feature Flag', link: '/migration/from-go-feature-flag' },
-          { text: 'Converting a GO Feature Flag configuration (for agents)', link: '/migration/goff-config-conversion' },
-          { text: 'Rename to Semaphore', link: '/migration/rename-to-semaphore' },
-          { text: 'Prometheus Metric Renames', link: '/migration/metric-renames' },
-          { text: 'Removal of ffuser', link: '/migration/remove-ffuser' },
-          { text: 'Removal of Singleton Client', link: '/migration/remove-singleton' },
-          { text: 'JsonLogic v3.11.0 Changes', link: '/migration/jsonlogic-3-11' },
-          { text: 'JSON handling (json/v2)', link: '/migration/json-v2' },
         ],
       },
     ],
@@ -368,14 +297,10 @@ export default withMermaid({
 
     editLink: {
       pattern: ({ filePath }) => {
-        if (filePath === 'overview.md') {
-          return 'https://github.com/BlackbirdWorks/semaphore/edit/main/docs/README.md';
-        }
-        if (filePath.endsWith('/index.md')) {
-          const dir = filePath.slice(0, -'/index.md'.length);
-          return `https://github.com/BlackbirdWorks/semaphore/edit/main/docs/${dir}/README.md`;
-        }
-        return `https://github.com/BlackbirdWorks/semaphore/edit/main/docs/${filePath}`;
+        const repoPath = filePath.endsWith('/index.md')
+          ? `${filePath.slice(0, -'/index.md'.length)}/README.md`
+          : filePath;
+        return `https://github.com/BlackbirdWorks/semaphore/edit/main/docs/userguide/${repoPath}`;
       },
       text: 'Edit this page on GitHub',
     },

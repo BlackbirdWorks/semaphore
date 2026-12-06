@@ -2,6 +2,7 @@
 
 A flag file holds flags as a map from flag key to flag. Write it in YAML, JSON or TOML. The format follows the file
 extension. The relay reads flag files from the sources of a flag set, see [flag sources](../relay-proxy/flag-sources.md).
+Every key is listed in the [schema reference](../reference/schema.md).
 
 ```yaml
 display-banner:

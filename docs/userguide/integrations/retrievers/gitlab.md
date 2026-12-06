@@ -1,0 +1,60 @@
+# GitLab
+
+Reads flag files from one branch of a GitLab project, on gitlab.com or a self-managed server.
+
+## Example
+
+```yaml
+version: 2
+connections:
+  repo:
+    type: gitlab
+    repositorySlug: acme/platform/flags
+    branch: main
+    gitlabToken: {fromEnv: GITLAB_TOKEN}
+flags:
+  sources:
+    - {connection: repo, key: flags/checkout.yaml}
+```
+
+## What the project holds
+
+One file for each flag file, on the branch. A project cannot be listed, so you name every file with `key`.
+
+```yaml
+# flags/checkout.yaml
+new-checkout:
+  variations: {enabled: true, disabled: false}
+  defaultRule: {variation: enabled}
+```
+
+## Options
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `type` | string | required | `gitlab` |
+| `repositorySlug` | string | required | `group/project`, nested groups allowed |
+| `branch` | string | `main` | A branch, tag or commit |
+| `gitlabToken` | secret | none | Needed for a private project |
+| `endpoint` | string | `https://gitlab.com` | A self-managed server, `https://host` (no `/api/v4`) |
+| `tls.caBundleFile` | string | system roots | A PEM file of extra certificate authorities |
+| `tls.minVersion` | string | `1.2` | `1.2` or `1.3` |
+| `timeouts.connect`, `responseHeader`, `request` | duration | `10s`, `20s`, `30s` | Time limits of one request |
+| `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
+
+## Credentials and permissions
+
+A public project needs no token. For a private one use a project, group or personal access token with the scope
+`read_repository`.
+
+## How changes are picked up
+
+The relay asks again at every `flagSets.pollInterval`. A file that did not change is not downloaded again.
+
+## Limits
+
+- Every file is named with `key`; a `prefix` is refused.
+- `endpoint` must be `https`, or `http` for a loopback host.
+- A file that GitLab stops serving keeps its last flags until you remove its `key` line and send `SIGHUP`.
+
+Next: [Flag file format](../../configure-flags/create-flags.md).

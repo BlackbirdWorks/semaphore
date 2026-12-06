@@ -38,13 +38,16 @@ func TestGenerate_MatchesCommittedFiles(t *testing.T) {
 	assert.Equal(t, "Writing jsonschema to "+filepath.Join(dir, fileFlag)+"\n", stdout.String())
 	assert.Contains(t, stderr.String(), "Writing schema reference")
 
-	for written, committed := range map[string]string{
-		fileFlag:                  ".schema/flag-schema.json",
-		fileBootstrap:             ".schema/bootstrap-schema.json",
-		"flagsetfile-schema.json": ".schema/flagsetfile-schema.json",
-		"segments-schema.json":    ".schema/segments-schema.json",
-		"schema.md":               "docs/reference/schema.md",
+	for _, pair := range [][2]string{
+		{fileFlag, ".schema/flag-schema.json"},
+		{fileBootstrap, ".schema/bootstrap-schema.json"},
+		{"flagsetfile-schema.json", ".schema/flagsetfile-schema.json"},
+		{"segments-schema.json", ".schema/segments-schema.json"},
+		{"schema.md", "docs/reference/schema.md"},
+		{"schema.md", "docs/userguide/reference/schema.md"},
 	} {
+		written, committed := pair[0], pair[1]
+
 		got, readErr := os.ReadFile(filepath.Join(dir, written))
 		require.NoError(t, readErr)
 
