@@ -31,6 +31,7 @@ const (
 	setBraced  = "a}:{b"
 	setUnicode = "ünï"
 	flagNew    = "new"
+	flagOld    = "old"
 
 	hourlyDefault = valkeyexporter.DefaultHourlyRetention
 	dailyDefault  = valkeyexporter.DefaultDailyRetention
@@ -290,8 +291,16 @@ func orderScenarios() []scenario {
 			},
 		},
 		{
-			name:    "hourly buckets off",
-			batches: []batch{{events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)}, daily: dailyDefault, last: dailyDefault}},
+			name: "hourly buckets off",
+			batches: []batch{
+				{
+					events: []exporter.ExportableEvent{
+						usage("s", "f", 1, lastSeen),
+					},
+					daily: dailyDefault,
+					last:  dailyDefault,
+				},
+			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
 					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
@@ -321,7 +330,11 @@ func settingScenarios() []scenario {
 		{
 			name: "daily buckets off keeps last for the hourly retention",
 			batches: []batch{
-				{events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)}, hourly: 48 * time.Hour, last: 48 * time.Hour},
+				{
+					events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)},
+					hourly: 48 * time.Hour,
+					last:   48 * time.Hour,
+				},
 			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
@@ -444,7 +457,7 @@ func settingScenarios() []scenario {
 			batches: []batch{
 				{
 					events: []exporter.ExportableEvent{
-						usage("s", "old", 1, now().Add(-40*24*time.Hour)), usage("s", flagNew, 1, lastSeen),
+						usage("s", flagOld, 1, now().Add(-40*24*time.Hour)), usage("s", flagNew, 1, lastSeen),
 					},
 					hourly: hourlyDefault, daily: dailyDefault, last: valkeyexporter.DefaultLastUsedRetention,
 				},
@@ -456,7 +469,7 @@ func settingScenarios() []scenario {
 					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
 						dayEnd, dailyDefault, map[string]int64{flagNew: 1}),
 					lastKey(prefix, "s"): lastEntry(valkeyexporter.DefaultLastUsedRetention,
-						map[string]int64{"old": unix(now().Add(-40 * 24 * time.Hour)), flagNew: unix(lastSeen)}),
+						map[string]int64{flagOld: unix(now().Add(-40 * 24 * time.Hour)), flagNew: unix(lastSeen)}),
 				}
 			},
 		},
@@ -465,13 +478,13 @@ func settingScenarios() []scenario {
 			fakeOnly: true,
 			batches: []batch{
 				{
-					events: []exporter.ExportableEvent{usage("s", "old", 1, now().Add(-900*24*time.Hour))},
+					events: []exporter.ExportableEvent{usage("s", flagOld, 1, now().Add(-900*24*time.Hour))},
 					hourly: hourlyDefault, daily: dailyDefault,
 				},
 			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					lastKey(prefix, "s"): {ZSet: map[string]int64{"old": unix(now().Add(-900 * 24 * time.Hour))}},
+					lastKey(prefix, "s"): {ZSet: map[string]int64{flagOld: unix(now().Add(-900 * 24 * time.Hour))}},
 				}
 			},
 		},
@@ -485,7 +498,7 @@ func settingScenarios() []scenario {
 			name:     "the last set drops the flags older than the longest retention of the writer",
 			fakeOnly: true,
 			batches: []batch{
-				std(usage("s", "old", 1, oldDay)),
+				std(usage("s", flagOld, 1, oldDay)),
 				{
 					events: []exporter.ExportableEvent{usage("s", flagNew, 1, lastSeen)},
 					hourly: time.Hour,
@@ -508,7 +521,7 @@ func settingScenarios() []scenario {
 					dayKey(prefix, "s", oldDay.Format(dayText)): hourEntry(
 						oldDay.Add(24*time.Hour),
 						dailyDefault,
-						map[string]int64{"old": 1},
+						map[string]int64{flagOld: 1},
 					),
 					lastKey(prefix, "s"): lastEntry(240*time.Hour, map[string]int64{flagNew: unix(lastSeen)}),
 				}

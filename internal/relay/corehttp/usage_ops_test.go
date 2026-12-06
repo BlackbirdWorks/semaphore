@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -44,7 +45,8 @@ func opsInstant(offset time.Duration) string { return usageEpoch().Add(offset).F
 // last uses of flag-0 and flag-1.
 func opsAnswer(template string) string {
 	return strings.NewReplacer(
-		"{from}", opsInstant(-time.Hour), "{horizon}", opsInstant(-valkeyexporter.DefaultLastUsedRetention), "{mid}", opsInstant(0), "{to}", opsInstant(time.Hour),
+		"{from}", opsInstant(-time.Hour), "{horizon}", opsInstant(-valkeyexporter.DefaultLastUsedRetention),
+		"{mid}", opsInstant(0), "{to}", opsInstant(time.Hour),
 		"{lastA}", opsInstant(-time.Second), "{lastB}", opsInstant(-30*time.Minute),
 	).Replace(template)
 }
@@ -60,9 +62,11 @@ func opsUsageStore(tb testing.TB) *valkeyfake.Store {
 				InitAddress: []string{store.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 			})
 		},
-		KeyPrefix: opsUsagePrefix, HourlyRetention: valkeyexporter.DefaultHourlyRetention,
-		DailyRetention: valkeyexporter.DefaultDailyRetention, LastUsedRetention: valkeyexporter.DefaultLastUsedRetention,
-		Now: usageEpoch,
+		KeyPrefix:         opsUsagePrefix,
+		HourlyRetention:   valkeyexporter.DefaultHourlyRetention,
+		DailyRetention:    valkeyexporter.DefaultDailyRetention,
+		LastUsedRetention: valkeyexporter.DefaultLastUsedRetention,
+		Now:               usageEpoch,
 	}
 
 	tb.Cleanup(func() { assert.NoError(tb, exp.Close()) })
@@ -87,6 +91,13 @@ func opsUsageStore(tb testing.TB) *valkeyfake.Store {
 func opsUsageRig(tb testing.TB, address string) *v2 {
 	tb.Helper()
 
+	return opsUsageRigWith(tb, address, "")
+}
+
+// opsUsageRigWith is [opsUsageRig] with more settings on the usage exporter entry, written as ", name: value".
+func opsUsageRigWith(tb testing.TB, address, settings string) *v2 {
+	tb.Helper()
+
 	opts := &v2Options{flags: loadtest.ManyFlagsYAML(3)}
 
 	if address != "" {
@@ -95,7 +106,7 @@ func opsUsageRig(tb testing.TB, address string) *v2 {
 		opts.usage = &usageOptions{
 			now: usageEpoch,
 			more: "  valkeyusage: {kind: valkey, connection: usagestore, eventType: usage, keyPrefix: " +
-				opsUsagePrefix + "}\n",
+				opsUsagePrefix + settings + "}\n",
 		}
 	}
 
@@ -158,7 +169,8 @@ func TestUsageOps_Answers(t *testing.T) {
 		},
 		{
 			name: "unused", path: opsUsageUnused + "?since=" + opsInstant(0), wantStatus: http.StatusOK,
-			want: `{"since":"{mid}","horizon":"{horizon}","flagSet":"tenant","exporter":"valkeyusage","neverUsed":["flag-2"],"flags":[` +
+			want: `{"since":"{mid}","horizon":"{horizon}","flagSet":"tenant","exporter":"valkeyusage",` +
+				`"neverUsed":["flag-2"],"flags":[` +
 				`{"lastUsed":"{lastB}","flag":"flag-1"},` +
 				`{"lastUsed":"{lastA}","flag":"flag-0"}]}`,
 		},
@@ -347,4 +359,49 @@ func readStatus(ctx context.Context, url string) (int, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	return resp.StatusCode, nil
+}
+
+// opsBounded is the part of an answer that the bounded period test reads.
+type opsBounded struct {
+	Series *struct {
+		Flags map[string][]json.RawMessage `json:"flags"`
+	} `json:"series"`
+	Period struct {
+		From time.Time `json:"from"`
+	} `json:"period"`
+	Partial bool `json:"partial"`
+}
+
+// TestUsageOps_BoundedPeriod: a period that starts in the year 1 is clamped to what the store keeps and answers 200
+// with few buckets, and a series of a whole flag set over the bucket bound is a 400 that names the bound.
+func TestUsageOps_BoundedPeriod(t *testing.T) {
+	t.Parallel()
+
+	// the reader reads the clock of the static instant: its "now" is one hour before the end of the window
+	wholeYears := "?from=0001-01-02&to=" + opsInstant(time.Hour) + "&granularity=hour"
+
+	// a store that keeps hours for 1000 hours: more than the 744 buckets a flag set series may ask for
+	long := opsUsageRigWith(t, opsUsageStore(t).Addr(), ", hourlyRetention: 1000h")
+	short := opsUsageRig(t, opsUsageStore(t).Addr())
+
+	status, body := opsGet(t, short.opsURL, opsUsageFlag+wholeYears, adminKey)
+	require.Equal(t, http.StatusOK, status, body)
+
+	var answer opsBounded
+
+	require.NoError(t, json.Unmarshal([]byte(body), &answer), body)
+	assert.True(t, answer.Partial, body)
+
+	wantFrom := usageEpoch().Add(-valkeyexporter.DefaultDailyRetention).Truncate(24 * time.Hour)
+	assert.Equal(t, wantFrom, answer.Period.From, body)
+	require.NotNil(t, answer.Series, body)
+	assert.LessOrEqual(t, len(answer.Series.Flags["flag-0"]), int(valkeyexporter.DefaultHourlyRetention/time.Hour)+2,
+		body)
+
+	status, body = opsGet(t, short.opsURL, opsUsageFlags+wholeYears, adminKey)
+	assert.Equal(t, http.StatusOK, status, body)
+
+	status, body = opsGet(t, long.opsURL, opsUsageFlags+wholeYears, adminKey)
+	assert.Equal(t, http.StatusBadRequest, status, body)
+	assert.Contains(t, body, "limited to 744 buckets")
 }

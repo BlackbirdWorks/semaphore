@@ -79,7 +79,8 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{allowed: []string{"tracerName"}}, true
 	case ExporterValkey:
 		return exporterSpec{connType: TypeValkey, allowed: []string{
-			keyConnection, "keyPrefix", "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets", "dailyBuckets",
+			keyConnection, "keyPrefix", "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
+			"dailyBuckets",
 		}}, true
 	}
 
