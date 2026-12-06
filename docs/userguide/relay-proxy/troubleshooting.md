@@ -21,11 +21,12 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 
 A bug can make a request handler or a background task panic. The relay keeps serving.
 
-- A request that panics is answered with `500` and the error body of the relay. The body never shows the panic.
-- The log has a record `panic recovered` at the error level, with the request ID, the type of the panic value (never the value) and a stack.
-- `semaphore_http_panics_recovered_total` counts these requests, by `listener` (`main` or `ops`).
-- A panic in the layers around the handlers (CORS, metrics, access log, request logger) logs `panic recovered outside the request middleware` at the error level and is counted under `listener` `main_outer` or `ops_outer`. If the answer had not started it is a `500`; otherwise the answer stays as it was.
+- A request that panics is answered with `500` and the error body of the relay. The body does not show the panic, unless the log level is `debug` (`logging.level: debug`): then the `error` field of the body carries `panic: <value>`. Do not run `debug` where clients you do not trust can reach the relay.
+- The log has a record `panic recovered` at the error level, with the request ID, the panic value and a stack (this record comes from the HTTP library, which logs the value; the background records below log the type only).
+- `semaphore_http_panics_recovered_total{listener,layer}` counts every recovered panic, also one after the answer had started. `listener` is `api` or `ops`, `layer` is `handler` or `middleware`. Every series exists at 0 from the start. Alert on any increase.
+- A panic in the layers around the handlers (CORS, metrics, access log, request logger) logs `panic recovered outside the request middleware` at the error level and is counted under `layer` `middleware`. The relay answers it with a `500`. Known limit: if the answer had already started, the error body is added after what was sent.
 - A background task (a poll of a source, an event delivery, a stream send) logs `panic recovered in background work` at the error level, with a `work` name, the `panicType` and a stack. A task that someone waits for (a close of an exporter, a token exchange, a dial, a check of the flag sources, a read of an input) turns the panic into an error for that caller, so nothing waits for ever.
+- Events that a dispatcher worker lost to a panic are counted in `semaphore_events_dropped_total` with `reason` `panic`.
 - That pass or batch is lost. A loop that panics counts the pass as failed, waits longer before the next one, and goes on.
 - A panic does not change `/readyz`. Search the log for these three messages and report them with the stack.
 
