@@ -1,0 +1,89 @@
+package bootstrap_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+)
+
+const pgKindConns = `version: 2
+connections:
+  pg:
+    type: postgresql
+    uri: {fromEnv: USAGE_PG}
+  r: {type: redis, addresses: ["localhost:6379"]}
+`
+
+// TestExporterKinds_PostgreSQL: the postgresql exporter takes the retentions and buckets of the other usage kinds and
+// a table name on a connection of type postgresql.
+func TestExporterKinds_PostgreSQL(t *testing.T) {
+	t.Parallel()
+
+	const pg = "kind: postgresql\n    eventType: usage\n    "
+
+	tests := []struct {
+		name       string
+		body       string
+		wantErr    error
+		wantPath   string
+		wantDetail string
+	}{
+		{name: "defaults", body: pg + "connection: pg"},
+		{
+			name: "every setting",
+			body: pg + "connection: pg\n    tableName: my_usage\n    hourlyRetention: 24h\n    dailyRetention: 720h\n" +
+				"    lastUsedRetention: 0s\n    dailyBuckets: false",
+		},
+		{name: "the longest table name", body: pg + "connection: pg\n    tableName: " + strings.Repeat("x", 55)},
+		{name: "no connection", body: pg[:len(pg)-4], wantErr: bootstrap.ErrMissingValue, wantPath: pathExporterConn},
+		{
+			name: "a redis connection", body: pg + "connection: r", wantErr: bootstrap.ErrWrongConnectionType,
+			wantPath: pathExporterConn, wantDetail: `connection "r" is not of type postgresql`,
+		},
+		{
+			name: "feature events", body: "kind: postgresql\n    eventType: feature\n    connection: pg",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathExporterEventType,
+			wantDetail: "a postgresql exporter takes usage records only: set eventType: usage",
+		},
+		{
+			name: "a table name that is too long", body: pg + "connection: pg\n    tableName: " + strings.Repeat("x", 56),
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.tableName",
+			wantDetail: "expected a PostgreSQL name of at most 55 bytes",
+		},
+		{
+			name: "a key prefix", body: pg + "connection: pg\n    keyPrefix: a", wantErr: bootstrap.ErrNotAllowed,
+			wantPath: "exporters.e.keyPrefix",
+		},
+		{
+			name:       "both bucket kinds off",
+			body:       pg + "connection: pg\n    hourlyBuckets: false\n    dailyBuckets: false",
+			wantErr:    bootstrap.ErrInvalidValue,
+			wantPath:   pathExporter,
+			wantDetail: "hourlyBuckets and dailyBuckets cannot both be false",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := pgKindConns + "exporters:\n  e:\n    " + tt.body + "\n"
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+				assert.Equal(t, bootstrap.ExporterPostgreSQL, cfg.Exporters["e"].Kind)
+
+				return
+			}
+
+			found := findError(t, err, tt.wantErr, tt.wantPath)
+			require.NotNil(t, found)
+			assert.Contains(t, found.Detail, tt.wantDetail)
+		})
+	}
+}

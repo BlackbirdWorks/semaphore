@@ -1,0 +1,74 @@
+package events
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+
+	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+)
+
+// postgresExporter builds the exporter of the usage records of a postgresql connection. The pool is made at the first
+// flush, not here: a database that is down when the relay starts or reloads does not stop it, and the flush retries.
+// The pool is the one of the connection (storebuild.PostgreSQLPool), with its tracing: the statements are client spans
+// under the root span of the flush, and no statement text, parameter or table name is recorded. The exporter has no
+// reader yet, so the entry has no usage source.
+func (b Builder) postgresExporter(
+	id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+) (builtExporter, error) {
+	err := requireUsageEvents(exp, "a postgresql exporter")
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	conn, err := connectionOf(conns, exp.Connection, bootstrap.TypePostgreSQL)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	// the URI is part of the identity: a rotated secret rebuilds the exporter
+	_, err = b.secret(id, "connection.uri", conn.Cloud.PostgreSQL().URI)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	err = b.connectionIdentity(id, exp.Connection, conn)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	ret, err := usageRetentions(exp)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	prefix := cmp.Or(exp.TableName, postgresexporter.DefaultTablePrefix)
+
+	err = postgresexporter.CheckTablePrefix(prefix)
+	if err != nil {
+		return builtExporter{}, settingsError("tableName", err.Error())
+	}
+
+	pgConn, secrets, providers := conn.Cloud.PostgreSQL(), b.Secrets, b.tracing()
+
+	built := &postgresexporter.Exporter{
+		Dial: func() (postgresexporter.Querier, error) {
+			// the pool opens no connection here; the context only bounds its start
+			pool, dialErr := storebuild.PostgreSQLPool(context.Background(), pgConn, secrets, providers)
+			if dialErr != nil {
+				return nil, fmt.Errorf("postgresql: %w", dialErr)
+			}
+
+			return postgresexporter.NewQuerier(pool), nil
+		},
+		TablePrefix:       prefix,
+		HourlyRetention:   ret.hourly,
+		DailyRetention:    ret.daily,
+		LastUsedRetention: ret.lastUsed,
+		Now:               b.Now,
+	}
+
+	return builtExporter{Exporter: built, closer: built}, nil
+}

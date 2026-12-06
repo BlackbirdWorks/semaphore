@@ -1,0 +1,195 @@
+package events_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+)
+
+const (
+	envPGURI = "USAGE_PG_URI"
+	pgURI    = "postgres://usr:s3cret-pg-pass@127.0.0.1:1/dbname7?sslmode=disable&connect_timeout=1"
+)
+
+const postgresConnections = `version: 2
+connections:
+  db: {type: postgresql, uri: {fromEnv: ` + envPGURI + `}, client: {maxConns: 2}}
+  other: {type: valkey, addresses: ["127.0.0.1:2"]}
+`
+
+func TestBuilder_PostgresExporter(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		body       string
+		wantPrefix string
+		wantHourly time.Duration
+		wantDaily  time.Duration
+		wantLast   time.Duration
+	}{
+		{
+			name:       "defaults",
+			body:       "{kind: postgresql, connection: db, eventType: usage}",
+			wantPrefix: postgresexporter.DefaultTablePrefix, wantHourly: 7 * 24 * time.Hour,
+			wantDaily: 30 * 24 * time.Hour, wantLast: 365 * 24 * time.Hour,
+		},
+		{
+			name: "every setting",
+			body: "{kind: postgresql, connection: db, eventType: usage, tableName: acme, hourlyRetention: 12h, " +
+				"dailyRetention: 48h, lastUsedRetention: 0s}",
+			wantPrefix: "acme", wantHourly: 12 * time.Hour, wantDaily: 48 * time.Hour,
+		},
+		{
+			name:       "hourly buckets off",
+			body:       "{kind: postgresql, connection: db, eventType: usage, hourlyBuckets: false}",
+			wantPrefix: postgresexporter.DefaultTablePrefix, wantDaily: 30 * 24 * time.Hour,
+			wantLast: 365 * 24 * time.Hour,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, opts := parseDoc(t, postgresConnections+"exporters:\n  e: "+tt.body+"\n",
+				map[string]string{envPGURI: pgURI})
+
+			built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+			require.Len(t, built, 1)
+
+			got, ok := built[0].Inner.Unseal().(*postgresexporter.Exporter)
+			require.True(t, ok)
+
+			assert.Equal(t, tt.wantPrefix, got.TablePrefix)
+			assert.Equal(t, tt.wantHourly, got.HourlyRetention)
+			assert.Equal(t, tt.wantDaily, got.DailyRetention)
+			assert.Equal(t, tt.wantLast, got.LastUsedRetention)
+			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
+			assert.Equal(t, bootstrap.ExporterPostgreSQL, built[0].Kind)
+			assert.Same(t, got, built[0].Closer)
+			assert.Nil(t, built[0].Usage, "reading usage from PostgreSQL is not built yet")
+		})
+	}
+}
+
+func TestBuilder_PostgresExporter_Errors(t *testing.T) {
+	t.Parallel()
+
+	conns := func() map[string]bootstrap.Connection {
+		cfg, _ := parseDoc(t, postgresConnections+"exporters:\n  e: {kind: log}\n", map[string]string{envPGURI: pgURI})
+
+		return cfg.Connections
+	}
+
+	usageExp := func(change func(*bootstrap.Exporter)) bootstrap.Exporter {
+		exp := bootstrap.Exporter{Kind: bootstrap.ExporterPostgreSQL, Connection: "db", EventType: events.EventTypeUsage}
+		change(&exp)
+
+		return exp
+	}
+
+	tests := []struct {
+		name    string
+		wantErr error
+		exp     bootstrap.Exporter
+	}{
+		{name: "the feature event type", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature })},
+		{name: "an unknown connection", wantErr: events.ErrUnknownConnection,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "nope" })},
+		{name: "a connection of another type", wantErr: events.ErrWrongConnectionKind,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "other" })},
+		{name: "both bucket kinds off", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) })},
+		{name: "a table name that is too long", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = strings.Repeat("x", 56) })},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			specs := events.Specs{Connections: conns(), Exporters: map[string]bootstrap.Exporter{"e": tt.exp}}
+
+			_, err := events.Builder{Secrets: bootstrap.LoadOptions{
+				LookupEnv: func(string) (string, bool) { return pgURI, true },
+			}}.Exporters(t.Context(), specs)
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestBuilder_PostgresExporter_Identity(t *testing.T) {
+	t.Parallel()
+
+	build := func(table, uri string) string {
+		cfg, opts := parseDoc(t, postgresConnections+
+			"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage, tableName: "+table+"}\n",
+			map[string]string{envPGURI: uri})
+
+		built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+		require.NoError(t, err)
+
+		return built[0].Identity
+	}
+
+	same := build("a", pgURI)
+	assert.Equal(t, same, build("a", pgURI), "the same entry is the same exporter")
+	assert.NotEqual(t, same, build("b", pgURI), "another table name is another exporter")
+	assert.NotEqual(t, same, build("a", pgURI+"&application_name=x"), "a rotated URI rebuilds the exporter")
+}
+
+// Building never dials; the flush fails with the class of the failure, with no address and no secret in it.
+func TestBuilder_PostgresExporter_UnreachableDatabase(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := parseDoc(t, postgresConnections+
+		"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage}\n", map[string]string{envPGURI: pgURI})
+
+	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err, "a database that is down does not stop the build")
+
+	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	record := exporter.NewUsageEvent("s", "f", 1, used, used, used)
+
+	err = built[0].Config.Exporter.Export(t.Context(), []exporter.ExportableEvent{record})
+	require.ErrorIs(t, err, store.ErrUnavailable)
+
+	for _, secret := range []string{"127.0.0.1", "s3cret-pg-pass", "usr", "dbname7"} {
+		assert.NotContains(t, err.Error(), secret)
+	}
+}
+
+// A URI the driver cannot parse fails the first flush, with a fixed text and not the URI.
+func TestBuilder_PostgresExporter_BadURI(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := parseDoc(t, postgresConnections+
+		"exporters:\n  e: {kind: postgresql, connection: db, eventType: usage}\n",
+		map[string]string{envPGURI: "postgres://usr:s3cret-pg-pass@h:notaport/db"})
+
+	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	err = built[0].Config.Exporter.Export(t.Context(),
+		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "s3cret-pg-pass")
+}

@@ -97,14 +97,15 @@ func requireByKind(root *jsonschema.Schema) {
 		ExporterKafka: {
 			keyKafka,
 		},
-		ExporterPubSub:   {keyProjectID, "topic"},
-		ExporterBigQuery: {keyProjectID, "datasetId"},
-		ExporterRedshift: {keyConnection, "database"},
-		ExporterAzure:    {keyContainer, keyAccountName},
-		ExporterLog:      nil,
-		ExporterOTel:     nil,
-		ExporterValkey:   {keyConnection},
-		ExporterRedis:    {keyConnection},
+		ExporterPubSub:     {keyProjectID, "topic"},
+		ExporterBigQuery:   {keyProjectID, "datasetId"},
+		ExporterRedshift:   {keyConnection, "database"},
+		ExporterAzure:      {keyContainer, keyAccountName},
+		ExporterLog:        nil,
+		ExporterOTel:       nil,
+		ExporterValkey:     {keyConnection},
+		ExporterRedis:      {keyConnection},
+		ExporterPostgreSQL: {keyConnection},
 	}
 
 	exporterDef := root.Definitions["Exporter"]
