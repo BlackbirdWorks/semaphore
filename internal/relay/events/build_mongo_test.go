@@ -86,7 +86,7 @@ func TestBuilder_MongoExporter(t *testing.T) {
 			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterMongoDB, built[0].Kind)
 			assert.Same(t, got, built[0].Closer)
-			assert.Nil(t, built[0].Usage, "reading is not available for MongoDB yet")
+			assert.NotNil(t, built[0].Usage, "the entry reads what it writes")
 		})
 	}
 }
