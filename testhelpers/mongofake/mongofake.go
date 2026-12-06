@@ -283,6 +283,17 @@ func (s *Server) accept() {
 		}
 
 		s.mu.Lock()
+
+		select {
+		case <-s.done:
+			// Close took its list of connections before this one was in it: nobody else closes it
+			s.mu.Unlock()
+			_ = conn.Close()
+
+			return
+		default:
+		}
+
 		s.conns = append(s.conns, conn)
 		s.mu.Unlock()
 

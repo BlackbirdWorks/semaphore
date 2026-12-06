@@ -14,7 +14,9 @@ import (
 	"math"
 	"math/big"
 	"net"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,6 +30,8 @@ import (
 const (
 	database = "db"
 	fieldID  = "_id"
+	// closeBound is how long Close may take: far more than it needs, so that only a hang fails.
+	closeBound = 30 * time.Second
 )
 
 // connect is a driver client of the server with the retries off, so that a failure is the failure of the server.
@@ -358,6 +362,75 @@ func TestMongoFakeServer_CloseTwice(t *testing.T) {
 	srv := mongofake.New(t)
 	srv.Close()
 	srv.Close()
+}
+
+// Close returns even when clients connect while it runs, and keep their connections open: a connection that was
+// accepted after Close took its list of connections is closed too.
+func TestMongoFakeServer_CloseWhileClientsConnect(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rounds  = 40
+		dialers = 4
+	)
+
+	for range rounds {
+		srv := mongofake.New(t)
+		addr := srv.Host()
+
+		var (
+			dialing sync.WaitGroup
+			mu      sync.Mutex
+			held    []net.Conn
+		)
+
+		stop := make(chan struct{})
+
+		for range dialers {
+			dialing.Go(func() {
+				for {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+
+					conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+					if err != nil {
+						continue
+					}
+
+					mu.Lock()
+					held = append(held, conn)
+					mu.Unlock()
+				}
+			})
+		}
+
+		closed := make(chan struct{})
+
+		go func() {
+			defer close(closed)
+
+			srv.Close()
+		}()
+
+		require.Eventually(t, func() bool {
+			select {
+			case <-closed:
+				return true
+			default:
+				return false
+			}
+		}, closeBound, time.Millisecond)
+
+		close(stop)
+		dialing.Wait()
+
+		for _, conn := range held {
+			_ = conn.Close()
+		}
+	}
 }
 
 // selfSigned is a certificate that the server presents; the client of the test does not check it.
