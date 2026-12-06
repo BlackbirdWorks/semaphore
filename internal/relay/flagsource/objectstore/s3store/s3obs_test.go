@@ -286,9 +286,23 @@ func TestS3Store_NoGoroutineLeak(t *testing.T) {
 			done <- err
 		}()
 
-		<-inFlight
+		waitCtx, stopWait := context.WithTimeout(t.Context(), settleBound)
+		defer stopWait()
+
+		select {
+		case <-inFlight:
+		case <-waitCtx.Done():
+			require.FailNow(t, "the request did not reach the server within the bound")
+		}
+
 		cancel()
-		assert.ErrorIs(t, <-done, context.Canceled)
+
+		select {
+		case err := <-done:
+			require.ErrorIs(t, err, context.Canceled)
+		case <-waitCtx.Done():
+			require.FailNow(t, "the cancelled request did not return within the bound")
+		}
 	})
 
 	fac.Remove(s3Conn)

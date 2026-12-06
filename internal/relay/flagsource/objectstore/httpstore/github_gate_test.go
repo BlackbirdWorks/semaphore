@@ -3,6 +3,7 @@ package httpstore_test
 import (
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -95,7 +96,7 @@ func TestGitHubStore_Get_WaitsForTheReset(t *testing.T) {
 	fake.Throttle(reset)
 
 	_, err = read(t, store, "")
-	assertThrottled(t, err, "resets at "+reset.Format(time.RFC3339))
+	assertThrottled(t, err, "no request before "+reset.Format(time.RFC3339))
 	require.Len(t, fake.Requests(), 2, "the answer that said the limit is used up")
 
 	// the server is fine again, but the store keeps to the time it was given
@@ -140,7 +141,8 @@ func TestGitHubStore_Get_WaitsForTheReset(t *testing.T) {
 
 // The wait the answer asks for: the Retry-After in seconds or as a date, the X-RateLimit-Reset time when no request
 // remains, the later of them when both come, no wait for a time that is past, and the bound of the store for a
-// Retry-After. The reset time itself is taken as the server gives it, as GO Feature Flag does.
+// Retry-After. The reset time is taken as the server gives it, up to one hour (a far reset time closes the store for
+// an hour only).
 func TestGitHubStore_Get_Gate(t *testing.T) {
 	t.Parallel()
 
@@ -153,6 +155,8 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 		name     string
 		status   int
 		wantWait time.Duration
+		// wantCapped: the reset time was cut to one hour and decides the hold, so the error says so
+		wantCapped bool
 	}{
 		{
 			name: "a reset time", status: http.StatusForbidden,
@@ -170,7 +174,30 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 		{
 			name: "a reset time that is far away", status: http.StatusForbidden,
 			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(far)}},
-			wantWait: far,
+			wantWait: time.Hour, wantCapped: true, // held for one window only
+		},
+		{
+			name: "a reset time near the largest int64", status: http.StatusForbidden,
+			header:   http.Header{headerRemaining: {"0"}, headerReset: {strconv.FormatInt(math.MaxInt64, 10)}},
+			wantWait: time.Hour, wantCapped: true, // not read as a time that is past
+		},
+		{
+			name: "a reset time of 2 to the 62", status: http.StatusForbidden,
+			header:   http.Header{headerRemaining: {"0"}, headerReset: {strconv.FormatInt(1<<62, 10)}},
+			wantWait: time.Hour, wantCapped: true,
+		},
+		{
+			name: "a reset time of exactly one hour", status: http.StatusForbidden,
+			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(time.Hour)}},
+			wantWait: time.Hour,
+		},
+		{
+			name: "a negative reset time", status: http.StatusForbidden,
+			header: http.Header{headerRemaining: {"0"}, headerReset: {"-5"}},
+		},
+		{
+			name: "a reset time of zero", status: http.StatusForbidden,
+			header: http.Header{headerRemaining: {"0"}, headerReset: {"0"}},
 		},
 		{
 			name: "a reset time that is not a number", status: http.StatusForbidden,
@@ -218,6 +245,13 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			wantWait: 2 * time.Minute,
 		},
 		{
+			name: "both, the capped reset time is the later", status: http.StatusForbidden,
+			header: http.Header{
+				headerRetryAfter: {"120"}, headerRemaining: {"0"}, headerReset: {unix(far)},
+			},
+			wantWait: time.Hour, wantCapped: true,
+		},
+		{
 			name: "a refusal that is no limit", status: http.StatusForbidden,
 			header: http.Header{headerRemaining: {"4999"}, headerReset: {unix(time.Hour)}},
 		},
@@ -245,20 +279,31 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)
 
-			_, err = read(t, store, "")
-			require.Error(t, err)
+			_, first := read(t, store, "")
+			require.Error(t, first)
 			require.EqualValues(t, 1, requests.Load())
 
 			if tt.wantWait == 0 {
-				_, err = read(t, store, "")
-				require.Error(t, err)
+				_, second := read(t, store, "")
+				require.Error(t, second)
 				assert.EqualValues(t, 2, requests.Load(), "no wait: the next read goes out")
 
 				return
 			}
 
+			// the answer that sets the hold and the reads that follow name the same instant, the one the store waits for
+			until := now.Add(tt.wantWait).UTC().Format(time.RFC3339)
+			assert.Contains(t, first.Error(), until)
+
+			// the cap is named when, and only when, the reset time cut to one hour decides the hold
+			if tt.wantCapped {
+				assert.Contains(t, first.Error(), "capped at 1h0m0s")
+			} else {
+				assert.NotContains(t, first.Error(), "capped at")
+			}
+
 			_, err = read(t, store, "")
-			assertThrottled(t, err, now.Add(tt.wantWait).UTC().Format(time.RFC3339))
+			assertThrottled(t, err, until)
 
 			var fetch *objectstore.FetchError
 
@@ -403,6 +448,140 @@ func TestHTTPStore_Get_DirectoryMedia(t *testing.T) {
 			}
 
 			require.NoError(t, err)
+		})
+	}
+}
+
+// The cap of one hour belongs to the reset time header only: a Retry-After wait keeps the bound of the store
+// (MaxRetryAfter, at most 10 minutes by validation), whatever the header asks for.
+func TestHTTPStore_Get_RetryAfterKeepsItsBound(t *testing.T) {
+	t.Parallel()
+
+	const bound = 10 * time.Minute
+
+	var requests atomic.Int64
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set(headerRetryAfter, strconv.Itoa(int((2 * time.Hour).Seconds())))
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+
+	clk := newGateClock()
+	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+		cfg.RateLimitHeaders, cfg.Now, cfg.MaxRetryAfter = true, clk.Now, bound
+	})
+
+	_, err := getHTTP(t.Context(), store, "a.yaml", "")
+	require.ErrorIs(t, err, httpstore.ErrHTTPRateLimited)
+
+	until := clocktest.Instant().Add(bound).UTC().Format(time.RFC3339)
+	assert.Contains(t, err.Error(), until)
+
+	clk.Advance(bound - time.Nanosecond)
+
+	_, err = getHTTP(t.Context(), store, "a.yaml", "")
+	require.ErrorIs(t, err, httpstore.ErrHTTPRateLimited)
+	assert.Contains(t, err.Error(), until)
+	assert.EqualValues(t, 1, requests.Load())
+
+	clk.Advance(time.Nanosecond)
+
+	_, err = getHTTP(t.Context(), store, "a.yaml", "")
+	require.Error(t, err)
+	assert.EqualValues(t, 2, requests.Load())
+}
+
+// Two answers of requests that were in flight together propose two holds: the later one stays, and the error of the
+// second answer names the hold in force (its instant and its cap), not the candidate of that answer. A capped
+// proposal is always an hour, and no wait is longer, so a capped proposal never loses: the tie keeps the capped hold.
+func TestHTTPStore_Get_CrossingAnswersNameTheHoldInForce(t *testing.T) {
+	t.Parallel()
+
+	now := clocktest.Instant()
+	far := 100 * 365 * 24 * time.Hour
+
+	tests := []struct {
+		name       string
+		first      time.Duration
+		second     time.Duration
+		wantWait   time.Duration
+		wantCapped bool
+	}{
+		{name: "50 then 10 minutes", first: 50 * time.Minute, second: 10 * time.Minute, wantWait: 50 * time.Minute},
+		{name: "10 then 50 minutes", first: 10 * time.Minute, second: 50 * time.Minute, wantWait: 50 * time.Minute},
+		{
+			name: "a capped hold then 10 minutes", first: far, second: 10 * time.Minute,
+			wantWait: time.Hour, wantCapped: true,
+		},
+		{
+			name: "50 minutes then a capped hold", first: 50 * time.Minute, second: far,
+			wantWait: time.Hour, wantCapped: true,
+		},
+		{name: "a capped hold twice", first: far, second: far, wantWait: time.Hour, wantCapped: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			offsets := [2]time.Duration{tt.first, tt.second}
+			release := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+			arrivals := make(chan struct{}, 2)
+
+			var arrived atomic.Int64
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				order := arrived.Add(1) - 1
+
+				arrivals <- struct{}{}
+
+				<-release[order]
+
+				w.Header().Set(headerRemaining, "0")
+				w.Header().Set(headerReset, strconv.FormatInt(now.Add(offsets[order]).Unix(), 10))
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			t.Cleanup(srv.Close)
+
+			store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+				cfg.RateLimitHeaders, cfg.Now = true, newGateClock().Now
+			})
+
+			var errs [2]chan error
+
+			// the requests are in flight together and are answered in the order of their arrival
+			for i := range errs {
+				errs[i] = make(chan error, 1)
+
+				go func() {
+					_, err := getHTTP(t.Context(), store, "a.yaml", "")
+					errs[i] <- err
+				}()
+
+				<-arrivals
+			}
+
+			close(release[0])
+			require.ErrorIs(t, <-errs[0], httpstore.ErrHTTPRateLimited)
+			close(release[1])
+
+			second := <-errs[1]
+			require.ErrorIs(t, second, httpstore.ErrHTTPRateLimited)
+
+			until := now.Add(tt.wantWait).UTC().Format(time.RFC3339)
+			assert.Contains(t, second.Error(), until)
+
+			if tt.wantCapped {
+				assert.Contains(t, second.Error(), "capped at 1h0m0s")
+			} else {
+				assert.NotContains(t, second.Error(), "capped at")
+			}
+
+			_, later := getHTTP(t.Context(), store, "a.yaml", "")
+			assertThrottled(t, later, until)
+			assert.EqualValues(t, 2, arrived.Load(), "no request while the store waits")
 		})
 	}
 }

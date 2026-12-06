@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 )
@@ -233,18 +234,27 @@ func url2(s string) string {
 func TestGitHubStore_Get_RateLimit(t *testing.T) {
 	t.Parallel()
 
-	reset := time.Unix(1_900_000_000, 0)
+	reset := clocktest.Instant().Add(10 * time.Minute)
+	far := time.Unix(1_900_000_000, 0)
 
 	tests := []struct {
 		setup          func(f *githubfake.Server)
 		name           string
 		wantText       string
+		wantAbsent     string
 		wantRetryAfter time.Duration
 		wantThrottled  bool
 	}{
 		{
 			name: "no request left", setup: func(f *githubfake.Server) { f.Throttle(reset) },
-			wantThrottled: true, wantText: "resets at " + reset.UTC().Format(time.RFC3339),
+			wantThrottled: true, wantText: "no request before " + reset.UTC().Format(time.RFC3339),
+		},
+		{
+			// the text names the instant the store waits for, once, and says that the wait was cut
+			name: "a reset time far away", setup: func(f *githubfake.Server) { f.Throttle(far) },
+			wantThrottled: true,
+			wantText:      "no request before " + clocktest.Instant().Add(time.Hour).UTC().Format(time.RFC3339),
+			wantAbsent:    far.UTC().Format(time.RFC3339),
 		},
 		{
 			name: "a secondary limit", setup: func(f *githubfake.Server) { f.Secondary(7) },
@@ -271,6 +281,10 @@ func TestGitHubStore_Get_RateLimit(t *testing.T) {
 			assert.Equal(t, tt.wantThrottled, fetch.Throttled)
 			assert.Equal(t, tt.wantRetryAfter, fetch.RetryAfter)
 			assert.Contains(t, err.Error(), tt.wantText)
+
+			if tt.wantAbsent != "" {
+				assert.NotContains(t, err.Error(), tt.wantAbsent)
+			}
 		})
 	}
 }

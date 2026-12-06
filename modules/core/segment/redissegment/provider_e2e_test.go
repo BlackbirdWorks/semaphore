@@ -1046,14 +1046,19 @@ func (e *snapEnv) seed(name string, ids []string) error {
 	return nil
 }
 
-//nolint:paralleltest // the suite measures the allocations of the whole process in one case, and the stores are shared
 func TestSnapshotAgainstRealStores(t *testing.T) {
+	t.Parallel()
+
 	for _, image := range []string{valkeyImage, redisImage} {
-		t.Run(image, func(t *testing.T) { //nolint:paralleltest // sequential: see the test
+		t.Run(image, func(t *testing.T) {
+			t.Parallel()
+
 			srv := startServerImage(t, image)
 			ids := &atomic.Int64{}
 
 			t.Run("snapshot source suite", func(t *testing.T) {
+				t.Parallel()
+
 				segmenttest.RunSnapshotSource(t, func() (segmenttest.SnapshotFixture, error) {
 					env := newSnapEnv(t, srv, ids.Add(1))
 
@@ -1062,6 +1067,8 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 			})
 
 			t.Run("versioner suite", func(t *testing.T) {
+				t.Parallel()
+
 				segmenttest.RunVersioner(t, func() (segmenttest.VersionerFixture, error) {
 					env := newSnapEnv(t, srv, ids.Add(1))
 
@@ -1070,6 +1077,8 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 			})
 
 			t.Run("a holder follows the writer", func(t *testing.T) {
+				t.Parallel()
+
 				env := newSnapEnv(t, srv, ids.Add(1))
 				holder, err := snapshot.New("alpha", env.prov, snapshot.Options{})
 				require.NoError(t, err)

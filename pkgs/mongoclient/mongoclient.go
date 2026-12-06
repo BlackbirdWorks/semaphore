@@ -66,6 +66,13 @@ type TLS struct {
 	MinVersion uint16
 }
 
+// InsecureTLS tells whether the options turn the verification of the server certificate off. The driver parsed the URI
+// ([Options]), so this is what the driver applies: tlsInsecure (or sslInsecure) with TLS on. Parameters that the driver
+// ignores (tlsAllowInvalidCertificates, tlsAllowInvalidHostnames) are not seen, because they change nothing.
+func InsecureTLS(opts *options.ClientOptions) bool {
+	return opts != nil && opts.TLSConfig != nil && opts.TLSConfig.InsecureSkipVerify
+}
+
 // Options is the setting of the driver for the URI. The retries of the driver are off: the reader owns the retries
 // and their budget, so one read is one command. timeout is the selection timeout of a server. Every read goes to the
 // primary, so that the newest state is the one that is read: a URI that asks for another read preference is refused

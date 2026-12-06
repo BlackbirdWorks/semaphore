@@ -192,3 +192,52 @@ func TestRequirePrimary(t *testing.T) {
 		})
 	}
 }
+
+// InsecureTLS reads what the driver applied from the URI, so it cannot disagree with it: the driver takes both
+// separators, the sslInsecure alias and only the spelling "true"; it ignores tlsAllowInvalidCertificates and
+// tlsAllowInvalidHostnames (nothing is skipped, so nothing is said); tlsInsecure without TLS leaves TLS off. A
+// mongodb+srv URI needs a DNS lookup in the driver, which a test does not make: it is covered by the unparsable row
+// (a lookup that fails is a URI the driver refuses).
+func TestInsecureTLS(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		uri  string
+		want bool
+	}{
+		{name: "plain", uri: plainURI},
+		{name: "TLS", uri: plainURI + "/?tls=true"},
+		{name: "tlsInsecure", uri: plainURI + "/?tls=true&tlsInsecure=true", want: true},
+		{name: "sslInsecure", uri: plainURI + "/?ssl=true&sslInsecure=true", want: true},
+		{name: "semicolon separator", uri: plainURI + "/?tls=true;tlsInsecure=true", want: true},
+		{name: "mixed case key", uri: plainURI + "/?tls=true&TLSINSECURE=true", want: true},
+		{name: "set to false", uri: plainURI + "/?tls=true&tlsInsecure=false"},
+		{name: "without TLS", uri: plainURI + "/?tlsInsecure=true"},
+		{name: "invalid certificates is ignored", uri: plainURI + "/?tls=true&tlsAllowInvalidCertificates=true"},
+		{name: "invalid hostnames is ignored", uri: plainURI + "/?tls=true&tlsAllowInvalidHostnames=true"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts, err := mongoclient.Options(tt.uri, mongoclient.TLS{}, wantTimeout)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, mongoclient.InsecureTLS(opts))
+		})
+	}
+}
+
+// A URI the driver refuses gives no options, and no error text with the URI; a nil value says nothing.
+func TestInsecureTLS_Refused(t *testing.T) {
+	t.Parallel()
+
+	const uri = "mongodb://planted-user:planted-secret@127.0.0.1:27017/?tls=true&tlsInsecure=%zz"
+
+	opts, err := mongoclient.Options(uri, mongoclient.TLS{}, wantTimeout)
+	require.ErrorIs(t, err, mongoclient.ErrURI)
+	assert.NotContains(t, err.Error(), "planted")
+	assert.False(t, mongoclient.InsecureTLS(opts))
+}
