@@ -1,13 +1,15 @@
 package docstest_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -66,9 +68,14 @@ func guidePages() []guideKind {
 	}
 }
 
+type enumProperty struct {
+	Enum []string `json:"enum"`
+}
+
 type schemaDef struct {
-	Properties map[string]struct {
-		Enum []any `json:"enum"`
+	Properties struct {
+		Type enumProperty `json:"type"`
+		Kind enumProperty `json:"kind"`
 	} `json:"properties"`
 	OneOf []struct {
 		Ref string `json:"$ref"`
@@ -87,25 +94,22 @@ func schemaKinds(t *testing.T) map[string][]string {
 		Defs map[string]schemaDef `json:"$defs"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	conns := make([]string, 0, len(doc.Defs["Connection"].OneOf))
 
 	for _, ref := range doc.Defs["Connection"].OneOf {
 		def, ok := doc.Defs[filepath.Base(ref.Ref)]
 		require.True(t, ok, ref.Ref)
-		require.Len(t, def.Properties["type"].Enum, 1, ref.Ref)
+		require.Len(t, def.Properties.Type.Enum, 1, ref.Ref)
 
-		kind, isText := def.Properties["type"].Enum[0].(string)
-		require.True(t, isText, ref.Ref)
-
-		conns = append(conns, kind)
+		conns = append(conns, def.Properties.Type.Enum[0])
 	}
 
 	return map[string][]string{
 		sectionConn:  conns,
-		sectionExp:   texts(t, doc.Defs["Exporter"].Properties["kind"].Enum),
-		sectionNotif: texts(t, doc.Defs["Notifier"].Properties["kind"].Enum),
+		sectionExp:   doc.Defs["Exporter"].Properties.Kind.Enum,
+		sectionNotif: doc.Defs["Notifier"].Properties.Kind.Enum,
 	}
 }
 
@@ -171,21 +175,6 @@ func rowsOf(rows []guideKind, section, kind string) []guideKind {
 		if row.section == section && row.kind == kind {
 			out = append(out, row)
 		}
-	}
-
-	return out
-}
-
-func texts(t *testing.T, values []any) []string {
-	t.Helper()
-
-	out := make([]string, 0, len(values))
-
-	for _, value := range values {
-		text, ok := value.(string)
-		require.True(t, ok, "%v", value)
-
-		out = append(out, text)
 	}
 
 	return out
