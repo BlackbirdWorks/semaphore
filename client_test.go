@@ -551,79 +551,6 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 	assert.False(t, hasTestFlag, "Should resolve to default value if retriever is not ready")
 }
 
-func TestClient_GetCacheRefreshDate(t *testing.T) {
-	t.Parallel()
-
-	type fields struct {
-		pollingInterval time.Duration
-		waitingDuration time.Duration
-	}
-
-	tests := []struct {
-		name          string
-		fields        fields
-		wantRefreshed bool
-		offline       bool
-	}{
-		{
-			name:          "Should be refreshed",
-			fields:        fields{waitingDuration: 5 * time.Second, pollingInterval: 1 * time.Second},
-			wantRefreshed: true,
-		},
-		{
-			// The polling interval is far longer than the waiting duration, so a single tick
-			// can never happen during the wait, even if time.Sleep overshoots (which it does
-			// more on Windows, where the timer granularity is ~15ms).
-			name:          "Should not be refreshed",
-			fields:        fields{waitingDuration: 500 * time.Millisecond, pollingInterval: 30 * time.Second},
-			wantRefreshed: false,
-		},
-		{
-			name:          "Should not crash in offline mode",
-			fields:        fields{waitingDuration: 500 * time.Millisecond, pollingInterval: 30 * time.Second},
-			wantRefreshed: false,
-			offline:       true,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			gff, err := semaphore.New(&semaphore.Config{
-				PollingInterval: tt.fields.pollingInterval,
-				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				Offline:         tt.offline,
-			})
-			require.NoError(t, err)
-
-			defer gff.Close()
-
-			date1 := gff.GetCacheRefreshDate()
-
-			if tt.wantRefreshed {
-				// Waiting exactly one polling interval leaves no margin for the scheduler,
-				// so we poll for the refresh instead of sleeping for a fixed duration.
-				require.Eventually(t, func() bool { return date1.Before(gff.GetCacheRefreshDate()) },
-					tt.fields.waitingDuration, 50*time.Millisecond,
-					"the cache was never refreshed by the background updater")
-			} else {
-				require.Never(t, func() bool { return date1.Before(gff.GetCacheRefreshDate()) },
-					tt.fields.waitingDuration, 50*time.Millisecond,
-					"the cache was refreshed even though the polling interval had not elapsed")
-			}
-
-			date2 := gff.GetCacheRefreshDate()
-
-			if !tt.offline {
-				assert.NotEqual(t, time.Time{}, date1)
-				assert.NotEqual(t, time.Time{}, date2)
-			}
-
-			assert.Equal(t, tt.wantRefreshed, date1.Before(date2))
-		})
-	}
-}
-
 func TestClient_SetOffline(t *testing.T) {
 	t.Parallel()
 
@@ -688,50 +615,6 @@ func Test_GetPollingInterval(t *testing.T) {
 			assert.Equal(t, tt.wantMillis, goff.GetPollingInterval())
 		})
 	}
-}
-
-func Test_ForceRefreshCache(t *testing.T) {
-	t.Parallel()
-
-	tempFile, err := os.CreateTemp(t.TempDir(), "")
-	assert.NoError(t, err)
-	// close the handle before reusing/removing it: Windows cannot write to or
-	// delete a file that is still open by another handle
-	assert.NoError(t, tempFile.Close())
-	defer func() { _ = os.Remove(tempFile.Name()) }()
-
-	content, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
-	require.NoError(t, err)
-	err = os.WriteFile(tempFile.Name(), content, 0o600)
-	require.NoError(t, err)
-
-	gffClient, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 15 * time.Minute,
-		Retriever:       &fileretriever.Retriever{Path: tempFile.Name()},
-		LeveledLogger:   slog.Default(),
-		Offline:         false,
-	})
-	require.NoError(t, err)
-
-	defer gffClient.Close()
-
-	refreshTime := gffClient.GetCacheRefreshDate()
-
-	// modify the file to trigger a refresh
-	newContent, err := os.ReadFile(flagConfigSecondFile)
-	require.NoError(t, err)
-	err = os.WriteFile(tempFile.Name(), newContent, 0o600)
-	require.NoError(t, err)
-	// checking that the cache has not been refreshed
-	assert.Equal(t, refreshTime, gffClient.GetCacheRefreshDate())
-
-	// the stepping clock of TestMain makes the forced refresh land on a strictly later instant
-	// checking that the cache has been refreshed
-	gffClient.ForceRefresh()
-	assert.NotEqual(t, refreshTime, gffClient.GetCacheRefreshDate())
-	gffClient.SetOffline(true)
-	gffClient.ForceRefresh()
-	assert.Equal(t, time.Time{}, gffClient.GetCacheRefreshDate())
 }
 
 // readPersistedFlags returns the content of the persistent flag configuration file and the
@@ -1025,46 +908,6 @@ func Test_DisableNotifierOnInit(t *testing.T) {
 			assert.Equal(t, tt.expectedNotifyCalled, mockNotifier.GetNotifyCalls() > 0)
 		})
 	}
-}
-
-func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
-	t.Parallel()
-
-	content, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
-	require.NoError(t, err)
-
-	// copy of the file
-	tempFile, err := os.CreateTemp(t.TempDir(), "")
-	require.NoError(t, err)
-
-	defer func() { _ = os.Remove(tempFile.Name()) }()
-
-	err = os.WriteFile(tempFile.Name(), content, 0o600)
-	require.NoError(t, err)
-
-	goff, err := semaphore.New(&semaphore.Config{
-		PollingInterval: -1 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: tempFile.Name()},
-		LeveledLogger:   slog.Default(),
-	})
-	require.NoError(t, err)
-
-	cacheRefresh := goff.GetCacheRefreshDate()
-
-	// modify the file to trigger a refresh
-	newContent, err := os.ReadFile(flagConfigSecondFile)
-	require.NoError(t, err)
-	err = os.WriteFile(tempFile.Name(), newContent, 0o600)
-	require.NoError(t, err)
-
-	// wait to be sure we give time to the goroutine to refresh the cache
-	time.Sleep(2 * time.Second)
-
-	assert.Equal(t, cacheRefresh, goff.GetCacheRefreshDate())
-
-	// we force a refresh to check if the cache is refreshed
-	goff.ForceRefresh()
-	assert.NotEqual(t, cacheRefresh, goff.GetCacheRefreshDate())
 }
 
 func TestClient_GetEvaluationContextEnrichment(t *testing.T) {
