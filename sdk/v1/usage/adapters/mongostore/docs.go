@@ -21,7 +21,9 @@ const fieldN = "n"
 // that is not stored. One stray document must not make the usage unreadable. A document that is not in the range, or
 // is expired, is left out by the query.
 
-// errShape is the reason of a document that a scan cannot move past; it never reaches the caller.
+// errShape is the reason of a document that a scan cannot move past. The query leaves out every document without a
+// use time that a read takes (skipping one in the client could not move the position past it, and the entries behind it
+// would be hidden), so this is a defence against a reply that does not hold the filter; it never reaches the caller.
 var errShape = errors.New("document shape")
 
 // projection keeps the fields that are read: the _id comes with it.

@@ -23,6 +23,18 @@ import (
 
 const mongoWireBound = 90 * time.Second
 
+// mongoWireEntry is the one usage exporter of the entry tests.
+const mongoWireEntry = "exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n"
+
+// mongoWireConnections is [mongoConnections] with a request timeout that a first flush on a fresh server survives: the
+// first flush connects, makes the indexes and writes, and a loaded runner took longer than the 1 s of the unit
+// connections (the failed export said "context deadline exceeded" at the first write). Those tests pin the close and
+// the wiring, not the request timeout (TestBuilder_MongoUsageReader_ReadTimeout pins that one).
+const mongoWireConnections = `version: 2
+connections:
+  db: {type: mongodb, uri: {fromEnv: ` + envMongoURI + `}, database: conndb7, timeouts: {request: 60s}}
+`
+
 // The exporter that the relay builds from a mongodb entry writes through the client of the connection, into the
 // database of the entry when it names one and into the one of the connection when it does not, and its close
 // disconnects the client.
@@ -43,7 +55,7 @@ func TestBuilder_MongoExporter_Real(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
-	cfg, opts := parseDoc(t, mongoConnections+`exporters:
+	cfg, opts := parseDoc(t, mongoWireConnections+`exporters:
   one: {kind: mongodb, connection: db, eventType: usage, keyPrefix: wired}
   two: {kind: mongodb, connection: db, eventType: usage, keyPrefix: wired, database: entrydb7}
 `, map[string]string{envMongoURI: uri})
@@ -102,7 +114,7 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
-	cfg, opts := parseDoc(t, mongoConnections+"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+	cfg, opts := parseDoc(t, mongoWireConnections+mongoWireEntry,
 		map[string]string{envMongoURI: uri})
 
 	built, err := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
@@ -150,7 +162,7 @@ func TestBuilder_MongoUsageReader_CloseDisconnectsTheClient(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
-	cfg, opts := parseDoc(t, mongoConnections+"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+	cfg, opts := parseDoc(t, mongoWireConnections+mongoWireEntry,
 		map[string]string{envMongoURI: uri})
 
 	built, err := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
@@ -301,7 +313,7 @@ func TestBuilder_MongoExporter_WriteConcernReal(t *testing.T) {
 
 			cfg, opts := parseDoc(
 				t,
-				mongoConnections+"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+				mongoWireConnections+mongoWireEntry,
 				map[string]string{envMongoURI: uri + tt.query},
 			)
 

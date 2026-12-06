@@ -67,7 +67,7 @@ func (s *Store) bucketFilter(flagSet string, res store.Granularity, from, until 
 		{Key: mongoschema.PathSet, Value: flagSet},
 		{Key: mongoschema.PathRes, Value: resField(res)},
 		{Key: mongoschema.PathStart, Value: bson.D{
-			{Key: "$gte", Value: from.Unix()}, {Key: "$lt", Value: until.Unix()},
+			{Key: opGte, Value: from.Unix()}, {Key: opLt, Value: until.Unix()},
 		}},
 	}
 
