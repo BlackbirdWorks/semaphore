@@ -1,5 +1,5 @@
 // Package ofrep is the body of the example client: it asks a running relay for flag values over OFREP, using only
-// the standard library. The command in the parent directory only wires it to the process.
+// the standard library. The command in the parent directory only passes it the process arguments and streams.
 package ofrep
 
 import (
@@ -134,4 +134,17 @@ func Run(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 
 	return nil
+}
+
+// Main runs the client and returns the exit code of the process: 0 when every answer was printed, 1 after an error,
+// which goes to stderr.
+func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	err := Run(ctx, args, stdout)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+
+		return 1
+	}
+
+	return 0
 }

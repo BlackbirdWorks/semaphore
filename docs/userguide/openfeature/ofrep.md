@@ -1,12 +1,12 @@
 # Use Semaphore from an OpenFeature SDK
 
-The relay proxy speaks [OFREP](../overview.md), so a standard OFREP provider needs only two settings. To run a complete
+The relay proxy speaks OFREP, the [OpenFeature Remote Evaluation Protocol](../overview.md), so a standard OFREP provider needs only two settings. To run a complete
 setup with a client first, see the [full example](../relay-proxy/full-example.md).
 
 | Setting | Value |
 |---|---|
 | Base URL | the address of the relay's client API, for example `http://localhost:1031` (the `api` listener, see [endpoints](../relay-proxy/endpoints.md)) |
-| API key | the key of the flag set, sent in the `X-API-Key` header (`Authorization: Bearer example-api-key-change-me` also works) |
+| API key | the API key of the flag set, sent in the `X-API-Key` header (`Authorization: Bearer example-api-key-change-me` also works) |
 
 A flag set without API keys is public and needs no key: see [public flag sets](../relay-proxy/public-flag-sets.md).
 

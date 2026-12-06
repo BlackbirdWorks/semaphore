@@ -186,7 +186,11 @@ func TestPollingPageStatesTheDefaultsOfTheCode(t *testing.T) {
 	assert.Equal(t, strconv.Itoa(bootstrap.DefaultMaxObjects), settingDefault(t, "flagSets.maxObjects"))
 }
 
-const migrationPage = docsRoot + "/migration/from-go-feature-flag.md"
+const (
+	migrationPage       = docsRoot + "/migration/from-go-feature-flag.md"
+	guideMigrationPage  = guideRoot + "/migration/from-go-feature-flag.md"
+	guidePlaceholderKey = "example-api-key-change-me"
+)
 
 // The flag file and the flag set file of the migration page are what the relay reads from the bucket: the flag file is
 // valid, and the flag set file (read by the loader of the relay) names the key of the old `authorizedKeys.evaluation`
@@ -194,9 +198,70 @@ const migrationPage = docsRoot + "/migration/from-go-feature-flag.md"
 func TestMigrationPageDocuments(t *testing.T) {
 	t.Parallel()
 
+	checkMigrationPage(t, migrationPage, "web-key")
+}
+
+// The user guide has its own migration page: its flag set file (inside a list item, so indented) names the placeholder
+// key of the guide and the flag file.
+func TestGuideMigrationPageDocuments(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(guideMigrationPage)
+	require.NoError(t, err)
+
+	var sets int
+
+	for _, body := range indentedYAMLBlocks(string(raw)) {
+		if !strings.HasPrefix(body, "apiKeys:") {
+			continue
+		}
+
+		sets++
+
+		set, decodeErr := flagsource.DecodeSetFile([]byte(body))
+		require.NoError(t, decodeErr)
+		assert.Equal(t, []string{guidePlaceholderKey}, set.APIKeys)
+		require.Len(t, set.Flags, 1)
+		assert.Equal(t, "flags/flags.yaml", set.Flags[0].Key)
+	}
+
+	assert.Equal(t, 1, sets)
+}
+
+// indentedYAMLBlocks returns the body of every YAML fence of a page, also a fence that is indented in a list item,
+// with the indent of the fence removed.
+func indentedYAMLBlocks(page string) []string {
+	var blocks, current []string
+
+	indent, inBlock := "", false
+
+	for line := range strings.SplitSeq(page, "\n") {
+		trimmed := strings.TrimSpace(line)
+
+		switch {
+		case !inBlock && trimmed == "```yaml":
+			inBlock = true
+			indent = line[:len(line)-len(strings.TrimLeft(line, " "))]
+			current = make([]string, 0, 8)
+		case inBlock && trimmed == "```":
+			inBlock = false
+
+			blocks = append(blocks, strings.Join(current, "\n"))
+		case inBlock:
+			current = append(current, strings.TrimPrefix(line, indent))
+		}
+	}
+
+	return blocks
+}
+
+// checkMigrationPage asserts that the page has one valid flag file and one flag set file with the given key.
+func checkMigrationPage(t *testing.T, page, apiKey string) {
+	t.Helper()
+
 	var flagFiles, flagSets int
 
-	for _, block := range fences(t, migrationPage) {
+	for _, block := range fences(t, page) {
 		switch {
 		case block.marker == "flags":
 			flagFiles++
@@ -210,7 +275,7 @@ func TestMigrationPageDocuments(t *testing.T) {
 
 			set, err := flagsource.DecodeSetFile([]byte(block.body))
 			require.NoError(t, err)
-			assert.Equal(t, []string{"web-key"}, set.APIKeys)
+			assert.Equal(t, []string{apiKey}, set.APIKeys)
 			require.Len(t, set.Flags, 1)
 			assert.Equal(t, "flags/flags.yaml", set.Flags[0].Key)
 		}

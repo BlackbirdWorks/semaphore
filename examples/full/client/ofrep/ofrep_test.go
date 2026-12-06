@@ -17,6 +17,7 @@ import (
 const (
 	goodKey = "good-key"
 	keyFlag = "-key"
+	urlFlag = "-url"
 
 	singleFR = `{"key":"banner-text","value":"Bienvenue","reason":"TARGETING_MATCH","variant":"french"}`
 	singleUS = `{"key":"banner-text","value":"Welcome","reason":"STATIC","variant":"standard"}`
@@ -149,7 +150,7 @@ func TestRun(t *testing.T) {
 				url = tt.url
 			}
 
-			err := ofrep.Run(context.Background(), append([]string{"-url", url}, tt.options...), &out)
+			err := ofrep.Run(context.Background(), append([]string{urlFlag, url}, tt.options...), &out)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 
@@ -173,6 +174,75 @@ func TestRunStopsWhenContextIsCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	err := ofrep.Run(ctx, []string{"-url", server.URL, keyFlag, goodKey}, new(bytes.Buffer))
+	err := ofrep.Run(ctx, []string{urlFlag, server.URL, keyFlag, goodKey}, new(bytes.Buffer))
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestMainExitCodes(t *testing.T) {
+	t.Parallel()
+
+	server := relay(t, bulkOK, http.StatusOK)
+
+	tests := []struct {
+		name       string
+		wantOut    string
+		wantErr    string
+		notPrinted string
+		args       []string
+		wantCode   int
+	}{
+		{
+			name:     "success prints the answers and nothing on stderr",
+			args:     []string{urlFlag, server.URL, keyFlag, goodKey},
+			wantCode: 0,
+			wantOut:  "all flags for user-1: 2",
+		},
+		{
+			name:       "refused key exits 1 and the key is not printed",
+			args:       []string{urlFlag, server.URL, keyFlag, "secret-bad-key"},
+			wantCode:   1,
+			wantErr:    "error: call /ofrep/v1/evaluate/flags/banner-text: unexpected status 401",
+			notPrinted: "secret-bad-key",
+		},
+		{
+			name:     "bad option exits 1",
+			args:     []string{"-nope"},
+			wantCode: 1,
+			wantErr:  "error: parse flags",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var stdout, stderr bytes.Buffer
+
+			code := ofrep.Main(context.Background(), tt.args, &stdout, &stderr)
+
+			assert.Equal(t, tt.wantCode, code)
+			assert.Contains(t, stdout.String(), tt.wantOut)
+			assert.Contains(t, stderr.String(), tt.wantErr)
+
+			if tt.wantErr == "" {
+				assert.Empty(t, stderr.String())
+			}
+
+			if tt.notPrinted != "" {
+				assert.NotContains(t, stdout.String()+stderr.String(), tt.notPrinted)
+			}
+		})
+	}
+}
+
+func TestRunAnswerTooLarge(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("x"), 1<<20+1))
+	}))
+	t.Cleanup(server.Close)
+
+	err := ofrep.Run(context.Background(), []string{urlFlag, server.URL, keyFlag, goodKey}, new(bytes.Buffer))
+	require.ErrorContains(t, err, "read answer of /ofrep/v1/evaluate/flags/banner-text")
 }

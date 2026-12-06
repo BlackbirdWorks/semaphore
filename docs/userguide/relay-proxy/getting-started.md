@@ -7,7 +7,7 @@ change it. Nothing restarts.
 Run each block in the same shell and the same directory. To read from an S3 bucket instead, see
 [getting started with S3](getting-started-s3.md). A complete, runnable example with a client: [full example](full-example.md).
 
-This guide uses one [flag set](../overview.md), `default`.
+This guide uses one [flag set](../overview.md) (a named group of flags with its own API keys), `default`.
 
 You need the programs `semaphore` (the relay) and `semaphore-cli` on your `PATH`. [Install](install.md) them first: it
 takes a download and an unpack.
@@ -78,7 +78,7 @@ until curl -sf http://127.0.0.1:1032/readyz > /dev/null; do sleep 1; done
 
 ## 4. Evaluate a flag
 
-The flag set is public, so the call needs no key. The call is an [OFREP](../overview.md) evaluation. The reply has the form
+The flag set is public, so the call needs no key. The call is an [OFREP](../overview.md) (OpenFeature Remote Evaluation Protocol) evaluation. The reply has the form
 `{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled",...}`; `value` is the answer and `variant`
 names the variation that matched. The command prints only the value.
 

@@ -70,6 +70,10 @@ curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/banner-text \
   -d '{"context":{"targetingKey":"user-2","country":"FR"}}'
 ```
 
+```text
+{"key":"banner-text","value":"Bienvenue","reason":"TARGETING_MATCH","variant":"french","metadata":{"evaluatedRuleName":"french visitors","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+```
+
 To use the client in your own project: it imports two helper packages of this repository (`pkgs/jsonkit`,
 `pkgs/boundedio`) and `encoding/json/v2`. Either run `go get github.com/blackbirdworks/semaphore` and keep the imports,
 or replace them with the standard `encoding/json` and `io.LimitReader`. Any OpenFeature SDK with an OFREP provider can

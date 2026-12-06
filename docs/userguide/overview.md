@@ -8,7 +8,7 @@ Three terms you will meet:
 
 - A flag set is a named group of flags that the relay serves together, optionally with its own API keys.
 - OFREP is the OpenFeature Remote Evaluation Protocol, the HTTP API that the OpenFeature SDKs use to evaluate flags.
-- The ops port is an optional second listener for health checks, metrics and admin calls; the main port serves clients.
+- The ops port is an optional second listener for metrics and admin calls; the main port serves clients. Health probes are on both ports.
 
 ## Relay proxy
 

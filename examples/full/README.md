@@ -8,7 +8,7 @@ rename. Before you use the files for real, read "Change before real use" below.
 |---|---|
 | `bootstrap.example.yaml` | Bootstrap file of the relay: a `file` connection, one flag set, one API key, two listeners |
 | `flags.example.yaml` | Four flags: a boolean, a string with a targeting rule, a JSON flag, a 50/50 percentage rollout |
-| `client/main.go` | Go program that evaluates flags over OFREP with the standard library only |
+| `client/main.go`, `client/ofrep/` | Go program that evaluates flags over OFREP with the standard library only: `main.go` starts it, `ofrep/` holds the code |
 
 ## 1. Run the relay
 
