@@ -124,7 +124,7 @@ func TestDispatcher_ReloadReplacesChangedExporter(t *testing.T) {
 	)
 	assert.Equal(t, []string{eventThreeKey}, keys(fac.of("a", 1).got()), "events after the reload go to the new one")
 
-	require.NoError(t, disp.WaitDrains(bounded(t)))
+	waitDrains(t, disp)
 
 	status := disp.Status()
 	require.Len(t, status.Exporters, 1, "one entry per exporter name")
@@ -277,7 +277,7 @@ func TestDispatcher_CutDrainReconcilesWhenTheExporterFinishesLate(t *testing.T) 
 			assertExporterAccounting(t, &cut, "while cut")
 
 			close(fac.stopGate)
-			require.NoError(t, disp.WaitDrains(bounded(t)))
+			waitDrains(t, disp)
 
 			late := disp.Status()
 			require.Len(t, late.Exporters, 1)
@@ -351,7 +351,7 @@ func TestDispatcher_CutDrainWithTheEngineManager(t *testing.T) {
 	assertExporterAccounting(t, &cut, "while cut")
 
 	close(gate)
-	require.NoError(t, disp.WaitDrains(bounded(t)))
+	waitDrains(t, disp)
 
 	late := disp.Status()
 	assert.Equal(t, uint64(10), late.Exporters[0].Exported)
@@ -464,7 +464,7 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 
 	close(fac.stopGate)
 	assert.Equal(t, []string{"a"}, await(t, reloaded, "the reload").Removed)
-	require.NoError(t, disp.WaitDrains(bounded(t)))
+	waitDrains(t, disp)
 }
 
 // TestDispatcher_CountersSurviveReloads replaces the same exporter several times: its totals only grow, and
@@ -491,7 +491,7 @@ func TestDispatcher_CountersSurviveReloads(t *testing.T) {
 		}
 
 		fac.of("a", gen).waitFor(t, perGen)
-		require.NoError(t, disp.WaitDrains(bounded(t)))
+		waitDrains(t, disp)
 
 		status := disp.Status()
 		current := statusOf(t, &status, "a")
@@ -694,7 +694,7 @@ func TestDispatcher_ShutdownPastDeadlineCutsTheFlushAndReconcilesLater(t *testin
 	assertExporterAccounting(t, &cut, "after the cut shutdown")
 
 	close(fac.stopGate)
-	require.NoError(t, disp.WaitDrains(bounded(t)))
+	waitDrains(t, disp)
 
 	late := disp.Status()
 	assert.Equal(t, events.StateStopped, late.Exporters[0].State)
@@ -870,7 +870,7 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			waitCtx := tt.ctx()
 
 			go func() {
-				waitErr := disp.WaitDrains(waitCtx)
+				_, waitErr := disp.WaitDrains(waitCtx)
 
 				record(waitReturned)
 
@@ -939,8 +939,15 @@ func TestDispatcher_ShutdownPublishesTheExporterBeforeItsStop(t *testing.T) {
 		NewManager: func(name string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
 			return &stopWatcher{
 				EventManager: fac.build(name, cfg, logger),
-				wait:         func(ctx context.Context) error { return disp.WaitDrains(ctx) },
-				result:       result,
+				wait: func(ctx context.Context) error {
+					_, err := disp.WaitDrains(ctx)
+					if err != nil {
+						return fmt.Errorf("wait for the drains: %w", err)
+					}
+
+					return nil
+				},
+				result: result,
 			}
 		},
 	})
