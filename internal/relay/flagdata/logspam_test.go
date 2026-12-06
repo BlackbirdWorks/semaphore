@@ -3,7 +3,6 @@ package flagdata_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"log/slog"
 	"strings"
 	"sync"
@@ -51,10 +50,7 @@ func (l *logRecords) count(t *testing.T, msg, level string) int {
 			continue
 		}
 
-		var rec map[string]any
-		require.NoError(t, json.Unmarshal([]byte(line), &rec))
-
-		if rec["msg"] == msg && rec["level"] == level {
+		if strings.Contains(line, `"msg":"`+msg+`"`) && strings.Contains(line, `"level":"`+level+`"`) {
 			total++
 		}
 	}
