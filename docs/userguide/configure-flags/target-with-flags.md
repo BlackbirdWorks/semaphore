@@ -80,7 +80,7 @@ beta-flag:
     enabled: true
     disabled: false
   targeting:
-    - query: '{"and": [{"endsWith": [{"var": "email"}, "@test.com"]}, {"==": [{"var": "env"}, "pro"]}]}'
+    - query: '{"and": [{"==": [{"var": "plan"}, "pro"]}, {"==": [{"var": "env"}, "pro"]}]}'
       variation: enabled
   defaultRule:
     variation: disabled
