@@ -27,45 +27,63 @@ func keyOf(field *reflect.StructField) (string, bool) {
 	return field.Name, false
 }
 
-// relativePath turns the namespace of the library (RootType.field.list[2].key) into the path of the document by
+// reading is one way to read a namespace: the path in the document and the rule tag of the last field on it.
+type reading struct{ path, tag string }
+
+// relativePaths turns the namespace of the library (RootType.field.list[2].key) into the paths of the document by
 // walking root: a name becomes its key, an inline struct vanishes, a map key follows a dot and an index stays in
-// brackets. The second result is the rule tag of the last field on the path.
+// brackets. The tag of a reading is the rule tag of the last field on the path.
 //
 // The namespace does not say where a map key ends (a key may hold brackets and dots), so the walk goes along the
-// value: of the keys of a map it takes the one that the rest of the namespace spells and that leads to a field that
-// exists. Only when no key does (a value that is no longer there), the first bracket that closes a key decides.
-//
-// A namespace can have more than one reading (the keys "a][b"/"c" and "a"/"b][c" both give a][b][c): skip names the
-// reading to take, counted in the order of the keys, so that the violations of the same namespace each get a path of
-// their own. A skip that no reading satisfies takes the first.
-func relativePath(root reflect.Value, namespace string, skip int) (string, string) {
+// value and returns every reading that leads to a field that exists (the keys "a][b"/"c" and "a"/"b][c" both give
+// a][b][c). reported is the offending value the library names: when it is not nil, only the readings whose value is
+// that value are returned, and when none is, all of them. Only when no key leads anywhere (a value that is no longer
+// there), the first bracket that closes a key decides. The result is never empty. A report with no value (a struct
+// rule through [Report]) cannot tell the readings apart: it takes them in turn, so the paths exist but may name a
+// neighbour entry.
+func relativePaths(root reflect.Value, namespace string, reported any) []reading {
 	rest := namespace
 
 	// the library starts the namespace with the name of the type, and with nothing for an unnamed struct
 	if named := deref(root.Type()); named != nil && named.Name() != "" {
 		_, after, found := strings.Cut(namespace, ".")
 		if !found {
-			return "", ""
+			return []reading{{}}
 		}
 
 		rest = after
 	}
 
-	start := walker{strict: true, skip: skip}
+	var all, same []reading
 
-	path, tag, ok := start.walk(root.Type(), root, rest)
-	if ok {
-		return path, tag
+	// skip passes over that many complete readings: the walk fails when there are fewer
+	for skip := 0; ; skip++ {
+		start := walker{strict: true, skip: skip}
+
+		path, tag, ok := start.walk(root.Type(), root, rest)
+		if !ok || start.skip > 0 {
+			break
+		}
+
+		all = append(all, reading{path, tag})
+
+		if reported == nil || start.leaf.IsValid() && start.leaf.CanInterface() &&
+			reflect.DeepEqual(start.leaf.Interface(), reported) {
+			same = append(same, reading{path, tag})
+		}
 	}
 
-	if skip > 0 {
-		return relativePath(root, namespace, 0)
+	switch {
+	case len(same) > 0:
+		return same
+	case len(all) > 0:
+		return all
 	}
 
 	loose := walker{}
-	path, tag, _ = loose.walk(root.Type(), reflect.Value{}, rest)
+	path, tag, _ := loose.walk(root.Type(), reflect.Value{}, rest)
 
-	return path, tag
+	return []reading{{path, tag}}
 }
 
 // walker follows a namespace along a type and, when it has one, along the value of that type. In strict mode a step
@@ -76,6 +94,8 @@ type walker struct {
 	reached bool
 	// skip is the number of complete readings that are passed over
 	skip int
+	// leaf is the value at the end of the last complete walk
+	leaf reflect.Value
 }
 
 // passOver is called by the walk of a map key whose key led to a complete reading: the innermost key counts the
@@ -127,6 +147,10 @@ func (w *walker) walk(typ reflect.Type, val reflect.Value, rest string) (string,
 		if !ok {
 			return "", "", false
 		}
+	}
+
+	if pos.val.IsValid() {
+		_, w.leaf = settle(pos.typ, pos.val)
 	}
 
 	return path.String(), tag, true
