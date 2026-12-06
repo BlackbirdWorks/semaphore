@@ -189,19 +189,25 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 	}
 }
 
-// valkeyExporter checks the keys of a valkey exporter: it takes usage records only, its prefix has no brace (the hash
-// tag of the keys is the flag set), and at least one kind of bucket is on.
-func (v *validator) valkeyExporter(path string, exp *Exporter) {
+// usageExporter checks the keys that every exporter of usage counters takes: it takes usage records only, and at least
+// one kind of bucket is on. A kind with a key prefix checks the prefix with its own rule.
+func (v *validator) usageExporter(path, what string, exp *Exporter) {
 	if exp.EventType != "usage" {
-		v.failf(path+".eventType", ErrInvalidValue, "a valkey exporter takes usage records only: set eventType: usage")
-	}
-
-	if strings.ContainsAny(exp.KeyPrefix, "{}") {
-		v.failf(path+".keyPrefix", ErrInvalidValue, "must not contain { or }")
+		v.failf(path+".eventType", ErrInvalidValue, "%s takes usage records only: set eventType: usage", what)
 	}
 
 	if exp.HourlyBuckets != nil && !*exp.HourlyBuckets && exp.DailyBuckets != nil && !*exp.DailyBuckets {
 		v.failf(path, ErrInvalidValue, "hourlyBuckets and dailyBuckets cannot both be false")
+	}
+}
+
+// valkeyExporter checks the keys of a valkey exporter: the checks of every usage exporter, and a prefix without brace
+// (the hash tag of the keys is the flag set).
+func (v *validator) valkeyExporter(path string, exp *Exporter) {
+	v.usageExporter(path, "a valkey exporter", exp)
+
+	if strings.ContainsAny(exp.KeyPrefix, "{}") {
+		v.failf(path+".keyPrefix", ErrInvalidValue, "must not contain { or }")
 	}
 }
 

@@ -2,12 +2,12 @@ package events
 
 import (
 	"cmp"
+	"context"
 	"fmt"
+	"io"
 	"slices"
 	"sync"
 	"time"
-
-	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
@@ -20,32 +20,31 @@ var (
 	ErrUnknownUsageStore = service.ErrUnknownUsageStore
 )
 
-// UsageSource is what reads back the counters that an exporter writes: the connection, the prefix and the retentions
-// of the entry.
+// UsageSource is what reads back the counters that an exporter writes: how to open the store of the entry and the
+// retentions of the entry. It holds nothing of a kind of store.
 type UsageSource struct {
-	// Dial makes the client; called at the first read, and again after a failed dial.
-	Dial func() (valkey.Client, error)
+	// Open makes the store and what releases it; called at the first read, and again after a failed open. The
+	// closer is closed when the reader leaves.
+	Open func(ctx context.Context) (usage.Store, io.Closer, error)
 	// Now is the clock of the reader; nil is the wall clock.
 	Now func() time.Time
-	// KeyPrefix is the prefix of the keys of the entry.
-	KeyPrefix string
 	// HourlyRetention and DailyRetention are the retentions of the entry, zero for a kind that is off.
 	HourlyRetention, DailyRetention time.Duration
 	// LastUsedRetention is how long the last use of a flag is kept; zero keeps it for ever.
 	LastUsedRetention time.Duration
 }
 
-// lazyReader is the reader of one entry. The client is dialled by the first read, like the exporter does: a store
-// that is down when the relay starts does not stop the relay, and the next request dials again.
+// lazyReader is the reader of one entry. The store is opened by the first read, like the exporter does: a store
+// that is down when the relay starts does not stop the relay, and the next request opens it again.
 type lazyReader struct {
 	source   *UsageSource
-	client   valkey.Client
+	closer   io.Closer
 	reader   *usage.Client
 	identity string
 	mu       sync.Mutex
 }
 
-func (l *lazyReader) get() (*usage.Client, error) {
+func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -53,13 +52,12 @@ func (l *lazyReader) get() (*usage.Client, error) {
 		return l.reader, nil
 	}
 
-	client, err := l.source.Dial()
+	store, closer, err := l.source.Open(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", usage.ErrStore, err)
 	}
 
-	opts := []usage.ValkeyOption{
-		usage.WithKeyPrefix(l.source.KeyPrefix),
+	opts := []usage.Option{
 		usage.WithHourlyRetention(l.source.HourlyRetention),
 		usage.WithDailyRetention(l.source.DailyRetention),
 		usage.WithLastUsedRetention(l.source.LastUsedRetention),
@@ -68,9 +66,9 @@ func (l *lazyReader) get() (*usage.Client, error) {
 		opts = append(opts, usage.WithClock(l.source.Now))
 	}
 
-	reader := usage.NewValkey(client, opts...)
+	reader := usage.New(store, opts...)
 
-	l.client, l.reader = client, reader
+	l.closer, l.reader = closer, reader
 
 	return reader, nil
 }
@@ -79,11 +77,11 @@ func (l *lazyReader) close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.client != nil {
-		l.client.Close()
+	if l.closer != nil {
+		_ = l.closer.Close()
 	}
 
-	l.client, l.reader = nil, nil
+	l.closer, l.reader = nil, nil
 }
 
 // usageReaders are the readers of the exporters of one generation, in the order of their names.
@@ -145,7 +143,7 @@ func (u *usageReaders) find(name string) (*lazyReader, bool) {
 
 // UsageReader returns the reader of the usage store of an exporter, with the name of the entry. The empty name is the
 // first entry by name. [ErrNoUsageStore] says that there is none; [ErrUnknownUsageStore] that the name is not one.
-func (r *Runtime) UsageReader(name string) (*usage.Client, string, error) {
+func (r *Runtime) UsageReader(ctx context.Context, name string) (*usage.Client, string, error) {
 	current := r.readers.Load()
 	if current == nil || len(current.names) == 0 {
 		return nil, "", ErrNoUsageStore
@@ -158,7 +156,7 @@ func (r *Runtime) UsageReader(name string) (*usage.Client, string, error) {
 		return nil, "", ErrUnknownUsageStore
 	}
 
-	reader, err := found.get()
+	reader, err := found.get(ctx)
 
 	return reader, name, err
 }

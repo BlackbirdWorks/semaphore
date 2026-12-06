@@ -2,11 +2,15 @@ package events
 
 import (
 	"cmp"
-	"time"
+	"context"
+	"fmt"
+	"io"
 
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
 )
 
 // valkeyExporter builds the exporter of the usage records of a valkey connection. The connection is dialled at the
@@ -16,8 +20,9 @@ import (
 func (b Builder) valkeyExporter(
 	id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (builtExporter, error) {
-	if exp.EventType != EventTypeUsage {
-		return builtExporter{}, settingsError("eventType", "must be usage for a valkey exporter")
+	err := requireUsageEvents(exp, "a valkey exporter")
+	if err != nil {
+		return builtExporter{}, err
 	}
 
 	conn, err := connectionOf(conns, exp.Connection, bootstrap.TypeValkey)
@@ -46,49 +51,57 @@ func (b Builder) valkeyExporter(
 		return builtExporter{}, err
 	}
 
-	hourly := retentionOf(exp.HourlyBuckets, exp.HourlyRetention, valkeyexporter.DefaultHourlyRetention)
-	daily := retentionOf(exp.DailyBuckets, exp.DailyRetention, valkeyexporter.DefaultDailyRetention)
-
-	if hourly == 0 && daily == 0 {
-		return builtExporter{}, settingsError("hourlyBuckets", "and dailyBuckets cannot both be false")
-	}
-
-	lastUsed := valkeyexporter.DefaultLastUsedRetention
-	if exp.LastUsedRetention != nil {
-		lastUsed = time.Duration(*exp.LastUsedRetention)
+	ret, err := usageRetentions(exp)
+	if err != nil {
+		return builtExporter{}, err
 	}
 
 	built := &valkeyexporter.Exporter{
 		Dial:            valkeydial.Dialer(conn.Valkey, b.Secrets, b.tracing()),
 		KeyPrefix:       cmp.Or(exp.KeyPrefix, valkeyexporter.DefaultKeyPrefix),
-		HourlyRetention: hourly,
-		DailyRetention:  daily,
+		HourlyRetention: ret.hourly,
+		DailyRetention:  ret.daily,
 		Now:             b.Now,
 
-		LastUsedRetention: lastUsed,
+		LastUsedRetention: ret.lastUsed,
 	}
 
 	source := &UsageSource{
-		Dial:              built.Dial,
-		KeyPrefix:         built.KeyPrefix,
-		HourlyRetention:   hourly,
-		DailyRetention:    daily,
-		LastUsedRetention: lastUsed,
+		Open:              openValkeyStore(built),
+		HourlyRetention:   ret.hourly,
+		DailyRetention:    ret.daily,
+		LastUsedRetention: ret.lastUsed,
 		Now:               b.Now,
 	}
 
 	return builtExporter{Exporter: built, closer: built, usage: source}, nil
 }
 
-// retentionOf is the retention of a kind of bucket: zero when it is off.
-func retentionOf(on *bool, set *bootstrap.Duration, def time.Duration) time.Duration {
-	if on != nil && !*on {
-		return 0
-	}
+// openValkeyStore opens the reader store of a valkey exporter: it dials with the dialer of the exporter and reads the
+// keys of its prefix. The client is closed with the reader.
+func openValkeyStore(built *valkeyexporter.Exporter) func(context.Context) (usage.Store, io.Closer, error) {
+	return func(context.Context) (usage.Store, io.Closer, error) {
+		client, err := built.Dial()
+		if err != nil {
+			return nil, nil, err
+		}
 
-	if set != nil {
-		return time.Duration(*set)
-	}
+		store, err := valkey.New(client, built.KeyPrefix)
+		if err != nil {
+			client.Close()
 
-	return def
+			return nil, nil, fmt.Errorf("usage store of prefix %q: %w", built.KeyPrefix, err)
+		}
+
+		return store, closeFunc(func() error {
+			client.Close()
+
+			return nil
+		}), nil
+	}
 }
+
+// closeFunc is an [io.Closer] made of a function.
+type closeFunc func() error
+
+func (f closeFunc) Close() error { return f() }
