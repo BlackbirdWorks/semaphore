@@ -35,7 +35,7 @@ func TestExporter_Export_Poison(t *testing.T) {
 		{name: "invalid UTF-8 in the key", set: "s", flag: invalidUTF8, wantSkipLogs: 1},
 		{name: "invalid UTF-8 in the flag set", set: invalidUTF8, flag: "f", wantSkipLogs: 1},
 		{name: "NUL in the key", set: "s", flag: withNUL, wantWritten: true},
-		{name: "dot, dollar and unicode", set: "s.t", flag: "$a.b-é-日本", wantWritten: true},
+		{name: "dot, dollar and unicode", set: "s.t", flag: "$a.b-é-\u65e5", wantWritten: true},
 	}
 
 	for _, tt := range tests {
@@ -48,7 +48,10 @@ func TestExporter_Export_Poison(t *testing.T) {
 			exp := newExporter(conn, &dials, newClock(now()))
 			logger, logs := slogutil.NewObserver(-8)
 
-			events := []exporter.ExportableEvent{usageEvent("ok", "good", 1, used), usageEvent(tt.set, tt.flag, 1, used)}
+			events := []exporter.ExportableEvent{
+				usageEvent("ok", "good", 1, used),
+				usageEvent(tt.set, tt.flag, 1, used),
+			}
 			require.NoError(t, exp.Export(logctx.With(t.Context(), logger), events))
 
 			want := 2

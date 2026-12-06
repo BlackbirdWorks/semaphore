@@ -77,8 +77,8 @@ func CheckKeyPrefix(prefix string) error {
 type bucketKey struct {
 	Set   string `bson:"s"`
 	Res   string `bson:"r"`
-	Start int64  `bson:"b"`
 	Flag  string `bson:"f"`
+	Start int64  `bson:"b"`
 }
 
 // count is the $inc of a bucket.
@@ -175,7 +175,7 @@ func (m *models) addBuckets(flagSet, res string, held []usagefold.Bucket) {
 	}
 }
 
-func lastModel(flagSet, flag string, used int64, expires *time.Time) mongo.WriteModel {
+func lastModel(flagSet, flag string, used int64, expires *time.Time) *mongo.UpdateOneModel {
 	update := bson.D{{Key: "$max", Value: lastUse{At: used, Exp: expires}}}
 	if expires == nil {
 		update = append(update, bson.E{Key: "$unset", Value: noExpiry{}})

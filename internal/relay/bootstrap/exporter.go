@@ -60,7 +60,8 @@ type Exporter struct {
 	// DailyBuckets turns the daily buckets of a usage exporter off when false. Unset means on.
 	DailyBuckets *bool `json:"dailyBuckets,omitempty" validate:"-" yaml:"dailyBuckets,omitempty"`
 
-	// KeyPrefix starts the keys of a usage exporter that has a key prefix (valkey, redis), or the names of the two collections of a mongodb one. Unset means semaphore:usage (semaphore_usage for mongodb).
+	// KeyPrefix starts the keys of a usage exporter that has a key prefix (valkey, redis), or the names of the two
+	// collections of a mongodb one. Unset means semaphore:usage (semaphore_usage for mongodb).
 	KeyPrefix string `json:"keyPrefix,omitempty" validate:"-" yaml:"keyPrefix,omitempty"`
 
 	ClusterIdentifier string `json:"clusterIdentifier,omitempty" validate:"-" yaml:"clusterIdentifier,omitempty"`

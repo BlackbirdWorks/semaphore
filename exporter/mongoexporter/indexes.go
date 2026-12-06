@@ -23,7 +23,12 @@ const collationSimple = "simple"
 func bucketIndexes() []mongo.IndexModel {
 	return []mongo.IndexModel{
 		{
-			Keys:    bson.D{{Key: fieldSet, Value: 1}, {Key: fieldRes, Value: 1}, {Key: fieldStart, Value: 1}, {Key: fieldFlag, Value: 1}},
+			Keys: bson.D{
+				{Key: fieldSet, Value: 1},
+				{Key: fieldRes, Value: 1},
+				{Key: fieldStart, Value: 1},
+				{Key: fieldFlag, Value: 1},
+			},
 			Options: options.Index().SetName(indexBucketsKey).SetUnique(true),
 		},
 		ttlIndex(indexBucketsTTL),

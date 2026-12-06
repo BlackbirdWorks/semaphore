@@ -183,34 +183,39 @@ func (e *Exporter) forgetIndexes() {
 
 // write runs the bulk writes: the last uses first. A last use is written with $max, so that a repeat after a failure
 // of the buckets changes nothing; a repeat of buckets that were applied adds their counts again.
-func write(ctx context.Context, db Database, names collections, ops models) error {
-	err := bulk(ctx, db, names.last, ops.last)
+func write(ctx context.Context, database Database, names collections, ops models) error {
+	err := bulk(ctx, database, names.last, ops.last)
 	if err != nil {
 		return err
 	}
 
-	return bulk(ctx, db, names.buckets, ops.buckets)
+	return bulk(ctx, database, names.buckets, ops.buckets)
 }
 
 // bulk runs the models as one bulk write. When the only failures are duplicate keys (two relays upsert the same new
 // key at once, and the loser of the race gets E11000 although the document now exists) the operations that failed are
 // run once more, and only those: the others were applied. A second failure is returned.
-func bulk(ctx context.Context, db Database, collection string, ops []mongo.WriteModel) error {
+func bulk(ctx context.Context, database Database, collection string, ops []mongo.WriteModel) error {
 	if len(ops) == 0 {
 		return nil
 	}
 
-	err := db.BulkWrite(ctx, collection, ops)
+	err := database.BulkWrite(ctx, collection, ops)
 	if err == nil {
 		return nil
 	}
 
 	failed, ok := duplicates(err, ops)
 	if !ok {
-		return err
+		return fmt.Errorf("%w", err)
 	}
 
-	return db.BulkWrite(ctx, collection, failed)
+	err = database.BulkWrite(ctx, collection, failed)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
 }
 
 // duplicates returns the operations that failed, when every failure is a duplicate key error of a write (no write
@@ -238,7 +243,7 @@ func duplicates(err error, ops []mongo.WriteModel) ([]mongo.WriteModel, bool) {
 // [Exporter.Export]). An answer of the server that refuses them (the user may not create indexes, because the operator
 // did) is logged when it starts and when it ends, and the flush goes on; any other failure fails the flush, which the
 // next flush tries again.
-func (e *Exporter) ensureIndexes(ctx context.Context, db Database, names collections, now time.Time) error {
+func (e *Exporter) ensureIndexes(ctx context.Context, database Database, names collections, now time.Time) error {
 	e.mu.Lock()
 	due := e.ensured.IsZero() || now.Sub(e.ensured) >= ensureEvery
 	e.mu.Unlock()
@@ -247,9 +252,9 @@ func (e *Exporter) ensureIndexes(ctx context.Context, db Database, names collect
 		return nil
 	}
 
-	err := db.CreateIndexes(ctx, names.buckets, bucketIndexes())
+	err := database.CreateIndexes(ctx, names.buckets, bucketIndexes())
 	if err == nil {
-		err = db.CreateIndexes(ctx, names.last, lastIndexes())
+		err = database.CreateIndexes(ctx, names.last, lastIndexes())
 	}
 
 	class := errorClass(err)

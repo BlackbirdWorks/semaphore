@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	envMongoURI = "USAGE_MONGO_URI"
-	mongoURI    = "mongodb://usr:s3cret-mongo-pass@127.0.0.1:1/?connectTimeoutMS=200"
+	envMongoURI     = "USAGE_MONGO_URI"
+	unreachableHost = "127.0.0.1"
+	mongoUser       = "usr"
+	mongoURI        = "mongodb://usr:s3cret-mongo-pass@127.0.0.1:1/?connectTimeoutMS=200"
 )
 
 const mongoConnections = `version: 2
@@ -41,19 +43,19 @@ func TestBuilder_MongoExporter(t *testing.T) {
 		wantTO     time.Duration
 	}{
 		{
-			name:       "defaults",
+			name:       "mongodb defaults",
 			body:       "{kind: mongodb, connection: db, eventType: usage}",
 			wantPrefix: mongoexporter.DefaultKeyPrefix, wantHourly: 7 * 24 * time.Hour,
 			wantDaily: 30 * 24 * time.Hour, wantLast: 365 * 24 * time.Hour, wantTO: time.Second,
 		},
 		{
-			name: "every setting",
+			name: "mongodb every setting",
 			body: "{kind: mongodb, connection: db, eventType: usage, keyPrefix: acme_mongo, database: other, " +
 				"hourlyRetention: 12h, dailyRetention: 48h, lastUsedRetention: 0s}",
 			wantPrefix: "acme_mongo", wantHourly: 12 * time.Hour, wantDaily: 48 * time.Hour, wantTO: time.Second,
 		},
 		{
-			name:       "hourly buckets off",
+			name:       "mongodb hourly buckets off",
 			body:       "{kind: mongodb, connection: db, eventType: usage, hourlyBuckets: false}",
 			wantPrefix: mongoexporter.DefaultKeyPrefix, wantDaily: 30 * 24 * time.Hour,
 			wantLast: 365 * 24 * time.Hour, wantTO: time.Second,
@@ -91,7 +93,11 @@ func TestBuilder_MongoExporter_Errors(t *testing.T) {
 	t.Parallel()
 
 	conns := func() map[string]bootstrap.Connection {
-		cfg, _ := parseDoc(t, mongoConnections+"exporters:\n  e: {kind: log}\n", map[string]string{envMongoURI: mongoURI})
+		cfg, _ := parseDoc(
+			t,
+			mongoConnections+"exporters:\n  e: {kind: log}\n",
+			map[string]string{envMongoURI: mongoURI},
+		)
 
 		return cfg.Connections
 	}
@@ -114,7 +120,7 @@ func TestBuilder_MongoExporter_Errors(t *testing.T) {
 			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "absent" })},
 		{name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "valkeyconn" })},
-		{name: "both bucket kinds off", wantErr: events.ErrInvalidSettings,
+		{name: "mongodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) })},
 		{name: "a key prefix that is too long", wantErr: events.ErrInvalidSettings,
 			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = strings.Repeat("x", 184) })},
@@ -177,7 +183,7 @@ func TestBuilder_MongoExporter_UnreachableDatabase(t *testing.T) {
 	// the driver gives up on the server after the request timeout, as the flush does: either one ends it first
 	assert.True(t, errors.Is(err, store.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded), "%v", err)
 
-	for _, secret := range []string{"127.0.0.1", "s3cret-mongo-pass", "usr", "conndb7"} {
+	for _, secret := range []string{unreachableHost, "s3cret-mongo-pass", mongoUser, "conndb7"} {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }

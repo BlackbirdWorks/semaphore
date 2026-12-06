@@ -120,10 +120,12 @@ func (s *Store) InsecureTLS() bool { return s.insecure }
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
 // command is sent before the first Get. The reads take their own context.
 func New(cfg *Config) (*Store, error) {
-	client, opts, timeout, err := connect(cfg)
+	dialed, err := connect(cfg)
 	if err != nil {
 		return nil, err
 	}
+
+	client, opts, timeout := dialed.client, dialed.opts, dialed.timeout
 
 	return &Store{
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
@@ -139,20 +141,33 @@ func New(cfg *Config) (*Store, error) {
 // store (the usage exporter): the same URI, TLS setting and options as [New], and no command until the client is first
 // used. The caller disconnects it. Config.Database is checked, and not used.
 func NewClient(cfg *Config) (*mongo.Client, error) {
-	client, _, _, err := connect(cfg)
+	dialed, err := connect(cfg)
+	if err != nil {
+		return nil, err
+	}
 
-	return client, err
+	return dialed.client, nil
+}
+
+// dialed is a client with the options it was made from and its request timeout.
+type dialed struct {
+	client  *mongo.Client
+	opts    *options.ClientOptions
+	timeout time.Duration
 }
 
 // connect checks the setting and makes the client, with its options and its request timeout.
-func connect(cfg *Config) (*mongo.Client, *options.ClientOptions, time.Duration, error) {
+func connect(cfg *Config) (dialed, error) {
 	switch {
 	case !storekit.ValidMongoDatabase(cfg.Database):
-		return nil, nil, 0, fmt.Errorf("%w: the database is not a valid MongoDB database name", objectstore.ErrInvalidConfig)
+		return dialed{}, fmt.Errorf(
+			"%w: the database is not a valid MongoDB database name",
+			objectstore.ErrInvalidConfig,
+		)
 	case cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout:
-		return nil, nil, 0, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
+		return dialed{}, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
 	case !cfg.URI.IsSet():
-		return nil, nil, 0, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
+		return dialed{}, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
 	}
 
 	timeout := cfg.RequestTimeout
@@ -162,15 +177,15 @@ func connect(cfg *Config) (*mongo.Client, *options.ClientOptions, time.Duration,
 
 	opts, err := cfg.clientOptions(timeout)
 	if err != nil {
-		return nil, nil, 0, err
+		return dialed{}, err
 	}
 
 	client, err := mongo.Connect(opts)
 	if err != nil {
-		return nil, nil, 0, ErrClient
+		return dialed{}, ErrClient
 	}
 
-	return client, opts, timeout, nil
+	return dialed{client: client, opts: opts, timeout: timeout}, nil
 }
 
 // clientOptions is the setting of the driver, see [mongoclient.Options]. Its causes are the ones of this package.

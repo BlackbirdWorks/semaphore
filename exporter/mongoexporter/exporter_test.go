@@ -24,7 +24,10 @@ import (
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
 
-var errDial = errors.New("dial refused 10.9.8.7 user root")
+var (
+	errDial = errors.New("dial refused 10.9.8.7 user root")
+	errBoom = errors.New("boom")
+)
 
 func newExporter(s *stub, dials *atomic.Int32, clock *testClock) *mongoexporter.Exporter {
 	return &mongoexporter.Exporter{
@@ -37,7 +40,7 @@ func dupWrite(indexes ...int) error {
 	exc := mongo.BulkWriteException{}
 	for _, i := range indexes {
 		exc.WriteErrors = append(exc.WriteErrors, mongo.BulkWriteError{
-			WriteError: mongo.WriteError{Index: i, Code: 11000, Message: "E11000 duplicate key s: \"secret-flag\""},
+			Index: i, Code: 11000, Message: "E11000 duplicate key s: \"secret-flag\"",
 		})
 	}
 
@@ -50,10 +53,10 @@ func TestExporter_Export_Operations(t *testing.T) {
 	last := now().Add(-30 * time.Second)
 
 	tests := []struct {
-		name     string
 		mutate   func(*mongoexporter.Exporter)
-		events   []exporter.ExportableEvent
+		name     string
 		wantFile string
+		events   []exporter.ExportableEvent
 	}{
 		{
 			name: "both bucket kinds and the last use, in any order of arrival, keys with a dot and a dollar",
@@ -135,7 +138,8 @@ func TestExporter_Export_Indexes(t *testing.T) {
 	require.NoError(t, exp.Export(t.Context(), events))
 	assert.Len(t, conn.seen(kindIndex), 4, "checked again after an hour of the injected clock")
 
-	conn.bulkErrs = []error{errors.New("boom")}
+	conn.bulkErrs = []error{errBoom}
+
 	require.Error(t, exp.Export(t.Context(), events))
 	require.NoError(t, exp.Export(t.Context(), events))
 	assert.Len(t, conn.seen(kindIndex), 6, "checked again after a failed flush: the collection may have been dropped")
@@ -146,8 +150,8 @@ func TestExporter_Export_IndexRefused(t *testing.T) {
 
 	tests := []struct {
 		indexErr  error
-		name      string
 		wantErr   error
+		name      string
 		wantBulks int
 		wantLogs  int
 	}{
@@ -220,9 +224,12 @@ func TestExporter_Export_DuplicateKeyRetry(t *testing.T) {
 			wantErr: store.ErrReplied, wantCode: "11000",
 		},
 		{
-			name: "another code is no retry (the first code is reported)", wantBulks: 2, wantErr: store.ErrReplied, wantCode: "11000",
+			name:      "another code is no retry (the first code is reported)",
+			wantBulks: 2,
+			wantErr:   store.ErrReplied,
+			wantCode:  "11000",
 			bulkErrs: []error{nil, mongo.BulkWriteException{WriteErrors: []mongo.BulkWriteError{
-				{WriteError: mongo.WriteError{Index: 0, Code: 11000}}, {WriteError: mongo.WriteError{Index: 1, Code: 13}},
+				{Index: 0, Code: 11000}, {Index: 1, Code: 13},
 			}}},
 		},
 		{
@@ -287,7 +294,11 @@ func TestExporter_Export_ErrorsHoldNothingOfTheServer(t *testing.T) {
 		{name: "dial-like failure", err: errDial, wantIs: store.ErrUnavailable},
 		{name: "command error", err: mongo.CommandError{Code: 13, Message: "secret-flag at 10.9.8.7"},
 			wantIs: store.ErrReplied, wantCode: "13"},
-		{name: "reply without a code", err: mongo.CommandError{Message: "secret-flag"}, wantIs: store.ErrUnexpectedReply},
+		{
+			name:   "reply without a code",
+			err:    mongo.CommandError{Message: "secret-flag"},
+			wantIs: store.ErrUnexpectedReply,
+		},
 		{name: "end of the context", err: context.DeadlineExceeded, wantIs: context.DeadlineExceeded},
 		{name: "cancelled", err: context.Canceled, wantIs: context.Canceled},
 	}
@@ -386,7 +397,7 @@ func TestExporter_Export_Lifecycle(t *testing.T) {
 
 		exp := newExporter(&stub{}, &dials, newClock(now()))
 
-		err := exp.Export(t.Context(), []exporter.ExportableEvent{&exporter.FeatureEvent{}})
+		err := exp.Export(t.Context(), []exporter.ExportableEvent{new(exporter.FeatureEvent)})
 		require.ErrorIs(t, err, usagefold.ErrUnsupportedEvent)
 	})
 }

@@ -33,30 +33,41 @@ func TestExporterKinds_MongoDB(t *testing.T) {
 		wantPath   string
 		wantDetail string
 	}{
-		{name: "defaults", body: body + "connection: mg"},
+		{name: "mongodb defaults", body: body + "connection: mg"},
 		{
-			name: "every setting",
+			name: "mongodb every setting",
 			body: body + "connection: mg\n    keyPrefix: my_usage1\n    database: other\n    hourlyRetention: 24h\n" +
 				"    dailyRetention: 720h\n    lastUsedRetention: 0s\n    dailyBuckets: false",
 		},
 		{name: "the longest prefix", body: body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", 183)},
-		{name: "without a connection", body: body[:len(body)-4], wantErr: bootstrap.ErrMissingValue, wantPath: pathExporterConn},
+		{
+			name:     "without a connection",
+			body:     body[:len(body)-4],
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: pathExporterConn,
+		},
 		{
 			name: "a redis connection", body: body + "connection: r", wantErr: bootstrap.ErrWrongConnectionType,
 			wantPath: pathExporterConn, wantDetail: `connection "r" is not of type mongodb`,
 		},
 		{
-			name: "feature events", body: "kind: mongodb\n    eventType: feature\n    connection: mg",
+			name: "mongodb feature events", body: "kind: mongodb\n    eventType: feature\n    connection: mg",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathExporterEventType,
 			wantDetail: "a mongodb exporter takes usage records only: set eventType: usage",
 		},
 		{
-			name: "a prefix that is too long", body: body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", 184),
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathExporter + ".keyPrefix", wantDetail: "1 to 183 characters",
+			name:       "a prefix that is too long",
+			body:       body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", 184),
+			wantErr:    bootstrap.ErrInvalidValue,
+			wantPath:   pathExporter + ".keyPrefix",
+			wantDetail: "1 to 183 characters",
 		},
 		{
-			name: "a prefix with a colon", body: body + "connection: mg\n    keyPrefix: a:b",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathExporter + ".keyPrefix", wantDetail: "A-Z, a-z, 0-9 and _",
+			name:       "a prefix with a colon",
+			body:       body + "connection: mg\n    keyPrefix: a:b",
+			wantErr:    bootstrap.ErrInvalidValue,
+			wantPath:   pathExporter + ".keyPrefix",
+			wantDetail: "A-Z, a-z, 0-9 and _",
 		},
 		{
 			name: "a database with a space", body: body + `connection: mg` + "\n    database: \"a b\"",
@@ -68,11 +79,11 @@ func TestExporterKinds_MongoDB(t *testing.T) {
 			wantPath: pathExporter + ".tableName",
 		},
 		{
-			name:       "both bucket kinds off",
+			name:       "mongodb both bucket kinds off",
 			body:       body + "connection: mg\n    hourlyBuckets: false\n    dailyBuckets: false",
 			wantErr:    bootstrap.ErrInvalidValue,
 			wantPath:   pathExporter,
-			wantDetail: "hourlyBuckets and dailyBuckets cannot both be false",
+			wantDetail: "cannot both be false",
 		},
 	}
 

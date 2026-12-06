@@ -89,10 +89,7 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 			"dailyBuckets",
 		}}, true
 	case ExporterMongoDB:
-		return exporterSpec{connType: TypeMongoDB, allowed: []string{
-			keyConnection, keyDatabase, "keyPrefix", "hourlyRetention", "dailyRetention", "lastUsedRetention",
-			"hourlyBuckets", "dailyBuckets",
-		}}, true
+		return exporterSpec{connType: TypeMongoDB, allowed: append(usageExporterKeys(), keyDatabase)}, true
 	}
 
 	return exporterSpec{}, false
@@ -246,10 +243,8 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 		v.usageStoreExporter(path, "a valkey exporter", exp)
 	case ExporterRedis:
 		v.usageStoreExporter(path, "a redis exporter", exp)
-	case ExporterPostgreSQL:
-		v.postgresExporter(path, exp)
-	case ExporterMongoDB:
-		v.mongoExporter(path, exp)
+	case ExporterPostgreSQL, ExporterMongoDB:
+		v.databaseExporter(path, exp)
 	}
 }
 
@@ -294,6 +289,17 @@ func (v *validator) postgresExporter(path string, exp *Exporter) {
 	v.usageBuckets(path, exp)
 }
 
+// databaseExporter checks the keys of a usage exporter that writes to a database (postgresql, mongodb).
+func (v *validator) databaseExporter(path string, exp *Exporter) {
+	if exp.Kind == ExporterMongoDB {
+		v.mongoExporter(path, exp)
+
+		return
+	}
+
+	v.postgresExporter(path, exp)
+}
+
 // maxUsageCollectionPrefix is the longest keyPrefix of a mongodb usage exporter: the longer suffix, _buckets, and the
 // longest database name must make a namespace that MongoDB accepts.
 const maxUsageCollectionPrefix = storekit.MaxMongoNamespace - storekit.MaxMongoDatabase - 1 - len("_buckets")
@@ -307,10 +313,14 @@ func (v *validator) mongoExporter(path string, exp *Exporter) {
 		v.failf(path+".database", ErrInvalidValue, "expected a MongoDB database name")
 	}
 
-	if exp.KeyPrefix != "" && (len(exp.KeyPrefix) > maxUsageCollectionPrefix || !mongoPrefixRE.MatchString(exp.KeyPrefix)) {
-		v.failf(path+".keyPrefix", ErrInvalidValue,
+	if exp.KeyPrefix != "" &&
+		(len(exp.KeyPrefix) > maxUsageCollectionPrefix || !mongoPrefixRE.MatchString(exp.KeyPrefix)) {
+		v.failf(
+			path+".keyPrefix",
+			ErrInvalidValue,
 			"expected 1 to %d characters of A-Z, a-z, 0-9 and _ (the collections are <keyPrefix>_buckets and <keyPrefix>_last)",
-			maxUsageCollectionPrefix)
+			maxUsageCollectionPrefix,
+		)
 	}
 
 	v.usageBuckets(path, exp)

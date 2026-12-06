@@ -4,6 +4,7 @@ package mongoexporter_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -24,6 +25,7 @@ const (
 	mongoImage = "mongo:9"
 	bound      = 90 * time.Second
 	dbName     = "usage"
+	flagPlain  = "plain"
 )
 
 // startMongo starts a server and returns a client of it. The container is removed when the test ends.
@@ -55,7 +57,7 @@ func newReal(t *testing.T, uri string, clock *testClock) *mongoexporter.Exporter
 		Dial: func() (mongoexporter.Database, error) {
 			client, err := mongo.Connect(options.Client().ApplyURI(uri))
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("connect: %w", err)
 			}
 
 			return mongoexporter.NewDatabase(client, dbName), nil
@@ -122,10 +124,10 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	keys := []string{"plain", "a.b", "$dollar", "é-日本", "with\x00nul"}
+	keys := []string{flagPlain, "a.b", "$dollar", "é-\u65e5", "with\x00nul"}
 	used := now().Add(-time.Minute)
 
-	var events []exporter.ExportableEvent
+	events := make([]exporter.ExportableEvent, 0, len(keys))
 	for _, key := range keys {
 		events = append(events, usageEvent("set.one", key, 2, used))
 	}
@@ -135,14 +137,14 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 
 	// an older last use never moves the last use back, and a newer one moves it forward
 	older := now().Add(-time.Hour)
-	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("set.one", "plain", 1, older)}))
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("set.one", flagPlain, 1, older)}))
 
 	buckets := readAll[bucketDoc](t, client, "p_buckets", bson.D{{Key: "r", Value: "h"}})
 	require.Len(t, buckets, len(keys))
 
 	for _, doc := range buckets {
 		want := int64(4)
-		if doc.Flag == "plain" {
+		if doc.Flag == flagPlain {
 			want = 5
 		}
 
@@ -160,9 +162,9 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 		require.NotNil(t, doc.Exp)
 	}
 
-	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("set.one", "plain", 1, now())}))
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("set.one", flagPlain, 1, now())}))
 
-	after := readAll[lastDoc](t, client, "p_last", bson.D{{Key: "f", Value: "plain"}})
+	after := readAll[lastDoc](t, client, "p_last", bson.D{{Key: "f", Value: flagPlain}})
 	require.Len(t, after, 1)
 	assert.Equal(t, now().Unix(), after[0].At)
 }
@@ -212,7 +214,12 @@ func TestExporter_Real_DroppedCollectionRecovers(t *testing.T) {
 	require.NoError(t, exp.Export(t.Context(), events))
 	require.NoError(t, client.Database(dbName).Collection("p_buckets").Drop(t.Context()))
 	require.NoError(t, exp.Export(t.Context(), events))
-	assert.NotContains(t, indexSpecs(t, client, "p_buckets"), "s_r_b_f", "the upsert made the collection without its index")
+	assert.NotContains(
+		t,
+		indexSpecs(t, client, "p_buckets"),
+		"s_r_b_f",
+		"the upsert made the collection without its index",
+	)
 
 	clock.Advance(time.Hour)
 	require.NoError(t, exp.Export(t.Context(), events))
@@ -231,7 +238,7 @@ func TestExporter_Real_ConcurrentExportersLoseNothing(t *testing.T) {
 		keys      = 20
 	)
 
-	var events []exporter.ExportableEvent
+	events := make([]exporter.ExportableEvent, 0, keys)
 	for i := range keys {
 		events = append(events, usageEvent("s", string(rune('a'+i)), 1, now().Add(-time.Second)))
 	}
@@ -244,11 +251,7 @@ func TestExporter_Real_ConcurrentExportersLoseNothing(t *testing.T) {
 		exp := newReal(t, uri, newClock(now()))
 		t.Cleanup(func() { _ = exp.Close() })
 
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			for range flushes {
 				err := exp.Export(t.Context(), events)
 				if err != nil {
@@ -257,7 +260,7 @@ func TestExporter_Real_ConcurrentExportersLoseNothing(t *testing.T) {
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
