@@ -584,29 +584,35 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 		return e.reject(content.Generation, CodeBuildFailed, err)
 	}
 
-	e.noteRejections(ctx, built.SegmentRejections, content.Generation)
+	e.noteRejections(ctx, content, built.SegmentRejections)
 
 	return contentPlan{built: built, running: describe(content)}
 }
 
 // noteRejections tells each rejected segments object once for each version (its name and checksum): the same object that
-// stays rejected in the next rounds is not told again, and an object that is accepted (or gone) is forgotten, so that a
-// rejection that returns is told.
-func (e *Engine) noteRejections(ctx context.Context, rejections []SegmentRejection, generation uint64) {
-	next := make(map[string]string, len(rejections))
+// is met again in a later round (a round that was not kept builds it again) is not told again. An object that is gone or
+// has other content is forgotten, so that a rejection that returns is told.
+func (e *Engine) noteRejections(ctx context.Context, content *Content, rejections []SegmentRejection) {
+	for name, told := range e.toldRejections {
+		if obj, ok := content.Objects[name]; !ok || obj.Checksum != told {
+			delete(e.toldRejections, name)
+		}
+	}
 
 	for i := range rejections {
 		rejection := &rejections[i]
-		next[rejection.Object] = rejection.Checksum
-
-		if told, ok := e.toldRejections[rejection.Object]; ok && told == rejection.Checksum {
+		if e.toldRejections[rejection.Object] == rejection.Checksum {
 			continue
 		}
 
-		e.logRejection(ctx, rejection, generation)
-	}
+		if e.toldRejections == nil {
+			e.toldRejections = map[string]string{}
+		}
 
-	e.toldRejections = next
+		e.toldRejections[rejection.Object] = rejection.Checksum
+
+		e.logRejection(ctx, rejection, content.Generation)
+	}
 }
 
 // logRejection logs a segments object that the build met with a problem: rejected whole (its last good content stays)
