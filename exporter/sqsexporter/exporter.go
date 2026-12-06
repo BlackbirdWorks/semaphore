@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -102,7 +103,7 @@ func (f *Exporter) initialize(ctx context.Context) error {
 	}
 
 	if f.sqsService == nil {
-		f.sqsService = sqs.NewFromConfig(*f.AwsConfig, f.SQSClientOptions...)
+		f.sqsService = sqs.NewFromConfig(awsbody.Config(f.AwsConfig), f.SQSClientOptions...)
 	}
 
 	f.initDone = true

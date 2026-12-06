@@ -18,6 +18,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -363,8 +364,7 @@ func (e *Exporter) initializeProducer(ctx context.Context) error {
 	}
 
 	if e.client == nil {
-		options := append([]func(*kinesis.Options){withoutWriterTo}, e.KinesisOptions...)
-		e.client = kinesis.NewFromConfig(*e.AwsConfig, options...)
+		e.client = kinesis.NewFromConfig(awsbody.Config(e.AwsConfig), e.KinesisOptions...)
 	}
 
 	e.initDone = true

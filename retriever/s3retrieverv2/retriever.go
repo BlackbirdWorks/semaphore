@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
+	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -255,7 +256,7 @@ func (s *Retriever) initClients(ctx context.Context, needLister bool) error {
 		s.AwsConfig = &cfg
 	}
 
-	client := s3.NewFromConfig(*s.AwsConfig, s.S3ClientOptions...)
+	client := s3.NewFromConfig(awsbody.Config(s.AwsConfig), s.S3ClientOptions...)
 	if s.downloader == nil {
 		s.downloader = transfermanager.New(client)
 	}
