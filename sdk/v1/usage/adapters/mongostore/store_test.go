@@ -3,6 +3,7 @@ package mongostore_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -288,7 +289,9 @@ func TestStore_ForeignDocuments(t *testing.T) {
 		"a count that is text":    bucket("h", hourStart(1).Unix(), flagA, "7"),
 		"a count that is null":    bucket("h", hourStart(1).Unix(), flagA, nil),
 		"a fractional count":      bucket("h", hourStart(1).Unix(), flagA, 1.5),
-		"a whole double count":    bucket("h", hourStart(1).Unix(), flagA, 2.0),
+		"a count that is NaN":     bucket("h", hourStart(1).Unix(), flagA, math.NaN()),
+		"an infinite count":       bucket("h", hourStart(1).Unix(), flagA, math.Inf(1)),
+		"a count over 2^53":       bucket("h", hourStart(1).Unix(), flagA, float64(1<<53)*2),
 		"a negative count":        bucket("h", hourStart(1).Unix(), flagA, int64(-5)),
 		"a flag that is a number": badKey("f", int64(3)),
 		"a start that is text":    badKey("b", "soon"),
@@ -339,12 +342,13 @@ func TestStore_ForeignDocuments(t *testing.T) {
 	}
 	// the last uses that a scan never gets, because its query asks for a flag name and a use time
 	unplacedLast := map[string]bson.D{
-		"no at":                  {{Key: fieldID, Value: lastID("s", "f")}},
-		"an at that is text":     lastDoc(flagA, "now"),
-		"an at that is null":     lastDoc(flagA, nil),
-		"an at that is a double": lastDoc(flagA, 7.0),
-		"an _id with no flag":    {{Key: fieldID, Value: lastID("s")}, {Key: "at", Value: int64(7)}},
-		"an _id that is text":    {{Key: fieldID, Value: "x"}, {Key: "at", Value: int64(7)}},
+		"no at":                   {{Key: fieldID, Value: lastID("s", "f")}},
+		"an at that is text":      lastDoc(flagA, "now"),
+		"an at that is null":      lastDoc(flagA, nil),
+		"an at that is not whole": lastDoc(flagA, 7.5),
+		"an at that is NaN":       lastDoc(flagA, math.NaN()),
+		"an _id with no flag":     {{Key: fieldID, Value: lastID("s")}, {Key: "at", Value: int64(7)}},
+		"an _id that is text":     {{Key: fieldID, Value: "x"}, {Key: "at", Value: int64(7)}},
 	}
 
 	wantLast := []store.KeyLastUsed{{Key: flagB, At: time.Unix(5_000, 0).UTC(), Seen: true}}
@@ -832,4 +836,41 @@ func TestStore_NameOverTheBoundAsksNothing(t *testing.T) {
 			assert.Empty(t, fake.calls)
 		})
 	}
+}
+
+// A number that another tool wrote as a double is read when it is whole, finite and within 2^53: the exporter's $inc
+// keeps such a field a double, so skipping it would undercount the key for ever.
+func TestStore_WholeDoubles(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	t.Run("counts", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := newStore(t, newStub(reply{docs: []any{
+			bucket("h", hourStart(1).Unix(), flagA, 6.0),
+			bucket("h", hourStart(2).Unix(), flagA, float64(1<<53)),
+			bucket("h", hourStart(1).Unix(), flagB, 1.5),
+		}})).Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(3), []string{flagA, flagB})
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		assert.Equal(t, []int64{6, 1 << 53}, []int64{got[0].Buckets[0].Count, got[0].Buckets[1].Count})
+		assert.Equal(t, int64(0), got[1].Buckets[0].Count, "a double that is not whole is skipped")
+	})
+
+	t.Run("last used and scan", func(t *testing.T) {
+		t.Parallel()
+
+		want := []store.KeyLastUsed{{Key: flagA, At: time.Unix(5_000, 0).UTC(), Seen: true}}
+
+		last, err := newStore(t, newStub(reply{docs: []any{lastDoc(flagA, 5_000.0)}})).LastUsed(ctx, flagSetName, nil)
+		require.NoError(t, err)
+		assert.Equal(t, want, last)
+
+		scanned, err := newStore(t, newStub(reply{docs: []any{lastDoc(flagA, 5_000.0)}})).
+			Scan(ctx, flagSetName, at(), store.Page{})
+		require.NoError(t, err)
+		assert.Equal(t, want, scanned.Keys)
+	})
 }

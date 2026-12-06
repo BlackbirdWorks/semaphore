@@ -3,6 +3,7 @@ package mongostore
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -13,10 +14,12 @@ import (
 // fieldN is the count of a bucket.
 const fieldN = "n"
 
-// A document that the exporter could not have written is skipped by every read, with no error: a field of another
-// type, a negative count or use time, an _id that is not the exporter's key (not a document, other fields, or the same
-// fields in another order, which MongoDB takes for another key), a name that is not stored. One stray document must
-// not make the usage unreadable. A document that is not in the range, or is expired, is left out by the query.
+// A document that the exporter could not have written is skipped by every read, with no error: a count or use time
+// of another type (it is a 32-bit or 64-bit integer, or a double that is finite, whole and within 2^53; a double that
+// is not whole, NaN, infinite or larger is skipped), a negative count or use time, an _id that is not the exporter's
+// key (not a document, other fields, or the same fields in another order, which MongoDB takes for another key), a name
+// that is not stored. One stray document must not make the usage unreadable. A document that is not in the range, or
+// is expired, is left out by the query.
 
 // errShape is the reason of a document that a scan cannot move past; it never reaches the caller.
 var errShape = errors.New("document shape")
@@ -55,8 +58,13 @@ func stringField(doc bson.D, name string) (string, bool) {
 	return text, ok
 }
 
-// int64Field is the value of a field that holds an integer: a 64-bit one, as the exporter writes, or a 32-bit one. A
-// double is no count and no time, whole or not.
+// maxExactFloat is the largest number below which every whole number is a double of its own (2^53): a double that is
+// larger cannot be told from its neighbours, so it is no count and no time.
+const maxExactFloat = 1 << 53
+
+// int64Field is the value of a field that holds a whole number: a 64-bit or 32-bit integer, or a double that is finite,
+// whole and within 2^53 (a bucket that another tool made with a double stays a double under the exporter's $inc, and
+// is a count all the same). Any other double, and any other type, is not read.
 func int64Field(doc bson.D, name string) (int64, bool) {
 	value := field(doc, name)
 
@@ -64,6 +72,12 @@ func int64Field(doc bson.D, name string) (int64, bool) {
 	case int64:
 		return number, true
 	case int32:
+		return int64(number), true
+	case float64:
+		if math.IsNaN(number) || math.Abs(number) > maxExactFloat || number != math.Trunc(number) {
+			return 0, false
+		}
+
 		return int64(number), true
 	default:
 		return 0, false

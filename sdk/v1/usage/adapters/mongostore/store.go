@@ -12,13 +12,17 @@
 // [store.ErrScanMoved]. Without the helper indexes every read is still right, but scans the collection.
 //
 // A document that the exporter could not have written is skipped by every read (Counts, LastUsed and Scan alike), with
-// no error and no trace: a count or use time that is not an integer (64 or 32 bits), a negative count or use time, an
-// _id that is not a document of exactly the exporter's key fields in the exporter's order (MongoDB takes the same
-// fields in another order for another key, so it would count twice beside the exporter's own document), a name that is
-// not valid UTF-8 or is over 1,024 bytes, an expiry that is not a date. The rest of the answer is read, so one stray
+// no error and no trace: a count or use time that is not a whole number (an integer of 64 or 32 bits, or a double
+// that is finite, whole and within 2^53, is read), a negative count or use time, an _id that is not a document of
+// exactly the exporter's key fields in the exporter's order (MongoDB takes the same fields in another order for
+// another key, so it would count twice beside the exporter's own document), a name that is not valid UTF-8 or is over
+// 1,024 bytes, an expiry that is not a date. The rest of the answer is read, so one stray
 // document never makes the usage unreadable. A read for a name that is never stored is answered as absent without a
-// query. A scan skips in rounds that grow, so a long run of such documents costs a few queries (18 for ten thousand
-// at a page of one), not one for each entry of the page.
+// query. A scan asks the server for the exporter's _id shape only (exactly the fields of the key, in order, with the
+// flag set, and a whole-number use time), so a document of another shape never shares the position of a valid entry
+// and a page cannot step over one; the documents that have the shape and cannot be kept (a name that is not stored) are
+// skipped in rounds that grow, so a long run of them costs a few queries (18 for ten thousand at a page of one), not
+// one for each entry of the page.
 //
 // An error never holds the address of the server, a database, a collection, a filter or a key name: a reply of the
 // server is reduced to its numeric error code ([store.ErrReplied]; 13 is Unauthorized), a server that cannot be
@@ -99,7 +103,8 @@ func WithNow(now func() time.Time) Option {
 
 // WithReadTimeout bounds each call of the store ([store.Store.Counts], [store.Store.LastUsed], [store.Store.Scan], all
 // its queries and rounds together): a read that is not over by then fails with the deadline of the context, whatever
-// the server does. Zero or less sets no bound.
+// the server does (a lock or a stalled server holds a read otherwise until the caller's context ends). Zero or less
+// sets no bound.
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
 }

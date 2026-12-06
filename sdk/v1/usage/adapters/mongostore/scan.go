@@ -21,15 +21,23 @@ const firstCursorAt = int64(-1)
 const collationSimple = "simple"
 
 // The BSON types that the scan query asks for, so that every document it returns has a flag name and a use time of
-// the types that the exporter writes to move on from.
+// a type that a read takes (a double only when it is whole, which the query checks too) to move on from.
 const (
 	typeString = "string"
 	typeInt    = "int"
 	typeLong   = "long"
+	typeDouble = "double"
+	typeObject = "object"
 )
 
 // maxRound is the most documents that one round of a scan fetches: the round that finds nothing to keep asks for twice
 // as many, up to this.
+// The operators that the filters name more than twice.
+const (
+	opType  = "$type"
+	opEqual = "$eq"
+)
+
 const maxRound = 1000
 
 // roundGrowth is the factor of the size of a round after a round that did not fill the page.
@@ -47,17 +55,46 @@ func (s *Store) scanFilter(flagSet string, before, afterAt int64, afterKey strin
 				Value: afterAt,
 			},
 			{Key: "$lt", Value: before},
-			{Key: "$type", Value: bson.A{typeInt, typeLong}},
+			{Key: opType, Value: bson.A{typeInt, typeLong, typeDouble}},
 		}},
 		{Key: "$and", Value: bson.A{
-			bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: "$type", Value: typeString}}}},
+			bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: opType, Value: typeString}}}},
 			bson.D{{Key: "$or", Value: bson.A{
 				bson.D{{Key: mongoschema.FieldAt, Value: bson.D{{Key: opGreater, Value: afterAt}}}},
 				bson.D{{Key: mongoschema.PathFlag, Value: bson.D{{Key: opGreater, Value: afterKey}}}},
 			}}},
+			bson.D{{Key: "$expr", Value: lastShape(flagSet)}},
 			s.notExpired(),
 		}},
 	}
+}
+
+// lastShape is the expression that holds only for the documents of the exporter's shape: the _id is a document of
+// exactly the fields of the key, in its order, with this flag set, and the use time is a whole number (a double that is
+// not whole has no place in the keyset). It is a residual filter: the bounds on the flag set and on the last use still
+// drive the index. No document of another shape is returned, so none can share the position (last use, flag) of the
+// valid one, the keyset of a page cannot step over a valid entry, and the _id is unique for the flag set and the flag.
+// The $cond keeps the object conversion away from an _id that is not a document.
+func lastShape(flagSet string) bson.D {
+	key := mongoschema.LastKey("", "")
+	pair := func(name string, value any) bson.D {
+		return bson.D{{Key: "k", Value: name}, {Key: "v", Value: value}}
+	}
+	fields := bson.A{
+		pair(key[0].Key, bson.D{{Key: "$literal", Value: flagSet}}),
+		pair(key[1].Key, "$"+mongoschema.PathFlag),
+	}
+	exact := bson.D{{Key: opEqual, Value: bson.A{bson.D{{Key: "$objectToArray", Value: "$_id"}}, fields}}}
+	whole := bson.D{{Key: opEqual, Value: bson.A{
+		bson.D{{Key: "$trunc", Value: "$" + mongoschema.FieldAt}}, "$" + mongoschema.FieldAt,
+	}}}
+
+	return bson.D{{Key: "$and", Value: bson.A{
+		bson.D{{Key: "$cond", Value: bson.A{
+			bson.D{{Key: opEqual, Value: bson.A{bson.D{{Key: opType, Value: "$_id"}}, typeObject}}}, exact, false,
+		}}},
+		whole,
+	}}}
 }
 
 // scanOptions orders by (last use, flag) with the simple collation, at most fetch documents.

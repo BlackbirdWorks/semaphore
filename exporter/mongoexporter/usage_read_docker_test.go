@@ -5,6 +5,7 @@ package mongoexporter_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -32,6 +33,11 @@ const (
 	expField  = "exp"
 	goodFlag  = "good"
 	int32Flag = "int32"
+	// The flags of the double and of the twin rows.
+	doubleFlag = "double"
+	dblFlag    = "dbl"
+	midFlag    = "mid"
+	dupFlag    = "dup"
 )
 
 // readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
@@ -353,7 +359,9 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 	_, err := rig.base.Collection("semaphore_usage_buckets").InsertMany(ctx, []any{
 		bucketDoc(bucketKey("h", goodFlag), int64(3)),
 		bucketDoc(bucketKey("h", int32Flag), int32(4)),
-		bucketDoc(bucketKey("h", "double"), 4.0),
+		bucketDoc(bucketKey("h", doubleFlag), 4.0),
+		bucketDoc(bucketKey("h", "fraction"), 4.5),
+		bucketDoc(bucketKey("h", "nan"), math.NaN()),
 		bucketDoc(bucketKey("h", "text"), "seven"),
 		bucketDoc(bucketKey("h", "negative"), int64(-5)),
 		bucketDoc(bucketKey("h", "bad\xff"), int64(5)),
@@ -376,7 +384,7 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 		got[one.Key] = one.Buckets[0].Count
 	}
 
-	assert.Equal(t, map[string]int64{goodFlag: 3, int32Flag: 4}, got)
+	assert.Equal(t, map[string]int64{goodFlag: 3, int32Flag: 4, doubleFlag: 4}, got, "a whole double is a count")
 
 	lastKey := func(flag string) bson.D { return bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: flag}} }
 	lastDoc := func(key bson.D, at any) bson.D { return bson.D{{Key: idField, Value: key}, {Key: "at", Value: at}} }
@@ -384,7 +392,9 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 	_, err = rig.base.Collection("semaphore_usage_last").InsertMany(ctx, []any{
 		lastDoc(lastKey(goodFlag), int64(100)),
 		lastDoc(lastKey(int32Flag), int32(101)),
-		lastDoc(lastKey("double"), 102.0),
+		lastDoc(lastKey(doubleFlag), 102.0),
+		lastDoc(lastKey("fraction"), 102.5),
+		lastDoc(lastKey("nan"), math.NaN()),
 		lastDoc(lastKey("text"), "now"),
 		lastDoc(lastKey("negative"), int64(-1)),
 		lastDoc(lastKey("bad\xff"), int64(103)),
@@ -402,7 +412,7 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 		lastKeys = append(lastKeys, one.Key)
 	}
 
-	assert.Equal(t, []string{goodFlag, int32Flag}, lastKeys)
+	assert.Equal(t, []string{doubleFlag, goodFlag, int32Flag}, lastKeys)
 
 	var scanned []string
 
@@ -423,45 +433,150 @@ func TestStore_RealServer_ForeignDocuments(t *testing.T) {
 		page.Cursor = out.Next
 	}
 
-	assert.Equal(t, []string{goodFlag, int32Flag}, scanned)
+	assert.Equal(t, []string{goodFlag, int32Flag, doubleFlag}, scanned, "in the order of the last use")
 }
 
-// TestStore_RealServer_ScanBoundedOnForeignRun: ten thousand last uses of a name that the exporter never writes before
-// the one good entry (the case that took 5,001 queries) cost a handful of queries for a page of one.
-func TestStore_RealServer_ScanBoundedOnForeignRun(t *testing.T) {
+// TestStore_RealServer_WholeDoubles: a field that another tool made a double stays a double under the exporter's $inc
+// (proven here), and the reader counts it: n of 1.0 and an exporter add of 5 read 6; an at that is a whole double is
+// read by LastUsed and by Scan, at its place in the order.
+func TestStore_RealServer_WholeDoubles(t *testing.T) {
 	t.Parallel()
 
 	rig := newServers(t).pairOn(t, 0, readNow)
 
-	const poison = 10_000
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
 
-	docs := make([]any, 0, poison+1)
-	for i := range poison {
-		docs = append(docs, bson.D{
-			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: fmt.Sprintf("bad\xff%d", i)}}},
-			{Key: "at", Value: int64(i + 1)},
-		})
+	used := readNow().Add(-2 * time.Hour)
+	start := used.Truncate(time.Hour)
+
+	_, err := rig.base.Collection("semaphore_usage_buckets").InsertOne(ctx, bson.D{
+		{Key: idField, Value: bson.D{
+			{Key: "s", Value: "s"}, {Key: "r", Value: "h"}, {Key: "b", Value: start.Unix()}, {Key: "f", Value: dblFlag},
+		}},
+		{Key: "n", Value: 1.0},
+	})
+	require.NoError(t, err)
+
+	rig.seed.Add(usage.Flag{FlagSet: "s", Key: dblFlag}, used, 5)
+
+	var raw struct {
+		N any `bson:"n"`
 	}
 
-	docs = append(docs, bson.D{
-		{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: goodFlag}}},
-		{Key: "at", Value: int64(poison + 10)},
+	require.NoError(t, rig.base.Collection("semaphore_usage_buckets").FindOne(ctx, bson.D{
+		{Key: "_id.f", Value: dblFlag}, {Key: "_id.r", Value: "h"},
+	}).Decode(&raw))
+	assert.IsType(t, float64(0), raw.N, "the exporter's $inc leaves the double a double")
+
+	series, err := rig.reader.Counts(ctx, "s", store.Hour, start, start.Add(time.Hour), []string{dblFlag})
+	require.NoError(t, err)
+	require.Len(t, series, 1)
+	assert.Equal(t, int64(6), series[0].Buckets[0].Count)
+
+	usedAt := used.Unix()
+	_, err = rig.base.Collection("semaphore_usage_last").InsertMany(ctx, []any{
+		bson.D{
+			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: "early"}}},
+			{Key: "at", Value: usedAt - 10},
+		},
+		bson.D{
+			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: midFlag}}},
+			{Key: "at", Value: float64(usedAt)},
+		},
+		bson.D{
+			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: "late"}}},
+			{Key: "at", Value: usedAt + 10},
+		},
 	})
+	require.NoError(t, err)
+
+	last, err := rig.reader.LastUsed(ctx, "s", []string{midFlag})
+	require.NoError(t, err)
+	assert.Equal(t, []store.KeyLastUsed{{Key: midFlag, At: time.Unix(usedAt, 0).UTC(), Seen: true}}, last)
+
+	var scanned []string
+
+	for page := (store.Page{Limit: 1}); ; {
+		out, scanErr := rig.reader.Scan(ctx, "s", readNow(), page)
+		require.NoError(t, scanErr)
+
+		for _, one := range out.Keys {
+			scanned = append(scanned, one.Key)
+		}
+
+		if out.Next == "" {
+			break
+		}
+
+		page.Cursor = out.Next
+	}
+
+	assert.Equal(t, []string{"early", dblFlag, midFlag, "late"}, scanned,
+		"a whole double has its place between the integers (dbl is the flag the exporter wrote at the same second)")
+}
+
+// TestStore_RealServer_ScanOverTwinsOfAForeignShape: documents of another _id shape that share the flag set, the flag
+// and the use time of a valid entry (5,000 with an extra _id field, written first) cannot make a page step over the
+// valid entry: the server returns only documents of the exporter's shape. Every page size reads dup and zzz.
+func TestStore_RealServer_ScanOverTwinsOfAForeignShape(t *testing.T) {
+	t.Parallel()
+
+	rig := newServers(t).pairOn(t, 0, readNow)
 
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
 	defer cancel()
 
+	const twins = 5_000
+
+	docs := make([]any, 0, twins+2)
+	for i := range twins {
+		docs = append(docs, bson.D{
+			{
+				Key:   idField,
+				Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: dupFlag}, {Key: "x", Value: int64(i)}},
+			},
+			{Key: "at", Value: int64(500)},
+		})
+	}
+
+	docs = append(docs,
+		bson.D{
+			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: dupFlag}}},
+			{Key: "at", Value: int64(500)},
+		},
+		bson.D{
+			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: "zzz"}}},
+			{Key: "at", Value: int64(600)},
+		})
+
 	_, err := rig.base.Collection("semaphore_usage_last").InsertMany(ctx, docs)
 	require.NoError(t, err)
 
-	before := len(rig.finds.calls)
+	for _, limit := range []int{1, 500} {
+		before := len(rig.finds.calls)
 
-	out, err := rig.reader.Scan(ctx, "s", readNow(), store.Page{Limit: 1})
-	require.NoError(t, err)
-	require.Len(t, out.Keys, 1)
-	assert.Equal(t, goodFlag, out.Keys[0].Key)
-	t.Logf("queries for one scan over %d foreign documents: %d", poison, len(rig.finds.calls)-before)
-	assert.LessOrEqual(t, len(rig.finds.calls)-before, 30, "5,001 queries before the rounds grew")
+		var got []string
+
+		for page := (store.Page{Limit: limit}); ; {
+			out, scanErr := rig.reader.Scan(ctx, "s", readNow(), page)
+			require.NoError(t, scanErr)
+
+			for _, one := range out.Keys {
+				got = append(got, one.Key)
+			}
+
+			if out.Next == "" {
+				break
+			}
+
+			page.Cursor = out.Next
+		}
+
+		assert.Equal(t, []string{dupFlag, "zzz"}, got, "page size %d", limit)
+		t.Logf("queries for page size %d over %d foreign twins: %d", limit, twins, len(rig.finds.calls)-before)
+		assert.LessOrEqual(t, len(rig.finds.calls)-before, 3, "the server leaves the twins out: one query for a page")
+	}
 }
 
 // TestStore_RealServer_Denied: an answer of the server reaches the caller as its code, with no collection name.
