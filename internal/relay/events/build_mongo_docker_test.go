@@ -128,3 +128,53 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 		return countErr == nil && now <= before
 	}, mongoWireBound, 100*time.Millisecond, "the server still holds the connections of a closed exporter")
 }
+
+// The reader of a built mongodb exporter makes a client of its own when the first read comes, reads what the exporter
+// wrote, and its closer disconnects that client: the server holds as many connections after the close as before the
+// open.
+func TestBuilder_MongoUsageReader_CloseDisconnectsTheClient(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
+	defer cancel()
+
+	ctr, err := mongodb.Run(ctx, "mongo:9")
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
+
+	uri, err := ctr.ConnectionString(ctx)
+	require.NoError(t, err)
+
+	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
+
+	cfg, opts := parseDoc(t, mongoConnections+"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+		map[string]string{envMongoURI: uri})
+
+	built, err := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.NotNil(t, built[0].Usage)
+
+	before, err := serverConnections(ctx, admin)
+	require.NoError(t, err)
+
+	reader, closer, err := built[0].Usage.Open(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, closer)
+
+	_, err = reader.LastUsed(ctx, "s", nil)
+	require.NoError(t, err, "a database with no collection reads as empty")
+
+	during, err := serverConnections(ctx, admin)
+	require.NoError(t, err)
+	require.Greater(t, during, before, "the reader holds connections while it is open")
+
+	require.NoError(t, closer.Close())
+
+	require.Eventually(t, func() bool {
+		now, countErr := serverConnections(ctx, admin)
+
+		return countErr == nil && now <= before
+	}, mongoWireBound, 100*time.Millisecond, "the server still holds the connections of a closed reader")
+}
