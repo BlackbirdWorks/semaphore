@@ -81,7 +81,10 @@ type lane struct {
 	cache  map[string]*entry
 	// floors are the dates of the newest bytes that the lane applied for each object, kept while a read of the object is
 	// refused as older (see [staleRead]): an entry that is a problem leaves the cache, the date does not.
-	floors     map[string]time.Time
+	floors map[string]time.Time
+	// panicked are the objects whose last read panicked, with the type of the panic value: the stack is logged when an
+	// object enters this set or changes its type, and the read that works again leaves it.
+	panicked   map[string]string
 	scope      flagsource.Scope
 	lastLogged string
 	key        string

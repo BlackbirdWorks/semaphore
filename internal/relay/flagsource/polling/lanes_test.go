@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -49,6 +50,8 @@ type gatedStore struct {
 	blind    bool
 	// panicList makes every listing panic.
 	panicList bool
+	// panicValue is what a read that panics panics with; nil is a string.
+	panicValue any
 }
 
 func newGatedStore(files map[string]string) *gatedStore {
@@ -71,9 +74,14 @@ func (g *gatedStore) Get(ctx context.Context, req objectstore.GetRequest) (objec
 
 	g.gmu.Lock()
 	slow, gate, blind, saw, boom := g.slowBody, g.slowGate, g.blind, g.sawCancel, g.panicBody
+	value := g.panicValue
 	g.gmu.Unlock()
 
 	if boom != nil && bytes.Equal(obj.Bytes, boom) {
+		if value != nil {
+			panic(value)
+		}
+
 		panic("the store panics on this object")
 	}
 
@@ -170,6 +178,14 @@ func (g *gatedStore) panicOnBody(body string) {
 	if body != "" {
 		g.panicBody = []byte(body)
 	}
+}
+
+// panicWith sets what the reads that panic panic with.
+func (g *gatedStore) panicWith(value any) {
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+
+	g.panicValue = value
 }
 
 // panicOnList makes every listing panic (or stops that).
@@ -273,12 +289,25 @@ type laneRig struct {
 func startLanes(t *testing.T, stores map[string]*gatedStore, specs []polling.SourceSpec) *laneRig {
 	t.Helper()
 
+	return startLanesLogged(t, stores, specs, nil)
+}
+
+// startLanesLogged is startLanes with the logger of the source.
+func startLanesLogged(
+	t *testing.T,
+	stores map[string]*gatedStore,
+	specs []polling.SourceSpec,
+	logger *slog.Logger,
+) *laneRig {
+	t.Helper()
+
 	backends := map[string]polling.Backend{}
 	for name, store := range stores {
 		backends[name] = polling.Backend{Store: store, Lister: store}
 	}
 
-	src, err := polling.New(&polling.Config{Backends: backends, Sources: specs, Concurrency: 2, DisableJitter: true})
+	src, err := polling.New(&polling.Config{Backends: backends, Sources: specs, Concurrency: 2, DisableJitter: true,
+		Logger: logger})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -376,11 +405,18 @@ func statsOf(stats *flagsource.Stats) map[string]flagsource.SourceStats {
 func twoSources(t *testing.T) (*laneRig, *gatedStore, *gatedStore) {
 	t.Helper()
 
+	return twoSourcesLogged(t, nil)
+}
+
+// twoSourcesLogged is twoSources with the logger of the source.
+func twoSourcesLogged(t *testing.T, logger *slog.Logger) (*laneRig, *gatedStore, *gatedStore) {
+	t.Helper()
+
 	storeA := newGatedStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
 	storeB := newGatedStore(map[string]string{fileB: flagFile(2), setsPrefix + "b.yaml": setB})
-	rig := startLanes(t, map[string]*gatedStore{"a": storeA, "b": storeB}, []polling.SourceSpec{
+	rig := startLanesLogged(t, map[string]*gatedStore{"a": storeA, "b": storeB}, []polling.SourceSpec{
 		{Connection: "a", Prefix: setsPrefix}, {Connection: "b", Prefix: setsPrefix},
-	})
+	}, logger)
 
 	rig.awaitSet(t, flagsource.Ref{Connection: "a", Key: setsPrefix + "a.yaml"}, 1)
 	rig.awaitSet(t, flagsource.Ref{Connection: "b", Key: setsPrefix + "b.yaml"}, 2)

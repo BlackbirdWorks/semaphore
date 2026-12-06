@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
@@ -167,6 +169,9 @@ type loadRun struct {
 	results  map[string]*entry
 	down     map[string]string
 	failures map[string]int
+	// panics are the connections that had an object whose read panicked, with the first such object (by name) of
+	// the pass. A panic is a problem of that object, not of the connection: it is not counted in failures.
+	panics   map[string]string
 	firstErr error
 	mu       sync.Mutex
 	once     sync.Once
@@ -199,6 +204,18 @@ func (r *loadRun) markDown(connection, detail string) {
 
 	if _, ok := r.down[connection]; !ok {
 		r.down[connection] = detail
+	}
+}
+
+// notePanic records that the read of an object panicked. It does not count toward [downAfter]: the next objects of the
+// connection are read. The pass reports it as trouble of the connection, with the object that sorts first, so that the
+// text does not change from one pass to the next while the same objects panic.
+func (r *loadRun) notePanic(connection, detail string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if prev, ok := r.panics[connection]; !ok || detail < prev {
+		r.panics[connection] = detail
 	}
 }
 
@@ -254,6 +271,13 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return ent, nil
 	}
 
+	if panicked := (*readPanic)(nil); errors.As(err, &panicked) {
+		run.notePanic(w.ref.Connection, fmt.Sprintf("the read of %s panicked (%s)",
+			flagsource.Label(w.ref.String()), panicked.kind))
+
+		return unavailable("the read of this object panicked"), nil
+	}
+
 	if ctx.Err() != nil {
 		return nil, err
 	}
@@ -264,20 +288,70 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 	return unavailable(detail), nil
 }
 
-// guardedRead is [lane.read] under a recover: a panic of a store is the failed read of that object, which the caller
-// treats like any other failed read (the object is unavailable, its connection is down for the rest of the pass, the
-// last good content of its flag sets keeps serving).
-func (s *lane) guardedRead(ctx context.Context, w *want) (*entry, error) {
-	var ent *entry
+// readPanic is the error of a read that panicked: the type of the panic value, never the value.
+type readPanic struct{ kind string }
 
-	var err error
+func (e *readPanic) Error() string { return "flag source read: panic recovered (" + e.kind + ")" }
 
-	perr := panicguard.Call(ctx, "flag source read", func() { ent, err = s.read(ctx, w) })
-	if perr != nil {
-		return nil, fmt.Errorf("flag source read: %w", perr)
+func (e *readPanic) Unwrap() error { return panicguard.ErrPanic }
+
+// guardedRead is [lane.read] under a recover: a panic of a store is the failed read of that object only (not a fault
+// of its connection, see [loadRun.notePanic]): the object is unavailable and the last good content of its flag sets
+// keeps serving. The stack is logged when the object starts to panic, or panics with another type; the first read
+// that works again after it is logged too, so a store that panics on one object on every pass writes two records.
+func (s *lane) guardedRead(ctx context.Context, w *want) (ent *entry, err error) {
+	key := w.cacheKey()
+
+	defer func() {
+		v := recover()
+		if v == nil {
+			if s.panickedBefore(key) {
+				s.log.LogAttrs(ctx, slog.LevelInfo, "flag source: an object whose read panicked is read again",
+					slog.String("object", flagsource.Label(w.ref.String())))
+			}
+
+			return
+		}
+
+		kind := fmt.Sprintf("%T", v)
+		ent, err = nil, &readPanic{kind: kind}
+
+		if s.panicChanged(key, kind) {
+			panicguard.Report(logctx.With(ctx, s.log), "flag source read", v)
+		}
+	}()
+
+	return s.read(ctx, w)
+}
+
+// panicChanged records that the read of an object panicked with a type of value, and reports whether that is news: the
+// first panic of the object, or another type than the one before.
+func (s *lane) panicChanged(key, kind string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.panicked[key] == kind {
+		return false
 	}
 
-	return ent, err
+	if s.panicked == nil {
+		s.panicked = map[string]string{}
+	}
+
+	s.panicked[key] = kind
+
+	return true
+}
+
+// panickedBefore forgets that the read of an object panicked, and reports whether it had.
+func (s *lane) panickedBefore(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, ok := s.panicked[key]
+	delete(s.panicked, key)
+
+	return ok
 }
 
 // unavailable is the entry of an object that could not be read now.
@@ -311,7 +385,7 @@ func (s *lane) loadAll(
 ) (map[string]*entry, map[string]string, error) {
 	run := &loadRun{
 		stopped: make(chan struct{}), results: make(map[string]*entry, len(wants)), down: map[string]string{},
-		failures: map[string]int{},
+		failures: map[string]int{}, panics: map[string]string{},
 	}
 	queue := make(chan *want)
 
@@ -349,6 +423,12 @@ feed:
 
 	if ctx.Err() != nil {
 		return nil, nil, fmt.Errorf("pass interrupted: %w", ctx.Err())
+	}
+
+	for connection, detail := range run.panics {
+		if _, down := run.down[connection]; !down {
+			run.down[connection] = detail
+		}
 	}
 
 	return run.results, run.down, run.firstErr
