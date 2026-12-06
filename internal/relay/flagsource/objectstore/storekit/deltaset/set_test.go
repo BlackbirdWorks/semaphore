@@ -1,7 +1,6 @@
 package deltaset_test
 
 import (
-	"sync"
 	"testing"
 	"time"
 
@@ -11,87 +10,92 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
-// elapsed is an injected elapsed source the test advances.
-type elapsed struct {
-	now time.Duration
-	mu  sync.Mutex
-}
-
-func (e *elapsed) read() time.Duration {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	return e.now
-}
-
-func (e *elapsed) advance(d time.Duration) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	e.now += d
-}
-
-func newSet(t *testing.T, mode deltaset.Mode) (*deltaset.Set, *elapsed) {
-	t.Helper()
-
-	clk := &elapsed{}
-	set, err := deltaset.New(deltaset.Config{Mode: mode, Elapsed: clk.read})
-	require.NoError(t, err)
-
-	return set, clk
-}
-
-func item(key string, updated, rev int64, def string) deltaset.Item {
-	return deltaset.Item{Key: key, Updated: updated, Rev: rev, Definition: []byte(def)}
-}
-
-func defs(set *deltaset.Set) map[string]string {
-	out := map[string]string{}
-	for _, it := range set.Live() {
-		out[it.Key] = string(it.Definition)
-	}
-
-	return out
-}
-
-const minute = int64(60_000)
-
 func TestSet_Plan(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name       string
-		wantReason deltaset.Reason
 		mode       deltaset.Mode
-		advance    time.Duration
+		prepare    func(set *deltaset.Set, clk *elapsed)
+		wantReason deltaset.Reason
 		wantSince  int64
-		mismatch   bool
-		wantFull   bool
 	}{
-		{name: "delta after a full read", mode: deltaset.CountMode, wantSince: 100*minute - 2*minute},
+		{name: "first pass", mode: deltaset.CountMode, wantReason: deltaset.ReasonFirst},
 		{
-			name: "mismatch forces a full read", mode: deltaset.CountMode, mismatch: true, wantFull: true,
-			wantReason: deltaset.ReasonMismatch,
+			name: "delta reaches back by the overlap from the mark", mode: deltaset.CountMode,
+			prepare: func(set *deltaset.Set, _ *elapsed) { set.Full(counted(1, item("a", 10*minute, 0, "{}"))) },
+			wantSince: 8 * minute,
 		},
 		{
-			name: "backstop", mode: deltaset.CountMode, advance: time.Hour, wantFull: true,
+			name: "since never below zero", mode: deltaset.CountMode,
+			prepare: func(set *deltaset.Set, _ *elapsed) { set.Full(counted(1, item("a", minute, 0, "{}"))) },
+		},
+		{
+			name: "backstop", mode: deltaset.CountMode, wantReason: deltaset.ReasonBackstop,
+			prepare: func(set *deltaset.Set, clk *elapsed) {
+				set.Full(counted(1, item("a", minute, 0, "{}")))
+				clk.advance(deltaset.DefaultBackstopEvery)
+			},
+		},
+		{
+			name: "elapsed source going back is due", mode: deltaset.CountMode, wantReason: deltaset.ReasonBackstop,
+			prepare: func(set *deltaset.Set, clk *elapsed) {
+				clk.advance(time.Hour)
+				set.Plan()
+				set.Full(counted(1, item("a", minute, 0, "{}")))
+				clk.advance(-time.Minute)
+			},
+		},
+		{
+			name: "count mode has no reconcile", mode: deltaset.CountMode,
+			prepare: func(set *deltaset.Set, clk *elapsed) {
+				set.Full(counted(1, item("a", minute, 0, "{}")))
+				clk.advance(deltaset.DefaultReconcileEvery)
+			},
+		},
+		{
+			name: "tombstone mode reconcile", mode: deltaset.TombstoneMode, wantReason: deltaset.ReasonReconcile,
+			prepare: func(set *deltaset.Set, clk *elapsed) {
+				set.Full(read(item("a", minute, 0, "{}")))
+				clk.advance(deltaset.DefaultReconcileEvery)
+			},
+		},
+		{
+			name: "mismatch forces a full read", mode: deltaset.CountMode, wantReason: deltaset.ReasonMismatch,
+			prepare: func(set *deltaset.Set, _ *elapsed) {
+				set.Full(counted(1, item("a", minute, 0, "{}")))
+				set.Delta(counted(5))
+			},
+		},
+		{
+			name: "an item without update time makes every pass full", mode: deltaset.TombstoneMode,
+			wantReason: deltaset.ReasonNoUpdateTime,
+			prepare: func(set *deltaset.Set, _ *elapsed) {
+				set.Full(read(item("a", 0, 0, "{}")))
+			},
+		},
+		{
+			name: "a negative update time counts as none", mode: deltaset.TombstoneMode,
+			wantReason: deltaset.ReasonNoUpdateTime,
+			prepare: func(set *deltaset.Set, _ *elapsed) {
+				set.Full(read(item("a", -5, 0, "{}")))
+			},
+		},
+		{
+			name: "a tombstone without update time is not an item without one", mode: deltaset.TombstoneMode,
+			prepare: func(set *deltaset.Set, _ *elapsed) {
+				set.Full(read(item("a", minute, 0, "{}"), tomb("b", 0)))
+			},
+		},
+		{
+			name: "a full read never completed is planned again", mode: deltaset.CountMode,
 			wantReason: deltaset.ReasonBackstop,
-		},
-		{
-			name:      "count mode has no reconcile",
-			mode:      deltaset.CountMode,
-			advance:   30 * time.Minute,
-			wantSince: 98 * minute,
-		},
-		{
-			name: "tombstone reconcile", mode: deltaset.TombstoneMode, advance: 10 * time.Minute, wantFull: true,
-			wantReason: deltaset.ReasonReconcile,
-		},
-		{
-			name:      "tombstone before reconcile",
-			mode:      deltaset.TombstoneMode,
-			advance:   9 * time.Minute,
-			wantSince: 98 * minute,
+			prepare: func(set *deltaset.Set, clk *elapsed) {
+				set.Full(counted(1, item("a", minute, 0, "{}")))
+				clk.advance(deltaset.DefaultBackstopEvery)
+				assert.True(t, set.Plan().Full)
+				clk.advance(time.Minute)
+			},
 		},
 	}
 
@@ -100,77 +104,111 @@ func TestSet_Plan(t *testing.T) {
 			t.Parallel()
 
 			set, clk := newSet(t, tt.mode)
-			assert.Equal(t, deltaset.Plan{Full: true, Reason: deltaset.ReasonFirst}, set.Plan())
-
-			set.Full([]deltaset.Item{item("a", 100*minute, 0, `{}`)}, deltaset.NoCount)
-
-			if tt.mismatch {
-				assert.Equal(t, deltaset.NeedFull, set.Delta(nil, 7))
+			if tt.prepare != nil {
+				tt.prepare(set, clk)
 			}
 
-			clk.advance(tt.advance)
-
-			got := set.Plan()
-			assert.Equal(t, tt.wantFull, got.Full)
-			assert.Equal(t, tt.wantReason, got.Reason)
-			assert.Equal(t, tt.wantSince, got.Since)
+			plan := set.Plan()
+			assert.Equal(t, tt.wantReason, plan.Reason)
+			assert.Equal(t, tt.wantReason != deltaset.ReasonNone, plan.Full)
+			assert.Equal(t, tt.wantSince, plan.Since)
 		})
 	}
 }
 
-func TestSet_PlanSinceFloor(t *testing.T) {
+func TestSet_Plan_FullTimerStartsWhenPlanned(t *testing.T) {
 	t.Parallel()
 
-	set, _ := newSet(t, deltaset.TombstoneMode)
-	set.Full([]deltaset.Item{item("a", 5, 0, `{}`)}, deltaset.NoCount)
+	set, clk := newSet(t, deltaset.CountMode)
+	set.Full(counted(0))
+	clk.advance(deltaset.DefaultBackstopEvery)
+	require.True(t, set.Plan().Full)
 
-	assert.Equal(t, deltaset.Plan{}, set.Plan(), "high water below the overlap floors at zero")
+	// the read takes a minute, then commits: the next full is due an interval after the PLAN
+	clk.advance(time.Minute)
+	set.Full(counted(0))
+	assert.Equal(t, deltaset.DefaultBackstopEvery, set.Stats().LastFullElapsed)
+	assert.Equal(t, deltaset.ReasonBackstop, set.Stats().LastFullReason)
+
+	clk.advance(deltaset.DefaultBackstopEvery - time.Minute)
+	assert.True(t, set.Plan().Full)
 }
 
-func TestSet_ApplyRule(t *testing.T) {
+func TestReason_String(t *testing.T) {
+	t.Parallel()
+
+	for r, want := range map[deltaset.Reason]string{
+		deltaset.ReasonNone: "none", deltaset.ReasonFirst: "first", deltaset.ReasonMismatch: "mismatch",
+		deltaset.ReasonNoUpdateTime: "noUpdateTime", deltaset.ReasonBackstop: "backstop",
+		deltaset.ReasonReconcile: "reconcile", deltaset.Reason(99): "invalid",
+	} {
+		assert.Equal(t, want, r.String())
+	}
+}
+
+func TestSet_Full(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name        string
-		wantDef     string
-		first       deltaset.Item
-		second      deltaset.Item
-		wantApplied int
+		mode        deltaset.Mode
+		first       []deltaset.Item
+		then        []deltaset.Item
+		second      []deltaset.Item
+		wantDefs    map[string]string
+		wantChanged bool
+		wantMark    int64
+		wantTombs   int
 	}{
 		{
-			name:        "newer wins",
-			first:       item("k", 10, 0, "old"),
-			second:      item("k", 20, 0, "new"),
-			wantDef:     "new",
-			wantApplied: 2,
+			name: "replaces the held set by the read", mode: deltaset.CountMode,
+			first:       []deltaset.Item{item("a", 100, 0, "a1"), item("b", 100, 0, "b1")},
+			second:      []deltaset.Item{item("a", 100, 0, "a1"), item("c", 200, 0, "c1")},
+			wantDefs:    map[string]string{"a": "a1", "c": "c1"},
+			wantChanged: true, wantMark: 200,
 		},
 		{
-			name:        "older ignored",
-			first:       item("k", 20, 0, "new"),
-			second:      item("k", 10, 0, "old"),
-			wantDef:     "new",
-			wantApplied: 1,
+			name: "an identical read changes nothing", mode: deltaset.CountMode,
+			first:    []deltaset.Item{item("a", 100, 0, "a1")},
+			second:   []deltaset.Item{item("a", 100, 0, "a1")},
+			wantDefs: map[string]string{"a": "a1"}, wantMark: 100,
 		},
 		{
-			name:        "same time greater rev wins",
-			first:       item("k", 10, 1, "one"),
-			second:      item("k", 10, 2, "two"),
-			wantDef:     "two",
-			wantApplied: 2,
+			name: "a re-created item under a held tombstone is served", mode: deltaset.TombstoneMode,
+			first:    []deltaset.Item{item("a", 100, 0, "a1")},
+			then:     []deltaset.Item{tomb("a", 500)},
+			second:   []deltaset.Item{item("a", 450, 0, "a2")},
+			wantDefs: map[string]string{"a": "a2"}, wantChanged: true, wantMark: 450,
 		},
 		{
-			name:        "same time lower rev ignored",
-			first:       item("k", 10, 2, "two"),
-			second:      item("k", 10, 1, "one"),
-			wantDef:     "two",
-			wantApplied: 1,
+			name: "a re-created item without update time is served", mode: deltaset.TombstoneMode,
+			first:    []deltaset.Item{item("a", 100, 0, "a1")},
+			then:     []deltaset.Item{tomb("a", 500)},
+			second:   []deltaset.Item{item("a", 0, 0, "a2")},
+			wantDefs: map[string]string{"a": "a2"}, wantChanged: true,
 		},
 		{
-			name:        "identical version is no change",
-			first:       item("k", 10, 1, "one"),
-			second:      item("k", 10, 1, "other"),
-			wantDef:     "one",
-			wantApplied: 1,
+			name: "content restored from a backup is served", mode: deltaset.CountMode,
+			first:    []deltaset.Item{item("a", 900, 0, "new")},
+			second:   []deltaset.Item{item("a", 100, 0, "old")},
+			wantDefs: map[string]string{"a": "old"}, wantChanged: true, wantMark: 100,
+		},
+		{
+			name: "the mark is recomputed, not a maximum", mode: deltaset.CountMode,
+			first:    []deltaset.Item{item("a", 900, 0, "x"), item("b", 100, 0, "y")},
+			second:   []deltaset.Item{item("b", 100, 0, "y")},
+			wantDefs: map[string]string{"b": "y"}, wantChanged: true, wantMark: 100,
+		},
+		{
+			name: "held tombstones are dropped unless the read returns them", mode: deltaset.TombstoneMode,
+			first:  []deltaset.Item{item("a", 100, 0, "a1"), item("b", 100, 0, "b1")},
+			then:   []deltaset.Item{tomb("a", 200), tomb("b", 200)},
+			second: []deltaset.Item{tomb("b", 200)}, wantDefs: map[string]string{}, wantMark: 200, wantTombs: 1,
+		},
+		{
+			name: "an item without update time is served", mode: deltaset.TombstoneMode,
+			second:   []deltaset.Item{item("a", 0, 0, "a1")},
+			wantDefs: map[string]string{"a": "a1"}, wantChanged: true,
 		},
 	}
 
@@ -178,159 +216,170 @@ func TestSet_ApplyRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set, _ := newSet(t, deltaset.TombstoneMode)
-			set.Full([]deltaset.Item{tt.first}, deltaset.NoCount)
-			require.Equal(t, deltaset.Committed, set.Delta([]deltaset.Item{tt.second}, deltaset.NoCount))
+			set, _ := newSet(t, tt.mode)
+			set.Full(read(tt.first...))
 
-			assert.Equal(t, map[string]string{"k": tt.wantDef}, defs(set))
-			assert.Equal(t, tt.wantApplied, set.Stats().ItemsApplied)
+			if tt.then != nil {
+				require.Equal(t, deltaset.Committed, set.Delta(read(tt.then...)).Outcome)
+			}
+
+			res := set.Full(read(tt.second...))
+			assert.Equal(t, deltaset.Committed, res.Outcome)
+			assert.Equal(t, tt.wantChanged, res.Changed)
+			assert.Equal(t, tt.wantDefs, defs(set))
+			assert.Equal(t, tt.wantMark, set.Stats().HighWater)
+			assert.Equal(t, tt.wantTombs, set.Stats().HeldTombstones)
 		})
 	}
 }
 
-func TestSet_Full(t *testing.T) {
+func TestSet_Delta_ApplyRule(t *testing.T) {
 	t.Parallel()
 
-	set, _ := newSet(t, deltaset.TombstoneMode)
-	set.Full(
-		[]deltaset.Item{item("a", 10, 0, "a1"), item("b", 50, 0, "b1"), item("gone", 10, 0, "x")},
-		deltaset.NoCount,
-	)
-	set.Full([]deltaset.Item{
-		item("a", 30, 0, "a2"), item("b", 20, 0, "stale"), item("b", 10, 0, "older"), item("c", 5, 0, "c1"),
-		{Key: "t", Updated: 40, Deleted: true},
-	}, deltaset.NoCount)
+	tests := []struct {
+		name        string
+		held        deltaset.Item
+		change      deltaset.Item
+		wantDefs    map[string]string
+		wantChanged bool
+	}{
+		{name: "greater update time", held: item("a", 100, 0, "old"), change: item("a", 200, 0, "new"),
+			wantDefs: map[string]string{"a": "new"}, wantChanged: true},
+		{name: "older is refused", held: item("a", 200, 0, "new"), change: item("a", 100, 0, "old"),
+			wantDefs: map[string]string{"a": "new"}},
+		{name: "greater revision", held: item("a", 100, 1, "old"), change: item("a", 100, 2, "new"),
+			wantDefs: map[string]string{"a": "new"}, wantChanged: true},
+		{name: "lower revision is refused", held: item("a", 100, 2, "new"), change: item("a", 100, 1, "old"),
+			wantDefs: map[string]string{"a": "new"}},
+		{name: "identical is no change", held: item("a", 100, 1, "same"), change: item("a", 100, 1, "same"),
+			wantDefs: map[string]string{"a": "same"}},
+		{name: "equal version, other bytes replaces", held: item("a", 100, 0, "one"), change: item("a", 100, 0, "two"),
+			wantDefs: map[string]string{"a": "two"}, wantChanged: true},
+		{name: "a tombstone wins a tie", held: item("a", 100, 0, "one"), change: tomb("a", 100),
+			wantDefs: map[string]string{}, wantChanged: true},
+		{name: "a live item loses a tie to a held tombstone", held: tomb("a", 100), change: item("a", 100, 0, "one"),
+			wantDefs: map[string]string{}},
+		{name: "an older tombstone is refused", held: item("a", 200, 0, "one"), change: tomb("a", 100),
+			wantDefs: map[string]string{"a": "one"}},
+		{name: "a newer item replaces a tombstone", held: tomb("a", 100), change: item("a", 200, 0, "two"),
+			wantDefs: map[string]string{"a": "two"}, wantChanged: true},
+	}
 
-	assert.Equal(
-		t,
-		map[string]string{"a": "a2", "b": "b1", "c": "c1"},
-		defs(set),
-		"authoritative key set, greater version kept",
-	)
+	for _, tt := range tests {
+		for _, mode := range []deltaset.Mode{deltaset.CountMode, deltaset.TombstoneMode} {
+			t.Run(tt.name+"/"+mode.String(), func(t *testing.T) {
+				t.Parallel()
 
-	st := set.Stats()
-	assert.Equal(t, 2, st.FullPasses)
-	assert.Equal(t, 1, st.TombstonesApplied)
-	assert.Equal(t, int64(50), st.HighWater)
+				set, _ := newSet(t, mode)
+				set.Full(counted(len(defsOf(tt.held)), tt.held))
 
-	// the tombstone held from the full read refuses an older item for the key.
-	require.Equal(t, deltaset.Committed, set.Delta([]deltaset.Item{item("t", 39, 0, "late")}, deltaset.NoCount))
-	assert.NotContains(t, defs(set), "t")
-}
-
-func TestSet_DeltaCountMode(t *testing.T) {
-	t.Parallel()
-
-	set, _ := newSet(t, deltaset.CountMode)
-	assert.Equal(t, deltaset.NeedFull, set.Delta(nil, 0), "no baseline")
-	assert.Equal(t, deltaset.ReasonFirst, set.Plan().Reason)
-
-	set.Full([]deltaset.Item{item("a", 10, 0, "a"), item("b", 10, 0, "b")}, 2)
-
-	assert.Equal(t, deltaset.NeedFull, set.Delta(nil, 1), "a hard delete shows in the count")
-	assert.Len(t, defs(set), 2, "the old state is kept")
-	assert.Equal(t, 1, set.Stats().CountMismatches)
-
-	set.Full([]deltaset.Item{item("a", 10, 0, "a")}, 1)
-	assert.Equal(t, deltaset.Committed, set.Delta([]deltaset.Item{item("c", 20, 0, "c")}, 2))
-	assert.Equal(t, deltaset.NeedFull, set.Delta(nil, deltaset.NoCount), "count mode needs a count")
-
-	st := set.Stats()
-	assert.Equal(t, 2, st.FullPasses)
-	assert.Equal(t, 1, st.DeltaPasses)
-	assert.False(t, st.Unreconciled)
-	assert.Equal(t, time.UnixMilli(20).UTC(), set.Modified())
-}
-
-func TestSet_PersistentMismatchBacksOff(t *testing.T) {
-	t.Parallel()
-
-	set, _ := newSet(t, deltaset.CountMode)
-	// the store says 5, its contents hold 2: every pass disagrees.
-	fulls := 0
-	pass := func() {
-		plan := set.Plan()
-		if plan.Full {
-			fulls++
-
-			set.Full([]deltaset.Item{item("a", 10, 0, "a"), item("b", 10, 0, "b")}, 5)
-
-			return
+				res := set.Delta(counted(len(tt.wantDefs), tt.change))
+				require.Equal(t, deltaset.Committed, res.Outcome)
+				assert.Equal(t, tt.wantChanged, res.Changed)
+				assert.Equal(t, tt.wantDefs, defs(set))
+			})
 		}
+	}
+}
 
-		if set.Delta(nil, 5) == deltaset.NeedFull {
-			fulls++
+func defsOf(items ...deltaset.Item) []deltaset.Item {
+	var out []deltaset.Item
 
-			set.Full([]deltaset.Item{item("a", 10, 0, "a"), item("b", 10, 0, "b")}, 5)
+	for _, it := range items {
+		if !it.Deleted {
+			out = append(out, it)
 		}
 	}
 
-	const passes = 200
-	for range passes {
-		pass()
-	}
-
-	st := set.Stats()
-	assert.True(t, st.Unreconciled)
-	assert.Positive(t, st.PersistentMismatches)
-	assert.Positive(t, st.SuppressedMismatches)
-	assert.Less(t, fulls, passes/4, "the full reads back off instead of repeating every pass")
-	assert.Len(t, defs(set), 2, "the content is still served")
-
-	// once the store agrees with itself again, the flag clears.
-	set.Full([]deltaset.Item{item("a", 10, 0, "a"), item("b", 10, 0, "b")}, 2)
-	assert.False(t, set.Stats().Unreconciled)
+	return out
 }
 
-func TestSet_ItemsWithoutUpdate(t *testing.T) {
+func TestSet_Delta_BeforeFull(t *testing.T) {
 	t.Parallel()
 
-	set, _ := newSet(t, deltaset.TombstoneMode)
-	set.Full([]deltaset.Item{item("a", 0, 0, "a"), item("b", 5, 0, "b"), {Key: "t", Deleted: true}}, deltaset.NoCount)
+	set, _ := newSet(t, deltaset.CountMode)
+	assert.Equal(t, deltaset.NeedFull, set.Delta(counted(1, item("a", 1, 0, "x"))).Outcome)
+	assert.Equal(t, deltaset.ReasonFirst, set.Plan().Reason, "the first pass is still the first")
+}
 
-	assert.Equal(t, 1, set.Stats().ItemsWithoutUpdate)
-	assert.Equal(t, int64(5), set.Stats().HighWater)
+func TestSet_Delta_Empty(t *testing.T) {
+	t.Parallel()
+
+	set, _ := newSet(t, deltaset.CountMode)
+	set.Full(counted(1, item("a", minute, 0, "x")))
+
+	res := set.Delta(counted(1))
+	assert.Equal(t, deltaset.Committed, res.Outcome)
+	assert.False(t, res.Changed)
+	assert.Equal(t, 1, set.Stats().DeltaPasses)
+	assert.Equal(t, map[string]string{"a": "x"}, defs(set))
+}
+
+func TestSet_Live_Copies(t *testing.T) {
+	t.Parallel()
+
+	in := item("a", minute, 0, `{"v":1}`)
+	set, _ := newSet(t, deltaset.CountMode)
+	set.Full(counted(1, in))
+
+	in.Definition[2] = 'X'
+	first := set.Live()
+	assert.JSONEq(t, `{"v":1}`, string(first[0].Definition), "the input is copied on the way in")
+
+	first[0].Definition[2] = 'Y'
+	assert.JSONEq(t, `{"v":1}`, string(set.Live()[0].Definition), "the output is copied on the way out")
 }
 
 func TestSet_Modified(t *testing.T) {
 	t.Parallel()
 
-	set, _ := newSet(t, deltaset.TombstoneMode)
+	set, _ := newSet(t, deltaset.CountMode)
 	assert.True(t, set.Modified().IsZero())
 
-	set.Full([]deltaset.Item{item("a", 1_700_000_000_123, 0, "a")}, deltaset.NoCount)
-	assert.Equal(t, time.UnixMilli(1_700_000_000_123).UTC(), set.Modified())
-	assert.Equal(t, time.UTC, set.Modified().Location())
+	set.Full(counted(1, item("a", 5*minute, 0, "x")))
+	assert.Equal(t, time.UnixMilli(5*minute).UTC(), set.Modified())
 
-	set.Reset()
-	assert.True(t, set.Modified().IsZero())
-	assert.Empty(t, set.Live())
-	assert.Equal(t, deltaset.ReasonFirst, set.Plan().Reason)
+	set.Full(counted(1, item("a", minute, 0, "x")))
+	assert.Equal(t, time.UnixMilli(5*minute).UTC(), set.Modified(), "never goes back")
+	assert.Equal(t, minute, set.Stats().HighWater, "the mark does")
+
+	capped := deltaset.Read{Items: []deltaset.Item{item("a", 900*minute, 0, "y")}, Count: 1, HasCount: true,
+		StoreNow: 6 * minute, HasStoreNow: true}
+	set.Delta(capped)
+	assert.Equal(t, time.UnixMilli(5*minute).UTC(), set.Modified(), "never past the store time plus the overlap")
 }
 
-func TestSet_Concurrent(t *testing.T) {
+func TestSet_Transitions(t *testing.T) {
 	t.Parallel()
 
-	set, _ := newSet(t, deltaset.TombstoneMode)
-	set.Full([]deltaset.Item{item("a", 1, 0, "a")}, deltaset.NoCount)
+	set, _ := newSet(t, deltaset.CountMode)
 
-	var wg sync.WaitGroup
+	res := set.Full(counted(2, item("a", minute, 0, "x")))
+	assert.True(t, res.Transitions.EnteredUnreconciled)
+	assert.Equal(t, 1, set.Stats().CountOffset)
 
-	for range 4 {
-		wg.Go(func() {
-			for range 50 {
-				_ = set.Stats()
-				_ = set.Live()
-				_ = set.Modified()
-				_ = set.Plan()
-			}
-		})
-	}
+	res = set.Full(counted(1, item("a", minute, 0, "x")))
+	assert.True(t, res.Transitions.LeftUnreconciled)
+	assert.False(t, set.Stats().Unreconciled)
 
-	for i := range int64(50) {
-		set.Delta([]deltaset.Item{item("a", i+2, 0, "a")}, deltaset.NoCount)
-	}
+	res = set.Full(counted(1, item("a", 0, 0, "x")))
+	assert.True(t, res.Transitions.WithoutUpdateAppeared)
+	assert.Equal(t, 1, set.Stats().ItemsWithoutUpdate)
 
-	wg.Wait()
-	assert.Equal(t, 50, set.Stats().DeltaPasses)
+	res = set.Full(counted(1, item("a", 0, 0, "x")))
+	assert.False(t, res.Transitions.WithoutUpdateAppeared, "a state, not a count per read")
+	assert.Equal(t, 1, set.Stats().ItemsWithoutUpdate)
+
+	res = set.Full(counted(1, item("a", minute, 0, "x")))
+	assert.True(t, res.Transitions.WithoutUpdateCleared)
+
+	res = set.Delta(deltaset.Read{Items: []deltaset.Item{item("a", 900*minute, 0, "x")}, Count: 1, HasCount: true,
+		StoreNow: minute, HasStoreNow: true})
+	assert.True(t, res.Transitions.FutureAppeared)
+	assert.Equal(t, 1, res.FutureItems)
+	assert.True(t, set.Stats().FutureSeen)
+
+	res = set.Delta(counted(1))
+	assert.True(t, res.Transitions.FutureCleared)
+	assert.Equal(t, 1, set.Stats().FutureItems)
 }

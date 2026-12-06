@@ -2,86 +2,38 @@ package deltaset
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
 
-// maxSuppressedPasses caps the back-off of a count that stays wrong after a full read, in passes.
-const maxSuppressedPasses = 64
+// maxSpacingShift caps the spacing of full reads at 1<<6 = 64 passes.
+const maxSpacingShift = 6
 
-// Reason is why a plan is a full read.
-type Reason string
+// minFlaps is the number of consecutive full reads with a changed count offset before full reads are spaced out: one
+// racy count costs nothing.
+const minFlaps = 2
 
-// The reasons.
-const (
-	ReasonNone      Reason = ""
-	ReasonFirst     Reason = "first"
-	ReasonMismatch  Reason = "mismatch"
-	ReasonBackstop  Reason = "backstop"
-	ReasonReconcile Reason = "reconcile"
-)
-
-// NoCount is the count to give when the store has none.
-const NoCount = -1
-
-// Plan is what the adapter reads in this pass.
-type Plan struct {
-	// Reason is empty for a delta.
-	Reason Reason
-	// Since is, for a delta, the update time in UTC milliseconds from which items are read (inclusive): the high water
-	// mark less the overlap, never below zero.
-	Since int64
-	// Full tells to read every item of the file.
-	Full bool
-}
-
-// Outcome is the answer of [Set.Delta].
-type Outcome int
-
-const (
-	// Committed means the delta is applied.
-	Committed Outcome = iota + 1
-	// NeedFull means nothing changed; the next [Set.Plan] is a full read, and the adapter should do it now.
-	NeedFull
-)
-
-// Stats are the cumulative counters of a set and its state.
-type Stats struct {
-	// LastFullElapsed is the elapsed mark of the last full read.
-	LastFullElapsed time.Duration
-	// HighWater is the largest update time seen, in UTC milliseconds.
-	HighWater int64
-	// FullPasses and DeltaPasses count committed passes.
-	FullPasses  int
-	DeltaPasses int
-	// ItemsApplied counts items that changed the held state, tombstones included in TombstonesApplied.
-	ItemsApplied      int
-	TombstonesApplied int
-	// CountMismatches counts deltas whose count disagreed and that asked for a full read.
-	CountMismatches int
-	// PersistentMismatches counts full reads whose contents still disagreed with the count of the store.
-	PersistentMismatches int
-	// SuppressedMismatches counts deltas committed despite a count mismatch during the back-off.
-	SuppressedMismatches int
-	// ItemsWithoutUpdate counts live items seen without an update time (a writer that forgot it).
-	ItemsWithoutUpdate int
-	// Unreconciled is true while the count of the store and its contents disagree after a full read.
-	Unreconciled bool
-}
-
-// Set is the held state of one flag file. It is safe for one pass at a time and for concurrent readers.
+// Set is the held state of one flag file. Its methods are safe for concurrent use; a pass (Plan, the read, Full or
+// Delta) is one unit that [Group.Pass] serialises per file.
 type Set struct {
-	items        map[string]Item
-	cfg          Config
-	stats        Stats
-	mu           sync.Mutex
-	highWater    int64
-	persistent   int
-	suppress     int
-	synced       bool
-	forceFull    bool
-	lastFull     time.Duration
-	liveHeldSize int
+	items         map[string]Item
+	cfg           Config
+	stats         Stats
+	mu            sync.Mutex
+	mark          int64
+	modified      int64
+	offset        int
+	flaps         int
+	spacing       int
+	live          int
+	plannedAt     time.Duration
+	lastFull      time.Duration
+	pendingReason Reason
+	hasOffset     bool
+	synced        bool
+	forceFull     bool
+	planned       bool
 }
 
 // New is an empty set. It fails with [ErrInvalidConfig] for a config that [Config.Validate] refuses.
@@ -94,171 +46,295 @@ func New(cfg Config) (*Set, error) {
 	return &Set{cfg: cfg.WithDefaults(), items: map[string]Item{}}, nil
 }
 
-// Plan says what to read now: the first pass, a pass after a mismatch, the backstop and (in tombstone mode) the
-// reconcile are full; the others are deltas from the high water mark less the overlap.
+// Plan says what to read now. A full read is planned for the first pass, after a mismatch, every pass while a held
+// live item has no update time, at the backstop and (in [TombstoneMode]) at the reconcile; the other passes are deltas
+// from the sync mark less the overlap. A full read the adapter never completes is planned again at the next pass; its
+// timer starts when it is planned.
 func (s *Set) Plan() Plan {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	since := max(s.highWater-s.cfg.Overlap.Milliseconds(), 0)
+	now := s.cfg.Elapsed()
 
-	age := max(s.cfg.Elapsed()-s.lastFull, 0)
+	reason := s.fullReason(now - s.lastFull)
+	if reason == ReasonNone {
+		return Plan{Since: max(s.mark-s.cfg.Overlap.Milliseconds(), 0)}
+	}
 
+	s.planned, s.plannedAt, s.pendingReason = true, now, reason
+
+	return Plan{Full: true, Reason: reason}
+}
+
+// fullReason is why the next pass is a full read, or [ReasonNone]. An age below zero (a source that went back) counts
+// as due, so that a non-monotonic source does not starve the backstop.
+func (s *Set) fullReason(age time.Duration) Reason {
 	switch {
 	case !s.synced:
-		return Plan{Full: true, Reason: ReasonFirst}
+		return ReasonFirst
 	case s.forceFull:
-		return Plan{Full: true, Reason: ReasonMismatch}
-	case age >= s.cfg.BackstopEvery:
-		return Plan{Full: true, Reason: ReasonBackstop}
+		return ReasonMismatch
+	case s.stats.ItemsWithoutUpdate > 0:
+		return ReasonNoUpdateTime
+	case age < 0 || age >= s.cfg.BackstopEvery:
+		return ReasonBackstop
 	case s.cfg.Mode == TombstoneMode && age >= s.cfg.ReconcileEvery:
-		return Plan{Full: true, Reason: ReasonReconcile}
+		return ReasonReconcile
 	default:
-		return Plan{Since: since}
+		return ReasonNone
 	}
 }
 
-// Full replaces the held items with a full read, which is authoritative for the keys that exist. For a key in both the
-// greater version is kept. count is the live count the store gave with the read, or [NoCount]; in count mode a count
-// that differs from the live items of the read is a persistent mismatch and starts the back-off.
-func (s *Set) Full(items []Item, count int) {
+// Full replaces the held items by a full read. The read is authoritative for which items exist and what they hold: a
+// held item the read lacks goes, a held tombstone the read lacks goes (the store's own expiry removed it), a live item
+// replaces a held tombstone, and a lower version than the held one is still what the store has now. The sync mark is
+// the largest update time of this read (not counting a future one, see [Read.StoreNow]), so a mark that a bad update
+// time raised is recomputed here. In [CountMode] with a count, the offset is the count less the live items of the read
+// (zero for a healthy store): later deltas must keep that difference.
+func (s *Set) Full(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	fresh, _, _ := merge(nil, items)
-	next := make(map[string]Item, len(fresh))
-	applied, tombstones := 0, 0
+	got := merge(nil, r.Items)
+	differs := 0
 
-	for key, got := range fresh {
-		cur, held := s.items[key]
-
-		switch {
-		case held && cur.newer(got):
-			next[key] = cur
-		default:
-			next[key] = got
-
-			if !held || got.newer(cur) {
-				applied++
-
-				if got.Deleted {
-					tombstones++
-				}
-			}
+	for key, item := range got.next {
+		if cur, ok := s.items[key]; !ok || !cur.same(item) {
+			differs++
 		}
 	}
 
-	s.see(items)
-	s.items = next
-	s.stats.ItemsApplied += applied
-	s.stats.TombstonesApplied += tombstones
-	s.stats.FullPasses++
-	s.synced, s.forceFull = true, false
-	s.lastFull = s.cfg.Elapsed()
-	s.stats.LastFullElapsed = s.lastFull
-	s.liveHeldSize = liveCount(next)
+	changed := fullChanged(s.items, got.next)
+	top, future := s.scan(r)
 
-	switch {
-	case s.cfg.Mode != CountMode || count == NoCount || count == s.liveHeldSize:
-		s.persistent, s.suppress, s.stats.Unreconciled = 0, 0, false
-	default:
-		s.persistent++
-		s.suppress = min(1<<(s.persistent-1), maxSuppressedPasses)
-		s.stats.PersistentMismatches++
-		s.stats.Unreconciled = true
-	}
+	before := s.stats
+	s.items, s.mark = got.next, top
+	s.modified = max(s.modified, top)
+	s.synced, s.forceFull = true, false
+	s.stats.FullPasses++
+	s.stats.ItemsApplied += differs
+	s.stats.TombstonesApplied += got.tombstones
+	s.lastFull = s.plannedMark()
+	s.stats.LastFullElapsed = s.lastFull
+	s.stats.LastFullReason = s.pendingReason
+	s.planned, s.pendingReason = false, ReasonNone
+
+	s.settle(got.next)
+	s.setOffset(r)
+
+	return s.finish(before, Committed, changed, future)
 }
 
-// Delta applies the items read since [Plan.Since] to a copy and commits it when, in count mode, the count of the store
-// agrees with the held items after the delta. A mismatch leaves the state as it was, asks for a full read and returns
-// [NeedFull]; during the back-off after a persistent mismatch the delta commits instead. Before the first full read
-// there is nothing to apply a delta to: it answers [NeedFull].
-func (s *Set) Delta(items []Item, count int) Outcome {
+// plannedMark is the elapsed mark at which the full read being committed was planned.
+func (s *Set) plannedMark() time.Duration {
+	if s.planned {
+		return s.plannedAt
+	}
+
+	return s.cfg.Elapsed()
+}
+
+// fullChanged tells whether the live content of two held maps differs.
+func fullChanged(old, next map[string]Item) bool {
+	live := 0
+
+	for key, item := range next {
+		if item.Deleted {
+			continue
+		}
+
+		live++
+
+		if liveChange(old[key], hasKey(old, key), item) {
+			return true
+		}
+	}
+
+	return live != count(old).live
+}
+
+func hasKey(items map[string]Item, key string) bool {
+	_, ok := items[key]
+
+	return ok
+}
+
+// setOffset records the count offset of a full read and spaces the full reads out when it keeps changing.
+func (s *Set) setOffset(r Read) {
+	if s.cfg.Mode != CountMode || !r.HasCount {
+		return
+	}
+
+	offset := r.Count - s.live
+
+	switch {
+	case s.hasOffset && offset != s.offset:
+		s.flaps++
+		s.stats.PersistentMismatches++
+
+		s.spacing = 0
+		if s.flaps >= minFlaps {
+			s.spacing = 1 << min(s.flaps-minFlaps, maxSpacingShift)
+		}
+	default:
+		s.flaps, s.spacing = 0, 0
+	}
+
+	s.offset, s.hasOffset = offset, true
+	s.stats.CountOffset = offset
+	s.stats.Unreconciled = offset != 0
+}
+
+// Delta applies the items read since [Plan.Since] and commits them when, in [CountMode], the count of the store less
+// the live items after the delta equals the offset of the last full read. A difference leaves the state as it was,
+// asks for a full read and returns [NeedFull]; so does a delta without a count in count mode, and a delta before the
+// first full read. While full reads are spaced out because the offset changes at every full read, a delta commits
+// despite a difference. An item older than the held one is refused, a tombstone wins a tie, and a live item with
+// other bytes at the same version replaces the held one.
+func (s *Set) Delta(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if !s.synced {
-		s.forceFull = true
-
-		return NeedFull
+		return s.needFull(false, ReasonFirst)
 	}
 
-	backoff := s.suppress > 0
-	if backoff {
-		s.suppress--
+	next, live, applied := s.items, s.live, merged{}
+	if len(r.Items) > 0 {
+		applied = merge(s.items, r.Items)
+		next, live = applied.next, count(applied.next).live
 	}
 
-	next, applied, tombstones := merge(s.items, items)
-	live := liveCount(next)
-
-	if s.cfg.Mode == CountMode {
-		if count != live {
-			if !backoff {
-				s.stats.CountMismatches++
-				s.forceFull = true
-
-				return NeedFull
-			}
-
-			s.stats.SuppressedMismatches++
-		} else {
-			s.persistent, s.suppress, s.stats.Unreconciled = 0, 0, false
-		}
+	if s.cfg.Mode == CountMode && !s.countAgrees(r, live) {
+		return s.needFull(r.HasCount, ReasonMismatch)
 	}
 
-	s.see(items)
-	s.items = next
-	s.liveHeldSize = live
-	s.stats.ItemsApplied += applied
-	s.stats.TombstonesApplied += tombstones
+	before := s.stats
+	top, future := s.scan(r)
+	s.items, s.mark = next, max(s.mark, top)
+	s.modified = max(s.modified, top)
 	s.stats.DeltaPasses++
+	s.stats.ItemsApplied += applied.applied
+	s.stats.TombstonesApplied += applied.tombstones
 
-	return Committed
+	if len(r.Items) > 0 {
+		s.settle(next)
+	}
+
+	return s.finish(before, Committed, applied.liveChanged, future)
 }
 
-// Reset forgets everything: the next plan is the first.
-func (s *Set) Reset() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// countAgrees tells whether a delta may commit in count mode: the count agrees with the offset, or the full reads are
+// spaced out and the mismatch is one of those tolerated.
+func (s *Set) countAgrees(r Read, live int) bool {
+	switch {
+	case !r.HasCount:
+		return false
+	case r.Count-live == s.offset:
+		s.flaps, s.spacing = 0, 0
 
-	s.items = map[string]Item{}
-	s.highWater, s.persistent, s.suppress, s.liveHeldSize = 0, 0, 0, 0
-	s.synced, s.forceFull = false, false
-	s.stats.HighWater, s.stats.Unreconciled = 0, false
+		return true
+	case s.spacing > 0:
+		s.spacing--
+		s.stats.SuppressedMismatches++
+
+		return true
+	default:
+		return false
+	}
 }
 
-// Live is a copy of the live items, sorted by key: what the adapter assembles the flag file from.
+func (s *Set) needFull(counted bool, reason Reason) Result {
+	if counted {
+		s.stats.CountMismatches++
+	}
+
+	s.forceFull = true
+	s.planned, s.plannedAt, s.pendingReason = true, s.cfg.Elapsed(), reason
+
+	return Result{Outcome: NeedFull}
+}
+
+// settle recomputes the gauges from the held items.
+func (s *Set) settle(items map[string]Item) {
+	t := count(items)
+	s.live = t.live
+	s.stats.ItemsWithoutUpdate = t.withoutUpdate
+	s.stats.HeldTombstones = t.tombstones
+}
+
+// scan is the largest update time of a read that may raise the sync mark, and the number of future items. An update
+// time past the store time plus the overlap (when the store time is known) does not raise it.
+func (s *Set) scan(r Read) (int64, int) {
+	var top int64
+
+	future := 0
+	limit := r.StoreNow + s.cfg.Overlap.Milliseconds()
+
+	for _, seen := range r.Items {
+		if r.HasStoreNow && seen.Updated > limit {
+			future++
+
+			continue
+		}
+
+		top = max(top, seen.Updated)
+	}
+
+	return top, future
+}
+
+// finish fills the gauges that depend on the pass, builds the result and computes the transitions against before.
+func (s *Set) finish(before Stats, outcome Outcome, changed bool, future int) Result {
+	s.stats.HighWater = s.mark
+	s.stats.FutureItems += future
+	s.stats.FutureSeen = future > 0
+
+	return Result{
+		Outcome:     outcome,
+		Changed:     changed,
+		FutureItems: future,
+		Transitions: Transitions{
+			EnteredUnreconciled:   !before.Unreconciled && s.stats.Unreconciled,
+			LeftUnreconciled:      before.Unreconciled && !s.stats.Unreconciled,
+			WithoutUpdateAppeared: before.ItemsWithoutUpdate == 0 && s.stats.ItemsWithoutUpdate > 0,
+			WithoutUpdateCleared:  before.ItemsWithoutUpdate > 0 && s.stats.ItemsWithoutUpdate == 0,
+			FutureAppeared:        !before.FutureSeen && s.stats.FutureSeen,
+			FutureCleared:         before.FutureSeen && !s.stats.FutureSeen,
+		},
+	}
+}
+
+// Live is a copy of the live items, sorted by key, with copied definitions: what the adapter assembles the flag file
+// from.
 func (s *Set) Live() []Item {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	out := make([]Item, 0, s.liveHeldSize)
+	out := make([]Item, 0, s.live)
+
 	for _, held := range s.items {
 		if !held.Deleted {
-			out = append(out, held)
+			out = append(out, held.clone())
 		}
 	}
 
-	slices.SortFunc(out, func(a, b Item) int {
-		switch {
-		case a.Key < b.Key:
-			return -1
-		case a.Key > b.Key:
-			return 1
-		default:
-			return 0
-		}
-	})
+	slices.SortFunc(out, func(a, b Item) int { return strings.Compare(a.Key, b.Key) })
 
 	return out
 }
 
-// Modified is the high water mark as a UTC time, zero when unknown.
+// Modified is the largest update time the set has seen as a UTC time, zero when unknown. It never goes back, and when
+// the store time is known it is never past the store time plus the overlap.
 func (s *Set) Modified() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return modified(s.highWater)
+	if s.modified <= 0 {
+		return time.Time{}
+	}
+
+	return time.UnixMilli(s.modified).UTC()
 }
 
 // Stats is a copy of the counters.
@@ -267,17 +343,4 @@ func (s *Set) Stats() Stats {
 	defer s.mu.Unlock()
 
 	return s.stats
-}
-
-// see raises the high water mark and counts the live items without an update time.
-func (s *Set) see(items []Item) {
-	for _, seen := range items {
-		s.highWater = max(s.highWater, seen.Updated)
-
-		if seen.Updated == 0 && !seen.Deleted {
-			s.stats.ItemsWithoutUpdate++
-		}
-	}
-
-	s.stats.HighWater = s.highWater
 }

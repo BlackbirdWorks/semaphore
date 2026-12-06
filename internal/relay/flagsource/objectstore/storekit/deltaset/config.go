@@ -43,7 +43,8 @@ func (m Mode) String() string {
 	}
 }
 
-// Config is what an adapter chooses for a set. A zero duration means the default; a negative one is refused.
+// Config is what an adapter chooses for a set. A zero duration means the default (so no overlap cannot be asked for:
+// use one millisecond); a negative one is refused.
 type Config struct {
 	// Elapsed is the monotonic time since a fixed start (the injected clock seam). The default measures with
 	// [clock.Since] from the creation of the set.
@@ -64,11 +65,12 @@ func (c Config) Validate() error {
 		return fmt.Errorf("%w: mode %d", ErrInvalidConfig, int(c.Mode))
 	}
 
-	for name, d := range map[string]time.Duration{
-		"overlap": c.Overlap, "backstopEvery": c.BackstopEvery, "reconcileEvery": c.ReconcileEvery,
-	} {
-		if d < 0 {
-			return fmt.Errorf("%w: %s is negative", ErrInvalidConfig, name)
+	for _, bad := range []struct {
+		name string
+		d    time.Duration
+	}{{"overlap", c.Overlap}, {"backstopEvery", c.BackstopEvery}, {"reconcileEvery", c.ReconcileEvery}} {
+		if bad.d < 0 {
+			return fmt.Errorf("%w: %s is negative", ErrInvalidConfig, bad.name)
 		}
 	}
 
