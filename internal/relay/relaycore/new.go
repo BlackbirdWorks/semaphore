@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -355,9 +356,19 @@ func (c *Core) noteLiveSegments(ctx context.Context, res *flagruntime.RoundResul
 	c.warnUnresolved(ctx, runtime)
 }
 
-// warnUnresolved writes one line for the applied generation when flags use segment names that no segments object of
-// their flag set defines: such a name answers "not a member" for ever, which is nearly always a typo. The flag sets and
-// names are bounded; names only.
+// readComplete tells that the runtime was built from the whole of what the sources hold: the first pull is complete,
+// and the runtime is the newest generation of the flag data. What is wrong with a runtime of a partial read (a segments
+// object that has not arrived yet, a flag file that has not been read yet) is not told: it may be gone in the next round.
+func (c *Core) readComplete(current *flagruntime.Runtime) bool {
+	status := c.data.Status()
+
+	return status.Ready && current.Status != nil && current.Status.Generation >= status.Generation
+}
+
+// warnUnresolved writes one line when flags use segment names that no segments object of
+// their flag set defines: such a name answers "not a member" for ever, which is nearly always a typo. It speaks only
+// against a complete read (see [Core.readComplete]), and again only when the names change: a segments object that
+// arrives after the flags that name it does not warn. The flag sets and names are bounded; names only.
 func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime) {
 	var total int
 
@@ -376,7 +387,18 @@ func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime)
 		}
 	}
 
-	if total == 0 {
+	if !c.readComplete(current) {
+		return
+	}
+
+	signature := strings.Join(entries, "\x00")
+
+	c.unresolved.mu.Lock()
+	same := c.unresolved.last == signature
+	c.unresolved.last = signature
+	c.unresolved.mu.Unlock()
+
+	if total == 0 || same {
 		return
 	}
 

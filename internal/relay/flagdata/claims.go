@@ -22,6 +22,7 @@ type result struct {
 	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
 	dates    string
 	objects  []flagspec.Object
+	names    []string
 	flagSets int
 	flags    int
 }
@@ -372,6 +373,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 		bodies:   col.bodies,
 		dates:    datesOf(objects),
 		sum:      hex.EncodeToString(sum[:]),
+		names:    namesOf(selected),
 		flagSets: len(col.docs),
 		flags:    col.flags,
 	}, nil
@@ -490,4 +492,16 @@ func claimKindOf(id string) string {
 	}
 
 	return "name"
+}
+
+// namesOf lists the names of the flag sets that the chosen versions serve, in order.
+func namesOf(selected []*variant) []string {
+	out := make([]string, 0, len(selected))
+	for _, vari := range selected {
+		out = append(out, vari.name)
+	}
+
+	slices.Sort(out)
+
+	return out
 }

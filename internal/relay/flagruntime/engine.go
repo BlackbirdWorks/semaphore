@@ -117,9 +117,11 @@ type Engine struct {
 	hooks     Hooks
 	builder   *Builder
 	announced map[string]struct{}
-	content   chan *Content
-	boot      chan *bootstrap.Config
-	changes   chan Change
+	// toldRejections is the checksum of each segments object whose rejection the log told: owned by the loop of the engine.
+	toldRejections map[string]string
+	content        chan *Content
+	boot           chan *bootstrap.Config
+	changes        chan Change
 	// sched holds the changes of the schedule ticks that the loop of the engine has not taken yet.
 	sched     *schedule
 	queue     *pendingQueue
@@ -582,13 +584,29 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 		return e.reject(content.Generation, CodeBuildFailed, err)
 	}
 
-	for i := range built.SegmentRejections {
-		rejection := &built.SegmentRejections[i]
-
-		e.logRejection(ctx, rejection, content.Generation)
-	}
+	e.noteRejections(ctx, built.SegmentRejections, content.Generation)
 
 	return contentPlan{built: built, running: describe(content)}
+}
+
+// noteRejections tells each rejected segments object once for each version (its name and checksum): the same object that
+// stays rejected in the next rounds is not told again, and an object that is accepted (or gone) is forgotten, so that a
+// rejection that returns is told.
+func (e *Engine) noteRejections(ctx context.Context, rejections []SegmentRejection, generation uint64) {
+	next := make(map[string]string, len(rejections))
+
+	for i := range rejections {
+		rejection := &rejections[i]
+		next[rejection.Object] = rejection.Checksum
+
+		if told, ok := e.toldRejections[rejection.Object]; ok && told == rejection.Checksum {
+			continue
+		}
+
+		e.logRejection(ctx, rejection, generation)
+	}
+
+	e.toldRejections = next
 }
 
 // logRejection logs a segments object that the build met with a problem: rejected whole (its last good content stays)

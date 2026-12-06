@@ -26,7 +26,7 @@ type unknownTracker struct {
 }
 
 func (c *Core) noteUnknownFields(ctx context.Context, res *flagruntime.RoundResult) {
-	if !res.ContentApplied {
+	if !res.ContentApplied || !c.readComplete(c.holder.Load()) {
 		return
 	}
 

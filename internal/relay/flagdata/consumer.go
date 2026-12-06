@@ -32,6 +32,7 @@ const (
 // The messages of the log about a flag set file that is not served as it is.
 const (
 	msgNotUsable = "flag data: a flag set file is not usable"
+	msgReady     = "flag data: a flag set is ready"
 	msgLostClaim = "flag data: a flag set file lost a name, API key or public flag key to another file"
 )
 
@@ -101,6 +102,9 @@ type Consumer struct {
 	passed         map[string]map[flagID]int
 	trees          map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
 	loggedInval    map[string]struct{}
+	held           map[string]struct{} // the labels of the flag set files in a place that is not complete
+	readySets      map[string]struct{} // the flag sets that were told as ready
+	lastInvalid    []Problem
 	units          map[flagsource.Ref]*unit
 	lastPass       *flagsource.Event
 	passCh         chan struct{}
@@ -330,6 +334,8 @@ func (c *Consumer) expire(ctx context.Context) {
 
 	c.readyOnce.Do(func() { close(c.ready) })
 	c.noteTimeout(ctx)
+	// the bound ends the first pull: what is still wrong in the places that were read is told now, once
+	c.noteInvalid(ctx)
 }
 
 func (c *Consumer) process(ctx context.Context, event *flagsource.Event) {
@@ -492,6 +498,8 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 		c.pulled = true
 	}
 
+	c.holdIncomplete()
+
 	now := c.now()
 	res, invalid, err := c.choose(append(c.sortedUnits(), c.ghosts()...))
 
@@ -518,6 +526,19 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 	c.noteTimeout(ctx)
 
 	c.apply(ctx, res, invalid, now)
+}
+
+// holdIncomplete notes the flag set files that lie in a place that the pass did not complete: the first look of the
+// place is not over, or it could not be listed. What is wrong with them is judged when the place is complete.
+func (c *Consumer) holdIncomplete() {
+	c.held = map[string]struct{}{}
+
+	for ref, unt := range c.units {
+		inPlace := func(scope flagsource.Scope) bool { return scope.Contains(ref) }
+		if slices.ContainsFunc(c.downScopes, inPlace) || slices.ContainsFunc(c.waiting, inPlace) {
+			c.held[unt.label] = struct{}{}
+		}
+	}
 }
 
 // ghosts are the flag sets of a restored state that no source has confirmed yet, while the place that may hold them
@@ -759,7 +780,10 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.readyOnce.Do(func() { close(c.ready) })
 	}
 
-	c.noteInvalid(ctx, invalid)
+	c.lastInvalid = invalid
+
+	c.noteReady(ctx, res)
+	c.noteInvalid(ctx)
 
 	if recovered {
 		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data recovered",
@@ -767,29 +791,66 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	}
 }
 
-func (c *Consumer) noteInvalid(ctx context.Context, invalid []Problem) {
-	// the lanes of a polling source report one after the other, so the problems of a round come in steps: only the ones
-	// that the last warning did not name are told
-	now := make(map[string]struct{}, len(invalid))
-	fresh := make([]Problem, 0, len(invalid))
+// noteReady tells, once for each flag set, that it serves.
+func (c *Consumer) noteReady(ctx context.Context, res *result) {
+	if c.readySets == nil {
+		c.readySets = map[string]struct{}{}
+	}
 
-	for _, p := range invalid {
-		key := p.File + "\x00" + p.Reason + "\x00" + strconv.FormatBool(p.KeptPrevious)
-		now[key] = struct{}{}
+	for _, name := range res.names {
+		if _, told := c.readySets[name]; told {
+			continue
+		}
 
-		if _, told := c.loggedInval[key]; !told {
-			fresh = append(fresh, p)
+		c.readySets[name] = struct{}{}
+
+		c.log.LogAttrs(ctx, slog.LevelInfo, msgReady, slog.String("flagSet", name))
+	}
+}
+
+// problemKey is what tells a problem of a flag set file apart for the log: the file and the class of the problem, never
+// the wording of the reason (it may change while the problem stays).
+func problemKey(prob *Problem) string {
+	class := "unusable"
+	if strings.Contains(prob.Reason, claimedBy) {
+		class = "lost"
+	}
+
+	return prob.File + "\x00" + class
+}
+
+// noteInvalid tells what is wrong with the flag set files, once, and only against a complete read: nothing is told
+// before the first pull is complete, and the files of a place that is not complete are not judged (what was told about
+// them stays as it is). A problem that is still there is not told again; one that cleared in a complete pass and came
+// back is. The status shows every problem at every moment: only the log waits.
+func (c *Consumer) noteInvalid(ctx context.Context) {
+	if !c.pulled {
+		return
+	}
+
+	next := make(map[string]struct{}, len(c.lastInvalid))
+
+	for key := range c.loggedInval {
+		if file, _, _ := strings.Cut(key, "\x00"); c.isHeld(file) {
+			next[key] = struct{}{}
 		}
 	}
 
-	c.loggedInval = now
+	for i := range c.lastInvalid {
+		prob := &c.lastInvalid[i]
+		if c.isHeld(prob.File) {
+			continue
+		}
 
-	for _, prob := range fresh {
+		key := problemKey(prob)
+		next[key] = struct{}{}
+
+		if _, told := c.loggedInval[key]; told {
+			continue
+		}
+
 		attrs := []slog.Attr{
-			slog.String(
-				"file",
-				prob.File,
-			),
+			slog.String("file", prob.File),
 			slog.String("reason", prob.Reason),
 			slog.Bool("keptPrevious", prob.KeptPrevious),
 		}
@@ -803,6 +864,14 @@ func (c *Consumer) noteInvalid(ctx context.Context, invalid []Problem) {
 
 		c.log.LogAttrs(ctx, slog.LevelWarn, msgNotUsable, attrs...)
 	}
+
+	c.loggedInval = next
+}
+
+func (c *Consumer) isHeld(file string) bool {
+	_, held := c.held[file]
+
+	return held
 }
 
 // failed records a pass that could not be turned into a generation. The previous generation stays.
@@ -947,7 +1016,13 @@ type claimMove struct {
 // noteMoves logs the claims that changed hands while the first pull was open: the file of a later source served them
 // until the earlier source loaded. It names the flag set and the files, never a key.
 func (c *Consumer) noteMoves(ctx context.Context) {
+	// before the first pull is complete a claim that changes hands is the order in which the sources arrived, not a
+	// mistake of the operator: it is counted (the status shows it) and not told
 	for i := range c.moves {
+		if !c.pulled {
+			break
+		}
+
 		move := &c.moves[i]
 		c.log.LogAttrs(ctx, slog.LevelWarn,
 			"flag data: a claim moved to the file of an earlier source while the first pull was open",
