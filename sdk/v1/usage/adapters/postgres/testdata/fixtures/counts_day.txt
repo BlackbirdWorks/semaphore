@@ -1,0 +1,8 @@
+-- statement 1
+SELECT flag, bucket_start, n FROM "semaphore_usage_buckets" WHERE flag_set = $1 AND res = $2 AND bucket_start >= $3 AND bucket_start < $4 AND expires_at > $5 AND flag = ANY($6)
+$1 = "default"
+$2 = 2
+$3 = 2099-06-16T00:00:00Z
+$4 = 2099-06-18T00:00:00Z
+$5 = 2099-06-16T12:00:00Z
+$6 = ["a"]

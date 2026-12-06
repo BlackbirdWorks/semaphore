@@ -1,0 +1,187 @@
+//go:build docker
+
+package postgresexporter_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
+)
+
+// readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
+// around the 15th of June 2099.
+func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
+
+// exporterSeeder writes through the real exporter: every Add is one flush.
+type exporterSeeder struct {
+	tb  testing.TB
+	exp *postgresexporter.Exporter
+}
+
+func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
+	s.tb.Helper()
+
+	ctx, cancel := context.WithTimeout(s.tb.Context(), bound)
+	defer cancel()
+
+	require.NoError(s.tb, s.exp.Export(ctx, []exporter.ExportableEvent{
+		exporter.NewUsageEvent(flag.FlagSet, flag.Key, count, when, when.Add(-time.Minute), when),
+	}))
+}
+
+// databases hands out a database of its own to every case of the contract, with the tables of the fixture.
+type databases struct {
+	admin *pgxpool.Pool
+	uri   string
+	next  atomic.Int32
+}
+
+func (d *databases) fresh(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	name := fmt.Sprintf("case%d", d.next.Add(1))
+	_, err := d.admin.Exec(ctx, "CREATE DATABASE "+name)
+	require.NoError(t, err)
+
+	pool := openPool(t, strings.Replace(d.uri, "/usage?", "/"+name+"?", 1))
+	createTables(t, pool)
+
+	return pool
+}
+
+// storeOn builds the exporter and the adapter on one pool of a fresh database.
+func (d *databases) storeOn(t *testing.T, lastUsedRetention time.Duration) (usage.Store, usagetest.Seeder) {
+	t.Helper()
+
+	pool := d.fresh(t)
+
+	exp := &postgresexporter.Exporter{
+		Dial:              func() (postgresexporter.Querier, error) { return postgresexporter.NewQuerier(pool), nil },
+		Now:               readNow,
+		HourlyRetention:   usagefold.DefaultHourlyRetention,
+		DailyRetention:    usagefold.DefaultDailyRetention,
+		LastUsedRetention: lastUsedRetention,
+	}
+
+	// the pool is closed by the cleanup of openPool, after the exporter: the exporter must not close it first
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	reader, err := postgres.New(pool, "", postgres.WithNow(readNow))
+	require.NoError(t, err)
+
+	return reader, exporterSeeder{tb: t, exp: exp}
+}
+
+func newDatabases(t *testing.T) *databases {
+	t.Helper()
+
+	uri := startDatabase(t)
+
+	return &databases{admin: openPool(t, uri), uri: uri}
+}
+
+// TestStore_ContractRealServer runs the contract that every store passes on a real server, with rows written by the
+// real exporter: the reader and the writer agree on the resolution, the seconds, the expiry and the NULL that means
+// "never".
+func TestStore_ContractRealServer(t *testing.T) {
+	t.Parallel()
+
+	dbs := newDatabases(t)
+
+	for name, retention := range map[string]time.Duration{
+		"last use never expires": 0, "last use expires later": usagefold.DefaultLastUsedRetention,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+				t.Helper()
+
+				return dbs.storeOn(t, retention)
+			})
+		})
+	}
+}
+
+// TestStore_RealServer_Expiry: rows past their expiry are left out whether or not the exporter deleted them yet.
+func TestStore_RealServer_Expiry(t *testing.T) {
+	t.Parallel()
+
+	dbs := newDatabases(t)
+	pool := dbs.fresh(t)
+	clock := newClock(readNow())
+
+	exp := &postgresexporter.Exporter{
+		Dial:            func() (postgresexporter.Querier, error) { return postgresexporter.NewQuerier(pool), nil },
+		Now:             clock.Now,
+		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
+	}
+
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	reader, err := postgres.New(pool, "", postgres.WithNow(clock.Now))
+	require.NoError(t, err)
+
+	used := readNow().Add(-10 * time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+
+	defer cancel()
+
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usageEvent("s", "f", 4, used)}))
+
+	hourly := func() int64 {
+		series, countErr := reader.Counts(ctx, "s", usage.Hour, used.Truncate(time.Hour), used.Add(time.Hour), []string{"f"})
+		require.NoError(t, countErr)
+
+		return series[0].Buckets[0].Count
+	}
+	last := func() bool {
+		got, lastErr := reader.LastUsed(ctx, "s", []string{"f"})
+		require.NoError(t, lastErr)
+
+		return got[0].Seen
+	}
+
+	assert.Equal(t, int64(4), hourly())
+	assert.True(t, last())
+
+	clock.Advance(90 * time.Minute) // past the hourly bucket (one hour after its end), before the last use (three hours)
+	assert.Equal(t, int64(0), hourly(), "the bucket expired, the server still holds the row")
+	assert.True(t, last())
+
+	clock.Advance(4 * time.Hour)
+	assert.False(t, last(), "the last use expired")
+}
+
+// TestStore_RealServer_MissingTables: a reader on a database with no tables gets the code of the server and no table
+// name.
+func TestStore_RealServer_MissingTables(t *testing.T) {
+	t.Parallel()
+
+	pool := openPool(t, startDatabase(t))
+
+	reader, err := postgres.New(pool, "", postgres.WithNow(readNow))
+	require.NoError(t, err)
+
+	_, err = reader.LastUsed(t.Context(), "s", nil)
+	require.ErrorIs(t, err, usage.ErrStore)
+	assert.ErrorContains(t, err, "42P01")
+	assert.NotContains(t, err.Error(), "semaphore_usage")
+}

@@ -44,21 +44,21 @@ func TestExporter_Export_PoisonRecords(t *testing.T) {
 		{
 			name: "NUL and invalid UTF-8 between good keys",
 			events: []exporter.ExportableEvent{
-				usage("s", "good", 1, used), usage("s", poisonNUL, 1, used), usage("s", "zed", 1, used),
-				usage("s", poisonUTF8, 1, used),
+				usageEvent("s", "good", 1, used), usageEvent("s", poisonNUL, 1, used), usageEvent("s", "zed", 1, used),
+				usageEvent("s", poisonUTF8, 1, used),
 			},
 			wantSets: []string{"s", "s"}, wantFlags: []string{"good", "zed"}, wantSkipped: 2,
 		},
 		{
 			name: "a poison flag set takes its flags with it",
 			events: []exporter.ExportableEvent{
-				usage("a", "f", 1, used), usage(poisonSetName, "f", 1, used), usage(poisonSetName, "g", 1, used),
+				usageEvent("a", "f", 1, used), usageEvent(poisonSetName, "f", 1, used), usageEvent(poisonSetName, "g", 1, used),
 			},
 			wantSets: []string{"a"}, wantFlags: []string{"f"}, wantSkipped: 2,
 		},
 		{
 			name:        "only poison",
-			events:      []exporter.ExportableEvent{usage("s", poisonNUL, 1, used)},
+			events:      []exporter.ExportableEvent{usageEvent("s", poisonNUL, 1, used)},
 			wantSkipped: 1, wantNoUpserts: true,
 		},
 	}
@@ -123,8 +123,8 @@ func TestExporter_Export_PoisonLogOnChange(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	used := now().Add(-time.Second)
 
-	poisoned := []exporter.ExportableEvent{usage("s", "good", 1, used), usage("s", poisonNUL, 1, used)}
-	clean := []exporter.ExportableEvent{usage("s", "good", 1, used)}
+	poisoned := []exporter.ExportableEvent{usageEvent("s", "good", 1, used), usageEvent("s", poisonNUL, 1, used)}
+	clean := []exporter.ExportableEvent{usageEvent("s", "good", 1, used)}
 
 	for _, batch := range [][]exporter.ExportableEvent{poisoned, poisoned, clean, clean, poisoned} {
 		require.NoError(t, exp.Export(ctx, batch))
@@ -174,7 +174,7 @@ func TestExporter_Export_Rollback(t *testing.T) {
 			var dials atomic.Int32
 
 			exp := newExporter(tt.conn, &dials, newClock(now()))
-			events := []exporter.ExportableEvent{usage("a", "f", 1, now().Add(-time.Second))}
+			events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}
 
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -219,7 +219,7 @@ func TestExporter_Export_Bounds(t *testing.T) {
 	exp := newExporter(conn, &dials, newClock(now()))
 	exp.Timeout = time.Minute
 
-	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, now())}))
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
 
 	begins := 0
 
@@ -245,7 +245,7 @@ func TestExporter_Export_DeleteAtShutdown(t *testing.T) {
 	exp := newExporter(conn, &dials, newClock(now()))
 
 	logger, logs := slogutil.NewObserver(-8)
-	require.NoError(t, exp.Export(logctx.With(ctx, logger), []exporter.ExportableEvent{usage("a", "f", 1, now())}))
+	require.NoError(t, exp.Export(logctx.With(ctx, logger), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
 
 	assert.Zero(t, logs.FilterMessageSnippet("could not delete").Len(), "the end of a context is no store failure")
 }
@@ -271,7 +271,7 @@ func TestExporter_Export_DialErrorIsReduced(t *testing.T) {
 	}
 
 	logger, logs := slogutil.NewObserver(-8)
-	err := exp.Export(logctx.With(t.Context(), logger), []exporter.ExportableEvent{usage("a", "f", 1, now())})
+	err := exp.Export(logctx.With(t.Context(), logger), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())})
 
 	require.ErrorIs(t, err, store.ErrUnavailable)
 	assert.NotContains(t, err.Error(), host)
