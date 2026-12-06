@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/calldecision"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/lrucache"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/shutdownbound"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 var (
@@ -137,6 +138,7 @@ type Resolver struct {
 	shutdownGrace time.Duration
 	inflight      atomic.Int64
 	overdue       atomic.Int64
+	panicking     atomic.Bool
 	rawLimit      int
 	admit         sync.RWMutex
 	stopOnce      sync.Once
@@ -641,7 +643,7 @@ func (r *Resolver) Init(ctx context.Context) error {
 
 	defer leave()
 
-	return wrapStore(guard(func() error { return init.Init(ctx) }))
+	return wrapStore(r.guard(ctx, func() error { return init.Init(ctx) }))
 }
 
 // Exists asks the store whether the segments are loaded. It returns ErrUnsupported when the store cannot tell.
@@ -660,7 +662,7 @@ func (r *Resolver) Exists(ctx context.Context, names []string) ([]segment.State,
 
 	var states []segment.State
 
-	err = guard(func() error {
+	err = r.guard(ctx, func() error {
 		var existsErr error
 
 		states, existsErr = existencer.Exists(ctx, names)
@@ -737,7 +739,7 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 			shutdownCtx, cancel := first.Context(ctx, r.now(), r.shutdownGrace)
 			defer cancel()
 
-			r.stopErr = guard(func() error { return stopper.Shutdown(shutdownCtx) })
+			r.stopErr = r.guard(shutdownCtx, func() error { return stopper.Shutdown(shutdownCtx) })
 		}()
 	})
 
@@ -1048,11 +1050,23 @@ func (r *Resolver) disarm(state *calldecision.Decision, stop func() bool, fired 
 
 // guard runs a call to the store and turns a panic into ErrProviderPanic: every call that the resolver makes to the
 // store goes through it (Contains, Exists, Init, Shutdown), so a store that panics can never take a worker of the
-// resolver, or the process, down. The value of the panic is not kept.
-func guard(run func() error) (err error) {
+// resolver, or the process, down. The value of the panic is not kept. The record of the panic (its type and the stack,
+// through the logger of ctx) is written when the store starts to panic, not for every call after it: the state flips
+// back when a call returns without a panic, so a later fault is logged again.
+func (r *Resolver) guard(ctx context.Context, run func() error) (err error) {
 	defer func() {
-		if recover() != nil {
+		if recovered := recover(); recovered != nil {
 			err = ErrProviderPanic
+
+			if r.panicking.CompareAndSwap(false, true) {
+				panicguard.Report(ctx, "segment store call", recovered)
+			}
+
+			return
+		}
+
+		if r.panicking.Load() {
+			r.panicking.Store(false)
 		}
 	}()
 
@@ -1060,7 +1074,7 @@ func guard(run func() error) (err error) {
 }
 
 func (r *Resolver) call(ctx context.Context, sub []segment.Lookup) error {
-	return guard(
+	return r.guard(ctx,
 		func() error { return r.store().Contains(ctx, sub) },
 	)
 }
@@ -1238,7 +1252,7 @@ func (r *Resolver) existsCall(
 
 	var answers []segment.State
 
-	err := guard(func() error {
+	err := r.guard(callCtx, func() error {
 		var existsErr error
 
 		answers, existsErr = existencer.Exists(callCtx, names)
