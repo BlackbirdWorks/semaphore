@@ -1,0 +1,24 @@
+# Bootstrap file of the relay. Copy it, change the key, and start the relay from this directory.
+version: 2
+
+# Where flags live: one connection, the directory of this file.
+connections:
+  files:
+    type: file
+    path: .
+
+# The flag file of the one flag set "default", and the key that clients send to read it.
+flags:
+  sources:
+    - {connection: files, key: flags.example.yaml}
+  apiKeys: [example-api-key-change-me]
+
+# How often the relay looks at the flag file again.
+flagSets:
+  pollInterval: 2s
+
+# The client API (OFREP) and the ops listener (probes such as /readyz).
+server:
+  listeners:
+    - {name: main, address: "127.0.0.1:1031"}
+    - {name: ops, address: "127.0.0.1:1032", role: ops}
