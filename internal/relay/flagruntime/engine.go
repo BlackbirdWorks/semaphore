@@ -492,23 +492,33 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 
 	prior := e.disabledAdminKeys()
 
-	// the one store: a reader sees the old Runtime or the new one, never a mix
+	// the one store: a reader sees the old Runtime or the new one, never a mix. From here on the round is applied: the
+	// bookkeeping that says so comes first and cannot panic, and each step that can (the log, the hook, the queue) runs
+	// under its own guard, so that a panic never leaves the new runtime serving under a round reported as rejected.
 	e.holder.store(ctx, candidate)
 	e.cur = candidate
 	e.snapshot = candidate.Snapshot
 	e.heldByKey, e.heldSets, e.heldAdmin = e.nextByKey, e.nextSets, e.nextAdmin
-	e.logCollisions(ctx, candidate.Generation, e.nextCollided, candidate.Status.DisabledAdminKeys, prior)
+
+	if plan.built != nil {
+		e.running = plan.running
+	}
+
+	_ = panicguard.Call(ctx, "log the admin key collisions", func() {
+		e.logCollisions(ctx, candidate.Generation, e.nextCollided, candidate.Status.DisabledAdminKeys, prior)
+	})
 
 	if e.hooks.AfterSwap != nil {
-		e.hooks.AfterSwap(candidate)
+		_ = panicguard.Call(ctx, "after swap hook", func() { e.hooks.AfterSwap(candidate) })
 	}
 
 	events := 0
 
 	if plan.built != nil {
-		e.builder.Commit(plan.built)
-		e.running = plan.running
-		events, e.roundStats = e.enqueue(plan.built, candidate)
+		_ = panicguard.Call(ctx, "queue the changes of the swap", func() {
+			e.builder.Commit(plan.built)
+			events, e.roundStats = e.enqueue(plan.built, candidate)
+		})
 	}
 
 	return nil, events

@@ -74,3 +74,38 @@ func TestEngine_PanicWhileBuildingKeepsServingAndTakesTheNextContent(t *testing.
 		})
 	}
 }
+
+// A panic of the hook that runs after the store does not undo the round: the new runtime serves and the round is
+// reported as applied; the next content is applied on top of it.
+func TestEngine_PanicAfterTheStoreLeavesTheRoundApplied(t *testing.T) {
+	t.Parallel()
+
+	var boom atomic.Bool
+
+	r := newRig(t, flagruntime.Hooks{AfterSwap: func(*flagruntime.Runtime) {
+		if boom.Load() {
+			panic("the hook panics after the store")
+		}
+	}})
+	r.start()
+
+	require.Equal(t, flagruntime.OutcomeApplied, r.feed(content(1, simpleObjs(t, 1))).Outcome)
+
+	boom.Store(true)
+
+	res := r.feed(content(2, simpleObjs(t, 2)))
+	assert.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
+
+	set, ok := routedSet(r.holder.Load(), keyA)
+	require.True(t, ok)
+	assert.EqualValues(t, 2, value(set, "x"), "the new value serves")
+
+	boom.Store(false)
+
+	res = r.feed(content(3, simpleObjs(t, 3)))
+	assert.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
+
+	set, ok = routedSet(r.holder.Load(), keyA)
+	require.True(t, ok)
+	assert.EqualValues(t, 3, value(set, "x"))
+}
