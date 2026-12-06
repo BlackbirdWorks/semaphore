@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 )
 
 func record(set, key string, count int64, used time.Time) *exporter.UsageEvent {
@@ -344,4 +345,31 @@ func TestFold_Rejected(t *testing.T) {
 			assert.Equal(t, usagefold.Batch{}, got)
 		})
 	}
+}
+
+func TestSet_KeyedBuckets(t *testing.T) {
+	t.Parallel()
+
+	keys, err := layout.New("p")
+	require.NoError(t, err)
+
+	start := time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC)
+	hours := bucket(start, time.Hour, map[string]int64{"f": 1})
+	days := bucket(start.Truncate(24*time.Hour), 24*time.Hour, map[string]int64{"f": 2})
+
+	got := usagefold.Set{Hours: []usagefold.Bucket{hours}, Days: []usagefold.Bucket{days}}.KeyedBuckets(keys, "s")
+
+	assert.Equal(t, []usagefold.KeyedBucket{
+		{Key: "p:v1:{s}:d:2030-01-02", Bucket: days},
+		{Key: "p:v1:{s}:h:2030-01-02T03", Bucket: hours},
+	}, got)
+	assert.Empty(t, usagefold.Set{}.KeyedBuckets(keys, "s"))
+}
+
+func TestCutoff(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC)
+
+	assert.Equal(t, at.Add(-time.Hour).Unix(), usagefold.Cutoff(at, time.Hour))
 }

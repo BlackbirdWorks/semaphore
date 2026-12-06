@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -179,29 +177,17 @@ func (e *Exporter) commands(
 	var cmds []valkey.Completed
 
 	horizon := e.LastUsedRetention
-	cutoff := now.Add(-horizon).Unix()
+	cutoff := usagefold.Cutoff(now, horizon)
 
 	for _, name := range folded.SetNames() {
 		batch := folded.Sets[name]
 
-		byKey := map[string]usagefold.Bucket{}
-
-		for _, held := range batch.Hours {
-			byKey[keys.HourBucket(name, held.Start).Key] = held
-		}
-
-		for _, held := range batch.Days {
-			byKey[keys.DayBucket(name, held.Start).Key] = held
-		}
-
-		for _, key := range slices.Sorted(maps.Keys(byKey)) {
-			data := byKey[key]
-
-			for _, flag := range data.FlagKeys() {
-				cmds = append(cmds, client.B().Hincrby().Key(key).Field(flag).Increment(data.Counts[flag]).Build())
+		for _, held := range batch.KeyedBuckets(keys, name) {
+			for _, flag := range held.FlagKeys() {
+				cmds = append(cmds, client.B().Hincrby().Key(held.Key).Field(flag).Increment(held.Counts[flag]).Build())
 			}
 
-			cmds = append(cmds, client.B().Expireat().Key(key).Timestamp(data.ExpireAt.Unix()).Build())
+			cmds = append(cmds, client.B().Expireat().Key(held.Key).Timestamp(held.ExpireAt.Unix()).Build())
 		}
 
 		lastKey := keys.LastKey(name)
