@@ -77,7 +77,30 @@ func (k KeyAuth) HTTP() Func {
 }
 
 // Huma is the entry point for a huma operation, it only uses the huma.Context interface.
-func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) {
+func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) { return k.chain(serveAuthenticated) }
+
+// HumaValidated is [KeyAuth.Huma] followed by [Validator], in one middleware: the context that the handler sees is
+// derived once from the one the authentication gave, with the validator in it, instead of once more by a second
+// middleware (every derived context of a huma operation copies the request).
+func (k KeyAuth) HumaValidated() func(huma.Context, func(huma.Context)) {
+	return k.chain(serveValidated)
+}
+
+// serveAuthenticated gives the handler of an operation without a validator the request as it is, or with the context
+// that the authentication resolved.
+func serveAuthenticated(ctx context.Context, hctx huma.Context, next func(huma.Context)) {
+	if ctx != hctx.Context() {
+		hctx = huma.WithContext(hctx, ctx)
+	}
+
+	next(hctx)
+}
+
+// chain is the entry point of a huma operation: serve gives the request to the next handler of the operation, with
+// the context that the authentication resolved.
+func (k KeyAuth) chain(
+	serve func(context.Context, huma.Context, func(huma.Context)),
+) func(huma.Context, func(huma.Context)) {
 	return func(hctx huma.Context, next func(huma.Context)) {
 		values := func(name string) []string {
 			var out []string
@@ -107,11 +130,7 @@ func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) {
 			return
 		}
 
-		if ctx != hctx.Context() {
-			hctx = huma.WithContext(hctx, ctx)
-		}
-
-		next(hctx)
+		serve(ctx, hctx, next)
 	}
 }
 

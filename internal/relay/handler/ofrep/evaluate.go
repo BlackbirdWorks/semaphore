@@ -176,18 +176,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	reason := ofrepReason(flagValue.Reason)
 
 	// pointers: the encoder calls the streaming method of the result only on a value that it can address
-	relay, metadata := h.singleMetadata(&flagValue)
-	if relay != nil {
-		h.metrics.IncTypedMetadataAnswer()
-
-		return writeJSON(w, http.StatusOK, &model.OFREPEvaluateRelayResponse{
-			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: relay,
-		})
-	}
-
-	return writeJSON(w, http.StatusOK, &model.OFREPEvaluateSuccessResponse{
-		Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: metadata,
-	})
+	return h.writeSingle(w, flagKey, &flagValue, value, reason)
 }
 
 // BulkEvaluate is the entry point to evaluate in bulk flags using the OpenFeature Remote Evaluation Protocol.
@@ -262,11 +251,44 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
 const cacheableKeys = 2
 
+// relayAnswer is the block of one answer of a single evaluation with typed metadata: the response and the metadata it
+// points to are allocated together.
+type relayAnswer struct {
+	response model.OFREPEvaluateRelayResponse
+	metadata model.RelayMetadata
+}
+
+// writeSingle writes the answer of a single evaluation. A typed answer and its metadata are one allocation:
+// the metadata is a field of the block that the response points into.
+func (h *EvaluateCtrl) writeSingle(
+	w http.ResponseWriter, flagKey string, flagValue *coremodel.RawVarResult, value any, reason string,
+) error {
+	metadata, relay, typed := h.singleMetadata(flagValue)
+	if typed {
+		h.metrics.IncTypedMetadataAnswer()
+
+		answer := &relayAnswer{metadata: relay}
+		answer.response = model.OFREPEvaluateRelayResponse{
+			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: &answer.metadata,
+		}
+
+		// a pointer: the encoder calls the streaming method of the result only on a value that it can address
+		return writeJSON(w, http.StatusOK, &answer.response)
+	}
+
+	return writeJSON(w, http.StatusOK, &model.OFREPEvaluateSuccessResponse{
+		Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: metadata,
+	})
+}
+
 // singleMetadata is the metadata of the answer to a single evaluation: a [model.RelayMetadata] when the flag has no
-// metadata of its own and the answer has a key of the relay to add (the keys are fields, no map is built), else a map.
+// metadata of its own and the answer has a key of the relay to add (the keys are fields, no map is built; the last
+// result reports it), else a map.
 // The map of a result can be shared by every answer of its flag, so the keys that this answer adds go into a copy of
 // it, made only when there is a key to add.
-func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) (*model.RelayMetadata, map[string]any) {
+func (h *EvaluateCtrl) singleMetadata(
+	flagValue *coremodel.RawVarResult,
+) (map[string]any, model.RelayMetadata, bool) {
 	status := model.SegmentStatusNone
 	if !h.legacyMetadataOnly {
 		status = reportedStatus(flagValue.SegmentStatus)
@@ -276,12 +298,12 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) (*model
 	// which is built at reload, and needs no value of its own
 	name, relayOnly := relayKeysOnly(flagValue.Metadata)
 	if relayOnly && (flagValue.Cacheable || status != model.SegmentStatusNone) {
-		return &model.RelayMetadata{
+		return nil, model.RelayMetadata{
 			EvaluatedRuleName: name,
 			LegacyCacheable:   flagValue.Cacheable,
 			Cacheable:         flagValue.Cacheable && !h.legacyMetadataOnly,
 			SegmentStatus:     status,
-		}, nil
+		}, true
 	}
 
 	// the map of a result that its flag does not share belongs to the answer: the keys go into it, as before the maps
@@ -307,7 +329,7 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) (*model
 		owned = true
 	}
 
-	return nil, documentMetadata(metadata, owned)
+	return documentMetadata(metadata, owned), model.RelayMetadata{}, false
 }
 
 // reportedStatus is the status of the segment lookups for the metadata of an answer: none when they were healthy or

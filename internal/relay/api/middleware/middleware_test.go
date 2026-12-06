@@ -971,3 +971,164 @@ func TestNoSniff(t *testing.T) {
 		})
 	}
 }
+
+// TestKeyAuth_HumaValidated checks the authentication and the validator in one middleware against the two middlewares
+// it replaces: [middleware.KeyAuth.Huma] followed by [middleware.Validator] gives the same status, headers and body
+// for every request, the handler sees the value of the authentication and the validator in the one context it is
+// given, it is not called for a refused request, and it builds the answer at most once.
+func TestKeyAuth_HumaValidated(t *testing.T) {
+	t.Parallel()
+
+	const tag = `"v1"`
+
+	body := `{"name":"x"}` + "\n"
+
+	tests := []struct {
+		name        string
+		key         string
+		wantBody    string
+		wantETag    string
+		wantKey     string
+		ifNoneMatch []string
+		wantStatus  int
+		wantBuilt   int
+		anonymous   bool
+	}{
+		{
+			name: "accepted", key: good, wantStatus: http.StatusOK, wantBody: body, wantETag: tag, wantKey: good,
+			wantBuilt: 1,
+		},
+		{
+			name: "accepted and the tag held", key: good, ifNoneMatch: []string{tag},
+			wantStatus: http.StatusNotModified, wantETag: tag, wantKey: good,
+		},
+		{
+			name: "accepted and another tag", key: good, ifNoneMatch: []string{`"v0"`}, wantStatus: http.StatusOK,
+			wantBody: body, wantETag: tag, wantKey: good, wantBuilt: 1,
+		},
+		{
+			name: "a weak tag", key: good, ifNoneMatch: []string{"W/" + tag}, wantStatus: http.StatusNotModified,
+			wantETag: tag, wantKey: good,
+		},
+		{
+			name: "any tag", key: good, ifNoneMatch: []string{"*"}, wantStatus: http.StatusNotModified, wantETag: tag,
+			wantKey: good,
+		},
+		{
+			name: "a malformed condition", key: good, ifNoneMatch: []string{"v1"}, wantStatus: http.StatusOK,
+			wantBody: body, wantETag: tag, wantKey: good, wantBuilt: 1,
+		},
+		{
+			name: "a list with one match", key: good, ifNoneMatch: []string{`"a", ` + tag + `, "b"`},
+			wantStatus: http.StatusNotModified, wantETag: tag, wantKey: good,
+		},
+		{
+			name: "the match on the second line", key: good, ifNoneMatch: []string{`"a"`, tag},
+			wantStatus: http.StatusNotModified, wantETag: tag, wantKey: good,
+		},
+		{
+			name: "refused", key: badKey, ifNoneMatch: []string{tag}, wantStatus: http.StatusUnauthorized,
+			wantBody: messageUnauthorized + "\n",
+		},
+		{
+			name: "refused without a key", ifNoneMatch: []string{tag}, wantStatus: http.StatusUnauthorized,
+			wantBody: `{"message":"missing value in request header"}` + "\n",
+		},
+		{
+			name: "refused with any tag", key: badKey, ifNoneMatch: []string{"*"}, wantStatus: http.StatusUnauthorized,
+			wantBody: messageUnauthorized + "\n",
+		},
+		{
+			name: "anonymous", anonymous: true, wantStatus: http.StatusOK, wantBody: body, wantETag: tag,
+			wantBuilt: 1,
+		},
+		{
+			name: "anonymous and the tag held", anonymous: true, ifNoneMatch: []string{tag},
+			wantStatus: http.StatusNotModified, wantETag: tag,
+		},
+		{
+			name: "anonymous with a wrong key", anonymous: true, key: badKey, ifNoneMatch: []string{tag},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// run serves the request through the middleware, and reports what the handler saw.
+			run := func(chain func(middleware.KeyAuth) []func(huma.Context, func(huma.Context))) (
+				*httptest.ResponseRecorder, string, int, int,
+			) {
+				var gotKey string
+
+				calls, built := 0, 0
+
+				auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+					Validator: func(ctx context.Context, k string) (context.Context, bool) {
+						// a public flag set: the key-less request is accepted, a wrong key never is
+						return context.WithValue(ctx, key{}, k), k == good || (k == "" && tt.anonymous)
+					},
+					Skipper:        nil,
+					AllowAnonymous: tt.anonymous,
+				})
+
+				handler := humaHandler(func(ctx context.Context, _ *struct{}) (*document, error) {
+					calls++
+
+					gotKey, _ = ctx.Value(key{}).(string)
+
+					if middleware.Revalidate(ctx, tag) {
+						return &document{Status: http.StatusNotModified}, nil
+					}
+
+					built++
+
+					out := &document{Status: http.StatusOK}
+					out.Body.Name = "x"
+
+					return out, nil
+				}, chain(auth)...)
+
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
+
+				if tt.key != "" {
+					req.Header.Set(helper.XAPIKeyHeader, tt.key)
+				}
+
+				for _, line := range tt.ifNoneMatch {
+					req.Header.Add(protocol.HeaderIfNoneMatch, line)
+				}
+
+				return serve(handler, req), gotKey, calls, built
+			}
+
+			merged, gotKey, calls, built := run(func(a middleware.KeyAuth) []func(huma.Context, func(huma.Context)) {
+				return []func(huma.Context, func(huma.Context)){a.HumaValidated()}
+			})
+			old, oldKey, oldCalls, oldBuilt := run(func(a middleware.KeyAuth) []func(huma.Context, func(huma.Context)) {
+				return []func(huma.Context, func(huma.Context)){a.Huma(), middleware.Validator()}
+			})
+
+			assert.Equal(t, old.Code, merged.Code)
+			assert.Equal(t, old.Header(), merged.Header())
+			assert.Equal(t, old.Body.String(), merged.Body.String())
+			assert.Equal(t, oldKey, gotKey)
+			assert.Equal(t, oldCalls, calls)
+			assert.Equal(t, oldBuilt, built)
+
+			assert.Equal(t, tt.wantStatus, merged.Code)
+			assert.Equal(t, tt.wantBody, merged.Body.String())
+			assert.Equal(t, tt.wantETag, merged.Header().Get(protocol.HeaderETag))
+			assert.Equal(t, tt.wantKey, gotKey)
+			assert.Equal(t, tt.wantBuilt, built)
+			assert.LessOrEqual(t, built, 1)
+
+			if tt.wantStatus == http.StatusUnauthorized {
+				assert.Zero(t, calls, "the handler is not called for a refused request")
+			} else {
+				assert.Equal(t, 1, calls)
+			}
+		})
+	}
+}
