@@ -30,23 +30,25 @@ func (i Item) newer(o Item) bool {
 }
 
 // merge applies items to a copy of held with the apply rule and reports the items that changed the copy.
-func merge(held map[string]Item, items []Item) (next map[string]Item, applied, tombstones int) {
-	next = maps.Clone(held)
+func merge(held map[string]Item, items []Item) (map[string]Item, int, int) {
+	next := maps.Clone(held)
 	if next == nil {
 		next = make(map[string]Item, len(items))
 	}
 
-	for _, it := range items {
-		cur, ok := next[it.Key]
-		if ok && !it.newer(cur) {
+	applied, tombstones := 0, 0
+
+	for _, change := range items {
+		cur, ok := next[change.Key]
+		if ok && !change.newer(cur) {
 			continue
 		}
 
-		next[it.Key] = it
+		next[change.Key] = change
 
 		applied++
 
-		if it.Deleted {
+		if change.Deleted {
 			tombstones++
 		}
 	}
@@ -55,15 +57,15 @@ func merge(held map[string]Item, items []Item) (next map[string]Item, applied, t
 }
 
 func liveCount(items map[string]Item) int {
-	n := 0
+	total := 0
 
-	for _, it := range items {
-		if !it.Deleted {
-			n++
+	for _, held := range items {
+		if !held.Deleted {
+			total++
 		}
 	}
 
-	return n
+	return total
 }
 
 // ExpectedCount is the number of live items that a store holds when the held items are right and the delta is all that

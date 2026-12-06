@@ -39,9 +39,9 @@ type Plan struct {
 type Outcome int
 
 const (
-	// Committed: the delta is applied.
+	// Committed means the delta is applied.
 	Committed Outcome = iota + 1
-	// NeedFull: nothing changed; the next [Set.Plan] is a full read, and the adapter should do it now.
+	// NeedFull means nothing changed; the next [Set.Plan] is a full read, and the adapter should do it now.
 	NeedFull
 )
 
@@ -86,7 +86,8 @@ type Set struct {
 
 // New is an empty set. It fails with [ErrInvalidConfig] for a config that [Config.Validate] refuses.
 func New(cfg Config) (*Set, error) {
-	if err := cfg.Validate(); err != nil {
+	err := cfg.Validate()
+	if err != nil {
 		return nil, err
 	}
 
@@ -124,23 +125,23 @@ func (s *Set) Full(items []Item, count int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	read, _, _ := merge(nil, items)
-	next := make(map[string]Item, len(read))
+	fresh, _, _ := merge(nil, items)
+	next := make(map[string]Item, len(fresh))
 	applied, tombstones := 0, 0
 
-	for key, it := range read {
+	for key, got := range fresh {
 		cur, held := s.items[key]
 
 		switch {
-		case held && cur.newer(it):
+		case held && cur.newer(got):
 			next[key] = cur
 		default:
-			next[key] = it
+			next[key] = got
 
-			if !held || it.newer(cur) {
+			if !held || got.newer(cur) {
 				applied++
 
-				if it.Deleted {
+				if got.Deleted {
 					tombstones++
 				}
 			}
@@ -215,19 +216,6 @@ func (s *Set) Delta(items []Item, count int) Outcome {
 	return Committed
 }
 
-// see raises the high water mark and counts the live items without an update time.
-func (s *Set) see(items []Item) {
-	for _, it := range items {
-		s.highWater = max(s.highWater, it.Updated)
-
-		if it.Updated == 0 && !it.Deleted {
-			s.stats.ItemsWithoutUpdate++
-		}
-	}
-
-	s.stats.HighWater = s.highWater
-}
-
 // Reset forgets everything: the next plan is the first.
 func (s *Set) Reset() {
 	s.mu.Lock()
@@ -245,9 +233,9 @@ func (s *Set) Live() []Item {
 	defer s.mu.Unlock()
 
 	out := make([]Item, 0, s.liveHeldSize)
-	for _, it := range s.items {
-		if !it.Deleted {
-			out = append(out, it)
+	for _, held := range s.items {
+		if !held.Deleted {
+			out = append(out, held)
 		}
 	}
 
@@ -279,4 +267,17 @@ func (s *Set) Stats() Stats {
 	defer s.mu.Unlock()
 
 	return s.stats
+}
+
+// see raises the high water mark and counts the live items without an update time.
+func (s *Set) see(items []Item) {
+	for _, seen := range items {
+		s.highWater = max(s.highWater, seen.Updated)
+
+		if seen.Updated == 0 && !seen.Deleted {
+			s.stats.ItemsWithoutUpdate++
+		}
+	}
+
+	s.stats.HighWater = s.highWater
 }

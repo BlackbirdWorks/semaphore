@@ -3,6 +3,7 @@ package storetest
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,12 +14,16 @@ import (
 )
 
 // DeltaFixture is the seam through which [RunDeltaContract] drives an adapter that reads incrementally with a
-// [deltaset.Set]. One fixture is one flag file in one store, plus the adapter reading it. All times are the writer's
-// update times in UTC milliseconds: the suite never reads a clock, and "time passes" only through [DeltaFixture.Advance].
-// A fixture is used by one goroutine.
-type DeltaFixture interface {
-	// Mode is the mode the adapter runs its set in.
-	Mode() deltaset.Mode
+// [deltaset.Set]: one flag file in one store ([DeltaStore]), plus the adapter reading it ([DeltaAdapter]). All times
+// are the writer's update times in UTC milliseconds: the suite never reads a clock, and "time passes" only through
+// [DeltaAdapter.Advance]. A fixture is used by one goroutine.
+type DeltaFixture struct {
+	Store   DeltaStore
+	Adapter DeltaAdapter
+}
+
+// DeltaStore is the data behind the adapter.
+type DeltaStore interface {
 	// Put writes (inserts or replaces) an item with an update time and a revision.
 	Put(key, definition string, updated, rev int64)
 	// PutWithoutUpdate writes an item whose writer forgot the update time.
@@ -27,19 +32,25 @@ type DeltaFixture interface {
 	HardDelete(key string)
 	// Tombstone marks the item deleted with an update time (the store's own delete marker).
 	Tombstone(key string, updated int64)
+	// SkewCount makes the count the store gives differ from the truth by n (count mode only).
+	SkewCount(n int)
+	// Reads is the number of items the adapter has read from the store since the fixture was made.
+	Reads() int
+}
+
+// DeltaAdapter is the adapter under test.
+type DeltaAdapter interface {
+	// Mode is the mode the adapter runs its set in.
+	Mode() deltaset.Mode
 	// Get is one read through the adapter. flags is what the adapter serves after it (flag key to definition), and on
 	// an error what it still serves; notModified is the store's "not modified" answer for an unchanged file.
 	Get(ctx context.Context) (flags map[string]string, notModified bool, err error)
-	// Reads is the number of items the adapter has read from the store since the fixture was made.
-	Reads() int
 	// Advance makes the elapsed source of the adapter move on.
 	Advance(d time.Duration)
 	// Restart replaces the adapter by a new instance over the same data.
 	Restart()
-	// FailNextRead makes the next [DeltaFixture.Get] fail while it reads.
+	// FailNextRead makes the next [DeltaAdapter.Get] fail while it reads.
 	FailNextRead()
-	// SkewCount makes the count the store gives differ from the truth by n (count mode only).
-	SkewCount(n int)
 	// Stats is the [deltaset.Stats] of the adapter's set.
 	Stats() deltaset.Stats
 }
@@ -48,21 +59,35 @@ type DeltaFixture interface {
 type DeltaFactory func(t *testing.T) DeltaFixture
 
 const (
-	deltaBase     = int64(1_700_000_000_000)
-	deltaMinute   = int64(60_000)
-	deltaLater    = deltaBase + 10*deltaMinute
-	deltaSeedSize = 3
-	deltaLoopPass = 40
+	halfPasses     = 2
+	deltaSecondRev = 2
 )
 
+const (
+	deltaBase     = int64(1_700_000_000_000)
+	deltaMinute   = int64(60_000)
+	deltaLater    = deltaBase + 10*60_000
+	deltaSeedSize = 3
+	deltaLoopPass = 40
+	// deltaFar is how far past the high water mark a change is put to leave the earlier items outside its overlap.
+	deltaFar = 10 * deltaMinute
+)
+
+// deltaCase is one row's view of its fixture.
+type deltaCase struct {
+	t       *testing.T
+	store   DeltaStore
+	adapter DeltaAdapter
+}
+
 type deltaRow struct {
-	run  func(t *testing.T, f DeltaFixture)
+	run  func(c deltaCase)
 	name string
 }
 
 // RunDeltaContract runs the rows every incremental adapter must pass. A row that a mode makes meaningless skips with
-// the reason in its name; every other row runs in both modes, and where the mode changes what is seen, the row says what
-// each mode must see.
+// the reason in its name; every other row runs in both modes, and where the mode changes what is seen, the row says
+// what each mode must see.
 func RunDeltaContract(t *testing.T, factory DeltaFactory) {
 	t.Helper()
 
@@ -70,207 +95,225 @@ func RunDeltaContract(t *testing.T, factory DeltaFactory) {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 
-			row.run(t, factory(t))
+			fixture := factory(t)
+			row.run(deltaCase{t: t, store: fixture.Store, adapter: fixture.Adapter})
 		})
 	}
 }
 
-func seedDelta(t *testing.T, f DeltaFixture) {
-	t.Helper()
+func (c deltaCase) seed() {
+	c.t.Helper()
 
 	// the high water mark ends at deltaLater, so a later delta reaches back only to deltaLater less the overlap
-	f.Put("a", "a-def", deltaBase, 0)
-	f.Put("b", "b-def", deltaBase, 0)
-	f.Put("c", "c-def", deltaLater, 0)
+	c.store.Put("a", "a-def", deltaBase, 0)
+	c.store.Put("b", "b-def", deltaBase, 0)
+	c.store.Put("c", "c-def", deltaLater, 0)
 
-	flags, notModified, err := f.Get(t.Context())
-	require.NoError(t, err)
-	require.False(t, notModified)
-	require.Len(t, flags, deltaSeedSize)
+	flags, notModified, err := c.adapter.Get(c.t.Context())
+	require.NoError(c.t, err)
+	require.False(c.t, notModified)
+	require.Len(c.t, flags, deltaSeedSize)
 }
 
-func getDelta(t *testing.T, f DeltaFixture) (map[string]string, bool) {
-	t.Helper()
+func (c deltaCase) get() (map[string]string, bool) {
+	c.t.Helper()
 
-	flags, notModified, err := f.Get(t.Context())
-	require.NoError(t, err)
+	flags, notModified, err := c.adapter.Get(c.t.Context())
+	require.NoError(c.t, err)
 
 	return flags, notModified
 }
 
-func deltaRows() []deltaRow {
+func deltaReadRows() []deltaRow {
 	return []deltaRow{
-		{name: "first pass is a full read", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			assert.Equal(t, 1, f.Stats().FullPasses)
-			assert.Equal(t, 0, f.Stats().DeltaPasses)
-			assert.Equal(t, deltaSeedSize, f.Reads())
+		{name: "first pass is a full read", run: func(env deltaCase) {
+			env.seed()
+			assert.Equal(env.t, 1, env.adapter.Stats().FullPasses)
+			assert.Equal(env.t, 0, env.adapter.Stats().DeltaPasses)
+			assert.Equal(env.t, deltaSeedSize, env.store.Reads())
 		}},
-		{name: "delta after one change reads only that item", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			before := f.Reads()
+		{name: "delta after one change reads only that item", run: func(env deltaCase) {
+			env.seed()
+			before := env.store.Reads()
 
-			f.Put("a", "a2", deltaLater+10*deltaMinute, 0)
+			env.store.Put("a", "a2", deltaLater+deltaFar, 0)
 
-			flags, notModified := getDelta(t, f)
-			assert.False(t, notModified)
-			assert.Equal(t, "a2", flags["a"])
-			assert.Less(t, f.Reads()-before, deltaSeedSize, "fewer item reads than the full size")
-			assert.Equal(t, 1, f.Stats().DeltaPasses)
-			assert.Equal(t, 1, f.Stats().FullPasses)
+			flags, notModified := env.get()
+			assert.False(env.t, notModified)
+			assert.Equal(env.t, "a2", flags["a"])
+			assert.Less(env.t, env.store.Reads()-before, deltaSeedSize, "fewer item reads than the full size")
+			assert.Equal(env.t, 1, env.adapter.Stats().DeltaPasses)
+			assert.Equal(env.t, 1, env.adapter.Stats().FullPasses)
 		}},
-		{name: "unchanged pass is not modified", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
+		{name: "unchanged pass is not modified", run: func(env deltaCase) {
+			env.seed()
 
-			flags, notModified := getDelta(t, f)
-			assert.True(t, notModified)
-			assert.Len(t, flags, deltaSeedSize)
-		}},
-		{name: "hard delete: count mode next pass, tombstone mode at the reconcile", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.HardDelete("b")
-
-			flags, _ := getDelta(t, f)
-
-			if f.Mode() == deltaset.CountMode {
-				assert.NotContains(t, flags, "b")
-				assert.Equal(t, 1, f.Stats().CountMismatches)
-
-				return
-			}
-
-			assert.Contains(t, flags, "b", "a hard delete leaves no trace for a delta")
-
-			f.Advance(deltaset.DefaultReconcileEvery)
-
-			flags, _ = getDelta(t, f)
-			assert.NotContains(t, flags, "b")
-		}},
-		{name: "tombstone seen at the next pass", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.Tombstone("b", deltaLater)
-
-			flags, notModified := getDelta(t, f)
-			assert.False(t, notModified)
-			assert.NotContains(t, flags, "b")
-			assert.Equal(t, 1, f.Stats().TombstonesApplied)
-		}},
-		{name: "same timestamp write after the high water mark is picked up", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.Put("a", "a2", deltaLater, 1)
-			flags, _ := getDelta(t, f)
-			require.Equal(t, "a2", flags["a"])
-
-			f.Put("a", "a3", deltaLater, 2)
-			f.Put("n", "n-def", deltaLater, 0)
-
-			flags, _ = getDelta(t, f)
-			assert.Equal(t, "a3", flags["a"], "the greater revision of one update time wins")
-			assert.Equal(t, "n-def", flags["n"])
-		}},
-		{name: "late item inside the overlap is picked up", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.Put("a", "a2", deltaLater, 0)
-			getDelta(t, f)
-
-			f.Put("late", "late-def", deltaLater-deltaMinute, 0)
-
-			flags, _ := getDelta(t, f)
-			assert.Equal(t, "late-def", flags["late"])
-		}},
-		{name: "late item outside the overlap: count mode at once, tombstone mode at the reconcile", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.Put("a", "a2", deltaLater, 0)
-			getDelta(t, f)
-
-			f.Put("late", "late-def", deltaBase+deltaMinute, 0)
-
-			flags, _ := getDelta(t, f)
-
-			if f.Mode() == deltaset.CountMode {
-				assert.Equal(t, "late-def", flags["late"], "the count shows the insert the delta missed")
-
-				return
-			}
-
-			assert.NotContains(t, flags, "late")
-
-			f.Advance(deltaset.DefaultReconcileEvery)
-
-			flags, _ = getDelta(t, f)
-			assert.Equal(t, "late-def", flags["late"])
-		}},
-		{name: "an older item never overwrites a newer one", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.Put("a", "new", deltaLater, 0)
-			getDelta(t, f)
-
-			f.Put("a", "old", deltaLater-deltaMinute, 0)
-
-			flags, _ := getDelta(t, f)
-			assert.Equal(t, "new", flags["a"])
-		}},
-		{name: "restart does a full read", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.Restart()
-
-			flags, notModified := getDelta(t, f)
-			assert.False(t, notModified, "a new instance holds no ETag")
-			assert.Len(t, flags, deltaSeedSize)
-			assert.Equal(t, 1, f.Stats().FullPasses)
-			assert.Equal(t, 0, f.Stats().DeltaPasses)
-		}},
-		{name: "writer without update time is counted and caught", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.PutWithoutUpdate("x", "x-def")
-
-			flags, _ := getDelta(t, f)
-
-			if f.Mode() == deltaset.CountMode {
-				assert.Equal(t, "x-def", flags["x"], "the count caught the insert")
-				assert.Equal(t, 1, f.Stats().CountMismatches)
-			} else {
-				assert.NotContains(t, flags, "x")
-
-				f.Advance(deltaset.DefaultReconcileEvery)
-
-				flags, _ = getDelta(t, f)
-				assert.Equal(t, "x-def", flags["x"], "the reconcile caught it")
-			}
-
-			assert.Positive(t, f.Stats().ItemsWithoutUpdate)
-		}},
-		{name: "a failed read leaves the previous content served", run: func(t *testing.T, f DeltaFixture) {
-			seedDelta(t, f)
-			f.Put("a", "a2", deltaLater, 0)
-			f.FailNextRead()
-
-			flags, _, err := f.Get(t.Context())
-			require.Error(t, err)
-			assert.Equal(t, "a-def", flags["a"])
-			assert.Equal(t, 0, f.Stats().DeltaPasses)
-			assert.Equal(t, 1, f.Stats().FullPasses)
-
-			flags, _ = getDelta(t, f)
-			assert.Equal(t, "a2", flags["a"])
-		}},
-		{name: "persistent count mismatch does not loop (count mode)", run: func(t *testing.T, f DeltaFixture) {
-			if f.Mode() != deltaset.CountMode {
-				t.Skip("tombstone mode has no count to disagree")
-			}
-
-			seedDelta(t, f)
-			f.SkewCount(1)
-
-			for i := range deltaLoopPass {
-				f.Put("a", fmt.Sprintf("a%d", i), deltaLater+int64(i), 0)
-				getDelta(t, f)
-			}
-
-			st := f.Stats()
-			assert.True(t, st.Unreconciled)
-			assert.Positive(t, st.PersistentMismatches)
-			assert.Less(t, st.FullPasses, deltaLoopPass/2, "the full reads back off")
+			flags, notModified := env.get()
+			assert.True(env.t, notModified)
+			assert.Len(env.t, flags, deltaSeedSize)
 		}},
 	}
+}
+
+func deltaDeleteRows() []deltaRow {
+	return []deltaRow{
+		{name: "hard delete: count mode next pass, tombstone mode at the reconcile", run: func(env deltaCase) {
+			env.seed()
+			env.store.HardDelete("b")
+
+			flags, _ := env.get()
+
+			if env.adapter.Mode() == deltaset.CountMode {
+				assert.NotContains(env.t, flags, "b")
+				assert.Equal(env.t, 1, env.adapter.Stats().CountMismatches)
+
+				return
+			}
+
+			assert.Contains(env.t, flags, "b", "a hard delete leaves no trace for a delta")
+
+			env.adapter.Advance(deltaset.DefaultReconcileEvery)
+
+			flags, _ = env.get()
+			assert.NotContains(env.t, flags, "b")
+		}},
+		{name: "tombstone seen at the next pass", run: func(env deltaCase) {
+			env.seed()
+			env.store.Tombstone("b", deltaLater)
+
+			flags, notModified := env.get()
+			assert.False(env.t, notModified)
+			assert.NotContains(env.t, flags, "b")
+			assert.Equal(env.t, 1, env.adapter.Stats().TombstonesApplied)
+		}},
+		{name: "same timestamp write after the high water mark is picked up", run: func(env deltaCase) {
+			env.seed()
+			env.store.Put("a", "a2", deltaLater, 1)
+			flags, _ := env.get()
+			require.Equal(env.t, "a2", flags["a"])
+
+			env.store.Put("a", "a3", deltaLater, deltaSecondRev)
+			env.store.Put("n", "n-def", deltaLater, 0)
+
+			flags, _ = env.get()
+			assert.Equal(env.t, "a3", flags["a"], "the greater revision of one update time wins")
+			assert.Equal(env.t, "n-def", flags["n"])
+		}},
+		{name: "late item inside the overlap is picked up", run: func(env deltaCase) {
+			env.seed()
+			env.store.Put("a", "a2", deltaLater, 0)
+			env.get()
+
+			env.store.Put("late", "late-def", deltaLater-deltaMinute, 0)
+
+			flags, _ := env.get()
+			assert.Equal(env.t, "late-def", flags["late"])
+		}},
+		{
+			name: "late item outside the overlap: count mode at once, tombstone mode at the reconcile",
+			run: func(env deltaCase) {
+				env.seed()
+				env.store.Put("a", "a2", deltaLater, 0)
+				env.get()
+
+				env.store.Put("late", "late-def", deltaBase+deltaMinute, 0)
+
+				flags, _ := env.get()
+
+				if env.adapter.Mode() == deltaset.CountMode {
+					assert.Equal(env.t, "late-def", flags["late"], "the count shows the insert the delta missed")
+
+					return
+				}
+
+				assert.NotContains(env.t, flags, "late")
+
+				env.adapter.Advance(deltaset.DefaultReconcileEvery)
+
+				flags, _ = env.get()
+				assert.Equal(env.t, "late-def", flags["late"])
+			},
+		},
+		{name: "an older item never overwrites a newer one", run: func(env deltaCase) {
+			env.seed()
+			env.store.Put("a", "new", deltaLater, 0)
+			env.get()
+
+			env.store.Put("a", "old", deltaLater-deltaMinute, 0)
+
+			flags, _ := env.get()
+			assert.Equal(env.t, "new", flags["a"])
+		}},
+	}
+}
+
+func deltaFaultRows() []deltaRow {
+	return []deltaRow{
+		{name: "restart does a full read", run: func(env deltaCase) {
+			env.seed()
+			env.adapter.Restart()
+
+			flags, notModified := env.get()
+			assert.False(env.t, notModified, "a new instance holds no ETag")
+			assert.Len(env.t, flags, deltaSeedSize)
+			assert.Equal(env.t, 1, env.adapter.Stats().FullPasses)
+			assert.Equal(env.t, 0, env.adapter.Stats().DeltaPasses)
+		}},
+		{name: "writer without update time is counted and caught", run: func(env deltaCase) {
+			env.seed()
+			env.store.PutWithoutUpdate("x", "x-def")
+
+			flags, _ := env.get()
+
+			if env.adapter.Mode() == deltaset.CountMode {
+				assert.Equal(env.t, "x-def", flags["x"], "the count caught the insert")
+				assert.Equal(env.t, 1, env.adapter.Stats().CountMismatches)
+			} else {
+				assert.NotContains(env.t, flags, "x")
+
+				env.adapter.Advance(deltaset.DefaultReconcileEvery)
+
+				flags, _ = env.get()
+				assert.Equal(env.t, "x-def", flags["x"], "the reconcile caught it")
+			}
+
+			assert.Positive(env.t, env.adapter.Stats().ItemsWithoutUpdate)
+		}},
+		{name: "a failed read leaves the previous content served", run: func(env deltaCase) {
+			env.seed()
+			env.store.Put("a", "a2", deltaLater, 0)
+			env.adapter.FailNextRead()
+
+			flags, _, err := env.adapter.Get(env.t.Context())
+			require.Error(env.t, err)
+			assert.Equal(env.t, "a-def", flags["a"])
+			assert.Equal(env.t, 0, env.adapter.Stats().DeltaPasses)
+			assert.Equal(env.t, 1, env.adapter.Stats().FullPasses)
+
+			flags, _ = env.get()
+			assert.Equal(env.t, "a2", flags["a"])
+		}},
+		{name: "persistent count mismatch does not loop (count mode)", run: func(env deltaCase) {
+			if env.adapter.Mode() != deltaset.CountMode {
+				env.t.Skip("tombstone mode has no count to disagree")
+			}
+
+			env.seed()
+			env.store.SkewCount(1)
+
+			for i := range deltaLoopPass {
+				env.store.Put("a", fmt.Sprintf("a%d", i), deltaLater+int64(i), 0)
+				env.get()
+			}
+
+			st := env.adapter.Stats()
+			assert.True(env.t, st.Unreconciled)
+			assert.Positive(env.t, st.PersistentMismatches)
+			assert.Less(env.t, st.FullPasses, deltaLoopPass/halfPasses, "the full reads back off")
+		}},
+	}
+}
+
+func deltaRows() []deltaRow {
+	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaFaultRows())
 }

@@ -19,8 +19,8 @@ func heldTen() map[string]deltaset.Item {
 	return held
 }
 
-func live(key string, updated int64) deltaset.Item {
-	return deltaset.Item{Key: key, Updated: updated, Definition: []byte(`{}`)}
+func live(key string) deltaset.Item {
+	return deltaset.Item{Key: key, Updated: 200, Definition: []byte(`{}`)}
 }
 
 // TestExpectedCount: the store count after each change is compared with ExpectedCount(held, delta), where the delta
@@ -37,22 +37,27 @@ func TestExpectedCount(t *testing.T) {
 		wantMismatch bool
 	}{
 		{name: "nothing changed", delta: nil, storeCount: 10, wantExpected: 10},
-		{name: "insert", delta: []deltaset.Item{live("K", 200)}, storeCount: 11, wantExpected: 11},
-		{name: "update", delta: []deltaset.Item{live("B", 200)}, storeCount: 10, wantExpected: 10},
+		{name: "insert", delta: []deltaset.Item{live("K")}, storeCount: 11, wantExpected: 11},
+		{name: "update", delta: []deltaset.Item{live("B")}, storeCount: 10, wantExpected: 10},
 		{name: "delete", delta: nil, storeCount: 9, wantExpected: 10, wantMismatch: true},
 		{
-			name: "delete plus insert", delta: []deltaset.Item{live("K", 200)}, storeCount: 10,
+			name: "delete plus insert", delta: []deltaset.Item{live("K")}, storeCount: 10,
 			wantExpected: 11, wantMismatch: true,
 		},
 		{
-			name: "delete plus update", delta: []deltaset.Item{live("B", 200)}, storeCount: 9,
+			name: "delete plus update", delta: []deltaset.Item{live("B")}, storeCount: 9,
 			wantExpected: 10, wantMismatch: true,
 		},
 		{
-			name: "rename", delta: []deltaset.Item{live("K", 200)}, storeCount: 10,
+			name: "rename", delta: []deltaset.Item{live("K")}, storeCount: 10,
 			wantExpected: 11, wantMismatch: true,
 		},
-		{name: "delete and re-create the same key", delta: []deltaset.Item{live("A", 200)}, storeCount: 10, wantExpected: 10},
+		{
+			name:         "delete and re-create the same key",
+			delta:        []deltaset.Item{live("A")},
+			storeCount:   10,
+			wantExpected: 10,
+		},
 		{
 			name: "tombstone of a held key", delta: []deltaset.Item{{Key: "A", Updated: 200, Deleted: true}},
 			storeCount: 9, wantExpected: 9,
@@ -61,7 +66,12 @@ func TestExpectedCount(t *testing.T) {
 			name: "tombstone of an unknown key", delta: []deltaset.Item{{Key: "Z", Updated: 200, Deleted: true}},
 			storeCount: 10, wantExpected: 10,
 		},
-		{name: "older tombstone is refused", delta: []deltaset.Item{{Key: "A", Updated: 50, Deleted: true}}, storeCount: 10, wantExpected: 10},
+		{
+			name:         "older tombstone is refused",
+			delta:        []deltaset.Item{{Key: "A", Updated: 50, Deleted: true}},
+			storeCount:   10,
+			wantExpected: 10,
+		},
 		{
 			// the documented blind spot: the counts agree, so it is missed until the backstop.
 			name: "delete plus hidden insert", delta: nil, storeCount: 10, wantExpected: 10,

@@ -22,8 +22,16 @@ func TestConfig_Validate(t *testing.T) {
 		{name: "tombstone mode", config: deltaset.Config{Mode: deltaset.TombstoneMode, Overlap: time.Second}},
 		{name: "no mode", config: deltaset.Config{}, wantErr: true},
 		{name: "negative overlap", config: deltaset.Config{Mode: deltaset.CountMode, Overlap: -1}, wantErr: true},
-		{name: "negative backstop", config: deltaset.Config{Mode: deltaset.CountMode, BackstopEvery: -1}, wantErr: true},
-		{name: "negative reconcile", config: deltaset.Config{Mode: deltaset.CountMode, ReconcileEvery: -1}, wantErr: true},
+		{
+			name:    "negative backstop",
+			config:  deltaset.Config{Mode: deltaset.CountMode, BackstopEvery: -1},
+			wantErr: true,
+		},
+		{
+			name:    "negative reconcile",
+			config:  deltaset.Config{Mode: deltaset.CountMode, ReconcileEvery: -1},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {

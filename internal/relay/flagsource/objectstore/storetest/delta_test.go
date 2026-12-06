@@ -3,9 +3,12 @@ package storetest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
@@ -48,15 +51,15 @@ func (s *deltaStore) read(since int64) []deltaset.Item {
 }
 
 func (s *deltaStore) count() int {
-	n := 0
+	total := s.skew
 
 	for _, r := range s.records {
 		if !r.deleted {
-			n++
+			total++
 		}
 	}
 
-	return n + s.skew
+	return total
 }
 
 // deltaAdapter is a minimal adapter: the pass logic every real adapter has, over the fake store.
@@ -70,16 +73,16 @@ type deltaAdapter struct {
 }
 
 func newDeltaAdapter(store *deltaStore, mode deltaset.Mode, clock time.Duration) (*deltaAdapter, error) {
-	a := &deltaAdapter{store: store, mode: mode, clock: clock, flags: map[string]string{}}
+	adapter := &deltaAdapter{store: store, mode: mode, clock: clock, flags: map[string]string{}}
 
-	set, err := deltaset.New(deltaset.Config{Mode: mode, Elapsed: func() time.Duration { return a.clock }})
+	set, err := deltaset.New(deltaset.Config{Mode: mode, Elapsed: func() time.Duration { return adapter.clock }})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("new set: %w", err)
 	}
 
-	a.set = set
+	adapter.set = set
 
-	return a, nil
+	return adapter, nil
 }
 
 func (a *deltaAdapter) count() int {
@@ -133,11 +136,11 @@ func newDeltaFake(t *testing.T, mode deltaset.Mode) storetest.DeltaFixture {
 	store := &deltaStore{records: map[string]deltaRecord{}}
 
 	adapter, err := newDeltaAdapter(store, mode, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 
-	return &deltaFake{adapter: adapter, store: store, mode: mode}
+	fake := &deltaFake{adapter: adapter, store: store, mode: mode}
+
+	return storetest.DeltaFixture{Store: fake, Adapter: fake}
 }
 
 func (f *deltaFake) Mode() deltaset.Mode { return f.mode }
@@ -165,7 +168,7 @@ func (f *deltaFake) Advance(d time.Duration) { f.adapter.clock += d }
 func (f *deltaFake) Restart() {
 	adapter, err := newDeltaAdapter(f.store, f.mode, f.adapter.clock)
 	if err != nil {
-		panic(err)
+		panic(err) // only a mode that New refuses fails, and the fixture was made with a good one
 	}
 
 	f.adapter = adapter
@@ -184,7 +187,11 @@ func TestRunDeltaContract(t *testing.T) {
 		t.Run(mode.String(), func(t *testing.T) {
 			t.Parallel()
 
-			storetest.RunDeltaContract(t, func(t *testing.T) storetest.DeltaFixture { return newDeltaFake(t, mode) })
+			storetest.RunDeltaContract(t, func(t *testing.T) storetest.DeltaFixture {
+				t.Helper()
+
+				return newDeltaFake(t, mode)
+			})
 		})
 	}
 }

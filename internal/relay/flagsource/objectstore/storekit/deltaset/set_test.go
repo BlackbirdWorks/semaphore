@@ -61,12 +61,12 @@ func TestSet_Plan(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		wantReason deltaset.Reason
 		mode       deltaset.Mode
 		advance    time.Duration
+		wantSince  int64
 		mismatch   bool
 		wantFull   bool
-		wantReason deltaset.Reason
-		wantSince  int64
 	}{
 		{name: "delta after a full read", mode: deltaset.CountMode, wantSince: 100*minute - 2*minute},
 		{
@@ -77,12 +77,22 @@ func TestSet_Plan(t *testing.T) {
 			name: "backstop", mode: deltaset.CountMode, advance: time.Hour, wantFull: true,
 			wantReason: deltaset.ReasonBackstop,
 		},
-		{name: "count mode has no reconcile", mode: deltaset.CountMode, advance: 30 * time.Minute, wantSince: 98 * minute},
+		{
+			name:      "count mode has no reconcile",
+			mode:      deltaset.CountMode,
+			advance:   30 * time.Minute,
+			wantSince: 98 * minute,
+		},
 		{
 			name: "tombstone reconcile", mode: deltaset.TombstoneMode, advance: 10 * time.Minute, wantFull: true,
 			wantReason: deltaset.ReasonReconcile,
 		},
-		{name: "tombstone before reconcile", mode: deltaset.TombstoneMode, advance: 9 * time.Minute, wantSince: 98 * minute},
+		{
+			name:      "tombstone before reconcile",
+			mode:      deltaset.TombstoneMode,
+			advance:   9 * time.Minute,
+			wantSince: 98 * minute,
+		},
 	}
 
 	for _, tt := range tests {
@@ -122,16 +132,46 @@ func TestSet_ApplyRule(t *testing.T) {
 
 	tests := []struct {
 		name        string
+		wantDef     string
 		first       deltaset.Item
 		second      deltaset.Item
-		wantDef     string
 		wantApplied int
 	}{
-		{name: "newer wins", first: item("k", 10, 0, "old"), second: item("k", 20, 0, "new"), wantDef: "new", wantApplied: 2},
-		{name: "older ignored", first: item("k", 20, 0, "new"), second: item("k", 10, 0, "old"), wantDef: "new", wantApplied: 1},
-		{name: "same time greater rev wins", first: item("k", 10, 1, "one"), second: item("k", 10, 2, "two"), wantDef: "two", wantApplied: 2},
-		{name: "same time lower rev ignored", first: item("k", 10, 2, "two"), second: item("k", 10, 1, "one"), wantDef: "two", wantApplied: 1},
-		{name: "identical version is no change", first: item("k", 10, 1, "one"), second: item("k", 10, 1, "other"), wantDef: "one", wantApplied: 1},
+		{
+			name:        "newer wins",
+			first:       item("k", 10, 0, "old"),
+			second:      item("k", 20, 0, "new"),
+			wantDef:     "new",
+			wantApplied: 2,
+		},
+		{
+			name:        "older ignored",
+			first:       item("k", 20, 0, "new"),
+			second:      item("k", 10, 0, "old"),
+			wantDef:     "new",
+			wantApplied: 1,
+		},
+		{
+			name:        "same time greater rev wins",
+			first:       item("k", 10, 1, "one"),
+			second:      item("k", 10, 2, "two"),
+			wantDef:     "two",
+			wantApplied: 2,
+		},
+		{
+			name:        "same time lower rev ignored",
+			first:       item("k", 10, 2, "two"),
+			second:      item("k", 10, 1, "one"),
+			wantDef:     "two",
+			wantApplied: 1,
+		},
+		{
+			name:        "identical version is no change",
+			first:       item("k", 10, 1, "one"),
+			second:      item("k", 10, 1, "other"),
+			wantDef:     "one",
+			wantApplied: 1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -152,13 +192,21 @@ func TestSet_Full(t *testing.T) {
 	t.Parallel()
 
 	set, _ := newSet(t, deltaset.TombstoneMode)
-	set.Full([]deltaset.Item{item("a", 10, 0, "a1"), item("b", 50, 0, "b1"), item("gone", 10, 0, "x")}, deltaset.NoCount)
+	set.Full(
+		[]deltaset.Item{item("a", 10, 0, "a1"), item("b", 50, 0, "b1"), item("gone", 10, 0, "x")},
+		deltaset.NoCount,
+	)
 	set.Full([]deltaset.Item{
 		item("a", 30, 0, "a2"), item("b", 20, 0, "stale"), item("b", 10, 0, "older"), item("c", 5, 0, "c1"),
 		{Key: "t", Updated: 40, Deleted: true},
 	}, deltaset.NoCount)
 
-	assert.Equal(t, map[string]string{"a": "a2", "b": "b1", "c": "c1"}, defs(set), "authoritative key set, greater version kept")
+	assert.Equal(
+		t,
+		map[string]string{"a": "a2", "b": "b1", "c": "c1"},
+		defs(set),
+		"authoritative key set, greater version kept",
+	)
 
 	st := set.Stats()
 	assert.Equal(t, 2, st.FullPasses)
@@ -204,6 +252,7 @@ func TestSet_PersistentMismatchBacksOff(t *testing.T) {
 		plan := set.Plan()
 		if plan.Full {
 			fulls++
+
 			set.Full([]deltaset.Item{item("a", 10, 0, "a"), item("b", 10, 0, "b")}, 5)
 
 			return
@@ -211,6 +260,7 @@ func TestSet_PersistentMismatchBacksOff(t *testing.T) {
 
 		if set.Delta(nil, 5) == deltaset.NeedFull {
 			fulls++
+
 			set.Full([]deltaset.Item{item("a", 10, 0, "a"), item("b", 10, 0, "b")}, 5)
 		}
 	}
