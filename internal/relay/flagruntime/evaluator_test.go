@@ -314,6 +314,7 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 		disable  bool
 	}{
 		{name: "not cacheable, no metadata", in: model.RawVarResult{
+			MetadataOwned: false,
 			TrackEvents:   false,
 			VariationType: "",
 			Failed:        false,
@@ -328,6 +329,7 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 		}, wantKeys: nil},
 		{
 			name: "not cacheable keeps its metadata", in: model.RawVarResult{
+				MetadataOwned: false,
 				Metadata:      map[string]any{"a": 1},
 				TrackEvents:   false,
 				VariationType: "",
@@ -344,6 +346,7 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 		},
 		{
 			name: "cacheable without metadata", in: model.RawVarResult{
+				MetadataOwned: false,
 				Cacheable:     true,
 				TrackEvents:   false,
 				VariationType: "",
@@ -361,6 +364,7 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 		{
 			name: "cacheable with metadata",
 			in: model.RawVarResult{
+				MetadataOwned: false,
 				Cacheable:     true,
 				Metadata:      map[string]any{"a": 1},
 				TrackEvents:   false,
@@ -381,6 +385,7 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 		},
 		{
 			name: "segment status, not cacheable", in: model.RawVarResult{
+				MetadataOwned: false,
 				SegmentStatus: segment.StatusStale,
 				TrackEvents:   false,
 				VariationType: "",
@@ -398,7 +403,8 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 		{
 			name: "segment status and cacheable, with metadata",
 			in: model.RawVarResult{
-				Cacheable: true, SegmentStatus: segment.StatusStoreError, Metadata: map[string]any{"a": 1},
+				MetadataOwned: false,
+				Cacheable:     true, SegmentStatus: segment.StatusStoreError, Metadata: map[string]any{"a": 1},
 				TrackEvents:   false,
 				VariationType: "",
 				Failed:        false,
@@ -416,6 +422,7 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 			},
 		},
 		{name: "healthy segment status is not reported", in: model.RawVarResult{
+			MetadataOwned: false,
 			SegmentStatus: segment.StatusHealthy,
 			TrackEvents:   false,
 			VariationType: "",
@@ -431,6 +438,7 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 		{
 			name: "segment status, Semaphore keys disabled",
 			in: model.RawVarResult{
+				MetadataOwned: false,
 				SegmentStatus: segment.StatusStoreError,
 				TrackEvents:   false,
 				VariationType: "",
@@ -446,6 +454,7 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 		},
 		{
 			name: "cacheable, Semaphore key disabled", in: model.RawVarResult{
+				MetadataOwned: false,
 				Cacheable:     true,
 				TrackEvents:   false,
 				VariationType: "",

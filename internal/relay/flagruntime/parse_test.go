@@ -138,7 +138,9 @@ func TestFlagsObjectsAreParsedLikeTheEngineParser(t *testing.T) {
 
 				accepted++
 
-				assert.Equal(t, &want, got, "flag %s", name)
+				// the outcome metadata is derived by the validation that the served flag went through: the
+				// definitions are compared
+				assert.True(t, want.SameDefinition(got), "flag %s", name)
 			}
 
 			assert.Len(t, served.Flags, accepted, "no flag besides the ones of the engine")

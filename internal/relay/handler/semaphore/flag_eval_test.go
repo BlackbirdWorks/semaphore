@@ -319,6 +319,7 @@ func (s *valueFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
 ) (coremodel.RawVarResult, error) {
 	return coremodel.RawVarResult{
+		MetadataOwned: false,
 		Value:         s.value,
 		VariationType: "v1",
 		Reason:        "STATIC",

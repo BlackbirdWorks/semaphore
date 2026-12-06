@@ -465,6 +465,7 @@ func TestInvalidConfAndRetrieverError(t *testing.T) {
 	)
 	require.EqualError(t, err, "flag test-flag is not present or disabled")
 	assert.Equal(t, model.VariationResult[bool]{
+		MetadataOwned: false,
 		TrackEvents:   true,
 		VariationType: "SdkDefault",
 		Failed:        true,
@@ -928,6 +929,7 @@ func TestUseCustomBucketingKey(t *testing.T) {
 		require.NoError(t, stringVariationDetailsErr)
 
 		want := model.VariationResult[string]{
+			MetadataOwned: false,
 			Value:         fixtures.FlagsetDefault,
 			TrackEvents:   true,
 			VariationType: "SdkDefault",
@@ -956,6 +958,7 @@ func TestUseCustomBucketingKey(t *testing.T) {
 		require.NoError(t, stringVariationDetailsErr)
 
 		want := model.VariationResult[string]{
+			MetadataOwned: false,
 			Value:         "value_A",
 			TrackEvents:   true,
 			VariationType: "variation_A",

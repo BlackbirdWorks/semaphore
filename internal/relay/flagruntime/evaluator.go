@@ -128,8 +128,9 @@ func newEnrichment(configured map[string]any, environment string) *enrichment {
 //     [Evaluator.GetFlagStates], the value of a tracked event) and the containers that the metadata holds (nested
 //     objects and arrays) are those of the flag: they are READ-ONLY. Encode them, do not change them. A caller that
 //     must change one takes a copy with [flagdef.CloneValue] or [flagdef.CloneMetadata].
-//   - The metadata map itself, and the result structs, are new for every evaluation (the engine builds them): the
-//     caller owns them and may add keys, as [Evaluator.ResponseMetadata] does.
+//   - The metadata map of a result is built once for the flag (when it is validated) and shared by every evaluation
+//     that gives the same answer: it is READ-ONLY too. A caller that adds or deletes a key copies it first (see
+//     flagstate.CopyMetadata), as [Evaluator.ResponseMetadata] does. The result structs are new for every evaluation.
 //   - [Evaluator.JSONVariationDetails] and [Evaluator.JSONArrayVariationDetails] return a copy of the value: the
 //     caller owns it.
 //   - The default value that the caller passed in is returned as given.
@@ -194,12 +195,15 @@ const (
 	LegacyMetadataCacheable = "gofeatureflag_cacheable"
 )
 
+// responseMetadataRoom is the number of keys that ResponseMetadata adds at most: the two cacheable keys and the
+// segment status.
+const responseMetadataRoom = 3
+
 // ResponseMetadata returns the metadata of the OFREP response of an evaluation: the metadata of the result plus, for
 // a cacheable result, the legacy key and (unless DisableSemaphoreMetadata is set) the Semaphore key, as the version 1
 // handler adds them, and (unless DisableSemaphoreMetadata is set) [MetadataSegmentStatus] for an evaluation that looked
-// at a segment. The metadata map of a result is owned by the caller (see [Evaluator]), so the keys are added
-// to it without a copy and the flag is never touched; a result without metadata gets a new map only when it is
-// cacheable.
+// at a segment. The metadata map of a result can be shared by every result of its flag, so the keys are added
+// to a copy of it, never to the result's own map; a result that gets no key is returned as it is.
 func (e *Evaluator) ResponseMetadata(res *model.RawVarResult) map[string]any {
 	metadata := res.Metadata
 	withStatus := res.SegmentStatus.Reported() && !e.legacyMetadataOnly
@@ -208,9 +212,7 @@ func (e *Evaluator) ResponseMetadata(res *model.RawVarResult) map[string]any {
 		return metadata
 	}
 
-	if metadata == nil {
-		metadata = make(map[string]any, 3) //nolint:mnd // the cacheable keys and the segment status
-	}
+	metadata = flagstate.CopyMetadata(metadata, responseMetadataRoom)
 
 	if withStatus {
 		metadata[MetadataSegmentStatus] = res.SegmentStatus.String()
@@ -341,6 +343,7 @@ func variation[T model.JSONType](
 	flag, ok := set.Flag(flagKey)
 	if !ok {
 		return model.VariationResult[T]{
+			MetadataOwned: false,
 			Value:         sdkDefaultValue,
 			VariationType: flagdef.VariationSDKDefault,
 			ErrorCode:     flagdef.ErrorCodeFlagNotFound,
@@ -389,17 +392,28 @@ func variation[T model.JSONType](
 	// answer, whether or not this evaluation reached the segment
 	if set.usesDynamicSegment(flagKey) {
 		res.Cacheable = false
-		dropCacheableKeys(res.Metadata)
+		res.Metadata = dropCacheableKeys(res.Metadata)
 	}
 
 	return res, err
 }
 
-// dropCacheableKeys removes the cacheable keys that a flag wrote in its own metadata: the metadata map of a result is
-// the caller's own, and a flag that uses a dynamic segment must not tell a client that its value can be held.
-func dropCacheableKeys(metadata map[string]any) {
-	delete(metadata, MetadataCacheable)
-	delete(metadata, LegacyMetadataCacheable)
+// dropCacheableKeys returns the metadata without the cacheable keys that a flag wrote in its own metadata: a flag that
+// uses a dynamic segment must not tell a client that its value can be held. The map of a result can be shared by every
+// result of its flag, so a map that holds one of the keys is copied without them; any other map is returned as it is.
+func dropCacheableKeys(metadata map[string]any) map[string]any {
+	_, hasKey := metadata[MetadataCacheable]
+	_, hasLegacy := metadata[LegacyMetadataCacheable]
+
+	if !hasKey && !hasLegacy {
+		return metadata
+	}
+
+	out := flagstate.CopyMetadata(metadata, 0)
+	delete(out, MetadataCacheable)
+	delete(out, LegacyMetadataCacheable)
+
+	return out
 }
 
 // isDefaultResult tells whether a result with this reason carries the default value of the caller (a flag that is not
@@ -612,15 +626,17 @@ type StateVisitor interface {
 	// Expect is called once, before the first Visit, with the most states that will be visited.
 	Expect(count int)
 	// Visit receives the state of one flag. The state is valid during the call only (the next flag reuses it): the
-	// visitor copies what it keeps. The metadata map of the state belongs to the visitor.
+	// visitor copies what it keeps. The metadata map of the state is READ-ONLY: it can be the map that the flag shares
+	// with all its answers, so a visitor reads it, encodes it or keeps it, and copies it (flagstate.CopyMetadata)
+	// before it adds or deletes a key. The write guard of internal/archtest reports a write into it.
 	Visit(key string, state *flagstate.FlagState)
 }
 
 // EachFlagState evaluates the flags named in keys, or every flag when there are none, and hands the state of each to
 // visit, in ascending key order, each flag once: it is [Evaluator.GetFlagStates] without the table of the states, for a
 // caller that wants them sorted. A name that the flag set does not hold is left out. The values and the nested metadata
-// containers of the states are shared with the flags and READ-ONLY (see [Evaluator]); the metadata map of a state
-// belongs to the visit.
+// containers of the states are shared with the flags and READ-ONLY (see [Evaluator]), and so is the metadata map of a
+// state: the visit may keep it, never change it.
 func (e *Evaluator) EachFlagState(
 	ctx context.Context, set *FlagSet, evalCtx ffcontext.Context, keys []string,
 	visit StateVisitor,
@@ -674,7 +690,7 @@ func (e *Evaluator) EachFlagState(
 
 		state = flagstate.FromFlagEvaluationAt(evaluatedAt, key, evalCtx, flagCtx, flag)
 		if set.usesDynamicSegment(key) {
-			dropCacheableKeys(state.Metadata)
+			state.Metadata = dropCacheableKeys(state.Metadata)
 		}
 
 		visit.Visit(key, &state)
@@ -720,7 +736,7 @@ func addState(
 ) {
 	state := flagstate.FromFlagEvaluationAt(evaluatedAt, key, evalCtx, flagCtx, flag)
 	if dynamic {
-		dropCacheableKeys(state.Metadata)
+		state.Metadata = dropCacheableKeys(state.Metadata)
 	}
 
 	states.AddFlag(key, &state)

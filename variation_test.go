@@ -529,6 +529,7 @@ func boolDetailsRows() []variationCase[bool, model.VariationResult[bool]] {
 				disableInit: true,
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -552,6 +553,7 @@ func boolDetailsRows() []variationCase[bool, model.VariationResult[bool]] {
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
 				Reason:        flagdef.ReasonDisabled,
@@ -578,6 +580,7 @@ func boolDetailsRows() []variationCase[bool, model.VariationResult[bool]] {
 					errImpossibleToReadThe),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -605,6 +608,7 @@ func boolDetailsRows() []variationCase[bool, model.VariationResult[bool]] {
 				),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -649,6 +653,7 @@ func boolDetailsRows() []variationCase[bool, model.VariationResult[bool]] {
 				}, nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: fixtures.VariationDefault,
 				Failed:        false,
 				Reason:        flagdef.ReasonDefault,
@@ -700,6 +705,7 @@ func boolDetailsRuleMetadataRows() []variationCase[bool, model.VariationResult[b
 				}, nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: true,
 				VariationType: fixtures.VariationTrue,
 				Failed:        false,
 				Reason:        flagdef.ReasonTargetingMatch,
@@ -746,6 +752,7 @@ func boolDetailsRuleMetadataRows() []variationCase[bool, model.VariationResult[b
 				}, nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: true,
 				VariationType: fixtures.VariationTrue,
 				Failed:        false,
 				Reason:        flagdef.ReasonTargetingMatch,
@@ -791,6 +798,7 @@ func boolDetailsRuleMetadataRows() []variationCase[bool, model.VariationResult[b
 				}, nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: fixtures.VariationTrue,
 				Failed:        false,
 				Reason:        flagdef.ReasonTargetingMatch,
@@ -835,6 +843,7 @@ func boolDetailsRuleMetadataRows() []variationCase[bool, model.VariationResult[b
 				}, nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: true,
 				VariationType: fixtures.VariationFalse,
 				Failed:        false,
 				Reason:        flagdef.ReasonTargetingMatchSplit,
@@ -888,6 +897,7 @@ func boolDetailsFallbackRows() []variationCase[bool, model.VariationResult[bool]
 				}, nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -913,6 +923,7 @@ func boolDetailsFallbackRows() []variationCase[bool, model.VariationResult[bool]
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
 				Reason:        flagdef.ReasonOffline,
@@ -945,6 +956,7 @@ func boolDetailsFallbackRows() []variationCase[bool, model.VariationResult[bool]
 				}, nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -980,6 +992,7 @@ func boolDetailsFallbackRows() []variationCase[bool, model.VariationResult[bool]
 				}, nil),
 			},
 			want: model.VariationResult[bool]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -1298,6 +1311,7 @@ func float64DetailsRows() []variationCase[float64, model.VariationResult[float64
 				disableInit: true,
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -1321,6 +1335,7 @@ func float64DetailsRows() []variationCase[float64, model.VariationResult[float64
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: false,
 				Value:         120.12,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
@@ -1347,6 +1362,7 @@ func float64DetailsRows() []variationCase[float64, model.VariationResult[float64
 					errImpossibleToReadThe),
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -1374,6 +1390,7 @@ func float64DetailsRows() []variationCase[float64, model.VariationResult[float64
 				),
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -1425,6 +1442,7 @@ func float64DetailsMoreRows() []variationCase[float64, model.VariationResult[flo
 				}, nil),
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: false,
 				Value:         119.12,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationDefault,
@@ -1469,6 +1487,7 @@ func float64DetailsMoreRows() []variationCase[float64, model.VariationResult[flo
 				}, nil),
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: true,
 				Value:         120.12,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationTrue,
@@ -1515,6 +1534,7 @@ func float64DetailsMoreRows() []variationCase[float64, model.VariationResult[flo
 				}, nil),
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: true,
 				Value:         121.12,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationFalse,
@@ -1561,6 +1581,7 @@ func float64DetailsMoreRows() []variationCase[float64, model.VariationResult[flo
 				}, nil),
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -1586,6 +1607,7 @@ func float64DetailsMoreRows() []variationCase[float64, model.VariationResult[flo
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[float64]{
+				MetadataOwned: false,
 				Value:         118.12,
 				TrackEvents:   false,
 				VariationType: flagdef.VariationSDKDefault,
@@ -1886,6 +1908,7 @@ func jsonArrayDetailsRows() []variationCase[[]any, model.VariationResult[[]any]]
 				disableInit: true,
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -1909,6 +1932,7 @@ func jsonArrayDetailsRows() []variationCase[[]any, model.VariationResult[[]any]]
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -1935,6 +1959,7 @@ func jsonArrayDetailsRows() []variationCase[[]any, model.VariationResult[[]any]]
 					errImpossibleToReadThe),
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -1962,6 +1987,7 @@ func jsonArrayDetailsRows() []variationCase[[]any, model.VariationResult[[]any]]
 				),
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -2013,6 +2039,7 @@ func jsonArrayDetailsMoreRows() []variationCase[[]any, model.VariationResult[[]a
 				}, nil),
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationDefault,
 				Failed:        false,
@@ -2057,6 +2084,7 @@ func jsonArrayDetailsMoreRows() []variationCase[[]any, model.VariationResult[[]a
 				}, nil),
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: true,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationTrue,
 				Failed:        false,
@@ -2096,6 +2124,7 @@ func jsonArrayDetailsMoreRows() []variationCase[[]any, model.VariationResult[[]a
 				}, nil),
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationFalse,
 				Failed:        false,
@@ -2140,6 +2169,7 @@ func jsonArrayDetailsMoreRows() []variationCase[[]any, model.VariationResult[[]a
 				}, nil),
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -2165,6 +2195,7 @@ func jsonArrayDetailsMoreRows() []variationCase[[]any, model.VariationResult[[]a
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -2382,6 +2413,7 @@ func TestClient_JSONVariationDetails(t *testing.T) {
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[map[string]any]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -2406,6 +2438,7 @@ func TestClient_JSONVariationDetails(t *testing.T) {
 				cacheMock:     newFlagSource(mapRolloutFlag(fixtures.QueryKeyEqKey, 0, 100), nil),
 			},
 			want: model.VariationResult[map[string]any]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationDefault,
 				Failed:        false,
@@ -2430,6 +2463,7 @@ func TestClient_JSONVariationDetails(t *testing.T) {
 				cacheMock:     newFlagSource(mapRolloutFlag(fixtures.QueryKeyEqRandomKey, 0, 100), nil),
 			},
 			want: model.VariationResult[map[string]any]{
+				MetadataOwned: true,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationTrue,
 				Failed:        false,
@@ -2456,6 +2490,7 @@ func TestClient_JSONVariationDetails(t *testing.T) {
 				cacheMock:     newFlagSource(mapRolloutFlag(fixtures.AnonymousEqTrue, 90, 10), nil),
 			},
 			want: model.VariationResult[map[string]any]{
+				MetadataOwned: true,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationFalse,
 				Failed:        false,
@@ -2483,6 +2518,7 @@ func TestClient_JSONVariationDetails(t *testing.T) {
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[map[string]any]{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -2805,6 +2841,7 @@ func TestClient_StringVariationDetails(t *testing.T) {
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[string]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -2849,6 +2886,7 @@ func TestClient_StringVariationDetails(t *testing.T) {
 				}, nil),
 			},
 			want: model.VariationResult[string]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationDefault,
 				Failed:        false,
@@ -2893,6 +2931,7 @@ func TestClient_StringVariationDetails(t *testing.T) {
 				}, nil),
 			},
 			want: model.VariationResult[string]{
+				MetadataOwned: true,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationTrue,
 				Failed:        false,
@@ -2939,6 +2978,7 @@ func TestClient_StringVariationDetails(t *testing.T) {
 				}, nil),
 			},
 			want: model.VariationResult[string]{
+				MetadataOwned: true,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationFalse,
 				Failed:        false,
@@ -2966,6 +3006,7 @@ func TestClient_StringVariationDetails(t *testing.T) {
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.VariationResult[string]{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -3280,6 +3321,7 @@ func TestClient_IntVariationDetails(t *testing.T) {
 					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want: model.VariationResult[int]{
+					MetadataOwned: false,
 					TrackEvents:   true,
 					VariationType: flagdef.VariationSDKDefault,
 					Failed:        false,
@@ -3324,6 +3366,7 @@ func TestClient_IntVariationDetails(t *testing.T) {
 					}, nil),
 				},
 				want: model.VariationResult[int]{
+					MetadataOwned: false,
 					TrackEvents:   true,
 					VariationType: fixtures.VariationDefault,
 					Failed:        false,
@@ -3368,6 +3411,7 @@ func TestClient_IntVariationDetails(t *testing.T) {
 					}, nil),
 				},
 				want: model.VariationResult[int]{
+					MetadataOwned: true,
 					TrackEvents:   true,
 					VariationType: fixtures.VariationTrue,
 					Failed:        false,
@@ -3414,6 +3458,7 @@ func TestClient_IntVariationDetails(t *testing.T) {
 					}, nil),
 				},
 				want: model.VariationResult[int]{
+					MetadataOwned: true,
 					TrackEvents:   true,
 					VariationType: fixtures.VariationFalse,
 					Failed:        false,
@@ -3460,6 +3505,7 @@ func TestClient_IntVariationDetails(t *testing.T) {
 					}, nil),
 				},
 				want: model.VariationResult[int]{
+					MetadataOwned: true,
 					TrackEvents:   true,
 					VariationType: fixtures.VariationTrue,
 					Failed:        false,
@@ -3487,6 +3533,7 @@ func TestClient_IntVariationDetails(t *testing.T) {
 					cacheMock:     newFlagSource(disabledFlag(), nil),
 				},
 				want: model.VariationResult[int]{
+					MetadataOwned: false,
 					TrackEvents:   false,
 					VariationType: flagdef.VariationSDKDefault,
 					Failed:        false,
@@ -3533,6 +3580,7 @@ func rawVariationRows() []variationCase[any, model.RawVarResult] {
 			},
 			wantErr: true,
 			want: model.RawVarResult{
+				MetadataOwned: false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
 				Reason:        flagdef.ReasonError,
@@ -3555,6 +3603,7 @@ func rawVariationRows() []variationCase[any, model.RawVarResult] {
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: false,
 				Value:         true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -3581,6 +3630,7 @@ func rawVariationRows() []variationCase[any, model.RawVarResult] {
 					errImpossibleToReadThe),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: false,
 				Value:         "defaultValue",
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
@@ -3608,6 +3658,7 @@ func rawVariationRows() []variationCase[any, model.RawVarResult] {
 				),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: false,
 				Value:         123456,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
@@ -3654,6 +3705,7 @@ func rawVariationRows() []variationCase[any, model.RawVarResult] {
 				}, nil),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: false,
 				Value:         map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest},
 				VariationType: fixtures.VariationDefault,
 				Failed:        false,
@@ -3707,6 +3759,7 @@ func rawVariationRuleRows() []variationCase[any, model.RawVarResult] {
 				}, nil),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: true,
 				Value:         map[string]any{testTwo: fixtures.PlaceholderTest},
 				VariationType: fixtures.VariationTrue,
 				Failed:        false,
@@ -3755,6 +3808,7 @@ func rawVariationRuleRows() []variationCase[any, model.RawVarResult] {
 				}, nil),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: true,
 				Value:         map[string]any{testThree: fixtures.PlaceholderTest},
 				VariationType: fixtures.VariationFalse,
 				Failed:        false,
@@ -3802,6 +3856,7 @@ func rawVariationRuleRows() []variationCase[any, model.RawVarResult] {
 				}, nil),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: true,
 				Value:         true,
 				VariationType: fixtures.VariationTrue,
 				Failed:        false,
@@ -3829,6 +3884,7 @@ func rawVariationRuleRows() []variationCase[any, model.RawVarResult] {
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: false,
 				Value:         false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -3853,6 +3909,7 @@ func rawVariationRuleRows() []variationCase[any, model.RawVarResult] {
 				cacheMock:     newFlagSource(disabledFlag(), nil),
 			},
 			want: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
