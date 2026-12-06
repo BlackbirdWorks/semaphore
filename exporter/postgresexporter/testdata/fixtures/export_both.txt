@@ -1,0 +1,12 @@
+INSERT INTO "p_buckets" AS t (flag_set, res, bucket_start, flag, n, expires_at) SELECT u.flag_set, u.res, u.bucket_start, u.flag, u.n, u.expires_at FROM unnest($1::text[], $2::smallint[], $3::timestamptz[], $4::text[], $5::bigint[], $6::timestamptz[]) WITH ORDINALITY AS u(flag_set, res, bucket_start, flag, n, expires_at, ord) ORDER BY u.ord ON CONFLICT (flag_set, res, bucket_start, flag) DO UPDATE SET n = t.n + EXCLUDED.n, expires_at = GREATEST(t.expires_at, EXCLUDED.expires_at)
+  $1 = [a a a a b b]
+  $2 = [1 1 2 2 1 2]
+  $3 = [2099-06-15T11:00:00Z 2099-06-15T11:00:00Z 2099-06-15T00:00:00Z 2099-06-15T00:00:00Z 2099-06-15T11:00:00Z 2099-06-15T00:00:00Z]
+  $4 = [f1 f2 f1 f2 g g]
+  $5 = [7 2 7 2 1 1]
+  $6 = [2099-06-15T13:00:00Z 2099-06-15T13:00:00Z 2099-06-16T02:00:00Z 2099-06-16T02:00:00Z 2099-06-15T13:00:00Z 2099-06-16T02:00:00Z]
+INSERT INTO "p_last" AS t (flag_set, flag, last_used, expires_at) SELECT u.flag_set, u.flag, u.last_used, u.expires_at FROM unnest($1::text[], $2::text[], $3::bigint[], $4::timestamptz[]) WITH ORDINALITY AS u(flag_set, flag, last_used, expires_at, ord) ORDER BY u.ord ON CONFLICT (flag_set, flag) DO UPDATE SET last_used = GREATEST(t.last_used, EXCLUDED.last_used), expires_at = CASE WHEN t.expires_at IS NULL OR EXCLUDED.expires_at IS NULL THEN NULL ELSE GREATEST(t.expires_at, EXCLUDED.expires_at) END
+  $1 = [a a b]
+  $2 = [f1 f2 g]
+  $3 = [4085207970 4085207970 4085207970]
+  $4 = [2099-06-15T15:00:00Z 2099-06-15T15:00:00Z 2099-06-15T15:00:00Z]
