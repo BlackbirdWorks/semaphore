@@ -5,7 +5,7 @@ type UsageTotalsInput struct {
 	UsageWindow
 
 	FlagSet string   `doc:"Name of the flag set."                               path:"flagSet"`
-	Keys    []string `doc:"Flags to read (repeat it). Absent: every flag seen." explode:"true" query:"keys"`
+	Keys    []string `doc:"Flags to read (repeat it; a comma is no separator). Absent: every flag seen." query:"keys,explode"`
 }
 
 // UsageTotalsOutput is the response of the totals.
@@ -23,7 +23,7 @@ type UsageFlagInput struct {
 type UsageLastInput struct {
 	Exporter string   `doc:"Exporter entry to read. Default: the first by name."  query:"exporter"`
 	FlagSet  string   `doc:"Name of the flag set."                                path:"flagSet"`
-	Keys     []string `doc:"Flags to read (repeat it). Absent: all in the store." explode:"true"   query:"keys"`
+	Keys     []string `doc:"Flags to read (repeat it; a comma is no separator). Absent: all in the store." query:"keys,explode"`
 }
 
 // UsageLastOutput is the response of the last use.

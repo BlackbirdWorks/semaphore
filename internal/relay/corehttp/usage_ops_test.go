@@ -156,8 +156,28 @@ func TestUsageOps_Answers(t *testing.T) {
 			name: "totals of named flags", path: opsUsageFlags + opsUsageWindow() + "&keys=flag-1&keys=flag-2",
 			wantStatus: http.StatusOK,
 			want: `{"period":{"from":"{from}","to":"{to}"},` +
-				`"counts":{"flag-1":3},"flagSet":"tenant","exporter":"valkeyusage",` +
+				`"counts":{"flag-1":3,"flag-2":0},"flagSet":"tenant","exporter":"valkeyusage",` +
 				`"resolution":"hour","partial":false}`,
+		},
+		{
+			name:       "totals of two flags in the repeated form",
+			path:       opsUsageFlags + opsUsageWindow() + "&keys=flag-0&keys=flag-1",
+			wantStatus: http.StatusOK,
+			want: `{"period":{"from":"{from}","to":"{to}"},` +
+				`"counts":{"flag-0":7,"flag-1":3},"flagSet":"tenant","exporter":"valkeyusage",` +
+				`"resolution":"hour","partial":false}`,
+		},
+		{
+			name: "a comma is part of a key", path: opsUsageFlags + opsUsageWindow() + "&keys=flag-0,flag-1",
+			wantStatus: http.StatusOK,
+			want: `{"period":{"from":"{from}","to":"{to}"},` +
+				`"counts":{"flag-0,flag-1":0},"flagSet":"tenant","exporter":"valkeyusage",` +
+				`"resolution":"hour","partial":false}`,
+		},
+		{
+			name: "last use of two flags in the repeated form", path: opsUsageLast + "?keys=flag-0&keys=flag-1",
+			wantStatus: http.StatusOK,
+			want: `{"lastUsed":{"flag-0":"{lastA}","flag-1":"{lastB}"},"flagSet":"tenant","exporter":"valkeyusage"}`,
 		},
 		{
 			name: "one flag", path: opsUsageFlag + opsUsageWindow(), wantStatus: http.StatusOK,
