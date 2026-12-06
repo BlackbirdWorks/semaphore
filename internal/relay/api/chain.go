@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"path"
@@ -20,8 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -41,7 +38,7 @@ import (
 //  6. the request body dump (debug level) and the HTTP metrics (API listener only);
 //  7. CORS (answers the preflight requests, so these are logged, traced and counted too);
 //  0. the outer guard, outermost: it acts only when a panic escapes the whole chain (a panic of one of the middleware
-//     below, which the recovery of 8 does not cover);
+//     below, which the recovery of 8 does not cover), and writes its 500 only when no byte of the response was sent;
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500.
 //
@@ -288,46 +285,25 @@ func (s *Server) recovery(listener string) middleware.Func {
 	)
 }
 
-// outerGuard is the outermost middleware of a listener. It does nothing for a request that is served without a panic
-// (one deferred call, no allocation). A panic that escapes every other middleware (CORS, the metrics, the access log,
-// the request logger, cleanpath: a panic of a handler is recovered inside, see [Server.recovery]) is logged once at the
-// error level through the logger of the server (the logger of the request may not exist yet), counted under the
-// listener and the middleware layer, and answered with a 500 in the error body of the relay. The panic that net/http
-// uses to abort a response ([http.ErrAbortHandler]) is passed on, as it is the way to end a connection. The guard
-// cannot see whether the response had started (the writer is the one of net/http; a wrapper costs one allocation per
-// request, measured): after the response started the 500 body is appended to it.
+// outerGuard is the outermost middleware of a listener: the recovery of the library again, for a panic that escapes
+// every other middleware (CORS, the metrics, the access log, the request logger, cleanpath; a panic of a handler is
+// recovered inside, see [Server.recovery], and never reaches it). Like the inner one it writes the 500 of the relay
+// only when nothing of the response was sent (no status, no body byte, no flush, no hijack), so that it can not add
+// bytes to a stream or to a connection that was taken over. The library logs the panic once, with its own message
+// ("panic recovered") through the logger of the server (the logger of the request may not exist yet); the two records
+// are told apart by the attribute layer=middleware, which only this instance adds. The panic is counted when the 500
+// is written, like the one of a handler. The panic that net/http uses to abort a response ([http.ErrAbortHandler]) is
+// passed on, as it is the way to end a connection.
 func (s *Server) outerGuard(listener string) middleware.Func {
 	debug := s.settings.Debug
 	metrics := s.services.Metrics
-	ctx := logctx.With(context.Background(), s.logger)
 
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer func() {
-				recovered := recover()
-				if recovered == nil {
-					return
-				}
+	return recovery.Handler(
+		recovery.WithLogger(s.logger.With(slog.String("layer", metric.PanicLayerMiddleware))),
+		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
+			metrics.IncHTTPPanic(listener, metric.PanicLayerMiddleware)
 
-				if isAbort(recovered) {
-					panic(recovered)
-				}
-
-				panicguard.ReportOutside(ctx, listener, recovered)
-
-				metrics.IncHTTPPanic(listener, metric.PanicLayerMiddleware)
-
-				helper.WriteError(w, r, &recovery.PanicError{Value: recovered}, debug)
-			}()
-
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-// isAbort reports whether a recovered value is the panic that net/http uses to abort a response.
-func isAbort(recovered any) bool {
-	err, ok := recovered.(error)
-
-	return ok && errors.Is(err, http.ErrAbortHandler)
+			helper.WriteError(w, r, &recovery.PanicError{Value: recovered}, debug)
+		}),
+	)
 }

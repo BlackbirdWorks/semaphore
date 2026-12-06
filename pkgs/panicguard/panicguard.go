@@ -59,23 +59,12 @@ func Go(ctx context.Context, name string, work func()) {
 	go func() { _ = Call(ctx, name, work) }()
 }
 
-// MessageOutside is the text of the record of a panic that the guard around the middleware of a listener recovered.
-const MessageOutside = "panic recovered outside the request middleware"
-
 // Report logs a recovered panic value v of the work called name. It must be called by the deferred function that
 // recovered, so that the stack still shows the panic.
 func Report(ctx context.Context, name string, v any) {
 	defer func() { _ = recover() }()
 
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelError, Message, attrs(name, v)...)
-}
-
-// ReportOutside is [Report] for the guard around the middleware of a listener: the record has [MessageOutside]. It
-// must be called by the deferred function that recovered.
-func ReportOutside(ctx context.Context, name string, v any) {
-	defer func() { _ = recover() }()
-
-	logctx.From(ctx).LogAttrs(ctx, slog.LevelError, MessageOutside, attrs(name, v)...)
 }
 
 // attrs are the attributes of the record of a panic: the work, the type of the value and the stack, cut to a fixed
