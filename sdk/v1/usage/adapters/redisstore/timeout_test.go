@@ -1,4 +1,4 @@
-package redis_test
+package redisstore_test
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
@@ -36,7 +36,7 @@ func TestStore_ClientTimeoutIsUnavailable(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			reader, err := adapter.New(client, "")
+			reader, err := redisstore.New(client, "")
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultHang, 0)

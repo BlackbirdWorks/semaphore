@@ -6,7 +6,7 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
-	valkeystore "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -35,7 +35,7 @@ var (
 )
 
 // NewValkey returns a client that reads what the relay's valkey usage exporter wrote, with the caller's Valkey client
-// (which it never closes). It is [New] on the adapter of package adapters/valkey. A nil client or a bad key prefix
+// (which it never closes). It is [New] on the adapter of package adapters/valkeystore. A nil client or a bad key prefix
 // is not a panic: every call of the returned client fails with [ErrNilClient] or [ErrBadPrefix], not wrapped in
 // [ErrStore] (a programming error is not retried).
 func NewValkey(client valkey.Client, opts ...ValkeyOption) *Client {

@@ -34,7 +34,7 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 
 	// the leaf packages of the family keep their names
 	for dir, name := range map[string]string{
-		"store": "store", "layout": "layout", "adapters/valkey": "valkey", "adapters/redis": "redis",
+		"store": "store", "layout": "layout", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
 		"usagetest": "usagetest", "internal/kvstore": "kvstore",
 	} {
 		leaf, globErr := filepath.Glob(filepath.Join(publicUsageDir, dir, "*.go"))
@@ -57,7 +57,7 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 const publicUsageModule = "github.com/blackbirdworks/semaphore/sdk/v1/usage"
 
 // usageProductFiles lists the non-test Go files of the public usage packages (the package, store, layout,
-// adapters/valkey and usagetest), as paths.
+// adapters/valkeystore and usagetest), as paths.
 func usageProductFiles(t *testing.T) []string {
 	t.Helper()
 
@@ -80,19 +80,19 @@ func usageProductFiles(t *testing.T) []string {
 	return files
 }
 
-// pkgGoRedis is the client library of the redis adapter, the only public usage package that may import it.
+// pkgGoRedis is the client library of the redisstore adapter, the only public usage package that may import it.
 const pkgGoRedis = "github.com/redis/go-redis/v9"
 
-// driverAllowed reports that the file may import the client library: go-redis in the redis adapter only, valkey-go
+// driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, valkey-go
 // anywhere else.
 func driverAllowed(path, importPath string) bool {
-	inRedis := strings.Contains(filepath.ToSlash(path), "/adapters/redis/")
+	inRedis := strings.Contains(filepath.ToSlash(path), "/adapters/redisstore/")
 
 	return (importPath == pkgValkeyGo && !inRedis) || (importPath == pkgGoRedis && inRedis)
 }
 
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go
-// (not in adapters/redis), go-redis (in adapters/redis only) and the other packages of the family: no internal package
+// (not in adapters/redisstore), go-redis (in adapters/redisstore only) and the other packages of the family: no internal package
 // of the repository, no relay, no exporter framework, no huma, no tracing library. Only usagetest (test support) may
 // import package testing and a testing library.
 func TestUsagePublic_ImportBoundary(t *testing.T) {
