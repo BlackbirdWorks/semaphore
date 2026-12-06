@@ -1,0 +1,51 @@
+package events
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
+)
+
+// openPostgresStore opens the reader store of a postgresql exporter: it makes a pool on the connection of the entry and
+// reads the tables of its prefix. A pool does not connect when it is made, so the open pings the server within its
+// context: a database that is down fails the open (and the pool is closed), not the first query. The pool is closed
+// with the reader. The reads that follow run on the context of the request, so the statements are client spans under
+// the request; the open is bounded and traced by the usage source.
+func openPostgresStore(newPool func() (*pgxpool.Pool, error), prefix string, now func() time.Time) openUsageStore {
+	return func(ctx context.Context) (usage.Store, io.Closer, error) {
+		dial := DialWithin(ctx, newPool)
+		if dial.Err != nil {
+			return nil, nil, fmt.Errorf("dial: %w", dial.Err)
+		}
+
+		pool := dial.Client
+
+		err := pool.Ping(ctx)
+		if err != nil {
+			pool.Close()
+
+			// the error of a ping can quote the address: only its class is kept
+			return nil, nil, fmt.Errorf("ping: %w", sqlstate.Reduce(err))
+		}
+
+		usageStore, err := postgres.New(pool, prefix, postgres.WithNow(now))
+		if err != nil {
+			pool.Close()
+
+			return nil, nil, fmt.Errorf("usage store: %w", err)
+		}
+
+		return usageStore, closeFunc(func() error {
+			pool.Close()
+
+			return nil
+		}), nil
+	}
+}

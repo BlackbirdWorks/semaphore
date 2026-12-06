@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgres"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
@@ -181,7 +182,7 @@ func TestStore_RealServer_MissingTables(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), "s", nil)
-	require.ErrorIs(t, err, usage.ErrStore)
+	require.ErrorIs(t, err, store.ErrReplied)
 	assert.ErrorContains(t, err, "42P01")
 	assert.NotContains(t, err.Error(), "semaphore_usage")
 }

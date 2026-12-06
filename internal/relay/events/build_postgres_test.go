@@ -78,7 +78,7 @@ func TestBuilder_PostgresExporter(t *testing.T) {
 			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterPostgreSQL, built[0].Kind)
 			assert.Same(t, got, built[0].Closer)
-			assert.Nil(t, built[0].Usage, "reading usage from PostgreSQL is not built yet")
+			assert.NotNil(t, built[0].Usage, "the entry reads what it writes")
 		})
 	}
 }
