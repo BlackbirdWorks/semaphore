@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
@@ -64,14 +65,14 @@ func TestRuntime_UsageWindowEndsToTheValkeyExporterThatLeaves(t *testing.T) {
 
 	want := map[string]valkeyfake.Entry{
 		prefix + "h:" + hourStart.Format("2006-01-02T15"): {
-			Hash: counts, ExpireAt: hourStart.Add(time.Hour + valkeyexporter.DefaultHourlyRetention).Unix(),
+			Hash: counts, ExpireAt: hourStart.Add(time.Hour + usagefold.DefaultHourlyRetention).Unix(),
 		},
 		prefix + "d:" + dayStart.Format("2006-01-02"): {
-			Hash: counts, ExpireAt: dayStart.Add(24*time.Hour + valkeyexporter.DefaultDailyRetention).Unix(),
+			Hash: counts, ExpireAt: dayStart.Add(24*time.Hour + usagefold.DefaultDailyRetention).Unix(),
 		},
 		prefix + "last": {
 			ZSet:     map[string]int64{"a": used.Unix(), "b": used.Unix()},
-			ExpireAt: usageEpoch().Add(valkeyexporter.DefaultLastUsedRetention).Unix(),
+			ExpireAt: usageEpoch().Add(usagefold.DefaultLastUsedRetention).Unix(),
 		},
 	}
 

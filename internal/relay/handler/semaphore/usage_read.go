@@ -204,7 +204,7 @@ func neverSeen(ctx context.Context, reader *usage.Client, flagSet string, known 
 
 // readerOf finds the reader of the entry: 404 when the relay has no such store, 503 when its client cannot be made.
 func (h *UsageRead) readerOf(ctx context.Context, name string) (*usage.Client, string, error) {
-	reader, resolved, err := h.readers.UsageReader(name)
+	reader, resolved, err := h.readers.UsageReader(ctx, name)
 
 	switch {
 	case errors.Is(err, service.ErrNoUsageStore):
