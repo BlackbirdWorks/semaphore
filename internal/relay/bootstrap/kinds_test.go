@@ -590,6 +590,7 @@ func TestExporterKinds_ValkeyFaultOrder(t *testing.T) {
 			require.Error(t, err)
 
 			var got []string
+
 			for _, pe := range pathErrors(err) {
 				require.ErrorIs(t, pe, bootstrap.ErrInvalidValue)
 				got = append(got, pe.Path+": "+pe.Detail)

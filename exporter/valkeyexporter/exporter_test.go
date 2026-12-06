@@ -139,8 +139,8 @@ func TestExporter_Export_Rejected(t *testing.T) {
 		{
 			name:     "a feature event",
 			wantText: "valkeyexporter: only usage records are exported: *exporter.FeatureEvent",
-			events:  []exporter.ExportableEvent{new(exporter.FeatureEvent)},
-			wantErr: usagefold.ErrUnsupportedEvent,
+			events:   []exporter.ExportableEvent{new(exporter.FeatureEvent)},
+			wantErr:  usagefold.ErrUnsupportedEvent,
 		},
 		{
 			name:     "an unreadable lastUsed",
@@ -166,7 +166,7 @@ func TestExporter_Export_Rejected(t *testing.T) {
 
 			err := exp.Export(t.Context(), tt.events)
 			require.ErrorIs(t, err, tt.wantErr)
-			assert.EqualError(t, err, tt.wantText, "the operator reads the text of the exporter before the fold")
+			require.EqualError(t, err, tt.wantText)
 			assert.Zero(t, dials.Load(), "a rejected batch is not sent: the store is not dialled")
 		})
 	}

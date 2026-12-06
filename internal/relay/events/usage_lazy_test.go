@@ -30,7 +30,13 @@ func (c *countCloser) Close() error {
 // lazyDef is an entry of usage records named "u" whose reader opens through open.
 func lazyDef(identity string, open func(context.Context) (usage.Store, io.Closer, error)) events.ExporterDef {
 	def := events.NewExporterDef("u", "valkey", identity, echoExporter{}, &closeFlag{}, exporter.Config{
-		Exporter: nil, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0, MaxFlushBackoff: 0,
+		Exporter:         nil,
+		Now:              nil,
+		FlushInterval:    0,
+		MaxEventInMemory: 0,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
 	})
 	def.EventType = events.EventTypeUsage
 	def.Usage = &events.UsageSource{Open: open}
@@ -58,7 +64,7 @@ type readResult struct {
 	err    error
 }
 
-func readAsync(runtime *events.Runtime, ctx context.Context) <-chan readResult {
+func readAsync(ctx context.Context, runtime *events.Runtime) <-chan readResult {
 	out := make(chan readResult, 1)
 
 	go func() {
@@ -83,13 +89,14 @@ func TestRuntime_UsageReader_FirstRequestCancelledDuringOpen(t *testing.T) {
 		opens.Add(1)
 		close(started)
 		<-release
+
 		openCtxErr <- ctx.Err()
 
 		return nil, &countCloser{}, nil
 	}))
 
 	ctx, cancel := context.WithCancel(context.Background())
-	first := readAsync(runtime, ctx)
+	first := readAsync(ctx, runtime)
 
 	<-started
 	cancel()
@@ -98,14 +105,14 @@ func TestRuntime_UsageReader_FirstRequestCancelledDuringOpen(t *testing.T) {
 	require.ErrorIs(t, got.err, context.Canceled)
 	require.ErrorIs(t, got.err, usage.ErrStore)
 
-	second := readAsync(runtime, context.Background())
+	second := readAsync(context.Background(), runtime)
 
 	close(release)
 
 	got = <-second
 	require.NoError(t, got.err)
 	assert.NotNil(t, got.reader)
-	assert.NoError(t, <-openCtxErr, "the open does not end with the request that started it")
+	require.NoError(t, <-openCtxErr, "the open does not end with the request that started it")
 	assert.Equal(t, int32(1), opens.Load())
 }
 
@@ -125,12 +132,12 @@ func TestRuntime_UsageReader_WaiterLeavesWhenItsContextEnds(t *testing.T) {
 		return nil, &countCloser{}, nil
 	}))
 
-	opener := readAsync(runtime, context.Background())
+	opener := readAsync(context.Background(), runtime)
 
 	<-started
 
 	ctx, cancel := context.WithCancel(context.Background())
-	waiter := readAsync(runtime, ctx)
+	waiter := readAsync(ctx, runtime)
 
 	cancel()
 
@@ -238,7 +245,7 @@ func TestRuntime_UsageReader_ClosedDuringOpenAndAfterClose(t *testing.T) {
 		return nil, closer, nil
 	}))
 
-	pending := readAsync(runtime, context.Background())
+	pending := readAsync(context.Background(), runtime)
 
 	<-started
 

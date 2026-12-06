@@ -34,8 +34,8 @@ func TestFold(t *testing.T) {
 	dayStart := base.Truncate(24 * time.Hour)
 	hourOnly := usagefold.Options{HourlyRetention: time.Hour}
 	dayOnly := usagefold.Options{DailyRetention: time.Hour}
-	frac := time.Date(2026, 3, 4, 5, 6, 7, 999_999_999, time.UTC)
-	lastHour := time.Date(2026, 3, 4, 23, 59, 59, 999_999_999, time.UTC)
+	frac := time.Date(2026, 3, 4, 5, 6, 7, 999999999, time.UTC)
+	lastHour := time.Date(2026, 3, 4, 23, 59, 59, 999999999, time.UTC)
 	midnight := time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -202,22 +202,22 @@ func TestFold(t *testing.T) {
 func TestFold_LastExpireAt(t *testing.T) {
 	t.Parallel()
 
-	at := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	used := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	zone := time.FixedZone("plus2", 2*60*60)
 
 	tests := []struct {
+		want      time.Time
 		now       func() time.Time
 		name      string
 		retention time.Duration
-		want      time.Time
 	}{
-		{name: "retention zero never expires", retention: 0, now: func() time.Time { return at }, want: time.Time{}},
-		{name: "retention is added to the clock", retention: 90 * 24 * time.Hour, now: func() time.Time { return at },
-			want: at.Add(90 * 24 * time.Hour)},
-		{name: "the instant is UTC", retention: time.Hour, now: func() time.Time { return at.In(zone) },
-			want: at.Add(time.Hour)},
+		{name: "retention zero never expires", retention: 0, now: func() time.Time { return used }, want: time.Time{}},
+		{name: "retention is added to the clock", retention: 90 * 24 * time.Hour, now: func() time.Time { return used },
+			want: used.Add(90 * 24 * time.Hour)},
+		{name: "the instant is UTC", retention: time.Hour, now: func() time.Time { return used.In(zone) },
+			want: used.Add(time.Hour)},
 		{name: "no clock takes the repo clock", retention: time.Hour, want: clocktest.Instant().Add(time.Hour)},
-		{name: "a negative retention never expires", retention: -time.Hour, now: func() time.Time { return at },
+		{name: "a negative retention never expires", retention: -time.Hour, now: func() time.Time { return used },
 			want: time.Time{}},
 	}
 
@@ -226,13 +226,16 @@ func TestFold_LastExpireAt(t *testing.T) {
 			t.Parallel()
 
 			got, err := usagefold.Fold(
-				[]exporter.ExportableEvent{record("s", "f", 1, at)},
+				[]exporter.ExportableEvent{record("s", "f", 1, used)},
 				usagefold.Options{HourlyRetention: time.Hour, LastUsedRetention: tt.retention, Now: tt.now},
 			)
 
 			require.NoError(t, err)
-			assert.True(t, tt.want.Equal(got.Sets["s"].LastExpireAt), "got %v want %v", got.Sets["s"].LastExpireAt, tt.want)
-			assert.Equal(t, time.UTC, got.Sets["s"].LastExpireAt.Location())
+
+			gotAt := got.Sets["s"].LastExpireAt
+
+			assert.True(t, tt.want.Equal(gotAt), "got %v want %v", gotAt, tt.want)
+			assert.Equal(t, time.UTC, gotAt.Location())
 		})
 	}
 }
@@ -246,7 +249,11 @@ func TestBatch_SetNames(t *testing.T) {
 		want []string
 	}{
 		{name: "none", sets: nil, want: nil},
-		{name: "bytewise", sets: map[string]usagefold.Set{"b": {}, "B": {}, "a": {}, "": {}}, want: []string{"", "B", "a", "b"}},
+		{
+			name: "bytewise",
+			sets: map[string]usagefold.Set{"b": {}, "B": {}, "a": {}, "": {}},
+			want: []string{"", "B", "a", "b"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -264,9 +271,11 @@ func TestSetAndBucket_FlagKeys(t *testing.T) {
 	counts := map[string]int64{"z": 1, "Z": 2, "a": 3, "": 4}
 	want := []string{"", "Z", "a", "z"}
 
-	assert.Equal(t, want, usagefold.Set{Last: counts}.FlagKeys())
+	set, empty := usagefold.Set{Last: counts}, usagefold.Set{}
+
+	assert.Equal(t, want, set.FlagKeys())
 	assert.Equal(t, want, usagefold.Bucket{Counts: counts}.FlagKeys())
-	assert.Empty(t, usagefold.Set{}.FlagKeys())
+	assert.Empty(t, empty.FlagKeys())
 	assert.Empty(t, usagefold.Bucket{}.FlagKeys())
 }
 
@@ -283,6 +292,7 @@ func TestFold_Rejected(t *testing.T) {
 
 	base := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	bad := &exporter.UsageEvent{FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday"}
+	badText := `unreadable usage record: lastUsed "yesterday"`
 
 	tests := []struct {
 		wantErr  error
@@ -306,19 +316,19 @@ func TestFold_Rejected(t *testing.T) {
 			name:     "a lastUsed that is not an instant",
 			events:   []exporter.ExportableEvent{bad},
 			wantErr:  usagefold.ErrBadRecord,
-			wantText: `unreadable usage record: lastUsed "yesterday"`,
+			wantText: badText,
 		},
 		{
 			name:     "a bad record after good ones refuses the whole batch",
 			events:   []exporter.ExportableEvent{record("s", "f", 1, base), record("t", "g", 1, base), bad},
 			wantErr:  usagefold.ErrBadRecord,
-			wantText: `unreadable usage record: lastUsed "yesterday"`,
+			wantText: badText,
 		},
 		{
 			name:     "a record of no count does not hide a bad record after it",
 			events:   []exporter.ExportableEvent{record("s", "f", 0, base), bad},
 			wantErr:  usagefold.ErrBadRecord,
-			wantText: `unreadable usage record: lastUsed "yesterday"`,
+			wantText: badText,
 		},
 	}
 
@@ -329,7 +339,7 @@ func TestFold_Rejected(t *testing.T) {
 			got, err := usagefold.Fold(tt.events, usagefold.Options{HourlyRetention: time.Hour})
 
 			require.ErrorIs(t, err, tt.wantErr)
-			assert.EqualError(t, err, tt.wantText)
+			require.EqualError(t, err, tt.wantText)
 			assert.Equal(t, usagefold.Batch{}, got)
 		})
 	}

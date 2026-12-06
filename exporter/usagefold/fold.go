@@ -85,7 +85,7 @@ type Set struct {
 }
 
 // FlagKeys are the flag keys of Last in bytewise order.
-func (s Set) FlagKeys() []string { return slices.Sorted(maps.Keys(s.Last)) }
+func (s *Set) FlagKeys() []string { return slices.Sorted(maps.Keys(s.Last)) }
 
 // Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and
 // slices it returns. Sets holds values, like Hours and Days, so ranging over any of them copies a small header and
