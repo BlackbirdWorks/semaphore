@@ -1014,6 +1014,9 @@
             "minimum": 0,
             "type": "integer"
           },
+          "insecureTls": {
+            "type": "boolean"
+          },
           "reason": {
             "type": "string"
           },
@@ -1040,7 +1043,8 @@
           "state",
           "events",
           "streams",
-          "received"
+          "received",
+          "insecureTls"
         ],
         "type": "object"
       },

@@ -47,6 +47,12 @@ A document without a string `flag` is left out. `_id` is not part of the flag.
 | `timeouts.request` | duration | `30s` | Time for one read, at most `10m` |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
+## Certificate check
+
+A URI with `tlsInsecure=true` (or `sslInsecure=true`) and TLS on turns the check of the server certificate off. The relay
+logs one warning at start with the name of the connection, and `/info` shows `insecureTls: true` for it in
+`mongodbWatches`. Prefer `tls.caBundleFile`.
+
 ## Credentials and permissions
 
 The relay only reads. Give the user the role `read` on the database, and put the account's database in `authSource`
