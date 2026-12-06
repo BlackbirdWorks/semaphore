@@ -30,6 +30,10 @@ A bug can make a request handler or a background task panic. The relay keeps ser
 - That pass or batch is lost. A loop that panics counts the pass as failed, waits longer before the next one, and goes on.
 - A panic does not change `/readyz`. Search the log for these two messages and report them with the stack.
 
+## Shutdown with undelivered events
+
+If an exporter does not finish within its drain window, the relay stops waiting for it, logs one `warn` record `shutdown finished with undelivered events` with `exportersCut` and `notConfirmedDelivered` (the number of events not confirmed delivered), and exits with `0`. No such record means every event was delivered.
+
 ## Check a flag file before you ship it
 
 ```shell
