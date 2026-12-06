@@ -18,6 +18,7 @@ const (
 	ExporterValkey        = "valkey"
 	ExporterRedis         = "redis"
 	ExporterPostgreSQL    = "postgresql"
+	ExporterMongoDB       = "mongodb"
 )
 
 // Exporter is an evaluation-data sink. Which keys apply depends on the kind. The AWS endpoint, region and
@@ -59,7 +60,7 @@ type Exporter struct {
 	// DailyBuckets turns the daily buckets of a usage exporter off when false. Unset means on.
 	DailyBuckets *bool `json:"dailyBuckets,omitempty" validate:"-" yaml:"dailyBuckets,omitempty"`
 
-	// KeyPrefix starts the keys of a usage exporter that has a key prefix (valkey, redis). Unset means semaphore:usage.
+	// KeyPrefix starts the keys of a usage exporter that has a key prefix (valkey, redis), or the names of the two collections of a mongodb one. Unset means semaphore:usage (semaphore_usage for mongodb).
 	KeyPrefix string `json:"keyPrefix,omitempty" validate:"-" yaml:"keyPrefix,omitempty"`
 
 	ClusterIdentifier string `json:"clusterIdentifier,omitempty" validate:"-" yaml:"clusterIdentifier,omitempty"`
@@ -106,9 +107,10 @@ type Exporter struct {
 
 	TableName string `json:"tableName,omitempty" validate:"-" yaml:"tableName,omitempty"`
 
+	// Database is the database of a redshift exporter, or of a mongodb one (unset: the database of its connection).
 	Database string `json:"database,omitempty" validate:"-" yaml:"database,omitempty"`
 
-	Kind string `json:"kind" jsonschema:"enum=file,enum=webhook,enum=log,enum=s3,enum=kinesis,enum=googleStorage,enum=sqs,enum=kafka,enum=pubsub,enum=bigquery,enum=redshift,enum=azureBlobStorage,enum=opentelemetry,enum=valkey,enum=redis,enum=postgresql" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
+	Kind string `json:"kind" jsonschema:"enum=file,enum=webhook,enum=log,enum=s3,enum=kinesis,enum=googleStorage,enum=sqs,enum=kafka,enum=pubsub,enum=bigquery,enum=redshift,enum=azureBlobStorage,enum=opentelemetry,enum=valkey,enum=redis,enum=postgresql,enum=mongodb" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
 
 	WorkgroupName string `json:"workgroupName,omitempty" validate:"-" yaml:"workgroupName,omitempty"`
 

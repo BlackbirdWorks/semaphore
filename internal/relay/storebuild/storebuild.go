@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -444,6 +445,32 @@ func MongoDB(
 	}
 
 	return store, nil
+}
+
+// MongoDBClient builds the driver client of a mongodb connection for a writer that is not the flag store (the usage
+// exporter): the same URI, TLS setting and options as [MongoDB], and no command until the client is first used. The
+// commands have no client span for now (the stock instrumentation of driver v2 is not released). The caller
+// disconnects the client.
+func MongoDBClient(conn *bootstrap.MongoDBConnection, opts bootstrap.LoadOptions) (*mongo.Client, error) {
+	uri, err := resolveCredential(conn.URI, opts)
+	if err != nil {
+		return nil, fmt.Errorf("uri: %w", err)
+	}
+
+	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := mongostore.NewClient(&mongostore.Config{
+		URI: uri, Database: conn.Database, CABundlePEM: caBundle, MinTLSVersion: minTLS,
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("mongodb client: %w", err)
+	}
+
+	return client, nil
 }
 
 // PostgreSQL builds the store of a postgresql connection. With the providers enabled its statements are traced. The

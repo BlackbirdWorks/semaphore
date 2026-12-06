@@ -1,0 +1,67 @@
+package mongoexporter
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+// closeTimeout bounds the disconnect of the client.
+const closeTimeout = 10 * time.Second
+
+// Database is what the exporter needs of a MongoDB database: two calls on a collection, and the end of its use.
+// [ClientDatabase] is the one of the relay; a test stands in for it with a stub that records the calls.
+type Database interface {
+	// BulkWrite runs the models on the collection, unordered. A failure of some of them is a
+	// [mongo.BulkWriteException] that names them by index.
+	BulkWrite(ctx context.Context, collection string, models []mongo.WriteModel) error
+	// CreateIndexes creates the indexes on the collection; one that exists with the same definition is left alone.
+	CreateIndexes(ctx context.Context, collection string, models []mongo.IndexModel) error
+	// Close releases the connections.
+	Close()
+}
+
+// ClientDatabase is the [Database] of a client of the driver. Closing it disconnects the client.
+type ClientDatabase struct {
+	client *mongo.Client
+	db     *mongo.Database
+}
+
+// NewDatabase is the [Database] of the named database of the client.
+func NewDatabase(client *mongo.Client, name string) ClientDatabase {
+	return ClientDatabase{client: client, db: client.Database(name)}
+}
+
+// BulkWrite runs the models as one unordered bulk write.
+func (d ClientDatabase) BulkWrite(ctx context.Context, collection string, models []mongo.WriteModel) error {
+	_, err := d.db.Collection(collection).BulkWrite(ctx, models, options.BulkWrite().SetOrdered(false))
+
+	return wrapped(err)
+}
+
+// CreateIndexes creates the indexes in one command.
+func (d ClientDatabase) CreateIndexes(ctx context.Context, collection string, models []mongo.IndexModel) error {
+	_, err := d.db.Collection(collection).Indexes().CreateMany(ctx, models)
+
+	return wrapped(err)
+}
+
+// Close disconnects the client. Its failure changes nothing: the connections are released either way.
+func (d ClientDatabase) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+	defer cancel()
+
+	_ = d.client.Disconnect(ctx)
+}
+
+// wrapped keeps the error of the driver for [errors.Is] and [errors.As] and adds nothing to it.
+func wrapped(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w", err)
+}

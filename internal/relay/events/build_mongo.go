@@ -1,0 +1,82 @@
+package events
+
+import (
+	"cmp"
+	"fmt"
+
+	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+)
+
+// mongoExporter builds the exporter of the usage records of a mongodb connection. The client is made at the first
+// flush, not here: a database that is down when the relay starts or reloads does not stop it, and the flush retries.
+// The client is the one of the connection (storebuild.MongoDBClient: its URI, TLS setting and options), and the
+// exporter disconnects it when it closes or when the entry is rebuilt. The commands have no client span for now: the
+// stock instrumentation of driver v2 is not released (opentelemetry-go-contrib#10497), as for the flag source of the
+// connection. This entry only writes: the usage of a mongodb entry cannot be read back yet.
+func (b Builder) mongoExporter(
+	id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+) (builtExporter, error) {
+	err := requireUsageEvents(exp, "a mongodb exporter")
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	conn, err := connectionOf(conns, exp.Connection, bootstrap.TypeMongoDB)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	mongoConn := conn.Cloud.MongoDB()
+
+	// the URI is part of the identity: a rotated secret rebuilds the exporter
+	_, err = b.secret(id, "connection.uri", mongoConn.URI)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	err = b.connectionIdentity(id, exp.Connection, conn)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	ret, err := usageRetentions(exp)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
+	prefix := cmp.Or(exp.KeyPrefix, mongoexporter.DefaultKeyPrefix)
+
+	err = mongoexporter.CheckKeyPrefix(prefix)
+	if err != nil {
+		return builtExporter{}, settingsError("keyPrefix", err.Error())
+	}
+
+	database := cmp.Or(exp.Database, mongoConn.Database)
+	if !storekit.ValidMongoDatabase(database) {
+		return builtExporter{}, settingsError("database", "is not a valid MongoDB database name")
+	}
+
+	secrets := b.Secrets
+
+	built := &mongoexporter.Exporter{
+		Dial: func() (mongoexporter.Database, error) {
+			client, dialErr := storebuild.MongoDBClient(mongoConn, secrets)
+			if dialErr != nil {
+				return nil, fmt.Errorf("mongodb: %w", dialErr)
+			}
+
+			return mongoexporter.NewDatabase(client, database), nil
+		},
+		KeyPrefix:         prefix,
+		Timeout:           requestTimeout(mongoConn.Timeouts),
+		HourlyRetention:   ret.hourly,
+		DailyRetention:    ret.daily,
+		LastUsedRetention: ret.lastUsed,
+		Now:               b.Now,
+	}
+
+	return builtExporter{Exporter: built, closer: built}, nil
+}

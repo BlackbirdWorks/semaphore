@@ -118,12 +118,12 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.blockTimeout` | duration |  | `50ms` | restart |  |  |
 | `exporters.<name>.bucket` | string | for `googleStorage` |  | restart |  | Only for `googleStorage`. |
 | `exporters.<name>.clusterIdentifier` | string |  |  | restart |  | Only for `redshift`. |
-| `exporters.<name>.connection` | string | for `kinesis`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey` |  | restart |  | Only for `kinesis`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `exporters.<name>.connection` | string | for `kinesis`, `mongodb`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey` |  | restart |  | Only for `kinesis`, `mongodb`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `exporters.<name>.container` | string | for `azureBlobStorage` |  | restart |  | Only for `azureBlobStorage`. |
 | `exporters.<name>.csvTemplate` | string |  |  | restart |  | Only for `azureBlobStorage`, `file`, `googleStorage`, `s3`. |
-| `exporters.<name>.dailyBuckets` | boolean |  |  | restart |  | Only for `postgresql`, `redis`, `valkey`. |
-| `exporters.<name>.dailyRetention` | duration |  |  | restart |  | Only for `postgresql`, `redis`, `valkey`. |
-| `exporters.<name>.database` | string | for `redshift` |  | restart |  | Only for `redshift`. |
+| `exporters.<name>.dailyBuckets` | boolean |  |  | restart |  | Only for `mongodb`, `postgresql`, `redis`, `valkey`. |
+| `exporters.<name>.dailyRetention` | duration |  |  | restart |  | Only for `mongodb`, `postgresql`, `redis`, `valkey`. |
+| `exporters.<name>.database` | string | for `redshift` |  | restart |  | Only for `mongodb`, `redshift`. |
 | `exporters.<name>.datasetId` | string | for `bigquery` |  | restart |  | Only for `bigquery`. |
 | `exporters.<name>.dbUser` | string |  |  | restart |  | Only for `redshift`. |
 | `exporters.<name>.drainTimeout` | duration |  | `10s` | restart |  |  |
@@ -134,8 +134,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.format` | string |  |  | restart | one of `json`, `csv`, `parquet` | Only for `azureBlobStorage`, `file`, `googleStorage`, `kafka`, `kinesis`, `s3`, `sqs`. |
 | `exporters.<name>.googleCredentials` | secret |  |  | restart |  | Only for `bigquery`, `googleStorage`, `pubsub`. |
 | `exporters.<name>.headers` | map of secret |  |  | restart |  | Only for `webhook`. |
-| `exporters.<name>.hourlyBuckets` | boolean |  |  | restart |  | Only for `postgresql`, `redis`, `valkey`. |
-| `exporters.<name>.hourlyRetention` | duration |  |  | restart |  | Only for `postgresql`, `redis`, `valkey`. |
+| `exporters.<name>.hourlyBuckets` | boolean |  |  | restart |  | Only for `mongodb`, `postgresql`, `redis`, `valkey`. |
+| `exporters.<name>.hourlyRetention` | duration |  |  | restart |  | Only for `mongodb`, `postgresql`, `redis`, `valkey`. |
 | `exporters.<name>.kafka` | object | for `kafka` |  | restart |  | Only for `kafka`. |
 | `exporters.<name>.kafka.addresses` | list of string | yes |  | restart |  |  |
 | `exporters.<name>.kafka.apiVersionsRequest` | boolean |  |  | restart |  |  |
@@ -209,9 +209,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.rackId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.topic` | string | yes |  | restart |  |  |
 | `exporters.<name>.kafka.version` | string |  |  | restart |  |  |
-| `exporters.<name>.keyPrefix` | string |  |  | restart |  | Only for `redis`, `valkey`. |
-| `exporters.<name>.kind` | string | yes |  | restart | one of `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey`, `redis`, `postgresql` |  |
-| `exporters.<name>.lastUsedRetention` | duration |  |  | restart |  | Only for `postgresql`, `redis`, `valkey`. |
+| `exporters.<name>.keyPrefix` | string |  |  | restart |  | Only for `mongodb`, `redis`, `valkey`. |
+| `exporters.<name>.kind` | string | yes |  | restart | one of `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey`, `redis`, `postgresql`, `mongodb` |  |
+| `exporters.<name>.lastUsedRetention` | duration |  |  | restart |  | Only for `mongodb`, `postgresql`, `redis`, `valkey`. |
 | `exporters.<name>.logFormat` | string |  |  | restart |  | Only for `log`. |
 | `exporters.<name>.maxBytes` | size |  |  | restart |  |  |
 | `exporters.<name>.maxEventInMemory` | integer |  | `100000` | restart | at least 1 |  |

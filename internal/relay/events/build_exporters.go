@@ -209,6 +209,8 @@ func (b Builder) exporter(
 		built, err = b.redisExporter(id, exp, conns)
 	case bootstrap.ExporterPostgreSQL:
 		built, err = b.postgresExporter(ctx, id, exp, conns)
+	case bootstrap.ExporterMongoDB:
+		built, err = b.mongoExporter(id, exp, conns)
 	case bootstrap.ExporterFile, bootstrap.ExporterWebhook, bootstrap.ExporterLog, bootstrap.ExporterOTel:
 		built, err = b.localExporter(id, exp)
 	default:
