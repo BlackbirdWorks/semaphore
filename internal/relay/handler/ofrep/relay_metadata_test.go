@@ -282,9 +282,9 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 
 // usageMetadataFlagSet is a metadataFlagSet that counts the answers for usage.
 type usageMetadataFlagSet struct {
-	metadataFlagSet
-
 	usage *usageRecorder
+
+	metadataFlagSet
 }
 
 func (s *usageMetadataFlagSet) Capabilities() service.FlagSetCapabilities {
@@ -316,8 +316,9 @@ func TestEvaluate_TypedAnswerIsCountedOnceForUsage(t *testing.T) {
 			usage := &usageRecorder{}
 			set := &usageMetadataFlagSet{usage: usage}
 			set.result = coremodel.RawVarResult{
-				VariationType: "v1", Reason: reasonStatic, Value: true,
-				Cacheable: true, Metadata: tt.metadata,
+				TrackEvents: false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
+				ErrorCode: "", ErrorDetails: "", Value: true,
+				Cacheable: true, Metadata: tt.metadata, SegmentStatus: segment.StatusNone, MetadataOwned: false,
 			}
 			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
 
