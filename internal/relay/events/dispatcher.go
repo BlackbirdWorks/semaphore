@@ -260,7 +260,7 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 // was cut, and the ones a shutdown is closing. The exporters that are still in the set are not waited for. It
 // returns what each of them did, judged once it finished by the rule that fills [ReloadSet.Cut] and the shutdown
 // report: an exporter whose drain deadline passed with events left is cut. Exporters that left earlier and are
-// not pruned yet are listed too. It returns the error of ctx when that comes first.
+// not pruned yet are listed too. It returns no results and the error of ctx when that comes first.
 func (d *Dispatcher) WaitDrains(ctx context.Context) ([]DrainResult, error) {
 	retired := d.state.Load().retired
 	out := make([]DrainResult, 0, len(retired))
