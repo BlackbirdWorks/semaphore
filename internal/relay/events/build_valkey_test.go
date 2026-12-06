@@ -233,7 +233,7 @@ func TestBuilder_ValkeyExporter_OpenHonoursContext(t *testing.T) {
 	t.Parallel()
 
 	// a server that takes the connection and never answers
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = listener.Close() })
 

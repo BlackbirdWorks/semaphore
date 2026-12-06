@@ -71,7 +71,12 @@ func (e *Exporter) Close() error {
 		return nil
 	}
 
-	return client.Close()
+	err := client.Close()
+	if err != nil {
+		return fmt.Errorf("redisexporter: close: %w", err)
+	}
+
+	return nil
 }
 
 // Export writes the records in one pipeline.
@@ -99,7 +104,11 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	client, err := e.connect()
+	e.mu.Lock()
+	err = e.open()
+	client := e.client
+	e.mu.Unlock()
+
 	if err != nil {
 		return err
 	}
@@ -140,27 +149,24 @@ func errorClass(err error) error {
 	return ErrUnavailable
 }
 
-// connect returns the client, made by the first call.
-func (e *Exporter) connect() (redis.UniversalClient, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
+// open makes the client when there is none; the caller holds the lock.
+func (e *Exporter) open() error {
 	if e.closed {
-		return nil, ErrClosed
+		return ErrClosed
 	}
 
 	if e.client != nil {
-		return e.client, nil
+		return nil
 	}
 
 	client, err := e.Dial()
 	if err != nil {
-		return nil, fmt.Errorf("redisexporter: connect: %w", err)
+		return fmt.Errorf("redisexporter: connect: %w", err)
 	}
 
 	e.client = client
 
-	return client, nil
+	return nil
 }
 
 func (e *Exporter) clockNow() time.Time {
@@ -172,7 +178,13 @@ func (e *Exporter) clockNow() time.Time {
 }
 
 // queue puts the commands of the batch in the pipeline, in the order of the Valkey exporter.
-func (e *Exporter) queue(ctx context.Context, pipe redis.Pipeliner, keys layout.Layout, folded usagefold.Batch, now time.Time) {
+func (e *Exporter) queue(
+	ctx context.Context,
+	pipe redis.Pipeliner,
+	keys layout.Layout,
+	folded usagefold.Batch,
+	now time.Time,
+) {
 	horizon := e.LastUsedRetention
 
 	for _, name := range folded.SetNames() {

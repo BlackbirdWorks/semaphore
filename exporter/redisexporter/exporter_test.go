@@ -3,6 +3,7 @@ package redisexporter_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -12,13 +13,13 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
-	"github.com/valkey-io/valkey-go"
 )
 
 var errDial = errors.New("dial refused")
@@ -150,6 +151,7 @@ func TestExporter_Export_ReplicasAddUp(t *testing.T) {
 
 		require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "f", count, recent)}))
 		require.NoError(t, exp.Close())
+
 		recent = recent.Add(-time.Second)
 	}
 
@@ -198,11 +200,15 @@ func TestExporter_Export_Rejected(t *testing.T) {
 
 			var dials atomic.Int32
 
-			exp := &redisexporter.Exporter{KeyPrefix: tt.prefix, HourlyRetention: time.Hour, Dial: func() (redis.UniversalClient, error) {
-				dials.Add(1)
+			exp := &redisexporter.Exporter{
+				KeyPrefix:       tt.prefix,
+				HourlyRetention: time.Hour,
+				Dial: func() (redis.UniversalClient, error) {
+					dials.Add(1)
 
-				return nil, errDial
-			}}
+					return nil, errDial
+				},
+			}
 
 			err := exp.Export(t.Context(), tt.events)
 			require.EqualError(t, err, tt.wantText)
@@ -269,12 +275,12 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr      error
 		name         string
 		fault        valkeyfake.Fault
 		skip         int
-		cancelled    bool
 		wantCommands int
-		wantErr      error
+		cancelled    bool
 	}{
 		{name: "an error answer of one command fails the batch", fault: valkeyfake.FaultError, skip: 2,
 			wantCommands: 7},
@@ -328,7 +334,12 @@ type countingClient struct {
 func (c countingClient) Close() error {
 	c.closes.Add(1)
 
-	return c.UniversalClient.Close()
+	err := c.UniversalClient.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 func TestExporter_Close(t *testing.T) {

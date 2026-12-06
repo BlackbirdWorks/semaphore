@@ -11,10 +11,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 )
 
-// redisExporter builds the exporter of the usage records of a redis connection. The client is made at the first flush,
-// not here: a store that is down when the relay starts or reloads does not stop it, and the flush retries. The client is
-// the one of the connection (redisdial), with its tracing hook (no statement is recorded, so no flag content reaches a
-// span).
+// redisExporter builds the exporter of the usage records of a redis connection. The client is made at the first
+// flush, not here: a store that is down when the relay starts or reloads does not stop it, and the flush retries.
+// The client is the one of the connection (redisdial), with its tracing hook (no statement is recorded, so no flag
+// content reaches a span).
 func (b Builder) redisExporter(
 	id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (builtExporter, error) {

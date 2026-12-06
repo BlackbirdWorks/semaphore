@@ -22,7 +22,7 @@ func TestExporter_Export_RealServer(t *testing.T) {
 	srv := segmenttest.StartServer(t, segmenttest.RedisImage)
 
 	exp := &redisexporter.Exporter{
-		Dial: func() (redis.UniversalClient, error) { return redis.NewUniversalClient(srv.RedisOptions()), nil },
+		Dial:      func() (redis.UniversalClient, error) { return redis.NewUniversalClient(srv.RedisOptions()), nil },
 		KeyPrefix: "p", HourlyRetention: time.Hour, DailyRetention: 24 * time.Hour, LastUsedRetention: 48 * time.Hour,
 		Now: now,
 	}
@@ -52,7 +52,7 @@ func TestExporter_Export_RealServer(t *testing.T) {
 	lastKey := "p:v1:{s}:last"
 	score, err := client.ZScore(t.Context(), lastKey, "f").Result()
 	require.NoError(t, err)
-	assert.Equal(t, float64(recent.Unix()), score)
+	assert.InDelta(t, float64(recent.Unix()), score, 0)
 
 	lastExpiry, err := client.ExpireTime(t.Context(), lastKey).Result()
 	require.NoError(t, err)

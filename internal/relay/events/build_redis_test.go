@@ -32,13 +32,13 @@ func TestBuilder_RedisExporter(t *testing.T) {
 		wantLast   time.Duration
 	}{
 		{
-			name:       "defaults",
+			name:       "redis defaults",
 			body:       "{kind: redis, connection: store, eventType: usage}",
 			wantPrefix: redisexporter.DefaultKeyPrefix, wantHourly: 7 * 24 * time.Hour, wantDaily: 30 * 24 * time.Hour,
 			wantLast: 365 * 24 * time.Hour,
 		},
 		{
-			name: "every setting",
+			name: "redis with every setting",
 			body: "{kind: redis, connection: store, eventType: usage, keyPrefix: acme, hourlyRetention: 12h, " +
 				"dailyRetention: 48h, lastUsedRetention: 0s}",
 			wantPrefix: "acme", wantHourly: 12 * time.Hour, wantDaily: 48 * time.Hour,
@@ -54,7 +54,11 @@ func TestBuilder_RedisExporter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, opts := parseDoc(t, redisConnections+"exporters:\n  e: "+tt.body+"\n", map[string]string{envPass: "s3cret-pass"})
+			cfg, opts := parseDoc(
+				t,
+				redisConnections+"exporters:\n  e: "+tt.body+"\n",
+				map[string]string{envPass: "s3cret-pass"},
+			)
 
 			built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 			require.NoError(t, err)
@@ -90,16 +94,31 @@ func TestBuilder_RedisExporter_Errors(t *testing.T) {
 		exp     bootstrap.Exporter
 	}{
 		{
-			name: "the feature event type", wantErr: events.ErrInvalidSettings,
-			exp: bootstrap.Exporter{Kind: bootstrap.ExporterRedis, Connection: connStore, EventType: events.EventTypeFeature},
+			name:    "the feature event type",
+			wantErr: events.ErrInvalidSettings,
+			exp: bootstrap.Exporter{
+				Kind:       bootstrap.ExporterRedis,
+				Connection: connStore,
+				EventType:  events.EventTypeFeature,
+			},
 		},
 		{
-			name: "an unknown connection", wantErr: events.ErrUnknownConnection,
-			exp: bootstrap.Exporter{Kind: bootstrap.ExporterRedis, Connection: "nope", EventType: events.EventTypeUsage},
+			name:    "an unknown connection",
+			wantErr: events.ErrUnknownConnection,
+			exp: bootstrap.Exporter{
+				Kind:       bootstrap.ExporterRedis,
+				Connection: "nope",
+				EventType:  events.EventTypeUsage,
+			},
 		},
 		{
-			name: "a connection of another type", wantErr: events.ErrWrongConnectionKind,
-			exp: bootstrap.Exporter{Kind: bootstrap.ExporterRedis, Connection: "other", EventType: events.EventTypeUsage},
+			name:    "a connection of another type",
+			wantErr: events.ErrWrongConnectionKind,
+			exp: bootstrap.Exporter{
+				Kind:       bootstrap.ExporterRedis,
+				Connection: "other",
+				EventType:  events.EventTypeUsage,
+			},
 		},
 		{
 			name: "both bucket kinds off", wantErr: events.ErrInvalidSettings,

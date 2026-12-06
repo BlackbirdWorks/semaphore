@@ -65,17 +65,23 @@ func (b Builder) valkeyExporter(
 		Now:               b.Now,
 	}
 
-	return builtExporter{Exporter: built, closer: built, usage: ret.source(openValkeyStore(built), b.Now, b.tracing())}, nil
+	return builtExporter{
+		Exporter: built,
+		closer:   built,
+		usage:    ret.source(openValkeyStore(built), b.Now, b.tracing()),
+	}, nil
 }
 
 // openValkeyStore opens the reader store of a valkey exporter: it dials with the dialer of the exporter and reads the
 // keys of its prefix. The client is closed with the reader.
 func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
 	return func(ctx context.Context) (usage.Store, io.Closer, error) {
-		client, err := dialWithin(ctx, built.Dial)
-		if err != nil {
-			return nil, nil, fmt.Errorf("dial: %w", err)
+		dial := dialWithin(ctx, built.Dial)
+		if dial.err != nil {
+			return nil, nil, fmt.Errorf("dial: %w", dial.err)
 		}
+
+		client := dial.client
 
 		store, err := valkey.New(client, built.KeyPrefix)
 		if err != nil {
@@ -93,14 +99,14 @@ func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
 }
 
 // dialed is the result of a dial that runs on its own goroutine.
-type dialed[C any] struct {
+type dialed[C interface{ Close() }] struct {
 	client C
 	err    error
 }
 
 // dialWithin runs a dial that takes no context and gives up on it when ctx ends first: the open timeout is real, not
-// the connect timeout of the client. A client that is made after the caller left is closed by the dial's goroutine.
-func dialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, error)) (C, error) {
+// the connect timeout of the client. A client that is made after the caller left is closed by a goroutine of its own.
+func dialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, error)) dialed[C] {
 	done := make(chan dialed[C], 1)
 
 	go func() {
@@ -110,7 +116,7 @@ func dialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, err
 
 	select {
 	case got := <-done:
-		return got.client, got.err
+		return got
 	case <-ctx.Done():
 		go func() {
 			// the dial that comes after the caller left has nobody to close its client
@@ -119,8 +125,6 @@ func dialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, err
 			}
 		}()
 
-		var zero C
-
-		return zero, ctx.Err()
+		return dialed[C]{err: fmt.Errorf("%w", context.Cause(ctx))}
 	}
 }

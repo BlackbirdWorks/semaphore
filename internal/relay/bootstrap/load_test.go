@@ -278,7 +278,7 @@ func TestParseErrorsReferences(t *testing.T) {
 			doc: "version: 2\nconnections:\n  w: {type: redshift}\nexporters:\n" +
 				"  e:\n    kind: redshift\n    connection: w\n    database: d\n",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e",
+			wantPath: pathExporter,
 			wantLine: 5,
 		},
 		{

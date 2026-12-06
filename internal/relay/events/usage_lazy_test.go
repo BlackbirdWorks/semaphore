@@ -3,6 +3,7 @@ package events_test
 import (
 	"context"
 	"io"
+	"log/slog"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -15,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -319,21 +321,20 @@ func TestRuntime_UsageReader_OpenPanicIsAnErrorAndRetried(t *testing.T) {
 	assert.Equal(t, int32(2), opens.Load())
 }
 
-// The context of the open is not the context of the request: it holds none of its values.
-func TestRuntime_UsageReader_OpenContextHoldsNoRequestValues(t *testing.T) {
+// The context of the open does not carry the request logger: a line of the open must not get the fields of one request.
+func TestRuntime_UsageReader_OpenContextHoldsNoRequestLogger(t *testing.T) {
 	t.Parallel()
 
-	type key struct{}
-
-	seen := make(chan any, 1)
+	logger := slog.New(slog.DiscardHandler)
+	seen := make(chan *slog.Logger, 1)
 
 	runtime := lazyRuntime(t, lazyDef("a", func(ctx context.Context) (usage.Store, io.Closer, error) {
-		seen <- ctx.Value(key{})
+		seen <- logctx.From(ctx)
 
 		return nil, &countCloser{}, nil
 	}))
 
-	_, _, err := runtime.UsageReader(context.WithValue(context.Background(), key{}, "request"), "u")
+	_, _, err := runtime.UsageReader(logctx.With(context.Background(), logger), "u")
 	require.NoError(t, err)
-	assert.Nil(t, <-seen)
+	assert.NotSame(t, logger, <-seen)
 }

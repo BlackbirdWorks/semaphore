@@ -14,6 +14,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
@@ -59,6 +61,13 @@ type UsageSource struct {
 	LastUsedRetention time.Duration
 }
 
+// openResult is what an Open gave.
+type openResult struct {
+	store  usage.Store
+	closer io.Closer
+	err    error
+}
+
 // opening is one open in flight: the requests that wait for it share it.
 type opening struct {
 	done chan struct{}
@@ -100,7 +109,7 @@ func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
 			l.opening = wait
 
 			// the open belongs to no request: it gets a link to the trace of this one and nothing else
-			go l.open(trace.LinkFromContext(ctx), wait)
+			go l.open(ctx, wait)
 		}
 
 		l.mu.Unlock()
@@ -117,8 +126,9 @@ func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
 }
 
 // open runs the open of the source and publishes the result to the requests that wait for it.
-func (l *lazyReader) open(from trace.Link, wait *opening) {
-	store, closer, err := l.callOpen(from)
+func (l *lazyReader) open(request context.Context, wait *opening) {
+	res := l.callOpen(request)
+	store, closer, err := res.store, res.closer, res.err
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -151,25 +161,38 @@ func (l *lazyReader) open(from trace.Link, wait *opening) {
 	}
 }
 
-// callOpen runs the Open of the source on a context of its own: a root span (linked to the request that started the
-// open) under the open timeout. A panic of Open is an error of this open, so that the waiting requests are released
-// and the next read tries again.
-func (l *lazyReader) callOpen(from trace.Link) (store usage.Store, closer io.Closer, err error) {
+// callOpen runs the Open of the source on a context of its own: the values of the request go (its span is replaced by
+// a root span that links to it, its logger by a discarding one), the cancellation goes, and the open timeout
+// bounds it. A panic of Open is an error of this open, so that the waiting requests are released and the next read
+// tries again.
+func (l *lazyReader) callOpen(request context.Context) openResult {
+	detached := logctx.With(context.WithoutCancel(request), nilguard.LoggerOrDiscard(nil))
+
 	ctx, span := l.source.Tracing.Background(
-		context.Background(), tracing.ComponentExporter, "usage open", trace.WithLinks(from))
+		detached, tracing.ComponentExporter, "usage open", trace.WithLinks(trace.LinkFromContext(request)))
 	ctx, cancel := context.WithTimeout(ctx, usageOpenTimeout)
 
 	defer func() {
 		cancel()
 		span.End()
+	}()
 
+	var out openResult
+
+	l.safeOpen(ctx, &out)
+
+	return out
+}
+
+// safeOpen calls Open and turns a panic into [ErrUsageOpenPanic]; the panic value can hold anything, so it is not kept.
+func (l *lazyReader) safeOpen(ctx context.Context, out *openResult) {
+	defer func() {
 		if recover() != nil {
-			// the panic value can hold anything: it is not kept
-			store, closer, err = nil, nil, ErrUsageOpenPanic
+			*out = openResult{err: ErrUsageOpenPanic}
 		}
 	}()
 
-	return l.source.Open(ctx)
+	out.store, out.closer, out.err = l.source.Open(ctx)
 }
 
 // close ends the reader: it closes the store that is open, and a store that is still opening when it is called is

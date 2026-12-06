@@ -9,8 +9,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
-// TestExporterKinds_Redis: the redis exporter takes the keys of the valkey exporter on a connection of type redis, and a
-// connection of the other kind is refused with the name of the kind to use.
+const pathExporter = "exporters.e"
+
+// TestExporterKinds_Redis: the redis exporter takes the keys of the valkey exporter on a connection of type redis,
+// and a connection of the other kind is refused with the name of the kind to use.
 func TestExporterKinds_Redis(t *testing.T) {
 	t.Parallel()
 
@@ -23,14 +25,17 @@ func TestExporterKinds_Redis(t *testing.T) {
 		wantPath   string
 		wantDetail string
 	}{
-		{name: "defaults", body: redis + "connection: r"},
+		{name: "redis defaults", body: redis + "connection: r"},
 		{
-			name: "every setting",
+			name: "redis with every setting",
 			body: redis + "connection: r\n    keyPrefix: my:usage\n    hourlyRetention: 24h\n    dailyRetention: 720h\n" +
 				"    lastUsedRetention: 0s\n    dailyBuckets: false",
 		},
 		{
-			name: "no connection", body: redis[:len(redis)-4], wantErr: bootstrap.ErrMissingValue, wantPath: pathExporterConn,
+			name:     "no connection",
+			body:     redis[:len(redis)-4],
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: pathExporterConn,
 		},
 		{
 			name: "a valkey connection", body: redis + "connection: v", wantErr: bootstrap.ErrWrongConnectionType,
@@ -47,21 +52,30 @@ func TestExporterKinds_Redis(t *testing.T) {
 			wantDetail: "a redis exporter takes usage records only: set eventType: usage",
 		},
 		{
-			name: "a brace in the prefix", body: redis + "connection: r\n    keyPrefix: 'a}'",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.keyPrefix", wantDetail: "must not contain { or }",
+			name:       "a brace in the prefix",
+			body:       redis + "connection: r\n    keyPrefix: 'a}'",
+			wantErr:    bootstrap.ErrInvalidValue,
+			wantPath:   "exporters.e.keyPrefix",
+			wantDetail: "must not contain { or }",
 		},
 		{
-			name: "both bucket kinds off", body: redis + "connection: r\n    hourlyBuckets: false\n    dailyBuckets: false",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e",
+			name:       "both bucket kinds off",
+			body:       redis + "connection: r\n    hourlyBuckets: false\n    dailyBuckets: false",
+			wantErr:    bootstrap.ErrInvalidValue,
+			wantPath:   pathExporter,
 			wantDetail: "hourlyBuckets and dailyBuckets cannot both be false",
 		},
 		{
-			name: "a key of another kind", body: redis + "connection: r\n    bucket: b", wantErr: bootstrap.ErrNotAllowed,
+			name:     "a redis key of a bucket exporter",
+			body:     redis + "connection: r\n    bucket: b",
+			wantErr:  bootstrap.ErrNotAllowed,
 			wantPath: pathExporterBucket,
 		},
 		{
-			name: "a valkey exporter on a redis connection", body: "kind: valkey\n    eventType: usage\n    connection: r",
-			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathExporterConn,
+			name:       "a valkey exporter on a redis connection",
+			body:       "kind: valkey\n    eventType: usage\n    connection: r",
+			wantErr:    bootstrap.ErrWrongConnectionType,
+			wantPath:   pathExporterConn,
 			wantDetail: `connection "r" is of type redis: use kind: redis for it, or name a connection of type valkey`,
 		},
 	}
