@@ -30,19 +30,20 @@ type outcome struct {
 	state state
 }
 
-// send is one UpdateItem call. A panic of the client is that item's failure and nothing else: [panicguard] logs its type
-// and stack, never its value (it may quote a key), and the item gets [errPanic].
+// send is one UpdateItem call. A panic of the client is that item's failure and nothing else: [panicguard] logs its
+// type and stack, never its value (it may quote a key), and the item gets [errPanic].
 func send(ctx context.Context, client Client, item item) outcome {
 	var out outcome
 
-	if panicErr := panicguard.Call(ctx, "dynamodbexporter write", func() {
+	panicErr := panicguard.Call(ctx, "dynamodbexporter write", func() {
 		err := ctx.Err()
 		if err == nil {
 			_, err = client.UpdateItem(ctx, item.input)
 		}
 
 		out = settle(item, err)
-	}); panicErr != nil {
+	})
+	if panicErr != nil {
 		return outcome{state: stateRetry, class: errPanic}
 	}
 
