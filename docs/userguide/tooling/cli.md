@@ -26,7 +26,6 @@ See also [install](../relay-proxy/install.md).
 | [`lint`](lint.md) | Check that a flag file is valid |
 | [`config validate`, `config print`](config.md) | Check and print the bootstrap file |
 | [`segment`](segment.md) | Import, add, remove and inspect the members of a dynamic segment |
-| `generate manifest` | (experimental) Write an OpenFeature flag manifest. Flags: `--flag_manifest_destination`, `--config`, `--format` |
 
 ## Output and exit codes
 
@@ -38,3 +37,5 @@ See also [install](../relay-proxy/install.md).
 
 - `lint` and `evaluate` read flag files. They do not read the bootstrap file or segments files. Use `config validate`
   for the bootstrap file.
+
+Next: [lint](lint.md), then [evaluate](evaluate.md).

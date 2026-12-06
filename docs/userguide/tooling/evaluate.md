@@ -2,6 +2,19 @@
 
 `semaphore-cli evaluate` tells you what a flag returns for a context. Use it to test a flag file or to debug.
 
+The flag file `flags.yaml`:
+
+```yaml
+my-flag:
+  variations:
+    enabled: true
+    disabled: false
+  defaultRule:
+    percentage:
+      enabled: 50
+      disabled: 50
+```
+
 ```shell
 semaphore-cli evaluate --kind file --path flags.yaml --flag my-flag --ctx '{"targetingKey":"user-1"}'
 ```
@@ -55,3 +68,5 @@ Each other kind has its own options:
 - To test a date, put `{"semaphore":{"currentDateTime":"2030-01-01T00:00:00Z"}}` in the context. See
   [rollouts](../configure-flags/rollouts.md).
 - It does not read segments, so a rule with a segment term sees "not a member".
+
+Next: [lint](lint.md).

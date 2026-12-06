@@ -8,10 +8,10 @@ semaphore-cli config validate bootstrap.yaml
 ```
 
 A good file prints `bootstrap.yaml: valid` and exits 0. A bad file prints the first error with the key path and the
-line, and exits 2:
+line, and exits 2. With `bogus: 1` as the sixth line of a connection, the error on stderr is:
 
 ```text
-bootstrap.yaml: connections.control.bogus (line 6): unknown key
+ERROR error executing command: bootstrap.yaml: connections.control.bogus (line 6): unknown key: "bogus"
 ```
 
 ## Print the effective file
@@ -40,3 +40,6 @@ only when the file is invalid.
 - Secret references are checked for their shape, not resolved.
 - A file that cannot be read exits 1.
 - It does not check flag set files or segments files.
+- A short fragment of a file (only `segments`, say) fails: a full file names `flagSets.sources` or `flags.sources`.
+
+Next: [lint](lint.md).

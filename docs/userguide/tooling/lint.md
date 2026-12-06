@@ -9,10 +9,22 @@ semaphore-cli lint flags.json --format json
 ```
 
 A good file prints `Valid Semaphore configuration` and exits 0. A bad file prints one `ERROR` line for each problem and
-exits 1:
+exits 1. For this `flags.yaml`:
+
+```yaml
+f:
+  variations:
+    a: true
+    b: "x"
+  defaultRule:
+    variation: a
+```
+
+the output is:
 
 ```text
 ERROR  flags.yaml: invalid flag f: validating the flag: all variations should have the same type
+ERROR  error executing command: invalid Semaphore configuration
 ```
 
 ## Options
@@ -32,6 +44,8 @@ ERROR  flags.yaml: invalid flag f: validating the flag: all variations should ha
 
 ## Use it in CI
 
+A GitHub Actions step:
+
 ```yaml
 - run: semaphore-cli lint flags/prod.yaml
 ```
@@ -39,5 +53,6 @@ ERROR  flags.yaml: invalid flag f: validating the flag: all variations should ha
 ## Limits
 
 - It checks one file at a time and only the flag format. Segments files are checked when the relay reads them.
-- A flag file that lints cleanly can still be refused by a relay if its date has no time zone. Write dates with a zone,
-  see [rollouts](../configure-flags/rollouts.md).
+- Write dates with a time zone, see [rollouts](../configure-flags/rollouts.md).
+
+Next: [evaluate](evaluate.md) or [config](config.md).

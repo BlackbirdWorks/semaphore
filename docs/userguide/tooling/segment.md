@@ -4,6 +4,9 @@
 or Redis store. The relay only reads them. It reads the connection from the bootstrap file and the key and version key
 from the segment definition, so you do not type them again.
 
+`relay.yaml` is the bootstrap file with a `redis` or `valkey` connection, and `segments.yaml` holds the definition. Both
+are shown in [dynamic segments](../configure-flags/segments-dynamic.md). `vip-ids.txt` has one id for each line.
+
 ```shell
 semaphore-cli segment import --config relay.yaml --segments segments.yaml --segment vip --from vip-ids.txt
 ```
@@ -12,11 +15,11 @@ semaphore-cli segment import --config relay.yaml --segments segments.yaml --segm
 
 | Command | What it does |
 |---|---|
-| `import` | Replace all members from a file, standard input (`-`) or S3. The swap is atomic |
+| `import` | Replace all members from a file, standard input (`-`) or S3. The old members are replaced in one step |
 | `sync` | Keep the segment in step with an S3 object or prefix. It imports when the source changes |
-| `add <id>...` | Add ids and bump the version key. Ids can also come from `--from` |
+| `add <id>...` | Add ids and bump the version key (the key the relay watches for changes). Ids can also come from `--from` |
 | `remove <id>...` | Remove ids and bump the version key |
-| `stat` | Show whether the segment exists, its member count, version and ttl |
+| `stat` | Show whether the segment exists, its member count, version and time to live |
 | `bump` | Bump the version key only, so relays read the set again |
 
 ## Options
@@ -45,5 +48,7 @@ semaphore-cli segment import --config relay.yaml --segments segments.yaml --segm
 - `import` refuses an input with no valid id unless you pass `--allow-empty`, so a bad file cannot wipe a segment.
 - `import` does not work with the `keys` layout. Use `add` and `remove`.
 - Only one import of a segment can run at a time. A second one fails.
-- Until relays see the new version (at most one `version.interval`), they can serve a mix of old and new members.
+- Relays see a change within one `version.interval`.
 - MongoDB segments are not written by this tool.
+
+Next: [dynamic segments](../configure-flags/segments-dynamic.md).
