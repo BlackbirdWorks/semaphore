@@ -87,7 +87,8 @@ func call(ctx context.Context, base, path, key string, body evalRequest, out any
 	return nil
 }
 
-// Run evaluates banner-text for a visitor from the US and one from France, then every flag in one call, and prints the answers.
+// Run evaluates banner-text for a visitor from the US and one from France, then every flag in one call, and prints
+// the answers.
 func Run(ctx context.Context, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("client", flag.ContinueOnError)
 	url := fs.String("url", "http://127.0.0.1:1031", "address of the relay client API")
