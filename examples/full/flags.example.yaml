@@ -6,19 +6,19 @@ new-checkout:
   defaultRule:
     variation: enabled
 
-# A string flag with one targeting rule: users whose "plan" attribute is "pro" get another text.
+# A string flag with one targeting rule: visitors whose "country" attribute is "FR" get the French text.
 banner-text:
   variations:
     standard: "Welcome"
-    pro: "Welcome back, pro member"
+    french: "Bienvenue"
   targeting:
-    - name: pro users
-      query: plan eq "pro"
-      variation: pro
+    - name: french visitors
+      query: country eq "FR"
+      variation: french
   defaultRule:
     variation: standard
 
-# A JSON flag: each variation is an object.
+# A JSON flag: each variation is an object, here two sets of limits.
 checkout-limits:
   variations:
     small: {maxItems: 10, maxTotal: 500}
@@ -26,7 +26,7 @@ checkout-limits:
   defaultRule:
     variation: small
 
-# A percentage rollout: half of the users (by targetingKey) get the new search, the other half do not.
+# A percentage rollout: half of the users (chosen by their targetingKey) get true, the other half false.
 new-search:
   variations:
     enabled: true

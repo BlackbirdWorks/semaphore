@@ -135,8 +135,8 @@ func TestFullExampleRunsAsWritten(t *testing.T) {
 	got, err := runExampleClient(t, "-url", address)
 	require.NoError(t, err)
 
-	assert.Contains(t, got, "banner-text for user-1 (free plan): Welcome (variant standard)")
-	assert.Contains(t, got, "banner-text for user-2 (pro plan): Welcome back, pro member (variant pro)")
+	assert.Contains(t, got, "banner-text for user-1 (country US): Welcome (variant standard)")
+	assert.Contains(t, got, "banner-text for user-2 (country FR): Bienvenue (variant french)")
 
 	for _, flagKey := range []string{"banner-text", "checkout-limits", "new-checkout", "new-search"} {
 		assert.Contains(t, got, "  "+flagKey+" = ", "the bulk answer holds %s", flagKey)

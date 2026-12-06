@@ -12,27 +12,32 @@ rename. The API key `example-api-key-change-me` is a placeholder: change it befo
 
 ## 1. Run the relay
 
-Run from this directory, because the bootstrap file names the flag file by a relative path. The client API listens on
-`127.0.0.1:1031`, the ops port on `127.0.0.1:1032`.
+Start it from this directory, because the bootstrap file names the flag file by a relative path. The client API listens
+on `127.0.0.1:1031`, the ops port on `127.0.0.1:1032`.
 
 ```shell
+cd examples/full
 semaphore --config bootstrap.example.yaml
 ```
 
-From a clone of the repository, without an installed binary: `go run ../../cmd/relayproxy --config bootstrap.example.yaml`.
+From a clone of the repository, without an installed binary: `go run ../../cmd/relayproxy --config bootstrap.example.yaml`
+(also from `examples/full`).
+
+If you start the relay from another directory, for example the repository root with `--config examples/full/bootstrap.example.yaml`, it starts but serves no flags and logs `flag data: a flag set file is not usable` with `the object does not exist`. With a wrong config path it stops with `read bootstrap file bootstrap.example.yaml: open bootstrap.example.yaml: no such file or directory`.
 
 ## 2. Run the client
 
-In a second shell, in this directory. Flags: `-url` (default `http://127.0.0.1:1031`) and `-key` (default
+In a second shell, in `examples/full`. Flags: `-url` (default `http://127.0.0.1:1031`) and `-key` (default
 `example-api-key-change-me`). The program exits with a non-zero status when a call fails.
 
 ```shell
+cd examples/full
 go run ./client
 ```
 
 ```text
-banner-text for user-1 (free plan): Welcome (variant standard)
-banner-text for user-2 (pro plan): Welcome back, pro member (variant pro)
+banner-text for user-1 (country US): Welcome (variant standard)
+banner-text for user-2 (country FR): Bienvenue (variant french)
 all flags for user-1: 4
   banner-text = Welcome (STATIC)
   checkout-limits = map[maxItems:10 maxTotal:500] (STATIC)
@@ -40,7 +45,7 @@ all flags for user-1: 4
   new-search = false (SPLIT)
 ```
 
-The two users get two answers for `banner-text`: the rule `plan eq "pro"` matches only the second one. `new-search`
+The two users get two answers for `banner-text`: the rule `country eq "FR"` matches only the second one. `new-search`
 depends on the `targetingKey`, so another key may get `true`.
 
 ## The same calls with curl
@@ -48,11 +53,11 @@ depends on the `targetingKey`, so another key may get `true`.
 ```shell
 curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/banner-text \
   -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
-  -d '{"context":{"targetingKey":"user-2","plan":"pro"}}'
+  -d '{"context":{"targetingKey":"user-2","country":"FR"}}'
 ```
 
 ```text
-{"key":"banner-text","value":"Welcome back, pro member","reason":"TARGETING_MATCH","variant":"pro","metadata":{"evaluatedRuleName":"pro users","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"banner-text","value":"Bienvenue","reason":"TARGETING_MATCH","variant":"french","metadata":{"evaluatedRuleName":"french visitors","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 ```
 
 All flags in one call:
@@ -60,7 +65,7 @@ All flags in one call:
 ```shell
 curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags \
   -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
-  -d '{"context":{"targetingKey":"user-1","plan":"free"}}'
+  -d '{"context":{"targetingKey":"user-1","country":"US"}}'
 ```
 
 Edit `flags.example.yaml` while the relay runs: it serves the change within about 2 seconds.

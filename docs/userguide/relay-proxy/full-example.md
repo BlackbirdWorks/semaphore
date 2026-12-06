@@ -29,14 +29,16 @@ cd examples/full
 semaphore --config bootstrap.example.yaml
 ```
 
-Or without an installed binary: `go run ../../cmd/relayproxy --config bootstrap.example.yaml`. The relay serves the flags
+Or without an installed binary: `go run ../../cmd/relayproxy --config bootstrap.example.yaml` (also from `examples/full`). The relay serves the flags
 when `http://127.0.0.1:1032/readyz` answers 200. It looks at the flag file again every 2 seconds, so an edit is live
 within a few seconds.
+
+Start it from the directory of the files. If you start the relay from another directory, for example the repository root with `--config examples/full/bootstrap.example.yaml`, it starts but serves no flags and logs `flag data: a flag set file is not usable` with `the object does not exist`. With a wrong config path it stops with `read bootstrap file bootstrap.example.yaml: open bootstrap.example.yaml: no such file or directory`.
 
 ## Run the client
 
 The client uses only the standard library of Go plus two small packages of this repository (JSON options and a bounded
-read). It evaluates `banner-text` for two users, a free one and a pro one, and then every flag in one call. It has two
+read). It evaluates `banner-text` for two users, one from the US and one from France, and then every flag in one call. It has two
 settings: `-url` (default `http://127.0.0.1:1031`) and `-key` (default `example-api-key-change-me`). It exits with a
 non-zero status when a call fails. In a second shell:
 
@@ -46,8 +48,8 @@ go run ./client
 ```
 
 ```text
-banner-text for user-1 (free plan): Welcome (variant standard)
-banner-text for user-2 (pro plan): Welcome back, pro member (variant pro)
+banner-text for user-1 (country US): Welcome (variant standard)
+banner-text for user-2 (country FR): Bienvenue (variant french)
 all flags for user-1: 4
   banner-text = Welcome (STATIC)
   checkout-limits = map[maxItems:10 maxTotal:500] (STATIC)
@@ -55,7 +57,7 @@ all flags for user-1: 4
   new-search = false (SPLIT)
 ```
 
-The two users get two answers because the rule `plan eq "pro"` matches only the second one. `new-search` depends on the
+The two users get two answers because the rule `country eq "FR"` matches only the second one. `new-search` depends on the
 `targetingKey`: another key may get `true`.
 
 ## The same calls with curl
@@ -63,7 +65,7 @@ The two users get two answers because the rule `plan eq "pro"` matches only the 
 ```shell
 curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/banner-text \
   -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
-  -d '{"context":{"targetingKey":"user-2","plan":"pro"}}'
+  -d '{"context":{"targetingKey":"user-2","country":"FR"}}'
 ```
 
 The call is an [OFREP](../openfeature/ofrep.md) evaluation. To use the flags from an application, use an OpenFeature SDK
