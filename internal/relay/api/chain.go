@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"path"
@@ -19,6 +20,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -37,6 +40,8 @@ import (
 //     recovered panic included;
 //  6. the request body dump (debug level) and the HTTP metrics (API listener only);
 //  7. CORS (answers the preflight requests, so these are logged, traced and counted too);
+//  0. the outer guard, outermost: it acts only when a panic escapes the whole chain (a panic of one of the middleware
+//     below, which the recovery of 8 does not cover);
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500.
 //
@@ -195,7 +200,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 
 	return middleware.Chain(
 		mux,
-		append(chain, middleware.CORS(), s.recovery(listenerMain))...)
+		append(append([]middleware.Func{s.outerGuard(listenerMain)}, chain...), middleware.CORS(), s.recovery(listenerMain))...)
 }
 
 // httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
@@ -247,13 +252,21 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(listenerOps))...)
+	return middleware.Chain(
+		mux,
+		append(append([]middleware.Func{s.outerGuard(listenerOps)}, chain...), middleware.CORS(), s.recovery(listenerOps))...)
 }
 
-// The values of the listener label of the recovered panics counter.
+// The values of the listener label of the recovered panics counter: the recovery of a handler counts under the name of
+// the listener, the outer guard under the name with the outer suffix.
 const (
 	listenerMain = "main"
 	listenerOps  = "ops"
+
+	outerSuffix = "_outer"
+
+	// outerMessage is the text of the record of a panic that the outer guard recovered.
+	outerMessage = "panic recovered outside the request middleware"
 )
 
 // panicsCounter registers the counter of the panics that the recovery answered with a 500, by listener (main, ops), and
@@ -302,4 +315,44 @@ func (s *Server) recovery(listener string) middleware.Func {
 			helper.WriteError(w, r, err, debug)
 		}),
 	)
+}
+
+// outerGuard is the outermost middleware of a listener. It does nothing for a request that is served without a panic
+// (one deferred call, no allocation). A panic that escapes every other middleware (CORS, the metrics, the access log,
+// the request logger, cleanpath: a panic of a handler is recovered inside, see [Server.recovery]) is logged once at the
+// error level through the logger of the server (the logger of the request may not exist yet), counted under the
+// listener name with the outer suffix, and answered with a 500 in the error body of the relay: the connection and the
+// listener live on. The panic that net/http uses to abort a response ([http.ErrAbortHandler]) is passed on, as it is
+// the way to end a connection. The guard cannot see whether the response had started (the writer is the one of
+// net/http, and a wrapper would cost an allocation per request): after the headers went out the 500 is ignored by
+// net/http, which logs it in its own error log.
+func (s *Server) outerGuard(listener string) middleware.Func {
+	debug := s.settings.Debug
+	panics := s.panics
+	ctx := logctx.With(context.Background(), s.logger)
+
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				recovered := recover()
+				if recovered == nil {
+					return
+				}
+
+				if err, ok := recovered.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(recovered)
+				}
+
+				panicguard.Log(ctx, outerMessage, listener, recovered)
+
+				if panics != nil {
+					panics.WithLabelValues(listener + outerSuffix).Inc()
+				}
+
+				helper.WriteError(w, r, &recovery.PanicError{Value: recovered}, debug)
+			}()
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }

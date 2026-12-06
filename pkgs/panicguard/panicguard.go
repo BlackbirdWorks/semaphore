@@ -55,8 +55,12 @@ func Go(ctx context.Context, name string, work func()) {
 
 // Report logs a recovered panic value v of the work called name. It must be called by the deferred function that
 // recovered, so that the stack still shows the panic.
-func Report(ctx context.Context, name string, v any) {
-	logctx.From(ctx).LogAttrs(ctx, slog.LevelError, Message,
+func Report(ctx context.Context, name string, v any) { Log(ctx, Message, name, v) }
+
+// Log is [Report] with a message of the caller, for a recovery that is not background work (the guard around the
+// middleware of a listener). The record is the same: the work, the panic value and the stack, cut to a fixed size.
+func Log(ctx context.Context, message, name string, v any) {
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelError, message,
 		slog.String("work", name),
 		slog.String("panic", clip(fmt.Sprintf("%v", v), maxValueBytes)),
 		slog.String("stack", stack()),
