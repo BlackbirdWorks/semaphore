@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 // panicExporter panics, with a value that carries a secret, each time it exports.
@@ -224,12 +225,36 @@ func TestDropsTotal(t *testing.T) {
 	}
 }
 
-// TestFlushDurationIsMeasuredWithTheClock checks the duration of a flush against the stepping clock of the
-// package: every flush lasts a positive whole number of steps.
+// TestFlushDurationIsMeasuredWithTheClock checks the duration of a flush against the clock: the clock of the package is
+// one static instant, so the test runs in a child process that holds the clock, and the exporter lets one second pass
+// in the flush. The flush lasts that second.
 func TestFlushDurationIsMeasuredWithTheClock(t *testing.T) {
 	t.Parallel()
 
-	sink := &nopExporter{}
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
+		runFlushDuration(t, ctl)
+	})
+}
+
+// passingExporter lets a second pass on the clock in every export.
+type passingExporter struct {
+	*nopExporter
+
+	ctl *clocktest.Control
+}
+
+func (p *passingExporter) Export(ctx context.Context, batch []exporter.ExportableEvent) error {
+	p.ctl.StepElapsed(time.Second)
+
+	return p.nopExporter.Export(ctx, batch)
+}
+
+func runFlushDuration(t *testing.T, ctl *clocktest.Control) {
+	t.Helper()
+
+	sink := &passingExporter{nopExporter: &nopExporter{}, ctl: ctl}
 	disp := newDispatcher(t, &events.DispatcherConfig{})
 	require.NoError(t, disp.Start(context.Background()))
 
@@ -261,9 +286,7 @@ func TestFlushDurationIsMeasuredWithTheClock(t *testing.T) {
 	got := statusOf(t, &status, "a")
 
 	require.Equal(t, uint64(1), got.Flushes)
-	assert.GreaterOrEqual(t, got.FlushSeconds, stepSeconds, "a flush lasts at least one step of the clock")
-	assert.InDelta(t, 0, got.FlushSeconds-float64(int(got.FlushSeconds/stepSeconds))*stepSeconds, 1e-9,
-		"and a whole number of steps")
+	assert.InDelta(t, 1.0, got.FlushSeconds, 1e-9, "a flush lasts the second that passed in it")
 }
 
 // TestRuntimeShutdownClosesHealthyExportersWhileANotifierIsStuck checks that the two sides shut down at the same

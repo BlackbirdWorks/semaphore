@@ -48,6 +48,9 @@ type FlagSetCapabilities struct {
 	Counters FlagCounter
 	// Spans is set for a flag set that knows the attributes of its evaluation spans, see [SpanAttributer].
 	Spans SpanAttributer
+	// Usage is set for a flag set that counts the answers that hold its flags for the usage records, see
+	// [UsageCounter].
+	Usage UsageCounter
 }
 
 // NoFlagSetCapabilities is the default of the method Capabilities of [FlagSet]: a flag set that has no optional

@@ -1170,3 +1170,24 @@ func TestNew_SegmentKinds(t *testing.T) {
 		})
 	}
 }
+
+// The core has the ledger of the usage counters; it counts only while an exporter takes usage records, and the file of
+// the test has none.
+func TestCore_Usage(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	deps, harness := newDeps(t, opts)
+	pub := twoSets(t, filePut(t, dir))
+	pub.publish()
+
+	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	require.NotNil(t, harness.core.Usage())
+	assert.False(t, harness.core.Usage().Enabled())
+	assert.Zero(t, harness.core.Status().Events.Usage)
+}

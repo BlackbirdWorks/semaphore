@@ -401,21 +401,35 @@ func bulkList(keys ...string) string {
 	) + `"]}}}`
 }
 
-// bulkCount is the number of bulk evaluations that the relay counted: a request that was answered without evaluating
-// a flag is not one.
+// bulkCount is the number of bulk evaluations that the relay ran: the bulk answers it counted, less those it answered
+// 304 from the remembered tag without evaluating a flag (they count as answers, see bulkAnswers).
 func bulkCount(tb testing.TB, rig *v2) float64 {
+	tb.Helper()
+
+	return bulkAnswers(tb, rig) - answerCounter(tb, rig, "_all_flag_not_modified_total")
+}
+
+// bulkAnswers is the number of bulk answers that the relay counted: a 200 and a 304 count alike.
+func bulkAnswers(tb testing.TB, rig *v2) float64 {
+	tb.Helper()
+
+	return answerCounter(tb, rig, "_all_flag_evaluations_total")
+}
+
+// answerCounter is the value of the counter whose name ends with suffix.
+func answerCounter(tb testing.TB, rig *v2, suffix string) float64 {
 	tb.Helper()
 
 	families, err := rig.metrics.Registry.Gather()
 	require.NoError(tb, err)
 
 	for _, family := range families {
-		if strings.HasSuffix(family.GetName(), "_all_flag_evaluations_total") {
+		if strings.HasSuffix(family.GetName(), suffix) {
 			return family.GetMetric()[0].GetCounter().GetValue()
 		}
 	}
 
-	require.FailNow(tb, "the counter of the bulk evaluations is not there")
+	require.FailNow(tb, "the counter is not there", suffix)
 
 	return 0
 }

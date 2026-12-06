@@ -32,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
@@ -62,6 +63,9 @@ type Deps struct {
 	// ScheduleWait is the timer of the loop that announces the scheduled steps that took effect; nil is
 	// [poller.Wait]. A test drives the ticks with it.
 	ScheduleWait poller.Waiter
+	// UsageTicks ends a usage window at each value received instead of at the flush interval of the exporters of usage
+	// records, see [events.RuntimeConfig.UsageTicks]; a test drives the windows with it.
+	UsageTicks <-chan time.Time
 	// Broadcast is called with every change of a flag set, see [events.RuntimeConfig.Broadcast].
 	Broadcast func(flagruntime.Change)
 	// Hooks are the hooks of the reconcile engine.
@@ -183,7 +187,9 @@ type Core struct {
 	// accel is the event accelerator of the change source, nil when the file does not ask for it.
 	accel  *eventaccel.Accelerator
 	events *events.Runtime
-	state  *statedir.Store
+	// usage counts the answers that hold each flag; the HTTP layer counts on it, the events runtime exports it.
+	usage *usage.Ledger
+	state *statedir.Store
 	// watched are the ConfigMap stores that [Core.Run] watches, by connection name.
 	watched map[string]*configmapstore.Store
 	// configMaps are all the ConfigMap stores, by connection name.
@@ -239,6 +245,10 @@ func (c *Core) Holder() *flagruntime.Holder { return c.holder }
 
 // Evaluator returns the evaluator of the flag sets. The events of the flags that track them reach the exporters.
 func (c *Core) Evaluator() *flagruntime.Evaluator { return c.eval }
+
+// Usage returns the ledger of the per-flag usage counters, which the HTTP layer counts the answers on. It counts only
+// while an exporter of event type usage is configured.
+func (c *Core) Usage() *usage.Ledger { return c.usage }
 
 // DrainEvents stops taking events and flushes the exporters, each within its own drain deadline and all within
 // ctx; the relay calls it once the servers stopped, so that the events of the last requests are in. The rest of the

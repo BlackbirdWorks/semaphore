@@ -1,14 +1,17 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 )
 
 // RuntimeConfig configures a [Runtime]. Zero values take the defaults of the dispatcher and the notifications.
@@ -24,6 +27,13 @@ type RuntimeConfig struct {
 	After func(time.Duration) <-chan time.Time
 	Now   func() time.Time
 	Rand  func() float64
+	// Usage is the ledger of the per-flag usage counters. The runtime turns it on while an exporter takes usage
+	// records, ends a window at every flush interval of those exporters and hands one record for each used flag to
+	// them. Nil: no usage records.
+	Usage *usage.Ledger
+	// UsageTicks ends a usage window at each value received, instead of the flush interval of the exporters: the
+	// clock of the windows for a test. Nil keeps the interval.
+	UsageTicks <-chan time.Time
 	// ExporterDrainContext and NotifierDrainContext replace the drain deadline of each side, see
 	// [DispatcherConfig.DrainContext].
 	ExporterDrainContext DrainContextFunc
@@ -44,6 +54,7 @@ type RuntimeConfig struct {
 type Runtime struct {
 	Dispatcher    *Dispatcher
 	Notifications *Notifications
+	usage         *UsageEmitter
 	builder       Builder
 	// reloadMu serialises the reloads.
 	reloadMu sync.Mutex
@@ -51,7 +62,7 @@ type Runtime struct {
 
 // NewRuntime returns a runtime with no exporter and no notifier.
 func NewRuntime(cfg *RuntimeConfig) *Runtime {
-	return &Runtime{
+	runtime := &Runtime{
 		builder: cfg.Builder,
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
@@ -63,6 +74,15 @@ func NewRuntime(cfg *RuntimeConfig) *Runtime {
 			DrainTimeout: cfg.DrainTimeout, DrainContext: cfg.NotifierDrainContext,
 		}),
 	}
+
+	if cfg.Usage != nil {
+		runtime.usage = NewUsageEmitter(&UsageEmitterConfig{
+			Ledger: cfg.Usage, Collect: runtime.Dispatcher.Collect, Now: cfg.Now, Ticks: cfg.UsageTicks,
+			Logger: cfg.Logger,
+		})
+	}
+
+	return runtime
 }
 
 // Start starts the dispatcher and the consumer of the changes channel (nil for none). The end of ctx shuts both
@@ -71,6 +91,10 @@ func (r *Runtime) Start(ctx context.Context, changes <-chan flagruntime.Change) 
 	err := r.Dispatcher.Start(ctx)
 	if err != nil {
 		return err
+	}
+
+	if r.usage != nil {
+		r.usage.Start(ctx)
 	}
 
 	return r.Notifications.Start(ctx, changes)
@@ -115,6 +139,8 @@ func (r *Runtime) Shutdown(
 
 	var wg sync.WaitGroup
 
+	r.endUsage()
+
 	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
 
 	report, dispErr := r.Dispatcher.Shutdown(ctx)
@@ -133,6 +159,8 @@ func (r *Runtime) DrainEvents(ctx context.Context) (ShutdownReport, error) {
 	var notErr error
 
 	var wg sync.WaitGroup
+
+	r.endUsage()
 
 	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
 
@@ -155,10 +183,19 @@ func (r *Runtime) DrainWindow() time.Duration {
 
 // Status returns the snapshot of the dispatcher and the notifications.
 func (r *Runtime) Status() Status {
-	st := r.Dispatcher.Status()
-	st.Notifiers = r.Notifications.Status().Notifiers
+	status := r.Dispatcher.Status()
+	status.Notifiers = r.Notifications.Status().Notifiers
 
-	return st
+	if r.usage != nil {
+		if stats := r.usage.Stats(); stats.Enabled {
+			status.Usage = UsageStatus{
+				Flags: stats.Flags, Pending: stats.Pending, Windows: stats.Drains, Queued: stats.Queued,
+				Deferred: stats.Deferred,
+			}
+		}
+	}
+
+	return status
 }
 
 // swapped is what the swap of both sides gives: the report so far and what left, to wait for.
@@ -214,8 +251,58 @@ func (r *Runtime) swapBoth(ctx context.Context, expDefs []ExporterDef, notDefs [
 
 	out := &swapped{}
 
+	r.endUsageIfLastLeaves(expDefs)
+
 	out.report.Exporters, out.leavingExporters = r.Dispatcher.swapSetLocked(ctx, expDefs)
 	out.report.Notifiers, out.leavingNotifiers = r.Notifications.swapSetLocked(ctx, notDefs)
 
+	// in the same locked step as the swap, so that two overlapping reloads set the window in the order of the sets
+	r.syncUsage(expDefs)
+
 	return out, nil
+}
+
+// endUsage ends the last usage window before the exporters drain: the counts of the answers served since the last
+// tick are records in the queue by the time the dispatcher stops taking events. Called again it finds nothing new.
+func (r *Runtime) endUsage() {
+	if r.usage != nil {
+		r.usage.Stop()
+	}
+}
+
+// endUsageIfLastLeaves ends the open usage window, to the exporters of the current set, when the set to come has no
+// exporter of usage records: the counts of the window belong to the exporters that leave, and the ledger stops
+// counting after the swap. It is the end of a window like the one of the shutdown, and the loop keeps running. A set
+// that still has an exporter of usage records (replaced or not) keeps the window. The lifecycle lock is held.
+func (r *Runtime) endUsageIfLastLeaves(defs []ExporterDef) {
+	if r.usage == nil || r.Dispatcher.activeUsage.Load() == 0 {
+		return
+	}
+
+	if slices.ContainsFunc(defs, func(def ExporterDef) bool { return def.EventType == EventTypeUsage }) {
+		return
+	}
+
+	r.usage.FlushTo(r.Dispatcher.deliverNow)
+}
+
+// syncUsage turns the counters on while an exporter takes usage records, and sets the window to the shortest flush
+// interval of those exporters.
+func (r *Runtime) syncUsage(defs []ExporterDef) {
+	if r.usage == nil {
+		return
+	}
+
+	window := time.Duration(0)
+
+	for i := range defs {
+		if defs[i].EventType != EventTypeUsage {
+			continue
+		}
+
+		every := cmp.Or(defs[i].Config.FlushInterval, DefaultUsageWindow)
+		window = cmp.Or(min(window, every), every)
+	}
+
+	r.usage.SetWindow(window)
 }

@@ -21,6 +21,7 @@ type Counted struct {
 type countLog struct {
 	evaluations []string
 	bulk        []string
+	usage       []string
 	mu          sync.Mutex
 }
 
@@ -33,8 +34,48 @@ func NewCounted(engine Engine, held ...string) *Counted {
 func (c *Counted) Capabilities() service.FlagSetCapabilities {
 	caps := c.Engine.Capabilities()
 	caps.Counters = c
+	caps.Usage = c
 
 	return caps
+}
+
+// UsageAll is what [Counted.Usage] holds for an answer of every flag.
+const UsageAll = "*"
+
+// CountUsage implements [service.UsageCounter]: it takes the flags that are held, and records them.
+func (c *Counted) CountUsage(flagKey string) bool {
+	if !slices.Contains(c.Held, flagKey) {
+		return false
+	}
+
+	c.log.mu.Lock()
+	defer c.log.mu.Unlock()
+
+	c.log.usage = append(c.log.usage, flagKey)
+
+	return true
+}
+
+// CountUsageList implements [service.UsageCounter]: it records the listed flags, or [UsageAll] for an empty list.
+func (c *Counted) CountUsageList(flagKeys []string) {
+	c.log.mu.Lock()
+	defer c.log.mu.Unlock()
+
+	if len(flagKeys) == 0 {
+		c.log.usage = append(c.log.usage, UsageAll)
+
+		return
+	}
+
+	c.log.usage = append(c.log.usage, flagKeys...)
+}
+
+// Usage are the flags counted as used by the answers, in order.
+func (c *Counted) Usage() []string {
+	c.log.mu.Lock()
+	defer c.log.mu.Unlock()
+
+	return slices.Clone(c.log.usage)
 }
 
 // CountEvaluation implements [service.FlagCounter].

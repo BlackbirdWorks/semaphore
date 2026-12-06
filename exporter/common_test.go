@@ -3,8 +3,10 @@ package exporter_test
 import (
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"text/template"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -348,4 +350,43 @@ func TestFormatEventInJSON(t *testing.T) {
 			assert.Equalf(t, tt.want, string(got), "FormatInJSON(%v)", tt.args.event)
 		})
 	}
+}
+
+// The default CSV template and file name depend on the kind of the event: usage records have their own.
+func TestDefaultTemplatesFor(t *testing.T) {
+	t.Parallel()
+
+	usage := exporter.NewUsageEvent("set", "flag", 1, time.Time{}, time.Time{}, time.Time{})
+
+	tests := []struct {
+		event        exporter.ExportableEvent
+		name         string
+		wantCSV      string
+		wantFilename string
+	}{
+		{
+			name: "usage record", event: usage,
+			wantCSV: exporter.DefaultUsageCsvTemplate, wantFilename: exporter.DefaultUsageFilenameTemplate,
+		},
+		{
+			name: "feature event", event: new(exporter.FeatureEvent),
+			wantCSV: exporter.DefaultCsvTemplate, wantFilename: exporter.DefaultFilenameTemplate,
+		},
+		{
+			name: "tracking event", event: new(exporter.TrackingEvent),
+			wantCSV: exporter.DefaultCsvTemplate, wantFilename: exporter.DefaultFilenameTemplate,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.wantCSV, exporter.DefaultCsvTemplateFor(tt.event))
+			assert.Equal(t, tt.wantFilename, exporter.DefaultFilenameTemplateFor(tt.event))
+		})
+	}
+
+	assert.True(t, strings.HasPrefix(exporter.DefaultUsageFilenameTemplate, "flag-usage-"))
+	assert.NotEqual(t, exporter.DefaultFilenameTemplate, exporter.DefaultUsageFilenameTemplate)
 }
