@@ -71,9 +71,14 @@ func (r *Resolver) rotateAfterCursor(sorted []string) []string {
 }
 
 // RefreshVersions is one step of the version watcher, driven by the caller off the request path (the resolver has no
-// timer): it asks versioner for the version of each segment that has [SegmentOptions.Versioned] set, in name order, and
-// applies it. A pass starts after the segment that the previous pass attempted last, so a pass cut short does not
-// starve the same names. It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a
+// timer): it asks versioner for the version of each segment that has [SegmentOptions.Versioned] set, in name order
+// rotated to start after the segment that the previous pass attempted last, and applies it. A pass cut short therefore
+// does not starve the same names; a pass that completes reads every name once, from that start (so the order of the
+// joined errors can differ from one pass to the next).
+//
+// Passes are meant to be serial (one caller drives them). Overlapping passes are safe: the cursor is last-writer-wins,
+// so two passes may start at the same name and a name may be read twice, but every pass stores the name it is about to
+// read, so no name is skipped for ever. It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a
 // step in flight. A version that was read while a newer one was set (a push, another refresh) is dropped, the newer one
 // wins. A segment whose version cannot be read keeps its current version (the time-to-live is the fallback); the
 // errors of all such segments are joined, and the step goes on after one.
