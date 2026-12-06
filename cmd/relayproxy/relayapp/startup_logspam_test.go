@@ -102,11 +102,12 @@ func TestE2E_RelayStartDoesNotWarnAboutFlagSetsWhoseFlagFilesComeLater(t *testin
 	// the other server answers: the first pull is complete, and still nothing is wrong
 	release()
 
-	rig.awaitRound(func(flagruntime.RoundResult) bool {
-		got, _ := rig.evaluate(cloudSecondKey)
+	// the record of the last flag set is the signal: once it is in the log, a request for the flag set is served
+	require.Eventually(t, func() bool { return strings.Count(rig.stderr.String(), readyText) > spamSets }, waitBound,
+		time.Millisecond, "the ready record of the second source did not come")
 
-		return got == http.StatusOK
-	})
+	got, _ := rig.evaluate(cloudSecondKey)
+	assert.Equal(t, http.StatusOK, got, "the flag set serves as soon as its ready record is there")
 
 	status, _ = get(t, rig.opsURL+readyPath, nil)
 	assert.Equal(t, http.StatusOK, status)

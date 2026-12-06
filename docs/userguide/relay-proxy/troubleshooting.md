@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text of a failure. `/info` shows codes only. The log reports a flag set file that is not usable once a read is complete, never while the first pull is still open, and again only when the problem changes or comes back; `/info` shows it at every moment.
+Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text of a failure. `/info` shows codes only. The log reports a flag set file that is not usable once, after a complete read, never while the first pull is still open. It reports the file again when the kind of problem changes (for example the object was missing and now holds content that does not parse), when a file that still does not parse is uploaded again, or when the problem went away and came back. A new wording of the same kind of problem is not reported again. When many files are not usable at once, the log names the first 20 and then counts the rest in one line. `/info` shows its first 20 problems at every moment, with codes.
 
 | Symptom | Cause | Fix |
 |---|---|---|

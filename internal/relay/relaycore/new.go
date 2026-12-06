@@ -342,6 +342,49 @@ func (c *Core) recordRound(ctx context.Context, res *flagruntime.RoundResult) {
 	c.reloads.Record(res)
 	c.noteUnknownFields(ctx, res)
 	c.noteLiveSegments(ctx, res)
+	c.noteReadySets(ctx, res)
+}
+
+// firstPullComplete evaluates, once the first pull is complete, what a round tells only against a complete read: the
+// last round may have been applied while the read was open, and the end of the read may bring no round of its own.
+// Both reports tell a state once, so a round that follows tells nothing twice.
+func (c *Core) firstPullComplete(ctx context.Context) {
+	c.warnUnresolved(ctx, c.holder.Load())
+	c.reportUnknownFields(ctx)
+}
+
+// noteReadySets tells, once for each flag set that the applied runtime serves, that it is ready: the line follows the
+// swap of the runtime, so a request that comes after it finds the flag set. A flag set that goes and comes back is told
+// again.
+func (c *Core) noteReadySets(ctx context.Context, res *flagruntime.RoundResult) {
+	if !res.ContentApplied {
+		return
+	}
+
+	runtime := c.holder.Load()
+
+	c.ready.mu.Lock()
+	defer c.ready.mu.Unlock()
+
+	if c.ready.told == nil {
+		c.ready.told = map[string]struct{}{}
+	}
+
+	for name := range c.ready.told {
+		if _, serving := runtime.FlagSets[name]; !serving {
+			delete(c.ready.told, name)
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(runtime.FlagSets)) {
+		if _, told := c.ready.told[name]; told {
+			continue
+		}
+
+		c.ready.told[name] = struct{}{}
+
+		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data: a flag set is ready", slog.String("flagSet", name))
+	}
 }
 
 // noteLiveSegments follows the live catalog: the names of the served dynamic segments are the ones that have a series

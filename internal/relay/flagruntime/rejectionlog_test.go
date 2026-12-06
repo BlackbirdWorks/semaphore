@@ -97,3 +97,50 @@ func TestRejectedSegmentsObjectIsToldOncePerVersion(t *testing.T) {
 	round("not: [valid")
 	assert.Equal(t, 3, logs.count(), "a rejection that returns is told")
 }
+
+// An object that is rejected at one checksum, accepted at another, and rejected again at the first is told twice: the
+// accepted round makes the engine forget what it told.
+func TestRejectedSegmentsObjectThatReturnsAtTheSameChecksumIsToldAgain(t *testing.T) {
+	t.Parallel()
+
+	logs := &lockedLog{}
+
+	var refuse atomic.Bool
+
+	refuse.Store(true)
+
+	hooks := flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
+		if refuse.Load() {
+			return errVeto
+		}
+
+		return nil
+	}}
+	rig := newRigLogger(t, slog.New(slog.NewJSONHandler(logs, nil)), hooks)
+	rig.start()
+
+	all := objs{
+		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
+		"f2":      flagsObj(1, "z"),
+		setsName:  withSegmentSources(t),
+		segObject: segObj("not: [valid"),
+	}
+
+	gen := uint64(0)
+	round := func(doc string) {
+		gen++
+
+		rig.feed(content(gen, all.with(objs{segObject: segObj(doc)})))
+	}
+
+	round("not: [valid")
+	assert.Equal(t, 1, logs.count(), "rejected at X")
+
+	refuse.Store(false)
+	round(segHeader + "  - name: beta\n    members: [alice]\n")
+	assert.Equal(t, 1, logs.count(), "accepted at Y")
+
+	refuse.Store(true)
+	round("not: [valid")
+	assert.Equal(t, 2, logs.count(), "rejected again at X")
+}

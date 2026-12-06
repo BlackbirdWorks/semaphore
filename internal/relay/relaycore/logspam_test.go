@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -110,4 +112,135 @@ func TestUnresolvedSegments_AreToldOnceAfterTheFirstPull(t *testing.T) {
 	harness.awaitGeneration(t, gen+2)
 	assert.Equal(t, 2, strings.Count(logs.String(), unresolvedMsg), "the names changed")
 	assert.Contains(t, logs.String(), "one/phantom")
+}
+
+const (
+	unknownMsg = "unknown fields in flag files and segments files"
+	readyMsg   = "flag data: a flag set is ready"
+)
+
+// waitForRecords waits until the log holds at least the count of the text, within the bound.
+func waitForRecords(t *testing.T, logs *syncBuffer, text string, count int) {
+	t.Helper()
+
+	require.Eventually(t, func() bool { return strings.Count(logs.String(), text) >= count }, waitBound,
+		time.Millisecond, "the log did not get %d records of %q", count, text)
+}
+
+// The first pull of the source that answers last ends with no change of the content: the content of the other source
+// was applied while the read was open, and no round follows the end of the read. The names that nothing defines and the
+// unknown fields are still told, once, when the read is complete; a round that follows tells nothing twice.
+func TestLogs_TheEndOfTheFirstPullTellsWhatTheLastRoundHeld(t *testing.T) {
+	t.Parallel()
+
+	fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
+	fastSrv, slowSrv := httptest.NewServer(fast), httptest.NewServer(slow)
+	t.Cleanup(fastSrv.Close)
+	t.Cleanup(slowSrv.Close)
+
+	flag := append(ghostFlag(1, "ghost"), []byte("  bogusField: 1\n")...)
+	fast.Put("flags/a.yaml", flag)
+	fast.Put("sets/one.yaml", []byte(setFileOne))
+	// the slow source has nothing: its first look ends and the content does not change
+
+	release := slow.Hang()
+	t.Cleanup(release)
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	deps, harness := newDeps(t, opts)
+
+	var logs syncBuffer
+
+	deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+
+	doc := "version: 2\nstartTimeout: 1m\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" +
+		httpConn(
+			slowSrv.URL,
+			"",
+		) + flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
+
+	harness.start(t, parse(t, doc, opts), deps)
+
+	timeout := time.After(hungBound)
+
+	for served := false; !served; {
+		select {
+		case <-harness.rounds:
+			_, route := harness.value("key-one")
+			served = route == flagruntime.RouteFlagSet
+		case <-timeout:
+			require.FailNow(t, "the fast flag set was not served")
+		}
+	}
+
+	assert.Zero(t, strings.Count(logs.String(), unresolvedMsg), "nothing is told against a partial read")
+	assert.Zero(t, strings.Count(logs.String(), unknownMsg), "nothing is told against a partial read")
+
+	release()
+	waitForRecords(t, &logs, unresolvedMsg, 1)
+	waitForRecords(t, &logs, unknownMsg, 1)
+
+	// the first pull is complete, and the applied generation is the one that holds the content of the fast source
+	gen := generation(harness)
+
+	// a round with the same content is not told again
+	fast.Put("sets/one.yaml", []byte("name: one\napiKeys: [key-one, key-more]\nflags:\n  - {key: flags/a.yaml}\n"))
+	harness.poll(t)
+	harness.awaitGeneration(t, gen+1)
+
+	assert.Equal(t, 1, strings.Count(logs.String(), unresolvedMsg), "the names, after a round")
+	assert.Equal(t, 1, strings.Count(logs.String(), unknownMsg), "the unknown fields, after a round")
+}
+
+// A flag set is told as ready when the runtime serves it: a request that follows the record finds it. A flag set that
+// goes away and comes back is told again, and the log does not hold the names of flag sets that are gone.
+func TestLogs_ReadyFollowsTheRuntimeAndForgetsRemovedFlagSets(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	put := filePut(t, dir)
+	put("flags/a.yaml", flagsYAML(1))
+	put("flagsets/one.yaml", []byte(setFileOne))
+	put("flagsets/two.yaml", []byte(setTwo))
+	put("flags/b.yaml", flagsYAML(2))
+
+	opts := secretOptions(map[string]string{})
+	deps, harness := newDeps(t, opts)
+
+	var logs syncBuffer
+
+	deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+
+	doc := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
+		"flagSets:\n  jitter: 0\n  sources:\n    - {connection: src, prefix: flagsets/}\n"
+
+	harness.start(t, parse(t, doc, opts), deps)
+	harness.settle(t)
+
+	waitForRecords(t, &logs, readyMsg, 2)
+
+	_, route := harness.value("key-one")
+	assert.Equal(t, flagruntime.RouteFlagSet, route, "the flag set serves when its record is there")
+
+	_, route = harness.value("key-two")
+	assert.Equal(t, flagruntime.RouteFlagSet, route, "the flag set serves when its record is there")
+
+	gen := generation(harness)
+
+	require.NoError(t, os.Remove(filepath.Join(dir, "flagsets", "two.yaml")))
+	harness.poll(t)
+	harness.awaitGeneration(t, gen+1)
+
+	_, route = harness.value("key-two")
+	assert.Equal(t, flagruntime.RouteUnknown, route, "the flag set is gone")
+	assert.Equal(t, 2, strings.Count(logs.String(), readyMsg), "a removal tells nothing")
+
+	put("flagsets/two.yaml", []byte(setTwo))
+	harness.poll(t)
+	harness.awaitGeneration(t, gen+2)
+	waitForRecords(t, &logs, readyMsg, 3)
+
+	_, route = harness.value("key-two")
+	assert.Equal(t, flagruntime.RouteFlagSet, route, "the flag set serves when its second record is there")
 }

@@ -31,9 +31,9 @@ const (
 
 // The messages of the log about a flag set file that is not served as it is.
 const (
-	msgNotUsable = "flag data: a flag set file is not usable"
-	msgReady     = "flag data: a flag set is ready"
-	msgLostClaim = "flag data: a flag set file lost a name, API key or public flag key to another file"
+	msgNotUsable     = "flag data: a flag set file is not usable"
+	msgMoreNotUsable = "flag data: more flag set files are not usable than this log names; /info lists the first ones"
+	msgLostClaim     = "flag data: a flag set file lost a name, API key or public flag key to another file"
 )
 
 // ErrRunning is returned by a [Consumer.Run] while another one runs.
@@ -54,6 +54,9 @@ type Config struct {
 	Logger       *slog.Logger
 	Now          func() time.Time
 	OnGeneration func(*Generation)
+	// OnReady is called once, from the goroutine of the consumer, when the first pull is complete (the status says
+	// Ready). It must not block.
+	OnReady func(context.Context)
 	// StartDeadline is the start deadline of the relay (bootstrap key startTimeout): the consumer waits for every source
 	// to report once (listed, or failed) until then. It is the deadline of a context that [Consumer.Run] makes for the
 	// wait and cancels when the first pull is complete. Zero is no bound (the relay never sets it: the bootstrap file has
@@ -76,7 +79,9 @@ type Config struct {
 // unit is one flag set file as the consumer knows it.
 type unit struct {
 	err error
-	cur *variant
+	// kind is the cause of err.
+	kind ProblemKind
+	cur  *variant
 	// claims are what the flag set file claims, known whenever its own bytes were read and decoded far enough, whatever
 	// happens to the files it names; nil when they are not known.
 	claims *setClaims
@@ -103,7 +108,6 @@ type Consumer struct {
 	trees          map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
 	loggedInval    map[string]struct{}
 	held           map[string]struct{} // the labels of the flag set files in a place that is not complete
-	readySets      map[string]struct{} // the flag sets that were told as ready
 	lastInvalid    []Problem
 	units          map[flagsource.Ref]*unit
 	lastPass       *flagsource.Event
@@ -332,7 +336,7 @@ func (c *Consumer) expire(ctx context.Context) {
 		c.persist(c.lastRes)
 	}
 
-	c.readyOnce.Do(func() { close(c.ready) })
+	c.markReady(ctx)
 	c.noteTimeout(ctx)
 	// the bound ends the first pull: what is still wrong in the places that were read is told now, once
 	c.noteInvalid(ctx)
@@ -417,7 +421,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	unt.claims = claims
 
 	if err != nil {
-		unt.cur, unt.err = nil, err
+		unt.cur, unt.err, unt.kind = nil, err, ProblemInvalid
 
 		c.dropSuperseded(superseded, nil)
 
@@ -425,6 +429,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	}
 
 	unt.cur, unt.err = c.variantOf(event, file, claims.name)
+	unt.kind = kindOfErr(unt.err)
 	c.dropSuperseded(superseded, unt.cur)
 }
 
@@ -444,7 +449,16 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	}
 	// a problem that a retry may fix keeps the claims that were known: the file affects itself alone
 
-	unt.err = flagsource.Problemf("%s", event.Detail)
+	unt.err, unt.kind = flagsource.Problemf("%s", event.Detail), kindOfReason(event.Reason)
+}
+
+// kindOfErr is the kind of the problem of a version that was read: none when it has no error.
+func kindOfErr(err error) ProblemKind {
+	if err == nil {
+		return ""
+	}
+
+	return ProblemInvalid
 }
 
 // rankOf is the precedence of the source of an event: the flag set of the bootstrap file comes first (0), whatever the
@@ -526,6 +540,18 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 	c.noteTimeout(ctx)
 
 	c.apply(ctx, res, invalid, now)
+}
+
+// markReady ends the wait of [Consumer.Ready] and, the first time, tells the owner of the consumer that the first pull
+// is complete.
+func (c *Consumer) markReady(ctx context.Context) {
+	c.readyOnce.Do(func() {
+		close(c.ready)
+
+		if c.cfg.OnReady != nil {
+			c.cfg.OnReady(ctx)
+		}
+	})
 }
 
 // holdIncomplete notes the flag set files that lie in a place that the pass did not complete: the first look of the
@@ -751,7 +777,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		FlagSets:        res.flagSets,
 		Flags:           res.flags,
 		LastApplied:     now,
-		Invalid:         invalid,
+		Invalid:         invalid[:min(len(invalid), maxProblems)],
 		Incomplete:      c.incomplete,
 		Waiting:         waitingOf(incompleteOf(scopesAsIncomplete(c.waiting))),
 		StartTimedOut:   c.timedOut,
@@ -777,12 +803,11 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	}
 
 	if c.pulled {
-		c.readyOnce.Do(func() { close(c.ready) })
+		c.markReady(ctx)
 	}
 
 	c.lastInvalid = invalid
 
-	c.noteReady(ctx, res)
 	c.noteInvalid(ctx)
 
 	if recovered {
@@ -791,41 +816,31 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	}
 }
 
-// noteReady tells, once for each flag set, that it serves.
-func (c *Consumer) noteReady(ctx context.Context, res *result) {
-	if c.readySets == nil {
-		c.readySets = map[string]struct{}{}
+// problemKey is what tells a problem of a flag set file apart for the log: the file and the kind of the problem, never
+// the wording of the reason (it may change while the problem stays). For invalid content the version of the file is
+// part of it: the same file written again and still broken is told once more.
+func problemKey(prob *Problem, versions map[string]string) string {
+	key := prob.File + "\x00" + string(prob.Kind)
+	if prob.Kind == ProblemInvalid {
+		key += "\x00" + versions[prob.File]
 	}
 
-	for _, name := range res.names {
-		if _, told := c.readySets[name]; told {
-			continue
-		}
-
-		c.readySets[name] = struct{}{}
-
-		c.log.LogAttrs(ctx, slog.LevelInfo, msgReady, slog.String("flagSet", name))
-	}
-}
-
-// problemKey is what tells a problem of a flag set file apart for the log: the file and the class of the problem, never
-// the wording of the reason (it may change while the problem stays).
-func problemKey(prob *Problem) string {
-	class := "unusable"
-	if strings.Contains(prob.Reason, claimedBy) {
-		class = "lost"
-	}
-
-	return prob.File + "\x00" + class
+	return key
 }
 
 // noteInvalid tells what is wrong with the flag set files, once, and only against a complete read: nothing is told
 // before the first pull is complete, and the files of a place that is not complete are not judged (what was told about
-// them stays as it is). A problem that is still there is not told again; one that cleared in a complete pass and came
-// back is. The status shows every problem at every moment: only the log waits.
+// them stays as it is). A problem that is still there is not told again; one that changed its kind, or its content, or
+// that cleared in a complete pass and came back is. At most [maxProblems] files are named in one pass: the rest are
+// counted in one line. The status shows its problems at every moment: only the log waits.
 func (c *Consumer) noteInvalid(ctx context.Context) {
 	if !c.pulled {
 		return
+	}
+
+	versions := make(map[string]string, len(c.units))
+	for _, unt := range c.units {
+		versions[unt.label] = unt.version
 	}
 
 	next := make(map[string]struct{}, len(c.lastInvalid))
@@ -836,36 +851,56 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 		}
 	}
 
+	var named, more int
+
 	for i := range c.lastInvalid {
 		prob := &c.lastInvalid[i]
 		if c.isHeld(prob.File) {
 			continue
 		}
 
-		key := problemKey(prob)
+		key := problemKey(prob, versions)
 		next[key] = struct{}{}
 
 		if _, told := c.loggedInval[key]; told {
 			continue
 		}
 
-		attrs := []slog.Attr{
-			slog.String("file", prob.File),
-			slog.String("reason", prob.Reason),
-			slog.Bool("keptPrevious", prob.KeptPrevious),
-		}
-
-		if strings.Contains(prob.Reason, claimedBy) {
-			// two files claim one name, API key or public flag key: one of them is the mistake, and it is loud
-			c.log.LogAttrs(ctx, slog.LevelError, msgLostClaim, attrs...)
+		if named >= maxProblems {
+			more++
 
 			continue
 		}
 
-		c.log.LogAttrs(ctx, slog.LevelWarn, msgNotUsable, attrs...)
+		named++
+
+		c.tellProblem(ctx, prob)
+	}
+
+	if more > 0 {
+		c.log.LogAttrs(ctx, slog.LevelWarn, msgMoreNotUsable,
+			slog.Int("more", more), slog.Int("named", named), slog.Int("statusLists", maxProblems))
 	}
 
 	c.loggedInval = next
+}
+
+// tellProblem writes the record of one flag set file that is not usable.
+func (c *Consumer) tellProblem(ctx context.Context, prob *Problem) {
+	attrs := []slog.Attr{
+		slog.String("file", prob.File),
+		slog.String("reason", prob.Reason),
+		slog.Bool("keptPrevious", prob.KeptPrevious),
+	}
+
+	if prob.Kind == ProblemLost {
+		// two files claim one name, API key or public flag key: one of them is the mistake, and it is loud
+		c.log.LogAttrs(ctx, slog.LevelError, msgLostClaim, attrs...)
+
+		return
+	}
+
+	c.log.LogAttrs(ctx, slog.LevelWarn, msgNotUsable, attrs...)
 }
 
 func (c *Consumer) isHeld(file string) bool {

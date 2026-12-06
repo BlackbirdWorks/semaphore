@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
 // Status is what the consumer knows. It holds no API key and no object content. It is a copy: it never changes.
@@ -40,8 +41,49 @@ type Problem struct {
 	File string `json:"file"`
 	// Reason names what is wrong, never a value or an API key.
 	Reason string `json:"reason"`
+	// Kind is the cause of the problem. The log keys what it told on the file and the kind; the status document does
+	// not show it.
+	Kind ProblemKind `json:"-"`
 	// KeptPrevious tells that the flag set still serves its last good version.
 	KeptPrevious bool `json:"keptPrevious"`
+}
+
+// ProblemKind is the cause of a [Problem], in a closed set: the wording of a reason may change while the cause stays.
+type ProblemKind string
+
+const (
+	// ProblemMissing is when the object of the file does not exist.
+	ProblemMissing ProblemKind = "missing"
+	// ProblemUnreadable is a store that could not give the object (the network, a limit, a refusal).
+	ProblemUnreadable ProblemKind = "unreadable"
+	// ProblemOversized is when the object is over its size limit.
+	ProblemOversized ProblemKind = "oversized"
+	// ProblemEmpty is when the object has no content.
+	ProblemEmpty ProblemKind = "empty"
+	// ProblemUnresolved is what the file names (a connection, a key, a prefix) not resolving.
+	ProblemUnresolved ProblemKind = "unresolved"
+	// ProblemInvalid is when the content does not parse or does not validate.
+	ProblemInvalid ProblemKind = "invalid"
+	// ProblemLost is a name, an API key or a public flag key that another file claims.
+	ProblemLost ProblemKind = "lost"
+)
+
+// kindOfReason maps the reason of an unreadable event to the kind of problem.
+func kindOfReason(reason flagsource.Reason) ProblemKind {
+	switch reason {
+	case flagsource.ReasonNotFound:
+		return ProblemMissing
+	case flagsource.ReasonTooLarge:
+		return ProblemOversized
+	case flagsource.ReasonEmpty:
+		return ProblemEmpty
+	case flagsource.ReasonUnresolved:
+		return ProblemUnresolved
+	case flagsource.ReasonUnstable, flagsource.ReasonRefused, flagsource.ReasonUnavailable, flagsource.ReasonOverBudget:
+		return ProblemUnreadable
+	}
+
+	return ProblemUnreadable
 }
 
 // Status returns the state at the end of the last pass. It never blocks the goroutine of the consumer for long.

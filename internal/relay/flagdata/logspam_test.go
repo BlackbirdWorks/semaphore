@@ -20,8 +20,10 @@ import (
 
 const (
 	msgNotUsable = "flag data: a flag set file is not usable"
-	msgReady     = "flag data: a flag set is ready"
+	msgMore      = "flag data: more flag set files are not usable than this log names; /info lists the first ones"
 	connOther    = "other"
+	brokenA      = "a: [unclosed"
+	brokenB      = "a: {unclosed"
 )
 
 // logRecords is a log that a test reads back: one JSON record per line.
@@ -42,8 +44,8 @@ func (l *logRecords) Write(data []byte) (int, error) {
 	return got, nil
 }
 
-// count is the number of records with the message at the level.
-func (l *logRecords) count(t *testing.T, msg, level string) int {
+// warnings is the number of WARN records about a flag set file that is not usable.
+func (l *logRecords) warnings(t *testing.T) int {
 	t.Helper()
 
 	l.mu.Lock()
@@ -56,7 +58,7 @@ func (l *logRecords) count(t *testing.T, msg, level string) int {
 			continue
 		}
 
-		if strings.Contains(line, `"msg":"`+msg+`"`) && strings.Contains(line, `"level":"`+level+`"`) {
+		if strings.Contains(line, `"msg":"`+msgNotUsable+`"`) && strings.Contains(line, `"level":"WARN"`) {
 			total++
 		}
 	}
@@ -118,11 +120,27 @@ func logGoodSet() flagsource.Event {
 
 func logMissing(detail string) flagsource.Event { return unreadable(detail) }
 
+// logBroken is a flag set file whose flag file does not parse: what is wrong is the content, the same bytes give the
+// same version.
+func logBroken(content string) flagsource.Event {
+	return setEvent(setOne, setNoName, map[string]string{fileA: content})
+}
+
+// logBrokenAs is the flag set file of logBroken with the version of another event: the bytes differ, the version is the
+// same (the store reported the same marker).
+func logBrokenAs(content string, same *flagsource.Event) flagsource.Event {
+	event := logBroken(content)
+	event.Marker = same.Marker
+
+	return event
+}
+
 func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 	t.Parallel()
 
 	open := []flagsource.Scope{otherPlace()}
 	missingA := "flags " + connSrc + "/" + fileA + ": the object does not exist"
+	sameVersion := logBroken(brokenA)
 
 	repeat := func(count int, events ...flagsource.Event) []flagsource.Event {
 		out := make([]flagsource.Event, 0, len(events)*count)
@@ -134,10 +152,9 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 	}
 
 	tests := []struct {
-		name      string
-		events    []flagsource.Event
-		wantWarn  int
-		wantReady int
+		name     string
+		events   []flagsource.Event
+		wantWarn int
 	}{
 		{
 			name: "the flag file arrives later in the first pull",
@@ -145,7 +162,7 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 				logMissing(missingA), logPass(open, nil, setOne),
 				logGoodSet(), logPass(nil, nil, setOne),
 			},
-			wantWarn: 0, wantReady: 1,
+			wantWarn: 0,
 		},
 		{
 			name:     "the flag file is still missing when the first pull completes",
@@ -165,10 +182,10 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 				logGoodSet(), logPass(nil, nil, setOne),
 				logMissing(missingA), logPass(nil, nil, setOne),
 			},
-			wantWarn: 2, wantReady: 1,
+			wantWarn: 2,
 		},
 		{
-			name: "the wording of the reason changes and the class stays",
+			name: "the wording of the reason changes and the kind stays",
 			events: []flagsource.Event{
 				logMissing("flags a: timeout"), logPass(nil, nil, setOne),
 				logMissing(missingA), logPass(nil, nil, setOne),
@@ -177,13 +194,58 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			wantWarn: 1,
 		},
 		{
+			name: "a missing file that becomes invalid content is told again",
+			events: []flagsource.Event{
+				logMissing(missingA), logPass(nil, nil, setOne),
+				logBroken(brokenA), logPass(nil, nil, setOne),
+			},
+			wantWarn: 2,
+		},
+		{
+			name: "two different parse errors of one version are told once",
+			events: []flagsource.Event{
+				logBroken(brokenA), logPass(nil, nil, setOne),
+				logBrokenAs(brokenB, &sameVersion), logPass(nil, nil, setOne),
+			},
+			wantWarn: 1,
+		},
+		{
+			name: "a re-uploaded file that is still broken is told again",
+			events: []flagsource.Event{
+				logBroken(brokenA), logPass(nil, nil, setOne),
+				logBroken(brokenB), logPass(nil, nil, setOne),
+				logBroken(brokenB), logPass(nil, nil, setOne),
+			},
+			wantWarn: 2,
+		},
+		{
+			name: "a held file that is fixed and broken the same way again is told once",
+			events: []flagsource.Event{
+				logBroken(brokenA), logPass(nil, nil, setOne),
+				logGoodSet(), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
+				logBroken(brokenA), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
+				logPass(nil, nil, setOne),
+			},
+			wantWarn: 1,
+		},
+		{
+			name: "a held file that is fixed and broken another way is judged afresh",
+			events: []flagsource.Event{
+				logBroken(brokenA), logPass(nil, nil, setOne),
+				logGoodSet(), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
+				logBroken(brokenB), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
+				logPass(nil, nil, setOne),
+			},
+			wantWarn: 2,
+		},
+		{
 			name: "a place that cannot be listed is not judged until it can",
 			events: []flagsource.Event{
 				logGoodSet(), logPass(nil, nil, setOne),
 				logMissing(missingA), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
 				logPass(nil, []flagsource.Scope{setPlace()}, setOne),
 			},
-			wantWarn: 0, wantReady: 1,
+			wantWarn: 0,
 		},
 		{
 			name: "a place that comes back is judged",
@@ -192,7 +254,7 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 				logMissing(missingA), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
 				logPass(nil, nil, setOne),
 			},
-			wantWarn: 1, wantReady: 1,
+			wantWarn: 1,
 		},
 		{
 			name: "a problem that stays is not told again after a partial pass",
@@ -220,8 +282,7 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			rig, logs := newLoggedRig(t)
 			rig.feed(tcase.events...)
 
-			assert.Equal(t, tcase.wantWarn, logs.count(t, msgNotUsable, "WARN"), "not usable records")
-			assert.Equal(t, tcase.wantReady, logs.count(t, msgReady, "INFO"), "ready records")
+			assert.Equal(t, tcase.wantWarn, logs.warnings(t), "not usable records")
 
 			if tcase.wantWarn > 0 || len(rig.cons.Status().Invalid) > 0 {
 				// the status shows the truth at every moment, the log only waits
@@ -276,21 +337,79 @@ func TestLogs_TheStartDeadlineTellsWhatIsStillWrong(t *testing.T) {
 		events <- logPass([]flagsource.Scope{otherPlace()}, nil, setOne)
 
 		synctest.Wait()
-		assert.Equal(t, 0, logs.count(t, msgNotUsable, "WARN"), "before the deadline")
+		assert.Equal(t, 0, logs.warnings(t), "before the deadline")
 
 		time.Sleep(bound)
 		synctest.Wait()
 
 		assert.True(t, cons.Status().StartTimedOut)
-		assert.Equal(t, 1, logs.count(t, msgNotUsable, "WARN"), "at the deadline")
+		assert.Equal(t, 1, logs.warnings(t), "at the deadline")
 
 		// the first pull ends later with the same problem: no second record
 		events <- logPass(nil, nil, setOne)
 
 		synctest.Wait()
-		assert.Equal(t, 1, logs.count(t, msgNotUsable, "WARN"), "after the first pull")
+		assert.Equal(t, 1, logs.warnings(t), "after the first pull")
 
 		cancel()
 		<-done
 	})
+}
+
+func (l *logRecords) lines(msg string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	var out []string
+
+	for line := range strings.SplitSeq(strings.TrimSpace(l.buf.String()), "\n") {
+		if strings.Contains(line, `"msg":"`+msg+`"`) {
+			out = append(out, line)
+		}
+	}
+
+	return out
+}
+
+func manyBroken(from, to int) ([]flagsource.Event, []string) {
+	events := make([]flagsource.Event, 0, to-from)
+	keys := make([]string, 0, to-from)
+
+	for n := from; n < to; n++ {
+		key := fmt.Sprintf("sets/f%03d.yaml", n)
+		body := fmt.Sprintf("apiKeys: [key-%d]\nflags:\n  - {key: flags/a.yaml}\n", n)
+		events = append(events, setEvent(key, body, map[string]string{fileA: brokenA}))
+		keys = append(keys, key)
+	}
+
+	return events, keys
+}
+
+// Many bad files are named up to the cap, the rest are counted in one line, and a pass that repeats them tells nothing.
+func TestLogs_ManyBadFilesAreSummarised(t *testing.T) {
+	t.Parallel()
+
+	rig, logs := newLoggedRig(t)
+
+	events, keys := manyBroken(0, 25)
+	rig.feed(events...)
+	rig.feed(logPass(nil, nil, keys...))
+
+	assert.Equal(t, 20, logs.warnings(t), "named files")
+
+	summary := logs.lines(msgMore)
+	require.Len(t, summary, 1)
+	assert.Contains(t, summary[0], `"more":5`)
+
+	rig.feed(logPass(nil, nil, keys...))
+	assert.Equal(t, 20, logs.warnings(t), "named files after a repeated pass")
+	assert.Len(t, logs.lines(msgMore), 1, "summaries after a repeated pass")
+
+	more, moreKeys := manyBroken(25, 26)
+	rig.feed(more...)
+	rig.feed(logPass(nil, nil, append(keys, moreKeys...)...))
+
+	assert.Equal(t, 21, logs.warnings(t), "named files after one more")
+	assert.Len(t, logs.lines(msgMore), 1, "summaries after one more")
+	assert.Len(t, rig.cons.Status().Invalid, 20, "the status lists the first problems")
 }

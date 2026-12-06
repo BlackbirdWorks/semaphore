@@ -224,6 +224,7 @@ type Core struct {
 	unknownFields unknownTracker
 	// unresolved is what the log told of the unresolved segment names.
 	unresolved    unresolvedTracker
+	ready         readyTracker
 	stateDisabled string
 	// stores are the object stores of the connections, in the order of their names: when the core is released their
 	// idle connections are closed, then their clients (a store without either does nothing).
@@ -354,6 +355,12 @@ func (c *Core) kubernetesWatches() []KubernetesWatchStatus {
 	}
 
 	return out
+}
+
+// readyTracker holds the flag sets that the log told as ready, and are served still.
+type readyTracker struct {
+	told map[string]struct{}
+	mu   sync.Mutex
 }
 
 // unresolvedTracker holds the names that the last complete read told as unresolved.

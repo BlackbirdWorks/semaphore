@@ -26,7 +26,16 @@ type unknownTracker struct {
 }
 
 func (c *Core) noteUnknownFields(ctx context.Context, res *flagruntime.RoundResult) {
-	if !res.ContentApplied || !c.readComplete(c.holder.Load()) {
+	if !res.ContentApplied {
+		return
+	}
+
+	c.reportUnknownFields(ctx)
+}
+
+// reportUnknownFields tells the unknown fields of the applied runtime, against a complete read only.
+func (c *Core) reportUnknownFields(ctx context.Context) {
+	if !c.readComplete(c.holder.Load()) {
 		return
 	}
 
