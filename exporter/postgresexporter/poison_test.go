@@ -67,7 +67,13 @@ func TestExporter_Export_PoisonRecords(t *testing.T) {
 		{
 			name: "a key over the bound of the index entry, and one at the bound",
 			events: []exporter.ExportableEvent{
-				usageEvent("s", strings.Repeat("k", 1025), 1, used), usageEvent("s", strings.Repeat("k", 1024), 1, used),
+				usageEvent(
+					"s",
+					strings.Repeat("k", 1025),
+					1,
+					used,
+				),
+				usageEvent("s", strings.Repeat("k", 1024), 1, used),
 			},
 			wantSets: []string{"s"}, wantFlags: []string{strings.Repeat("k", 1024)}, wantSkipped: 1,
 		},

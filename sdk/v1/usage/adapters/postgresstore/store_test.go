@@ -240,8 +240,16 @@ func TestStore_Counts_Absent(t *testing.T) {
 		{name: "a poison flag set with no keys is empty", flagSet: "s\xff"},
 		{name: "a flag set over 1024 bytes asks nothing", flagSet: strings.Repeat("s", 1025),
 			keys: []string{flagA}, wantKeys: []string{flagA}},
-		{name: "a key of exactly 1024 bytes is sent", flagSet: flagSetName, keys: []string{strings.Repeat("k", 1024)},
-			wantKeys: []string{strings.Repeat("k", 1024)}, wantCalls: 1, wantArgs: [][]string{{strings.Repeat("k", 1024)}}},
+		{
+			name:    "a key of exactly 1024 bytes is sent",
+			flagSet: flagSetName,
+			keys:    []string{strings.Repeat("k", 1024)},
+			wantKeys: []string{
+				strings.Repeat("k", 1024),
+			},
+			wantCalls: 1,
+			wantArgs:  [][]string{{strings.Repeat("k", 1024)}},
+		},
 	}
 
 	for _, tt := range tests {
