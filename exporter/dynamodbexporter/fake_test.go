@@ -1,0 +1,177 @@
+package dynamodbexporter_test
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+)
+
+// now is the one instant of the tests.
+func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
+
+func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
+	return exporter.NewUsageEvent(set, flag, count, lastUsed, lastUsed.Add(-time.Minute), lastUsed)
+}
+
+// callKey names the item of a call: its partition key and sort key.
+func callKey(in *dynamodb.UpdateItemInput) string {
+	return attr(in.Key["pk"]) + " | " + attr(in.Key["sk"])
+}
+
+func attr(v types.AttributeValue) string {
+	switch got := v.(type) {
+	case *types.AttributeValueMemberS:
+		return got.Value
+	case *types.AttributeValueMemberN:
+		return got.Value
+	}
+
+	return fmt.Sprintf("%T", v)
+}
+
+// withBarrier makes a fake that holds each call until n are in flight at once.
+func withBarrier(n int) *fake { return &fake{barrier: n, reached: make(chan struct{})} }
+
+// fake is a [dynamodbexporter.Client] that records the calls and answers from a script.
+type fake struct {
+	// answer gives the error of the call, the attempt being the number of the call of that item, from 1; nil is none.
+	answer func(key string, attempt int) error
+	// barrier, when above zero, holds each call until that many are in flight at once (or the context ends).
+	barrier  int
+	calls    []*dynamodb.UpdateItemInput
+	attempts map[string]int
+	reached  chan struct{}
+	mu       sync.Mutex
+	inflight atomic.Int32
+	peak     atomic.Int32
+	bounded  atomic.Bool
+}
+
+func (f *fake) UpdateItem(
+	ctx context.Context, in *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options),
+) (*dynamodb.UpdateItemOutput, error) {
+	_, deadline := ctx.Deadline()
+	f.bounded.Store(deadline)
+
+	now := f.inflight.Add(1)
+	defer f.inflight.Add(-1)
+
+	for {
+		old := f.peak.Load()
+		if now <= old || f.peak.CompareAndSwap(old, now) {
+			break
+		}
+	}
+
+	if f.barrier > 0 {
+		if int(now) >= f.barrier {
+			f.mu.Lock()
+			select {
+			case <-f.reached:
+			default:
+				close(f.reached)
+			}
+			f.mu.Unlock()
+		}
+
+		select {
+		case <-f.reached:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("operation error: %w", ctx.Err())
+		}
+	}
+
+	f.mu.Lock()
+	if f.attempts == nil {
+		f.attempts = map[string]int{}
+	}
+
+	key := callKey(in)
+	f.attempts[key]++
+	attempt := f.attempts[key]
+	f.calls = append(f.calls, in)
+	f.mu.Unlock()
+
+	if f.answer != nil {
+		if err := f.answer(key, attempt); err != nil {
+			return nil, err
+		}
+	}
+
+	return &dynamodb.UpdateItemOutput{}, nil
+}
+
+// seen is the number of calls so far, and tried the number of calls of an item.
+func (f *fake) seen() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return len(f.calls)
+}
+
+func (f *fake) tried(key string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.attempts[key]
+}
+
+// render writes the calls as text, sorted by item, one block for each.
+func (f *fake) render() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	blocks := make([]string, 0, len(f.calls))
+
+	for _, in := range f.calls {
+		var out strings.Builder
+
+		fmt.Fprintf(&out, "table %s\nkey %s\nupdate %s\n", *in.TableName, callKey(in), *in.UpdateExpression)
+
+		if in.ConditionExpression != nil {
+			fmt.Fprintf(&out, "condition %s\n", *in.ConditionExpression)
+		}
+
+		for _, name := range sortedKeys(in.ExpressionAttributeNames) {
+			fmt.Fprintf(&out, "name %s = %s\n", name, in.ExpressionAttributeNames[name])
+		}
+
+		for _, name := range sortedKeys(in.ExpressionAttributeValues) {
+			fmt.Fprintf(&out, "value %s = %s\n", name, attr(in.ExpressionAttributeValues[name]))
+		}
+
+		blocks = append(blocks, out.String())
+	}
+
+	sort.Strings(blocks)
+
+	return strings.Join(blocks, "\n")
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+
+	sort.Strings(keys)
+
+	return keys
+}
+
+func newExporter(client dynamodbexporter.Client) *dynamodbexporter.Exporter {
+	return &dynamodbexporter.Exporter{
+		Client: client, Now: now, Table: "usage_table",
+		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
+	}
+}
