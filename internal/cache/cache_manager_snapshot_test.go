@@ -59,7 +59,7 @@ func Test_AllFlags_ReturnsDetachedFlags(t *testing.T) {
 			t.Parallel()
 
 			mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			mgr.UpdateCache(t.Context(), benchFlagsMap(t, 3), nil, false)
+			mgr.UpdateCache(t.Context(), benchFlagsMap(t, 3), false)
 
 			snap, err := mgr.AllFlags()
 			require.NoError(t, err)
@@ -100,7 +100,7 @@ func Test_AllFlags_HeldSnapshotWhileUpdating(t *testing.T) {
 
 	mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
 	flags := benchFlagsMap(t, 5)
-	mgr.UpdateCache(t.Context(), flags, nil, false)
+	mgr.UpdateCache(t.Context(), flags, false)
 
 	var wg sync.WaitGroup
 	for range 4 {
@@ -122,7 +122,7 @@ func Test_AllFlags_HeldSnapshotWhileUpdating(t *testing.T) {
 	}
 
 	for range 50 {
-		mgr.UpdateCache(t.Context(), flags, nil, false)
+		mgr.UpdateCache(t.Context(), flags, false)
 	}
 
 	wg.Wait()
@@ -240,7 +240,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal([]byte(nestedFlagYAML), &flags))
 
 			mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			mgr.UpdateCache(t.Context(), flags, nil, false)
+			mgr.UpdateCache(t.Context(), flags, false)
 			live, err := mgr.GetFlag(fixtures.NestedKey)
 			require.NoError(t, err)
 			before, err := jsonv2.Marshal(live, jsonkit.Wire())
@@ -278,7 +278,7 @@ func Test_AllFlagsReadOnly_ReturnsTheLiveFlags(t *testing.T) {
 	require.Error(t, err)
 
 	mgr = cache.New(nil, "", slog.New(slog.DiscardHandler))
-	mgr.UpdateCache(t.Context(), benchFlagsMap(t, 3), nil, false)
+	mgr.UpdateCache(t.Context(), benchFlagsMap(t, 3), false)
 	shared, err := mgr.AllFlagsReadOnly()
 	require.NoError(t, err)
 	require.Len(t, shared, 3)

@@ -294,9 +294,8 @@ func (m *Manager) retrieveFlagsAndUpdateCache(ctx context.Context, isInit bool) 
 // updateCacheWithRetriever is a function that will update the cache with the new flags received from the retriever.
 func (m *Manager) updateCacheWithRetriever(ctx context.Context, newFlags map[string]dto.DTO, isInit bool) {
 	m.cacheManager.UpdateCache(
-		ctx,
+		logctx.With(ctx, m.logger),
 		newFlags,
-		m.logger,
 		!isInit || !m.config.DisableNotifierOnInit,
 	)
 }

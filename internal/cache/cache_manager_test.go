@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
@@ -292,7 +293,7 @@ variation = "false_var"
 				return
 			}
 
-			fCache.UpdateCache(t.Context(), newFlags, nil, true)
+			fCache.UpdateCache(t.Context(), newFlags, true)
 
 			require.NoError(t, err, updateCacheErrorVWantErr, err, tt.wantErr)
 			// If no error we compare with expected
@@ -465,7 +466,7 @@ test-flag2:
 				return
 			}
 
-			fCache.UpdateCache(t.Context(), newFlags, slog.Default(), true)
+			fCache.UpdateCache(t.Context(), newFlags, true)
 
 			allFlags, err := fCache.AllFlags()
 			if tt.wantErr {
@@ -511,7 +512,7 @@ func Test_cacheManager_GetLatestUpdateDate(t *testing.T) {
 	fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
 	timeBefore := fCache.GetLatestUpdateDate()
 	newFlags, _ := dto.ConvertToFlagStruct(loadedFlags, protocol.FormatYAML)
-	fCache.UpdateCache(t.Context(), newFlags, slog.Default(), true)
+	fCache.UpdateCache(t.Context(), newFlags, true)
 	timeAfter := fCache.GetLatestUpdateDate()
 
 	assert.True(t, timeBefore.Before(timeAfter))
@@ -544,7 +545,7 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 	require.NoError(t, err)
 
 	fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), file.Name(), nil)
-	fCache.UpdateCache(t.Context(), loadedFlagsMap, slog.Default(), true)
+	fCache.UpdateCache(t.Context(), loadedFlagsMap, true)
 	allFlags1, err := fCache.AllFlags()
 	require.NoError(t, err)
 
@@ -566,7 +567,7 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 	err = yaml.Unmarshal(content, &loadedFlagsMap2)
 	require.NoError(t, err)
 	require.Len(t, loadedFlagsMap2, 1)
-	fCache2.UpdateCache(t.Context(), loadedFlagsMap2, slog.Default(), true)
+	fCache2.UpdateCache(t.Context(), loadedFlagsMap2, true)
 	allFlags2, err := fCache2.AllFlags()
 	require.NoError(t, err)
 
@@ -771,9 +772,9 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 				slog.Default(),
 			)
 
-			cacheMgr.UpdateCache(t.Context(), tt.initialFlags, nil, false)
+			cacheMgr.UpdateCache(t.Context(), tt.initialFlags, false)
 
-			cacheMgr.UpdateCache(t.Context(), tt.updatedFlags, nil, false)
+			cacheMgr.UpdateCache(t.Context(), tt.updatedFlags, false)
 			assert.Equal(
 				t,
 				0,
@@ -794,9 +795,9 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 				slog.Default(),
 			)
 
-			cacheMgr.UpdateCache(t.Context(), tt.initialFlags, nil, false)
+			cacheMgr.UpdateCache(t.Context(), tt.initialFlags, false)
 
-			cacheMgr.UpdateCache(t.Context(), tt.updatedFlags, nil, true)
+			cacheMgr.UpdateCache(t.Context(), tt.updatedFlags, true)
 			assert.Equal(
 				t,
 				1,
@@ -834,7 +835,7 @@ func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
 			maps.Copy(flags, benchFlagsMap(t, tt.flags))
 
 			mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			mgr.UpdateCache(t.Context(), flags, nil, false)
+			mgr.UpdateCache(t.Context(), flags, false)
 
 			var (
 				stop atomic.Bool
@@ -849,7 +850,7 @@ func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
 			}
 
 			for range 50 {
-				mgr.UpdateCache(t.Context(), flags, nil, false)
+				mgr.UpdateCache(t.Context(), flags, false)
 			}
 
 			if tt.close {
@@ -967,7 +968,7 @@ func TestCacheManagerPersist(t *testing.T) {
 			logger := slog.New(handler)
 			m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, logger)
 
-			m.UpdateCache(t.Context(), tt.flags(t), logger, false)
+			m.UpdateCache(logctx.With(t.Context(), logger), tt.flags(t), false)
 			m.Close() // waits for the persistence goroutine
 
 			handler.AssertMessage(tt.wantMessage)

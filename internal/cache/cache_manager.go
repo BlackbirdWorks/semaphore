@@ -85,7 +85,6 @@ func New(
 func (c *Manager) UpdateCache(
 	ctx context.Context,
 	newFlags map[string]dto.DTO,
-	log *slog.Logger,
 	notifyChanges bool,
 ) {
 	newCache := NewInMemoryCache(c.service, c.logger)
@@ -104,7 +103,7 @@ func (c *Manager) UpdateCache(
 
 	if notifyChanges {
 		// notify the changes
-		c.notificationService.Notify(oldCacheFlags, newCacheFlags, log)
+		c.notificationService.Notify(oldCacheFlags, newCacheFlags, logctx.From(ctx))
 	}
 	// persist the cache on disk
 	if c.persistentFlagConfigurationFile != "" {
