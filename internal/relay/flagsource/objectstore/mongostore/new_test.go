@@ -300,3 +300,46 @@ func TestMongoStore_New_UnparsableURI(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "planted")
 }
+
+func TestMongoStore_NewClient_Acknowledged(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		uri     string
+		require bool
+	}{
+		{
+			name:    "w=0 refused for a writer",
+			uri:     "mongodb://127.0.0.1:1/?w=0",
+			require: true,
+			wantErr: mongostore.ErrUnacknowledged,
+		},
+		{name: "w=0 kept for another use", uri: "mongodb://127.0.0.1:1/?w=0"},
+		{name: "w=1 passes", uri: "mongodb://127.0.0.1:1/?w=1", require: true},
+		{name: "majority with journaling passes", uri: "mongodb://127.0.0.1:1/?w=majority&journal=true", require: true},
+		{name: "default passes", uri: "mongodb://127.0.0.1:1/", require: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, err := mongostore.NewClient(&mongostore.Config{
+				URI: storekit.NewSecret(tt.uri), Database: "db", RequireAcknowledged: tt.require,
+			})
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
+				assert.NotContains(t, err.Error(), "127.0.0.1")
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NoError(t, client.Disconnect(t.Context()))
+		})
+	}
+}

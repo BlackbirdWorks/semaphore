@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -444,6 +445,43 @@ func MongoDB(
 	}
 
 	return store, nil
+}
+
+// MongoDBClient builds the driver client of a mongodb connection for a writer that is not the flag store (the usage
+// exporter): the same TLS setting and options as [MongoDB], and no command until the client is first used. uri is the
+// value the caller already resolved, so that a secret that changes between the caller's read and this call cannot send
+// the client to another database; it is wrapped as a secret here. The commands have no client span for now (the stock
+// instrumentation of driver v2 is not released). The caller disconnects the client.
+func MongoDBClient(conn *bootstrap.MongoDBConnection, uri string, opts bootstrap.LoadOptions) (*mongo.Client, error) {
+	return newMongoDBClient(conn, uri, opts, false)
+}
+
+// MongoDBWriterClient is [MongoDBClient] for a writer that must see the refusals of the server (the usage exporter):
+// a URI with an unacknowledged write concern (w=0) fails with [mongostore.ErrUnacknowledged], before any client is
+// made. Other write concerns, majority and journaling included, pass.
+func MongoDBWriterClient(
+	conn *bootstrap.MongoDBConnection, uri string, opts bootstrap.LoadOptions,
+) (*mongo.Client, error) {
+	return newMongoDBClient(conn, uri, opts, true)
+}
+
+func newMongoDBClient(
+	conn *bootstrap.MongoDBConnection, uri string, opts bootstrap.LoadOptions, requireAcknowledged bool,
+) (*mongo.Client, error) {
+	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := mongostore.NewClient(&mongostore.Config{
+		URI: storekit.NewSecret(uri), Database: conn.Database, CABundlePEM: caBundle, MinTLSVersion: minTLS,
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts), RequireAcknowledged: requireAcknowledged,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("mongodb client: %w", err)
+	}
+
+	return client, nil
 }
 
 // PostgreSQL builds the store of a postgresql connection. With the providers enabled its statements are traced. The

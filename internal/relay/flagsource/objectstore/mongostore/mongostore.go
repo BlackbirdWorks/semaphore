@@ -59,6 +59,12 @@ var (
 	// ErrSecondary is the cause of a read that was refused because the one server of a direct connection is a
 	// secondary, which can lag. It is retryable: the flag sets keep what they served.
 	ErrSecondary = errors.New("objectstore: the MongoDB server is a secondary")
+	// ErrUnacknowledged is the cause of a URI whose write concern is unacknowledged (w=0), for a client that
+	// [Config.RequireAcknowledged] made a writer: the server's refusals would not reach the writer.
+	ErrUnacknowledged = fmt.Errorf(
+		"%w: the URI asks for an unacknowledged write concern (w=0), which hides refused writes",
+		objectstore.ErrInvalidConfig,
+	)
 )
 
 // Config is the setting of a [Store].
@@ -80,6 +86,9 @@ type Config struct {
 	CABundlePEM []byte
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
+	// RequireAcknowledged refuses, in [NewClient], a URI with an unacknowledged write concern (w=0): the driver
+	// answers a write that the server refused with no error then. Any other write concern passes.
+	RequireAcknowledged bool
 	// RequestTimeout bounds one Get from the request to the last document. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
@@ -120,29 +129,12 @@ func (s *Store) InsecureTLS() bool { return s.insecure }
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
 // command is sent before the first Get. The reads take their own context.
 func New(cfg *Config) (*Store, error) {
-	switch {
-	case !storekit.ValidMongoDatabase(cfg.Database):
-		return nil, fmt.Errorf("%w: the database is not a valid MongoDB database name", objectstore.ErrInvalidConfig)
-	case cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout:
-		return nil, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
-	case !cfg.URI.IsSet():
-		return nil, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
-	}
-
-	timeout := cfg.RequestTimeout
-	if timeout == 0 {
-		timeout = storekit.DefaultCloudRequestTimeout
-	}
-
-	opts, err := cfg.clientOptions(timeout)
+	dialed, err := connect(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	client, err := mongo.Connect(opts)
-	if err != nil {
-		return nil, ErrClient
-	}
+	client, opts, timeout := dialed.client, dialed.opts, dialed.timeout
 
 	return &Store{
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
@@ -152,6 +144,61 @@ func New(cfg *Config) (*Store, error) {
 		logger:   logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
 		insecure: mongoclient.InsecureTLS(opts),
 	}, nil
+}
+
+// NewClient checks the setting and returns the driver client of the connection, for a writer that is not the flag
+// store (the usage exporter): the same URI, TLS setting and options as [New], and no command until the client is first
+// used. The caller disconnects it. Config.Database is checked, and not used.
+func NewClient(cfg *Config) (*mongo.Client, error) {
+	dialed, err := connect(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return dialed.client, nil
+}
+
+// dialed is a client with the options it was made from and its request timeout.
+type dialed struct {
+	client  *mongo.Client
+	opts    *options.ClientOptions
+	timeout time.Duration
+}
+
+// connect checks the setting and makes the client, with its options and its request timeout.
+func connect(cfg *Config) (dialed, error) {
+	switch {
+	case !storekit.ValidMongoDatabase(cfg.Database):
+		return dialed{}, fmt.Errorf(
+			"%w: the database is not a valid MongoDB database name",
+			objectstore.ErrInvalidConfig,
+		)
+	case cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout:
+		return dialed{}, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
+	case !cfg.URI.IsSet():
+		return dialed{}, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
+	}
+
+	timeout := cfg.RequestTimeout
+	if timeout == 0 {
+		timeout = storekit.DefaultCloudRequestTimeout
+	}
+
+	opts, err := cfg.clientOptions(timeout)
+	if err != nil {
+		return dialed{}, err
+	}
+
+	if cfg.RequireAcknowledged && !opts.WriteConcern.Acknowledged() {
+		return dialed{}, ErrUnacknowledged
+	}
+
+	client, err := mongo.Connect(opts)
+	if err != nil {
+		return dialed{}, ErrClient
+	}
+
+	return dialed{client: client, opts: opts, timeout: timeout}, nil
 }
 
 // clientOptions is the setting of the driver, see [mongoclient.Options]. Its causes are the ones of this package.

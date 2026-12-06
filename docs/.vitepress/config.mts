@@ -223,6 +223,7 @@ export default withMermaid({
           { text: 'Google Cloud Storage', link: '/integrations/exporters/google-cloud-storage' },
           { text: 'Kafka', link: '/integrations/exporters/kafka' },
           { text: 'Log', link: '/integrations/exporters/log' },
+          { text: 'MongoDB', link: '/integrations/exporters/mongodb' },
           { text: 'OpenTelemetry', link: '/integrations/exporters/opentelemetry' },
           { text: 'PostgreSQL', link: '/integrations/exporters/postgresql' },
           { text: 'Redis', link: '/integrations/exporters/redis' },

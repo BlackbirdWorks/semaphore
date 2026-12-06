@@ -63,6 +63,7 @@ func guidePages() []guideKind {
 		{kind: "valkey", section: sectionExp, file: "integrations/exporters/valkey.md"},
 		{kind: "redis", section: sectionExp, file: "integrations/exporters/redis.md"},
 		{kind: "postgresql", section: sectionExp, file: "integrations/exporters/postgresql.md"},
+		{kind: "mongodb", section: sectionExp, file: "integrations/exporters/mongodb.md"},
 		{kind: "slack", section: sectionNotif, file: "integrations/notifiers/slack.md"},
 		{kind: "microsoftteams", section: sectionNotif, file: "integrations/notifiers/microsoft-teams.md"},
 		{kind: "webhook", section: sectionNotif, file: "integrations/notifiers/webhook.md"},

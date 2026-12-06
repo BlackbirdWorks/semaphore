@@ -12,6 +12,7 @@ The relay needs a connection and an exporter of a usage kind with `eventType: us
 | `valkey` | Valkey or Redis | `valkey` | [Valkey exporter](../integrations/exporters/valkey.md) |
 | `redis` | Redis | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
 | `postgresql` | PostgreSQL | `postgresql` | [PostgreSQL exporter](../integrations/exporters/postgresql.md) |
+| `mongodb` | MongoDB (writing only for now) | `mongodb` | [MongoDB exporter](../integrations/exporters/mongodb.md) |
 
 For example, with `valkey`:
 
