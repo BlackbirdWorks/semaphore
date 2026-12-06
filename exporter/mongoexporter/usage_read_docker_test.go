@@ -146,18 +146,14 @@ func TestStore_ContractRealServer(t *testing.T) {
 	}
 }
 
-// findCommand is the find that the server explains.
-type findCommand struct {
-	Sort      any        `bson:"sort,omitempty"`
-	Limit     *int64     `bson:"limit,omitempty"`
-	Collation *collation `bson:"collation,omitempty"`
-	Find      string     `bson:"find"`
-	Filter    bson.D     `bson:"filter"`
-}
-
-type collation struct {
-	Locale string `bson:"locale"`
-}
+// The fields of the find that the server explains; the command name comes first.
+const (
+	cmdFind      = "find"
+	cmdFilter    = "filter"
+	cmdSort      = "sort"
+	cmdLimit     = "limit"
+	cmdCollation = "collation"
+)
 
 // explainStages is the winning plan that the server chooses for a find, as text.
 func explainStages(t *testing.T, database *mongo.Database, call findCall) string {
@@ -172,9 +168,17 @@ func explainStages(t *testing.T, database *mongo.Database, call findCall) string
 		require.NoError(t, apply(&opts))
 	}
 
-	find := findCommand{Find: call.collection, Filter: call.filter, Sort: opts.Sort, Limit: opts.Limit}
+	find := bson.D{{Key: cmdFind, Value: call.collection}, {Key: cmdFilter, Value: call.filter}}
+	if opts.Sort != nil {
+		find = append(find, bson.E{Key: cmdSort, Value: opts.Sort})
+	}
+
+	if opts.Limit != nil {
+		find = append(find, bson.E{Key: cmdLimit, Value: *opts.Limit})
+	}
+
 	if opts.Collation != nil {
-		find.Collation = &collation{Locale: opts.Collation.Locale}
+		find = append(find, bson.E{Key: cmdCollation, Value: bson.D{{Key: "locale", Value: opts.Collation.Locale}}})
 	}
 
 	var out struct {
