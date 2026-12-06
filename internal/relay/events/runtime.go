@@ -57,11 +57,11 @@ type Runtime struct {
 	Dispatcher    *Dispatcher
 	Notifications *Notifications
 	usage         *UsageEmitter
+	// logger is the logger of the background work of the readers.
+	logger *slog.Logger
 	// readers are the readers of the usage stores of the exporters now running.
 	readers atomic.Pointer[usageReaders]
 	builder Builder
-	// logger is the logger of the background work of the readers.
-	logger *slog.Logger
 	// reloadMu serialises the reloads.
 	reloadMu sync.Mutex
 }

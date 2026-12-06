@@ -88,21 +88,20 @@ type Dialed[C interface{ Close() }] struct {
 	Err    error
 }
 
-// panicError is the error of a dial or an open that panicked. It is [ErrUsageOpenPanic] for errors.Is and keeps the
+// panicError is the error of a dial or an open that panicked. It is [ErrUsageOpenPanic] for [errors.Is] and keeps the
 // type of the panic value, never the value: the value can hold anything.
 type panicError struct{ typ string }
 
-func (e *panicError) Error() string { return ErrUsageOpenPanic.Error() }
+func (*panicError) Error() string { return ErrUsageOpenPanic.Error() }
 
-func (e *panicError) Unwrap() error { return ErrUsageOpenPanic }
+func (*panicError) Unwrap() error { return ErrUsageOpenPanic }
 
 // newPanicError is the error of a panic whose recovered value is rec.
 func newPanicError(rec any) error { return &panicError{typ: fmt.Sprintf("%T", rec)} }
 
 // panicType is the type of the panic value of an error of [newPanicError], empty for any other error.
 func panicType(err error) string {
-	var perr *panicError
-	if errors.As(err, &perr) {
+	if perr, ok := errors.AsType[*panicError](err); ok {
 		return perr.typ
 	}
 

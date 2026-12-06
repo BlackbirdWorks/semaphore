@@ -394,7 +394,8 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
-			err := exp.Export(t.Context(), []exporter.ExportableEvent{usage("flagset-x", "f", 1, now().Add(-time.Minute))})
+			record := usage("flagset-x", "f", 1, now().Add(-time.Minute))
+			err := exp.Export(t.Context(), []exporter.ExportableEvent{record})
 			require.ErrorIs(t, err, valkeyexporter.ErrBatch)
 			assert.Contains(t, err.Error(), "valkeyexporter: store replied "+tt.code)
 

@@ -13,51 +13,96 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
 const openSecret = "s3cret-redis://user:hunter2@10.1.2.3:6379/prefix"
 
-// recordSink keeps the log records it gets.
-type recordSink struct {
-	records []slog.Record
-	mu      sync.Mutex
+var (
+	errSecret  = errors.New(openSecret)
+	errRefused = errors.New("refused")
+)
+
+// lockedBuffer is a buffer that the logger of the runtime writes to from another goroutine.
+type lockedBuffer struct {
+	buf strings.Builder
+	mu  sync.Mutex
 }
 
-func (s *recordSink) Enabled(context.Context, slog.Level) bool { return true }
-func (s *recordSink) WithAttrs([]slog.Attr) slog.Handler       { return s }
-func (s *recordSink) WithGroup(string) slog.Handler            { return s }
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
-func (s *recordSink) Handle(_ context.Context, rec slog.Record) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.records = append(s.records, rec)
-
-	return nil
-}
-
-// text is every record as one string, for the secret checks.
-func (s *recordSink) text() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	var out strings.Builder
-
-	for _, rec := range s.records {
-		out.WriteString(rec.Message)
-		rec.Attrs(func(a slog.Attr) bool {
-			out.WriteString(" " + a.Key + "=" + a.Value.String())
-
-			return true
-		})
-		out.WriteString("\n")
+	n, err := b.buf.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("write: %w", err)
 	}
 
-	return out.String()
+	return n, nil
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
+}
+
+// textLogger logs as text lines without the time, so that a line is the same in every run.
+func textLogger(out *lockedBuffer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) == 0 && a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+
+			return a
+		},
+	}))
+}
+
+// openProviders is a tracer provider with a recorder of the spans it ends.
+func openProviders(t *testing.T) (tracing.Providers, *tracetest.SpanRecorder) {
+	t.Helper()
+
+	sink := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	return tracing.New(provider, nil, nil), sink
+}
+
+// assertNoSecretInOpenSpans checks that no name, status, attribute or event of a span holds the planted secret.
+func assertNoSecretInOpenSpans(t *testing.T, sink *tracetest.SpanRecorder) {
+	t.Helper()
+
+	for _, span := range sink.Ended() {
+		texts := []string{span.Name(), span.Status().Description}
+
+		for _, kv := range span.Attributes() {
+			texts = append(texts, string(kv.Key), kv.Value.String())
+		}
+
+		for _, ev := range span.Events() {
+			texts = append(texts, ev.Name)
+
+			for _, kv := range ev.Attributes {
+				texts = append(texts, kv.Value.String())
+			}
+		}
+
+		all := strings.Join(texts, "\n")
+		for _, secret := range []string{"hunter2", "10.1.2.3", "s3cret"} {
+			assert.NotContains(t, all, secret, "span %s", span.Name())
+		}
+	}
 }
 
 type fakeClient struct{ closed *int }
@@ -68,7 +113,7 @@ func (c fakeClient) Close() { *c.closed++ }
 func TestDialWithin_PanicIsAnOpenError(t *testing.T) {
 	t.Parallel()
 
-	got := events.DialWithin(t.Context(), func() (fakeClient, error) { panic(errors.New(openSecret)) })
+	got := events.DialWithin(t.Context(), func() (fakeClient, error) { panic(errSecret) })
 
 	require.ErrorIs(t, got.Err, events.ErrUsageOpenPanic)
 	assert.NotContains(t, got.Err.Error(), openSecret)
@@ -82,9 +127,8 @@ func TestDialWithin_ResultAndContext(t *testing.T) {
 	require.NoError(t, got.Err)
 	assert.Equal(t, 0, closed)
 
-	failure := errors.New("refused")
-	got = events.DialWithin(t.Context(), func() (fakeClient, error) { return fakeClient{}, failure })
-	require.ErrorIs(t, got.Err, failure)
+	got = events.DialWithin(t.Context(), func() (fakeClient, error) { return fakeClient{}, errRefused })
+	require.ErrorIs(t, got.Err, errRefused)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	release := make(chan struct{})
@@ -126,7 +170,7 @@ func TestRuntime_UsageReader_DialPanicIsRetried(t *testing.T) {
 
 			calls++
 			if calls == 1 {
-				panic(errors.New(openSecret))
+				panic(errSecret)
 			}
 
 			return closeNotifier{}, nil
@@ -154,32 +198,31 @@ func TestRuntime_UsageReader_FailedOpenIsVisible(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		open      func(context.Context) (usage.Store, io.Closer, error)
-		name      string
-		class     string
-		panicType string
+		open func(context.Context) (usage.Store, io.Closer, error)
+		name string
+		line string
 	}{
 		{
-			name: "unavailable", class: "unavailable",
+			name: "unavailable", line: "class=unavailable",
 			open: func(context.Context) (usage.Store, io.Closer, error) {
-				return nil, nil, errors.New("dial " + openSecret)
+				return nil, nil, fmt.Errorf("dial %s: %w", openSecret, errRefused)
 			},
 		},
 		{
-			name: "timeout", class: "timeout",
+			name: "timeout", line: "class=timeout",
 			open: func(context.Context) (usage.Store, io.Closer, error) {
 				return nil, nil, fmt.Errorf("dial %s: %w", openSecret, context.DeadlineExceeded)
 			},
 		},
 		{
-			name: "cancelled", class: "cancelled",
+			name: "cancelled", line: "class=cancelled",
 			open: func(context.Context) (usage.Store, io.Closer, error) {
 				return nil, nil, fmt.Errorf("dial %s: %w", openSecret, context.Canceled)
 			},
 		},
 		{
-			name: "panic", class: "panic", panicType: "*errors.errorString",
-			open: func(context.Context) (usage.Store, io.Closer, error) { panic(errors.New(openSecret)) },
+			name: "panic", line: "class=panic type=*errors.errorString",
+			open: func(context.Context) (usage.Store, io.Closer, error) { panic(errSecret) },
 		},
 	}
 
@@ -187,12 +230,12 @@ func TestRuntime_UsageReader_FailedOpenIsVisible(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			providers, spans := tracedProviders(t)
-			sink := &recordSink{}
+			providers, spans := openProviders(t)
+			sink := &lockedBuffer{}
 			def := lazyDef("a", tt.open)
 			def.Usage.Tracing = providers
 
-			runtime := events.NewRuntime(&events.RuntimeConfig{Logger: slog.New(sink)})
+			runtime := events.NewRuntime(&events.RuntimeConfig{Logger: textLogger(sink)})
 			require.NoError(t, runtime.Start(t.Context(), make(chan flagruntime.Change)))
 			shutdownOnCleanup(t, runtime)
 
@@ -202,31 +245,12 @@ func TestRuntime_UsageReader_FailedOpenIsVisible(t *testing.T) {
 			_, _, err = runtime.UsageReader(t.Context(), "u")
 			require.ErrorIs(t, err, usage.ErrStore)
 
-			sink.mu.Lock()
-			require.Len(t, sink.records, 1)
+			want := `level=ERROR msg="the usage store could not be opened" exporter=u kind=valkey ` + tt.line + "\n"
+			assert.Equal(t, want, sink.String(), "exactly one record")
+			assert.NotContains(t, sink.String(), "hunter2")
+			assert.NotContains(t, sink.String(), "10.1.2.3")
 
-			rec := sink.records[0]
-			sink.mu.Unlock()
-
-			assert.Equal(t, slog.LevelError, rec.Level)
-
-			got := map[string]string{}
-			rec.Attrs(func(a slog.Attr) bool {
-				got[a.Key] = a.Value.String()
-
-				return true
-			})
-
-			want := map[string]string{"exporter": "u", "kind": "valkey", "class": tt.class}
-			if tt.panicType != "" {
-				want["type"] = tt.panicType
-			}
-
-			assert.Equal(t, want, got)
-			assert.NotContains(t, sink.text(), "hunter2")
-			assert.NotContains(t, sink.text(), "10.1.2.3")
-
-			assertNoSecretInSpans(t, spans, "hunter2", "10.1.2.3", "s3cret")
+			assertNoSecretInOpenSpans(t, spans)
 
 			var open bool
 
@@ -238,7 +262,7 @@ func TestRuntime_UsageReader_FailedOpenIsVisible(t *testing.T) {
 				open = true
 
 				assert.Equal(t, codes.Error, span.Status().Code)
-				assert.Equal(t, tt.class, span.Status().Description)
+				assert.Equal(t, strings.TrimPrefix(strings.Fields(tt.line)[0], "class="), span.Status().Description)
 				require.Len(t, span.Events(), 1)
 				assert.Equal(t, "exception", span.Events()[0].Name)
 			}

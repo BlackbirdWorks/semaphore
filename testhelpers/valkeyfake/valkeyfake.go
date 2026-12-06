@@ -69,11 +69,11 @@ type Store struct {
 	conns    map[net.Conn]struct{}
 	now      func() time.Time
 	before   map[string]func()
+	reply    string
 	log      []string
 	wg       sync.WaitGroup
 	mu       sync.Mutex
 	nextErr  Fault
-	reply    string
 	skip     int
 	served   int
 }
@@ -330,29 +330,9 @@ func (s *Store) dispatch(args []string) (string, bool) {
 
 	s.log = append(s.log, strings.Join(args, " "))
 
-	if s.nextErr != FaultNone {
-		if s.skip > 0 {
-			s.skip--
-		} else {
-			applied := s.nextErr
-			s.nextErr = FaultNone
-
-			switch applied {
-			case FaultError:
-				return "-ERR boom\r\n", true
-			case FaultReply:
-				return "-" + s.reply + "\r\n", true
-			case FaultClose:
-				return "", false
-			case FaultHang:
-				s.mu.Unlock()
-				<-s.done
-				s.mu.Lock()
-
-				return "", false
-			case FaultNone:
-			}
-		}
+	reply, handled := s.fault()
+	if handled {
+		return reply.text, reply.send
 	}
 
 	return s.apply(name, args), true
@@ -855,4 +835,45 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	}
 
 	return args, nil
+}
+
+// faultReply is what a fault answers: the text and whether the connection stays open.
+type faultReply struct {
+	text string
+	send bool
+}
+
+// fault applies the fault that is due, if one is; the caller holds the lock. handled is false when the command goes
+// on to the store.
+func (s *Store) fault() (faultReply, bool) {
+	if s.nextErr == FaultNone {
+		return faultReply{}, false
+	}
+
+	if s.skip > 0 {
+		s.skip--
+
+		return faultReply{}, false
+	}
+
+	applied := s.nextErr
+	s.nextErr = FaultNone
+
+	switch applied {
+	case FaultError:
+		return faultReply{text: "-ERR boom\r\n", send: true}, true
+	case FaultReply:
+		return faultReply{text: "-" + s.reply + "\r\n", send: true}, true
+	case FaultHang:
+		s.mu.Unlock()
+		<-s.done
+		s.mu.Lock()
+
+		return faultReply{}, true
+	case FaultClose:
+		return faultReply{}, true
+	case FaultNone:
+	}
+
+	return faultReply{}, false
 }

@@ -35,6 +35,9 @@ var ErrUsageReaderClosed = errors.New("events: usage reader closed")
 // ErrUsageOpenPanic is the error of an open whose Open panicked. It wraps nothing of the panic.
 var ErrUsageOpenPanic = errors.New("events: usage store open panicked")
 
+// errOpenFailed is the error that a span of a failed open records, with the class of the failure.
+var errOpenFailed = errors.New("events: usage store open failed")
+
 // usageOpenTimeout bounds one open of a usage store: the default connect timeout of the relay. The open runs under it
 // whatever the context of the request that started it.
 const usageOpenTimeout = bootstrap.DefaultConnectTimeout
@@ -208,7 +211,7 @@ func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err e
 
 	l.logger.LogAttrs(ctx, slog.LevelError, "the usage store could not be opened", attrs...)
 
-	span.RecordError(fmt.Errorf("usage open failed: %s", class))
+	span.RecordError(fmt.Errorf("%w: %s", errOpenFailed, class))
 	span.SetStatus(codes.Error, class)
 }
 
