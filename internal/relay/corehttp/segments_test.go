@@ -539,12 +539,7 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 			require.ErrorIs(t, <-failed, context.Canceled)
 
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
-				waiting, _, err := trySeries(rig, "semaphore_segment_unknown_total", "reason", "waiting")
-				if !assert.NoError(collect, err) {
-					return
-				}
-
-				assert.InDelta(collect, 1, waiting, 0, "the evaluation left with its request")
+				assertWaitingUnknown(collect, rig, 1)
 			}, waitBound, time.Millisecond)
 
 			failedCalls, _ := series(t, rig, "semaphore_segment_store_failed_calls_total", "", "")
@@ -865,4 +860,12 @@ func dynamicSegmentGauge(t *testing.T, rig *v2, state string) int {
 	require.FailNow(t, "the series of the dynamic segments is missing", state)
 
 	return 0
+}
+
+// assertWaitingUnknown asserts the count of the evaluations that ended unknown because their request left.
+func assertWaitingUnknown(collect *assert.CollectT, rig *v2, want float64) {
+	waiting, _, err := trySeries(rig, "semaphore_segment_unknown_total", "reason", "waiting")
+	if assert.NoError(collect, err) {
+		assert.InDelta(collect, want, waiting, 0, "the evaluation left with its request")
+	}
 }

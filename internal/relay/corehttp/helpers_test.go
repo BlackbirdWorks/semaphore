@@ -342,24 +342,26 @@ func (rig *v2) poll(tb testing.TB) {
 func (rig *v2) settle(tb testing.TB) {
 	tb.Helper()
 
-	awaitValue(tb, rig.sched.entered, "the test ended before the reader ended its round")
+	select {
+	case <-rig.sched.entered:
+	case <-tb.Context().Done():
+		require.FailNow(tb, "the test ended before the reader ended its round")
+	}
 }
 
-// awaitValue receives from ch. A slow machine only makes it wait longer: a hang ends with the test context (the
-// deadline of go test) and the message says what was awaited.
-func awaitValue[T any](tb testing.TB, ch <-chan T, msg string) T {
+// awaitRound receives the next round of the engine. A slow machine only makes it wait longer: a hang ends with the
+// test context (the deadline of go test) and the message says what was awaited.
+func (rig *v2) awaitRound(tb testing.TB, msg string) flagruntime.RoundResult {
 	tb.Helper()
 
 	select {
-	case v := <-ch:
-		return v
+	case res := <-rig.rounds:
+		return res
 	case <-tb.Context().Done():
 		require.FailNow(tb, msg)
 	}
 
-	var zero T
-
-	return zero
+	return flagruntime.RoundResult{}
 }
 
 // awaitGeneration waits for the engine to apply the generation. A round that rejects the generation fails the test at
@@ -699,7 +701,7 @@ func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 	tb.Helper()
 
 	for {
-		res := awaitValue(tb, rig.rounds, fmt.Sprintf("the test ended before the engine rejected generation %d", gen))
+		res := rig.awaitRound(tb, fmt.Sprintf("the test ended before the engine rejected generation %d", gen))
 		if res.Outcome == flagruntime.OutcomeRejected && res.Generation == gen {
 			return
 		}
@@ -715,7 +717,7 @@ func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	require.NoError(tb, rig.core.Reload(cfg))
 
 	for {
-		res := awaitValue(tb, rig.rounds, "the test ended before the engine applied the bootstrap file")
+		res := rig.awaitRound(tb, "the test ended before the engine applied the bootstrap file")
 		if res.Outcome == flagruntime.OutcomeApplied && !res.ContentApplied {
 			return
 		}
@@ -754,7 +756,7 @@ func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
 
 	switch {
 	case opts.raw:
-		awaitValue(tb, rig.rounds, "the test ended before the engine ran the bootstrap round")
+		rig.awaitRound(tb, "the test ended before the engine ran the bootstrap round")
 	case !opts.cold:
 		rig.awaitGeneration(tb, 1)
 	case opts.cacheDir == "":
