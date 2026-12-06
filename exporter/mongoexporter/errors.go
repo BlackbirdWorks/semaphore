@@ -22,7 +22,8 @@ func isServerSelection(err error) bool {
 }
 
 // errorClass reduces the error of a call to a class that holds no address, user, database, collection or key: the end
-// of the context passes through (a failure to select a server is [store.ErrUnavailable]), an answer of the server is [store.ErrReplied] with its numeric error code in decimal
+// of the context passes through (a failure to select a server is [store.ErrUnavailable]), an answer of the server is
+// [store.ErrReplied] with its numeric error code in decimal
 // (the code of the first write error of a bulk write, or the code of its write concern error), and every other failure
 // is [store.ErrUnavailable]. The text of the driver error quotes the address and sometimes the document: it is dropped.
 func errorClass(err error) error {
