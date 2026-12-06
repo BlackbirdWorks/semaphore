@@ -26,48 +26,52 @@ type guideKind struct {
 }
 
 // guidePages is the one table of kind to page. A kind of a section that has a page is a row here; a row of
-// `pendingKinds` is removed when its page is written and its row is added here.
-var guidePages = []guideKind{
-	{kind: "s3", section: sectionConn, file: "integrations/retrievers/aws-s3.md"},
-	{kind: "file", section: sectionConn, file: "integrations/retrievers/file.md"},
-	{kind: "http", section: sectionConn, file: "integrations/retrievers/http.md"},
-	{kind: "github", section: sectionConn, file: "integrations/retrievers/github.md"},
-	{kind: "gitlab", section: sectionConn, file: "integrations/retrievers/gitlab.md"},
-	{kind: "bitbucket", section: sectionConn, file: "integrations/retrievers/bitbucket.md"},
-	{kind: "googleStorage", section: sectionConn, file: "integrations/retrievers/google-cloud-storage.md"},
-	{kind: "azureBlobStorage", section: sectionConn, file: "integrations/retrievers/azure-blob-storage.md"},
-	{kind: "kubernetesConfigMap", section: sectionConn, file: "integrations/retrievers/kubernetes-configmap.md"},
-	{kind: "redis", section: sectionConn, file: "integrations/retrievers/redis.md"},
-	{kind: "valkey", section: sectionConn, file: "integrations/retrievers/valkey.md"},
-	{kind: "mongodb", section: sectionConn, file: "integrations/retrievers/mongodb.md"},
-	{kind: "postgresql", section: sectionConn, file: "integrations/retrievers/postgresql.md"},
-	{kind: "dynamodb", section: sectionConn, file: "integrations/retrievers/dynamodb.md"},
+// `pendingKinds()` is removed when its page is written and its row is added here.
+func guidePages() []guideKind {
+	return []guideKind{
+		{kind: "s3", section: sectionConn, file: "integrations/retrievers/aws-s3.md"},
+		{kind: "file", section: sectionConn, file: "integrations/retrievers/file.md"},
+		{kind: "http", section: sectionConn, file: "integrations/retrievers/http.md"},
+		{kind: "github", section: sectionConn, file: "integrations/retrievers/github.md"},
+		{kind: "gitlab", section: sectionConn, file: "integrations/retrievers/gitlab.md"},
+		{kind: "bitbucket", section: sectionConn, file: "integrations/retrievers/bitbucket.md"},
+		{kind: "googleStorage", section: sectionConn, file: "integrations/retrievers/google-cloud-storage.md"},
+		{kind: "azureBlobStorage", section: sectionConn, file: "integrations/retrievers/azure-blob-storage.md"},
+		{kind: "kubernetesConfigMap", section: sectionConn, file: "integrations/retrievers/kubernetes-configmap.md"},
+		{kind: "redis", section: sectionConn, file: "integrations/retrievers/redis.md"},
+		{kind: "valkey", section: sectionConn, file: "integrations/retrievers/valkey.md"},
+		{kind: "mongodb", section: sectionConn, file: "integrations/retrievers/mongodb.md"},
+		{kind: "postgresql", section: sectionConn, file: "integrations/retrievers/postgresql.md"},
+		{kind: "dynamodb", section: sectionConn, file: "integrations/retrievers/dynamodb.md"},
+	}
 }
 
 // pendingKinds are the kinds whose page is not written yet. The exporter and notifier pages are added by the next
 // change: it moves each kind from here to guidePages, and the list ends empty.
-var pendingKinds = []guideKind{
-	{kind: "kinesis", section: sectionConn},
-	{kind: "sqs", section: sectionConn},
-	{kind: "redshift", section: sectionConn},
-	{kind: "file", section: sectionExp},
-	{kind: "webhook", section: sectionExp},
-	{kind: "log", section: sectionExp},
-	{kind: "s3", section: sectionExp},
-	{kind: "kinesis", section: sectionExp},
-	{kind: "googleStorage", section: sectionExp},
-	{kind: "sqs", section: sectionExp},
-	{kind: "kafka", section: sectionExp},
-	{kind: "pubsub", section: sectionExp},
-	{kind: "bigquery", section: sectionExp},
-	{kind: "redshift", section: sectionExp},
-	{kind: "azureBlobStorage", section: sectionExp},
-	{kind: "opentelemetry", section: sectionExp},
-	{kind: "valkey", section: sectionExp},
-	{kind: "slack", section: sectionNotif},
-	{kind: "microsoftteams", section: sectionNotif},
-	{kind: "webhook", section: sectionNotif},
-	{kind: "discord", section: sectionNotif},
+func pendingKinds() []guideKind {
+	return []guideKind{
+		{kind: "kinesis", section: sectionConn},
+		{kind: "sqs", section: sectionConn},
+		{kind: "redshift", section: sectionConn},
+		{kind: "file", section: sectionExp},
+		{kind: "webhook", section: sectionExp},
+		{kind: "log", section: sectionExp},
+		{kind: "s3", section: sectionExp},
+		{kind: "kinesis", section: sectionExp},
+		{kind: "googleStorage", section: sectionExp},
+		{kind: "sqs", section: sectionExp},
+		{kind: "kafka", section: sectionExp},
+		{kind: "pubsub", section: sectionExp},
+		{kind: "bigquery", section: sectionExp},
+		{kind: "redshift", section: sectionExp},
+		{kind: "azureBlobStorage", section: sectionExp},
+		{kind: "opentelemetry", section: sectionExp},
+		{kind: "valkey", section: sectionExp},
+		{kind: "slack", section: sectionNotif},
+		{kind: "microsoftteams", section: sectionNotif},
+		{kind: "webhook", section: sectionNotif},
+		{kind: "discord", section: sectionNotif},
+	}
 }
 
 type schemaDef struct {
@@ -93,7 +97,7 @@ func schemaKinds(t *testing.T) map[string][]string {
 
 	require.NoError(t, json.Unmarshal(raw, &doc))
 
-	var conns []string
+	conns := make([]string, 0, len(doc.Defs["Connection"].OneOf))
 
 	for _, ref := range doc.Defs["Connection"].OneOf {
 		def, ok := doc.Defs[filepath.Base(ref.Ref)]
@@ -126,10 +130,11 @@ func TestGuideHasAPageForEveryKind(t *testing.T) {
 			t.Run(section+"/"+kind, func(t *testing.T) {
 				t.Parallel()
 
-				pages := rowsOf(guidePages, section, kind)
-				pending := rowsOf(pendingKinds, section, kind)
+				pages := rowsOf(guidePages(), section, kind)
+				pending := rowsOf(pendingKinds(), section, kind)
 
-				assert.Len(t, append(pages, pending...), 1, "%s %s: exactly one row, in guidePages or pendingKinds", section, kind)
+				assert.Len(t, append(pages, pending...), 1,
+					"%s %s: exactly one row, in guidePages or pendingKinds", section, kind)
 			})
 		}
 	}
@@ -141,7 +146,7 @@ func TestGuidePagesExist(t *testing.T) {
 
 	kinds := schemaKinds(t)
 
-	for _, row := range guidePages {
+	for _, row := range guidePages() {
 		t.Run(row.section+"/"+row.kind, func(t *testing.T) {
 			t.Parallel()
 
@@ -153,7 +158,7 @@ func TestGuidePagesExist(t *testing.T) {
 		})
 	}
 
-	for _, row := range pendingKinds {
+	for _, row := range pendingKinds() {
 		assert.Contains(t, kinds[row.section], row.kind, "pending row of an unknown kind")
 	}
 }
