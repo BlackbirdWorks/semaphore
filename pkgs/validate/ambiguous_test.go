@@ -1,7 +1,9 @@
 package validate_test
 
 import (
+	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -138,5 +140,76 @@ func TestValidator_Validate_RulesOnOnePathAreOrdered(t *testing.T) {
 		}
 
 		require.Equal(t, want, lines)
+	}
+}
+
+type waitRow struct {
+	Wait span `validate:"min=1s" yaml:"wait"`
+}
+
+type scoreRow struct {
+	Score float64 `validate:"min=1" yaml:"score"`
+}
+
+// A value the library converts (see Validator.Type) is compared as its converted form: the valid reading is never
+// named, though the stored type differs from the one that the library reports.
+func TestValidator_Validate_AmbiguousKeysConvertedValue(t *testing.T) {
+	t.Parallel()
+
+	type waits struct {
+		Entries map[string]map[string]waitRow `validate:"dive,dive" yaml:"entries"`
+	}
+
+	got, err := newValidator(t).Validate("m", &waits{Entries: map[string]map[string]waitRow{
+		keyAB: {"c": {Wait: span(time.Hour)}},
+		"a":   {keyBC: {Wait: span(time.Millisecond)}},
+	}})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "m.entries.a.b][c.wait", got[0].Path)
+}
+
+// A value that equals no stored value (NaN) leaves no reading to pick: every reading stays, so a violation is still
+// reported at a path that exists (it may name the neighbour entry), and two of them are reported in turn.
+func TestValidator_Validate_AmbiguousKeysNoReadingMatches(t *testing.T) {
+	t.Parallel()
+
+	type scores struct {
+		Entries map[string]map[string]scoreRow `validate:"dive,dive" yaml:"entries"`
+	}
+
+	nan := math.NaN()
+
+	tests := []struct {
+		name    string
+		entries map[string]map[string]scoreRow
+		want    []string
+	}{
+		{
+			name:    "one violation",
+			entries: map[string]map[string]scoreRow{keyAB: {"c": {Score: 2}}, "a": {keyBC: {Score: nan}}},
+			want:    []string{"m.entries.a][b.c.score"},
+		},
+		{
+			name:    "two violations",
+			entries: map[string]map[string]scoreRow{keyAB: {"c": {Score: nan}}, "a": {keyBC: {Score: nan}}},
+			want:    []string{"m.entries.a.b][c.score", "m.entries.a][b.c.score"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newValidator(t).Validate("m", &scores{Entries: tt.entries})
+			require.NoError(t, err)
+
+			paths := make([]string, 0, len(got))
+			for _, violation := range got {
+				paths = append(paths, violation.Path)
+			}
+
+			assert.Equal(t, tt.want, paths)
+		})
 	}
 }

@@ -38,6 +38,8 @@ type Violation struct {
 type Validator struct {
 	engine   *validator.Validate
 	messages map[string]string
+	// converts are the conversions of [Validator.Type] by sample type: the library reports the converted value.
+	converts map[reflect.Type]func(reflect.Value) any
 	// setup holds what went wrong while rules were registered; [Validator.Validate] returns it, so that building a
 	// validator has no error to check at every call.
 	setup []error
@@ -101,6 +103,14 @@ func (v *Validator) Message(tag, message string) {
 // named type be checked as the type it stands for, for example a duration type with min=1s.
 func (v *Validator) Type(convert func(reflect.Value) any, samples ...any) {
 	v.engine.RegisterCustomTypeFunc(func(field reflect.Value) any { return convert(field) }, samples...)
+
+	if v.converts == nil {
+		v.converts = make(map[reflect.Type]func(reflect.Value) any)
+	}
+
+	for _, sample := range samples {
+		v.converts[reflect.TypeOf(sample)] = convert
+	}
 }
 
 // Report records that the rule tag failed at the key field of the struct under check. A field may be a path below
@@ -144,13 +154,19 @@ func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
 
 	// the namespace of the library does not tell the keys of a map apart when they hold brackets: the readings of it that
 	// hold the offending value are taken in turn, so that each violation gets a path of its own
-	turns := make(map[string]int, len(list))
+	turns := make(map[string]int)
+	memo := make(keyMemo)
 
 	for _, item := range list {
-		readings := relativePaths(root, item.Namespace(), item.Value())
-		turn := fmt.Sprintf("%s\x00%s\x00%s\x00%#v", item.Namespace(), item.ActualTag(), item.Param(), item.Value())
-		picked := readings[turns[turn]%len(readings)]
-		turns[turn]++
+		readings := relativePaths(root, item.Namespace(), item.Value(), memo, v.converted)
+		picked := readings[0]
+
+		// only a violation with several readings needs the key that counts equal ones
+		if len(readings) > 1 {
+			turn := fmt.Sprintf("%s\x00%s\x00%s\x00%#v", item.Namespace(), item.ActualTag(), item.Param(), item.Value())
+			picked = readings[turns[turn]%len(readings)]
+			turns[turn]++
+		}
 
 		out = append(out, Violation{
 			Path:   join(prefix, picked.path),
@@ -166,6 +182,15 @@ func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
 	})
 
 	return out, nil
+}
+
+// converted is the value of field as the library reports it: converted when a conversion is registered for its type.
+func (v *Validator) converted(field reflect.Value) any {
+	if convert, ok := v.converts[field.Type()]; ok {
+		return convert(field)
+	}
+
+	return field.Interface()
 }
 
 // run checks value and returns the problems it found. The library panics for a tag that nobody registered, a mistake of

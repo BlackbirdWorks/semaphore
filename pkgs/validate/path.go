@@ -37,11 +37,14 @@ type reading struct{ path, tag string }
 // The namespace does not say where a map key ends (a key may hold brackets and dots), so the walk goes along the
 // value and returns every reading that leads to a field that exists (the keys "a][b"/"c" and "a"/"b][c" both give
 // a][b][c). reported is the offending value the library names: when it is not nil, only the readings whose value is
-// that value are returned, and when none is, all of them. Only when no key leads anywhere (a value that is no longer
+// that value are returned (convert gives the value the library sees: a type that [Validator.Type] converts is compared
+// as its converted form), and when none is, all of them. Only when no key leads anywhere (a value that is no longer
 // there), the first bracket that closes a key decides. The result is never empty. A report with no value (a struct
 // rule through [Report]) cannot tell the readings apart: it takes them in turn, so the paths exist but may name a
 // neighbour entry.
-func relativePaths(root reflect.Value, namespace string, reported any) []reading {
+func relativePaths(
+	root reflect.Value, namespace string, reported any, memo keyMemo, convert func(reflect.Value) any,
+) []reading {
 	rest := namespace
 
 	// the library starts the namespace with the name of the type, and with nothing for an unnamed struct
@@ -58,7 +61,7 @@ func relativePaths(root reflect.Value, namespace string, reported any) []reading
 
 	// skip passes over that many complete readings: the walk fails when there are fewer
 	for skip := 0; ; skip++ {
-		start := walker{strict: true, skip: skip}
+		start := walker{strict: true, skip: skip, memo: memo}
 
 		path, tag, ok := start.walk(root.Type(), root, rest)
 		if !ok || start.skip > 0 {
@@ -68,7 +71,7 @@ func relativePaths(root reflect.Value, namespace string, reported any) []reading
 		all = append(all, reading{path, tag})
 
 		if reported == nil || start.leaf.IsValid() && start.leaf.CanInterface() &&
-			reflect.DeepEqual(start.leaf.Interface(), reported) {
+			reflect.DeepEqual(convert(start.leaf), reported) {
 			same = append(same, reading{path, tag})
 		}
 	}
@@ -89,6 +92,8 @@ func relativePaths(root reflect.Value, namespace string, reported any) []reading
 // walker follows a namespace along a type and, when it has one, along the value of that type. In strict mode a step
 // that the value cannot take fails, so that the caller tries another reading of a map key.
 type walker struct {
+	// memo holds the sorted keys of the maps met so far in this call of [Validator.Validate]
+	memo keyMemo
 	// leaf is the value at the end of the last complete walk
 	leaf reflect.Value
 	// skip is the number of complete readings that are passed over
@@ -97,6 +102,16 @@ type walker struct {
 	// reached tells the walk of a map key that the walk below it has chosen its reading already
 	reached bool
 }
+
+// mapKey is a key of a map value with the text the namespace spells for it.
+type mapKey struct {
+	key  reflect.Value
+	text string
+}
+
+// keyMemo holds the sorted keys of each map by the identity of the map, for the length of one call of
+// [Validator.Validate]: the sort runs once for each map, not once for each violation.
+type keyMemo map[uintptr][]mapKey
 
 // passOver is called by the walk of a map key whose key led to a complete reading: the innermost key counts the
 // reading and it reports whether the reading is one to pass over.
@@ -220,8 +235,8 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 		return cursor{typ: pos.typ.Elem(), rest: pos.rest[end+1:]}, true
 	}
 
-	for _, key := range sortedKeys(pos.val) {
-		spelled := fmt.Sprint(key.Interface())
+	for _, entry := range w.sortedKeys(pos.val) {
+		key, spelled := entry.key, entry.text
 
 		after, found := keyRest(pos.rest, spelled)
 		if !found {
@@ -289,14 +304,27 @@ func opaque(typ reflect.Type) bool {
 }
 
 // sortedKeys are the keys of a map, the longest text first (a longer key that the namespace spells is the better
-// reading), then by text, so that the choice does not depend on the order of the map.
-func sortedKeys(val reflect.Value) []reflect.Value {
-	keys := val.MapKeys()
-	slices.SortFunc(keys, func(left, right reflect.Value) int {
-		leftText, rightText := fmt.Sprint(left.Interface()), fmt.Sprint(right.Interface())
+// reading), then by text, so that the choice does not depend on the order of the map. The result is kept in the memo.
+func (w *walker) sortedKeys(val reflect.Value) []mapKey {
+	id := val.Pointer()
+	if keys, ok := w.memo[id]; ok {
+		return keys
+	}
 
-		return cmp.Or(cmp.Compare(len(rightText), len(leftText)), cmp.Compare(leftText, rightText))
+	raw := val.MapKeys()
+	keys := make([]mapKey, len(raw))
+
+	for i, key := range raw {
+		keys[i] = mapKey{key: key, text: fmt.Sprint(key.Interface())}
+	}
+
+	slices.SortFunc(keys, func(left, right mapKey) int {
+		return cmp.Or(cmp.Compare(len(right.text), len(left.text)), cmp.Compare(left.text, right.text))
 	})
+
+	if w.memo != nil {
+		w.memo[id] = keys
+	}
 
 	return keys
 }
