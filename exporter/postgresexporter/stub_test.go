@@ -47,6 +47,9 @@ type call struct {
 	kind string
 	sql  string
 	args []any
+	// ctxErr is the error of the context the call ran with, and bounded tells whether that context had a deadline.
+	ctxErr  error
+	bounded bool
 }
 
 // stub is a [postgresexporter.Querier] that records what it is asked and answers from a script.
@@ -55,30 +58,53 @@ type stub struct {
 	beginErr  error
 	execErr   map[string]error
 	commitErr error
-	calls     []call
-	mu        sync.Mutex
+	// panicOn makes the statement whose text contains it panic; afterCommit runs after the first commit.
+	panicOn     string
+	afterCommit func()
+	beforeExec  func()
+	calls       []call
+	mu          sync.Mutex
 }
 
-func (s *stub) Begin(context.Context) (postgresexporter.Tx, error) {
-	s.record(call{kind: kindBegin})
+func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
+	_, bounded := ctx.Deadline()
+	s.record(call{kind: kindBegin, ctxErr: ctx.Err(), bounded: bounded})
 
 	if s.beginErr != nil {
 		return postgresexporter.Tx{}, s.beginErr
+	}
+
+	// as the driver does: a context that is done starts nothing
+	if ctx.Err() != nil {
+		return postgresexporter.Tx{}, fmt.Errorf("begin: %w", ctx.Err())
 	}
 
 	return postgresexporter.Tx{
 		Exec: func(_ context.Context, sql string, args ...any) error {
 			s.record(call{kind: kindExec, sql: sql, args: args})
 
+			if s.beforeExec != nil {
+				s.beforeExec()
+			}
+
+			if s.panicOn != "" && strings.Contains(sql, s.panicOn) {
+				panic("stub statement panic")
+			}
+
 			return s.scripted(sql)
 		},
 		Commit: func(context.Context) error {
 			s.record(call{kind: kindCommit})
 
+			if s.afterCommit != nil && s.commitErr == nil {
+				s.afterCommit()
+			}
+
 			return s.commitErr
 		},
-		Rollback: func(context.Context) error {
-			s.record(call{kind: kindRollback})
+		Rollback: func(ctx context.Context) error {
+			_, bounded := ctx.Deadline()
+			s.record(call{kind: kindRollback, ctxErr: ctx.Err(), bounded: bounded})
 
 			return nil
 		},

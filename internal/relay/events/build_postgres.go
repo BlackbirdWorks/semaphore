@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -66,6 +67,7 @@ func (b Builder) postgresExporter(
 			return postgresexporter.NewQuerier(pool), nil
 		},
 		TablePrefix:       prefix,
+		Timeout:           requestTimeout(pgConn.Timeouts),
 		HourlyRetention:   ret.hourly,
 		DailyRetention:    ret.daily,
 		LastUsedRetention: ret.lastUsed,
@@ -73,4 +75,14 @@ func (b Builder) postgresExporter(
 	}
 
 	return builtExporter{Exporter: built, closer: built}, nil
+}
+
+// requestTimeout is the request timeout of the connection, which bounds the database calls of one flush; zero when
+// the connection sets none, so that the exporter uses its default.
+func requestTimeout(t *bootstrap.CloudTimeouts) time.Duration {
+	if t == nil || t.Request == nil {
+		return 0
+	}
+
+	return time.Duration(*t.Request)
 }

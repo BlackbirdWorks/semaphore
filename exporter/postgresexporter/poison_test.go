@@ -1,0 +1,279 @@
+package postgresexporter_test
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+)
+
+const (
+	poisonNUL     = "a\x00b"
+	poisonUTF8    = "a\xffb"
+	poisonSetName = "bad\xc3set"
+)
+
+// A flag key or flag set that PostgreSQL text cannot hold is left out of both statements; the rest of the flush is
+// written, in order.
+func TestExporter_Export_PoisonRecords(t *testing.T) {
+	t.Parallel()
+
+	used := now().Add(-time.Second)
+
+	tests := []struct {
+		name          string
+		events        []exporter.ExportableEvent
+		wantSets      []string
+		wantFlags     []string
+		wantSkipped   int
+		wantNoUpserts bool
+	}{
+		{
+			name: "NUL and invalid UTF-8 between good keys",
+			events: []exporter.ExportableEvent{
+				usage("s", "good", 1, used), usage("s", poisonNUL, 1, used), usage("s", "zed", 1, used),
+				usage("s", poisonUTF8, 1, used),
+			},
+			wantSets: []string{"s", "s"}, wantFlags: []string{"good", "zed"}, wantSkipped: 2,
+		},
+		{
+			name: "a poison flag set takes its flags with it",
+			events: []exporter.ExportableEvent{
+				usage("a", "f", 1, used), usage(poisonSetName, "f", 1, used), usage(poisonSetName, "g", 1, used),
+			},
+			wantSets: []string{"a"}, wantFlags: []string{"f"}, wantSkipped: 2,
+		},
+		{
+			name:        "only poison",
+			events:      []exporter.ExportableEvent{usage("s", poisonNUL, 1, used)},
+			wantSkipped: 1, wantNoUpserts: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var dials atomic.Int32
+
+			conn := &stub{}
+			exp := newExporter(conn, &dials, newClock(now()))
+
+			logger, logs := slogutil.NewObserver(-8)
+			require.NoError(t, exp.Export(logctx.With(t.Context(), logger), tt.events))
+
+			var upserts []call
+
+			for _, c := range conn.statements() {
+				if c.args != nil && len(c.args) > 1 {
+					upserts = append(upserts, c)
+				}
+			}
+
+			if tt.wantNoUpserts {
+				assert.Empty(t, upserts, "nothing is left to write")
+			} else {
+				require.Len(t, upserts, 2)
+
+				// the last use table: flag set and flag arrays hold the good rows only, in order
+				assert.Equal(t, tt.wantSets, upserts[1].args[0])
+				assert.Equal(t, tt.wantFlags, upserts[1].args[1])
+
+				// the buckets table: every row is of a good flag, hour and day
+				bucketFlags, ok := upserts[0].args[3].([]string)
+				require.True(t, ok)
+				assert.Len(t, bucketFlags, 2*len(tt.wantFlags))
+
+				for _, flag := range bucketFlags {
+					assert.Contains(t, tt.wantFlags, flag)
+				}
+			}
+
+			skipped := logs.FilterMessageSnippet("leaves out flags")
+			require.Equal(t, 1, skipped.Len())
+			assert.Equal(t, map[string]any{"flags": int64(tt.wantSkipped)}, attrs(skipped.All()[0]))
+		})
+	}
+}
+
+// The skip is logged when it starts and when it ends, not on every flush, and no key text reaches the log.
+func TestExporter_Export_PoisonLogOnChange(t *testing.T) {
+	t.Parallel()
+
+	var dials atomic.Int32
+
+	conn := &stub{}
+	clock := newClock(now())
+	exp := newExporter(conn, &dials, clock)
+
+	logger, logs := slogutil.NewObserver(-8)
+	ctx := logctx.With(t.Context(), logger)
+	used := now().Add(-time.Second)
+
+	poisoned := []exporter.ExportableEvent{usage("s", "good", 1, used), usage("s", poisonNUL, 1, used)}
+	clean := []exporter.ExportableEvent{usage("s", "good", 1, used)}
+
+	for _, batch := range [][]exporter.ExportableEvent{poisoned, poisoned, clean, clean, poisoned} {
+		require.NoError(t, exp.Export(ctx, batch))
+	}
+
+	assert.Equal(t, 2, logs.FilterMessageSnippet("leaves out flags").Len(), "once for each start of the condition")
+	assert.Equal(t, 1, logs.FilterMessageSnippet("no flags it must leave out again").Len(), "once when it ends")
+
+	for _, entry := range logs.All() {
+		assert.NotContains(t, entry.Message, "good")
+		assert.NotContains(t, entry.Message, "\x00")
+		assert.NotContains(t, entry.Message, "\xff")
+	}
+}
+
+// The transaction is rolled back once on every exit that is not a commit, on a context of its own, and never after a
+// commit.
+func TestExporter_Export_Rollback(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		conn         *stub
+		cancelled    bool
+		wantPanic    bool
+		wantRollback int
+		wantFresh    bool
+	}{
+		{name: "failing statement", conn: &stub{execErr: map[string]error{insertStatement: errRefused}}, wantRollback: 1},
+		{
+			name: "cancelled context", conn: &stub{execErr: map[string]error{insertStatement: context.Canceled}},
+			cancelled: true, wantRollback: 1, wantFresh: true,
+		},
+		{name: "panic in a statement", conn: &stub{panicOn: insertStatement}, wantPanic: true, wantRollback: 1},
+		{name: "failing commit", conn: &stub{commitErr: errRefused}, wantRollback: 1},
+		{name: "successful commit", conn: &stub{}, wantRollback: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var dials atomic.Int32
+
+			exp := newExporter(tt.conn, &dials, newClock(now()))
+			events := []exporter.ExportableEvent{usage("a", "f", 1, now().Add(-time.Second))}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if tt.cancelled {
+				// the flush context ends while the statement runs
+				tt.conn.beforeExec = cancel
+			}
+
+			if tt.wantPanic {
+				assert.Panics(t, func() { _ = exp.Export(ctx, events) })
+			} else {
+				_ = exp.Export(ctx, events)
+			}
+
+			var rollbacks []call
+
+			for _, c := range tt.conn.seen() {
+				if c.kind == kindRollback {
+					rollbacks = append(rollbacks, c)
+				}
+			}
+
+			require.Len(t, rollbacks, tt.wantRollback)
+
+			if tt.wantFresh {
+				assert.NoError(t, rollbacks[0].ctxErr, "the rollback does not run on the done context")
+				assert.True(t, rollbacks[0].bounded, "and it is bounded")
+			}
+		})
+	}
+}
+
+// Every database call of a flush and of the delete runs on a context with a deadline, and the end of the flush at
+// shutdown is no failure of the delete.
+func TestExporter_Export_Bounds(t *testing.T) {
+	t.Parallel()
+
+	var dials atomic.Int32
+
+	conn := &stub{}
+	exp := newExporter(conn, &dials, newClock(now()))
+	exp.Timeout = time.Minute
+
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("a", "f", 1, now())}))
+
+	begins := 0
+
+	for _, c := range conn.seen() {
+		if c.kind == kindBegin {
+			begins++
+
+			assert.True(t, c.bounded, "the context of a flush has a deadline")
+		}
+	}
+
+	assert.Equal(t, 2, begins, "the flush and the delete")
+}
+
+func TestExporter_Export_DeleteAtShutdown(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	conn := &stub{afterCommit: cancel}
+
+	var dials atomic.Int32
+
+	exp := newExporter(conn, &dials, newClock(now()))
+
+	logger, logs := slogutil.NewObserver(-8)
+	require.NoError(t, exp.Export(logctx.With(ctx, logger), []exporter.ExportableEvent{usage("a", "f", 1, now())}))
+
+	assert.Zero(t, logs.FilterMessageSnippet("could not delete").Len(), "the end of a context is no store failure")
+}
+
+// The error of a dial that quotes the connection string reaches no caller and no log with it.
+func TestExporter_Export_DialErrorIsReduced(t *testing.T) {
+	t.Parallel()
+
+	const (
+		host     = "db.marker-host.invalid"
+		password = "marker-password-9"
+	)
+
+	var dials atomic.Int32
+
+	exp := &postgresexporter.Exporter{
+		Dial: func() (postgresexporter.Querier, error) {
+			dials.Add(1)
+
+			return nil, errors.New("cannot parse postgres://user:" + password + "@" + host + "/db")
+		},
+		Now: now,
+	}
+
+	logger, logs := slogutil.NewObserver(-8)
+	err := exp.Export(logctx.With(t.Context(), logger), []exporter.ExportableEvent{usage("a", "f", 1, now())})
+
+	require.ErrorIs(t, err, store.ErrUnavailable)
+	assert.NotContains(t, err.Error(), host)
+	assert.NotContains(t, err.Error(), password)
+
+	for _, entry := range logs.All() {
+		assert.NotContains(t, entry.Message, host)
+		assert.NotContains(t, entry.Message, password)
+	}
+
+	assert.EqualValues(t, 1, dials.Load())
+}

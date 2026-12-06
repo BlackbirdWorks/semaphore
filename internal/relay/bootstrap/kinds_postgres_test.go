@@ -39,6 +39,8 @@ func TestExporterKinds_PostgreSQL(t *testing.T) {
 				"    lastUsedRetention: 0s\n    dailyBuckets: false",
 		},
 		{name: "the longest table name", body: body + "connection: pg\n    tableName: " + strings.Repeat("x", 55)},
+		// the exporter quotes every name, so a name with a hyphen is a valid table name
+		{name: "a table name with a hyphen", body: body + "connection: pg\n    tableName: a-b"},
 		{
 			name:     "postgres without a connection",
 			body:     body[:len(body)-4],

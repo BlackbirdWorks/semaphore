@@ -320,3 +320,22 @@ func TestExporter_Export_RealServer_ConcurrentOverlap(t *testing.T) {
 	assert.Equal(t, int64(2*rounds*len(flags)), count(t, admin,
 		"SELECT sum(n) FROM semaphore_usage_buckets WHERE res = 1"), "every count of both exporters is in")
 }
+
+// A flag key that PostgreSQL text cannot hold does not fail the flush: the good keys of the same batch are stored.
+func TestExporter_Export_RealServer_PoisonKey(t *testing.T) {
+	t.Parallel()
+
+	clock := newClock(now())
+	exp, admin := newDatabase(t, clock, true)
+	used := now().Add(-30 * time.Second)
+
+	require.NoError(t, export(t, exp, usage("s", "good", 2, used), usage("s", "a\x00b", 7, used),
+		usage("s", "also-good", 3, used), usage("s", "a\xffb", 1, used)))
+
+	const sum = "SELECT COALESCE(sum(n), 0) FROM semaphore_usage_buckets WHERE flag_set = 's' AND flag = $1 AND res = 1"
+
+	assert.Equal(t, int64(2), count(t, admin, sum, "good"))
+	assert.Equal(t, int64(3), count(t, admin, sum, "also-good"))
+	assert.Equal(t, int64(4), count(t, admin, "SELECT count(*) FROM semaphore_usage_buckets"), "two flags, two resolutions")
+	assert.Equal(t, int64(2), count(t, admin, "SELECT count(*) FROM semaphore_usage_last"))
+}

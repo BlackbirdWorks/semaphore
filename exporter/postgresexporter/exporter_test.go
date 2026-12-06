@@ -260,7 +260,7 @@ func TestExporter_Export_Setup(t *testing.T) {
 			name: "dial fails", mutate: func(e *postgresexporter.Exporter) {
 				e.Dial = func() (postgresexporter.Querier, error) { return nil, errDial }
 			},
-			wantErr: errDial,
+			wantErr: store.ErrUnavailable,
 		},
 		{
 			name:    "a prefix too long for the table names",

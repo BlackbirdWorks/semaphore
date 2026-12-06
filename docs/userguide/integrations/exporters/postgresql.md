@@ -44,18 +44,17 @@ CREATE INDEX ON semaphore_usage_last (expires_at);
 CREATE INDEX ON semaphore_usage_last (flag_set, last_used, flag);
 ```
 
-The tables are `<tableName>_buckets` and `<tableName>_last`; the names above are for the default `tableName`. They are
-in the first schema of the `search_path` of the user; a `tableName` is a name, not `schema.name`.
+The tables are `<tableName>_buckets` and `<tableName>_last`; the names above are for the default `tableName`, in the
+first schema of the `search_path` (a `tableName` is a name, not `schema.name`). The relay quotes the names: put yours in
+place of `semaphore_usage`, and quote it in `CREATE TABLE` unless it is lower case letters, digits and `_`.
 
 ## What arrives
 
 At the end of each window (`flushInterval`, default `60s`) the relay adds the counts of the window to the tables, in
 one transaction, with UTC times. A row of `_buckets` is a flag set, a flag and an hour (`res` is `1`) or a day (`res`
 is `2`); `n` is the count. A row of `_last` is a flag set and a flag; `last_used` is unix seconds, and `expires_at` is
-the time of the flush plus `lastUsedRetention`, or `NULL` when that is `0`.
-
-Several relay replicas add to the same rows, so the counts are the sum over all replicas. A last use and an expiry never
-move back.
+the time of the flush plus `lastUsedRetention`, or `NULL` when that is `0`. Several relay replicas add to the same rows, so the counts are the sum over all replicas. A
+last use and an expiry never move back.
 
 ## Expiry
 
@@ -82,8 +81,8 @@ flush; it never fails the flush.
 
 ## Credentials and permissions
 
-The relay needs `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the two tables, and nothing else (`SELECT` is for the
-conflict check of the upsert); it never needs the right to create tables:
+The relay needs `INSERT`, `UPDATE`, `DELETE` and `SELECT` on the two tables, and nothing else (`SELECT` is for the upsert and the delete of
+expired rows); it never needs the right to create tables:
 
 ```sql
 GRANT INSERT, UPDATE, DELETE, SELECT ON semaphore_usage_buckets, semaphore_usage_last TO semaphore;
@@ -92,6 +91,7 @@ GRANT INSERT, UPDATE, DELETE, SELECT ON semaphore_usage_buckets, semaphore_usage
 ## Limits
 
 - Counts are at least once: a flush whose commit the relay did not see is sent again and counts twice.
+- A flag set or key with a NUL byte or invalid UTF-8 is left out (the count is logged once); the rest is stored.
 - A flag that nobody uses leaves `_last` `lastUsedRetention` after the last flush that wrote it.
 - Reading usage from PostgreSQL is not available yet: the usage routes and the Go package read `valkey` and `redis`
   exporters only. A query reads the tables meanwhile.

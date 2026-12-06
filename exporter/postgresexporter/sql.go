@@ -3,12 +3,15 @@ package postgresexporter
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // The suffixes of the two tables, after the prefix.
@@ -17,10 +20,10 @@ const (
 	lastSuffix    = "_last"
 )
 
-// The res column of a bucket: the resolution of its width.
+// The res column of a bucket: the granularity of its width, as the read contract numbers it.
 const (
-	resHour int16 = 1
-	resDay  int16 = 2
+	resHour = int16(store.Hour)
+	resDay  = int16(store.Day)
 )
 
 // statement is one SQL statement with its arguments: every value is an argument, and the text holds only the
@@ -82,8 +85,9 @@ type lastRows struct {
 
 // upserts are the statements of one flush, in the order they run. The rows are sorted by the primary key of their
 // table (flag set, resolution, bucket start, flag; flag set, flag), so that replicas that flush the same keys lock the
-// rows in the same order. A table with no row gets no statement.
-func (t tables) upserts(batch usagefold.Batch) []statement {
+// rows in the same order. A table with no row gets no statement. A flag whose flag set or key PostgreSQL text cannot
+// hold (see [holdable]) is left out of both tables, and counted in skipped: one such name would fail the whole array.
+func (t tables) upserts(batch usagefold.Batch) (out []statement, skipped int) {
 	var (
 		buckets bucketRows
 		last    lastRows
@@ -92,23 +96,34 @@ func (t tables) upserts(batch usagefold.Batch) []statement {
 	for _, name := range batch.SetNames() {
 		set := batch.Sets[name]
 
-		buckets.add(name, resHour, set.Hours)
-		buckets.add(name, resDay, set.Days)
+		if !holdable(name) {
+			skipped += len(set.FlagKeys())
+
+			continue
+		}
 
 		var expires *time.Time
 		if !set.LastExpireAt.IsZero() {
 			expires = new(set.LastExpireAt.UTC())
 		}
 
+		buckets.add(name, resHour, set.Hours)
+		buckets.add(name, resDay, set.Days)
+
 		for _, flag := range set.FlagKeys() {
+			if !holdable(flag) {
+				skipped++
+
+				continue
+			}
+
 			last.flagSets = append(last.flagSets, name)
 			last.flags = append(last.flags, flag)
 			last.used = append(last.used, set.Last[flag])
 			last.expires = append(last.expires, expires)
 		}
-	}
 
-	var out []statement
+	}
 
 	if len(buckets.flags) > 0 {
 		out = append(out, statement{sql: t.upsertBuckets(), args: []any{
@@ -122,13 +137,23 @@ func (t tables) upserts(batch usagefold.Batch) []statement {
 		}})
 	}
 
-	return out
+	return out, skipped
+}
+
+// holdable reports whether PostgreSQL text can hold the name: valid UTF-8 and no NUL byte. One name that it cannot
+// hold fails the whole unnest of a flush (SQLSTATE 22021).
+func holdable(name string) bool {
+	return utf8.ValidString(name) && strings.IndexByte(name, 0) < 0
 }
 
 // add appends the rows of the buckets of one flag set and resolution, oldest bucket first, flags in bytewise order.
 func (r *bucketRows) add(flagSet string, res int16, held []usagefold.Bucket) {
 	for _, bucket := range held {
 		for _, flag := range bucket.FlagKeys() {
+			if !holdable(flag) {
+				continue
+			}
+
 			r.flagSets = append(r.flagSets, flagSet)
 			r.res = append(r.res, res)
 			r.starts = append(r.starts, bucket.Start.UTC())
@@ -174,34 +199,42 @@ func (t tables) deletes(now time.Time) []statement {
 // rollbackTimeout bounds the rollback of a failed transaction, which runs after the context of the flush ended.
 const rollbackTimeout = 5 * time.Second
 
-// write runs the statements in one transaction. A failed statement rolls it back.
+// write runs the statements in one transaction. The transaction is rolled back on every exit that is not a committed
+// one: a failed statement or commit, and a panic of a statement.
 func write(ctx context.Context, client Querier, statements []statement) error {
 	txn, err := client.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
 
+	committed := false
+
+	defer func() {
+		if !committed {
+			rollback(ctx, txn)
+		}
+	}()
+
 	for _, stmt := range statements {
 		err = txn.Exec(ctx, stmt.sql, stmt.args...)
 		if err != nil {
-			rollback(ctx, txn)
-
 			return fmt.Errorf("exec: %w", err)
 		}
 	}
 
 	err = txn.Commit(ctx)
 	if err != nil {
-		rollback(ctx, txn)
-
 		return fmt.Errorf("commit: %w", err)
 	}
+
+	committed = true
 
 	return nil
 }
 
-// rollback ends the transaction; its failure changes nothing, the connection of a failed transaction is discarded by
-// the pool.
+// rollback ends the transaction on a context of its own: the context of the flush may be done, and the connection
+// must not go back to the pool with the transaction open. Its failure changes nothing, the pool discards the
+// connection of a failed transaction.
 func rollback(ctx context.Context, txn Tx) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 	defer cancel()

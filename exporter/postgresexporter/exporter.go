@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -44,17 +45,21 @@ const componentExporter = "exporter"
 // Exporter writes usage records to PostgreSQL. See the package documentation. Build it as a literal; it must not be
 // copied after its first use.
 type Exporter struct {
-	lastPrune         time.Time
-	client            Querier
-	Dial              func() (Querier, error)
-	Now               func() time.Time
-	TablePrefix       string
+	lastPrune   time.Time
+	client      Querier
+	Dial        func() (Querier, error)
+	Now         func() time.Time
+	TablePrefix string
+	// Timeout bounds the database calls of one flush, and of one delete of expired rows. Zero means
+	// [storekit.DefaultCloudRequestTimeout].
+	Timeout           time.Duration
 	HourlyRetention   time.Duration
 	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
 	mu                sync.Mutex
 	closed            bool
 	pruneFailing      bool
+	skipping          bool
 }
 
 // IsBulk reports true: the records are written once for each flush.
@@ -111,9 +116,14 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return err
 	}
 
-	err = write(ctx, client, names.upserts(batch))
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrWrite, errorClass(err))
+	stmts, skipped := names.upserts(batch)
+	e.noteSkipped(ctx, skipped)
+
+	if len(stmts) > 0 {
+		err = e.bounded(ctx, client, stmts)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrWrite, errorClass(err))
+		}
 	}
 
 	e.prune(ctx, client, names, now)
@@ -133,12 +143,51 @@ func (e *Exporter) open() error {
 
 	client, err := e.Dial()
 	if err != nil {
-		return fmt.Errorf("postgresexporter: connect: %w", err)
+		// the error of the dial may quote the connection string: only its class is kept
+		return fmt.Errorf("postgresexporter: connect: %w", errorClass(err))
 	}
 
 	e.client = client
 
 	return nil
+}
+
+// bounded runs the statements in one transaction, within the timeout of the exporter.
+func (e *Exporter) bounded(ctx context.Context, client Querier, stmts []statement) error {
+	timeout := e.Timeout
+	if timeout <= 0 {
+		timeout = storekit.DefaultCloudRequestTimeout
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	return write(ctx, client, stmts)
+}
+
+// noteSkipped logs when a flush first leaves out flags that PostgreSQL cannot hold, and when a flush has none again;
+// a flush that leaves out some while the last did too logs nothing. The record holds the count, never a name.
+func (e *Exporter) noteSkipped(ctx context.Context, skipped int) {
+	e.mu.Lock()
+	changed := (skipped > 0) != e.skipping
+	e.skipping = skipped > 0
+	e.mu.Unlock()
+
+	if !changed {
+		return
+	}
+
+	logger := logctx.Component(logctx.From(ctx), componentExporter)
+
+	if skipped > 0 {
+		logger.LogAttrs(ctx, slog.LevelWarn,
+			"the usage exporter leaves out flags whose flag set or key PostgreSQL cannot store (invalid UTF-8 or a NUL byte)",
+			slog.Int("flags", skipped))
+
+		return
+	}
+
+	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter has no flags it must leave out again")
 }
 
 func (e *Exporter) clockNow() time.Time {
@@ -161,7 +210,11 @@ func (e *Exporter) prune(ctx context.Context, client Querier, names tables, now 
 		return
 	}
 
-	err := write(ctx, client, names.deletes(now))
+	err := e.bounded(ctx, client, names.deletes(now))
+	if err != nil && ctx.Err() != nil {
+		// the flush ended (a shutdown): the end of a context is no failure of the store
+		return
+	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
