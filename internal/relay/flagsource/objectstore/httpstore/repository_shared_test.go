@@ -94,7 +94,7 @@ func assertRateLimitHoldsTheStore(
 	fake.Throttle(reset, 7)
 
 	_, err := read(t, store, "")
-	assertThrottled(t, err, "resets at "+reset.Format(time.RFC3339))
+	assertThrottled(t, err, "no request before "+reset.Format(time.RFC3339))
 
 	fetch := &objectstore.FetchError{}
 

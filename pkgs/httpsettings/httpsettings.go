@@ -65,7 +65,8 @@ func Policy(typed map[string]string, root string) optyaml.Policy {
 		"ReadBufferSize":        {Min: 0, Max: bufferMax},
 	}
 
-	// the two waits that a connection may have a typed setting for are bounded when it has none
+	// the two waits that a connection may have a typed setting for are bounded when it has none; as for every wait of
+	// the section, 0s is accepted and means that the transport sets no limit on that wait (net/http: zero is no timeout)
 	for _, name := range []string{"TLSHandshakeTimeout", "ResponseHeaderTimeout"} {
 		if _, isTyped := typed[name]; !isTyped {
 			bounds[name] = optyaml.Range{Min: 0, Max: int64(waitMax)}

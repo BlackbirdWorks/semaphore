@@ -1,6 +1,7 @@
 package kinesisexporter
 
 import (
+	"cmp"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -46,11 +48,41 @@ const (
 	defaultMaxBackoff  = 2 * time.Second
 )
 
-// DefaultPartitionKey is the partition key function used when none is configured.
-func DefaultPartitionKey(ctx context.Context, _ exporter.ExportableEvent) string {
-	ctx.Value("feature")
+// defaultKey is the partition key of a feature event, as GO Feature Flag uses it (one shard takes them all).
+const defaultKey = "default"
 
-	return "default"
+// maxPartitionKey is the longest partition key that Kinesis takes (256 characters). A flag key has no bound of its own
+// in the flag file, so the default key is cut to this many bytes, at the end of a character: a key that is short in
+// bytes is short in characters.
+const maxPartitionKey = 256
+
+// DefaultPartitionKey is the partition key function used when none is configured. A feature event has the key
+// "default", as in GO Feature Flag. A usage record has the key of its flag, or the name of its flag set when the key is
+// empty, so that the records spread over the shards even with one flag set (a usage record is an aggregate: the order
+// of the records of different flags does not matter); "default" is the key of a record that has neither (Kinesis
+// refuses an empty key). A key longer than Kinesis takes is cut at a character boundary.
+func DefaultPartitionKey(_ context.Context, event exporter.ExportableEvent) string {
+	usage, isUsage := event.(*exporter.UsageEvent)
+	if !isUsage {
+		return defaultKey
+	}
+
+	key := cmp.Or(usage.Key, usage.FlagSet, defaultKey)
+	if len(key) <= maxPartitionKey {
+		return key
+	}
+
+	end := maxPartitionKey
+	for end > 0 && !utf8.RuneStart(key[end]) {
+		end--
+	}
+
+	if end == 0 {
+		// a key of continuation bytes only (invalid UTF-8) has no boundary: Kinesis refuses an empty key
+		return defaultKey
+	}
+
+	return key[:end]
 }
 
 // Exporter sends evaluation events to Amazon Kinesis.
@@ -94,7 +126,8 @@ type Settings struct {
 // Option changes the settings of the Kinesis exporter.
 type Option = func(Settings) Settings
 
-// WithPartitionKey sets the function that computes the partition key of an event.
+// WithPartitionKey sets the function that computes the partition key of an event. The function must return 1 to 256
+// characters: the cut of DefaultPartitionKey is not applied to its result.
 func WithPartitionKey(partitionKey PartitionKeyFunc) Option {
 	return func(s Settings) Settings {
 		s.PartitionKey = partitionKey
