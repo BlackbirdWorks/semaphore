@@ -655,3 +655,21 @@ func TestMetrics_IncTLSReloadFailure(t *testing.T) {
 		})
 	}
 }
+
+// The answers sent from typed metadata are counted; metrics that were not made (the zero value) count nothing.
+func TestMetrics_IncTypedMetadataAnswer(t *testing.T) {
+	t.Parallel()
+
+	const name = "semaphore_ofrep_typed_metadata_answers_total"
+
+	metrics, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	assert.InDelta(t, 0, series(t, metrics, name)[name], 0)
+
+	metrics.IncTypedMetadataAnswer()
+	metrics.IncTypedMetadataAnswer()
+	assert.InDelta(t, 2, series(t, metrics, name)[name], 0)
+
+	assert.NotPanics(t, (&metric.Metrics{}).IncTypedMetadataAnswer)
+}

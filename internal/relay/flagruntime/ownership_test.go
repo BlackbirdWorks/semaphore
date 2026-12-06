@@ -116,10 +116,10 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 	}
 }
 
-// The metadata map of a result is new for every evaluation (the nested containers are shared, the map is not), so a
-// caller may add keys to it, and ResponseMetadata does so without touching the flag: the next evaluation, the
-// configuration and the hashes are unchanged.
-func TestOwnership_TopLevelMetadataIsPerEvaluation(t *testing.T) {
+// The metadata map of a result is built once for its flag and shared by every answer (READ-ONLY, like the nested
+// containers), so ResponseMetadata adds its keys to a copy: the next evaluation, the configuration and the hashes are
+// unchanged.
+func TestOwnership_ResponseMetadataNeverWritesTheSharedMap(t *testing.T) {
 	t.Parallel()
 
 	set := shapesSet(t)
@@ -155,17 +155,16 @@ func TestOwnership_TopLevelMetadataIsPerEvaluation(t *testing.T) {
 			assert.Equal(t, tt.wantReason, first.Reason, "the path of the evaluation")
 			assert.Equal(t, tt.wantNested, hasNestedContainer(first.Metadata), "the shape of the metadata")
 
-			first.Metadata["added"] = true
 			first.Cacheable = true
 
 			withKeys := eval.ResponseMetadata(&first)
 			withKeys["more"] = 1
 
-			assert.NotContains(t, second.Metadata, "added", "the second evaluation has its own map")
+			assert.Contains(t, withKeys, flagruntime.LegacyMetadataCacheable)
+			assert.NotContains(t, first.Metadata, "more", "the keys went into a copy")
 			assert.NotContains(t, second.Metadata, flagruntime.LegacyMetadataCacheable)
 
 			third, _ := eval.RawVariation(t.Context(), set, flag, ctx, nil)
-			assert.NotContains(t, third.Metadata, "added")
 			assert.NotContains(t, third.Metadata, "more")
 			assert.NotContains(t, third.Metadata, flagruntime.MetadataCacheable)
 

@@ -1,0 +1,60 @@
+package model
+
+import (
+	"errors"
+	"fmt"
+)
+
+var errUnknownSegmentStatus = errors.New("unknown segment status")
+
+// The metadata member of an OFREP evaluation result holds one of two dynamic values: a *[RelayMetadata] for a flag that
+// has no metadata of its own (the common case), or the map[string]any of a flag that has (shared and read-only, or a
+// copy with the keys of the relay added). The member is an any, not an interface of this package: the stock encoder
+// finds the encoder of a plain map in its cache without an allocation, and a named map type costs it one.
+//
+// Both encode as one JSON object with the keys in ascending order, so a result has the same bytes whichever it holds.
+
+// RelayMetadata is the metadata of a result of a flag that has no metadata of its own: only the keys that the relay
+// itself knows. The fields are declared in the ascending order of their JSON keys, the order in which a map of the same
+// keys is written, and a field is left out exactly when the map would not hold the key.
+type RelayMetadata struct {
+	// EvaluatedRuleName is the name of the rule that gave the answer.
+	EvaluatedRuleName string `json:"evaluatedRuleName,omitzero"`
+	// LegacyCacheable is the legacy key "gofeatureflag_cacheable", sent with every cacheable answer.
+	LegacyCacheable bool `json:"gofeatureflag_cacheable,omitzero"` //nolint:tagliatelle // client wire name
+	// Cacheable is the key "semaphore_cacheable".
+	Cacheable bool `json:"semaphore_cacheable,omitzero"` //nolint:tagliatelle // client wire name
+	// SegmentStatus is the key "semaphore_segmentStatus": STALE, NOT_CONFIGURED or STORE_ERROR. It is a number that
+	// writes its name, which keeps the struct free of a second string.
+	SegmentStatus SegmentStatus `json:"semaphore_segmentStatus,omitzero"` //nolint:tagliatelle // client wire name
+}
+
+// Empty reports whether no key is set.
+func (m RelayMetadata) Empty() bool { return m == RelayMetadata{} }
+
+// SegmentStatus is the health of the segment lookups of an answer, for the keys of [RelayMetadata].
+type SegmentStatus uint8
+
+// The statuses that an answer reports; the zero value reports none.
+const (
+	SegmentStatusNone SegmentStatus = iota
+	SegmentStatusStale
+	SegmentStatusNotConfigured
+	SegmentStatusStoreError
+)
+
+// MarshalText gives the name of the status, as the map of an answer holds it.
+func (s SegmentStatus) MarshalText() ([]byte, error) {
+	switch s {
+	case SegmentStatusStale:
+		return []byte("STALE"), nil
+	case SegmentStatusNotConfigured:
+		return []byte("NOT_CONFIGURED"), nil
+	case SegmentStatusStoreError:
+		return []byte("STORE_ERROR"), nil
+	case SegmentStatusNone:
+		return []byte{}, nil
+	}
+
+	return nil, fmt.Errorf("%w: %d", errUnknownSegmentStatus, uint8(s))
+}

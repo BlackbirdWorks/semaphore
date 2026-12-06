@@ -1,6 +1,8 @@
 package evaluation_test
 
 import (
+	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,6 +56,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: false,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: "on",
 				Failed:        false,
@@ -87,6 +90,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: false,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -120,6 +124,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: 0,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -153,6 +158,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: 0,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -186,6 +192,7 @@ func Test_evaluate(t *testing.T) {
 				sdkDefaultValue: 0,
 			},
 			want: model.VariationResult[any]{
+				MetadataOwned: false,
 				VariationType: "on",
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
@@ -246,6 +253,7 @@ func Test_evaluate_typeMisMatch(t *testing.T) {
 	require.Error(t, err)
 
 	want := model.VariationResult[int]{
+		MetadataOwned: false,
 		VariationType: flagdef.VariationSDKDefault,
 		Failed:        true,
 		Reason:        flagdef.ReasonError,
@@ -259,4 +267,105 @@ func Test_evaluate_typeMisMatch(t *testing.T) {
 		SegmentStatus: 0,
 	}
 	assert.Equal(t, want, got)
+}
+
+// Evaluate hands out the metadata map that the flag shares, EvaluateOwned a copy of it that the caller may write to.
+func TestEvaluateOwned_CopiesTheSharedMetadata(t *testing.T) {
+	t.Parallel()
+
+	meta := map[string]any{"team": "a"}
+	flag := &flagdef.InternalFlag{
+		Metadata: &meta,
+		Variations: &map[string]*any{
+			"on":                  new(any(true)),
+			fixtures.VariationOff: new(any(false)),
+		},
+		DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+	}
+	svc := flagdef.NewService()
+	require.NoError(t, flag.IsValid(svc))
+
+	run := func(owned bool) map[string]any {
+		call := evaluation.Evaluate[bool]
+		if owned {
+			call = evaluation.EvaluateOwned[bool]
+		}
+
+		got, err := call(
+			flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingKeyUUID),
+			flagdef.Context{Service: svc}, "bool", false,
+		)
+		require.NoError(t, err)
+
+		return got.Metadata
+	}
+
+	shared, shared2 := run(false), run(false)
+	owned, owned2 := run(true), run(true)
+
+	assert.Equal(t, meta, shared)
+	assert.Equal(t, meta, owned)
+	assert.Equal(t, reflect.ValueOf(shared).Pointer(), reflect.ValueOf(shared2).Pointer())
+	assert.NotEqual(t, reflect.ValueOf(owned).Pointer(), reflect.ValueOf(shared).Pointer())
+	assert.NotEqual(t, reflect.ValueOf(owned).Pointer(), reflect.ValueOf(owned2).Pointer())
+
+	owned["written"] = true
+
+	assert.NotContains(t, run(false), "written")
+}
+
+// Evaluate says which metadata maps belong to the result alone, so that the relay writes its keys into them rather than
+// into a copy: the map of a flag over the bound of the shared maps, built for the answer; never the map that the flag
+// shares, and never what EvaluateOwned hands out (the caller's own map is not the relay's to write).
+func TestEvaluate_SaysWhichMetadataBelongsToTheResult(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		keys      int
+		owned     bool
+		wantOwned bool
+	}{
+		{name: "shared map", keys: 3, wantOwned: false},
+		{name: "map built for the answer", keys: 70, wantOwned: true},
+		{name: "library call, shared map (copied for the caller)", keys: 3, owned: true, wantOwned: true},
+		{name: "library call, map built for the answer", keys: 70, owned: true, wantOwned: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			meta := map[string]any{}
+			for i := range tt.keys {
+				meta["k"+strconv.Itoa(i)] = i
+			}
+
+			flag := &flagdef.InternalFlag{
+				Metadata: &meta,
+				Variations: &map[string]*any{
+					"on": new(any(true)), fixtures.VariationOff: new(any(false)),
+				},
+				Rules: &[]flagdef.Rule{{
+					Name: new("named"), Query: new(`key eq "` + targetingKeyUUID + `"`), VariationResult: new("on"),
+				}},
+				DefaultRule: &flagdef.Rule{VariationResult: new(fixtures.VariationOff)},
+			}
+			svc := flagdef.NewService()
+			require.NoError(t, flag.IsValid(svc))
+
+			call := evaluation.Evaluate[bool]
+			if tt.owned {
+				call = evaluation.EvaluateOwned[bool]
+			}
+
+			got, err := call(
+				flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingKeyUUID),
+				flagdef.Context{Service: svc}, "bool", false,
+			)
+			require.NoError(t, err)
+			assert.Equal(t, "named", got.Metadata["evaluatedRuleName"])
+			assert.Equal(t, tt.wantOwned, got.MetadataOwned)
+		})
+	}
 }

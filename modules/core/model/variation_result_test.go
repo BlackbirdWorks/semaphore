@@ -25,6 +25,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "bool variation result with all fields",
 			result: model.VariationResult[bool]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -44,6 +45,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "string variation result",
 			result: model.VariationResult[string]{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: fixtures.VariationEnabled,
 				Failed:        false,
@@ -62,6 +64,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "int variation result",
 			result: model.VariationResult[int]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationDisabled,
 				Failed:        true,
@@ -80,6 +83,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "float64 variation result",
 			result: model.VariationResult[float64]{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -98,6 +102,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "map variation result",
 			result: model.VariationResult[map[string]any]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationEnabled,
 				Failed:        false,
@@ -117,6 +122,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "slice variation result",
 			result: model.VariationResult[[]any]{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: fixtures.VariationDisabled,
 				Failed:        false,
@@ -135,6 +141,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "variation result without optional fields",
 			result: model.VariationResult[string]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -153,6 +160,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "variation result with empty metadata",
 			result: model.VariationResult[bool]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationEnabled,
 				Failed:        false,
@@ -171,6 +179,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 		{
 			name: "variation result with unknown reason",
 			result: model.VariationResult[int]{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
@@ -237,6 +246,7 @@ func TestVariationResultToJSONStr_MarshalError(t *testing.T) {
 			name: "unmarshalable metadata",
 			toJSON: func() string {
 				return model.VariationResult[bool]{
+					MetadataOwned: false,
 					Metadata:      map[string]any{"bad": math.NaN()},
 					TrackEvents:   false,
 					VariationType: "",
@@ -256,6 +266,7 @@ func TestVariationResultToJSONStr_MarshalError(t *testing.T) {
 			name: "unmarshalable float value",
 			toJSON: func() string {
 				return model.VariationResult[float64]{
+					MetadataOwned: false,
 					Value:         math.Inf(1),
 					TrackEvents:   false,
 					VariationType: "",
@@ -293,6 +304,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 		{
 			name: "raw var result with all fields",
 			result: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -312,6 +324,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 		{
 			name: "raw var result with bool value",
 			result: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: fixtures.VariationEnabled,
 				Failed:        false,
@@ -330,6 +343,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 		{
 			name: "raw var result with int value",
 			result: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationDisabled,
 				Failed:        true,
@@ -348,6 +362,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 		{
 			name: "raw var result with float64 value",
 			result: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -366,6 +381,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 		{
 			name: "raw var result with map value",
 			result: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: fixtures.VariationEnabled,
 				Failed:        false,
@@ -385,6 +401,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 		{
 			name: "raw var result with slice value",
 			result: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: fixtures.VariationDisabled,
 				Failed:        false,
@@ -403,6 +420,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 		{
 			name: "raw var result without optional fields",
 			result: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -421,6 +439,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 		{
 			name: "raw var result with nil value",
 			result: model.RawVarResult{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        true,
@@ -488,6 +507,7 @@ func TestVariationResultJSONDeserialization(t *testing.T) {
 			jsonStr: `{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"1.0.0","reason":"DEFAULT"` +
 				`,"errorCode":"GENERAL","value":"test","cacheable":true}`,
 			want: model.VariationResult[string]{
+				MetadataOwned: false,
 				TrackEvents:   true,
 				VariationType: flagdef.VariationSDKDefault,
 				Failed:        false,
@@ -507,6 +527,7 @@ func TestVariationResultJSONDeserialization(t *testing.T) {
 			jsonStr: `{"trackEvents":false,"variationType":"enabled","failed":false,"version":"2.0.0","reason":"TARGETING_` +
 				`MATCH","errorCode":"FLAG_NOT_FOUND","value":"value","cacheable":false,"metadata":{"key":"value"}}`,
 			want: model.VariationResult[string]{
+				MetadataOwned: false,
 				TrackEvents:   false,
 				VariationType: fixtures.VariationEnabled,
 				Failed:        false,
