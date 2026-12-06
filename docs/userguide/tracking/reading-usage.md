@@ -12,7 +12,7 @@ The relay needs a connection and an exporter of a usage kind with `eventType: us
 | `valkey` | Valkey or Redis | `valkey` | [Valkey exporter](../integrations/exporters/valkey.md) |
 | `redis` | Redis | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
 | `postgresql` | PostgreSQL | `postgresql` | [PostgreSQL exporter](../integrations/exporters/postgresql.md) |
-| `mongodb` | MongoDB (writing only for now) | `mongodb` | [MongoDB exporter](../integrations/exporters/mongodb.md) |
+| `mongodb` | MongoDB | `mongodb` | [MongoDB exporter](../integrations/exporters/mongodb.md) |
 
 For example, with `valkey`:
 
@@ -121,13 +121,14 @@ func main() {
 }
 ```
 
-For a `redis` or `postgresql` exporter, make the store with its adapter and pass it to `usage.New`; the calls are the
-same. Redis (Redis 6.2 or later, adapter package `redisstore`): see its [page](../integrations/exporters/redis.md#reading-it-back). PostgreSQL: `pool` is a
-`*pgxpool.Pool`, the adapter only runs `SELECT`, never closes it, and `""` is the `tableName` of the entry:
+For a `redis`, `postgresql` or `mongodb` exporter, make the store with its adapter and pass it to `usage.New`. The
+adapters only read and never close what you give them. Redis (6.2 or later): see its [page](../integrations/exporters/redis.md#reading-it-back).
+PostgreSQL: `postgresstore.New(pool.Query, "")`, with a `*pgxpool.Pool`. MongoDB, with `db` a `*mongo.Database` of the
+v2 driver; `""` is the `tableName` or `keyPrefix` of the entry:
 
 ```go
-// import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
-store, err := postgresstore.New(pool.Query, "")
+// import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"
+store, err := mongostore.New(mongostore.DatabaseFind(db), "")
 if err != nil {
 	log.Fatal(err)
 }
