@@ -13,6 +13,8 @@ type MongoDBWatchStatus struct {
 	Connection string `json:"connection"`
 	// Watch is the state of its watch; the state is [mongostore.WatchOff] when the watch is turned off.
 	Watch mongostore.WatchStatus `json:"watch"`
+	// InsecureTLS is true when its URI turns the verification of the server certificate off (tlsInsecure).
+	InsecureTLS bool `json:"insecureTls"`
 }
 
 // mongoDBWatches reads the mongodb connections, in name order: their watch, or "off".
@@ -20,7 +22,9 @@ func (c *Core) mongoDBWatches() []MongoDBWatchStatus {
 	out := make([]MongoDBWatchStatus, 0, len(c.mongos))
 
 	for _, name := range slices.Sorted(maps.Keys(c.mongos)) {
-		one := MongoDBWatchStatus{Connection: name, Watch: c.mongos[name].WatchStatus()}
+		one := MongoDBWatchStatus{
+			Connection: name, Watch: c.mongos[name].WatchStatus(), InsecureTLS: c.mongos[name].InsecureTLS(),
+		}
 
 		if _, watched := c.mongoWatched[name]; !watched {
 			one.Watch.State, one.Watch.Reason = mongostore.WatchOff, ""

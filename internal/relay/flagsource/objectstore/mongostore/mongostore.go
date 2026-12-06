@@ -107,9 +107,15 @@ type Store struct {
 	mu        sync.Mutex
 	closed    bool
 	direct    bool
+	// insecure is true when the URI turns the verification of the server certificate off.
+	insecure bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
+
+// InsecureTLS tells that the URI of the connection turns the verification of the server certificate off (tlsInsecure).
+// The core says it once at the start and shows it in /info; the URI itself is never shown.
+func (s *Store) InsecureTLS() bool { return s.insecure }
 
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
 // command is sent before the first Get. The reads take their own context.
@@ -143,7 +149,8 @@ func New(cfg *Config) (*Store, error) {
 		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
 		served: map[string]struct{}{}, state: &watchState{}, grown: make(chan struct{}, 1),
 		hosts: strings.Join(opts.Hosts, ","), direct: mongoclient.Direct(opts),
-		logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
+		logger:   logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
+		insecure: mongoclient.InsecureTLS(opts),
 	}, nil
 }
 
