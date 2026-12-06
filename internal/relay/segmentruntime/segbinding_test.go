@@ -1650,7 +1650,7 @@ func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 		"  - name: snap\n    connection: audiences\n    version: {key: w, interval: 1s}\n"
 	binder := &gateBinder{source: source}
 	tick := newTicker()
-	started := time.Now()
+	before := time.Now()
 
 	startPoll(
 		t,
@@ -1662,10 +1662,15 @@ func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 
 	tick.joined(t, 1)
 
-	read := source.firstDeadline(audienceSegmentName).Sub(started)
+	after := time.Now()
+	deadline := source.firstDeadline(audienceSegmentName)
 
-	assert.Greater(t, read, 1500*time.Millisecond, "not the interval of the lookup (1s)")
-	assert.Less(t, read, 3*time.Second, "the call timeout of the resolver (2s)")
+	// the deadline is the moment the read was made plus the call timeout of the resolver: made between before and
+	// after, however long the host kept the test from running. Not the interval of the lookup (1s).
+	const callTimeout = 2 * time.Second
+
+	assert.False(t, deadline.Before(before.Add(callTimeout)), "not the interval of the lookup (1s)")
+	assert.False(t, deadline.After(after.Add(callTimeout)), "the call timeout of the resolver (2s)")
 }
 
 // A slow read of a version does not keep a snapshot set of the same connection waiting: the sets are refreshed first,
