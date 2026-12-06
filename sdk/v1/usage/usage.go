@@ -62,7 +62,7 @@ var (
 	// ErrInvalidPage is returned for a negative limit or a cursor that a call did not hand out.
 	ErrInvalidPage = store.ErrInvalidPage
 	// ErrInvalidPeriod is returned when from is not before to (or before now for a "from" query).
-	ErrInvalidPeriod = errors.New("usage: period must have from before to")
+	ErrInvalidPeriod = store.ErrInvalidPeriod
 	// ErrInvalidGranularity is returned for a granularity that is neither [Hour] nor [Day].
 	ErrInvalidGranularity = store.ErrInvalidGranularity
 	// ErrResolutionUnavailable is returned when the retention told to the client says that the buckets the call needs

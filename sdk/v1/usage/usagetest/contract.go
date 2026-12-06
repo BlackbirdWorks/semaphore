@@ -57,6 +57,7 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) (usage.Store, Se
 		"scan with a malformed cursor":                   contractScanBadCursor,
 		"last uses have second precision":                contractSecondPrecision,
 		"counts bounds are rounded outward in UTC":       contractUnalignedBounds,
+		"counts of a period that is not forward":        contractBackwardPeriod,
 		"nil and empty keys mean every key":              contractEmptyKeys,
 		"more than 1,000 keys and 32 buckets":            contractManyKeys,
 		"flag set names with odd characters stay apart":  contractOddNames,
@@ -454,6 +455,16 @@ func contractUnalignedBounds(t *testing.T, store usage.Store, seed Seeder) {
 	require.Len(t, got, 1)
 	require.Len(t, got[0].Buckets, 1)
 	assert.Equal(t, base(), got[0].Buckets[0].Start.UTC(), "a day starts at UTC midnight")
+}
+
+// contractBackwardPeriod: a period whose until is not after from is ErrInvalidPeriod, as the client answers.
+func contractBackwardPeriod(t *testing.T, store usage.Store, _ Seeder) {
+	t.Helper()
+
+	for _, until := range []time.Time{base().Add(-3 * hour), base()} {
+		_, err := store.Counts(t.Context(), "s", usage.Hour, base(), until, nil)
+		require.ErrorIs(t, err, usage.ErrInvalidPeriod)
+	}
 }
 
 // contractEmptyKeys: nil and an empty list of keys both mean every key; a named list means exactly those.

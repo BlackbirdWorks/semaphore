@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 )
 
@@ -72,6 +73,9 @@ func (b Builder) postgresExporter(
 		return pool, nil
 	}
 
+	// a read waits at most as long as a write: the request timeout of the connection, or the default of the writer
+	readTimeout := cmp.Or(requestTimeout(pgConn.Timeouts), storekit.DefaultCloudRequestTimeout)
+
 	built := &postgresexporter.Exporter{
 		Dial: func() (postgresexporter.Querier, error) {
 			pool, dialErr := newPool()
@@ -92,7 +96,7 @@ func (b Builder) postgresExporter(
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
-		usage:    ret.source(openPostgresStore(newPool, prefix, b.Now), b.Now, b.tracing()),
+		usage:    ret.source(openPostgresStore(newPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
 	}, nil
 }
 

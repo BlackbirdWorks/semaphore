@@ -176,10 +176,6 @@ func TestStore_Counts(t *testing.T) {
 				{Start: hourStart(1)}, {Start: hourStart(2), Count: 4},
 			}}},
 		},
-		{
-			name: "an empty range asks nothing", keys: []string{flagA}, from: hourStart(2), to: hourStart(2),
-			res: store.Hour, wantSeries: []store.KeySeries{{Key: flagA, Buckets: []store.Bucket{}}},
-		},
 	}
 
 	for _, tt := range tests {
@@ -283,6 +279,23 @@ func TestStore_Counts_Absent(t *testing.T) {
 			}
 
 			assert.ElementsMatch(t, tt.wantArgs, sent)
+		})
+	}
+}
+
+func TestStore_Counts_InvalidPeriod(t *testing.T) {
+	t.Parallel()
+
+	for name, until := range map[string]time.Time{"reversed": hourStart(1), "equal": hourStart(4)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newStub()
+			reader := newStore(t, fake, newClock(at()))
+
+			_, err := reader.Counts(t.Context(), flagSetName, store.Hour, hourStart(4), until, nil)
+			require.ErrorIs(t, err, store.ErrInvalidPeriod)
+			assert.Empty(t, fake.calls)
 		})
 	}
 }
@@ -645,4 +658,56 @@ func failed(err error) error {
 	}
 
 	return nil
+}
+
+// A read that the server holds (a table lock) ends at the read timeout with the deadline, for every method.
+func TestStore_ReadTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]func(ctx context.Context, reader *postgresstore.Store) error{
+		"counts": func(ctx context.Context, reader *postgresstore.Store) error {
+			_, err := reader.Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
+
+			return err
+		},
+		"last used": func(ctx context.Context, reader *postgresstore.Store) error {
+			_, err := reader.LastUsed(ctx, flagSetName, nil)
+
+			return err
+		},
+		"scan": func(ctx context.Context, reader *postgresstore.Store) error {
+			_, err := reader.Scan(ctx, flagSetName, at(), store.Page{})
+
+			return err
+		},
+	}
+
+	for name, read := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			held := func(ctx context.Context, _ string, _ ...any) (pgx.Rows, error) {
+				<-ctx.Done()
+
+				return nil, fmt.Errorf("held: %w", ctx.Err())
+			}
+
+			reader, err := postgresstore.New(held, "", postgresstore.WithReadTimeout(10*time.Millisecond))
+			require.NoError(t, err)
+
+			done := make(chan error, 1)
+
+			go func() { done <- read(t.Context(), reader) }()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+
+			select {
+			case err = <-done:
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			case <-ctx.Done():
+				t.Fatal("the read outlived its timeout")
+			}
+		})
+	}
 }
