@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // RuntimeConfig configures a [Runtime]. Zero values take the defaults of the dispatcher and the notifications.
@@ -59,6 +60,8 @@ type Runtime struct {
 	// readers are the readers of the usage stores of the exporters now running.
 	readers atomic.Pointer[usageReaders]
 	builder Builder
+	// logger is the logger of the background work of the readers.
+	logger *slog.Logger
 	// reloadMu serialises the reloads.
 	reloadMu sync.Mutex
 }
@@ -67,6 +70,7 @@ type Runtime struct {
 func NewRuntime(cfg *RuntimeConfig) *Runtime {
 	runtime := &Runtime{
 		builder: cfg.Builder,
+		logger:  nilguard.LoggerOrDiscard(cfg.Logger),
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
 			Workers: cfg.Workers, BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After,

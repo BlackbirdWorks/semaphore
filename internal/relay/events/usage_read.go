@@ -6,16 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
@@ -78,10 +79,14 @@ type opening struct {
 // that is down when the relay starts does not stop the relay, and the next request opens it again. One open runs at a
 // time and it belongs to no request: a request that gives up leaves, the open goes on for the next one.
 type lazyReader struct {
-	source   *UsageSource
-	closer   io.Closer
-	reader   *usage.Client
-	opening  *opening
+	source  *UsageSource
+	closer  io.Closer
+	reader  *usage.Client
+	opening *opening
+	// logger is the logger of the runtime: the open is background work and logs through it, not through a request.
+	logger   *slog.Logger
+	name     string
+	kind     string
 	identity string
 	mu       sync.Mutex
 	closed   bool
@@ -162,11 +167,12 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 }
 
 // callOpen runs the Open of the source on a context of its own: the values of the request go (its span is replaced by
-// a root span that links to it, its logger by a discarding one), the cancellation goes, and the open timeout
+// a root span that links to it, its logger by the logger of the runtime), the cancellation goes, and the open timeout
 // bounds it. A panic of Open is an error of this open, so that the waiting requests are released and the next read
-// tries again.
+// tries again. A failed open is logged once, with its class, and marks the span; neither holds the text of the error,
+// which can carry an address.
 func (l *lazyReader) callOpen(request context.Context) openResult {
-	detached := logctx.With(context.WithoutCancel(request), nilguard.LoggerOrDiscard(nil))
+	detached := logctx.With(context.WithoutCancel(request), l.logger)
 
 	ctx, span := l.source.Tracing.Background(
 		detached, tracing.ComponentExporter, "usage open", trace.WithLinks(trace.LinkFromContext(request)))
@@ -181,14 +187,51 @@ func (l *lazyReader) callOpen(request context.Context) openResult {
 
 	l.safeOpen(ctx, &out)
 
+	if out.err != nil {
+		l.reportFailure(ctx, span, out.err)
+	}
+
 	return out
 }
 
-// safeOpen calls Open and turns a panic into [ErrUsageOpenPanic]; the panic value can hold anything, so it is not kept.
+// reportFailure logs a failed open once and marks its span. The class is one of a fixed set; for a panic the type of
+// the panic value is the only thing kept of it.
+func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err error) {
+	class := openFailureClass(err)
+
+	attrs := []slog.Attr{
+		slog.String("exporter", l.name), slog.String("kind", l.kind), slog.String("class", class),
+	}
+	if typ := panicType(err); typ != "" {
+		attrs = append(attrs, slog.String("type", typ))
+	}
+
+	l.logger.LogAttrs(ctx, slog.LevelError, "the usage store could not be opened", attrs...)
+
+	span.RecordError(fmt.Errorf("usage open failed: %s", class))
+	span.SetStatus(codes.Error, class)
+}
+
+// openFailureClass is the class of the error of an open: timeout, cancelled, panic or unavailable.
+func openFailureClass(err error) string {
+	switch {
+	case errors.Is(err, ErrUsageOpenPanic):
+		return "panic"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "cancelled"
+	default:
+		return "unavailable"
+	}
+}
+
+// safeOpen calls Open and turns a panic into [ErrUsageOpenPanic]; the panic value can hold anything, so only its type
+// is kept.
 func (l *lazyReader) safeOpen(ctx context.Context, out *openResult) {
 	defer func() {
-		if recover() != nil {
-			*out = openResult{err: ErrUsageOpenPanic}
+		if rec := recover(); rec != nil {
+			*out = openResult{err: newPanicError(rec)}
 		}
 	}()
 
@@ -233,7 +276,9 @@ func (r *Runtime) syncReaders(defs []ExporterDef) []*lazyReader {
 		if prev, ok := old.find(def.Name); ok && prev.identity == def.Identity {
 			next.byName[def.Name] = prev
 		} else {
-			next.byName[def.Name] = &lazyReader{source: def.Usage, identity: def.Identity}
+			next.byName[def.Name] = &lazyReader{
+				source: def.Usage, identity: def.Identity, name: def.Name, kind: def.Kind, logger: r.logger,
+			}
 		}
 
 		next.names = append(next.names, def.Name)
