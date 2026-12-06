@@ -344,8 +344,8 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 }
 
-// guardedRound is [Engine.round] under a recover: the unit of work of the loop is one round. A panic that the build
-// guard did not catch (the swap, a hook) drops that round: the runtime stored before the panic keeps serving, the
+// guardedRound is [Engine.round] under a recover: the unit of work of the loop is one round. A panic of the round (the build,
+// the swap, a hook) drops that round: the runtime stored before the panic keeps serving, the
 // round is logged and ends as a rejected one, so that the callers that wait for its decision are released and the loop
 // takes the next input.
 func (e *Engine) guardedRound(ctx context.Context, content *Content, cfg *bootstrap.Config) {
@@ -612,17 +612,9 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 		}
 	}
 
-	// a panic while the content is built (a parser, a compiler, the OnParse hook) is a failed build like any other: the
-	// content is rejected, the runtime that serves stays, and the next content is built from the same state
-	var built *Built
-
-	perr := panicguard.Call(ctx, "build of the flag content", func() {
-		built, err = e.builder.Build(ctx, content)
-	})
-	if perr != nil {
-		built, err = nil, perr
-	}
-
+	// a panic while the content is built (a parser, a compiler, the OnParse hook) is caught by [Engine.guardedRound]: the
+	// content is rejected, the runtime that serves stays
+	built, err := e.builder.Build(ctx, content)
 	if err != nil {
 		return e.reject(content.Generation, CodeBuildFailed, err)
 	}
