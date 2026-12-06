@@ -337,14 +337,19 @@ test-flag:
     variation: false_var`
 
 	synctest.Test(t, func(t *testing.T) {
-		flagFile, _ := os.CreateTemp(t.TempDir(), "impossible")
-		_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
+		flagFile, err := os.CreateTemp(t.TempDir(), "impossible")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600))
 
-		gffClient1, _ := semaphore.New(&semaphore.Config{
+		counted := &countingRetriever{file: fileretriever.Retriever{Path: flagFile.Name()}}
+
+		gffClient1, err := semaphore.New(&semaphore.Config{
 			PollingInterval: 1 * time.Second,
-			Retriever:       &fileretriever.Retriever{Path: flagFile.Name()},
+			Retriever:       counted,
 			LeveledLogger:   slog.Default(),
 		})
+		require.NoError(t, err)
+
 		defer gffClient1.Close()
 
 		flagValue, _ := gffClient1.BoolVariation(
@@ -363,8 +368,14 @@ test-flag:
 
 		// remove file we should still take the last version in consideration
 		require.NoError(t, os.Remove(flagFile.Name()))
+
+		readsBefore := counted.calls.Load()
+
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
+
+		// the polls ran, and failed on the missing file
+		assert.GreaterOrEqual(t, counted.calls.Load(), readsBefore+2, "the polling did not read the missing file")
 
 		flagValue, _ = gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
@@ -570,11 +581,9 @@ func TestClient_SetOffline(t *testing.T) {
 
 		defer gffClient.Close()
 
+		// SetOffline only sets the flag of the configuration: it is not the one that stops the polling
 		gffClient.SetOffline(true)
 		assert.True(t, gffClient.IsOffline())
-
-		time.Sleep(2 * time.Second)
-		synctest.Wait()
 
 		gffClient.SetOffline(false)
 		assert.False(t, gffClient.IsOffline())

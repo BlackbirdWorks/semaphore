@@ -1,8 +1,10 @@
 package semaphore_test
 
 import (
+	"context"
 	"log/slog"
 	"os"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -21,6 +23,18 @@ import (
 
 // The poll ticks on the time of the synctest bubble, so each test moves time with Sleep and settles with Wait: the
 // client lives and ends inside the bubble, and the assertions are exact.
+
+// countingRetriever reads a file and counts its reads, so a test can tell whether a client polls at all.
+type countingRetriever struct {
+	file  fileretriever.Retriever
+	calls atomic.Int64
+}
+
+func (r *countingRetriever) Retrieve(ctx context.Context) ([]byte, error) {
+	r.calls.Add(1)
+
+	return r.file.Retrieve(ctx)
+}
 
 func TestClient_GetCacheRefreshDate_PollRefreshes(t *testing.T) {
 	t.Parallel()
@@ -68,6 +82,7 @@ func TestClient_GetCacheRefreshDate_NotBeforeTheInterval(t *testing.T) {
 			first := gff.GetCacheRefreshDate()
 
 			control.StepWall(time.Minute)
+			// no fake time passed inside New, so the ticker is 30s from now
 			time.Sleep(30*time.Second - time.Nanosecond)
 			synctest.Wait()
 
@@ -90,9 +105,11 @@ func TestClient_GetCacheRefreshDate_Offline(t *testing.T) {
 		t.Helper()
 
 		synctest.Test(t, func(t *testing.T) {
+			retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
+
 			gff, err := semaphore.New(&semaphore.Config{
 				PollingInterval: 30 * time.Second,
-				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				Retriever:       retriever,
 				Offline:         true,
 			})
 			require.NoError(t, err)
@@ -104,6 +121,9 @@ func TestClient_GetCacheRefreshDate_Offline(t *testing.T) {
 			control.StepWall(time.Minute)
 			time.Sleep(5 * time.Minute)
 			synctest.Wait()
+
+			// the date of an offline client is always the zero time, so only the reads tell that it does not poll
+			assert.Zero(t, retriever.calls.Load(), "an offline client read its retriever")
 
 			assert.Equal(t, first, gff.GetCacheRefreshDate(), "an offline client refreshed its cache")
 		})
