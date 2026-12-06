@@ -205,6 +205,8 @@ func (b Builder) exporter(
 		built, err = b.remoteExporter(id, exp)
 	case bootstrap.ExporterValkey:
 		built, err = b.valkeyExporter(id, exp, conns)
+	case bootstrap.ExporterRedis:
+		built, err = b.redisExporter(id, exp, conns)
 	case bootstrap.ExporterFile, bootstrap.ExporterWebhook, bootstrap.ExporterLog, bootstrap.ExporterOTel:
 		built, err = b.localExporter(id, exp)
 	default:

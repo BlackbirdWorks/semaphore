@@ -1018,6 +1018,55 @@
                     "if": {
                         "properties": {
                             "kind": {
+                                "const": "redis"
+                            }
+                        },
+                        "required": [
+                            "kind"
+                        ]
+                    },
+                    "then": {
+                        "properties": {
+                            "headers": false,
+                            "kafka": false,
+                            "clusterIdentifier": false,
+                            "streamName": false,
+                            "format": false,
+                            "filename": false,
+                            "csvTemplate": false,
+                            "parquetCompressionCodec": false,
+                            "path": false,
+                            "outputDir": false,
+                            "logFormat": false,
+                            "tracerName": false,
+                            "container": false,
+                            "bucket": false,
+                            "accountName": false,
+                            "streamArn": false,
+                            "queueUrl": false,
+                            "projectId": false,
+                            "datasetId": false,
+                            "topic": false,
+                            "tableName": false,
+                            "database": false,
+                            "workgroupName": false,
+                            "dbUser": false,
+                            "secretArn": false,
+                            "googleCredentials": false,
+                            "accountKey": false,
+                            "secret": false,
+                            "endpointUrl": false,
+                            "autoMigrate": false
+                        },
+                        "required": [
+                            "connection"
+                        ]
+                    }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "kind": {
                                 "const": "redshift"
                             }
                         },
@@ -1514,7 +1563,8 @@
                         "redshift",
                         "azureBlobStorage",
                         "opentelemetry",
-                        "valkey"
+                        "valkey",
+                        "redis"
                     ]
                 },
                 "workgroupName": {

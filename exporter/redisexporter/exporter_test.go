@@ -278,7 +278,8 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 	}{
 		{name: "an error answer of one command fails the batch", fault: valkeyfake.FaultError, skip: 2,
 			wantCommands: 7},
-		{name: "a connection that closes fails the batch", fault: valkeyfake.FaultClose, skip: 1},
+		{name: "a connection that closes fails the batch", fault: valkeyfake.FaultClose, skip: 1,
+			wantErr: redisexporter.ErrUnavailable},
 		{name: "a context that ended fails the batch", cancelled: true, wantErr: context.Canceled},
 	}
 

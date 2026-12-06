@@ -21,6 +21,10 @@ import (
 var (
 	// ErrClosed is returned by an export after Close.
 	ErrClosed = errors.New("redisexporter: closed")
+	// ErrUnavailable is the class of a failure that is not a reply of the server and not the end of the context: a
+	// connection that was refused, broke or timed out. The error of the client holds the address of the server, so
+	// only the class reaches a log.
+	ErrUnavailable = errors.New("redisexporter: store unavailable")
 	// ErrBatch is wrapped around the first failed command of a batch.
 	ErrBatch = errors.New("redisexporter: write failed")
 )
@@ -116,7 +120,24 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		}
 	}
 
-	return fmt.Errorf("%w: %d of %d commands failed: %w", ErrBatch, failed, len(cmds), err)
+	return fmt.Errorf("%w: %d of %d commands failed: %w", ErrBatch, failed, len(cmds), errorClass(err))
+}
+
+// errorClass keeps the error of a command that the server answered (it holds no address) and the end of the context,
+// and reduces any other failure to [ErrUnavailable].
+func errorClass(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, context.DeadlineExceeded):
+		return context.DeadlineExceeded
+	}
+
+	if _, replied := errors.AsType[redis.Error](err); replied {
+		return err
+	}
+
+	return ErrUnavailable
 }
 
 // connect returns the client, made by the first call.

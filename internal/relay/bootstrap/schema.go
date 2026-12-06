@@ -104,6 +104,7 @@ func requireByKind(root *jsonschema.Schema) {
 		ExporterLog:      nil,
 		ExporterOTel:     nil,
 		ExporterValkey:   {keyConnection},
+		ExporterRedis:    {keyConnection},
 	}
 
 	exporterDef := root.Definitions["Exporter"]
