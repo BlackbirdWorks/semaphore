@@ -1,8 +1,8 @@
 # DynamoDB
 
-Counts the use of each flag in a DynamoDB table: a count for each flag and hour, for each flag and day, and the time of
-the last use. The table is yours: the relay writes to it and does not create it. Reading is not available yet for
-DynamoDB: the usage routes and the [Go package](../../tracking/reading-usage.md) do not read this kind back.
+Counts the use of each flag in a DynamoDB table: a count for each flag and hour and day, and the time of the last use.
+The table is yours: the relay does not create it. Reading is not available yet: the usage routes and the
+[Go package](../../tracking/reading-usage.md) do not read this kind back.
 
 ## Example
 
@@ -20,13 +20,11 @@ exporters:
     tableName: semaphore_usage
 ```
 
-`eventType: usage` is required. The connection takes the options of the [DynamoDB flag source](../retrievers/dynamodb.md)
-(region, endpoint, credentials, retries, `timeouts.request`).
+`eventType: usage` is required. The connection takes the [DynamoDB flag source](../retrievers/dynamodb.md) options.
 
 ## Create the table
 
-One table, with the key `pk` and `sk`, an index `last-index` on `gpk` and `gsk`, and the time to live on `exp`. Run this
-once, with the table name of the entry:
+One table: key `pk` and `sk`, index `last-index` on `gpk` and `gsk`, time to live on `exp`. Run once, with your table:
 
 ```sh
 aws dynamodb create-table --region eu-west-1 --table-name semaphore_usage --billing-mode PAY_PER_REQUEST \
@@ -38,8 +36,7 @@ aws dynamodb update-time-to-live --region eu-west-1 --table-name semaphore_usage
   --time-to-live-specification Enabled=true,AttributeName=exp
 ```
 
-Without the table every flush fails with a fixed message (the relay logs it once, when it starts and when it ends).
-Without the time to live the items never expire.
+Without the table every flush fails with a fixed message. Without the time to live nothing expires.
 
 ## What arrives
 
@@ -51,7 +48,7 @@ each day and for its last use, up to 16 at a time. All times are UTC. An item of
 ```
 
 `pk` is `u1#h#<hour>#<flag set>` (`u1#d#<day>#<flag set>` for a day), `sk` the flag key, `n` the count, and `exp` the
-expiry in unix seconds. In the flag set name `#` is written `%23` and `%` is `%25`. The count is added on the server
+expiry in unix seconds. In the flag set name `#` is `%23` and `%` is `%25`. The count is added on the server
 (`ADD`), so replicas that write the same item lose nothing. An item of a last use is `pk = u1#last#<flag set>`,
 `sk` the flag key, `at` the unix seconds of the last use, `exp` the flush time plus `lastUsedRetention` (with `0` the
 attribute is removed and the item never expires), and `gpk` and `gsk` for the index: `gsk` is `at` with 20 digits, `#`
@@ -69,28 +66,35 @@ and the flag key. A last use only moves forward, and its attributes change toget
 | `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
 | `lastUsedRetention` | duration | `8760h` (365 days) | How long after a flush a last use stays; `0` never removes it |
 
-Both bucket switches cannot be `false`. `timeouts.request` of the connection bounds one whole flush (30 seconds by
-default). See also the [settings every exporter takes](README.md#settings-every-exporter-takes).
+Both bucket switches cannot be `false`. `timeouts.request` of the connection bounds a flush (30 seconds by default).
+See also the [settings every exporter takes](README.md#settings-every-exporter-takes).
 
-## Credentials and cost
+## Credentials and permissions
 
-The identity needs `dynamodb:UpdateItem` on the table. A flush writes one item for each flag in each hour, each day and
-for its last use, so with both bucket kinds on it costs three writes for each flag used in the window. A short
-`flushInterval` raises the cost.
+The identity needs only `dynamodb:UpdateItem` on the table:
+
+```json
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "dynamodb:UpdateItem",
+  "Resource": "arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_usage"}]}
+```
+
+Cost: a counter is one write unit (under 1 KB), a last use two or three (it writes the index): about four to five for
+each flag in each flush.
 
 ## Limits
 
-- Counts are at least once. `ADD` is not repeat-safe. An item that failed (throttling, a network error) is sent again
-  once in the same flush, alone; an item that was applied is not sent again by the flush. When an item still fails, or
-  the flush ends at its timeout, the flush fails and is sent again whole, so the items that were applied in it are
-  counted twice. An item that was applied but whose answer was lost is counted twice too. The last uses do not change.
-- An item that DynamoDB refuses for good (`ValidationException`, for example a count that is no number) is dropped, not
-  repeated: the relay logs the number and the code, never a key. When every item of a flush is refused, the flush fails.
-- A flag key that is empty, over 1003 bytes or not valid UTF-8, and a flag set over 1024 bytes or not valid UTF-8, is
-  left out (logged once). The 1003 bytes keep the sort key of the index within the 1024 of DynamoDB.
-- DynamoDB removes expired items up to 48 hours late. An error shows only its code, such as
-  `ProvisionedThroughputExceededException`, never the table, a key or an address.
-- Tested against the gopherstack emulator in a container, not against AWS itself. The calls have client spans without
-  the table name or a key.
+- Counts are at least once: one is never lost, but it is added more than once when (1) a call was applied, its answer
+  lost, and the flush sends the item again (the flush then succeeds), (2) the AWS client repeats a call after a
+  timeout or network error (standard retry, 3 attempts unless the connection sets `retry.maxAttempts`), or (3) a flush
+  that failed is sent again whole, so the items applied in it count twice. Last uses are not affected.
+- An item that DynamoDB refuses for good (`ValidationException`, `ItemCollectionSizeLimitExceededException`) is dropped,
+  not repeated: the relay logs the number and the code, never a key. When every item of a flush is refused, it fails.
+- Any other error (throttling, `AccessDeniedException`, an unknown code) is repeated once, then fails the flush. While
+  a permission is missing for only some items, the items that succeed are counted again on every repeat.
+- A flag key that is empty, over 1003 bytes or not valid UTF-8 is left out (logged once); so is a flag set over 1024
+  bytes, not valid UTF-8, or over 2048 bytes once escaped (`#` and `%` take three bytes each).
+- DynamoDB removes expired items up to 48 hours late. The newest write sets `exp`: relays that share a table must
+  agree on retentions and clocks. An error shows only its code, never the table, a key or an address. Tested against the
+  gopherstack emulator, not against AWS itself.
 
 Next: [Notifiers](../notifiers/README.md).
