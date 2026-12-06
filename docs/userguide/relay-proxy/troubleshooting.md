@@ -37,3 +37,5 @@ semaphore-cli lint flags.yaml --format=yaml
 `--format` is the format of the file: `yaml`, `json` or `toml`.
 
 The relay can check a file too: `POST /admin/v1/flags/validate` on the `ops` listener, see [endpoints](endpoints.md).
+
+Still stuck? Open an issue at <https://github.com/BlackbirdWorks/semaphore/issues> with the relay log and the output of `semaphore-cli config validate`.

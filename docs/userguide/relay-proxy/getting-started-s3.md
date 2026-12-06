@@ -5,8 +5,7 @@ that names the bucket, put a flag in it, start the relay, evaluate the flag and 
 
 Run each block in the same shell and directory. You need Docker, for a local S3 emulator (without Docker use
 [getting started](getting-started.md)), and the programs `semaphore` (the relay) and `semaphore-cli` on your `PATH`:
-[install](install.md) them first. A flag set is a named group of flags that the relay serves together, optionally with
-its own API keys. This guide uses one flag set, `default`.
+[install](install.md) them first. This guide uses one [flag set](../overview.md), `default`.
 
 ## 1. Start an S3 emulator and create a bucket
 

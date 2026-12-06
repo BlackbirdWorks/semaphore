@@ -112,7 +112,7 @@ bootstrap file: its configuration file, folder and environment aliases are gone.
 - Evaluation-context key `semaphore` (and its sub-keys), legacy `gofeatureflag`; OFREP metadata `semaphore_cacheable` and `gofeatureflag_cacheable`; headers `X-SEMAPHORE-VERSION` and `X-GOFEATUREFLAG-VERSION`.
 - Prometheus prefix `semaphore_`, legacy `gofeatureflag_` behind `observability.metrics.legacyNames`. OpenTelemetry service name and scope default to `semaphore`.
 - Wire paths, JSON field names and the flag file format are not renamed; the provider tests in `openfeature/provider_tests` run the upstream providers and must keep passing.
-- Go module path `github.com/blackbirdworks/semaphore` (a single Go module; `openfeature/provider_tests/go-integration-tests` is the only other `go.mod`).
+- Go module path `github.com/blackbirdworks/semaphore` (the root module; `openfeature/provider_tests/go-integration-tests` and `examples/full/client` are the only other `go.mod` files, the second one a user-style program that imports nothing of this repository).
 
 ## Lint
 
