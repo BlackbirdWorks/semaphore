@@ -12,17 +12,15 @@ import (
 // defaultCloseTimeout bounds the wait for the disconnect of a client when [Exporter.CloseTimeout] is zero.
 const defaultCloseTimeout = 10 * time.Second
 
-// errSetupAbandoned is the failure of a flush that waited for a setup that another flush gave up on.
-var errSetupAbandoned = errors.New("mongoexporter: the setup of the client was given up")
+// errNoClient is the failure of a setup whose Dial returned neither a client nor an error.
+var errNoClient = errors.New("mongoexporter: the setup made no client")
 
 // setup is the making of the client by one call of Dial, which runs in a goroutine of its own: it can block (a
-// mongodb+srv URI is resolved with DNS lookups that take no context) and ends when the driver call returns. Its fields
-// are written under the lock of the exporter, and read after done is closed.
+// mongodb+srv URI is resolved with DNS lookups that take no context) and ends when the driver call returns. The error
+// is written before done is closed and read after.
 type setup struct {
-	done      chan struct{}
-	db        Database
-	err       error
-	abandoned bool
+	done chan struct{}
+	err  error
 }
 
 func (e *Exporter) closeTimeout() time.Duration {
@@ -56,10 +54,11 @@ func closeWithin(ctx context.Context, limit time.Duration, closer func()) bool {
 	}
 }
 
-// open returns the client, made at the first flush. The making runs in a goroutine and the flush waits for it or for
-// ctx, whichever ends first: a flush whose context ends first fails with the error of the context, and the client of
-// that setup, when it arrives, is closed and never stored, so the next flush makes its own. The lock is not held while
-// the client is made.
+// open makes sure the exporter has its client, made at the first flush. At most one setup is in flight: a flush that
+// finds one waits for it. The wait ends with the setup or with ctx, whichever comes first; a flush whose context ends
+// first fails with the error of the context and leaves the setup running, whose result belongs to the exporter: a
+// client that arrives is kept for the next flush, unless Close came first (then it is closed). A setup that fails is
+// forgotten, so the next flush dials again. The lock is not held while the client is made.
 func (e *Exporter) open(ctx context.Context) error {
 	e.mu.Lock()
 
@@ -75,48 +74,40 @@ func (e *Exporter) open(ctx context.Context) error {
 		return nil
 	}
 
-	pending := e.pending
-	if pending == nil {
-		pending = &setup{done: make(chan struct{})}
-		e.pending = pending
+	attempt := e.pending
+	if attempt == nil {
+		attempt = &setup{done: make(chan struct{})}
+		e.pending = attempt
 
-		go e.runSetup(ctx, pending)
+		go e.runSetup(context.WithoutCancel(ctx), attempt)
 	}
 
 	e.mu.Unlock()
 
 	select {
-	case <-pending.done:
+	case <-attempt.done:
 	case <-ctx.Done():
-		e.mu.Lock()
-
-		select {
-		case <-pending.done:
-			// it finished in the same moment: take its result
-			e.mu.Unlock()
-		default:
-			pending.abandoned = true
-
-			if e.pending == pending {
-				e.pending = nil
-			}
-
-			e.mu.Unlock()
-
-			return fmt.Errorf("mongoexporter: connect: %w", errorClass(ctx.Err()))
-		}
+		return fmt.Errorf("mongoexporter: connect: %w", errorClass(ctx.Err()))
 	}
 
-	if pending.err != nil {
+	e.mu.Lock()
+	closed := e.closed
+	e.mu.Unlock()
+
+	if closed {
+		return ErrClosed
+	}
+
+	if attempt.err != nil {
 		// the error of the dial may quote the connection string: only its class is kept
-		return fmt.Errorf("mongoexporter: connect: %w", errorClass(pending.err))
+		return fmt.Errorf("mongoexporter: connect: %w", errorClass(attempt.err))
 	}
 
 	return nil
 }
 
-// runSetup makes the client with Dial and hands it over, see [Exporter.open]. A client that nobody waits for any more,
-// or that arrives after Close, is closed (within the bound) and not stored.
+// runSetup makes the client with Dial and hands it to the exporter, see [Exporter.open]. A client that arrives after
+// Close is closed (within the bound) and not stored.
 func (e *Exporter) runSetup(ctx context.Context, attempt *setup) {
 	var (
 		database Database
@@ -128,21 +119,22 @@ func (e *Exporter) runSetup(ctx context.Context, attempt *setup) {
 		database, err = nil, panicErr
 	}
 
+	if err == nil && database == nil {
+		err = errNoClient
+	}
+
 	e.mu.Lock()
 
 	var discard Database
 
 	switch {
-	case attempt.abandoned || e.closed:
-		discard, attempt.db, attempt.err = database, nil, errSetupAbandoned
-	case err == nil && database == nil:
-		attempt.err = errSetupAbandoned
-	default:
-		attempt.db, attempt.err = database, err
-		if err == nil {
-			e.client = database
-		}
+	case e.closed:
+		discard = database
+	case err == nil:
+		e.client = database
 	}
+
+	attempt.err = err
 
 	if e.pending == attempt {
 		e.pending = nil
@@ -152,6 +144,6 @@ func (e *Exporter) runSetup(ctx context.Context, attempt *setup) {
 	e.mu.Unlock()
 
 	if discard != nil {
-		_ = closeWithin(context.WithoutCancel(ctx), e.closeTimeout(), discard.Close)
+		_ = closeWithin(ctx, e.closeTimeout(), discard.Close)
 	}
 }

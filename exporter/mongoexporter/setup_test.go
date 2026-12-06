@@ -2,6 +2,7 @@ package mongoexporter_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -57,65 +58,159 @@ func waitFor(t *testing.T, signal <-chan struct{}, what string) {
 	}
 }
 
-// The client is made in a goroutine: a setup that blocks fails the flush at its bound with the error of the context,
-// the client that arrives late is closed exactly once and not stored, and the next flush makes its own.
-func TestExporter_Export_SetupBlocks(t *testing.T) {
-	t.Parallel()
+// blockingExporter is an exporter whose first Dial signals entered, waits for unblock and returns first; the later
+// dials return second. dials counts the calls.
+func blockingExporter(first, second mongoexporter.Database, unblock <-chan struct{}) (*mongoexporter.Exporter, chan struct{}, *atomic.Int32) {
+	entered := make(chan struct{}, 8)
+	dials := new(atomic.Int32)
 
-	entered := make(chan struct{}, 4)
-	unblock := make(chan struct{})
-	late := newClosing()
-	live := &stub{}
-
-	var dials atomic.Int32
-
-	exp := &mongoexporter.Exporter{
+	return &mongoexporter.Exporter{
 		Dial: func() (mongoexporter.Database, error) {
 			if dials.Add(1) == 1 {
 				entered <- struct{}{}
 
 				<-unblock
 
-				return late, nil
+				return first, nil
 			}
 
-			return live, nil
+			return second, nil
 		},
-		Now: newClock(now()).Now, KeyPrefix: "p", Timeout: 50 * time.Millisecond,
+		Now: newClock(now()).Now, KeyPrefix: "p", Timeout: 20 * time.Millisecond,
 		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
+	}, entered, dials
+}
+
+// The client is made in a goroutine, at most one at a time: many flushes that give up on a setup that blocks start no
+// other, and the client that arrives after all of them is kept: the next flush uses it without a new dial.
+func TestExporter_Export_SetupBlocks(t *testing.T) {
+	t.Parallel()
+
+	unblock := make(chan struct{})
+	late := newClosing()
+
+	close(late.release)
+
+	exp, entered, dials := blockingExporter(late, &stub{}, unblock)
+
+	for range 20 {
+		require.ErrorIs(t, exp.Export(t.Context(), oneEvent()), context.DeadlineExceeded,
+			"the flush ends at its bound, before the setup does")
 	}
 
-	err := exp.Export(t.Context(), oneEvent())
-	require.ErrorIs(t, err, context.DeadlineExceeded, "the flush ends at its bound, before the setup does")
+	waitFor(t, entered, "the setup did not start")
+	assert.EqualValues(t, 1, dials.Load(), "one setup in flight for all the flushes that gave up")
+
+	close(unblock)
+
+	exp.Timeout = setupWait
+	require.NoError(t, exp.Export(t.Context(), oneEvent()))
+	assert.EqualValues(t, 1, dials.Load(), "the late client is kept, no new dial")
+	assert.NotEmpty(t, late.seen(kindBulk))
+	assert.Zero(t, late.closes.Load(), "the client is not closed while the exporter is open")
+
+	require.NoError(t, exp.Close())
+	assert.EqualValues(t, 1, late.closes.Load())
+}
+
+// A flush that waits on a setup that another flush started and gave up gets the client that arrives in time for it.
+func TestExporter_Export_SetupWaiterGetsClient(t *testing.T) {
+	t.Parallel()
+
+	unblock := make(chan struct{})
+	late := newClosing()
+
+	close(late.release)
+
+	exp, entered, dials := blockingExporter(late, &stub{}, unblock)
+	exp.Timeout = setupWait
+
+	short, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+
+	errs := make(chan error, 1)
+
+	go func() { errs <- exp.Export(short, oneEvent()) }()
+
+	waitFor(t, entered, "the setup did not start")
+
+	// the second flush has a longer bound and joins the setup of the first
+	long := make(chan error, 1)
+
+	go func() { long <- exp.Export(t.Context(), oneEvent()) }()
+
+	ctx, stop := context.WithTimeout(t.Context(), setupWait)
+	defer stop()
+
+	select {
+	case err := <-errs:
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	case <-ctx.Done():
+		require.NoError(t, ctx.Err(), "the short flush did not end")
+	}
+
+	close(unblock)
+
+	select {
+	case err := <-long:
+		require.NoError(t, err, "the waiter got the client that arrived in time")
+	case <-ctx.Done():
+		require.NoError(t, ctx.Err(), "the long flush did not end")
+	}
+
+	assert.EqualValues(t, 1, dials.Load())
+	assert.Zero(t, late.closes.Load(), "the client that arrived in time is not closed")
+	assert.NotEmpty(t, late.seen(kindBulk))
+	require.NoError(t, exp.Close())
+}
+
+// A client that arrives after Close is closed exactly once and never used; the flush that raced Close gets
+// [mongoexporter.ErrClosed].
+func TestExporter_Export_SetupCloseDuringSetup(t *testing.T) {
+	t.Parallel()
+
+	unblock := make(chan struct{})
+	late := newClosing()
+
+	exp, entered, dials := blockingExporter(late, &stub{}, unblock)
+	exp.Timeout = setupWait
+
+	errs := make(chan error, 1)
+
+	go func() { errs <- exp.Export(t.Context(), oneEvent()) }()
+
 	waitFor(t, entered, "the setup did not start")
 
 	// Close does not wait for the setup that is in flight
 	require.NoError(t, exp.Close())
+	require.NoError(t, exp.Close())
 
 	close(unblock)
-	close(late.release)
-	waitFor(t, late.closed, "the late client was not closed")
 
-	assert.Empty(t, late.seen(kindBulk), "the late client is never used")
+	ctx, stop := context.WithTimeout(t.Context(), setupWait)
+	defer stop()
 
-	// a new exporter state: the next flush after the bound makes its own client
-	exp2 := &mongoexporter.Exporter{
-		Dial: func() (mongoexporter.Database, error) { return live, nil },
-		Now:  newClock(now()).Now, KeyPrefix: "p", HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour,
-		LastUsedRetention: 3 * time.Hour,
+	select {
+	case err := <-errs:
+		require.ErrorIs(t, err, mongoexporter.ErrClosed)
+		assert.NotErrorIs(t, err, store.ErrUnavailable)
+	case <-ctx.Done():
+		require.NoError(t, ctx.Err(), "the flush did not end")
 	}
-	require.NoError(t, exp2.Export(t.Context(), oneEvent()))
-	assert.NotEmpty(t, live.seen(kindBulk))
+
+	waitFor(t, late.closed, "the late client was not closed")
+	close(late.release)
+
+	require.ErrorIs(t, exp.Export(t.Context(), oneEvent()), mongoexporter.ErrClosed)
+	assert.EqualValues(t, 1, dials.Load(), "no new dial after Close")
+	assert.Empty(t, late.seen(kindBulk), "the late client is never used")
 	assert.EqualValues(t, 1, late.closes.Load(), "the late client is closed exactly once")
 }
 
-// After a flush that gave up on its setup, the next flush of the same exporter retries the setup.
-func TestExporter_Export_SetupRetriesAfterBound(t *testing.T) {
+// A setup that returns an error is forgotten: the next flush dials again.
+func TestExporter_Export_SetupErrorRetries(t *testing.T) {
 	t.Parallel()
 
-	entered := make(chan struct{}, 4)
-	unblock := make(chan struct{})
-	late := newClosing()
 	live := &stub{}
 
 	var dials atomic.Int32
@@ -123,32 +218,22 @@ func TestExporter_Export_SetupRetriesAfterBound(t *testing.T) {
 	exp := &mongoexporter.Exporter{
 		Dial: func() (mongoexporter.Database, error) {
 			if dials.Add(1) == 1 {
-				entered <- struct{}{}
-
-				<-unblock
-
-				return late, nil
+				return nil, errors.New("host db.secret.example refused")
 			}
 
 			return live, nil
 		},
-		Now: newClock(now()).Now, KeyPrefix: "p", Timeout: 50 * time.Millisecond,
-		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
+		Now: newClock(now()).Now, KeyPrefix: "p", HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour,
+		LastUsedRetention: 3 * time.Hour,
 	}
 
-	require.ErrorIs(t, exp.Export(t.Context(), oneEvent()), context.DeadlineExceeded)
-	waitFor(t, entered, "the setup did not start")
+	err := exp.Export(t.Context(), oneEvent())
+	require.ErrorIs(t, err, store.ErrUnavailable)
+	assert.NotContains(t, err.Error(), "secret")
 
-	exp.Timeout = setupWait
-	require.NoError(t, exp.Export(t.Context(), oneEvent()), "the next flush made a client of its own")
+	require.NoError(t, exp.Export(t.Context(), oneEvent()))
 	assert.EqualValues(t, 2, dials.Load())
 	assert.NotEmpty(t, live.seen(kindBulk))
-
-	close(unblock)
-	close(late.release)
-	waitFor(t, late.closed, "the late client was not closed")
-	require.NoError(t, exp.Close())
-	assert.EqualValues(t, 1, late.closes.Load())
 }
 
 // A panic of the setup is the error of that flush, with no value in it, and the next flush retries.

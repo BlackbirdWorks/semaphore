@@ -90,7 +90,7 @@ type Exporter struct {
 func (*Exporter) IsBulk() bool { return true }
 
 // Close closes the client, if one was made, and waits at most [Exporter.CloseTimeout] for it. A client that a flush is
-// still making is closed by that setup when it ends, never stored. Exports after it fail with [ErrClosed].
+// still making is closed by that setup when it arrives. Exports after it fail with [ErrClosed].
 func (e *Exporter) Close() error {
 	e.mu.Lock()
 	e.closed = true
