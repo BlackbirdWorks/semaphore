@@ -358,7 +358,7 @@ func (c *Core) noteLiveSegments(ctx context.Context, res *flagruntime.RoundResul
 
 // readComplete tells that the runtime was built from the whole of what the sources hold: the first pull is complete,
 // and the runtime is the newest generation of the flag data. What is wrong with a runtime of a partial read (a segments
-// object that has not arrived yet, a flag file that has not been read yet) is not told: it may be gone in the next round.
+// object that has not arrived yet, a flag file that has not been read yet) is not told: it may be gone next round.
 func (c *Core) readComplete(current *flagruntime.Runtime) bool {
 	status := c.data.Status()
 

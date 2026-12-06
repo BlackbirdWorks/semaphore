@@ -3,6 +3,7 @@ package flagdata_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -33,7 +34,12 @@ func (l *logRecords) Write(data []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(data)
+	got, err := l.buf.Write(data)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 // count is the number of records with the message at the level.
@@ -45,7 +51,7 @@ func (l *logRecords) count(t *testing.T, msg, level string) int {
 
 	var total int
 
-	for _, line := range strings.Split(strings.TrimSpace(l.buf.String()), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(l.buf.String()), "\n") {
 		if line == "" {
 			continue
 		}
@@ -81,10 +87,11 @@ func newLoggedRig(t *testing.T) (*rig, *logRecords) {
 	return &rig{cons: cons, rec: rec, clk: clk}, logs
 }
 
-var (
-	otherPlace = flagsource.Scope{Connection: connOther, Prefix: "flagsets/"}
-	setPlace   = flagsource.Scope{Connection: connSrc, Prefix: dirSets}
-)
+func otherPlace() flagsource.Scope {
+	return flagsource.Scope{Connection: connOther, Prefix: "flagsets/"}
+}
+
+func setPlace() flagsource.Scope { return flagsource.Scope{Connection: connSrc, Prefix: dirSets} }
 
 // logPass is the end of a pass with the places that are waiting and the places that could not be listed.
 func logPass(waiting, down []flagsource.Scope, keys ...string) flagsource.Event {
@@ -96,7 +103,10 @@ func logPass(waiting, down []flagsource.Scope, keys ...string) flagsource.Event 
 	}
 
 	for _, scope := range down {
-		event.Incomplete = append(event.Incomplete, flagsource.Incomplete{Scope: scope, Reason: flagsource.ReasonUnavailable})
+		event.Incomplete = append(
+			event.Incomplete,
+			flagsource.Incomplete{Scope: scope, Reason: flagsource.ReasonUnavailable},
+		)
 	}
 
 	return event
@@ -111,11 +121,11 @@ func logMissing(detail string) flagsource.Event { return unreadable(detail) }
 func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 	t.Parallel()
 
-	open := []flagsource.Scope{otherPlace}
+	open := []flagsource.Scope{otherPlace()}
 	missingA := "flags " + connSrc + "/" + fileA + ": the object does not exist"
 
 	repeat := func(count int, events ...flagsource.Event) []flagsource.Event {
-		var out []flagsource.Event
+		out := make([]flagsource.Event, 0, len(events)*count)
 		for range count {
 			out = append(out, events...)
 		}
@@ -170,8 +180,8 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			name: "a place that cannot be listed is not judged until it can",
 			events: []flagsource.Event{
 				logGoodSet(), logPass(nil, nil, setOne),
-				logMissing(missingA), logPass(nil, []flagsource.Scope{setPlace}, setOne),
-				logPass(nil, []flagsource.Scope{setPlace}, setOne),
+				logMissing(missingA), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
+				logPass(nil, []flagsource.Scope{setPlace()}, setOne),
 			},
 			wantWarn: 0, wantReady: 1,
 		},
@@ -179,7 +189,7 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			name: "a place that comes back is judged",
 			events: []flagsource.Event{
 				logGoodSet(), logPass(nil, nil, setOne),
-				logMissing(missingA), logPass(nil, []flagsource.Scope{setPlace}, setOne),
+				logMissing(missingA), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
 				logPass(nil, nil, setOne),
 			},
 			wantWarn: 1, wantReady: 1,
@@ -188,7 +198,7 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			name: "a problem that stays is not told again after a partial pass",
 			events: []flagsource.Event{
 				logMissing(missingA), logPass(nil, nil, setOne),
-				logPass(nil, []flagsource.Scope{setPlace}, setOne),
+				logPass(nil, []flagsource.Scope{setPlace()}, setOne),
 				logPass(nil, nil, setOne),
 			},
 			wantWarn: 1,
@@ -196,8 +206,8 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 		{
 			name: "the place of the file is still waiting",
 			events: []flagsource.Event{
-				logMissing(missingA), logPass([]flagsource.Scope{setPlace}, nil, setOne),
-				logPass([]flagsource.Scope{setPlace}, nil, setOne),
+				logMissing(missingA), logPass([]flagsource.Scope{setPlace()}, nil, setOne),
+				logPass([]flagsource.Scope{setPlace()}, nil, setOne),
 			},
 			wantWarn: 0,
 		},
@@ -226,7 +236,7 @@ func TestLogs_StatusShowsTheProblemWhileTheLogWaits(t *testing.T) {
 	t.Parallel()
 
 	rig, logs := newLoggedRig(t)
-	rig.feed(logMissing("flags x: the object does not exist"), logPass([]flagsource.Scope{otherPlace}, nil, setOne))
+	rig.feed(logMissing("flags x: the object does not exist"), logPass([]flagsource.Scope{otherPlace()}, nil, setOne))
 
 	status := rig.cons.Status()
 	require.Len(t, status.Invalid, 1)
@@ -263,7 +273,7 @@ func TestLogs_TheStartDeadlineTellsWhatIsStillWrong(t *testing.T) {
 
 		events <- logMissing("flags a: the object does not exist")
 
-		events <- logPass([]flagsource.Scope{otherPlace}, nil, setOne)
+		events <- logPass([]flagsource.Scope{otherPlace()}, nil, setOne)
 
 		synctest.Wait()
 		assert.Equal(t, 0, logs.count(t, msgNotUsable, "WARN"), "before the deadline")

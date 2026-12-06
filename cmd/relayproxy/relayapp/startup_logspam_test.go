@@ -49,7 +49,7 @@ func TestE2E_RelayStartDoesNotWarnAboutFlagSetsWhoseFlagFilesComeLater(t *testin
 
 		control.Put(fmt.Sprintf("flagsets/s%d.yaml", i), fmt.Appendf(nil,
 			"name: s%d\napiKeys: [%s]\nflags:\n  - {key: flags/s%d.yaml}\n", i, keys[i], i))
-		sources.WriteString(fmt.Sprintf("    - {connection: %s, key: flagsets/s%d.yaml}\n", connName, i))
+		fmt.Fprintf(&sources, "    - {connection: %s, key: flagsets/s%d.yaml}\n", connName, i)
 	}
 
 	remote.connection += "  other:\n    type: http\n    url: " + otherSrv.URL + "\n"
@@ -58,7 +58,7 @@ func TestE2E_RelayStartDoesNotWarnAboutFlagSetsWhoseFlagFilesComeLater(t *testin
 	remote.lanes = spamSets
 
 	rig := startRelay(t, &rigOptions{
-		remote: remote, extra: "evaluation: {environment: test}\n",
+		remote: remote,
 		lookupEnv: func(name string) (string, bool) {
 			if name == httpTokenEnv {
 				return httpToken, true

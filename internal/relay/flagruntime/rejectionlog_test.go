@@ -3,6 +3,7 @@ package flagruntime_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -27,18 +28,23 @@ func (l *lockedLog) Write(data []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(data)
+	got, err := l.buf.Write(data)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
-func (l *lockedLog) count(msg string) int {
+func (l *lockedLog) count() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return strings.Count(l.buf.String(), `"msg":"`+msg+`"`)
+	return strings.Count(l.buf.String(), `"msg":"`+rejectedMsg+`"`)
 }
 
 // A segments object that stays rejected is told once for its content, however many rounds meet it (a round that is not
-// kept builds it again): another content is told, an accepted object is forgotten, and a rejection that returns is told.
+// kept builds it again): another content is told, an accepted object is forgotten, a returning rejection is told.
 func TestRejectedSegmentsObjectIsToldOncePerVersion(t *testing.T) {
 	t.Parallel()
 
@@ -76,18 +82,18 @@ func TestRejectedSegmentsObjectIsToldOncePerVersion(t *testing.T) {
 		round("not: [valid")
 	}
 
-	assert.Equal(t, 1, logs.count(rejectedMsg), "five rounds, one version")
+	assert.Equal(t, 1, logs.count(), "five rounds, one version")
 
 	round("also: [invalid")
 	round("also: [invalid")
-	assert.Equal(t, 2, logs.count(rejectedMsg), "another content")
+	assert.Equal(t, 2, logs.count(), "another content")
 
 	refuse.Store(false)
 	round(segHeader + "  - name: beta\n    members: [alice]\n")
-	assert.Equal(t, 2, logs.count(rejectedMsg), "an accepted object tells nothing")
+	assert.Equal(t, 2, logs.count(), "an accepted object tells nothing")
 
 	refuse.Store(true)
 	round("not: [valid")
 	round("not: [valid")
-	assert.Equal(t, 3, logs.count(rejectedMsg), "a rejection that returns is told")
+	assert.Equal(t, 3, logs.count(), "a rejection that returns is told")
 }

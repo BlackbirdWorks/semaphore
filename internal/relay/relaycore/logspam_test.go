@@ -60,7 +60,10 @@ func TestUnresolvedSegments_AreToldOnceAfterTheFirstPull(t *testing.T) {
 	deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 
 	doc := "version: 2\nstartTimeout: 1m\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" +
-		httpConn(slowSrv.URL, "") + flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
+		httpConn(
+			slowSrv.URL,
+			"",
+		) + flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
 
 	harness.start(t, parse(t, doc, opts), deps)
 
