@@ -1,0 +1,49 @@
+package corehttp_test
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+)
+
+// opsDynamoUsageRig is a relay whose only usage exporter is of kind dynamodb, on the endpoint, with the table of the
+// entry named in tableName.
+func opsDynamoUsageRig(tb testing.TB, endpoint, region, accessKey, secretKey, tableName string) *v2 {
+	tb.Helper()
+
+	env := map[string]string{"OPS_USAGE_DDB_AK": accessKey, "OPS_USAGE_DDB_SK": secretKey}
+
+	return buildV2(tb, &v2Options{
+		flags: loadtest.ManyFlagsYAML(3),
+		connections: "  usagestore:\n    type: dynamodb\n    region: " + region + "\n    endpoint: " + endpoint + "\n" +
+			"    timeouts: {request: 5s}\n    retry: {maxAttempts: 10}\n" +
+			"    credentials: {type: static, accessKeyId: {fromEnv: OPS_USAGE_DDB_AK}, " +
+			"secretAccessKey: {fromEnv: OPS_USAGE_DDB_SK}}\n",
+		secrets: bootstrap.LoadOptions{
+			LookupEnv: func(name string) (string, bool) { value, ok := env[name]; return value, ok },
+		},
+		usage: &usageOptions{
+			now: usageEpoch,
+			more: "  dynamousage: {kind: dynamodb, connection: usagestore, eventType: usage, tableName: " +
+				tableName + "}\n",
+		},
+	}, nil)
+}
+
+// TestUsageOps_DynamoDown: a service that does not answer is a 503 whose body names no address, key or table.
+func TestUsageOps_DynamoDown(t *testing.T) {
+	t.Parallel()
+
+	rig := opsDynamoUsageRig(t, "http://ddb-host7.invalid:8000", "eu-west-1", "AKIAddbkey7", "ddb-secret7", "ddb-table7")
+
+	status, body := opsGet(t, rig.opsURL, opsUsageLast, adminKey)
+	assert.Equal(t, http.StatusServiceUnavailable, status, body)
+
+	for _, secret := range []string{"ddb-host7", "AKIAddbkey7", "ddb-secret7", "ddb-table7"} {
+		assert.NotContains(t, body, secret)
+	}
+}
