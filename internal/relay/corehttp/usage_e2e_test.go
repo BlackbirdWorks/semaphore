@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
@@ -731,4 +732,38 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	assert.Equal(t, want, got, "the records of every window add up to the answers")
 	assert.Equal(t, int64(records), rig.core.Usage().Stats().Queued, "every record that was made reached the exporter")
 	assert.Zero(t, rig.core.Usage().Stats().Pending, "nothing is left in the counters")
+}
+
+// The usage of the public flag set (keyless requests count under its name) is looked up by that name: the ops routes
+// need the flag keys of the set to list the flags that were never used.
+func TestUsage_PublicFlagSetKeysAreFound(t *testing.T) {
+	t.Parallel()
+
+	rig := newUsageRig(t, loadtest.ManyFlagsYAML(2))
+	rig.sets = append(rig.sets, flagspec.FlagSet{Name: "open", Sources: []string{flagsObject}})
+	rig.publish(t)
+	rig.poll(t)
+
+	adapter := corehttp.NewAdapter(rig.core)
+
+	tests := []struct {
+		name     string
+		flagSet  string
+		wantKeys []string
+		wantOK   bool
+	}{
+		{name: "public", flagSet: flagruntime.PublicName, wantKeys: []string{"flag-0", "flag-1"}, wantOK: true},
+		{name: "a flag set with a key", flagSet: setName, wantKeys: []string{"flag-0", "flag-1"}, wantOK: true},
+		{name: "unknown", flagSet: "nope"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			keys, ok := adapter.FlagKeys(tt.flagSet)
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.wantKeys, keys)
+		})
+	}
 }
