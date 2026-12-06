@@ -207,3 +207,40 @@ func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 		})
 	}
 }
+
+// A file with a name twice, or with a second document, is not read by flag: the tree remembers no check, the counter
+// stays zero and the build answers as a build from the bytes does.
+func TestBuilder_Build_NoChecksFromNotPlainFile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		text string
+	}{
+		{name: "a name twice", text: treeFlag("a", 1, "") + treeFlag("a", 2, "")},
+		{name: "a second document", text: treeFlag("a", 1, "") + "---\n" + treeFlag("b", 2, "")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plain, plainErr := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+				Build(context.Background(), treeContent(t, 1, "yaml", tt.text))
+
+			handed, handedErr := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+				Build(context.Background(), treeHandoffContent(t, 2, tt.text, heldTreeOf(t, tt.text, true)))
+
+			require.Equal(t, plainErr == nil, handedErr == nil)
+
+			if plainErr != nil {
+				assert.Equal(t, plainErr.Error(), handedErr.Error())
+
+				return
+			}
+
+			assert.Zero(t, handed.Stats.ChecksReused)
+			assert.Equal(t, answerOf(t, plain), answerOf(t, handed))
+		})
+	}
+}
