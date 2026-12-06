@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
 // commonExporterKeys returns the keys that are valid for every exporter kind.
@@ -68,11 +70,11 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{allowed: []string{keyProjectID, "topic", keyGoogleCredentials}}, true
 	case ExporterBigQuery:
 		return exporterSpec{
-			allowed: []string{keyProjectID, "datasetId", "tableName", keyGoogleCredentials, "autoMigrate"},
+			allowed: []string{keyProjectID, "datasetId", keyTableName, keyGoogleCredentials, "autoMigrate"},
 		}, true
 	case ExporterRedshift:
 		return exporterSpec{connType: TypeRedshift, allowed: []string{keyConnection, "database", "clusterIdentifier",
-			"workgroupName", "dbUser", "secretArn", "tableName", "autoMigrate"}}, true
+			"workgroupName", "dbUser", "secretArn", keyTableName, "autoMigrate"}}, true
 	case ExporterAzure:
 		return exporterSpec{allowed: append([]string{keyAccountName, "accountKey", keyContainer}, formats...)}, true
 	case ExporterOTel:
@@ -81,9 +83,23 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 		return exporterSpec{connType: TypeValkey, allowed: usageExporterKeys()}, true
 	case ExporterRedis:
 		return exporterSpec{connType: TypeRedis, allowed: usageExporterKeys()}, true
+	case ExporterPostgreSQL:
+		return exporterSpec{connType: TypePostgreSQL, allowed: []string{
+			keyConnection, keyTableName, "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
+			"dailyBuckets",
+		}}, true
 	}
 
 	return exporterSpec{}, false
+}
+
+// maxUsageTablePrefix is the longest tableName of a postgresql usage exporter: the longer suffix, _buckets, must fit in
+// a PostgreSQL name.
+const maxUsageTablePrefix = storekit.MaxPostgresIdentifier - len("_buckets")
+
+// validUsageTablePrefix reports whether name is a table prefix that the postgresql usage exporter accepts.
+func validUsageTablePrefix(name string) bool {
+	return len(name) <= maxUsageTablePrefix && storekit.ValidPostgresIdentifier(name+"_buckets")
 }
 
 // usageExporterKeys are the keys of an exporter of usage counters in a keyed store (valkey, redis).
@@ -225,6 +241,8 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 		v.usageStoreExporter(path, "a valkey exporter", exp)
 	case ExporterRedis:
 		v.usageStoreExporter(path, "a redis exporter", exp)
+	case ExporterPostgreSQL:
+		v.postgresExporter(path, exp)
 	}
 }
 
@@ -250,6 +268,20 @@ func (v *validator) usageStoreExporter(path, what string, exp *Exporter) {
 
 	if strings.ContainsAny(exp.KeyPrefix, "{}") {
 		v.failf(path+".keyPrefix", ErrInvalidValue, "must not contain { or }")
+	}
+
+	v.usageBuckets(path, exp)
+}
+
+// postgresExporter checks the keys of a postgresql exporter: eventType, then the table name, then the buckets. The
+// name is the start of two table names, which a PostgreSQL name holds only when the longer suffix fits.
+func (v *validator) postgresExporter(path string, exp *Exporter) {
+	v.usageEventType(path, "a postgresql exporter", exp)
+
+	if exp.TableName != "" && !validUsageTablePrefix(exp.TableName) {
+		v.failf(path+".tableName", ErrInvalidValue,
+			"expected a PostgreSQL name of at most %d bytes (the tables are <tableName>_buckets and <tableName>_last)",
+			maxUsageTablePrefix)
 	}
 
 	v.usageBuckets(path, exp)

@@ -1,0 +1,247 @@
+package postgresexporter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+)
+
+// Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
+// [usagefold.ErrBadRecord], wrapped with the prefix "postgresexporter: ". The classes of a failure of the server
+// are [store.ErrUnavailable] and [store.ErrReplied].
+var (
+	// ErrClosed is returned by an export after Close.
+	ErrClosed = errors.New("postgresexporter: closed")
+	// ErrWrite is wrapped around the failure of the transaction of a flush.
+	ErrWrite = errors.New("postgresexporter: write failed")
+	// ErrMissingTables is the failure of a flush into a table that does not exist (SQLSTATE 42P01). The text is fixed:
+	// it names no table, so that nothing of the connection reaches a log.
+	ErrMissingTables = errors.New(
+		"postgresexporter: the usage tables do not exist: create them with the statements of the PostgreSQL exporter " +
+			"page of the user guide (the relay does not create tables), with the tableName of the entry")
+	// ErrInvalidTablePrefix is returned for a table prefix that is not a PostgreSQL name once the table suffix is
+	// added.
+	ErrInvalidTablePrefix = errors.New("postgresexporter: the table prefix is not a valid PostgreSQL name")
+)
+
+// DefaultTablePrefix is the table prefix of an entry that sets none.
+const DefaultTablePrefix = "semaphore_usage"
+
+// pruneEvery is the least time between two deletes of expired rows.
+const pruneEvery = time.Hour
+
+const componentExporter = "exporter"
+
+// Exporter writes usage records to PostgreSQL. See the package documentation. Build it as a literal; it must not be
+// copied after its first use.
+type Exporter struct {
+	lastPrune   time.Time
+	client      Querier
+	Dial        func() (Querier, error)
+	Now         func() time.Time
+	TablePrefix string
+	// Timeout bounds the database calls of one flush, and of one delete of expired rows. Zero means
+	// [storekit.DefaultCloudRequestTimeout].
+	Timeout           time.Duration
+	HourlyRetention   time.Duration
+	DailyRetention    time.Duration
+	LastUsedRetention time.Duration
+	mu                sync.Mutex
+	closed            bool
+	pruneFailing      bool
+	skipping          bool
+}
+
+// IsBulk reports true: the records are written once for each flush.
+func (*Exporter) IsBulk() bool { return true }
+
+// Close closes the client, if one was made. Exports after it fail with [ErrClosed].
+func (e *Exporter) Close() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.closed = true
+
+	client := e.client
+	e.client = nil
+
+	if client != nil {
+		client.Close()
+	}
+
+	return nil
+}
+
+// Export writes the records in one transaction, then deletes the expired rows when the last delete is an hour old.
+func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+
+	names, err := tablesOf(e.TablePrefix)
+	if err != nil {
+		return err
+	}
+
+	now := e.clockNow()
+
+	batch, err := usagefold.Fold(events, usagefold.Options{
+		HourlyRetention: e.HourlyRetention, DailyRetention: e.DailyRetention,
+		LastUsedRetention: e.LastUsedRetention, Now: func() time.Time { return now },
+	})
+	if err != nil {
+		return fmt.Errorf("postgresexporter: %w", err)
+	}
+
+	if len(batch.Sets) == 0 {
+		return nil
+	}
+
+	e.mu.Lock()
+	err = e.open()
+	client := e.client
+	e.mu.Unlock()
+
+	if err != nil {
+		return err
+	}
+
+	stmts, skipped := names.upserts(batch)
+	e.noteSkipped(ctx, skipped)
+
+	if len(stmts) > 0 {
+		err = e.bounded(ctx, client, stmts)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrWrite, errorClass(err))
+		}
+	}
+
+	e.prune(ctx, client, names, now)
+
+	return nil
+}
+
+// open makes the client when there is none; the caller holds the lock.
+func (e *Exporter) open() error {
+	if e.closed {
+		return ErrClosed
+	}
+
+	if e.client != nil {
+		return nil
+	}
+
+	client, err := e.Dial()
+	if err != nil {
+		// the error of the dial may quote the connection string: only its class is kept
+		return fmt.Errorf("postgresexporter: connect: %w", errorClass(err))
+	}
+
+	e.client = client
+
+	return nil
+}
+
+// bounded runs the statements in one transaction, within the timeout of the exporter.
+func (e *Exporter) bounded(ctx context.Context, client Querier, stmts []statement) error {
+	timeout := e.Timeout
+	if timeout <= 0 {
+		timeout = storekit.DefaultCloudRequestTimeout
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	return write(ctx, client, stmts)
+}
+
+// noteSkipped logs when a flush first leaves out flags that PostgreSQL cannot hold, and when a flush has none again;
+// a flush that leaves out some while the last did too logs nothing. The record holds the count, never a name.
+func (e *Exporter) noteSkipped(ctx context.Context, skipped int) {
+	e.mu.Lock()
+	changed := (skipped > 0) != e.skipping
+	e.skipping = skipped > 0
+	e.mu.Unlock()
+
+	if !changed {
+		return
+	}
+
+	logger := logctx.Component(logctx.From(ctx), componentExporter)
+
+	if skipped > 0 {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"the usage exporter leaves out flags whose flag set or key the tables cannot store "+
+				"(invalid UTF-8, a NUL byte or over 1024 bytes)",
+			slog.Int("flags", skipped),
+		)
+
+		return
+	}
+
+	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter has no flags it must leave out again")
+}
+
+func (e *Exporter) clockNow() time.Time {
+	if e.Now != nil {
+		return e.Now().UTC()
+	}
+
+	return clock.Now().UTC()
+}
+
+// prune deletes the expired rows when the last delete is an hour old. The flush is committed, so a failure of the
+// delete is never returned (the batch would be sent, and counted, again): it is logged when it starts and when it
+// ends, and the next flush tries again.
+func (e *Exporter) prune(ctx context.Context, client Querier, names tables, now time.Time) {
+	e.mu.Lock()
+	due := e.lastPrune.IsZero() || now.Sub(e.lastPrune) >= pruneEvery
+	e.mu.Unlock()
+
+	if !due {
+		return
+	}
+
+	err := e.bounded(ctx, client, names.deletes(now))
+	if err != nil && ctx.Err() != nil {
+		// the flush ended (a shutdown): the end of a context is no failure of the store
+		return
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if err == nil {
+		e.lastPrune = now
+	}
+
+	changed := (err != nil) != e.pruneFailing
+	e.pruneFailing = err != nil
+
+	if !changed {
+		return
+	}
+
+	logger := logctx.Component(logctx.From(ctx), componentExporter)
+
+	if err != nil {
+		logger.LogAttrs(ctx, slog.LevelWarn, "the usage exporter could not delete the expired rows",
+			slogkit.Err(errorClass(err)))
+
+		return
+	}
+
+	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter deletes the expired rows again")
+}

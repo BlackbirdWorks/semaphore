@@ -22,6 +22,7 @@ const (
 	keyTokenFile           = "tokenFile"
 	keySecretKey           = "secretAccessKey"
 	keyProjectID           = "projectId"
+	keyTableName           = "tableName"
 	keyFormat              = "format"
 	defS3Connection        = "S3Connection"
 	defHTTP                = "HTTPConnection"

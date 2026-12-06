@@ -17,6 +17,7 @@ const (
 	ExporterOTel          = "opentelemetry"
 	ExporterValkey        = "valkey"
 	ExporterRedis         = "redis"
+	ExporterPostgreSQL    = "postgresql"
 )
 
 // Exporter is an evaluation-data sink. Which keys apply depends on the kind. The AWS endpoint, region and
@@ -107,7 +108,7 @@ type Exporter struct {
 
 	Database string `json:"database,omitempty" validate:"-" yaml:"database,omitempty"`
 
-	Kind string `json:"kind" jsonschema:"enum=file,enum=webhook,enum=log,enum=s3,enum=kinesis,enum=googleStorage,enum=sqs,enum=kafka,enum=pubsub,enum=bigquery,enum=redshift,enum=azureBlobStorage,enum=opentelemetry,enum=valkey,enum=redis" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
+	Kind string `json:"kind" jsonschema:"enum=file,enum=webhook,enum=log,enum=s3,enum=kinesis,enum=googleStorage,enum=sqs,enum=kafka,enum=pubsub,enum=bigquery,enum=redshift,enum=azureBlobStorage,enum=opentelemetry,enum=valkey,enum=redis,enum=postgresql" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
 
 	WorkgroupName string `json:"workgroupName,omitempty" validate:"-" yaml:"workgroupName,omitempty"`
 
