@@ -19,6 +19,10 @@ const (
 	// MaxWholeSetBuckets is the most buckets of a series that a [FlagSet] selector may ask for (31 days of hourly
 	// buckets): a whole set reads every field of every bucket, so a longer series must name its flags with [Flag].
 	MaxWholeSetBuckets = 744
+	// CountsBatchBuckets is the most buckets that a total asks the store for in one call: the client adds each batch
+	// to the running sums before it asks for the next, so the memory of a total of a whole flag set is O(keys), not
+	// O(keys x buckets).
+	CountsBatchBuckets = 64
 )
 
 // segment is a run of buckets of one granularity, [from, to) aligned to it.

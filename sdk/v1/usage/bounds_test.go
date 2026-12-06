@@ -10,21 +10,25 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
 // bucketsAsked adds up the buckets that the client asked the store for.
 type bucketsAsked struct {
 	usage.Store
 
-	asked int
+	asked  int
+	widest int // the most buckets of one call
 }
 
 func (b *bucketsAsked) Counts(
-	ctx context.Context, set string, res usage.Granularity, from, to time.Time, keys []string,
+	ctx context.Context, set string, res usage.Granularity, from, until time.Time, keys []string,
 ) ([]usage.KeySeries, error) {
-	b.asked += int(to.Sub(from) / res.Step())
+	buckets := int(until.Sub(from) / res.Step())
+	b.asked += buckets
+	b.widest = max(b.widest, buckets)
 
-	got, err := b.Store.Counts(ctx, set, res, from, to, keys)
+	got, err := b.Store.Counts(ctx, set, res, from, until, keys)
 	if err != nil {
 		return nil, fmt.Errorf("asked store: %w", err)
 	}
@@ -184,4 +188,45 @@ func TestClient_Horizon(t *testing.T) {
 			assert.Empty(t, never, "a flag last used 40 days ago is not never used")
 		})
 	}
+}
+
+func TestClient_TotalsAreBatched(t *testing.T) {
+	t.Parallel()
+
+	const (
+		keys    = 40
+		inRange = 10 // the keys within 10,000 hours of now, the most that a call reads
+	)
+
+	inner := usagetest.NewStore()
+	last := now().Truncate(time.Hour).Add(-time.Hour) // the hour before now
+	want := map[usage.Flag]int64{}
+
+	for i := range keys {
+		one := flag("big", fmt.Sprintf("k%02d", i))
+		inner.Add(one, last.Add(-time.Duration(i)*1000*time.Hour), int64(i+1))
+		inner.Add(one, last.Add(-time.Duration(i)*1000*time.Hour+time.Minute), 1)
+
+		if i < inRange {
+			want[one] = int64(i + 2)
+		}
+	}
+
+	asked := &bucketsAsked{Store: inner}
+	client := usage.New(asked, usage.WithClock(now), usage.WithHourlyRetention(100*365*24*time.Hour),
+		usage.WithDailyRetention(0))
+
+	year1 := time.Date(1, 1, 2, 0, 0, 0, 0, time.UTC)
+
+	win, err := client.FlagsBetween(t.Context(), year1, now(), usage.FlagSet{Name: "big"})
+	require.NoError(t, err)
+
+	got := map[usage.Flag]int64{}
+	for _, total := range win.Totals {
+		got[total.Flag] = total.Count
+	}
+
+	assert.Equal(t, want, got)
+	assert.Greater(t, asked.asked, usage.MaxBuckets/2, "the long period was read")
+	assert.LessOrEqual(t, asked.widest, usage.CountsBatchBuckets, "no call holds more than one batch of buckets")
 }

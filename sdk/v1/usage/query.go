@@ -123,8 +123,54 @@ func (c *Client) fetch(ctx context.Context, held *group, segs []segment) (counts
 	return out, nil
 }
 
+// totals is the sum over the period of every key of a flag set, by key.
+type totals struct {
+	byKey map[string]int64
+	keys  []string
+}
+
+// fetchTotals asks the store for the buckets in batches of [CountsBatchBuckets] and adds each batch to the running sum
+// of its keys before it asks for the next, so a total holds the buckets of one batch for each key and never the whole
+// period (memory is O(keys), not O(keys x buckets)).
+func (c *Client) fetchTotals(ctx context.Context, held *group, segs []segment) (totals, error) {
+	out := totals{byKey: map[string]int64{}}
+
+	for _, seg := range segs {
+		span := CountsBatchBuckets * seg.res.Step()
+
+		for from := seg.from; from.Before(seg.to); from = from.Add(span) {
+			got, err := c.store.Counts(ctx, held.name, seg.res, from, minTime(from.Add(span), seg.to), held.fetchKeys())
+			if err != nil {
+				return totals{}, storeErr(err)
+			}
+
+			for _, series := range got {
+				sum := out.byKey[series.Key] // present (even at zero) for a key that has a series
+				for _, bucket := range series.Buckets {
+					sum += bucket.Count
+				}
+
+				out.byKey[series.Key] = sum
+			}
+		}
+	}
+
+	out.keys = slices.Sorted(maps.Keys(out.byKey))
+
+	return out, nil
+}
+
+// minTime is the earlier of two instants.
+func minTime(left, right time.Time) time.Time {
+	if right.Before(left) {
+		return right
+	}
+
+	return left
+}
+
 // expand lists, for each selector in order, the keys it selects in a flag set.
-func expand(sel []Selector, byName map[string]counts, keysOf func(counts) []string) []Flag {
+func expand[T any](sel []Selector, byName map[string]T, keysOf func(T) []string) []Flag {
 	var out []Flag
 
 	for _, one := range sel {
@@ -172,28 +218,24 @@ func (c *Client) between(ctx context.Context, from, until, now time.Time, sel []
 		return Window{}, err
 	}
 
-	byName := map[string]counts{}
+	byName := map[string]totals{}
 
 	for _, held := range groups.sets {
-		byName[held.name], err = c.fetch(ctx, held, chosen.segments)
+		byName[held.name], err = c.fetchTotals(ctx, held, chosen.segments)
 		if err != nil {
 			return Window{}, err
 		}
 	}
 
-	flags := expand(sel, byName, func(got counts) []string { return got.keys })
+	flags := expand(sel, byName, func(got totals) []string { return got.keys })
 	out := Window{
 		Totals: make([]FlagTotal, len(flags)), Period: chosen.period, Granularity: chosen.gran, Mixed: chosen.mixed,
 		Partial: chosen.partial,
 	}
 
 	for i, flag := range flags {
-		var sum int64
-		for _, bucket := range byName[flag.FlagSet].byKey[flag.Key] {
-			sum += bucket.Count
-		}
-
-		out.Totals[i] = FlagTotal{Flag: flag, Count: sum, From: chosen.period.From, To: chosen.period.To}
+		count := byName[flag.FlagSet].byKey[flag.Key]
+		out.Totals[i] = FlagTotal{Flag: flag, Count: count, From: chosen.period.From, To: chosen.period.To}
 	}
 
 	return out, nil
