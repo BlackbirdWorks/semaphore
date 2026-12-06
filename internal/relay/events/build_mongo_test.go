@@ -2,7 +2,6 @@ package events_test
 
 import (
 	"context"
-	"errors"
 	"net"
 	"os"
 	"strings"
@@ -183,8 +182,10 @@ func TestBuilder_MongoExporter_UnreachableDatabase(t *testing.T) {
 
 	err = built[0].Config.Exporter.Export(t.Context(),
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
-	// the driver gives up on the server after the request timeout, as the flush does: either one ends it first
-	assert.True(t, errors.Is(err, store.ErrUnavailable) || errors.Is(err, context.DeadlineExceeded), "%v", err)
+	// the driver gives up on the server after the request timeout, as the flush does: either one ends it first, and
+	// both are an unavailable server
+	require.ErrorIs(t, err, store.ErrUnavailable)
+	assert.NotErrorIs(t, err, context.DeadlineExceeded)
 
 	for _, secret := range []string{unreachableHost, "s3cret-mongo-pass", mongoUser, "conndb7"} {
 		assert.NotContains(t, err.Error(), secret)

@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
@@ -19,6 +20,9 @@ connections:
   r: {type: redis, addresses: ["localhost:6379"]}
 `
 
+// The bootstrap keeps its own copy of the longest prefix (it does not import the exporter and its driver): the rows
+// "the longest prefix" and "a prefix that is too long" use the constant of the exporter, so the two cannot differ.
+//
 // TestExporterKinds_MongoDB: the mongodb exporter takes the retentions and buckets of the other usage kinds, a
 // database and a prefix of letters, digits and underscores on a connection of type mongodb.
 func TestExporterKinds_MongoDB(t *testing.T) {
@@ -39,7 +43,7 @@ func TestExporterKinds_MongoDB(t *testing.T) {
 			body: body + "connection: mg\n    keyPrefix: my_usage1\n    database: other\n    hourlyRetention: 24h\n" +
 				"    dailyRetention: 720h\n    lastUsedRetention: 0s\n    dailyBuckets: false",
 		},
-		{name: "the longest prefix", body: body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", 183)},
+		{name: "the longest prefix", body: body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", mongoexporter.MaxKeyPrefix)},
 		{
 			name:     "without a connection",
 			body:     body[:len(body)-4],
@@ -57,7 +61,7 @@ func TestExporterKinds_MongoDB(t *testing.T) {
 		},
 		{
 			name:       "a prefix that is too long",
-			body:       body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", 184),
+			body:       body + "connection: mg\n    keyPrefix: " + strings.Repeat("x", mongoexporter.MaxKeyPrefix+1),
 			wantErr:    bootstrap.ErrInvalidValue,
 			wantPath:   pathExporter + ".keyPrefix",
 			wantDetail: "1 to 183 characters",

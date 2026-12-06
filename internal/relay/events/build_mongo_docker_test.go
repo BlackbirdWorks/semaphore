@@ -64,3 +64,63 @@ func TestBuilder_MongoExporter_Real(t *testing.T) {
 		assert.Equal(t, int64(2), n, "an hourly and a daily bucket in %s", database)
 	}
 }
+
+// serverConnections is the number of connections the server holds, counted by the server itself.
+func serverConnections(ctx context.Context, admin *mongo.Client) (int32, error) {
+	var status struct {
+		Connections struct {
+			Current int32 `bson:"current"`
+		} `bson:"connections"`
+	}
+
+	err := admin.Database("admin").RunCommand(ctx, bson.D{{Key: "serverStatus", Value: 1}}).Decode(&status)
+
+	return status.Connections.Current, err
+}
+
+// The closer of a built mongodb exporter disconnects its client: the server holds fewer connections after the close
+// than while the exporter wrote, back to what it held before the first flush.
+func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
+	defer cancel()
+
+	ctr, err := mongodb.Run(ctx, "mongo:9")
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
+
+	uri, err := ctr.ConnectionString(ctx)
+	require.NoError(t, err)
+
+	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
+
+	cfg, opts := parseDoc(t, mongoConnections+"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+		map[string]string{envMongoURI: uri})
+
+	built, err := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.NotNil(t, built[0].Closer, "the entry has something to close at shutdown")
+
+	before, err := serverConnections(ctx, admin)
+	require.NoError(t, err)
+
+	used := time.Now().UTC().Add(-time.Minute)
+	require.NoError(t, built[0].Config.Exporter.Export(ctx,
+		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)}))
+
+	during, err := serverConnections(ctx, admin)
+	require.NoError(t, err)
+	require.Greater(t, during, before, "the exporter holds connections while it is open")
+
+	require.NoError(t, built[0].Closer.Close())
+
+	// the server notices a closed connection a moment later: the count only goes down
+	require.Eventually(t, func() bool {
+		now, countErr := serverConnections(ctx, admin)
+
+		return countErr == nil && now <= before
+	}, mongoWireBound, 100*time.Millisecond, "the server still holds the connections of a closed exporter")
+}
