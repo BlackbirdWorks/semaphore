@@ -129,4 +129,4 @@ An `end` before `start` is accepted with a warning. The flag is then never activ
 - A progressive rollout with missing dates, or an end not after its start, loads. Each evaluation then fails. Fix the
   dates.
 - The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context.
-- For time-based changes use polling clients or a short cache TTL, see [client caching](../openfeature/client-caching.md).
+- For time-based changes use polling clients or a short cache TTL, see client caching (OpenFeature section).
