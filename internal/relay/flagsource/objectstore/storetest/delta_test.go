@@ -2,6 +2,7 @@ package storetest_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"maps"
@@ -16,6 +17,8 @@ import (
 
 var errDeltaRead = errors.New("the read failed")
 
+const deltaFile = "flags"
+
 type deltaRecord struct {
 	definition string
 	updated    int64
@@ -23,25 +26,26 @@ type deltaRecord struct {
 	deleted    bool
 }
 
-// deltaStore is the data behind the fake adapter: one flag file of records. It survives a restart.
+// deltaStore is one flag file in the fake store: a delta query by update time (an item without one is in no delta, as
+// in a sparse index), a count and an optional store clock. It survives a restart.
 type deltaStore struct {
-	records map[string]deltaRecord
-	reads   int
-	skew    int
+	records  map[string]deltaRecord
+	reads    int
+	skew     int
+	storeNow int64
+	hasNow   bool
 }
 
-// read is a full read when since is negative, else the items with an update time at or after since (an item without
-// one is in no delta, as in a sparse index).
-func (s *deltaStore) read(since int64) []deltaset.Item {
+func (s *deltaStore) read(since int64, full bool) []deltaset.Item {
 	var out []deltaset.Item
 
 	for key, r := range s.records {
-		if since >= 0 && (r.updated == 0 || r.updated < since) {
+		if !full && (r.updated <= 0 || r.updated < since) {
 			continue
 		}
 
 		out = append(out, deltaset.Item{
-			Key: key, Definition: []byte(r.definition), Updated: r.updated, Rev: r.rev, Deleted: r.deleted,
+			Key: key, Definition: jsontext.Value(r.definition), Updated: r.updated, Rev: r.rev, Deleted: r.deleted,
 		})
 	}
 
@@ -50,6 +54,7 @@ func (s *deltaStore) read(since int64) []deltaset.Item {
 	return out
 }
 
+// count is the number of live items (a tombstone is not live) plus the skew.
 func (s *deltaStore) count() int {
 	total := s.skew
 
@@ -62,72 +67,156 @@ func (s *deltaStore) count() int {
 	return total
 }
 
+func (s *deltaStore) Put(key, definition string, updated, rev int64) {
+	s.records[key] = deltaRecord{definition: definition, updated: updated, rev: rev}
+}
+
+func (s *deltaStore) PutWithoutUpdate(key, definition string) {
+	s.records[key] = deltaRecord{definition: definition}
+}
+
+func (s *deltaStore) HardDelete(key string) { delete(s.records, key) }
+
+func (s *deltaStore) Reads() int { return s.reads }
+
+// countStore is a store with a counter that can be skewed and a server clock.
+type countStore struct{ *deltaStore }
+
+func (s countStore) SkewCount(n int) { s.skew = n }
+
+func (s countStore) SetStoreNow(ms int64) { s.storeNow, s.hasNow = ms, true }
+
+// tombstoneStore has delete markers.
+type tombstoneStore struct{ *deltaStore }
+
+func (s tombstoneStore) Tombstone(key string, updated int64) {
+	s.records[key] = deltaRecord{updated: updated, deleted: true}
+}
+
 // deltaAdapter is a minimal adapter: the pass logic every real adapter has, over the fake store.
 type deltaAdapter struct {
-	store *deltaStore
-	set   *deltaset.Set
-	flags map[string]string
-	mode  deltaset.Mode
-	clock time.Duration
-	fail  bool
+	store   *deltaStore
+	group   *deltaset.Group
+	flags   map[string]string
+	other   *deltaAdapter
+	mode    deltaset.Mode
+	clock   *time.Duration
+	fail    bool
+	boom    bool
+	changed bool
+	served  bool
 }
 
-func newDeltaAdapter(store *deltaStore, mode deltaset.Mode, clock time.Duration) (*deltaAdapter, error) {
-	adapter := &deltaAdapter{store: store, mode: mode, clock: clock, flags: map[string]string{}}
-
-	set, err := deltaset.New(deltaset.Config{Mode: mode, Elapsed: func() time.Duration { return adapter.clock }})
+func newDeltaAdapter(store *deltaStore, mode deltaset.Mode, clock *time.Duration) (*deltaAdapter, error) {
+	group, err := deltaset.NewGroup(deltaset.Config{Mode: mode, Elapsed: func() time.Duration { return *clock }})
 	if err != nil {
-		return nil, fmt.Errorf("new set: %w", err)
+		return nil, fmt.Errorf("new group: %w", err)
 	}
 
-	adapter.set = set
-
-	return adapter, nil
+	return &deltaAdapter{store: store, group: group, mode: mode, clock: clock, flags: map[string]string{}}, nil
 }
 
-func (a *deltaAdapter) count() int {
+func (a *deltaAdapter) Mode() deltaset.Mode { return a.mode }
+
+func (a *deltaAdapter) rd(items []deltaset.Item) deltaset.Read {
+	r := deltaset.Read{Items: items, StoreNow: a.store.storeNow, HasStoreNow: a.store.hasNow}
 	if a.mode == deltaset.CountMode {
-		return a.store.count()
+		r.Count, r.HasCount = a.store.count(), true
 	}
 
-	return deltaset.NoCount
+	return r
 }
 
-func (a *deltaAdapter) get() (map[string]string, bool, error) {
+func (a *deltaAdapter) pass(set *deltaset.Set) {
+	plan := set.Plan()
+
+	if !plan.Full {
+		res := set.Delta(a.rd(a.store.read(plan.Since, false)))
+		if res.Outcome == deltaset.Committed {
+			a.changed = res.Changed
+
+			return
+		}
+	}
+
+	a.changed = set.Full(a.rd(a.store.read(0, true))).Changed
+}
+
+func (a *deltaAdapter) Get(context.Context) (map[string]string, bool, error) {
 	if a.fail {
 		a.fail = false
 
 		return maps.Clone(a.flags), false, errDeltaRead
 	}
 
-	plan := a.set.Plan()
+	err := a.group.Pass(deltaFile, func(set *deltaset.Set) error {
+		if a.boom {
+			a.boom = false
 
-	if !plan.Full {
-		count := a.count()
-		if a.set.Delta(a.store.read(plan.Since), count) == deltaset.NeedFull {
-			plan.Full = true
+			panic("the store read blew up")
 		}
+
+		a.pass(set)
+
+		if a.changed || !a.served {
+			next := map[string]string{}
+			for _, it := range set.Live() {
+				next[it.Key] = string(it.Definition)
+			}
+
+			a.flags = next
+		}
+
+		return nil
+	})
+	if err != nil {
+		return maps.Clone(a.flags), false, fmt.Errorf("pass: %w", err)
 	}
 
-	if plan.Full {
-		a.set.Full(a.store.read(-1), a.count())
-	}
+	notModified := a.served && !a.changed
+	a.served = true
 
-	next := map[string]string{}
-	for _, it := range a.set.Live() {
-		next[it.Key] = string(it.Definition)
-	}
-
-	same := maps.Equal(next, a.flags)
-	a.flags = next
-
-	return maps.Clone(next), same, nil
+	return maps.Clone(a.flags), notModified, nil
 }
 
-type deltaFake struct {
-	adapter *deltaAdapter
-	store   *deltaStore
-	mode    deltaset.Mode
+func (a *deltaAdapter) Advance(d time.Duration) { *a.clock += d }
+
+func (a *deltaAdapter) Restart() {
+	fresh, err := newDeltaAdapter(a.store, a.mode, a.clock)
+	if err != nil {
+		panic(err) // only a mode that NewGroup refuses fails, and the fixture was made with a good one
+	}
+
+	*a = *fresh
+}
+
+func (a *deltaAdapter) FailNextRead() { a.fail = true }
+
+func (a *deltaAdapter) PanicNextRead() { a.boom = true }
+
+func (a *deltaAdapter) Stats() deltaset.Stats { return a.group.Stats()[0].Stats }
+
+func (a *deltaAdapter) SecondFile() storetest.DeltaFixture {
+	if a.other == nil {
+		store := &deltaStore{records: map[string]deltaRecord{}}
+
+		other, err := newDeltaAdapter(store, a.mode, a.clock)
+		if err != nil {
+			panic(err) // as in Restart
+		}
+
+		a.other = other
+	}
+
+	return storetest.DeltaFixture{Store: storeFor(a.mode, a.other.store), Adapter: a.other}
+}
+
+func storeFor(mode deltaset.Mode, store *deltaStore) storetest.DeltaStore {
+	if mode == deltaset.CountMode {
+		return countStore{store}
+	}
+
+	return tombstoneStore{store}
 }
 
 func newDeltaFake(t *testing.T, mode deltaset.Mode) storetest.DeltaFixture {
@@ -135,50 +224,11 @@ func newDeltaFake(t *testing.T, mode deltaset.Mode) storetest.DeltaFixture {
 
 	store := &deltaStore{records: map[string]deltaRecord{}}
 
-	adapter, err := newDeltaAdapter(store, mode, 0)
+	adapter, err := newDeltaAdapter(store, mode, new(time.Duration))
 	require.NoError(t, err)
 
-	fake := &deltaFake{adapter: adapter, store: store, mode: mode}
-
-	return storetest.DeltaFixture{Store: fake, Adapter: fake}
+	return storetest.DeltaFixture{Store: storeFor(mode, store), Adapter: adapter}
 }
-
-func (f *deltaFake) Mode() deltaset.Mode { return f.mode }
-
-func (f *deltaFake) Put(key, definition string, updated, rev int64) {
-	f.store.records[key] = deltaRecord{definition: definition, updated: updated, rev: rev}
-}
-
-func (f *deltaFake) PutWithoutUpdate(key, definition string) {
-	f.store.records[key] = deltaRecord{definition: definition}
-}
-
-func (f *deltaFake) HardDelete(key string) { delete(f.store.records, key) }
-
-func (f *deltaFake) Tombstone(key string, updated int64) {
-	f.store.records[key] = deltaRecord{updated: updated, deleted: true}
-}
-
-func (f *deltaFake) Get(context.Context) (map[string]string, bool, error) { return f.adapter.get() }
-
-func (f *deltaFake) Reads() int { return f.store.reads }
-
-func (f *deltaFake) Advance(d time.Duration) { f.adapter.clock += d }
-
-func (f *deltaFake) Restart() {
-	adapter, err := newDeltaAdapter(f.store, f.mode, f.adapter.clock)
-	if err != nil {
-		panic(err) // only a mode that New refuses fails, and the fixture was made with a good one
-	}
-
-	f.adapter = adapter
-}
-
-func (f *deltaFake) FailNextRead() { f.adapter.fail = true }
-
-func (f *deltaFake) SkewCount(n int) { f.store.skew = n }
-
-func (f *deltaFake) Stats() deltaset.Stats { return f.adapter.set.Stats() }
 
 func TestRunDeltaContract(t *testing.T) {
 	t.Parallel()

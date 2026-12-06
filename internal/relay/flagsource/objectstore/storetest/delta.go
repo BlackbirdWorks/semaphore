@@ -14,9 +14,13 @@ import (
 )
 
 // DeltaFixture is the seam through which [RunDeltaContract] drives an adapter that reads incrementally with a
-// [deltaset.Set]: one flag file in one store ([DeltaStore]), plus the adapter reading it ([DeltaAdapter]). All times
+// [deltaset.Group]: one flag file in one store ([DeltaStore]), plus the adapter reading it ([DeltaAdapter]). All times
 // are the writer's update times in UTC milliseconds: the suite never reads a clock, and "time passes" only through
 // [DeltaAdapter.Advance]. A fixture is used by one goroutine.
+//
+// The required methods can all be done against a real store or an emulator by writing and reading through its
+// ordinary API. What a store cannot do is an optional interface that the Store or the Adapter implements; a row that
+// needs one the fixture lacks is skipped, and the skip names the interface.
 type DeltaFixture struct {
 	Store   DeltaStore
 	Adapter DeltaAdapter
@@ -30,20 +34,49 @@ type DeltaStore interface {
 	PutWithoutUpdate(key, definition string)
 	// HardDelete removes the item from the store, leaving no trace.
 	HardDelete(key string)
-	// Tombstone marks the item deleted with an update time (the store's own delete marker).
-	Tombstone(key string, updated int64)
-	// SkewCount makes the count the store gives differ from the truth by n (count mode only).
-	SkewCount(n int)
-	// Reads is the number of items the adapter has read from the store since the fixture was made.
+	// Reads is the number of items the adapter has read from the store since the fixture was made (a counting
+	// wrapper of the client or the emulator).
 	Reads() int
+}
+
+// Tombstoner is implemented by a store that has a delete marker (tombstone mode adapters).
+type Tombstoner interface {
+	// Tombstone marks the item deleted with an update time.
+	Tombstone(key string, updated int64)
+}
+
+// CountSkewer is implemented by a store whose count can differ from its items (a separate index or counter, as a
+// Valkey sorted set has). A SQL or document store that counts its own rows cannot.
+type CountSkewer interface {
+	// SkewCount makes the count the store gives differ from the number of live items by n.
+	SkewCount(n int)
+}
+
+// StoreClock is implemented by a store whose adapter reads the time of the store with each pass (a database server
+// clock) and gives it to the set.
+type StoreClock interface {
+	// SetStoreNow sets the time of the store, in UTC milliseconds.
+	SetStoreNow(ms int64)
+}
+
+// ReadPanicker is implemented by an adapter whose next store read can be made to panic.
+type ReadPanicker interface {
+	// PanicNextRead makes the next [DeltaAdapter.Get] panic while it reads.
+	PanicNextRead()
+}
+
+// SecondFile is implemented by an adapter that serves more than one file.
+type SecondFile interface {
+	// SecondFile is a fixture over another file of the SAME adapter instance (its own data and read faults).
+	SecondFile() DeltaFixture
 }
 
 // DeltaAdapter is the adapter under test.
 type DeltaAdapter interface {
-	// Mode is the mode the adapter runs its set in.
+	// Mode is the mode the adapter runs its sets in.
 	Mode() deltaset.Mode
 	// Get is one read through the adapter. flags is what the adapter serves after it (flag key to definition), and on
-	// an error what it still serves; notModified is the store's "not modified" answer for an unchanged file.
+	// an error what it still serves; notModified is the answer for an unchanged file.
 	Get(ctx context.Context) (flags map[string]string, notModified bool, err error)
 	// Advance makes the elapsed source of the adapter move on.
 	Advance(d time.Duration)
@@ -51,7 +84,7 @@ type DeltaAdapter interface {
 	Restart()
 	// FailNextRead makes the next [DeltaAdapter.Get] fail while it reads.
 	FailNextRead()
-	// Stats is the [deltaset.Stats] of the adapter's set.
+	// Stats is the [deltaset.Stats] of the set of the file.
 	Stats() deltaset.Stats
 }
 
@@ -59,16 +92,13 @@ type DeltaAdapter interface {
 type DeltaFactory func(t *testing.T) DeltaFixture
 
 const (
-	halfPasses     = 2
 	deltaSecondRev = 2
-)
-
-const (
-	deltaBase     = int64(1_700_000_000_000)
-	deltaMinute   = int64(60_000)
-	deltaLater    = deltaBase + 10*60_000
-	deltaSeedSize = 3
-	deltaLoopPass = 40
+	deltaBase      = int64(1_700_000_000_000)
+	deltaMinute    = int64(60_000)
+	deltaLater     = deltaBase + 10*60_000
+	deltaSeedSize  = 3
+	deltaLoopPass  = 40
+	deltaYear      = 365 * 24 * 60 * deltaMinute
 	// deltaFar is how far past the high water mark a change is put to leave the earlier items outside its overlap.
 	deltaFar = 10 * deltaMinute
 )
@@ -85,9 +115,8 @@ type deltaRow struct {
 	name string
 }
 
-// RunDeltaContract runs the rows every incremental adapter must pass. A row that a mode makes meaningless skips with
-// the reason in its name; every other row runs in both modes, and where the mode changes what is seen, the row says
-// what each mode must see.
+// RunDeltaContract runs the rows every incremental adapter must pass, in the mode the adapter reports. A row that a
+// mode makes meaningless, or that needs an optional interface the fixture lacks, skips with the reason in the skip.
 func RunDeltaContract(t *testing.T, factory DeltaFactory) {
 	t.Helper()
 
@@ -124,6 +153,22 @@ func (c deltaCase) get() (map[string]string, bool) {
 	return flags, notModified
 }
 
+// deleteKey is the store's way of deleting in the mode of the adapter: a tombstone when it has them.
+func (c deltaCase) deleteKey(key string, updated int64) {
+	c.t.Helper()
+
+	if tomb, ok := c.store.(Tombstoner); ok && c.adapter.Mode() == deltaset.TombstoneMode {
+		tomb.Tombstone(key, updated)
+
+		return
+	}
+
+	c.store.HardDelete(key)
+}
+
+// fullDue moves the elapsed source past the backstop, which every mode reads fully.
+func (c deltaCase) fullDue() { c.adapter.Advance(deltaset.DefaultBackstopEvery) }
+
 func deltaReadRows() []deltaRow {
 	return []deltaRow{
 		{name: "first pass is a full read", run: func(env deltaCase) {
@@ -152,6 +197,18 @@ func deltaReadRows() []deltaRow {
 			assert.True(env.t, notModified)
 			assert.Len(env.t, flags, deltaSeedSize)
 		}},
+		{name: "equal version with different bytes is picked up", run: func(env deltaCase) {
+			env.seed()
+			env.store.Put("a", "a2", deltaLater, 0)
+			flags, _ := env.get()
+			require.Equal(env.t, "a2", flags["a"])
+
+			env.store.Put("a", "a3", deltaLater, 0)
+
+			flags, notModified := env.get()
+			assert.False(env.t, notModified)
+			assert.Equal(env.t, "a3", flags["a"])
+		}},
 	}
 }
 
@@ -178,8 +235,13 @@ func deltaDeleteRows() []deltaRow {
 			assert.NotContains(env.t, flags, "b")
 		}},
 		{name: "tombstone seen at the next pass", run: func(env deltaCase) {
+			tomb, ok := env.store.(Tombstoner)
+			if !ok {
+				env.t.Skip("the store does not implement Tombstoner")
+			}
+
 			env.seed()
-			env.store.Tombstone("b", deltaLater)
+			tomb.Tombstone("b", deltaLater)
 
 			flags, notModified := env.get()
 			assert.False(env.t, notModified)
@@ -234,7 +296,7 @@ func deltaDeleteRows() []deltaRow {
 				assert.Equal(env.t, "late-def", flags["late"])
 			},
 		},
-		{name: "an older item never overwrites a newer one", run: func(env deltaCase) {
+		{name: "an older item never overwrites a newer one in a delta", run: func(env deltaCase) {
 			env.seed()
 			env.store.Put("a", "new", deltaLater, 0)
 			env.get()
@@ -247,17 +309,92 @@ func deltaDeleteRows() []deltaRow {
 	}
 }
 
-func deltaFaultRows() []deltaRow {
+// deltaAuthorityRows are the rows of the rule that a full read is the truth.
+func deltaAuthorityRows() []deltaRow {
 	return []deltaRow{
-		{name: "restart does a full read", run: func(env deltaCase) {
+		{name: "full read is authoritative: a re-created item with a lower update time appears", run: func(env deltaCase) {
 			env.seed()
-			env.adapter.Restart()
+			env.deleteKey("a", deltaLater+deltaFar)
+			flags, _ := env.get()
+			require.NotContains(env.t, flags, "a")
+
+			env.store.Put("a", "a-new", deltaBase, 0)
+			env.fullDue()
+
+			flags, _ = env.get()
+			assert.Equal(env.t, "a-new", flags["a"])
+		}},
+		{name: "full read is authoritative: a store restored to older content is served", run: func(env deltaCase) {
+			env.seed()
+			env.store.Put("a", "a-new", deltaLater+deltaFar, 0)
+			flags, _ := env.get()
+			require.Equal(env.t, "a-new", flags["a"])
+
+			env.store.Put("a", "a-restored", deltaBase, 0)
+			env.fullDue()
 
 			flags, notModified := env.get()
-			assert.False(env.t, notModified, "a new instance holds no ETag")
-			assert.Len(env.t, flags, deltaSeedSize)
-			assert.Equal(env.t, 1, env.adapter.Stats().FullPasses)
-			assert.Equal(env.t, 0, env.adapter.Stats().DeltaPasses)
+			assert.False(env.t, notModified)
+			assert.Equal(env.t, "a-restored", flags["a"])
+		}},
+		{name: "a far-future update time does not hide later updates", run: func(env deltaCase) {
+			env.seed()
+
+			clock, hasClock := env.store.(StoreClock)
+			if hasClock {
+				clock.SetStoreNow(deltaLater)
+			}
+
+			env.store.Put("b", "b-poison", deltaLater+deltaYear, 0)
+			flags, _ := env.get()
+			require.Equal(env.t, "b-poison", flags["b"], "the item itself is applied")
+
+			env.store.Put("a", "a2", deltaLater+deltaMinute, 0)
+
+			flags, _ = env.get()
+			if hasClock {
+				assert.Equal(env.t, "a2", flags["a"], "with the store time, the next pass sees it")
+				assert.Positive(env.t, env.adapter.Stats().FutureItems)
+
+				return
+			}
+
+			env.fullDue()
+
+			flags, _ = env.get()
+			assert.Equal(env.t, "a2", flags["a"], "without it, the next full read sees it")
+		}},
+		{name: "an item without update time is picked up at every pass", run: func(env deltaCase) {
+			env.seed()
+			env.store.PutWithoutUpdate("x", "x1")
+			env.fullDue()
+
+			flags, _ := env.get()
+			require.Equal(env.t, "x1", flags["x"])
+			assert.Equal(env.t, 1, env.adapter.Stats().ItemsWithoutUpdate, "a gauge of the held set")
+
+			env.store.PutWithoutUpdate("x", "x2")
+
+			flags, notModified := env.get()
+			assert.False(env.t, notModified)
+			assert.Equal(env.t, "x2", flags["x"], "no waiting for the backstop")
+			assert.Equal(env.t, 1, env.adapter.Stats().ItemsWithoutUpdate, "not cumulative per read")
+		}},
+	}
+}
+
+func deltaFaultRows() []deltaRow {
+	return []deltaRow{
+		{name: "restart does a full read and serves the same content", run: func(env deltaCase) {
+			env.seed()
+			before, _ := env.get()
+			reads := env.store.Reads()
+
+			env.adapter.Restart()
+
+			after, _ := env.get()
+			assert.Equal(env.t, before, after)
+			assert.GreaterOrEqual(env.t, env.store.Reads()-reads, deltaSeedSize, "every item was read again")
 		}},
 		{name: "writer without update time is counted and caught", run: func(env deltaCase) {
 			env.seed()
@@ -277,7 +414,7 @@ func deltaFaultRows() []deltaRow {
 				assert.Equal(env.t, "x-def", flags["x"], "the reconcile caught it")
 			}
 
-			assert.Positive(env.t, env.adapter.Stats().ItemsWithoutUpdate)
+			assert.Equal(env.t, 1, env.adapter.Stats().ItemsWithoutUpdate)
 		}},
 		{name: "a failed read leaves the previous content served", run: func(env deltaCase) {
 			env.seed()
@@ -293,27 +430,92 @@ func deltaFaultRows() []deltaRow {
 			flags, _ = env.get()
 			assert.Equal(env.t, "a2", flags["a"])
 		}},
-		{name: "persistent count mismatch does not loop (count mode)", run: func(env deltaCase) {
-			if env.adapter.Mode() != deltaset.CountMode {
-				env.t.Skip("tombstone mode has no count to disagree")
+		{name: "a failed full read is tried again at the next pass", run: func(env deltaCase) {
+			env.seed()
+			env.fullDue()
+			env.adapter.FailNextRead()
+
+			_, _, err := env.adapter.Get(env.t.Context())
+			require.Error(env.t, err)
+
+			env.get()
+			assert.Equal(env.t, 2, env.adapter.Stats().FullPasses)
+			assert.Equal(env.t, deltaset.ReasonBackstop, env.adapter.Stats().LastFullReason)
+		}},
+		{name: "a panic in the store read leaves the previous content served", run: func(env deltaCase) {
+			panicker, ok := env.adapter.(ReadPanicker)
+			if !ok {
+				env.t.Skip("the adapter does not implement ReadPanicker")
 			}
 
 			env.seed()
-			env.store.SkewCount(1)
+			env.store.Put("a", "a2", deltaLater, 0)
+			panicker.PanicNextRead()
+
+			assert.Panics(env.t, func() { _, _, _ = env.adapter.Get(env.t.Context()) })
+
+			flags, _ := env.get()
+			assert.Equal(env.t, "a2", flags["a"], "the pass after the panic is not stuck")
+			assert.Equal(env.t, "b-def", flags["b"])
+		}},
+		{name: "two files are independent: one failing does not stall the other", run: func(env deltaCase) {
+			second, ok := env.adapter.(SecondFile)
+			if !ok {
+				env.t.Skip("the adapter does not implement SecondFile")
+			}
+
+			other := second.SecondFile()
+			otherCase := deltaCase{t: env.t, store: other.Store, adapter: other.Adapter}
+
+			env.seed()
+			otherCase.seed()
+
+			env.store.Put("a", "a2", deltaLater, 0)
+			other.Store.Put("a", "other-a2", deltaLater, 0)
+			other.Adapter.FailNextRead()
+
+			_, _, err := other.Adapter.Get(env.t.Context())
+			require.Error(env.t, err)
+
+			flags, _ := env.get()
+			assert.Equal(env.t, "a2", flags["a"], "the first file moves on")
+
+			flags, _ = otherCase.get()
+			assert.Equal(env.t, "other-a2", flags["a"], "the second recovers by itself")
+		}},
+		{name: "constant count offset costs one full read and a later hard delete is seen", run: func(env deltaCase) {
+			skewer, ok := env.store.(CountSkewer)
+			if !ok || env.adapter.Mode() != deltaset.CountMode {
+				env.t.Skip("needs a count mode adapter over a CountSkewer store")
+			}
+
+			env.seed()
+			skewer.SkewCount(2)
+
+			env.store.Put("a", "a1", deltaLater+deltaMinute, 0)
+			env.get() // the mismatch costs one full read, which records the offset
+
+			fulls := env.adapter.Stats().FullPasses
 
 			for i := range deltaLoopPass {
-				env.store.Put("a", fmt.Sprintf("a%d", i), deltaLater+int64(i), 0)
-				env.get()
+				env.store.Put("a", fmt.Sprintf("a%d", i+2), deltaLater+int64(i+2)*deltaMinute, 0)
+				flags, _ := env.get()
+				require.Equal(env.t, fmt.Sprintf("a%d", i+2), flags["a"])
 			}
 
 			st := env.adapter.Stats()
+			assert.Equal(env.t, fulls, st.FullPasses, "no further full read")
 			assert.True(env.t, st.Unreconciled)
-			assert.Positive(env.t, st.PersistentMismatches)
-			assert.Less(env.t, st.FullPasses, deltaLoopPass/halfPasses, "the full reads back off")
+			assert.Equal(env.t, 2, st.CountOffset)
+
+			env.store.HardDelete("b")
+
+			flags, _ := env.get()
+			assert.NotContains(env.t, flags, "b", "the offset hides nothing")
 		}},
 	}
 }
 
 func deltaRows() []deltaRow {
-	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaFaultRows())
+	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaAuthorityRows(), deltaFaultRows())
 }

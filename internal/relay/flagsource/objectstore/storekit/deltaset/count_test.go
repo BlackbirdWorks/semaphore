@@ -262,3 +262,17 @@ func TestSet_Full_FailedFullIsPlannedAgain(t *testing.T) {
 		clk.advance(time.Minute)
 	}
 }
+
+func TestSet_Delta_MismatchAppliesNothing(t *testing.T) {
+	t.Parallel()
+
+	set, _ := newSet(t, deltaset.CountMode)
+	set.Full(counted(1, item("a", minute, 0, "a1")))
+
+	res := set.Delta(counted(9, item("a", 2*minute, 0, "a2"), item("b", 2*minute, 0, "b1")))
+	require.Equal(t, deltaset.NeedFull, res.Outcome)
+	assert.False(t, res.Changed)
+	assert.Equal(t, map[string]string{"a": "a1"}, defs(set), "the held state is as it was")
+	assert.Equal(t, minute, set.Stats().HighWater, "the mark did not move")
+	assert.Equal(t, 1, set.Stats().ItemsApplied)
+}
