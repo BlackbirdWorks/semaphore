@@ -298,10 +298,11 @@ func sendRefused(
 
 // A flood of requests with distinct wrong keys, some with a 1 MiB body, next to valid requests: the valid requests
 // are served, the number of series of the metrics does not grow, and the live heap after a collection stays within
-// maxGrowth of what it was after the warm-up. It is not parallel on purpose (t.Chdir): the heap is a process-wide
-// number, and no parallel test runs beside it.
+// maxGrowth of what it was after the warm-up. It is not parallel on purpose: the heap is a process-wide number, and
+// the parallel tests of the package only start after the serial ones ended, so none runs beside it.
 func TestBadKey_Flood(t *testing.T) {
-	t.Chdir(t.TempDir())
+	// setting an environment variable forbids t.Parallel and, unlike t.Chdir, changes nothing the test reads
+	t.Setenv("SEMAPHORE_BADKEY_FLOOD_SERIAL", "1")
 
 	const (
 		refused   = 200_000
