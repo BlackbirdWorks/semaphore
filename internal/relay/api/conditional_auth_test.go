@@ -1,0 +1,94 @@
+package api_test
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
+)
+
+// TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey checks the routes that answer 304: the flag change and the
+// flag configuration. A request that holds the tag of the answer is answered 304 with a valid key, and refused with
+// no tag at all with a wrong key or none: the key is checked before the tag is.
+func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
+	t.Parallel()
+
+	conf := testConfig(t)
+	conf.keys = mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
+	baseURL := startFixtureServer(t, conf)
+
+	routes := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "flag change", method: http.MethodGet, path: v1FlagChange},
+		{name: "flag configuration", method: http.MethodPost, path: v1FlagConfiguration, body: `{}`},
+	}
+
+	keys := []struct {
+		name       string
+		apiKey     string
+		wantStatus int
+	}{
+		{name: "valid key", apiKey: fixtureEvalKey, wantStatus: http.StatusNotModified},
+		{name: "wrong key", apiKey: "zzz", wantStatus: http.StatusUnauthorized},
+		{name: "no key", apiKey: "", wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, route := range routes {
+		for _, k := range keys {
+			t.Run(route.name+"/"+k.name, func(t *testing.T) {
+				t.Parallel()
+
+				do := func(apiKey, ifNoneMatch string) *http.Response {
+					req, err := http.NewRequestWithContext(
+						t.Context(), route.method, baseURL+route.path, strings.NewReader(route.body),
+					)
+					require.NoError(t, err)
+
+					req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+					if apiKey != "" {
+						req.Header.Set("X-Api-Key", apiKey)
+					}
+
+					if ifNoneMatch != "" {
+						req.Header.Set(protocol.HeaderIfNoneMatch, ifNoneMatch)
+					}
+
+					resp, err := testclient.New(t).Do(req)
+					require.NoError(t, err)
+
+					return resp
+				}
+
+				first := do(fixtureEvalKey, "")
+				_, _ = io.Copy(io.Discard, first.Body)
+				_ = first.Body.Close()
+
+				tag := first.Header.Get(protocol.HeaderETag)
+				require.Equal(t, http.StatusOK, first.StatusCode)
+				require.NotEmpty(t, tag)
+
+				resp := do(k.apiKey, tag)
+
+				defer func() { _ = resp.Body.Close() }()
+
+				assert.Equal(t, k.wantStatus, resp.StatusCode)
+
+				if k.wantStatus == http.StatusUnauthorized {
+					assert.Empty(t, resp.Header.Get(protocol.HeaderETag), "a refusal carries no tag")
+				}
+			})
+		}
+	}
+}
