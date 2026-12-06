@@ -84,15 +84,22 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 	case ExporterRedis:
 		return exporterSpec{connType: TypeRedis, allowed: usageExporterKeys()}, true
 	case ExporterPostgreSQL:
-		return exporterSpec{connType: TypePostgreSQL, allowed: []string{
-			keyConnection, keyTableName, "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
-			"dailyBuckets",
-		}}, true
+		return tableUsageSpec(TypePostgreSQL), true
 	case ExporterMongoDB:
 		return exporterSpec{connType: TypeMongoDB, allowed: append(usageExporterKeys(), keyDatabase)}, true
+	case ExporterDynamoDB:
+		return tableUsageSpec(TypeDynamoDB), true
 	}
 
 	return exporterSpec{}, false
+}
+
+// tableUsageSpec is the spec of a usage exporter that names a table (postgresql, dynamodb) on a connection of its type.
+func tableUsageSpec(connType string) exporterSpec {
+	return exporterSpec{connType: connType, allowed: []string{
+		keyConnection, keyTableName, "hourlyRetention", "dailyRetention", "lastUsedRetention", "hourlyBuckets",
+		"dailyBuckets",
+	}}
 }
 
 // maxUsageTablePrefix is the longest tableName of a postgresql usage exporter: the longer suffix, _buckets, must fit in
@@ -243,7 +250,7 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 		v.usageStoreExporter(path, "a valkey exporter", exp)
 	case ExporterRedis:
 		v.usageStoreExporter(path, "a redis exporter", exp)
-	case ExporterPostgreSQL, ExporterMongoDB:
+	case ExporterPostgreSQL, ExporterMongoDB, ExporterDynamoDB:
 		v.databaseExporter(path, exp)
 	}
 }
@@ -289,15 +296,32 @@ func (v *validator) postgresExporter(path string, exp *Exporter) {
 	v.usageBuckets(path, exp)
 }
 
-// databaseExporter checks the keys of a usage exporter that writes to a database (postgresql, mongodb).
-func (v *validator) databaseExporter(path string, exp *Exporter) {
-	if exp.Kind == ExporterMongoDB {
-		v.mongoExporter(path, exp)
+// dynamoExporter checks the keys of a dynamodb exporter: eventType, then the table name (a DynamoDB table name), then
+// the buckets.
+func (v *validator) dynamoExporter(path string, exp *Exporter) {
+	v.usageEventType(path, "a dynamodb exporter", exp)
 
-		return
+	if exp.TableName != "" && !storekit.ValidDynamoTable(exp.TableName) {
+		v.failf(
+			path+".tableName",
+			ErrInvalidValue,
+			"expected a DynamoDB table name: 3 to 255 characters of A-Z, a-z, 0-9, _, - and .",
+		)
 	}
 
-	v.postgresExporter(path, exp)
+	v.usageBuckets(path, exp)
+}
+
+// databaseExporter checks the keys of a usage exporter that writes to a database (postgresql, mongodb, dynamodb).
+func (v *validator) databaseExporter(path string, exp *Exporter) {
+	switch exp.Kind {
+	case ExporterMongoDB:
+		v.mongoExporter(path, exp)
+	case ExporterDynamoDB:
+		v.dynamoExporter(path, exp)
+	default:
+		v.postgresExporter(path, exp)
+	}
 }
 
 // maxUsageCollectionPrefix is the longest keyPrefix of a mongodb usage exporter: the longer suffix, _buckets, and the

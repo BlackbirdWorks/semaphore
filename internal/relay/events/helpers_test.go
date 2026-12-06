@@ -555,8 +555,12 @@ func connectionFactorySpecs(
 			aws = &conn.Kinesis.AWS
 		case conn.SQS != nil:
 			aws = &conn.SQS.AWS
-		default:
+		case conn.Cloud.DynamoDB() != nil:
+			aws = &conn.Cloud.DynamoDB().AWS
+		case conn.Redshift != nil:
 			aws = &conn.Redshift.AWS
+		default:
+			continue // not an AWS connection: the factory has nothing to build for it
 		}
 
 		common := connection.Common{Endpoint: aws.Endpoint, Region: aws.Region}

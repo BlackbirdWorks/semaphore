@@ -107,6 +107,7 @@ func requireByKind(root *jsonschema.Schema) {
 		ExporterRedis:      {keyConnection},
 		ExporterPostgreSQL: {keyConnection},
 		ExporterMongoDB:    {keyConnection},
+		ExporterDynamoDB:   {keyConnection},
 	}
 
 	exporterDef := root.Definitions["Exporter"]
