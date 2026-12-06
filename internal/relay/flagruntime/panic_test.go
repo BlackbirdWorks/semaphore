@@ -116,7 +116,7 @@ func TestEngine_PanicAfterTheStoreLeavesTheRoundApplied(t *testing.T) {
 
 // tripOnce is a log handler that panics the first time it is asked about the error level after it was armed.
 type tripOnce struct {
-	recordingHandler
+	slog.Handler
 
 	armed *atomic.Bool
 }
@@ -126,19 +126,15 @@ func (h tripOnce) Enabled(ctx context.Context, level slog.Level) bool {
 		panic("the log handler panics")
 	}
 
-	return h.recordingHandler.Enabled(ctx, level)
+	return h.Handler.Enabled(ctx, level)
 }
 
 func (h tripOnce) WithAttrs(attrs []slog.Attr) slog.Handler {
-	h.recordingHandler, _ = h.recordingHandler.WithAttrs(attrs).(recordingHandler)
-
-	return h
+	return tripOnce{Handler: h.Handler.WithAttrs(attrs), armed: h.armed}
 }
 
 func (h tripOnce) WithGroup(name string) slog.Handler {
-	h.recordingHandler, _ = h.recordingHandler.WithGroup(name).(recordingHandler)
-
-	return h
+	return tripOnce{Handler: h.Handler.WithGroup(name), armed: h.armed}
 }
 
 // A panic of the log of the admin key collisions, which runs after the store, does not undo the round: the new runtime
@@ -150,7 +146,7 @@ func TestEngine_PanicInTheCollisionLogLeavesTheRoundApplied(t *testing.T) {
 
 	armed := &atomic.Bool{}
 	handler := newRecordingHandler()
-	rig := newRigLogger(t, slog.New(tripOnce{recordingHandler: handler, armed: armed}), flagruntime.Hooks{})
+	rig := newRigLogger(t, slog.New(tripOnce{Handler: handler, armed: armed}), flagruntime.Hooks{})
 	rig.start()
 
 	rig.reload(bootstrapFromYAML(t, "version: 2\nauth:\n  adminKeys: ["+secret+"]\n"))
