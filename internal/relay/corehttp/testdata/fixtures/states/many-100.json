@@ -12,6 +12,11 @@
     "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"A\"},{\"key\":\"flag-2\",\"value\":false,\"reason\":\"SPLIT\",\"variant\":\"B\"}]}\n",
     "status": 200
   },
+  "[user-1|vip] ofrep bulk revalidated": {
+    "etag": "\"6329-796898eb20a691056f3b4e8727380ce1ab642555\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-1|vip] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -38,6 +43,11 @@
     "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"flag-2\",\"value\":true,\"reason\":\"SPLIT\",\"variant\":\"A\"}]}\n",
     "status": 200
   },
+  "[user-2|basic] ofrep bulk revalidated": {
+    "etag": "\"6314-a06b5f1a91f42b3b9cdf7c472522344528b20d9d\"",
+    "contentType": "",
+    "status": 304
+  },
   "[user-2|basic] v1 all": {
     "etag": "",
     "contentType": "application/json",
@@ -63,6 +73,11 @@
     "contentType": "application/json",
     "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"flag-2\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"}]}\n",
     "status": 200
+  },
+  "[|] ofrep bulk revalidated": {
+    "etag": "\"8480-810873d2fc9e9cea3b9bc2b37fd9345720d3718f\"",
+    "contentType": "",
+    "status": 304
   },
   "[|] v1 all": {
     "etag": "",
