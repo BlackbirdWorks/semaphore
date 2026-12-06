@@ -279,8 +279,9 @@ func (s *Server) panicsCounter() *prometheus.CounterVec {
 	counter := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Namespace: metric.SubSystem,
 		Name:      "http_panics_recovered_total",
-		Help: "Panics of a request handler that the relay recovered and answered with a 500, by listener " +
-			"(main, ops). A panic after the response had started is logged and not counted.",
+		Help: "Panics of a request that the relay recovered, by listener: main and ops for a handler (answered with " +
+			"a 500), main_outer and ops_outer for the middleware around the handlers. A handler panic after the " +
+			"response had started is logged and not counted.",
 	}, []string{"listener"})
 
 	err := s.services.Metrics.Registry.Register(counter)
