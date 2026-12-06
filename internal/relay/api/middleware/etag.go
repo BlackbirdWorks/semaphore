@@ -79,6 +79,7 @@ type validatorKey struct{}
 type validatorSlot struct {
 	request huma.Context
 	tag     string
+	matched bool
 }
 
 // hctx lets validatorContext embed the huma context without the field shadowing its Context method.
@@ -128,10 +129,16 @@ func (c *validatorContext) WithContext(ctx context.Context) huma.Context {
 // [Revalidate]): the answer is not buffered nor hashed, and the tag is sent with a 200 or a 304 only.
 func Validator() func(huma.Context, func(huma.Context)) {
 	return func(ctx huma.Context, next func(huma.Context)) {
-		slot := &validatorSlot{request: ctx}
-
-		next(&validatorContext{hctx: huma.WithValue(ctx, validatorKey{}, slot), slot: slot})
+		serveValidated(ctx.Context(), ctx, next)
 	}
+}
+
+// serveValidated gives the handler of an operation with a validator its context: ctx is the context of the request
+// that it sees, and the validator is a value of it.
+func serveValidated(ctx context.Context, hctx huma.Context, next func(huma.Context)) {
+	slot := &validatorSlot{request: hctx}
+
+	next(&validatorContext{hctx: huma.WithContext(hctx, context.WithValue(ctx, validatorKey{}, slot)), slot: slot})
 }
 
 // Revalidate names tag as the ETag of the answer that the handler sends if it succeeds, and reports whether the
@@ -146,14 +153,18 @@ func Revalidate(ctx context.Context, tag string) bool {
 	}
 
 	slot.tag = tag
+	slot.matched = false
 
-	matched := false
+	// the method value is the one allocation of the walk: the state it reads is the slot, which the request has
+	slot.request.EachHeader(slot.match)
 
-	slot.request.EachHeader(func(key, value string) {
-		if !matched && strings.EqualFold(key, headerIfNoneMatch) {
-			matched = ETagMatches(value, tag)
-		}
-	})
+	return slot.matched
+}
 
-	return matched
+// match is the visitor of the headers of the request: it reports in the slot whether one If-None-Match line holds the
+// tag of the answer.
+func (s *validatorSlot) match(key, value string) {
+	if !s.matched && strings.EqualFold(key, headerIfNoneMatch) {
+		s.matched = ETagMatches(value, s.tag)
+	}
 }

@@ -261,13 +261,12 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		routes,
 		optionalKey(userAuth, operationFlagChange()),
 		cFlagChangeAPI.Handle,
-		userAuth.Huma(),
-		middleware.Validator(),
+		userAuth.HumaValidated(),
 	)
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
 	controller.BodyOpts(configuration, s.readTimeout, 0)
-	register(routes, configuration, cFlagConfiguration.Handle, userAuth.Huma(), middleware.Validator())
+	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated())
 	setRequestBody(api, configuration.OperationID, jsonBody(api,
 		"List of flags to get the configuration from.", false, controller.FlagConfigurationRequest{}))
 

@@ -971,3 +971,88 @@ func TestNoSniff(t *testing.T) {
 		})
 	}
 }
+
+// TestKeyAuth_HumaValidated checks the authentication and the validator in one middleware: the answers are those of
+// [middleware.KeyAuth.Huma] followed by [middleware.Validator], and the handler sees the value of the authentication
+// and the validator in the one context it is given.
+func TestKeyAuth_HumaValidated(t *testing.T) {
+	t.Parallel()
+
+	const tag = `"v1"`
+
+	tests := []struct {
+		name        string
+		key         string
+		ifNoneMatch string
+		wantBody    string
+		wantETag    string
+		wantKey     string
+		wantStatus  int
+		wantBuilt   int
+	}{
+		{
+			name: "accepted", key: good, wantStatus: http.StatusOK, wantBody: `{"name":"x"}` + "\n", wantETag: tag,
+			wantKey: good, wantBuilt: 1,
+		},
+		{
+			name: "accepted and the tag held", key: good, ifNoneMatch: tag, wantStatus: http.StatusNotModified,
+			wantETag: tag, wantKey: good,
+		},
+		{
+			name: "accepted and another tag", key: good, ifNoneMatch: `"v0"`, wantStatus: http.StatusOK,
+			wantBody: `{"name":"x"}` + "\n", wantETag: tag, wantKey: good, wantBuilt: 1,
+		},
+		{
+			name: "refused", key: badKey, ifNoneMatch: tag, wantStatus: http.StatusUnauthorized,
+			wantBody: messageUnauthorized + "\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var gotKey string
+
+			built := 0
+
+			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+				Validator: func(ctx context.Context, k string) (context.Context, bool) {
+					return context.WithValue(ctx, key{}, k), k == good
+				},
+				Skipper:        nil,
+				AllowAnonymous: false,
+			})
+
+			handler := humaHandler(func(ctx context.Context, _ *struct{}) (*document, error) {
+				gotKey, _ = ctx.Value(key{}).(string)
+
+				if middleware.Revalidate(ctx, tag) {
+					return &document{Status: http.StatusNotModified}, nil
+				}
+
+				built++
+
+				out := &document{Status: http.StatusOK}
+				out.Body.Name = "x"
+
+				return out, nil
+			}, auth.HumaValidated())
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
+			req.Header.Set(helper.XAPIKeyHeader, tt.key)
+
+			if tt.ifNoneMatch != "" {
+				req.Header.Set(protocol.HeaderIfNoneMatch, tt.ifNoneMatch)
+			}
+
+			rec := serve(handler, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantBody, rec.Body.String())
+			assert.Equal(t, tt.wantETag, rec.Header().Get(protocol.HeaderETag))
+			assert.Equal(t, tt.wantKey, gotKey)
+			assert.Equal(t, tt.wantBuilt, built)
+		})
+	}
+}
