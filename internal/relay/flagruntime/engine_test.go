@@ -42,6 +42,10 @@ func TestEngineAppliesContentWithOneStore(t *testing.T) {
 	require.NotNil(t, empty, "the holder starts with a valid empty runtime")
 	assert.Empty(t, empty.FlagSets)
 	assert.Equal(t, uint64(0), empty.Snapshot)
+	// the only runtime with snapshot zero serves nothing, so no flag set and no stream event can carry the zero of a
+	// real configuration: zero on a stream always means "order unknown" (a flag set that does not report one)
+	assert.Empty(t, empty.ByKey)
+	assert.Nil(t, empty.Public)
 
 	r.start()
 
