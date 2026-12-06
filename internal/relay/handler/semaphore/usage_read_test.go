@@ -216,6 +216,10 @@ func TestUsageRead_Answers(t *testing.T) {
 		req.Cursor = "%%%"
 		_, err = ctrl.Unused(t.Context(), req)
 		require.Error(t, err)
+
+		code, message := httpErrorOf(t, err)
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.Equal(t, "invalid cursor", message, "a fixed text: no adapter path, no echo of the input")
 	})
 }
 

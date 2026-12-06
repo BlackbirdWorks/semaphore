@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
 // TestClient_Unusable: a client without a store, without a Valkey client, with a bad prefix, or a zero client never
@@ -94,4 +95,22 @@ func TestClient_Unusable(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestClient_NilOptions: a nil option is skipped, not called.
+func TestClient_NilOptions(t *testing.T) {
+	t.Parallel()
+
+	env := exampleClient()
+	t.Cleanup(env.done)
+
+	var nilOption usage.Option
+
+	plain := usage.New(usagetest.NewStore(), nilOption, usage.WithClock(now), nil)
+	_, err := plain.FlagsFrom(t.Context(), at(nowDay-1, 0, 0), flag("s", "f"))
+	require.NoError(t, err)
+
+	remote := usage.NewValkey(env.client, nil, nilOption, usage.WithClock(now))
+	_, err = remote.FlagsFrom(t.Context(), at(nowDay-1, 0, 0), flag("s", "f"))
+	require.NoError(t, err)
 }

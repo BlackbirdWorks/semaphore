@@ -44,7 +44,11 @@ type ValkeyOption interface {
 	applyValkey(*config)
 }
 
-func (o Option) applyValkey(cfg *config) { o(cfg) }
+func (o Option) applyValkey(cfg *config) {
+	if o != nil {
+		o(cfg)
+	}
+}
 
 // PrefixOption is the [ValkeyOption] that [WithKeyPrefix] returns.
 type PrefixOption string
@@ -96,7 +100,9 @@ func New(store Store, opts ...Option) *Client {
 	cfg := &config{now: time.Now}
 
 	for _, opt := range opts {
-		opt(cfg)
+		if opt != nil {
+			opt(cfg)
+		}
 	}
 
 	return build(store, cfg)

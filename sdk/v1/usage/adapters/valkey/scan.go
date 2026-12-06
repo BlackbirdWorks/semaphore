@@ -51,7 +51,7 @@ func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	if page.Cursor == "" {
 		entries, err = r.firstEntries(ctx, lastKey, end, limit+1)
 	} else {
-		entries, err = r.entriesAfter(ctx, lastKey, page.Cursor, end, limit+1)
+		entries, err = r.entriesAfter(ctx, flagSet, lastKey, page.Cursor, end, limit+1)
 	}
 
 	if err != nil {
@@ -64,7 +64,7 @@ func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	if len(entries) > limit {
 		entries = entries[:limit]
 		last := entries[limit-1]
-		out.Next = store.EncodeCursor(last.At.Unix(), last.Key)
+		out.Next = store.EncodeCursor(flagSet, last.At.Unix(), last.Key)
 	}
 
 	out.Keys = entries
@@ -96,9 +96,9 @@ func toEntries(scores []valkey.ZScore) []store.KeyLastUsed {
 
 // entriesAfter reads up to want entries that sort after the cursor and below end.
 func (r *Store) entriesAfter(
-	ctx context.Context, lastKey, cursor string, end int64, want int,
+	ctx context.Context, flagSet, lastKey, cursor string, end int64, want int,
 ) ([]store.KeyLastUsed, error) {
-	second, member, err := store.ParseCursor(cursor)
+	second, member, err := store.ParseCursor(flagSet, cursor)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}

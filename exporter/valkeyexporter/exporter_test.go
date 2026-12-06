@@ -93,6 +93,44 @@ func TestExporter_Export_Commands(t *testing.T) {
 	}, fake.Commands())
 }
 
+// TestExporter_Export_PersistOnce: with no last-use pruning the PERSIST of a flag set goes out with its first flush
+// only; a failed flush does not count.
+func TestExporter_Export_PersistOnce(t *testing.T) {
+	t.Parallel()
+
+	store, fake := fakeEnv(t)
+	exp := &valkeyexporter.Exporter{Dial: store.dial, KeyPrefix: "p", DailyRetention: 2 * time.Hour}
+
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	persists := func() int {
+		count := 0
+
+		for _, cmd := range fake.Commands() {
+			if strings.HasPrefix(cmd, "PERSIST ") {
+				count++
+			}
+		}
+
+		return count
+	}
+
+	recent := clocktest.Instant().Add(-time.Minute)
+	events := []exporter.ExportableEvent{usage("s", "f", 1, recent)}
+	more := []exporter.ExportableEvent{usage("s", "f", 1, recent), usage("t", "f", 1, recent)}
+
+	fake.Inject(valkeyfake.FaultError, 0) // the first command of the first flush fails
+	require.Error(t, exp.Export(t.Context(), events))
+	assert.Equal(t, 1, persists(), "the failed flush tried the PERSIST")
+
+	require.NoError(t, exp.Export(t.Context(), events))
+	assert.Equal(t, 2, persists(), "a failed flush is not counted: the next one sends it again")
+
+	require.NoError(t, exp.Export(t.Context(), events))
+	require.NoError(t, exp.Export(t.Context(), more))
+	assert.Equal(t, 3, persists(), "later flushes send none for a known set; a new set sends its own")
+}
+
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestExporter_Export_Rejected(t *testing.T) {

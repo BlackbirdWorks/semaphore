@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"strconv"
 	"strings"
 	"time"
@@ -133,25 +134,49 @@ func (p Page) Size() (int, error) {
 	return min(p.Limit, MaxPageLimit), nil
 }
 
-// cursorSep splits the score from the member in a cursor.
+// cursorSep splits the parts of a cursor.
 const cursorSep = ":"
 
-// EncodeCursor encodes the place of the last entry of a page (its last use in whole Unix seconds and its key) as the
-// opaque cursor of the next page.
-func EncodeCursor(at int64, key string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(at, 10) + cursorSep + key))
+// MaxCursorLen is the longest cursor that [ParseCursor] reads (in bytes); a longer one is [ErrInvalidPage]. A cursor
+// holds a flag key, so the bound is generous for any real key.
+const MaxCursorLen = 1024
+
+// setTag is the short tag of a flag set name that a cursor carries, so that a cursor works for the flag set that
+// made it only.
+func setTag(flagSet string) string {
+	sum := fnv.New32a()
+	_, _ = sum.Write([]byte(flagSet)) // a hash.Hash write never fails
+
+	return strconv.FormatUint(uint64(sum.Sum32()), 16)
 }
 
-// ParseCursor reads a non-empty cursor made by [EncodeCursor] (an empty one is the first page: the caller checks).
-// A cursor that is not one is [ErrInvalidPage]. The next page holds the entries that sort after (at, key): a later
-// second, or the same second and a key that is bytewise greater.
-func ParseCursor(cursor string) (int64, string, error) {
+// EncodeCursor encodes the place of the last entry of a page of a flag set (its last use in whole Unix seconds and its
+// key) as the opaque cursor of the next page.
+func EncodeCursor(flagSet string, at int64, key string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(setTag(flagSet) + cursorSep + strconv.FormatInt(at, 10) +
+		cursorSep + key))
+}
+
+// ParseCursor reads a non-empty cursor made by [EncodeCursor] for the same flag set (an empty one is the first page:
+// the caller checks). A cursor that is not one, one of another flag set, or one longer than [MaxCursorLen] is
+// [ErrInvalidPage]. The next page holds the entries that sort after (at, key): a later second, or the same second
+// and a key that is bytewise greater.
+func ParseCursor(flagSet, cursor string) (int64, string, error) {
+	if len(cursor) > MaxCursorLen {
+		return 0, "", ErrInvalidPage
+	}
+
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
 		return 0, "", fmt.Errorf("%w: %w", ErrInvalidPage, err)
 	}
 
-	secs, key, ok := strings.Cut(string(raw), cursorSep)
+	tag, rest, ok := strings.Cut(string(raw), cursorSep)
+	if !ok || tag != setTag(flagSet) {
+		return 0, "", ErrInvalidPage
+	}
+
+	secs, key, ok := strings.Cut(rest, cursorSep)
 	if !ok {
 		return 0, "", ErrInvalidPage
 	}

@@ -31,7 +31,9 @@ func NewValkey(client valkey.Client, opts ...ValkeyOption) *Client {
 	cfg := &config{now: time.Now}
 
 	for _, opt := range opts {
-		opt.applyValkey(cfg)
+		if opt != nil {
+			opt.applyValkey(cfg)
+		}
 	}
 
 	adapter, err := valkeystore.New(client, cfg.prefix)

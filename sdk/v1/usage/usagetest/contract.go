@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,6 +296,7 @@ const (
 	manyTies          = 5000
 	manyTiesLimit     = 100
 	pagesBeforeWrites = 5
+	maxCursorLen      = 1024 // store.MaxCursorLen
 	earlyTie          = 200
 	lateTie           = 3000
 )
@@ -388,11 +390,25 @@ func contractScanLimits(t *testing.T, store usage.Store, seed Seeder) {
 	require.ErrorIs(t, err, usage.ErrInvalidPage)
 }
 
-func contractScanBadCursor(t *testing.T, store usage.Store, _ Seeder) {
+func contractScanBadCursor(t *testing.T, store usage.Store, seed Seeder) {
 	t.Helper()
 
-	for _, cursor := range []string{"50", "%%%", "bm9zZXA", "bm9wZTprZXk"} {
-		_, err := store.Scan(t.Context(), "s", base(), usage.Page{Cursor: cursor})
+	for i := range three {
+		seed.Add(usage.Flag{FlagSet: "other", Key: fmt.Sprintf("k%d", i)}, base().Add(hour), 1)
+	}
+
+	foreign, err := store.Scan(t.Context(), "other", base().Add(day), usage.Page{Limit: 1})
+	require.NoError(t, err)
+	require.NotEmpty(t, foreign.Next)
+
+	cursors := []string{
+		"50", "%%%", "bm9zZXA", "bm9wZTprZXk",
+		foreign.Next,                        // made for another flag set
+		strings.Repeat("a", maxCursorLen+1), // longer than any cursor of a store
+	}
+
+	for _, cursor := range cursors {
+		_, err = store.Scan(t.Context(), "s", base(), usage.Page{Cursor: cursor})
 		require.ErrorIs(t, err, usage.ErrInvalidPage, cursor)
 	}
 }

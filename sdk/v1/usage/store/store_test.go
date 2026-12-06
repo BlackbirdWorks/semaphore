@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -114,13 +115,19 @@ func TestParseCursor(t *testing.T) {
 
 	const wantKey = "a:b/c é"
 
-	at, key, err := store.ParseCursor(store.EncodeCursor(wantAt, wantKey))
+	at, key, err := store.ParseCursor("set", store.EncodeCursor("set", wantAt, wantKey))
 	require.NoError(t, err)
 	assert.Equal(t, wantAt, at)
 	assert.Equal(t, wantKey, key)
 
-	for _, bad := range []string{"", "!!!", "bm9zZXA", "bm9wZTprZXk"} {
-		_, _, err = store.ParseCursor(bad)
-		require.ErrorIs(t, err, store.ErrInvalidPage, bad)
+	bad := []string{
+		"", "!!!", "bm9zZXA", "bm9wZTprZXk",
+		store.EncodeCursor("other", wantAt, wantKey),                               // another flag set
+		store.EncodeCursor("set", wantAt, strings.Repeat("k", store.MaxCursorLen)), // longer than the cap
+	}
+
+	for _, cursor := range bad {
+		_, _, err = store.ParseCursor("set", cursor)
+		require.ErrorIs(t, err, store.ErrInvalidPage, cursor)
 	}
 }

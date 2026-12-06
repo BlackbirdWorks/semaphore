@@ -198,7 +198,7 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	)
 
 	if paged {
-		afterAt, afterKey, err = store.ParseCursor(page.Cursor)
+		afterAt, afterKey, err = store.ParseCursor(flagSet, page.Cursor)
 	}
 
 	if err != nil {
@@ -226,7 +226,7 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 	out := usage.KeyPage{Keys: all[:min(limit, len(all))]}
 	if len(all) > limit {
-		out.Next = store.EncodeCursor(out.Keys[limit-1].At.Unix(), out.Keys[limit-1].Key)
+		out.Next = store.EncodeCursor(flagSet, out.Keys[limit-1].At.Unix(), out.Keys[limit-1].Key)
 	}
 
 	return out, nil
