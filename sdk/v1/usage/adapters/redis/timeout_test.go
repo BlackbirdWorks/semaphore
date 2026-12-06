@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -35,7 +36,7 @@ func TestStore_ClientTimeoutIsUnavailable(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			store, err := adapter.New(client, "")
+			reader, err := adapter.New(client, "")
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultHang, 0)
@@ -43,8 +44,8 @@ func TestStore_ClientTimeoutIsUnavailable(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), safetyNet)
 			defer cancel()
 
-			err = storeCalls(ctx)[name](store)
-			require.ErrorIs(t, err, adapter.ErrUnavailable)
+			err = storeCalls(ctx)[name](reader)
+			require.ErrorIs(t, err, store.ErrUnavailable)
 			require.NotErrorIs(t, err, context.DeadlineExceeded)
 			require.NoError(t, ctx.Err(), "the caller's context was alive")
 		})

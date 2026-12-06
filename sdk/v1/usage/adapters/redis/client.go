@@ -8,7 +8,7 @@
 // 1,000 keys); a whole flag set uses HSCAN pages of 1,000 fields, 32 buckets at a time.
 //
 // An error never holds the address of the server, a key name or a credential: a reply of the server is reduced to its
-// code word ([ErrReplied]), any other failure of the connection to [ErrUnavailable]; the end of the context passes
+// code word ([store.ErrReplied]), any other failure of the connection to [store.ErrUnavailable]; the end of the context passes
 // through.
 package redis
 
@@ -25,31 +25,15 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
-// Errors of the adapter; test them with [errors.Is].
-var (
-	// ErrNilClient is returned by [New] for a nil client.
-	ErrNilClient = errors.New("usage: nil redis client")
-	// ErrUnavailable is the class of a failure that is neither a reply of the server nor the end of the context: a
-	// connection that was refused, broke or timed out. It is the value of the Valkey adapter too.
-	ErrUnavailable = kvstore.ErrUnavailable
-	// ErrReplied is the class of an error that the server answered (NOPERM, WRONGTYPE, MOVED); the code word follows
-	// in the text. It is the value of the Valkey adapter too.
-	ErrReplied = kvstore.ErrReplied
-	// ErrUnexpectedReply is returned for an answer that has not the shape of the command.
-	ErrUnexpectedReply = kvstore.ErrUnexpectedReply
-	// ErrScanMoved is returned by Scan when concurrent writes moved the sorted set under every attempt to read a page
-	// at the cursor. The scan is exact or fails: no page is returned that may skip or repeat an entry. A retry may
-	// succeed. It is wrapped in [ErrStore] of the usage package.
-	ErrScanMoved = kvstore.ErrScanMoved
-	// ErrBadResolution is returned for a granularity that is neither hour nor day.
-	ErrBadResolution = kvstore.ErrBadResolution
-)
+// ErrNilClient is returned by [New] for a nil client. The classes of a failure of a call are [store.ErrUnavailable],
+// [store.ErrReplied], [store.ErrUnexpectedReply] and [store.ErrScanMoved]; test them with [errors.Is].
+var ErrNilClient = errors.New("usage: nil redis client")
 
 // Store implements [store.Store] on a Redis client. It is safe for concurrent use.
 // The cursor of Scan names the last entry of the
 // previous page by (score, member), so a write between two pages moves no other entry; the first page is one
 // ZRANGEBYSCORE with a LIMIT and a later page ships O(limit) members however many flags share one second. A page is
-// exact or the call fails with [ErrScanMoved].
+// exact or the call fails with [store.ErrScanMoved].
 type Store struct {
 	inner *kvstore.Store
 }

@@ -37,7 +37,7 @@ func (c cursorPos) after(score int64, member string) bool { return !c.before(sco
 // member still has its score, else a binary search of its place among the members that share the score, about
 // log2(ties) one-member reads) and reads limit+1 members by rank in one command that also carries the entry of the
 // rank before as a guard, so a page ships O(limit) members however many flags share one second. A page is exact or
-// the call fails with [ErrScanMoved].
+// the call fails with [store.ErrScanMoved].
 func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
 	limit, err := page.Size()
 	if err != nil {
@@ -97,7 +97,7 @@ func toEntries(members []Member) []store.KeyLastUsed {
 // proves its own position: the entry at the rank before does not sort after the cursor and the entry at the rank sorts
 // after it. Two neighbours in one answer of one command are one state of the set, so the entries read are exactly the
 // entries after the cursor, whatever was written since the rank was taken. Any other answer means that a write moved
-// the ranks: the rank is taken again, and after [maxScanAttempts] failures the scan fails with [ErrScanMoved] instead
+// the ranks: the rank is taken again, and after [maxScanAttempts] failures the scan fails with [store.ErrScanMoved] instead
 // of returning a page that may skip or repeat an entry.
 func (r *Store) entriesAfter(
 	ctx context.Context, flagSet, lastKey, cursor string, end int64, want int,
@@ -129,7 +129,7 @@ func (r *Store) entriesAfter(
 		}
 	}
 
-	return nil, ErrScanMoved
+	return nil, store.ErrScanMoved
 }
 
 // rankAfter is the rank of the first entry that sorts after the cursor.

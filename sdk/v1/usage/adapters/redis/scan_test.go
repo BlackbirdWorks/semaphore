@@ -213,7 +213,7 @@ func TestStore_Scan_NeverSettles(t *testing.T) {
 	cursor := usagetestCursor()
 
 	_, err := rig.store.Scan(t.Context(), "s", time.Unix(100, 0), store.Page{Cursor: cursor, Limit: 10})
-	require.ErrorIs(t, err, adapter.ErrScanMoved)
+	require.ErrorIs(t, err, store.ErrScanMoved)
 
 	reader := usage.New(rig.store, usage.WithClock(now))
 

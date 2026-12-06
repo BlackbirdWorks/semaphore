@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // A store that is gone while the caller's context is alive is an unavailable store, not a deadline; a context that is
@@ -29,7 +30,7 @@ func TestStore_ContextAgainstOutage(t *testing.T) {
 			ctx: func(parent context.Context) (context.Context, context.CancelFunc) {
 				return context.WithTimeout(parent, time.Minute)
 			},
-			wantIs: adapter.ErrUnavailable, wantNot: context.DeadlineExceeded,
+			wantIs: store.ErrUnavailable, wantNot: context.DeadlineExceeded,
 		},
 		"cancelled context": {
 			ctx: func(parent context.Context) (context.Context, context.CancelFunc) {

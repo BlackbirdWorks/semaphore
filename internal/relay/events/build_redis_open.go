@@ -9,6 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // openRedisStore opens the reader store of a redis exporter: it dials with the dialer of the exporter and reads the
@@ -47,8 +48,8 @@ func openRedisStore(built *redisexporter.Exporter) openUsageStore {
 }
 
 // pingClass reduces the answer of a ping to a class that holds no address: the end of the context of the open passes
-// through (an open that ran out of its time is a timeout), a reply of the server is [redis.ErrReplied] with its code
-// word, and any other failure, a dial or read timeout of the client included, is [redis.ErrUnavailable].
+// through (an open that ran out of its time is a timeout), a reply of the server is [store.ErrReplied] with its code
+// word, and any other failure, a dial or read timeout of the client included, is [store.ErrUnavailable].
 func pingClass(ctx context.Context, res pingResult) error {
 	switch {
 	case res.err == nil:
@@ -56,8 +57,8 @@ func pingClass(ctx context.Context, res pingResult) error {
 	case ctx.Err() != nil:
 		return fmt.Errorf("%w", ctx.Err())
 	case res.replied:
-		return fmt.Errorf("%w %s", redis.ErrReplied, replycode.Of(res.replyText))
+		return fmt.Errorf("%w %s", store.ErrReplied, replycode.Of(res.replyText))
 	}
 
-	return redis.ErrUnavailable
+	return store.ErrUnavailable
 }

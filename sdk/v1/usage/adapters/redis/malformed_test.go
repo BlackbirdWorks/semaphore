@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
 
@@ -87,10 +88,10 @@ func TestStore_UnexpectedReplies(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := adapter.New(answerWith(t, tt.reply), "")
+			reader, err := adapter.New(answerWith(t, tt.reply), "")
 			require.NoError(t, err)
 
-			require.ErrorIs(t, tt.call(store), adapter.ErrUnexpectedReply)
+			require.ErrorIs(t, tt.call(reader), store.ErrUnexpectedReply)
 		})
 	}
 }

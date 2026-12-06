@@ -15,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/redis/go-redis/v9"
 	"k8s.io/klog/v2"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
@@ -108,6 +107,12 @@ func WithKlog() Option {
 // addresses) into the logger of the relay at debug level, with the arguments dropped. It runs after any hook that is
 // already set, so it combines with [WithKlog]. Only the process uses it; the libraries and the tests change no logger.
 func WithRedisLog() Option {
+	return WithRedisLogSetter(redislog.Install)
+}
+
+// WithRedisLogSetter is [WithRedisLog] with the function that makes the logger the one of go-redis: a test passes its
+// own, so that no test changes the global of go-redis.
+func WithRedisLogSetter(set func(redislog.Logger)) Option {
 	return func(opts *Options) {
 		previous := opts.RouteLibraryLogs
 
@@ -116,7 +121,7 @@ func WithRedisLog() Option {
 				previous(logger)
 			}
 
-			redis.SetLogger(redislog.New(logger))
+			set(redislog.New(logger))
 		}
 	}
 }

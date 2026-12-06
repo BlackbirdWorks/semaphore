@@ -9,6 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // zmscoreHead is the number of words of a ZMSCORE before its members: the command and the key.
@@ -25,7 +26,7 @@ var _ kvstore.Commands = commands{}
 func reduce(ctx context.Context, err error) error {
 	if errors.Is(err, redis.Nil) {
 		// a nil where the command cannot answer one (the Valkey adapter says the same)
-		return fmt.Errorf("%w: unreadable reply", kvstore.ErrUnexpectedReply)
+		return fmt.Errorf("%w: unreadable reply", store.ErrUnexpectedReply)
 	}
 
 	reply, replied := errors.AsType[redis.Error](err)
@@ -108,12 +109,12 @@ func exec(ctx context.Context, pipe redis.Pipeliner) error {
 func countOf(item any) (int64, error) {
 	text, ok := item.(string)
 	if !ok {
-		return 0, fmt.Errorf("%w: count of type %T", kvstore.ErrUnexpectedReply, item)
+		return 0, fmt.Errorf("%w: count of type %T", store.ErrUnexpectedReply, item)
 	}
 
 	count, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("%w: count %q", kvstore.ErrUnexpectedReply, text)
+		return 0, fmt.Errorf("%w: count %q", store.ErrUnexpectedReply, text)
 	}
 
 	return count, nil
@@ -127,12 +128,12 @@ func scoreOf(item any) (int64, error) {
 	case string:
 		score, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			return 0, fmt.Errorf("%w: score %q", kvstore.ErrUnexpectedReply, value)
+			return 0, fmt.Errorf("%w: score %q", store.ErrUnexpectedReply, value)
 		}
 
 		return int64(score), nil
 	default:
-		return 0, fmt.Errorf("%w: score of type %T", kvstore.ErrUnexpectedReply, item)
+		return 0, fmt.Errorf("%w: score of type %T", store.ErrUnexpectedReply, item)
 	}
 }
 
@@ -196,13 +197,13 @@ func (c commands) HScanWindow(ctx context.Context, keys []string, visit func(i i
 // mergePairs stores flag, count pairs; a pair seen again replaces the earlier one.
 func mergePairs(into map[string]int64, elems []string) error {
 	if len(elems)%2 != 0 {
-		return fmt.Errorf("%w: odd scan reply", kvstore.ErrUnexpectedReply)
+		return fmt.Errorf("%w: odd scan reply", store.ErrUnexpectedReply)
 	}
 
 	for i := 0; i < len(elems); i += 2 {
 		count, err := strconv.ParseInt(elems[i+1], 10, 64)
 		if err != nil {
-			return fmt.Errorf("%w: count %q", kvstore.ErrUnexpectedReply, elems[i+1])
+			return fmt.Errorf("%w: count %q", store.ErrUnexpectedReply, elems[i+1])
 		}
 
 		into[elems[i]] = count
@@ -278,7 +279,7 @@ func (c commands) ZScanAll(ctx context.Context, key string, visit func(string, i
 		}
 
 		if len(elems)%2 != 0 {
-			return fmt.Errorf("%w: odd scan reply", kvstore.ErrUnexpectedReply)
+			return fmt.Errorf("%w: odd scan reply", store.ErrUnexpectedReply)
 		}
 
 		for i := 0; i < len(elems); i += 2 {
@@ -320,7 +321,7 @@ func members(scores []redis.Z) ([]kvstore.Member, error) {
 	for i, entry := range scores {
 		name, ok := entry.Member.(string)
 		if !ok {
-			return nil, fmt.Errorf("%w: member of type %T", kvstore.ErrUnexpectedReply, entry.Member)
+			return nil, fmt.Errorf("%w: member of type %T", store.ErrUnexpectedReply, entry.Member)
 		}
 
 		out[i] = kvstore.Member{Name: name, Score: int64(entry.Score)}

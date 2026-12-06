@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkey"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
 
@@ -30,10 +31,10 @@ func storeOn(t *testing.T, reply, prefix string) *adapter.Store {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	store, err := adapter.New(client, prefix)
+	reader, err := adapter.New(client, prefix)
 	require.NoError(t, err)
 
-	return store
+	return reader
 }
 
 // calls are the reads of the store.
@@ -98,11 +99,11 @@ func TestStore_ReplyClasses(t *testing.T) {
 	}{
 		"NOPERM": {
 			reply:    "-NOPERM no access to 'secretkey'\r\n",
-			wantIs:   adapter.ErrReplied,
+			wantIs:   store.ErrReplied,
 			wantText: "replied NOPERM",
 		},
-		"lowercase text":     {reply: "-oops secretkey\r\n", wantIs: adapter.ErrReplied, wantText: "replied ERR"},
-		"connection dropped": {reply: "", wantIs: adapter.ErrUnavailable, wantText: "unavailable"},
+		"lowercase text":     {reply: "-oops secretkey\r\n", wantIs: store.ErrReplied, wantText: "replied ERR"},
+		"connection dropped": {reply: "", wantIs: store.ErrUnavailable, wantText: "unavailable"},
 	}
 
 	for name, tt := range tests {

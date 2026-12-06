@@ -11,7 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -75,7 +75,7 @@ func TestUsageSource_RedisRefusedPing(t *testing.T) {
 		"error reply": {
 			inject:   func(fake *valkeyfake.Store) { fake.InjectPingReply("NOPERM no access to 'secret-key'") },
 			wantText: "replied NOPERM",
-			wantIs:   redis.ErrReplied,
+			wantIs:   store.ErrReplied,
 		},
 	}
 
@@ -92,6 +92,12 @@ func TestUsageSource_RedisRefusedPing(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.wantText)
 			assert.NotContains(t, err.Error(), "127.0.0.1")
 			assert.NotContains(t, err.Error(), "secret-key")
+
+			// the client that made the ping is closed: the server sees no connection left
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+
+			require.NoError(t, fake.WaitOpenConns(ctx, 0))
 		})
 	}
 }

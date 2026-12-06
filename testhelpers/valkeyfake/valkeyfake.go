@@ -67,6 +67,7 @@ type Store struct {
 	done      chan struct{}
 	data      map[string]*entry
 	conns     map[net.Conn]struct{}
+	connsMove chan struct{}
 	now       func() time.Time
 	before    map[string]func()
 	reply     string
@@ -100,7 +101,7 @@ func New(ctx context.Context, now func() time.Time) (*Store, error) {
 
 	store := &Store{
 		listener: listener, done: make(chan struct{}), now: now,
-		data: map[string]*entry{}, conns: map[net.Conn]struct{}{},
+		data: map[string]*entry{}, conns: map[net.Conn]struct{}{}, connsMove: make(chan struct{}),
 	}
 
 	store.wg.Go(store.accept)
@@ -289,15 +290,54 @@ func (s *Store) accept() {
 			return
 		}
 
-		s.mu.Lock()
-		s.conns[conn] = struct{}{}
-		s.mu.Unlock()
+		s.track(conn, true)
 
 		s.wg.Go(func() { s.serve(conn) })
 	}
 }
 
+// track records that a client connection came or went and wakes the waiters of [Store.WaitOpenConns].
+func (s *Store) track(conn net.Conn, open bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if open {
+		s.conns[conn] = struct{}{}
+	} else {
+		delete(s.conns, conn)
+	}
+
+	close(s.connsMove)
+	s.connsMove = make(chan struct{})
+}
+
+// openConns is the number of open client connections and a channel that is closed when it changes.
+func (s *Store) openConns() (int, <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.conns), s.connsMove
+}
+
+// WaitOpenConns returns once exactly want client connections are open, or with the error of ctx. It waits on the
+// connections coming and going, not on a timer: bound it with a context that has a timeout.
+func (s *Store) WaitOpenConns(ctx context.Context, want int) error {
+	for {
+		open, moved := s.openConns()
+		if open == want {
+			return nil
+		}
+
+		select {
+		case <-moved:
+		case <-ctx.Done():
+			return fmt.Errorf("%d client connections are open, want %d: %w", open, want, ctx.Err())
+		}
+	}
+}
+
 func (s *Store) serve(conn net.Conn) {
+	defer s.track(conn, false)
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)

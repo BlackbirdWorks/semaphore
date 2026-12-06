@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	adapter "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redis"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
@@ -132,11 +133,11 @@ func TestStore_Prefix(t *testing.T) {
 func TestStore_BadResolution(t *testing.T) {
 	t.Parallel()
 
-	store, _ := newStore(t)
+	reader, _ := newStore(t)
 	moment := day(nowDay-1, 9)
 
-	_, err := store.Counts(t.Context(), "s", usage.Granularity(9), moment, moment.Add(time.Hour), nil)
-	require.ErrorIs(t, err, adapter.ErrBadResolution)
+	_, err := reader.Counts(t.Context(), "s", usage.Granularity(9), moment, moment.Add(time.Hour), nil)
+	require.ErrorIs(t, err, store.ErrInvalidGranularity)
 }
 
 func TestStore_Big(t *testing.T) {
@@ -236,13 +237,13 @@ func TestStore_ServerErrors(t *testing.T) {
 				t.Parallel()
 
 				server := newFake(t)
-				store, err := adapter.New(server.client, secretKey)
+				reader, err := adapter.New(server.client, secretKey)
 				require.NoError(t, err)
 
 				server.store.InjectReply(reply.text, 0)
 
-				err = call(store)
-				require.ErrorIs(t, err, adapter.ErrReplied)
+				err = call(reader)
+				require.ErrorIs(t, err, store.ErrReplied)
 				assert.Contains(t, err.Error(), reply.code)
 				assert.NotContains(t, err.Error(), secretKey, "no key name in the error")
 				assert.NotContains(t, err.Error(), "10.9.8.7", "no address in the error")
@@ -268,13 +269,13 @@ func TestStore_ConnectionErrors(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			store, err := adapter.New(client, "")
+			reader, err := adapter.New(client, "")
 			require.NoError(t, err)
 
 			fake.Close()
 
-			err = call(store)
-			require.ErrorIs(t, err, adapter.ErrUnavailable)
+			err = call(reader)
+			require.ErrorIs(t, err, store.ErrUnavailable)
 			assert.NotContains(t, err.Error(), addr, "no address in the error")
 		})
 	}
@@ -318,13 +319,13 @@ func TestStore_ReplyWithoutCode(t *testing.T) {
 	t.Parallel()
 
 	server := newFake(t)
-	store, err := adapter.New(server.client, "")
+	reader, err := adapter.New(server.client, "")
 	require.NoError(t, err)
 
 	server.store.InjectReply("", 0)
 
-	_, err = store.LastUsed(t.Context(), "s", []string{"f"})
-	require.ErrorIs(t, err, adapter.ErrReplied)
+	_, err = reader.LastUsed(t.Context(), "s", []string{"f"})
+	require.ErrorIs(t, err, store.ErrReplied)
 	assert.Contains(t, err.Error(), "ERR")
 }
 

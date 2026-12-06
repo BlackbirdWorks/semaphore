@@ -8,6 +8,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // commands are the reads of the shared store in the dialect of the valkey-go client.
@@ -20,7 +21,7 @@ var _ kvstore.Commands = commands{}
 // reduce turns the error of a command into a class, see [kvstore.Reduce].
 func reduce(ctx context.Context, err error) error {
 	if valkey.IsParseErr(err) || valkey.IsValkeyNil(err) {
-		return fmt.Errorf("%w: unreadable reply", kvstore.ErrUnexpectedReply)
+		return fmt.Errorf("%w: unreadable reply", store.ErrUnexpectedReply)
 	}
 
 	reply, replied := valkey.IsValkeyErr(err)
@@ -82,12 +83,12 @@ func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string
 func messageInt(msg valkey.ValkeyMessage) (int64, error) {
 	text, err := msg.ToString()
 	if err != nil {
-		return 0, fmt.Errorf("%w: %w", kvstore.ErrUnexpectedReply, err)
+		return 0, fmt.Errorf("%w: %w", store.ErrUnexpectedReply, err)
 	}
 
 	count, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("%w: count %q", kvstore.ErrUnexpectedReply, text)
+		return 0, fmt.Errorf("%w: count %q", store.ErrUnexpectedReply, text)
 	}
 
 	return count, nil
@@ -146,13 +147,13 @@ func (c commands) HScanWindow(ctx context.Context, keys []string, visit func(i i
 // mergePairs stores flag, count pairs; a pair seen again replaces the earlier one.
 func mergePairs(into map[string]int64, elems []string) error {
 	if len(elems)%2 != 0 {
-		return fmt.Errorf("%w: odd scan reply", kvstore.ErrUnexpectedReply)
+		return fmt.Errorf("%w: odd scan reply", store.ErrUnexpectedReply)
 	}
 
 	for i := 0; i < len(elems); i += 2 {
 		count, err := strconv.ParseInt(elems[i+1], 10, 64)
 		if err != nil {
-			return fmt.Errorf("%w: count %q", kvstore.ErrUnexpectedReply, elems[i+1])
+			return fmt.Errorf("%w: count %q", store.ErrUnexpectedReply, elems[i+1])
 		}
 
 		into[elems[i]] = count
@@ -185,7 +186,7 @@ func (c commands) ZMScore(ctx context.Context, key string, members []string, vis
 
 			score, convErr := msg.AsFloat64()
 			if convErr != nil {
-				return fmt.Errorf("%w: %w", kvstore.ErrUnexpectedReply, convErr)
+				return fmt.Errorf("%w: %w", store.ErrUnexpectedReply, convErr)
 			}
 
 			visit(members[offset+pos], int64(score))
@@ -210,13 +211,13 @@ func (c commands) ZScanAll(ctx context.Context, key string, visit func(string, i
 		}
 
 		if len(entry.Elements)%2 != 0 {
-			return fmt.Errorf("%w: odd scan reply", kvstore.ErrUnexpectedReply)
+			return fmt.Errorf("%w: odd scan reply", store.ErrUnexpectedReply)
 		}
 
 		for i := 0; i < len(entry.Elements); i += 2 {
 			score, convErr := strconv.ParseFloat(entry.Elements[i+1], 64)
 			if convErr != nil {
-				return fmt.Errorf("%w: score %q", kvstore.ErrUnexpectedReply, entry.Elements[i+1])
+				return fmt.Errorf("%w: score %q", store.ErrUnexpectedReply, entry.Elements[i+1])
 			}
 
 			visit(entry.Elements[i], int64(score))
@@ -272,7 +273,7 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 	if err == nil && !held.IsNil() {
 		current, scoreErr := held.AsFloat64()
 		if scoreErr != nil {
-			return out, fmt.Errorf("%w: %w", kvstore.ErrUnexpectedReply, scoreErr)
+			return out, fmt.Errorf("%w: %w", store.ErrUnexpectedReply, scoreErr)
 		}
 
 		out.Held, out.Score = true, int64(current)

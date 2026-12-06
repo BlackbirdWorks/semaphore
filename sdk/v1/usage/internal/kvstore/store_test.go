@@ -185,7 +185,7 @@ func TestStore_CountsAndLastUsed(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, []string{whole[0].Key, whole[1].Key})
 
 	_, err = reader.Counts(t.Context(), "s", store.Granularity(9), moment, moment.Add(time.Hour), nil)
-	require.ErrorIs(t, err, kvstore.ErrBadResolution)
+	require.ErrorIs(t, err, store.ErrInvalidGranularity)
 
 	seen, err := reader.LastUsed(t.Context(), "s", []string{"a", "ghost"})
 	require.NoError(t, err)
@@ -378,6 +378,6 @@ func TestStore_ScanMoves(t *testing.T) {
 		mem.onRange = func(call int) { mem.zset["z"+strconv.Itoa(call)] = 0 }
 
 		_, err := read(mem)
-		require.ErrorIs(t, err, kvstore.ErrScanMoved)
+		require.ErrorIs(t, err, store.ErrScanMoved)
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/redislog"
 )
 
 // The logger of the relay goes once to the hook that routes the logs of a library (the process sets klog there); a
@@ -49,4 +50,34 @@ func TestWithRedisLog(t *testing.T) {
 	relayapp.WithRedisLog()(&opts)
 
 	assert.NotNil(t, opts.RouteLibraryLogs, "the process routes the log of go-redis into the logger of the relay")
+}
+
+// The option hands the setter a logger that writes to the logger of the relay, after the hook that was already set; the
+// test's setter keeps go-redis's global untouched.
+func TestWithRedisLogSetter(t *testing.T) {
+	t.Parallel()
+
+	var (
+		out    bytes.Buffer
+		order  []string
+		setTo  []redislog.Logger
+		opts   relayapp.Options
+		logger = slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	)
+
+	opts.RouteLibraryLogs = func(*slog.Logger) { order = append(order, "previous") }
+
+	relayapp.WithRedisLogSetter(func(l redislog.Logger) {
+		order = append(order, "redis")
+		setTo = append(setTo, l)
+	})(&opts)
+
+	opts.RouteLibraryLogs(logger)
+
+	assert.Equal(t, []string{"previous", "redis"}, order)
+	require.Len(t, setTo, 1)
+
+	setTo[0].Printf(t.Context(), "redis: pool timeout %s", "10.0.0.5:6379")
+	assert.Contains(t, out.String(), "redis: pool timeout %s")
+	assert.NotContains(t, out.String(), "10.0.0.5")
 }

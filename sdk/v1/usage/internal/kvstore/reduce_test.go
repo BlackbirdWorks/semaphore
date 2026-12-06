@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 var errPlanted = errors.New("dial tcp 10.1.2.3:6379: broken")
@@ -33,27 +34,27 @@ func TestReduce(t *testing.T) {
 		"no error":      {},
 		"context ended": {err: errPlanted, ended: true, wantIs: context.Canceled},
 		"canceled by a client with a live context": {
-			err: fmt.Errorf("x 10.1.2.3: %w", context.Canceled), wantIs: kvstore.ErrUnavailable, wantExact: true,
+			err: fmt.Errorf("x 10.1.2.3: %w", context.Canceled), wantIs: store.ErrUnavailable, wantExact: true,
 		},
 		"dial or read timeout with a live context": {
 			err:    fmt.Errorf("dial tcp 10.1.2.3:6379: i/o timeout: %w", context.DeadlineExceeded),
-			wantIs: kvstore.ErrUnavailable, wantExact: true,
+			wantIs: store.ErrUnavailable, wantExact: true,
 		},
 		"deadline of the caller": {err: errPlanted, expired: true, wantIs: context.DeadlineExceeded},
 		"unexpected shape": {
-			err:    fmt.Errorf("%w: count", kvstore.ErrUnexpectedReply),
-			wantIs: kvstore.ErrUnexpectedReply,
+			err:    fmt.Errorf("%w: count", store.ErrUnexpectedReply),
+			wantIs: store.ErrUnexpectedReply,
 		},
 		"reply with code": {
-			err: errPlanted, replied: true, text: "NOPERM no access to key k", wantIs: kvstore.ErrReplied,
+			err: errPlanted, replied: true, text: "NOPERM no access to key k", wantIs: store.ErrReplied,
 			wantText: planted + " replied NOPERM",
 		},
 		"reply without code": {
-			err: errPlanted, replied: true, text: "no access", wantIs: kvstore.ErrReplied,
+			err: errPlanted, replied: true, text: "no access", wantIs: store.ErrReplied,
 			wantText: planted + " replied ERR",
 		},
 		"connection failure": {
-			err: errPlanted, wantIs: kvstore.ErrUnavailable, wantText: planted + " unavailable", wantExact: true,
+			err: errPlanted, wantIs: store.ErrUnavailable, wantText: planted + " unavailable", wantExact: true,
 		},
 	}
 
