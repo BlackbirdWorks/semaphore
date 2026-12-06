@@ -36,12 +36,12 @@ func TestSpanAttributes_OperatorRefusedHeaderInAFlag(t *testing.T) {
 
 	rig, sink := spanRig(t, refusingBootstrap)
 
-	headers := headersOf("acme", spanClientHeader, spanWeb)
-
-	code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"tagged", plainBody, headers)
+	code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"tagged", plainBody,
+		headersOf("rejected", spanClientHeader, spanWeb))
 	assert.Equal(t, http.StatusNotFound, code, "the flag that asks for a refused header is rejected")
 
-	code, _, _ = do(t, http.MethodPost, rig.url+pathOFREPOne+spanPlain, plainBody, headers)
+	code, _, _ = do(t, http.MethodPost, rig.url+pathOFREPOne+spanPlain, plainBody,
+		headersOf("acme", spanClientHeader, spanWeb))
 	require.Equal(t, http.StatusOK, code, "the other flags are served")
 
 	attrs := spanOf(t, sink, "flagEvaluation", "acme")
