@@ -71,12 +71,12 @@ func (r *Resolver) rotateAfterCursor(sorted []string) []string {
 }
 
 // RefreshVersions is one step of the version watcher, driven by the caller off the request path (the resolver has no
-// timer): it asks versioner for the version of each segment that has [SegmentOptions.Versioned] set, in name order (a pass starts after the
-// segment that the previous pass attempted last, so a pass cut short does not starve the same names), and
-// applies it. It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a step in
-// flight. A version that was read while a newer one was set (a push, another refresh) is dropped, the newer one wins.
-// A segment whose version cannot be read keeps its current version (the time-to-live is the fallback); the errors of
-// all such segments are joined, and the step goes on after one.
+// timer): it asks versioner for the version of each segment that has [SegmentOptions.Versioned] set, in name order, and
+// applies it. A pass starts after the segment that the previous pass attempted last, so a pass cut short does not
+// starve the same names. It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a
+// step in flight. A version that was read while a newer one was set (a push, another refresh) is dropped, the newer one
+// wins. A segment whose version cannot be read keeps its current version (the time-to-live is the fallback); the
+// errors of all such segments are joined, and the step goes on after one.
 func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versioner) error {
 	leave, err := r.enter()
 	if err != nil {

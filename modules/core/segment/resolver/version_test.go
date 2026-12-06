@@ -2,6 +2,7 @@ package resolver_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -361,7 +362,7 @@ func (v *budgetVersioner) Version(ctx context.Context, name string) (string, err
 
 	<-ctx.Done()
 
-	return "", ctx.Err()
+	return "", fmt.Errorf("version of %s: %w", name, ctx.Err())
 }
 
 func TestRefreshVersionsCutShortStillReachesEveryName(t *testing.T) {
@@ -372,7 +373,7 @@ func TestRefreshVersionsCutShortStillReachesEveryName(t *testing.T) {
 	res := versioned(t, src, names...)
 	vers := &budgetVersioner{seen: map[string]int{}, budget: 2}
 
-	for range len(names) {
+	for range names {
 		ctx, cancel := context.WithCancel(context.Background())
 		vers.cancel = cancel
 

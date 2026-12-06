@@ -105,14 +105,14 @@ type forwardWriter struct {
 	server io.Writer
 }
 
-func (w *forwardWriter) Write(p []byte) (int, error) {
+func (w *forwardWriter) Write(data []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	before := w.buf.Len()
-	w.buf.Write(p)
+	w.buf.Write(data)
 
-	sent, err := w.server.Write(p)
+	sent, err := w.server.Write(data)
 	if err != nil {
 		w.buf.Truncate(before + sent)
 

@@ -72,10 +72,24 @@ func relativePath(root reflect.Value, namespace string, skip int) (string, strin
 // that the value cannot take fails, so that the caller tries another reading of a map key.
 type walker struct {
 	strict bool
-	// skip is the number of complete readings that are passed over, and reached tells the walk of a map key that the
-	// walk below it has chosen its reading already
-	skip    int
+	// reached tells the walk of a map key that the walk below it has chosen its reading already
 	reached bool
+	// skip is the number of complete readings that are passed over
+	skip int
+}
+
+// passOver is called by the walk of a map key whose key led to a complete reading: the innermost key counts the
+// reading and it reports whether the reading is one to pass over.
+func (w *walker) passOver() bool {
+	if !w.reached && w.skip > 0 {
+		w.skip--
+
+		return true
+	}
+
+	w.reached = true
+
+	return false
 }
 
 // cursor is the place of a walk: the type, the value (invalid when there is none) and the rest of the namespace.
@@ -185,8 +199,8 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 	for _, key := range sortedKeys(pos.val) {
 		spelled := fmt.Sprint(key.Interface())
 
-		after, found := strings.CutPrefix(pos.rest, "["+spelled+"]")
-		if !found || after != "" && after[0] != '.' && after[0] != '[' {
+		after, found := keyRest(pos.rest, spelled)
+		if !found {
 			continue
 		}
 
@@ -197,14 +211,9 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 			continue
 		}
 
-		// the innermost map key counts the reading
-		if !w.reached && w.skip > 0 {
-			w.skip--
-
+		if w.passOver() {
 			continue
 		}
-
-		w.reached = true
 
 		path.WriteString("." + spelled)
 
@@ -223,6 +232,17 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 	}
 
 	return cursor{}, false
+}
+
+// keyRest cuts the key as spelled in brackets off the start of rest; the key ends there only when a dot, another
+// bracket or the end follows.
+func keyRest(rest, spelled string) (string, bool) {
+	after, found := strings.CutPrefix(rest, "["+spelled+"]")
+	if !found || after != "" && after[0] != '.' && after[0] != '[' {
+		return "", false
+	}
+
+	return after, true
 }
 
 // opaque reports whether a struct reads itself from the document (a method that decodes it) or has no exported field,

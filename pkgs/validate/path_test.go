@@ -1,6 +1,7 @@
 package validate_test
 
 import (
+	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,18 +10,32 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
-// secretYAML decodes itself: the names below it are not Go fields.
-type secretYAML struct{ raw string }
+const keyAB = "a][b"
 
-func (s *secretYAML) UnmarshalYAML(func(any) error) error { s.raw = "x"; return nil }
+// secretYAML decodes itself: the names below it are not Go fields.
+type secretYAML struct{ Raw string }
+
+func (s *secretYAML) UnmarshalYAML(decode func(any) error) error {
+	return decode(&s.Raw)
+}
 
 // secretText decodes itself from text.
-type secretText struct{ raw string }
+type secretText struct{ Raw string }
 
-func (s *secretText) UnmarshalText([]byte) error { s.raw = "x"; return nil }
+func (s *secretText) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		return io.ErrUnexpectedEOF
+	}
+
+	s.Raw = string(text)
+
+	return nil
+}
 
 // hidden has no exported field.
 type hidden struct{ raw string }
+
+func (h hidden) Raw() string { return h.raw }
 
 // plainValue has exported fields and no decoder: not opaque.
 type plainValue struct {
@@ -38,10 +53,10 @@ func TestValidator_Validate_OpaqueTypes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		value  opaqueHolder
 		name   string
 		report string
 		want   string
-		value  opaqueHolder
 	}{
 		{
 			name: "decoder yaml", report: "yaml[k].any.deeper", want: "m.yaml.k.any.deeper",
@@ -57,7 +72,7 @@ func TestValidator_Validate_OpaqueTypes(t *testing.T) {
 		},
 		{
 			name: "opaque below a key that holds brackets", report: "yaml[a][b].any", want: "m.yaml.a][b.any",
-			value: opaqueHolder{YAML: map[string]secretYAML{"a][b": {}}},
+			value: opaqueHolder{YAML: map[string]secretYAML{keyAB: {}}},
 		},
 		{
 			name: "not opaque: the name is a field", report: "plain[k].inner", want: "m.plain.k.inner",
@@ -92,7 +107,7 @@ func TestValidator_Validate_LongestKeyFirst(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "prefix of another key", keys: map[string]map[string]entry{"a": {"b": {}}, "a][b": {"c": {}}},
+			name: "prefix of another key", keys: map[string]map[string]entry{"a": {"b": {}}, keyAB: {"c": {}}},
 			want: []string{"m.entries.a.b.name", "m.entries.a][b.c.name"},
 		},
 		{
@@ -100,7 +115,7 @@ func TestValidator_Validate_LongestKeyFirst(t *testing.T) {
 			want: []string{"m.entries.a.b][c.name"},
 		},
 		{
-			name: "brackets in both", keys: map[string]map[string]entry{"a][b": {"c][d": {}}},
+			name: "brackets in both", keys: map[string]map[string]entry{keyAB: {"c][d": {}}},
 			want: []string{"m.entries.a][b.c][d.name"},
 		},
 		{
@@ -113,7 +128,7 @@ func TestValidator_Validate_LongestKeyFirst(t *testing.T) {
 		},
 		{
 			name: "one namespace, two readings: each gets its own path",
-			keys: map[string]map[string]entry{"a][b": {"c": {}}, "a": {"b][c": {}}},
+			keys: map[string]map[string]entry{keyAB: {"c": {}}, "a": {"b][c": {}}},
 			want: []string{"m.entries.a.b][c.name", "m.entries.a][b.c.name"},
 		},
 	}
