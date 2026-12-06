@@ -127,6 +127,6 @@ experimentation-flag:
 - A date with no time zone in JSON or in quoted YAML text is refused.
 - The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context.
 - For time-based changes use polling clients or a short cache TTL. A client may keep an answer for a while when the
-  relay marks it cacheable (safe to reuse).
+  relay marks it cacheable (safe to reuse). See [caching in an SDK](../openfeature/client-caching.md).
 
 Next: [custom bucketing](custom-bucketing.md) or [segments](segments.md).

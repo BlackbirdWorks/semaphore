@@ -26,7 +26,36 @@ Run and operate the service.
 - [Public flag sets](relay-proxy/public-flag-sets.md): serve flags without an API key.
 - [Troubleshooting](relay-proxy/troubleshooting.md): symptom, cause and fix.
 
-## Coming in the next parts of this guide
+## Configure flags
 
-Writing flags, targeting and rollouts, segments, integrations (flag sources, exporters and notifiers), OpenFeature
-and tracking, the Go module, the command line tools and migration.
+- [Flag format](configure-flags/create-flags.md): the files that hold your flags.
+- [Targeting rules](configure-flags/target-with-flags.md): who gets which variation.
+- [Rollouts](configure-flags/rollouts.md): percentages, schedules and experiments.
+- [Segments](configure-flags/segments.md), [static segments](configure-flags/segments-static.md) and
+  [dynamic segments](configure-flags/segments-dynamic.md).
+- [Custom bucketing](configure-flags/custom-bucketing.md): choose what a rollout groups users by.
+
+## Integrations
+
+- [Flag sources](integrations/retrievers/README.md): where the relay reads flag files from.
+- [Exporters](integrations/exporters/README.md): send evaluation events and usage counts away.
+- [Notifiers](integrations/notifiers/README.md): tell a chat or a webhook when flags change.
+
+## OpenFeature, tracking and usage
+
+- [OFREP](openfeature/ofrep.md): evaluate flags from any OpenFeature SDK.
+- [Caching in an SDK](openfeature/client-caching.md): when a client may keep an answer.
+- [Flag usage tracking](tracking/flag-usage-tracking.md), the [tracking API](tracking/tracking-api.md) and
+  [reading usage](tracking/reading-usage.md).
+
+## Go module, tooling and migration
+
+- Go module: [getting started](go-module/getting-started.md), [configuration](go-module/configuration.md) and
+  [targeting](go-module/targeting.md).
+- Command line: [overview](tooling/cli.md), [evaluate](tooling/evaluate.md), [lint](tooling/lint.md),
+  [config](tooling/config.md) and [segment](tooling/segment.md).
+- [Migrate from GO Feature Flag](migration/from-go-feature-flag.md).
+
+## Reference
+
+- [Schema reference](reference/schema.md): every key of the bootstrap file and the flag files.

@@ -38,7 +38,7 @@ semaphore:usage:{default}:last                sorted set: flag key -> time of la
 ```
 
 Several relay replicas add to the same keys, so the counts are the sum over all replicas. The counts are read through
-the usage routes of the ops port and the `sdk/v1/usage` Go package.
+the usage routes of the ops port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/reading-usage.md).
 
 ## Options
 

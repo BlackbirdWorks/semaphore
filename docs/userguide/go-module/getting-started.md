@@ -70,8 +70,8 @@ A retriever reads the flag file. Each is a package under `github.com/blackbirdwo
 | `mongodbretriever` | MongoDB |
 | `postgresqlretriever` | PostgreSQL |
 
-Pass one as `Retriever`, or several as `Retrievers`. Every kind has its own page in the integrations section of this
-guide. Two examples follow.
+Pass one as `Retriever`, or several as `Retrievers`. Every kind has its own page in the
+[flag sources](../integrations/retrievers/README.md) section. Two examples follow.
 
 A file (the one used above):
 
