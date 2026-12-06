@@ -1,0 +1,91 @@
+package events_test
+
+import (
+	"context"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+)
+
+// panicOnceManager panics for the batch that holds the key "boom" and records the others.
+type panicOnceManager struct {
+	*fakeManager
+
+	panicked chan struct{}
+}
+
+func (p *panicOnceManager) QueueEvents(batch []events.Event) {
+	for _, event := range batch {
+		if feature, ok := event.(*exporter.FeatureEvent); ok && feature.Key == "boom" {
+			close(p.panicked)
+
+			panic("manager failed")
+		}
+	}
+
+	p.fakeManager.QueueEvents(batch)
+}
+
+// TestDispatcher_ManagerPanic: a manager that panics loses that batch and is logged once, and the hand-off of the
+// exporter goes on with the next batch.
+func TestDispatcher_ManagerPanic(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	mgr := &panicOnceManager{
+		fakeManager: &fakeManager{signal: make(chan struct{}, 8)}, panicked: make(chan struct{}),
+	}
+	disp := events.NewDispatcher(&events.DispatcherConfig{
+		Logger:     logger,
+		NewManager: func(string, exporter.Config, *slog.Logger) events.EventManager { return mgr },
+	})
+
+	require.NoError(t, disp.Start(t.Context()))
+
+	_, err := disp.Apply(t.Context(), defs("a"))
+	require.NoError(t, err)
+
+	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+
+	require.True(t, disp.Collect(&exporter.FeatureEvent{Key: "boom"}))
+
+	select {
+	case <-mgr.panicked:
+	case <-bound.Done():
+		require.Fail(t, "the manager was not called")
+	}
+
+	require.True(t, disp.Collect(&exporter.FeatureEvent{Key: "fine"}))
+
+	select {
+	case <-mgr.signal:
+	case <-bound.Done():
+		require.Fail(t, "the batch after the panic did not reach the manager")
+	}
+
+	var wantPanics int
+
+	for _, entry := range logs.All() {
+		if entry.Message == panicguard.Message {
+			wantPanics++
+
+			assert.Equal(t, slog.LevelError, entry.Level)
+			assert.Equal(t, "event exporter hand-off", entry.ContextMap()["work"])
+		}
+	}
+
+	assert.Equal(t, 1, wantPanics)
+	assert.Len(t, mgr.got(), 1)
+
+	_, err = disp.Shutdown(t.Context())
+	require.NoError(t, err)
+}

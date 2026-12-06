@@ -195,7 +195,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 
 	return middleware.Chain(
 		mux,
-		append(chain, middleware.CORS(), s.recovery())...)
+		append(chain, middleware.CORS(), s.recovery(listenerMain))...)
 }
 
 // httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
@@ -247,18 +247,58 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery())...)
+	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(listenerOps))...)
+}
+
+// The values of the listener label of the recovered panics counter.
+const (
+	listenerMain = "main"
+	listenerOps  = "ops"
+)
+
+// panicsCounter registers the counter of the panics that the recovery answered with a 500, by listener (main, ops), and
+// returns it; nil when the metrics are off or the registration failed (the recovery then does not count).
+func (s *Server) panicsCounter() *prometheus.CounterVec {
+	if !s.services.Metrics.Enabled() {
+		return nil
+	}
+
+	counter := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: metric.SubSystem,
+		Name:      "http_panics_recovered_total",
+		Help: "Panics of a request handler that the relay recovered and answered with a 500, by listener " +
+			"(main, ops). A panic after the response had started is logged and not counted.",
+	}, []string{"listener"})
+
+	err := s.services.Metrics.Registry.Register(counter)
+	if err != nil {
+		s.logger.LogAttrs(context.Background(), slog.LevelError, "impossible to register the recovered panics counter",
+			slogkit.Err(err))
+
+		return nil
+	}
+
+	return counter
 }
 
 // recovery turns a panic of a handler into a 500 with the error body of the relay proxy; the library logs it with
-// the error level through the logger of the server and marks the span.
-func (s *Server) recovery() middleware.Func {
+// the error level through the request logger and marks the span. A panic that happens before the response started is
+// counted for the listener. The recovery is inside the access log, the span and the HTTP metrics, which see the 500
+// like any other; a panic of a middleware outside it (CORS, the metrics, the access log, the request logger) is not
+// recovered here, net/http then ends that connection and logs the panic through the error log of the server.
+func (s *Server) recovery(listener string) middleware.Func {
 	debug := s.settings.Debug
+	panics := s.panics
 
 	return recovery.Handler(
 		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
 			err := &recovery.PanicError{Value: recovered}
 			requestlog.RecordError(r.Context(), err)
+
+			if panics != nil {
+				panics.WithLabelValues(listener).Inc()
+			}
+
 			helper.WriteError(w, r, err, debug)
 		}),
 	)
