@@ -122,10 +122,9 @@ func main() {
 ```
 
 For a `redis`, `postgresql` or `mongodb` exporter, make the store with its adapter and pass it to `usage.New`; the calls
-are the same. Redis (Redis 6.2 or later, adapter package `redisstore`): see its [page](../integrations/exporters/redis.md#reading-it-back).
-PostgreSQL: `pool` is a `*pgxpool.Pool`, the adapter only runs `SELECT` and never closes it, and `""` is only the
-default table, `semaphore_usage`: pass the `tableName` of the entry. MongoDB: `db` is a `*mongo.Database` of the v2
-driver, never closed by the adapter; pass the `keyPrefix` of the entry (`""` if it sets none):
+are the same. Redis (6.2 or later, package `redisstore`): see its [page](../integrations/exporters/redis.md#reading-it-back).
+PostgreSQL: `pool` is a `*pgxpool.Pool`; pass the `tableName` of the entry (`""` is only the default). MongoDB: `db` is
+a `*mongo.Database` of the v2 driver. The adapters only read and never close what you give them:
 
 ```go
 // import "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"

@@ -745,7 +745,7 @@ func TestStore_NoCursor(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrUnexpectedReply)
 }
 
-// A find that the server holds ends at the read timeout with the deadline, for every method (Scan bounds all its rounds).
+// A find that the server holds ends at the read timeout with the deadline, for every method.
 func TestStore_ReadTimeout(t *testing.T) {
 	t.Parallel()
 
