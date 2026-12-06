@@ -19,6 +19,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
@@ -67,20 +69,28 @@ func newReal(t *testing.T, uri string, clock *testClock) *mongoexporter.Exporter
 	}
 }
 
+type bucketID struct {
+	Set   string `bson:"s"`
+	Res   string `bson:"r"`
+	Start int64  `bson:"b"`
+	Flag  string `bson:"f"`
+}
+
 type bucketDoc struct {
-	Exp   time.Time `bson:"exp"`
-	Set   string    `bson:"s"`
-	Res   string    `bson:"r"`
-	Flag  string    `bson:"f"`
-	Start int64     `bson:"b"`
-	N     int64     `bson:"n"`
+	Exp time.Time `bson:"exp"`
+	ID  bucketID  `bson:"_id"`
+	N   int64     `bson:"n"`
+}
+
+type lastID struct {
+	Set  string `bson:"s"`
+	Flag string `bson:"f"`
 }
 
 type lastDoc struct {
-	Exp  *time.Time `bson:"exp"`
-	Set  string     `bson:"s"`
-	Flag string     `bson:"f"`
-	At   int64      `bson:"at"`
+	Exp *time.Time `bson:"exp"`
+	ID  lastID     `bson:"_id"`
+	At  int64      `bson:"at"`
 }
 
 func readAll[T any](t *testing.T, client *mongo.Client, collection string, filter any) []T {
@@ -139,18 +149,18 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 	older := now().Add(-time.Hour)
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("set.one", flagPlain, 1, older)}))
 
-	buckets := readAll[bucketDoc](t, client, "p_buckets", bson.D{{Key: "r", Value: "h"}})
+	buckets := readAll[bucketDoc](t, client, "p_buckets", bson.D{{Key: "_id.r", Value: "h"}})
 	require.Len(t, buckets, len(keys))
 
 	for _, doc := range buckets {
 		want := int64(4)
-		if doc.Flag == flagPlain {
+		if doc.ID.Flag == flagPlain {
 			want = 5
 		}
 
-		assert.Equal(t, want, doc.N, "counts add across flushes: %q", doc.Flag)
-		assert.Equal(t, "set.one", doc.Set)
-		assert.Equal(t, used.Truncate(time.Hour).Unix(), doc.Start, "hour start")
+		assert.Equal(t, want, doc.N, "counts add across flushes: %q", doc.ID.Flag)
+		assert.Equal(t, "set.one", doc.ID.Set)
+		assert.Equal(t, used.Truncate(time.Hour).Unix(), doc.ID.Start, "hour start")
 		assert.True(t, doc.Exp.After(now()), "exp is a date in the future")
 	}
 
@@ -158,17 +168,40 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 	require.Len(t, last, len(keys))
 
 	for _, doc := range last {
-		assert.Equal(t, used.Unix(), doc.At, "never moves back: %q", doc.Flag)
+		assert.Equal(t, used.Unix(), doc.At, "never moves back: %q", doc.ID.Flag)
 		require.NotNil(t, doc.Exp)
 	}
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("set.one", flagPlain, 1, now())}))
 
-	after := readAll[lastDoc](t, client, "p_last", bson.D{{Key: "f", Value: flagPlain}})
+	after := readAll[lastDoc](t, client, "p_last", bson.D{{Key: "_id.f", Value: flagPlain}})
 	require.Len(t, after, 1)
 	assert.Equal(t, now().Unix(), after[0].At)
 }
 
+// explained is the plan of a find, as text.
+func explained(t *testing.T, client *mongo.Client, collection string, find bson.D) string {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	find = append(bson.D{{Key: "find", Value: collection}}, find...)
+
+	var plan bson.D
+
+	err := client.Database(dbName).RunCommand(ctx,
+		bson.D{{Key: "explain", Value: find}, {Key: "verbosity", Value: "queryPlanner"}}).Decode(&plan)
+	require.NoError(t, err)
+
+	raw, err := bson.MarshalExtJSON(plan, false, false)
+	require.NoError(t, err)
+
+	return string(raw)
+}
+
+// The helper indexes exist and the reads the next change makes are served from them (IXSCAN, no collection scan),
+// through the paths of the _id. None of them is unique: the _id is the key.
 func TestExporter_Real_Indexes(t *testing.T) {
 	t.Parallel()
 
@@ -177,7 +210,12 @@ func TestExporter_Real_Indexes(t *testing.T) {
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("s", "f", 1, now())}))
+	events := make([]exporter.ExportableEvent, 0, 30)
+	for i := range 30 {
+		events = append(events, usageEvent("s", fmt.Sprintf("f%02d", i), 1, now().Add(-time.Second)))
+	}
+
+	require.NoError(t, exp.Export(t.Context(), events))
 
 	for _, collection := range []string{"p_buckets", "p_last"} {
 		specs := indexSpecs(t, client, collection)
@@ -185,45 +223,140 @@ func TestExporter_Real_Indexes(t *testing.T) {
 		require.True(t, ok, collection)
 		require.NotNil(t, ttl.ExpireAfterSeconds, collection)
 		assert.Equal(t, int32(0), *ttl.ExpireAfterSeconds)
+
+		for name, spec := range specs {
+			assert.Nil(t, spec.Unique, "no unique index but the _id: %s", name)
+		}
 	}
 
-	buckets := indexSpecs(t, client, "p_buckets")
-	require.Contains(t, buckets, "s_r_b_f")
-	require.NotNil(t, buckets["s_r_b_f"].Unique)
-	assert.True(t, *buckets["s_r_b_f"].Unique)
+	assert.Contains(t, indexSpecs(t, client, "p_buckets"), "read")
+	assert.Contains(t, indexSpecs(t, client, "p_last"), "scan")
 
-	last := indexSpecs(t, client, "p_last")
-	require.Contains(t, last, "s_f")
-	require.NotNil(t, last["s_f"].Unique)
-	assert.True(t, *last["s_f"].Unique)
-	assert.Contains(t, last, "s_at_f")
+	hour := now().Truncate(time.Hour).Unix()
+
+	// a range of buckets of one flag set and resolution, with and without a list of flags, in the order of the read
+	for _, filter := range []bson.D{
+		{{Key: "_id.s", Value: "s"}, {Key: "_id.r", Value: "h"}, {Key: "_id.b", Value: bson.D{{Key: "$gte", Value: hour}}}},
+		{
+			{Key: "_id.s", Value: "s"}, {Key: "_id.r", Value: "h"}, {Key: "_id.b", Value: bson.D{{Key: "$gte", Value: hour}}},
+			{Key: "_id.f", Value: bson.D{{Key: "$in", Value: bson.A{"f01", "f07"}}}},
+		},
+	} {
+		plan := explained(t, client, "p_buckets", bson.D{
+			{Key: "filter", Value: filter}, {Key: "sort", Value: bson.D{{Key: "_id.f", Value: 1}, {Key: "_id.b", Value: 1}}},
+		})
+		assert.Contains(t, plan, "IXSCAN")
+		assert.NotContains(t, plan, "COLLSCAN")
+		assert.NotContains(t, plan, `"SORT"`, "the index gives the order")
+	}
+
+	// the scan of last uses in the order (use time, flag) of one flag set
+	plan := explained(t, client, "p_last", bson.D{
+		{Key: "filter", Value: bson.D{{Key: "_id.s", Value: "s"}}},
+		{Key: "sort", Value: bson.D{{Key: "at", Value: 1}, {Key: "_id.f", Value: 1}}},
+		{Key: "collation", Value: bson.D{{Key: "locale", Value: "simple"}}},
+		{Key: "limit", Value: 10},
+	})
+	assert.Contains(t, plan, "IXSCAN")
+	assert.NotContains(t, plan, "COLLSCAN")
 }
 
-// A dropped collection is made again by the next upsert without its indexes; the hourly check of the exporter puts
-// them back.
-func TestExporter_Real_DroppedCollectionRecovers(t *testing.T) {
+// Counts need no index: a dropped collection is made again by the next upsert with the _id index alone, and flushes
+// of four exporters at once, with no index command in between, give exactly one document for each key and exact
+// totals (the review of the first design found duplicate documents here). The helper indexes come back at the next
+// check.
+func TestExporter_Real_DroppedCollectionNeedsNoIndex(t *testing.T) {
 	t.Parallel()
 
 	client, uri := startMongo(t)
+
+	const (
+		exporters = 4
+		flushes   = 3
+		keys      = 300
+	)
+
 	clock := newClock(now())
-	exp := newReal(t, uri, clock)
+	events := make([]exporter.ExportableEvent, 0, keys)
+
+	for i := range keys {
+		events = append(events, usageEvent("s", fmt.Sprintf("flag-%03d", i), 1, now().Add(-time.Second)))
+	}
+
+	all := make([]*mongoexporter.Exporter, exporters)
+
+	for i := range all {
+		all[i] = newReal(t, uri, clock)
+		t.Cleanup(func() { _ = all[i].Close() })
+
+		require.NoError(t, all[i].Export(t.Context(), events[:1]), "the first flush ensures the indexes")
+	}
+
+	buckets := client.Database(dbName).Collection("p_buckets")
+	require.NoError(t, buckets.Drop(t.Context()))
+
+	errs := make([]error, exporters)
+
+	var wg sync.WaitGroup
+
+	for i, exp := range all {
+		wg.Go(func() {
+			for range flushes {
+				err := exp.Export(t.Context(), events)
+				if err != nil {
+					errs[i] = err
+
+					return
+				}
+			}
+		})
+	}
+
+	wg.Wait()
+
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+
+	assert.Len(t, indexSpecs(t, client, "p_buckets"), 1, "no index command ran: only the _id index")
+
+	docs := readAll[bucketDoc](t, client, "p_buckets", bson.D{})
+	assert.Len(t, docs, 2*keys, "one hourly and one daily document for each key")
+
+	for _, doc := range docs {
+		assert.Equal(t, int64(exporters*flushes), doc.N, "%q %q", doc.ID.Res, doc.ID.Flag)
+	}
+
+	clock.Advance(time.Hour)
+	require.NoError(t, all[0].Export(t.Context(), events[:1]))
+	assert.Contains(t, indexSpecs(t, client, "p_buckets"), "exp_ttl", "the next check puts the expiry index back")
+	assert.Contains(t, indexSpecs(t, client, "p_buckets"), "read")
+}
+
+// A collection that already has an index of the operator under one of our names with other options: the conflict
+// loses only that index, the others are made, and the counts are written.
+func TestExporter_Real_IndexConflictLosesOnlyThatIndex(t *testing.T) {
+	t.Parallel()
+
+	client, uri := startMongo(t)
+	exp := newReal(t, uri, newClock(now()))
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	events := []exporter.ExportableEvent{usageEvent("s", "f", 1, now().Add(-time.Second))}
-	require.NoError(t, exp.Export(t.Context(), events))
-	require.NoError(t, client.Database(dbName).Collection("p_buckets").Drop(t.Context()))
-	require.NoError(t, exp.Export(t.Context(), events))
-	assert.NotContains(
-		t,
-		indexSpecs(t, client, "p_buckets"),
-		"s_r_b_f",
-		"the upsert made the collection without its index",
-	)
+	buckets := client.Database(dbName).Collection("p_buckets")
+	_, err := buckets.Indexes().CreateOne(t.Context(), mongo.IndexModel{
+		Keys: bson.D{{Key: "exp", Value: 1}}, Options: options.Index().SetName("exp_ttl").SetExpireAfterSeconds(100),
+	})
+	require.NoError(t, err)
 
-	clock.Advance(time.Hour)
-	require.NoError(t, exp.Export(t.Context(), events))
-	assert.Contains(t, indexSpecs(t, client, "p_buckets"), "s_r_b_f", "the check puts the index back")
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("s", "f", 1, now())}))
+
+	specs := indexSpecs(t, client, "p_buckets")
+	require.Contains(t, specs, "read", "the index after the conflicting one is made")
+	require.NotNil(t, specs["exp_ttl"].ExpireAfterSeconds)
+	assert.Equal(t, int32(100), *specs["exp_ttl"].ExpireAfterSeconds, "the index of the operator is left alone")
+	assert.Contains(t, indexSpecs(t, client, "p_last"), "exp_ttl")
+	assert.Len(t, readAll[bucketDoc](t, client, "p_buckets", bson.D{}), 2)
 }
 
 // Two relays that flush the same new keys at once lose no count: a duplicate key of the race is retried.
@@ -269,11 +402,50 @@ func TestExporter_Real_ConcurrentExportersLoseNothing(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	for _, doc := range readAll[bucketDoc](t, client, "p_buckets", bson.D{}) {
-		assert.Equal(t, int64(exporters*flushes), doc.N, "%q %q", doc.Res, doc.Flag)
+	docs := readAll[bucketDoc](t, client, "p_buckets", bson.D{})
+	assert.Len(t, docs, 2*keys)
+
+	for _, doc := range docs {
+		assert.Equal(t, int64(exporters*flushes), doc.N, "%q %q", doc.ID.Res, doc.ID.Flag)
+	}
+}
+
+// A document that the validator of the collection refuses is dropped, and the others of the same flush are counted
+// once, however often the manager sends the batch: a flag that is refused does not make the good ones grow.
+func TestExporter_Real_RefusedDocumentIsDroppedAndTheRestCountsOnce(t *testing.T) {
+	t.Parallel()
+
+	client, uri := startMongo(t)
+	exp := newReal(t, uri, newClock(now()))
+
+	t.Cleanup(func() { _ = exp.Close() })
+
+	err := client.Database(dbName).CreateCollection(t.Context(), "p_buckets", options.CreateCollection().SetValidator(
+		bson.D{{Key: "_id.f", Value: bson.D{{Key: "$ne", Value: "bad"}}}}))
+	require.NoError(t, err)
+
+	events := []exporter.ExportableEvent{usageEvent("s", "bad", 1, now().Add(-time.Second))}
+	for i := range 5 {
+		events = append(events, usageEvent("s", fmt.Sprintf("good%d", i), 1, now().Add(-time.Second)))
 	}
 
-	assert.Len(t, readAll[bucketDoc](t, client, "p_buckets", bson.D{}), 2*keys)
+	logger, logs := slogutil.NewObserver(-8)
+	ctx := logctx.With(t.Context(), logger)
+
+	for range 2 { // the manager's second attempt of the same batch
+		require.NoError(t, exp.Export(ctx, events))
+	}
+
+	docs := readAll[bucketDoc](t, client, "p_buckets", bson.D{})
+	assert.Len(t, docs, 10, "five good flags, hourly and daily; the refused one is not stored")
+
+	for _, doc := range docs {
+		assert.Equal(t, int64(2), doc.N, "two flushes, two counts: %q", doc.ID.Flag)
+		assert.NotEqual(t, "bad", doc.ID.Flag)
+	}
+
+	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts that").Len(), "logged once, on the state change")
+	assert.Len(t, readAll[lastDoc](t, client, "p_last", bson.D{}), 6, "the last use has no validator")
 }
 
 // What the server does with a string that is not UTF-8, probed with the driver directly (the exporter leaves such a
@@ -295,7 +467,10 @@ func TestExporter_Real_ProbeInvalidUTF8(t *testing.T) {
 			bson.D{{Key: "$max", Value: bson.D{{Key: "at", Value: 1}}}}, options.UpdateOne().SetUpsert(true))
 		require.NoError(t, err)
 
-		var doc lastDoc
+		var doc struct {
+			Flag string `bson:"f"`
+		}
+
 		require.NoError(t, coll.FindOne(t.Context(), bson.D{{Key: "f", Value: flag}}).Decode(&doc))
 		assert.Equal(t, flag, doc.Flag)
 	}

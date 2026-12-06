@@ -6,28 +6,59 @@
 // so that the longer name stays within the 255 bytes of a namespace; the default is "semaphore_usage"). All times are
 // UTC. A document of p_buckets is one flag in one bucket:
 //
-//	{s: flag set, r: "h" or "d", b: bucket start in Unix seconds, f: flag key, n: count, exp: Date}
+//	{_id: {s: flag set, r: "h" or "d", b: bucket start in Unix seconds, f: flag key}, n: count, exp: Date}
 //
 // and a document of p_last is the newest use of one flag:
 //
-//	{s: flag set, f: flag key, at: Unix seconds, exp: Date}
+//	{_id: {s: flag set, f: flag key}, at: Unix seconds, exp: Date}
 //
-// The flag key is a value, never a field name, so keys with a dot or a dollar sign need no care. The exporter creates
-// the indexes at its first flush (unique on the key fields, a TTL index of zero seconds on exp, and a scan index on
-// p_last), and again at most once an hour and after a failed flush: a collection that was dropped while the relay
-// runs is made again by the next upsert WITHOUT its indexes, and the hourly check puts them back. When the user of the
-// relay may not create indexes (the server answers the command with an error) the exporter logs it once and writes
-// on: the operator creates the indexes with the statements of the user guide.
+// THE KEY IS THE _id. MongoDB keeps a unique index on _id on every collection, also on one that it makes again on an
+// upsert after the collection was dropped, so a count never depends on an index that the exporter has to keep alive:
+// the upsert of a key is always one document, and a count is never split. The fields of the _id have a fixed order
+// (a document is equal to another only with the same fields in the same order; the exporter writes it from a struct).
+// The flag key is a value, never a field name, so keys with a dot or a dollar sign need no care.
 //
-// One flush is one unordered BulkWrite of upserts on each collection, p_last first: a failure of the second call after
-// the first one succeeded leaves only a last use that a repeat writes again with the same value ($max), never a count
-// twice. A bulk write that fails only with duplicate key errors (two relays upsert the same new key at once) is
-// tried once more with the operations that failed, and only those.
+// READ SIDE (the next change): the key fields are read through their paths in the _id, and are NOT repeated at the top
+// of the document. A real server (MongoDB 9, checked with explain) serves these from plain, non-unique indexes on the
+// dotted paths, with no collection scan and no sort stage:
 //
-// Counts are AT LEAST ONCE: a flush that failed after some of its operations were applied is sent again, and those
-// counts add twice.
+//   - buckets of a flag set and resolution in a range of bucket starts, optionally for a list of flags, ordered by flag
+//     and then bucket start: filter on _id.s, _id.r, _id.b (and _id.f with $in), sort {_id.f: 1, _id.b: 1}; index
+//     "read" on (_id.s, _id.r, _id.f, _id.b);
+//   - last uses of a flag set in the order (use time, flag), paged by a position: filter on _id.s, sort {at: 1,
+//     _id.f: 1} with the simple collation, a cursor as {at > x} or {at = x, _id.f > y}; index "scan" on (_id.s, at,
+//     _id.f), made with the simple collation, so the query must name it too.
 //
-// Errors hold no address, user, database, collection or flag key: a connection that cannot be made or broke is
-// [store.ErrUnavailable], an answer of the server is [store.ErrReplied] followed by its numeric error code (for
-// example 13 for Unauthorized) and nothing else.
+// The exporter creates four HELPER indexes, each with its own command, at its first flush, after a failed flush, and
+// at most once an hour (the injected clock) otherwise: "read" and "exp_ttl" (a time to live of zero seconds on exp) on
+// p_buckets, "scan" and "exp_ttl" on p_last. They are helpers only. A missing one never corrupts a count: without
+// "exp_ttl" the documents of that collection never expire (the collection grows), without "read" or "scan" the reads
+// of the next change are slow. A collection that was dropped while the relay runs is made again by the next upsert
+// with the _id index only, and the next check (at most an hour later) makes the helpers again. An operator may make
+// the helpers (the user guide gives the statements). When the server refuses one (code 85 or 86 for an index of the
+// operator under our name with other options, code 13 for a user that may not create indexes) the exporter logs it
+// once, when it starts and when it ends, with the ROLE of the index (never a collection or index name), and writes on.
+// The collection must have the default (simple) collation, as the exporter makes it: the _id compares bytewise.
+//
+// One flush is one unordered BulkWrite of upserts on each collection, p_last first. The driver splits a large bulk
+// into several commands. A failure of the second call after the first one succeeded leaves only a last use that a
+// repeat writes again with the same value ($max, idempotent), never a count twice. An operation that fails with a
+// duplicate key (two relays upsert the same new key at once) is tried once more, and only those that failed.
+//
+// An operation that the server refuses for a reason that no repeat changes, as ONE operation of the bulk (a write
+// error with the code 121, a validator of the collection; 10334, a document over the BSON size limit; 14, a count that
+// holds no number; 2, a count that would overflow) is DROPPED: counted, and logged on each state change with the count
+// and the numeric code, never a key; the flush reports success for the rest. The driver has no category for this, so
+// the set is explicit; any other code fails the flush. A flag set or key that is not valid UTF-8 or is longer than 1024
+// bytes (the bound of the PostgreSQL exporter) is left out up front, counted in one log line on each state change.
+//
+// Counts are AT LEAST ONCE: when the answer to a flush is lost (a network error or a deadline, also in the middle of a
+// bulk that the driver split into several commands), or a write concern or a command fails, or a write error has a
+// code that is not known to be permanent, the flush fails as a whole and its manager sends it again, so the counts of
+// the operations that were applied are added again, as for the Valkey exporter (HINCRBY is not idempotent either).
+//
+// Errors hold no address, user, database, collection or flag key: a connection that cannot be made or broke, and a
+// server that cannot be selected (also when its timeout is the flush timeout) are [store.ErrUnavailable], an answer of
+// the server is [store.ErrReplied] followed by its numeric error code (for example 13 for Unauthorized) and nothing
+// else.
 package mongoexporter

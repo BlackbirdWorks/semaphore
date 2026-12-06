@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -124,11 +125,12 @@ func TestExporter_Export_Indexes(t *testing.T) {
 	require.NoError(t, exp.Export(t.Context(), events))
 
 	idx := conn.seen(kindIndex)
-	require.Len(t, idx, 2, "both collections once, not on every flush")
-	assert.Equal(t, collBucket, idx[0].collection)
-	assert.Equal(t, collLast, idx[1].collection)
-	assert.Len(t, idx[0].indexes, 2)
-	assert.Len(t, idx[1].indexes, 3)
+	require.Len(t, idx, 4, "each helper index with its own command, once, not on every flush")
+
+	for i, collection := range []string{collBucket, collBucket, collLast, collLast} {
+		assert.Equal(t, collection, idx[i].collection)
+		assert.Len(t, idx[i].indexes, 1, "one index to a command: a conflict loses no other")
+	}
 
 	for _, c := range idx {
 		assert.True(t, c.bounded)
@@ -136,13 +138,13 @@ func TestExporter_Export_Indexes(t *testing.T) {
 
 	clock.Advance(time.Hour)
 	require.NoError(t, exp.Export(t.Context(), events))
-	assert.Len(t, conn.seen(kindIndex), 4, "checked again after an hour of the injected clock")
+	assert.Len(t, conn.seen(kindIndex), 8, "checked again after an hour of the injected clock")
 
 	conn.bulkErrs = []error{errBoom}
 
 	require.Error(t, exp.Export(t.Context(), events))
 	require.NoError(t, exp.Export(t.Context(), events))
-	assert.Len(t, conn.seen(kindIndex), 6, "checked again after a failed flush: the collection may have been dropped")
+	assert.Len(t, conn.seen(kindIndex), 12, "checked again after a failed flush: the collection may have been dropped")
 }
 
 func TestExporter_Export_IndexRefused(t *testing.T) {
@@ -158,7 +160,7 @@ func TestExporter_Export_IndexRefused(t *testing.T) {
 		{
 			name:      "the server refuses: the operator made the indexes, the flush goes on",
 			indexErr:  mongo.CommandError{Code: 13, Message: "not authorized on secret-db to execute createIndexes"},
-			wantBulks: 2, wantLogs: 1,
+			wantBulks: 2, wantLogs: 4,
 		},
 		{
 			name: "no server: the flush fails before it writes", indexErr: errDial, wantErr: store.ErrUnavailable,
@@ -190,13 +192,53 @@ func TestExporter_Export_IndexRefused(t *testing.T) {
 			}
 
 			assert.Len(t, conn.seen(kindBulk), tt.wantBulks*map[bool]int{true: 2, false: 1}[tt.wantErr == nil])
-			assert.Equal(t, tt.wantLogs, logs.FilterMessageSnippet("could not create its indexes").Len())
+			assert.Equal(t, tt.wantLogs, logs.FilterMessageSnippet("could not create one of its indexes").Len(),
+				"one line for each helper")
 
 			for _, entry := range logs.All() {
 				assert.NotContains(t, entry.Message, "secret-db")
+				assert.NotContains(t, entry.Message, "p_buckets")
+				assert.NotContains(t, entry.Message, "p_last")
+
+				for _, v := range entry.ContextMap() {
+					assert.NotContains(t, fmt.Sprint(v), "p_buckets")
+					assert.NotContains(t, fmt.Sprint(v), "p_last")
+				}
 			}
 		})
 	}
+}
+
+// One refused helper does not keep the others from being made, is logged by its role when it starts and when it
+// ends, and never stops a count from being written.
+func TestExporter_Export_IndexConflictOneRole(t *testing.T) {
+	t.Parallel()
+
+	conflict := mongo.CommandError{Code: 85, Message: "index options conflict on secret-db.p_buckets"}
+
+	var dials atomic.Int32
+
+	conn := &stub{indexErrs: []error{nil, conflict}}
+	clock := newClock(now())
+	exp := newExporter(conn, &dials, clock)
+	logger, logs := slogutil.NewObserver(-8)
+	ctx := logctx.With(t.Context(), logger)
+	events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}
+
+	require.NoError(t, exp.Export(ctx, events))
+	assert.Len(t, conn.seen(kindIndex), 4, "the helpers after the conflicting one are still made")
+	assert.Len(t, conn.seen(kindBulk), 2, "and the counts are written")
+
+	refused := logs.FilterMessageSnippet("could not create one of its indexes")
+	require.Equal(t, 1, refused.Len())
+	assert.Equal(t, "buckets-expiry", refused.All()[0].ContextMap()["index"])
+
+	clock.Advance(time.Hour)
+	require.NoError(t, exp.Export(ctx, events))
+
+	again := logs.FilterMessageSnippet("has an index again")
+	require.Equal(t, 1, again.Len())
+	assert.Equal(t, "buckets-expiry", again.All()[0].ContextMap()["index"])
 }
 
 func TestExporter_Export_DuplicateKeyRetry(t *testing.T) {

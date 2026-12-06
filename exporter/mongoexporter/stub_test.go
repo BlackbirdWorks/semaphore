@@ -59,9 +59,11 @@ type stub struct {
 	// bulkErrs are the answers of the bulk writes, in the order they come (a missing one is success); indexErr fails
 	// every creation of indexes.
 	indexErr error
-	bulkErrs []error
-	calls    []call
-	mu       sync.Mutex
+	// indexErrs are the answers of the index commands, in the order they come; a missing one is indexErr.
+	indexErrs []error
+	bulkErrs  []error
+	calls     []call
+	mu        sync.Mutex
 }
 
 func (s *stub) BulkWrite(ctx context.Context, collection string, models []mongo.WriteModel) error {
@@ -88,6 +90,13 @@ func (s *stub) CreateIndexes(ctx context.Context, collection string, models []mo
 	defer s.mu.Unlock()
 
 	s.calls = append(s.calls, call{kind: kindIndex, collection: collection, indexes: models, bounded: bounded})
+
+	if len(s.indexErrs) > 0 {
+		err := s.indexErrs[0]
+		s.indexErrs = s.indexErrs[1:]
+
+		return err
+	}
 
 	return s.indexErr
 }

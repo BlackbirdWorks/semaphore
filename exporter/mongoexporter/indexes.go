@@ -8,46 +8,62 @@ import (
 
 // The names of the indexes, as the user guide gives them to the operator.
 const (
-	indexBucketsKey = "s_r_b_f"
-	indexBucketsTTL = "exp_ttl"
-	indexLastKey    = "s_f"
-	indexLastScan   = "s_at_f"
-	indexLastTTL    = "exp_ttl"
+	indexBucketsRead = "read"
+	indexBucketsTTL  = "exp_ttl"
+	indexLastScan    = "scan"
+	indexLastTTL     = "exp_ttl"
 )
 
-// collation of the scan index: bytewise, whatever the default of the collection is.
+// The roles of the helper indexes, as the log names them (never a collection or an index name).
+const (
+	roleBucketsRead = "buckets-read"
+	roleBucketsTTL  = "buckets-expiry"
+	roleLastScan    = "last-scan"
+	roleLastTTL     = "last-expiry"
+)
+
+// collationSimple is the collation of the scan index: bytewise, whatever the default of the collection is.
 const collationSimple = "simple"
 
-// bucketIndexes are the indexes of the buckets collection: the unique key of a bucket of one flag, and the time to
-// live on exp (a document expires when exp is reached).
-func bucketIndexes() []mongo.IndexModel {
-	return []mongo.IndexModel{
-		{
-			Keys: bson.D{
-				{Key: fieldSet, Value: 1},
-				{Key: fieldRes, Value: 1},
-				{Key: fieldStart, Value: 1},
-				{Key: fieldFlag, Value: 1},
-			},
-			Options: options.Index().SetName(indexBucketsKey).SetUnique(true),
-		},
-		ttlIndex(indexBucketsTTL),
-	}
+// helper is one index of the exporter. None of them is needed for a count to be right: the key of a document is its
+// _id, which MongoDB always indexes and keeps unique. A missing helper costs the operator one thing (see each).
+type helper struct {
+	// role names the index in the log.
+	role string
+	// last tells the collection: the last use collection when true, the buckets collection when false.
+	last  bool
+	model mongo.IndexModel
 }
 
-// lastIndexes are the indexes of the last use collection: the unique key of a flag, the scan index that the read side
-// pages by (use time, then flag), and the time to live on exp.
-func lastIndexes() []mongo.IndexModel {
-	return []mongo.IndexModel{
+// helpers are the indexes the exporter creates, each with its own command so that a conflict with an index of the
+// operator on one of them cannot keep the others from being made.
+//
+//   - buckets-read serves the read side (set, resolution, flag, bucket start): without it reads scan the collection.
+//   - buckets-expiry removes expired buckets: without it they stay for ever.
+//   - last-scan serves the scan of last uses by (use time, flag) within a flag set: without it that scan is slow.
+//   - last-expiry removes expired last uses: without it they stay for ever.
+func helpers() []helper {
+	return []helper{
 		{
-			Keys:    bson.D{{Key: fieldSet, Value: 1}, {Key: fieldFlag, Value: 1}},
-			Options: options.Index().SetName(indexLastKey).SetUnique(true),
+			role: roleBucketsRead,
+			model: mongo.IndexModel{
+				Keys: bson.D{
+					{Key: pathSet, Value: 1}, {Key: pathRes, Value: 1}, {Key: pathFlag, Value: 1},
+					{Key: pathStart, Value: 1},
+				},
+				Options: options.Index().SetName(indexBucketsRead),
+			},
 		},
+		{role: roleBucketsTTL, model: ttlIndex(indexBucketsTTL)},
 		{
-			Keys:    bson.D{{Key: fieldSet, Value: 1}, {Key: fieldAt, Value: 1}, {Key: fieldFlag, Value: 1}},
-			Options: options.Index().SetName(indexLastScan).SetCollation(&options.Collation{Locale: collationSimple}),
+			role: roleLastScan,
+			last: true,
+			model: mongo.IndexModel{
+				Keys:    bson.D{{Key: pathSet, Value: 1}, {Key: fieldAt, Value: 1}, {Key: pathFlag, Value: 1}},
+				Options: options.Index().SetName(indexLastScan).SetCollation(&options.Collation{Locale: collationSimple}),
+			},
 		},
-		ttlIndex(indexLastTTL),
+		{role: roleLastTTL, last: true, model: ttlIndex(indexLastTTL)},
 	}
 }
 

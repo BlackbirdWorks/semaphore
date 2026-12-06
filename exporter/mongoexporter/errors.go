@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -14,14 +15,24 @@ import (
 // maxCode bounds the error code of the server that is reported: the codes are small positive numbers.
 const maxCode = 1_000_000
 
+func isServerSelection(err error) bool {
+	_, ok := errors.AsType[topology.ServerSelectionError](err)
+
+	return ok
+}
+
 // errorClass reduces the error of a call to a class that holds no address, user, database, collection or key: the end
-// of the context passes through, an answer of the server is [store.ErrReplied] with its numeric error code in decimal
+// of the context passes through (a failure to select a server is [store.ErrUnavailable]), an answer of the server is [store.ErrReplied] with its numeric error code in decimal
 // (the code of the first write error of a bulk write, or the code of its write concern error), and every other failure
 // is [store.ErrUnavailable]. The text of the driver error quotes the address and sometimes the document: it is dropped.
 func errorClass(err error) error {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
+	case isServerSelection(err):
+		// the driver gives up on finding a server when its selection timeout or the context ends: either way the
+		// server is not reachable, which is not the end of the caller's own context
+		return store.ErrUnavailable
 	case errors.Is(err, context.DeadlineExceeded):
 		return context.DeadlineExceeded
 	}
