@@ -42,7 +42,7 @@ docker run -p 1031:1031 -v "$(pwd)":/cfg:ro -w /cfg \
 ```
 
 The bootstrap file and everything it reads from disk (a `type: file` directory such as `./store`) must be under the
-mounted directory, because the container sees only that. To check files, run the tool image the same way:
+mounted directory, because the container sees only that. The [full example](full-example.md) has files you can mount. To check files, run the tool image the same way:
 
 ```shell
 docker run --rm -v "$(pwd)":/cfg:ro -w /cfg ghcr.io/blackbirdworks/semaphore-cli:latest config validate bootstrap.yaml

@@ -4,10 +4,11 @@ Semaphore is a self-hosted feature flag service. You keep flag files in a bucket
 relay proxy reads them and answers flag evaluations over HTTP. Your applications talk to it with the standard
 OpenFeature SDKs and see a change within seconds. Nothing restarts.
 
-Two terms you will meet:
+Three terms you will meet:
 
 - A flag set is a named group of flags that the relay serves together, optionally with its own API keys.
 - OFREP is the OpenFeature Remote Evaluation Protocol, the HTTP API that the OpenFeature SDKs use to evaluate flags.
+- The ops port is an optional second listener for health checks, metrics and admin calls; the main port serves clients.
 
 ## Relay proxy
 
@@ -15,6 +16,7 @@ Run and operate the service.
 
 - [Getting started](relay-proxy/getting-started.md): a directory of flag files, no Docker.
 - [Getting started with S3](relay-proxy/getting-started-s3.md): the same with a bucket.
+- [Full example](relay-proxy/full-example.md): a runnable setup with a flag file, a client and every command.
 - [Install](relay-proxy/install.md): archives, images and building from source.
 - [Bootstrap file](relay-proxy/bootstrap-config.md): the one configuration file.
 - [Flag sources](relay-proxy/flag-sources.md): every place the relay can read flag files from.
