@@ -38,6 +38,10 @@ type Stats struct {
 	// FlagsReused is the number of flags that a build took over from the running generation without decoding,
 	// converting or validating them again, because their text did not change.
 	FlagsReused int
+	// ChecksReused is the number of flags whose format check a build took from the tree that the caller handed over
+	// ([Object.Tree]): the caller made the check when it validated the flags, and the build does not read the flag a
+	// second time for it.
+	ChecksReused int
 	// TreesTaken is the number of flags objects that were read from the tree that the caller handed over with the
 	// object ([Object.Tree]) instead of being parsed from their bytes.
 	TreesTaken int

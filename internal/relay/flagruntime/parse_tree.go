@@ -83,6 +83,7 @@ func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev 
 
 	checks := checkEntries(tree, entries, held)
 	out.reused = len(entries) - len(fresh)
+	out.checksReused = checks.reused
 
 	for i := range entries {
 		entry := &entries[i]
@@ -210,6 +211,9 @@ type checkResults struct {
 	results map[int]flagspec.FlagCheck
 	// held says that the previous record of the entry stands.
 	held map[int]flagSource
+	// reused is the number of checks that came from the read of the tree that the caller handed over, not from a
+	// second read of the flag.
+	reused int
 	// skipped is true when no check applies: the file has a second document, or one flag failed its check.
 	skipped bool
 }
@@ -229,6 +233,14 @@ func checkEntries(tree *flagspec.FlagsTree, entries []flagspec.FlagEntry, held h
 	for i := range entries {
 		if src, ok := held.record(entries[i].Name); ok && src.digest == entries[i].Digest && src.checked {
 			res.held[i] = src
+
+			continue
+		}
+
+		if check, done := tree.Checked(&entries[i]); done {
+			// the validation of the file made this very check on this very text
+			res.results[i] = check
+			res.reused++
 
 			continue
 		}
