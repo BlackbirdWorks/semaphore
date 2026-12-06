@@ -1,6 +1,7 @@
 package kinesisexporter
 
 import (
+	"cmp"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -46,11 +47,20 @@ const (
 	defaultMaxBackoff  = 2 * time.Second
 )
 
-// DefaultPartitionKey is the partition key function used when none is configured.
-func DefaultPartitionKey(ctx context.Context, _ exporter.ExportableEvent) string {
-	ctx.Value("feature")
+// defaultKey is the partition key of a feature event, as GO Feature Flag uses it (one shard takes them all).
+const defaultKey = "default"
 
-	return "default"
+// DefaultPartitionKey is the partition key function used when none is configured. A feature event has the key
+// "default", as in GO Feature Flag. A usage record has the name of its flag set, or the key of its flag when it has no
+// flag set, so that the records of several flag sets spread over the shards; "default" is the key of a record that has
+// neither (Kinesis refuses an empty key).
+func DefaultPartitionKey(_ context.Context, event exporter.ExportableEvent) string {
+	usage, isUsage := event.(*exporter.UsageEvent)
+	if !isUsage {
+		return defaultKey
+	}
+
+	return cmp.Or(usage.FlagSet, usage.Key, defaultKey)
 }
 
 // Exporter sends evaluation events to Amazon Kinesis.
