@@ -363,8 +363,8 @@ func TestExporter_Export_RealServer_OversizedKey(t *testing.T) {
 		long[i] = 0x21 + long[i]%94
 	}
 
-	require.NoError(t, export(t, exp, usage("s", "good", 2, used), usage("s", string(long), 7, used),
-		usage("s", "also-good", 3, used)))
+	require.NoError(t, export(t, exp, usageEvent("s", "good", 2, used), usageEvent("s", string(long), 7, used),
+		usageEvent("s", "also-good", 3, used)))
 
 	assert.Equal(
 		t,
