@@ -275,6 +275,7 @@ func TestSetAndBucket_FlagKeys(t *testing.T) {
 
 	assert.Equal(t, want, set.FlagKeys())
 	assert.Equal(t, want, usagefold.Bucket{Counts: counts}.FlagKeys())
+	assert.Equal(t, want, usagefold.Batch{Sets: map[string]usagefold.Set{"s": set}}.Sets["s"].FlagKeys(), "a map element")
 	assert.Empty(t, empty.FlagKeys())
 	assert.Empty(t, usagefold.Bucket{}.FlagKeys())
 }

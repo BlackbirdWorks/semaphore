@@ -7,6 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -30,10 +31,11 @@ type usageRetention struct {
 type openUsageStore func(ctx context.Context) (usage.Store, io.Closer, error)
 
 // source is the reader source of an entry with these retentions: a builder of a kind gives it its open and the clock.
-func (r usageRetention) source(open openUsageStore, now func() time.Time) *UsageSource {
+func (r usageRetention) source(open openUsageStore, now func() time.Time, providers tracing.Providers) *UsageSource {
 	return &UsageSource{
 		Open:              open,
 		Now:               now,
+		Tracing:           providers,
 		HourlyRetention:   r.hourly,
 		DailyRetention:    r.daily,
 		LastUsedRetention: r.lastUsed,

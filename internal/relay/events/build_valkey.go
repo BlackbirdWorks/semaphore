@@ -65,14 +65,14 @@ func (b Builder) valkeyExporter(
 		Now:               b.Now,
 	}
 
-	return builtExporter{Exporter: built, closer: built, usage: ret.source(openValkeyStore(built), b.Now)}, nil
+	return builtExporter{Exporter: built, closer: built, usage: ret.source(openValkeyStore(built), b.Now, b.tracing())}, nil
 }
 
 // openValkeyStore opens the reader store of a valkey exporter: it dials with the dialer of the exporter and reads the
 // keys of its prefix. The client is closed with the reader.
 func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
-	return func(context.Context) (usage.Store, io.Closer, error) {
-		client, err := built.Dial()
+	return func(ctx context.Context) (usage.Store, io.Closer, error) {
+		client, err := dialWithin(ctx, built.Dial)
 		if err != nil {
 			return nil, nil, fmt.Errorf("dial: %w", err)
 		}
@@ -89,5 +89,38 @@ func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
 
 			return nil
 		}), nil
+	}
+}
+
+// dialed is the result of a dial that runs on its own goroutine.
+type dialed[C any] struct {
+	client C
+	err    error
+}
+
+// dialWithin runs a dial that takes no context and gives up on it when ctx ends first: the open timeout is real, not
+// the connect timeout of the client. A client that is made after the caller left is closed by the dial's goroutine.
+func dialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, error)) (C, error) {
+	done := make(chan dialed[C], 1)
+
+	go func() {
+		client, err := dial()
+		done <- dialed[C]{client: client, err: err}
+	}()
+
+	select {
+	case got := <-done:
+		return got.client, got.err
+	case <-ctx.Done():
+		go func() {
+			// the dial that comes after the caller left has nobody to close its client
+			if got := <-done; got.err == nil {
+				got.client.Close()
+			}
+		}()
+
+		var zero C
+
+		return zero, ctx.Err()
 	}
 }
