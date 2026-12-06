@@ -1,11 +1,12 @@
 package docstest_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,7 +46,7 @@ func guidePagePaths(t *testing.T) []string {
 
 		rel, relErr := filepath.Rel(guideRoot, path)
 		if relErr != nil {
-			return relErr
+			return fmt.Errorf("relative path of %s: %w", path, relErr)
 		}
 
 		found = append(found, filepath.ToSlash(rel))
@@ -54,7 +55,7 @@ func guidePagePaths(t *testing.T) []string {
 	})
 	require.NoError(t, err)
 
-	sort.Strings(found)
+	slices.Sort(found)
 
 	return found
 }
