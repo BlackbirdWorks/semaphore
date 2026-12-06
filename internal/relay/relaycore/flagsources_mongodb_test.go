@@ -1,13 +1,17 @@
 package relaycore_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // A mongodb connection that cannot be built (a URI the driver refuses) stops the start and names the connection, and
@@ -55,4 +59,43 @@ func TestFlagSourcesMongoDB_ReadPreferenceIsRefused(t *testing.T) {
 	assert.Contains(t, err.Error(), "read preference other than primary")
 	assert.NotContains(t, err.Error(), "PLANTED")
 	assert.NotContains(t, err.Error(), "127.0.0.1")
+}
+
+// A mongodb connection whose URI turns the verification of the server certificate off is said once at the start, with
+// the name of the connection and nothing of the URI, and /info has the flag; a connection that does not is silent.
+func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
+	t.Parallel()
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{
+		hookEnv: hookURL, mongoURIEnv: "mongodb://user:PLANTED@127.0.0.1:1/?tls=true&tlsInsecure=true",
+		"MONGO_OK": "mongodb://user:PLANTED@127.0.0.1:1/?tls=true",
+	})
+	deps, _ := newDeps(t, opts)
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	deps.Logger = logger
+
+	doc := "version: 2\nconnections:\n  weak:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
+		"  sound:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_OK}\n" +
+		"flags:\n  sources:\n    - {connection: weak, key: sets.json}\n    - {connection: sound, key: more.json}\n"
+
+	core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = core.Shutdown(context.WithoutCancel(t.Context())) })
+
+	warned := logs.FilterMessageSnippet("skips the verification").All()
+	require.Len(t, warned, 1)
+	assert.Equal(t, "weak", warned[0].ContextMap()["connection"])
+
+	for _, one := range logs.All() {
+		assert.NotContains(t, one.Message, "PLANTED")
+		assert.NotContains(t, fmt.Sprint(one.ContextMap()), "PLANTED")
+	}
+
+	got := map[string]bool{}
+	for _, watch := range core.Status().MongoDBWatches {
+		got[watch.Connection] = watch.InsecureTLS
+	}
+
+	assert.Equal(t, map[string]bool{"weak": true, "sound": false}, got)
 }

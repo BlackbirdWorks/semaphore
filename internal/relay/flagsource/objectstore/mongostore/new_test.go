@@ -249,21 +249,24 @@ type pairPEM struct{ CertPEM, KeyPEM []byte }
 
 func sprintf(verb string, value any) string { return strings.TrimSpace(fmtSprintf(verb, value)) }
 
-// A URI that turns a part of the certificate verification off is accepted and tells the owner once at the start, with
-// the names of the parameters and nothing of the URI.
-func TestMongoStore_New_WarnsOfWeakTLS(t *testing.T) {
+// A URI that turns the verification of the server certificate off is accepted, and the store says so (the core warns
+// once at the start and shows it in /info). Only what the driver applies counts; the URI is never logged.
+func TestMongoStore_New_InsecureTLS(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		query    string
-		wantWarn bool
+		name  string
+		query string
+		want  bool
 	}{
-		{name: "tlsInsecure", query: "tls=true&tlsInsecure=true", wantWarn: true},
-		{name: "invalid certificates", query: "tls=true&tlsAllowInvalidCertificates=true", wantWarn: true},
-		{name: "invalid host names", query: "tls=true&tlsallowinvalidhostnames=TRUE", wantWarn: true},
+		{name: "tlsInsecure", query: "tls=true&tlsInsecure=true", want: true},
+		{name: "sslInsecure", query: "ssl=true&sslInsecure=true", want: true},
+		{name: "semicolon", query: "tls=true;tlsInsecure=true", want: true},
+		{name: "mixed case key", query: "tls=true&TlsInsecure=true", want: true},
+		{name: "ignored by the driver", query: "tls=true&tlsAllowInvalidCertificates=true"},
 		{name: "set to false", query: "tls=true&tlsInsecure=false"},
 		{name: "plain TLS", query: "tls=true"},
+		{name: "no TLS", query: "appName=x"},
 	}
 
 	for _, tt := range tests {
@@ -279,16 +282,21 @@ func TestMongoStore_New_WarnsOfWeakTLS(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = store.Close(context.WithoutCancel(t.Context())) })
 
+			assert.Equal(t, tt.want, store.InsecureTLS())
 			assert.NotContains(t, logs.String(), "planted")
-
-			if !tt.wantWarn {
-				assert.Empty(t, logs.String())
-
-				return
-			}
-
-			assert.Equal(t, 1, strings.Count(logs.String(), "skips a part of the verification"))
-			assert.Contains(t, logs.String(), `"level":"WARN"`)
+			assert.Empty(t, logs.String(), "the store does not log it: the core does")
 		})
 	}
+}
+
+// A URI that the driver cannot parse is refused without a word of it in the error.
+func TestMongoStore_New_UnparsableURI(t *testing.T) {
+	t.Parallel()
+
+	_, err := mongostore.New(&mongostore.Config{
+		URI:      storekit.NewSecret("mongodb://planted-user:planted-secret@127.0.0.1:27017/?tls=true&tlsInsecure=%zz"),
+		Database: database,
+	})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "planted")
 }

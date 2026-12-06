@@ -9,9 +9,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"net/url"
-	"slices"
-	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -69,44 +66,11 @@ type TLS struct {
 	MinVersion uint16
 }
 
-// specWeakNames are the URI parameters that switch a part of the verification of the server certificate off, in the
-// spelling of the connection string specification (the names of the parameters are not case sensitive).
-func specWeakNames() []string {
-	return []string{"tlsInsecure", "tlsAllowInvalidCertificates", "tlsAllowInvalidHostnames"}
-}
-
-// WeakTLSParams names the parameters of the URI that turn the verification of the server certificate (or of its host
-// name) off, in the order of the specification, for the caller to tell the owner once at the start. A parameter that is
-// set to false is not named. It never returns a value of the URI.
-func WeakTLSParams(uri string) []string {
-	_, query, found := strings.Cut(uri, "?")
-	if !found {
-		return nil
-	}
-
-	values, err := url.ParseQuery(query)
-	if err != nil {
-		return nil
-	}
-
-	var named []string
-
-	known := specWeakNames()
-	isTrue := func(v string) bool { return strings.EqualFold(v, "true") }
-
-	for key, list := range values {
-		for _, want := range known {
-			if strings.EqualFold(key, want) && slices.ContainsFunc(list, isTrue) {
-				named = append(named, want)
-			}
-		}
-	}
-
-	slices.SortFunc(named, func(a, b string) int {
-		return slices.Index(known, a) - slices.Index(known, b)
-	})
-
-	return slices.Compact(named)
+// InsecureTLS tells whether the options turn the verification of the server certificate off. The driver parsed the URI
+// ([Options]), so this is what the driver applies: tlsInsecure (or sslInsecure) with TLS on. Parameters that the driver
+// ignores (tlsAllowInvalidCertificates, tlsAllowInvalidHostnames) are not seen, because they change nothing.
+func InsecureTLS(opts *options.ClientOptions) bool {
+	return opts != nil && opts.TLSConfig != nil && opts.TLSConfig.InsecureSkipVerify
 }
 
 // Options is the setting of the driver for the URI. The retries of the driver are off: the reader owns the retries

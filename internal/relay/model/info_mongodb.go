@@ -20,4 +20,7 @@ type MongoDBWatchInfo struct {
 	Streams uint64 `json:"streams"`
 	// Received counts the events that the server sent; it sends only those of the collections that the relay reads.
 	Received uint64 `json:"received"`
+	// InsecureTLS is true when the URI of the connection turns the verification of the server certificate off
+	// (tlsInsecure or sslInsecure with TLS on).
+	InsecureTLS bool `json:"insecureTls"`
 }

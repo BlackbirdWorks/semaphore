@@ -383,7 +383,7 @@ func TestInfo_MongoDBWatches(t *testing.T) {
 		{
 			name: "one that watches and one on a standalone server",
 			watches: []relaycore.MongoDBWatchStatus{
-				{Connection: "a", Watch: mongostore.WatchStatus{
+				{Connection: "a", InsecureTLS: true, Watch: mongostore.WatchStatus{
 					State: mongostore.WatchWatching, Since: since, Events: 4, Streams: 2,
 				}},
 				{Connection: "b", Watch: mongostore.WatchStatus{
@@ -391,7 +391,7 @@ func TestInfo_MongoDBWatches(t *testing.T) {
 				}},
 			},
 			want: []model.MongoDBWatchInfo{
-				{Connection: "a", State: "watching", Since: since, Events: 4, Streams: 2},
+				{Connection: "a", State: "watching", Since: since, Events: 4, Streams: 2, InsecureTLS: true},
 				{Connection: "b", State: "not-available", Reason: "standalone", Since: since},
 			},
 		},

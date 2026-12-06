@@ -89,6 +89,8 @@ type Config struct {
 // and ".json" (flags.json reads the collection flags); the store answers with one JSON document, the flag file, built
 // from every document of the collection. See [Store.Get] for the rules.
 type Store struct {
+	// insecure is true when the URI turns the verification of the server certificate off.
+	insecure bool
 	client   *mongo.Client
 	logger   *slog.Logger
 	database *mongo.Database
@@ -110,6 +112,10 @@ type Store struct {
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
+
+// InsecureTLS tells that the URI of the connection turns the verification of the server certificate off (tlsInsecure).
+// The core says it once at the start and shows it in /info; the URI itself is never shown.
+func (s *Store) InsecureTLS() bool { return s.insecure }
 
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
 // command is sent before the first Get. The reads take their own context.
@@ -133,15 +139,6 @@ func New(cfg *Config) (*Store, error) {
 		return nil, err
 	}
 
-	logger := logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB)
-
-	weak := mongoclient.WeakTLSParams(cfg.URI.Reveal())
-	if len(weak) > 0 {
-		logger.LogAttrs(context.Background(), slog.LevelWarn,
-			"the MongoDB URI skips a part of the verification of the server certificate: remove these parameters",
-			slog.Any("parameters", weak))
-	}
-
 	client, err := mongo.Connect(opts)
 	if err != nil {
 		return nil, ErrClient
@@ -152,7 +149,8 @@ func New(cfg *Config) (*Store, error) {
 		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
 		served: map[string]struct{}{}, state: &watchState{}, grown: make(chan struct{}, 1),
 		hosts: strings.Join(opts.Hosts, ","), direct: mongoclient.Direct(opts),
-		logger: logger,
+		logger:   logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
+		insecure: mongoclient.InsecureTLS(opts),
 	}, nil
 }
 
