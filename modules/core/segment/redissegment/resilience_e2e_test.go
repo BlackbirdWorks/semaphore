@@ -17,11 +17,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 // seed loads the data of the suite into the server in the layout of the provider. The factory of the suite runs on
@@ -329,85 +329,84 @@ func (p *outageProxy) accept() {
 	}
 }
 
-// breakerCooldown is ten minutes of the stepping clock (see TestMain), which is 600000 reads.
+// breakerCooldown is the cool-down of the breaker of the test; the test moves its clock past it.
 const breakerCooldown = 10 * time.Minute
 
-// This test is serial (no t.Parallel): it steps the clock of the package, a global that every call reads. A serial
-// test runs while the parallel ones are paused, and they resume after it, so no test observes its steps while it
-// asserts, and its steps are over before the others start. The other tests do not step the clock themselves.
-//
-//nolint:paralleltest // serial on purpose: it steps the shared clock
+// The test runs alone in a process of its own with a clock that it drives (clocktest.Isolated): the breaker reads the
+// elapsed time, and the test lets the cool-down pass by stepping it.
 func TestE2EBreakerOpensWithoutDialingAndRecovers(t *testing.T) {
-	srv := startServer(t)
-	ctx := context.Background()
+	t.Parallel()
 
-	require.NoError(t, srv.client.SAdd(ctx, "breaker:{beta}", "alice").Err())
+	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+		srv := startServer(t)
+		ctx := context.Background()
 
-	proxy := newOutageProxy(t, srv.address)
-	client := srv.newClient(t, proxy.addr())
+		require.NoError(t, srv.client.SAdd(ctx, "breaker:{beta}", "alice").Err())
 
-	inner, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Timeout:  2 * time.Second,
-		Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "breaker:{beta}"}},
-	})
-	require.NoError(t, err)
+		proxy := newOutageProxy(t, srv.address)
+		client := srv.newClient(t, proxy.addr())
 
-	counters := &resolver.Counters{}
-	res, err := resolver.New(inner, &resolver.Options{
-		Observer: counters,
-		Segments: map[string]resolver.SegmentOptions{
-			segBeta: {NoCache: true, BreakerFailures: 3, BreakerCooldown: breakerCooldown},
-		},
-	})
-	require.NoError(t, err)
+		inner, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
+			Timeout:  2 * time.Second,
+			Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "breaker:{beta}"}},
+		})
+		require.NoError(t, err)
 
-	call := func() ([]segment.State, error) {
-		lookups := []segment.Lookup{lk(segBeta, idAlice)}
-		callErr := res.Contains(ctx, lookups)
+		counters := &resolver.Counters{}
+		res, err := resolver.New(inner, &resolver.Options{
+			Observer: counters,
+			Segments: map[string]resolver.SegmentOptions{
+				segBeta: {NoCache: true, BreakerFailures: 3, BreakerCooldown: breakerCooldown},
+			},
+		})
+		require.NoError(t, err)
 
-		return states(lookups), callErr
-	}
+		call := func() ([]segment.State, error) {
+			lookups := []segment.Lookup{lk(segBeta, idAlice)}
+			callErr := res.Contains(ctx, lookups)
 
-	got, err := call()
-	require.NoError(t, err)
-	require.Equal(t, []segment.State{segment.Member}, got)
+			return states(lookups), callErr
+		}
 
-	proxy.setDown(true)
+		got, err := call()
+		require.NoError(t, err)
+		require.Equal(t, []segment.State{segment.Member}, got)
 
-	for range 3 {
+		proxy.setDown(true)
+
+		for range 3 {
+			got, err = call()
+			require.ErrorIs(t, err, redissegment.ErrUnavailable)
+			assert.Equal(t, []segment.State{segment.Unknown}, got)
+		}
+
+		sent := srv.pipelines.Load()
+
+		for range 5 {
+			got, err = call()
+			require.ErrorIs(t, err, resolver.ErrCircuitOpen)
+			assert.Equal(t, []segment.State{segment.Unknown}, got)
+		}
+
+		assert.Equal(t, sent, srv.pipelines.Load(), "an open breaker sends nothing to the store")
+		assert.Equal(t, resolver.BreakerOpen, res.Status().Segments[segBeta].Breaker)
+
+		proxy.setDown(false)
+
+		// the test runs alone with a clock that it drives: time passes by the cool-down
+		control.StepElapsed(breakerCooldown)
+
 		got, err = call()
-		require.ErrorIs(t, err, redissegment.ErrUnavailable)
-		assert.Equal(t, []segment.State{segment.Unknown}, got)
-	}
+		require.NoError(t, err, "the probe after the cool-down reaches the store that is back")
+		assert.Equal(t, []segment.State{segment.Member}, got)
+		assert.Equal(t, resolver.BreakerClosed, res.Status().Segments[segBeta].Breaker)
 
-	sent := srv.pipelines.Load()
-
-	for range 5 {
-		got, err = call()
-		require.ErrorIs(t, err, resolver.ErrCircuitOpen)
-		assert.Equal(t, []segment.State{segment.Unknown}, got)
-	}
-
-	assert.Equal(t, sent, srv.pipelines.Load(), "an open breaker sends nothing to the store")
-	assert.Equal(t, resolver.BreakerOpen, res.Status().Segments[segBeta].Breaker)
-
-	proxy.setDown(false)
-
-	// The clock is shared with the tests that run in parallel and steps on every read. The cool-down is long, so
-	// that no other test can reach it while the breaker is asserted open, and the test steps past it by reading.
-	for range breakerCooldown/callStep + 1 {
-		clock.Now()
-	}
-
-	got, err = call()
-	require.NoError(t, err, "the probe after the cool-down reaches the store that is back")
-	assert.Equal(t, []segment.State{segment.Member}, got)
-	assert.Equal(t, resolver.BreakerClosed, res.Status().Segments[segBeta].Breaker)
-
-	stats := counters.Snapshot()
-	assert.Equal(t, uint64(1), stats.BreakerOpened)
-	assert.Equal(t, uint64(1), stats.BreakerClosed)
-	assert.Equal(t, uint64(5), stats.ShortCircuited)
+		stats := counters.Snapshot()
+		assert.Equal(t, uint64(1), stats.BreakerOpened)
+		assert.Equal(t, uint64(1), stats.BreakerClosed)
+		assert.Equal(t, uint64(5), stats.ShortCircuited)
+	})
 }
 
 func TestE2EResolverCachesAndCoalescesOnARealServer(t *testing.T) {

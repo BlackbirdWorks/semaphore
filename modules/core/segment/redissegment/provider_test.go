@@ -692,7 +692,6 @@ func TestContainsObserver(t *testing.T) {
 
 			got := rec.all()
 			require.Len(t, got, 1)
-			assert.GreaterOrEqual(t, got[0].Duration, callStep)
 
 			got[0].Duration = 0
 			assert.Equal(t, tt.wantObserved, got[0])
@@ -703,7 +702,6 @@ func TestContainsObserver(t *testing.T) {
 			assert.Equal(t, uint64(max(tt.wantObserved.Answered, 0)), stats.Answered)
 			assert.Equal(t, uint64(max(tt.wantObserved.Unknown, 0)), stats.Unknown)
 			assert.Equal(t, uint64(max(tt.wantObserved.RoundTrips, 0)), stats.RoundTrips)
-			assert.GreaterOrEqual(t, stats.Duration, callStep)
 			assert.Equal(t, tt.wantStatsFail, stats.Failures)
 		})
 	}
