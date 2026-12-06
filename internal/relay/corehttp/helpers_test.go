@@ -352,23 +352,28 @@ func (rig *v2) settle(tb testing.TB) {
 	}
 }
 
-// awaitGeneration waits for the engine to apply the generation.
+// awaitGeneration waits for the engine to apply the generation. A round that rejects the generation fails the test at
+// once with the reason of the engine. There is no wall-clock bound: the first load of a large file under the race
+// detector on a busy runner takes as long as it takes, and a hang ends with the timeout of go test and its goroutine
+// dump.
 func (rig *v2) awaitGeneration(tb testing.TB, gen uint64) {
 	tb.Helper()
 
-	timeout := time.After(waitBound)
+	for res := range rig.rounds {
+		if res.Generation != gen {
+			continue
+		}
 
-	for {
-		select {
-		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen {
-				rig.awaited = max(rig.awaited, gen)
-				rig.awaitPassesHandled(tb)
+		switch res.Outcome {
+		case flagruntime.OutcomeApplied:
+			rig.awaited = max(rig.awaited, gen)
+			rig.awaitPassesHandled(tb)
 
-				return
-			}
-		case <-timeout:
-			require.FailNow(tb, "the engine did not apply the generation", "generation %d", gen)
+			return
+		case flagruntime.OutcomeRejected:
+			require.FailNow(tb, "the engine rejected the generation",
+				"generation %d: %s: %s", gen, res.Code, res.Detail)
+		case flagruntime.OutcomeIgnored:
 		}
 	}
 }
