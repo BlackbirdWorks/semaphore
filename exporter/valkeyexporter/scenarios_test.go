@@ -11,6 +11,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
@@ -33,8 +34,8 @@ const (
 	flagNew    = "new"
 	flagOld    = "old"
 
-	hourlyDefault = valkeyexporter.DefaultHourlyRetention
-	dailyDefault  = valkeyexporter.DefaultDailyRetention
+	hourlyDefault = usagefold.DefaultHourlyRetention
+	dailyDefault  = usagefold.DefaultDailyRetention
 )
 
 // now is the one instant of the exporter tests, given to every exporter as its clock. It is not clocktest.Instant: the
@@ -459,7 +460,7 @@ func settingScenarios() []scenario {
 					events: []exporter.ExportableEvent{
 						usage("s", flagOld, 1, now().Add(-40*24*time.Hour)), usage("s", flagNew, 1, lastSeen),
 					},
-					hourly: hourlyDefault, daily: dailyDefault, last: valkeyexporter.DefaultLastUsedRetention,
+					hourly: hourlyDefault, daily: dailyDefault, last: usagefold.DefaultLastUsedRetention,
 				},
 			},
 			want: func(prefix string) map[string]entry {
@@ -468,7 +469,7 @@ func settingScenarios() []scenario {
 						hourStart.Add(time.Hour), hourlyDefault, map[string]int64{flagNew: 1}),
 					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
 						dayEnd, dailyDefault, map[string]int64{flagNew: 1}),
-					lastKey(prefix, "s"): lastEntry(valkeyexporter.DefaultLastUsedRetention,
+					lastKey(prefix, "s"): lastEntry(usagefold.DefaultLastUsedRetention,
 						map[string]int64{flagOld: unix(now().Add(-40 * 24 * time.Hour)), flagNew: unix(lastSeen)}),
 				}
 			},

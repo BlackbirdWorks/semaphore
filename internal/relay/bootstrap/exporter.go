@@ -39,25 +39,25 @@ type Exporter struct {
 
 	Kafka *KafkaSettings `json:"kafka,omitzero" yaml:"kafka,omitempty"`
 
-	// HourlyRetention is how long after its end an hourly usage bucket of a valkey exporter lives. Unset means 168h
+	// HourlyRetention is how long after its end an hourly usage bucket of a usage exporter lives. Unset means 168h
 	// (7 days).
 	HourlyRetention *Duration `json:"hourlyRetention,omitempty" validate:"-" yaml:"hourlyRetention,omitempty"`
 
-	// DailyRetention is how long after its end a daily usage bucket of a valkey exporter lives. Unset means 720h
+	// DailyRetention is how long after its end a daily usage bucket of a usage exporter lives. Unset means 720h
 	// (30 days).
 	DailyRetention *Duration `json:"dailyRetention,omitempty" validate:"-" yaml:"dailyRetention,omitempty"`
 
-	// LastUsedRetention is how long after its last use a flag stays in the last-use set of a valkey exporter. Unset
+	// LastUsedRetention is how long after its last use a flag stays in the last-use record of a usage exporter. Unset
 	// means 8760h (365 days); 0 never prunes. It is independent of the bucket retentions.
 	LastUsedRetention *Retention `json:"lastUsedRetention,omitempty" validate:"-" yaml:"lastUsedRetention,omitempty"`
 
-	// HourlyBuckets turns the hourly buckets of a valkey exporter off when false. Unset means on.
+	// HourlyBuckets turns the hourly buckets of a usage exporter off when false. Unset means on.
 	HourlyBuckets *bool `json:"hourlyBuckets,omitempty" validate:"-" yaml:"hourlyBuckets,omitempty"`
 
-	// DailyBuckets turns the daily buckets of a valkey exporter off when false. Unset means on.
+	// DailyBuckets turns the daily buckets of a usage exporter off when false. Unset means on.
 	DailyBuckets *bool `json:"dailyBuckets,omitempty" validate:"-" yaml:"dailyBuckets,omitempty"`
 
-	// KeyPrefix starts the keys of a valkey exporter. Unset means semaphore:usage.
+	// KeyPrefix starts the keys of a usage exporter that has a key prefix (valkey). Unset means semaphore:usage.
 	KeyPrefix string `json:"keyPrefix,omitempty" validate:"-" yaml:"keyPrefix,omitempty"`
 
 	ClusterIdentifier string `json:"clusterIdentifier,omitempty" validate:"-" yaml:"clusterIdentifier,omitempty"`

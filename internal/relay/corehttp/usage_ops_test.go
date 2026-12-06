@@ -16,6 +16,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -46,7 +47,7 @@ func opsInstant(offset time.Duration) string { return usageEpoch().Add(offset).F
 // last uses of flag-0 and flag-1.
 func opsAnswer(template string) string {
 	return strings.NewReplacer(
-		"{from}", opsInstant(-time.Hour), "{horizon}", opsInstant(-valkeyexporter.DefaultLastUsedRetention),
+		"{from}", opsInstant(-time.Hour), "{horizon}", opsInstant(-usagefold.DefaultLastUsedRetention),
 		"{mid}", opsInstant(0), "{to}", opsInstant(time.Hour),
 		"{lastA}", opsInstant(-time.Second), "{lastB}", opsInstant(-30*time.Minute),
 	).Replace(template)
@@ -64,9 +65,9 @@ func opsUsageStore(tb testing.TB) *valkeyfake.Store {
 			})
 		},
 		KeyPrefix:         opsUsagePrefix,
-		HourlyRetention:   valkeyexporter.DefaultHourlyRetention,
-		DailyRetention:    valkeyexporter.DefaultDailyRetention,
-		LastUsedRetention: valkeyexporter.DefaultLastUsedRetention,
+		HourlyRetention:   usagefold.DefaultHourlyRetention,
+		DailyRetention:    usagefold.DefaultDailyRetention,
+		LastUsedRetention: usagefold.DefaultLastUsedRetention,
 		Now:               usageEpoch,
 	}
 
@@ -414,10 +415,10 @@ func TestUsageOps_BoundedPeriod(t *testing.T) {
 	require.NoError(t, jsonv2.Unmarshal([]byte(body), &answer, jsonkit.Lenient()), body)
 	assert.True(t, answer.Partial, body)
 
-	wantFrom := usageEpoch().Add(-valkeyexporter.DefaultDailyRetention).Truncate(24 * time.Hour)
+	wantFrom := usageEpoch().Add(-usagefold.DefaultDailyRetention).Truncate(24 * time.Hour)
 	assert.Equal(t, wantFrom, answer.Period.From, body)
 	require.NotNil(t, answer.Series, body)
-	assert.LessOrEqual(t, len(answer.Series.Flags["flag-0"]), int(valkeyexporter.DefaultHourlyRetention/time.Hour)+2,
+	assert.LessOrEqual(t, len(answer.Series.Flags["flag-0"]), int(usagefold.DefaultHourlyRetention/time.Hour)+2,
 		body)
 
 	status, body = opsGet(t, short.opsURL, opsUsageFlags+wholeYears, adminKey)
