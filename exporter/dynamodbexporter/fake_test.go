@@ -3,6 +3,7 @@ package dynamodbexporter_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
@@ -91,6 +93,10 @@ func (f *fake) UpdateItem(
 		}
 	}
 
+	if problem := unbound(in); problem != "" {
+		return nil, &smithy.GenericAPIError{Code: "ValidationException", Message: problem}
+	}
+
 	f.mu.Lock()
 	if f.attempts == nil {
 		f.attempts = map[string]int{}
@@ -156,6 +162,47 @@ func (f *fake) render() string {
 	sort.Strings(blocks)
 
 	return strings.Join(blocks, "\n")
+}
+
+var placeholder = regexp.MustCompile(`[#:][A-Za-z0-9_]+`)
+
+// unbound is what the service says to an update whose placeholders and the names and values it defines differ: a
+// placeholder with no definition, and a definition that no expression uses, are both refused (ValidationException).
+func unbound(in *dynamodb.UpdateItemInput) string {
+	used := map[string]bool{}
+
+	for _, expression := range []*string{in.UpdateExpression, in.ConditionExpression} {
+		if expression == nil {
+			continue
+		}
+
+		for _, token := range placeholder.FindAllString(*expression, -1) {
+			used[token] = true
+		}
+	}
+
+	for token := range used {
+		_, isName := in.ExpressionAttributeNames[token]
+		_, isValue := in.ExpressionAttributeValues[token]
+
+		if !isName && !isValue {
+			return "an expression placeholder is not defined: " + token
+		}
+	}
+
+	for token := range in.ExpressionAttributeNames {
+		if !used[token] {
+			return "an expression attribute name is not used: " + token
+		}
+	}
+
+	for token := range in.ExpressionAttributeValues {
+		if !used[token] {
+			return "an expression attribute value is not used: " + token
+		}
+	}
+
+	return ""
 }
 
 func sortedKeys[V any](m map[string]V) []string {

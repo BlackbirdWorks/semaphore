@@ -130,13 +130,13 @@ func lastItem(table, flagSet, flag string, used int64, expires time.Time) (item,
 	pk := dynamoschema.LastPK(flagSet)
 	names := map[string]string{
 		nameAt: dynamoschema.AttrAt, nameGPK: dynamoschema.AttrGPK, nameGSK: dynamoschema.AttrGSK,
+		nameExp: dynamoschema.AttrExp,
 	}
 	values := map[string]types.AttributeValue{valAt: numAttr(used), valGPK: strAttr(pk), valGSK: strAttr(gsk)}
 	expression := lastUnbounded
 
 	if !expires.IsZero() {
 		expression = lastUpdate
-		names[nameExp] = dynamoschema.AttrExp
 		values[valExp] = numAttr(expires.Unix())
 	}
 

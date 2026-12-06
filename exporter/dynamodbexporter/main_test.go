@@ -1,3 +1,5 @@
+//go:build !docker
+
 package dynamodbexporter_test
 
 import (

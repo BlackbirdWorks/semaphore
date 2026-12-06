@@ -19,6 +19,7 @@ key u1#last#a | f
 update SET #at = :at, #gpk = :gpk, #gsk = :gsk REMOVE #exp
 condition attribute_not_exists(#at) OR #at <= :at
 name #at = at
+name #exp = exp
 name #gpk = gpk
 name #gsk = gsk
 value :at = 4085207970
