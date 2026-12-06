@@ -94,7 +94,7 @@ A flag set file turns flag files into a named flag set with its own API keys. Th
 set. It is YAML or JSON (flag files may also be TOML).
 
 ```yaml
-apiKeys: [replace-with-a-key]
+apiKeys: [example-api-key-change-me]
 flags:
   - key: flags/checkout.yaml
   - connection: bucket
@@ -119,3 +119,5 @@ flags:
 - With a `cacheDir`, a restart serves the saved copy at once.
 
 Every kind has its own page in the [flag sources](../integrations/retrievers/README.md) section.
+
+Next: [flag format](../configure-flags/create-flags.md) and [security](security.md).
