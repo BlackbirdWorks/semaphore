@@ -18,6 +18,9 @@ import (
 const setupWait = 30 * time.Second
 
 // panicValue must never reach an error.
+// errSetupHost quotes a host, as a driver error can.
+var errSetupHost = errors.New("host db.secret.example refused")
+
 const panicValue = "secret-uri-in-a-panic"
 
 // closing is a [mongoexporter.Database] that counts its closes and can hold the first one until released.
@@ -60,7 +63,9 @@ func waitFor(t *testing.T, signal <-chan struct{}, what string) {
 
 // blockingExporter is an exporter whose first Dial signals entered, waits for unblock and returns first; the later
 // dials return second. dials counts the calls.
-func blockingExporter(first, second mongoexporter.Database, unblock <-chan struct{}) (*mongoexporter.Exporter, chan struct{}, *atomic.Int32) {
+func blockingExporter(
+	first, second mongoexporter.Database, unblock <-chan struct{},
+) (*mongoexporter.Exporter, chan struct{}, *atomic.Int32) {
 	entered := make(chan struct{}, 8)
 	dials := new(atomic.Int32)
 
@@ -193,7 +198,7 @@ func TestExporter_Export_SetupCloseDuringSetup(t *testing.T) {
 	select {
 	case err := <-errs:
 		require.ErrorIs(t, err, mongoexporter.ErrClosed)
-		assert.NotErrorIs(t, err, store.ErrUnavailable)
+		require.NotErrorIs(t, err, store.ErrUnavailable)
 	case <-ctx.Done():
 		require.NoError(t, ctx.Err(), "the flush did not end")
 	}
@@ -218,7 +223,7 @@ func TestExporter_Export_SetupErrorRetries(t *testing.T) {
 	exp := &mongoexporter.Exporter{
 		Dial: func() (mongoexporter.Database, error) {
 			if dials.Add(1) == 1 {
-				return nil, errors.New("host db.secret.example refused")
+				return nil, errSetupHost
 			}
 
 			return live, nil

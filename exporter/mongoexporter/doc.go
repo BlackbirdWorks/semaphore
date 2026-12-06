@@ -73,8 +73,8 @@
 // bulk whose result is unacknowledged with the same error. Any other write concern, "majority" and journaling
 // included, is fine. The client is made in a goroutine, so that a URI whose setup blocks (mongodb+srv does DNS
 // lookups that take no context) fails the flush at its timeout, which starts before the setup; the client that
-// arrives late is kept for the next flush (closed instead when Close came first), at most one setup is in flight, and Close waits for a disconnect at most
-// [Exporter.CloseTimeout] (then it returns [ErrCloseTimeout]).
+// arrives late is kept for the next flush (closed instead when Close came first), at most one setup is in flight, and
+// Close waits for a disconnect at most [Exporter.CloseTimeout] (then it returns [ErrCloseTimeout]).
 //
 // Errors hold no address, user, database, collection or flag key: a connection that cannot be made or broke, and a
 // server that cannot be selected (also when its timeout is the flush timeout) are [store.ErrUnavailable], an answer of
