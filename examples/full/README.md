@@ -8,7 +8,7 @@ rename. Before you use the files for real, read "Change before real use" below.
 |---|---|
 | `bootstrap.example.yaml` | Bootstrap file of the relay: a `file` connection, one flag set, one API key, two listeners |
 | `flags.example.yaml` | Four flags: a boolean, a string with a targeting rule, a JSON flag, a 50/50 percentage rollout |
-| `client/` | Go module of its own: a program that evaluates the flags with the OpenFeature Go SDK and the OFREP provider (`client/demo/demo.go` holds the code, `client/main.go` starts it) |
+| `client/` | Go module of its own: a program that evaluates the flags with the OpenFeature Go SDK and the OFREP provider (`client/main.go` is the program, `client/demo/demo.go` the evaluations) |
 
 ## 1. Run the relay
 
@@ -30,7 +30,7 @@ If you start the relay from another directory, for example the repository root w
 In a second shell. The client is a Go module of its own (`client/go.mod`) that imports the OpenFeature Go SDK and the
 OFREP provider, nothing of this repository. Flags: `-url` (default `http://127.0.0.1:1031`) and `-key` (default
 `example-api-key-change-me`). The program exits with a non-zero status when the relay is unreachable, refuses the key or
-does not know a flag.
+does not know a flag, and prints the SDK's message with one hint line.
 
 ```shell
 cd examples/full/client
@@ -75,7 +75,7 @@ Edit `flags.example.yaml` while the relay runs: it serves the change within abou
 
 ## Use the client in your own project
 
-Copy `client/demo/demo.go` and run `go get github.com/open-feature/go-sdk github.com/open-feature/go-sdk-contrib/providers/ofrep`
+Copy `client/main.go` (it registers the provider with the global OpenFeature API) and the calls of `client/demo/demo.go` that you need, and run `go get github.com/open-feature/go-sdk github.com/open-feature/go-sdk-contrib/providers/ofrep`
 in your module. Any OpenFeature SDK with an OFREP provider works the same way: see
 [OFREP](../../docs/userguide/openfeature/ofrep.md).
 

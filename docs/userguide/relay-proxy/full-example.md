@@ -35,7 +35,11 @@ Or without an installed binary: `go run ../../cmd/relayproxy --config bootstrap.
 when `http://127.0.0.1:1032/readyz` answers 200. It looks at the flag file again every 2 seconds, so an edit is live
 within a few seconds.
 
-Start it from the directory of the files. If you start the relay from another directory, for example the repository root with `--config examples/full/bootstrap.example.yaml`, it starts but serves no flags and logs `flag data: a flag set file is not usable` with `the object does not exist`. With a wrong config path it stops with `read bootstrap file bootstrap.example.yaml: open bootstrap.example.yaml: no such file or directory`.
+Start it from the directory of the files. From another directory the relay behaves in one of two ways:
+
+- With a path to the files, for example `--config examples/full/bootstrap.example.yaml` from the repository root, it
+  starts but serves no flags. It logs `flag data: a flag set file is not usable` with `the object does not exist`.
+- With a wrong config path it stops with `read bootstrap file bootstrap.example.yaml: open bootstrap.example.yaml: no such file or directory`.
 
 ## Run the client
 
@@ -57,10 +61,17 @@ new-checkout for user-1: true (variant enabled)
 checkout-limits for user-1: map[maxItems:10 maxTotal:500] (variant small)
 ```
 
-The two users get two answers because the rule `country eq "FR"` matches only the second one. This is the code of the
-client:
+The two users get two answers because the rule `country eq "FR"` matches only the second one. This is the program,
+`main.go`. It registers the provider with the global OpenFeature API, as an application does:
+
+<<< @/../../examples/full/client/main.go{go}
+
+The evaluations are in `demo/demo.go`. They take any OpenFeature client, so a test can pass its own:
 
 <<< @/../../examples/full/client/demo/demo.go{go}
+
+When a call fails, the client prints the SDK's message and one hint line. The SDK reports an unreachable relay and a
+refused key alike (`GENERAL`), so they share one hint; an unknown flag, often a wrong port, gets its own.
 
 ## The same calls with curl
 
@@ -74,5 +85,5 @@ curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/banner-text \
 {"key":"banner-text","value":"Bienvenue","reason":"TARGETING_MATCH","variant":"french","metadata":{"evaluatedRuleName":"french visitors","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
 ```
 
-To use the flags in your own application, copy this code. Any OpenFeature SDK with an OFREP provider works the same way:
+To use the flags in your own application, copy `main.go` and the evaluation calls you need. Any OpenFeature SDK with an OFREP provider works the same way:
 see [OFREP](../openfeature/ofrep.md).

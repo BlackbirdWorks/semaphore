@@ -150,6 +150,9 @@ func TestFullExampleRunsAsWritten(t *testing.T) {
 
 	_, err = runExampleClient(t, "-url", address, "-key", "wrong-key")
 	require.Error(t, err, "a wrong key makes the client fail")
+	assert.Contains(t, err.Error(), "hint: is the relay running at the address of -url, and is -key the API key",
+		"the failure carries the hint")
+	assert.NotContains(t, err.Error(), "wrong-key", "the key is never printed")
 }
 
 // The two example files stay valid: a change of the schema that breaks them fails here, as it fails a page.
