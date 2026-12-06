@@ -207,7 +207,7 @@ func runPage(t *testing.T, page string, slot int, cleanup func(ctx context.Conte
 	require.NotEmpty(t, wantOutputs)
 
 	runnable := script.String()
-	for _, port := range pagePorts {
+	for _, port := range shownPorts() {
 		runnable = strings.ReplaceAll(runnable, port, pagePort(port, slot))
 	}
 
@@ -250,15 +250,15 @@ func runPage(t *testing.T, page string, slot int, cleanup func(ctx context.Conte
 	}
 }
 
-// pagePorts are the host ports that the pages show: the default client port, the ops port of the pages, the ports of
+// shownPorts are the host ports that the pages show: the default client port, the ops port of the pages, the ports of
 // the old quick starts and the S3 emulator.
-var pagePorts = []string{"1031", "1032", "1041", "1042", "9100"}
+func shownPorts() []string { return []string{"1031", "1032", "1041", "1042", "9100"} }
 
 // pagePort is the port that the run of a page uses instead of a port that the page shows: 30000 plus 100 times the slot
 // of the page plus the last two digits of the shown port (1031 in slot 2 gives 30231). Every slot has ports of its own
-// and the range is below the range that the kernel gives to the outgoing connections of the other tests (from 32768), so
-// no search for a free port is needed: a port that was found free and released could be taken by another test before
-// the relay bound it, and the page then failed with a relay that did not start.
+// and the range is below the range that the kernel gives to the outgoing connections of the other tests (from
+// 32768), so no search for a free port is needed: a port that was found free and released could be taken by another
+// test before the relay bound it, and the page then failed with a relay that did not start.
 func pagePort(shown string, slot int) string {
 	const base, perSlot, modulus = 30000, 100, 100
 
