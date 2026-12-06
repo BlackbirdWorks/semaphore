@@ -85,9 +85,9 @@ type scenario struct {
 }
 
 // keys: the layout under test, written out here and not computed by the code under test.
-func hourKey(prefix, set, bucket string) string { return prefix + ":{" + set + "}:h:" + bucket }
-func dayKey(prefix, set, bucket string) string  { return prefix + ":{" + set + "}:d:" + bucket }
-func lastKey(prefix, set string) string         { return prefix + ":{" + set + "}:last" }
+func hourKey(prefix, set, bucket string) string { return prefix + ":v1:{" + set + "}:h:" + bucket }
+func dayKey(prefix, set, bucket string) string  { return prefix + ":v1:{" + set + "}:d:" + bucket }
+func lastKey(prefix, set string) string         { return prefix + ":v1:{" + set + "}:last" }
 
 func unix(t time.Time) int64 { return t.Unix() }
 

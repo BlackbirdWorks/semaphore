@@ -3,12 +3,17 @@
 //
 // For a flag set `tenant` and the default prefix `semaphore:usage` the keys are, all in UTC:
 //
-//	semaphore:usage:{tenant}:h:2026-12-09T14   hash flagKey -> count of that hour
-//	semaphore:usage:{tenant}:d:2026-12-09      hash flagKey -> count of that day
-//	semaphore:usage:{tenant}:last              sorted set flagKey -> last use (Unix seconds)
+//	semaphore:usage:v1:{tenant}:h:2026-12-09T14   hash flagKey -> count of that hour
+//	semaphore:usage:v1:{tenant}:d:2026-12-09      hash flagKey -> count of that day
+//	semaphore:usage:v1:{tenant}:last              sorted set flagKey -> last use (Unix seconds)
 //
 // The flag set name is escaped inside the braces; the braces are a hash tag, so every key of one flag set lives in
 // one cluster slot.
+//
+// Within v1 these never change: the prefix, the `v1` segment, the escaping of the flag set name (`%` as `%25`, `{` as
+// `%7B`, `}` as `%7D`, an empty name as `%`), the segment names `h`, `d` and `last`, the hour and day instant formats
+// (UTC, `2006-01-02T15` and `2006-01-02`), and the meaning of the values. A change of any of them is a new version
+// segment, read and written under new keys.
 package layout
 
 import (
@@ -19,6 +24,9 @@ import (
 
 // DefaultPrefix starts every key unless another prefix is set.
 const DefaultPrefix = "semaphore:usage"
+
+// Version is the layout version segment that follows the prefix in every key.
+const Version = "v1"
 
 // ErrBadPrefix is returned for a key prefix that holds a brace: the braces of the hash tag would be ambiguous.
 var ErrBadPrefix = errors.New("usage: key prefix must not hold a brace")
@@ -77,7 +85,9 @@ func (l Layout) DayBucket(flagSet string, at time.Time) BucketKey {
 // LastKey is the sorted set of last uses of the flag set.
 func (l Layout) LastKey(flagSet string) string { return l.tag(flagSet) + "last" }
 
-func (l Layout) tag(flagSet string) string { return l.prefix + ":{" + escape(flagSet) + "}:" }
+func (l Layout) tag(flagSet string) string {
+	return l.prefix + ":" + Version + ":{" + escape(flagSet) + "}:"
+}
 
 // escape makes the flag set name safe inside a hash tag: no brace, never empty, one name for one string.
 func escape(name string) string {

@@ -44,7 +44,7 @@ func opsInstant(offset time.Duration) string { return usageEpoch().Add(offset).F
 // last uses of flag-0 and flag-1.
 func opsAnswer(template string) string {
 	return strings.NewReplacer(
-		"{from}", opsInstant(-time.Hour), "{mid}", opsInstant(0), "{to}", opsInstant(time.Hour),
+		"{from}", opsInstant(-time.Hour), "{horizon}", opsInstant(-valkeyexporter.DefaultLastUsedRetention), "{mid}", opsInstant(0), "{to}", opsInstant(time.Hour),
 		"{lastA}", opsInstant(-time.Second), "{lastB}", opsInstant(-30*time.Minute),
 	).Replace(template)
 }
@@ -61,7 +61,8 @@ func opsUsageStore(tb testing.TB) *valkeyfake.Store {
 			})
 		},
 		KeyPrefix: opsUsagePrefix, HourlyRetention: valkeyexporter.DefaultHourlyRetention,
-		DailyRetention: valkeyexporter.DefaultDailyRetention, Now: usageEpoch,
+		DailyRetention: valkeyexporter.DefaultDailyRetention, LastUsedRetention: valkeyexporter.DefaultLastUsedRetention,
+		Now: usageEpoch,
 	}
 
 	tb.Cleanup(func() { assert.NoError(tb, exp.Close()) })
@@ -157,7 +158,7 @@ func TestUsageOps_Answers(t *testing.T) {
 		},
 		{
 			name: "unused", path: opsUsageUnused + "?since=" + opsInstant(0), wantStatus: http.StatusOK,
-			want: `{"since":"{mid}","flagSet":"tenant","exporter":"valkeyusage","flags":[` +
+			want: `{"since":"{mid}","horizon":"{horizon}","flagSet":"tenant","exporter":"valkeyusage","flags":[` +
 				`{"flag":"flag-2","neverUsed":true},{"lastUsed":"{lastB}","flag":"flag-1"},` +
 				`{"lastUsed":"{lastA}","flag":"flag-0"}]}`,
 		},

@@ -60,7 +60,7 @@ func TestRuntime_UsageWindowEndsToTheValkeyExporterThatLeaves(t *testing.T) {
 
 	hourStart, dayStart := used.Truncate(time.Hour), used.Truncate(24*time.Hour)
 	counts := map[string]int64{"a": 3, "b": 2}
-	prefix := valkeyexporter.DefaultKeyPrefix + ":{tenant}:"
+	prefix := valkeyexporter.DefaultKeyPrefix + ":v1:{tenant}:"
 
 	want := map[string]valkeyfake.Entry{
 		prefix + "h:" + hourStart.Format("2006-01-02T15"): {

@@ -37,7 +37,7 @@ func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
 
 			snap := fake.Snapshot()
 			for key := range snap {
-				assert.True(t, strings.HasPrefix(key, prefix+":{"), key)
+				assert.True(t, strings.HasPrefix(key, prefix+":v1:{"), key)
 
 				tag := key[len(prefix)+2 : strings.Index(key[len(prefix)+2:], "}")+len(prefix)+2]
 				assert.NotEmpty(t, tag, key)
@@ -83,13 +83,13 @@ func TestExporter_Export_Commands(t *testing.T) {
 	dayBucket := last.Format(dayText)
 
 	assert.Equal(t, []string{
-		"HINCRBY p:{s}:d:" + dayBucket + " f 5",
-		"EXPIREAT p:{s}:d:" + dayBucket + " " + itoa(wantExpireDay),
-		"HINCRBY p:{s}:h:" + hourBucket + " f 5",
-		"EXPIREAT p:{s}:h:" + hourBucket + " " + itoa(wantExpireHour),
-		"ZADD p:{s}:last GT " + itoa(last.Unix()) + " f",
-		"ZREMRANGEBYSCORE p:{s}:last -inf (" + itoa(wantCutoff),
-		"EXPIREAT p:{s}:last " + itoa(wantExpireLast),
+		"HINCRBY p:v1:{s}:d:" + dayBucket + " f 5",
+		"EXPIREAT p:v1:{s}:d:" + dayBucket + " " + itoa(wantExpireDay),
+		"HINCRBY p:v1:{s}:h:" + hourBucket + " f 5",
+		"EXPIREAT p:v1:{s}:h:" + hourBucket + " " + itoa(wantExpireHour),
+		"ZADD p:v1:{s}:last GT " + itoa(last.Unix()) + " f",
+		"ZREMRANGEBYSCORE p:v1:{s}:last -inf (" + itoa(wantCutoff),
+		"EXPIREAT p:v1:{s}:last " + itoa(wantExpireLast),
 	}, fake.Commands())
 }
 
