@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -408,4 +409,63 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	assert.Equal(t,
 		[]string{"process", "clean-start", "clean-end", "process", "clean-start", "clean-end"},
 		store.log(), "the flush in flight ends first, then the final flush of Stop, and nothing after it")
+}
+
+// panicOnceExporter panics on its first Export and keeps what later calls deliver.
+type panicOnceExporter struct {
+	mu        sync.Mutex
+	exported  int
+	panicking bool
+}
+
+func (*panicOnceExporter) IsBulk() bool { return true }
+
+func (p *panicOnceExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.panicking {
+		p.panicking = false
+
+		panic("the exporter panics on this batch")
+	}
+
+	p.exported += len(events)
+
+	return nil
+}
+
+func (p *panicOnceExporter) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.exported
+}
+
+// A panic of the exporter is a failed flush like an error of it: the events stay, and the next flush delivers them.
+func TestDataExporter_FlushAfterExporterPanicDelivers(t *testing.T) {
+	t.Parallel()
+
+	const wantEvents = 3
+
+	exp := &panicOnceExporter{panicking: true}
+	store := exporter.NewEventStore[*exporter.FeatureEvent](time.Hour)
+	consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
+		exporter.Config{Exporter: exp}, "consumer", store, slog.New(slog.DiscardHandler),
+	)
+
+	store.AddConsumer("consumer")
+
+	for range wantEvents {
+		store.Add(&exporter.FeatureEvent{Kind: fixtures.KindFeature})
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	require.ErrorIs(t, consumer.FlushQueue(ctx), panicguard.ErrPanic)
+	assert.Zero(t, exp.count())
+
+	require.NoError(t, consumer.FlushQueue(ctx))
+	assert.Equal(t, wantEvents, exp.count())
 }

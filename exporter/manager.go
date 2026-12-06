@@ -14,7 +14,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // DefaultExporterCleanQueueInterval is the interval at which the exporter queues are cleaned.
@@ -535,7 +537,15 @@ func (m *exportManager[T]) flushNow(i int, checkProgress bool) {
 	consumer := m.consumers[i]
 
 	// no caller waits for the flush (the hook of an evaluation, a background goroutine): the abort of Stop ends it
-	err := consumer.FlushQueue(context.Background())
+	// a panic that escapes the flush (the exporter is guarded already, the event store is not) is a failed flush
+	var err error
+
+	if perr := panicguard.Call(logctx.With(context.Background(), m.logger), "exporter flush", func() {
+		err = consumer.FlushQueue(context.Background())
+	}); perr != nil {
+		err = perr
+	}
+
 	if err != nil {
 		if checkProgress {
 			m.nextFlushAfter[i].Store(m.pauseUntil(i))
