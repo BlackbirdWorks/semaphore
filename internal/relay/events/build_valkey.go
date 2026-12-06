@@ -83,7 +83,7 @@ func openValkeyStore(built *valkeyexporter.Exporter) func(context.Context) (usag
 	return func(context.Context) (usage.Store, io.Closer, error) {
 		client, err := built.Dial()
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("dial: %w", err)
 		}
 
 		store, err := valkey.New(client, built.KeyPrefix)

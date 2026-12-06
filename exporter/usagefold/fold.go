@@ -50,12 +50,12 @@ type Bucket struct {
 
 // Set is what one flush writes for one flag set.
 type Set struct {
+	// Last is the newest use of each flag key, in Unix seconds.
+	Last map[string]int64
 	// Hours are the hourly buckets, oldest first.
 	Hours []Bucket
 	// Days are the daily buckets, oldest first.
 	Days []Bucket
-	// Last is the newest use of each flag key, in Unix seconds.
-	Last map[string]int64
 }
 
 // Batch is what one flush writes, by flag set name.
@@ -92,11 +92,11 @@ func Fold(events []exporter.ExportableEvent, opts Options) (Batch, error) {
 		}
 
 		if opts.HourlyRetention > 0 {
-			held.add(held.hours, used.Truncate(hour), hour, opts.HourlyRetention, rec)
+			add(held.hours, used.Truncate(hour), hour+opts.HourlyRetention, rec)
 		}
 
 		if opts.DailyRetention > 0 {
-			held.add(held.days, used.Truncate(day), day, opts.DailyRetention, rec)
+			add(held.days, used.Truncate(day), day+opts.DailyRetention, rec)
 		}
 
 		held.last[rec.Key] = max(held.last[rec.Key], used.Unix())
@@ -115,10 +115,11 @@ type accum struct {
 	last        map[string]int64
 }
 
-func (a *accum) add(into map[int64]*Bucket, start time.Time, width, retention time.Duration, rec *exporter.UsageEvent) {
+// add counts the record in the bucket that starts at start; the bucket expires span after its start.
+func add(into map[int64]*Bucket, start time.Time, span time.Duration, rec *exporter.UsageEvent) {
 	held := into[start.Unix()]
 	if held == nil {
-		held = &Bucket{Start: start, ExpireAt: start.Add(width + retention), Counts: map[string]int64{}}
+		held = &Bucket{Start: start, ExpireAt: start.Add(span), Counts: map[string]int64{}}
 		into[start.Unix()] = held
 	}
 

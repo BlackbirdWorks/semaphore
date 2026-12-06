@@ -2,7 +2,6 @@ package events_test
 
 import (
 	"context"
-	"errors"
 	"io"
 	"strconv"
 	"sync"
@@ -42,7 +41,7 @@ func usageDef(identity string, dialed *atomic.Value, closer *closeFlag) events.E
 	built.Usage = &events.UsageSource{Open: func(context.Context) (usage.Store, io.Closer, error) {
 		dialed.Store(identity)
 
-		return nil, nil, errors.New("the store of the test never connects")
+		return nil, nil, assert.AnError
 	}}
 
 	return built

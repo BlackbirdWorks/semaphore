@@ -89,7 +89,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		HourlyRetention: e.HourlyRetention, DailyRetention: e.DailyRetention,
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("valkeyexporter: %w", err)
 	}
 
 	if len(batch.Sets) == 0 {
