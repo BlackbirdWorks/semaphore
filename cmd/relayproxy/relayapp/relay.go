@@ -688,13 +688,13 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	return nil
 }
 
-// errExportersNotDrained is wrapped by the error of a shutdown whose exporter drain passed its window.
-var errExportersNotDrained = errors.New("an exporter did not drain within its window")
+// msgUndelivered is the record of a shutdown that ended with events that were not confirmed delivered.
+const msgUndelivered = "shutdown finished with undelivered events"
 
 // drainEvents is the step that flushes the exporters and the notifiers, side by side. Its window is the longest drain
 // deadline of the exporters (or the drain timeout of the notifiers, when longer), from the end of the servers,
 // whatever is left of the timeout; ctx is the shutdown context, so the second signal ends it. An exporter that is cut
-// is named with the number of its events that were not confirmed delivered.
+// is counted, with the events that were not confirmed delivered, in one warning; the exit code is not changed.
 func (r *relay) drainEvents(ctx context.Context) error {
 	withWindow := r.withWindow
 	if withWindow == nil {
@@ -717,13 +717,13 @@ func (r *relay) drainEvents(ctx context.Context) error {
 		}
 	}
 
-	if cut > 0 {
+	if cut > 0 || report.Undelivered > 0 {
+		// the owner's rule: a warning, and the exit code stays what the rest of the shutdown made it
 		r.log.LogAttrs(
-			context.WithoutCancel(ctx), slog.LevelError, "shutdown: exporters were cut at the end of their window",
-			slog.Int("exporters", cut), slog.Int64("notConfirmedDelivered", report.Undelivered))
+			context.WithoutCancel(ctx), slog.LevelWarn, msgUndelivered,
+			slog.Int("exportersCut", cut), slog.Int64("notConfirmedDelivered", report.Undelivered))
 
-		return fmt.Errorf("%w: %d exporter(s), %d event(s) not confirmed delivered", errExportersNotDrained, cut,
-			report.Undelivered)
+		return nil
 	}
 
 	r.log.LogAttrs(ctx, slog.LevelInfo, "shutdown: exporters drained")

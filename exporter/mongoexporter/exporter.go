@@ -27,6 +27,13 @@ var (
 	ErrClosed = errors.New("mongoexporter: closed")
 	// ErrWrite is wrapped around the failure of the bulk writes of a flush.
 	ErrWrite = errors.New("mongoexporter: write failed")
+	// ErrUnacknowledged is the failure of a write concern that does not acknowledge writes (w=0): the driver answers
+	// a bulk that the server refused with no error then, so counts would be reported as stored that are not. The
+	// relay refuses such a URI when it makes the client; the database refuses an unacknowledged bulk result too.
+	ErrUnacknowledged = errors.New("mongoexporter: the write concern is unacknowledged (w=0)")
+	// ErrCloseTimeout is returned by Close when the client did not disconnect within [Exporter.CloseTimeout]; the
+	// driver ends the disconnect by itself later.
+	ErrCloseTimeout = errors.New("mongoexporter: the disconnect of the client took too long")
 )
 
 // The error codes of the server that the exporter tells apart in a write error of one operation.
@@ -57,6 +64,8 @@ type Exporter struct {
 	Now     func() time.Time
 	// failing holds the roles of the helper indexes that the server refused at the last check.
 	failing map[string]bool
+	// pending is the setup of the client that is in flight, nil for none.
+	pending *setup
 	// KeyPrefix is the start of the two collection names; empty means [DefaultKeyPrefix].
 	KeyPrefix         string
 	HourlyRetention   time.Duration
@@ -65,6 +74,9 @@ type Exporter struct {
 	// Timeout bounds the database calls of one flush, the check of the indexes included. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
+	// CloseTimeout bounds the wait of Close for the client to disconnect (the driver can take as long as its connect
+	// timeout on a server that does not answer). Zero means 10 seconds.
+	CloseTimeout time.Duration
 	// droppedCode is the code of the write errors that made the last flush drop operations, zero for none.
 	droppedCode int
 	// droppedTotal is the number of operations dropped since the start (it is in the log record, there is no stat).
@@ -77,18 +89,18 @@ type Exporter struct {
 // IsBulk reports true: the records are written once for each flush.
 func (*Exporter) IsBulk() bool { return true }
 
-// Close closes the client, if one was made. Exports after it fail with [ErrClosed].
+// Close closes the client, if one was made, and waits at most [Exporter.CloseTimeout] for it. A client that a flush is
+// still making is closed by that setup when it arrives. Exports after it fail with [ErrClosed].
 func (e *Exporter) Close() error {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-
 	e.closed = true
 
 	client := e.client
 	e.client = nil
+	e.mu.Unlock()
 
-	if client != nil {
-		client.Close()
+	if client != nil && !closeWithin(context.Background(), e.closeTimeout(), client.Close) {
+		return ErrCloseTimeout
 	}
 
 	return nil
@@ -119,13 +131,21 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
+	// the bound of the flush starts before the client is made: the setup of a URI can block for long (DNS lookups)
+	ctx, cancel := context.WithTimeout(ctx, e.timeout())
+	defer cancel()
+
+	err = e.open(ctx)
+	if err != nil {
+		return err
+	}
+
 	e.mu.Lock()
-	err = e.open()
 	client := e.client
 	e.mu.Unlock()
 
-	if err != nil {
-		return err
+	if client == nil {
+		return ErrClosed
 	}
 
 	ops, skipped := modelsOf(batch)
@@ -134,9 +154,6 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	if len(ops.last) == 0 && len(ops.buckets) == 0 {
 		return nil
 	}
-
-	ctx, cancel := context.WithTimeout(ctx, e.timeout())
-	defer cancel()
 
 	err = e.ensureIndexes(ctx, client, names, now)
 	if err != nil {
@@ -152,27 +169,6 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 
 		return fmt.Errorf("%w: %w", ErrWrite, errorClass(err))
 	}
-
-	return nil
-}
-
-// open makes the client when there is none; the caller holds the lock.
-func (e *Exporter) open() error {
-	if e.closed {
-		return ErrClosed
-	}
-
-	if e.client != nil {
-		return nil
-	}
-
-	client, err := e.Dial()
-	if err != nil {
-		// the error of the dial may quote the connection string: only its class is kept
-		return fmt.Errorf("mongoexporter: connect: %w", errorClass(err))
-	}
-
-	e.client = client
 
 	return nil
 }

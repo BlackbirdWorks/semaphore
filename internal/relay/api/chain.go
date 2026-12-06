@@ -40,6 +40,12 @@ import (
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500.
 //
+// A panic inside a middleware above the recovery (CORS, metrics, access log, request logger) is not recovered here:
+// net/http recovers it per connection, closes that connection and logs through the ErrorLog of the server, which goes
+// to slog.
+// A guard around the whole chain would cost one allocation per request on the evaluation handlers, which the rule
+// of AGENTS.md ("Performance") forbids.
+//
 // The order matters: the mux sets the route of the request ([http.Request.Pattern]) on the request it receives.
 // The middleware that copy the request (tracing, request logger, cleanpath) give the pattern back to the request they
 // received, so the ones that read the route after the request was served (the span name, the access log) see it. The
@@ -193,9 +199,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(
-		mux,
-		append(chain, middleware.CORS(), s.recovery())...)
+	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(metric.ListenerAPI))...)
 }
 
 // httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
@@ -247,18 +251,25 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery())...)
+	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(metric.ListenerOps))...)
 }
 
 // recovery turns a panic of a handler into a 500 with the error body of the relay proxy; the library logs it with
-// the error level through the logger of the server and marks the span.
-func (s *Server) recovery() middleware.Func {
+// the error level through the request logger and marks the span. A panic that is recovered before the response had
+// started is counted for the listener (the library calls the handler below only then; a panic after the response
+// started is logged and not counted, because counting it needs a log handler of our own, whose Handle method takes a
+// large [slog.Record] by value and so trips the hugeParam linter). The recovery is inside the access log, the span and
+// the HTTP metrics, which see the 500 like any other.
+func (s *Server) recovery(listener string) middleware.Func {
 	debug := s.settings.Debug
+	metrics := s.services.Metrics
 
 	return recovery.Handler(
 		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
 			err := &recovery.PanicError{Value: recovered}
 			requestlog.RecordError(r.Context(), err)
+			metrics.IncHTTPPanic(listener)
+
 			helper.WriteError(w, r, err, debug)
 		}),
 	)

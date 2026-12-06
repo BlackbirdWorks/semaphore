@@ -71,8 +71,9 @@ same new document can meet on a duplicate key: the relay repeats those writes on
 | `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
 | `lastUsedRetention` | duration | `8760h` (365 days) | How long after a flush a last use stays; `0` never removes it |
 
-Both bucket switches cannot be `false`. `timeouts.request` bounds one flush and one read call (30 seconds by default). See also the
-[settings every exporter takes](README.md#settings-every-exporter-takes).
+Both bucket switches cannot be `false`. `timeouts.request` bounds one flush and one read call (30 seconds by default).
+A URI with `w=0` is refused at the first flush (refused writes would go unseen); `w=1`, `majority` and `journal=true`
+are fine. See [the settings every exporter takes](README.md#settings-every-exporter-takes).
 
 ## Credentials and permissions
 
@@ -82,19 +83,18 @@ The user needs `insert` and `update` (and `find`, to read) on the two collection
 ## Limits
 
 - Counts are at least once, as for the Valkey kind. When the relay does not learn what the server did (a network error
-  or timeout, also in the middle of a large write), or a write concern or command fails, the flush is sent again and
-  the applied counts add twice. The last uses use `$max`: a repeat does not change them.
-- A write that the server refuses for good is dropped, not repeated: a validator of the collection (error `121`), a
-  document over the size limit (`10334`), a count that holds no number (`14`) or would overflow (`2`). The relay logs
-  the numbers dropped and the code, never a key. A write refused whole fails the flush (retried), as other errors do.
-- A collection dropped while the relay runs fails the flush in flight (error `175`); the repeat can count twice.
-- A name that is not valid UTF-8 or is over 1024 bytes is left out (logged once). A read skips, with no error, a
-  document the relay could not write (a count that is not whole, a negative one, an `_id` of other order or fields) and
-  reads whole doubles up to 2^53. MongoDB removes expired documents about once a minute; reads leave out expired ones.
-- Reading uses a second client with its own pool, from the same URI; the connection has no `client:` section, so set
-  the pool with `maxPoolSize` in the URI (default 100). A server failure is logged as `store replied` and `mongocode`
-  (`13` is unauthorized).
-- Tested against MongoDB 9 in a container without authentication (writes, reads, indexes, expiry) and a stand-in for
-  the driver, not other versions or permissions. No client spans for now.
+  or timeout, also in the middle of a large write, or a failed second write of the buckets), or a write concern or
+  command fails, the flush is sent again and the applied counts add twice. Last uses use `$max`: a repeat is safe.
+- A write the server refuses for good is dropped, not repeated: a validator (`121`), a document over the size limit
+  (`10334`), a count that holds no number (`14`) or would overflow (`2`). Logged: the numbers dropped (flush, total) and
+  the code, never a key. A write with all operations refused fails the flush with the code (retried), as others do.
+- A collection dropped while the relay runs fails the flush in flight (`175`); the repeat can count twice.
+- A name not valid UTF-8 or over 1024 bytes is left out (logged once). A read skips, with no error, a document the relay
+  could not write (a count not whole, a negative one, an `_id` of other order or fields) and reads whole doubles up to
+  2^53. MongoDB removes expired documents about once a minute; reads leave out expired ones.
+- Reading uses a second client and pool, from the same URI; with no `client:` section, set the pool with `maxPoolSize`
+  in the URI (default 100). A server failure is logged as `store replied` and `mongocode` (`13` is unauthorized).
+- Tested against MongoDB 9 in a container without authentication (writes, reads, indexes, dropped collection, four
+  writers, refused documents, `w=0`) and a stand-in for the driver, not other versions or permissions. No client spans.
 
 Next: [Notifiers](../notifiers/README.md).

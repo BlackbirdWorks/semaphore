@@ -17,6 +17,23 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 | A bootstrap change has no effect after `SIGHUP` | The setting needs a restart, or the reload was rejected (for example a `fromEnv` variable that is not set). A rejected reload can still apply changed sources | Look at `pendingRestart` and `lastRejected` in `/info` and at the log, then restart if needed |
 | `/info` says `admin-key-collision` | An admin key is also a flag set key | Give the admin key a different value |
 
+## A panic inside the relay
+
+A bug can make a request handler or a background task panic. The relay keeps serving.
+
+- A request that panics is answered with `500` and the error body of the relay. The body never shows the panic: the value is only in the log record.
+- The log has a record `panic recovered` at the error level, with the request ID, the panic value and a stack (this record comes from the HTTP library, which logs the value; the background records below log the type only).
+- `semaphore_http_panics_recovered_total{listener}` counts the recovered panics that were answered with a `500` (a panic after the answer had started is logged and not counted: it can only be counted when the `500` could be written). `listener` is `api` or `ops`. Both series exist at 0 from the start. Alert on any increase.
+- A panic in the layers around the handlers (CORS, metrics, access log, request logger) is recovered by `net/http` for that one connection: the connection is closed (the client gets no `500` body), the relay logs the panic at the error level through the server error log, and the next request on a new connection is served. This case is not counted by the counter above.
+- A background task (a poll of a source, an event delivery, a stream send) logs `panic recovered in background work` at the error level, with a `work` name, the `panicType` and a stack. A task that someone waits for (a close of an exporter, a token exchange, a dial, a check of the flag sources, a read of an input) turns the panic into an error for that caller, so nothing waits for ever.
+- Events that a dispatcher worker lost to a panic are counted in `semaphore_events_dropped_total` with `reason` `panic`.
+- That pass or batch is lost. A loop that panics counts the pass as failed, waits longer before the next one, and goes on.
+- A panic does not change `/readyz`. Search the log for these two messages and report them with the stack.
+
+## Shutdown with undelivered events
+
+If an exporter does not finish within its drain window, the relay stops waiting for it, logs one `warn` record `shutdown finished with undelivered events` with `exportersCut` and `notConfirmedDelivered` (the number of events not confirmed delivered), and exits with `0`. No such record means every event was delivered.
+
 ## Check a flag file before you ship it
 
 ```shell

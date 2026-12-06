@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -210,7 +211,7 @@ func TestShutdownGivesTheExportersTheirWindowWhenTheServersUsedTheTimeout(t *tes
 
 	log := rig.stderr.String()
 	assert.Contains(t, log, "shutdown: exporters drained")
-	assert.NotContains(t, log, "exporters were cut")
+	assert.NotContains(t, log, "shutdown finished with undelivered events")
 }
 
 // A healthy exporter that needs time is not cut while its window is open: the call is answered when the test says so.
@@ -248,10 +249,11 @@ func TestShutdownDoesNotCutAnExporterWhileItsWindowIsOpen(t *testing.T) {
 	assert.Equal(t, 0, rig.awaitCode())
 	assert.Equal(t, int64(1), backend.events.Load())
 	assert.Contains(t, rig.stderr.String(), "shutdown: exporters drained")
+	assert.NotContains(t, rig.stderr.String(), "shutdown finished with undelivered events")
 }
 
 // An exporter that does not answer is cut at the end of its window: the call is cancelled, the log counts the events
-// that were not confirmed delivered, the exit code is 1, and no goroutine is left.
+// that were not confirmed delivered in one warning, the exit code is 0, and no goroutine is left.
 func TestShutdownCutsAHungExporterAtTheEndOfItsWindow(t *testing.T) {
 	t.Parallel()
 
@@ -270,7 +272,7 @@ func TestShutdownCutsAHungExporterAtTheEndOfItsWindow(t *testing.T) {
 
 	(<-rig.windowEnd)()
 
-	assert.Equal(t, 1, rig.awaitCode(), "an exporter was cut")
+	assert.Equal(t, 0, rig.awaitCode(), "a cut exporter is a warning, not a failed shutdown")
 	awaitClosed(t, backend.abandoned, "the request to the backend was not cancelled", rig)
 
 	// the instance goroutine logs after the shutdown returned: the log is read once every goroutine of the relay ended
@@ -279,7 +281,10 @@ func TestShutdownCutsAHungExporterAtTheEndOfItsWindow(t *testing.T) {
 	log := rig.stderr.String()
 	assert.Contains(t, log, "the exporter was abandoned at the end of its drain window")
 	assert.Contains(t, log, `"pending":1`)
-	assert.Contains(t, log, "shutdown: exporters were cut at the end of their window")
+	assert.Equal(t, 1, strings.Count(log, "shutdown finished with undelivered events"), "one warning")
+	assert.Contains(t, log, `"exportersCut":1`)
+	assert.Contains(t, log, `"notConfirmedDelivered":1`)
+	assert.NotContains(t, log, "shutdown: exporters drained")
 	assert.Zero(t, backend.events.Load())
 }
 

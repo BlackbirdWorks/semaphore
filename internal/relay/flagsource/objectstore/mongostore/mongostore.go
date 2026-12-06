@@ -59,6 +59,12 @@ var (
 	// ErrSecondary is the cause of a read that was refused because the one server of a direct connection is a
 	// secondary, which can lag. It is retryable: the flag sets keep what they served.
 	ErrSecondary = errors.New("objectstore: the MongoDB server is a secondary")
+	// ErrUnacknowledged is the cause of a URI whose write concern is unacknowledged (w=0), for a client that
+	// [Config.RequireAcknowledged] made a writer: the server's refusals would not reach the writer.
+	ErrUnacknowledged = fmt.Errorf(
+		"%w: the URI asks for an unacknowledged write concern (w=0), which hides refused writes",
+		objectstore.ErrInvalidConfig,
+	)
 )
 
 // Config is the setting of a [Store].
@@ -80,6 +86,9 @@ type Config struct {
 	CABundlePEM []byte
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
+	// RequireAcknowledged refuses, in [NewClient], a URI with an unacknowledged write concern (w=0): the driver
+	// answers a write that the server refused with no error then. Any other write concern passes.
+	RequireAcknowledged bool
 	// RequestTimeout bounds one Get from the request to the last document. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
@@ -178,6 +187,10 @@ func connect(cfg *Config) (dialed, error) {
 	opts, err := cfg.clientOptions(timeout)
 	if err != nil {
 		return dialed{}, err
+	}
+
+	if cfg.RequireAcknowledged && !opts.WriteConcern.Acknowledged() {
+		return dialed{}, ErrUnacknowledged
 	}
 
 	client, err := mongo.Connect(opts)

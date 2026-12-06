@@ -23,6 +23,7 @@ const (
 	envMongoURI     = "USAGE_MONGO_URI"
 	unreachableHost = "127.0.0.1"
 	mongoUser       = "usr"
+	connDB          = "conndb7"
 	mongoURI        = "mongodb://usr:s3cret-mongo-pass@127.0.0.1:1/?connectTimeoutMS=200"
 )
 
@@ -277,5 +278,54 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 	case <-accepted:
 	case <-ctx.Done():
 		require.NoError(t, ctx.Err(), "the client did not dial the URI of the build")
+	}
+}
+
+// A URI with an unacknowledged write concern (w=0) fails the first flush with a fixed text: the driver would answer a
+// bulk that the server refused with no error. Other write concerns pass (they reach the unreachable server here).
+func TestBuilder_MongoExporter_WriteConcern(t *testing.T) {
+	t.Parallel()
+
+	const base = "mongodb://usr:s3cret-mongo-pass@127.0.0.1:1/?connectTimeoutMS=200&serverSelectionTimeoutMS=300"
+
+	tests := []struct {
+		wantErr error
+		name    string
+		query   string
+	}{
+		{name: "w=0 is refused", query: "&w=0", wantErr: mongoexporter.ErrUnacknowledged},
+		{
+			name:    "w=0 with journal false is refused",
+			query:   "&w=0&journal=false",
+			wantErr: mongoexporter.ErrUnacknowledged,
+		},
+		{name: "w=1 passes", query: "&w=1", wantErr: store.ErrUnavailable},
+		{name: "majority with journaling passes", query: "&w=majority&journal=true", wantErr: store.ErrUnavailable},
+		{name: "no write concern passes", query: "", wantErr: store.ErrUnavailable},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, opts := parseDoc(t, mongoConnections+
+				"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
+				map[string]string{envMongoURI: base + tt.query})
+
+			built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err, "the URI is not read at the build")
+
+			t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+			used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+
+			err = built[0].Config.Exporter.Export(t.Context(),
+				[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+			require.ErrorIs(t, err, tt.wantErr)
+
+			for _, secret := range []string{unreachableHost, "s3cret-mongo-pass", mongoUser, connDB} {
+				assert.NotContains(t, err.Error(), secret)
+			}
+		})
 	}
 }

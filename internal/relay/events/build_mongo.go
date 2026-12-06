@@ -2,19 +2,23 @@ package events
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 )
 
 // mongoExporter builds the exporter of the usage records of a mongodb connection. The client is made at the first
 // flush, not here: a database that is down when the relay starts or reloads does not stop it, and the flush retries.
-// The client is the one of the connection (storebuild.MongoDBClient: its URI, TLS setting and options), and the
+// The client is the one of the connection (storebuild.MongoDBWriterClient: its URI, TLS setting and options; a URI
+// with an unacknowledged write concern, w=0, is refused: the first flush fails with
+// [mongoexporter.ErrUnacknowledged]), and the
 // exporter disconnects it when it closes or when the entry is rebuilt. The commands have no client span for now: the
 // stock instrumentation of driver v2 is not released (opentelemetry-go-contrib#10497), as for the flag source of the
 // connection. The entry reads what the exporter writes: its usage source makes a client of its own, from the same
@@ -82,9 +86,14 @@ func (b Builder) mongoExporter(
 
 	built := &mongoexporter.Exporter{
 		Dial: func() (mongoexporter.Database, error) {
-			client, dialErr := newClient()
+			// a writer needs the refusals of the server: a URI with w=0 is refused here, with a fixed text
+			client, dialErr := storebuild.MongoDBWriterClient(mongoConn, uri, secrets)
+			if errors.Is(dialErr, mongostore.ErrUnacknowledged) {
+				return nil, mongoexporter.ErrUnacknowledged
+			}
+
 			if dialErr != nil {
-				return nil, dialErr
+				return nil, fmt.Errorf("mongodb: %w", dialErr)
 			}
 
 			return mongoexporter.NewDatabase(client, database), nil

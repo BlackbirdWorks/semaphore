@@ -11,6 +11,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // managed is a running instance of an exporter: its definition, its engine manager, its own bounded hand-off
@@ -95,7 +97,7 @@ func stateName(state int32) string {
 // newManaged returns an instance and starts the goroutine of its hand-off; it takes the clock and the drain
 // deadline of the dispatcher.
 func newManaged(
-	def *ExporterDef, mgr EventManager, entry *nameEntry, sizes limits, logger *slog.Logger,
+	ctx context.Context, def *ExporterDef, mgr EventManager, entry *nameEntry, sizes limits,
 ) *managed {
 	life, retire := context.WithCancel(context.Background())
 
@@ -115,13 +117,13 @@ func newManaged(
 		consumed:    make(chan struct{}),
 		finished:    make(chan struct{}),
 		batch:       sizes.batch,
-		logger:      logger,
+		logger:      logctx.From(ctx),
 		eventType:   kindOfType(def.EventType),
 	}
 
 	inst.queue = mgr.QueueEvents
 
-	go inst.run()
+	go inst.run(context.WithoutCancel(ctx))
 
 	if def.Pipeline.policy() == bootstrap.OverflowBlock {
 		inst.parked = make(chan parkedBatch, parkedBatches)
@@ -136,7 +138,7 @@ func newManaged(
 const parkedBatches = 64
 
 // run moves the events of the hand-off to the manager, in batches, until the hand-off is closed and empty.
-func (m *managed) run() {
+func (m *managed) run(ctx context.Context) {
 	defer close(m.consumed)
 
 	batch := make([]Event, 0, m.batch)
@@ -144,10 +146,28 @@ func (m *managed) run() {
 	for event := range m.in {
 		batch = append(batch[:0], event)
 		batch = m.fill(batch)
-		m.queue(batch)
 		// counted once the manager returned: the events are in its store or counted as dropped by it
-		m.instance.taken.Add(uint64(len(batch)))
+		if m.queueGuarded(ctx, batch) {
+			m.instance.taken.Add(uint64(len(batch)))
+		}
 	}
+}
+
+// queueGuarded hands the batch to the manager and says whether the manager took it. A panic of the manager is logged
+// with the logger of the instance and the batch is lost: it is counted as dropped at the hand-off (the overflow drops
+// of the exporter), not as taken, so that it never stays in the queued and pending counts. The hand-off keeps running
+// and the next batch goes through.
+func (m *managed) queueGuarded(ctx context.Context, batch []Event) bool {
+	if panicguard.Call(ctx, "event exporter hand-off", func() { m.queue(batch) }) == nil {
+		return true
+	}
+
+	lost := uint64(len(batch))
+
+	m.instance.handoff.Add(lost)
+	m.name.stats.handoff.Add(lost)
+
+	return false
 }
 
 // fill appends the events that are already waiting, up to the batch size.
@@ -469,9 +489,16 @@ func (m *managed) startClose(ctx context.Context) {
 			m.blockers.Wait()
 			close(m.in)
 			<-m.consumed
-			m.stopManager(drain)
-			m.release(context.WithoutCancel(ctx))
-			m.finalize()
+
+			// a panic of a step (an exporter that panics in its flush or its close) ends that step with a record, not the
+			// process: the steps after it still run and the channel of the instance is still closed
+			guarded := logctx.With(ctx, m.logger)
+
+			_ = panicguard.Call(guarded, "close the exporter instance: stop", func() { m.stopManager(drain) })
+			_ = panicguard.Call(guarded, "close the exporter instance: release", func() {
+				m.release(context.WithoutCancel(ctx))
+			})
+			_ = panicguard.Call(guarded, "close the exporter instance: finalize", m.finalize)
 		}()
 	})
 }
@@ -517,15 +544,21 @@ func (m *managed) stopManager(drain context.Context) {
 func (m *managed) finalize() {
 	stats := &m.name.stats
 
+	// the manager is asked outside the lock of the name: a panic of it must not leave the lock held (every status read
+	// and every later instance of the name would wait for ever); its drops are then counted as none
+	var dropped uint64
+
+	_ = panicguard.Call(logctx.With(context.Background(), m.logger), "close the exporter instance: dropped count",
+		func() { dropped = uint64(max(m.mgr.DroppedEvents(), 0)) })
+
 	stats.mu.Lock()
-	dropped := uint64(max(m.mgr.DroppedEvents(), 0))
+	defer stats.mu.Unlock()
 
 	m.mgrFinal.Store(dropped)
 
 	stats.mgrDropped += dropped
 
 	m.finalized.Store(true)
-	stats.mu.Unlock()
 
 	left := m.pending()
 	if left > 0 {
