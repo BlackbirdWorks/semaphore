@@ -379,9 +379,10 @@ func metadataCallKind(
 	return ""
 }
 
-// directWriterKind handles the calls that are known to write into their first argument (delete, clear, maps.Copy and
-// its kind): isWriter is true for them, and kind is "" when the first argument is not the metadata.
-func directWriterKind(call *ast.CallExpr, name, pkg string, aliases map[string]bool) (kind string, isWriter bool) {
+// directWriterKind handles the calls that are known to write into their first argument (delete, clear, and the
+// writers of package maps): the second result is true for them, and the first is "" when the first argument is not
+// the metadata.
+func directWriterKind(call *ast.CallExpr, name, pkg string, aliases map[string]bool) (string, bool) {
 	var text string
 
 	switch {
@@ -678,7 +679,8 @@ func TestMetadataWriteCount(t *testing.T) {
 	}
 }
 
-// aliasChain is the source of a chain of length variables written in reverse order: v0 = v1, v1 = v2, ..., vlength = r.Metadata.
+// aliasChain is the source of a chain of variables written in reverse order: v0 = v1, v1 = v2, and so on, the last
+// one is r.Metadata.
 func aliasChain(length int) string {
 	var out strings.Builder
 
