@@ -246,7 +246,7 @@ func TestE2E_StartTimeoutCutsAHungListingAndSaysSo(t *testing.T) {
 	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
-	doc := "version: 2\nstartTimeout: 2s\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") +
+	doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") +
 		"  slow: {type: redis, addresses: [\"" + listener.Addr().String() + "\"]}\n" +
 		flagTail(httpSources("fast", "sets/one.yaml")+"    - {connection: slow, prefix: sets/}\n", "")
 

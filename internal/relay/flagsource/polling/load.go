@@ -603,6 +603,10 @@ func (s *lane) fetch(
 		// the "not modified" answer contradicts the listing: one disagreement, whatever the whole read brings
 		disagreed = true
 
+		if s.readEnded(ctx) {
+			return objectstore.Object{}, nil, wrapGet(errReadEnded)
+		}
+
 		req.ETag = ""
 		obj, err = backend.Store.Get(ctx, req)
 	}
@@ -680,6 +684,10 @@ func wrapGet(err error) error {
 func (s *lane) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
 	ctx, endRequest := s.request(ctx)
 	defer endRequest()
+
+	if s.readEnded(ctx) {
+		return false, nil, fmt.Errorf("read: %w", errReadEnded)
+	}
 
 	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
 	if getErr != nil {

@@ -27,6 +27,9 @@ const (
 // errReadBound is the cause of a read that the pass stopped waiting for at its bound.
 var errReadBound = errors.New("polling: the read reached its bound")
 
+// errReadEnded is the cause of a read that makes no further request because its lane stopped or it was cancelled.
+var errReadEnded = errors.New("polling: the lane stopped")
+
 // errConnSlow is the cause of a read that the pass did not start, or cut at its bound, because the connection already
 // has [lane.slowCap] reads running past their bound. It wraps [errReadBound].
 var errConnSlow = fmt.Errorf("%w: the reads of the connection are slow", errReadBound)
@@ -260,7 +263,7 @@ func (s *lane) startRead(ctx context.Context, key string, snap *want, wait time.
 				return
 			}
 
-			s.settle(key, snap.ref.Connection, readResult{ent: ent, err: err}, life)
+			s.settle(key, snap.ref.Connection, readResult{ent: ent, err: err})
 
 			return
 		}
@@ -329,22 +332,16 @@ func (s *lane) abandon(read *flight, connection string) (readResult, readOutcome
 }
 
 // settle is the end of a read that the pass did not wait for: the object is free, and a good answer is kept for the
-// next pass, which applies it, unless the lane stopped. The lane is woken to read it.
-func (s *lane) settle(key, connection string, res readResult, life <-chan struct{}) {
-	stopped := false
-
-	select {
-	case <-life:
-		stopped = true
-	default:
-	}
-
+// next pass, which applies it. The lane is woken to read it. A lane that stopped needs no check here: a stopped lane
+// runs no pass, so what it keeps is never read, and the lane (with its answers) goes with its place; a read that ends
+// after the stop with an error (the store honours the cancellation) keeps nothing.
+func (s *lane) settle(key, connection string, res readResult) {
 	s.mu.Lock()
 	delete(s.reading, key)
 	s.slowRunning--
 	s.slowConn[connection]--
 
-	keep := res.err == nil && res.ent != nil && !res.ent.transient && !stopped
+	keep := res.err == nil && res.ent != nil && !res.ent.transient
 	if keep {
 		if s.late == nil {
 			s.late = map[string]lateEntry{}
@@ -367,6 +364,21 @@ func (s *lane) lifeDone() <-chan struct{} {
 	defer s.mu.Unlock()
 
 	return s.life
+}
+
+// readEnded tells that the lane stopped or the read was cancelled: a read that goes on after it (a store that ignores the
+// cancellation) makes no further request, so that nothing touches a store after its owner closed it.
+func (s *lane) readEnded(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+
+	select {
+	case <-s.lifeDone():
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *lane) setLife(done <-chan struct{}) {

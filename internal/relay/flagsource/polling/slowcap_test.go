@@ -1,9 +1,11 @@
 package polling_test
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
@@ -253,5 +256,114 @@ func TestSource_Run_SlowButHealthyStoreServesEveryObjectOverPasses(t *testing.T)
 		t.Logf("all %d objects served after %s", count, served)
 
 		run.stop(t)
+	})
+}
+
+// A file leaves its flag set file while its slow read runs, and the read answers after that. No pass asks for the file,
+// so the answer waits; after a few passes it is dropped. When the file comes back later, with other content, the
+// flag set is served with what the store holds then, never with the old answer.
+func TestSource_Run_ALateAnswerNobodyAskedForIsDroppedAfterAFewPasses(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const setKey = setsPrefix + "x.yaml"
+
+		store := newHangStore(map[string]string{setKey: setBoth, fileA: flagFile(1), fileB: flagFile(1)})
+		store.slow(slowRead)
+
+		run := runHangWith(t, store, time.Time{}, fastPoll, 2)
+
+		time.Sleep(fastBound + time.Second)
+		synctest.Wait()
+		run.drain()
+
+		// b leaves the flag set file while its read (45 s) runs; the read answers at 45 s
+		store.put(setKey, "apiKeys: [key-ab]\nflags:\n  - {key: flags/a.yaml}\n")
+
+		time.Sleep(slowRead + 6*fastPoll)
+		synctest.Wait()
+		run.drain()
+
+		require.Zero(t, run.src.Stats().SlowReads, "the read ended")
+
+		// b is back, changed, and the store reads it fast
+		store.hang(fileB, 0, "")
+		store.put(fileB, flagFile(2))
+		store.put(setKey, setBoth)
+
+		time.Sleep(2 * fastPoll)
+		synctest.Wait()
+
+		seen := 0
+
+		for _, event := range run.drain() {
+			if event.Set.Key == setKey && event.Kind == flagsource.KindSet {
+				seen++
+
+				assert.Equal(t, flagFile(2), filesOf(&event)[fileB], "never the answer of the read that ended long before")
+			}
+		}
+
+		assert.Positive(t, seen, "the flag set was served with b")
+
+		run.stop(t)
+	})
+}
+
+// closableStore counts the reads that begin after its Close.
+type closableStore struct {
+	*hangStore
+
+	closed    atomic.Bool
+	usedAfter atomic.Int64
+}
+
+func (c *closableStore) Close(context.Context) error {
+	c.closed.Store(true)
+
+	return nil
+}
+
+func (c *closableStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	if c.closed.Load() {
+		c.usedAfter.Add(1)
+	}
+
+	return c.hangStore.Get(ctx, req)
+}
+
+// A read that outlives the shutdown (a store that ignores the cancellation) ends after its owner closed the store: it
+// makes no further request (the second read of a store that is read twice) on the closed store.
+func TestSource_Run_ASlowReadThatOutlivesTheShutdownNeverUsesTheClosedStore(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		hang := newHangStore(map[string]string{
+			setsPrefix + "x.yaml": setOfFiles("key-x", "a", "b"), fileA: flagFile(1), fileB: flagFile(1),
+		})
+		hang.hang(fileB, hangIgnore, flagFile(1))
+
+		store := &closableStore{hangStore: hang}
+
+		src, err := polling.New(&polling.Config{
+			Backends:    map[string]polling.Backend{connSrc: {Store: store, Lister: hang, ReadTwice: true}},
+			Sources:     []polling.SourceSpec{sourceSpec()},
+			Concurrency: 2, DisableJitter: true, PollInterval: fastPoll, Logger: slog.New(slog.DiscardHandler),
+		})
+		require.NoError(t, err)
+
+		run := newRun(src)
+
+		time.Sleep(fastBound + time.Second)
+		synctest.Wait()
+		require.Equal(t, 1, src.Stats().SlowReads)
+
+		run.stop(t)
+		require.NoError(t, store.Close(t.Context()))
+
+		close(hang.release)
+		synctest.Wait()
+
+		assert.Zero(t, store.usedAfter.Load(), "no request is made on the closed store")
 	})
 }
