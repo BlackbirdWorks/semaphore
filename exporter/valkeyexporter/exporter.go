@@ -64,9 +64,10 @@ type Exporter struct {
 	// a new one. It is cleared with the batch, and bounded by the queue of the manager. Guarded by mu.
 	openBatch map[*exporter.UsageEvent]struct{}
 	// markers holds, for each flag set of the open batch whose last transaction has an unknown outcome (the answer of
-	// EXEC was lost), the id of the marker that transaction wrote. The next attempt asks the server for it before it
-	// sends the set again. It is cleared with the batch. Guarded by mu.
-	markers map[string]string
+	// EXEC was lost), that attempt: the id of its marker and the records it carried. The next attempt asks the server
+	// for the marker before it sends the set again; a marker proves the records of its own transaction and no others.
+	// It is cleared with the batch. Guarded by mu.
+	markers map[string]attempt
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// droppedCode is the code of the refusal of the last flush, empty for none.
@@ -191,10 +192,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 
 	now := e.clockNow()
 
-	batch, err := usagefold.Fold(events, usagefold.Options{
-		HourlyRetention: e.HourlyRetention, DailyRetention: e.DailyRetention,
-		LastUsedRetention: e.LastUsedRetention, Now: func() time.Time { return now },
-	})
+	batch, err := usagefold.Fold(events, e.foldOptions(now))
 	if err != nil {
 		return fmt.Errorf("valkeyexporter: %w", err)
 	}
@@ -206,7 +204,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	done, sent, err := e.flush(ctx, keys, batch, now)
+	done, sent, err := e.flush(ctx, keys, events, batch, now)
 	if err != nil {
 		return e.failed(ctx, events, flushed{done: done, sent: sent}, now, err)
 	}
@@ -214,6 +212,14 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	e.forget(ctx)
 
 	return nil
+}
+
+// foldOptions is the folding of records into counts at the instant now.
+func (e *Exporter) foldOptions(now time.Time) usagefold.Options {
+	return usagefold.Options{
+		HourlyRetention: e.HourlyRetention, DailyRetention: e.DailyRetention,
+		LastUsedRetention: e.LastUsedRetention, Now: func() time.Time { return now },
+	}
 }
 
 // failed handles a flush that must be repeated. The records of the flag sets that passed are remembered, so that the
@@ -232,6 +238,8 @@ func (e *Exporter) failed(
 		return err
 	}
 
+	// records that a marker proved delivered during the flush are written: they are neither failing nor counted again
+	events = e.unwritten(events)
 	tally := tallyOf(events, done)
 
 	e.mu.Lock()
@@ -638,7 +646,7 @@ func (e *Exporter) forget(ctx context.Context) {
 // again once, alone: a committed set never is. A set that the server refuses for good is dropped and counted. It
 // returns the sets that left nothing to send again (written or dropped), and an error when the flush must be repeated.
 func (e *Exporter) flush(
-	ctx context.Context, keys layout.Layout, batch usagefold.Batch, now time.Time,
+	ctx context.Context, keys layout.Layout, events []exporter.ExportableEvent, batch usagefold.Batch, now time.Time,
 ) (map[string]struct{}, map[string]struct{}, error) {
 	e.mu.Lock()
 	err := e.open()
@@ -658,7 +666,7 @@ func (e *Exporter) flush(
 	}
 
 	var (
-		state   = flushState{sent: map[string]struct{}{}}
+		state   = flushState{sent: map[string]struct{}{}, events: events}
 		first   error
 		pending = e.sendOrder(batch.SetNames())
 	)
@@ -802,6 +810,8 @@ type flushState struct {
 	// the set is written and not sent again, and the flush fails so that the operator sees the refusal.
 	outage error
 	lost   lossTally
+	// events are the records of the flush, to tell the records of a transaction from the ones that came after it.
+	events []exporter.ExportableEvent
 }
 
 // cmpErr keeps the first error that is set.
@@ -846,11 +856,20 @@ func (e *Exporter) round(
 
 // sendSet sends one flag set: it first settles the outcome of an earlier lost answer, then sends the transaction. It
 // returns true and the failure when the set may still be sent.
+//
+// A marker proves the records of the transaction that wrote it. When it is present, those records are written and the
+// records that came after that transaction (the event store hands back everything that is pending) are sent now, as a
+// new transaction; when it is absent, every record is sent as a new transaction.
 func (e *Exporter) sendSet(
 	ctx context.Context, client valkey.Client, keys layout.Layout, batch usagefold.Batch, name string, now time.Time,
 	state *flushState,
 ) (bool, error) {
 	live := ctx.Err() == nil
+	set := batch.Sets[name]
+
+	var carried []exporter.ExportableEvent
+
+	prior, _ := e.attemptOf(name)
 
 	delivered, err := e.resolve(ctx, client, keys, name)
 	if err != nil {
@@ -868,11 +887,21 @@ func (e *Exporter) sendSet(
 	}
 
 	if delivered {
-		return false, nil
+		rest := e.settleDelivered(name, prior, state.events)
+		if len(rest) == 0 {
+			return false, nil
+		}
+
+		carried = rest
+		set, err = e.refold(name, rest, now)
+
+		if err != nil {
+			return true, err
+		}
 	}
 
 	marker := e.newMarker(keys, name)
-	held := e.transaction(client, keys, name, batch.Sets[name], now, marker)
+	held := e.transaction(client, keys, name, set, now, marker)
 	live = ctx.Err() == nil
 
 	if live {
@@ -887,7 +916,11 @@ func (e *Exporter) sendSet(
 	}
 
 	if verdict.ambiguous && live {
-		e.openMarker(name, marker.id)
+		if carried == nil {
+			carried = recordsOf(state.events, name, nil)
+		}
+
+		e.openMarker(name, marker.id, carried)
 	}
 
 	state.lost.add(verdict)
@@ -897,6 +930,72 @@ func (e *Exporter) sendSet(
 	}
 
 	return verdict.retry, verdict.err
+}
+
+// recordsOf returns the records of the flag set among events, except the ones in skip.
+func recordsOf(
+	events []exporter.ExportableEvent, name string, skip map[*exporter.UsageEvent]struct{},
+) []exporter.ExportableEvent {
+	var out []exporter.ExportableEvent
+
+	for _, event := range events {
+		rec, ok := event.(*exporter.UsageEvent)
+		if !ok || rec.FlagSet != name {
+			continue
+		}
+
+		if _, skipped := skip[rec]; skipped {
+			continue
+		}
+
+		out = append(out, event)
+	}
+
+	return out
+}
+
+// settleDelivered writes the records of the delivered attempt into the memory of written records, so that no resend
+// counts them again, and returns the records of the flag set that the attempt did not carry.
+func (e *Exporter) settleDelivered(
+	name string, prior attempt, events []exporter.ExportableEvent,
+) []exporter.ExportableEvent {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.written == nil {
+		e.written = map[*exporter.UsageEvent]struct{}{}
+	}
+
+	var rest []exporter.ExportableEvent
+
+	for _, event := range events {
+		rec, ok := event.(*exporter.UsageEvent)
+		if !ok || rec.FlagSet != name {
+			continue
+		}
+
+		if _, carried := prior.records[rec]; carried {
+			e.written[rec] = struct{}{}
+
+			continue
+		}
+
+		rest = append(rest, event)
+	}
+
+	e.remembered.Store(int64(len(e.written)))
+
+	return rest
+}
+
+// refold folds the records of one flag set.
+func (e *Exporter) refold(name string, records []exporter.ExportableEvent, now time.Time) (*usagefold.Set, error) {
+	batch, err := usagefold.Fold(records, e.foldOptions(now))
+	if err != nil {
+		return nil, fmt.Errorf("valkeyexporter: %w", err)
+	}
+
+	return batch.Sets[name], nil
 }
 
 // group is the transaction of one flag set.
@@ -1268,16 +1367,40 @@ func (e *Exporter) newMarker(keys layout.Layout, name string) marker {
 	return marker{id: id, key: keys.MarkerKey(name, id)}
 }
 
-// openMarker remembers that the outcome of the transaction with this marker is unknown.
-func (e *Exporter) openMarker(name, id string) {
+// attempt is a transaction whose outcome is unknown: the id of its marker and the records it carried.
+type attempt struct {
+	id      string
+	records map[*exporter.UsageEvent]struct{}
+}
+
+// attemptOf returns the open attempt of the flag set, if there is one.
+func (e *Exporter) attemptOf(name string) (attempt, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	held, open := e.markers[name]
+
+	return held, open
+}
+
+// openMarker remembers that the outcome of the transaction with this marker, which carried these records, is unknown.
+func (e *Exporter) openMarker(name, id string, carried []exporter.ExportableEvent) {
+	records := make(map[*exporter.UsageEvent]struct{}, len(carried))
+
+	for _, event := range carried {
+		if rec, ok := event.(*exporter.UsageEvent); ok {
+			records[rec] = struct{}{}
+		}
+	}
+
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	if e.markers == nil {
-		e.markers = map[string]string{}
+		e.markers = map[string]attempt{}
 	}
 
-	e.markers[name] = id
+	e.markers[name] = attempt{id: id, records: records}
 }
 
 // settleMarkers forgets the markers of the flag sets that this flush delivered.
@@ -1295,14 +1418,14 @@ func (e *Exporter) settleMarkers(done map[string]struct{}) {
 // the server never applied it, and the set is sent as new. An error means the outcome is still unknown.
 func (e *Exporter) resolve(ctx context.Context, client valkey.Client, keys layout.Layout, name string) (bool, error) {
 	e.mu.Lock()
-	id, open := e.markers[name]
+	prior, open := e.markers[name]
 	e.mu.Unlock()
 
 	if !open {
 		return false, nil
 	}
 
-	held, err := client.Do(ctx, client.B().Exists().Key(keys.MarkerKey(name, id)).Build()).AsInt64()
+	held, err := client.Do(ctx, client.B().Exists().Key(keys.MarkerKey(name, prior.id)).Build()).AsInt64()
 	if err != nil {
 		return false, fmt.Errorf("%w: the outcome of the last attempt is unknown: %w", ErrBatch, replyOnly(err))
 	}
