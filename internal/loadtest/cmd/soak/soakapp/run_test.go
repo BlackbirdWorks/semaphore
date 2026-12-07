@@ -302,7 +302,7 @@ func TestRun_StoppedBySafetyLimit(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 
-	code := soakapp.Run(t.Context(), []string{singleTarget, library, "-duration", "1s"}, &stdout, &stderr,
+	code := soakapp.Run(t.Context(), []string{singleTarget, library, durationFlag, "1s"}, &stdout, &stderr,
 		func(_ context.Context, _ loadtest.Target, opts *loadtest.Options, _ io.Writer) loadtest.Report {
 			return loadtest.Report{Name: opts.Name, Stopped: true, MaxHeapBytes: 1 << 30}
 		})

@@ -118,7 +118,7 @@ type Report struct {
 	Samples []Sample
 	Reasons []string
 	// Window is the throughput and latency of the measured window; the zero value when it is too short.
-	Window Window
+	Window    Window
 	TotalEval int64
 	TotalErr  int64
 	// HeapGrowthBytes is the growth of the median HeapInuse between the first and the last half of the measured window.
