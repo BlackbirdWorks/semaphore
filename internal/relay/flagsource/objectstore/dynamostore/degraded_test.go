@@ -360,10 +360,45 @@ func TestStore_Get_CallOverTheTimeout(t *testing.T) {
 	assert.Equal(t, 1, env.spy.endedRequests(), "the held call ended by its own deadline")
 }
 
-// A table that never ends (pages with a cursor and no item) is ended by the deadline of the whole read, which the store
-// sets itself: the caller's context has no deadline. The test cuts the read after many pages, so a store without the
-// deadline fails instead of running for ever.
-func TestStore_Get_EndlessPages(t *testing.T) {
+// A table that never ends (pages with a cursor and no item) is read page after page: an empty page does not end the
+// read, and the store gives every page a deadline although the caller's context has none. The test cuts the read by
+// the number of pages it has seen, not by time, so the count of pages is the same on every machine.
+func TestStore_Get_EndlessPagesKeepGoing(t *testing.T) {
+	t.Parallel()
+
+	const stopPages = 200
+
+	env := newDeltaEnv(t)
+	env.put(t, flagItem(deltaFileKey, "a", "a-def", at(updBase), 0))
+	env.spy.setEndless(callFull)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	go func() {
+		select {
+		case <-env.srv.Reached(stopPages):
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	_, err := env.storeOn(t, dynamostore.WithRequestTimeout(time.Hour)).
+		Get(ctx, objectstore.GetRequest{Key: deltaKey, Limit: bodyLimit})
+	require.ErrorIs(t, err, context.Canceled, "only the cut of the test ended the read")
+
+	assert.GreaterOrEqual(t, len(env.srv.Requests()), stopPages, "the pages went on until the cut")
+
+	for _, deadline := range env.spy.deadlinesSeen() {
+		require.False(t, deadline.IsZero(), "every page has a deadline, set by the store")
+	}
+}
+
+// A table that never ends is ended by the deadline of the whole read, which the store sets itself: the caller's context
+// has no deadline. The test cuts the read after many pages, so a store without the deadline fails instead of running
+// for ever. How many pages the deadline allowed depends on the speed of the machine (the deadline can fall on the
+// first page of a loaded one), so the test does not count them: TestStore_Get_EndlessPagesKeepGoing does.
+func TestStore_Get_EndlessPagesEndByDeadline(t *testing.T) {
 	t.Parallel()
 
 	const stopPages = 100_000
@@ -391,5 +426,4 @@ func TestStore_Get_EndlessPages(t *testing.T) {
 
 	require.ErrorAs(t, err, &fetch)
 	assert.True(t, fetch.Retryable)
-	assert.Greater(t, env.spy.cursorsAdded(), 1, "the pages went on until the deadline")
 }

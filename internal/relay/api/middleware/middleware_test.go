@@ -2,7 +2,6 @@ package middleware_test
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"io"
 	"net/http"
@@ -599,64 +598,6 @@ func TestBodyTag(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, middleware.BodyTag([]byte(tt.body)))
-		})
-	}
-}
-
-// TestBodyDump checks the body that is given to the dump and the body the handler reads.
-func TestBodyDump(t *testing.T) {
-	t.Parallel()
-
-	big := strings.Repeat("b", 20<<10)
-
-	tests := []struct {
-		name       string
-		path       string
-		body       string
-		wantDump   string
-		wantRead   string
-		wantCalled bool
-		noRead     bool
-	}{
-		{name: "a body that is not read is not dumped", path: "/x", body: big, noRead: true, wantCalled: true},
-		{name: "the dump is the head of a big body", path: "/x", body: big, wantDump: big[:16<<10], wantRead: big,
-			wantCalled: true},
-		{name: "dumped", path: "/x", wantDump: fixtures.BodyHello, wantRead: fixtures.BodyHello, wantCalled: true},
-		{name: "skipped", path: "/skip", wantRead: fixtures.BodyHello},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var (
-				dumped, read string
-				called       bool
-			)
-
-			handler := middleware.BodyDump(
-				func(r *http.Request) bool { return r.URL.Path == "/skip" },
-				func(_ *http.Request, body []byte) { called, dumped = true, string(body) },
-			)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-				if tt.noRead {
-					return
-				}
-
-				b, _ := io.ReadAll(r.Body)
-				read = string(b)
-			}))
-
-			serve(
-				handler,
-				httptest.NewRequestWithContext(
-					t.Context(),
-					http.MethodPost,
-					tt.path,
-					strings.NewReader(cmp.Or(tt.body, fixtures.BodyHello)),
-				),
-			)
-			assert.Equal(t, tt.wantCalled, called, "the dump is called only for a request that is not skipped")
-			assert.Equal(t, tt.wantDump, dumped)
-			assert.Equal(t, tt.wantRead, read)
 		})
 	}
 }

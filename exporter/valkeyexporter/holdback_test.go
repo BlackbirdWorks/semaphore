@@ -2,6 +2,7 @@ package valkeyexporter_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -53,17 +54,19 @@ func total(counts map[string]int64) int64 {
 	return sum
 }
 
-// TestExporter_Export_MemoryCapFailsClosed: one flag set fails for ever while another is healthy and brings new
-// records at each flush, far past the cap. The store holds exactly the records that were written once: the exporter
-// holds sets back instead of writing what it could not remember. When the failing set recovers, all arrives once.
-func TestExporter_Export_MemoryCapFailsClosed(t *testing.T) {
+// TestExporter_Export_MemoryCapNeverHoldsAHealthySet: one flag set fails for ever while three healthy sets (one before
+// it and one after it in name order, and one with a name between) bring new records at each of 50 flushes, far past the
+// cap. The manager keeps the batch of a failed flush and ends the batch of a clean one, as here. Every healthy record
+// is in the store after the flush that carries it, once; the memory never passes the cap; the records of the failing
+// set that the cap ended are counted in Dropped.
+func TestExporter_Export_MemoryCapNeverHoldsAHealthySet(t *testing.T) {
 	t.Parallel()
 
 	const (
 		limit   = 1000
 		goodPer = 100
 		badPer  = 10
-		flushes = 30
+		flushes = 50
 	)
 
 	store, fake := fakeEnv(t)
@@ -84,61 +87,60 @@ func TestExporter_Export_MemoryCapFailsClosed(t *testing.T) {
 	}})
 	exp.MaxRemembered = limit
 
+	clk := &stepClock{}
+	exp.Now = clk.now
+
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)
-	good, bad := hourKey("p", "good", hourOf(used)), hourKey("p", "bad", hourOf(used))
+	healthy := []string{"a-good", "bbb-good", "z-good"}
 
-	queue := make([]exporter.ExportableEvent, 0, (goodPer+badPer)*flushes)
+	queue := make([]exporter.ExportableEvent, 0, (goodPer*len(healthy)+badPer)*flushes)
 
-	var goodRecords, badRecords int
+	badRecords, pendingBad, dropFlushes := 0, 0, 0
 
 	for flush := range flushes {
-		for range goodPer {
-			queue = append(queue, usage("good", "f", 1, used))
-			goodRecords++
+		clk.advance(30 * time.Second)
+
+		for _, name := range healthy {
+			for range goodPer {
+				queue = append(queue, usage(name, "f", 1, used))
+			}
 		}
 
 		for range badPer {
 			queue = append(queue, usage("bad", "f", 1, used))
 			badRecords++
+			pendingBad++
 		}
 
-		require.Error(t, exp.Export(ctx, queue), "flush %d: the failing set never passes", flush)
+		err := exp.Export(ctx, queue)
+		if err == nil {
+			queue, pendingBad = nil, 0
+			dropFlushes++
+		}
 
-		written, _ := fake.Hash(good)
-		assert.Equal(t, int64(exp.Remembered()), total(written), "flush %d: every written record is remembered", flush)
 		assert.LessOrEqual(t, exp.Remembered(), limit, "flush %d: the memory stays under its cap", flush)
 
-		none, _ := fake.Hash(bad)
+		for _, name := range healthy {
+			written, _ := fake.Hash(hourKey("p", name, hourOf(used)))
+			assert.EqualValues(t, goodPer*(flush+1), total(written), "flush %d: %s arrived at once, once", flush, name)
+		}
+
+		none, _ := fake.Hash(hourKey("p", "bad", hourOf(used)))
 		assert.Empty(t, none)
 	}
 
-	// sets are held back whole: the last 100 healthy records did not fit under the cap of 1,000 with the backlog
-	assert.Equal(t, limit-goodPer, exp.Remembered())
-	assert.Positive(t, exp.Held())
-	assert.Equal(t, 1, logs.FilterMessageSnippet("holds flag sets back:").Len(), "one warning when the cap is reached")
-
-	down.Store(false)
-
-	for range 4 {
-		if exp.Export(ctx, queue) == nil {
-			break
-		}
-	}
-
-	delivered, _ := fake.Hash(good)
-	late, _ := fake.Hash(bad)
-
-	assert.Equal(t, int64(goodRecords), total(delivered), "every healthy record arrived once")
-	assert.Equal(t, int64(badRecords), total(late), "every record of the recovered set arrived once")
-	assert.Zero(t, exp.Remembered(), "the memory clears after a clean flush")
-	assert.Equal(t, 1, logs.FilterMessageSnippet("holds no flag sets back again").Len(), "one note when it clears")
-	assert.Zero(t, exp.Dropped())
+	assert.Positive(t, dropFlushes, "the cap ended the batch")
+	assert.Equal(t, int64(badRecords-pendingBad), exp.Dropped(),
+		"the dropped counts are the records of the failing set that the cap ended")
+	assert.Equal(t, 1, logs.FilterMessageSnippet("drops the counts of flag sets that cannot be written").Len(),
+		"one warning when the cap is first reached")
 }
 
 // TestExporter_Export_Remembered: the memory of written records is observable: it fills with the records of a failed
-// flush, holds back what does not fit, and clears after a clean flush or an empty one.
+// flush, ends the batch (dropping the failing set) when it would pass the cap, and clears after a clean flush or an
+// empty one.
 func TestExporter_Export_Remembered(t *testing.T) {
 	t.Parallel()
 
@@ -146,10 +148,11 @@ func TestExporter_Export_Remembered(t *testing.T) {
 		name         string
 		limit        int
 		wantRemember int
-		wantHeld     int64
+		wantDropped  int64
+		wantBatchErr bool
 	}{
-		{name: "everything fits", limit: 10, wantRemember: 4},
-		{name: "a set does not fit", limit: 3, wantRemember: 2, wantHeld: 1},
+		{name: "everything fits", limit: 10, wantRemember: 4, wantBatchErr: true},
+		{name: "a set that failed once is kept at the cap", limit: 3, wantRemember: 4, wantBatchErr: true},
 	}
 
 	for _, tt := range tests {
@@ -181,9 +184,9 @@ func TestExporter_Export_Remembered(t *testing.T) {
 			}
 
 			err := exp.Export(t.Context(), events)
-			require.ErrorIs(t, err, valkeyexporter.ErrBatch)
+			assert.Equal(t, tt.wantBatchErr, errors.Is(err, valkeyexporter.ErrBatch))
 			assert.Equal(t, tt.wantRemember, exp.Remembered())
-			assert.Equal(t, tt.wantHeld, exp.Held())
+			assert.Equal(t, tt.wantDropped, exp.Dropped())
 
 			down.Store(false)
 

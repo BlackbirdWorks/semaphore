@@ -34,6 +34,7 @@ const (
 const (
 	msgNotUsable     = "flag data: a flag set file is not usable"
 	msgMoreNotUsable = "flag data: more flag set files are not usable than this log names; /info lists the first ones"
+	msgFileRecovered = "flag data: a file of a flag set is not failing any more"
 	msgLostClaim     = "flag data: a flag set file lost a name, API key or public flag key to another file"
 )
 
@@ -80,22 +81,30 @@ type Config struct {
 // unit is one flag set file as the consumer knows it.
 type unit struct {
 	err error
-	// kind is the cause of err.
-	kind ProblemKind
+	// good is the last good content of each file that the flag set file names (see [goodKey]): what a file that fails
+	// serves in its place. It holds the files of the last version that was built, and no other.
+	good map[string]flagsource.File
 	cur  *variant
 	// claims are what the flag set file claims, known whenever its own bytes were read and decoded far enough, whatever
 	// happens to the files it names; nil when they are not known.
 	claims *setClaims
 	ref    flagsource.Ref
-	origin string
 	// label is the origin as a message shows it: bounded and with the control characters escaped.
-	label string
-	id    string
+	label  string
+	origin string
+	id     string
 	// version is the version of the content of the last event: the marker of the flag set file and of every file it names.
 	version string
 	// content is the identity of the content of the last event, without modification times; empty when the source gave
 	// no marker for the flag set file.
 	content string
+	// kind is the cause of err.
+	kind ProblemKind
+	// pending is the content of each file of cur, by [goodKey]: it becomes good when a generation that serves cur is
+	// built, never before, so a refused generation or a lost claim leaves the last served content as it was.
+	pending map[string]flagsource.File
+	// fileProblems are the files of the current version that are not served as they are.
+	fileProblems []Problem
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
 	rank int
 	// ghost tells that no source has listed the flag set file yet, and a restored version of it is served until one
@@ -105,12 +114,15 @@ type unit struct {
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
 type Consumer struct {
-	created        time.Time
-	applier        Applier
-	checks         map[string]*checked
-	passed         map[string]map[flagID]int
-	trees          map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
-	loggedInval    map[string]struct{}
+	created     time.Time
+	applier     Applier
+	checks      map[string]*checked
+	passed      map[string]map[flagID]int
+	trees       map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
+	loggedInval map[string]struct{}
+	// failingFiles is by the flag set file that holds them: the files of served flag sets that fall back to their last
+	// good content.
+	failingFiles   map[string]flagsource.Ref
 	held           map[string]struct{} // the labels of the flag set files in a place that is not complete
 	lastInvalid    []Problem
 	units          map[flagsource.Ref]*unit
@@ -378,6 +390,7 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 	unt := &unit{
 		ref: ref, origin: origin, label: flagsource.Label(origin), id: setObjectName(origin),
 	}
+	unt.good = restoredGood(c.lastGood[unt.id])
 	c.units[ref] = unt
 	delete(c.restored, unt.id)
 
@@ -440,13 +453,20 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 
 	if err != nil {
 		unt.cur, unt.err, unt.kind = nil, err, ProblemInvalid
+		unt.fileProblems = nil
 
 		c.dropSuperseded(superseded, nil)
 
 		return
 	}
 
-	unt.cur, unt.err = c.variantOf(event, file, claims.name)
+	unt.pending = nil
+
+	unt.cur, unt.err = c.variantOf(unt, event, file, claims.name)
+	if unt.err != nil {
+		unt.fileProblems = nil
+	}
+
 	unt.kind = kindOfErr(unt.err)
 	c.dropSuperseded(superseded, unt.cur)
 }
@@ -457,6 +477,7 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	unt.version = versionOf(event)
 	unt.content = contentOf(event)
 	unt.cur = nil
+	unt.fileProblems = nil
 
 	switch {
 	case len(event.Bytes) > 0:
@@ -917,6 +938,38 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 
 	c.lastMore = more
 	c.loggedInval = next
+
+	c.noteRecoveredFiles(ctx)
+}
+
+// noteRecoveredFiles tells, once, that a file of a flag set does not fall back to its last good content any more: it
+// loads again, or it left the flag set file. The failing ones are told, once, as problems of the flag set.
+func (c *Consumer) noteRecoveredFiles(ctx context.Context) {
+	now := map[string]flagsource.Ref{}
+
+	for ref, unt := range c.units {
+		for i := range unt.fileProblems {
+			now[unt.fileProblems[i].File] = ref
+		}
+	}
+
+	for file, ref := range c.failingFiles {
+		if _, still := now[file]; still {
+			continue
+		}
+
+		// a flag set file that is not built now (it cannot be read as a whole) has no details of its files: a file that
+		// was failing is not well because of that, and stays failing until a version reads it or drops it
+		if unt, held := c.units[ref]; held && unt.cur == nil {
+			now[file] = ref
+
+			continue
+		}
+
+		c.log.LogAttrs(ctx, slog.LevelInfo, msgFileRecovered, slog.String("file", file))
+	}
+
+	c.failingFiles = now
 }
 
 // tellProblem writes the record of one flag set file that is not usable.
@@ -1038,6 +1091,11 @@ func versionOf(event *flagsource.Event) string {
 		)
 	}
 
+	for i := range event.Failed {
+		out.WriteString("\x00!" + event.Failed[i].Ref.String() + "\x00" + string(event.Failed[i].Reason) + "\x00" +
+			event.Failed[i].Detail)
+	}
+
 	return out.String()
 }
 
@@ -1057,6 +1115,10 @@ func contentOf(event *flagsource.Event) string {
 			"\x00" + event.Files[i].Ref.String() + "\x00" + event.Files[i].Marker + "\x00" +
 				strconv.Itoa(len(event.Files[i].Bytes)),
 		)
+	}
+
+	for i := range event.Failed {
+		out.WriteString("\x00!" + event.Failed[i].Ref.String() + "\x00" + string(event.Failed[i].Reason))
 	}
 
 	return out.String()

@@ -228,7 +228,7 @@ func TestSource_Poll_FlagFilesOutsideTheSources_EndsEarly(t *testing.T) {
 		{
 			name:       "a wanted key that the pages do not show",
 			other:      setNaming("key-t", "flags/a.yaml", "flags/gone.yaml"),
-			wantKinds:  []flagsource.Kind{flagsource.KindSet, flagsource.KindUnreadable, flagsource.KindPass},
+			wantKinds:  []flagsource.Kind{flagsource.KindSet, flagsource.KindSet, flagsource.KindPass},
 			wantCounts: counts{lists: 3, heads: 1},
 		},
 	}
@@ -427,11 +427,15 @@ func TestSource_Poll_FlagFilesOutsideTheSources_DeletedBetweenListAndRead(t *tes
 	require.NoError(t, err)
 	require.Equal(
 		t,
-		[]flagsource.Kind{flagsource.KindUnreadable, flagsource.KindSet, flagsource.KindPass},
+		[]flagsource.Kind{flagsource.KindSet, flagsource.KindSet, flagsource.KindPass},
 		kinds(events),
 	)
 	assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: setsPrefix + "a.yaml"}, events[0].Set)
-	assert.Equal(t, flagsource.ReasonNotFound, events[0].Reason)
+	assert.Len(t, events[0].Files, 2, "the files that could be read are sent")
+	require.Len(t, events[0].Failed, 1)
+	assert.Equal(t, flagsource.ReasonNotFound, events[0].Failed[0].Reason)
+	assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: "flags/a/f-001.yaml"}, events[0].Failed[0].Ref)
+	assert.Equal(t, 1, events[0].Failed[0].Position)
 	assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: setsPrefix + "b.yaml"}, events[1].Set)
 }
 

@@ -1160,14 +1160,15 @@ func TestConsumer_Run_CancelledContextIsNoStartBound(t *testing.T) {
 	}
 }
 
-// A flag set built from several flag files is one unit, as the retrievers of GO Feature Flag are: when one of its files
-// is broken, none of the new content of the others is applied either, the flag set keeps its last good version and
-// the problem is shown in the status; when the file is repaired, the whole new content is applied at once. (GO Feature
-// Flag fails the whole update when one retriever fails, `retriever/manager.go` `retrieve`.)
+// The flag files of a flag set load on their own: when one of them is broken, the new content of the others is applied
+// and the broken one keeps serving its last good content; the problem is shown in the status as that file's, and when
+// the file is repaired its new content is applied.
 func TestConsumer_Handle_OneBrokenFileOfSeveral(t *testing.T) {
 	t.Parallel()
 
 	const twoFiles = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
+
+	brokenA := connSrc + "/" + setOne + " / flags " + connSrc + "/" + fileA
 
 	rig := newRig(t)
 
@@ -1176,33 +1177,59 @@ func TestConsumer_Handle_OneBrokenFileOfSeveral(t *testing.T) {
 	)
 	require.Equal(t, uint64(1), rig.cons.Status().Generation)
 
-	// the healthy file changes while the other one is broken: nothing is applied
+	// the healthy file changes while the other one is broken: the change is applied, the broken file keeps its flags
 	rig.feed(
 		setEvent(setOne, twoFiles, map[string]string{fileA: invalidFlagFile, fileB: flagFile(2)}), pass(setOne),
 	)
 
 	status := rig.cons.Status()
-	assert.Equal(t, uint64(1), status.Generation, "no part of the new content is applied")
+	assert.Equal(t, uint64(2), status.Generation, "the change of the healthy file is applied")
 	assert.Equal(t, 1, status.FlagSets)
 
-	prob := invalid(t, &status, setOne)
-	assert.True(t, prob.KeptPrevious)
-	assert.Contains(t, prob.Reason, "not a valid document")
+	require.Len(t, status.Invalid, 1)
+	assert.Equal(t, brokenA, status.Invalid[0].File)
+	assert.True(t, status.Invalid[0].KeptPrevious)
+	assert.Contains(t, status.Invalid[0].Reason, "not a valid document")
 
-	// the same state again is the same problem: still one entry
+	// the same state again is the same problem: still one entry, nothing new
 	rig.feed(
 		setEvent(setOne, twoFiles, map[string]string{fileA: invalidFlagFile, fileB: flagFile(2)}), pass(setOne),
 	)
 	assert.Len(t, rig.cons.Status().Invalid, 1)
-	assert.Equal(t, uint64(1), rig.cons.Status().Generation)
+	assert.Equal(t, uint64(2), rig.cons.Status().Generation)
 
-	// the file is repaired: the new content of both is applied together
+	// the file is repaired: its new content is applied
 	rig.feed(
 		setEvent(setOne, twoFiles, map[string]string{fileA: flagFile(3), fileB: flagFile(2)}), pass(setOne),
 	)
 
 	status = rig.cons.Status()
-	assert.Equal(t, uint64(2), status.Generation)
+	assert.Equal(t, uint64(3), status.Generation)
+	assert.Empty(t, status.Invalid)
+}
+
+// A file that left the flag set file is not served any more, whatever its last good content was.
+func TestConsumer_Handle_RemovedFileLeavesAtOnce(t *testing.T) {
+	t.Parallel()
+
+	const (
+		twoFiles = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
+		oneFile  = "apiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n"
+	)
+
+	rig := newRig(t)
+
+	rig.feed(
+		setEvent(setOne, twoFiles, map[string]string{fileA: flagFile(1), fileB: flagFile(2)}), pass(setOne),
+	)
+	require.Len(t, rig.cons.Status().Objects, 3)
+
+	// a is broken (its last good stays), then the flag set file drops it while a is broken
+	rig.feed(setEvent(setOne, twoFiles, map[string]string{fileA: invalidFlagFile, fileB: flagFile(2)}), pass(setOne))
+	rig.feed(setEvent(setOne, oneFile, map[string]string{fileB: flagFile(2)}), pass(setOne))
+
+	status := rig.cons.Status()
+	assert.Len(t, status.Objects, 2, "the flag file of b and the flag set")
 	assert.Empty(t, status.Invalid)
 }
 
