@@ -14,8 +14,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
+// laterPassBound is the default bound of one pass for the poll interval of startUp: five intervals.
+const laterPassBound = 5 * 24 * time.Hour
+
 // The start deadline reaches the requests of the FIRST pass of a source and no later one: a request of the first pass
-// carries the one deadline of the start (the same for every request), a request of a later pass carries none. The
+// carries the one deadline of the start (the same for every request), a request of a later pass carries its own pass bound instead. The
 // source reads what is listed (list and get) in the first row, and a named key (get only) in the second.
 func TestStartup_OnlyTheFirstPassCarriesTheDeadline(t *testing.T) {
 	t.Parallel()
@@ -45,16 +48,22 @@ func TestStartup_OnlyTheFirstPassCarriesTheDeadline(t *testing.T) {
 					assert.Equal(t, begin.Add(startBound), deadline, "the one deadline of the start")
 				}
 
-				// a later pass, begun before the deadline would have passed, carries none
-				store.putAt("flags/a.yaml", flagFile(2), time.Now())
+				// a later pass carries its own pass bound, counted from when that pass began (the poll interval of the
+				// rig is a day, so the default bound is five of them), never the start deadline
+				changed := time.Now()
+				store.putAt("flags/a.yaml", flagFile(2), changed)
 				time.Sleep(24 * time.Hour)
 				synctest.Wait()
+				over := time.Now()
 
 				later := store.deadlines()[len(first):]
 				require.NotEmpty(t, later)
 
 				for _, deadline := range later {
-					assert.True(t, deadline.IsZero(), "no start deadline after the first pass")
+					assert.NotEqual(t, begin.Add(startBound), deadline, "no start deadline after the first pass")
+					assert.False(t, deadline.IsZero(), "a later pass carries its pass bound")
+					assert.False(t, deadline.Before(changed), "the pass bound is counted from the pass begin")
+					assert.False(t, deadline.After(over.Add(laterPassBound)), "within one pass bound of the pass begin")
 				}
 
 				rig.stop()
