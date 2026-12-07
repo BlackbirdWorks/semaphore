@@ -38,7 +38,12 @@ func TestMongoStore_Get_DuplicateSameDelta(t *testing.T) {
 
 	second, err := read(t.Context(), store, keyFlags, first.ETag)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"x":{"note":"B"},"y":{}}`, string(second.Bytes), "the winner of the full read, not the old bytes")
+	assert.JSONEq(
+		t,
+		`{"x":{"note":"B"},"y":{}}`,
+		string(second.Bytes),
+		"the winner of the full read, not the old bytes",
+	)
 	assert.NotEqual(t, first.ETag, second.ETag)
 	assert.Equal(t, deltaset.CauseDuplicateNames, causeOf(t, store))
 

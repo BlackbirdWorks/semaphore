@@ -147,7 +147,7 @@ type deltaCase struct {
 	t       *testing.T
 	store   DeltaStore
 	adapter DeltaAdapter
-	config  deltaConfig
+	config  *deltaConfig
 }
 
 type deltaRow struct {
@@ -172,7 +172,7 @@ func RunDeltaContract(t *testing.T, factory DeltaFactory, opts ...DeltaOption) {
 			t.Parallel()
 
 			fixture := factory(t)
-			row.run(deltaCase{t: t, store: fixture.Store, adapter: fixture.Adapter, config: config})
+			row.run(deltaCase{t: t, store: fixture.Store, adapter: fixture.Adapter, config: &config})
 		})
 	}
 }

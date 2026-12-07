@@ -22,7 +22,7 @@ const (
 	msgRefused = "mongodb collection: the server refuses the statement of the incremental read; every pass reads the " +
 		"whole collection until it is accepted"
 	msgRefusedGone = "mongodb collection: the server accepts the statement of the incremental read again"
-	msgStaleGone = "mongodb collection: the update times are kept current again; reads only the documents changed " +
+	msgStaleGone   = "mongodb collection: the update times are kept current again; reads only the documents changed " +
 		"since the last pass"
 )
 

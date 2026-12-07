@@ -29,9 +29,12 @@ const defaultBackstop = 10 * time.Minute
 const updatedIndex = "semaphore_updated_at"
 
 const (
-	stageMatch   = "$match"
-	stageGroup   = "$group"
-	stageProject = "$project"
+	stageMatch     = "$match"
+	stageGroup     = "$group"
+	operatorSum    = "$sum"
+	fieldUnstamped = "unstamped"
+	fieldDocs      = "docs"
+	stageProject   = "$project"
 )
 
 // The error codes the delta statement is refused with.
@@ -104,9 +107,9 @@ func farFuture() time.Time { return time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) 
 // the sub-pipeline: the distinct string flag names, the documents that have a string flag, those of them without a
 // Date updatedAt, and the clock of the server. The names are counted by two $group stages (one group for each name,
 // then the groups are counted and their documents summed), not by one $addToSet: that accumulator holds every name
-// in memory, does not spill, and fails with code 146 at about a million flags. The type of the field is tested with an expression, so an array that
-// holds a string is no name (a plain $type match would take it). The sub-pipeline reads only flag and updatedAt: with
-// a compound index on both, the server answers it from the index keys alone.
+// in memory, does not spill, and fails with code 146 at about a million flags. The type of the field is tested with an
+// expression, so an array that holds a string is no name (a plain $type match would take it). The sub-pipeline reads
+// only flag and updatedAt: with a compound index on both, the server answers it from the index keys alone.
 func deltaPipeline(collection string, since time.Time) mongo.Pipeline {
 	isString := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: "$type", Value: "$" + flagField}}, "string"}}}
 	isDate := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: "$type", Value: "$" + updatedField}}, "date"}}}
@@ -121,21 +124,21 @@ func deltaPipeline(collection string, since time.Time) mongo.Pipeline {
 		{{Key: stageMatch, Value: bson.D{{Key: markName, Value: true}}}},
 		{{Key: stageGroup, Value: bson.D{
 			{Key: idField, Value: "$" + flagField},
-			{Key: "docs", Value: bson.D{{Key: "$sum", Value: 1}}},
-			{Key: "unstamped", Value: bson.D{{Key: "$sum", Value: bson.D{
+			{Key: fieldDocs, Value: bson.D{{Key: operatorSum, Value: 1}}},
+			{Key: fieldUnstamped, Value: bson.D{{Key: operatorSum, Value: bson.D{
 				{Key: "$cond", Value: bson.A{"$" + markStamped, 0, 1}},
 			}}}},
 		}}},
 		{{Key: stageGroup, Value: bson.D{
 			{Key: idField, Value: nil},
-			{Key: "names", Value: bson.D{{Key: "$sum", Value: 1}}},
-			{Key: "docs", Value: bson.D{{Key: "$sum", Value: "$docs"}}},
-			{Key: "unstamped", Value: bson.D{{Key: "$sum", Value: "$unstamped"}}},
+			{Key: "names", Value: bson.D{{Key: operatorSum, Value: 1}}},
+			{Key: fieldDocs, Value: bson.D{{Key: operatorSum, Value: "$" + fieldDocs}}},
+			{Key: fieldUnstamped, Value: bson.D{{Key: operatorSum, Value: "$unstamped"}}},
 		}}},
 		{{Key: stageProject, Value: bson.D{
 			{Key: idField, Value: 0},
-			{Key: "docs", Value: 1},
-			{Key: "unstamped", Value: 1},
+			{Key: fieldDocs, Value: 1},
+			{Key: fieldUnstamped, Value: 1},
 			{Key: "names", Value: 1},
 		}}},
 		{{Key: "$addFields", Value: bson.D{{Key: "now", Value: "$$NOW"}, {Key: answerMarker, Value: true}}}},
@@ -159,6 +162,9 @@ func indexRefused(err error) bool {
 
 	return errors.As(err, &command) && command.Code == codeBadValue && strings.Contains(command.Message, msgNoIndex)
 }
+
+// statementFailed tells that the statement failed for a reason that the pass reads past: the plain find serves it.
+func statementFailed(err error) bool { return err != nil }
 
 // statementRefused tells the error of a statement that the server refuses (BadValue) for a reason other than the
 // missing index: the server cannot give a delta, and the file is read in full.
@@ -264,8 +270,8 @@ func (s *Store) snapshot(ctx context.Context, collection string, limit int64, si
 // fromCounts reads the count document of the statement.
 func (h *harvest) fromCounts(raw bson.Raw) {
 	names, _ := raw.Lookup("names").AsInt64OK()
-	docs, _ := raw.Lookup("docs").AsInt64OK()
-	unstamped, _ := raw.Lookup("unstamped").AsInt64OK()
+	docs, _ := raw.Lookup(fieldDocs).AsInt64OK()
+	unstamped, _ := raw.Lookup(fieldUnstamped).AsInt64OK()
 	now, hasNow := raw.Lookup("now").DateTimeOK()
 
 	h.answered, h.hasNow, h.now = true, hasNow, now
@@ -297,7 +303,7 @@ func (s *Store) delta(
 		return attempt{failed: true}, nil
 	case err != nil && ctx.Err() != nil:
 		return attempt{}, classify(ctx, err)
-	case err != nil:
+	case statementFailed(err):
 		return attempt{failed: true}, nil // the mode is kept: the plain find serves this pass, the next pass asks again
 	}
 

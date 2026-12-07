@@ -25,9 +25,9 @@ func aggregates(env *deltaEnv) int {
 	return count
 }
 
-// TestMongoStore_Get_ProbeCadence: a file not known to be opted in asks the server once in a backstop interval, whatever
-// the class of the answer; at once at the first use. 30 passes at one instant send one statement, and one more pass an
-// interval later sends the next.
+// TestMongoStore_Get_ProbeCadence: a file not known to be opted in asks the server once in a backstop interval,
+// whatever the class of the answer; at once at the first use. 30 passes at one instant send one statement, and one more
+// pass an interval later sends the next.
 func TestMongoStore_Get_ProbeCadence(t *testing.T) {
 	t.Parallel()
 
@@ -36,7 +36,9 @@ func TestMongoStore_Get_ProbeCadence(t *testing.T) {
 		name  string
 	}{
 		{name: "no index", setup: func(env *deltaEnv) { env.srv.DropIndex(database, collection, indexName) }},
-		{name: "no right to aggregate", setup: func(env *deltaEnv) { env.srv.InjectOn("aggregate", mongofake.FaultUnauthorized) }},
+		{name: "no right to aggregate", setup: func(env *deltaEnv) {
+			env.srv.InjectOn("aggregate", mongofake.FaultUnauthorized)
+		}},
 		{name: "a transient error", setup: func(env *deltaEnv) { env.srv.InjectOn("aggregate", mongofake.FaultError) }},
 		{name: "a statement the server refuses", setup: func(env *deltaEnv) {
 			env.srv.InjectOn("aggregate", mongofake.FaultBadValue)
@@ -132,7 +134,12 @@ func TestMongoStore_Get_OptedInStatementFails(t *testing.T) {
 
 			second, err := read(t.Context(), store, keyFlags, first.ETag)
 			require.NoError(t, err)
-			assert.JSONEq(t, `{"a":{},"b":{}}`, string(second.Bytes), "the plain find serves the pass, without updatedAt")
+			assert.JSONEq(
+				t,
+				`{"a":{},"b":{}}`,
+				string(second.Bytes),
+				"the plain find serves the pass, without updatedAt",
+			)
 
 			for range 28 {
 				_, err = read(t.Context(), store, keyFlags, second.ETag)

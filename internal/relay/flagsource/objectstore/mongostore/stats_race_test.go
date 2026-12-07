@@ -11,7 +11,8 @@ import (
 )
 
 // TestMongoStore_Stats_ConcurrentWithPasses: Stats is read while passes run, one of them held at its read of the
-// documents (after the state of the file was written). Under -race an unlocked read of the state of the file fails here.
+// documents (after the state of the file was written). Under -race an unlocked read of the state of the file fails
+// here.
 func TestMongoStore_Stats_ConcurrentWithPasses(t *testing.T) {
 	t.Parallel()
 

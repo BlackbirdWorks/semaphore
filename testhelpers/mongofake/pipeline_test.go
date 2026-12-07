@@ -15,25 +15,28 @@ import (
 )
 
 const (
-	typeOperator = "$type"
-	nowField     = "now"
-	matchStage   = "$match"
-	projectStage = "$project"
-	opEq         = "$eq"
-	typeString   = "string"
-	fieldTotal   = "total"
-	opSum        = "$sum"
-	stageLimit   = "$limit"
-	stageCount   = "$count"
-	refFlag      = "$flag"
-	fieldText    = "text"
-	fieldSame    = "same"
-	fieldUpdated = "updatedAt"
-	nowVariable  = "$$NOW"
-	clockMs      = int64(1_800_000_000_000)
-	collName     = "flags"
-	fieldFlag    = "flag"
-	marker       = "semaphoreCount"
+	typeOperator   = "$type"
+	nowField       = "now"
+	matchStage     = "$match"
+	groupStage     = "$group"
+	fieldDocs      = "docs"
+	fieldUnstamped = "unstamped"
+	projectStage   = "$project"
+	opEq           = "$eq"
+	typeString     = "string"
+	fieldTotal     = "total"
+	opSum          = "$sum"
+	stageLimit     = "$limit"
+	stageCount     = "$count"
+	refFlag        = "$flag"
+	fieldText      = "text"
+	fieldSame      = "same"
+	fieldUpdated   = "updatedAt"
+	nowVariable    = "$$NOW"
+	clockMs        = int64(1_800_000_000_000)
+	collName       = "flags"
+	fieldFlag      = "flag"
+	marker         = "semaphoreCount"
 )
 
 func stampedDoc(id int, flag string, ms int64) bson.D {
@@ -60,24 +63,24 @@ func statementOn(coll string, since int64) mongo.Pipeline {
 			{Key: "isStamped", Value: isDate},
 		}}},
 		{{Key: matchStage, Value: bson.D{{Key: "isName", Value: true}}}},
-		{{Key: "$group", Value: bson.D{
+		{{Key: groupStage, Value: bson.D{
 			{Key: fieldID, Value: "$" + fieldFlag},
-			{Key: "docs", Value: bson.D{{Key: opSum, Value: 1}}},
+			{Key: fieldDocs, Value: bson.D{{Key: opSum, Value: 1}}},
 			{
-				Key:   "unstamped",
+				Key:   fieldUnstamped,
 				Value: bson.D{{Key: opSum, Value: bson.D{{Key: "$cond", Value: bson.A{"$isStamped", 0, 1}}}}},
 			},
 		}}},
-		{{Key: "$group", Value: bson.D{
+		{{Key: groupStage, Value: bson.D{
 			{Key: fieldID, Value: nil},
 			{Key: "names", Value: bson.D{{Key: opSum, Value: 1}}},
-			{Key: "docs", Value: bson.D{{Key: opSum, Value: "$docs"}}},
-			{Key: "unstamped", Value: bson.D{{Key: opSum, Value: "$unstamped"}}},
+			{Key: fieldDocs, Value: bson.D{{Key: opSum, Value: "$docs"}}},
+			{Key: fieldUnstamped, Value: bson.D{{Key: opSum, Value: "$unstamped"}}},
 		}}},
 		{{Key: projectStage, Value: bson.D{
 			{Key: fieldID, Value: 0},
-			{Key: "docs", Value: 1},
-			{Key: "unstamped", Value: 1},
+			{Key: fieldDocs, Value: 1},
+			{Key: fieldUnstamped, Value: 1},
 			{Key: "names", Value: 1},
 		}}},
 		{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}, {Key: marker, Value: true}}}},
@@ -573,7 +576,7 @@ func TestServer_Pipeline_Stages(t *testing.T) {
 				{{Key: fieldID, Value: 1}, {Key: fieldFlag, Value: "a"}},
 				{{Key: fieldID, Value: 2}, {Key: fieldFlag, Value: "a"}},
 			},
-			pipeline: mongo.Pipeline{{{Key: "$group", Value: bson.D{
+			pipeline: mongo.Pipeline{{{Key: groupStage, Value: bson.D{
 				{Key: fieldID, Value: refFlag},
 				{Key: "n", Value: bson.D{{Key: opSum, Value: 1}}},
 				{Key: "set", Value: bson.D{{Key: "$addToSet", Value: refFlag}}},
@@ -622,9 +625,9 @@ func TestServer_Pipeline_EmptyPipelineAndSecondary(t *testing.T) {
 	srv := mongofake.New(t)
 	srv.Set(database, collName, stampedDoc(1, "a", 1))
 
-	db := connect(t, srv.URI(), nil).Database(database)
+	base := connect(t, srv.URI(), nil).Database(database)
 
-	cursor, err := db.Collection(collName).Aggregate(t.Context(), mongo.Pipeline{})
+	cursor, err := base.Collection(collName).Aggregate(t.Context(), mongo.Pipeline{})
 	require.NoError(t, err)
 
 	var out []bson.M
@@ -636,6 +639,6 @@ func TestServer_Pipeline_EmptyPipelineAndSecondary(t *testing.T) {
 
 	var hello bson.M
 
-	require.NoError(t, db.RunCommand(t.Context(), bson.D{{Key: "hello", Value: 1}}).Decode(&hello))
+	require.NoError(t, base.RunCommand(t.Context(), bson.D{{Key: "hello", Value: 1}}).Decode(&hello))
 	assert.Equal(t, false, hello["isWritablePrimary"])
 }
