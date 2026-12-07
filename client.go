@@ -22,6 +22,10 @@ type Client struct {
 	trackingEventDataExporter exporter.Manager[*exporter.TrackingEvent]
 	featureEventDataExporter  exporter.Manager[*exporter.FeatureEvent]
 	retrieverManager          *retrievermanager.Manager
+	// setOfflineMu makes the two steps of SetOffline (the offline flag and the pause of the polling) one step: two
+	// concurrent calls never leave the flag of one and the pause of the other. It is taken before the lock of the
+	// offline flag and before nothing else; SetPaused takes no lock.
+	setOfflineMu sync.Mutex
 	// eventWorkerStop is closed by Close to ask the worker to drain the queue and exit.
 	eventWorkerStop chan struct{}
 	// evaluationService owns the caches of the flag evaluation (parsed queries, scheduled rollouts, ...).
@@ -286,6 +290,10 @@ func (g *Client) SetOffline(control bool) {
 	if g.retrieverManager == nil {
 		return
 	}
+
+	// Both steps run under one lock: the last call to return decides the flag and the pause alike.
+	g.setOfflineMu.Lock()
+	defer g.setOfflineMu.Unlock()
 
 	g.config.SetOffline(control)
 	g.retrieverManager.SetPaused(control)

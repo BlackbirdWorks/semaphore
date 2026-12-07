@@ -236,6 +236,54 @@ func TestClient_SetOfflineWhileEvaluating(t *testing.T) {
 	wg.Wait()
 }
 
+// Concurrent SetOffline calls leave the polling as the last state says: the flag and the pause never come from two
+// different calls.
+func TestClient_SetOfflineConcurrentEndsConsistent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		finalOffline bool
+		wantReads int64
+	}{
+		{name: "ends online", finalOffline: false, wantReads: 2},
+		{name: "ends offline", finalOffline: true, wantReads: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
+
+				client, err := semaphore.New(&semaphore.Config{PollingInterval: offlineTestInterval, Retriever: retriever})
+				require.NoError(t, err)
+
+				defer client.Close()
+
+				var wg sync.WaitGroup
+
+				for g := range 8 {
+					wg.Go(func() {
+						for i := range 100 {
+							client.SetOffline((g+i)%2 == 0)
+						}
+					})
+				}
+
+				wg.Wait()
+				client.SetOffline(tt.finalOffline)
+
+				time.Sleep(offlineTestInterval)
+				synctest.Wait()
+
+				assert.Equal(t, tt.finalOffline, client.IsOffline())
+				assert.Equal(t, tt.wantReads, retriever.calls.Load(), "the polling does not follow the offline state")
+			})
+		})
+	}
+}
+
 func TestClient_ForceRefreshWhileOffline(t *testing.T) {
 	t.Parallel()
 
