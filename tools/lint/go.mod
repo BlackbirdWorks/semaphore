@@ -1,5 +1,7 @@
 module github.com/blackbirdworks/semaphore/tools/lint
 
+// The go line below selects the toolchain that builds the linter (Taskfile.yml, lint-install). A newer Go makes the same
+// linter report extra findings (442 revive unhandled-error in this repository). It moves only with issue #459.
 go 1.27.0
 
 tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint
