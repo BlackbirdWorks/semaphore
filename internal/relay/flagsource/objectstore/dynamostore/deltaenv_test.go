@@ -1,0 +1,321 @@
+package dynamostore_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+)
+
+const (
+	deltaTable   = dynamokey.DefaultTable
+	deltaKey     = "flags.json"
+	deltaFileKey = "flags"
+	bodyLimit    = 1 << 24
+	maxBody      = 1 << 24
+	targetQuery  = "DynamoDB_20120810.Query"
+	targetBatch  = "DynamoDB_20120810.BatchGetItem"
+	codeThrottle = "ThrottlingException"
+	codeInternal = "InternalServerError"
+)
+
+// The kinds of call a test breaks.
+const (
+	callFull  = "full"
+	callIndex = "index"
+	callBatch = "batch"
+)
+
+// fault is a call to refuse: the kind, the status and the error code.
+type fault struct {
+	kind   string
+	code   string
+	status int
+}
+
+// spyTransport sits between the SDK and the fake: it counts the items the store reads from the table, refuses calls,
+// strips the Date header and panics on request, as a test asks.
+type spyTransport struct {
+	next      http.RoundTripper
+	fault     *fault
+	reads     int
+	mu        sync.Mutex
+	boom      bool
+	stripDate bool
+}
+
+func (s *spyTransport) arm(f *fault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.fault = f
+}
+
+func (s *spyTransport) setBoom() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.boom = true
+}
+
+func (s *spyTransport) setStripDate(strip bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.stripDate = strip
+}
+
+func (s *spyTransport) itemReads() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.reads
+}
+
+// take returns what to do with the request: panic, refuse with a fault, or send.
+func (s *spyTransport) take(kind string) (bool, *fault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	boom := s.boom
+	s.boom = false
+
+	if s.fault != nil && s.fault.kind == kind {
+		return boom, s.fault
+	}
+
+	return boom, nil
+}
+
+func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	target := req.Header.Get("X-Amz-Target")
+
+	var body []byte
+
+	if req.Body != nil {
+		var err error
+
+		body, err = boundedio.Read(req.Body, maxBody)
+		if err != nil {
+			return nil, fmt.Errorf("read request: %w", err)
+		}
+
+		req.Body = io.NopCloser(bytes.NewReader(body))
+	}
+
+	kind := callFull
+
+	switch {
+	case target == targetBatch:
+		kind = callBatch
+	case strings.Contains(string(body), `"IndexName"`):
+		kind = callIndex
+	}
+
+	boom, refuse := s.take(kind)
+	if boom {
+		panic("the spy transport was told to panic")
+	}
+
+	if refuse != nil {
+		return &http.Response{
+			StatusCode: refuse.status, Header: http.Header{"Content-Type": {"application/x-amz-json-1.0"}},
+			Body:    io.NopCloser(strings.NewReader(`{"__type":"com.amazonaws.dynamodb.v20120810#` + refuse.code + `","message":"x"}`)),
+			Request: req,
+		}, nil
+	}
+
+	resp, err := s.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("round trip: %w", err)
+	}
+
+	return s.observe(resp, kind), nil
+}
+
+// observe counts the items of an answer that come from the table and strips the Date header when asked.
+func (s *spyTransport) observe(resp *http.Response, kind string) *http.Response {
+	payload, err := boundedio.Read(resp.Body, maxBody)
+	_ = resp.Body.Close()
+
+	resp.Body = io.NopCloser(bytes.NewReader(payload))
+
+	if err != nil {
+		return resp
+	}
+
+	var got struct {
+		Responses map[string][]jsontext.Value
+		Items     []jsontext.Value
+	}
+
+	if json.Unmarshal(payload, &got, jsonkit.Lenient()) == nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		if kind == callFull {
+			s.reads += len(got.Items)
+		}
+
+		for _, items := range got.Responses {
+			s.reads += len(items)
+		}
+
+		if s.stripDate {
+			resp.Header.Del("Date")
+		}
+	}
+
+	return resp
+}
+
+// direct gives a client that is already built.
+type direct struct{ client *dynamodb.Client }
+
+func (d direct) DynamoDB(context.Context, string) (*dynamodb.Client, error) { return d.client, nil }
+
+// deltaEnv is a fake with the single table, a client that goes through the spy and a way to make stores over them.
+type deltaEnv struct {
+	srv     *dynamofake.Server
+	spy     *spyTransport
+	client  *dynamodb.Client
+	elapsed time.Duration
+	mu      sync.Mutex
+}
+
+func newDeltaEnv(t *testing.T) *deltaEnv {
+	t.Helper()
+
+	env := newBareEnv(t, 1)
+	env.srv.CreateTable(deltaTable, singleTable())
+
+	return env
+}
+
+// newBareEnv is a fake with no table; attempts is the number of attempts of the SDK for a call.
+func newBareEnv(t *testing.T, attempts int) *deltaEnv {
+	t.Helper()
+
+	srv := dynamofake.New(t)
+	spy := &spyTransport{next: dynamofake.Transport(t)}
+
+	return &deltaEnv{
+		srv: srv,
+		spy: spy,
+		client: dynamodb.New(dynamodb.Options{
+			Region:           "us-east-1",
+			BaseEndpoint:     aws.String(srv.URL()),
+			Credentials:      credentials.NewStaticCredentialsProvider("AKIATEST", "secret", ""),
+			HTTPClient:       &http.Client{Transport: spy},
+			RetryMaxAttempts: attempts,
+		}),
+	}
+}
+
+func singleTable() *dynamofake.Schema {
+	return &dynamofake.Schema{
+		HashKey: dynamokey.AttrPK, HashType: dynamofake.TypeS, RangeKey: dynamokey.AttrSK, RangeType: dynamofake.TypeS,
+		Indexes: []dynamofake.Index{{
+			Name: dynamokey.IndexChanged, HashKey: dynamokey.AttrPK, HashType: dynamofake.TypeS,
+			RangeKey: dynamokey.AttrUpd, RangeType: dynamofake.TypeN, KeysOnly: true,
+		}},
+	}
+}
+
+// storeOn is a store whose sets read the elapsed time of the env and which does not wait between retries.
+func (e *deltaEnv) storeOn(t *testing.T, opts ...dynamostore.DeltaOption) *dynamostore.DeltaStore {
+	t.Helper()
+
+	all := append([]dynamostore.DeltaOption{
+		dynamostore.WithTiming(deltaset.Config{Elapsed: e.now}),
+		dynamostore.WithBackoff(func(int) time.Duration { return 0 }),
+	}, opts...)
+
+	store, err := dynamostore.NewDelta(direct{client: e.client}, connName, nil, all...)
+	require.NoError(t, err)
+
+	return store
+}
+
+func (e *deltaEnv) now() time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.elapsed
+}
+
+func (e *deltaEnv) advance(d time.Duration) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.elapsed += d
+}
+
+// flagItem is the JSON of an item of a flag: the definition is the map {"v": text}. An empty upd leaves the attribute
+// out (the item is not in the index).
+func flagItem(file, flag, text, upd string, rev int64) string {
+	var parts []string
+
+	parts = append(parts,
+		fmt.Sprintf(`"pk":{"S":%q}`, "v1#"+file), fmt.Sprintf(`"sk":{"S":%q}`, "flag#"+flag),
+		fmt.Sprintf(`"flag":{"S":%q}`, flag), fmt.Sprintf(`"def":{"M":{"v":{"S":%q}}}`, text))
+
+	if upd != "" {
+		parts = append(parts, fmt.Sprintf(`"upd":{"N":%q}`, upd), fmt.Sprintf(`"rev":{"N":"%d"}`, rev))
+	}
+
+	return "{" + strings.Join(parts, ",") + "}"
+}
+
+// tombItem is the JSON of a tombstone.
+func tombItem(file, flag, upd string) string {
+	return fmt.Sprintf(`{"pk":{"S":%q},"sk":{"S":%q},"flag":{"S":%q},"upd":{"N":%q},"del":{"BOOL":true}}`,
+		"v1#"+file, "flag#"+flag, flag, upd)
+}
+
+func (e *deltaEnv) put(t *testing.T, item string) {
+	t.Helper()
+	require.NoError(t, e.srv.Put(deltaTable, item))
+}
+
+// decode reads the flag file of the tests: {"flag":{"v":"text"}}.
+func decode(t *testing.T, body []byte) map[string]string {
+	t.Helper()
+
+	var parsed map[string]struct {
+		V string `json:"v"`
+	}
+
+	require.NoError(t, json.Unmarshal(body, &parsed, jsonkit.Lenient()))
+
+	out := make(map[string]string, len(parsed))
+	for key, def := range parsed {
+		out[key] = def.V
+	}
+
+	return out
+}
+
+// dynamofakeFailure is the answer of a service that fails: one call is refused with a server error.
+func dynamofakeFailure() dynamofake.Failure {
+	return dynamofake.Failure{Status: http.StatusInternalServerError, Code: codeInternal, Message: "x"}
+}
