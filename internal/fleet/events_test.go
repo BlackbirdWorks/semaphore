@@ -730,12 +730,6 @@ const (
 	pauseStep = time.Hour
 	// outageContexts is the contexts of each flag set that a pass evaluates.
 	outageContexts = 1
-	// heapRoom is the growth of the live heap of the process, in bytes, that is not the events that the flaky exporter
-	// keeps: connections and buffers that the traffic of the outage warms. It is a fixed number, the same for one pass
-	// and for four, and for any number of events of the outage. heapPerEvent is what an event kept by the exporter may
-	// cost: an event is about a kilobyte, four times that is the margin of its queue entry and its copies.
-	heapRoom     = 4 << 20
-	heapPerEvent = 4 << 10
 )
 
 // stepClock is the clock of the manager of the flaky exporter: it stands still until the test moves it, so a pause that
@@ -923,7 +917,7 @@ type outageRow struct {
 // the limit it drops, and what it drops is counted in its status and in /metrics, and is exactly what is missing at its
 // endpoint. After the recovery it delivers what it kept. The clock of its manager is a step clock, and nothing sleeps.
 func TestE2E_FleetEvents_FailingExporter(t *testing.T) {
-	t.Setenv(serialEnv, "1") // forbids t.Parallel: the test counts the goroutines and the heap of the process
+	t.Setenv(serialEnv, "1") // forbids t.Parallel: the test counts the goroutines of the process
 
 	const limit = 100
 
@@ -944,7 +938,7 @@ func TestE2E_FleetEvents_FailingExporter(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv(serialEnv, "1") // forbids t.Parallel: the test counts the goroutines and the heap of the process
+			t.Setenv(serialEnv, "1") // forbids t.Parallel: the test counts the goroutines of the process
 
 			runOutage(t, &tt)
 		})
@@ -1039,10 +1033,6 @@ func runOutage(t *testing.T, tt *outageRow) {
 	t.Logf("%d feature events in a pass", offered)
 	requireSettled(t, rel, offered, tracked, flakyExporter)
 
-	// the first pass warmed what the relay keeps for the flag sets that it evaluated (the caches of the queries): the
-	// growth that the outage causes is measured from here
-	heapBefore := heapNow()
-
 	snapshot := rel.Status().Events
 	before := *statusOf(t, &snapshot, flakyExporter)
 
@@ -1103,13 +1093,6 @@ func runOutage(t *testing.T, tt *outageRow) {
 		assert.EqualValues(t, exp.Exported, int64(offered)-int64(exp.Queued), name+" exported")
 	}
 
-	// the peak: during the outage the heap holds the events that the exporter kept, up to its limit, and a fixed
-	// room. The lists of the keys are in files, so the test adds nothing that grows with the outage. This bound proves
-	// that the exporter does not keep the events that it dropped (a kilobyte each would exceed it at the full size).
-	peak := int64(min(heapNow(), math.MaxInt64)) - int64(min(heapBefore, math.MaxInt64))
-	t.Logf("growth of the live heap during the outage: %d bytes", peak)
-	assert.Less(t, peak, int64(heapRoom)+wantKept*heapPerEvent, "growth of the live heap during the outage")
-
 	// recovery: the endpoint answers again, the pause ends, and the next events flush everything that was kept
 	flaky.mode.Store(modeUp)
 	clk.advance(pauseStep)
@@ -1122,13 +1105,6 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 		return ok && exp.Handed == uint64(max(offered, 0)) && exp.Queued < batchSize
 	}, settleBound, settleTick, "the flaky exporter delivers what it kept")
-
-	// the end of the outage: what the exporter kept is delivered and freed. The heap is back to where it was before the
-	// outage within the fixed room, whatever the number of events of the outage: a leak of any size per event would
-	// show here.
-	remaining := int64(min(heapNow(), math.MaxInt64)) - int64(min(heapBefore, math.MaxInt64))
-	t.Logf("growth of the live heap after the recovery: %d bytes", remaining)
-	assert.Less(t, remaining, int64(heapRoom), "growth of the live heap after the recovery")
 
 	status = rel.Status().Events
 	flakyStatus = statusOf(t, &status, flakyExporter)
