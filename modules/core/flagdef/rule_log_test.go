@@ -39,7 +39,7 @@ func (l *lockedLog) String() string {
 }
 
 // A rule that cannot be evaluated is logged without its query text and without the evaluation context: both are
-// content of the operator or of the user. The line names the kind of the failure and a digest of the query.
+// content of the operator or of the user. The line names the kind of the failure, the flag, the rule and the size of the query.
 func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 	t.Parallel()
 
@@ -53,15 +53,18 @@ func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 		query     string
 		attrValue any
 		wantLog   string
+		wantExtra string
 	}{
 		{
 			name: "a nikunjy query that does not parse", query: secretQuery + " eq (",
 			attrValue: secretAttr, wantLog: "error while parsing the nikunjy query",
+			wantExtra: `"query":{"flag":"flag-under-test","rule":"r","bytes":`,
 		},
 		{
 			name:      "a jsonlogic query over a context that cannot be encoded",
 			query:     `{"==": [{"var": "` + secretQuery + `"}, 1]}`,
 			attrValue: func() string { return secretAttr }, wantLog: "marshalling the context for the jsonlogic query",
+			wantExtra: `"flag":"flag-under-test"`,
 		},
 	}
 
@@ -74,9 +77,11 @@ func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 			rule := flagdef.Rule{Name: new("r"), Query: new(tt.query), VariationResult: new("on")}
 			user := ffcontext.NewEvaluationContextBuilder("u").AddCustom("secret", tt.attrValue).Build()
 
-			_, _ = rule.Evaluate(svc, "u", atFixedNow(user), "flag", false)
+			_, _ = rule.Evaluate(svc, "u", atFixedNow(user), "flag-under-test", false)
 
 			assert.Contains(t, logs.String(), tt.wantLog)
+			assert.Contains(t, logs.String(), tt.wantExtra)
+			assert.NotContains(t, logs.String(), "sha256", "no digest of the query")
 			assert.NotContains(t, logs.String(), secretQuery, "the query text is not logged")
 			assert.NotContains(t, logs.String(), secretAttr, "the evaluation context is not logged")
 			assert.NotContains(t, logs.String(), "mapCtx")

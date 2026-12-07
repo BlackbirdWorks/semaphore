@@ -49,7 +49,7 @@ func (r *Rule) evaluateNikunjySegments(evaluator *parser.Evaluator, query string
 	match, err := queryCtx.resolveSegments(terms, states, evaluator, nil)
 	if err != nil {
 		queryCtx.svc.logger.LogAttrs(queryCtx.logContext(), slog.LevelError, "error while evaluating the nikunjy query",
-			queryAttr(query), errorClassAttr(err))
+			queryCtx.queryAttr(query), errorClassAttr(err))
 
 		return false
 	}
