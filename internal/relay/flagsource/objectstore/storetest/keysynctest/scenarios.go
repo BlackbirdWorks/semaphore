@@ -103,6 +103,7 @@ func RunScenarios(t *testing.T, factory Factory) {
 		{scenarioDriftKeyWithoutMember, "drift: key without member"},
 		{scenarioDriftMemberWithoutKey, "drift: member without key"},
 		{scenarioWriteCrash, "crash of a writer between its two commands"},
+		{scenarioSetRemovedWhileSpaced, "the set and its flags are removed while full reads are spaced out"},
 	}
 
 	for _, sc := range scenarios {
@@ -695,4 +696,33 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			}
 		})
 	}
+}
+
+// scenarioSetRemovedWhileSpaced: members without a key move the count offset at every full read until the full reads
+// are spaced out, where a delta tolerates a count that differs. Then the writer removes every flag and the set: the
+// absent set is no delta, the file is read in full and the removed flags are not served.
+func scenarioSetRemovedWhileSpaced(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env, etag := seeded(t, factory)
+	set := keysync.SetKey(Prefix)
+
+	for _, orphan := range []string{keyC, Prefix + "d"} {
+		env.Stub.PutMember(set, orphan, now)
+
+		_, etag = env.Get(t.Context(), etag)
+	}
+
+	stats, _ := env.Stats()
+	require.Equal(t, 2, stats.Offset, "the offset moved at two full reads in a row: the full reads are spaced out")
+
+	for _, member := range []string{keyA, keyB, keyC, Prefix + "d"} {
+		env.Stub.DropMember(set, member)
+	}
+
+	env.Stub.Delete(keyA)
+	env.Stub.Delete(keyB)
+
+	body, _ := env.Get(t.Context(), etag)
+	assert.JSONEq(t, `{}`, body, "the flags are gone: a set that is absent is read in full, not tolerated as a delta")
 }

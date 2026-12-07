@@ -162,6 +162,9 @@ func (r *Reader) read(
 			r.unavailable(ctx, set, file, setWrongType)
 		case err != nil:
 			return deltaset.Result{}, fmt.Errorf("probe: %w", err)
+		case !snap.present():
+			// a set that is gone (or emptied) is no delta: while the full reads are spaced out a count that differs is
+			// tolerated, and the flags the writer removed would stay served; the full read below finds the keys
 		default:
 			items, readErr := r.deltaItems(ctx, set, prefix, snap, limit)
 			if readErr != nil {
