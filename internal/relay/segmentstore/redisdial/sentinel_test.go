@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -47,7 +48,6 @@ func TestOptions_Sentinel(t *testing.T) {
 	assert.Equal(t, "mymaster", opts.MasterName)
 	assert.Equal(t, []string{"s1:26379", "s2:26379"}, opts.Addrs, "the addresses are the sentinels")
 	assert.Equal(t, "sentinel-user", opts.SentinelUsername)
-	assert.Equal(t, "sentinel-secret", opts.SentinelPassword)
 	assert.Equal(t, "data-user", opts.Username)
 	assert.Equal(t, "data-secret", opts.Password)
 	assert.Equal(t, 3, opts.DB)
@@ -179,8 +179,8 @@ const (
 	passwordSetting = "password"
 )
 
-// The passwords are read once by ResolvePasswords: OptionsWith and NewClientWith log in with those values, whatever the
-// secret source says later, and read no password again.
+// The passwords are read once by ResolvePasswords: NewClientWith logs in with those values, whatever the secret
+// source says later, and reads no password again.
 func TestResolvePasswords(t *testing.T) {
 	t.Parallel()
 
@@ -206,20 +206,19 @@ func TestResolvePasswords(t *testing.T) {
 		return "rotated", true
 	}}
 
-	opts, err := redisdial.OptionsWith(conn.Redis, passwords, rotated)
-	require.NoError(t, err)
-	assert.Equal(t, "data-secret", opts.Password)
-	assert.Equal(t, "sentinel-secret", opts.SentinelPassword)
-
 	client, err := redisdial.NewClientWith(conn.Redis, passwords, rotated, tracing.Providers{})
 	require.NoError(t, err)
+
+	failover, ok := client.UniversalClient.(*redis.Client)
+	require.True(t, ok)
+
+	opts := failover.Options()
+	assert.Equal(t, "data-secret", opts.Password)
+	assert.Nil(t, opts.CredentialsProviderContext, "with sentinels the passwords stay as they were read")
 	require.NoError(t, client.Close())
 	assert.Zero(t, reads, "no password is read again")
 
 	unreadable := redisConn(t, oneAddress+`, tls: {enable: true, caBundleFile: /nowhere}`).Redis
-
-	_, err = redisdial.OptionsWith(unreadable, passwords, rotated)
-	require.Error(t, err)
 
 	_, err = redisdial.NewClientWith(unreadable, passwords, rotated, tracing.Providers{})
 	require.Error(t, err)

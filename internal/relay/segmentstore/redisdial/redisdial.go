@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/extra/redisotel/v9"
@@ -67,14 +68,20 @@ type redisHandle struct {
 	script  bool
 }
 
-// Passwords are the resolved passwords of a connection, the one of the server and the one of its sentinels.
+// Passwords are the resolved passwords of a connection.
 type Passwords struct {
-	Password, Sentinel bootstrap.ResolvedSecret
+	// Password is the password of the server: empty when the connection names none.
+	Password bootstrap.ResolvedSecret
+	// Sentinel is the password of the sentinels: empty when the connection names none.
+	Sentinel bootstrap.ResolvedSecret
+
+	// firstUsed is set by the first connection that logs in with Password. The copies of one result share it.
+	firstUsed *atomic.Bool
 }
 
 // ResolvePasswords reads the passwords that the connection names (an unset one is empty). A caller that needs the
 // values for more than one purpose, such as an identity and a client, reads them once here and passes the one result
-// to [OptionsWith] or [NewClientWith], so that the purposes cannot see two different values of a rotating secret.
+// to [NewClientWith], so that the purposes cannot see two different values of a rotating secret.
 func ResolvePasswords(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (Passwords, error) {
 	password, err := conn.Password.Resolve(secrets)
 	if err != nil && conn.Password.IsSet() {
@@ -86,24 +93,24 @@ func ResolvePasswords(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOpt
 		return Passwords{}, fmt.Errorf("sentinel.password: %w", err)
 	}
 
-	return Passwords{Password: password, Sentinel: sentinel}, nil
+	return Passwords{Password: password, Sentinel: sentinel, firstUsed: new(atomic.Bool)}, nil
 }
 
 // Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts, then the keys
 // of its client section (strict, typed, see [optyaml.Decode]). The relay
-// and the segment tool of the CLI dial with it. It reads the passwords itself, see [OptionsWith].
+// and the segment tool of the CLI dial with it. It reads the passwords itself.
 func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*redis.UniversalOptions, error) {
 	passwords, err := ResolvePasswords(conn, secrets)
 	if err != nil {
 		return nil, err
 	}
 
-	return OptionsWith(conn, passwords, secrets)
+	return optionsWith(conn, passwords, secrets)
 }
 
-// OptionsWith is [Options] with the passwords given, read earlier by [ResolvePasswords]; the other secrets of the
+// optionsWith is [Options] with the passwords given, read earlier by [ResolvePasswords]; the other secrets of the
 // connection (the TLS files) are read here.
-func OptionsWith(
+func optionsWith(
 	conn *bootstrap.RedisConnection, passwords Passwords, secrets bootstrap.LoadOptions,
 ) (*redis.UniversalOptions, error) {
 	var err error
@@ -371,16 +378,48 @@ func NewClient(
 	return instrument(opts, providers)
 }
 
-// NewClientWith is [NewClient] with the passwords given, read earlier by [ResolvePasswords].
+// NewClientWith is [NewClient] with the passwords given, read earlier by [ResolvePasswords]. The first connection that
+// any client made with one result logs in with those passwords. Every later connection, of that client or of another
+// one made with the same result, reads the password again, so a rotated file is picked up when a client reconnects, as
+// the valkey client does. With sentinels the passwords stay as they were read: the
+// library hands the same credentials function to the connections to the sentinels, which log in with another password.
 func NewClientWith(
 	conn *bootstrap.RedisConnection, passwords Passwords, secrets bootstrap.LoadOptions, providers tracing.Providers,
 ) (*Client, error) {
-	opts, err := OptionsWith(conn, passwords, secrets)
+	opts, err := optionsWith(conn, passwords, secrets)
 	if err != nil {
 		return nil, err
 	}
 
+	if conn.Password.IsSet() && !conn.Sentinel.IsSet() {
+		opts.CredentialsProviderContext = rereadAfterFirst(conn, passwords, secrets)
+	}
+
 	return instrument(opts, providers)
+}
+
+// rereadAfterFirst is the credentials function of a client: it hands out the password that was read at build time for
+// the first connection of the build, and reads the secret again for each later one.
+func rereadAfterFirst(
+	conn *bootstrap.RedisConnection, first Passwords, secrets bootstrap.LoadOptions,
+) func(context.Context) (string, string, error) {
+	used := first.firstUsed
+	if used == nil {
+		used = new(atomic.Bool)
+	}
+
+	return func(context.Context) (string, string, error) {
+		if used.CompareAndSwap(false, true) {
+			return conn.Username, first.Password.Reveal(), nil
+		}
+
+		fresh, err := conn.Password.Resolve(secrets)
+		if err != nil {
+			return "", "", fmt.Errorf("password: %w", err)
+		}
+
+		return conn.Username, fresh.Reveal(), nil
+	}
 }
 
 func instrument(opts *redis.UniversalOptions, providers tracing.Providers) (*Client, error) {

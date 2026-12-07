@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
 
 const redisConnections = `version: 2
@@ -187,9 +188,10 @@ func TestBuilder_RedisExporter_UnreachableStore(t *testing.T) {
 	assert.NotContains(t, err.Error(), "s3cret-pass-value")
 }
 
-// The client dials with the password that the identity was built from, not with a second read of the secret: the source
-// is read once at build time and not again when the first flush makes the client.
-func TestBuilder_RedisExporter_ReadsPasswordOnce(t *testing.T) {
+// The client logs in with the password that the identity was built from, not with a second read of the secret: the
+// source is read once at build time and the first login sends that value. A connection made after the server dropped
+// it, and the open of the reader, read the secret again, so a rotated password is picked up on reconnect.
+func TestBuilder_RedisExporter_PasswordReadOnceThenRotates(t *testing.T) {
 	t.Parallel()
 
 	var reads atomic.Int64
@@ -205,8 +207,11 @@ func TestBuilder_RedisExporter_ReadsPasswordOnce(t *testing.T) {
 		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
 	}
 
-	cfg, err := bootstrap.Parse([]byte(redisConnections+
-		"exporters:\n  e: {kind: redis, connection: store, eventType: usage}\n"), nil, opts)
+	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+OK\r\n")
+	doc := "version: 2\nconnections:\n  store: {type: redis, addresses: [\"" + srv.Addr + "\"], password: {fromEnv: " +
+		envPass + "}}\nexporters:\n  e: {kind: redis, connection: store, eventType: usage}\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
 
 	reads.Store(0)
@@ -218,10 +223,93 @@ func TestBuilder_RedisExporter_ReadsPasswordOnce(t *testing.T) {
 
 	require.EqualValues(t, 1, reads.Load(), "the build reads the password once")
 
-	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
-	err = built[0].Config.Exporter.Export(t.Context(),
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
-	require.Error(t, err, "nothing listens on the address")
+	export := func() {
+		used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+		// the fake answers every command with +OK, which the exporter may reject: only the login is looked at
+		_ = built[0].Config.Exporter.Export(t.Context(),
+			[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+	}
 
+	export()
+	assert.Equal(t, []string{"pass-1"}, srv.Passwords(), "the first login sends the password that the identity holds")
 	assert.EqualValues(t, 1, reads.Load(), "the client is made from the password of the build")
+
+	srv.DropConnections()
+	export()
+	assert.Equal(t, []string{"pass-1", "pass-2"}, srv.Passwords(), "a new connection reads the secret again")
+
+	store, closer, err := built[0].Usage.Open(t.Context())
+	require.NoError(t, err, "the reader logs in with the secret of its time, not the one of the build")
+	require.NotNil(t, store)
+	require.NoError(t, closer.Close())
+	assert.Equal(t, []string{"pass-1", "pass-2", "pass-3"}, srv.Passwords())
+}
+
+// A password that cannot be read stops the build with the unresolved-secret error and the name of the setting, and
+// nothing of the secret.
+func TestBuilder_RedisExporter_UnresolvedPassword(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		connection  string
+		wantSetting string
+	}{
+		{
+			name:        "server password",
+			connection:  `{type: redis, addresses: ["127.0.0.1:1"], password: {fromEnv: PW}}`,
+			wantSetting: "connection.password: ",
+		},
+		{
+			name:        "sentinel password",
+			connection:  `{type: redis, sentinel: {masterName: m, addresses: ["127.0.0.1:2"], password: {fromEnv: PW}}}`,
+			wantSetting: "connection.sentinel.password: ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var present atomic.Bool
+
+			present.Store(true)
+
+			opts := bootstrap.LoadOptions{
+				LookupEnv: func(name string) (string, bool) {
+					if name != "PW" || !present.Load() {
+						return "", false
+					}
+
+					return "s3cret-value", true
+				},
+				ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+			}
+
+			cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n  store: "+tt.connection+"\n"+
+				"exporters:\n  e: {kind: redis, connection: store, eventType: usage}\n"), nil, opts)
+			require.NoError(t, err)
+
+			present.Store(false)
+
+			_, err = events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.ErrorIs(t, err, events.ErrUnresolvedSecret)
+			require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
+			assert.NotContains(t, err.Error(), "s3cret-value")
+
+			// the text is the one of the resolver behind the name of the setting, as the build wrote it before the
+			// passwords were read together
+			redisConn := cfg.Connections["store"].Redis
+			secret := redisConn.Password
+
+			if redisConn.Sentinel.IsSet() {
+				secret = redisConn.Sentinel.Password
+			}
+
+			_, want := secret.Resolve(opts)
+			require.Error(t, want)
+			assert.EqualError(t, err,
+				`exporters[0] "e": `+events.ErrUnresolvedSecret.Error()+": "+tt.wantSetting+want.Error())
+		})
+	}
 }
