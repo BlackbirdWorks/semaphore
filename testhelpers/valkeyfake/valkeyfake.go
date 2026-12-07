@@ -25,6 +25,8 @@ import (
 )
 
 const (
+	// replyOK is the simple string reply OK.
+	replyOK = "+OK\r\n"
 	// argsHeader is the number of leading arguments before the fields of a reply: the command and the key.
 	argsHeader = 2
 	// pairSize is the number of array elements of one member with its value.
@@ -72,15 +74,15 @@ type Store struct {
 	before    map[string]func()
 	reply     string
 	log       []string
-	wg        sync.WaitGroup
-	closeOnce sync.Once
-	pingFault bool
-	mu        sync.Mutex
-	nextErr   Fault
-	skip      int
-	served    int
 	// queueFaults are the refusals of commands at the time they are queued in MULTI, the first one due first.
 	queueFaults []queueFault
+	wg          sync.WaitGroup
+	closeOnce   sync.Once
+	pingFault   bool
+	mu          sync.Mutex
+	nextErr     Fault
+	skip        int
+	served      int
 }
 
 type queueFault struct {
@@ -366,7 +368,7 @@ func (s *Store) serve(conn net.Conn) {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
-	tx := &transaction{}
+	block := &transaction{}
 
 	for {
 		args, err := readCommand(reader)
@@ -374,7 +376,7 @@ func (s *Store) serve(conn net.Conn) {
 			return
 		}
 
-		reply, keep := s.dispatch(tx, args)
+		reply, keep := s.dispatch(block, args)
 		if !keep {
 			return
 		}
@@ -386,47 +388,47 @@ func (s *Store) serve(conn net.Conn) {
 	}
 }
 
-func (s *Store) dispatch(tx *transaction, args []string) (string, bool) {
+func (s *Store) dispatch(block *transaction, args []string) (string, bool) {
 	name := strings.ToUpper(args[0])
 
-	if name == "MULTI" || name == "EXEC" || name == "DISCARD" || tx.active {
-		return s.transact(tx, name, args)
+	if name == "MULTI" || name == "EXEC" || name == "DISCARD" || block.active {
+		return s.transact(block, name, args)
 	}
 
 	return s.run(name, args)
 }
 
 // transact handles the commands of a MULTI block: it queues, and EXEC runs the queue and answers an array.
-func (s *Store) transact(tx *transaction, name string, args []string) (string, bool) {
+func (s *Store) transact(block *transaction, name string, args []string) (string, bool) {
 	switch name {
 	case "MULTI":
-		tx.active = true
+		block.active = true
 
-		return "+OK\r\n", true
+		return replyOK, true
 	case "DISCARD":
-		*tx = transaction{}
+		*block = transaction{}
 
-		return "+OK\r\n", true
+		return replyOK, true
 	case "EXEC":
-		return s.exec(tx)
+		return s.exec(block)
 	}
 
-	if refused, text := s.refuseQueued(tx); refused {
-		tx.aborted = true
+	if refused, text := s.refuseQueued(block); refused {
+		block.aborted = true
 
 		return "-" + text + "\r\n", true
 	}
 
-	tx.queue = append(tx.queue, args)
+	block.queue = append(block.queue, args)
 
 	return "+QUEUED\r\n", true
 }
 
-func (s *Store) refuseQueued(tx *transaction) (bool, string) {
+func (s *Store) refuseQueued(block *transaction) (bool, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(s.queueFaults) == 0 || tx.aborted {
+	if len(s.queueFaults) == 0 || block.aborted {
 		return false, ""
 	}
 
@@ -443,9 +445,9 @@ func (s *Store) refuseQueued(tx *transaction) (bool, string) {
 	return true, text
 }
 
-func (s *Store) exec(tx *transaction) (string, bool) {
-	queued, aborted := tx.queue, tx.aborted
-	*tx = transaction{}
+func (s *Store) exec(block *transaction) (string, bool) {
+	queued, aborted := block.queue, block.aborted
+	*block = transaction{}
 
 	if aborted {
 		return "-EXECABORT Transaction discarded because of previous errors.\r\n", true
@@ -476,7 +478,7 @@ func (s *Store) run(name string, args []string) (string, bool) {
 
 		return "%1\r\n+server\r\n+valkey\r\n", true
 	case "CLIENT", "SELECT", "AUTH":
-		return "+OK\r\n", true
+		return replyOK, true
 	case "CLUSTER":
 		return "-ERR This instance has cluster support disabled\r\n", true
 	case "PING":

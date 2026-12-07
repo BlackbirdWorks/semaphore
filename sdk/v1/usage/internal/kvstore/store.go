@@ -75,15 +75,6 @@ func New(cmds Commands, keys layout.Layout, kind string, timeout time.Duration) 
 	return &Store{cmds: cmds, layout: keys, kind: kind, timeout: timeout}
 }
 
-// bound limits the context of one call to the read timeout of the store, if it has one.
-func (r *Store) bound(ctx context.Context) (context.Context, context.CancelFunc) {
-	if r.timeout <= 0 {
-		return ctx, func() {}
-	}
-
-	return context.WithTimeout(ctx, r.timeout)
-}
-
 // Counts implements [store.Store].
 func (r *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
@@ -202,6 +193,15 @@ func (r *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 	}
 
 	return out, nil
+}
+
+// bound limits the context of one call to the read timeout of the store, if it has one.
+func (r *Store) bound(ctx context.Context) (context.Context, context.CancelFunc) {
+	if r.timeout <= 0 {
+		return ctx, func() {}
+	}
+
+	return context.WithTimeout(ctx, r.timeout)
 }
 
 func (r *Store) wrap(op string, err error) error {

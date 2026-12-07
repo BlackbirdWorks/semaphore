@@ -35,15 +35,15 @@
 // the members that are older than the old retention, and only until every replica runs the new setting. Roll a change
 // from finite to never (or to a longer retention) with that in mind; the change itself needs no data migration.
 //
-// Failure behaviour: the transaction of each flag set goes out in a pipeline of its own (a cluster call must stay in one slot), and the exporter reads the
-// answer of each transaction. A set that EXEC committed is done and is never sent again, also when a command inside it
-// failed as it ran (WRONGTYPE on a key of another type): the server applied the others, and the counts of the failed
-// commands are lost. A set that the server refuses for good (NOPERM, ERR) is dropped; both are added to [Exporter.Dropped]
-// and logged at WARN when a flush first drops some, and at INFO when a flush drops none again, with the error code and
-// the numbers, never a key. A set that was not committed and may pass (a connection that broke, LOADING, BUSY,
-// TRYAGAIN, CLUSTERDOWN, MOVED) is sent again once in the same flush, alone. A flush that still has such sets fails
-// with [ErrBatch]; its manager then sends the whole batch again. The flush is bounded by Timeout (default
-// [storekit.DefaultCloudRequestTimeout]).
+// Failure behaviour: the transaction of each flag set goes out in a pipeline of its own (a cluster call must stay in
+// one slot), and the exporter reads the answer of each transaction. A set that EXEC committed is done and is never sent
+// again, also when a command inside it failed as it ran (WRONGTYPE on a key of another type): the server applied the
+// others, and the counts of the failed commands are lost. A set that the server refuses for good (NOPERM, ERR) is
+// dropped; both are added to [Exporter.Dropped] and logged at WARN when a flush first drops some, and at INFO when a
+// flush drops none again, with the error code and the numbers, never a key. A set that was not committed and may pass
+// (a connection that broke, LOADING, BUSY, TRYAGAIN, CLUSTERDOWN, MOVED) is sent again once in the same flush, alone.
+// A flush that still has such sets fails with [ErrBatch]; its manager then sends the whole batch again. The flush is
+// bounded by Timeout (default [storekit.DefaultCloudRequestTimeout]).
 //
 // Counts are AT LEAST ONCE in these cases only: a connection that breaks while EXEC runs (the answer is lost, and the
 // server may have applied the set), and a flush that fails as a whole after some of its sets committed (the manager

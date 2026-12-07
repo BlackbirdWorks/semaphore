@@ -396,27 +396,27 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			record := usage("flagset-x", "f", 1, now().Add(-time.Minute))
 			err := exp.Export(ctx, []exporter.ExportableEvent{record})
 
-			text := ""
+			var text strings.Builder
 
 			if tt.retried {
 				require.ErrorIs(t, err, valkeyexporter.ErrBatch)
 				assert.Contains(t, err.Error(), "valkeyexporter: store replied "+tt.code)
 
-				text = err.Error()
+				text.WriteString(err.Error())
 			} else {
 				require.NoError(t, err, "a refusal for good drops the counts and does not fail the flush")
 				assert.Equal(t, int64(2), exp.Dropped(), "the hourly and the daily count are lost")
 				assert.Equal(t, 1, logs.FilterMessageSnippet("refuses for good").Len())
 
 				for _, entry := range logs.All() {
-					text += entry.Message + fmt.Sprint(entry.ContextMap())
+					text.WriteString(entry.Message + fmt.Sprint(entry.ContextMap()))
 				}
 
-				assert.Contains(t, text, tt.code)
+				assert.Contains(t, text.String(), tt.code)
 			}
 
 			for _, leak := range append(tt.leaks, fake.Addr()) {
-				assert.NotContains(t, text, leak)
+				assert.NotContains(t, text.String(), leak)
 			}
 		})
 	}

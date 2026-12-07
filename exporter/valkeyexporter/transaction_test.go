@@ -33,15 +33,15 @@ func TestExporter_Export_PartialFailureCountsOnce(t *testing.T) {
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	at := now().Add(-time.Minute)
-	events := []exporter.ExportableEvent{usage("s", "a", 5, at), usage("s", "b", 7, at)}
+	used := now().Add(-time.Minute)
+	events := []exporter.ExportableEvent{usage("s", "a", 5, used), usage("s", "b", 7, used)}
 
 	// the second command of the transaction, the HINCRBY of b, is refused as the transaction runs
 	fake.InjectReply("WRONGTYPE Operation against a key holding the wrong kind of value", 1)
 
 	require.NoError(t, exp.Export(t.Context(), events), "the flag set is committed: nothing is sent again")
 
-	hash, _ := fake.Hash(hourKey("p", "s", hourOf(at)))
+	hash, _ := fake.Hash(hourKey("p", "s", hourOf(used)))
 	assert.Equal(t, int64(5), hash["a"], "the count that ran stays as it is")
 	assert.NotContains(t, hash, "b")
 	assert.Equal(t, int64(7), exp.Dropped(), "the count that was refused is reported lost")
@@ -57,16 +57,16 @@ func TestExporter_Export_OnlyTheSetsThatDidNotCommitAreRepeated(t *testing.T) {
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	at := now().Add(-time.Minute)
-	events := []exporter.ExportableEvent{usage("s1", "a", 5, at), usage("s2", "b", 7, at)}
+	used := now().Add(-time.Minute)
+	events := []exporter.ExportableEvent{usage("s1", "a", 5, used), usage("s2", "b", 7, used)}
 
 	// the first four commands are the ones of s1; the server refuses the first command of s2 as it is loading
 	fake.InjectQueueReply("LOADING the dataset is loading", 4)
 
 	require.NoError(t, exp.Export(t.Context(), events))
 
-	first, _ := fake.Hash(hourKey("p", "s1", hourOf(at)))
-	second, _ := fake.Hash(hourKey("p", "s2", hourOf(at)))
+	first, _ := fake.Hash(hourKey("p", "s1", hourOf(used)))
+	second, _ := fake.Hash(hourKey("p", "s2", hourOf(used)))
 
 	assert.Equal(t, int64(5), first["a"], "the committed set is counted once")
 	assert.Equal(t, int64(7), second["b"], "the set that did not commit is counted once")
@@ -85,16 +85,16 @@ func TestExporter_Export_RefusalForGoodDropsOnlyThatSet(t *testing.T) {
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	at := now().Add(-time.Minute)
-	events := []exporter.ExportableEvent{usage("s1", "a", 5, at), usage("s2", "b", 7, at)}
+	used := now().Add(-time.Minute)
+	events := []exporter.ExportableEvent{usage("s1", "a", 5, used), usage("s2", "b", 7, used)}
 
 	fake.InjectQueueReply("NOPERM no permissions", 0)
 
 	require.NoError(t, exp.Export(ctx, events))
 	require.NoError(t, exp.Export(ctx, events))
 
-	first, _ := fake.Hash(hourKey("p", "s1", hourOf(at)))
-	second, _ := fake.Hash(hourKey("p", "s2", hourOf(at)))
+	first, _ := fake.Hash(hourKey("p", "s1", hourOf(used)))
+	second, _ := fake.Hash(hourKey("p", "s2", hourOf(used)))
 
 	assert.Equal(t, int64(5), first["a"], "dropped once, then written by the next flush")
 	assert.Equal(t, int64(14), second["b"], "the set that was not refused is written by both flushes")
@@ -103,7 +103,7 @@ func TestExporter_Export_RefusalForGoodDropsOnlyThatSet(t *testing.T) {
 	assert.Equal(t, 1, logs.FilterMessageSnippet("drops no counts again").Len(), "logged when it ends")
 }
 
-// TestExporter_Export_FlushIsBoundedByTimeout: a server that stops answering ends the flush at Timeout, not never.
+// TestExporter_Export_FlushIsBoundedByTimeout: a server that stops answering ends the flush used Timeout, not never.
 func TestExporter_Export_FlushIsBoundedByTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -121,5 +121,5 @@ func TestExporter_Export_FlushIsBoundedByTimeout(t *testing.T) {
 	err := exp.Export(guard, []exporter.ExportableEvent{usage("s", "a", 1, now().Add(-time.Minute))})
 	require.ErrorIs(t, err, valkeyexporter.ErrBatch)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.NoError(t, guard.Err(), "the flush ended at its own bound, not at the bound of the test")
+	require.NoError(t, guard.Err(), "the flush ended used its own bound, not used the bound of the test")
 }

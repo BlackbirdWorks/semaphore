@@ -48,6 +48,8 @@ type Exporter struct {
 	client valkey.Client
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
+	// droppedCode is the code of the refusal of the last flush, empty for none.
+	droppedCode string
 	// HourlyRetention is how long after its end an hourly bucket lives; zero turns hourly buckets off.
 	HourlyRetention time.Duration
 	// DailyRetention is how long after its end a daily bucket lives; zero turns daily buckets off.
@@ -58,12 +60,10 @@ type Exporter struct {
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
 
-	// dropped is the number of counts (the sum of the increments) lost to a refusal for good; droppedCode is the code of
-	// the refusal of the last flush, empty for none.
-	dropped     atomic.Int64
-	droppedCode string
-	mu          sync.Mutex
-	closed      bool
+	// dropped is the number of counts (the sum of the increments) lost to a refusal for good.
+	dropped atomic.Int64
+	mu      sync.Mutex
+	closed  bool
 }
 
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
@@ -315,17 +315,17 @@ type lossTally struct {
 	cmds int
 }
 
-func (t *lossTally) add(v verdict) {
-	if v.refused == 0 {
+func (t *lossTally) add(res verdict) {
+	if res.refused == 0 {
 		return
 	}
 
 	if t.cmds == 0 {
-		t.code = v.code
+		t.code = res.code
 	}
 
-	t.lost += v.lost
-	t.cmds += v.refused
+	t.lost += res.lost
+	t.cmds += res.refused
 }
 
 // noteDropped counts the lost increments and logs when a flush first drops some, when the code changes, and when a
@@ -345,10 +345,15 @@ func (e *Exporter) noteDropped(ctx context.Context, lost lossTally) {
 	logger := logctx.Component(logctx.From(ctx), "exporter")
 
 	if lost.cmds > 0 {
-		logger.LogAttrs(ctx, slog.LevelWarn,
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
 			"the usage exporter drops counts that Valkey refuses for good (a key of another type, or a missing permission)",
-			slog.String("code", lost.code), slog.Int("commands", lost.cmds), slog.Int64("counts", lost.lost),
-			slog.Int64("total", e.dropped.Load()))
+			slog.String("code", lost.code),
+			slog.Int("commands", lost.cmds),
+			slog.Int64("counts", lost.lost),
+			slog.Int64("total", e.dropped.Load()),
+		)
 
 		return
 	}

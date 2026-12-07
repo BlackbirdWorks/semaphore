@@ -2,6 +2,7 @@ package valkeystore_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -82,17 +83,17 @@ func TestStore_ReadTimeout(t *testing.T) {
 		"a counts read": func(ctx context.Context, reader *valkeystore.Store) error {
 			_, err := reader.Counts(ctx, "s", usage.Hour, from, from.Add(time.Hour), []string{"f"})
 
-			return err
+			return fmt.Errorf("read: %w", err)
 		},
 		"a last used read": func(ctx context.Context, reader *valkeystore.Store) error {
 			_, err := reader.LastUsed(ctx, "s", []string{"f"})
 
-			return err
+			return fmt.Errorf("read: %w", err)
 		},
 		"a scan read": func(ctx context.Context, reader *valkeystore.Store) error {
 			_, err := reader.Scan(ctx, "s", from, store.Page{})
 
-			return err
+			return fmt.Errorf("read: %w", err)
 		},
 	}
 

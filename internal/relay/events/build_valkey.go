@@ -84,7 +84,11 @@ func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
 
 		client := dial.Client
 
-		store, err := valkeystore.New(client, built.KeyPrefix, valkeystore.WithReadTimeout(storekit.DefaultCloudRequestTimeout))
+		store, err := valkeystore.New(
+			client,
+			built.KeyPrefix,
+			valkeystore.WithReadTimeout(storekit.DefaultCloudRequestTimeout),
+		)
 		if err != nil {
 			client.Close()
 

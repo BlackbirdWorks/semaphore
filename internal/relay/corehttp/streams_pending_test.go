@@ -99,19 +99,19 @@ func TestStreams_EveryFlagSetIsToldItsNewestState(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		build func(tl *tally) *corehttp.StreamsConfig
+		build func(held *tally) *corehttp.StreamsConfig
 		name  string
 	}{
 		{
 			name: "sse",
-			build: func(tl *tally) *corehttp.StreamsConfig {
-				return &corehttp.StreamsConfig{SSE: tallySSE{tally: tl}, Websocket: idleWebsocket{}}
+			build: func(held *tally) *corehttp.StreamsConfig {
+				return &corehttp.StreamsConfig{SSE: tallySSE{tally: held}, Websocket: idleWebsocket{}}
 			},
 		},
 		{
 			name: "websocket",
-			build: func(tl *tally) *corehttp.StreamsConfig {
-				return &corehttp.StreamsConfig{Websocket: tallyWebsocket{tally: tl}, SSE: idleSSE{}}
+			build: func(held *tally) *corehttp.StreamsConfig {
+				return &corehttp.StreamsConfig{Websocket: tallyWebsocket{tally: held}, SSE: idleSSE{}}
 			},
 		},
 	}
@@ -120,8 +120,8 @@ func TestStreams_EveryFlagSetIsToldItsNewestState(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			tl := newTally()
-			cfg := tt.build(tl)
+			held := newTally()
+			cfg := tt.build(held)
 			cfg.Label = "pending-" + tt.name
 			streams := corehttp.NewStreamsWith(cfg)
 
@@ -137,7 +137,7 @@ func TestStreams_EveryFlagSetIsToldItsNewestState(t *testing.T) {
 
 			// the first change reaches the blocked worker; the others wait
 			streams.Broadcast(change("set-0000", 1))
-			recv(t, tl.entered, "the worker to take the first change")
+			recv(t, held.entered, "the worker to take the first change")
 
 			snapshot := uint64(1)
 
@@ -157,17 +157,17 @@ func TestStreams_EveryFlagSetIsToldItsNewestState(t *testing.T) {
 				streams.Broadcast(change(set, snapshot))
 			}
 
-			close(tl.gate)
-			recv(t, tl.done, "every flag set to be told")
+			close(held.gate)
+			recv(t, held.done, "every flag set to be told")
 
-			tl.mu.Lock()
-			defer tl.mu.Unlock()
+			held.mu.Lock()
+			defer held.mu.Unlock()
 
-			require.Len(t, tl.seen, pendingSets)
+			require.Len(t, held.seen, pendingSets)
 			assert.Zero(t, streams.Dropped())
 
 			for set, want := range newest {
-				assert.Equal(t, want, tl.seen[set], "%s was told a stale state", set)
+				assert.Equal(t, want, held.seen[set], "%s was told a stale state", set)
 			}
 		})
 	}
