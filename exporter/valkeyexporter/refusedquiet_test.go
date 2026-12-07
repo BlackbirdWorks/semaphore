@@ -42,3 +42,34 @@ func TestExporter_Export_RefusedCommandWithoutCounts(t *testing.T) {
 	assert.Equal(t, "NOPERM", refused[0].ContextMap()["code"])
 	assert.NotContains(t, refused[0].ContextMap(), "counts")
 }
+
+const denyHincrby = "NOPERM User u has no permissions to run the 'hincrby' command"
+
+// TestExporter_Export_RefusalGainsCounts: a refusal of a command without counts, then a refusal of a command that
+// carries counts with the same code, logs the drop line once: the state changed from no loss to a loss. A third
+// identical refusal is quiet.
+func TestExporter_Export_RefusalGainsCounts(t *testing.T) {
+	t.Parallel()
+
+	store, fake := fakeEnv(t)
+	logger, logs := slogutil.NewObserver(-8)
+	ctx := logctx.With(t.Context(), logger)
+	exp := hourOnly(store)
+
+	t.Cleanup(func() { _ = exp.Close() })
+
+	used := now().Add(-1)
+
+	fake.DenyAtExec(denyPersist, "PERSIST")
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "a", 4, used)}))
+	assert.Equal(t, 1, logs.FilterMessageSnippet("refuses for good").Len())
+	assert.Zero(t, logs.FilterMessageSnippet("drops counts").Len())
+
+	fake.DenyAtExec(denyHincrby, "HINCRBY")
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "b", 3, used)}))
+	require.Positive(t, exp.Dropped(), "counts were dropped")
+	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts").Len(), "the loss is logged when it starts")
+
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "c", 2, used)}))
+	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts").Len(), "the same state stays quiet")
+}

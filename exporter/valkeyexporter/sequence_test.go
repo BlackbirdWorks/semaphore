@@ -82,6 +82,12 @@ type sequence struct {
 	queue    []exporter.ExportableEvent
 	exported map[string]int64
 	steps    []string
+	// Invariants of markerDenied and unsettled, kept in step by flush: (1) a lost answer of an applied set is never drawn
+	// while markerDenied is set or the exporter reports the marker refused, and (2) the permissions are never taken
+	// away while unsettled is set or the fake holds a pending lost answer. unsettled is set when a lost-applied fault
+	// is armed and cleared by the first flush that returns with no pending answer; markerDenied is set by a permission
+	// step and cleared by the step that allows the commands again. The two never both allow the residual blind retry.
+	//
 	// markerDenied is set while the user may not run SET (refused when queued or when EXEC runs it) or GET: the exporter
 	// runs without markers, and a lost answer of an applied set is then repeated blind, a documented residual
 	// (TestExporter_Export_MarkerSetRefusedAtExecWithLostAnswer, TestExporter_Export_MarkerGetRefused). The generator

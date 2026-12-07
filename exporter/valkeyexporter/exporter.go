@@ -75,6 +75,8 @@ type Exporter struct {
 	KeyPrefix string
 	// droppedCode is the code of the refusal of the last flush, empty for none.
 	droppedCode string
+	// droppedCounts is whether the last flush lost counts: a refusal of a command that carries none is another state.
+	droppedCounts bool
 	// instance is the random name of this exporter in the key and the ids of its markers, made at the first marker.
 	// Guarded by mu.
 	instance string
@@ -1386,14 +1388,16 @@ func (t *lossTally) add(res verdict) {
 	t.cmds += res.refused
 }
 
-// noteDropped counts the lost increments and logs when a flush first drops some, when the code changes, and when a
-// flush drops none again. The record holds the code and the numbers, never a key or a flag set.
+// noteDropped counts the lost increments and logs when a flush first drops some, when the code changes, when counts
+// start to be lost after a refusal that lost none, and when a flush drops none again. The record holds the code and the numbers, never a key or a flag set.
 func (e *Exporter) noteDropped(ctx context.Context, lost lossTally) {
 	e.dropped.Add(lost.lost)
 
 	e.mu.Lock()
-	changed := lost.code != e.droppedCode
+	counts := lost.lost > 0
+	changed := lost.code != e.droppedCode || counts != e.droppedCounts
 	e.droppedCode = lost.code
+	e.droppedCounts = counts
 	e.mu.Unlock()
 
 	if !changed {
