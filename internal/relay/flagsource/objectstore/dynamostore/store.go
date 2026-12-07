@@ -57,19 +57,20 @@ var (
 type Store struct {
 	objectstore.NoLifecycle
 
-	provider   Provider
-	logger     *slog.Logger
-	group      *deltaset.Group
-	cache      map[string]assembled
+	provider Provider
+	logger   *slog.Logger
+	group    *deltaset.Group
+	cache    map[string]assembled
+	// unreadable are the flag keys of each file whose item cannot be read; empty is the files whose last full read
+	// found no item at all.
+	unreadable map[string]map[string]struct{}
+	empty      map[string]bool
 	wait       func(ctx context.Context, round int) error
 	connection string
 	table      string
 	leftOut    storekit.LeftOut
-	// broken counts the flags of a file whose item is unreadable, by file; the keys of them are in unreadable.
-	broken     storekit.LeftOut
-	unreadable map[string]map[string]struct{}
-	// empty is the files whose last full read found no item at all.
-	empty   map[string]bool
+	// broken counts the unreadable flags of a file for the log.
+	broken  storekit.LeftOut
 	timeout time.Duration
 	mu      sync.Mutex
 }

@@ -80,6 +80,7 @@ func (s *Set) Full(r Read) Result {
 	r, unreadable := r.readable()
 	got := merge(nil, r.Items, bound{})
 	s.keepHeld(got.next, unreadable)
+
 	differs := 0
 
 	for key, item := range got.next {
@@ -221,16 +222,6 @@ func (s *Set) MarkDeltaUnavailable() Result {
 	return res
 }
 
-// keepHeld puts the held item of each unreadable key into the items of a full read that lack it.
-func (s *Set) keepHeld(next map[string]Item, unreadable []Item) {
-	for _, bad := range unreadable {
-		held, ok := s.items[bad.Key]
-		if _, has := next[bad.Key]; ok && !has {
-			next[bad.Key] = held.clone()
-		}
-	}
-}
-
 // Live is a copy of the live items, sorted by key, with copied definitions: what the adapter assembles the flag file
 // from.
 func (s *Set) Live() []Item {
@@ -269,6 +260,16 @@ func (s *Set) Stats() Stats {
 	defer s.mu.Unlock()
 
 	return s.stats
+}
+
+// keepHeld puts the held item of each unreadable key into the items of a full read that lack it.
+func (s *Set) keepHeld(next map[string]Item, unreadable []Item) {
+	for _, bad := range unreadable {
+		held, ok := s.items[bad.Key]
+		if _, has := next[bad.Key]; ok && !has {
+			next[bad.Key] = held.clone()
+		}
+	}
 }
 
 // fullReason is why the next pass is a full read, or [ReasonNone]. An age below zero (a source that went back) counts
@@ -432,6 +433,7 @@ func (s *Set) finish(before state, outcome Outcome, changed bool, future int, he
 // transitions are the changes of the gauges since before.
 func (s *Set) transitions(before state) Transitions {
 	now := s.state()
+	entered, cleared := edges(before.unavailable, now.unavailable)
 
 	return Transitions{
 		EnteredUnreconciled:   !before.unreconciled && now.unreconciled,
@@ -446,10 +448,13 @@ func (s *Set) transitions(before state) Transitions {
 		SpacingEnded:          before.spaced && !now.spaced,
 		StoreNowLost:          before.storeNow && !now.storeNow,
 
-		DeltaUnavailableEntered: !before.unavailable && now.unavailable,
-		DeltaUnavailableCleared: before.unavailable && !now.unavailable,
+		DeltaUnavailableEntered: entered,
+		DeltaUnavailableCleared: cleared,
 	}
 }
+
+// edges tells whether a flag went on, or went off, between two states.
+func edges(before, now bool) (bool, bool) { return !before && now, before && !now }
 
 // state is the gauges whose changes a pass reports as transitions.
 type state struct {

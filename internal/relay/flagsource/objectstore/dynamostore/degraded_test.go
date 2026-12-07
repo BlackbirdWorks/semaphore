@@ -21,30 +21,30 @@ import (
 const codeValidation = "ValidationException"
 
 // loggedStore is a store on the env whose log lines go to the buffer.
-func loggedStore(t *testing.T, env *deltaEnv, opts ...dynamostore.Option) (*dynamostore.Store, *lockedBuffer) {
+func loggedStore(t *testing.T, env *deltaEnv) (*dynamostore.Store, *lockedBuffer) {
 	t.Helper()
 
 	out := &lockedBuffer{}
 	logger := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	all := append([]dynamostore.Option{dynamostore.WithTiming(deltaset.Config{Elapsed: env.now})}, opts...)
-
-	store, err := dynamostore.New(direct{client: env.client}, connName, logger, all...)
+	store, err := dynamostore.New(direct{client: env.client}, connName, logger,
+		dynamostore.WithTiming(deltaset.Config{Elapsed: env.now}))
 	require.NoError(t, err)
 
 	return store, out
 }
 
-func statsOf(t *testing.T, store *dynamostore.Store, file string) deltaset.Stats {
+func statsOf(t *testing.T, store *dynamostore.Store) deltaset.Stats {
 	t.Helper()
 
-	for _, one := range store.Stats() {
-		if one.Key == file {
-			return one.Stats
+	all := store.Stats()
+	for i := range all {
+		if all[i].Key == deltaFileKey {
+			return all[i].Stats
 		}
 	}
 
-	require.Failf(t, "no stats", "file %s", file)
+	require.Fail(t, "no stats for the file")
 
 	return deltaset.Stats{}
 }
@@ -55,24 +55,11 @@ func TestStore_Get_IndexUnusable(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		setup func(env *deltaEnv)
-		fix   func(env *deltaEnv)
+		name string
+		code string
 	}{
-		{
-			name: "the request is refused",
-			setup: func(env *deltaEnv) {
-				env.spy.arm(&fault{kind: callIndex, status: http.StatusBadRequest, code: codeValidation})
-			},
-			fix: func(env *deltaEnv) { env.spy.arm(nil) },
-		},
-		{
-			name: "the permission is refused",
-			setup: func(env *deltaEnv) {
-				env.spy.arm(&fault{kind: callIndex, status: http.StatusBadRequest, code: codeDenied})
-			},
-			fix: func(env *deltaEnv) { env.spy.arm(nil) },
-		},
+		{name: "the request is refused", code: codeValidation},
+		{name: "the permission is refused", code: codeDenied},
 	}
 
 	for _, tt := range tests {
@@ -86,7 +73,7 @@ func TestStore_Get_IndexUnusable(t *testing.T) {
 			first := getFile(t, store, "")
 			require.NoError(t, first.err)
 
-			tt.setup(env)
+			env.spy.arm(&fault{kind: callIndex, status: http.StatusBadRequest, code: tt.code})
 			env.put(t, flagItem(deltaFileKey, "a", "a2", at(updLater), 0))
 
 			second := getFile(t, store, first.etag)
@@ -99,20 +86,20 @@ func TestStore_Get_IndexUnusable(t *testing.T) {
 			require.NoError(t, third.err)
 			assert.Equal(t, "a3", third.flags["a"], "every pass is current")
 
-			stats := statsOf(t, store, deltaFileKey)
+			stats := statsOf(t, store)
 			assert.True(t, stats.DeltaUnavailable)
 			assert.Equal(t, deltaset.ReasonDeltaUnavailable, stats.LastFullReason)
-			assert.Equal(t, 1, strings.Count(out.String(), "cannot be used"), "one line for the state, not one per pass")
+			assert.Equal(t, 1, strings.Count(out.String(), "cannot be used"), "one line for the state")
 			assert.Contains(t, out.String(), `"level":"ERROR"`)
 			assert.Contains(t, out.String(), dynamokey.IndexChanged)
 
-			tt.fix(env)
+			env.spy.arm(nil)
 			env.put(t, flagItem(deltaFileKey, "a", "a4", at(updLater+2), 0))
 
 			fourth := getFile(t, store, third.etag)
 			require.NoError(t, fourth.err)
 			assert.Equal(t, "a4", fourth.flags["a"])
-			assert.False(t, statsOf(t, store, deltaFileKey).DeltaUnavailable)
+			assert.False(t, statsOf(t, store).DeltaUnavailable)
 			assert.Equal(t, 1, strings.Count(out.String(), "works again"))
 		})
 	}
@@ -122,7 +109,7 @@ func TestStore_Get_IndexUnusable(t *testing.T) {
 func TestStore_Get_IndexMissing(t *testing.T) {
 	t.Parallel()
 
-	env := newBareEnv(t, 1)
+	env := newBareEnv(t)
 	env.srv.CreateTable(deltaTable, &dynamofake.Schema{
 		HashKey: dynamokey.AttrPK, HashType: dynamofake.TypeS, RangeKey: dynamokey.AttrSK, RangeType: dynamofake.TypeS,
 	})
@@ -137,7 +124,7 @@ func TestStore_Get_IndexMissing(t *testing.T) {
 	second := getFile(t, store, first.etag)
 	require.NoError(t, second.err)
 	assert.Equal(t, "a2", second.flags["a"])
-	assert.True(t, statsOf(t, store, deltaFileKey).DeltaUnavailable)
+	assert.True(t, statsOf(t, store).DeltaUnavailable)
 }
 
 // An item whose definition cannot be read does not remove the flag: the definition held stays served, the state is
@@ -280,7 +267,7 @@ func TestStore_Get_EndedCallIsNotAnEmptyFile(t *testing.T) {
 
 	_, err := store.Get(ctx, objectstore.GetRequest{Key: deltaKey, Limit: bodyLimit})
 	require.ErrorIs(t, err, context.Canceled)
-	assert.Zero(t, statsOf(t, store, deltaFileKey).FullPasses, "nothing was committed")
+	assert.Zero(t, statsOf(t, store).FullPasses, "nothing was committed")
 }
 
 // The store clock of a pass is the earliest Date header of it: an update time is in the future when it is past the
@@ -299,7 +286,7 @@ func TestStore_Get_StoreClockIsTheEarliestDate(t *testing.T) {
 	second := getFile(t, store, first.etag)
 	require.NoError(t, second.err)
 	assert.Equal(t, "n-def", second.flags["n"], "applied")
-	assert.Equal(t, 1, statsOf(t, store, deltaFileKey).FutureItems, "but it is in the future of the earliest Date")
+	assert.Equal(t, 1, statsOf(t, store).FutureItems, "but it is in the future of the earliest Date")
 }
 
 // The timeout of a call is the one of that call: each has the whole of it, not what is left of the read.
@@ -318,7 +305,8 @@ func TestStore_Get_RequestTimeoutIsPerCall(t *testing.T) {
 			wantMin: 59 * time.Minute, wantMax: time.Hour,
 		},
 		{
-			name: "a negative value keeps the default", opts: []dynamostore.Option{dynamostore.WithRequestTimeout(-time.Hour)},
+			name:    "a negative value keeps the default",
+			opts:    []dynamostore.Option{dynamostore.WithRequestTimeout(-time.Hour)},
 			wantMin: 25 * time.Second, wantMax: 30 * time.Second,
 		},
 	}

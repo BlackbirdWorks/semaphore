@@ -6,7 +6,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
@@ -77,21 +76,24 @@ func (s *Store) reportLeftOut(ctx context.Context, file string, notFlag int) {
 	}
 }
 
+const (
+	msgIndexUnusable = "dynamodb file: the index changed cannot be used (it is missing, or the request or the " +
+		"permission to query it is refused); every pass reads the whole file until it works: create the index on the " +
+		"table named by the setting table"
+	msgIndexWorks = "dynamodb file: the index changed works again"
+)
+
 // logIndex logs the change of state of the index changed: the ERROR once when a delta cannot use it (the pass read the
 // file in full instead), the INFO once when a delta works again.
 func (s *Store) logIndex(ctx context.Context, file string, trans deltaset.Transitions) {
 	logger := logctx.From(ctx)
 
 	if trans.DeltaUnavailableEntered {
-		logger.LogAttrs(ctx, slog.LevelError,
-			"dynamodb file: the index "+dynamokey.IndexChanged+" cannot be used (it is missing, or the request or the "+
-				"permission to query it is refused); every pass reads the whole file until it works: create the index "+
-				"on the table named by the setting table",
-			s.where(file)...)
+		logger.LogAttrs(ctx, slog.LevelError, msgIndexUnusable, s.where(file)...)
 	}
 
 	if trans.DeltaUnavailableCleared {
-		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: the index "+dynamokey.IndexChanged+" works again", s.where(file)...)
+		logger.LogAttrs(ctx, slog.LevelInfo, msgIndexWorks, s.where(file)...)
 	}
 }
 

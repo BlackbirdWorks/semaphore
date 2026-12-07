@@ -438,7 +438,7 @@ func TestStore_Get_Tables(t *testing.T) {
 	t.Run("a missing table is not found", func(t *testing.T) {
 		t.Parallel()
 
-		env := newBareEnv(t, 1)
+		env := newBareEnv(t)
 
 		got := getFile(t, env.storeOn(t), "")
 		require.ErrorIs(t, got.err, objectstore.ErrNotFound)
@@ -457,7 +457,7 @@ func TestStore_Get_Tables(t *testing.T) {
 	t.Run("a table of its own name", func(t *testing.T) {
 		t.Parallel()
 
-		env := newBareEnv(t, 1)
+		env := newBareEnv(t)
 		env.srv.CreateTable("my_flags", singleTable())
 		require.NoError(t, env.srv.Put("my_flags", flagItem(deltaFileKey, "a", "a-def", at(updBase), 0)))
 

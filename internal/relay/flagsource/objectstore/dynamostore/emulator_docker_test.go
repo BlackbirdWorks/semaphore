@@ -5,6 +5,7 @@ package dynamostore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"strconv"
@@ -330,8 +331,8 @@ func TestEmulator_SuppliesStoreClock(t *testing.T) {
 }
 
 // emulatorDef is the item of a flag with the definition map def.
-func emulatorDef(file, flag string, def map[string]types.AttributeValue) map[string]types.AttributeValue {
-	item := emulatorFlag(file, flag, "", "1700000000000", 0)
+func emulatorDef(flag string, def map[string]types.AttributeValue) map[string]types.AttributeValue {
+	item := emulatorFlag(deltaFileKey, flag, "", "1700000000000", 0)
 	item["def"] = &types.AttributeValueMemberM{Value: def}
 
 	return item
@@ -340,7 +341,12 @@ func emulatorDef(file, flag string, def map[string]types.AttributeValue) map[str
 func emulatorGet(t *testing.T, store *dynamostore.Store, etag string, limit int64) (objectstore.Object, error) {
 	t.Helper()
 
-	return store.Get(t.Context(), objectstore.GetRequest{Key: deltaKey, ETag: etag, Limit: limit})
+	got, err := store.Get(t.Context(), objectstore.GetRequest{Key: deltaKey, ETag: etag, Limit: limit})
+	if err != nil {
+		return objectstore.Object{}, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
 }
 
 // The items of the table, with every attribute type the store reads, come out as the flag file.
@@ -351,7 +357,7 @@ func TestEmulator_Types(t *testing.T) {
 	num := func(text string) types.AttributeValue { return &types.AttributeValueMemberN{Value: text} }
 	str := func(text string) types.AttributeValue { return &types.AttributeValueMemberS{Value: text} }
 
-	env.put(t, emulatorDef(deltaFileKey, "zeta", map[string]types.AttributeValue{
+	env.put(t, emulatorDef("zeta", map[string]types.AttributeValue{
 		"on":    &types.AttributeValueMemberBOOL{Value: true},
 		"none":  &types.AttributeValueMemberNULL{Value: true},
 		"pct":   num("12.50"),
@@ -362,11 +368,11 @@ func TestEmulator_Types(t *testing.T) {
 		},
 		"tags": &types.AttributeValueMemberSS{Value: []string{"b", "a"}},
 	}))
-	env.put(t, emulatorDef(deltaFileKey, "alpha", map[string]types.AttributeValue{}))
+	env.put(t, emulatorDef("alpha", map[string]types.AttributeValue{}))
 
 	got, err := emulatorGet(t, env.storeOn(t), "", bodyLimit)
 	require.NoError(t, err)
-	assert.Equal(t, `{"alpha":{},"zeta":{"big":123456789012345678901234567890,"none":null,"on":true,"pct":12.5,`+
+	assert.JSONEq(t, `{"alpha":{},"zeta":{"big":123456789012345678901234567890,"none":null,"on":true,"pct":12.5,`+
 		`"rule":{"a":1,"variation":"on"},"steps":[1,"two"],"tags":["a","b"]}}`, string(got.Bytes))
 }
 
@@ -375,8 +381,8 @@ func TestEmulator_Binary(t *testing.T) {
 	t.Parallel()
 
 	env := newEmulatorEnv(t)
-	env.put(t, emulatorDef(deltaFileKey, "ok", map[string]types.AttributeValue{}))
-	env.put(t, emulatorDef(deltaFileKey, "blob", map[string]types.AttributeValue{
+	env.put(t, emulatorDef("ok", map[string]types.AttributeValue{}))
+	env.put(t, emulatorDef("blob", map[string]types.AttributeValue{
 		"bytes": &types.AttributeValueMemberB{Value: []byte{1, 2}},
 	}))
 

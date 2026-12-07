@@ -319,31 +319,8 @@ func (s *spyTransport) withCursor(payload []byte, kind string, paged bool) []byt
 		return s.encode(answer, payload)
 	}
 
-	attrs := []string{dynamokey.AttrPK, dynamokey.AttrSK}
-	if kind == callIndex {
-		attrs = append(attrs, dynamokey.AttrUpd)
-	}
-
-	var lastKey jsontext.Value
-
-	switch {
-	case len(items) > 0:
-		last := map[string]jsontext.Value{}
-		for _, attr := range attrs {
-			last[attr] = items[len(items)-1][attr]
-		}
-
-		var err error
-
-		lastKey, err = json.Marshal(last, jsonkit.Wire())
-		if err != nil {
-			return payload
-		}
-
-		s.lastKey, s.prevItems = lastKey, answer["Items"]
-	case s.endless && s.lastKey != nil:
-		lastKey = s.lastKey
-	default:
+	lastKey := s.keyOf(items, kind, answer["Items"])
+	if lastKey == nil {
 		return payload
 	}
 
@@ -359,7 +336,38 @@ func (s *spyTransport) withCursor(payload []byte, kind string, paged bool) []byt
 	return out
 }
 
-func (s *spyTransport) encode(answer map[string]jsontext.Value, fallback []byte) []byte {
+// keyOf is the LastEvaluatedKey for a page: the key of its last item, or the last one seen when the spy is endless and
+// the page has no item; nil when there is none. The items of a page are kept for setDuplicate.
+func (s *spyTransport) keyOf(items []map[string]jsontext.Value, kind string, raw jsontext.Value) jsontext.Value {
+	if len(items) == 0 {
+		if s.endless {
+			return s.lastKey
+		}
+
+		return nil
+	}
+
+	attrs := []string{dynamokey.AttrPK, dynamokey.AttrSK}
+	if kind == callIndex {
+		attrs = append(attrs, dynamokey.AttrUpd)
+	}
+
+	last := map[string]jsontext.Value{}
+	for _, attr := range attrs {
+		last[attr] = items[len(items)-1][attr]
+	}
+
+	key, err := json.Marshal(last, jsonkit.Wire())
+	if err != nil {
+		return nil
+	}
+
+	s.lastKey, s.prevItems = key, raw
+
+	return key
+}
+
+func (*spyTransport) encode(answer map[string]jsontext.Value, fallback []byte) []byte {
 	out, err := json.Marshal(answer, jsonkit.Wire())
 	if err != nil {
 		return fallback
@@ -385,14 +393,14 @@ type deltaEnv struct {
 func newDeltaEnv(t *testing.T) *deltaEnv {
 	t.Helper()
 
-	env := newBareEnv(t, 1)
+	env := newBareEnv(t)
 	env.srv.CreateTable(deltaTable, singleTable())
 
 	return env
 }
 
-// newBareEnv is a fake with no table; attempts is the number of attempts of the SDK for a call.
-func newBareEnv(t *testing.T, attempts int) *deltaEnv {
+// newBareEnv is a fake with no table; the SDK makes one attempt for a call.
+func newBareEnv(t *testing.T) *deltaEnv {
 	t.Helper()
 
 	srv := dynamofake.New(t)
@@ -406,7 +414,7 @@ func newBareEnv(t *testing.T, attempts int) *deltaEnv {
 			BaseEndpoint:     aws.String(srv.URL()),
 			Credentials:      credentials.NewStaticCredentialsProvider("AKIATEST", "secret", ""),
 			HTTPClient:       &http.Client{Transport: spy},
-			RetryMaxAttempts: attempts,
+			RetryMaxAttempts: 1,
 		}),
 	}
 }

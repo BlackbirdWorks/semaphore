@@ -9,44 +9,44 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
-func unreadable(key string, updated int64) deltaset.Item {
-	return deltaset.Item{Key: key, Updated: updated, Unreadable: true}
+func unreadable() deltaset.Item {
+	return deltaset.Item{Key: "a", Updated: 5 * minute, Unreadable: true}
 }
 
 func TestSet_Unreadable(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantFlags   map[string]string
 		name        string
 		prime       []deltaset.Item
-		full        bool
 		items       []deltaset.Item
-		wantFlags   map[string]string
 		wantMark    int64
+		full        bool
 		wantChanged bool
 	}{
 		{
 			name:      "a delta keeps the held definition",
 			prime:     []deltaset.Item{item("a", minute, 0, `{"v":1}`)},
-			items:     []deltaset.Item{unreadable("a", 5*minute)},
+			items:     []deltaset.Item{unreadable()},
 			wantFlags: map[string]string{"a": `{"v":1}`}, wantMark: minute,
 		},
 		{
 			name:      "a delta with nothing held has no flag",
-			items:     []deltaset.Item{unreadable("a", 5*minute)},
+			items:     []deltaset.Item{unreadable()},
 			wantFlags: map[string]string{},
 		},
 		{
 			name:      "a full read keeps the held definition and does not count it as missing",
 			prime:     []deltaset.Item{item("a", minute, 0, `{"v":1}`), item("b", minute, 0, `{"v":2}`)},
 			full:      true,
-			items:     []deltaset.Item{unreadable("a", 5*minute), item("b", 2*minute, 0, `{"v":3}`)},
+			items:     []deltaset.Item{unreadable(), item("b", 2*minute, 0, `{"v":3}`)},
 			wantFlags: map[string]string{"a": `{"v":1}`, "b": `{"v":3}`}, wantMark: 2 * minute, wantChanged: true,
 		},
 		{
 			name:      "a full read of a cold set leaves the key out",
 			full:      true,
-			items:     []deltaset.Item{unreadable("a", 5*minute), item("b", minute, 0, `{"v":2}`)},
+			items:     []deltaset.Item{unreadable(), item("b", minute, 0, `{"v":2}`)},
 			wantFlags: map[string]string{"b": `{"v":2}`}, wantMark: minute, wantChanged: true,
 		},
 	}
