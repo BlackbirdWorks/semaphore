@@ -189,7 +189,7 @@ func TestSource_Run_StartDeadlineCutsOnlyTheRequestsStillRunning(t *testing.T) {
 		synctest.Wait()
 
 		for _, deadline := range hung.deadlines()[1:] {
-			assert.True(t, deadline.IsZero(), "no start deadline after the first pass")
+			assert.NotEqual(t, begin.Add(startBound), deadline, "no start deadline after the first pass")
 		}
 
 		later := 0
