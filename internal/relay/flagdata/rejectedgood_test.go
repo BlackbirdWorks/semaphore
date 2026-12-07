@@ -12,7 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
-const threeFileSet = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n  - {key: flags/c.yaml}\n"
+const threeFileSet = "apiKeys: [key-a]\nflags:\n" +
+	"  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n  - {key: flags/c.yaml}\n"
 
 // servesVariation tells whether the last generation serves a flag file whose variation has the value.
 func servesVariation(t *testing.T, rec *recorder, value int) bool {
@@ -20,7 +21,9 @@ func servesVariation(t *testing.T, rec *recorder, value int) bool {
 
 	want := flagFile(value)
 
-	for _, obj := range lastContent(t, rec).Objects {
+	objects := lastContent(t, rec).Objects
+	for name := range objects {
+		obj := objects[name]
 		if obj.Kind == flagruntime.KindFlags && string(obj.Bytes) == want {
 			return true
 		}
@@ -85,16 +88,19 @@ func TestConsumer_Handle_RefusedGenerationIsNotLastGood(t *testing.T) {
 
 			// pass 3: the file a fails to read; the set it belongs to is the only one left
 			if test.goneBefore != "" {
-				rig.cons.Handle(context.Background(), &flagsource.Event{Kind: flagsource.KindGone, Set: ref(test.goneBefore)})
+				gone := &flagsource.Event{Kind: flagsource.KindGone, Set: ref(test.goneBefore)}
+				rig.cons.Handle(context.Background(), gone)
 			}
 
 			failed := setEvent(key, twoFileSet, map[string]string{fileB: flagFile(1)})
-			failed.Failed = []flagsource.FileFailure{{
-				Ref: ref(fileA), Kind: flagsource.FileFlags, Reason: flagsource.ReasonUnavailable, Detail: "down", Position: 0,
-			}}
+			failure := flagsource.FileFailure{Ref: ref(fileA), Kind: flagsource.FileFlags}
+			failure.Reason = flagsource.ReasonUnavailable
+			failure.Detail = "down"
+			failed.Failed = []flagsource.FileFailure{failure}
 			rig.feed(failed, pass(key))
 
-			assert.True(t, servesVariation(t, rec, 1), "the failing file serves the content of the generation that was served")
+			served := servesVariation(t, rec, 1)
+			assert.True(t, served, "the failing file serves the content of the generation that was served")
 			assert.False(t, servesVariation(t, rec, 2), "the content of a refused generation is never served")
 		})
 	}

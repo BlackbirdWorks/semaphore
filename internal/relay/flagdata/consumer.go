@@ -114,14 +114,16 @@ type unit struct {
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
 type Consumer struct {
-	created        time.Time
-	applier        Applier
-	checks         map[string]*checked
-	passed         map[string]map[flagID]int
-	trees          map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
-	loggedInval    map[string]struct{}
-	failingFiles   map[string]flagsource.Ref // by the flag set file that holds them: the files of served flag sets that fall back to their last good content
-	held           map[string]struct{}       // the labels of the flag set files in a place that is not complete
+	created     time.Time
+	applier     Applier
+	checks      map[string]*checked
+	passed      map[string]map[flagID]int
+	trees       map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
+	loggedInval map[string]struct{}
+	// failingFiles is by the flag set file that holds them: the files of served flag sets that fall back to their last
+	// good content.
+	failingFiles   map[string]flagsource.Ref
+	held           map[string]struct{} // the labels of the flag set files in a place that is not complete
 	lastInvalid    []Problem
 	units          map[flagsource.Ref]*unit
 	lastPass       *flagsource.Event
@@ -459,6 +461,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	}
 
 	unt.pending = nil
+
 	unt.cur, unt.err = c.variantOf(unt, event, file, claims.name)
 	if unt.err != nil {
 		unt.fileProblems = nil

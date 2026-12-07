@@ -94,8 +94,8 @@ func TestConsumer_Handle_FailedFileChangesCause(t *testing.T) {
 	assert.Equal(t, "flags src/flags/a.yaml: the store said no", rig.cons.Status().Invalid[0].Reason)
 }
 
-// A flag set file that cannot be read at all clears the details of its failing files, but a file that was failing is not
-// well because of that: the recovery is told once, when the file reads again.
+// A flag set file that cannot be read at all clears the details of its failing files, but a file that was failing is
+// not well because of that: the recovery is told once, when the file reads again.
 func TestConsumer_Handle_FailingFileIsNotHealedByAnUnreadableSet(t *testing.T) {
 	t.Parallel()
 

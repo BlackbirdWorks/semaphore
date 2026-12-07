@@ -207,8 +207,8 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 // its counts go to [Exporter.Dropped], one WARN when it starts, and its records are remembered as skipped, so no resend
 // counts them. A set that failed fewer flushes stays for the resend, exactly as below the cap. When no set is left to
 // resend the batch ends (nil) and the memory clears. A flush that never reached a set (the dial, the probe, or a
-// flush that ended before the set was sent) counts for no failure of that set; the records that the queue of the manager
-// evicted are forgotten.
+// flush that ended before the set was sent) counts for no failure of that set; the records that the queue of the
+// manager evicted are forgotten.
 func (e *Exporter) failed(
 	ctx context.Context, events []exporter.ExportableEvent, result flushed, now time.Time, err error,
 ) error {
@@ -334,8 +334,8 @@ func tallyOf(events []exporter.ExportableEvent, done map[string]struct{}) failur
 	return out
 }
 
-// flushed is what a failed flush says of the flag sets: the ones that left nothing to send again, and the ones that were
-// really sent to the server (a flush that ended before it reached a set did not).
+// flushed is what a failed flush says of the flag sets: the ones that left nothing to send again, and the ones that
+// were really sent to the server (a flush that ended before it reached a set did not).
 type flushed struct {
 	done map[string]struct{}
 	sent map[string]struct{}
@@ -442,8 +442,8 @@ func (e *Exporter) forgetEvicted(events []exporter.ExportableEvent) {
 	e.remembered.Store(int64(len(e.written)))
 }
 
-// persistent returns the failing sets that were sent in this flush and failed [dropAfter] flushes in a row, the first of
-// them at least [dropAfterAge] ago. The caller holds the lock.
+// persistent returns the failing sets that were sent in this flush and failed [dropAfter] flushes in a row, the first
+// of them at least [dropAfterAge] ago. The caller holds the lock.
 func (e *Exporter) persistent(tally failureTally, sent map[string]struct{}, now time.Time) map[string]struct{} {
 	out := map[string]struct{}{}
 
@@ -751,13 +751,13 @@ func (e *Exporter) noteTransactions(ctx context.Context, err error) {
 
 // flushState is what the rounds of one flush collect.
 type flushState struct {
+	// sent holds the flag sets whose transaction was sent while the context of the flush was alive: a set after the
+	// end of the flush never reached the server.
+	sent map[string]struct{}
 	// outage is the first failure of a set whose commands ran without a transaction (the server refused MULTI only):
 	// the set is written and not sent again, and the flush fails so that the operator sees the refusal.
 	outage error
 	lost   lossTally
-	// sent holds the flag sets whose transaction was sent while the context of the flush was alive: a set after the
-	// end of the flush never reached the server.
-	sent map[string]struct{}
 }
 
 // cmpErr keeps the first error that is set.
