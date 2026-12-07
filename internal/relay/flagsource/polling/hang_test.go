@@ -55,14 +55,15 @@ const (
 type hangStore struct {
 	*memStore
 
-	modes   map[string]hangMode
-	release chan struct{}
-	stale   map[string][]byte
-	delays  map[string]time.Duration
-	// active counts the reads of each key that run now; most is the highest count seen.
-	active map[string]int
-	most   map[string]int
-	// total counts the reads of all keys that run now; mostTotal is the highest count seen.
+	// active counts the reads of each key that run now, most is the highest count seen, order is the key of each read in
+	// the order they began, total counts the reads of all keys that run now and mostTotal is the highest count seen.
+	modes     map[string]hangMode
+	release   chan struct{}
+	stale     map[string][]byte
+	delays    map[string]time.Duration
+	active    map[string]int
+	most      map[string]int
+	order     []string
 	total     int
 	mostTotal int
 	hmu       sync.Mutex
@@ -83,6 +84,7 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	h.most[req.Key] = max(h.most[req.Key], h.active[req.Key])
 	h.total++
 	h.mostTotal = max(h.mostTotal, h.total)
+	h.order = append(h.order, req.Key)
 	h.hmu.Unlock()
 
 	defer func() {
@@ -145,6 +147,14 @@ func (h *hangStore) mostReadsAtOnce() int {
 	defer h.hmu.Unlock()
 
 	return h.mostTotal
+}
+
+// readOrder is the keys of the reads, in the order they began.
+func (h *hangStore) readOrder() []string {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+
+	return slices.Clone(h.order)
 }
 
 // runningOf is the number of reads of the key that run now.

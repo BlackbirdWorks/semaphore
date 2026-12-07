@@ -95,7 +95,9 @@ type lane struct {
 	// slowConn counts the slow reads that still run for each connection (see [lane.slowCap]); unread are the objects
 	// that the last passes did not read (the connection was slow): the next pass starts with them.
 	slowConn map[string]int
-	unread   map[string]struct{}
+	// connReads counts the reads that run for each connection, from their start to the end of their goroutine.
+	connReads map[string]int
+	unread    map[string]uint64
 	// touched are the connections of the objects that the last pass asked for.
 	touched    map[string]struct{}
 	slowSeen   map[string]string

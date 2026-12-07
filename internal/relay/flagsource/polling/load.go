@@ -424,7 +424,9 @@ func pickWants(wants []want) map[string]int {
 
 // readOrder is the order the pass starts its reads in: the objects that an earlier pass did not read (the reads of
 // their connection were slow) first, so that a store whose reads are slow but healthy gets all its objects read over
-// successive passes; the rest in the order of the wants. It also forgets the unread objects that nothing asks for.
+// successive passes; the rest in the order of the wants. A pass reads in several stages (the flag set files, then the
+// files they name), each with its own wants, so an unread object is not forgotten because a stage does not ask for it:
+// it is forgotten when no pass marked it for [latePasses] passes.
 func (s *lane) readOrder(wants []want, pick map[string]int) []int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -437,8 +439,8 @@ func (s *lane) readOrder(wants []want, pick map[string]int) []int {
 		}
 	}
 
-	for key := range s.unread {
-		if _, asked := pick[key]; !asked {
+	for key, marked := range s.unread {
+		if s.started-marked > latePasses {
 			delete(s.unread, key)
 		}
 	}

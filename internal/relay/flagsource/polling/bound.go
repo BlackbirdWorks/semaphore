@@ -48,8 +48,13 @@ const (
 
 // slowCap is the most reads of one connection that may run past their bound: [config.Concurrency], and at least
 // [downAfter], so that the reads of a pass that the first few slow files do not hold are still started. With the
-// reads that the pass waits for (at most [config.Concurrency]) one connection has up to twice as many requests
-// running as the source reads at once; main had [config.Concurrency] at most.
+// reads that the pass waits for (at most [config.Concurrency]) one connection of a lane has at most
+// [config.Concurrency] plus this many requests running, whatever the store does; main had [config.Concurrency].
+//
+// A read that is cut at its bound is cancelled, but it counts against the connection until its goroutine really ends,
+// and its object stays "reading" (no second read of it starts). A store that ignores the cancellation therefore holds
+// its slots until the pass timeout ends the context of the read: no read of that connection starts while the limit is
+// reached, its objects are reported `timeout` meanwhile, and the last good flags stay.
 func (s *lane) slowCap() int { return max(s.cfg.Concurrency, downAfter) }
 
 // readBound is how long the pass waits for the read of one object: before the start deadline a quarter of the time
@@ -105,7 +110,9 @@ const (
 	admitLate
 	// admitRunning: a slow read of the object still runs, so no other read of it starts.
 	admitRunning
-	// admitBlocked: the pass already cut a read of the connection of the object: no read of it starts in this pass.
+	// admitBlocked: the pass already cut a read of the connection of the object, or the connection already has
+	// [config.Concurrency] plus [lane.slowCap] reads running (a cut read that ignores the cancellation runs on and counts
+	// until its goroutine ends): no read of it starts.
 	admitBlocked
 )
 
@@ -145,7 +152,7 @@ func (s *lane) admit(w *want, key string, blocked bool) (want, *entry, admission
 		return snap, nil, admitRunning
 	}
 
-	if blocked {
+	if blocked || s.connReads[w.ref.Connection] >= s.cfg.Concurrency+s.slowCap() {
 		return snap, nil, admitBlocked
 	}
 
@@ -154,6 +161,12 @@ func (s *lane) admit(w *want, key string, blocked bool) (want, *entry, admission
 	}
 
 	s.reading[key] = struct{}{}
+
+	if s.connReads == nil {
+		s.connReads = map[string]int{}
+	}
+
+	s.connReads[w.ref.Connection]++
 
 	return snap, nil, admitRead
 }
@@ -258,9 +271,9 @@ func (s *lane) startRead(ctx context.Context, key string, snap *want, wait time.
 
 		if read.abandoned {
 			if read.cut {
-				s.endRead(key)
-
-				return
+				// a read that was cut still counts against its connection until it really ends (a store that ignores
+				// the cancellation runs on): its answer is dropped
+				ent, err = nil, errReadEnded
 			}
 
 			s.settle(key, snap.ref.Connection, readResult{ent: ent, err: err})
@@ -269,7 +282,7 @@ func (s *lane) startRead(ctx context.Context, key string, snap *want, wait time.
 		}
 
 		// the object is free before the result is handed over: the pass that reads it next must find it so
-		s.endRead(key)
+		s.endRead(key, snap.ref.Connection)
 
 		read.done <- readResult{ent: ent, err: err}
 	}()
@@ -315,18 +328,21 @@ func (s *lane) abandon(read *flight, connection string) (readResult, readOutcome
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.slowConn[connection] >= s.slowCap() {
-		read.cut = true
-
-		return readResult{}, readCut
-	}
-
 	if s.slowConn == nil {
 		s.slowConn = map[string]int{}
 	}
 
+	// a cut read is counted as well, until its goroutine ends
+	full := s.slowConn[connection] >= s.slowCap()
+
 	s.slowConn[connection]++
 	s.slowRunning++
+
+	if full {
+		read.cut = true
+
+		return readResult{}, readCut
+	}
 
 	return readResult{}, readSlow
 }
@@ -338,6 +354,7 @@ func (s *lane) abandon(read *flight, connection string) (readResult, readOutcome
 func (s *lane) settle(key, connection string, res readResult) {
 	s.mu.Lock()
 	delete(s.reading, key)
+	s.connReads[connection]--
 	s.slowRunning--
 	s.slowConn[connection]--
 
@@ -429,10 +446,10 @@ func (s *lane) markUnread(key string) {
 	defer s.mu.Unlock()
 
 	if s.unread == nil {
-		s.unread = map[string]struct{}{}
+		s.unread = map[string]uint64{}
 	}
 
-	s.unread[key] = struct{}{}
+	s.unread[key] = s.started
 }
 
 // clearUnread forgets [lane.markUnread] for an object that answered.
@@ -452,11 +469,12 @@ func (s *lane) timedOut() *entry {
 	}
 }
 
-func (s *lane) endRead(key string) {
+func (s *lane) endRead(key, connection string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	delete(s.reading, key)
+	s.connReads[connection]--
 }
 
 // noteRead records for the end of the pass that a read of the object reached its bound (slow), or that it answered.
