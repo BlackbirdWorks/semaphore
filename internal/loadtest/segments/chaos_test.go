@@ -228,7 +228,7 @@ func TestChaos_KillStore(t *testing.T) {
 
 	// the answers were cached under the version that the relay holds now: a version that changed meanwhile would have
 	// made them misses
-	require.Equal(t, version, env.lookupVersion(), "the version of the segment did not change while the answers were cached")
+	require.Equal(t, version, env.lookupVersion(), "the version did not change while the answers were cached")
 
 	env.store.stop(t)
 
