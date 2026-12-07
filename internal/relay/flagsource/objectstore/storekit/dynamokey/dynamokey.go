@@ -1,11 +1,29 @@
 // Package dynamokey is the key schema of the single DynamoDB table that holds the flag files: the names of its
-// attributes and of its index, the partition and sort keys of an item, the update time of the index, and the time to
-// live of a tombstone. It is pure: it names no SDK type and reads no clock.
+// attributes and of its index, and the partition and sort keys of an item. It is pure: it names no SDK type and reads
+// no clock.
 //
 // An item of a flag has the partition key "v1#<file>" and the sort key "flag#<flag key>". The file is the key of the
-// flag source without its ".json" (checkout.json is the file checkout). Each part is the tail after a fixed prefix, so
-// no part needs escaping: any file and any flag key, "#" and "%" included, makes a key that only that pair makes and
-// that a parse reads back. A writer by hand (the AWS CLI) writes the names as they are.
+// flag source without its ".json" (checkout.json is the file checkout; the caller strips it). Each part is the tail
+// after a fixed prefix and each part has an attribute of its own, so no part needs escaping: any file and any flag
+// key, "#" and "%" included, makes a key that only that pair makes and that a parse reads back. (The usage table
+// escapes, because there the parts share one attribute and a separator inside a part would blur them.) A writer by
+// hand (the AWS CLI) writes the names as they are.
+//
+// The relay ships no writer: the user's own tooling writes the items, and sets these attributes.
+//
+//   - [AttrPK], [AttrSK]: the keys above. [AttrFlag] is the flag key and [AttrDef] its definition, a map. One item is
+//     at most 400 KB (DynamoDB), which bounds one flag definition.
+//   - [AttrUpd]: the update time in Unix MILLISECONDS, UTC, as a DynamoDB number. It is the sort key of [IndexChanged].
+//     A writer that gives seconds is not refused: the value reads as a time in January 1970, so the item looks very
+//     old to the relay. An item without it is not in the index.
+//   - [AttrRev]: optional, a non-negative whole number. When two versions of an item carry the same [AttrUpd], the
+//     higher one wins; absent counts as 0.
+//   - [AttrDel]: true on a tombstone, the item of a deleted flag. A tombstone keeps its key and its [AttrUpd] so that a
+//     delta read through the index sees the delete.
+//   - [AttrTTL]: the time to live of the item in Unix SECONDS (not milliseconds), the TTL attribute of the table. A
+//     writer sets it on a tombstone only. A tombstone without it lives for ever, which is harmless. The retention
+//     must exceed the longest time a relay can go without a full read: the relay reads in full every reconcile
+//     period (default 10 minutes), so 7 days is far above it.
 package dynamokey
 
 import (
@@ -21,7 +39,7 @@ import (
 const (
 	// AttrPK is the partition key: "v1#<file>".
 	AttrPK = "pk"
-	// AttrSK is the sort key: "flag#<flag key>", or [CounterSK] for the counter item of the file.
+	// AttrSK is the sort key: "flag#<flag key>".
 	AttrSK = "sk"
 	// AttrFlag is the flag key, a copy of the tail of the sort key.
 	AttrFlag = "flag"
@@ -29,26 +47,20 @@ const (
 	AttrDef = "def"
 	// AttrUpd is the update time in Unix milliseconds, a number set by the writer: the sort key of [IndexChanged].
 	AttrUpd = "upd"
-	// AttrRev is the revision, a number the writer raises with each write of the item (optional).
+	// AttrRev is the optional revision, a non-negative whole number: the tie-break of two versions with one [AttrUpd].
 	AttrRev = "rev"
 	// AttrDel is true on a tombstone: the flag is deleted.
 	AttrDel = "del"
 	// AttrTTL is the time to live of a tombstone in Unix seconds: the TTL attribute of the table.
 	AttrTTL = "ttl"
-	// AttrCount is the number of flag items of the file, on the counter item.
-	AttrCount = "count"
 )
 
 const (
-	// IndexChanged is the global secondary index on [AttrPK] and [AttrUpd], KEYS_ONLY. It is sparse: an item without
-	// [AttrUpd] (the counter item, an item whose writer forgot the time) is not in it.
+	// IndexChanged is the global secondary index on [AttrPK] and [AttrUpd], KEYS_ONLY. It is sparse: an item whose
+	// writer forgot the time is not in it.
 	IndexChanged = "changed"
-	// DefaultTable is the name of the table when the connection names none.
+	// DefaultTable is the name of the table when the connection names none (the bootstrap default comes from here).
 	DefaultTable = "semaphore_flags"
-	// CounterSK is the sort key of the counter item of a file.
-	CounterSK = "meta#count"
-	// TombstoneRetention is how long a tombstone lives: the writer sets [AttrTTL] to its update time plus this.
-	TombstoneRetention = 7 * 24 * time.Hour
 )
 
 // The limits of DynamoDB on keys, in bytes: a partition key may have 2,048, a sort key 1,024.
@@ -77,10 +89,12 @@ var (
 	ErrNotUTF8 = errors.New("dynamokey: not valid UTF-8")
 	// ErrTooLong is the error for a name that makes a key longer than DynamoDB allows.
 	ErrTooLong = errors.New("dynamokey: too long")
-	// ErrNotKey is the error for a key that does not have the form of the table: another prefix, such as the counter.
+	// ErrNotKey is the error for a key that does not have the form of the table: another prefix.
 	ErrNotKey = errors.New("dynamokey: not a key of a flag")
 	// ErrTime is the error for an update time that is not a whole number of milliseconds since the epoch.
 	ErrTime = errors.New("dynamokey: bad update time")
+	// ErrRev is the error for a revision that is not a non-negative whole number.
+	ErrRev = errors.New("dynamokey: bad revision")
 )
 
 // check validates one name against the limit of its key.
@@ -107,8 +121,8 @@ func FilePK(file string) (string, error) {
 	return pkPrefix + file, nil
 }
 
-// ParseFile is the file of a partition key.
-func ParseFile(pk string) (string, error) {
+// parseFile is the file of a partition key.
+func parseFile(pk string) (string, error) {
 	file, found := strings.CutPrefix(pk, pkPrefix)
 	if !found {
 		return "", fmt.Errorf("partition key %q: %w", pk, ErrNotKey)
@@ -145,7 +159,7 @@ func NewKey(file, flag string) (Key, error) {
 
 // ParseKey is the key of an item from its partition key pk and its sort key.
 func ParseKey(pk, sortKey string) (Key, error) {
-	file, err := ParseFile(pk)
+	file, err := parseFile(pk)
 	if err != nil {
 		return Key{}, err
 	}
@@ -181,18 +195,42 @@ func FormatUpdate(at time.Time) (string, error) {
 	return strconv.FormatInt(millis, timeBase), nil
 }
 
-// ParseUpdate is the time (UTC, whole milliseconds) of a value of [AttrUpd]. A fraction, a sign or an exponent is an
-// error: the relay writes whole milliseconds, and so should a writer.
+// whole reads the number text of the table: a non-negative whole number in plain decimal form, with or without a zero
+// fraction. DynamoDB stores a number normalised, so it returns "1700000000000" for what was written as 1.7E12 or
+// 1700000000000.0 (the emulator of the tests does so too); a leading zero, a sign and an exponent never come back.
+func whole(value string) (int64, bool) {
+	digits, fraction, hasFraction := strings.Cut(value, ".")
+	if hasFraction && (fraction == "" || strings.Trim(fraction, "0") != "") {
+		return 0, false
+	}
+
+	n, err := strconv.ParseInt(digits, timeBase, timeBitLen)
+	if err != nil || n < 0 || digits != strconv.FormatInt(n, timeBase) {
+		return 0, false
+	}
+
+	return n, true
+}
+
+// ParseUpdate is the time (UTC, whole milliseconds) of a value of [AttrUpd]: a non-negative whole number, in plain
+// form, with or without a zero fraction ("1700000000000.0"). A fraction other than zero, a sign, an exponent and a
+// leading zero are errors: the store returns none of them for a whole number.
 func ParseUpdate(value string) (time.Time, error) {
-	millis, err := strconv.ParseInt(value, timeBase, timeBitLen)
-	if err != nil || millis < 0 || value != strconv.FormatInt(millis, timeBase) {
+	millis, ok := whole(value)
+	if !ok {
 		return time.Time{}, fmt.Errorf("%q: %w", value, ErrTime)
 	}
 
 	return time.UnixMilli(millis).UTC(), nil
 }
 
-// TombstoneTTL is the value of [AttrTTL] for a tombstone written at the time: Unix seconds, [TombstoneRetention] later.
-func TombstoneTTL(at time.Time) string {
-	return strconv.FormatInt(at.Add(TombstoneRetention).Unix(), timeBase)
+// ParseRev is the revision of a value of [AttrRev], with the strictness of [ParseUpdate]. The caller reads an absent
+// attribute as 0.
+func ParseRev(value string) (int64, error) {
+	rev, ok := whole(value)
+	if !ok {
+		return 0, fmt.Errorf("%q: %w", value, ErrRev)
+	}
+
+	return rev, nil
 }
