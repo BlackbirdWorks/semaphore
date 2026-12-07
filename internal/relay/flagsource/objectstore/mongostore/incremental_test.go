@@ -1,6 +1,7 @@
 package mongostore_test
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -279,11 +280,64 @@ func TestMongoStore_Retain(t *testing.T) {
 	env := newDeltaEnv(t)
 	store := env.storeOn(t)
 	env.srv.Set(database, collection, flagDoc(1, "a"))
+	env.srv.Set(database, contractOther, flagDoc(1, "b"))
 
-	_, err := read(t.Context(), store, keyFlags, "")
-	require.NoError(t, err)
-	require.Len(t, store.Stats(), 1)
+	for _, key := range []string{keyFlags, contractOther + ".json"} {
+		_, err := read(t.Context(), store, key, "")
+		require.NoError(t, err)
+	}
+
+	require.Len(t, store.Stats(), 2)
 
 	store.Retain([]string{"nonsense", "other.json"})
-	assert.Empty(t, store.Stats())
+
+	got := store.Stats()
+	require.Len(t, got, 1)
+	assert.Equal(t, contractOther, got[0].Key)
 }
+
+func TestMongoStore_Get_UnreadableDocument(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store := env.storeOn(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000),
+		flagDoc(2, "bad", bson.E{Key: "updatedAt", Value: bson.DateTime(serverNow - 900)}, bson.E{Key: "v", Value: nan()}))
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{}}`, string(first.Bytes), "a document JSON cannot hold is left out")
+
+	// the delta does not count it as a missing flag
+	_, err = read(t.Context(), store, keyFlags, first.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, 1, statsOf(t, store).DeltaPasses)
+
+	// the writer repairs it
+	env.srv.Upsert(database, collection, stamped(2, "bad", serverNow-100))
+
+	fixed, err := read(t.Context(), store, keyFlags, first.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{},"bad":{}}`, string(fixed.Bytes))
+	assert.Equal(t, 2, statsOf(t, store).DeltaPasses)
+}
+
+func TestMongoStore_Get_DeltaLimit(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store := env.storeOn(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000))
+
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyFlags, Limit: limit})
+	require.NoError(t, err)
+
+	env.srv.Upsert(database, collection, stamped(2, "b", serverNow-500))
+
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyFlags, Limit: 5})
+	require.ErrorIs(t, err, objectstore.ErrTooLarge)
+}
+
+func nan() float64 { return math.NaN() }
