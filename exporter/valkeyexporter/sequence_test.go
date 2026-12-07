@@ -80,10 +80,13 @@ type sequence struct {
 	queue    []exporter.ExportableEvent
 	exported map[string]int64
 	steps    []string
-	// relaxed is set once the exporter may hold records that it also counts as given up (a set dropped at the cap with
-	// an unconfirmed attempt) or that the queue evicted: the server may then hold more than the exact balance.
-	relaxed   bool
-	evictions int
+	// unconfirmed is set once the exporter gave up counts that may be on the server (a set dropped at the cap with an
+	// unconfirmed attempt, or an attempt whose absent marker was too old to prove anything): the server may then hold
+	// more than the exact balance.
+	unconfirmed bool
+	// evicted is the sum of the counts of the records that the queue evicted: the manager counts them, not the
+	// exporter, so the balance may miss them (when they were not on the server yet) and never exceeds the exported.
+	evicted int64
 }
 
 func newSequence(t *testing.T, seed uint64) *sequence {
@@ -154,8 +157,10 @@ func (s *sequence) evict() {
 		return
 	}
 
-	s.relaxed = true
-	s.evictions++
+	if rec, ok := s.queue[0].(*exporter.UsageEvent); ok {
+		s.evicted += rec.Count
+	}
+
 	s.queue = s.queue[1:]
 	s.step("evict the oldest record")
 }
@@ -198,7 +203,7 @@ func (s *sequence) flush(kind fault) {
 
 	for _, entry := range s.logs.FilterMessageSnippet("drops the counts of").All() {
 		if n, _ := entry.ContextMap()["unconfirmed_sets"].(int64); n > 0 {
-			s.relaxed = true
+			s.unconfirmed = true
 		}
 	}
 }
@@ -237,10 +242,15 @@ func (s *sequence) check(final bool) {
 	idle := final || len(s.queue) == 0
 
 	switch {
-	case s.relaxed:
-		s.expectf(!idle || s.evictions > 0 || balance >= exported, "lost silently: %d of %d", balance, exported)
+	case s.unconfirmed:
+		// a count that may be on the server was also given up: more than the exact balance, never less than what the
+		// queue did not evict
+		s.expectf(!idle || balance >= exported-s.evicted, "lost silently: %d of %d", balance, exported)
 	case idle:
-		s.expectf(balance == exported, "server plus dropped is %d, exported %d", balance, exported)
+		// every count is on the server, given up by the exporter, or evicted by the queue (which counts it itself)
+		s.expectf(balance <= exported, "server plus dropped is %d, exported %d", balance, exported)
+		s.expectf(balance >= exported-s.evicted, "server plus dropped is %d, exported %d, evicted %d",
+			balance, exported, s.evicted)
 	default:
 		s.expectf(balance <= exported, "server plus dropped is %d, exported %d", balance, exported)
 	}
