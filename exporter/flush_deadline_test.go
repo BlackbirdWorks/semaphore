@@ -304,3 +304,123 @@ func TestDataExporter_FlushQueue_NoDispatchAfterDeadline(t *testing.T) {
 		assert.EqualValues(t, 2, pending, "the batches after the one that timed out stay queued")
 	})
 }
+
+// lateExporter answers each call by its mode: it fails when its context ends, it reports success when its context ends
+// (a retry policy that drops a batch it could not send), or it succeeds at once. After its context ended it needs
+// cleanup time more before it returns.
+type lateExporter struct {
+	mode    atomic.Int64
+	cleanup time.Duration
+}
+
+const (
+	lateFails int64 = iota
+	lateSucceedsLate
+	lateSucceeds
+)
+
+func (*lateExporter) IsBulk() bool { return true }
+
+func (l *lateExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
+	mode := l.mode.Load()
+	if mode == lateSucceeds {
+		return nil
+	}
+
+	<-ctx.Done()
+	time.Sleep(l.cleanup)
+
+	if mode == lateSucceedsLate {
+		return nil
+	}
+
+	return fmt.Errorf("cut: %w", ctx.Err())
+}
+
+func newLateConsumer(t *testing.T, exp *lateExporter) (
+	*exporter.DataExporter[*exporter.FeatureEvent], exporter.EventStore[*exporter.FeatureEvent], *slogutil.ObservedLogs,
+) {
+	t.Helper()
+
+	store := exporter.NewEventStore[*exporter.FeatureEvent](time.Hour)
+	store.AddConsumer("c")
+
+	logger, logs := slogutil.NewObserver(-8)
+	consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
+		exporter.Config{
+			Exporter: exp, FlushInterval: time.Second, Now: nil, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
+			MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+		}, "c", store, logger)
+
+	return consumer, store, logs
+}
+
+// TestDataExporter_FlushQueue_DeadlineBeforeCallerDeadline: the flush deadline passes first and the exporter needs
+// time to clean up, so the context of the caller ends before the call returns. The flush still timed out: the error
+// says so and the WARN is logged; a caller deadline alone is no timeout.
+func TestDataExporter_FlushQueue_DeadlineBeforeCallerDeadline(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		caller   time.Duration
+		wantWarn int
+		wantErr  error
+	}{
+		{
+			name: "the flush deadline is first", caller: exporter.MinFlushDeadline + time.Second, wantWarn: 1,
+			wantErr: context.DeadlineExceeded,
+		},
+		{
+			name: "the caller deadline is first", caller: exporter.MinFlushDeadline - time.Second, wantWarn: 0,
+			wantErr: context.Canceled,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				consumer, store, logs := newLateConsumer(t, &lateExporter{cleanup: 2 * time.Second})
+				defer store.Stop()
+
+				store.Add(probeEvent())
+
+				ctx, cancel := context.WithTimeout(t.Context(), tt.caller)
+				defer cancel()
+
+				err := consumer.FlushQueue(ctx)
+
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, tt.wantWarn, logs.FilterMessageSnippet("flush attempts of the exporter time out").Len())
+			})
+		})
+	}
+}
+
+// TestDataExporter_FlushQueue_NoRecoveryAfterDeadline: a flush that reached its deadline is no recovery, also when the
+// exporter reports success for the batch that was cut; the next flush within its deadline is.
+func TestDataExporter_FlushQueue_NoRecoveryAfterDeadline(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		exp := &lateExporter{cleanup: 0}
+		consumer, store, logs := newLateConsumer(t, exp)
+
+		defer store.Stop()
+
+		store.Add(probeEvent())
+		require.ErrorIs(t, consumer.FlushQueue(t.Context()), context.DeadlineExceeded)
+		assert.Equal(t, 1, logs.FilterMessageSnippet("flush attempts of the exporter time out").Len())
+
+		exp.mode.Store(lateSucceedsLate)
+		require.NoError(t, consumer.FlushQueue(t.Context()), "the batch was consumed")
+		assert.Zero(t, logs.FilterMessageSnippet("within their deadline again").Len(), "too slow: no recovery")
+
+		exp.mode.Store(lateSucceeds)
+		store.Add(probeEvent())
+		require.NoError(t, consumer.FlushQueue(t.Context()))
+		assert.Equal(t, 1, logs.FilterMessageSnippet("within their deadline again").Len(), "one INFO on recovery")
+	})
+}

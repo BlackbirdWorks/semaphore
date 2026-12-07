@@ -257,7 +257,7 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	if bounded {
 		var cancelDeadline context.CancelFunc
 
-		ctx, cancelDeadline = context.WithTimeout(flight, d.exporter.FlushDeadline())
+		ctx, cancelDeadline = context.WithTimeoutCause(flight, d.exporter.FlushDeadline(), errFlushDeadline)
 		defer cancelDeadline()
 	}
 
@@ -287,7 +287,7 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	}
 
 	if err != nil {
-		if d.deadlineEnded(flight, ctx) {
+		if d.deadlineEnded(ctx) {
 			d.noteDeadline(ctx)
 
 			err = fmt.Errorf(
@@ -305,7 +305,9 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 		return fmt.Errorf("process pending events: %w", err)
 	}
 
-	if d.timingOut.CompareAndSwap(true, false) {
+	// a flush that reached its deadline is no recovery, even when the exporter answered success for the batch that was
+	// cut: the batch is consumed (the store keeps what the exporter returned), but the flush was too slow
+	if ctx.Err() == nil && d.timingOut.CompareAndSwap(true, false) {
 		d.logger.InfoContext(ctx, "flushes of the exporter end within their deadline again")
 	}
 
@@ -315,10 +317,15 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	return nil
 }
 
-// deadlineEnded says whether the flush ended because its own deadline passed, not because its parent (the abort of
-// Stop, or the context of the caller) ended.
-func (*DataExporter[T]) deadlineEnded(flight, ctx context.Context) bool {
-	return flight.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
+// errFlushDeadline is the cause of a flush context that its own deadline ended. It wraps [context.DeadlineExceeded], so
+// [errors.Is] still finds that, and differs from the cause of a context of the caller.
+var errFlushDeadline = fmt.Errorf("flush deadline: %w", context.DeadlineExceeded)
+
+// deadlineEnded says whether the flush ended because its own deadline passed first, not because its parent (the abort
+// of Stop, or the context of the caller) ended: the cause of a context is the first that ended it, so a caller that
+// ends later, while the exporter cleans up, does not hide the timeout.
+func (*DataExporter[T]) deadlineEnded(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), errFlushDeadline)
 }
 
 // noteDeadline logs, once for each run of flushes that time out, that they do.
