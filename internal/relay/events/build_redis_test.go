@@ -2,6 +2,9 @@ package events_test
 
 import (
 	"context"
+	"os"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -182,4 +185,43 @@ func TestBuilder_RedisExporter_UnreachableStore(t *testing.T) {
 	require.ErrorIs(t, err, redisexporter.ErrUnavailable)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 	assert.NotContains(t, err.Error(), "s3cret-pass-value")
+}
+
+// The client dials with the password that the identity was built from, not with a second read of the secret: the source
+// is read once at build time and not again when the first flush makes the client.
+func TestBuilder_RedisExporter_ReadsPasswordOnce(t *testing.T) {
+	t.Parallel()
+
+	var reads atomic.Int64
+
+	opts := bootstrap.LoadOptions{
+		LookupEnv: func(name string) (string, bool) {
+			if name != envPass {
+				return "", false
+			}
+
+			return "pass-" + strconv.FormatInt(reads.Add(1), 10), true
+		},
+		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+	}
+
+	cfg, err := bootstrap.Parse([]byte(redisConnections+
+		"exporters:\n  e: {kind: redis, connection: store, eventType: usage}\n"), nil, opts)
+	require.NoError(t, err)
+
+	reads.Store(0)
+
+	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+	require.EqualValues(t, 1, reads.Load(), "the build reads the password once")
+
+	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	err = built[0].Config.Exporter.Export(t.Context(),
+		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+	require.Error(t, err, "nothing listens on the address")
+
+	assert.EqualValues(t, 1, reads.Load(), "the client is made from the password of the build")
 }

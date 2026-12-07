@@ -67,14 +67,46 @@ type redisHandle struct {
 	script  bool
 }
 
-// Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts, then the keys
-// of its client section (strict, typed, see [optyaml.Decode]). The relay
-// and the segment tool of the CLI dial with it.
-func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*redis.UniversalOptions, error) {
+// Passwords are the resolved passwords of a connection, the one of the server and the one of its sentinels.
+type Passwords struct {
+	Password, Sentinel bootstrap.ResolvedSecret
+}
+
+// ResolvePasswords reads the passwords that the connection names (an unset one is empty). A caller that needs the
+// values for more than one purpose, such as an identity and a client, reads them once here and passes the one result
+// to [OptionsWith] or [NewClientWith], so that the purposes cannot see two different values of a rotating secret.
+func ResolvePasswords(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (Passwords, error) {
 	password, err := conn.Password.Resolve(secrets)
 	if err != nil && conn.Password.IsSet() {
-		return nil, fmt.Errorf("password: %w", err)
+		return Passwords{}, fmt.Errorf("password: %w", err)
 	}
+
+	sentinel, err := conn.Sentinel.Password.Resolve(secrets)
+	if err != nil && conn.Sentinel.Password.IsSet() {
+		return Passwords{}, fmt.Errorf("sentinel.password: %w", err)
+	}
+
+	return Passwords{Password: password, Sentinel: sentinel}, nil
+}
+
+// Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts, then the keys
+// of its client section (strict, typed, see [optyaml.Decode]). The relay
+// and the segment tool of the CLI dial with it. It reads the passwords itself, see [OptionsWith].
+func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*redis.UniversalOptions, error) {
+	passwords, err := ResolvePasswords(conn, secrets)
+	if err != nil {
+		return nil, err
+	}
+
+	return OptionsWith(conn, passwords, secrets)
+}
+
+// OptionsWith is [Options] with the passwords given, read earlier by [ResolvePasswords]; the other secrets of the
+// connection (the TLS files) are read here.
+func OptionsWith(
+	conn *bootstrap.RedisConnection, passwords Passwords, secrets bootstrap.LoadOptions,
+) (*redis.UniversalOptions, error) {
+	var err error
 
 	var tlsCfg *tls.Config
 
@@ -86,14 +118,11 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 	}
 
 	opts := &redis.UniversalOptions{
-		Addrs: conn.Addresses, DB: conn.DB, Username: conn.Username, Password: password.Reveal(),
+		Addrs: conn.Addresses, DB: conn.DB, Username: conn.Username, Password: passwords.Password.Reveal(),
 		TLSConfig: tlsCfg, IsClusterMode: conn.Cluster, ContextTimeoutEnabled: true,
 	}
 	if conn.Sentinel.IsSet() {
-		err = applySentinel(opts, &conn.Sentinel, secrets)
-		if err != nil {
-			return nil, err
-		}
+		applySentinel(opts, &conn.Sentinel, passwords.Sentinel)
 	}
 
 	if conn.MaxRetries != nil {
@@ -142,17 +171,10 @@ func CheckClient(conn *bootstrap.RedisConnection) error {
 // failover and reads and writes the master only (the replica and routing options stay off, and the client section
 // cannot turn them on). The sentinels and the master share the TLS setting.
 func applySentinel(
-	opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, secrets bootstrap.LoadOptions,
-) error {
-	password, err := sentinel.Password.Resolve(secrets)
-	if err != nil && sentinel.Password.IsSet() {
-		return fmt.Errorf("sentinel.password: %w", err)
-	}
-
+	opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, password bootstrap.ResolvedSecret,
+) {
 	opts.Addrs, opts.MasterName = sentinel.Addresses, sentinel.MasterName
 	opts.SentinelUsername, opts.SentinelPassword = sentinel.Username, password.Reveal()
-
-	return nil
 }
 
 // The connection lifetime of a sentinel connection. go-redis follows a failover by the +switch-master message of the
@@ -346,12 +368,28 @@ func NewClient(
 		return nil, err
 	}
 
+	return newClient(opts, providers)
+}
+
+// NewClientWith is [NewClient] with the passwords given, read earlier by [ResolvePasswords].
+func NewClientWith(
+	conn *bootstrap.RedisConnection, passwords Passwords, secrets bootstrap.LoadOptions, providers tracing.Providers,
+) (*Client, error) {
+	opts, err := OptionsWith(conn, passwords, secrets)
+	if err != nil {
+		return nil, err
+	}
+
+	return newClient(opts, providers)
+}
+
+func newClient(opts *redis.UniversalOptions, providers tracing.Providers) (*Client, error) {
 	universal := redis.NewUniversalClient(opts)
 	cluster, _ := universal.(*redis.ClusterClient)
 	client := &Client{UniversalClient: universal, cluster: cluster}
 
 	if providers.Enabled() {
-		err = redisotel.InstrumentTracing(universal, redisTracing(providers)...)
+		err := redisotel.InstrumentTracing(universal, redisTracing(providers)...)
 		if err != nil {
 			_ = client.Close()
 

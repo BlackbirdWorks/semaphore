@@ -173,3 +173,83 @@ func TestOptions_NoSentinel_NoLifetime(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, opts.ConnMaxLifetime)
 }
+
+// The passwords are read once by ResolvePasswords: OptionsWith and NewClientWith log in with those values, whatever the
+// secret source says later, and read no password again.
+func TestResolvePasswords(t *testing.T) {
+	t.Parallel()
+
+	doc := "version: 2\nconnections:\n  c:\n    type: redis\n    password: {fromEnv: DATA}\n" +
+		"    sentinel: {masterName: mymaster, addresses: [\"s1:26379\"], password: {fromEnv: SENTINEL}}\n"
+	first := bootstrap.LoadOptions{LookupEnv: sentinelSecrets}
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, first)
+	require.NoError(t, err)
+
+	conn := cfg.Connections["c"]
+
+	passwords, err := redisdial.ResolvePasswords(conn.Redis, first)
+	require.NoError(t, err)
+	assert.Equal(t, "data-secret", passwords.Password.Reveal())
+	assert.Equal(t, "sentinel-secret", passwords.Sentinel.Reveal())
+
+	var reads int
+
+	rotated := bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) {
+		reads++
+
+		return "rotated", true
+	}}
+
+	opts, err := redisdial.OptionsWith(conn.Redis, passwords, rotated)
+	require.NoError(t, err)
+	assert.Equal(t, "data-secret", opts.Password)
+	assert.Equal(t, "sentinel-secret", opts.SentinelPassword)
+
+	client, err := redisdial.NewClientWith(conn.Redis, passwords, rotated, tracing.Providers{})
+	require.NoError(t, err)
+	require.NoError(t, client.Close())
+	assert.Zero(t, reads, "no password is read again")
+
+	_, err = redisdial.OptionsWith(redisConn(t, `addresses: ["a:1"], tls: {enable: true, caBundleFile: /nowhere}`).Redis,
+		passwords, rotated)
+	require.Error(t, err)
+
+	_, err = redisdial.NewClientWith(redisConn(t, `addresses: ["a:1"], tls: {enable: true, caBundleFile: /nowhere}`).Redis,
+		passwords, rotated, tracing.Providers{})
+	require.Error(t, err)
+}
+
+// A password that the connection names and that cannot be read is an error that names the setting.
+func TestResolvePasswords_Unset(t *testing.T) {
+	t.Parallel()
+
+	none := bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }}
+	tests := map[string]struct {
+		body    string
+		wantErr string
+	}{
+		"password": {body: `addresses: ["a:1"], password: {fromEnv: NOPE}`, wantErr: "password"},
+		"sentinel password": {
+			body: `sentinel: {masterName: m, addresses: ["s:1"], password: {fromEnv: NOPE}}`, wantErr: "sentinel.password",
+		},
+		"none named": {body: `addresses: ["a:1"]`},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			passwords, err := redisdial.ResolvePasswords(redisConn(t, tt.body).Redis, none)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Empty(t, passwords.Password.Reveal())
+			assert.Empty(t, passwords.Sentinel.Reveal())
+		})
+	}
+}
