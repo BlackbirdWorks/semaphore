@@ -53,7 +53,10 @@ type Source interface {
 // Adapter implements the seam of the HTTP layer on a core: it finds the flag set of an API key in the current runtime
 // and evaluates against it. It is safe for concurrent use and owns no goroutine.
 type Adapter struct {
-	holder  *flagruntime.Holder
+	holder *flagruntime.Holder
+	// load is the runtime that a lookup routes a key in: the holder's current one unless [WithRuntimeLoader] says
+	// otherwise.
+	load    func() *flagruntime.Runtime
 	eval    *flagruntime.Evaluator
 	collect func(events.Event) bool
 	drop    func(int)
@@ -82,14 +85,29 @@ var (
 	_ service.Refresher       = (*Adapter)(nil)
 )
 
+// AdapterOption changes how [NewAdapter] builds the adapter.
+type AdapterOption func(*Adapter)
+
+// WithRuntimeLoader sets where a lookup loads the runtime it routes a key in (the default is the current runtime of the
+// holder of the core). The seam is for a caller that must see the adapter meet a runtime that was replaced after the
+// request loaded it, which a request meets only by a race with a swap.
+func WithRuntimeLoader(load func() *flagruntime.Runtime) AdapterOption {
+	return func(a *Adapter) { a.load = load }
+}
+
 // NewAdapter returns the adapter of a core.
-func NewAdapter(src Source) *Adapter {
+func NewAdapter(src Source, opts ...AdapterOption) *Adapter {
 	adapter := &Adapter{
 		holder:  src.Holder(),
 		eval:    src.Evaluator(),
 		collect: src.Collect,
 		drop:    src.DropNotPublic,
 		refresh: src.Refresh,
+	}
+	adapter.load = adapter.holder.Load
+
+	for _, opt := range opts {
+		opt(adapter)
 	}
 
 	// the views of a runtime are made when it is stored, not by the first request that keys into it: until then the
@@ -274,6 +292,15 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 
 		a.table.Store(&viewTable{rt: current, views: views})
 		prev.releaseUnlessIn(views)
+
+		return views
+	}
+
+	// a runtime that was replaced after the request loaded it: its views are not kept, but the answers they serve are
+	// still counted, on the usage counters of the flag set of the same name in the table of the live runtime. A flag
+	// the live flag set does not hold is refused by its counters (no series is made for it).
+	for _, made := range views {
+		made.shareUsage(prev)
 	}
 
 	return views
@@ -346,7 +373,7 @@ func (a *Adapter) newView(set *flagruntime.FlagSet, snapshot uint64) *view {
 // lookup routes a key to the view of its flag set. A flag set that is known but not loaded (pending) is routed too:
 // it serves no flags. An admin key, an unknown key and an empty key have no flag set.
 func (a *Adapter) lookup(apiKey string) (*view, error) {
-	current := a.holder.Load()
+	current := a.load()
 
 	// no key: only the public flag set serves the request. A key that is given never comes to it.
 	if apiKey == "" && current.Public == nil {
@@ -647,6 +674,23 @@ func (v *view) attachUsage(ledger *usage.Ledger) {
 	}
 
 	v.usage.Store(ledger.Retain(v.set.Name, len(v.set.Flags), maps.Keys(v.set.Flags)))
+}
+
+// shareUsage makes the view count on the usage counters of the view of the flag set of the same name in the table, the
+// table of the live runtime. The counters stay the table's: the view never releases them. A flag set that the live
+// runtime does not have counts nothing.
+func (v *view) shareUsage(live *viewTable) {
+	if v.usage.Load() != nil {
+		return
+	}
+
+	for _, held := range live.viewsOf() {
+		if held.set.Name == v.set.Name {
+			v.usage.Store(held.usage.Load())
+
+			return
+		}
+	}
 }
 
 var (
