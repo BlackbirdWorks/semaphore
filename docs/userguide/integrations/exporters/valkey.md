@@ -57,17 +57,20 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 
 ## Credentials and permissions
 
-The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and
-`PERSIST`. Restrict the user to the keys of `keyPrefix`.
+The relay sends `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE`, `PERSIST`, `SET` and
+`GET` (a marker key for each flag set and relay). This user may run only these, on the default `keyPrefix` keys:
 
-- `MULTI` and `DISCARD` run once per flush first; if the server refuses `MULTI`, nothing is sent.
-- Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer.
+```text
+ACL SETUSER relay on >change-me ~semaphore:usage:* -@all +multi +exec +discard +hincrby +expireat +zadd +zremrangebyscore +persist +set +get
+```
+
+- `MULTI` and `DISCARD` run once per flush first; a server that refuses `MULTI` gets nothing. Upgrading from a version without markers: grant `SET` and `GET`, or the relay can count twice after a lost answer.
+- Tested with Valkey 9 and Redis 8 (the line above runs on Valkey 9). `ZADD ... GT` needs Redis 6.2 or newer.
 
 ## Password
 
 - The password file is read again at every new connection, so a rotated password is picked up on reconnect. With
-  `sentinel` set the passwords are read once, at start: a rotation needs a restart.
-- An empty password file (or only spaces) is an error.
+  `sentinel` set the passwords are read once, at start: a rotation needs a restart. An empty password file is an error.
 
 ## Limits
 
@@ -75,26 +78,23 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
   flush. The relay keeps the counts and tries again. A password rotation can lose counts if `retry.onExhausted` is
   `drop`, if the outage fills the event store, or if a failing set is dropped at the memory limit (below).
 - A command refused for good before the set runs (a missing permission, an unknown command) drops all counts of that
-  flag set in that flush. A key of another type is found when the set runs: only that command's count is lost. The loss
-  is counted and a warning gives the error code.
+  flag set in that flush; a key of another type loses only that command's count. A warning gives the error code.
 - The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
   runs without a transaction: applied commands count once, failed ones are lost and counted.
-- A flush that the server does not answer ends after `30s`. A silent node's set uses that time; the next flush sends
-  it last. The keys of one flag set share one cluster slot: a busy set loads one node.
+- A flush the server does not answer ends at its deadline: `30s`, or the flush interval or retry budget if longer. A stop of
+  the relay can end it sooner. That set goes last in the next flush. One flag set is one cluster slot: a busy set loads one node.
 
 ## After a failed flush
 
 - A failed flush is sent again whole, skipping written records. A batch the relay ends (`onExhausted: drop`) is forgotten.
 - It remembers up to 65,536 written records. A set that failed stays for the resend until it failed three flushes in a
-  row, the first at least a minute ago: a short outage is not dropped. A flush that ended before it sent a set does
-  not count against that set. Over that memory such a set is dropped: its counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory may pass the limit, but
-  not the batch (`MaxQueuedEvents`); a record that left the queue is forgotten.
-- If `MULTI` is refused after the first check, the commands run without it: the third flush in a row over the limit
-  ends the batch; nothing is lost.
-- Two cases can count too high:
-  - A connection breaks while the server runs `EXEC` (the relay cannot know if it applied): the repeat adds the set
-    again, and a set dropped at the limit may already be on the server.
-  - The relay restarts, or a reload rebuilds the exporter, between a failed flush and its resend: the written part
-    counts again.
+  row, the first over a minute ago. A flush that ended before it sent a set does not count against it. Over that memory
+  such a set is dropped: its counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory
+  may pass the limit, but not the batch (`MaxQueuedEvents`); a record that left the queue is forgotten.
+- If `MULTI` is refused after the first check, the commands run without it; the third flush over the limit ends the batch.
+- Counts can be too high after a transaction the server runs late (its marker was read as absent), a restart or reload
+  between a failed flush and its resend, or a server that evicts markers early: use `noeviction`.
+- A lost `EXEC` answer whose marker is read as absent more than 110 minutes after the send (the marker lives 2 hours), or a
+  set dropped at the limit, may be on the server: it is not sent again, goes to `Dropped`, and the warning counts it.
 
 Next: [Notifiers](../notifiers/README.md).

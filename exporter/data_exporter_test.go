@@ -85,6 +85,7 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	}, "error", evStore, logger)
 
 	exp.Flush(context.Background())
@@ -147,6 +148,7 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 					MaxQueuedEvents:  0,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				}, "id-consumer", evStore, logger)
 
 			exp.Flush(context.Background())
@@ -192,6 +194,7 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	}, slowConsumer, evStore, nil)
 
 	var wg sync.WaitGroup
@@ -341,6 +344,7 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		}, "consumer", store, logger,
 	)
 
@@ -454,6 +458,7 @@ func TestDataExporter_FlushAfterExporterPanicDelivers(t *testing.T) {
 		exporter.Config{
 			Exporter: exp, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
 			MaxFlushBackoff: 0,
+			RetryMaxElapsed: 0,
 		}, "consumer", store, slog.New(slog.DiscardHandler),
 	)
 

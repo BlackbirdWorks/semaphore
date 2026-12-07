@@ -244,6 +244,7 @@ func (b Builder) exporter(
 		MaxQueuedEvents:  0, // the default of the manager
 		MaxBytes:         pipe.MaxBytes,
 		MaxFlushBackoff:  0, // set by the dispatcher, with its clock
+		RetryMaxElapsed:  pipe.Retry.MaxElapsed,
 		Now:              nil,
 	}, id.secrets...)
 	def.Pipeline = pipe

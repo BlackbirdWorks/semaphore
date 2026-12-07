@@ -67,6 +67,7 @@ func TestExporterPanicIsRecoveredByTheEngineManager(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			},
 		),
 	})
@@ -272,6 +273,7 @@ func runFlushDuration(t *testing.T, ctl *clocktest.Control) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			},
 		),
 	})

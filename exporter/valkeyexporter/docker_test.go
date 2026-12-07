@@ -4,7 +4,10 @@ package valkeyexporter_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -43,7 +46,13 @@ func readAll(t *testing.T, client valkey.Client, prefix string) map[string]entry
 	require.NoError(t, err)
 
 	out := map[string]entry{}
+
 	for _, key := range keys {
+		if strings.Contains(key, "}:m:") {
+			// the idempotency markers are checked by their own tests
+			continue
+		}
+
 		out[key] = readKey(t, client, key)
 	}
 
@@ -296,6 +305,109 @@ func TestExporter_Export_ACLWithoutTransactions(t *testing.T) {
 
 			require.NoError(t, exp.Export(t.Context(), all))
 			assert.Equal(t, int64(6), readAll(t, admin, "p")[hourKey("p", "s", hourOf(used))].Hash["a"], "once")
+		})
+	}
+}
+
+// answerLost is a client whose next transaction, while arm is set, is applied by the real server and then reported as
+// lost: the exporter gets an error for each reply, as after a connection that broke before the answer arrived.
+type answerLost struct {
+	valkey.Client
+
+	arm *atomic.Bool
+}
+
+func (c answerLost) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
+	const probeLen = 2 // MULTI and DISCARD
+
+	replies := c.Client.DoMulti(ctx, multi...)
+	if len(multi) == probeLen || !c.arm.CompareAndSwap(true, false) {
+		return replies
+	}
+
+	// the server applied the transaction above; what the exporter gets back is the failure of a dead context
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+
+	return c.Client.DoMulti(dead, multi...)
+}
+
+// TestExporter_Export_RealServerLostAnswer: against a real server and a real cluster, a transaction that the server
+// applied and whose answer was lost is delivered by its marker: the count is on the server once, the marker is in the
+// slot of its flag set, and it has a TTL.
+func TestExporter_Export_RealServerLostAnswer(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		start func(t *testing.T) valkey.ClientOption
+		name  string
+	}{
+		{name: "valkey", start: func(t *testing.T) valkey.ClientOption {
+			t.Helper()
+
+			return segmenttest.StartServer(t, segmenttest.ValkeyImage).ValkeyOption()
+		}},
+		{name: "cluster", start: func(t *testing.T) valkey.ClientOption {
+			t.Helper()
+
+			return segmenttest.StartCluster(t).ValkeyOption()
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			option := tt.start(t)
+			arm := &atomic.Bool{}
+			arm.Store(true)
+
+			exp := &valkeyexporter.Exporter{
+				Dial: func() (valkey.Client, error) {
+					client, err := valkey.NewClient(option)
+					if err != nil {
+						return nil, fmt.Errorf("client: %w", err)
+					}
+
+					return answerLost{Client: client, arm: arm}, nil
+				},
+				KeyPrefix: "u", HourlyRetention: hourlyDefault, Now: now,
+			}
+
+			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+			reader, err := valkey.NewClient(option)
+			require.NoError(t, err)
+
+			t.Cleanup(reader.Close)
+
+			used := now().Add(-time.Minute)
+
+			// the real server applied the first attempt and the answer is lost: the marker says so, nothing is repeated
+			require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("tenant", "f", 3, used)}))
+
+			counts, err := reader.Do(t.Context(),
+				reader.B().Hgetall().Key(hourKey("u", "tenant", used.Format(hourText))).Build()).AsIntMap()
+			require.NoError(t, err)
+			assert.Equal(t, map[string]int64{"f": 3}, counts, "applied once")
+			assert.Zero(t, exp.Dropped())
+
+			// KEYS answers for one node: ask every node of a cluster
+			var marker []string
+
+			for _, node := range reader.Nodes() {
+				found, keysErr := node.Do(t.Context(), node.B().Keys().Pattern("u:v1:{tenant}:m:*").Build()).
+					AsStrSlice()
+				require.NoError(t, keysErr)
+
+				marker = append(marker, found...)
+			}
+
+			require.Len(t, marker, 1, "one marker, in the slot of the flag set")
+
+			ttl, err := reader.Do(t.Context(), reader.B().Ttl().Key(marker[0]).Build()).AsInt64()
+			require.NoError(t, err)
+			assert.Positive(t, ttl, "the marker expires")
 		})
 	}
 }

@@ -15,8 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
-// hourOnly is an exporter that writes one hourly bucket and a last use that never expires: four commands for each
-// flag set with one flag (HINCRBY, EXPIREAT, ZADD, PERSIST).
+// hourOnly is an exporter that writes one hourly bucket and a last use that never expires: five commands for each
+// flag set with one flag (HINCRBY, EXPIREAT, ZADD, PERSIST, SET of the marker).
 func hourOnly(env env) *valkeyexporter.Exporter {
 	return &valkeyexporter.Exporter{Dial: env.dial, KeyPrefix: "p", HourlyRetention: time.Hour, Now: now}
 }
@@ -60,8 +60,8 @@ func TestExporter_Export_OnlyTheSetsThatDidNotCommitAreRepeated(t *testing.T) {
 	used := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{usage("s1", "a", 5, used), usage("s2", "b", 7, used)}
 
-	// the first four commands are the ones of s1; the server refuses the first command of s2 as it is loading
-	fake.InjectQueueReply("LOADING the dataset is loading", 4)
+	// the first five commands are the ones of s1; the server refuses the first command of s2 as it is loading
+	fake.InjectQueueReply("LOADING the dataset is loading", 5)
 
 	require.NoError(t, exp.Export(t.Context(), events))
 
@@ -212,9 +212,12 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 
 			t.Cleanup(func() { _ = exp.Close() })
 
-			// a refusal for each of the rounds of the flush
+			// a refusal for good is sent once; one that may pass is sent again in the second round of the flush
 			fake.InjectQueueReply(tt.code, 0)
-			fake.InjectQueueReply(tt.code, 0)
+
+			if tt.wantErr {
+				fake.InjectQueueReply(tt.code, 0)
+			}
 
 			err := exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 5, now().Add(-time.Minute))})
 
@@ -300,8 +303,8 @@ func TestExporter_Export_ResendCountsOnce(t *testing.T) {
 			used := now().Add(-time.Minute)
 			first := []exporter.ExportableEvent{usage("s1", "a", 5, used), usage("s2", "b", 7, used)}
 
-			// s1 commits (four commands); s2 is refused in both rounds of the flush
-			fake.InjectQueueReply("LOADING x", 4)
+			// s1 commits (five commands); s2 is refused in both rounds of the flush
+			fake.InjectQueueReply("LOADING x", 5)
 			fake.InjectQueueReply("LOADING x", 0)
 
 			require.ErrorIs(t, exp.Export(t.Context(), first), valkeyexporter.ErrBatch)

@@ -44,6 +44,7 @@ func lazyDefKind(kind, identity string, open func(context.Context) (usage.Store,
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	})
 	def.EventType = events.EventTypeUsage
 	def.Usage = &events.UsageSource{Open: open}

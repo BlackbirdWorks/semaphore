@@ -6,6 +6,7 @@
 //	semaphore:usage:v1:{tenant}:h:2026-12-09T14   hash flagKey -> count of that hour
 //	semaphore:usage:v1:{tenant}:d:2026-12-09      hash flagKey -> count of that day
 //	semaphore:usage:v1:{tenant}:last              sorted set flagKey -> last use (Unix seconds)
+//	semaphore:usage:v1:{tenant}:m:<instance>      string: last transaction id of one exporter (TTL)
 //
 // The flag set name is escaped inside the braces; the braces are a hash tag, so every key of one flag set lives in
 // one cluster slot.
@@ -13,7 +14,9 @@
 // Within v1 these never change: the prefix, the `v1` segment, the escaping of the flag set name (`%` as `%25`, `{` as
 // `%7B`, `}` as `%7D`, an empty name as `%`), the segment names `h`, `d` and `last`, the hour and day instant formats
 // (UTC, `2006-01-02T15` and `2006-01-02`), and the meaning of the values. A change of any of them is a new version
-// segment, read and written under new keys.
+// segment, read and written under new keys. The segment `m` belongs to the Valkey exporter alone (it writes and reads
+// it, the Redis exporter and every reader leave it alone) and is not part of that contract: a reader never depends on
+// it.
 package layout
 
 import (
@@ -84,6 +87,13 @@ func (l Layout) DayBucket(flagSet string, at time.Time) BucketKey {
 
 // LastKey is the sorted set of last uses of the flag set.
 func (l Layout) LastKey(flagSet string) string { return l.tag(flagSet) + "last" }
+
+// MarkerKey is the key of the delivery marker of one exporter instance for a flag set: a short-lived string that each
+// transaction of that instance writes (its own id) in the same slot as the other keys of the flag set, so that a writer
+// whose answer was lost can ask whether its last transaction was applied. The instance name is chosen by the writer;
+// there is one key for each flag set and writer, not one for each transaction. Only the Valkey exporter writes and
+// reads it; the readers of the usage never do, and no reader may scan the keys of a flag set.
+func (l Layout) MarkerKey(flagSet, instance string) string { return l.tag(flagSet) + "m:" + instance }
 
 func (l Layout) tag(flagSet string) string {
 	return l.prefix + ":" + Version + ":{" + escape(flagSet) + "}:"
