@@ -123,3 +123,39 @@ func TestExporter_Export_EvictedRecordsAreForgotten(t *testing.T) {
 	require.NoError(t, out.exp.Export(t.Context(), queue))
 	assert.Zero(t, out.exp.Remembered())
 }
+
+// TestExporter_Export_EvictedSetStartsFreshRun: c fails two flushes, then all of its records are evicted while the
+// batch stays open (a, e). When c returns with new records in the same batch, its failure run starts again: one
+// failure, not the third of a run that began three minutes ago, so it is not dropped. e, which really failed three
+// flushes over two minutes, is the only set the cap drops.
+func TestExporter_Export_EvictedSetStartsFreshRun(t *testing.T) {
+	t.Parallel()
+
+	out := newOutageEnv(t, 3, "c", "e")
+	out.sets["c"].Store(true)
+	out.sets["e"].Store(true)
+
+	a := tenOf("a")
+	c := tenOf("c")
+
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, c)))
+	out.clk.advance(time.Minute)
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, c)))
+
+	// c is evicted; e is new and keeps the batch open
+	e := tenOf("e")
+
+	out.clk.advance(time.Minute)
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, e)))
+
+	// c returns with new records
+	back := tenOf("c")
+
+	out.clk.advance(time.Minute)
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, e, back)))
+	assert.Zero(t, out.exp.Dropped(), "the new run of c has one failure, e has two")
+
+	out.clk.advance(time.Minute)
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, e, back)))
+	assert.EqualValues(t, 10, out.exp.Dropped(), "only e failed three flushes in a row")
+}
