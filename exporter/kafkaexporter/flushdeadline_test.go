@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/IBM/sarama"
 	"github.com/stretchr/testify/assert"
@@ -25,18 +26,40 @@ const (
 	frameLengthBytes = 4
 	// apiKeyBytes is the size of the API key at the start of the header of a request.
 	apiKeyBytes = 2
+	// failBound is how long a test waits for an event before it fails: it bounds a failure, it asserts no timing.
+	failBound = 30 * time.Second
 )
+
+// await takes the next value of the channel, or fails the test with the message when none comes within failBound.
+func await[T any](tb testing.TB, ch <-chan T, what string) T {
+	tb.Helper()
+
+	select {
+	case value := <-ch:
+		return value
+	case <-time.After(failBound):
+		require.FailNow(tb, "no event within the bound", what)
+
+		var zero T
+
+		return zero
+	}
+}
 
 // hungLeader is a broker in front of a real one: it passes every request on, the produce requests excepted, which it
 // reads and never answers. The flush of a producer that talks to it is held until the test lets go of the connections.
 type hungLeader struct {
-	// reached is told of each produce request read.
-	reached  chan struct{}
+	// reached is told of each produce request read, with the number of the connection it came on.
+	reached  chan int
 	listener net.Listener
 	upstream string
 	conns    []net.Conn
+	// accepted counts the connections taken.
+	accepted int
 	// produced counts the produce requests read.
 	produced atomic.Int64
+	// released is set when the broker lets go of the connections, before it closes them.
+	released atomic.Bool
 	wg       sync.WaitGroup
 	mu       sync.Mutex
 }
@@ -47,7 +70,7 @@ func newHungLeader(tb testing.TB) *hungLeader {
 	listener, err := (&net.ListenConfig{}).Listen(tb.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(tb, err)
 
-	leader := &hungLeader{listener: listener, reached: make(chan struct{}, 16)}
+	leader := &hungLeader{listener: listener, reached: make(chan int, 16)}
 
 	tb.Cleanup(leader.stop)
 
@@ -81,6 +104,8 @@ func (h *hungLeader) accept() {
 
 		h.mu.Lock()
 		h.conns = append(h.conns, conn, onward)
+		h.accepted++
+		number := h.accepted
 		h.mu.Unlock()
 
 		h.wg.Add(2)
@@ -91,12 +116,12 @@ func (h *hungLeader) accept() {
 			_, _ = io.Copy(conn, onward)
 		}()
 
-		go h.read(conn, onward)
+		go h.read(conn, onward, number)
 	}
 }
 
 // read takes the requests of a connection, one frame at a time: the produce requests are held, the others go on.
-func (h *hungLeader) read(conn, onward net.Conn) {
+func (h *hungLeader) read(conn, onward net.Conn, number int) {
 	defer h.wg.Done()
 
 	for {
@@ -117,7 +142,7 @@ func (h *hungLeader) read(conn, onward net.Conn) {
 		if len(frame) >= apiKeyBytes && binary.BigEndian.Uint16(frame) == apiKeyProduce {
 			h.produced.Add(1)
 
-			h.reached <- struct{}{}
+			h.reached <- number
 
 			continue
 		}
@@ -131,6 +156,8 @@ func (h *hungLeader) read(conn, onward net.Conn) {
 
 // release closes the connections that are open: the sends that wait on them fail.
 func (h *hungLeader) release() {
+	h.released.Store(true)
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -185,8 +212,7 @@ func oneEvent() []exporter.ExportableEvent {
 }
 
 // A broker that holds the produce request must not hold the flush: Export returns the error of its context when the
-// context ends, the next Export does not send while the abandoned send runs (the producer has one send at a time), and
-// Close waits for the abandoned send to end.
+// context ends, and a flush that comes while the abandoned send runs sends nothing.
 func TestExporter_Export_FlushDeadline(t *testing.T) {
 	t.Parallel()
 
@@ -206,10 +232,10 @@ func TestExporter_Export_FlushDeadline(t *testing.T) {
 
 	go func() { firstErr <- exp.Export(first, oneEvent()) }()
 
-	<-leader.reached
+	await(t, leader.reached, "the first produce request")
 	cancelFirst()
 
-	require.ErrorIs(t, <-firstErr, context.Canceled)
+	require.ErrorIs(t, await(t, firstErr, "the end of the first Export"), context.Canceled)
 	assert.Equal(t, int64(1), leader.produced.Load(), "the broker was asked once")
 
 	// the next flush waits for the abandoned send, and gives up with its own context: nothing is sent
@@ -229,13 +255,96 @@ func TestExporter_Export_FlushDeadline(t *testing.T) {
 
 	go func() { thirdErr <- exp.Export(third, oneEvent()) }()
 
-	<-leader.reached
+	await(t, leader.reached, "the produce request after the abandoned send")
 	assert.Equal(t, int64(2), leader.produced.Load(), "the flush after the abandoned one sends once")
 	cancelThird()
 
-	require.ErrorIs(t, <-thirdErr, context.Canceled)
+	require.ErrorIs(t, await(t, thirdErr, "the end of the third Export"), context.Canceled)
 
 	// Close returns: the send it waits for ends with the connection
 	leader.release()
 	require.NoError(t, exp.Close())
+}
+
+// The next Export waits for the send that an earlier one abandoned: the producer has one send at a time. The send ends
+// by the read timeout of sarama, which closes its connection; the produce request of the next Export must come on
+// another connection, and so after that end. A second send that started at once would reuse the connection of the
+// first.
+func TestExporter_Export_WaitsForTheAbandonedSend(t *testing.T) {
+	t.Parallel()
+
+	leader := newHungLeader(t)
+	bootstrap := bootstrapPointingTo(t, leader.listener.Addr().String())
+	leader.serve(bootstrap.Addr())
+
+	cfg := hungProducerConfig()
+	cfg.Net.ReadTimeout = 200 * time.Millisecond
+
+	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
+		Topic: mockTopic, Addresses: []string{bootstrap.Addr()}, Config: cfg,
+	}}
+
+	first, cancelFirst := context.WithCancel(t.Context())
+	defer cancelFirst()
+
+	firstErr := make(chan error, 1)
+
+	go func() { firstErr <- exp.Export(first, oneEvent()) }()
+
+	firstConn := await(t, leader.reached, "the first produce request")
+	cancelFirst()
+
+	require.ErrorIs(t, await(t, firstErr, "the end of the first Export"), context.Canceled)
+
+	// a live context: this Export returns only with the answer of its own send
+	next, cancelNext := context.WithCancel(t.Context())
+	defer cancelNext()
+
+	nextErr := make(chan error, 1)
+
+	go func() { nextErr <- exp.Export(next, oneEvent()) }()
+
+	nextConn := await(t, leader.reached, "the produce request of the next Export")
+	assert.NotEqual(t, firstConn, nextConn, "the next send came after the end of the abandoned one")
+
+	cancelNext()
+	require.ErrorIs(t, await(t, nextErr, "the end of the next Export"), context.Canceled)
+
+	leader.release()
+	require.NoError(t, exp.Close())
+}
+
+// Close, called while the abandoned send still runs, returns only after it: no goroutine of a send outlives it.
+func TestExporter_Close_WaitsForTheAbandonedSend(t *testing.T) {
+	t.Parallel()
+
+	leader := newHungLeader(t)
+	bootstrap := bootstrapPointingTo(t, leader.listener.Addr().String())
+	leader.serve(bootstrap.Addr())
+
+	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
+		Topic: mockTopic, Addresses: []string{bootstrap.Addr()}, Config: hungProducerConfig(),
+	}}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	exportErr := make(chan error, 1)
+
+	go func() { exportErr <- exp.Export(ctx, oneEvent()) }()
+
+	await(t, leader.reached, "the produce request")
+	cancel()
+
+	require.ErrorIs(t, await(t, exportErr, "the end of Export"), context.Canceled)
+
+	closed := make(chan error, 1)
+
+	go func() { closed <- exp.Close() }()
+
+	// the broker lets go of the connections: the send ends and Close with it
+	leader.release()
+
+	require.NoError(t, await(t, closed, "the end of Close"))
+	assert.True(t, leader.released.Load(), "Close returned after the broker let go")
 }
