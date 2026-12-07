@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	passVerdict        = "PASS memory-stable"
-	failVerdict        = "FAIL memory-stable"
+	passVerdict        = ": PASS (mean"
+	failVerdict        = ": FAIL (mean"
 	ofrepBulkEndpoint  = "ofrep-bulk"
 	slowExporter       = "slow"
 	flagNope           = "--nope"
@@ -34,7 +34,6 @@ const (
 	testSamplesShort   = 2
 	testEvalsPerSample = 4
 	testWorkers        = 2
-	testHeapTolerance  = 100.0
 	testSampleAlloc    = 1 << 20
 	testSampleInuse    = 2 << 20
 	testSampleObjs     = 100
@@ -182,7 +181,6 @@ func TestRun_Verdicts(t *testing.T) {
 				"--interval", "100ms",
 				flagLongWarmup, "1",
 				flagLongWorker, "2",
-				"--heap-tolerance", "100",
 			},
 			samples:  testSamplesPass,
 			wantCode: 0,
@@ -197,7 +195,6 @@ func TestRun_Verdicts(t *testing.T) {
 				assert.Equal(t, 1, opts.WarmupIntervals)
 				assert.Equal(t, time.Second, opts.Duration)
 				assert.Equal(t, 100*time.Millisecond, opts.Interval)
-				assert.InDelta(t, testHeapTolerance, opts.HeapTolerance, 1e-9)
 			},
 			wantFlagsPerCall: func(t *testing.T, flagsPerCall int, stdout string) {
 				t.Helper()
@@ -212,7 +209,6 @@ func TestRun_Verdicts(t *testing.T) {
 				"-duration", "600ms",
 				"-interval", "100ms",
 				"-warmup", "1",
-				"-heap-tolerance", "100",
 			},
 			samples:    testSamplesPass,
 			wantCode:   0,
@@ -222,7 +218,6 @@ func TestRun_Verdicts(t *testing.T) {
 				assert.Equal(t, runtime.GOMAXPROCS(0), opts.Workers)
 				assert.Equal(t, 600*time.Millisecond, opts.Duration)
 				assert.Equal(t, 1, opts.WarmupIntervals)
-				assert.InDelta(t, testHeapTolerance, opts.HeapTolerance, 1e-9)
 			},
 		},
 		{

@@ -97,7 +97,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, execute R
 
 	rep := execute(ctx, target, &loadtest.Options{
 		Name: name, Duration: opts.Duration, Interval: opts.Interval, Workers: workers,
-		WarmupIntervals: opts.Warmup, HeapTolerance: opts.HeapTolerance,
+		WarmupIntervals: opts.Warmup,
 	}, stdout)
 	if ctx.Err() != nil {
 		_, _ = fmt.Fprintln(stderr, "interrupted: no verdict")

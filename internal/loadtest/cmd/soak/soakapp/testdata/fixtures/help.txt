@@ -19,7 +19,6 @@ Flags:
       --max-events=10000          exporter MaxEventInMemory (a small backlog
                                   keeps the heap measuring leaks, not the
                                   pending events)
-      --heap-tolerance=0.25       relative HeapInuse growth tolerated
       --workers=INT               number of load goroutines (default GOMAXPROCS)
       --warmup=0                  warm-up samples ignored by the verdict
                                   (default max(2, 20%))
