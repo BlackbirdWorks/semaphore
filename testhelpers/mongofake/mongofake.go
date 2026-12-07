@@ -524,14 +524,11 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 		reply, accepted := s.login(msg.command)
 		sess.loggedIn = accepted
 
-		switch fault {
-		case FaultDrop:
+		if fault == FaultDrop {
 			return nil, false
-		case FaultDropAfterAnswer:
-			return reply, false
 		}
 
-		return reply, true
+		return reply, fault != FaultDropAfterAnswer
 	case commandFind, commandGet, commandList, commandAggregate:
 		return s.answerData(ctx, sess, name, msg.command)
 	}
@@ -628,7 +625,7 @@ func faultReply(fault Fault, name, database string) (bson.D, bool, bool) {
 		return failure(codeBadValue, "BadValue", "the statement is refused"), true, true
 	case FaultDrop:
 		return nil, false, true
-	case FaultNone:
+	case FaultNone, FaultDropAfterAnswer: // the second one is for saslStart only
 	}
 
 	return nil, true, false

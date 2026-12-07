@@ -3,7 +3,6 @@ package mongoclient_test
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"io"
 	"testing"
@@ -95,14 +94,19 @@ func TestOptions_ReadConcern(t *testing.T) {
 	assert.Equal(t, "majority", opts.ReadConcern.Level)
 }
 
-// poolCleared is the retryable error of a pool that was cleared: the driver keeps its cause in the text only.
-type poolCleared struct{ cause string }
+// poolClearedError is the retryable error of a pool that was cleared: the driver keeps its cause in the text only.
+type poolClearedError struct{ cause string }
 
-func (p poolCleared) Error() string {
+func (p poolClearedError) Error() string {
 	return "connection pool was cleared because another operation failed with: " + p.cause
 }
 
-func (poolCleared) Retryable() bool { return true }
+func (poolClearedError) Retryable() bool { return true }
+
+// loginTextError is an error that is not of the pool and names a login.
+type loginTextError string
+
+func (e loginTextError) Error() string { return string(e) }
 
 func TestRefused(t *testing.T) {
 	t.Parallel()
@@ -119,18 +123,21 @@ func TestRefused(t *testing.T) {
 		{name: "another error", err: io.EOF},
 		{
 			name: "a failed login behind a cleared pool",
-			err:  poolCleared{cause: `unable to authenticate using mechanism "PLAIN": Authentication failed.`},
+			err:  poolClearedError{cause: `unable to authenticate using mechanism "PLAIN": Authentication failed.`},
 			want: true,
 		},
 		{
 			name: "a failed login behind a cleared pool, wrapped",
-			err: fmt.Errorf("find: %w", driver.Error{Message: "pool", Wrapped: poolCleared{
+			err: fmt.Errorf("find: %w", driver.Error{Message: "pool", Wrapped: poolClearedError{
 				cause: `unable to authenticate using mechanism "SCRAM-SHA-256"`,
 			}}),
 			want: true,
 		},
-		{name: "a cleared pool of a network failure", err: poolCleared{cause: "connection refused"}},
-		{name: "an error that is not of the pool names a login", err: errors.New(`unable to authenticate using mechanism`)},
+		{name: "a cleared pool of a network failure", err: poolClearedError{cause: "connection refused"}},
+		{
+			name: "an error that is not of the pool names a login",
+			err:  loginTextError(`unable to authenticate using mechanism`),
+		},
 	}
 
 	for _, tt := range tests {
