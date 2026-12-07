@@ -1397,6 +1397,7 @@ func (e *Exporter) noteDropped(ctx context.Context, lost lossTally) {
 	e.mu.Lock()
 	counts := lost.lost > 0
 	changed := lost.code != e.droppedCode || counts != e.droppedCounts
+	hadLoss := e.droppedCounts
 	e.droppedCode = lost.code
 	e.droppedCounts = counts
 	e.mu.Unlock()
@@ -1433,6 +1434,13 @@ func (e *Exporter) noteDropped(ctx context.Context, lost lossTally) {
 			slog.Int64("counts", lost.lost),
 			slog.Int64("total", e.dropped.Load()),
 		)
+
+		return
+	}
+
+	if !hadLoss {
+		// the refusal before lost no count: nothing was dropped, the command is accepted again
+		logger.LogAttrs(ctx, slog.LevelInfo, "Valkey accepts the command that it refused for good again")
 
 		return
 	}

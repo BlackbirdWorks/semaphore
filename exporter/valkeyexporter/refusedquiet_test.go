@@ -73,3 +73,46 @@ func TestExporter_Export_RefusalGainsCounts(t *testing.T) {
 	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "c", 2, used)}))
 	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts").Len(), "the same state stays quiet")
 }
+
+// TestExporter_Export_RecoveryLineMatchesWhatHappened: after a refusal that lost no count the line says the command
+// is accepted again, and never that the exporter "drops no counts again" (nothing was dropped); after a refusal that
+// lost counts the line says that the loss ended.
+func TestExporter_Export_RecoveryLineMatchesWhatHappened(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		deny        string
+		command     string
+		wantAccepts int
+		wantNoDrops int
+	}{
+		{name: "no count was lost", deny: denyPersist, command: "PERSIST", wantAccepts: 1, wantNoDrops: 0},
+		{name: "counts were lost", deny: denyHincrby, command: "HINCRBY", wantAccepts: 0, wantNoDrops: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, fake := fakeEnv(t)
+			logger, logs := slogutil.NewObserver(-8)
+			ctx := logctx.With(t.Context(), logger)
+			exp := hourOnly(store)
+
+			t.Cleanup(func() { _ = exp.Close() })
+
+			used := now().Add(-1)
+
+			fake.DenyAtExec(tt.deny, tt.command)
+			require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "a", 4, used)}))
+			assert.Equal(t, 1, logs.FilterMessageSnippet("refuses for good").Len(), "logged when it starts")
+
+			fake.Allow(tt.command)
+			require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "a", 4, used)}))
+
+			assert.Equal(t, tt.wantAccepts, logs.FilterMessageSnippet("accepts the command").Len())
+			assert.Equal(t, tt.wantNoDrops, logs.FilterMessageSnippet("drops no counts again").Len())
+		})
+	}
+}
