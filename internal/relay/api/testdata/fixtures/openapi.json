@@ -884,6 +884,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "unreadableItems": {
+            "format": "int64",
+            "type": "integer"
+          },
           "unreconciled": {
             "type": "boolean"
           }
@@ -898,6 +902,7 @@
           "tombstonesHeld",
           "itemsWithoutUpdate",
           "futureItems",
+          "unreadableItems",
           "countOffset",
           "deltaUnavailable",
           "unreconciled",

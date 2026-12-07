@@ -310,7 +310,7 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 
 	// a value that is not JSON is one unreadable flag, not a failed file: the flag keeps the definition held, a flag
 	// with none held is absent, the other flags are served, the status of the file stays healthy and the log says so
-	// once. The status route has no field for it: the log line is the only signal.
+	// once, and /info counts them in the incremental state of the file.
 	remote.stub.Put("goff:g", "{broken")
 	remote.stub.Put("goff:n", "{broken")
 
@@ -325,6 +325,7 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 
 	assert.Equal(t, 1, strings.Count(rig.stderr.String(), notJSONLine), "one log line for the unreadable flags")
 	assert.Empty(t, rig.infoInvalid(t), "the file is not failed")
+	assert.Equal(t, 2, rig.infoUnreadable(t), "/info counts the two unreadable values")
 
 	_, value = rig.evaluate(tenantKey)
 	assert.InDelta(t, 2, value, 0, "the readable flag is served")
@@ -344,6 +345,8 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
+
+	assert.Zero(t, rig.infoUnreadable(t), "repaired and deleted: nothing is unreadable")
 
 	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/h", ofrepBody,
 		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})

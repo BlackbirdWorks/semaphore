@@ -125,30 +125,13 @@ func (r *Reader) reportMembers(ctx context.Context, file string, set *deltaset.S
 	}
 }
 
-// reportUnreadable logs the flags whose value is no JSON, once when their number changes. A delta lists only the
-// items it read: it adds the keys it found unreadable and drops the keys it read well; a full read replaces the set.
-// A flag that is deleted leaves the count at the next full read (the count of the set finds the delete). The count is
-// logged, never a key or a value.
-func (r *Reader) reportUnreadable(ctx context.Context, file string, items []deltaset.Item, full bool) {
+// reportUnreadable logs the flags whose value is no JSON, once when their number changes. The number is the one the
+// set counts ([deltaset.Stats].UnreadableItems), the one /info shows. The count is logged, never a key or a value.
+func (r *Reader) reportUnreadable(ctx context.Context, file string, set *deltaset.Set) {
+	count := set.Stats().UnreadableItems
+
 	r.mu.Lock()
-
-	held := r.bad[file]
-	if full || held == nil {
-		held = map[string]struct{}{}
-	}
-
-	for _, item := range items {
-		if item.Unreadable {
-			held[item.Key] = struct{}{}
-		} else {
-			delete(held, item.Key)
-		}
-	}
-
-	r.bad[file] = held
-	count := len(held)
 	change := r.broken.Observe(file, count, 0)
-
 	r.mu.Unlock()
 
 	logger := logctx.From(ctx)

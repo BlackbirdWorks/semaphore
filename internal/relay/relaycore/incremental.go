@@ -46,7 +46,7 @@ func incrementalFiles(all []deltaset.KeyStats) []model.IncrementalFileInfo {
 			FullReads: stats.FullPasses, DeltaReads: stats.DeltaPasses,
 			ItemsApplied: stats.ItemsApplied, TombstonesApplied: stats.TombstonesApplied,
 			TombstonesHeld: stats.HeldTombstones, ItemsWithoutUpdate: stats.ItemsWithoutUpdate,
-			FutureItems: stats.FutureItems, StoreClockSupplied: stats.StoreNowSupplied,
+			FutureItems: stats.FutureItems, UnreadableItems: stats.UnreadableItems, StoreClockSupplied: stats.StoreNowSupplied,
 			DeltaUnavailable: stats.DeltaUnavailable, Unreconciled: stats.Unreconciled, CountOffset: stats.CountOffset,
 		})
 	}

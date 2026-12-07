@@ -194,6 +194,10 @@ type Stats struct {
 	ItemsWithoutUpdate int
 	// HeldTombstones is the number of held tombstones (gauge).
 	HeldTombstones int
+	// UnreadableItems is the number of keys whose latest item read was unreadable (gauge): a full read counts the ones
+	// it found, a delta adds the ones it found and drops the keys it read well or as tombstones. A key deleted with no
+	// tombstone leaves at the next full read.
+	UnreadableItems int
 	// LastFullReason is why the last committed full read was made.
 	LastFullReason Reason
 	// Unreconciled is true while the count offset is not zero (gauge).

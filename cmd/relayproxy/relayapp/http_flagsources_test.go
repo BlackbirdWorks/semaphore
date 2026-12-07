@@ -247,3 +247,37 @@ func (r *relayRig) tickUntilInfo(
 
 	return nil
 }
+
+// infoUnreadable is the number of unreadable items that /info shows in the incremental state of the files of the
+// connection of the rig.
+func (r *relayRig) infoUnreadable(t *testing.T) int {
+	t.Helper()
+
+	status, body := get(t, r.opsURL+infoPath, http.Header{headerAccept: {mimeJSON}})
+	require.Equal(t, http.StatusOK, status, body)
+
+	var info struct {
+		Config struct {
+			Incremental []model.IncrementalInfo `json:"incremental"`
+		} `json:"config"`
+	}
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+
+	for _, conn := range info.Config.Incremental {
+		if conn.Connection != connName {
+			continue
+		}
+
+		total := 0
+		for _, file := range conn.Files {
+			total += file.UnreadableItems
+		}
+
+		return total
+	}
+
+	require.FailNow(t, "/info has no incremental state for the connection", body)
+
+	return 0
+}

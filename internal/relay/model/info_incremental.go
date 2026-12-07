@@ -29,6 +29,10 @@ type IncrementalFileInfo struct {
 	ItemsWithoutUpdate int `json:"itemsWithoutUpdate"`
 	// FutureItems counts the items seen with an update time later than the clock of the store plus the overlap.
 	FutureItems int `json:"futureItems"`
+	// UnreadableItems is the number of items of the file that cannot be read now (a value that is not JSON, say): the
+	// flag keeps the definition held, and is absent when none is held. It is back to zero once every such item is
+	// repaired or deleted.
+	UnreadableItems int `json:"unreadableItems"`
 	// CountOffset is the constant that the count of the store differs from the live items read in full by (see
 	// Unreconciled).
 	CountOffset int `json:"countOffset"`

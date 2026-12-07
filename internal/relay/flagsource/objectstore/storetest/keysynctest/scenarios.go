@@ -472,6 +472,9 @@ func scenarioUnreadable(t *testing.T, factory Factory) {
 	assert.Empty(t, body, "the held definition of the flag stays served")
 	assert.Equal(t, 1, out.Count(logNotJSON))
 
+	bad, _ := env.Stats()
+	assert.Equal(t, 1, bad.Unreadable, "the stats count the unreadable item, as /info shows it")
+
 	env.Get(ctx, etag)
 	assert.Equal(t, 1, out.Count(logNotJSON), "once for the state, not once for each pass")
 
@@ -485,6 +488,7 @@ func scenarioUnreadable(t *testing.T, factory Factory) {
 
 	stats, _ := env.Stats()
 	assert.False(t, stats.Unreconciled, "an unreadable item is not a missing one")
+	assert.Zero(t, stats.Unreadable, "a repaired item leaves the count")
 }
 
 func scenarioDriftKeyWithoutMember(t *testing.T, factory Factory) {

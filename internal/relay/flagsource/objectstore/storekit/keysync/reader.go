@@ -59,7 +59,6 @@ type Reader struct {
 	src    Source
 	group  *deltaset.Group
 	cache  map[string]assembled
-	bad    map[string]map[string]struct{}
 	broken storekit.LeftOut
 	// why is the reason a file has no usable set, as it was logged; denied is when (elapsed) the server refused the
 	// probe of a file; noMember tells that the warning about keys with no member was given.
@@ -91,7 +90,7 @@ func NewReader(name string, src Source, timing deltaset.Config) (*Reader, error)
 
 	return &Reader{
 		src: src, group: group, name: name, overlap: timing.Overlap, backstop: timing.BackstopEvery,
-		elapsed: timing.Elapsed, cache: map[string]assembled{}, bad: map[string]map[string]struct{}{},
+		elapsed: timing.Elapsed, cache: map[string]assembled{},
 		why: map[string]setState{}, denied: map[string]time.Duration{}, noMember: map[string]bool{},
 	}, nil
 }
@@ -109,12 +108,6 @@ func (r *Reader) Retain(files []string) {
 	for file := range r.cache {
 		if !slices.Contains(files, file) {
 			delete(r.cache, file)
-		}
-	}
-
-	for file := range r.bad {
-		if !slices.Contains(files, file) {
-			delete(r.bad, file)
 		}
 	}
 
@@ -178,7 +171,7 @@ func (r *Reader) read(
 			res := set.Delta(snap.read(items, true))
 			if res.Outcome == deltaset.Committed {
 				r.logState(ctx, file, res.Transitions)
-				r.reportUnreadable(ctx, file, items, false)
+				r.reportUnreadable(ctx, file, set)
 				r.reportMembers(ctx, file, set, true)
 
 				return res, nil
@@ -281,7 +274,7 @@ func (r *Reader) fullRead(
 
 	res := set.Full(snap.read(items, counted))
 	r.logState(ctx, file, res.Transitions)
-	r.reportUnreadable(ctx, file, items, true)
+	r.reportUnreadable(ctx, file, set)
 
 	if counted || !usable {
 		r.reportMembers(ctx, file, set, usable) // a read that a writer raced is no state of the store
