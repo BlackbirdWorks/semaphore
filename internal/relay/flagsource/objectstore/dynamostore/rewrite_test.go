@@ -228,6 +228,7 @@ func TestStore_Get_UnreadableDeleted(t *testing.T) {
 			broken := getFile(t, store, first.etag)
 			require.True(t, broken.notModified)
 			require.Equal(t, 1, strings.Count(out.String(), "cannot hold are not read"))
+			assert.Equal(t, 1, statsOf(t, store).UnreadableItems, "the stats say what the log says")
 
 			if tt.tombstone {
 				env.put(t, tombItem(deltaFileKey, "a", at(updLater+minuteMs)))
@@ -238,6 +239,7 @@ func TestStore_Get_UnreadableDeleted(t *testing.T) {
 			delta := getFile(t, store, first.etag)
 			require.NoError(t, delta.err)
 			assert.Equal(t, tt.wantClearedFast, strings.Count(out.String(), "can be read again"))
+			assert.Equal(t, 1-tt.wantClearedFast, statsOf(t, store).UnreadableItems, "the stats say what the log says")
 
 			env.advance(deltaset.DefaultReconcileEvery)
 
@@ -245,6 +247,7 @@ func TestStore_Get_UnreadableDeleted(t *testing.T) {
 			require.NoError(t, full.err)
 			assert.NotContains(t, full.flags, "a")
 			assert.Equal(t, 1, strings.Count(out.String(), "can be read again"))
+			assert.Zero(t, statsOf(t, store).UnreadableItems)
 		})
 	}
 }

@@ -106,7 +106,7 @@ func TestRedisStore_FlagFile_OversizedValueIsNotRead(t *testing.T) {
 }
 
 // The values of a flag file are read in pipelines, never one command for each key: for 2,500 keys three pipelines of
-// lengths and three of values, and no single GET.
+// lengths and three of values after the one read of the sorted set, and no single GET.
 func TestRedisStore_FlagFile_RoundTrips(t *testing.T) {
 	t.Parallel()
 
@@ -131,7 +131,12 @@ func TestRedisStore_FlagFile_RoundTrips(t *testing.T) {
 
 	assert.Zero(t, trips.singles["get"], "no single GET")
 	assert.Equal(t, 3, trips.singles["scan"], "the cursor of 2,500 keys with COUNT 1000 needs three rounds")
-	assert.Equal(t, []int{1000, 1000, 1000, 1000, 500, 500}, trips.pipelines)
+	assert.Equal(
+		t,
+		[]int{5, 1000, 1000, 1000, 1000, 500, 500},
+		trips.pipelines,
+		"the read of the sorted set, then the values",
+	)
 }
 
 // The keys of a document are in order of their names, however many there are and whatever order the server names them
@@ -318,6 +323,10 @@ func (*swapHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return 
 
 func (h *swapHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
 	return func(ctx context.Context, cmds []redis.Cmder) error {
+		if len(cmds) > 0 && cmds[0].Name() == "multi" {
+			return next(ctx, cmds) // the read of the sorted set is no read of values
+		}
+
 		pipe := h.pipes.Add(1)
 
 		switch {

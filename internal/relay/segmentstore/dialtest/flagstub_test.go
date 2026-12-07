@@ -579,3 +579,86 @@ func TestStub_FailCommandTimes(t *testing.T) {
 	stub.FailCommand("get", "")
 	require.NoError(t, client.Get(t.Context(), "a").Err(), "a cleared fault answers again")
 }
+
+// The sorted sets of a flag file: ZADD, ZREM, ZCARD, ZRANGEBYSCORE, TIME and a transaction that runs at EXEC.
+func TestStub_SortedSet(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	client := clientOf(t, stub.Address(), func(o *redis.Options) { o.Protocol = 3 })
+
+	ctx := t.Context()
+
+	require.NoError(t, client.ZAdd(ctx, "z", redis.Z{Score: 10, Member: "a"}, redis.Z{Score: 20, Member: "b"}).Err())
+	stub.PutMember("z", "c", 30)
+	stub.SetTime(5_123)
+
+	card, err := client.ZCard(ctx, "z").Result()
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, card)
+
+	got, err := client.ZRangeByScoreWithScores(ctx, "z", &redis.ZRangeBy{Min: "(10", Max: "+inf"}).Result()
+	require.NoError(t, err)
+	assert.Equal(t, []redis.Z{{Score: 20, Member: "b"}, {Score: 30, Member: "c"}}, got)
+
+	members, err := client.Do(ctx, "ZRANGEBYSCORE", "z", "-inf", "20").StringSlice()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, members)
+
+	now, err := client.Time(ctx).Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(5_123), now.UnixMilli())
+
+	cmds, err := client.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		pipe.ZCard(ctx, "z")
+		pipe.Time(ctx)
+
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Len(t, cmds, 2)
+
+	removed, err := client.ZRem(ctx, "z", "a", "x").Result()
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, removed)
+
+	stub.DropMember("z", "b")
+	stub.DropMember("z", "c")
+	assert.Equal(t, 0, int(client.Exists(ctx, "z").Val()), "the key goes with its last member")
+}
+
+// A plain set at the key of a sorted set is the wrong kind of value for ZCARD and ZRANGEBYSCORE, as for a string.
+func TestStub_SortedSet_WrongType(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	client := clientOf(t, stub.Address(), func(o *redis.Options) { o.Protocol = 3 })
+	ctx := t.Context()
+
+	stub.PutSet("plain", "a")
+	stub.Put("text", "x")
+
+	tests := []struct {
+		call func() error
+		name string
+	}{
+		{func() error { return client.ZCard(ctx, "plain").Err() }, "ZCARD of a set"},
+		{
+			func() error {
+				return client.Do(ctx, "ZRANGEBYSCORE", "plain", "-inf", "+inf").Err()
+			},
+			"ZRANGEBYSCORE of a set",
+		},
+		{func() error { return client.ZCard(ctx, "text").Err() }, "ZCARD of a string"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.call()
+			require.Error(t, err)
+			assert.True(t, redis.HasErrorPrefix(err, "WRONGTYPE"))
+		})
+	}
+}
