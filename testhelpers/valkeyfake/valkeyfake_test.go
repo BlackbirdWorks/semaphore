@@ -208,3 +208,64 @@ func TestStore_ExistsExpired(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, got)
 }
+
+// TestStore_GetAndExpiry: GET answers the string of a key, the nil reply for a missing key and for one past its expiry.
+func TestStore_GetAndExpiry(t *testing.T) {
+	t.Parallel()
+
+	instant := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+	fake := valkeyfake.Start(t, func() time.Time { return instant })
+
+	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	require.NoError(t, client.Do(t.Context(), client.B().Set().Key("k").Value("id-1").ExSeconds(60).Build()).Error())
+	require.NoError(
+		t,
+		client.Do(t.Context(), client.B().Set().Key("old").Value("x").ExatTimestamp(instant.Unix()).Build()).Error(),
+	)
+
+	got, err := client.Do(t.Context(), client.B().Get().Key("k").Build()).ToString()
+	require.NoError(t, err)
+	assert.Equal(t, "id-1", got)
+
+	for _, key := range []string{"never", "old"} {
+		_, err = client.Do(t.Context(), client.B().Get().Key(key).Build()).ToString()
+		assert.True(t, valkeygo.IsValkeyNil(err), key)
+	}
+}
+
+// TestStore_DenyAndAllow: a denied command answers its text, inside MULTI it discards the transaction, and Allow lifts
+// it.
+func TestStore_DenyAndAllow(t *testing.T) {
+	t.Parallel()
+
+	fake := valkeyfake.Start(t, time.Now)
+
+	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	fake.Deny("NOPERM no permissions to run the 'set' command", "set")
+
+	replies := client.DoMulti(t.Context(),
+		client.B().Multi().Build(),
+		client.B().Set().Key("a").Value("1").Build(),
+		client.B().Exec().Build(),
+	)
+	require.NoError(t, replies[0].Error())
+	require.Error(t, replies[1].Error())
+	assert.Contains(t, replies[1].Error().Error(), "NOPERM")
+	assert.Contains(t, replies[2].Error().Error(), "EXECABORT")
+	assert.Empty(t, fake.Snapshot(), "nothing was applied")
+
+	fake.Allow("SET")
+
+	require.NoError(t, client.Do(t.Context(), client.B().Set().Key("a").Value("1").Build()).Error())
+	assert.Contains(t, fake.Snapshot(), "a")
+}

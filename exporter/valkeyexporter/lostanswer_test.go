@@ -92,7 +92,7 @@ func reads(fake *valkeyfake.Store) int {
 	count := 0
 
 	for _, cmd := range fake.Commands() {
-		if strings.HasPrefix(cmd, "EXISTS ") {
+		if strings.HasPrefix(cmd, "GET ") {
 			count++
 		}
 	}
@@ -154,6 +154,7 @@ func TestExporter_Export_LostAnswer(t *testing.T) {
 			for key, entry := range found {
 				assert.Contains(t, key, "{s}", "the marker is in the slot of its flag set")
 				assert.Equal(t, now().Add(markerTTL).Unix(), entry.ExpireAt, "the marker expires")
+				assert.NotEmpty(t, entry.Text, "the marker holds the id of the transaction")
 			}
 		})
 	}
@@ -260,7 +261,7 @@ func TestExporter_Export_NewBatchAfterDelivery(t *testing.T) {
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 5, used)}))
 
 	assert.EqualValues(t, 10, held(fake, "s"), "two batches, each once")
-	assert.Len(t, markers(fake), 2, "one marker for each batch")
+	assert.Len(t, markers(fake), 1, "one marker for the flag set, whatever the number of batches")
 	assert.Equal(t, 1, reads(fake), "the second batch needed no read")
 }
 

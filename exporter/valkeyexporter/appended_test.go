@@ -13,9 +13,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// TestExporter_Export_AppendedRecordsAfterLostAnswer: a transaction is lost and the read of its marker fails. Before the
-// next flush the event store holds more records of the same flag set, and hands back all of them. The marker proves the
-// records of the transaction that wrote it and no others: the server ends with every count once, nothing is dropped.
+// TestExporter_Export_AppendedRecordsAfterLostAnswer: a transaction is lost and the read of its marker fails. Before
+// the next flush the event store holds more records of the same flag set, and hands back all of them. The marker proves
+// the records of the transaction that wrote it and no others: the server ends with every count once, nothing is lost.
 func TestExporter_Export_AppendedRecordsAfterLostAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -71,9 +71,9 @@ func TestExporter_Export_AppendedRecordsAfterLostAnswer(t *testing.T) {
 	}
 }
 
-// TestExporter_Export_AppendedRecordsAtTheCap: a set with a frozen attempt whose marker cannot be read gets more records,
-// and the cap ends it. Every record ends in one place: the counts of the set are in Dropped (the frozen part was applied
-// and the warning says the outcome was never read), the other sets are on the server once.
+// TestExporter_Export_AppendedRecordsAtTheCap: a set with a frozen attempt whose marker cannot be read gets more
+// records, and the cap ends it. Every record ends in one place: the counts of the set are in Dropped (the frozen part
+// was applied and the warning says the outcome was never read), the other sets are on the server once.
 func TestExporter_Export_AppendedRecordsAtTheCap(t *testing.T) {
 	t.Parallel()
 

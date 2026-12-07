@@ -101,7 +101,7 @@ func TestExporter_Export_Commands(t *testing.T) {
 		"ZADD p:v1:{s}:last GT " + itoa(last.Unix()) + " f",
 		"ZREMRANGEBYSCORE p:v1:{s}:last -inf (" + itoa(wantCutoff),
 		"EXPIREAT p:v1:{s}:last " + itoa(wantExpireLast),
-	}, withoutMarker(t, fake.Commands(), "p:v1:{s}:m:", "SET", "1", "EXAT", itoa(instant.Add(2*time.Hour).Unix())))
+	}, withoutMarker(t, fake.Commands(), "p:v1:{s}:m:", "EX", "7200"))
 }
 
 // TestExporter_Export_RollingRetention: replicas of two settings write to one store during a rolling change. A
@@ -494,18 +494,24 @@ func TestExporter_Export_NonReplyFailureIsUnavailable(t *testing.T) {
 	}
 }
 
-// withoutMarker checks that the last command of a transaction is the SET of its idempotency marker (key under
-// keyPrefix, value, expiry option and instant) and returns the commands before it.
-func withoutMarker(t *testing.T, cmds []string, keyPrefix string, wantWords ...string) []string {
+// withoutMarker checks that the last command of a transaction is the SET of its delivery marker (key under keyPrefix,
+// the id of the transaction as the value, a relative expiry) and returns the commands before it.
+func withoutMarker(t *testing.T, cmds []string, keyPrefix string, wantExpiry ...string) []string {
 	t.Helper()
 
 	require.NotEmpty(t, cmds)
 
 	last := strings.Fields(cmds[len(cmds)-1])
-	require.Len(t, last, 5)
-	assert.Equal(t, wantWords[0], last[0])
+	require.Len(t, last, 3+len(wantExpiry))
+	assert.Equal(t, "SET", last[0])
 	assert.True(t, strings.HasPrefix(last[1], keyPrefix), last[1])
-	assert.Equal(t, wantWords[1:], last[2:])
+	assert.Equal(
+		t,
+		strings.TrimPrefix(last[1], keyPrefix)+"-1",
+		last[2],
+		"the value is the id of the first transaction",
+	)
+	assert.Equal(t, wantExpiry, last[3:])
 
 	return cmds[:len(cmds)-1]
 }

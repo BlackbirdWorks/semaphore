@@ -126,7 +126,7 @@ func TestLayout_MarkerKey(t *testing.T) {
 	t.Parallel()
 
 	rows := []struct {
-		name, prefix, set, id, want string
+		name, prefix, set, instance, want string
 	}{
 		{"default", "", "acme", "a-1", "semaphore:usage:v1:{acme}:m:a-1"},
 		{"prefix", "x:y", "t", "b-22", "x:y:v1:{t}:m:b-22"},
@@ -140,11 +140,11 @@ func TestLayout_MarkerKey(t *testing.T) {
 			keys, err := layout.New(row.prefix)
 			require.NoError(t, err)
 
-			assert.Equal(t, row.want, keys.MarkerKey(row.set, row.id))
+			assert.Equal(t, row.want, keys.MarkerKey(row.set, row.instance))
 			assert.Equal(
 				t,
-				strings.TrimSuffix(keys.LastKey(row.set), "last")+"m:"+row.id,
-				keys.MarkerKey(row.set, row.id),
+				strings.TrimSuffix(keys.LastKey(row.set), "last")+"m:"+row.instance,
+				keys.MarkerKey(row.set, row.instance),
 				"same hash tag as the other keys of the set",
 			)
 		})

@@ -85,26 +85,41 @@
 // manager evicted is forgotten at the next flush. A flush that ended before it sent a flag set (its context ended) does
 // not count as a failure of that set. A record is never counted twice by this memory.
 //
-// Lost answers and the marker. Each transaction ends with one more command, SET <prefix>:{<flagSet>}:m:<id> 1 EXAT
-// <now + 2 hours>, so the marker exists on the server exactly when the transaction was applied (same slot as the
-// other keys of the set). The id is a random name of the exporter and a number, new for each transaction: it holds
-// no flag name or other record content, and the key carries the flag set as the other keys do. When the answer of a
-// transaction is lost (the connection broke, the deadline ended, or EXEC answered something that is not the answer
-// of a transaction) the server may or may not have applied it, so the next attempt for that set, in the same flush
-// or a later one, first reads the marker with one EXISTS: present means applied, and the set is delivered (never
-// sent again, never in [Exporter.Dropped]); absent means it was not applied, and the set is sent as new, with a new
-// marker. A refusal that the server answered (LOADING, a failed login) is not a lost answer and costs no read. If
-// the read fails, the set stays for the next flush and is not sent blindly; the cap rule above still ends it. The
-// marker lives two hours: the settings cap the retry of one batch (maxElapsed) at one hour, so the marker outlives
-// the last attempt of a batch and the flush after it, and the server holds at most the markers of two hours of
-// flushes (a few bytes each).
+// Lost answers and the marker. Each transaction ends with one more command, SET <prefix>:{<flagSet>}:m:<instance> <id>
+// EX 7200, so the marker holds the id of the transaction exactly when the transaction was applied (same slot as the
+// other keys of the set). There is one marker key for each flag set and exporter instance, not one for each
+// transaction: the instance is a random name of the exporter, the id is that name and a number, new for each
+// transaction, and neither holds a flag name or other record content. The TTL is relative (the clock of the server
+// decides, not the one of the relay) and lasts two hours, so the server holds at most one small key for each flag set
+// and relay, and the key of a relay that is gone expires by itself.
+//
+// When the answer of a transaction is lost (the connection broke, the deadline ended, or EXEC answered something that
+// is not the answer of a transaction) the server may or may not have applied it. The exporter freezes the records that
+// transaction carried. The next attempt for that set, in the same flush or a later one, first reads the marker with one
+// GET, before anything else is sent for that set (so no later transaction can overwrite the marker unread). The value
+// is the id of the frozen transaction: delivered, and only those records are written; any other value or none: not
+// delivered. A marker proves the records of the transaction that wrote it and no others. The records that came for the
+// same flag set after that transaction are sent as a new transaction (the event store hands back everything that is
+// pending), and when the marker is absent everything is sent as one new transaction. A refusal that the server answered
+// (LOADING, a failed login) is not a lost answer and costs no read. If the read fails, the set stays for the next flush
+// and is not sent blindly; the records that arrive meanwhile wait with it; the cap rule above still ends it.
+//
+// A user without the permission for the marker commands. A server that refuses the marker SET (a missing permission,
+// as with the list of commands of versions before the markers) makes the exporter send the same set again at once
+// without a marker: nothing is lost, and nothing is dropped. The exporter then runs without markers, which is the
+// behaviour of versions before them: a lost answer is repeated, so a count can be counted twice. It logs one WARN that
+// names the commands to grant (SET and GET), shows the state through [Exporter.MarkerRefused], asks the server for a
+// marker again once every ten minutes, and logs one INFO when the server accepts it. A refused GET is the same: the
+// outcome of the lost answer cannot be known, so the set is repeated.
 //
 // What counts can still be wrong. Dropped is the sum of the counts that the server refused, and of the sets that
 // the cap dropped. A set dropped at the cap can be on the server only when its outcome was never read: the WARN
 // names the number of such sets (unconfirmed_sets), the sets whose last attempt had a lost answer and whose marker
 // the exporter could not read in three flushes over a minute. A dropped set with no unconfirmed mark was refused or
-// never applied. Two cases remain at least once: a transaction that the server runs after the exporter read its
-// marker as absent (a command still in flight on a connection that the exporter had given up), and a rebuild of the
-// exporter (a restart or a configuration reload) between a failed flush and its resend, which loses the memory and
-// the markers it held. A refusal for good is never repeated. Counts are not exact in these cases only.
+// never applied. Three cases remain at least once: a transaction that the server runs after the exporter read its
+// marker as absent (a command still in flight on a connection that the exporter had given up and replaced: on one
+// connection the probe of the next flush queues behind the stale EXEC, so a slow server is covered, but a dropped and
+// re-dialled connection is not), a rebuild of the exporter (a restart or a configuration reload) between a failed
+// flush and its resend, which loses the memory and the markers it held, and a server that refuses the marker
+// commands (see above). A refusal for good is never repeated. Counts are not exact in these cases only.
 package valkeyexporter

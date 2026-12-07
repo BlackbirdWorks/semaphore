@@ -58,9 +58,12 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 ## Credentials and permissions
 
 The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE`,
-`PERSIST`, `SET` and `EXISTS` (a short-lived marker key). Restrict the user to the keys of `keyPrefix`.
+`PERSIST`, `SET` and `GET` (one short-lived marker key for each flag set and relay). Restrict the user to the keys of
+`keyPrefix`.
 
 - `MULTI` and `DISCARD` run once per flush first; if the server refuses `MULTI`, nothing is sent.
+- Upgrading: grant `SET` and `GET` on the keys of `keyPrefix`. Without them the relay still counts, logs one warning and
+  asks again every ten minutes, but a count can arrive twice after a lost answer.
 - Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer.
 
 ## Password
@@ -79,8 +82,8 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
   is counted and a warning gives the error code.
 - The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
   runs without a transaction: applied commands count once, failed ones are lost and counted.
-- A flush that the server does not answer ends after `30s`. A silent node's set uses that time; the next flush sends
-  it last. The keys of one flag set share one cluster slot: a busy set loads one node.
+- A flush that the server does not answer ends after `30s` (the relay never cuts a flush earlier than that). A silent
+  node's set uses that time; the next flush sends it last. The keys of one flag set share one cluster slot: a busy set loads one node.
 
 ## After a failed flush
 

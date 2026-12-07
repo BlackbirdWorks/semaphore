@@ -1,6 +1,6 @@
 // Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters:
-// HINCRBY, SET (EX, EXAT), EXISTS, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN, ZSCORE,
-// ZRANK, ZCOUNT, ZRANGE (by index) and ZRANGEBYSCORE. It keeps
+// HINCRBY, SET (EX, EXAT), GET, EXISTS, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN,
+// ZSCORE, ZRANK, ZCOUNT, ZRANGE (by index) and ZRANGEBYSCORE. It keeps
 // the semantics of the real commands for the shapes the exporter and the reader send; the docker tests are the
 // judge against a real server.
 package valkeyfake
@@ -33,6 +33,11 @@ const (
 	pairSize = 2
 	// crlfLen is the length of the line end that follows a RESP bulk string.
 	crlfLen = 2
+)
+
+const (
+	cmdExec    = "EXEC"
+	cmdDiscard = "DISCARD"
 )
 
 var errProtocol = errors.New("not a command")
@@ -79,6 +84,8 @@ type Store struct {
 	rejectAll string
 	// multiFaults are the refusals of MULTI itself, the first one due first.
 	multiFaults []queueFault
+	// denied holds the commands that the fake refuses like an ACL does, with the error reply text of each.
+	denied map[string]string
 	// execFaults are the lost answers of EXEC, the first one due first.
 	execFaults []execFault
 	// queueFaults are the refusals of commands at the time they are queued in MULTI, the first one due first.
@@ -221,6 +228,33 @@ func (s *Store) InjectLostExec(apply bool, skip int) {
 	s.execFaults = append(s.execFaults, execFault{skip: skip, apply: apply})
 }
 
+// Deny makes every later call of the commands (names in any case) answer the error reply text, like a user whose ACL
+// does not allow them (for example "NOPERM User u has no permissions to run the 'set' command"). Inside MULTI the
+// refusal is given when the command is queued and EXEC then discards the transaction with EXECABORT, as a server does.
+// Allow lifts it.
+func (s *Store) Deny(text string, commands ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.denied == nil {
+		s.denied = map[string]string{}
+	}
+
+	for _, name := range commands {
+		s.denied[strings.ToUpper(name)] = text
+	}
+}
+
+// Allow lifts the refusal that Deny set for the commands.
+func (s *Store) Allow(commands ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, name := range commands {
+		delete(s.denied, strings.ToUpper(name))
+	}
+}
+
 // RejectAll makes every command except the ones that set a connection up (HELLO, CLIENT, SELECT, AUTH, PING) answer the
 // error reply text (for example "WRONGPASS invalid username-password pair or user is disabled.") until RejectAll("")
 // ends it: a server that refuses the login of the client. Nothing is applied while it lasts.
@@ -309,10 +343,12 @@ func (s *Store) Keys() int {
 	return len(s.data)
 }
 
-// Entry is what a key holds: a hash or a sorted set (member to score), and its expiry (Unix seconds, zero for none).
+// Entry is what a key holds: a hash, a sorted set (member to score) or a string, and its expiry (Unix seconds, zero for
+// none).
 type Entry struct {
 	Hash     map[string]int64
 	ZSet     map[string]int64
+	Text     string
 	ExpireAt int64
 }
 
@@ -324,7 +360,7 @@ func (s *Store) Snapshot() map[string]Entry {
 	out := make(map[string]Entry, len(s.data))
 
 	for key, held := range s.data {
-		copied := Entry{ExpireAt: held.expireAt}
+		copied := Entry{ExpireAt: held.expireAt, Text: held.text}
 
 		if held.hash != nil {
 			copied.Hash = maps.Clone(held.hash)
@@ -456,7 +492,15 @@ func (s *Store) dispatch(block *transaction, args []string) (string, bool) {
 		return "-" + text + "\r\n", true
 	}
 
-	if name == "MULTI" || name == "EXEC" || name == "DISCARD" || block.active {
+	if text, denied := s.denial(name); denied && !isHandshake(name) {
+		if block.active && name != cmdExec && name != cmdDiscard {
+			block.aborted = true
+		}
+
+		return "-" + text + "\r\n", true
+	}
+
+	if name == "MULTI" || name == cmdExec || name == cmdDiscard || block.active {
 		return s.transact(block, name, args)
 	}
 
@@ -474,11 +518,11 @@ func (s *Store) transact(block *transaction, name string, args []string) (string
 		block.active = true
 
 		return replyOK, true
-	case "DISCARD":
+	case cmdDiscard:
 		*block = transaction{}
 
 		return replyOK, true
-	case "EXEC":
+	case cmdExec:
 		if !block.active {
 			return "-ERR EXEC without MULTI\r\n", true
 		}
@@ -701,6 +745,8 @@ func (s *Store) apply(name string, args []string) string {
 // applyRanked is apply for the sorted set reads by rank and score.
 func (s *Store) applyRanked(name string, args []string) string {
 	switch name {
+	case "GET":
+		return s.text(args)
 	case "ZRANGE":
 		return s.zrange(args)
 	case "ZSCORE":
@@ -756,6 +802,22 @@ func (s *Store) set(args []string) string {
 	}
 
 	return replyOK
+}
+
+// text is GET key: the string of the key, or the nil reply when there is none or it expired.
+func (s *Store) text(args []string) string {
+	held, ok := s.data[args[1]]
+	if !ok {
+		return "$-1\r\n"
+	}
+
+	if held.expireAt != 0 && held.expireAt <= s.now().Unix() {
+		delete(s.data, args[1])
+
+		return "$-1\r\n"
+	}
+
+	return bulk(held.text)
 }
 
 // exists is EXISTS key, for one key: a key past its expiry is gone, as on a real server.
@@ -1238,4 +1300,13 @@ func (s *Store) fault() (faultReply, bool) {
 	}
 
 	return faultReply{}, false
+}
+
+func (s *Store) denial(name string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	text, ok := s.denied[name]
+
+	return text, ok
 }
