@@ -130,3 +130,33 @@ func TestExporter_Export_MarkerGetRefused(t *testing.T) {
 	assert.EqualValues(t, 12, held(fake, "s"))
 	assert.Equal(t, 1, setCommands(fake), "no marker after the refusal")
 }
+
+// TestExporter_Export_MarkerSetRefusedAtExec: a server that checks the permission when EXEC runs a command refuses the
+// marker SET inside the EXEC answer, after the other commands were applied. The set is counted once and never sent
+// again, nothing is dropped and no "drops counts" line is logged; the exporter runs without markers and says so once,
+// and a later lost answer is repeated without a marker, as for any refused marker.
+func TestExporter_Export_MarkerSetRefusedAtExec(t *testing.T) {
+	t.Parallel()
+
+	rig := lostEnv(t)
+	exp, fake := rig.exp, rig.fake
+	logger, logs := slogutil.NewObserver(-8)
+	ctx := logctx.With(t.Context(), logger)
+	used := now().Add(-time.Minute)
+
+	fake.DenyAtExec(denySet, "SET")
+
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "a", 3, used)}))
+	assert.EqualValues(t, 3, held(fake, "s"), "applied once, not sent again")
+	assert.Zero(t, exp.Dropped())
+	assert.True(t, exp.MarkerRefused())
+	assert.Empty(t, markers(fake))
+	assert.Zero(t, logs.FilterMessageSnippet("drops counts").Len(), "no count was lost")
+	assert.Equal(t, 1, logs.FilterMessageSnippet("runs without delivery markers").Len(), "one WARN")
+
+	// the next flush runs without a marker and logs nothing more
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "a", 2, used)}))
+	assert.EqualValues(t, 5, held(fake, "s"))
+	assert.Equal(t, 1, logs.FilterMessageSnippet("runs without delivery markers").Len(), "still one WARN")
+	assert.Zero(t, logs.FilterMessageSnippet("writes its delivery markers again").Len())
+}

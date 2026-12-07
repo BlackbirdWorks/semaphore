@@ -86,6 +86,8 @@ type Store struct {
 	multiFaults []queueFault
 	// denied holds the commands that the fake refuses like an ACL does, with the error reply text of each.
 	denied map[string]string
+	// execDenied holds the commands that the fake refuses only when EXEC runs them, with the error reply text of each.
+	execDenied map[string]string
 	// execFaults are the lost answers of EXEC, the first one due first.
 	execFaults []execFault
 	// queueFaults are the refusals of commands at the time they are queued in MULTI, the first one due first.
@@ -245,13 +247,30 @@ func (s *Store) Deny(text string, commands ...string) {
 	}
 }
 
-// Allow lifts the refusal that Deny set for the commands.
+// DenyAtExec is Deny for a server that checks the ACL when EXEC runs a command, not when it is queued: the commands
+// queue, EXEC runs the others, and the reply of a refused one inside the EXEC array is the error reply text.
+// Allow lifts it.
+func (s *Store) DenyAtExec(text string, commands ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.execDenied == nil {
+		s.execDenied = map[string]string{}
+	}
+
+	for _, name := range commands {
+		s.execDenied[strings.ToUpper(name)] = text
+	}
+}
+
+// Allow lifts the refusal that Deny and DenyAtExec set for the commands.
 func (s *Store) Allow(commands ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	for _, name := range commands {
 		delete(s.denied, strings.ToUpper(name))
+		delete(s.execDenied, strings.ToUpper(name))
 	}
 }
 
@@ -628,6 +647,12 @@ func (s *Store) exec(block *transaction) (string, bool) {
 	fmt.Fprintf(&out, "*%d\r\n", len(queued))
 
 	for _, args := range queued {
+		if text, refused := s.execDenial(strings.ToUpper(args[0])); refused {
+			out.WriteString("-" + text + "\r\n")
+
+			continue
+		}
+
 		reply, keep := s.run(strings.ToUpper(args[0]), args)
 		if !keep {
 			return "", false
@@ -1300,6 +1325,15 @@ func (s *Store) fault() (faultReply, bool) {
 	}
 
 	return faultReply{}, false
+}
+
+func (s *Store) execDenial(name string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	text, ok := s.execDenied[name]
+
+	return text, ok
 }
 
 func (s *Store) denial(name string) (string, bool) {

@@ -954,7 +954,10 @@ func (e *Exporter) transmit(
 		result = judge(client.DoMulti(ctx, held.cmds...), held.weights, false)
 	}
 
-	if result.committed && marker.use {
+	switch {
+	case result.markerDenied:
+		e.noteMarker(ctx, true, now)
+	case result.committed && marker.use:
 		e.noteMarker(ctx, false, now)
 	}
 
@@ -1066,6 +1069,9 @@ type verdict struct {
 	// markerRefused is true when the server refused the marker command alone: nothing was applied, and the set can go
 	// out again without the marker.
 	markerRefused bool
+	// markerDenied is true when the transaction was committed and the server refused only the marker command, when EXEC
+	// ran it: the set is applied, never sent again, and the exporter runs without markers.
+	markerDenied bool
 	// applied is true when the server refused MULTI but ran the commands that followed, outside a transaction: the set
 	// is written as far as the server allowed and is not sent again.
 	applied bool
@@ -1089,7 +1095,7 @@ func judge(replies []valkey.ValkeyResult, weights []int64, marked bool) verdict 
 
 	execErr := replies[len(replies)-1].Error()
 	if execErr == nil {
-		return judgeCommitted(replies[len(replies)-1], weights)
+		return judgeCommitted(replies[len(replies)-1], weights, marked)
 	}
 
 	for _, reply := range replies[1 : len(replies)-1] {
@@ -1202,8 +1208,10 @@ func failureCode(err error) string {
 }
 
 // judgeCommitted counts the commands of a committed transaction that failed when they ran (WRONGTYPE on a key that
-// holds another type): the server applied the others, so the set is done and the failed counts are lost.
-func judgeCommitted(exec valkey.ValkeyResult, weights []int64) verdict {
+// holds another type): the server applied the others, so the set is done and the failed counts are lost. A marker SET
+// that a server refused by permission when EXEC ran it (an ACL checked at that time) is no lost count: the set was
+// applied without its marker, and the verdict says so.
+func judgeCommitted(exec valkey.ValkeyResult, weights []int64, marked bool) verdict {
 	elems, err := exec.ToArray()
 	if err != nil || len(elems) != len(weights) {
 		// not an answer of a transaction: unknown what was applied
@@ -1215,6 +1223,12 @@ func judgeCommitted(exec valkey.ValkeyResult, weights []int64) verdict {
 	for i, elem := range elems {
 		code, replied := replyCodeOf(elem.Error())
 		if !replied {
+			continue
+		}
+
+		if marked && i == len(elems)-1 && code == codeNoPerm {
+			out.markerDenied = true
+
 			continue
 		}
 

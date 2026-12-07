@@ -269,3 +269,39 @@ func TestStore_DenyAndAllow(t *testing.T) {
 	require.NoError(t, client.Do(t.Context(), client.B().Set().Key("a").Value("1").Build()).Error())
 	assert.Contains(t, fake.Snapshot(), "a")
 }
+
+// TestStore_DenyAtExec: a command refused at EXEC queues, the others run, and the refusal is the reply inside the EXEC
+// array; Allow lifts it.
+func TestStore_DenyAtExec(t *testing.T) {
+	t.Parallel()
+
+	fake := valkeyfake.Start(t, time.Now)
+
+	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	fake.DenyAtExec("NOPERM no permissions to run the 'set' command", "set")
+
+	replies := client.DoMulti(t.Context(),
+		client.B().Multi().Build(),
+		client.B().Hincrby().Key("h").Field("f").Increment(2).Build(),
+		client.B().Set().Key("a").Value("1").Build(),
+		client.B().Exec().Build(),
+	)
+	require.NoError(t, replies[2].Error(), "the command queued")
+
+	elems, err := replies[3].ToArray()
+	require.NoError(t, err)
+	require.Len(t, elems, 2)
+	require.NoError(t, elems[0].Error())
+	assert.Contains(t, elems[1].Error().Error(), "NOPERM")
+	assert.NotContains(t, fake.Snapshot(), "a")
+	assert.Contains(t, fake.Snapshot(), "h", "the others were applied")
+
+	fake.Allow("SET")
+
+	require.NoError(t, client.Do(t.Context(), client.B().Set().Key("a").Value("1").Build()).Error())
+}
