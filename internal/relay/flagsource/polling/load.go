@@ -800,6 +800,10 @@ func describe(err error) string {
 	}
 
 	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
+		if fetch.Reason == objectstore.ReasonLoading {
+			return "the server is still loading its dataset"
+		}
+
 		return fetch.Reason
 	}
 

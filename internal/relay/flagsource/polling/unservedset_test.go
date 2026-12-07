@@ -148,3 +148,27 @@ func TestSource_Poll_AServedFlagSetFileThatFailsLeavesTheOthers(t *testing.T) {
 	assert.Equal(t, flagsource.ReasonUnavailable, setEventOf(events, keyB).Reason)
 	assert.Equal(t, flagFile(7), string(setEventOf(events, keyA).Files[0].Bytes))
 }
+
+// A server that is still loading its dataset is unavailable, and says so in words: the store's own cause (an address,
+// say) is never shown.
+func TestSource_Poll_AServerStillLoadingIsUnavailableAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	const keyA, keyB = setsPrefix + "a.yaml", setsPrefix + "b.yaml"
+
+	store := newMemStore(map[string]string{keyA: setA, fileA: flagFile(1), keyB: setB, fileB: flagFile(2)})
+	store.loading[keyB] = true
+
+	src := newSource(t, store, nil)
+
+	events, err := pass(t, src)
+	require.ErrorIs(t, err, polling.ErrPass)
+	assert.Contains(t, err.Error(), "the server is still loading its dataset")
+	assert.NotContains(t, err.Error(), errDown.Error())
+
+	bad := setEventOf(events, keyB)
+	require.NotNil(t, bad)
+	assert.Equal(t, flagsource.ReasonUnavailable, bad.Reason, "not a timeout")
+	assert.Contains(t, bad.Detail, "the server is still loading its dataset")
+	assert.NotContains(t, bad.Detail, errDown.Error())
+}

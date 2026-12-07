@@ -98,6 +98,9 @@ const (
 	ReasonError = "error"
 	// ReasonTimeout is a request that ran into the request timeout of the reader.
 	ReasonTimeout = "timeout"
+	// ReasonLoading is a server that answered that it is still loading its dataset: a later read finds it ready. It is
+	// not a timeout, whatever the deadline of the request.
+	ReasonLoading = "loading"
 	// ReasonDenied is a failure that a retry does not fix without a change of configuration: 403 and other
 	// client errors.
 	ReasonDenied = "denied"
