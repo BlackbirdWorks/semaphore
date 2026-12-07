@@ -315,3 +315,34 @@ func TestExporter_Export_ResendCountsOnce(t *testing.T) {
 		})
 	}
 }
+
+// TestExporter_Export_MultiRefusedThenACommandFails: an ACL that refuses MULTI only runs the commands outside a
+// transaction. A command that fails there, with any code, loses its count: the others applied, so the set is not sent
+// again (that would count them twice). The loss is counted and logged, not silent.
+func TestExporter_Export_MultiRefusedThenACommandFails(t *testing.T) {
+	t.Parallel()
+
+	store, fake := fakeEnv(t)
+	logger, logs := slogutil.NewObserver(-8)
+	ctx := logctx.With(t.Context(), logger)
+	exp := hourOnly(store)
+
+	t.Cleanup(func() { _ = exp.Close() })
+
+	used := now().Add(-time.Minute)
+	events := []exporter.ExportableEvent{usage("s", "a", 5, used), usage("s", "b", 7, used)}
+
+	fake.InjectMultiReply("NOPERM this user has no permissions to run the 'multi' command", 1)
+	fake.InjectReply("LOADING the dataset is loading", 0)
+
+	err := exp.Export(ctx, events)
+	require.ErrorIs(t, err, valkeyexporter.ErrBatch)
+
+	require.NoError(t, exp.Export(ctx, events), "the resend finds everything written")
+
+	hash, _ := fake.Hash(hourKey("p", "s", hourOf(used)))
+	assert.Equal(t, int64(7), hash["b"], "the command that ran counted once")
+	assert.Empty(t, hash["a"], "the command that failed did not")
+	assert.Equal(t, int64(5), exp.Dropped(), "its count is lost, and counted as lost")
+	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts").Len())
+}

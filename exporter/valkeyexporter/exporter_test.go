@@ -403,15 +403,19 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 				assert.Contains(t, err.Error(), "valkeyexporter: store replied "+tt.code)
 
 				text.WriteString(err.Error())
+				assert.Zero(t, exp.Dropped(), "a refusal that may pass loses nothing")
 			} else {
 				require.NoError(t, err, "a refusal for good drops the counts and does not fail the flush")
 				assert.Equal(t, int64(2), exp.Dropped(), "the hourly and the daily count are lost")
 				assert.Equal(t, 1, logs.FilterMessageSnippet("refuses for good").Len())
+			}
 
-				for _, entry := range logs.All() {
-					text.WriteString(entry.Message + fmt.Sprint(entry.ContextMap()))
-				}
+			// the logs of the retry path too: a repeated refusal must not leak what the reply holds
+			for _, entry := range logs.All() {
+				text.WriteString(entry.Message + fmt.Sprint(entry.ContextMap()))
+			}
 
+			if !tt.retried {
 				assert.Contains(t, text.String(), tt.code)
 			}
 

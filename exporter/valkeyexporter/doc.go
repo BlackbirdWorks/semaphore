@@ -43,16 +43,23 @@
 // flush drops none again, with the error code and the numbers, never a key. A set that was not committed and may pass
 // (a connection that broke, LOADING, BUSY, TRYAGAIN, CLUSTERDOWN, MOVED) is sent again once in the same flush, alone.
 // A flush that still has such sets fails with [ErrBatch]; its manager then sends the whole batch again. The flush is
-// bounded by Timeout (default [storekit.DefaultCloudRequestTimeout]).
+// bounded by Timeout (default [storekit.DefaultCloudRequestTimeout]). The sets are sent one after the other under that
+// one deadline: a set whose node does not answer uses it up, so the sets after it wait for the next flush, which sends
+// that set last; the flush that first meets such a node is the only one that holds healthy sets back.
 //
 // Before any count is sent, each flush proves that the server accepts transactions (MULTI and DISCARD, one round trip,
 // keyless: on a cluster the client picks one node). A refused MULTI fails the flush with [ErrTransactionsRefused] and
-// sends nothing, so counts are never applied outside a transaction.
+// sends nothing, so on the node that receives the probe counts are never applied outside a transaction. Another node
+// of a cluster that refuses MULTI only is met when its set is sent: the commands run without a transaction, the ones
+// that applied count once, the ones that failed are added to [Exporter.Dropped] (the folded commands cannot be sent
+// alone without risking the applied ones), and the flush fails.
 //
 // The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend skips them
 // ([Exporter.Remembered]). The memory is capped ([Exporter.MaxRemembered]): a flag set whose records would not fit is
 // held back, not written ([Exporter.Held], [ErrHeldBack]), so a resend never counts a record twice. If no set fits, the
-// first one is written anyway, so that the exporter progresses; the memory then exceeds the cap by that set.
+// first one by name is written anyway, so that the exporter progresses; the memory then exceeds the cap by that set. A
+// set that does not fit therefore waits for a clean flush, and can wait long while another set keeps failing or a set
+// of an earlier name keeps bringing records: the cap bounds memory before it bounds the delay of a set.
 //
 // Counts are AT LEAST ONCE in these cases only: a connection that breaks while EXEC runs (the answer is lost, and the
 // server may have applied the set), and a rebuild of the exporter (a restart or a configuration reload) between a

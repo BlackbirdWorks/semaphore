@@ -83,6 +83,9 @@ type Exporter struct {
 	closed     bool
 	// capped is true while the cap holds sets back.
 	capped bool
+	// slow holds the flag sets whose last call used up the deadline of a flush: they go last in the next flush, so
+	// that a node that does not answer cannot keep the sets of healthy nodes from being sent. Guarded by mu.
+	slow map[string]struct{}
 	// noTx is true while the server refuses MULTI.
 	noTx bool
 }
@@ -315,6 +318,7 @@ func (e *Exporter) remember(events []exporter.ExportableEvent, done map[string]s
 func (e *Exporter) forget(ctx context.Context) {
 	e.mu.Lock()
 	e.written = nil
+	e.slow = nil
 	was := e.capped
 	e.capped = false
 	e.mu.Unlock()
@@ -354,7 +358,7 @@ func (e *Exporter) flush(
 	var (
 		state   flushState
 		first   error
-		pending = batch.SetNames()
+		pending = e.sendOrder(batch.SetNames())
 	)
 
 	for round := 0; round < rounds && len(pending) > 0; round++ {
@@ -375,6 +379,8 @@ func (e *Exporter) flush(
 		delete(done, name)
 	}
 
+	e.settleSlow(done)
+
 	switch {
 	case len(pending) > 0:
 		return done, fmt.Errorf(
@@ -384,6 +390,54 @@ func (e *Exporter) flush(
 	}
 
 	return done, nil
+}
+
+// sendOrder puts the flag sets whose last call used up the deadline of a flush after all others, so that a node that
+// does not answer holds back the sets of healthy nodes only in the flush that first meets it.
+func (e *Exporter) sendOrder(names []string) []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if len(e.slow) == 0 {
+		return names
+	}
+
+	order := make([]string, 0, len(names))
+
+	for _, name := range names {
+		if _, late := e.slow[name]; !late {
+			order = append(order, name)
+		}
+	}
+
+	for _, name := range names {
+		if _, late := e.slow[name]; late {
+			order = append(order, name)
+		}
+	}
+
+	return order
+}
+
+func (e *Exporter) markSlow(name string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.slow == nil {
+		e.slow = map[string]struct{}{}
+	}
+
+	e.slow[name] = struct{}{}
+}
+
+// settleSlow forgets the slow flag sets that this flush delivered.
+func (e *Exporter) settleSlow(done map[string]struct{}) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	for name := range done {
+		delete(e.slow, name)
+	}
 }
 
 // probe proves that the connection accepts transactions before any count is sent: MULTI and DISCARD in one round trip.
@@ -475,7 +529,13 @@ func (e *Exporter) round(
 	// do (the hash tag of the flag set)
 	for _, name := range pending {
 		held := e.transaction(client, keys, name, batch.Sets[name], now)
+		live := ctx.Err() == nil
 		verdict := judge(client.DoMulti(ctx, held.cmds...), held.weights)
+
+		if live && verdict.retry && ctx.Err() != nil {
+			// this call used up the deadline: the sets after it never got their turn
+			e.markSlow(name)
+		}
 
 		state.lost.add(verdict)
 
@@ -569,28 +629,20 @@ func execCause(err error) error {
 
 // judgeMultiRefused reads the replies of a transaction whose MULTI the server refused: a failed login or a refusal of
 // MULTI itself. The set is repeated. The exception is a server that ran the commands after it (an ACL that refuses
-// MULTI only): they were applied outside a transaction, so the set is not sent again, and the flush fails.
+// MULTI only): they were applied outside a transaction, so the set is not sent again, and the flush fails. The records
+// of a set are folded into commands, so a command that failed there cannot be sent alone without risking the commands
+// that applied: every command that answered an error counts as lost, whatever the code, and is logged.
 func judgeMultiRefused(replies []valkey.ValkeyResult, weights []int64) verdict {
 	out := verdict{err: replyOnly(replies[0].Error())}
+	commands := replies[1 : len(replies)-1]
 
-	for i, reply := range replies[1 : len(replies)-1] {
-		err := reply.Error()
-		if err == nil {
-			queued, qerr := reply.ToString()
-			if qerr != nil || queued != "QUEUED" {
-				out.applied = true
-			}
-
+	for _, reply := range commands {
+		if reply.Error() != nil {
 			continue
 		}
 
-		if code, replied := replyCodeOf(err); replied && refusedForGood(code) {
-			if out.refused == 0 {
-				out.code = code
-			}
-
-			out.lost += weights[i]
-			out.refused++
+		if queued, err := reply.ToString(); err != nil || queued != "QUEUED" {
+			out.applied = true
 		}
 	}
 
@@ -599,7 +651,30 @@ func judgeMultiRefused(replies []valkey.ValkeyResult, weights []int64) verdict {
 		return verdict{retry: true, err: out.err}
 	}
 
+	for i, reply := range commands {
+		err := reply.Error()
+		if err == nil {
+			continue
+		}
+
+		if out.refused == 0 {
+			out.code = failureCode(err)
+		}
+
+		out.lost += weights[i]
+		out.refused++
+	}
+
 	return out
+}
+
+// failureCode is the code of the reply of a failed command, or a class word when the server did not reply.
+func failureCode(err error) string {
+	if code, replied := replyCodeOf(err); replied {
+		return code
+	}
+
+	return "UNAVAILABLE"
 }
 
 // judgeCommitted counts the commands of a committed transaction that failed when they ran (WRONGTYPE on a key that

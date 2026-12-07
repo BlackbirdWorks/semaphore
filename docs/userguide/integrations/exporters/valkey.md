@@ -62,9 +62,8 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and
 `PERSIST`. Restrict the user to the keys of `keyPrefix`.
 
-- `MULTI` and `DISCARD` run once per flush, before any count is sent. Without `MULTI` the flush fails and sends
-  nothing; the relay logs a warning and keeps the counts for the next flush.
-- Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer, so an older server cannot be used.
+- `MULTI` and `DISCARD` run once per flush first. Without `MULTI` nothing is sent and the counts wait for the next flush.
+- Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer: an older server cannot be used.
 
 ## Password
 
@@ -75,26 +74,27 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
 ## Limits
 
 - Each flag set is written in one `MULTI`/`EXEC`; a committed set is not sent again. A set that fails in a way that
-  may pass is sent again once in the same flush.
+  may pass is sent once more in the same flush.
 - A failed login (`WRONGPASS`, `NOAUTH`), a refused `MULTI` or `EXEC`, a full store and any unknown error fail the
-  flush. The counts stay with the relay and go out with the next flush, so a password rotation loses nothing.
-- A set that the server refuses for good is dropped as a whole and counted.
-  - Refused for good: a missing permission on a command, a key of another type, a command the server does not know
-    (a server that is too old). All counts of that flag set in that flush are lost, not one command's.
-  - A warning with the error code tells when it starts; the exporter counts what it lost.
-
-- A flush that the server does not answer ends after `30s`.
-- The keys of one flag set share one cluster slot, so a very busy flag set loads one node.
+  flush. The counts stay with the relay and go out with the next one, so a password rotation loses nothing.
+- A command refused for good before the set runs (a missing permission, an unknown command) drops all counts of that
+  flag set in that flush. A key of another type is found when the set runs: only that command's count is lost. The
+  loss is counted and a warning gives the error code.
+- On a cluster the `MULTI` check goes to one node. If another node refuses `MULTI` only, its set runs without a
+  transaction: commands that apply count once, failed ones are lost and counted, and the flush fails.
+- A flush that the server does not answer ends after `30s`. A set whose node does not answer uses that time; the next
+  flush sends it last. Sets behind it in the first flush wait for the next one.
+- The keys of one flag set share one cluster slot: a very busy flag set loads one node.
 
 ## After a failed flush
 
-- A flush that fails after some sets were committed is sent again whole; the relay skips the records already written,
-  so they count once.
-- It remembers up to 65,536 written records. Past that it holds the next flag sets back (not written, the flush
-  fails) until a clean flush clears the memory. Nothing counts twice; counts arrive later. A warning and a note log it.
+- A flush that fails after some sets were committed is sent again whole; written records are skipped: they count once.
+- It remembers up to 65,536 written records. Past that it holds a flag set back (the flush fails) until a clean
+  flush clears the memory; counts arrive later, and a held set can wait long while another set keeps failing. A
+  warning logs it. If no set fits, the first by name is written anyway: the memory passes the limit by it.
 - Two cases can count too high:
   - A connection breaks while the server runs `EXEC` (the relay cannot know if it applied).
-  - The relay restarts, or a configuration reload rebuilds the exporter, between a failed flush and its resend: the
-    memory is gone and the part that was written counts again.
+  - The relay restarts, or a reload rebuilds the exporter, between a failed flush and its resend: the memory is gone
+    and the part that was written counts again.
 
 Next: [Notifiers](../notifiers/README.md).
