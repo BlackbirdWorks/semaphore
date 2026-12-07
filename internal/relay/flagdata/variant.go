@@ -339,10 +339,14 @@ type slot struct {
 }
 
 // goodKey names a file for the table of the last good content of a flag set file.
-func goodKey(kind flagsource.FileKind, ref flagsource.Ref) string { return string(kind) + "\x00" + ref.String() }
+func goodKey(kind flagsource.FileKind, ref flagsource.Ref) string {
+	return string(kind) + "\x00" + ref.String()
+}
 
 // fileProblem is the record of a file of a flag set file that is not served as it is now.
-func fileProblem(unt *unit, kind flagsource.FileKind, ref flagsource.Ref, reason string, pk ProblemKind, kept bool) *Problem {
+func fileProblem(
+	unt *unit, kind flagsource.FileKind, ref flagsource.Ref, reason string, pk ProblemKind, kept bool,
+) *Problem {
 	return &Problem{
 		File:   unt.label + " / " + string(kind) + " " + flagsource.Label(ref.String()),
 		Reason: reason, Kind: pk, KeptPrevious: kept,
@@ -383,10 +387,12 @@ func slotsOf(event *flagsource.Event) []slot {
 }
 
 // variantOf builds what the content of a Set event would serve, and validates it as the relay always did. A file that
-// failed to read, or that is not valid, serves its last good content in its place; one that never loaded serves nothing.
-// The flag set file fails as a whole only when none of its files can serve. The error says why the flag set file is not
-// usable, never a value.
-func (c *Consumer) variantOf(unt *unit, event *flagsource.Event, file *flagsource.SetFile, name string) (*variant, error) {
+// failed to read, or that is not valid, serves its last good content in its place; one that never loaded serves
+// nothing. The flag set file fails as a whole only when none of its files is readable and valid now. The error says why
+// the flag set file is not usable, never a value.
+func (c *Consumer) variantOf(
+	unt *unit, event *flagsource.Event, file *flagsource.SetFile, name string,
+) (*variant, error) {
 	vari := &variant{name: name, keys: slices.Clone(file.APIKeys)}
 	set := flagspec.FlagSet{Name: name, APIKeys: slices.Clone(file.APIKeys)}
 	good := map[string]flagsource.File{}
@@ -451,8 +457,8 @@ func firstReason(slt *slot, prob *Problem) string {
 	return string(slt.file.Kind) + " " + flagsource.Label(slt.file.Ref.String()) + ": " + prob.Reason
 }
 
-// serve picks the content to serve for one place: the fresh file when it reads and validates, else the last good content
-// of the file, else nothing. The problem says what is wrong with the fresh file.
+// serve picks the content to serve for one place: the fresh file when it reads and validates, else the last good
+// content of the file, else nothing. The problem says what is wrong with the fresh file.
 func (c *Consumer) serve(unt *unit, slt *slot) (*flagsource.File, *Problem) {
 	file := slt.file
 	last, hadGood := unt.good[goodKey(file.Kind, file.Ref)]

@@ -20,6 +20,9 @@ const (
 	// at most eight passes); it is a failure bound, never a pause.
 	sectionPolls = 12
 
+	sectA      = "a.yaml"
+	sectB      = "b.yaml"
+	sectC      = "c.yaml"
 	brokenFile = "f:\n  variations: [\n"
 	segmentsA  = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [user]\n"
 )
@@ -32,8 +35,9 @@ func namedFlagDoc(name string, value int) []byte {
 // sectionRig is a core whose flags section names the files in order; the files live in a directory.
 type sectionRig struct {
 	*rig
-	dir string
+
 	put func(string, []byte)
+	dir string
 }
 
 // newSection starts a core whose flags section lists the flag files (keys of the directory) and the segments files, in
@@ -84,7 +88,8 @@ func (s *sectionRig) eval(name, user string) (any, bool) {
 		return nil, false
 	}
 
-	res, err := s.core.Evaluator().RawVariation(context.Background(), set, name, ffcontext.NewEvaluationContext(user), nil)
+	res, err := s.core.Evaluator().
+		RawVariation(context.Background(), set, name, ffcontext.NewEvaluationContext(user), nil)
 	if err != nil {
 		return nil, false
 	}
@@ -113,13 +118,13 @@ func (s *sectionRig) wantValue(t *testing.T, name string, want any) {
 func TestCore_FlagsSection_ColdStartMissingFile(t *testing.T) {
 	t.Parallel()
 
-	rg := newSection(t, []string{"a.yaml", "gone.yaml", "c.yaml"}, nil,
-		map[string][]byte{"a.yaml": namedFlagDoc("fa", 1), "c.yaml": namedFlagDoc("fc", 3)})
+	sect := newSection(t, []string{sectA, "gone.yaml", sectC}, nil,
+		map[string][]byte{sectA: namedFlagDoc("fa", 1), sectC: namedFlagDoc("fc", 3)})
 
-	rg.wantValue(t, "fa", 1)
-	rg.wantValue(t, "fc", 3)
+	sect.wantValue(t, "fa", 1)
+	sect.wantValue(t, "fc", 3)
 
-	data := rg.core.Status().FlagSources.Data
+	data := sect.core.Status().FlagSources.Data
 	assert.True(t, data.Ready)
 	assert.Equal(t, 2, data.Flags)
 }
@@ -128,13 +133,13 @@ func TestCore_FlagsSection_ColdStartMissingFile(t *testing.T) {
 func TestCore_FlagsSection_ColdStartParseError(t *testing.T) {
 	t.Parallel()
 
-	rg := newSection(t, []string{"a.yaml", "bad.yaml", "c.yaml"}, nil,
-		map[string][]byte{"a.yaml": namedFlagDoc("fa", 1), "bad.yaml": []byte(brokenFile), "c.yaml": namedFlagDoc("fc", 3)})
+	sect := newSection(t, []string{sectA, "bad.yaml", sectC}, nil,
+		map[string][]byte{sectA: namedFlagDoc("fa", 1), "bad.yaml": []byte(brokenFile), sectC: namedFlagDoc("fc", 3)})
 
-	rg.wantValue(t, "fa", 1)
-	rg.wantValue(t, "fc", 3)
+	sect.wantValue(t, "fa", 1)
+	sect.wantValue(t, "fc", 3)
 
-	data := rg.core.Status().FlagSources.Data
+	data := sect.core.Status().FlagSources.Data
 	assert.True(t, data.Ready)
 	assert.Equal(t, 2, data.Flags)
 }
@@ -143,14 +148,14 @@ func TestCore_FlagsSection_ColdStartParseError(t *testing.T) {
 func TestCore_FlagsSection_NeverLoadedFileJoinsWhenItAppears(t *testing.T) {
 	t.Parallel()
 
-	rg := newSection(t, []string{"a.yaml", "late.yaml"}, nil, map[string][]byte{"a.yaml": namedFlagDoc("fa", 1)})
+	sect := newSection(t, []string{sectA, "late.yaml"}, nil, map[string][]byte{sectA: namedFlagDoc("fa", 1)})
 
-	rg.wantValue(t, "fa", 1)
-	rg.wantValue(t, "fl", nil)
+	sect.wantValue(t, "fa", 1)
+	sect.wantValue(t, "fl", nil)
 
-	rg.put("late.yaml", namedFlagDoc("fl", 5))
-	rg.wantValue(t, "fl", 5)
-	rg.wantValue(t, "fa", 1)
+	sect.put("late.yaml", namedFlagDoc("fl", 5))
+	sect.wantValue(t, "fl", 5)
+	sect.wantValue(t, "fa", 1)
 }
 
 // Later failures of one file: another file's change is served, the failed file keeps its last good flags, and its
@@ -159,13 +164,21 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		fail func(t *testing.T, rg *sectionRig)
+		fail func(t *testing.T, sect *sectionRig)
 		name string
 	}{
-		{name: "missing", fail: func(t *testing.T, rg *sectionRig) { rg.remove(t, "b.yaml") }},
-		{name: "parse error", fail: func(_ *testing.T, rg *sectionRig) { rg.put("b.yaml", []byte(brokenFile)) }},
-		{name: "unreadable", fail: func(t *testing.T, rg *sectionRig) {
-			require.NoError(t, os.Chmod(filepath.Join(rg.dir, "b.yaml"), 0o000))
+		{name: "missing", fail: func(t *testing.T, sect *sectionRig) {
+			t.Helper()
+			sect.remove(t, sectB)
+		}},
+		{name: "parse error", fail: func(t *testing.T, sect *sectionRig) {
+			t.Helper()
+			sect.put(sectB, []byte(brokenFile))
+		}},
+		{name: "unreadable", fail: func(t *testing.T, sect *sectionRig) {
+			t.Helper()
+
+			require.NoError(t, os.Chmod(filepath.Join(sect.dir, sectB), 0o000))
 		}},
 	}
 
@@ -173,26 +186,27 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			rg := newSection(t, []string{"a.yaml", "b.yaml", "c.yaml"}, nil, map[string][]byte{
-				"a.yaml": namedFlagDoc("fa", 1), "b.yaml": namedFlagDoc("fb", 2), "c.yaml": namedFlagDoc("fc", 3),
+			sect := newSection(t, []string{sectA, sectB, sectC}, nil, map[string][]byte{
+				sectA: namedFlagDoc("fa", 1), sectB: namedFlagDoc("fb", 2), sectC: namedFlagDoc("fc", 3),
 			})
-			rg.wantValue(t, "fb", 2)
+			sect.wantValue(t, "fb", 2)
 
-			test.fail(t, rg)
-			rg.put("a.yaml", namedFlagDoc("fa", 10))
+			test.fail(t, sect)
+			sect.put(sectA, namedFlagDoc("fa", 10))
 
-			rg.wantValue(t, "fa", 10)
-			rg.wantValue(t, "fb", 2)
-			rg.wantValue(t, "fc", 3)
+			sect.wantValue(t, "fa", 10)
+			sect.wantValue(t, "fb", 2)
+			sect.wantValue(t, "fc", 3)
 
 			// the failed file recovers with new content
-			if _, err := os.Stat(filepath.Join(rg.dir, "b.yaml")); err == nil {
-				require.NoError(t, os.Chmod(filepath.Join(rg.dir, "b.yaml"), 0o600))
+			_, statErr := os.Stat(filepath.Join(sect.dir, sectB))
+			if statErr == nil {
+				require.NoError(t, os.Chmod(filepath.Join(sect.dir, sectB), 0o600))
 			}
 
-			rg.put("b.yaml", namedFlagDoc("fb", 20))
-			rg.wantValue(t, "fb", 20)
-			rg.wantValue(t, "fa", 10)
+			sect.put(sectB, namedFlagDoc("fb", 20))
+			sect.wantValue(t, "fb", 20)
+			sect.wantValue(t, "fa", 10)
 		})
 	}
 }
@@ -202,24 +216,24 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 func TestCore_FlagsSection_DuplicateKeepsPrecedenceWhenTheWinnerFails(t *testing.T) {
 	t.Parallel()
 
-	rg := newSection(t, []string{"a.yaml", "b.yaml"}, nil,
-		map[string][]byte{"a.yaml": namedFlagDoc("dup", 1), "b.yaml": namedFlagDoc("dup", 2)})
-	rg.wantValue(t, "dup", 2)
+	sect := newSection(t, []string{sectA, sectB}, nil,
+		map[string][]byte{sectA: namedFlagDoc("dup", 1), sectB: namedFlagDoc("dup", 2)})
+	sect.wantValue(t, "dup", 2)
 
-	rg.put("b.yaml", []byte(brokenFile))
-	rg.put("a.yaml", namedFlagDoc("dup", 11))
-	rg.poll(t)
-	rg.poll(t)
-	rg.wantValue(t, "dup", 2)
+	sect.put(sectB, []byte(brokenFile))
+	sect.put(sectA, namedFlagDoc("dup", 11))
+	sect.poll(t)
+	sect.poll(t)
+	sect.wantValue(t, "dup", 2)
 
-	rg.remove(t, "b.yaml")
-	rg.put("a.yaml", namedFlagDoc("dup", 12))
-	rg.poll(t)
-	rg.poll(t)
-	rg.wantValue(t, "dup", 2)
+	sect.remove(t, sectB)
+	sect.put(sectA, namedFlagDoc("dup", 12))
+	sect.poll(t)
+	sect.poll(t)
+	sect.wantValue(t, "dup", 2)
 
-	rg.put("b.yaml", namedFlagDoc("dup", 3))
-	rg.wantValue(t, "dup", 3)
+	sect.put(sectB, namedFlagDoc("dup", 3))
+	sect.wantValue(t, "dup", 3)
 }
 
 // The segments files of the section follow the same rule.
@@ -228,46 +242,46 @@ func TestCore_FlagsSection_SegmentsFileFailureKeepsLastGood(t *testing.T) {
 
 	query := "f:\n  variations: {on: %d, off: 0}\n  targeting:\n" +
 		"    - {name: m, query: 'targetingKey in segment(\"beta\")', variation: on}\n  defaultRule: {variation: off}\n"
-	rg := newSection(t, []string{"a.yaml"}, []string{"s.yaml", "gone.yaml"},
-		map[string][]byte{"a.yaml": fmt.Appendf(nil, query, 1), "s.yaml": []byte(segmentsA)})
+	sect := newSection(t, []string{sectA}, []string{"s.yaml", "gone.yaml"},
+		map[string][]byte{sectA: fmt.Appendf(nil, query, 1), "s.yaml": []byte(segmentsA)})
 
 	// the missing segments file does not hold the set back
-	rg.wantValue(t, "f", 1)
+	sect.wantValue(t, "f", 1)
 
-	rg.put("s.yaml", []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments: [\n"))
-	rg.put("a.yaml", fmt.Appendf(nil, query, 2))
-	rg.wantValue(t, "f", 2)
+	sect.put("s.yaml", []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments: [\n"))
+	sect.put(sectA, fmt.Appendf(nil, query, 2))
+	sect.wantValue(t, "f", 2)
 
 	// the segments of the failed file are the last good ones: the user is still a member
-	rg.poll(t)
-	rg.wantValue(t, "f", 2)
+	sect.poll(t)
+	sect.wantValue(t, "f", 2)
 }
 
 // A file that leaves the section is dropped at once, with its last good flags.
 func TestCore_FlagsSection_RemovedFileIsDropped(t *testing.T) {
 	t.Parallel()
 
-	rg := newSection(t, []string{"a.yaml", "b.yaml"}, nil,
-		map[string][]byte{"a.yaml": namedFlagDoc("fa", 1), "b.yaml": namedFlagDoc("fb", 2)})
-	rg.wantValue(t, "fb", 2)
+	sect := newSection(t, []string{sectA, sectB}, nil,
+		map[string][]byte{sectA: namedFlagDoc("fa", 1), sectB: namedFlagDoc("fb", 2)})
+	sect.wantValue(t, "fb", 2)
 
-	rg.remove(t, "b.yaml")
-	rg.poll(t)
-	rg.wantValue(t, "fb", 2)
+	sect.remove(t, sectB)
+	sect.poll(t)
+	sect.wantValue(t, "fb", 2)
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	doc := "version: 2\nconnections:\n  src: {type: file, path: " + rg.dir + "}\nflags:\n  sources:\n" +
+	doc := "version: 2\nconnections:\n  src: {type: file, path: " + sect.dir + "}\nflags:\n  sources:\n" +
 		"    - {connection: src, key: a.yaml}\nflagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
-	require.NoError(t, rg.core.Reload(parse(t, doc, opts)))
+	require.NoError(t, sect.core.Reload(parse(t, doc, opts)))
 
-	rg.wantValue(t, "fb", nil)
-	rg.wantValue(t, "fa", 1)
-	assert.Equal(t, flagruntime.RouteFlagSet, routeOf(rg))
+	sect.wantValue(t, "fb", nil)
+	sect.wantValue(t, "fa", 1)
+	assert.Equal(t, flagruntime.RouteFlagSet, routeOf(sect))
 }
 
-func routeOf(rg *sectionRig) flagruntime.Route {
-	_, route := rg.core.Holder().Load().Route("")
+func routeOf(sect *sectionRig) flagruntime.Route {
+	_, route := sect.core.Holder().Load().Route("")
 
 	return route
 }
@@ -301,7 +315,7 @@ func TestCore_FlagSetFile_MissingFileDoesNotHoldTheOthers(t *testing.T) {
 	}
 
 	for range sectionPolls {
-		if _, ok := evalOne("fa"); ok {
+		if _, served := evalOne("fa"); served {
 			break
 		}
 
@@ -320,7 +334,7 @@ func TestCore_FlagSetFile_MissingFileDoesNotHoldTheOthers(t *testing.T) {
 	put("flags/late.yaml", namedFlagDoc("fl", 5))
 
 	for range sectionPolls {
-		if _, ok := evalOne("fl"); ok {
+		if _, served := evalOne("fl"); served {
 			break
 		}
 

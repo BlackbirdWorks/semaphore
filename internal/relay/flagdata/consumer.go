@@ -81,29 +81,29 @@ type Config struct {
 // unit is one flag set file as the consumer knows it.
 type unit struct {
 	err error
-	// kind is the cause of err.
-	kind ProblemKind
+	// good is the last good content of each file that the flag set file names (see [goodKey]): what a file that fails
+	// serves in its place. It holds the files of the last version that was built, and no other.
+	good map[string]flagsource.File
 	cur  *variant
 	// claims are what the flag set file claims, known whenever its own bytes were read and decoded far enough, whatever
 	// happens to the files it names; nil when they are not known.
 	claims *setClaims
 	ref    flagsource.Ref
-	origin string
 	// label is the origin as a message shows it: bounded and with the control characters escaped.
-	label string
-	id    string
+	label  string
+	origin string
+	id     string
 	// version is the version of the content of the last event: the marker of the flag set file and of every file it names.
 	version string
 	// content is the identity of the content of the last event, without modification times; empty when the source gave
 	// no marker for the flag set file.
 	content string
-	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
-	rank int
-	// good is the last good content of each file that the flag set file names (see [goodKey]): what a file that fails
-	// serves in its place. It holds the files of the last version that was built, and no other.
-	good map[string]flagsource.File
+	// kind is the cause of err.
+	kind ProblemKind
 	// fileProblems are the files of the current version that are not served as they are.
 	fileProblems []Problem
+	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
+	rank int
 	// ghost tells that no source has listed the flag set file yet, and a restored version of it is served until one
 	// does: the place that holds it is not listed now.
 	ghost bool
@@ -458,6 +458,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	if unt.err != nil {
 		unt.fileProblems = nil
 	}
+
 	unt.kind = kindOfErr(unt.err)
 	c.dropSuperseded(superseded, unt.cur)
 }

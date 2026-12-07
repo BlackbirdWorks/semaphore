@@ -48,7 +48,8 @@ func TestConsumer_Handle_FailedFileOfASet(t *testing.T) {
 			rig, logs := newLoggedRig(t)
 
 			if test.firstGood {
-				rig.feed(setEvent(setOne, twoFileSet, map[string]string{fileA: flagFile(1), fileB: flagFile(1)}), pass(setOne))
+				both := map[string]string{fileA: flagFile(1), fileB: flagFile(1)}
+				rig.feed(setEvent(setOne, twoFileSet, both), pass(setOne))
 			}
 
 			failure := partialSet(test.reason, "flags src/flags/a.yaml: the store said no", 2)
@@ -67,7 +68,8 @@ func TestConsumer_Handle_FailedFileOfASet(t *testing.T) {
 			assert.Len(t, logs.lines(failingLog), 1, "told once, not once per pass")
 			assert.Empty(t, logs.lines(healedLog))
 
-			rig.feed(setEvent(setOne, twoFileSet, map[string]string{fileA: flagFile(3), fileB: flagFile(2)}), pass(setOne))
+			healed := map[string]string{fileA: flagFile(3), fileB: flagFile(2)}
+			rig.feed(setEvent(setOne, twoFileSet, healed), pass(setOne))
 
 			assert.Empty(t, rig.cons.Status().Invalid)
 			assert.Len(t, logs.lines(healedLog), 1)

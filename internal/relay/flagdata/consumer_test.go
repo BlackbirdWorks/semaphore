@@ -1161,8 +1161,8 @@ func TestConsumer_Run_CancelledContextIsNoStartBound(t *testing.T) {
 }
 
 // The flag files of a flag set load on their own: when one of them is broken, the new content of the others is applied
-// and the broken one keeps serving its last good content; the problem is shown in the status as that file's, and when the
-// file is repaired its new content is applied.
+// and the broken one keeps serving its last good content; the problem is shown in the status as that file's, and when
+// the file is repaired its new content is applied.
 func TestConsumer_Handle_OneBrokenFileOfSeveral(t *testing.T) {
 	t.Parallel()
 
