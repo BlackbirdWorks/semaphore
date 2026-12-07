@@ -88,14 +88,47 @@ func startChaos(t *testing.T, breakerFailures int) *chaos {
 	env.awaitAnswer(t, snapFlag, "alice", rowHealthy+": snapshot member", isMember)
 	env.rig.assertReady(t)
 
-	// The watcher of the version keys installs the first version it reads, and an answer cached before that is a miss
-	// (another version). A membership change that is seen proves that the watcher has run: from here on the answers
-	// that a test caches stay valid until their TTL.
-	env.awaitAnswer(t, lookupFlag, "probe", "a value that is not in the set", notMember)
+	// The watcher of the version keys installs a version that differs from the one it holds, and an answer cached
+	// under an earlier version is a miss. A seen membership change does not prove that the watcher holds the newest
+	// version: an answer that was never cached (its call was detached by the first install) reads the new member
+	// before the watcher has read the new version, and the install that follows then drops the answers that a test
+	// cached in between. The version that the relay reports is the proof: wait for the first one, change the set,
+	// and wait for the report to change. From here on the version key does not change, so the answers that a test
+	// caches stay valid until their TTL.
+	first := env.awaitVersion(t, "", "the watcher read the first version")
 	backend.add(t, "aud", "probe")
-	env.awaitAnswer(t, lookupFlag, "probe", "the version watcher saw the new version", isMember)
+	env.awaitVersion(t, first, "the watcher read the version of the changed set")
+	env.awaitAnswer(t, lookupFlag, "probe", "the changed set answers", isMember)
 
 	return env
+}
+
+// awaitVersion waits until the relay reports a version of the lookup segment that is not empty and not previous, and
+// returns it (a short hash: the version of the store is the operator's data).
+func (r *rig) awaitVersion(tb testing.TB, previous, msg string) string {
+	tb.Helper()
+
+	var got string
+
+	require.EventuallyWithT(tb, func(collect *assert.CollectT) {
+		got = r.lookupVersion()
+		assert.NotEmpty(collect, got, msg)
+		assert.NotEqual(collect, previous, got, msg)
+	}, waitFor, tick, msg)
+
+	return got
+}
+
+// lookupVersion is the hash of the version that the cached answers of the lookup segment must match, as the status of
+// the relay reports it; empty when none was read.
+func (r *rig) lookupVersion() string {
+	for _, set := range r.Status().Segments.Sets {
+		if state, ok := set.Lookups["aud"]; ok {
+			return state.VersionHash
+		}
+	}
+
+	return ""
 }
 
 // key is a targeting key that no answer is cached for.
@@ -188,8 +221,14 @@ func TestChaos_KillStore(t *testing.T) {
 	// The answers that the store gives are cached for five minutes. A lookup that the store does not answer within the
 	// lookup timeout (a slow runner) is a STORE_ERROR that is not cached, so the test waits for the answers of the store:
 	// only then is there something to be served when the store is gone.
+	version := env.lookupVersion()
+
 	env.awaitAnswer(t, lookupFlag, "alice", "the store answers alice, a member, and it is cached", isMember)
 	env.awaitAnswer(t, lookupFlag, "zed", "the store answers zed, a non-member, and it is cached", notMember)
+
+	// the answers were cached under the version that the relay holds now: a version that changed meanwhile would have
+	// made them misses
+	require.Equal(t, version, env.lookupVersion(), "the version did not change while the answers were cached")
 
 	env.store.stop(t)
 
