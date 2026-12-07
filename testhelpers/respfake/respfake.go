@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,15 +22,35 @@ const (
 	HelloRESP3 = "%1\r\n+server\r\n+valkey\r\n"
 )
 
+// Server is a running fake: its address, the passwords that clients logged in with and a way to drop them.
+type Server struct {
+	// Addr is the address that the server listens on.
+	Addr string
+
+	passwords []string
+	conns     []net.Conn
+	mu        sync.Mutex
+}
+
 // Serve runs a server until the end of the test and returns its address. A command HELLO gets hello, CLIENT, SELECT
 // and AUTH get +OK, and every other command gets reply. An empty reply closes the connection at the first other
 // command, as a server that drops the client does.
 func Serve(tb testing.TB, hello, reply string) string {
 	tb.Helper()
 
+	return ServeRecording(tb, hello, reply).Addr
+}
+
+// ServeRecording is [Serve] and returns the server, which records the password of each login (an AUTH, or the AUTH
+// option of a HELLO) and can drop the open connections.
+func ServeRecording(tb testing.TB, hello, reply string) *Server {
+	tb.Helper()
+
 	listener, err := (&net.ListenConfig{}).Listen(tb.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(tb, err)
 	tb.Cleanup(func() { assert.NoError(tb, listener.Close()) })
+
+	srv := &Server{Addr: listener.Addr().String()}
 
 	go func() {
 		for {
@@ -38,30 +59,66 @@ func Serve(tb testing.TB, hello, reply string) string {
 				return
 			}
 
-			go serveConn(conn, hello, reply)
+			srv.mu.Lock()
+			srv.conns = append(srv.conns, conn)
+			srv.mu.Unlock()
+
+			go srv.serveConn(conn, hello, reply)
 		}
 	}()
 
-	return listener.Addr().String()
+	return srv
+}
+
+// Passwords returns the password of each login so far, in the order that the server read them.
+func (s *Server) Passwords() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]string(nil), s.passwords...)
+}
+
+// DropConnections closes every connection that is open now: the clients must connect again.
+func (s *Server) DropConnections() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, conn := range s.conns {
+		_ = conn.Close()
+	}
+
+	s.conns = nil
+}
+
+func (s *Server) record(password string) {
+	s.mu.Lock()
+	s.passwords = append(s.passwords, password)
+	s.mu.Unlock()
 }
 
 // serveConn answers one reply for each command that it reads, so a pipeline of commands gets as many replies.
-func serveConn(conn net.Conn, hello, reply string) {
+func (s *Server) serveConn(conn net.Conn, hello, reply string) {
 	defer func() { _ = conn.Close() }()
 
 	reader := bufio.NewReader(conn)
 	for {
-		name, ok := readCommand(reader)
+		words, ok := readCommand(reader)
 		if !ok {
 			return
 		}
 
 		answer := reply
 
-		switch name {
+		switch strings.ToUpper(words[0]) {
 		case "HELLO":
 			answer = hello
-		case "CLIENT", "SELECT", "AUTH":
+
+			s.recordHello(words)
+		case "AUTH":
+			answer = "+OK\r\n"
+
+			s.record(words[len(words)-1])
+		case "CLIENT", "SELECT":
 			answer = "+OK\r\n"
 		}
 
@@ -76,42 +133,51 @@ func serveConn(conn net.Conn, hello, reply string) {
 	}
 }
 
-// readCommand reads one command (an array of bulk strings) and returns its name in upper case.
-func readCommand(reader *bufio.Reader) (string, bool) {
+// recordHello records the password of the AUTH option of a HELLO: HELLO 3 AUTH user password.
+func (s *Server) recordHello(words []string) {
+	for index, word := range words {
+		if strings.EqualFold(word, "AUTH") && index+2 < len(words) {
+			s.record(words[index+2])
+
+			return
+		}
+	}
+}
+
+// readCommand reads one command (an array of bulk strings) and returns its words.
+func readCommand(reader *bufio.Reader) ([]string, bool) {
 	head, err := reader.ReadString('\n')
 	if err != nil || len(head) < 3 || head[0] != '*' {
-		return "", false
+		return nil, false
 	}
 
 	count, err := strconv.Atoi(strings.TrimSpace(head[1:]))
-	if err != nil {
-		return "", false
+	if err != nil || count < 1 {
+		return nil, false
 	}
 
-	name := ""
+	words := make([]string, 0, count)
 
-	for index := range count {
+	for range count {
 		sizeLine, readErr := reader.ReadString('\n')
 		if readErr != nil || len(sizeLine) < 3 || sizeLine[0] != '$' {
-			return "", false
+			return nil, false
 		}
 
 		size, convErr := strconv.Atoi(strings.TrimSpace(sizeLine[1:]))
-		if convErr != nil {
-			return "", false
+		if convErr != nil || size < 0 {
+			return nil, false
 		}
 
 		word := make([]byte, size+len("\r\n"))
 
 		_, readErr = io.ReadFull(reader, word)
 		if readErr != nil {
-			return "", false
+			return nil, false
 		}
 
-		if index == 0 {
-			name = strings.ToUpper(string(word[:size]))
-		}
+		words = append(words, string(word[:size]))
 	}
 
-	return name, true
+	return words, true
 }

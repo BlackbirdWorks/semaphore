@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/extra/redisotel/v9"
@@ -67,13 +68,60 @@ type redisHandle struct {
 	script  bool
 }
 
+// Passwords are the resolved passwords of a connection.
+type Passwords struct {
+	// Password is the password of the server: empty when the connection names none.
+	Password bootstrap.ResolvedSecret
+	// Sentinel is the password of the sentinels: empty when the connection names none.
+	Sentinel bootstrap.ResolvedSecret
+}
+
+// ResolvePasswords reads the passwords that the connection names (an unset one is empty). A secret that the
+// connection names but that reads as nothing or only white space is an error that names the setting and carries
+// nothing of the value: it must never become a login without a password. The usage exporter hashes the result into its
+// identity, and the sentinel connections log in with it. Every other connection of a client reads the server password
+// again (see [NewClient]).
+func ResolvePasswords(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (Passwords, error) {
+	password, err := resolveSecret(conn.Password, "password", secrets)
+	if err != nil {
+		return Passwords{}, err
+	}
+
+	sentinel, err := resolveSecret(conn.Sentinel.Password, "sentinel.password", secrets)
+	if err != nil {
+		return Passwords{}, err
+	}
+
+	return Passwords{Password: password, Sentinel: sentinel}, nil
+}
+
+func resolveSecret(
+	secret bootstrap.Secret, setting string, secrets bootstrap.LoadOptions,
+) (bootstrap.ResolvedSecret, error) {
+	if !secret.IsSet() {
+		return bootstrap.ResolvedSecret{}, nil
+	}
+
+	value, err := secret.Resolve(secrets)
+	if err != nil {
+		return bootstrap.ResolvedSecret{}, fmt.Errorf("%s: %w", setting, err)
+	}
+
+	if strings.TrimSpace(value.Reveal()) == "" {
+		return bootstrap.ResolvedSecret{},
+			fmt.Errorf("%s: %w: the value is empty", setting, bootstrap.ErrSecretUnresolved)
+	}
+
+	return value, nil
+}
+
 // Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts, then the keys
 // of its client section (strict, typed, see [optyaml.Decode]). The relay
-// and the segment tool of the CLI dial with it.
+// and the segment tool of the CLI dial with it. It reads the passwords itself.
 func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*redis.UniversalOptions, error) {
-	password, err := conn.Password.Resolve(secrets)
-	if err != nil && conn.Password.IsSet() {
-		return nil, fmt.Errorf("password: %w", err)
+	passwords, err := ResolvePasswords(conn, secrets)
+	if err != nil {
+		return nil, err
 	}
 
 	var tlsCfg *tls.Config
@@ -86,14 +134,11 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 	}
 
 	opts := &redis.UniversalOptions{
-		Addrs: conn.Addresses, DB: conn.DB, Username: conn.Username, Password: password.Reveal(),
+		Addrs: conn.Addresses, DB: conn.DB, Username: conn.Username, Password: passwords.Password.Reveal(),
 		TLSConfig: tlsCfg, IsClusterMode: conn.Cluster, ContextTimeoutEnabled: true,
 	}
 	if conn.Sentinel.IsSet() {
-		err = applySentinel(opts, &conn.Sentinel, secrets)
-		if err != nil {
-			return nil, err
-		}
+		applySentinel(opts, &conn.Sentinel, passwords.Sentinel)
 	}
 
 	if conn.MaxRetries != nil {
@@ -142,17 +187,10 @@ func CheckClient(conn *bootstrap.RedisConnection) error {
 // failover and reads and writes the master only (the replica and routing options stay off, and the client section
 // cannot turn them on). The sentinels and the master share the TLS setting.
 func applySentinel(
-	opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, secrets bootstrap.LoadOptions,
-) error {
-	password, err := sentinel.Password.Resolve(secrets)
-	if err != nil && sentinel.Password.IsSet() {
-		return fmt.Errorf("sentinel.password: %w", err)
-	}
-
+	opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, password bootstrap.ResolvedSecret,
+) {
 	opts.Addrs, opts.MasterName = sentinel.Addresses, sentinel.MasterName
 	opts.SentinelUsername, opts.SentinelPassword = sentinel.Username, password.Reveal()
-
-	return nil
 }
 
 // The connection lifetime of a sentinel connection. go-redis follows a failover by the +switch-master message of the
@@ -338,6 +376,9 @@ type Client struct {
 // NewClient builds the go-redis client of a connection, with the tracing hook when the providers are enabled. It
 // sends nothing: go-redis connects on the first command. The segment store and the flag source read the one setting
 // of a connection through it, so a connection that serves both is dialled the same way. The caller closes the client.
+// Every connection of the client reads the password secret when it is made, so a rotated file is picked up when the
+// client reconnects, as the valkey client does; with sentinels the passwords stay as they were read when the client was
+// made. A secret that cannot be read fails the login with the setting name only.
 func NewClient(
 	conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
 ) (*Client, error) {
@@ -346,12 +387,32 @@ func NewClient(
 		return nil, err
 	}
 
+	if conn.Password.IsSet() && !conn.Sentinel.IsSet() {
+		// go-redis calls the function for every connection it opens, so a reconnect reads the secret again and picks
+		// up a rotated password. With sentinels it is not set: the library hands the same function to the connections
+		// to the sentinels, which log in with another password, so there the passwords stay as they were read.
+		opts.Password = ""
+		opts.CredentialsProviderContext = func(context.Context) (string, string, error) {
+			fresh, freshErr := resolveSecret(conn.Password, "password", secrets)
+			if freshErr != nil {
+				// only the setting: the text of the resolver names the file or the variable
+				return "", "", fmt.Errorf("password: %w", bootstrap.ErrSecretUnresolved)
+			}
+
+			return conn.Username, fresh.Reveal(), nil
+		}
+	}
+
+	return instrument(opts, providers)
+}
+
+func instrument(opts *redis.UniversalOptions, providers tracing.Providers) (*Client, error) {
 	universal := redis.NewUniversalClient(opts)
 	cluster, _ := universal.(*redis.ClusterClient)
 	client := &Client{UniversalClient: universal, cluster: cluster}
 
 	if providers.Enabled() {
-		err = redisotel.InstrumentTracing(universal, redisTracing(providers)...)
+		err := redisotel.InstrumentTracing(universal, redisTracing(providers)...)
 		if err != nil {
 			_ = client.Close()
 

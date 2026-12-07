@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
@@ -32,7 +33,11 @@ func openRedisStore(built *redisexporter.Exporter) openUsageStore {
 			return nil, nil, fmt.Errorf("ping: %w", err)
 		}
 
-		usageStore, err := redisstore.New(reader.client, built.KeyPrefix)
+		usageStore, err := redisstore.New(
+			reader.client,
+			built.KeyPrefix,
+			redisstore.WithReadTimeout(storekit.DefaultCloudRequestTimeout),
+		)
 		if err != nil {
 			reader.Close()
 
