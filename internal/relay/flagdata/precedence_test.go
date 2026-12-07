@@ -2,9 +2,11 @@ package flagdata_test
 
 import (
 	"context"
+	"io"
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,7 +36,24 @@ const (
 type flakyStore struct {
 	*chainStore
 
-	down atomic.Bool
+	broken map[string]bool
+	mu     sync.Mutex
+	down   atomic.Bool
+}
+
+// Get fails for the keys that were made unreadable, as a store that has a bad moment.
+func (s *flakyStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	s.mu.Lock()
+	broken := s.broken[req.Key]
+	s.mu.Unlock()
+
+	if broken {
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: io.ErrUnexpectedEOF, Reason: textDown, Retryable: true,
+		}
+	}
+
+	return s.chainStore.Get(ctx, req)
 }
 
 func (s *flakyStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
@@ -45,6 +64,18 @@ func (s *flakyStore) List(ctx context.Context, req objectstore.ListRequest) (obj
 	}
 
 	return s.chainStore.List(ctx, req)
+}
+
+// breakKey makes the read of the key fail (or work again).
+func (s *flakyStore) breakKey(key string, broken bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.broken == nil {
+		s.broken = map[string]bool{}
+	}
+
+	s.broken[key] = broken
 }
 
 // twoBuckets is a change source on two buckets, in the order the bootstrap file lists them, and a consumer.
@@ -511,4 +542,74 @@ func TestConsumer_SourcePrecedence_ReasonNamesNoKey(t *testing.T) {
 	assert.Contains(t, prob.Reason, slogkit.RedactedValue)
 	assert.NotContains(t, prob.Reason, "secret-key-1")
 	assert.Contains(t, prob.Reason, "is claimed by "+connSrc+"/a/one.yaml in an earlier source")
+}
+
+// Two flag set files of ONE source claim the same API key and the earlier one was never served and cannot be read now
+// (the same rule as for two sources: the owner said to ignore a file that cannot be read). The later file serves the
+// key meanwhile, with no window in which the key is unserved; when the earlier file can be read, "first wins" applies
+// and the key moves to it. Each file gets one event for each state.
+func TestConsumer_SourcePrecedence_AnUnreadableEarlierFileOfOneSourceDoesNotHoldTheKey(t *testing.T) {
+	t.Parallel()
+
+	const earlier, later = dirSets + "aaa.yaml", dirSets + "bbb.yaml"
+
+	files := map[string]map[string]string{connA: merged(
+		teamFiles("aaa", keyShared, "a", 1), teamFiles("bbb", keyShared, "b", 2),
+	)}
+	rig := newTwoBuckets(t, []string{connA}, files, nil)
+	rig.stores[connA].breakKey(earlier, true)
+
+	type told struct {
+		key  string
+		kind flagsource.Kind
+	}
+
+	setEvents := func() map[told]int {
+		out := make(chan flagsource.Event, 1000)
+		_ = rig.src.Poll(t.Context(), out)
+
+		close(out)
+
+		got := map[told]int{}
+
+		for event := range out {
+			if event.Kind != flagsource.KindPass {
+				got[told{event.Set.Key, event.Kind}]++
+			}
+
+			rig.cons.Handle(t.Context(), &event)
+		}
+
+		return got
+	}
+
+	assert.Equal(t, map[told]int{{earlier, flagsource.KindUnreadable}: 1, {later, flagsource.KindSet}: 1}, setEvents(),
+		"one event each")
+	assert.Equal(t, map[string][]string{"bbb": {keyShared}}, owners(t, rig.rec), "the later file serves the key")
+
+	status := rig.cons.Status()
+	problem, listed := problemOf(&status, connA, earlier)
+	require.True(t, listed, "the unreadable file is a problem of its own")
+	assert.Equal(t, flagdata.ProblemUnreadable, problem.Kind)
+
+	assert.Empty(t, setEvents(), "the same state is told once")
+	assert.Equal(t, map[string][]string{"bbb": {keyShared}}, owners(t, rig.rec))
+
+	rig.stores[connA].breakKey(earlier, false)
+
+	assert.Equal(t, map[told]int{{earlier, flagsource.KindSet}: 1}, setEvents(), "the healed file is told once")
+	assert.Equal(t, map[string][]string{"aaa": {keyShared}}, owners(t, rig.rec), "first wins once it can be read")
+
+	// no generation left the key without an owner
+	for i, content := range rig.rec.all() {
+		var serving int
+
+		for name := range content.Objects {
+			if content.Objects[name].Kind == flagspec.KindFlagSets {
+				serving++
+			}
+		}
+
+		assert.Equal(t, 1, serving, "generation %d serves the key", i)
+	}
 }
