@@ -1,0 +1,70 @@
+// Package deltaset is the in-memory state that lets a datastore adapter read only what changed since the last pass.
+//
+// An adapter whose datastore keeps one item per flag (DynamoDB, MongoDB, PostgreSQL, Redis keys under a prefix,
+// Valkey) holds a [Group] with one [Set] per flag file. Each pass the adapter calls [Group.Pass]; inside it asks
+// [Set.Plan] whether to read the whole file or only the items updated since a time, performs the read itself, and
+// hands it back as a [Read] through [Set.Full] or [Set.Delta]. The [Result] says whether the pass committed or a full
+// read is needed, whether the live content changed (so the adapter can answer not modified without assembling the
+// file), and which states changed. The adapter assembles the flag file from [Set.Live].
+//
+// # Versions and the apply rule
+//
+// Every item has a version: the update time its writer set, in UTC milliseconds, and an optional revision. In a delta
+// the greater version replaces the held item; an older item is refused; at one version a tombstone wins and a live
+// item with other bytes replaces the held one (a writer that reuses a version). A full read is authoritative: it
+// replaces the held set by exactly what the store returned, whatever the versions, so a re-created item, or a store
+// restored from a backup, is served after the next full read.
+//
+// # The sync mark
+//
+// The sync mark is the largest update time of the last full read, raised by deltas; a delta reaches back from it by
+// the overlap. It is recomputed at every full read, so a bad update time cannot hold it for ever. When the adapter
+// supplies the time of the store ([Read.StoreNow]), an update time more than the overlap past it is applied but does
+// not raise the mark, and a later item of that key with a sane update time replaces it.
+//
+// An adapter MUST supply the store time with every read when its store has a clock (PostgreSQL `clock_timestamp()`,
+// MongoDB `$$NOW`, Redis and Valkey `TIME`, DynamoDB the `Date` header of the response). Without it, one far-future
+// update time puts the mark far ahead: every later update, and in [TombstoneMode] every tombstone, is hidden from the
+// deltas until the next full read (the backstop, or the reconcile in [TombstoneMode]). It happens again at every
+// cycle for as long as that item stays in the store, because each full read computes the mark from it again.
+// [Stats].StoreNowSupplied and the transition [Transitions].StoreNowLost show that the time is missing. The mark is
+// never compared with the clock of the relay, and the elapsed time of the relay does not stand in for the store time.
+//
+// Items without an update time are in no delta: while a held live item has none, every pass is a full read.
+//
+// # Deletions
+//
+// There are two modes, chosen by the adapter. In [CountMode] the store gives the count of LIVE items with each delta.
+// At a full read the set remembers the offset (the store count less the live items read: zero when healthy); a delta
+// commits only when the count less the live items after the delta equals that offset. Any other difference, such as
+// a hard delete, makes the next pass a full read. A store whose count is constantly off by k therefore costs one full
+// read and is visible as [Stats].CountOffset. If the offset changes at every full read the full reads are spaced out
+// exponentially (up to 64 passes): while they are spaced out ([Transitions].SpacingStarted and SpacingEnded) a count
+// mismatch does not force a full read for up to 64 passes, the deltas are still applied, and a real hard delete can
+// be served for that long. A read without a count in count mode makes every later plan a full read ([ReasonNoCount],
+// [Stats].PassesWithoutCount) until a read with a count arrives.
+//
+// In [TombstoneMode] deletes arrive as tombstone items, which the set keeps only to refuse an older late item; a full
+// read every reconcile interval drops them and the keys a hard delete left behind. Both modes
+// also read fully every backstop interval.
+//
+// # Limits
+//
+// A writer whose clock is behind that of the writer that deleted an item, by less than the overlap, can re-create the
+// item with an update time below the held tombstone's. The delta refuses it (an older item never replaces a newer
+// one, which is what keeps a late read from bringing a deleted item back) and the item is missing until the next
+// full read. A full read is authoritative, so this heals at the reconcile ([TombstoneMode]) or the backstop.
+//
+// # Passes
+//
+// [Group.Pass] runs one pass per file at a time and gives up waiting for a busy file when its context ends. The
+// store read inside it is the adapter's: it must carry its own deadline, because a read that never returns holds that
+// file (the other files go on). The engine recovers a panic of the read (`guardedRead` in the polling package): the
+// pass releases the file and leaves the set as it was. An adapter calls [Group.Retain] after every listing of files,
+// or the group keeps the state of every file it ever saw.
+//
+// # Time
+//
+// The intervals are measured with an injected monotonic elapsed source, never compared with store times. The timer of
+// a full read starts when the read is planned, so a read that fails is planned again at the next pass.
+package deltaset
