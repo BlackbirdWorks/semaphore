@@ -401,3 +401,10 @@ func TestRecordDoesNotWriteTheMetadata(t *testing.T) {
 
 	t.Cleanup(func() { assert.Equal(t, before, metadata) })
 }
+
+// The keys of the block are the ones of the lists, in the order of the fields.
+func TestKeys(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []string{"requestHeaders", "flagMetadata"}, spanattr.Keys())
+}

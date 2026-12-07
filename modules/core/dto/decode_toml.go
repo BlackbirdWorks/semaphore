@@ -3,6 +3,7 @@ package dto
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
+
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // unmarshalTOML decodes a TOML flag file into out, a pointer. A date or a date-time with no offset (2030-01-01,
@@ -245,3 +248,84 @@ func tableKeys(table map[string]any, name string) []string {
 
 	return keys
 }
+
+// UnknownSpanKeys lists the keys of the spanAttributes block of a flag in a TOML flag file that the block does not
+// have, as paths such as "flag.spanAttributes.key" (the flag name, the block, the key as written), sorted and without
+// duplicates. The reader of the library ignores such a key without a word and reports no unknown field, so the file
+// is walked for them here, with the parser that [hasLocalDate] uses: tables, dotted keys, inline tables and keys
+// written with escapes are all read the way the library reads them. A key is known when it has the letters of a
+// known key in any case, as the library reads it into the field. No value is read. A file that cannot be parsed gives
+// the keys found before the fault; its error comes from the decode of the file.
+func UnknownSpanKeys(data []byte) []string {
+	var (
+		parser unstable.Parser
+		table  []string
+		found  = map[string]struct{}{}
+	)
+
+	parser.Reset(data)
+
+	for parser.NextExpression() {
+		expr := parser.Expression()
+
+		if expr.Kind == unstable.KeyValue {
+			noteSpanKeys(expr, table, found)
+
+			continue
+		}
+
+		if expr.Kind == unstable.Table || expr.Kind == unstable.ArrayTable {
+			table = tomlKeyParts(expr)
+			noteSpanKey(table, found)
+		}
+	}
+
+	return slices.Sorted(maps.Keys(found))
+}
+
+// tomlKeyParts are the parts of the key of a table header or of a key-value, with their escapes read.
+func tomlKeyParts(node *unstable.Node) []string {
+	var parts []string
+
+	keys := node.Key()
+	for keys.Next() {
+		parts = append(parts, string(keys.Node().Data))
+	}
+
+	return parts
+}
+
+// noteSpanKeys notes the key of a key-value under the table, and those of the inline table that it has as value.
+func noteSpanKeys(pair *unstable.Node, table []string, found map[string]struct{}) {
+	path := slices.Concat(table, tomlKeyParts(pair))
+	noteSpanKey(path, found)
+
+	value := pair.Value()
+	if value == nil || value.Kind != unstable.InlineTable {
+		return
+	}
+
+	children := value.Children()
+	for children.Next() {
+		noteSpanKeys(children.Node(), path, found)
+	}
+}
+
+// noteSpanKey notes the path flag, spanAttributes, key when the key is not one of the block.
+func noteSpanKey(path []string, found map[string]struct{}) {
+	const blockDepth = 3
+
+	if len(path) < blockDepth || !strings.EqualFold(path[1], spanAttributesKey) {
+		return
+	}
+
+	known := spanattr.Keys()
+	if slices.ContainsFunc(known, func(name string) bool { return strings.EqualFold(name, path[2]) }) {
+		return
+	}
+
+	found[path[0]+"."+spanAttributesKey+"."+path[2]] = struct{}{}
+}
+
+// spanAttributesKey is the key of the block of a flag, as the flag file writes it.
+const spanAttributesKey = "spanAttributes"
