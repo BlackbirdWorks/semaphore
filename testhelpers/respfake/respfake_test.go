@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,4 +91,43 @@ func TestServe(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The server records the password of each login (AUTH, and the AUTH option of HELLO) and drops the open connections on
+// request, so the next client connects again.
+func TestServeRecording(t *testing.T) {
+	t.Parallel()
+
+	srv := respfake.ServeRecording(t, respfake.HelloRESP2, oneReply)
+
+	login := func(commands string) {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", srv.Addr)
+		require.NoError(t, err)
+
+		defer func() { assert.NoError(t, conn.Close()) }()
+
+		deadline, _ := ctx.Deadline()
+		require.NoError(t, conn.SetDeadline(deadline))
+
+		_, err = io.WriteString(conn, commands+"*1\r\n$4\r\nPING\r\n")
+		require.NoError(t, err)
+
+		reader := bufio.NewReader(conn)
+		for range strings.Count(commands, "*") + 1 {
+			_, err = reader.ReadString('\n')
+			require.NoError(t, err)
+		}
+	}
+
+	login("*5\r\n$5\r\nHELLO\r\n$1\r\n3\r\n$4\r\nAUTH\r\n$1\r\nu\r\n$3\r\npw1\r\n")
+	login("*3\r\n$4\r\nAUTH\r\n$1\r\nu\r\n$3\r\npw2\r\n")
+	login("*2\r\n$5\r\nHELLO\r\n$1\r\n3\r\n")
+
+	assert.Equal(t, []string{"pw1", "pw2"}, srv.Passwords())
+
+	srv.DropConnections()
+	assert.Equal(t, []string{"pw1", "pw2"}, srv.Passwords())
 }

@@ -33,16 +33,16 @@ func (b Builder) redisExporter(
 		return builtExporter{}, settingsError("connection", err.Error())
 	}
 
-	// the passwords are part of the identity: a rotated secret rebuilds the exporter
-	_, err = b.secret(id, "connection.password", conn.Redis.Password)
+	// the passwords are part of the identity: a rotated secret rebuilds the exporter. The identity names the value read
+	// here; every connection of the client reads the secret again when it is made, as the valkey exporter does, so a
+	// rotated password is picked up when a client reconnects (not with sentinels, as there).
+	passwords, err := redisdial.ResolvePasswords(conn.Redis, b.Secrets)
 	if err != nil {
-		return builtExporter{}, err
+		return builtExporter{}, fmt.Errorf("%w: connection.%w", ErrUnresolvedSecret, err)
 	}
 
-	_, err = b.secret(id, "connection.sentinel.password", conn.Redis.Sentinel.Password)
-	if err != nil {
-		return builtExporter{}, err
-	}
+	id.addSecret("connection.password", conn.Redis.Password, passwords.Password.Reveal())
+	id.addSecret("connection.sentinel.password", conn.Redis.Sentinel.Password, passwords.Sentinel.Reveal())
 
 	err = b.connectionIdentity(id, exp.Connection, conn)
 	if err != nil {

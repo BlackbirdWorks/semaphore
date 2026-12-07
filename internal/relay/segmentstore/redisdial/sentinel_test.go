@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -47,7 +48,6 @@ func TestOptions_Sentinel(t *testing.T) {
 	assert.Equal(t, "mymaster", opts.MasterName)
 	assert.Equal(t, []string{"s1:26379", "s2:26379"}, opts.Addrs, "the addresses are the sentinels")
 	assert.Equal(t, "sentinel-user", opts.SentinelUsername)
-	assert.Equal(t, "sentinel-secret", opts.SentinelPassword)
 	assert.Equal(t, "data-user", opts.Username)
 	assert.Equal(t, "data-secret", opts.Password)
 	assert.Equal(t, 3, opts.DB)
@@ -172,4 +172,79 @@ func TestOptions_NoSentinel_NoLifetime(t *testing.T) {
 	opts, err := redisdial.Options(redisConn(t, `addresses: ["a:1"]`).Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 	assert.Zero(t, opts.ConnMaxLifetime)
+}
+
+const (
+	oneAddress      = `addresses: ["a:1"]`
+	passwordSetting = "password"
+)
+
+// ResolvePasswords reads both passwords; with sentinels the client logs in with those values and sets no function
+// that reads the secret again.
+func TestResolvePasswords(t *testing.T) {
+	t.Parallel()
+
+	doc := "version: 2\nconnections:\n  c:\n    type: redis\n    password: {fromEnv: DATA}\n" +
+		"    sentinel: {masterName: mymaster, addresses: [\"s1:26379\"], password: {fromEnv: SENTINEL}}\n"
+	secrets := bootstrap.LoadOptions{LookupEnv: sentinelSecrets}
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
+	require.NoError(t, err)
+
+	conn := cfg.Connections["c"]
+
+	passwords, err := redisdial.ResolvePasswords(conn.Redis, secrets)
+	require.NoError(t, err)
+	assert.Equal(t, "data-secret", passwords.Password.Reveal())
+	assert.Equal(t, "sentinel-secret", passwords.Sentinel.Reveal())
+
+	client, err := redisdial.NewClient(conn.Redis, secrets, tracing.Providers{})
+	require.NoError(t, err)
+
+	failover, ok := client.UniversalClient.(*redis.Client)
+	require.True(t, ok)
+
+	opts := failover.Options()
+	assert.Equal(t, "data-secret", opts.Password)
+	assert.Nil(t, opts.CredentialsProviderContext, "with sentinels the passwords stay as they were read")
+	require.NoError(t, client.Close())
+}
+
+// A password that the connection names and that cannot be read is an error that names the setting.
+func TestResolvePasswords_Unset(t *testing.T) {
+	t.Parallel()
+
+	none := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { return "", name == "BLANK" }}
+	tests := map[string]struct {
+		body    string
+		wantErr string
+	}{
+		"server password": {body: oneAddress + `, password: {fromEnv: NOPE}`, wantErr: passwordSetting},
+		"sentinel password": {
+			body:    `sentinel: {masterName: m, addresses: ["s:1"], password: {fromEnv: NOPE}}`,
+			wantErr: "sentinel.password",
+		},
+		"none named": {body: oneAddress},
+		"blank password": {
+			body:    oneAddress + `, password: {fromEnv: BLANK}`,
+			wantErr: "password: secret cannot be resolved: the value is empty",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			passwords, err := redisdial.ResolvePasswords(redisConn(t, tt.body).Redis, none)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Empty(t, passwords.Password.Reveal())
+			assert.Empty(t, passwords.Sentinel.Reveal())
+		})
+	}
 }
