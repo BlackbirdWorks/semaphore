@@ -62,14 +62,24 @@ the usage routes of the ops port and the `sdk/v1/usage` Go package: see [reading
 The relay writes with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and `PERSIST`. Restrict the user to the keys of
 `keyPrefix`.
 
+## Password
+
+- The password file is read again at every new connection, so a rotated password is picked up on reconnect.
+- With `sentinel` set the passwords are read once, when the client starts: a rotation needs a restart.
+- An empty password file (or one with only spaces) is an error, not "no password".
+
 ## Limits
 
 - Each flag set is written in one `MULTI`/`EXEC`, and a set that the server committed is not sent again. A set that
   fails in a way that may pass is sent again once in the same flush.
-- A command that the server refuses for good (a key of another type, a missing permission) is dropped, not sent again;
-  its counts are lost, a warning with the error code tells when it starts, and the exporter counts them.
-- Counts are at least once in two cases: the connection breaks while the server runs `EXEC` (the relay cannot know if it
-  applied), and a flush fails after some sets were committed (all are sent again). Then counts can be too high.
+- A failed login (`WRONGPASS`, `NOAUTH`), a refused `MULTI` or `EXEC`, a full store and any error the relay does not
+  know fail the flush. The counts stay with the relay and go out with the next flush, so a password rotation loses
+  nothing.
+- A command on a key that the server refuses for good (a key of another type, a missing permission) is dropped, not sent
+  again; its counts are lost, a warning with the error code tells when it starts, and the exporter counts them.
+- A flush that fails after some sets were committed is sent again whole; the relay skips the records that were
+  written, so they count once (the relay keeps up to 65,536 records for that, and forgets them when it restarts). A case left is a connection that breaks while the server runs `EXEC` (the relay
+  cannot know if it applied): counts can then be too high.
 - A flush that the server does not answer ends after `30s`.
 - All the keys of one flag set are in one cluster slot, so a very busy flag set loads one node.
 
