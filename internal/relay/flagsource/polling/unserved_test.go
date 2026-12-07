@@ -113,10 +113,11 @@ func noteServed(run *overloadRun, event *flagsource.Event, first []time.Duration
 }
 
 // Flag set files that are read slower than they change, more of them than readers, and a lane whose first pass starts
-// after the start deadline (a source added by a reload): every flag set is served, when main serves it (the read of a
-// set that was never served is waited for, as on main), and goes on being served at most one read behind. Main on the
-// same store: every set served at 75 s and 125 s, the longest change-to-serve 160 s and 260 s (here 165 s and 265 s:
-// within one poll interval, and no set is left unserved).
+// after the start deadline (a source added by a reload): every flag set is served, and goes on being served at most one
+// read behind. A flag set that was never served has the same wait bound as any object, so a read that outlasts the
+// bound is applied at the next pass as a late answer. Main on the same store: every set served at 75 s and 125 s, the
+// longest change-to-serve 160 s and 260 s; here 100 s and 150 s, 155 s and 255 s: later by one poll at first, and no
+// set is left unserved.
 func TestSource_Run_SetFilesNeverServedAreWaitedForAfterTheStartDeadline(t *testing.T) {
 	t.Parallel()
 
@@ -128,10 +129,10 @@ func TestSource_Run_SetFilesNeverServedAreWaitedForAfterTheStartDeadline(t *test
 		wantWorst time.Duration
 		wantLate  int
 	}{
-		{name: "12 sets, 4 readers", count: 12, readers: 4, wantFirst: 75 * time.Second,
-			wantWorst: 165 * time.Second, wantLate: 6},
-		{name: "40 sets, 8 readers", count: 40, readers: 8, wantFirst: 125 * time.Second,
-			wantWorst: 265 * time.Second, wantLate: 9},
+		{name: "12 sets, 4 readers", count: 12, readers: 4, wantFirst: 100 * time.Second,
+			wantWorst: 155 * time.Second, wantLate: 6},
+		{name: "40 sets, 8 readers", count: 40, readers: 8, wantFirst: 150 * time.Second,
+			wantWorst: 255 * time.Second, wantLate: 8},
 	}
 
 	for _, tt := range tests {
@@ -150,8 +151,9 @@ func TestSource_Run_SetFilesNeverServedAreWaitedForAfterTheStartDeadline(t *test
 }
 
 // A source added by a reload after the start deadline gets a lane whose first pass starts late: its flag set files are
-// not served yet, so their reads are waited for, whatever the readers and the read time. Twelve sets, four readers,
-// reads of 25 s, and the sets change every 20 s; main serves them 75 s after the add.
+// not served yet; their reads have the bound of every object, and a read that outlasts it is applied at the next
+// pass. Twelve sets, four readers, reads of 25 s, and the sets change every 20 s; main serves them 75 s after the add,
+// here they are served 100 s after it.
 func TestSource_SetSources_ASourceAddedAfterTheStartDeadlineServesItsSets(t *testing.T) {
 	t.Parallel()
 
@@ -199,7 +201,7 @@ func TestSource_SetSources_ASourceAddedAfterTheStartDeadlineServesItsSets(t *tes
 		}
 
 		assert.Equal(t, 12, served, "every set is served")
-		assert.Equal(t, 75*time.Second, time.Since(added), "when main serves them")
+		assert.Equal(t, 100*time.Second, time.Since(added), "one poll after main")
 
 		run.stop(t)
 	})

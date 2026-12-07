@@ -18,15 +18,13 @@ type outlet interface {
 }
 
 // sentFile is what the outlet knows of a flag set file: the lane that sent its last state, the signature of that state
-// (the version it stands for), the value of the counter after the send, and whether the consumer knows the claims of
-// the file (its own bytes were sent), and whether the consumer holds a version of it that it may keep serving (a state
-// other than a failed read of a file that was never served was sent).
+// (the version it stands for), the value of the counter after the send, and whether the consumer holds a version of it
+// that it may keep serving (a state other than a failed read of a file that was never served was sent).
 type sentFile struct {
-	from    *lane
-	sig     string
-	seq     uint64
-	claimed bool
-	served  bool
+	from   *lane
+	sig    string
+	seq    uint64
+	served bool
 }
 
 // offerVerdict is what the outlet decides about an offer.
@@ -271,11 +269,9 @@ func (s *Source) note(from *lane, one *offer) {
 
 	rec.from, rec.sig, rec.seq = from, one.sig, s.seq.Add(1)
 
-	switch {
-	case event.Kind == flagsource.KindSet || len(event.Bytes) > 0:
-		rec.claimed, rec.served = true, true
-	case event.Kind == flagsource.KindUnreadable && !event.Reason.Transient():
-		rec.claimed, rec.served = false, true
+	if event.Kind == flagsource.KindSet || len(event.Bytes) > 0 ||
+		event.Kind == flagsource.KindUnreadable && !event.Reason.Transient() {
+		rec.served = true
 	}
 }
 
@@ -296,16 +292,6 @@ func (s *Source) sentBefore(ref flagsource.Ref) bool {
 	rec := s.files[ref]
 
 	return rec != nil && rec.served
-}
-
-// claims tells whether the consumer knows the claims of the flag set file: its own bytes were sent.
-func (s *Source) claims(ref flagsource.Ref) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	rec := s.files[ref]
-
-	return rec != nil && rec.claimed
 }
 
 // ownerOf is the key of the lane that owns the flag set file now, and the rank of the file: the position of the first
