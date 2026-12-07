@@ -12,13 +12,14 @@ import (
 const (
 	msgNoColumn = "postgresql table: no timestamptz column " + UpdatedColumn + "; every pass reads the whole table. " +
 		"To read only what changed add the column, its trigger and an index (see the PostgreSQL page)"
-	msgNoTrigger = "postgresql table: the column " + UpdatedColumn + " has no enabled BEFORE INSERT OR UPDATE row trigger " +
-		"that sets it; every pass reads the whole table. Add the trigger (see the PostgreSQL page)"
+	msgNoTrigger = "postgresql table: the column " + UpdatedColumn +
+		" has no enabled BEFORE INSERT OR UPDATE row trigger that sets it; every pass reads the whole table. " +
+		"Add the trigger (see the PostgreSQL page)"
 	msgReady = "postgresql table: reads only the rows changed since the last pass"
 )
 
 // where are the attributes that name the table of a line: configuration only, never a row.
-func (s *Store) where(key storekit.PostgresKey) []slog.Attr {
+func where(key storekit.PostgresKey) []slog.Attr {
 	attrs := []slog.Attr{slog.String("table", key.Table)}
 	if key.Schema != "" {
 		attrs = append(attrs, slog.String("schema", key.Schema))
@@ -29,16 +30,16 @@ func (s *Store) where(key storekit.PostgresKey) []slog.Attr {
 
 // logCapability logs what a table offers, once for each change: INFO, for a table without the update column is how
 // every existing deployment starts, and the table still works.
-func (s *Store) logCapability(ctx context.Context, key storekit.PostgresKey, found capability) {
+func logCapability(ctx context.Context, key storekit.PostgresKey, found capability) {
 	logger := logctx.From(ctx)
 
 	switch found {
 	case capNoColumn:
-		logger.LogAttrs(ctx, slog.LevelInfo, msgNoColumn, s.where(key)...)
+		logger.LogAttrs(ctx, slog.LevelInfo, msgNoColumn, where(key)...)
 	case capNoTrigger:
-		logger.LogAttrs(ctx, slog.LevelInfo, msgNoTrigger, s.where(key)...)
+		logger.LogAttrs(ctx, slog.LevelInfo, msgNoTrigger, where(key)...)
 	case capReady:
-		logger.LogAttrs(ctx, slog.LevelInfo, msgReady, s.where(key)...)
+		logger.LogAttrs(ctx, slog.LevelInfo, msgReady, where(key)...)
 	case capNoTable:
 	}
 }
@@ -46,13 +47,13 @@ func (s *Store) logCapability(ctx context.Context, key storekit.PostgresKey, fou
 // logColumn logs a column of the setting that the table does not have.
 func (s *Store) logColumn(ctx context.Context, key storekit.PostgresKey) {
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelError, "postgresql table: a configured column is not in the table",
-		append(s.where(key), slog.String("flagName", s.columns.FlagName), slog.String("config", s.columns.Config),
+		append(where(key), slog.String("flagName", s.columns.FlagName), slog.String("config", s.columns.Config),
 			slog.String("flagset", s.columns.Flagset))...)
 }
 
 // logTransitions logs the changes of state of one pass, once each. ready tells that the pass read with the update
 // column: a table without it has no update times, which is not news.
-func (s *Store) logTransitions(
+func logTransitions(
 	ctx context.Context, key storekit.PostgresKey, file string, res deltaset.Result, ready bool,
 ) {
 	if !ready {
@@ -61,37 +62,52 @@ func (s *Store) logTransitions(
 
 	logger := logctx.From(ctx)
 	trans := res.Transitions
-	where := append(s.where(key), slog.String("file", file))
+
+	attrs := append(where(key), slog.String("file", file))
 
 	if trans.WithoutUpdateAppeared {
-		logger.LogAttrs(ctx, slog.LevelWarn,
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
 			"postgresql table: rows without an update time are served; every pass reads the whole table until they have one",
-			where...)
+			attrs...)
 	}
 
 	if trans.WithoutUpdateCleared {
-		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: no row is without an update time any more", where...)
+		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: no row is without an update time any more", attrs...)
 	}
 
 	if trans.FutureAppeared {
-		logger.LogAttrs(ctx, slog.LevelWarn,
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
 			"postgresql table: rows have an update time in the future of the server clock; they are served but do not move "+
 				"the sync mark",
-			append(where, slog.Int("items", res.FutureItems))...)
+			append(attrs, slog.Int("items", res.FutureItems))...)
 	}
 
 	if trans.FutureCleared {
-		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: no row has an update time in the future any more", where...)
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"postgresql table: no row has an update time in the future any more",
+			attrs...)
 	}
 
 	if trans.EnteredUnreconciled {
-		logger.LogAttrs(ctx, slog.LevelWarn,
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
 			"postgresql table: the count of rows differs from the flags read; a hard delete is found by the next full read",
-			where...)
+			attrs...)
 	}
 
 	if trans.LeftUnreconciled {
-		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: the count of rows agrees with the flags read again", where...)
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"postgresql table: the count of rows agrees with the flags read again",
+			attrs...)
 	}
 }
 
@@ -104,7 +120,12 @@ func (s *Store) reportLeftOut(ctx context.Context, file string, got *harvest) {
 	case storekit.LeftOutSame:
 		return
 	case storekit.LeftOutCleared:
-		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: no rows are left out any more", slog.String("file", file))
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"postgresql table: no rows are left out any more",
+			slog.String("file", file),
+		)
 
 		return
 	case storekit.LeftOutChanged:
@@ -152,7 +173,12 @@ func (s *Store) reportUnreadable(ctx context.Context, file string, got *harvest,
 	switch change {
 	case storekit.LeftOutSame:
 	case storekit.LeftOutCleared:
-		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: every config can be read again", slog.String("file", file))
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"postgresql table: every config can be read again",
+			slog.String("file", file),
+		)
 	case storekit.LeftOutChanged:
 		logger.LogAttrs(ctx, slog.LevelError,
 			"postgresql table: rows whose config is no JSON object are not read; the flags keep the definition held "+

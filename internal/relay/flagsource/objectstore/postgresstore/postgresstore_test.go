@@ -560,8 +560,8 @@ func TestPostgresStore_Close_IsBoundedByItsContext(t *testing.T) {
 	got := make(chan error, 1)
 
 	go func() {
-		_, err := read(t.Context(), store, keyFlags, "")
-		got <- err
+		_, readErr := read(t.Context(), store, keyFlags, "")
+		got <- readErr
 	}()
 
 	<-entered

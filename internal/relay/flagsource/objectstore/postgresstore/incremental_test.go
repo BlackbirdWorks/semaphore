@@ -2,7 +2,7 @@ package postgresstore_test
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -19,9 +19,10 @@ import (
 
 // The update times of the tests, in UTC milliseconds.
 const (
-	t0       = int64(1_700_000_000_000)
+	baseMs   = int64(1_700_000_000_000)
 	minute   = int64(60_000)
 	fileKey  = "flags/one.json"
+	otherKey = "flags/other.json"
 	fileName = "flags/one"
 )
 
@@ -40,7 +41,7 @@ func newRig(t *testing.T, stamping pgfake.Stamping) *rig {
 
 	env := newDeltaEnv(t)
 	env.srv.SetStamping("", table, stamping)
-	env.srv.SetClock(t0)
+	env.srv.SetClock(baseMs)
 
 	logger, logs := capturedLogger()
 	store := storeOn(t, env.srv.URI(reader, readerPW), func(cfg *postgresstore.Config) {
@@ -58,11 +59,13 @@ func (r *rig) put(name, config string, updated int64) {
 // get reads the file as the engine does and keeps the ETag.
 func (r *rig) get(ctx context.Context) (objectstore.Object, error) {
 	got, err := r.store.Get(ctx, objectstore.GetRequest{Key: fileKey, ETag: r.etag, Limit: limit})
-	if err == nil {
-		r.etag = got.ETag
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
 	}
 
-	return got, err
+	r.etag = got.ETag
+
+	return got, nil
 }
 
 func (r *rig) stats(t *testing.T) deltaset.Stats {
@@ -78,29 +81,29 @@ func (r *rig) stats(t *testing.T) deltaset.Stats {
 func TestStore_Get_TableWithoutUpdateColumn(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampNone)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampNone)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
 	for range 3 {
-		got, err := rg.store.Get(t.Context(), objectstore.GetRequest{Key: fileKey, Limit: limit})
+		got, err := env.store.Get(t.Context(), objectstore.GetRequest{Key: fileKey, Limit: limit})
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"a":{"v":"1"}}`, string(got.Bytes))
 		assert.True(t, got.Modified.IsZero(), "no update column, no modification time")
 	}
 
-	assert.Len(t, rg.srv.Probes(), 1, "the catalog is asked once, not at every pass")
-	assert.Len(t, rg.srv.Statements(), 3, "one plain statement for each pass, none that fails")
+	assert.Len(t, env.srv.Probes(), 1, "the catalog is asked once, not at every pass")
+	assert.Len(t, env.srv.Statements(), 3, "one plain statement for each pass, none that fails")
 
-	for _, statement := range rg.srv.Statements() {
+	for _, statement := range env.srv.Statements() {
 		assert.NotContains(t, statement, "updated_at", "the plain statement of before")
 	}
 
-	assert.Equal(t, 1, strings.Count(rg.logs.String(), "\n"), "one line, for the state, not for each pass")
-	assert.Contains(t, rg.logs.String(), `"level":"INFO"`)
-	assert.Contains(t, rg.logs.String(), `"table":"flags"`)
-	assert.Contains(t, rg.logs.String(), "updated_at")
+	assert.Equal(t, 1, strings.Count(env.logs.String(), "\n"), "one line, for the state, not for each pass")
+	assert.Contains(t, env.logs.String(), `"level":"INFO"`)
+	assert.Contains(t, env.logs.String(), `"table":"flags"`)
+	assert.Contains(t, env.logs.String(), "updated_at")
 
-	stats := rg.stats(t)
+	stats := env.stats(t)
 	assert.True(t, stats.DeltaUnavailable, "the stats say that every pass is a full read")
 	assert.Equal(t, 3, stats.FullPasses)
 	assert.Zero(t, stats.DeltaPasses)
@@ -109,78 +112,78 @@ func TestStore_Get_TableWithoutUpdateColumn(t *testing.T) {
 func TestStore_Get_TableWithTheColumnButNoTrigger(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampColumn)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampColumn)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	assert.Contains(t, rg.logs.String(), "trigger")
-	assert.Contains(t, rg.logs.String(), `"level":"INFO"`)
-	assert.True(t, rg.stats(t).DeltaUnavailable)
+	assert.Contains(t, env.logs.String(), "trigger")
+	assert.Contains(t, env.logs.String(), `"level":"INFO"`)
+	assert.True(t, env.stats(t).DeltaUnavailable)
 }
 
 func TestStore_Get_ColumnAppearsLater(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampNone)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampNone)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	rg.srv.SetStamping("", table, pgfake.StampTrigger)
+	env.srv.SetStamping("", table, pgfake.StampTrigger)
 
-	_, err = rg.get(t.Context())
+	_, err = env.get(t.Context())
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
-	assert.Len(t, rg.srv.Probes(), 1, "not asked again before the backstop interval")
+	assert.Len(t, env.srv.Probes(), 1, "not asked again before the backstop interval")
 
-	rg.env.advance(deltaset.DefaultBackstopEvery)
+	env.env.advance(deltaset.DefaultBackstopEvery)
 
-	rg.put(flagA, `{"v":"2"}`, t0+minute)
+	env.put(flagA, `{"v":"2"}`, baseMs+minute)
 
-	got, err := rg.get(t.Context())
+	got, err := env.get(t.Context())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"v":"2"}}`, string(got.Bytes))
-	assert.Len(t, rg.srv.Probes(), 2)
-	assert.Contains(t, rg.logs.String(), "reads only the rows changed")
+	assert.Len(t, env.srv.Probes(), 2)
+	assert.Contains(t, env.logs.String(), "reads only the rows changed")
 
-	rg.put(flagA, `{"v":"3"}`, t0+2*minute)
+	env.put(flagA, `{"v":"3"}`, baseMs+2*minute)
 
-	got, err = rg.get(t.Context())
+	got, err = env.get(t.Context())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"v":"3"}}`, string(got.Bytes))
 
-	stats := rg.stats(t)
+	stats := env.stats(t)
 	assert.False(t, stats.DeltaUnavailable)
 	assert.Equal(t, 1, stats.DeltaPasses)
-	assert.Equal(t, got.Modified, time.UnixMilli(t0+2*minute).UTC())
+	assert.Equal(t, got.Modified, time.UnixMilli(baseMs+2*minute).UTC())
 }
 
 func TestStore_Get_ColumnDroppedLater(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampTrigger)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	rg.srv.SetStamping("", table, pgfake.StampNone)
-	rg.put(flagA, `{"v":"2"}`, t0+minute)
+	env.srv.SetStamping("", table, pgfake.StampNone)
+	env.put(flagA, `{"v":"2"}`, baseMs+minute)
 
-	got, err := rg.get(t.Context())
+	got, err := env.get(t.Context())
 	require.NoError(t, err, "the read goes on with the plain statement in the same pass")
 	assert.JSONEq(t, `{"a":{"v":"2"}}`, string(got.Bytes))
-	assert.True(t, rg.stats(t).DeltaUnavailable)
-	assert.Contains(t, rg.logs.String(), "no timestamptz column")
-	assert.NotContains(t, rg.logs.String(), `"level":"ERROR"`)
+	assert.True(t, env.stats(t).DeltaUnavailable)
+	assert.Contains(t, env.logs.String(), "no timestamptz column")
+	assert.NotContains(t, env.logs.String(), `"level":"ERROR"`)
 
-	statements := len(rg.srv.Statements())
+	statements := len(env.srv.Statements())
 
-	_, err = rg.get(t.Context())
+	_, err = env.get(t.Context())
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
-	assert.Len(t, rg.srv.Statements(), statements+1, "one statement for the next pass, and it works")
+	assert.Len(t, env.srv.Statements(), statements+1, "one statement for the next pass, and it works")
 }
 
 func TestStore_Get_ConfiguredColumnMissingOnAStampedTable(t *testing.T) {
@@ -205,24 +208,25 @@ func TestStore_Get_ConfiguredColumnMissingOnAStampedTable(t *testing.T) {
 func TestStore_Get_DeltaStatement(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampTrigger)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	rg.put(flagA, `{"v":"2"}`, t0+10*minute)
+	env.put(flagA, `{"v":"2"}`, baseMs+10*minute)
 
-	_, err = rg.get(t.Context())
+	_, err = env.get(t.Context())
 	require.NoError(t, err)
 
-	statements, args := rg.srv.Statements(), rg.srv.Arguments()
+	statements, args := env.srv.Statements(), env.srv.Arguments()
 	require.Len(t, statements, 2)
 
 	assert.NotContains(t, statements[0], `"updated_at" >=`, "the first pass reads in full")
 	assert.Contains(t, statements[1], `"updated_at" >= $3`)
 
-	since := time.UnixMilli(t0 - 2*minute).UTC()
+	since := time.UnixMilli(baseMs - 2*minute).UTC()
+
 	require.Len(t, args[1], 3)
 	assert.Equal(t, limitArg, args[1][0])
 	assert.Equal(t, "one", args[1][1], "the flag set is a bind parameter")
@@ -233,136 +237,137 @@ func TestStore_Get_DeltaStatement(t *testing.T) {
 func TestStore_Get_DeleteAndInsertInOneInterval(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampTrigger)
-	rg.put("a", `{"v":"1"}`, t0)
-	rg.put("b", `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampTrigger)
+	env.put("a", `{"v":"1"}`, baseMs)
+	env.put("b", `{"v":"1"}`, baseMs)
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	rg.srv.Remove("", table, "a", "one")
-	rg.put("c", `{"v":"1"}`, t0+10*minute)
+	env.srv.Remove("", table, "a", "one")
+	env.put("c", `{"v":"1"}`, baseMs+10*minute)
 
-	got, err := rg.get(t.Context())
+	got, err := env.get(t.Context())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"b":{"v":"1"},"c":{"v":"1"}}`, string(got.Bytes), "the count did not move but the keys did")
-	assert.Equal(t, 1, rg.stats(t).CountMismatches)
-	assert.Equal(t, 2, rg.stats(t).FullPasses)
+	assert.Equal(t, 1, env.stats(t).CountMismatches)
+	assert.Equal(t, 2, env.stats(t).FullPasses)
 }
 
 func TestStore_Get_UnreadableConfigKeepsTheHeldFlag(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampTrigger)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	rg.put(flagA, `[1]`, t0+minute)
+	env.put(flagA, `[1]`, baseMs+minute)
 
-	_, err = rg.get(t.Context())
+	_, err = env.get(t.Context())
 	require.ErrorIs(t, err, objectstore.ErrNotModified, "the held definition is served")
-	assert.Contains(t, rg.logs.String(), "no JSON object")
-	assert.NotContains(t, rg.logs.String(), `[1]`, "no row content in the log")
+	assert.Contains(t, env.logs.String(), "no JSON object")
+	assert.NotContains(t, env.logs.String(), `[1]`, "no row content in the log")
 
-	rg.put(flagA, `{"v":"2"}`, t0+2*minute)
+	env.put(flagA, `{"v":"2"}`, baseMs+2*minute)
 
-	got, err := rg.get(t.Context())
+	got, err := env.get(t.Context())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"v":"2"}}`, string(got.Bytes))
-	assert.Contains(t, rg.logs.String(), "every config can be read again")
+	assert.Contains(t, env.logs.String(), "every config can be read again")
 }
 
 func TestStore_Get_ContextEndsMidPass(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampTrigger)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
-	first, err := rg.get(t.Context())
+	first, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	rg.put(flagA, `{"v":"2"}`, t0+10*minute)
+	env.put(flagA, `{"v":"2"}`, baseMs+10*minute)
 
 	ctx, cancel := context.WithCancel(t.Context())
-	rg.srv.Hold(func(held context.Context) error {
+
+	env.srv.Hold(func(held context.Context) error {
 		cancel()
 		<-held.Done()
 
 		return nil
 	})
 
-	got, err := rg.store.Get(ctx, objectstore.GetRequest{Key: fileKey, Limit: limit})
+	got, err := env.store.Get(ctx, objectstore.GetRequest{Key: fileKey, Limit: limit})
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, got.Bytes, "a pass that ends is a failed pass, never an empty file")
 
-	rg.srv.Hold(nil)
+	env.srv.Hold(nil)
 
-	again, err := rg.get(t.Context())
+	again, err := env.get(t.Context())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"v":"2"}}`, string(again.Bytes))
 	assert.NotEqual(t, first.ETag, again.ETag)
-	assert.Zero(t, rg.stats(t).CountMismatches)
+	assert.Zero(t, env.stats(t).CountMismatches)
 }
 
 func TestStore_Get_FailedDeltaKeepsLastGood(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampTrigger)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	rg.put(flagA, `{"v":"2"}`, t0+10*minute)
-	rg.srv.Inject(pgfake.FaultShutdown)
+	env.put(flagA, `{"v":"2"}`, baseMs+10*minute)
+	env.srv.Inject(pgfake.FaultShutdown)
 
-	_, err = rg.get(t.Context())
+	_, err = env.get(t.Context())
 
 	var fetch *objectstore.FetchError
 
-	require.True(t, errors.As(err, &fetch))
+	require.ErrorAs(t, err, &fetch)
 	assert.True(t, fetch.Retryable)
 	assert.NotContains(t, err.Error(), "127.0.0.1", "no host in the error")
 
-	rg.srv.Inject(pgfake.FaultNone)
+	env.srv.Inject(pgfake.FaultNone)
 
-	got, err := rg.get(t.Context())
+	got, err := env.get(t.Context())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"v":"2"}}`, string(got.Bytes))
-	assert.Equal(t, 1, rg.stats(t).FullPasses)
-	assert.Equal(t, 1, rg.stats(t).DeltaPasses)
+	assert.Equal(t, 1, env.stats(t).FullPasses)
+	assert.Equal(t, 1, env.stats(t).DeltaPasses)
 }
 
 func TestStore_Get_FlagsetsOfOneTableAreIndependent(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampTrigger)
-	rg.put(flagA, `{"v":"1"}`, t0)
-	rg.srv.Upsert("", table, pgfake.JSON(flagA, `{"v":"other"}`).InFlagset("other").At(t0))
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
+	env.srv.Upsert("", table, pgfake.JSON(flagA, `{"v":"other"}`).InFlagset("other").At(baseMs))
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
 
-	other, err := rg.store.Get(t.Context(), objectstore.GetRequest{Key: "flags/other.json", Limit: limit})
+	other, err := env.store.Get(t.Context(), objectstore.GetRequest{Key: otherKey, Limit: limit})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"v":"other"}}`, string(other.Bytes))
 
-	rg.put(flagA, `{"v":"2"}`, t0+10*minute)
+	env.put(flagA, `{"v":"2"}`, baseMs+10*minute)
 
-	_, err = rg.store.Get(t.Context(), objectstore.GetRequest{Key: "flags/other.json", ETag: other.ETag, Limit: limit})
+	_, err = env.store.Get(t.Context(), objectstore.GetRequest{Key: otherKey, ETag: other.ETag, Limit: limit})
 	require.ErrorIs(t, err, objectstore.ErrNotModified, "a change in one flag set is not a change of the other")
-	assert.Len(t, rg.store.Stats(), 2)
+	assert.Len(t, env.store.Stats(), 2)
 }
 
 func TestStore_Get_TableWideKeyCountsNames(t *testing.T) {
 	t.Parallel()
 
 	env := newDeltaEnv(t)
-	env.srv.SetClock(t0)
-	env.srv.Upsert("", table, pgfake.JSON(flagA, `{"v":"1"}`).InFlagset("x").At(t0))
-	env.srv.Upsert("", table, pgfake.JSON(flagA, `{"v":"2"}`).InFlagset("y").At(t0))
+	env.srv.SetClock(baseMs)
+	env.srv.Upsert("", table, pgfake.JSON(flagA, `{"v":"1"}`).InFlagset("x").At(baseMs))
+	env.srv.Upsert("", table, pgfake.JSON(flagA, `{"v":"2"}`).InFlagset("y").At(baseMs))
 
 	logger, logs := capturedLogger()
 	store := storeOn(t, env.srv.URI(reader, readerPW), func(cfg *postgresstore.Config) { cfg.Logger = logger })
@@ -381,21 +386,21 @@ func TestStore_Get_TableWideKeyCountsNames(t *testing.T) {
 func TestStore_Retain(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t, pgfake.StampTrigger)
-	rg.put(flagA, `{"v":"1"}`, t0)
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
 
-	_, err := rg.get(t.Context())
+	_, err := env.get(t.Context())
 	require.NoError(t, err)
-	require.Len(t, rg.store.Stats(), 1)
+	require.Len(t, env.store.Stats(), 1)
 
-	rg.store.Retain([]string{"not-a-key", "flags/other.json"})
-	assert.Empty(t, rg.store.Stats(), "the state of a file that left the configuration is dropped")
+	env.store.Retain([]string{"not-a-key", otherKey})
+	assert.Empty(t, env.store.Stats(), "the state of a file that left the configuration is dropped")
 
-	rg.store.Retain([]string{fileKey})
+	env.store.Retain([]string{fileKey})
 
-	_, err = rg.store.Get(t.Context(), objectstore.GetRequest{Key: fileKey, Limit: limit})
+	_, err = env.store.Get(t.Context(), objectstore.GetRequest{Key: fileKey, Limit: limit})
 	require.NoError(t, err, "the file is read in full again")
-	assert.Equal(t, 1, rg.stats(t).FullPasses)
+	assert.Equal(t, 1, env.stats(t).FullPasses)
 }
 
 func TestStore_Get_Config_Timing(t *testing.T) {

@@ -8,7 +8,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
-// memberOverhead is what a member adds to the file besides its name and definition: the quotes of the name and the colon.
+// memberOverhead is what a member adds to the file besides its name and definition: the two quotes of the name and
+// the colon.
 const memberOverhead = 3
 
 // harvest is what one read collected: the items for the delta set and what was left out of them. The rows are read as
@@ -72,7 +73,7 @@ func (h *harvest) add(one row, limit int64) error {
 
 	item := deltaset.Item{Key: name, Definition: definition, Updated: one.updated}
 
-	at, again := h.index[name]
+	pos, again := h.index[name]
 	if !again {
 		h.index[name] = len(h.items)
 		h.items = append(h.items, item)
@@ -80,7 +81,7 @@ func (h *harvest) add(one row, limit int64) error {
 		return h.grow(name, int64(len(name)+len(definition))+memberOverhead, limit)
 	}
 
-	old := h.items[at]
+	old := h.items[pos]
 	if !old.Unreadable {
 		h.replaced++
 
@@ -89,7 +90,7 @@ func (h *harvest) add(one row, limit int64) error {
 		}
 	}
 
-	h.items[at] = item
+	h.items[pos] = item
 
 	return h.grow(name, int64(len(name)+len(definition))+memberOverhead, limit)
 }

@@ -121,7 +121,7 @@ func (s *Store) pass(
 		return objectstore.Object{}, err
 	}
 
-	s.logTransitions(ctx, key, file, res, ready)
+	logTransitions(ctx, key, file, res, ready)
 
 	return s.answer(file, set, res, req, limit)
 }
@@ -216,6 +216,7 @@ func (s *Store) readPlain(
 
 	res := set.Full(got.readOf())
 	res.Transitions.DeltaUnavailableEntered = marked.Transitions.DeltaUnavailableEntered
+
 	s.reportLeftOut(ctx, file, got)
 	s.reportUnreadable(ctx, file, got, true)
 

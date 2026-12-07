@@ -109,8 +109,6 @@ type Server struct {
 	conns       []net.Conn
 	statements  []string
 	probes      []string
-	clockMs     int64
-	hasClock    bool
 	arguments   [][]string
 	startups    []map[string]string
 	wg          sync.WaitGroup
@@ -119,6 +117,8 @@ type Server struct {
 	configBytes int
 	open        int
 	fault       Fault
+	clockMs     int64
+	hasClock    bool
 	mu          sync.Mutex
 }
 

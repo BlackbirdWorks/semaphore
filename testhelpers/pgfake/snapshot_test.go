@@ -14,8 +14,9 @@ import (
 const (
 	probeSQL = `SELECT to_regclass($1) IS NOT NULL, EXISTS (SELECT 1 FROM x), EXISTS (SELECT 1 FROM y)`
 
-	fullSQL = `WITH s AS (SELECT count("flag_name") AS n FROM "flags" WHERE "flagset" = $2), d AS (SELECT "flag_name" AS ` +
-		`c_name, CASE WHEN octet_length("config"::text) > $1::bigint THEN NULL ELSE "config" END AS c_config, ` +
+	fullSQL = `WITH s AS (SELECT count("flag_name") AS n FROM "flags" WHERE "flagset" = $2), ` +
+		`d AS (SELECT "flag_name" AS c_name, CASE WHEN octet_length("config"::text) > $1::bigint THEN NULL ` +
+		`ELSE "config" END AS c_config, ` +
 		`octet_length("config"::text) > $1::bigint AS c_over, floor(extract(epoch FROM "updated_at") * 1000)::bigint ` +
 		`AS c_upd, true AS c_present FROM "flags" WHERE "flagset" = $2) SELECT s.n, floor(extract(epoch FROM ` +
 		`clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, d.c_config, d.c_over, d.c_upd FROM s LEFT JOIN d ON true`
@@ -29,13 +30,13 @@ const (
 
 // snapshotRow is the answer of the statement of an incremental read.
 type snapshotRow struct {
-	count   int64
-	now     int64
 	present *bool
 	name    *string
 	config  *string
 	over    *bool
 	updated *int64
+	count   int64
+	now     int64
 }
 
 func snapshotOf(t *testing.T, conn *pgx.Conn, sql string, args ...any) []snapshotRow {
@@ -51,7 +52,10 @@ func snapshotOf(t *testing.T, conn *pgx.Conn, sql string, args ...any) []snapsho
 	for rows.Next() {
 		var one snapshotRow
 
-		require.NoError(t, rows.Scan(&one.count, &one.now, &one.present, &one.name, &one.config, &one.over, &one.updated))
+		require.NoError(
+			t,
+			rows.Scan(&one.count, &one.now, &one.present, &one.name, &one.config, &one.over, &one.updated),
+		)
 
 		out = append(out, one)
 	}
@@ -88,15 +92,31 @@ func TestServer_Probe(t *testing.T) {
 	}{
 		{name: "no column", relation: `"plain"`, wantExists: true},
 		{name: "the column only", relation: `"column"`, wantExists: true, wantColumn: true},
-		{name: "the column and the trigger", relation: `"trigger"`, wantExists: true, wantColumn: true, wantTrigger: true},
-		{name: "a table of a schema", relation: `"app"."scoped"`, wantExists: true, wantColumn: true, wantTrigger: true},
+		{
+			name:        "the column and the trigger",
+			relation:    `"trigger"`,
+			wantExists:  true,
+			wantColumn:  true,
+			wantTrigger: true,
+		},
+		{
+			name:        "a table of a schema",
+			relation:    `"app"."scoped"`,
+			wantExists:  true,
+			wantColumn:  true,
+			wantTrigger: true,
+		},
 		{name: "a table that is not there", relation: `"absent"`},
 	}
 
 	for _, tcase := range tests {
 		var exists, column, trigger bool
 
-		require.NoError(t, conn.QueryRow(t.Context(), probeSQL, tcase.relation).Scan(&exists, &column, &trigger), tcase.name)
+		require.NoError(
+			t,
+			conn.QueryRow(t.Context(), probeSQL, tcase.relation).Scan(&exists, &column, &trigger),
+			tcase.name,
+		)
 		assert.Equal(t, tcase.wantExists, exists, tcase.name)
 		assert.Equal(t, tcase.wantColumn, column, tcase.name)
 		assert.Equal(t, tcase.wantTrigger, trigger, tcase.name)

@@ -138,7 +138,12 @@ func TestPostgresStore_Tracing(t *testing.T) {
 
 			for _, span := range found {
 				assert.Equal(t, trace.SpanKindClient, span.SpanKind)
-				assert.Equal(t, parent.SpanContext().SpanID(), span.Parent.SpanID(), "the span is a child of the caller")
+				assert.Equal(
+					t,
+					parent.SpanContext().SpanID(),
+					span.Parent.SpanID(),
+					"the span is a child of the caller",
+				)
 
 				attrs := map[string]string{}
 				for _, attr := range span.Attributes {

@@ -377,7 +377,7 @@ func (s *Server) answer(backend *pgproto3.Backend, conn net.Conn, query string, 
 		return backend.Flush() == nil
 	}
 
-	req, rows, problem := s.run(query, args, fault)
+	req, rows, problem := s.dispatch(query, args, fault)
 	if problem != nil {
 		backend.Send(problem)
 	} else if !s.sendRows(backend, req, rows) {
@@ -409,12 +409,17 @@ func (s *Server) sendRows(backend *pgproto3.Backend, req *request, rows [][][]by
 	return true
 }
 
-// run evaluates the statement: the rows of the answer, or the error of the server.
-func (s *Server) run(query string, args []string, fault Fault) (*request, [][][]byte, *pgproto3.ErrorResponse) {
+// dispatch runs the statement of the catalog or the statement of a read.
+func (s *Server) dispatch(query string, args []string, fault Fault) (*request, [][][]byte, *pgproto3.ErrorResponse) {
 	if isProbe(query) {
 		return s.runProbe(args, fault)
 	}
 
+	return s.run(query, args, fault)
+}
+
+// run evaluates the statement: the rows of the answer, or the error of the server.
+func (s *Server) run(query string, args []string, fault Fault) (*request, [][][]byte, *pgproto3.ErrorResponse) {
 	req, ok := parse(query)
 	if !ok {
 		return nil, nil, failure("ERROR", stateSyntax, "fake: unsupported statement")
@@ -423,12 +428,8 @@ func (s *Server) run(query string, args []string, fault Fault) (*request, [][][]
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	switch fault {
-	case FaultShutdown:
-		return &req, nil, failure("FATAL", stateAdminShutdown, "terminating connection due to administrator command")
-	case FaultPermission:
-		return &req, nil, failure("ERROR", statePrivilege, "permission denied for table "+req.table)
-	case FaultNone, FaultDrop:
+	if problem := faulted(fault, req.table); problem != nil {
+		return &req, nil, problem
 	}
 
 	tbl, exists := s.tables[key(req.schema, req.table)]
@@ -538,4 +539,17 @@ func (t *table) answerFor(req *request, limit int, flagset *string) [][][]byte {
 	}
 
 	return out
+}
+
+// faulted is the error that a fault makes the server send, or nil.
+func faulted(fault Fault, table string) *pgproto3.ErrorResponse {
+	switch fault {
+	case FaultShutdown:
+		return failure("FATAL", stateAdminShutdown, "terminating connection due to administrator command")
+	case FaultPermission:
+		return failure("ERROR", statePrivilege, "permission denied for table "+table)
+	case FaultNone, FaultDrop:
+	}
+
+	return nil
 }

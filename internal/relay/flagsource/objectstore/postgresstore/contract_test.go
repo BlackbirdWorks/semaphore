@@ -82,10 +82,6 @@ type contractStore struct {
 	file string
 }
 
-func (s *contractStore) row(key, definition string) pgfake.Row {
-	return pgfake.JSON(key, `{"v":`+strconv.Quote(definition)+`}`).InFlagset(flagsetOf(s.file))
-}
-
 func (s *contractStore) Put(key, definition string, updated, _ int64) {
 	s.env.srv.Upsert("", table, s.row(key, definition).At(updated))
 }
@@ -111,6 +107,10 @@ func (s *contractStore) SetStoreNow(ms int64) bool {
 	s.env.srv.SetClock(ms)
 
 	return true
+}
+
+func (s *contractStore) row(key, definition string) pgfake.Row {
+	return pgfake.JSON(key, `{"v":`+strconv.Quote(definition)+`}`).InFlagset(flagsetOf(s.file))
 }
 
 // contractAdapter reads one file through a store, as the polling engine does: it holds the ETag.
@@ -164,9 +164,10 @@ func (a *contractAdapter) Restart() {
 func (a *contractAdapter) FailNextRead() { a.failing = true }
 
 func (a *contractAdapter) Stats() deltaset.Stats {
-	for _, one := range a.store.Stats() {
-		if one.Key == a.file {
-			return one.Stats
+	all := a.store.Stats()
+	for i := range all {
+		if all[i].Key == a.file {
+			return all[i].Stats
 		}
 	}
 

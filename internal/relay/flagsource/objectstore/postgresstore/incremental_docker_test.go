@@ -15,8 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
-// incrementalDDL is the migration of the package documentation for a table: the column, the trigger function, the trigger
-// and the index. The names of the function and the trigger carry the table, so that tables of one database do not share.
+// incrementalDDL is the migration of the package documentation for a table: the column, the trigger function, the
+// trigger and the index. The names of the function and the trigger carry the table, so that tables of one database do
+// not share them.
 func incrementalDDL(name string) []string {
 	return []string{
 		`ALTER TABLE ` + name + ` ADD COLUMN updated_at timestamptz NOT NULL DEFAULT clock_timestamp()`,
@@ -136,8 +137,9 @@ func scenarioIncrementalOldTable(t *testing.T, server *realPostgres, _ string) {
 	assert.Equal(t, 1, store.Stats()[0].Stats.DeltaPasses)
 }
 
-// A writer transaction that stays open while another commits later rows: the row it wrote is stamped before the sync mark
-// moves past it. An insert is found by the count at the next pass after the commit; an update is found by the backstop
+// A writer transaction that stays open while another commits later rows: the row it wrote is stamped before the sync
+// mark moves past it. An insert is found by the count at the next pass after the commit; an update is found by the
+// backstop
 // full read. This is the bound that the package documentation states.
 func scenarioIncrementalLongTransaction(t *testing.T, server *realPostgres, _ string) {
 	t.Helper()
@@ -165,7 +167,10 @@ func scenarioIncrementalLongTransaction(t *testing.T, server *realPostgres, _ st
 
 	_, err = writer.Exec(t.Context(), `UPDATE `+name+` SET config = '{"v":"2"}' WHERE flag_name = 'x'`)
 	require.NoError(t, err)
-	_, err = writer.Exec(t.Context(), `INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('n','one','{"v":"1"}')`)
+	_, err = writer.Exec(
+		t.Context(),
+		`INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('n','one','{"v":"1"}')`,
+	)
 	require.NoError(t, err)
 
 	// the server clock moves past the overlap while the transaction is open, and another writer commits
@@ -249,8 +254,14 @@ func TestPostgresStore_Incremental_RealServer(t *testing.T) {
 		run  func(t *testing.T, server *realPostgres, reader string)
 		name string
 	}{
-		{name: "a table with the column and the trigger is read by deltas, deletes by the count", run: scenarioIncrementalReads},
-		{name: "a table of GO Feature Flag works as before, and finds the column when it comes", run: scenarioIncrementalOldTable},
+		{
+			name: "a table with the column and the trigger is read by deltas, deletes by the count",
+			run:  scenarioIncrementalReads,
+		},
+		{
+			name: "a table of GO Feature Flag works as before, and finds the column when it comes",
+			run:  scenarioIncrementalOldTable,
+		},
 		{name: "a long writer transaction: an insert is found by the count", run: scenarioIncrementalLongTransaction},
 		{name: "a long writer transaction: an update is found by the backstop", run: scenarioIncrementalLongUpdate},
 	}

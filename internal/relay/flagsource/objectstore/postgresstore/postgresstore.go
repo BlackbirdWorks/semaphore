@@ -103,13 +103,13 @@ type Config struct {
 	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on
 	// and verifies the name of the server.
 	CABundlePEM []byte
+	// Timing sets the overlap, the backstop interval and the elapsed source of the sets; zero values keep the defaults of
+	// [deltaset]. The mode is not the caller's: the store always runs its sets in [deltaset.CountMode].
+	Timing deltaset.Config
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
 	// RequestTimeout bounds one Get from the request to the last row. Zero means [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
-	// Timing sets the overlap, the backstop interval and the elapsed source of the sets; zero values keep the defaults of
-	// [deltaset]. The mode is not the caller's: the store always runs its sets in [deltaset.CountMode].
-	Timing deltaset.Config
 }
 
 // Store is an [objectstore.ObjectStore] on the tables of one PostgreSQL database. A key is the name of a table and

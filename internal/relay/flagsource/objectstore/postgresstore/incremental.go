@@ -37,8 +37,9 @@ const triggerBits = "23"
 // probeSQL asks the catalog about the table named by $1 (a quoted, qualified name): does it exist, has it a timestamptz
 // column updated_at, and has it an enabled BEFORE INSERT OR UPDATE row trigger. Every role may read the catalog.
 const probeSQL = "SELECT to_regclass($1) IS NOT NULL, " +
-	"EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid = to_regclass($1) AND a.attname = '" + UpdatedColumn +
-	"' AND a.atttypid = 'pg_catalog.timestamptz'::regtype AND a.attnum > 0 AND NOT a.attisdropped), " +
+	"EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid = to_regclass($1) " +
+	"AND a.attname = '" + UpdatedColumn + "' AND a.atttypid = 'pg_catalog.timestamptz'::regtype " +
+	"AND a.attnum > 0 AND NOT a.attisdropped), " +
 	"EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid = to_regclass($1) AND NOT t.tgisinternal " +
 	"AND t.tgenabled <> 'D' AND (t.tgtype & " + triggerBits + ") = " + triggerBits + ")"
 
@@ -101,7 +102,7 @@ func (s *Store) remember(ctx context.Context, key storekit.PostgresKey, found ca
 		return
 	}
 
-	s.logCapability(ctx, key, found)
+	logCapability(ctx, key, found)
 }
 
 // probe reads the catalog for the table of the key.
@@ -143,7 +144,7 @@ func (s *Store) snapshotSQL(key storekit.PostgresKey, delta bool, since time.Tim
 	size := "octet_length(" + config + "::text) > $1::bigint"
 	args := []any{limit}
 	counted := "count(DISTINCT " + name + ")"
-	where, changed := "", ""
+	where := ""
 
 	if key.Flagset != "" {
 		counted = "count(" + name + ")"
@@ -151,7 +152,7 @@ func (s *Store) snapshotSQL(key storekit.PostgresKey, delta bool, since time.Tim
 		args = append(args, key.Flagset)
 	}
 
-	changed = where
+	changed := where
 
 	if delta {
 		clause := updated + " >= $" + strconv.Itoa(len(args)+1)
@@ -186,7 +187,7 @@ func (s *Store) snapshot(
 
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, s.quiet(ctx, err)
+		return nil, quiet(ctx, err)
 	}
 
 	defer rows.Close()
@@ -205,7 +206,7 @@ func (s *Store) snapshot(
 
 		err = rows.Scan(&count, &now, &present, &one.name, &one.config, &over, &updated)
 		if err != nil {
-			return nil, s.quiet(ctx, err)
+			return nil, quiet(ctx, err)
 		}
 
 		got.count, got.now, got.counted = int(count), now, true
@@ -230,7 +231,7 @@ func (s *Store) snapshot(
 
 	err = rows.Err()
 	if err != nil {
-		return nil, s.quiet(ctx, err)
+		return nil, quiet(ctx, err)
 	}
 
 	if !got.counted {
@@ -242,7 +243,7 @@ func (s *Store) snapshot(
 
 // quiet maps the error of a statement like [Store.failure] but logs nothing: the caller decides, for an undefined
 // column, whether it is a column of the setting or the update column.
-func (s *Store) quiet(ctx context.Context, err error) error {
+func quiet(ctx context.Context, err error) error {
 	return classify(ctx, err)
 }
 

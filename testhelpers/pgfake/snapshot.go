@@ -21,7 +21,15 @@ const (
 )
 
 const (
+	// qualified is the number of parts of a name with a schema.
+	qualified = 2
+	// snapshotColumns is the number of columns of the snapshot statement; the first two carry the count and the clock.
+	snapshotColumns = 7
+	// carried is the number of columns that the count and the clock take of each row.
+	carried = 2
 	oidInt8 = 20
+	// int8Size is the size of a bigint on the wire.
+	int8Size = 8
 	// updatedColumn is the update column of the flag source.
 	updatedColumn = "updated_at"
 	probePrefix   = "SELECT to_regclass($1) IS NOT NULL, "
@@ -37,8 +45,6 @@ var snapshotStatement = regexp.MustCompile(
 		`true AS c_present FROM ` + rel + `( WHERE .+?)?\) SELECT s\.n, floor\(extract\(epoch FROM clock_timestamp\(\)\) ` +
 		`\* 1000\)::bigint, d\.c_present, d\.c_name, d\.c_config, d\.c_over, d\.c_upd FROM s LEFT JOIN d ON true$`,
 )
-
-var sinceClause = regexp.MustCompile(`"updated_at" >= \$(\d+)$`)
 
 // isProbe tells the statement that asks the catalog what a table offers.
 func isProbe(query string) bool { return strings.HasPrefix(query, probePrefix) }
@@ -70,37 +76,40 @@ func (s *Server) runProbe(args []string, fault Fault) (*request, [][][]byte, *pg
 
 	req := &request{kind: kindRows}
 
-	switch fault {
-	case FaultShutdown:
-		return req, nil, failure("FATAL", stateAdminShutdown, "terminating connection due to administrator command")
-	case FaultPermission:
-		return req, nil, failure("ERROR", statePrivilege, "permission denied for table")
-	case FaultNone, FaultDrop:
+	if problem := faulted(fault, "the catalog"); problem != nil {
+		return req, nil, problem
 	}
 
-	exists, column, trigger := "f", "f", "f"
-
-	if len(args) == 1 {
-		if tbl, ok := s.tables[probeKey(args[0])]; ok {
-			exists = "t"
-
-			if tbl.stamping != StampNone {
-				column = "t"
-			}
-
-			if tbl.stamping == StampTrigger {
-				trigger = "t"
-			}
-		}
+	tbl := s.probed(args)
+	if tbl == nil {
+		return req, [][][]byte{{[]byte("f"), []byte("f"), []byte("f")}}, nil
 	}
 
-	return req, [][][]byte{{[]byte(exists), []byte(column), []byte(trigger)}}, nil
+	return req, [][][]byte{{[]byte("t"), flag(tbl.stamping != StampNone), flag(tbl.stamping == StampTrigger)}}, nil
+}
+
+// probed is the table that the argument of a probe names, or nil.
+func (s *Server) probed(args []string) *table {
+	if len(args) != 1 {
+		return nil
+	}
+
+	return s.tables[probeKey(args[0])]
+}
+
+// flag is a boolean as the wire carries it in text.
+func flag(value bool) []byte {
+	if value {
+		return []byte("t")
+	}
+
+	return []byte("f")
 }
 
 // probeKey is the key of a table from the quoted name the probe carries: "schema"."table" or "table".
 func probeKey(quoted string) string {
-	parts := strings.SplitN(quoted, `"."`, 2)
-	if len(parts) == 2 {
+	parts := strings.SplitN(quoted, `"."`, qualified)
+	if len(parts) == qualified {
 		return key(unquote(strings.TrimPrefix(parts[0], `"`)), unquote(strings.TrimSuffix(parts[1], `"`)))
 	}
 
@@ -116,9 +125,9 @@ func (r *request) fields() []pgproto3.FieldDescription {
 	switch {
 	case r.kind == kindSnapshot:
 		return []pgproto3.FieldDescription{
-			field("n", oidInt8, 8), field("now", oidInt8, 8), field("c_present", oidBool, 1),
+			field("n", oidInt8, int8Size), field("now", oidInt8, int8Size), field("c_present", oidBool, 1),
 			field("c_name", oidText, -1), field("c_config", oidJSONB, -1), field("c_over", oidBool, 1),
-			field("c_upd", oidInt8, 8),
+			field("c_upd", oidInt8, int8Size),
 		}
 	case r.nameCol == "":
 		return []pgproto3.FieldDescription{
@@ -250,7 +259,7 @@ func (t *table) snapshotRows(req *request, limit int, flagset *string, since *in
 	head := [][]byte{[]byte(strconv.Itoa(counted)), []byte(strconv.FormatInt(now, 10))}
 
 	if len(changed) == 0 {
-		return [][][]byte{append(slices.Clone(head), nil, nil, nil, nil, nil)}
+		return [][][]byte{append(slices.Clone(head), make([][]byte, snapshotColumns-carried)...)}
 	}
 
 	out := make([][][]byte, 0, len(changed))
