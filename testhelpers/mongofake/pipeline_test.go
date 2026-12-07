@@ -19,6 +19,15 @@ const (
 	nowField     = "now"
 	matchStage   = "$match"
 	projectStage = "$project"
+	opEq         = "$eq"
+	typeString   = "string"
+	fieldTotal   = "total"
+	opSum        = "$sum"
+	stageLimit   = "$limit"
+	stageCount   = "$count"
+	refFlag      = "$flag"
+	fieldText    = "text"
+	fieldSame    = "same"
 	fieldUpdated = "updatedAt"
 	nowVariable  = "$$NOW"
 	clockMs      = int64(1_800_000_000_000)
@@ -40,8 +49,8 @@ func statement(since int64) mongo.Pipeline { return statementOn(collName, since)
 
 // statementOn is the statement for the collection.
 func statementOn(coll string, since int64) mongo.Pipeline {
-	isString := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldFlag}}, "string"}}}
-	isDate := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldUpdated}}, "date"}}}
+	isString := bson.D{{Key: opEq, Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldFlag}}, typeString}}}
+	isDate := bson.D{{Key: opEq, Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldUpdated}}, "date"}}}
 
 	return mongo.Pipeline{
 		{{Key: projectStage, Value: bson.D{
@@ -54,10 +63,10 @@ func statementOn(coll string, since int64) mongo.Pipeline {
 		{{Key: "$group", Value: bson.D{
 			{Key: fieldID, Value: nil},
 			{Key: "names", Value: bson.D{{Key: "$addToSet", Value: "$" + fieldFlag}}},
-			{Key: "docs", Value: bson.D{{Key: "$sum", Value: 1}}},
+			{Key: "docs", Value: bson.D{{Key: opSum, Value: 1}}},
 			{
 				Key:   "unstamped",
-				Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{"$isStamped", 0, 1}}}}},
+				Value: bson.D{{Key: opSum, Value: bson.D{{Key: "$cond", Value: bson.A{"$isStamped", 0, 1}}}}},
 			},
 		}}},
 		{{Key: projectStage, Value: bson.D{
@@ -327,7 +336,7 @@ func TestServer_Pipeline_Clock(t *testing.T) {
 	coll := connect(t, srv.URI(), nil).Database(database).Collection(collName)
 
 	cursor, err := coll.Aggregate(t.Context(), mongo.Pipeline{
-		{{Key: "$limit", Value: 1}},
+		{{Key: stageLimit, Value: 1}},
 		{{Key: projectStage, Value: bson.D{{Key: fieldID, Value: 0}, {Key: nowField, Value: nowVariable}}}},
 	})
 	require.NoError(t, err)
@@ -343,7 +352,7 @@ func TestServer_Pipeline_Clock(t *testing.T) {
 	srv.SetClock(clockMs)
 
 	cursor, err = coll.Aggregate(t.Context(), mongo.Pipeline{
-		{{Key: "$limit", Value: 1}},
+		{{Key: stageLimit, Value: 1}},
 		{{Key: projectStage, Value: bson.D{{Key: fieldID, Value: 0}, {Key: nowField, Value: nowVariable}}}},
 	})
 	require.NoError(t, err)
@@ -406,7 +415,7 @@ func TestServer_Pipeline_Match(t *testing.T) {
 	srv := mongofake.New(t)
 	srv.Set(database, collName, stampedDoc(1, "a", 1),
 		bson.D{{Key: fieldID, Value: 2}, {Key: fieldFlag, Value: "b"}},
-		bson.D{{Key: fieldID, Value: 3}, {Key: fieldFlag, Value: "c"}, {Key: fieldUpdated, Value: "text"}})
+		bson.D{{Key: fieldID, Value: 3}, {Key: fieldFlag, Value: "c"}, {Key: fieldUpdated, Value: fieldText}})
 
 	coll := connect(t, srv.URI(), nil).Database(database).Collection(collName)
 
@@ -446,6 +455,134 @@ func TestServer_Pipeline_Match(t *testing.T) {
 				got = append(got, cursor.Current.Lookup(fieldID).Int32())
 			}
 
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// run is the documents of a pipeline over the documents.
+func run(t *testing.T, docs []bson.D, pipeline mongo.Pipeline) ([]bson.M, error) {
+	t.Helper()
+
+	srv := mongofake.New(t)
+	srv.Set(database, collName, docs...)
+
+	cursor, err := connect(t, srv.URI(), nil).Database(database).Collection(collName).Aggregate(t.Context(), pipeline)
+	if err != nil {
+		return nil, fmt.Errorf("aggregate: %w", err)
+	}
+
+	var out []bson.M
+
+	require.NoError(t, cursor.All(t.Context(), &out))
+
+	return out, nil
+}
+
+// TestServer_Pipeline_Stages: the stages and operators the fake answers beyond the statement of the flag source.
+func TestServer_Pipeline_Stages(t *testing.T) {
+	t.Parallel()
+
+	docs := []bson.D{
+		{{Key: fieldID, Value: 1}, {Key: fieldFlag, Value: "a"}, {Key: "n", Value: 1}},
+		{{Key: fieldID, Value: 2}, {Key: fieldFlag, Value: bson.A{"b"}}, {Key: "n", Value: 1.0}},
+		{{Key: fieldID, Value: 3}, {Key: "n", Value: "x"}},
+	}
+
+	tests := []struct {
+		name     string
+		docs     []bson.D
+		pipeline mongo.Pipeline
+		want     []bson.M
+		wantErr  bool
+	}{
+		{
+			name:     "count",
+			docs:     docs,
+			pipeline: mongo.Pipeline{{{Key: stageCount, Value: fieldTotal}}},
+			want:     []bson.M{{fieldTotal: int32(3)}},
+		},
+		{name: "count of nothing is no document", pipeline: mongo.Pipeline{{{Key: stageCount, Value: fieldTotal}}}},
+		{
+			name:     "limit",
+			docs:     docs,
+			pipeline: mongo.Pipeline{{{Key: stageLimit, Value: 1}}, {{Key: stageCount, Value: fieldTotal}}},
+			want:     []bson.M{{fieldTotal: int32(1)}},
+		},
+		{
+			name:     "a stage the fake does not know",
+			docs:     docs,
+			pipeline: mongo.Pipeline{{{Key: "$bogus", Value: 1}}},
+			wantErr:  true,
+		},
+		{
+			name: "the operator type matches an array through its elements, and not with $not",
+			docs: docs,
+			pipeline: mongo.Pipeline{
+				{
+					{
+						Key:   matchStage,
+						Value: bson.D{{Key: fieldFlag, Value: bson.D{{Key: typeOperator, Value: typeString}}}},
+					},
+				},
+				{{Key: stageCount, Value: fieldTotal}},
+			},
+			want: []bson.M{{fieldTotal: int32(2)}},
+		},
+		{
+			name: "not",
+			docs: docs,
+			pipeline: mongo.Pipeline{
+				{{Key: matchStage, Value: bson.D{{Key: fieldFlag, Value: bson.D{
+					{Key: "$not", Value: bson.D{{Key: typeOperator, Value: typeString}}},
+				}}}}},
+				{{Key: stageCount, Value: fieldTotal}},
+			},
+			want: []bson.M{{fieldTotal: int32(1)}},
+		},
+		{
+			name: "numbers compare by value",
+			docs: docs[:2],
+			pipeline: mongo.Pipeline{
+				{{Key: stageLimit, Value: 2}},
+				{{Key: projectStage, Value: bson.D{
+					{Key: fieldID, Value: 0},
+					{Key: fieldSame, Value: bson.D{{Key: opEq, Value: bson.A{"$n", 1}}}},
+					{Key: fieldText, Value: bson.D{{Key: opEq, Value: bson.A{refFlag, "a"}}}},
+				}}},
+			},
+			want: []bson.M{
+				{fieldSame: true, fieldText: true},
+				{fieldSame: true, fieldText: false},
+			},
+		},
+		{
+			name: "group sums and sets",
+			docs: []bson.D{
+				{{Key: fieldID, Value: 1}, {Key: fieldFlag, Value: "a"}},
+				{{Key: fieldID, Value: 2}, {Key: fieldFlag, Value: "a"}},
+			},
+			pipeline: mongo.Pipeline{{{Key: "$group", Value: bson.D{
+				{Key: fieldID, Value: refFlag},
+				{Key: "n", Value: bson.D{{Key: opSum, Value: 1}}},
+				{Key: "set", Value: bson.D{{Key: "$addToSet", Value: refFlag}}},
+			}}}},
+			want: []bson.M{{"_id": "a", "n": int32(2), "set": bson.A{"a"}}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := run(t, tt.docs, tt.pipeline)
+			if tt.wantErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
 // TestMongoStore_Get_Snapshot: the delta statement asks for the read concern snapshot; a server that is no replica
@@ -306,4 +307,36 @@ func TestMongoStore_Retain_InFlight(t *testing.T) {
 	got, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{}`, string(got.Bytes), "the file of the dropped pass is not served for the empty collection")
+}
+
+// TestMongoStore_Get_ClockLost: a statement that fails while the file is read in full leaves the pass without the clock
+// of the server. The pass still serves what the find read, in the shape of an opted in file (the update time is no part
+// of the flag), and /info says the clock was not supplied until a statement answers again.
+func TestMongoStore_Get_ClockLost(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store := env.storeOn(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000), flagDoc(2, "b")) // "b" has no update time
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.True(t, statsOf(t, store).StoreNowSupplied)
+
+	env.srv.InjectOn("aggregate", mongofake.FaultError)
+	env.srv.Upsert(database, collection, flagDoc(1, "a",
+		bson.E{Key: fieldNote, Value: 1}, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 500)}))
+
+	second, err := read(t.Context(), store, keyFlags, first.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"note":1},"b":{}}`, string(second.Bytes), "the shape of an opted in file is kept")
+
+	assert.False(t, statsOf(t, store).StoreNowSupplied, "the pass had no clock of the server, and /info says so")
+
+	env.srv.InjectOn("aggregate", mongofake.FaultNone)
+
+	_, err = read(t.Context(), store, keyFlags, second.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.True(t, statsOf(t, store).StoreNowSupplied, "a statement that answers again brings the clock back")
 }
