@@ -50,8 +50,9 @@ const (
 	readParts    = 2
 )
 
-// deriveKafkaBounds sets the timeouts and the retries of one send from the flush deadline, so that a send the broker
-// does not answer ends with an error of sarama before the deadline instead of being abandoned by the exporter. A value
+// deriveKafkaBounds sets the timeouts and the retries of one send from the flush deadline, so that the produce request
+// to a broker that does not answer ends with an error of sarama before the deadline instead of being abandoned by the
+// exporter. A value
 // the block sets is never changed, and a derived value is never longer than the sarama default.
 //
 // The budget of one send is three quarters of the deadline. One attempt needs a dial, a write and the read of the
@@ -62,6 +63,18 @@ const (
 // (r+1)*attempt + r*backoff = three quarters of the deadline; for the deadline of 30 seconds and the backoff of 100 ms
 // that is 2.8 s of dial, write and Producer.Timeout, 5.6 s of read, one retry, 22.5 s at most. With the default flush
 // interval of 60 seconds the deadline is 60 seconds: 5.6 s, 11.2 s, one retry, 45 s at most.
+//
+// The figure covers the produce request only. After a failed attempt sarama also refreshes the metadata of the topic
+// (client.tryRefreshMetadata) with Metadata.Retry.Max 3 (four tries), Metadata.Retry.Backoff 250 ms and
+// Metadata.Timeout 0 (no deadline), and each try asks every known broker in turn, a dead one costing a full
+// DialTimeout: with three dead brokers that is 4*3*5.6 s + 3*250 ms = 68 s, more than the whole deadline. The
+// metadata bounds are NOT derived. Metadata.Timeout is only a deadline that is checked between two broker tries (the
+// try that is running is not cut), and the same client uses it for its start-up fetch and its background refresh; a
+// value short enough to bound a send for any number of brokers and retries leaves a dial of about 1.4 s (the budget
+// shared by the produce attempts and about three refreshes), and a healthy broker behind TLS and SASL on a WAN link
+// would fail the start-up. An existing deployment that worked must keep working, so the bound of a send that includes
+// the metadata refresh is the abandon path of the exporter at the flush deadline, and a block that needs more
+// can set the metadata values itself.
 func deriveKafkaBounds(cfg *sarama.Config, spec *bootstrap.KafkaSettings, deadline time.Duration) {
 	var (
 		network  bootstrap.KafkaNet

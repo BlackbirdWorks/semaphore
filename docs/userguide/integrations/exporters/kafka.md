@@ -67,7 +67,20 @@ always JSON: `format` has no effect. A missing or zero value keeps the default o
 
 Delivery is at least once. A flush ends at its deadline (the longest of `flushInterval`, `30s` and `retry.maxElapsed`) even if the broker has not answered; the send that was running may still reach the broker, and the next flush sends the same events again, so a consumer can see a message twice.
 
-To let a send end with an error before that deadline, the relay sets the timeouts you leave out: `kafka.net.dialTimeout`, `writeTimeout`, `readTimeout`, `kafka.producer.timeout` and `kafka.producer.retry.max` (one retry). They are derived from three quarters of the deadline, and never longer than the client defaults. With the default `flushInterval` of `60s` that is 5.6 s to dial, write and for the broker to answer, 11.2 s to read, and 45 s at most for one send. A value you set is never changed.
+To let a send end with an error before that deadline, the relay sets the timeouts you leave out: `kafka.net.dialTimeout`, `writeTimeout`, `readTimeout`, `kafka.producer.timeout` and `kafka.producer.retry.max` (one retry). They are derived from three quarters of the deadline, and never longer than the client defaults. With the default `flushInterval` of `60s` that is 5.6 s to dial, write and for the broker to answer, 11.2 s to read, and 45 s at most for the produce request of one send. A value you set is never changed.
+
+The 45 s do not include the refresh of the cluster metadata that the client makes after a failed attempt. The client asks every broker in turn, each one that is down costs a full dial timeout, and it tries four times, so with several brokers down a send can take longer than the deadline. The flush then ends at the deadline anyway (see above) and the next flush sends the events again. To bound the refresh, set `kafka.metadata.timeout` and `kafka.metadata.retry`. For a slow broker, for instance one behind a TLS handshake on a long link, raise the timeouts:
+
+```yaml
+    kafka:
+      topic: semaphore-events
+      addresses: ["kafka-1:9093"]
+      net: {dialTimeout: 20s, readTimeout: 40s, writeTimeout: 20s}
+      producer: {timeout: 20s, retry: {max: 2}}
+      metadata: {timeout: 30s}
+```
+
+An explicit `0` for `retry.max` cannot be told from a missing value: both give one retry.
 
 ## Credentials and permissions
 
