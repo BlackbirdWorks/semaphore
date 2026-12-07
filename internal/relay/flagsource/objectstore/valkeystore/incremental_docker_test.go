@@ -1,0 +1,281 @@
+//go:build docker
+
+package valkeystore_test
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"strconv"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+)
+
+// writerScript is the script of the package doc of keysync, verbatim.
+const writerScript = `if ARGV[1] == "" then
+  redis.call("ZREM", KEYS[2], ARGV[2]); redis.call("DEL", KEYS[1])
+else
+  local t = redis.call("TIME")
+  redis.call("ZADD", KEYS[2], t[1] * 1000 + math.floor(t[2] / 1000), ARGV[2])
+  redis.call("SET", KEYS[1], ARGV[1])
+end
+return 1`
+
+// scriptWrite changes a flag with the script: the key and the set of its prefix must be in one slot of a cluster.
+func scriptWrite(ctx context.Context, admin *admin, prefix, name, value string) error {
+	key := prefix + name
+	cmd := admin.B().Eval().Script(writerScript).Numkeys(2).Key(key, keysync.SetKey(prefix)).Arg(value, key).Build()
+
+	err := admin.Do(ctx, cmd).Error()
+	if err != nil {
+		return fmt.Errorf("eval: %w", err)
+	}
+
+	return nil
+}
+
+// plainWrite changes a flag with two commands, the member first and the key second (a prefix with no hash tag).
+func plainWrite(ctx context.Context, admin *admin, prefix, name, value string) error {
+	key, set := prefix+name, keysync.SetKey(prefix)
+
+	var cmds []valkey.Completed
+
+	if value == "" {
+		cmds = []valkey.Completed{admin.B().Zrem().Key(set).Member(key).Build(), admin.B().Del().Key(key).Build()}
+	} else {
+		clock, err := admin.Do(ctx, admin.B().Time().Build()).AsIntSlice()
+		if err != nil || len(clock) != 2 {
+			return fmt.Errorf("time: %w", err)
+		}
+
+		score := float64(clock[0]*1000 + clock[1]/1000)
+		cmds = []valkey.Completed{
+			admin.B().Zadd().Key(set).ScoreMember().ScoreMember(score, key).Build(),
+			admin.B().Set().Key(key).Value(value).Build(),
+		}
+	}
+
+	for _, cmd := range cmds {
+		err := admin.Do(ctx, cmd).Error()
+		if err != nil {
+			return fmt.Errorf("write: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// The sorted set on a real cluster of three masters: with a hash tag in the prefix (the script of the doc) and without
+// it (two commands, member first): a full read, not modified, a change found by the delta, a delete found by the count.
+func TestDocker_ValkeyStore_IncrementalCluster(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		write  func(ctx context.Context, admin *admin, prefix, name, value string) error
+		name   string
+		prefix string
+	}{
+		{name: "hash tag, one script", prefix: "{goff}:", write: scriptWrite},
+		{name: "no hash tag, two commands", prefix: "plain:", write: plainWrite},
+	}
+
+	server := segmenttest.StartCluster(t)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			admin := adminOn(t, server)
+			write := func(name, value string) {
+				t.Helper()
+				require.NoError(t, tt.write(t.Context(), admin, tt.prefix, name, value))
+			}
+
+			write("alpha", flagOne)
+			write("beta", flagTwo)
+
+			store := realStore(t, server, func(cfg *valkeystore.Config) {
+				cfg.FlagFiles = []valkeystore.FlagFile{{Key: goffKey, Prefix: tt.prefix}}
+			})
+
+			first, err := read(t.Context(), store, goffKey, "")
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagTwo+`}`, string(first.Bytes))
+
+			_, err = read(t.Context(), store, goffKey, first.ETag)
+			require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+			write("beta", flagOne)
+
+			changed, err := read(t.Context(), store, goffKey, first.ETag)
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagOne+`}`, string(changed.Bytes))
+
+			write("alpha", "")
+
+			gone, err := read(t.Context(), store, goffKey, changed.ETag)
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"beta":`+flagOne+`}`, string(gone.Bytes), "a delete is found by the count")
+
+			stats := store.Stats()
+			require.Len(t, stats, 1)
+			assert.Positive(t, stats[0].Stats.DeltaPasses, "the changes were found by deltas")
+			assert.Equal(t, 1, stats[0].Stats.CountMismatches)
+			assert.False(t, stats[0].Stats.Unreconciled)
+		})
+	}
+}
+
+const (
+	raceFlags  = 10
+	racePasses = 150
+	raceValues = 1000
+)
+
+// A writer that adds, rewrites and deletes flags with the script while the store reads: after the writer stops, the
+// file equals the keys within two passes, and the race left no offset, no suppressed mismatch and no difference.
+func TestDocker_ValkeyStore_IncrementalWriterRace(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, server *segmenttest.Server) {
+		t.Helper()
+
+		admin := adminOn(t, server)
+		store := realStore(t, server, func(cfg *valkeystore.Config) {
+			cfg.FlagFiles = []valkeystore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}}
+		})
+
+		// the writer owns the map until it is stopped and joined
+		held := map[string]string{}
+
+		for i := range raceFlags / 2 {
+			name := "f" + strconv.Itoa(i)
+			held[name] = fmt.Sprintf(`{"v":%d}`, i)
+
+			require.NoError(t, scriptWrite(t.Context(), admin, prefixGOFF, name, held[name]))
+		}
+
+		stop := make(chan struct{})
+
+		var (
+			wg       sync.WaitGroup
+			writeErr error
+		)
+
+		wg.Go(func() {
+			rng := rand.New(rand.NewPCG(1, 2))
+
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				name := "f" + strconv.Itoa(rng.IntN(raceFlags))
+				value := fmt.Sprintf(`{"v":%d}`, rng.IntN(raceValues))
+
+				if _, ok := held[name]; ok && rng.IntN(3) == 0 {
+					value = ""
+				}
+
+				writeErr = scriptWrite(context.Background(), admin, prefixGOFF, name, value)
+				if writeErr != nil {
+					return
+				}
+
+				if value == "" {
+					delete(held, name)
+				} else {
+					held[name] = value
+				}
+			}
+		})
+
+		for range racePasses {
+			_, err := read(t.Context(), store, goffKey, "")
+			require.NoError(t, err)
+		}
+
+		close(stop)
+		wg.Wait()
+		require.NoError(t, writeErr)
+
+		var got objectstore.Object
+
+		for range 2 {
+			var err error
+
+			got, err = read(t.Context(), store, goffKey, "")
+			require.NoError(t, err)
+		}
+
+		want := map[string]string{}
+		for name, value := range held {
+			want[name] = value
+		}
+
+		assert.JSONEq(t, flagsJSON(want), string(got.Bytes), "the keys, within two passes of the writer stopping")
+
+		stats := store.Stats()
+		require.Len(t, stats, 1)
+		assert.Zero(t, stats[0].Stats.SuppressedMismatches, "no race may space the full reads out")
+		assert.False(t, stats[0].Stats.Unreconciled)
+		assert.Zero(t, stats[0].Stats.CountOffset)
+	})
+}
+
+// flagsJSON is the flag file of the flags, name to value.
+func flagsJSON(flags map[string]string) string {
+	out := "{"
+	first := true
+
+	for name, value := range flags {
+		if !first {
+			out += ","
+		}
+
+		first = false
+		out += strconv.Quote(name) + ":" + value
+	}
+
+	return out + "}"
+}
+
+// A string at the key of the set (a flag once called ":updated") on a real server, from a cold start: the flags are
+// served, the string is no flag.
+func TestDocker_ValkeyStore_IncrementalSetKeyIsString(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, server *segmenttest.Server) {
+		t.Helper()
+
+		admin := adminOn(t, server)
+		set(t, admin, prefixGOFF+"alpha", flagOne)
+		set(t, admin, keysync.SetKey(prefixGOFF), flagTwo)
+
+		store := realStore(t, server, func(cfg *valkeystore.Config) {
+			cfg.FlagFiles = []valkeystore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}}
+		})
+
+		for range 3 {
+			got, err := read(t.Context(), store, goffKey, "")
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"alpha":`+flagOne+`}`, string(got.Bytes))
+		}
+
+		stats := store.Stats()
+		require.Len(t, stats, 1)
+		assert.True(t, stats[0].Stats.DeltaUnavailable)
+		assert.Equal(t, 3, stats[0].Stats.FullPasses)
+	})
+}
