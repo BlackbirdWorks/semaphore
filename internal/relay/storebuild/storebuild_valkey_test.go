@@ -16,6 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// passwordKey is the setting that an error about a password names.
+const passwordKey = "password"
+
 func valkeyDoc(address, extra string) string {
 	return "version: 2\nconnections:\n  v:\n    type: valkey\n    addresses: [\"" + address + "\"]\n" +
 		"    username: " + redisUser + "\n    password: {fromEnv: " + redisEnv + "}\n" + extra
@@ -33,7 +36,13 @@ func TestValkey_StoreFailures(t *testing.T) {
 		opts        bootstrap.LoadOptions
 		wantContain string
 	}{
-		{name: "a password that is not set", opts: options(envMap{}, fileMap{}), wantContain: "password"},
+		{name: "a password that is not set", opts: options(envMap{}, fileMap{}), wantContain: passwordKey},
+		{name: "a password that is empty", opts: options(envMap{redisEnv: ""}, fileMap{}), wantContain: passwordKey},
+		{
+			name:        "a password of white space",
+			opts:        options(envMap{redisEnv: " \n"}, fileMap{}),
+			wantContain: passwordKey,
+		},
 		{
 			name: "a CA bundle that cannot be read", extra: tlsOn, opts: options(envMap{redisEnv: "x"}, fileMap{}),
 			wantContain: caBundleKey,

@@ -306,8 +306,9 @@ func startLanesLogged(
 		backends[name] = polling.Backend{Store: store, Lister: store}
 	}
 
+	// the gated stores hold a request for as long as a test needs, hours of the fake clock: the pass bound is far beyond
 	src, err := polling.New(&polling.Config{Backends: backends, Sources: specs, Concurrency: 2, DisableJitter: true,
-		Logger: logger})
+		PassTimeout: 24 * 365 * time.Hour, Logger: logger})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())

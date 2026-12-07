@@ -516,7 +516,7 @@ flags:
 | Key | Type | Default | Allowed |
 |---|---|---|---|
 | `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `mongodb`, `postgresql`, `dynamodb`, `http`, `github`, `gitlab` or `bitbucket` |
-| `sources[].key` | string | none | one object; exactly one of `key` and `prefix`; `<collection>.json` for `mongodb`, `<table>.json` for `postgresql` and `dynamodb` |
+| `sources[].key` | string | none | one object; exactly one of `key` and `prefix`; `<collection>.json` for `mongodb`, `<table>.json` for `postgresql`, `<file>.json` for `dynamodb` |
 | `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order; not for `http`, `github`, `gitlab`, `bitbucket`, `kubernetesConfigMap`, `mongodb`, `postgresql` or `dynamodb`, they cannot be listed. On `redis` it lists the keys that start with it, see [Redis](flag-sources-redis.md) |
 | `segments[].connection` | string | required | as for `sources[]`; the entries name segments files |
 | `segments[].key` | string | none | one object; exactly one of `key` and `prefix` |
@@ -694,6 +694,7 @@ Extra keys per type:
 | `redis` | `flagFiles[].key` | string | none | a flag source of the layout of GO Feature Flag: the name of the flag file, a clean relative key that ends in `.json`; it is no key of the server, see [Redis](flag-sources-redis.md) |
 | `redis` | `flagFiles[].prefix` | string | none (every key) | the prefix of the keys that hold one flag each; the flag name is the key without it |
 | `mongodb` | `uri` | secret | required | `fromEnv` or `fromFile`; the connection string with the user and the password, see [MongoDB](flag-sources-mongodb.md) |
+| `dynamodb` | `table` | string | `semaphore_flags` | the table that holds the flag files; a flag file is the key of a flag source, `<file>.json` |
 | `mongodb` | `database` | string | required | the database that holds the collections; a collection is the key of a flag source, `<collection>.json` |
 | `mongodb` | `tls.caBundleFile`, `tls.minVersion` | string | none, `1.2` | the bundle replaces the system roots and turns TLS on; the version applies when TLS is on |
 | `mongodb` | `timeouts.request` | duration | `30s` | the longest one read may take, at most `10m` |

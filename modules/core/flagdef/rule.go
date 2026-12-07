@@ -24,6 +24,15 @@ const (
 	queryName    = "query"
 )
 
+// errorClassAttr is the type of an error for a log line, never its text: the text of an evaluation error can hold
+// values of the evaluation context.
+func errorClassAttr(err error) slog.Attr {
+	return slog.String(errorLiteral, valueType(err))
+}
+
+// valueType is the type name of a value, for a log line that must not carry the value.
+func valueType(value any) string { return fmt.Sprintf("%T", value) }
+
 const (
 	// maxPercentage is the percentage that selects every user.
 	maxPercentage = 100
@@ -142,6 +151,10 @@ type queryContext struct {
 	catalog *segment.Catalog
 	// requestContext is the context of the calls of segments, see Context.RequestContext.
 	requestContext context.Context //nolint:containedctx // lives for one evaluation, like the Context it is copied from
+	// ruleName is the name of the rule being evaluated, nil when it has none; flagName is the key of its flag. Both only
+	// name the failing query in a log line.
+	ruleName *string
+	flagName string
 	// svc owns the caches that evaluating the queries uses.
 	svc *Service
 	// prepared is the context of the request when the caller prepared one for all its flags: its map is the one of
@@ -156,6 +169,18 @@ type queryContext struct {
 	parsedEvalCtxAsBytes []byte
 	// segmentStatus is the health of the segment lookups of the evaluation.
 	segmentStatus segment.Status
+}
+
+// queryAttr says which query failed, without its text (the text is flag content): the flag key, the name of the rule
+// when it has one, and the size of the query. A flag key and a rule name are configuration, not user data.
+func (q *queryContext) queryAttr(query string) slog.Attr {
+	attrs := []any{slog.String("flag", q.flagName)}
+
+	if q.ruleName != nil {
+		attrs = append(attrs, slog.String("rule", *q.ruleName))
+	}
+
+	return slog.Group(queryName, append(attrs, slog.Int("bytes", len(query)))...)
 }
 
 func (q *queryContext) mapOnce() map[string]any {
@@ -292,23 +317,23 @@ func evaluateNikunjy(eval *parser.Evaluator, query string, queryCtx *queryContex
 	// Catch any panics that may occur during evaluation
 	defer func() {
 		if r := recover(); r != nil {
-			queryCtx.svc.logger.ErrorContext(context.Background(), "panic recovered while evaluating query",
-				slog.Any("panic", r),
-				slog.String(queryName, query),
+			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "panic recovered while evaluating query",
+				slog.String("panic", valueType(r)),
+				queryCtx.queryAttr(query),
 			)
 
 			success = false
 		}
 	}()
 
-	return processNikunjy(queryCtx.svc.logger, eval, query, queryCtx.source())
+	return processNikunjy(queryCtx, eval, query)
 }
 
-func processNikunjy(logger *slog.Logger, ev *parser.Evaluator, query string, attrs parser.Source) bool {
-	ok, err := ev.ProcessSource(attrs)
+func processNikunjy(queryCtx *queryContext, ev *parser.Evaluator, query string) bool {
+	ok, err := ev.ProcessSource(queryCtx.source())
 	if err != nil {
-		logger.Error("error while evaluating the nikunjy query",
-			slog.String(queryName, query), slog.Any(errorLiteral, err))
+		queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while evaluating the nikunjy query",
+			queryCtx.queryAttr(query), errorClassAttr(err))
 
 		return false
 	}
@@ -326,9 +351,9 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	// Catch any panics that may occur during evaluation
 	defer func() {
 		if r := recover(); r != nil {
-			queryCtx.svc.logger.ErrorContext(context.Background(), "panic recovered while evaluating query",
-				slog.Any("panic", r),
-				slog.String(queryName, query),
+			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "panic recovered while evaluating query",
+				slog.String("panic", valueType(r)),
+				queryCtx.queryAttr(query),
 			)
 
 			success = false
@@ -341,10 +366,10 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 		data, err := queryCtx.dataOnce()
 		if err != nil {
 			queryCtx.svc.logger.ErrorContext(
-				context.Background(),
+				queryCtx.logContext(),
 				"error while marshalling the context for the jsonlogic query",
-				slog.Any("mapCtx", queryCtx.mapOnce()),
-				slog.Any(errorLiteral, err),
+				queryCtx.queryAttr(query),
+				errorClassAttr(err),
 			)
 
 			return false
@@ -352,8 +377,8 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 
 		result, err := jsonlogic.ApplyInterface(compiled.jsonLogic, data)
 		if err != nil {
-			queryCtx.svc.logger.ErrorContext(context.Background(), "error while evaluating the jsonlogic query",
-				slog.String(queryName, query), slog.Any(errorLiteral, err))
+			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while evaluating the jsonlogic query",
+				queryCtx.queryAttr(query), errorClassAttr(err))
 
 			return false
 		}
@@ -362,13 +387,13 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	default:
 		evaluator, err := queryCtx.svc.nikunjy.Get(query)
 		if err != nil {
-			queryCtx.svc.logger.Error("error while parsing the nikunjy query",
-				slog.String(queryName, query), slog.Any(errorLiteral, err))
+			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while parsing the nikunjy query",
+				queryCtx.queryAttr(query), errorClassAttr(err))
 
 			return false
 		}
 
-		return processNikunjy(queryCtx.svc.logger, evaluator, query, queryCtx.source())
+		return processNikunjy(queryCtx, evaluator, query)
 	}
 }
 
@@ -611,6 +636,7 @@ func (r *Rule) GetProgressiveRollout() ProgressiveRollout {
 func (r *Rule) evaluateWith(key string, queryCtx *queryContext, flagName string, isDefault bool,
 ) (string, error) {
 	ctx := queryCtx.ctx
+	queryCtx.flagName, queryCtx.ruleName = flagName, r.Name
 	// Only require key if this rule needs bucketing
 	if key == "" && r.RequiresBucketing() {
 		return "", errEvaluateRuleNoKey

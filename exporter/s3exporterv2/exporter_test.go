@@ -28,7 +28,7 @@ import (
 
 const (
 	testBucket    = "test"
-	flagVariation = "^/flag-variation-"
+	flagVariation = "^flag-variation-"
 	testRegion    = "eu-west-1"
 	keyID         = "AKIDTEST"
 	chainRegion   = "from-the-chain"
@@ -193,7 +193,7 @@ func exportCases() []exportCase {
 		},
 		{
 			name: "custom file name", bucket: testBucket, format: "json", filename: "{{ .Format}}-test-{{ .Timestamp}}",
-			events: events, wantFile: fixtures.AllDefaultJSONPath, wantName: "^/json-test-[0-9]*$",
+			events: events, wantFile: fixtures.AllDefaultJSONPath, wantName: "^json-test-[0-9]*$",
 		},
 		{
 			name: "an unknown format is the extension of the file", bucket: testBucket, format: "xxx", events: events,
@@ -442,7 +442,7 @@ func withLogger(ctx context.Context, out io.Writer) context.Context {
 		return nil
 	}
 
-	return logctx.With(ctx, slog.New(slog.NewTextHandler(out, nil)))
+	return logctx.With(ctx, slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug})))
 }
 
 // assertUploadLogged checks that the upload was logged through the logger in the context of Export, which a nil
