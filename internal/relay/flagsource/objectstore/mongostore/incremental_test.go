@@ -279,8 +279,10 @@ func TestMongoStore_Retain(t *testing.T) {
 
 	env := newDeltaEnv(t)
 	store := env.storeOn(t)
-	env.srv.Set(database, collection, flagDoc(1, "a"))
-	env.srv.Set(database, contractOther, flagDoc(1, "b"))
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-10),
+		flagDoc(2, "bad", bson.E{Key: "updatedAt", Value: bson.DateTime(serverNow - 9)}, bson.E{Key: "v", Value: nan()}))
+	env.srv.Set(database, contractOther, stamped(1, "b", serverNow-10))
 
 	for _, key := range []string{keyFlags, contractOther + ".json"} {
 		_, err := read(t.Context(), store, key, "")
@@ -341,3 +343,18 @@ func TestMongoStore_Get_DeltaLimit(t *testing.T) {
 }
 
 func nan() float64 { return math.NaN() }
+
+func TestMongoStore_Get_ClockRefused(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store := env.storeOn(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000))
+	env.srv.InjectOn("aggregate", mongofake.FaultError)
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err, "a clock that cannot be read does not fail the full read")
+	assert.JSONEq(t, `{"a":{}}`, string(first.Bytes))
+	assert.False(t, statsOf(t, store).StoreNowSupplied)
+}

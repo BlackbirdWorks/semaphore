@@ -125,46 +125,28 @@ func (s *Store) snapshot(ctx context.Context, collection string, limit int64, si
 // errNoFacet is the cause of an aggregate that answered no document, which $facet never does.
 var errNoFacet = errors.New("mongostore: the delta statement gave no answer")
 
-// fromFacet reads the one document of the delta statement.
+// fromFacet reads the one document of the delta statement. A document without the clock is no answer of $facet.
 func (h *harvest) fromFacet(raw bson.Raw, limit int64) error {
-	count, err := raw.LookupErr("count")
-	if err != nil {
-		return fmt.Errorf("facet count: %w", err)
-	}
-
-	counts, _ := count.Array().Values()
-	if len(counts) > 0 {
-		first, isDoc := counts[0].DocumentOK()
-		if isDoc {
-			n, _ := first.Lookup("n").AsInt64OK()
-			h.count = int(n)
-		}
-	}
-
 	now, isDate := raw.Lookup("now").DateTimeOK()
 	if !isDate {
-		return fmt.Errorf("facet clock: %w", errNoFacet)
+		return errNoFacet
 	}
 
 	h.now, h.counted, h.hasNow = now, true, true
 
-	changed, err := raw.LookupErr("changed")
-	if err != nil {
-		return fmt.Errorf("facet changed: %w", err)
+	if counts, ok := raw.Lookup("count").ArrayOK(); ok {
+		values, _ := counts.Values()
+		if len(values) > 0 {
+			n, _ := values[0].Document().Lookup("n").AsInt64OK()
+			h.count = int(n)
+		}
 	}
 
-	docs, err := changed.Array().Values()
-	if err != nil {
-		return fmt.Errorf("facet changed: %w", err)
-	}
+	changed, _ := raw.Lookup("changed").ArrayOK()
+	docs, _ := changed.Values()
 
 	for _, value := range docs {
-		doc, isDocument := value.DocumentOK()
-		if !isDocument {
-			continue
-		}
-
-		err = h.add(doc, limit)
+		err := h.add(value.Document(), limit)
 		if err != nil {
 			return err
 		}
