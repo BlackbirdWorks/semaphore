@@ -32,6 +32,11 @@ type IncrementalFileInfo struct {
 	// DeltaUnavailable is true while the store cannot answer a delta (the index it reads deltas from is missing or
 	// refused): every read is then a full read, and the flags stay current at that cost.
 	DeltaUnavailable bool `json:"deltaUnavailable"`
+	// Unreconciled is true while the count the store gives (a sorted set, a counter) differs from the items it lists by
+	// a constant, CountOffset: a member with no key, say. The flags served are the ones the store lists.
+	Unreconciled bool `json:"unreconciled"`
+	// CountOffset is that constant: the count of the store less the live items read in full.
+	CountOffset int `json:"countOffset"`
 	// StoreClockSupplied is true when the last read carried the clock of the store; false is the exposure to a clock
 	// of the relay that differs from the one of the writers.
 	StoreClockSupplied bool `json:"storeClockSupplied"`

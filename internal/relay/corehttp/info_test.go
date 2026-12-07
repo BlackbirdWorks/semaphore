@@ -421,7 +421,7 @@ func TestInfo_Incremental(t *testing.T) {
 			stores: []relaycore.IncrementalStatus{{Connection: "db", Files: []model.IncrementalFileInfo{{
 				File: "flags", LastFullReason: "reconcile", FullReads: 1, DeltaReads: 4, ItemsApplied: 7,
 				TombstonesApplied: 2, TombstonesHeld: 2, ItemsWithoutUpdate: 1, FutureItems: 3,
-				StoreClockSupplied: true, DeltaUnavailable: true,
+				StoreClockSupplied: true, DeltaUnavailable: true, Unreconciled: true, CountOffset: 2,
 			}}}},
 			want: []model.IncrementalInfo{{Connection: "db", Files: []model.IncrementalFileInfo{
 				{
@@ -435,6 +435,8 @@ func TestInfo_Incremental(t *testing.T) {
 					ItemsWithoutUpdate: 1,
 					FutureItems:        3,
 					DeltaUnavailable:   true,
+					Unreconciled:       true,
+					CountOffset:        2,
 					StoreClockSupplied: true,
 				},
 			}}},
