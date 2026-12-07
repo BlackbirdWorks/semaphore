@@ -46,7 +46,7 @@ func helpVars() kong.Vars {
 		"helpCPUProfile": "write a CPU profile of the whole run to this file",
 		"helpFlushMs":    "exporter flush interval (ms)",
 		"helpMaxEvents": "exporter MaxEventInMemory " +
-			"(a small backlog keeps the heap measuring leaks, not the pending events)",
+			"(a small backlog keeps the pending events from dominating the reported heap)",
 		"helpWorkers": "number of load goroutines (default GOMAXPROCS)",
 		"helpWarmup":  "warm-up samples ignored by the verdict (default max(2, 20%))",
 	}

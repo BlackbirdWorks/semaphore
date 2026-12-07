@@ -19,8 +19,8 @@ Flags:
       --interval=5s               sampling interval
       --flush-ms=100              exporter flush interval (ms)
       --max-events=10000          exporter MaxEventInMemory (a small backlog
-                                  keeps the heap measuring leaks, not the
-                                  pending events)
+                                  keeps the pending events from dominating
+                                  the reported heap)
       --workers=INT               number of load goroutines (default GOMAXPROCS)
       --warmup=0                  warm-up samples ignored by the verdict
                                   (default max(2, 20%))

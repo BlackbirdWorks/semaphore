@@ -2,7 +2,7 @@ name: PGO and fleet run
 
 # Weekly run (docs/dev/pgo.md, docs/dev/fleet-test.md): the tests, then the profile, then the pull request.
 #
-#   fleet-full  the fleet end-to-end test at the full size (the file store, the event accounting, memory, S3 emulator), about 50 minutes.
+#   fleet-full  the fleet end-to-end test at the full size (the file store, the event accounting, S3 emulator), about 50 minutes.
 #               A failure fails the run: no profile and no pull request.
 #   profile     needs fleet-full. The same fleet tests again, without -race (its instrumentation would skew the weights), each
 #               group with its own CPU profile, merged into one new profile (about 20 minutes): the weighted request mix of
