@@ -16,9 +16,9 @@
 // ($$NOW); it reads only flag and updatedAt, so the compound index answers it from its keys (measured on MongoDB 9
 // with 5,000 documents: no document examined for it). A $unionWith adds the documents with updatedAt at or after the
 // sync mark less the overlap (a hint does not reach a sub-pipeline: the planner takes the index for the range). The
-// type of the flag is tested with an expression, so an array that holds a string is no name. On a replica set it runs under read concern snapshot, so
-// both parts read one point in time; a standalone server refuses that (code 123), and the store reads with the default
-// from then on, where the two parts are two scans that agree again within one pass.
+// type of the flag is tested with an expression, so an array that holds a string is no name. On a replica set it runs
+// under read concern snapshot, so both parts read one point in time; a standalone server refuses that (code 123), and
+// the store reads with the default from then on, where the two parts are two scans that agree again within one pass.
 //
 // A count that disagrees with the held flags (a delete) reads the collection in full in the same pass; so does a
 // document without a Date updatedAt, and two documents of one name (every pass, until fixed). A full read is made
