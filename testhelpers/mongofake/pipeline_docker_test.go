@@ -38,7 +38,7 @@ func TestServer_Pipeline_RealServer(t *testing.T) {
 			got, err := aggregateOne(t, coll, statementOn(coll.Name(), tt.since))
 			require.NoError(t, err)
 
-			assertShape(t, tt, got)
+			assertShape(t, &tt, got)
 
 			if got.Counts != nil {
 				assert.NotZero(t, got.Counts.Now, "the clock of the real server")

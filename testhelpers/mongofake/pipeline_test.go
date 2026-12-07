@@ -207,7 +207,7 @@ func shapes() []shape {
 }
 
 // assertShape checks the answer of the statement against the shape: the changed documents and the three counts.
-func assertShape(t *testing.T, want shape, got answer) {
+func assertShape(t *testing.T, want *shape, got answer) {
 	t.Helper()
 
 	assert.Equal(t, want.wantChanged, got.Changed)
@@ -242,7 +242,7 @@ func TestServer_Pipeline(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, len(tt.wantChanged), srv.Reads(), "the changed documents are the reads")
-			assertShape(t, tt, got)
+			assertShape(t, &tt, got)
 
 			if got.Counts != nil {
 				assert.Equal(t, bson.DateTime(clockMs), got.Counts.Now)

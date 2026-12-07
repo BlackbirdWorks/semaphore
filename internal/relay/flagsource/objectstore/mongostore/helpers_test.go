@@ -33,6 +33,11 @@ const (
 	fieldVariation  = "variation"
 	wantOneFlag     = `{"a":{}}`
 	rolesField      = "roles"
+	fieldRole       = "role"
+	fieldOff        = "off"
+	fieldDefault    = "defaultRule"
+	fieldPercentage = "percentage"
+	opSet           = "$set"
 )
 
 // read is one Get at the size limit of the tests.

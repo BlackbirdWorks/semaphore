@@ -97,7 +97,9 @@ func (s *contractStore) Reads() int { return s.env.srv.Reads() }
 // PutUnreadable writes a document that JSON cannot hold (NaN): no flag definition.
 func (s *contractStore) PutUnreadable(key string, updated int64) bool {
 	s.env.srv.Upsert(database, s.file, bson.D{
-		{Key: fieldID, Value: key}, {Key: fieldFlag, Value: key}, {Key: "v", Value: math.NaN()},
+		{Key: fieldID, Value: key},
+		{Key: fieldFlag, Value: key},
+		{Key: "v", Value: math.NaN()},
 		{Key: fieldUpdatedAt, Value: bson.DateTime(updated)},
 	})
 
