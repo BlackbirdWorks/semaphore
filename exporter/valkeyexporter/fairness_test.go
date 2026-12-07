@@ -14,8 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
-// stalledSet is a client whose node of one flag set does not answer: the call of that set ends the deadline of the flush
-// (the test cancels the context of the flush, as the timeout would) and fails.
+// stalledSet is a client whose node of one flag set does not answer: the call of that set ends the deadline of the
+// flush (the test cancels the context of the flush, as the timeout would) and fails.
 type stalledSet struct {
 	valkey.Client
 
@@ -41,8 +41,9 @@ func (c stalledSet) DoMulti(ctx context.Context, multi ...valkey.Completed) []va
 }
 
 // TestExporter_Export_AStalledNodeDoesNotKeepHealthySetsOut: the set of a node that does not answer is first in name
-// order and uses up the deadline of every flush. After the first flush that meets it, the exporter sends it last, so the
-// sets of the healthy nodes are written in every later flush, once; when the node answers again its set arrives once.
+// order and uses up the deadline of every flush. After the first flush that meets it, the exporter sends it last, so
+// the sets of the healthy nodes are written in every later flush, once; when the node answers again its set arrives
+// once.
 func TestExporter_Export_AStalledNodeDoesNotKeepHealthySetsOut(t *testing.T) {
 	t.Parallel()
 

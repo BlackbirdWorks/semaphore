@@ -56,6 +56,9 @@ type Exporter struct {
 	// written holds the records of the flag sets that a failed flush left behind written: the event store sends the
 	// same records again, and a set that was written is not counted twice. Guarded by mu; see [Exporter.MaxRemembered].
 	written map[*exporter.UsageEvent]struct{}
+	// slow holds the flag sets whose last call used up the deadline of a flush: they go last in the next flush, so
+	// that a node that does not answer cannot keep the sets of healthy nodes from being sent. Guarded by mu.
+	slow map[string]struct{}
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// droppedCode is the code of the refusal of the last flush, empty for none.
@@ -83,9 +86,6 @@ type Exporter struct {
 	closed     bool
 	// capped is true while the cap holds sets back.
 	capped bool
-	// slow holds the flag sets whose last call used up the deadline of a flush: they go last in the next flush, so
-	// that a node that does not answer cannot keep the sets of healthy nodes from being sent. Guarded by mu.
-	slow map[string]struct{}
 	// noTx is true while the server refuses MULTI.
 	noTx bool
 }
@@ -641,7 +641,8 @@ func judgeMultiRefused(replies []valkey.ValkeyResult, weights []int64) verdict {
 			continue
 		}
 
-		if queued, err := reply.ToString(); err != nil || queued != "QUEUED" {
+		queued, err := reply.ToString()
+		if err != nil || queued != "QUEUED" {
 			out.applied = true
 		}
 	}
