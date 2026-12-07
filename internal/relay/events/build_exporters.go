@@ -449,7 +449,12 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 			return builtExporter{}, settingsError("kafka", "needs a topic and addresses")
 		}
 
-		kafkaCfg, err := b.kafkaSettings(id, exp.Kafka)
+		deadline := exporter.Config{
+			FlushInterval:   flushInterval(exp),
+			RetryMaxElapsed: PipelineOf(exp).Retry.MaxElapsed,
+		}.FlushDeadline()
+
+		kafkaCfg, err := b.kafkaSettings(id, exp.Kafka, deadline)
 		if err != nil {
 			return builtExporter{}, err
 		}
