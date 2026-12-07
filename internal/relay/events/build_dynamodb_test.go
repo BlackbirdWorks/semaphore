@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,6 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -81,7 +84,7 @@ func TestBuilder_DynamoDBExporter(t *testing.T) {
 			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterDynamoDB, built[0].Kind)
 			assert.Nil(t, built[0].Closer, "the client belongs to the connection factory: nothing to close")
-			assert.Nil(t, built[0].Usage, "the entry has no reader yet")
+			assert.NotNil(t, built[0].Usage, "the entry reads what it writes")
 
 			client, err := fac.DynamoDB(t.Context(), "ddb")
 			require.NoError(t, err)
@@ -230,4 +233,56 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 	for _, secret := range []string{unreachableHost, "s3cret-dynamo-key-value", "AKIAEXAMPLEKEY", "semaphore_usage"} {
 		assert.NotContains(t, err.Error(), secret)
 	}
+}
+
+// The table-name rule exists in the bootstrap and the exporter (storekit.ValidDynamoTable) and, because the public
+// usage packages cannot import internal ones, as a copy in the reader adapter: one list of names runs through all of
+// them and they must agree.
+func TestDynamoTableName_AllCopiesAgree(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+	}{
+		{name: "the default", in: dynamodbstore.DefaultTable},
+		{name: "two characters", in: "ab"},
+		{name: "three characters", in: "abc"},
+		{name: "255 characters", in: strings.Repeat("a", 255)},
+		{name: "256 characters", in: strings.Repeat("a", 256)},
+		{name: "underscore", in: "a_b"},
+		{name: "hyphen", in: "a-b"},
+		{name: "dot", in: "a.b"},
+		{name: "digits and capitals", in: "T4b1e9"},
+		{name: "a space", in: "a b"},
+		{name: "a slash", in: "a/b"},
+		{name: "a hash", in: "a#b"},
+		{name: "a colon", in: "a:b"},
+		{name: "unicode letters", in: "tablé"},
+		{name: "a unicode letter that is three bytes", in: "tab\u2603"},
+		{name: "a newline", in: "ab\nc"},
+		{name: "a NUL", in: "ab\x00"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want := storekit.ValidDynamoTable(tt.in)
+
+			_, newErr := dynamodbstore.New((*dynamodb.Client)(nil), tt.in)
+			assert.Equal(t, want, newErr == nil, "the adapter")
+
+			checkErr := dynamodbexporter.CheckTable(tt.in)
+			assert.Equal(t, want, checkErr == nil, "the exporter")
+		})
+	}
+
+	t.Run("empty takes the default in both", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := dynamodbstore.New((*dynamodb.Client)(nil), "")
+		require.NoError(t, err)
+		require.NoError(t, dynamodbexporter.CheckTable(""))
+	})
 }

@@ -4,10 +4,16 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 )
 
 // dynamoExporter builds the exporter of the usage records of a dynamodb connection. The client is the one of the
@@ -17,7 +23,8 @@ import (
 // client and the exporter holds nothing to close. The credentials are resolved by the factory when it built the
 // configuration of the connection, and the build count of that configuration is part of the identity, so a rotated
 // credential or a changed endpoint rebuilds the exporter. The exporter writes a table that the operator makes; the
-// entry has no reader yet.
+// entry reads that table back through the same client (the reads carry the tracing of the client too), each read
+// bound by the request timeout of the connection or, with none, the default of the writer.
 func (b Builder) dynamoExporter(
 	ctx context.Context, id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (builtExporter, error) {
@@ -58,15 +65,41 @@ func (b Builder) dynamoExporter(
 		return builtExporter{}, err
 	}
 
-	return builtExporter{Exporter: &dynamodbexporter.Exporter{
-		Client:            client,
-		Table:             table,
-		Timeout:           awsRequestTimeout(conn.Cloud.DynamoDB().Timeouts),
-		HourlyRetention:   ret.hourly,
-		DailyRetention:    ret.daily,
-		LastUsedRetention: ret.lastUsed,
-		Now:               b.Now,
-	}}, nil
+	timeout := awsRequestTimeout(conn.Cloud.DynamoDB().Timeouts)
+
+	return builtExporter{
+		Exporter: &dynamodbexporter.Exporter{
+			Client:            client,
+			Table:             table,
+			Timeout:           timeout,
+			HourlyRetention:   ret.hourly,
+			DailyRetention:    ret.daily,
+			LastUsedRetention: ret.lastUsed,
+			Now:               b.Now,
+		},
+		usage: ret.source(
+			openDynamoStore(client, table, b.Now, cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
+			b.Now, b.tracing(),
+		),
+	}, nil
+}
+
+// openDynamoStore opens the reader store of a dynamodb exporter on the client of the connection. The client belongs to
+// the connection factory, so the reader has nothing to close and opening makes no call: a DynamoDB that is down does
+// not fail the open, only the reads, each of which is bound by readTimeout.
+func openDynamoStore(
+	client *dynamodb.Client, table string, now func() time.Time, readTimeout time.Duration,
+) openUsageStore {
+	return func(context.Context) (usage.Store, io.Closer, error) {
+		reader, err := dynamodbstore.New(
+			client, table, dynamodbstore.WithNow(now), dynamodbstore.WithReadTimeout(readTimeout),
+		)
+		if err != nil {
+			return nil, nil, fmt.Errorf("usage store: %w", err)
+		}
+
+		return reader, closeFunc(func() error { return nil }), nil
+	}
 }
 
 // awsRequestTimeout is the request timeout of an AWS connection, which bounds the calls of one flush; zero when the

@@ -157,9 +157,22 @@ func (p Page) Size() (int, error) {
 // cursorSep splits the parts of a cursor.
 const cursorSep = ":"
 
-// MaxCursorLen is the longest cursor that [ParseCursor] reads (in bytes); a longer one is [ErrInvalidPage]. A cursor
-// holds a flag key, so the bound is generous for any real key.
-const MaxCursorLen = 1024
+// Parts of the longest cursor. Every adapter stores flag keys of at most 1,024 bytes (the flag-file bound; some hold
+// fewer), and a cursor carries one.
+const (
+	maxCursorKey  = 1024 // longest flag key in a cursor
+	maxCursorTag  = 8    // hex digits of a 32-bit tag
+	maxCursorSecs = 20   // digits and sign of the lowest int64: -9223372036854775808
+	cursorSeps    = 2    // two separators
+	byteBits      = 8    // bits of a byte
+	sextetBits    = 6    // bits of a base64 character
+)
+
+// MaxCursorLen is the longest cursor that [ParseCursor] reads (in bytes); a longer one is [ErrInvalidPage]. It is the
+// base64 length without padding of the longest cursor [EncodeCursor] makes, so a cursor that an adapter hands out is
+// always read back: raw bytes = 8 (tag) + 20 (seconds) + 2 (separators) + 1,024 (key) = 1,054; encoded =
+// ceil(1,054 * 8 / 6) = 1,406.
+const MaxCursorLen = (byteBits*(maxCursorTag+maxCursorSecs+cursorSeps+maxCursorKey) + sextetBits - 1) / sextetBits
 
 // setTag is the short tag of a flag set name that a cursor carries, so that a cursor works for the flag set that
 // made it only.
