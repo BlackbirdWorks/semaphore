@@ -77,6 +77,14 @@ const (
 	StampColumn
 	// StampTrigger is a table with the column and the BEFORE INSERT OR UPDATE row trigger.
 	StampTrigger
+	// StampReplicaTrigger is a table whose trigger is enabled for the replica role only (ENABLE REPLICA TRIGGER): it
+	// does not fire in normal operation.
+	StampReplicaTrigger
+	// StampColumnListTrigger is a table whose trigger is BEFORE UPDATE OF some columns: it does not fire for every
+	// update.
+	StampColumnListTrigger
+	// StampWhenTrigger is a table whose trigger has a WHEN condition: it does not fire for every update.
+	StampWhenTrigger
 )
 
 // JSON is a row with the JSON text as its config.
@@ -119,6 +127,7 @@ type Server struct {
 	fault       Fault
 	clockMs     int64
 	hasClock    bool
+	standby     bool
 	mu          sync.Mutex
 }
 

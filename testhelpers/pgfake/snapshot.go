@@ -33,16 +33,20 @@ const (
 	// updatedColumn is the update column of the flag source.
 	updatedColumn = "updated_at"
 	probePrefix   = "SELECT to_regclass($1) IS NOT NULL, "
+	// anyIdent is a quoted identifier that captures nothing.
+	anyIdent = `"(?:[^"]|"")+"`
 )
 
 // The snapshot statement of the flag source: the count of the rows of the file and the rows changed since, in one
 // statement. The where clause of the changed rows is read in a second step.
 var snapshotStatement = regexp.MustCompile(
-	`^WITH s AS \(SELECT (count\(DISTINCT ` + ident + `\)|count\(` + ident + `\)) AS n FROM ` + rel +
+	`^WITH s AS \(SELECT (count\(DISTINCT ` + ident + `\)) AS n FROM ` + rel +
 		`(?: WHERE ` + ident + ` = \$2)?\), d AS \(SELECT ` + ident + ` AS c_name, CASE WHEN octet_length\(` + ident +
 		`::text\) > \$1::bigint THEN NULL ELSE ` + ident + ` END AS c_config, octet_length\(` + ident +
-		`::text\) > \$1::bigint AS c_over, floor\(extract\(epoch FROM "updated_at"\) \* 1000\)::bigint AS c_upd, ` +
-		`true AS c_present FROM ` + rel + `( WHERE .+?)?\) SELECT s\.n, floor\(extract\(epoch FROM clock_timestamp\(\)\) ` +
+		`::text\) > \$1::bigint AS c_over, CASE WHEN isfinite\("updated_at"\) THEN floor\(extract\(epoch FROM ` +
+		`"updated_at"\) \* 1000\)::bigint END AS c_upd, true AS c_present FROM ` + rel +
+		`( WHERE (?:` + anyIdent + ` = \$2(?: AND "updated_at" >= \$\d+)?|"updated_at" >= \$\d+))?` +
+		`\) SELECT s\.n, floor\(extract\(epoch FROM clock_timestamp\(\)\) ` +
 		`\* 1000\)::bigint, d\.c_present, d\.c_name, d\.c_config, d\.c_over, d\.c_upd FROM s LEFT JOIN d ON true$`,
 )
 
@@ -56,13 +60,12 @@ func parseSnapshot(query string) (request, bool) {
 		return request{}, false
 	}
 
-	// 1 count call, 2 or 3 its column, 4 5 relation, 6 flag set column, 7 name, 8..10 config, 11 12 relation, 13 where
+	// 1 count call, 2 its column, 3 4 relation, 5 flag set column, 6 name, 7..9 config, 10 11 relation, 12 where
 	req := request{
-		kind: kindSnapshot, guarded: true,
-		distinct: strings.HasPrefix(found[1], "count(DISTINCT"),
-		nameCol:  unquote(found[7]), configCol: unquote(found[8]),
-		schema: unquote(found[4]), table: unquote(found[5]), flagsetCol: unquote(found[6]),
-		delta: strings.Contains(found[13], updatedColumn),
+		kind: kindSnapshot, guarded: true, distinct: true,
+		nameCol: unquote(found[6]), configCol: unquote(found[7]),
+		schema: unquote(found[3]), table: unquote(found[4]), flagsetCol: unquote(found[5]),
+		delta: strings.Contains(found[12], updatedColumn),
 	}
 
 	return req, true
@@ -82,10 +85,12 @@ func (s *Server) runProbe(args []string, fault Fault) (*request, [][][]byte, *pg
 
 	tbl := s.probed(args)
 	if tbl == nil {
-		return req, [][][]byte{{[]byte("f"), []byte("f"), []byte("f")}}, nil
+		return req, [][][]byte{{[]byte("f"), []byte("f"), []byte("f"), flag(s.standby)}}, nil
 	}
 
-	return req, [][][]byte{{[]byte("t"), flag(tbl.stamping != StampNone), flag(tbl.stamping == StampTrigger)}}, nil
+	return req, [][][]byte{{
+		[]byte("t"), flag(tbl.stamping != StampNone), flag(tbl.stamping == StampTrigger), flag(s.standby),
+	}}, nil
 }
 
 // probed is the table that the argument of a probe names, or nil.
@@ -132,6 +137,7 @@ func (r *request) fields() []pgproto3.FieldDescription {
 	case r.nameCol == "":
 		return []pgproto3.FieldDescription{
 			field("exists", oidBool, 1), field("column", oidBool, 1), field("trigger", oidBool, 1),
+			field("standby", oidBool, 1),
 		}
 	}
 
@@ -302,6 +308,14 @@ func (s *Server) SetStamping(schema, name string, stamping Stamping) {
 	if tbl, ok := s.tables[key(schema, name)]; ok {
 		tbl.stamping = stamping
 	}
+}
+
+// SetStandby says that the server is a hot standby (pg_is_in_recovery() is true), what the catalog statement answers.
+func (s *Server) SetStandby(standby bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.standby = standby
 }
 
 // SetClock sets the clock of the server in UTC milliseconds, what the statements of an incremental read answer. Until

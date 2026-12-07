@@ -12,19 +12,24 @@ import (
 )
 
 const (
-	probeSQL = `SELECT to_regclass($1) IS NOT NULL, EXISTS (SELECT 1 FROM x), EXISTS (SELECT 1 FROM y)`
+	probeSQL = `SELECT to_regclass($1) IS NOT NULL, EXISTS (SELECT 1 FROM x), EXISTS (SELECT 1 FROM y), ` +
+		`pg_is_in_recovery()`
 
-	fullSQL = `WITH s AS (SELECT count("flag_name") AS n FROM "flags" WHERE "flagset" = $2), ` +
+	fullSQL = `WITH s AS (SELECT count(DISTINCT "flag_name") AS n FROM "flags" WHERE "flagset" = $2), ` +
 		`d AS (SELECT "flag_name" AS c_name, CASE WHEN octet_length("config"::text) > $1::bigint THEN NULL ` +
 		`ELSE "config" END AS c_config, ` +
-		`octet_length("config"::text) > $1::bigint AS c_over, floor(extract(epoch FROM "updated_at") * 1000)::bigint ` +
-		`AS c_upd, true AS c_present FROM "flags" WHERE "flagset" = $2) SELECT s.n, floor(extract(epoch FROM ` +
+		`octet_length("config"::text) > $1::bigint AS c_over, CASE WHEN isfinite("updated_at") THEN ` +
+		`floor(extract(epoch FROM "updated_at") * 1000)::bigint END AS c_upd, ` +
+		`true AS c_present FROM "flags" WHERE "flagset" = $2) ` +
+		`SELECT s.n, floor(extract(epoch FROM ` +
 		`clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, d.c_config, d.c_over, d.c_upd FROM s LEFT JOIN d ON true`
 
 	deltaSQL = `WITH s AS (SELECT count(DISTINCT "flag_name") AS n FROM "flags"), d AS (SELECT "flag_name" AS c_name, ` +
 		`CASE WHEN octet_length("config"::text) > $1::bigint THEN NULL ELSE "config" END AS c_config, ` +
-		`octet_length("config"::text) > $1::bigint AS c_over, floor(extract(epoch FROM "updated_at") * 1000)::bigint ` +
-		`AS c_upd, true AS c_present FROM "flags" WHERE "updated_at" >= $2) SELECT s.n, floor(extract(epoch FROM ` +
+		`octet_length("config"::text) > $1::bigint AS c_over, CASE WHEN isfinite("updated_at") THEN ` +
+		`floor(extract(epoch FROM "updated_at") * 1000)::bigint END AS c_upd, ` +
+		`true AS c_present FROM "flags" WHERE "updated_at" >= $2) ` +
+		`SELECT s.n, floor(extract(epoch FROM ` +
 		`clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, d.c_config, d.c_over, d.c_upd FROM s LEFT JOIN d ON true`
 )
 
@@ -77,6 +82,12 @@ func TestServer_Probe(t *testing.T) {
 	srv.SetStamping("", "trigger", pgfake.StampTrigger)
 	srv.SetStamping("app", "scoped", pgfake.StampTrigger)
 	srv.SetStamping("", "absent", pgfake.StampTrigger)
+	srv.Set("", "replica")
+	srv.Set("", "columns")
+	srv.Set("", "when")
+	srv.SetStamping("", "replica", pgfake.StampReplicaTrigger)
+	srv.SetStamping("", "columns", pgfake.StampColumnListTrigger)
+	srv.SetStamping("", "when", pgfake.StampWhenTrigger)
 
 	conn, err := connect(t.Context(), t, srv.URI("u", "p"), pgx.QueryExecModeExec)
 	require.NoError(t, err)
@@ -89,6 +100,7 @@ func TestServer_Probe(t *testing.T) {
 		wantExists  bool
 		wantColumn  bool
 		wantTrigger bool
+		wantStandby bool
 	}{
 		{name: "no column", relation: `"plain"`, wantExists: true},
 		{name: "the column only", relation: `"column"`, wantExists: true, wantColumn: true},
@@ -107,16 +119,30 @@ func TestServer_Probe(t *testing.T) {
 			wantTrigger: true,
 		},
 		{name: "a table that is not there", relation: `"absent"`},
+		{name: "a trigger for the replica role only", relation: `"replica"`, wantExists: true, wantColumn: true},
+		{name: "a trigger with a column list", relation: `"columns"`, wantExists: true, wantColumn: true},
+		{name: "a trigger with a WHEN condition", relation: `"when"`, wantExists: true, wantColumn: true},
+		{
+			name:        "a standby",
+			relation:    `"trigger"`,
+			wantExists:  true,
+			wantColumn:  true,
+			wantTrigger: true,
+			wantStandby: true,
+		},
 	}
 
 	for _, tcase := range tests {
-		var exists, column, trigger bool
+		var exists, column, trigger, standby bool
+
+		srv.SetStandby(tcase.wantStandby)
 
 		require.NoError(
 			t,
-			conn.QueryRow(t.Context(), probeSQL, tcase.relation).Scan(&exists, &column, &trigger),
+			conn.QueryRow(t.Context(), probeSQL, tcase.relation).Scan(&exists, &column, &trigger, &standby),
 			tcase.name,
 		)
+		assert.Equal(t, tcase.wantStandby, standby, tcase.name)
 		assert.Equal(t, tcase.wantExists, exists, tcase.name)
 		assert.Equal(t, tcase.wantColumn, column, tcase.name)
 		assert.Equal(t, tcase.wantTrigger, trigger, tcase.name)
@@ -127,9 +153,9 @@ func TestServer_Probe(t *testing.T) {
 
 	srv.Inject(pgfake.FaultPermission)
 
-	var exists, column, trigger bool
+	var exists, column, trigger, standby bool
 
-	require.Error(t, conn.QueryRow(t.Context(), probeSQL, `"plain"`).Scan(&exists, &column, &trigger))
+	require.Error(t, conn.QueryRow(t.Context(), probeSQL, `"plain"`).Scan(&exists, &column, &trigger, &standby))
 }
 
 func TestServer_Snapshot(t *testing.T) {
