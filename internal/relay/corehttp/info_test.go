@@ -28,7 +28,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -419,12 +418,10 @@ func TestInfo_Incremental(t *testing.T) {
 		{name: "no connection"},
 		{
 			name: "a file read in full and then by deltas",
-			stores: []relaycore.IncrementalStatus{{Connection: "db", Files: []deltaset.KeyStats{{
-				Key: "flags", Stats: deltaset.Stats{
-					LastFullReason: deltaset.ReasonFirst, FullPasses: 1, DeltaPasses: 4, ItemsApplied: 7,
-					TombstonesApplied: 2, HeldTombstones: 2, ItemsWithoutUpdate: 1, FutureItems: 3,
-					StoreNowSupplied: true,
-				},
+			stores: []relaycore.IncrementalStatus{{Connection: "db", Files: []model.IncrementalFileInfo{{
+				File: "flags", LastFullReason: "first", FullReads: 1, DeltaReads: 4, ItemsApplied: 7,
+				TombstonesApplied: 2, TombstonesHeld: 2, ItemsWithoutUpdate: 1, FutureItems: 3,
+				StoreClockSupplied: true, DeltaUnavailable: true,
 			}}}},
 			want: []model.IncrementalInfo{{Connection: "db", Files: []model.IncrementalFileInfo{
 				{
@@ -437,6 +434,7 @@ func TestInfo_Incremental(t *testing.T) {
 					TombstonesHeld:     2,
 					ItemsWithoutUpdate: 1,
 					FutureItems:        3,
+					DeltaUnavailable:   true,
 					StoreClockSupplied: true,
 				},
 			}}},

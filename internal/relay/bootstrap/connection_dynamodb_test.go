@@ -3,6 +3,7 @@ package bootstrap_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -214,4 +216,13 @@ func TestDynamoDBConnection_Table(t *testing.T) {
 			assert.Equal(t, tt.wantTable, cfg.Connections["db"].Cloud.DynamoDB().Table)
 		})
 	}
+}
+
+// The default of the table in the schema is the default of the store: one name, two places.
+func TestDynamoDBConnection_TableDefault(t *testing.T) {
+	t.Parallel()
+
+	field, found := reflect.TypeFor[bootstrap.DynamoDBConnection]().FieldByName("Table")
+	require.True(t, found)
+	assert.Contains(t, field.Tag.Get("jsonschema"), "default="+dynamokey.DefaultTable)
 }

@@ -844,6 +844,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "deltaUnavailable": {
+            "type": "boolean"
+          },
           "file": {
             "type": "string"
           },
@@ -888,6 +891,7 @@
           "tombstonesHeld",
           "itemsWithoutUpdate",
           "futureItems",
+          "deltaUnavailable",
           "storeClockSupplied"
         ],
         "type": "object"

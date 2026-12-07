@@ -52,8 +52,8 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 	require.Len(t, incremental, 1)
 	assert.Equal(t, "ddb", incremental[0].Connection)
 	require.Len(t, incremental[0].Files, 1)
-	assert.Equal(t, "flagtable", incremental[0].Files[0].Key)
-	assert.Equal(t, 1, incremental[0].Files[0].Stats.FullPasses)
+	assert.Equal(t, "flagtable", incremental[0].Files[0].File)
+	assert.Equal(t, 1, incremental[0].Files[0].FullReads)
 }
 
 // The files of the flags section are one flag set and are loaded together: while the table cannot be read, the section
@@ -149,7 +149,7 @@ func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
 	harness := startFlags(t, doc, opts, store)
 	harness.awaitGeneration(t, 1)
 
-	assert.Contains(t, logs.String(), "dynamodb file: items that are no flag of the file")
+	assert.Contains(t, logs.String(), "dynamodb file: items whose definition JSON cannot hold are not read")
 	assert.Contains(t, logs.String(), `"component":"dynamostore"`)
 }
 
@@ -189,7 +189,7 @@ func TestCore_Reload_DynamoDBRetainsTheFilesOfTheFile(t *testing.T) {
 
 		out := map[string]int{}
 		for _, file := range incremental[0].Files {
-			out[file.Key] = file.Stats.FullPasses
+			out[file.File] = file.FullReads
 		}
 
 		return out

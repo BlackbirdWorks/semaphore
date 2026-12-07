@@ -138,9 +138,9 @@ func TestE2E_FlagSourcesDynamoDBEmulator(t *testing.T) {
 		require.Len(t, incremental, 1)
 		require.Len(t, incremental[0].Files, 1)
 
-		stats := incremental[0].Files[0].Stats
+		stats := incremental[0].Files[0]
 
-		return stats.FullPasses, stats.DeltaPasses
+		return stats.FullReads, stats.DeltaReads
 	}
 
 	full, delta := fileStats()

@@ -3,7 +3,6 @@ package bootstrap
 import (
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 )
 
@@ -65,10 +64,6 @@ func (d *DynamoDBConnection) validate(val *validator, path string) {
 	val.tagged(path, d)
 	val.awsSettings(path, &d.AWS)
 	val.require(path+".region", strings.TrimSpace(d.Region) != "", "")
-
-	if d.Table != "" && !storekit.ValidDynamoTable(d.Table) {
-		val.failf(path+".table", ErrInvalidValue, "the table is not a valid DynamoDB table name")
-	}
 }
 
 // dynamoKeySuffix ends the key of a flag set of a dynamodb connection: the file is the key without it.
