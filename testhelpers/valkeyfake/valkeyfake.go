@@ -642,9 +642,8 @@ func (s *Store) exec(block *transaction) (string, bool) {
 	if lost, due := s.lostExec(); due {
 		// the answer is lost, also for a transaction that the server discards: nothing is applied then
 		if lost.apply && !aborted {
-			for _, args := range queued {
-				s.run(strings.ToUpper(args[0]), args)
-			}
+			// the same execution as an answered EXEC (refusals at EXEC included); only the reply is dropped
+			s.execQueued(queued)
 		}
 
 		return "", false
@@ -654,13 +653,19 @@ func (s *Store) exec(block *transaction) (string, bool) {
 		return "-EXECABORT Transaction discarded because of previous errors.\r\n", true
 	}
 
+	return s.execQueued(queued)
+}
+
+// execQueued runs the queued commands of an EXEC and returns the array reply: a command refused at EXEC answers its
+// refusal inside the array and does not run.
+func (s *Store) execQueued(queued [][]string) (string, bool) {
 	var out strings.Builder
 
 	fmt.Fprintf(&out, "*%d\r\n", len(queued))
 
 	for _, args := range queued {
 		if text, refused := s.execDenial(strings.ToUpper(args[0])); refused {
-			out.WriteString("-" + text + "\r\n")
+			_, _ = out.WriteString("-" + text + "\r\n")
 
 			continue
 		}
@@ -670,7 +675,7 @@ func (s *Store) exec(block *transaction) (string, bool) {
 			return "", false
 		}
 
-		out.WriteString(reply)
+		_, _ = out.WriteString(reply)
 	}
 
 	return out.String(), true

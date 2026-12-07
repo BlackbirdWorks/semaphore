@@ -303,7 +303,43 @@ func TestStore_DenyAtExec(t *testing.T) {
 
 	fake.Allow("SET")
 
-	require.NoError(t, client.Do(t.Context(), client.B().Set().Key("a").Value("1").Build()).Error())
+	replies = client.DoMulti(t.Context(),
+		client.B().Multi().Build(),
+		client.B().Set().Key("a").Value("1").Build(),
+		client.B().Exec().Build(),
+	)
+	elems, err = replies[2].ToArray()
+	require.NoError(t, err)
+	require.Len(t, elems, 1)
+	require.NoError(t, elems[0].Error(), "Allow lifted the refusal at EXEC")
+	assert.Contains(t, fake.Snapshot(), "a")
+}
+
+// TestStore_LostExecHonoursDenyAtExec: a lost answer drops the reply, not the refusal at EXEC: the refused command
+// does not run, the others do.
+func TestStore_LostExecHonoursDenyAtExec(t *testing.T) {
+	t.Parallel()
+
+	fake := valkeyfake.Start(t, time.Now)
+
+	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	fake.DenyAtExec("NOPERM no permissions to run the 'set' command", "set")
+	fake.InjectLostExec(true, 0)
+
+	replies := client.DoMulti(t.Context(),
+		client.B().Multi().Build(),
+		client.B().Hincrby().Key("h").Field("f").Increment(2).Build(),
+		client.B().Set().Key("a").Value("1").Build(),
+		client.B().Exec().Build(),
+	)
+	require.Error(t, replies[3].Error(), "the answer was lost")
+	assert.Contains(t, fake.Snapshot(), "h", "the allowed command ran")
+	assert.NotContains(t, fake.Snapshot(), "a", "the refused command did not run")
 }
 
 // TestStore_LostExecFiresOnTheNextExec: a lost-answer fault fires on the next EXEC and always loses its answer, also
