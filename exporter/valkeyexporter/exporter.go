@@ -56,8 +56,12 @@ type Exporter struct {
 	// slow holds the flag sets whose last call used up the deadline of a flush: they go last in the next flush, so
 	// that a node that does not answer cannot keep the sets of healthy nodes from being sent. Guarded by mu.
 	slow map[string]struct{}
-	// fails counts, for each flag set of the batch, its failed flushes in a row; a pass removes it. Guarded by mu.
-	fails map[string]int
+	// fails holds, for each flag set of the open batch, its run of failed flushes; a pass removes it. It is cleared
+	// with the batch. Guarded by mu.
+	fails map[string]failRun
+	// openBatch holds the records of the batch that the last failed flush left open, to tell the resend of that batch from
+	// a new one. It is cleared with the batch, and bounded by the queue of the manager. Guarded by mu.
+	openBatch map[*exporter.UsageEvent]struct{}
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// droppedCode is the code of the refusal of the last flush, empty for none.
@@ -72,8 +76,8 @@ type Exporter struct {
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
 	// MaxRemembered caps the records that the exporter remembers as written; zero takes [DefaultMaxRemembered]. When a
-	// failed flush would leave more than that, the flag sets that failed three flushes in a row are dropped (see
-	// [Exporter.Dropped]).
+	// failed flush would leave more than that, the flag sets that failed three flushes in a row over a minute are
+	// dropped (see [Exporter.Dropped]).
 	MaxRemembered int
 
 	// dropped is the number of counts (the sum of the increments) lost to a refusal for good.
@@ -98,6 +102,19 @@ const DefaultMaxRemembered = 1 << 16
 // dropAfter is the number of flushes in a row that a flag set must fail before the cap may drop it: a short failure (a
 // failover, a restart) is retried, a set that stays down is not kept for ever.
 const dropAfter = 3
+
+// dropAfterAge is how long a flag set must have been failing, from the first flush of its run, before the cap may drop
+// it. The retry of the manager calls Export for each attempt, so three failed flushes can be one second of outage: a
+// failover is not a reason to drop.
+const dropAfterAge = time.Minute
+
+// failRun is the run of failed flushes of one flag set.
+type failRun struct {
+	// since is the time of the first failed flush of the run.
+	since time.Time
+	// count is the failed flushes in a row.
+	count int
+}
 
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
 const rounds = 2
@@ -142,6 +159,11 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return err
 	}
 
+	if e.newBatch(events) {
+		// the batch that the memory belongs to never came back (the manager ended it without a call): start clean
+		e.forget(ctx)
+	}
+
 	events = e.unwritten(events)
 	if len(events) == 0 {
 		// a resend of which every record was written by the flush that failed
@@ -169,7 +191,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 
 	done, err := e.flush(ctx, keys, batch, now)
 	if err != nil {
-		return e.failed(ctx, events, done, err)
+		return e.failed(ctx, events, done, now, err)
 	}
 
 	e.forget(ctx)
@@ -185,7 +207,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 // resend the batch ends (nil) and the memory clears. A flush that never reached the sets (the dial, the probe) counts
 // for no set.
 func (e *Exporter) failed(
-	ctx context.Context, events []exporter.ExportableEvent, done map[string]struct{}, err error,
+	ctx context.Context, events []exporter.ExportableEvent, done map[string]struct{}, now time.Time, err error,
 ) error {
 	if done == nil {
 		return err
@@ -194,9 +216,10 @@ func (e *Exporter) failed(
 	tally := tallyOf(events, done)
 
 	e.mu.Lock()
-	e.countFailures(done, tally)
+	e.track(events)
+	e.countFailures(done, tally, now)
 	over := len(e.written)+tally.passed > e.maxRemembered()
-	drop := e.persistent(tally)
+	drop := e.persistent(tally, now)
 
 	if !over {
 		e.overFlushes = 0
@@ -309,9 +332,9 @@ func tallyOf(events []exporter.ExportableEvent, done map[string]struct{}) failur
 
 // countFailures counts one more failed flush for each set that did not pass and forgets the count of the sets that
 // passed. The caller holds the lock.
-func (e *Exporter) countFailures(done map[string]struct{}, tally failureTally) {
+func (e *Exporter) countFailures(done map[string]struct{}, tally failureTally, now time.Time) {
 	if e.fails == nil {
-		e.fails = map[string]int{}
+		e.fails = map[string]failRun{}
 	}
 
 	for name := range done {
@@ -319,16 +342,65 @@ func (e *Exporter) countFailures(done map[string]struct{}, tally failureTally) {
 	}
 
 	for name := range tally.failing {
-		e.fails[name]++
+		run := e.fails[name]
+		if run.count == 0 {
+			run.since = now
+		}
+
+		run.count++
+		e.fails[name] = run
 	}
 }
 
-// persistent returns the failing sets that failed [dropAfter] flushes in a row. The caller holds the lock.
-func (e *Exporter) persistent(tally failureTally) map[string]struct{} {
+// track remembers the records of the open batch. The caller holds the lock.
+func (e *Exporter) track(events []exporter.ExportableEvent) {
+	if e.openBatch == nil {
+		e.openBatch = map[*exporter.UsageEvent]struct{}{}
+	}
+
+	for _, event := range events {
+		if rec, ok := event.(*exporter.UsageEvent); ok {
+			e.openBatch[rec] = struct{}{}
+		}
+	}
+}
+
+// newBatch says whether the memory belongs to a batch that is not this one: it holds records, and none of them is in
+// events. The manager sends the whole batch again after a failure, so a resend holds at least one remembered record.
+func (e *Exporter) newBatch(events []exporter.ExportableEvent) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if len(e.openBatch) == 0 {
+		return false
+	}
+
+	for _, event := range events {
+		rec, ok := event.(*exporter.UsageEvent)
+		if !ok {
+			continue
+		}
+
+		if _, known := e.openBatch[rec]; known {
+			return false
+		}
+
+		if _, known := e.written[rec]; known {
+			return false
+		}
+	}
+
+	return true
+}
+
+// persistent returns the failing sets that failed [dropAfter] flushes in a row, the first of them at least
+// [dropAfterAge] ago. The caller holds the lock.
+func (e *Exporter) persistent(tally failureTally, now time.Time) map[string]struct{} {
 	out := map[string]struct{}{}
 
 	for name := range tally.failing {
-		if e.fails[name] >= dropAfter {
+		run := e.fails[name]
+		if run.count >= dropAfter && now.Sub(run.since) >= dropAfterAge {
 			out[name] = struct{}{}
 		}
 	}
@@ -378,6 +450,7 @@ func (e *Exporter) forgetWritten() {
 	e.written = nil
 	e.slow = nil
 	e.fails = nil
+	e.openBatch = nil
 	e.overFlushes = 0
 	e.mu.Unlock()
 
@@ -450,6 +523,7 @@ func (e *Exporter) forget(ctx context.Context) {
 	e.written = nil
 	e.slow = nil
 	e.fails = nil
+	e.openBatch = nil
 	e.overFlushes = 0
 	was := e.capped
 	e.capped = false

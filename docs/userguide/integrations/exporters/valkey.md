@@ -84,13 +84,13 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
 
 ## After a failed flush
 
-- A flush that fails after some sets were committed is sent again whole; written records are skipped.
-- It remembers up to 65,536 written records. A set that failed stays for the resend: a short failure loses nothing.
-- Over that memory, a flag set that failed three flushes in a row is dropped: the lost counts are added to `Dropped` and
-  a warning logs it. Healthy sets are never held back. Until then the memory may pass the limit, but never the records
-  of the batch, which the relay limits.
+- A failed flush is sent again whole, skipping written records. A batch the relay ends (`onExhausted: drop`) is forgotten.
+- It remembers up to 65,536 written records. A set that failed stays for the resend until it failed three flushes in a
+  row, the first at least a minute ago: a short outage is not dropped. Over that memory such a set is dropped: its
+  counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory may pass the limit, but
+  not the batch (`MaxQueuedEvents`).
 - If `MULTI` is refused after the first check, the commands run without it: the third flush in a row over the limit
-  ends the batch, and nothing is lost.
+  ends the batch; nothing is lost.
 - Two cases can count too high:
   - A connection breaks while the server runs `EXEC` (the relay cannot know if it applied): the repeat adds the set
     again, and a set dropped at the limit may already be on the server.

@@ -87,6 +87,9 @@ func TestExporter_Export_MemoryCapNeverHoldsAHealthySet(t *testing.T) {
 	}})
 	exp.MaxRemembered = limit
 
+	clk := &stepClock{}
+	exp.Now = clk.now
+
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)
@@ -97,6 +100,8 @@ func TestExporter_Export_MemoryCapNeverHoldsAHealthySet(t *testing.T) {
 	badRecords, pendingBad, dropFlushes := 0, 0, 0
 
 	for flush := range flushes {
+		clk.advance(30 * time.Second)
+
 		for _, name := range healthy {
 			for range goodPer {
 				queue = append(queue, usage(name, "f", 1, used))

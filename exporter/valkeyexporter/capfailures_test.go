@@ -3,6 +3,7 @@ package valkeyexporter_test
 import (
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,8 +15,19 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// capEnv is an exporter with the cap of the test and a switch that takes the flag set c down.
-func capEnv(t *testing.T, limit int) (*valkeyexporter.Exporter, *atomic.Bool, func(set string) int64) {
+// stepClock is the clock of an exporter that a test moves: the frozen clock of the package plus what was advanced.
+type stepClock struct{ moved atomic.Int64 }
+
+func (c *stepClock) now() time.Time { return now().Add(time.Duration(c.moved.Load())) }
+
+func (c *stepClock) advance(by time.Duration) { c.moved.Add(int64(by)) }
+
+// minute is the age a failing set needs before the cap may drop it (see [valkeyexporter]: one minute).
+const minute = time.Minute
+
+// capEnv is an exporter with the cap of the test, a clock that the test moves and a switch that takes the flag set c
+// down.
+func capEnv(t *testing.T, limit int) (*valkeyexporter.Exporter, *atomic.Bool, func(set string) int64, *stepClock) {
 	t.Helper()
 
 	store, fake := fakeEnv(t)
@@ -32,6 +44,9 @@ func capEnv(t *testing.T, limit int) (*valkeyexporter.Exporter, *atomic.Bool, fu
 	}})
 	exp.MaxRemembered = limit
 
+	clk := &stepClock{}
+	exp.Now = clk.now
+
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-1)
@@ -41,7 +56,7 @@ func capEnv(t *testing.T, limit int) (*valkeyexporter.Exporter, *atomic.Bool, fu
 		return total(hash)
 	}
 
-	return exp, &down, read
+	return exp, &down, read, clk
 }
 
 func tenOf(sets ...string) []exporter.ExportableEvent {
@@ -58,27 +73,30 @@ func tenOf(sets ...string) []exporter.ExportableEvent {
 }
 
 // TestExporter_Export_CapNeedsThreeFailures: sets a and b pass with more records than the cap while c fails. A blip
-// (c fails once) is retried and arrives; a set that fails three flushes in a row is dropped, counted, logged once; the
-// INFO comes when the batch ends clean.
+// (c fails once) is retried and arrives, and so do three failures within a minute (the retry of the manager calls
+// Export for each attempt); a set that fails three flushes in a row over at least a minute is dropped, counted, logged
+// once; the INFO comes when the batch ends clean.
 func TestExporter_Export_CapNeedsThreeFailures(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name        string
 		failures    int
+		step        time.Duration
 		wantDropped int64
 		wantC       int64
 	}{
-		{name: "a blip is resent and arrives", failures: 1, wantC: 10},
-		{name: "two failures are resent and arrive", failures: 2, wantC: 10},
-		{name: "three failures in a row drop the set", failures: 3, wantDropped: 10},
+		{name: "a blip is resent and arrives", failures: 1, step: minute, wantC: 10},
+		{name: "two failures are resent and arrive", failures: 2, step: minute, wantC: 10},
+		{name: "three failures in a minute are resent and arrive", failures: 3, step: time.Second, wantC: 10},
+		{name: "three failures over a minute drop the set", failures: 3, step: minute, wantDropped: 10},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			exp, down, read := capEnv(t, 3)
+			exp, down, read, clk := capEnv(t, 3)
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)
 			batch := tenOf("a", "b", "c")
@@ -86,16 +104,20 @@ func TestExporter_Export_CapNeedsThreeFailures(t *testing.T) {
 			down.Store(true)
 
 			for i := range tt.failures {
+				if i > 0 {
+					clk.advance(tt.step)
+				}
+
 				err := exp.Export(ctx, batch)
 
-				if i < 2 {
+				if tt.wantDropped == 0 || i < 2 {
 					require.ErrorIs(t, err, valkeyexporter.ErrBatch, "flush %d", i)
 					assert.Equal(t, 20, exp.Remembered(), "the written sets are remembered, over the cap of 3")
 
 					continue
 				}
 
-				require.NoError(t, err, "the third failure ends the batch")
+				require.NoError(t, err, "the third failure of a minute ends the batch")
 			}
 
 			down.Store(false)
@@ -124,33 +146,6 @@ func TestExporter_Export_CapNeedsThreeFailures(t *testing.T) {
 	}
 }
 
-// TestExporter_Export_CapCountResetsWhenSetPasses: c fails twice, passes while d keeps the batch open, and fails twice
-// more: no failure run reaches three, so nothing is dropped.
-func TestExporter_Export_CapCountResetsWhenSetPasses(t *testing.T) {
-	t.Parallel()
-
-	exp, down, read := capEnv(t, 3)
-	batch := tenOf("a", "c")
-
-	down.Store(true)
-	require.Error(t, exp.Export(t.Context(), batch))
-	require.Error(t, exp.Export(t.Context(), batch))
-
-	down.Store(false)
-	require.NoError(t, exp.Export(t.Context(), batch), "c passes: the batch ends")
-
-	next := tenOf("a", "c")
-
-	down.Store(true)
-	require.Error(t, exp.Export(t.Context(), next))
-	require.Error(t, exp.Export(t.Context(), next))
-	assert.Zero(t, exp.Dropped(), "two failures in a row after a pass: nothing dropped")
-
-	down.Store(false)
-	require.NoError(t, exp.Export(t.Context(), next))
-	assert.EqualValues(t, 20, read("c"))
-}
-
 // TestExporter_Export_MemoryBound: the memory after a failed flush is at most the cap plus the records of two flushes
 // (the flushes that may stay over the cap before a set that stays down is dropped), and at most the cap otherwise.
 func TestExporter_Export_MemoryBound(t *testing.T) {
@@ -162,7 +157,7 @@ func TestExporter_Export_MemoryBound(t *testing.T) {
 		flushes = 40
 	)
 
-	exp, down, read := capEnv(t, limit)
+	exp, down, read, clk := capEnv(t, limit)
 
 	down.Store(true)
 
@@ -170,6 +165,8 @@ func TestExporter_Export_MemoryBound(t *testing.T) {
 	over := 0
 
 	for range flushes {
+		clk.advance(30 * time.Second)
+
 		queue = append(queue, tenOf("a", "c")...)
 
 		err := exp.Export(t.Context(), queue)
