@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -127,9 +128,16 @@ const (
 	codeAtlasAuthFail = 8000
 )
 
+// authFailureText starts the text of every error that the driver raises for a failed login (auth.Error).
+const authFailureText = "unable to authenticate using mechanism"
+
 // Refused tells an error of authentication or authorisation: a retry does not pass it.
 func Refused(err error) bool {
 	if _, isAuth := errors.AsType[*auth.Error](err); isAuth {
+		return true
+	}
+
+	if refusedBehindPool(err) {
 		return true
 	}
 
@@ -144,4 +152,22 @@ func Refused(err error) bool {
 	}
 
 	return false
+}
+
+// retryablePoolError is the error of a connection pool that a retry can pass (the driver's RetryablePoolError, which
+// is not an error type).
+type retryablePoolError interface {
+	error
+	Retryable() bool
+}
+
+// refusedBehindPool tells a failed login that the driver reports as a pool that was cleared. The first attempt of a
+// read can meet the pool of a server that is not ready yet, which is a retryable error of the pool; the retry fails the
+// login, and the driver then returns the error of the first attempt instead of the new one. That error keeps the failed
+// login only in its text: the cause of the pool error is private and does not unwrap. The text of the driver is
+// the only trace of the refusal, so it is read here and nowhere else.
+func refusedBehindPool(err error) bool {
+	pool, isPool := errors.AsType[retryablePoolError](err)
+
+	return isPool && pool.Retryable() && strings.Contains(err.Error(), authFailureText)
 }
