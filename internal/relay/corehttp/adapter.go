@@ -230,12 +230,7 @@ func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 // FlagKeys returns the sorted keys of the flags of the flag set of the current runtime, and false when no flag set has
 // the name.
 func (a *Adapter) FlagKeys(flagSet string) ([]string, bool) {
-	runtime := a.holder.Load()
-	if runtime == nil {
-		return nil, false
-	}
-
-	found, ok := runtime.FlagSetByName(flagSet)
+	found, ok := a.holder.Load().FlagSetByName(flagSet)
 	if !ok {
 		return nil, false
 	}
@@ -348,6 +343,10 @@ func (a *Adapter) newView(set *flagruntime.FlagSet, snapshot uint64) *view {
 
 // lookup routes a key to the view of its flag set. A flag set that is known but not loaded (pending) is routed too:
 // it serves no flags. An admin key, an unknown key and an empty key have no flag set.
+//
+// The loop is not bounded: an iteration happens only when a swap completed since the load before it, and only the
+// engine goroutine swaps, once per reconcile round (seconds apart at the fastest). Nothing was served or counted in an
+// iteration that goes round again, so no count is lost by it.
 func (a *Adapter) lookup(apiKey string) (*view, error) {
 	for {
 		current := a.holder.Load()
