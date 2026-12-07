@@ -112,3 +112,88 @@ func TestStore_RefusalsOfTheTransactionFrame(t *testing.T) {
 		})
 	}
 }
+
+// TestStore_SetExistsAndLostExec: SET with EX and EXAT, EXISTS (an expired key is gone), and an EXEC whose answer is
+// lost with and without the commands having run.
+func TestStore_SetExistsAndLostExec(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name       string
+		lostExec   bool
+		apply      bool
+		wantExists int64
+		wantExpire int64
+		wantEx     int64
+	}{
+		{name: "a plain transaction", wantExists: 1, wantExpire: at.Add(time.Hour).Unix(), wantEx: at.Unix() + 60},
+		{name: "lost after it ran", lostExec: true, apply: true, wantExists: 1, wantExpire: at.Add(time.Hour).Unix(),
+			wantEx: at.Unix() + 60},
+		{name: "lost before it ran", lostExec: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := valkeyfake.Start(t, func() time.Time { return at })
+
+			client, err := valkeygo.NewClient(valkeygo.ClientOption{
+				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+			})
+			require.NoError(t, err)
+			t.Cleanup(client.Close)
+
+			if tt.lostExec {
+				fake.InjectLostExec(tt.apply, 0)
+			}
+
+			replies := client.DoMulti(t.Context(),
+				client.B().Multi().Build(),
+				client.B().Set().Key("k").Value("1").ExatTimestamp(at.Add(time.Hour).Unix()).Build(),
+				client.B().Set().Key("e").Value("1").ExSeconds(60).Build(),
+				client.B().Exec().Build(),
+			)
+			assert.Equal(t, tt.lostExec, replies[len(replies)-1].Error() != nil, "the answer of EXEC")
+
+			held, err := valkeygo.NewClient(valkeygo.ClientOption{
+				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+			})
+			require.NoError(t, err)
+			t.Cleanup(held.Close)
+
+			got, err := held.Do(t.Context(), held.B().Exists().Key("k").Build()).AsInt64()
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantExists, got)
+			assert.Equal(t, tt.wantExpire, fake.Snapshot()["k"].ExpireAt)
+			assert.Equal(t, tt.wantEx, fake.Snapshot()["e"].ExpireAt)
+		})
+	}
+}
+
+// TestStore_ExistsExpired: a key past its expiry does not exist.
+func TestStore_ExistsExpired(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+	fake := valkeyfake.Start(t, func() time.Time { return at })
+
+	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	require.NoError(t, client.Do(t.Context(),
+		client.B().Set().Key("old").Value("1").ExatTimestamp(at.Add(-time.Second).Unix()).Build()).Error())
+
+	got, err := client.Do(t.Context(), client.B().Exists().Key("old").Build()).AsInt64()
+	require.NoError(t, err)
+	assert.Zero(t, got)
+
+	got, err = client.Do(t.Context(), client.B().Exists().Key("never").Build()).AsInt64()
+	require.NoError(t, err)
+	assert.Zero(t, got)
+}

@@ -133,8 +133,9 @@ func TestExporter_Export_SameKeysAsValkeyExporter(t *testing.T) {
 			require.NoError(t, viaValkey.Export(t.Context(), events))
 
 			assert.NotEmpty(t, valkeyFake.Snapshot())
-			assert.Equal(t, valkeyFake.Snapshot(), redisFake.Snapshot())
-			assert.Equal(t, upper(valkeyFake.Commands()), upper(redisFake.Commands()))
+			// the Valkey exporter also writes an idempotency marker for each flag set (the Redis one does not)
+			assert.Equal(t, withoutMarkerKeys(valkeyFake.Snapshot()), redisFake.Snapshot())
+			assert.Equal(t, upper(withoutMarkerCommands(valkeyFake.Commands())), upper(redisFake.Commands()))
 		})
 	}
 }
@@ -442,4 +443,28 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			}
 		})
 	}
+}
+
+func withoutMarkerKeys(snap map[string]valkeyfake.Entry) map[string]valkeyfake.Entry {
+	out := make(map[string]valkeyfake.Entry, len(snap))
+
+	for key, entry := range snap {
+		if !strings.Contains(key, "}:m:") {
+			out[key] = entry
+		}
+	}
+
+	return out
+}
+
+func withoutMarkerCommands(cmds []string) []string {
+	out := make([]string, 0, len(cmds))
+
+	for _, cmd := range cmds {
+		if !strings.HasPrefix(cmd, "SET ") {
+			out = append(out, cmd)
+		}
+	}
+
+	return out
 }

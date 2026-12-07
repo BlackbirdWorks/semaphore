@@ -1,6 +1,7 @@
 package layout_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -117,6 +118,31 @@ func TestLayout_GoldenKeys(t *testing.T) {
 			assert.Equal(t, row.wantHour, keys.HourBucket(row.set, moment).Key)
 			assert.Equal(t, row.wantDay, keys.DayBucket(row.set, moment).Key)
 			assert.Equal(t, row.wantLast, keys.LastKey(row.set))
+		})
+	}
+}
+
+func TestLayout_MarkerKey(t *testing.T) {
+	t.Parallel()
+
+	rows := []struct {
+		name, prefix, set, id, want string
+	}{
+		{"default", "", "tenant", "a-1", "semaphore:usage:v1:{tenant}:m:a-1"},
+		{"prefix", "x:y", "t", "b-22", "x:y:v1:{t}:m:b-22"},
+		{"escaped set keeps the slot tag", "", "a{b}%", "c-3", "semaphore:usage:v1:{a%7Bb%7D%25}:m:c-3"},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+
+			keys, err := layout.New(row.prefix)
+			require.NoError(t, err)
+
+			assert.Equal(t, row.want, keys.MarkerKey(row.set, row.id))
+			assert.Equal(t, strings.TrimSuffix(keys.LastKey(row.set), "last")+"m:"+row.id, keys.MarkerKey(row.set, row.id),
+				"same hash tag as the other keys of the set")
 		})
 	}
 }

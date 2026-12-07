@@ -57,8 +57,8 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 
 ## Credentials and permissions
 
-The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and
-`PERSIST`. Restrict the user to the keys of `keyPrefix`.
+The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE`,
+`PERSIST`, `SET` and `EXISTS` (a short-lived marker key). Restrict the user to the keys of `keyPrefix`.
 
 - `MULTI` and `DISCARD` run once per flush first; if the server refuses `MULTI`, nothing is sent.
 - Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer.
@@ -92,8 +92,8 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
 - If `MULTI` is refused after the first check, the commands run without it: the third flush in a row over the limit
   ends the batch; nothing is lost.
 - Two cases can count too high:
-  - A connection breaks while the server runs `EXEC` (the relay cannot know if it applied): the repeat adds the set
-    again, and a set dropped at the limit may already be on the server.
+  - A connection breaks while the server runs `EXEC` and the relay cannot read the marker key: a set dropped at the
+    limit may be on the server (the warning counts these as unconfirmed).
   - The relay restarts, or a reload rebuilds the exporter, between a failed flush and its resend: the written part
     counts again.
 

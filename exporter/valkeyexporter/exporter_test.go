@@ -41,6 +41,13 @@ func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
 
 			snap := fake.Snapshot()
 			for key := range snap {
+				if strings.Contains(key, "}:m:") {
+					// the idempotency markers are checked by their own tests
+					delete(snap, key)
+
+					continue
+				}
+
 				assert.True(t, strings.HasPrefix(key, prefix+":v1:{"), key)
 
 				tag := key[len(prefix)+2 : strings.Index(key[len(prefix)+2:], "}")+len(prefix)+2]
@@ -94,7 +101,7 @@ func TestExporter_Export_Commands(t *testing.T) {
 		"ZADD p:v1:{s}:last GT " + itoa(last.Unix()) + " f",
 		"ZREMRANGEBYSCORE p:v1:{s}:last -inf (" + itoa(wantCutoff),
 		"EXPIREAT p:v1:{s}:last " + itoa(wantExpireLast),
-	}, fake.Commands())
+	}, withoutMarker(t, fake.Commands(), "p:v1:{s}:m:", "SET", "1", "EXAT", itoa(instant.Add(2*time.Hour).Unix())))
 }
 
 // TestExporter_Export_RollingRetention: replicas of two settings write to one store during a rolling change. A
@@ -485,4 +492,20 @@ func TestExporter_Export_NonReplyFailureIsUnavailable(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withoutMarker checks that the last command of a transaction is the SET of its idempotency marker (key under
+// keyPrefix, value, expiry option and instant) and returns the commands before it.
+func withoutMarker(t *testing.T, cmds []string, keyPrefix string, wantWords ...string) []string {
+	t.Helper()
+
+	require.NotEmpty(t, cmds)
+
+	last := strings.Fields(cmds[len(cmds)-1])
+	require.Len(t, last, 5)
+	assert.Equal(t, wantWords[0], last[0])
+	assert.True(t, strings.HasPrefix(last[1], keyPrefix), last[1])
+	assert.Equal(t, wantWords[1:], last[2:])
+
+	return cmds[:len(cmds)-1]
 }

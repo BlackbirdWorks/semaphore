@@ -1,5 +1,5 @@
 // Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters:
-// HINCRBY, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN, ZSCORE, ZRANK, ZCOUNT, ZRANGE
+// HINCRBY, SET (EX, EXAT), EXISTS, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN, ZSCORE, ZRANK, ZCOUNT, ZRANGE
 // (by index) and ZRANGEBYSCORE. It keeps
 // the semantics of the real commands for the shapes the exporter and the reader send; the docker tests are the
 // judge against a real server.
@@ -58,6 +58,7 @@ const (
 const ScanPage = 3
 
 type entry struct {
+	text     string
 	hash     map[string]int64
 	zset     map[string]int64
 	expireAt int64
@@ -78,6 +79,8 @@ type Store struct {
 	rejectAll string
 	// multiFaults are the refusals of MULTI itself, the first one due first.
 	multiFaults []queueFault
+	// execFaults are the lost answers of EXEC, the first one due first.
+	execFaults []execFault
 	// queueFaults are the refusals of commands at the time they are queued in MULTI, the first one due first.
 	queueFaults []queueFault
 	wg          sync.WaitGroup
@@ -87,6 +90,12 @@ type Store struct {
 	nextErr     Fault
 	skip        int
 	served      int
+}
+
+// execFault is an EXEC whose answer is lost: the connection closes without a reply, after the queue ran or not.
+type execFault struct {
+	skip  int
+	apply bool
 }
 
 type queueFault struct {
@@ -200,6 +209,16 @@ func (s *Store) InjectMultiReply(text string, skip int) {
 	defer s.mu.Unlock()
 
 	s.multiFaults = append(s.multiFaults, queueFault{text: text, skip: skip})
+}
+
+// InjectLostExec makes the EXEC after skip others lose its answer: the connection closes without a reply. With apply
+// the server ran the queued commands first (the transaction was applied and the client cannot know); without it the
+// server never ran them. Each call adds one fault, due in the order of the calls.
+func (s *Store) InjectLostExec(apply bool, skip int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.execFaults = append(s.execFaults, execFault{skip: skip, apply: apply})
 }
 
 // RejectAll makes every command except the ones that set a connection up (HELLO, CLIENT, SELECT, AUTH, PING) answer the
@@ -520,9 +539,41 @@ func (s *Store) refuseQueued(block *transaction) (bool, string) {
 	return true, text
 }
 
+// lostExec returns the lost-answer fault that is due for this EXEC, if one is.
+func (s *Store) lostExec() (execFault, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.execFaults) == 0 {
+		return execFault{}, false
+	}
+
+	due := &s.execFaults[0]
+	if due.skip > 0 {
+		due.skip--
+
+		return execFault{}, false
+	}
+
+	fault := *due
+	s.execFaults = s.execFaults[1:]
+
+	return fault, true
+}
+
 func (s *Store) exec(block *transaction) (string, bool) {
 	queued, aborted := block.queue, block.aborted
 	*block = transaction{}
+
+	if lost, due := s.lostExec(); due && !aborted {
+		if lost.apply {
+			for _, args := range queued {
+				s.run(strings.ToUpper(args[0]), args)
+			}
+		}
+
+		return "", false
+	}
 
 	if aborted {
 		return "-EXECABORT Transaction discarded because of previous errors.\r\n", true
@@ -620,6 +671,10 @@ func (s *Store) apply(name string, args []string) string {
 	switch name {
 	case "HINCRBY":
 		return s.hincrby(args)
+	case "SET":
+		return s.set(args)
+	case "EXISTS":
+		return s.exists(args)
 	case "EXPIREAT":
 		return s.expireat(args)
 	case "PERSIST":
@@ -677,6 +732,44 @@ func (s *Store) hincrby(args []string) string {
 
 // zeroReply is the integer 0.
 const zeroReply = ":0\r\n"
+
+// set is SET key value [EX seconds | EXAT unix-seconds]: the options that the exporter sends.
+func (s *Store) set(args []string) string {
+	held := s.get(args[1])
+	held.text = args[2]
+	held.expireAt = 0
+
+	for i := 3; i+1 < len(args); i += 2 {
+		n, _ := strconv.ParseInt(args[i+1], 10, 64)
+
+		switch strings.ToUpper(args[i]) {
+		case "EX":
+			held.expireAt = s.now().Unix() + n
+		case "EXAT":
+			held.expireAt = n
+		default:
+			return "-ERR the fake takes SET with EX or EXAT only\r\n"
+		}
+	}
+
+	return replyOK
+}
+
+// exists is EXISTS key, for one key: a key past its expiry is gone, as on a real server.
+func (s *Store) exists(args []string) string {
+	held, ok := s.data[args[1]]
+	if !ok {
+		return zeroReply
+	}
+
+	if held.expireAt != 0 && held.expireAt <= s.now().Unix() {
+		delete(s.data, args[1])
+
+		return zeroReply
+	}
+
+	return ":1\r\n"
+}
 
 func (s *Store) expireat(args []string) string {
 	held, ok := s.data[args[1]]

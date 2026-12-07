@@ -2,6 +2,7 @@ package valkeyexporter
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -62,6 +63,14 @@ type Exporter struct {
 	// openBatch holds the records of the batch that the last failed flush left open, to tell the resend of that batch from
 	// a new one. It is cleared with the batch, and bounded by the queue of the manager. Guarded by mu.
 	openBatch map[*exporter.UsageEvent]struct{}
+	// markers holds, for each flag set of the open batch whose last transaction has an unknown outcome (the answer of
+	// EXEC was lost), the id of the marker that transaction wrote. The next attempt asks the server for it before it
+	// sends the set again. It is cleared with the batch. Guarded by mu.
+	markers map[string]string
+	// instance is the random name of this exporter in the ids of its markers, made at the first marker. Guarded by mu.
+	instance string
+	// markerSeq numbers the markers of this exporter. Guarded by mu.
+	markerSeq uint64
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// droppedCode is the code of the refusal of the last flush, empty for none.
@@ -107,6 +116,12 @@ const dropAfter = 3
 // it. The retry of the manager calls Export for each attempt, so three failed flushes can be one second of outage: a
 // failover is not a reason to drop.
 const dropAfterAge = time.Minute
+
+// markerTTL is how long the marker of a transaction lives on the server. A marker is only read after a lost answer,
+// and the longest span in which the relay keeps one batch open is the retry of the manager, which the settings cap at
+// one hour (maxElapsed); twice that leaves the marker alive for the last attempt of such a batch and the flush after
+// it. A marker is a few bytes and expires by itself, so the server never holds more than the flushes of two hours.
+const markerTTL = 2 * time.Hour
 
 // failRun is the run of failed flushes of one flag set.
 type failRun struct {
@@ -236,7 +251,7 @@ func (e *Exporter) failed(
 	case len(drop) > 0:
 		return e.dropSets(ctx, events, done, tally, drop, err)
 	case over && len(tally.failing) == 0 && e.releaseApplied():
-		e.noteCap(ctx, 0, 0)
+		e.noteCap(ctx, 0, 0, 0)
 		e.forgetWritten()
 
 		return nil
@@ -267,13 +282,22 @@ func (e *Exporter) dropSets(
 	}
 
 	e.dropped.Add(counts)
-	e.noteCap(ctx, int(records), counts)
 
 	e.mu.Lock()
+	unconfirmed := 0
+
 	for name := range drop {
 		delete(e.fails, name)
+
+		if _, open := e.markers[name]; open {
+			unconfirmed++
+		}
+
+		delete(e.markers, name)
 	}
 	e.mu.Unlock()
+
+	e.noteCap(ctx, int(records), counts, unconfirmed)
 
 	if len(drop) == len(tally.failing) {
 		e.forgetWritten()
@@ -437,6 +461,12 @@ func (e *Exporter) forgetEvicted(events []exporter.ExportableEvent) {
 		}
 	}
 
+	for name := range e.markers {
+		if _, ok := sets[name]; !ok {
+			delete(e.markers, name)
+		}
+	}
+
 	for rec := range e.openBatch {
 		if _, ok := held[rec]; !ok {
 			delete(e.openBatch, rec)
@@ -473,7 +503,7 @@ func (e *Exporter) persistent(tally failureTally, sent map[string]struct{}, now 
 
 // noteCap logs when the cap starts to drop flag sets, or to release applied records (WARN); the INFO that it stopped
 // comes from forget.
-func (e *Exporter) noteCap(ctx context.Context, records int, counts int64) {
+func (e *Exporter) noteCap(ctx context.Context, records int, counts int64, unconfirmed int) {
 	e.mu.Lock()
 	changed := !e.capped
 	e.capped = true
@@ -503,6 +533,7 @@ func (e *Exporter) noteCap(ctx context.Context, records int, counts int64) {
 		slog.Int("limit", e.maxRemembered()),
 		slog.Int("records", records),
 		slog.Int64("counts", counts),
+		slog.Int("unconfirmed_sets", unconfirmed),
 		slog.Int64("total", e.dropped.Load()),
 	)
 }
@@ -514,6 +545,7 @@ func (e *Exporter) forgetWritten() {
 	e.slow = nil
 	e.fails = nil
 	e.openBatch = nil
+	e.markers = nil
 	e.overFlushes = 0
 	e.mu.Unlock()
 
@@ -587,6 +619,7 @@ func (e *Exporter) forget(ctx context.Context) {
 	e.slow = nil
 	e.fails = nil
 	e.openBatch = nil
+	e.markers = nil
 	e.overFlushes = 0
 	was := e.capped
 	e.capped = false
@@ -649,6 +682,7 @@ func (e *Exporter) flush(
 	}
 
 	e.settleSlow(done)
+	e.settleMarkers(done)
 
 	switch {
 	case len(pending) > 0:
@@ -800,8 +834,33 @@ func (e *Exporter) round(
 	// one pipeline for each flag set: on a cluster the commands of one call must share a slot, and a transaction's keys
 	// do (the hash tag of the flag set)
 	for _, name := range pending {
-		held := e.transaction(client, keys, name, batch.Sets[name], now)
 		live := ctx.Err() == nil
+
+		delivered, err := e.resolve(ctx, client, keys, name)
+		if err != nil {
+			// the outcome of the earlier attempt is unknown and cannot be read now: keep the set for the next flush,
+			// never send it blindly
+			if live {
+				state.sent[name] = struct{}{}
+
+				if ctx.Err() != nil {
+					e.markSlow(name)
+				}
+			}
+
+			retry = append(retry, name)
+			first = cmpErr(first, err)
+
+			continue
+		}
+
+		if delivered {
+			continue
+		}
+
+		marker := e.newMarker(keys, name)
+		held := e.transaction(client, keys, name, batch.Sets[name], now, marker)
+		live = ctx.Err() == nil
 
 		if live {
 			state.sent[name] = struct{}{}
@@ -812,6 +871,10 @@ func (e *Exporter) round(
 		if live && verdict.retry && ctx.Err() != nil {
 			// this call used up the deadline: the sets after it never got their turn
 			e.markSlow(name)
+		}
+
+		if verdict.ambiguous && live {
+			e.openMarker(name, marker.id)
 		}
 
 		state.lost.add(verdict)
@@ -847,6 +910,10 @@ type verdict struct {
 	refused int
 	// retry is true when the set was not committed and a repeat may pass.
 	retry bool
+	// ambiguous is true when the answer of the server was lost (the connection broke, the deadline ended, or the answer
+	// of EXEC is not that of a transaction): the server may have applied the set, so a repeat must first ask for its
+	// marker. A reply of the server (a refusal) is never ambiguous.
+	ambiguous bool
 	// applied is true when the server refused MULTI but ran the commands that followed, outside a transaction: the set
 	// is written as far as the server allowed and is not sent again.
 	applied bool
@@ -890,7 +957,14 @@ func judge(replies []valkey.ValkeyResult, weights []int64) verdict {
 
 	// a connection that broke, a deadline, or EXEC itself refused: nothing is known to be applied for the first, and
 	// nothing is applied for the others
-	return verdict{retry: true, err: execCause(execErr)}
+	return verdict{retry: true, err: execCause(execErr), ambiguous: !replied(execErr)}
+}
+
+// replied says whether err is the reply of a server, not a failure of the connection or the end of a context.
+func replied(err error) bool {
+	_, ok := valkey.IsValkeyErr(err)
+
+	return ok
 }
 
 // execCause is [replyOnly] of the failure of EXEC. A server that refuses EXEC by ACL answers EXECABORT and names the
@@ -926,7 +1000,7 @@ func judgeMultiRefused(replies []valkey.ValkeyResult, weights []int64) verdict {
 
 	if !out.applied {
 		// nothing ran: the counts are not lost
-		return verdict{retry: true, err: out.err}
+		return verdict{retry: true, err: out.err, ambiguous: !replied(replies[0].Error())}
 	}
 
 	for i, reply := range commands {
@@ -961,7 +1035,7 @@ func judgeCommitted(exec valkey.ValkeyResult, weights []int64) verdict {
 	elems, err := exec.ToArray()
 	if err != nil || len(elems) != len(weights) {
 		// not an answer of a transaction: unknown what was applied
-		return verdict{retry: true, err: ErrUnavailable}
+		return verdict{retry: true, err: ErrUnavailable, ambiguous: true}
 	}
 
 	var out verdict
@@ -1118,7 +1192,7 @@ func (e *Exporter) layout() (layout.Layout, error) {
 // transaction builds the commands of one flag set between MULTI and EXEC. All its keys carry the hash tag of the flag
 // set, so they are one cluster slot.
 func (e *Exporter) transaction(
-	client valkey.Client, keys layout.Layout, name string, set *usagefold.Set, now time.Time,
+	client valkey.Client, keys layout.Layout, name string, set *usagefold.Set, now time.Time, marker marker,
 ) group {
 	out := group{name: name, cmds: []valkey.Completed{client.B().Multi().Build()}}
 
@@ -1155,9 +1229,82 @@ func (e *Exporter) transaction(
 		add(client.B().Expireat().Key(lastKey).Timestamp(set.LastExpireAt.Unix()).Build(), 0)
 	}
 
+	// the marker is written by the transaction itself, so it exists exactly when the commands above were applied
+	add(client.B().Set().Key(marker.key).Value("1").ExatTimestamp(now.Add(markerTTL).Unix()).Build(), 0)
+
 	out.cmds = append(out.cmds, client.B().Exec().Build())
 
 	return out
+}
+
+// marker is the proof that one transaction was applied: a key of the same flag set (so the same cluster slot) that
+// the transaction writes with a TTL.
+type marker struct {
+	id  string
+	key string
+}
+
+// newMarker names the marker of the next transaction of a flag set. The id holds a random name of this exporter and a
+// number, so two transactions never share it, whichever relay replica or batch they come from; it holds nothing of the
+// records.
+func (e *Exporter) newMarker(keys layout.Layout, name string) marker {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.instance == "" {
+		e.instance = rand.Text()
+	}
+
+	e.markerSeq++
+	id := e.instance + "-" + strconv.FormatUint(e.markerSeq, 10)
+
+	return marker{id: id, key: keys.MarkerKey(name, id)}
+}
+
+// openMarker remembers that the outcome of the transaction with this marker is unknown.
+func (e *Exporter) openMarker(name, id string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.markers == nil {
+		e.markers = map[string]string{}
+	}
+
+	e.markers[name] = id
+}
+
+// settleMarkers forgets the markers of the flag sets that this flush delivered.
+func (e *Exporter) settleMarkers(done map[string]struct{}) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	for name := range done {
+		delete(e.markers, name)
+	}
+}
+
+// resolve settles the unknown outcome of an earlier transaction of the flag set, if there is one: one read of its
+// marker. delivered is true when the marker exists (the server applied the set: it is not sent again). Absent means
+// the server never applied it, and the set is sent as new. An error means the outcome is still unknown.
+func (e *Exporter) resolve(ctx context.Context, client valkey.Client, keys layout.Layout, name string) (bool, error) {
+	e.mu.Lock()
+	id, open := e.markers[name]
+	e.mu.Unlock()
+
+	if !open {
+		return false, nil
+	}
+
+	held, err := client.Do(ctx, client.B().Exists().Key(keys.MarkerKey(name, id)).Build()).AsInt64()
+	if err != nil {
+		return false, fmt.Errorf("%w: the outcome of the last attempt is unknown: %w", ErrBatch, replyOnly(err))
+	}
+
+	e.mu.Lock()
+	delete(e.markers, name)
+	e.mu.Unlock()
+
+	return held > 0, nil
 }
 
 // replyError is the error of a command that the server answered. It keeps the code word of the reply only: the text of

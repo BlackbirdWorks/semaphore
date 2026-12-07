@@ -6,6 +6,7 @@
 //	semaphore:usage:v1:{tenant}:h:2026-12-09T14   hash flagKey -> count of that hour
 //	semaphore:usage:v1:{tenant}:d:2026-12-09      hash flagKey -> count of that day
 //	semaphore:usage:v1:{tenant}:last              sorted set flagKey -> last use (Unix seconds)
+//	semaphore:usage:v1:{tenant}:m:<id>            string "1", an idempotency marker of the exporter with a TTL
 //
 // The flag set name is escaped inside the braces; the braces are a hash tag, so every key of one flag set lives in
 // one cluster slot.
@@ -84,6 +85,11 @@ func (l Layout) DayBucket(flagSet string, at time.Time) BucketKey {
 
 // LastKey is the sorted set of last uses of the flag set.
 func (l Layout) LastKey(flagSet string) string { return l.tag(flagSet) + "last" }
+
+// MarkerKey is the key of an idempotency marker: a short-lived string that a transaction of the exporter writes in the
+// same slot as the other keys of the flag set, so that a writer whose answer was lost can ask whether the transaction
+// was applied. The id is chosen by the writer. Readers never use it.
+func (l Layout) MarkerKey(flagSet, id string) string { return l.tag(flagSet) + "m:" + id }
 
 func (l Layout) tag(flagSet string) string {
 	return l.prefix + ":" + Version + ":{" + escape(flagSet) + "}:"
