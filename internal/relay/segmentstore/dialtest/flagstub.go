@@ -52,7 +52,9 @@ type extras struct {
 type session struct {
 	// held is the connection that the commands are read through: it keeps what the watcher of a hold read.
 	held   *stashConn
+	queue  [][]string
 	authed bool
+	inTx   bool
 }
 
 // Put sets the string value of a key, as SET does.
@@ -415,6 +417,10 @@ func (s *Stub) dispatch(sess *session, args []string) (string, bool) {
 		return stalledReply(sess.held, s.readOf(name, args), plan.stall)
 	}
 
+	if reply, handled := s.transaction(sess, name, args); handled {
+		return reply, true
+	}
+
 	return s.serveCommand(name, args)
 }
 
@@ -441,6 +447,10 @@ func (s *Stub) serveCommand(name string, args []string) (string, bool) {
 		return s.getrange(args), true
 	case "EXISTS":
 		return s.exists(args), true
+	}
+
+	if reply, handled := s.zsetCommand(name, args); handled {
+		return reply, true
 	}
 
 	return s.reply(args)
@@ -479,9 +489,10 @@ func (s *Stub) exists(args []string) string {
 	s.mu.Lock()
 	_, isString := s.values[args[1]]
 	_, isSet := s.sets[args[1]]
+	_, isZSet := s.zsets[args[1]]
 	s.mu.Unlock()
 
-	return ":" + strconv.Itoa(boolInt(isString || isSet)) + "\r\n"
+	return ":" + strconv.Itoa(boolInt(isString || isSet || isZSet)) + "\r\n"
 }
 
 // strlen answers STRLEN: the length of the string, zero for a key that is not there, WRONGTYPE for a set.
@@ -500,9 +511,10 @@ func (s *Stub) strlen(args []string) string {
 func (s *Stub) getWrongType(args []string) (string, bool) {
 	s.mu.Lock()
 	_, isSet := s.sets[args[1]]
+	_, isZSet := s.zsets[args[1]]
 	s.mu.Unlock()
 
-	if isSet {
+	if isSet || isZSet {
 		return "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n", true
 	}
 
@@ -588,6 +600,7 @@ func (s *Stub) scan(args []string) string {
 	s.mu.Lock()
 	keys := slices.Collect(maps.Keys(s.values))
 	keys = slices.AppendSeq(keys, maps.Keys(s.sets))
+	keys = slices.AppendSeq(keys, maps.Keys(s.zsets))
 	s.mu.Unlock()
 
 	slices.Sort(keys)

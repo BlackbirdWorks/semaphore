@@ -1,0 +1,268 @@
+package dialtest
+
+import (
+	"cmp"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
+
+// The arguments of the sorted set commands that the stub reads by position.
+const (
+	argsOfZAdd   = 4 // ZADD key score member
+	argsOfZRange = 4 // ZRANGEBYSCORE key min max
+	argsOfZKey   = 2 // ZCARD key
+	msPerSecond  = 1000
+	usPerMilli   = 1000
+	pairLen      = 2
+)
+
+const (
+	replyWrongArgs = "-ERR wrong number of arguments\r\n"
+	replySyntax    = "-ERR syntax error\r\n"
+)
+
+// PutMember sets the score of a member of the sorted set at key, as ZADD does, and makes the key a sorted set.
+func (s *Stub) PutMember(key, member string, score int64) {
+	if s.extra.topology != nil {
+		s = s.extra.topology.owner(key)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.putMember(key, member, score)
+}
+
+func (s *Stub) putMember(key, member string, score int64) {
+	if s.zsets == nil {
+		s.zsets = map[string]map[string]int64{}
+	}
+
+	if s.zsets[key] == nil {
+		s.zsets[key] = map[string]int64{}
+	}
+
+	s.zsets[key][member] = score
+}
+
+// DropMember removes a member from the sorted set at key, as ZREM does; the key goes with its last member.
+func (s *Stub) DropMember(key, member string) {
+	if s.extra.topology != nil {
+		s = s.extra.topology.owner(key)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.dropMember(key, member)
+}
+
+func (s *Stub) dropMember(key, member string) int {
+	members := s.zsets[key]
+	if _, ok := members[member]; !ok {
+		return 0
+	}
+
+	delete(members, member)
+
+	if len(members) == 0 {
+		delete(s.zsets, key)
+	}
+
+	return 1
+}
+
+// SetTime sets the answer of TIME, in Unix milliseconds. Zero (the start) answers with the clock of the process.
+func (s *Stub) SetTime(ms int64) { s.storeTime.Store(ms) }
+
+// transaction handles MULTI, EXEC and the commands queued between them: the queue runs at EXEC under one lock of the
+// store, so that no write lands between two of its commands.
+func (s *Stub) transaction(sess *session, name string, args []string) (string, bool) {
+	switch {
+	case name == "MULTI":
+		sess.inTx, sess.queue = true, nil
+
+		return "+OK\r\n", true
+	case name == "EXEC" && !sess.inTx:
+		return "-ERR EXEC without MULTI\r\n", true
+	case name == "EXEC":
+		queue := sess.queue
+		sess.inTx, sess.queue = false, nil
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		var out strings.Builder
+
+		out.WriteString("*" + strconv.Itoa(len(queue)) + "\r\n")
+
+		for _, one := range queue {
+			reply, handled := s.zsetLocked(strings.ToUpper(one[0]), one)
+			if !handled {
+				reply = "-ERR unknown command\r\n"
+			}
+
+			out.WriteString(reply)
+		}
+
+		return out.String(), true
+	case sess.inTx:
+		sess.queue = append(sess.queue, args)
+
+		return "+QUEUED\r\n", true
+	}
+
+	return "", false
+}
+
+// zsetCommand answers the sorted set commands and TIME outside a transaction.
+func (s *Stub) zsetCommand(name string, args []string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.zsetLocked(name, args)
+}
+
+// zsetLocked answers one sorted set command; the caller holds the lock of the store.
+func (s *Stub) zsetLocked(name string, args []string) (string, bool) {
+	switch name {
+	case "ZADD":
+		return s.zadd(args), true
+	case "ZREM":
+		return s.zrem(args), true
+	case "ZCARD":
+		if len(args) != argsOfZKey {
+			return replyWrongArgs, true
+		}
+
+		return ":" + strconv.Itoa(len(s.zsets[args[1]])) + "\r\n", true
+	case "ZRANGEBYSCORE":
+		return s.zrangebyscore(args), true
+	case "TIME":
+		ms := s.storeTime.Load()
+		if ms == 0 {
+			ms = clock.Now().UnixMilli()
+		}
+
+		return "*2\r\n" + bulk(strconv.FormatInt(ms/msPerSecond, 10)) +
+			bulk(strconv.FormatInt(ms%msPerSecond*usPerMilli, 10)), true
+	}
+
+	return "", false
+}
+
+func (s *Stub) zadd(args []string) string {
+	if len(args) < argsOfZAdd || len(args)%pairLen != 0 {
+		return replyWrongArgs
+	}
+
+	added := 0
+
+	for i := 2; i+1 < len(args); i += pairLen {
+		score, err := strconv.ParseInt(args[i], 10, 64)
+		if err != nil {
+			return "-ERR value is not a valid float\r\n"
+		}
+
+		if _, had := s.zsets[args[1]][args[i+1]]; !had {
+			added++
+		}
+
+		s.putMember(args[1], args[i+1], score)
+	}
+
+	return ":" + strconv.Itoa(added) + "\r\n"
+}
+
+func (s *Stub) zrem(args []string) string {
+	if len(args) < argsOfZKey+1 {
+		return replyWrongArgs
+	}
+
+	removed := 0
+	for _, member := range args[2:] {
+		removed += s.dropMember(args[1], member)
+	}
+
+	return ":" + strconv.Itoa(removed) + "\r\n"
+}
+
+// bound reads a score bound: a number, "-inf", "+inf" and a number after "(" for an exclusive one.
+func bound(text string) (float64, bool, bool) {
+	exclusive := strings.HasPrefix(text, "(")
+	text = strings.TrimPrefix(text, "(")
+
+	switch text {
+	case "-inf":
+		return math.Inf(-1), exclusive, true
+	case "+inf", "inf":
+		return math.Inf(1), exclusive, true
+	}
+
+	value, err := strconv.ParseFloat(text, 64)
+
+	return value, exclusive, err == nil
+}
+
+// zrangebyscore answers ZRANGEBYSCORE key min max [WITHSCORES]: the members in the range ordered by score and then by
+// name, each with its score as a pair when asked.
+func (s *Stub) zrangebyscore(args []string) string {
+	if len(args) < argsOfZRange {
+		return replyWrongArgs
+	}
+
+	low, lowOpen, okLow := bound(args[2])
+	high, highOpen, okHigh := bound(args[3])
+
+	if !okLow || !okHigh {
+		return "-ERR min or max is not a float\r\n"
+	}
+
+	withScores := len(args) > argsOfZRange && strings.EqualFold(args[argsOfZRange], "WITHSCORES")
+	if len(args) > argsOfZRange && !withScores {
+		return replySyntax
+	}
+
+	type pair struct {
+		member string
+		score  int64
+	}
+
+	var found []pair
+
+	for member, score := range s.zsets[args[1]] {
+		value := float64(score)
+
+		if value < low || value > high || lowOpen && value == low || highOpen && value == high {
+			continue
+		}
+
+		found = append(found, pair{member: member, score: score})
+	}
+
+	slices.SortFunc(found, func(a, b pair) int {
+		if a.score != b.score {
+			return cmp.Compare(a.score, b.score)
+		}
+
+		return strings.Compare(a.member, b.member)
+	})
+
+	var out strings.Builder
+
+	out.WriteString("*" + strconv.Itoa(len(found)) + "\r\n")
+
+	for _, one := range found {
+		if withScores {
+			out.WriteString("*2\r\n" + bulk(one.member) + "," + strconv.FormatInt(one.score, 10) + "\r\n")
+		} else {
+			out.WriteString(bulk(one.member))
+		}
+	}
+
+	return out.String()
+}

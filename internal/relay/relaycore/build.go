@@ -119,6 +119,9 @@ func objectStores(
 			}
 
 			built.stores[name], built.listers[name] = store, store
+			if len(conn.Valkey.FlagFiles) > 0 {
+				built.incremental[name] = store
+			}
 		case conn.Cloud != nil:
 			err := addCloudStore(ctx, name, conn.Cloud, set)
 			if err != nil {

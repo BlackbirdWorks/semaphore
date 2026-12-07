@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -28,6 +29,10 @@ type Config struct {
 	// RequestTimeout bounds one Get or List, every command of it together. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
+	// Timing sets the overlap, the backstop interval and the elapsed source of the flag files that read only what
+	// changed (zero values keep the defaults of [deltaset]). The mode is not the caller's: the store always runs its
+	// sets in [deltaset.CountMode].
+	Timing deltaset.Config
 }
 
 // Store is an [objectstore.ObjectStore] and [objectstore.Lister] on the string keys of a Valkey server. The layout is
@@ -43,7 +48,10 @@ type Store struct {
 	client  valkey.Client
 	dialing *dialCall
 	virtual map[string]string
+	group   *deltaset.Group
+	cache   map[string]assembled
 	timeout time.Duration
+	overlap time.Duration
 	mu      sync.Mutex
 	closed  bool
 }
@@ -73,7 +81,18 @@ func New(cfg *Config) (*Store, error) {
 		timeout = storekit.DefaultCloudRequestTimeout
 	}
 
-	return &Store{dial: cfg.Dial, virtual: virtual, timeout: timeout}, nil
+	timing := cfg.Timing
+	timing.Mode = deltaset.CountMode
+
+	group, err := deltaset.NewGroup(timing)
+	if err != nil {
+		return nil, fmt.Errorf("valkey store: %w", err)
+	}
+
+	return &Store{
+		dial: cfg.Dial, virtual: virtual, timeout: timeout, group: group, cache: map[string]assembled{},
+		overlap: timing.WithDefaults().Overlap,
+	}, nil
 }
 
 // Format implements [fmt.Formatter]: every verb prints the kind of the store and nothing of the setting.
@@ -97,7 +116,8 @@ func (s *Store) Close(context.Context) error {
 // CloseIdleConnections does nothing: valkey-go keeps its connections itself.
 func (*Store) CloseIdleConnections() {}
 
-// Get implements [objectstore.ObjectStore]. See [Store] for the rules.
+// Get implements [objectstore.ObjectStore]. See [Store] for the rules; a [FlagFile] is read as the package
+// documentation says (only what changed, when the prefix has its sorted set).
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if !storekit.ValidCloudKey(req.Key) {
 		return objectstore.Object{}, &objectstore.FetchError{
@@ -112,6 +132,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
+
+	if prefix, virtual := s.virtual[req.Key]; virtual {
+		return s.virtualFile(ctx, req, prefix)
+	}
 
 	value, err := s.object(ctx, req.Key, req.Limit)
 	if err != nil {

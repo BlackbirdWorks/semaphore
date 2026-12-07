@@ -39,6 +39,9 @@ var errProtocol = errors.New("not a command")
 // providers (SMISMEMBER, GET) over the sets and values it was given; [Stub.Answer] replaces every reply.
 type Stub struct {
 	sets   map[string]map[string]bool
+	// zsets are the sorted sets, member to score; storeTime is the answer of TIME in milliseconds (zero: the clock).
+	zsets     map[string]map[string]int64
+	storeTime atomic.Int64
 	values map[string]string
 	ln     net.Listener
 	conns  map[net.Conn]struct{}
