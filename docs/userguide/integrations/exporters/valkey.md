@@ -78,8 +78,9 @@ The relay writes with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and `PER
 - A command on a key that the server refuses for good (a key of another type, a missing permission) is dropped, not sent
   again; its counts are lost, a warning with the error code tells when it starts, and the exporter counts them.
 - A flush that fails after some sets were committed is sent again whole; the relay skips the records that were
-  written, so they count once (the relay keeps up to 65,536 records for that, and forgets them when it restarts). A case left is a connection that breaks while the server runs `EXEC` (the relay
-  cannot know if it applied): counts can then be too high.
+  written, so they count once (it keeps up to 65,536 records for that and forgets them at a restart).
+  One case is left: a connection that breaks while the server runs `EXEC` (the relay cannot know if it applied), where
+  counts can be too high.
 - A flush that the server does not answer ends after `30s`.
 - All the keys of one flag set are in one cluster slot, so a very busy flag set loads one node.
 
