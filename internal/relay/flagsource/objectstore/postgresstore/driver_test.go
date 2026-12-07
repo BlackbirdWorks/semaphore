@@ -26,7 +26,8 @@ func TestPostgresStore_Get_NoRetryByTheDriver(t *testing.T) {
 
 	_, err := read(t.Context(), store, keyFlags, "")
 	require.Error(t, err)
-	assert.Len(t, srv.Statements(), 1, "one Get is one statement: the reader owns the retries")
+	assert.Len(t, srv.Probes(), 1, "the statement of the catalog is not retried: the reader owns the retries")
+	assert.Empty(t, srv.Statements(), "the read is not sent after a failed probe")
 }
 
 func TestPostgresStore_Get_OneStatementForOneRead(t *testing.T) {
@@ -39,6 +40,7 @@ func TestPostgresStore_Get_OneStatementForOneRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{guarded(`"flag_name"`, `"config"`, `"flags"`, "")}, srv.Statements(),
 		"one statement, so one snapshot, and no prepared statement for a pooler to lose")
+	assert.Len(t, srv.Probes(), 1, "the catalog is asked once")
 }
 
 func TestPostgresStore_Get_PoolIsBounded(t *testing.T) {
