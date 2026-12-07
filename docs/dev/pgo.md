@@ -25,9 +25,6 @@ chosen size, one `go test` per group, so that each group writes its own CPU prof
 | `failing` | `TestE2E_FleetEvents_FailingExporter` | the retry and the queue limit of an exporter that fails |
 | `docker` | `TestE2E_FleetS3Store`, `TestE2E_FleetEvents_` S3, SQS, Kinesis | the S3 source and the AWS exporters (build tag `docker`, needs Docker) |
 
-`TestFleet_Memory` (forced garbage collections, one request per heap sample) is not in the profile: the samples of it would
-be the test's own GC calls.
-
 - Every run is `go test -pgo=off -count=1`, without `-race`. A profile must not be shaped by the previous profile, and the
   race detector adds cost to every memory access, which would skew the weights that PGO reads. The tests with `-race` are the
   job `fleet-full` of the weekly workflow; the profile is a second run of the same tests.
