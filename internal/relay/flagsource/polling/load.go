@@ -173,9 +173,9 @@ type loadRun struct {
 	results  map[string]*entry
 	down     map[string]string
 	failures map[string]int
-	// cut are the connections that had a read cut or not started in the pass because their slow reads are at the cap:
-	// the rest of the pass starts no read of them.
-	cut map[string]struct{}
+	// busy tells that an object waited a full bound for a reader slot without getting one: the rest of the pass does not
+	// wait for a slot again.
+	busy bool
 	// panics are the connections that had an object whose read panicked, with the first such object (by name) of
 	// the pass. A panic is a problem of that object, not of the connection: it is not counted in failures.
 	panics   map[string]string
@@ -226,22 +226,20 @@ func (r *loadRun) notePanic(connection, detail string) {
 	}
 }
 
-// markCut records that the reads of a connection are slow: the rest of the pass starts no read of it.
-func (r *loadRun) markCut(connection string) {
+// markBusy records that no reader slot came free within the bound.
+func (r *loadRun) markBusy() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.cut[connection] = struct{}{}
+	r.busy = true
 }
 
-// isCut tells that the pass already cut the reads of the connection.
-func (r *loadRun) isCut(connection string) bool {
+// isBusy tells that the pass already waited a full bound for a reader slot in vain.
+func (r *loadRun) isBusy() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	_, cut := r.cut[connection]
-
-	return cut
+	return r.busy
 }
 
 // downDetail says why the connection failed earlier in the pass; empty when it is not taken as down.
@@ -291,20 +289,15 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return unavailable("the source is over its budget"), nil
 	}
 
-	key := w.cacheKey()
-
-	ent, err := s.boundedRead(ctx, w, s.readBound(), run.isCut(w.ref.Connection))
+	ent, err := s.boundedRead(ctx, w, s.readBound(), run.isBusy())
 	if err == nil {
-		s.clearUnread(key)
-
 		return ent, nil
 	}
 
-	if errors.Is(err, errConnSlow) {
-		run.markCut(w.ref.Connection)
-		s.markUnread(key)
+	if errors.Is(err, errNoSlot) {
+		run.markBusy()
 
-		return connSlow(), nil
+		return notStarted(), nil
 	}
 
 	if errors.Is(err, errReadBound) {
@@ -422,43 +415,16 @@ func pickWants(wants []want) map[string]int {
 	return pick
 }
 
-// readOrder is the order the pass starts its reads in: the objects that an earlier pass did not read (the reads of
-// their connection were slow) first, so that a store whose reads are slow but healthy gets all its objects read over
-// successive passes; the rest in the order of the wants. A pass reads in several stages (the flag set files, then the
-// files they name), each with its own wants, so an unread object is not forgotten because a stage does not ask for it:
-// it is forgotten when no pass marked it for [latePasses] passes.
-func (s *lane) readOrder(wants []want, pick map[string]int) []int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
+// readOrder is the order the pass starts its reads in: the order of the wants (the listing's), one want for each
+// object. No further rule is needed for the objects never served or changed to come before the ones that only need a
+// re-check: an object whose marker is held needs no request and is answered at once, so it takes no reader slot.
+func readOrder(wants []want, pick map[string]int) []int {
 	order := make([]int, 0, len(pick))
 
 	for i := range wants {
 		if pick[wants[i].cacheKey()] == i {
 			order = append(order, i)
 		}
-	}
-
-	for key, marked := range s.unread {
-		if s.started-marked > latePasses {
-			delete(s.unread, key)
-		}
-	}
-
-	if len(s.unread) > 0 {
-		slices.SortStableFunc(order, func(a, c int) int {
-			_, first := s.unread[wants[a].cacheKey()]
-			_, second := s.unread[wants[c].cacheKey()]
-
-			switch {
-			case first && !second:
-				return -1
-			case second && !first:
-				return 1
-			}
-
-			return 0
-		})
 	}
 
 	return order
@@ -475,7 +441,7 @@ func (s *lane) loadAll(
 ) (map[string]*entry, map[string]string, error) {
 	run := &loadRun{
 		stopped: make(chan struct{}), results: make(map[string]*entry, len(wants)), down: map[string]string{},
-		failures: map[string]int{}, cut: map[string]struct{}{}, panics: map[string]string{},
+		failures: map[string]int{}, panics: map[string]string{},
 	}
 	queue := make(chan *want)
 
@@ -486,7 +452,7 @@ func (s *lane) loadAll(
 	}
 
 	pick := pickWants(wants)
-	order := s.readOrder(wants, pick)
+	order := readOrder(wants, pick)
 
 feed:
 	for _, i := range order {

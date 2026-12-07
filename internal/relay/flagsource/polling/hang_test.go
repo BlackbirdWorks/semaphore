@@ -29,9 +29,9 @@ const (
 	fileC    = "flags/c.yaml"
 	fileSeg  = "segs/s.yaml"
 	hangPoll = time.Minute
-	// the bounds that the source documents: a quarter of the start deadline, and the poll interval up to 30 s.
-	wantStartBound = startBound / 4
-	wantReadBound  = 30 * time.Second
+	// the bound that the source documents once a flag set was served: the poll interval, 5 s to 30 s. Before it, the
+	// pass waits as main did: as long as the requests live, which is until the start deadline.
+	wantReadBound = 30 * time.Second
 	// slowRead is the time one read of the slow store takes; the interval of the passes of the tests of slow reads.
 	slowRead  = 45 * time.Second
 	fastPoll  = 10 * time.Second
@@ -328,9 +328,10 @@ func hangFiles() map[string]string {
 	}
 }
 
-// Before the start deadline one flag file that hangs costs a quarter of the time left to it: the flag set is served
-// with the files that were read, and another flag set of the source does not wait for the start deadline either.
-func TestSource_Run_ColdStartAHangingFileIsCutAtItsBound(t *testing.T) {
+// Cold start is main's: nothing is served yet, so a flag file that hangs holds the first pass until the start deadline,
+// then it is a failed file of its flag set (the request ends with the deadline), and another flag set of the source is
+// served in the same pass. Nothing is sent before.
+func TestSource_Run_ColdStartAHangingFileHoldsThePassUntilTheStartDeadline(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -343,14 +344,14 @@ func TestSource_Run_ColdStartAHangingFileIsCutAtItsBound(t *testing.T) {
 		synctest.Wait()
 		assert.Empty(t, run.drain(), "nothing is sent while the read of b runs")
 
-		time.Sleep(wantStartBound - time.Nanosecond)
+		time.Sleep(startBound - time.Nanosecond)
 		synctest.Wait()
-		assert.Empty(t, run.drain(), "nothing is sent before the bound")
+		assert.Empty(t, run.drain(), "nothing is sent before the start deadline")
 
 		time.Sleep(time.Nanosecond)
 		synctest.Wait()
 
-		assert.Equal(t, begin.Add(wantStartBound), time.Now(), "served at the bound of the read, not at the deadline")
+		assert.Equal(t, begin.Add(startBound), time.Now())
 
 		events := run.drain()
 		both, other := setOf(events, "ab.yaml"), setOf(events, "c.yaml")
@@ -359,23 +360,9 @@ func TestSource_Run_ColdStartAHangingFileIsCutAtItsBound(t *testing.T) {
 		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(both))
 		require.Len(t, both.Failed, 1)
 		assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: fileB}, both.Failed[0].Ref)
-		assert.Equal(t, flagsource.ReasonTimeout, both.Failed[0].Reason)
-		assert.Equal(t, 1, both.Failed[0].Position)
+		assert.Equal(t, flagsource.ReasonUnavailable, both.Failed[0].Reason)
 		assert.Equal(t, map[string]string{fileC: flagFile(3)}, filesOf(other))
 		assert.Empty(t, other.Failed)
-		assert.Len(t, run.logs.lines("reached its time bound, the last"), 1)
-
-		// the late file joins as a later event, by the next pass
-		store.hang(fileB, 0, "")
-		time.Sleep(hangPoll)
-		synctest.Wait()
-
-		evs := run.drain()
-		later := setOf(evs, "ab.yaml")
-		require.NotNil(t, later)
-		assert.Equal(t, map[string]string{fileA: flagFile(1), fileB: flagFile(2)}, filesOf(later))
-		assert.Empty(t, later.Failed)
-		assert.Len(t, run.logs.lines("is read again"), 1)
 
 		run.stop(t)
 	})
@@ -393,51 +380,39 @@ func versionOf(event *flagsource.Event, key string) string {
 	return body[start+len("{v: ") : start+strings.Index(body[start:], "}")]
 }
 
-// The bound limits the wait of the pass, not the read. Cold start, a store whose read of b takes 45 s and succeeds: the
-// flag set is served at the bound of the wait (a quarter of the start deadline) with the files that answered, the
-// file joins when its read ends, and it is not read a second time.
-func TestSource_Run_ColdStartASlowFileJoinsWhenItsReadEnds(t *testing.T) {
+// Cold start, a store whose read of b takes 30 s and succeeds, start deadline 1 min: main serves the flag set at 30 s,
+// with its flags. So does the pass: no event comes before (no unusable flag set), and the read is not slow.
+func TestSource_Run_ColdStartASlowHealthyFileIsServedWhenItsReadEnds(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
+		const delay = 30 * time.Second
+
 		begin := time.Now()
 		store := newHangStore(hangFiles())
-		store.slow(slowRead)
+		store.slow(delay)
 
 		run := runHang(t, store, begin.Add(startBound))
 
-		time.Sleep(wantStartBound)
+		time.Sleep(delay - time.Nanosecond)
 		synctest.Wait()
-
-		assert.Equal(t, begin.Add(wantStartBound), time.Now())
-
-		events := run.drain()
-		both := setOf(events, "ab.yaml")
-		require.NotNil(t, both)
-		require.NotNil(t, setOf(events, "c.yaml"), "the other flag set is not held")
-		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(both))
-		require.Len(t, both.Failed, 1)
-		assert.Equal(t, flagsource.ReasonTimeout, both.Failed[0].Reason)
-		assert.Equal(t, 1, run.src.Stats().SlowReads, "an operator sees the read that still runs")
-
-		time.Sleep(slowRead - wantStartBound - time.Nanosecond)
-		synctest.Wait()
-		assert.Empty(t, run.drain())
+		assert.Empty(t, run.drain(), "no flag set is sent, none is reported unusable, before the read ends")
 
 		time.Sleep(time.Nanosecond)
 		synctest.Wait()
 
-		assert.Equal(t, begin.Add(slowRead), time.Now(), "the file joins when its read ends")
+		assert.Equal(t, begin.Add(delay), time.Now())
 
-		joined := setOf(run.drain(), "ab.yaml")
-		require.NotNil(t, joined)
-		assert.Equal(t, map[string]string{fileA: flagFile(1), fileB: flagFile(2)}, filesOf(joined))
-		assert.Empty(t, joined.Failed)
-		assert.Equal(t, 1, store.getsOf(fileB), "no second request for b")
-		assert.Equal(t, 1, store.mostAtOnce(fileB))
+		events := run.drain()
+		assert.Empty(t, unreadableSets(events))
+
+		both := setOf(events, "ab.yaml")
+		require.NotNil(t, both)
+		require.NotNil(t, setOf(events, "c.yaml"))
+		assert.Equal(t, map[string]string{fileA: flagFile(1), fileB: flagFile(2)}, filesOf(both))
+		assert.Empty(t, both.Failed)
 		assert.Zero(t, run.src.Stats().SlowReads)
-		assert.Len(t, run.logs.lines("reached its time bound, the last"), 1)
-		assert.Len(t, run.logs.lines("is read again"), 1)
+		assert.Equal(t, 1, store.getsOf(fileB), "no second request for b")
 
 		run.stop(t)
 	})
@@ -694,8 +669,8 @@ func TestSource_SetSources_RemovingThePlaceOfASlowReadDropsTheLateAnswer(t *test
 }
 
 // Three objects of a connection hang and the store ignores the cancellation: every other object of the connection
-// still gets a read, the pass waits for the first three only (one bound each, here with one reader), and the healthy
-// files are served at once or by the pass that the late answers wake.
+// still gets a read (four readers, three of them held by the hung reads), the pass waits one bound for the hung ones,
+// and the healthy files are served in that pass.
 func TestSource_Run_HungObjectsDoNotStarveTheHealthyOnes(t *testing.T) {
 	t.Parallel()
 
@@ -720,7 +695,7 @@ func TestSource_Run_HungObjectsDoNotStarveTheHealthyOnes(t *testing.T) {
 		}
 
 		begin := time.Now()
-		run := runHangWith(t, store, time.Time{}, fastPoll, 1)
+		run := runHangWith(t, store, time.Time{}, fastPoll, 4)
 
 		time.Sleep(3 * fastBound)
 		synctest.Wait()
@@ -755,7 +730,7 @@ func TestSource_Run_HungObjectsDoNotStarveTheHealthyOnes(t *testing.T) {
 
 // A segments file that hangs is a failed segments file, as a flag file is: the event names it with its kind and the
 // reason, and the flag file of the same flag set is sent.
-func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFile(t *testing.T) {
+func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFileAtTheStartDeadline(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
@@ -769,26 +744,27 @@ func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFile(t *testing.T) {
 
 		synctest.Wait()
 
-		time.Sleep(wantStartBound)
+		time.Sleep(startBound)
 		synctest.Wait()
 
-		assert.Equal(t, begin.Add(wantStartBound), time.Now())
+		assert.Equal(t, begin.Add(startBound), time.Now())
 
 		event := setOf(run.drain(), "s.yaml")
 		require.NotNil(t, event)
 		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(event))
 		require.Len(t, event.Failed, 1)
 		assert.Equal(t, flagsource.FileSegments, event.Failed[0].Kind)
-		assert.Equal(t, flagsource.ReasonTimeout, event.Failed[0].Reason)
+		assert.Equal(t, flagsource.ReasonUnavailable, event.Failed[0].Reason)
 
 		run.stop(t)
 	})
 }
 
 // Many hung objects, the default number of readers: a pass costs about two bounds (the flag set files are read before
-// the flag files, each phase waits one bound for what hangs), not one bound for each object. The flag set file that
-// hangs makes its place incomplete with the reason `unavailable`; the other flag set is served in the same pass, with
-// the flag files that answered, and every hung object has had its read started.
+// the flag files, each phase waits one bound for what hangs; an object that gets no reader within the bound is not
+// started, and the rest of the pass is not made to wait for one again), not one bound for each object. The hung flag
+// set file (a lane of its own) and eight hung flag files hold the readers of their lanes: the other flag files are not started (`timeout`, the last
+// good version stays) until the store ends the hung reads, then the next pass reads them.
 func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 	t.Parallel()
 
@@ -823,20 +799,26 @@ func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 		begin := time.Now()
 		run := runHangWith(t, store, time.Time{}, fastPoll, 0, polling.SourceSpec{Connection: connSrc, Prefix: "hung/"})
 
-		time.Sleep(2 * fastBound)
+		time.Sleep(2*fastBound - time.Nanosecond)
+		synctest.Wait()
+		assert.Empty(t, run.drain(), "nothing before the second bound")
+
+		time.Sleep(time.Nanosecond)
 		synctest.Wait()
 
 		assert.Equal(t, begin.Add(2*fastBound), time.Now())
 
 		events := run.drain()
 		ok, many := setOf(events, "ok.yaml"), setOf(events, "many.yaml")
-		require.NotNil(t, ok, "the flag set that answers is served in the pass")
+		require.NotNil(t, ok)
 		require.NotNil(t, many)
-		assert.Equal(t, map[string]string{"flags/ok.yaml": flagFile(1)}, filesOf(ok))
-
-		for _, name := range []string{"flags/h00.yaml", "flags/h11.yaml"} {
-			assert.Equal(t, 1, store.getsOf(name), "a read was started for the object")
-		}
+		assert.Equal(t, flagsource.KindUnreadable, ok.Kind)
+		assert.Equal(t, flagsource.ReasonTimeout, ok.Reason, "not started: the readers are busy with slow reads")
+		assert.Equal(t, 1, store.getsOf("flags/h00.yaml"), "a read was started for the object")
+		assert.Equal(t, 1, store.getsOf("flags/h07.yaml"))
+		assert.Zero(t, store.getsOf("flags/h08.yaml"), "no reader came free: not started")
+		assert.Zero(t, store.getsOf("flags/ok.yaml"))
+		assert.Equal(t, 9, store.mostReadsAtOnce(), "eight readers of the lane of flagsets/, one of the lane of hung/")
 
 		var hung []flagsource.Incomplete
 
@@ -852,6 +834,13 @@ func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 		assert.Equal(t, flagsource.ReasonUnavailable, hung[0].Reason, "a timed-out flag set file: unavailable")
 
 		close(store.release)
+		time.Sleep(2 * fastPoll)
+		synctest.Wait()
+
+		served := setOf(run.drain(), "ok.yaml")
+		require.NotNil(t, served)
+		assert.Equal(t, map[string]string{"flags/ok.yaml": flagFile(1)}, filesOf(served))
+
 		run.stop(t)
 	})
 }

@@ -92,12 +92,9 @@ type lane struct {
 	// next pass applies them, with no new request. life is the end of the context the passes of the lane run within.
 	late map[string]lateEntry
 	life <-chan struct{}
-	// slowConn counts the slow reads that still run for each connection (see [lane.slowCap]); unread are the objects
-	// that the last passes did not read (the connection was slow): the next pass starts with them.
-	slowConn map[string]int
-	// connReads counts the reads that run for each connection, from their start to the end of their goroutine.
-	connReads map[string]int
-	unread    map[string]uint64
+	// readers are the reader slots of the lane, [config.Concurrency] of them: a read holds one from its start until its
+	// goroutine ends, so the requests of a lane never exceed what main made.
+	readers chan struct{}
 	// touched are the connections of the objects that the last pass asked for.
 	touched    map[string]struct{}
 	slowSeen   map[string]string
@@ -132,8 +129,6 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	// startBound is the bound of one read in the first pass before the start deadline, in nanoseconds; zero otherwise.
-	startBound atomic.Int64
 	causesMu   sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
@@ -150,7 +145,7 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 			chan struct{},
 			1,
 		), endCh: make(chan struct{}), retired: make(chan struct{}), halted: make(chan struct{}),
-		slot: make(chan struct{}, 1), results: map[uint64]error{},
+		slot: make(chan struct{}, 1), readers: make(chan struct{}, max(src.cfg.Concurrency, 1)), results: map[uint64]error{},
 	}
 }
 
@@ -335,7 +330,6 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.started++
 	s.runningSince = s.now()
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
-	s.beginStartBound(s.starting.Load())
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
