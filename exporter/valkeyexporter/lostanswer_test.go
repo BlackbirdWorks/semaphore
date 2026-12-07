@@ -286,3 +286,28 @@ func TestExporter_Export_EvictedSetForgetsItsMarker(t *testing.T) {
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("t", "a", 1, used)}))
 	assert.Zero(t, reads(fake), "no read for a set that is gone")
 }
+
+// TestExporter_Export_StaleMarkerNotReadForANewBatch: the manager ends a batch whose marker was never read (the retry
+// dropped it, an empty export follows). The next batch of the same set brings new records: it is sent as it is, and no
+// read of the old marker is made.
+func TestExporter_Export_StaleMarkerNotReadForANewBatch(t *testing.T) {
+	t.Parallel()
+
+	rig := lostEnv(t)
+	exp, fake, blind := rig.exp, rig.fake, rig.blind
+	used := now().Add(-time.Minute)
+
+	fake.InjectLostExec(true, 0)
+	blind.Store(true)
+
+	require.Error(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 5, used)}))
+	blind.Store(false)
+
+	// the manager ended that batch without a call
+	require.NoError(t, exp.Export(t.Context(), nil))
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 3, used)}))
+
+	assert.EqualValues(t, 8, held(fake, "s"), "the new batch counted once")
+	assert.Zero(t, reads(fake), "the marker of the ended batch was forgotten, not read")
+	assert.Zero(t, exp.Dropped())
+}

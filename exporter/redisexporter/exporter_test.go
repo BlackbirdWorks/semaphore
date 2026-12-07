@@ -87,6 +87,9 @@ func TestExporter_Export_Commands(t *testing.T) {
 func TestExporter_Export_SameKeysAsValkeyExporter(t *testing.T) {
 	t.Parallel()
 
+	// the flag sets of the events: a, "b b" and "}{"
+	const flagSets = 3
+
 	recent := now().Add(-30 * time.Second)
 	events := []exporter.ExportableEvent{
 		usage("a", "x", 1, recent), usage("a", "x", 2, recent.Add(-3*time.Hour)), usage("a", "y", 4, recent),
@@ -134,8 +137,12 @@ func TestExporter_Export_SameKeysAsValkeyExporter(t *testing.T) {
 
 			assert.NotEmpty(t, valkeyFake.Snapshot())
 			// the Valkey exporter also writes an idempotency marker for each flag set (the Redis one does not)
-			assert.Equal(t, withoutMarkerKeys(valkeyFake.Snapshot()), redisFake.Snapshot())
-			assert.Equal(t, upper(withoutMarkerCommands(valkeyFake.Commands())), upper(redisFake.Commands()))
+			assert.Equal(t, withoutMarkerKeys(t, valkeyFake.Snapshot(), flagSets), redisFake.Snapshot())
+			assert.Equal(
+				t,
+				upper(withoutMarkerCommands(t, valkeyFake.Commands(), flagSets)),
+				upper(redisFake.Commands()),
+			)
 		})
 	}
 }
@@ -445,7 +452,11 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 	}
 }
 
-func withoutMarkerKeys(snap map[string]valkeyfake.Entry) map[string]valkeyfake.Entry {
+// withoutMarkerKeys removes the delivery markers of the Valkey exporter, one for each flag set, and fails when their
+// number is not that.
+func withoutMarkerKeys(t *testing.T, snap map[string]valkeyfake.Entry, want int) map[string]valkeyfake.Entry {
+	t.Helper()
+
 	out := make(map[string]valkeyfake.Entry, len(snap))
 
 	for key, entry := range snap {
@@ -454,10 +465,16 @@ func withoutMarkerKeys(snap map[string]valkeyfake.Entry) map[string]valkeyfake.E
 		}
 	}
 
+	assert.Len(t, snap, len(out)+want, "one marker for each flag set")
+
 	return out
 }
 
-func withoutMarkerCommands(cmds []string) []string {
+// withoutMarkerCommands removes the SET of the marker of each transaction, and fails when their number is not that of
+// the flag sets.
+func withoutMarkerCommands(t *testing.T, cmds []string, want int) []string {
+	t.Helper()
+
 	out := make([]string, 0, len(cmds))
 
 	for _, cmd := range cmds {
@@ -465,6 +482,8 @@ func withoutMarkerCommands(cmds []string) []string {
 			out = append(out, cmd)
 		}
 	}
+
+	assert.Len(t, cmds, len(out)+want, "one SET for each flag set")
 
 	return out
 }
