@@ -134,6 +134,13 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	// a claim moved only when the generation that holds the move was built
 	c.trackClaims(claimants)
 
+	// the files of a version that the generation serves are its last good content now
+	for _, claim := range claimants {
+		if claim.chosen != nil && claim.chosen == claim.unt.cur && claim.unt.pending != nil {
+			claim.unt.good, claim.unt.pending = claim.unt.pending, nil
+		}
+	}
+
 	// the choice is the served state only now that the generation is built
 	next := map[string]*variant{}
 

@@ -100,6 +100,9 @@ type unit struct {
 	content string
 	// kind is the cause of err.
 	kind ProblemKind
+	// pending is the content of each file of cur, by [goodKey]: it becomes good when a generation that serves cur is
+	// built, never before, so a refused generation or a lost claim leaves the last served content as it was.
+	pending map[string]flagsource.File
 	// fileProblems are the files of the current version that are not served as they are.
 	fileProblems []Problem
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
@@ -455,6 +458,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 		return
 	}
 
+	unt.pending = nil
 	unt.cur, unt.err = c.variantOf(unt, event, file, claims.name)
 	if unt.err != nil {
 		unt.fileProblems = nil

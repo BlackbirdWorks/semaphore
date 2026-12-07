@@ -456,7 +456,8 @@ func (c *Consumer) variantOf(
 		return nil, err
 	}
 
-	unt.good, unt.fileProblems = good, problems
+	// the files become the last good content only when the generation that holds them is served (see [unit.pending])
+	unt.pending, unt.fileProblems = good, problems
 
 	return out, nil
 }
