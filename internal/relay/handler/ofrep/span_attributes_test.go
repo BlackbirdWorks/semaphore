@@ -47,7 +47,6 @@ func evaluationAttributes() []attribute.KeyValue {
 		attribute.String("flagEvaluation.reason", "STATIC"),
 		attribute.String("flagEvaluation.errorCode", ""),
 		attribute.Bool("flagEvaluation.cacheable", false),
-		attribute.String("flagEvaluation.value", "true"),
 	}
 }
 

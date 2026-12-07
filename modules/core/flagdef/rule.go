@@ -2,6 +2,8 @@ package flagdef
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +25,25 @@ const (
 	errorLiteral = "error"
 	queryName    = "query"
 )
+
+// queryAttr describes a query for a log line without its text: the text is flag content. The digest says whether two
+// lines are about the same query.
+func queryAttr(query string) slog.Attr {
+	sum := sha256.Sum256([]byte(query))
+
+	return slog.Group(queryName,
+		slog.Int("bytes", len(query)),
+		slog.String("sha256", hex.EncodeToString(sum[:6])))
+}
+
+// errorClassAttr is the type of an error for a log line, never its text: the text of an evaluation error can hold
+// values of the evaluation context.
+func errorClassAttr(err error) slog.Attr {
+	return slog.String(errorLiteral, valueType(err))
+}
+
+// valueType is the type name of a value, for a log line that must not carry the value.
+func valueType(value any) string { return fmt.Sprintf("%T", value) }
 
 const (
 	// maxPercentage is the percentage that selects every user.
@@ -293,8 +314,8 @@ func evaluateNikunjy(eval *parser.Evaluator, query string, queryCtx *queryContex
 	defer func() {
 		if r := recover(); r != nil {
 			queryCtx.svc.logger.ErrorContext(context.Background(), "panic recovered while evaluating query",
-				slog.Any("panic", r),
-				slog.String(queryName, query),
+				slog.String("panic", valueType(r)),
+				queryAttr(query),
 			)
 
 			success = false
@@ -308,7 +329,7 @@ func processNikunjy(logger *slog.Logger, ev *parser.Evaluator, query string, att
 	ok, err := ev.ProcessSource(attrs)
 	if err != nil {
 		logger.Error("error while evaluating the nikunjy query",
-			slog.String(queryName, query), slog.Any(errorLiteral, err))
+			queryAttr(query), errorClassAttr(err))
 
 		return false
 	}
@@ -327,8 +348,8 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	defer func() {
 		if r := recover(); r != nil {
 			queryCtx.svc.logger.ErrorContext(context.Background(), "panic recovered while evaluating query",
-				slog.Any("panic", r),
-				slog.String(queryName, query),
+				slog.String("panic", valueType(r)),
+				queryAttr(query),
 			)
 
 			success = false
@@ -343,8 +364,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 			queryCtx.svc.logger.ErrorContext(
 				context.Background(),
 				"error while marshalling the context for the jsonlogic query",
-				slog.Any("mapCtx", queryCtx.mapOnce()),
-				slog.Any(errorLiteral, err),
+				errorClassAttr(err),
 			)
 
 			return false
@@ -353,7 +373,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 		result, err := jsonlogic.ApplyInterface(compiled.jsonLogic, data)
 		if err != nil {
 			queryCtx.svc.logger.ErrorContext(context.Background(), "error while evaluating the jsonlogic query",
-				slog.String(queryName, query), slog.Any(errorLiteral, err))
+				queryAttr(query), errorClassAttr(err))
 
 			return false
 		}
@@ -363,7 +383,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 		evaluator, err := queryCtx.svc.nikunjy.Get(query)
 		if err != nil {
 			queryCtx.svc.logger.Error("error while parsing the nikunjy query",
-				slog.String(queryName, query), slog.Any(errorLiteral, err))
+				queryAttr(query), errorClassAttr(err))
 
 			return false
 		}
