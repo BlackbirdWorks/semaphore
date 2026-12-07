@@ -53,10 +53,7 @@ type Source interface {
 // Adapter implements the seam of the HTTP layer on a core: it finds the flag set of an API key in the current runtime
 // and evaluates against it. It is safe for concurrent use and owns no goroutine.
 type Adapter struct {
-	holder *flagruntime.Holder
-	// load is the runtime that a lookup routes a key in: the holder's current one unless [WithRuntimeLoader] says
-	// otherwise.
-	load    func() *flagruntime.Runtime
+	holder  *flagruntime.Holder
 	eval    *flagruntime.Evaluator
 	collect func(events.Event) bool
 	drop    func(int)
@@ -85,29 +82,14 @@ var (
 	_ service.Refresher       = (*Adapter)(nil)
 )
 
-// AdapterOption changes how [NewAdapter] builds the adapter.
-type AdapterOption func(*Adapter)
-
-// WithRuntimeLoader sets where a lookup loads the runtime it routes a key in (the default is the current runtime of the
-// holder of the core). The seam is for a caller that must see the adapter meet a runtime that was replaced after the
-// request loaded it, which a request meets only by a race with a swap.
-func WithRuntimeLoader(load func() *flagruntime.Runtime) AdapterOption {
-	return func(a *Adapter) { a.load = load }
-}
-
 // NewAdapter returns the adapter of a core.
-func NewAdapter(src Source, opts ...AdapterOption) *Adapter {
+func NewAdapter(src Source) *Adapter {
 	adapter := &Adapter{
 		holder:  src.Holder(),
 		eval:    src.Evaluator(),
 		collect: src.Collect,
 		drop:    src.DropNotPublic,
 		refresh: src.Refresh,
-	}
-	adapter.load = adapter.holder.Load
-
-	for _, opt := range opts {
-		opt(adapter)
 	}
 
 	// the views of a runtime are made when it is stored, not by the first request that keys into it: until then the
@@ -261,14 +243,15 @@ func (a *Adapter) FlagKeys(flagSet string) ([]string, bool) {
 	return slices.Sorted(maps.Keys(found.Flags)), true
 }
 
-// views returns the views of the flag sets of the runtime. A flag set that did not change keeps its pointer across
-// the generations, so its view is reused. The table is made when the runtime is stored (see [NewAdapter]) and a request
-// finds it ready. A request that meets a runtime that is not the current one any more (it loaded it before a swap)
-// gets views that are not kept: the table never goes back to a runtime that was replaced, so it never holds one.
-func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*view {
+// views returns the views of the flag sets of the runtime, and whether the runtime is the one that is live. A flag set
+// that did not change keeps its pointer across the generations, so its view is reused. The table is made when the
+// runtime is stored (see [NewAdapter]) and a request finds it ready. A runtime that was replaced after the caller
+// loaded it has no views: the table never goes back to a runtime that was replaced, and views that no table keeps would
+// have no counters, so the caller loads the runtime again.
+func (a *Adapter) views(current *flagruntime.Runtime) (map[*flagruntime.FlagSet]*view, bool) {
 	prev := a.table.Load()
 	if prev != nil && prev.rt == current {
-		return prev.views
+		return prev.views, true
 	}
 
 	a.rebuild.Lock()
@@ -276,34 +259,27 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 
 	prev = a.table.Load()
 	if prev != nil && prev.rt == current {
-		return prev.views
+		return prev.views, true
+	}
+
+	if a.holder.Load() != current {
+		return nil, false
 	}
 
 	views := a.makeViews(prev, current)
 
-	if a.holder.Load() == current {
-		// the series of the new views are held before those of the views that go: a flag that stays keeps its series
-		before := &viewsByName{table: prev}
+	// the series of the new views are held before those of the views that go: a flag that stays keeps its series
+	before := &viewsByName{table: prev}
 
-		for _, made := range views {
-			made.attach(a.metrics, before)
-			made.attachUsage(a.ledger)
-		}
-
-		a.table.Store(&viewTable{rt: current, views: views})
-		prev.releaseUnlessIn(views)
-
-		return views
-	}
-
-	// a runtime that was replaced after the request loaded it: its views are not kept, but the answers they serve are
-	// still counted, on the usage counters of the flag set of the same name in the table of the live runtime. A flag
-	// the live flag set does not hold is refused by its counters (no series is made for it).
 	for _, made := range views {
-		made.shareUsage(prev)
+		made.attach(a.metrics, before)
+		made.attachUsage(a.ledger)
 	}
 
-	return views
+	a.table.Store(&viewTable{rt: current, views: views})
+	prev.releaseUnlessIn(views)
+
+	return views, true
 }
 
 // viewsOf returns the views of the table; a nil table has none.
@@ -373,28 +349,37 @@ func (a *Adapter) newView(set *flagruntime.FlagSet, snapshot uint64) *view {
 // lookup routes a key to the view of its flag set. A flag set that is known but not loaded (pending) is routed too:
 // it serves no flags. An admin key, an unknown key and an empty key have no flag set.
 func (a *Adapter) lookup(apiKey string) (*view, error) {
-	current := a.load()
+	for {
+		current := a.holder.Load()
 
-	// no key: only the public flag set serves the request. A key that is given never comes to it.
-	if apiKey == "" && current.Public == nil {
-		return nil, errNoAPIKey
+		// no key: only the public flag set serves the request. A key that is given never comes to it.
+		if apiKey == "" && current.Public == nil {
+			return nil, errNoAPIKey
+		}
+
+		set, route := current.Route(apiKey)
+		if route == flagruntime.RouteAdmin {
+			return nil, fmt.Errorf("%w", service.NewAdminKeyError(errFlagSetNotFound.Error()))
+		}
+
+		if route != flagruntime.RouteFlagSet && route != flagruntime.RoutePending {
+			return nil, errFlagSetNotFound
+		}
+
+		views, live := a.views(current)
+		if !live {
+			// a swap replaced the runtime after it was loaded and nothing was served from it yet: route again in the
+			// new one, so every answer is counted on the counters of a table
+			continue
+		}
+
+		found, ok := views[set]
+		if !ok {
+			return nil, errFlagSetNotFound
+		}
+
+		return found, nil
 	}
-
-	set, route := current.Route(apiKey)
-	if route == flagruntime.RouteAdmin {
-		return nil, fmt.Errorf("%w", service.NewAdminKeyError(errFlagSetNotFound.Error()))
-	}
-
-	if route != flagruntime.RouteFlagSet && route != flagruntime.RoutePending {
-		return nil, errFlagSetNotFound
-	}
-
-	found, ok := a.views(current)[set]
-	if !ok {
-		return nil, errFlagSetNotFound
-	}
-
-	return found, nil
 }
 
 // view is the flag set of one runtime, the handlers read from.
@@ -674,23 +659,6 @@ func (v *view) attachUsage(ledger *usage.Ledger) {
 	}
 
 	v.usage.Store(ledger.Retain(v.set.Name, len(v.set.Flags), maps.Keys(v.set.Flags)))
-}
-
-// shareUsage makes the view count on the usage counters of the view of the flag set of the same name in the table, the
-// table of the live runtime. The counters stay the table's: the view never releases them. A flag set that the live
-// runtime does not have counts nothing.
-func (v *view) shareUsage(live *viewTable) {
-	if v.usage.Load() != nil {
-		return
-	}
-
-	for _, held := range live.viewsOf() {
-		if held.set.Name == v.set.Name {
-			v.usage.Store(held.usage.Load())
-
-			return
-		}
-	}
 }
 
 var (

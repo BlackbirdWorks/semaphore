@@ -463,8 +463,8 @@ func (d *Dispatcher) fill(batch []Event) []Event {
 
 // deliver offers the batch to every exporter of the current set, without waiting for any of them. A batch taken
 // while the set is empty (a reload to no exporter), and an event of a type that no exporter of the set takes, are
-// counted as dropped, with the reason no_exporter. An exporter
-// with the block policy that has no room parks its events in a waiting room of its own: no worker waits for it.
+// counted as dropped, with the reason no_exporter. An exporter with the block policy that has no room parks its events
+// in a waiting room of its own: no worker waits for it.
 func (d *Dispatcher) deliver(batch []Event) {
 	if d.aborted.Load() {
 		d.dropDrain.Add(uint64(len(batch)))
