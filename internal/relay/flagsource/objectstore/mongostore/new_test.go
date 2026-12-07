@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -62,6 +63,13 @@ func TestMongoStore_New(t *testing.T) {
 				URI: storekit.NewSecret(uri), Database: database, RequestTimeout: -time.Second,
 			},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
+		},
+		{
+			name: "a negative overlap",
+			cfg: mongostore.Config{
+				URI: storekit.NewSecret(uri), Database: database, Timing: deltaset.Config{Overlap: -time.Second},
+			},
+			wantErr: deltaset.ErrInvalidConfig, wantMsg: "overlap",
 		},
 		{
 			name: "a request timeout over the bound",

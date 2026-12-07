@@ -67,10 +67,10 @@ func scenarioGoff(t *testing.T, server *realMongo, reader string) {
 			bson.E{Key: "targeting", Value: bson.A{
 				bson.D{{Key: "query", Value: `key eq "x"`}, {Key: fieldVariation, Value: "on"}},
 			}},
-			bson.E{Key: "defaultRule", Value: bson.D{{Key: fieldVariation, Value: "on"}}},
+			bson.E{Key: fieldDefault, Value: bson.D{{Key: fieldVariation, Value: "on"}}},
 		),
-		goffDocument("alpha", bson.E{Key: "percentage", Value: 12.5}, bson.E{Key: "count", Value: int32(3)},
-			bson.E{Key: "big", Value: int64(1) << 40}, bson.E{Key: "off", Value: false}),
+		goffDocument("alpha", bson.E{Key: fieldPercentage, Value: 12.5}, bson.E{Key: "count", Value: int32(3)},
+			bson.E{Key: "big", Value: int64(1) << 40}, bson.E{Key: fieldOff, Value: false}),
 	)
 
 	obj, err := read(t.Context(), storeOn(t, reader, nil), "goff.json", "")
@@ -115,7 +115,7 @@ func scenarioChanged(t *testing.T, server *realMongo, reader string) {
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	_, err = server.admin.Database(database).Collection("changes").UpdateOne(t.Context(),
-		bson.D{{Key: fieldFlag, Value: "a"}}, bson.D{{Key: "$set", Value: bson.D{{Key: "v", Value: 2}}}})
+		bson.D{{Key: fieldFlag, Value: "a"}}, bson.D{{Key: opSet, Value: bson.D{{Key: "v", Value: 2}}}})
 	require.NoError(t, err)
 
 	next, err := read(t.Context(), store, "changes.json", first.ETag)
@@ -202,7 +202,7 @@ func scenarioFindOnly(t *testing.T, server *realMongo, _ string) {
 	})
 
 	uri := server.createUser(t, "finder", "finder-pw",
-		bson.A{bson.D{{Key: "role", Value: "find-only"}, {Key: "db", Value: database}}})
+		bson.A{bson.D{{Key: fieldRole, Value: "find-only"}, {Key: "db", Value: database}}})
 	store := storeOn(t, uri, nil)
 
 	obj, err := read(t.Context(), store, "only.json", "")

@@ -45,6 +45,7 @@ const (
 	sessionMinutes     = 30
 	codeInternal       = 1
 	codeBadValue       = 2
+	codeIndexMissing   = 27
 	codeUnauthorized   = 13
 	codeAuthFailed     = 18
 	codeCommandMissing = 59
@@ -80,31 +81,41 @@ const (
 	// FaultError answers with the error "InternalError" (code 1): a failure of the command that the driver does not take
 	// for a server that is down (the server stays selectable).
 	FaultError
+	// FaultBadValue answers with the error "BadValue" (code 2) for a reason other than a hint that names no index: a
+	// statement the server refuses.
+	FaultBadValue
 	// FaultDrop closes the connection without an answer.
 	FaultDrop
 )
 
 // Server is a MongoDB fake on a loopback port. Its listener is open from New on.
 type Server struct {
-	listener net.Listener
-	done     chan struct{}
-	closed   chan struct{}
-	hold     func(context.Context) error
-	data     map[string][]bson.D
-	cursors  map[int64]*cursor
-	faults   map[string]Fault
-	password string
-	user     string
-	commands []string
-	conns    []net.Conn
-	changes  changeLog
-	wg       sync.WaitGroup
-	nextID   int64
-	fault    Fault
-	mu       sync.Mutex
-	// secondary is the role that hello reports: a secondary has secondary true and is no writable primary.
-	secondary atomic.Bool
-	secure    bool
+	listener    net.Listener
+	faults      map[string]Fault
+	closed      chan struct{}
+	hold        func(context.Context) error
+	data        map[string][]bson.D
+	cursors     map[int64]*cursor
+	indexes     map[string]map[string]bson.D
+	done        chan struct{}
+	password    string
+	user        string
+	conns       []net.Conn
+	commands    []string
+	changes     changeLog
+	wg          sync.WaitGroup
+	fault       Fault
+	clockMs     atomic.Int64
+	reads       atomic.Int64
+	maxDocument atomic.Int64
+	groupMemory atomic.Int64
+	snapshots   atomic.Int64
+	nextID      int64
+	mu          sync.Mutex
+	groupCode   atomic.Int32
+	snapshot    atomic.Bool
+	secondary   atomic.Bool
+	secure      bool
 }
 
 type cursor struct {
@@ -277,6 +288,22 @@ func (s *Server) Close() {
 
 // SetSecondary makes hello answer as a secondary (true) or as a primary (false), from the next answer on: a step-down.
 func (s *Server) SetSecondary(secondary bool) { s.secondary.Store(secondary) }
+
+// AddIndex tells the server that the collection has an index of the name and the keys, as createIndexes does.
+func (s *Server) AddIndex(database, collection, name string, keys bson.D) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.addIndexLocked(database+"."+collection, name, keys)
+}
+
+// DropIndex removes the index of the name, as dropIndexes does.
+func (s *Server) DropIndex(database, collection, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.indexes[database+"."+collection], name)
+}
 
 func (s *Server) accept() {
 	defer s.wg.Done()
@@ -482,6 +509,8 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 		}
 
 		return s.killCursors(msg.command), true
+	case "createIndexes", "dropIndexes":
+		return s.changeIndexes(name, msg.command), true
 	case "saslStart":
 		reply, accepted := s.login(msg.command)
 		sess.loggedIn = accepted
@@ -559,7 +588,7 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 
 	switch name {
 	case commandAggregate:
-		return s.aggregate(database, command), true
+		return s.aggregation(database, command), true
 	case commandFind:
 		return s.find(database, collection, command), true
 	case commandGet:
@@ -579,6 +608,8 @@ func faultReply(fault Fault, name, database string) (bson.D, bool, bool) {
 		return failure(codeShutdown, "InterruptedAtShutdown", "interrupted at shutdown"), true, true
 	case FaultError:
 		return failure(codeInternal, "InternalError", "internal error"), true, true
+	case FaultBadValue:
+		return failure(codeBadValue, "BadValue", "the statement is refused"), true, true
 	case FaultDrop:
 		return nil, false, true
 	case FaultNone:
@@ -624,6 +655,7 @@ func (s *Server) find(database, collection string, command bson.Raw) bson.D {
 	namespace := database + "." + collection
 
 	docs := matching(s.data[namespace], command)
+	s.reads.Add(int64(len(docs)))
 
 	if direction, isInt := intValue(command.Lookup("sort", "_id")); isInt && direction != 0 {
 		slices.SortStableFunc(docs, func(a, b bson.D) int { return compareID(a, b) * direction })
@@ -800,4 +832,51 @@ func idOf(doc bson.D) any {
 	}
 
 	return -1
+}
+
+// changeIndexes answers createIndexes and dropIndexes: the fake keeps the names and the keys of the indexes of a
+// collection, which the hint of an aggregate is checked against. It builds none.
+func (s *Server) changeIndexes(name string, command bson.Raw) bson.D {
+	database, _ := command.Lookup(fieldDatabase).StringValueOK()
+	collection, _ := command.Lookup(name).StringValueOK()
+	namespace := database + "." + collection
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if name == "dropIndexes" {
+		index, _ := command.Lookup("index").StringValueOK()
+		if _, found := s.indexes[namespace][index]; !found {
+			return failure(codeIndexMissing, "IndexNotFound", "index not found with name ["+index+"]")
+		}
+
+		delete(s.indexes[namespace], index)
+
+		return ok()
+	}
+
+	specs, _ := command.Lookup("indexes").Array().Values()
+
+	for _, spec := range specs {
+		index, _ := spec.Document().Lookup("name").StringValueOK()
+
+		var keys bson.D
+
+		_ = bson.Unmarshal(spec.Document().Lookup("key").Document(), &keys)
+		s.addIndexLocked(namespace, index, keys)
+	}
+
+	return ok()
+}
+
+func (s *Server) addIndexLocked(namespace, name string, keys bson.D) {
+	if s.indexes == nil {
+		s.indexes = map[string]map[string]bson.D{}
+	}
+
+	if s.indexes[namespace] == nil {
+		s.indexes[namespace] = map[string]bson.D{}
+	}
+
+	s.indexes[namespace][name] = keys
 }
