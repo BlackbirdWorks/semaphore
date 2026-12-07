@@ -185,7 +185,10 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 
 			evaluated := make(chan int, 256)
 			stop := make(chan struct{})
-			wg := startEvaluators(client, tt.evaluators, evaluated, stop)
+
+			var counting atomic.Bool
+
+			wg := startEvaluators(client, tt.evaluators, &counting, evaluated, stop)
 
 			defer func() {
 				close(stop)
@@ -202,14 +205,8 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 				require.Fail(t, "the drop warning was not written")
 			}
 
-			// the evaluations done until now do not count
-			for drained := false; !drained; {
-				select {
-				case <-evaluated:
-				default:
-					drained = true
-				}
-			}
+			// start reporting only after the drop warning blocks in the sink so evaluators never fill the channel first
+			counting.Store(true)
 
 			// every evaluator keeps evaluating while the sink is blocked.
 			progressed := awaitEach(evaluated, tt.evaluators, 1000, time.After(time.Minute))
@@ -218,9 +215,11 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 	}
 }
 
-// startEvaluators runs the given number of evaluating goroutines until stop is closed; each evaluation done is
-// reported on evaluated with the number of its goroutine.
-func startEvaluators(client *semaphore.Client, count int, evaluated chan<- int, stop <-chan struct{}) *sync.WaitGroup {
+// startEvaluators runs the given number of evaluating goroutines until stop is closed; once counting is true, each
+// evaluation started and completed afterwards is reported on evaluated with the number of its goroutine.
+func startEvaluators(
+	client *semaphore.Client, count int, counting *atomic.Bool, evaluated chan<- int, stop <-chan struct{},
+) *sync.WaitGroup {
 	var wg sync.WaitGroup
 
 	for i := range count {
@@ -232,11 +231,17 @@ func startEvaluators(client *semaphore.Client, count int, evaluated chan<- int, 
 				default:
 				}
 
+				report := counting.Load()
+
 				_, _ = client.BoolVariation(
 					fixtures.FlagKeyTest,
 					ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
 					false,
 				)
+
+				if !report {
+					continue
+				}
 
 				select {
 				case evaluated <- i:

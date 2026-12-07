@@ -166,6 +166,8 @@ func TestCore_ScheduledStepInTheFirstSecondIsBroadcast(t *testing.T) {
 	case change := <-changes:
 		assert.Equal(t, "one", change.FlagSet)
 		assert.Equal(t, []string{flagName}, sortedNames(change.Diff.Updated))
+		assert.Empty(t, change.Diff.Added)
+		assert.Empty(t, change.Diff.Deleted)
 	case <-time.After(waitBound):
 		require.FailNow(t, "the step of the first second was not broadcast")
 	}

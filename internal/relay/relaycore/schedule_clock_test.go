@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -71,18 +72,11 @@ func TestCore_ScheduledStepsEndToEnd(t *testing.T) {
 		deps, harness := newDeps(t, opts)
 
 		changes := make(chan flagruntime.Change, 16)
+		waiting := make(chan struct{})
 		ticks := make(chan struct{})
 
 		deps.Broadcast = func(change flagruntime.Change) { changes <- change }
-		// each wait of the loop takes the next signal of the test: the tick that follows reads the clock it set
-		deps.ScheduleWait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
-			select {
-			case <-ticks:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
+		deps.ScheduleWait = newScheduleWait(waiting, ticks)
 
 		publication := twoSets(t, filePut(t, dir))
 		publication.flags[objA] = []byte(scheduleFlags)
@@ -113,14 +107,15 @@ func TestCore_ScheduledStepsEndToEnd(t *testing.T) {
 			return res.Value
 		}
 
-		// tick moves the clock, runs one tick and returns after it ended (the wait that follows it is the second signal)
+		// tick moves the clock while the loop is waiting, releases one tick and waits until it parks again
 		tick := func(after time.Duration) {
 			control.StepWall(after)
-
-			ticks <- struct{}{}
-
-			ticks <- struct{}{}
+			sendScheduleSignal(t, ticks, "the schedule loop was not waiting for a tick")
+			awaitScheduleSignal(t, waiting, "the schedule tick did not finish")
 		}
+
+		// wait until the immediate start tick finished recording the initial clock before stepping time
+		awaitScheduleSignal(t, waiting, "the schedule loop did not record its start time")
 
 		// no tick was signalled yet: a step before the start is served already, and it is no change
 		assert.Empty(t, changes)
@@ -181,4 +176,41 @@ func TestCore_ScheduledStepsEndToEnd(t *testing.T) {
 			assert.Empty(t, changes, "one change for %s", tt.name)
 		}
 	})
+}
+
+func newScheduleWait(waiting chan<- struct{}, ticks <-chan struct{}) poller.Waiter {
+	return func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
+		select {
+		case waiting <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+
+		select {
+		case <-ticks:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func awaitScheduleSignal(tb testing.TB, ch <-chan struct{}, msg string) {
+	tb.Helper()
+
+	select {
+	case <-ch:
+	case <-time.After(waitBound):
+		require.FailNow(tb, msg)
+	}
+}
+
+func sendScheduleSignal(tb testing.TB, ch chan<- struct{}, msg string) {
+	tb.Helper()
+
+	select {
+	case ch <- struct{}{}:
+	case <-time.After(waitBound):
+		require.FailNow(tb, msg)
+	}
 }
