@@ -500,19 +500,7 @@ func (e *Exporter) forgetEvicted(events []exporter.ExportableEvent) {
 		}
 	}
 
-	// an open attempt keeps only the records that the queue still holds, with its own id and time: an evicted record
-	// is counted by the manager and must neither be sent again nor be counted in Dropped
-	for name, att := range e.markers {
-		for rec := range att.records {
-			if _, ok := held[rec]; !ok {
-				delete(att.records, rec)
-			}
-		}
-
-		if len(att.records) == 0 {
-			delete(e.markers, name)
-		}
-	}
+	e.pruneAttempts(held)
 
 	for rec := range e.openBatch {
 		if _, ok := held[rec]; !ok {
@@ -527,6 +515,23 @@ func (e *Exporter) forgetEvicted(events []exporter.ExportableEvent) {
 	}
 
 	e.remembered.Store(int64(len(e.written)))
+}
+
+// pruneAttempts keeps in each open attempt only the records that the queue still holds, with its own id and time: an
+// evicted record is counted by the manager and must neither be sent again nor be counted in Dropped. An attempt with no
+// record left goes. The caller holds the lock.
+func (e *Exporter) pruneAttempts(held map[*exporter.UsageEvent]struct{}) {
+	for name, att := range e.markers {
+		for rec := range att.records {
+			if _, ok := held[rec]; !ok {
+				delete(att.records, rec)
+			}
+		}
+
+		if len(att.records) == 0 {
+			delete(e.markers, name)
+		}
+	}
 }
 
 // persistent returns the failing sets that were sent in this flush and failed [dropAfter] flushes in a row, the first
@@ -1045,6 +1050,7 @@ func (e *Exporter) settleEarlier(
 		// not sent again: a double count is worse than an honest, counted loss
 		e.settleDelivered(prior)
 		e.dropped.Add(prior.counts())
+
 		state.unconfirmed.sets++
 		state.unconfirmed.records += len(prior.records)
 		state.unconfirmed.counts += prior.counts()

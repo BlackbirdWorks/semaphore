@@ -362,10 +362,10 @@ func TestDataExporter_FlushQueue_DeadlineBeforeCallerDeadline(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr  error
 		name     string
 		caller   time.Duration
 		wantWarn int
-		wantErr  error
 	}{
 		{
 			name: "the flush deadline is first", caller: exporter.MinFlushDeadline + time.Second, wantWarn: 1,

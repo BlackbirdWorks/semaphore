@@ -142,26 +142,25 @@
 // applied: the set is counted as delivered and not sent again, the exporter runs without markers as above, and nothing
 // is logged as dropped.
 //
-// What counts can still be wrong. Dropped is the sum of the counts that the server refused, of the sets that
-// the cap dropped, and of the attempts that the safe age gave up. A set dropped at the cap can be on the server only when its outcome was never read: the WARN
-// names the number of such sets (unconfirmed_sets), the sets whose last attempt had a lost answer and whose marker
-// the exporter could not read in three flushes over a minute. The cap drops a frozen part without one last read of its
-// marker (the read would need the client in the failure path); a delivered part that was never read is therefore
-// counted in Dropped, and only that case. The same holds for an attempt whose absent marker is older than the safe age
-// (see above): its counts are in Dropped and the WARN counts it in unconfirmed_sets, and it can be on the server, below
-// the cap too. A dropped set with no unconfirmed mark was refused or never applied.
+// What counts can still be wrong. Dropped is the sum of the counts that the server refused, of the sets that the cap
+// dropped, and of the attempts that the safe age gave up. A set dropped at the cap can be on the server only when its
+// outcome was never read: the WARN names the number of such sets (unconfirmed_sets), the sets whose last attempt had a
+// lost answer and whose marker the exporter could not read in three flushes over a minute. The cap drops a frozen part
+// without one last read of its marker (the read would need the client in the failure path); a delivered part that was
+// never read is therefore counted in Dropped, and only that case. The same holds for an attempt whose absent marker is
+// older than the safe age (see above): its counts are in Dropped and the WARN counts it in unconfirmed_sets, and it can
+// be on the server, below the cap too. A dropped set with no unconfirmed mark was refused or never applied.
 //
 // A matching marker proves that EXEC ran, not that every command in it succeeded. When the answer was lost and one
 // command failed for good inside the transaction (a HINCRBY on a key of another type), that refusal is not read and not
 // counted; with the answer the exporter counts it.
 //
-// Five cases remain at least once or unreported: a transaction that the server runs after the exporter read its
-// marker as absent (a command still in flight on a connection that the exporter had given up and replaced: on one
-// connection the probe of the next flush queues behind the stale EXEC, so a slow server is covered, but a dropped and
-// re-dialled connection is not), a rebuild of the exporter (a restart or a configuration reload) between a failed
-// flush and its resend, which loses the memory and the markers it held, and a server that refuses the marker
-// commands (see above). Two more: a user whose SET is refused only when EXEC runs (an ACL change between the queueing
-// and EXEC) with the answer lost: the counts are applied, the marker is absent, and the set is sent again; and a server
-// that evicts the marker early (see above). A refusal for good is never repeated. Counts are not exact in these cases
-// only.
+// Five cases remain at least once or unreported: a transaction that the server runs after the exporter read its marker
+// as absent (a command still in flight on a connection that the exporter had given up and replaced: on one connection
+// the probe of the next flush queues behind the stale EXEC, so a slow server is covered, but a dropped and re-dialled
+// connection is not), a rebuild of the exporter (a restart or a configuration reload) between a failed flush and its
+// resend, which loses the memory and the markers it held, and a server that refuses the marker commands (see above).
+// Two more: a user whose SET is refused only when EXEC runs (an ACL change between the queueing and EXEC) with the
+// answer lost: the counts are applied, the marker is absent, and the set is sent again; and a server that evicts the
+// marker early (see above). A refusal for good is never repeated. Counts are not exact in these cases only.
 package valkeyexporter

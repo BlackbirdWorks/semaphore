@@ -95,7 +95,8 @@ func TestExporter_Export_EvictedRecordsLeaveAnAttempt(t *testing.T) {
 			fake.InjectLostExec(false, 0)
 			blind.Store(true)
 
-			require.ErrorIs(t, exp.Export(t.Context(), []exporter.ExportableEvent{first, second}), valkeyexporter.ErrBatch)
+			both := []exporter.ExportableEvent{first, second}
+			require.ErrorIs(t, exp.Export(t.Context(), both), valkeyexporter.ErrBatch)
 
 			blind.Store(false)
 			clk.advance(tt.wait)
