@@ -76,6 +76,16 @@ func TestCheckTOMLKeys(t *testing.T) {
 			body: "[f1]\n[[f1.targeting]]\nquery = \"a\"\n[[f1.targeting]]\nQuery = \"b\"\n",
 		},
 		{
+			name:     "in an inline table inside an array",
+			body:     "[f1]\ntargeting = [{query = \"a\", Query = \"b\"}]\n",
+			wantErr:  `flag f1: the keys "query" and "Query" name the same field and differ only in case`,
+			wantFlag: "f1", wantFirst: "query", wantNext: "Query",
+		},
+		{
+			name: "a key that is no field, and keys under a value that is no table, are not this check's",
+			body: "[f1]\nbogus = 1\nBogus = 2\ndisable = true\n[f1.variations.A.b]\nx = 1\n[f1.variations.A.B]\nx = 1\n",
+		},
+		{
 			name: "a file that does not parse is the decoder's to report",
 			body: "[f1\nQuery = 1\nquery = 2",
 		},
