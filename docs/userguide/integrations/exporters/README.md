@@ -42,7 +42,7 @@ exporters:
 | `redis` | Per-flag usage counts in Redis (a usage exporter) | [Redis](redis.md) |
 | `postgresql` | Per-flag usage counts in PostgreSQL (a usage exporter) | [PostgreSQL](postgresql.md) |
 | `mongodb` | Per-flag usage counts in MongoDB (a usage exporter) | [MongoDB](mongodb.md) |
-| `dynamodb` | Per-flag usage counts in DynamoDB (a usage exporter, write only for now) | [DynamoDB](dynamodb.md) |
+| `dynamodb` | Per-flag usage counts in DynamoDB (a usage exporter) | [DynamoDB](dynamodb.md) |
 
 ## Event types
 

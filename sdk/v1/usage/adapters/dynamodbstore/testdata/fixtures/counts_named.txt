@@ -1,0 +1,9 @@
+batch get
+consistent: true
+project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
+names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+keys: 4
+  {pk="u1#h#2099-06-15T01#default" sk="a"}
+  {pk="u1#h#2099-06-15T01#default" sk="b"}
+  {pk="u1#h#2099-06-15T02#default" sk="a"}
+  {pk="u1#h#2099-06-15T02#default" sk="b"}

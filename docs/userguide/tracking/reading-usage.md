@@ -13,7 +13,7 @@ The bootstrap file needs a connection and an exporter of a usage kind with `even
 | `redis` | Redis | `redis` | [Redis exporter](../integrations/exporters/redis.md) |
 | `postgresql` | PostgreSQL | `postgresql` | [PostgreSQL exporter](../integrations/exporters/postgresql.md) |
 | `mongodb` | MongoDB | `mongodb` | [MongoDB exporter](../integrations/exporters/mongodb.md) |
-| `dynamodb` | DynamoDB (writing only for now) | `dynamodb` | [DynamoDB exporter](../integrations/exporters/dynamodb.md) |
+| `dynamodb` | DynamoDB | `dynamodb` | [DynamoDB exporter](../integrations/exporters/dynamodb.md) |
 
 For example, with `valkey`:
 
@@ -113,23 +113,18 @@ func main() {
 }
 ```
 
-For a `redis`, `postgresql` or `mongodb` exporter, make the store with its adapter (packages `redisstore`,
-`postgresstore`, `mongostore` under `github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/`) and pass it to
-`usage.New`; the calls are the same, and the adapters never close what you give them. Redis (6.2 or later): see its
-[page](../integrations/exporters/redis.md#reading-it-back). PostgreSQL: `pool` is a `*pgxpool.Pool` and the adapter
-only runs `SELECT`; pass the `tableName` of the entry, `""` is only the default, `semaphore_usage`. MongoDB: `db` is a
-`*mongo.Database` of the v2 driver and the adapter only reads; `""` is only the default `keyPrefix`, `semaphore_usage`:
+For a `redis`, `postgresql`, `mongodb` or `dynamodb` exporter, make the store with its adapter (`redisstore`,
+`postgresstore`, `mongostore`, `dynamodbstore` under `github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/`) and
+pass it to `usage.New`; the calls are the same, and the adapters never close what you give them. Redis (6.2 or later):
+see its [page](../integrations/exporters/redis.md#reading-it-back). The adapters only read (the PostgreSQL one only runs `SELECT`), and
+`""` is only the default (`semaphore_usage`; `semaphore:usage` for Redis and Valkey), so pass the `tableName` or `keyPrefix` of the entry. PostgreSQL: `pool` is a `*pgxpool.Pool`.
+MongoDB: `db` is a `*mongo.Database` of the v2 driver. DynamoDB: `client` is a `*dynamodb.Client` of the AWS SDK for Go
+v2 (see [the permissions](../integrations/exporters/dynamodb.md#credentials-and-permissions)):
 
 ```go
-store, err := postgresstore.New(pool.Query, "") // "" only if the entry sets no tableName
-if err != nil {
-	log.Fatal(err)
-}
-reader := usage.New(store)
-```
-
-```go
-store, err := mongostore.New(mongostore.DatabaseFind(db), "") // "" only if the entry sets no keyPrefix
+store, err := postgresstore.New(pool.Query, "")
+// store, err := mongostore.New(mongostore.DatabaseFind(db), "")
+// store, err := dynamodbstore.New(client, "")
 if err != nil {
 	log.Fatal(err)
 }
