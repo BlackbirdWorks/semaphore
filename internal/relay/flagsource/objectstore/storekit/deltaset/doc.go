@@ -15,6 +15,22 @@
 // replaces the held set by exactly what the store returned, whatever the versions, so a re-created item, or a store
 // restored from a backup, is served after the next full read.
 //
+// # Unreadable items
+//
+// An item the adapter found but cannot read (a definition in a form it cannot turn into JSON) is passed with
+// [Item].Unreadable. The set never applies it: a delta keeps what it holds for the key, and a full read keeps the held
+// item of that key too (when none is held the key is simply absent, as on a cold start). It does not count as a
+// missing item, does not move the sync mark and does not change the version of the key, so a flag that was good
+// stays served until the writer repairs it, and the adapter reports the item itself.
+//
+// # Deltas that cannot be read
+//
+// An adapter whose delta needs something that can be missing (a secondary index) calls [Set.MarkDeltaUnavailable]
+// when the delta read is refused for good, and reads the file in full in the same pass; [Stats].DeltaUnavailable and
+// [Transitions] show it, and the mark ends with the next delta that commits. [Set.Held] gives the update time held for
+// a key, so that an adapter that learns update times with the keys can skip reading items it holds already (a write
+// at the same update time is not seen by such a delta, only by the next full read).
+//
 // # The sync mark
 //
 // The sync mark is the largest update time of the last full read, raised by deltas; a delta reaches back from it by

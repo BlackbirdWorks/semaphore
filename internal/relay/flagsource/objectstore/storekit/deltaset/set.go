@@ -77,7 +77,9 @@ func (s *Set) Full(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	r, unreadable := r.readable()
 	got := merge(nil, r.Items, bound{})
+	s.keepHeld(got.next, unreadable)
 	differs := 0
 
 	for key, item := range got.next {
@@ -105,7 +107,7 @@ func (s *Set) Full(r Read) Result {
 	s.settle(got.next)
 	s.setOffset(r)
 
-	return s.finish(before, Committed, changed, future)
+	return s.finish(before, Committed, changed, future, hasFuture(got.next, s.limit(r)))
 }
 
 // fullChanged tells whether the live content of two held maps differs.
@@ -145,6 +147,8 @@ func (s *Set) Delta(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	r, _ = r.readable()
+
 	if !s.synced {
 		return s.needFull(false, ReasonFirst)
 	}
@@ -178,6 +182,7 @@ func (s *Set) Delta(r Read) Result {
 	s.items, s.mark = next, max(s.mark, top)
 	s.modified = max(s.modified, top)
 	s.stats.DeltaPasses++
+	s.stats.DeltaUnavailable = false
 	s.stats.ItemsApplied += applied.applied
 	s.stats.TombstonesApplied += applied.tombstones
 
@@ -185,7 +190,45 @@ func (s *Set) Delta(r Read) Result {
 		s.settle(next)
 	}
 
-	return s.finish(before, Committed, applied.liveChanged, future)
+	return s.finish(before, Committed, applied.liveChanged, future, hasFuture(next, limit))
+}
+
+// Held is the update time of the item the set holds for the key (live or tombstone), and whether it holds one. An
+// adapter that learns the update time of a key before it reads the item can skip reading an item whose update time it
+// holds already. A write at the same update time (a revision, or a writer that reuses a version) is not seen then.
+func (s *Set) Held(key string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	held, ok := s.items[key]
+
+	return held.Updated, ok
+}
+
+// MarkDeltaUnavailable tells the set that the store cannot answer a delta now (an index it reads deltas from is
+// missing or refused): the next plan is a full read, and the adapter should do it now. The result carries the
+// transition when the set was not marked before. The mark ends with the next committed delta.
+func (s *Set) MarkDeltaUnavailable() Result {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	before := s.state()
+	s.stats.DeltaUnavailable = true
+
+	res := s.needFull(false, ReasonDeltaUnavailable)
+	res.Transitions = s.transitions(before)
+
+	return res
+}
+
+// keepHeld puts the held item of each unreadable key into the items of a full read that lack it.
+func (s *Set) keepHeld(next map[string]Item, unreadable []Item) {
+	for _, bad := range unreadable {
+		held, ok := s.items[bad.Key]
+		if _, has := next[bad.Key]; ok && !has {
+			next[bad.Key] = held.clone()
+		}
+	}
 }
 
 // Live is a copy of the live items, sorted by key, with copied definitions: what the adapter assembles the flag file
@@ -350,16 +393,32 @@ func (s *Set) scan(r Read) (int64, int) {
 	return top, future
 }
 
+// hasFuture tells whether a held item has an update time past the bound: an adapter that does not read an item it holds
+// again must still see that it holds one.
+func hasFuture(items map[string]Item, limit bound) bool {
+	if !limit.known {
+		return false
+	}
+
+	for _, held := range items {
+		if limit.future(held.Updated) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // limit is the latest update time of a read that is not in the future.
 func (s *Set) limit(r Read) bound {
 	return bound{at: r.StoreNow + s.cfg.Overlap.Milliseconds(), known: r.HasStoreNow}
 }
 
 // finish fills the gauges that depend on the pass, builds the result and computes the transitions against before.
-func (s *Set) finish(before state, outcome Outcome, changed bool, future int) Result {
+func (s *Set) finish(before state, outcome Outcome, changed bool, future int, held bool) Result {
 	s.stats.HighWater = s.mark
 	s.stats.FutureItems += future
-	s.stats.FutureSeen = future > 0
+	s.stats.FutureSeen = held
 	s.stats.Spaced = s.flaps >= minFlaps
 
 	return Result{
@@ -386,6 +445,9 @@ func (s *Set) transitions(before state) Transitions {
 		SpacingStarted:        !before.spaced && now.spaced,
 		SpacingEnded:          before.spaced && !now.spaced,
 		StoreNowLost:          before.storeNow && !now.storeNow,
+
+		DeltaUnavailableEntered: !before.unavailable && now.unavailable,
+		DeltaUnavailableCleared: before.unavailable && !now.unavailable,
 	}
 }
 
@@ -397,11 +459,13 @@ type state struct {
 	countMissing  bool
 	spaced        bool
 	storeNow      bool
+	unavailable   bool
 }
 
 func (s *Set) state() state {
 	return state{
 		withoutUpdate: s.stats.ItemsWithoutUpdate, unreconciled: s.stats.Unreconciled, futureSeen: s.stats.FutureSeen,
 		countMissing: s.stats.CountMissing, spaced: s.stats.Spaced, storeNow: s.stats.StoreNowSupplied,
+		unavailable: s.stats.DeltaUnavailable,
 	}
 }

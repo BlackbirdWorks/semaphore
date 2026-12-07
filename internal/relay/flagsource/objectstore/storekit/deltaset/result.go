@@ -1,6 +1,9 @@
 package deltaset
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Reason is why a plan is a full read.
 type Reason int
@@ -22,6 +25,9 @@ const (
 	// ReasonNoCount is every pass of a [CountMode] set after a read without a count, until a read with a count arrives:
 	// the delta would be read for nothing, so the plan is a full read at once.
 	ReasonNoCount
+	// ReasonDeltaUnavailable follows a delta that the store could not answer because what it reads a delta from is
+	// missing or refused (an index): the file is read in full at once, at every pass, until a delta works again.
+	ReasonDeltaUnavailable
 )
 
 // String is the name of the reason.
@@ -41,6 +47,8 @@ func (r Reason) String() string {
 		return "reconcile"
 	case ReasonNoCount:
 		return "noCount"
+	case ReasonDeltaUnavailable:
+		return "deltaUnavailable"
 	default:
 		return "invalid"
 	}
@@ -85,6 +93,25 @@ type Read struct {
 	HasStoreNow bool
 }
 
+// readable splits the items of a read into the ones a set applies and the unreadable ones.
+func (r Read) readable() (Read, []Item) {
+	var bad []Item
+
+	for _, item := range r.Items {
+		if item.Unreadable {
+			bad = append(bad, item)
+		}
+	}
+
+	if len(bad) == 0 {
+		return r, nil
+	}
+
+	r.Items = slices.DeleteFunc(slices.Clone(r.Items), func(item Item) bool { return item.Unreadable })
+
+	return r, bad
+}
+
 // Outcome is the answer of [Set.Delta] and [Set.Full].
 type Outcome int
 
@@ -118,6 +145,10 @@ type Transitions struct {
 	// passes (the deltas are still applied), so a real hard delete can be served for that long.
 	SpacingStarted bool
 	SpacingEnded   bool
+	// DeltaUnavailableEntered and DeltaUnavailableCleared: [Set.MarkDeltaUnavailable] was called while it was not
+	// marked, or a delta committed while it was.
+	DeltaUnavailableEntered bool
+	DeltaUnavailableCleared bool
 	// StoreNowLost: the pass before carried the store time and this one does not, see [Read.StoreNow].
 	StoreNowLost bool
 }
@@ -167,13 +198,16 @@ type Stats struct {
 	LastFullReason Reason
 	// Unreconciled is true while the count offset is not zero (gauge).
 	Unreconciled bool
-	// FutureSeen is true when the last pass saw a future update time (gauge).
+	// FutureSeen is true when the set holds an item with a future update time at the end of the last pass (gauge).
 	FutureSeen bool
 	// StoreNowSupplied is true when the last committed pass carried the store time (gauge). False for an adapter
 	// that must supply it is the exposure described at [Read.StoreNow].
 	StoreNowSupplied bool
 	// CountMissing is true while the last read of a [CountMode] set had no count (gauge).
 	CountMissing bool
+	// DeltaUnavailable is true from [Set.MarkDeltaUnavailable] until the next delta commits (gauge): the store cannot
+	// answer a delta, and every pass reads the whole file.
+	DeltaUnavailable bool
 	// Spaced is true while full reads are spaced out because the count offset keeps changing (gauge).
 	Spaced bool
 }

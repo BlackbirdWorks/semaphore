@@ -42,6 +42,9 @@ type DeltaStore interface {
 	Tombstone(key string, updated int64) bool
 	SkewCount(n int) bool
 	SetStoreNow(ms int64) bool
+	// PutUnreadable writes an item for the key that the adapter finds but cannot read (a definition in a form it cannot
+	// turn into JSON), with an update time.
+	PutUnreadable(key string, updated int64) bool
 }
 
 // NoStoreCapabilities is embedded by a [DeltaStore] to say it has none of the optional capabilities; it overrides
@@ -61,6 +64,9 @@ func (NoStoreCapabilities) SkewCount(int) bool { return false }
 // with each pass (a database server clock) and gives it to the set.
 func (NoStoreCapabilities) SetStoreNow(int64) bool { return false }
 
+// PutUnreadable writes an item the adapter cannot read, for a store that can hold such an item.
+func (NoStoreCapabilities) PutUnreadable(string, int64) bool { return false }
+
 // NoAdapterCapabilities is embedded by a [DeltaAdapter] to say it has none of the optional capabilities.
 type NoAdapterCapabilities struct{}
 
@@ -70,6 +76,9 @@ func (NoAdapterCapabilities) PanicNextRead() bool { return false }
 // SecondFile is a fixture over another file of the SAME adapter instance (its own data and read faults), and reports
 // whether the adapter serves more than one file.
 func (NoAdapterCapabilities) SecondFile() (DeltaFixture, bool) { return DeltaFixture{}, false }
+
+// MissesSameVersionRewrite says the adapter's delta sees a write at an update time it holds already.
+func (NoAdapterCapabilities) MissesSameVersionRewrite() bool { return false }
 
 // DeltaAdapter is the adapter under test.
 type DeltaAdapter interface {
@@ -90,6 +99,10 @@ type DeltaAdapter interface {
 	// adapter lacks.
 	PanicNextRead() bool
 	SecondFile() (DeltaFixture, bool)
+	// MissesSameVersionRewrite is the optional capability of an adapter whose delta skips a key whose update time it
+	// holds already: a write at the same update time (another revision, or a reused version) is then seen at the next
+	// full read, not by a delta. Embed [NoAdapterCapabilities] for the default, false.
+	MissesSameVersionRewrite() bool
 }
 
 // DeltaFactory makes a fresh fixture over empty data.
@@ -236,11 +249,31 @@ func deltaReadRows() []deltaRow {
 
 			env.store.Put("a", "a3", deltaLater, 0)
 
-			flags, notModified := env.get()
-			assert.False(env.t, notModified)
-			assert.Equal(env.t, "a3", flags["a"])
+			env.expectRewrite("a", "a2", "a3")
 		}},
 	}
+}
+
+// expectRewrite checks a write of the key at an update time the adapter holds: a delta sees it, unless the adapter
+// says it misses such writes, in which case the next full read does.
+func (c deltaCase) expectRewrite(key, held, want string) {
+	c.t.Helper()
+
+	flags, notModified := c.get()
+
+	if c.adapter.MissesSameVersionRewrite() {
+		assert.Equal(c.t, held, flags[key], "a delta skips a key whose update time is held")
+
+		c.adapter.Advance(deltaset.DefaultReconcileEvery)
+
+		flags, _ = c.get()
+		assert.Equal(c.t, want, flags[key], "the full read sees it")
+
+		return
+	}
+
+	assert.False(c.t, notModified)
+	assert.Equal(c.t, want, flags[key])
 }
 
 func deltaDeleteRows() []deltaRow {
@@ -287,8 +320,15 @@ func deltaDeleteRows() []deltaRow {
 			env.store.Put("n", "n-def", deltaLater, 0)
 
 			flags, _ = env.get()
-			assert.Equal(env.t, "a3", flags["a"], "the greater revision of one update time wins")
 			assert.Equal(env.t, "n-def", flags["n"])
+
+			if env.adapter.MissesSameVersionRewrite() {
+				env.adapter.Advance(deltaset.DefaultReconcileEvery)
+
+				flags, _ = env.get()
+			}
+
+			assert.Equal(env.t, "a3", flags["a"], "the greater revision of one update time wins")
 		}},
 		{name: "late item inside the overlap is picked up", run: func(env deltaCase) {
 			env.seed()

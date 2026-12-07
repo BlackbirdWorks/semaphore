@@ -20,6 +20,11 @@ type Item struct {
 	Rev int64
 	// Deleted marks a tombstone.
 	Deleted bool
+	// Unreadable marks an item the adapter found but could not read (its definition is in a form the adapter cannot
+	// turn into JSON). The set does not apply it: a delta leaves what it holds for the key as it is, a full read keeps
+	// the held item for the key (and has none for it when none is held), and it does not count as a missing item, move
+	// the sync mark or change the version of the key. Only Key is read.
+	Unreadable bool
 }
 
 func (i Item) clone() Item {
