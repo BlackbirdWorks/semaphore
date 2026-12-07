@@ -683,7 +683,7 @@ func (e *Exporter) flush(
 	}
 
 	var (
-		state   = flushState{sent: map[string]struct{}{}, events: events}
+		state   = newFlushState(events, batch)
 		first   error
 		pending = e.sendOrder(batch.SetNames())
 	)
@@ -691,7 +691,7 @@ func (e *Exporter) flush(
 	for round := 0; round < rounds && len(pending) > 0; round++ {
 		var failed error
 
-		pending, failed = e.round(ctx, client, keys, batch, pending, now, &state)
+		pending, failed = e.round(ctx, client, keys, pending, now, &state)
 		first = cmpErr(first, failed)
 	}
 
@@ -826,9 +826,24 @@ type flushState struct {
 	// outage is the first failure of a set whose commands ran without a transaction (the server refused MULTI only):
 	// the set is written and not sent again, and the flush fails so that the operator sees the refusal.
 	outage error
-	// events are the records of the flush, to tell the records of a transaction from the ones that came after it.
-	events []exporter.ExportableEvent
-	lost   lossTally
+	// bySet holds the records of the flush for each flag set. A transaction takes its records from [Exporter.owed]
+	// only, never from here or from batch directly.
+	bySet map[string][]exporter.ExportableEvent
+	// batch is the fold of all records of the flush: [Exporter.owed] hands out its set while nothing of it was written.
+	batch usagefold.Batch
+	lost  lossTally
+}
+
+func newFlushState(events []exporter.ExportableEvent, batch usagefold.Batch) flushState {
+	state := flushState{sent: map[string]struct{}{}, batch: batch, bySet: map[string][]exporter.ExportableEvent{}}
+
+	for _, event := range events {
+		if rec, ok := event.(*exporter.UsageEvent); ok {
+			state.bySet[rec.FlagSet] = append(state.bySet[rec.FlagSet], event)
+		}
+	}
+
+	return state
 }
 
 // cmpErr keeps the first error that is set.
@@ -850,8 +865,7 @@ func (e *Exporter) timeout() time.Duration {
 
 // round sends the pending flag sets and returns the ones that may still be sent, with the first error.
 func (e *Exporter) round(
-	ctx context.Context, client valkey.Client, keys layout.Layout, batch usagefold.Batch, pending []string,
-	now time.Time, state *flushState,
+	ctx context.Context, client valkey.Client, keys layout.Layout, pending []string, now time.Time, state *flushState,
 ) ([]string, error) {
 	var (
 		retry []string
@@ -861,7 +875,7 @@ func (e *Exporter) round(
 	// one pipeline for each flag set: on a cluster the commands of one call must share a slot, and a transaction's keys
 	// do (the hash tag of the flag set)
 	for _, name := range pending {
-		again, failure := e.sendSet(ctx, client, keys, batch, name, now, state)
+		again, failure := e.sendSet(ctx, client, keys, name, now, state)
 		if again {
 			retry = append(retry, name)
 			first = cmpErr(first, failure)
@@ -871,22 +885,30 @@ func (e *Exporter) round(
 	return retry, first
 }
 
-// sendSet sends one flag set: it first settles the outcome of an earlier lost answer, then sends the transaction. It
-// returns true and the failure when the set may still be sent.
+// sendSet sends one flag set: it first settles the outcome of an earlier lost answer, then sends what [Exporter.owed]
+// says is still owed. It returns true and the failure when the set may still be sent.
 //
-// A marker proves the records of the transaction that wrote it. When it is present, those records are written and the
-// records that came after that transaction (the event store hands back everything that is pending) are sent now, as a
-// new transaction; when it is absent, every record is sent as a new transaction.
+// A marker proves the records of the transaction that wrote it. When it is present, those records are written, so the
+// set owes only the records that came after that transaction (the event store hands back everything that is pending);
+// when it is absent, the set owes every record. Every round asks again, so a record that was delivered is never sent.
 func (e *Exporter) sendSet(
-	ctx context.Context, client valkey.Client, keys layout.Layout, batch usagefold.Batch, name string, now time.Time,
-	state *flushState,
+	ctx context.Context, client valkey.Client, keys layout.Layout, name string, now time.Time, state *flushState,
 ) (bool, error) {
-	todo, stop, err := e.settleEarlier(ctx, client, keys, batch, name, now, state)
+	stop, err := e.settleEarlier(ctx, client, keys, name, now, state)
 	if stop {
 		return err != nil, err
 	}
 
-	set, carried := todo.set, todo.carried
+	set, carried, err := e.owed(state, name, now)
+	if err != nil {
+		return true, err
+	}
+
+	if set == nil {
+		// every record of the set is written
+		return false, nil
+	}
+
 	marker, verdict, live := e.transmit(ctx, client, keys, name, set, now, state)
 
 	if live && verdict.retry && ctx.Err() != nil {
@@ -895,10 +917,6 @@ func (e *Exporter) sendSet(
 	}
 
 	if verdict.ambiguous && live && marker.use {
-		if carried == nil {
-			carried = recordsOf(state.events, name, nil)
-		}
-
 		e.openMarker(name, marker.id, carried)
 	}
 
@@ -943,23 +961,13 @@ func (e *Exporter) transmit(
 	return marker, result, live
 }
 
-// sendPlan is what a flag set still has to send: its folded set and, when only part of its records are left, those
-// records (nil means all of them).
-type sendPlan struct {
-	set     *usagefold.Set
-	carried []exporter.ExportableEvent
-}
-
-// settleEarlier settles the outcome of an earlier lost answer of the flag set. It returns stop when nothing is to be
-// sent now: with the error when the outcome cannot be read (the set is kept, never sent blindly), without it when the
-// marker proved every record delivered.
+// settleEarlier settles the outcome of an earlier lost answer of the flag set. It returns stop with the error when the
+// outcome cannot be read (the set is kept, never sent blindly). A marker that proves the attempt delivered writes its
+// records, which [Exporter.owed] then leaves out.
 func (e *Exporter) settleEarlier(
-	ctx context.Context, client valkey.Client, keys layout.Layout, batch usagefold.Batch, name string, now time.Time,
-	state *flushState,
-) (sendPlan, bool, error) {
+	ctx context.Context, client valkey.Client, keys layout.Layout, name string, now time.Time, state *flushState,
+) (bool, error) {
 	live := ctx.Err() == nil
-	todo := sendPlan{set: batch.Sets[name]}
-
 	prior, _ := e.attemptOf(name)
 
 	delivered, err := e.resolve(ctx, client, keys, name, now)
@@ -972,55 +980,41 @@ func (e *Exporter) settleEarlier(
 			}
 		}
 
-		return todo, true, err
+		return true, err
 	}
 
-	if !delivered {
-		return todo, false, nil
+	if delivered {
+		e.settleDelivered(prior)
 	}
 
-	rest := e.settleDelivered(name, prior, state.events)
-	if len(rest) == 0 {
-		return todo, true, nil
-	}
-
-	todo.carried = rest
-
-	todo.set, err = e.refold(name, rest, now)
-	if err != nil {
-		return todo, true, err
-	}
-
-	return todo, false, nil
+	return false, nil
 }
 
-// recordsOf returns the records of the flag set among events, except the ones in skip.
-func recordsOf(
-	events []exporter.ExportableEvent, name string, skip map[*exporter.UsageEvent]struct{},
-) []exporter.ExportableEvent {
-	var out []exporter.ExportableEvent
+// owed is the one answer to "what is still owed for this flag set": its records of this flush that no marker or
+// earlier round wrote, folded into the set to send, and the records themselves. A nil set means nothing is owed. Every
+// transaction of a flush (each round, the marker-less repeat) and every frozen attempt takes its records from here, so
+// a record that was delivered is never sent again and a frozen attempt carries exactly what its transaction sent.
+func (e *Exporter) owed(
+	state *flushState, name string, now time.Time,
+) (*usagefold.Set, []exporter.ExportableEvent, error) {
+	all := state.bySet[name]
+	records := e.unwritten(all)
 
-	for _, event := range events {
-		rec, ok := event.(*exporter.UsageEvent)
-		if !ok || rec.FlagSet != name {
-			continue
-		}
-
-		if _, skipped := skip[rec]; skipped {
-			continue
-		}
-
-		out = append(out, event)
+	switch {
+	case len(records) == 0:
+		return nil, nil, nil
+	case len(records) == len(all):
+		return state.batch.Sets[name], records, nil
 	}
 
-	return out
+	set, err := e.refold(name, records, now)
+
+	return set, records, err
 }
 
 // settleDelivered writes the records of the delivered attempt into the memory of written records, so that no resend
-// counts them again, and returns the records of the flag set that the attempt did not carry.
-func (e *Exporter) settleDelivered(
-	name string, prior attempt, events []exporter.ExportableEvent,
-) []exporter.ExportableEvent {
+// counts them again.
+func (e *Exporter) settleDelivered(prior attempt) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -1028,26 +1022,11 @@ func (e *Exporter) settleDelivered(
 		e.written = map[*exporter.UsageEvent]struct{}{}
 	}
 
-	var rest []exporter.ExportableEvent
-
-	for _, event := range events {
-		rec, ok := event.(*exporter.UsageEvent)
-		if !ok || rec.FlagSet != name {
-			continue
-		}
-
-		if _, carried := prior.records[rec]; carried {
-			e.written[rec] = struct{}{}
-
-			continue
-		}
-
-		rest = append(rest, event)
+	for rec := range prior.records {
+		e.written[rec] = struct{}{}
 	}
 
 	e.remembered.Store(int64(len(e.written)))
-
-	return rest
 }
 
 // refold folds the records of one flag set.
