@@ -1,0 +1,310 @@
+//go:build docker
+
+package dynamostore_test
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+)
+
+// emulatorAttempts is the number of attempts of a request to the emulator, the first one included. The default of the
+// relay is 3. TODO: remove the raise (the default is enough) when BlackbirdWorks/gopherstack issue 2568 is fixed.
+const emulatorAttempts = 10
+
+// emulatorEnv is a fresh table of the shared gopherstack emulator in the single table layout, written with the real
+// SDK, and a client for the store that goes through the spy.
+type emulatorEnv struct {
+	admin   *dynamodb.Client
+	client  *dynamodb.Client
+	spy     *spyTransport
+	table   string
+	elapsed time.Duration
+	mu      sync.Mutex
+}
+
+func newEmulatorEnv(t *testing.T) *emulatorEnv {
+	t.Helper()
+
+	srv := gopherstack.Connect(t)
+	cfg := srv.MustAwsConfig(t)
+	spy := &spyTransport{next: http.DefaultTransport}
+
+	env := &emulatorEnv{
+		admin: dynamodb.NewFromConfig(cfg),
+		spy:   spy,
+		table: gopherstack.UniqueName(t, "flags"),
+		client: dynamodb.New(dynamodb.Options{
+			Region:           gopherstack.Region,
+			BaseEndpoint:     aws.String(srv.Endpoint),
+			Credentials:      credentials.NewStaticCredentialsProvider(gopherstack.AccessKey, gopherstack.SecretKey, ""),
+			HTTPClient:       &http.Client{Transport: spy},
+			RetryMaxAttempts: emulatorAttempts,
+		}),
+	}
+
+	env.createTable(t)
+
+	return env
+}
+
+// createTable is the table the docs ask for: keys pk and sk and the index changed on pk and upd, keys only.
+func (e *emulatorEnv) createTable(t *testing.T) {
+	t.Helper()
+
+	_, err := e.admin.CreateTable(t.Context(), &dynamodb.CreateTableInput{
+		TableName:   aws.String(e.table),
+		BillingMode: types.BillingModePayPerRequest,
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String(dynamokey.AttrPK), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(dynamokey.AttrSK), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String(dynamokey.AttrUpd), AttributeType: types.ScalarAttributeTypeN},
+		},
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String(dynamokey.AttrPK), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String(dynamokey.AttrSK), KeyType: types.KeyTypeRange},
+		},
+		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{{
+			IndexName: aws.String(dynamokey.IndexChanged),
+			KeySchema: []types.KeySchemaElement{
+				{AttributeName: aws.String(dynamokey.AttrPK), KeyType: types.KeyTypeHash},
+				{AttributeName: aws.String(dynamokey.AttrUpd), KeyType: types.KeyTypeRange},
+			},
+			Projection: &types.Projection{ProjectionType: types.ProjectionTypeKeysOnly},
+		}},
+	})
+	require.NoError(t, err)
+}
+
+func (e *emulatorEnv) put(t *testing.T, item map[string]types.AttributeValue) {
+	t.Helper()
+
+	_, err := e.admin.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String(e.table), Item: item})
+	require.NoError(t, err)
+}
+
+func (e *emulatorEnv) remove(t *testing.T, file, flag string) {
+	t.Helper()
+
+	_, err := e.admin.DeleteItem(t.Context(), &dynamodb.DeleteItemInput{
+		TableName: aws.String(e.table),
+		Key: map[string]types.AttributeValue{
+			dynamokey.AttrPK: &types.AttributeValueMemberS{Value: "v1#" + file},
+			dynamokey.AttrSK: &types.AttributeValueMemberS{Value: "flag#" + flag},
+		},
+	})
+	require.NoError(t, err)
+}
+
+// emulatorFlag is the item of a flag: the definition is the map {"v": text}. An empty upd leaves the attributes of the
+// update out (the item is not in the index).
+func emulatorFlag(file, flag, text, upd string, rev int64) map[string]types.AttributeValue {
+	item := map[string]types.AttributeValue{
+		dynamokey.AttrPK: &types.AttributeValueMemberS{Value: "v1#" + file},
+		dynamokey.AttrSK: &types.AttributeValueMemberS{Value: "flag#" + flag},
+		"flag":           &types.AttributeValueMemberS{Value: flag},
+		"def": &types.AttributeValueMemberM{
+			Value: map[string]types.AttributeValue{"v": &types.AttributeValueMemberS{Value: text}},
+		},
+	}
+
+	if upd != "" {
+		item[dynamokey.AttrUpd] = &types.AttributeValueMemberN{Value: upd}
+		item["rev"] = &types.AttributeValueMemberN{Value: strconv.FormatInt(rev, 10)}
+	}
+
+	return item
+}
+
+func emulatorTombstone(file, flag, upd string) map[string]types.AttributeValue {
+	return map[string]types.AttributeValue{
+		dynamokey.AttrPK:  &types.AttributeValueMemberS{Value: "v1#" + file},
+		dynamokey.AttrSK:  &types.AttributeValueMemberS{Value: "flag#" + flag},
+		"flag":            &types.AttributeValueMemberS{Value: flag},
+		dynamokey.AttrUpd: &types.AttributeValueMemberN{Value: upd},
+		"del":             &types.AttributeValueMemberBOOL{Value: true},
+	}
+}
+
+func (e *emulatorEnv) now() time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.elapsed
+}
+
+func (e *emulatorEnv) advance(d time.Duration) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.elapsed += d
+}
+
+// storeOn is a store whose sets read the elapsed time of the env and which does not wait between retries.
+func (e *emulatorEnv) storeOn(t *testing.T) *dynamostore.Store {
+	t.Helper()
+
+	store, err := dynamostore.New(direct{client: e.client}, connName, nil,
+		dynamostore.WithTable(e.table),
+		dynamostore.WithTiming(deltaset.Config{Elapsed: e.now}),
+		dynamostore.WithBackoff(func(int) time.Duration { return 0 }),
+	)
+	require.NoError(t, err)
+
+	return store
+}
+
+// emulatorStore is the data of one file behind the contract: the items of the emulator table.
+type emulatorStore struct {
+	storetest.NoStoreCapabilities
+
+	env  *emulatorEnv
+	t    *testing.T
+	file string
+}
+
+func (s *emulatorStore) Put(key, definition string, updated, rev int64) {
+	s.env.put(s.t, emulatorFlag(s.file, key, definition, strconv.FormatInt(updated, 10), rev))
+}
+
+func (s *emulatorStore) PutWithoutUpdate(key, definition string) {
+	s.env.put(s.t, emulatorFlag(s.file, key, definition, "", 0))
+}
+
+func (s *emulatorStore) HardDelete(key string) { s.env.remove(s.t, s.file, key) }
+
+func (s *emulatorStore) Reads() int { return s.env.spy.itemReads() }
+
+func (s *emulatorStore) Tombstone(key string, updated int64) bool {
+	s.env.put(s.t, emulatorTombstone(s.file, key, strconv.FormatInt(updated, 10)))
+
+	return true
+}
+
+// emulatorAdapter reads one file through a store, as the polling engine does: it holds the ETag.
+type emulatorAdapter struct {
+	storetest.NoAdapterCapabilities
+
+	env   *emulatorEnv
+	t     *testing.T
+	store *dynamostore.Store
+	flags map[string]string
+	other *emulatorAdapter
+	file  string
+	etag  string
+	fail  bool
+}
+
+func (*emulatorAdapter) Mode() deltaset.Mode { return deltaset.TombstoneMode }
+
+func (a *emulatorAdapter) Get(ctx context.Context) (map[string]string, bool, error) {
+	if a.fail {
+		// a refusal the SDK does not retry: every call of the read fails
+		a.fail = false
+
+		a.env.spy.arm(&fault{kind: callAny, code: codeDenied, status: http.StatusBadRequest})
+		defer a.env.spy.arm(nil)
+	}
+
+	got, err := a.store.Get(ctx, objectstore.GetRequest{Key: a.file + ".json", ETag: a.etag, Limit: bodyLimit})
+
+	switch {
+	case errors.Is(err, objectstore.ErrNotModified):
+		return maps.Clone(a.flags), true, nil
+	case err != nil:
+		return maps.Clone(a.flags), false, err
+	}
+
+	a.flags, a.etag = decode(a.t, got.Bytes), got.ETag
+
+	return maps.Clone(a.flags), false, nil
+}
+
+func (a *emulatorAdapter) Advance(d time.Duration) { a.env.advance(d) }
+
+func (a *emulatorAdapter) Restart() {
+	a.store = a.env.storeOn(a.t)
+	a.flags, a.etag = nil, ""
+}
+
+func (a *emulatorAdapter) FailNextRead() { a.fail = true }
+
+func (a *emulatorAdapter) PanicNextRead() bool {
+	a.env.spy.setBoom()
+
+	return true
+}
+
+func (a *emulatorAdapter) Stats() deltaset.Stats {
+	for _, one := range a.store.Stats() {
+		if one.Key == a.file {
+			return one.Stats
+		}
+	}
+
+	return deltaset.Stats{}
+}
+
+func (a *emulatorAdapter) SecondFile() (storetest.DeltaFixture, bool) {
+	if a.other == nil {
+		a.other = &emulatorAdapter{env: a.env, t: a.t, store: a.store, file: "other"}
+	}
+
+	return emulatorFixture(a.other), true
+}
+
+func emulatorFixture(adapter *emulatorAdapter) storetest.DeltaFixture {
+	return storetest.DeltaFixture{
+		Adapter: adapter,
+		Store:   &emulatorStore{env: adapter.env, t: adapter.t, file: adapter.file},
+	}
+}
+
+// The shared delta contract against the emulator. The Date header of the emulator is its real time and a test cannot
+// set it, so the store clock rows that need a settable clock opt out; the clock is asserted apart.
+func TestEmulator_DeltaContract(t *testing.T) {
+	t.Parallel()
+
+	storetest.RunDeltaContract(t, func(t *testing.T) storetest.DeltaFixture {
+		t.Helper()
+
+		env := newEmulatorEnv(t)
+
+		return emulatorFixture(&emulatorAdapter{env: env, t: t, store: env.storeOn(t), file: deltaFileKey})
+	}, storetest.WithoutStoreNow("the Date header of the emulator is its real time and cannot be set; "+
+		"storeClockSupplied is asserted in TestEmulator_SuppliesStoreClock"))
+}
+
+// The emulator sends a Date header, and the store gives it to the set.
+func TestEmulator_SuppliesStoreClock(t *testing.T) {
+	t.Parallel()
+
+	env := newEmulatorEnv(t)
+	env.put(t, emulatorFlag(deltaFileKey, "a", "one", "1700000000000", 0))
+
+	adapter := &emulatorAdapter{env: env, t: t, store: env.storeOn(t), file: deltaFileKey}
+
+	flags, _, err := adapter.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"a": "one"}, flags)
+	assert.True(t, adapter.Stats().StoreNowSupplied)
+}

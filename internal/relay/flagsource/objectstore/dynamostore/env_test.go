@@ -45,6 +45,7 @@ const (
 	callFull  = "full"
 	callIndex = "index"
 	callBatch = "batch"
+	callAny   = "any"
 )
 
 // fault is a call to refuse: the kind, the status and the error code.
@@ -150,7 +151,7 @@ func (s *spyTransport) take(kind string) (bool, *fault) {
 	boom := s.boom
 	s.boom = false
 
-	if s.fault != nil && s.fault.kind == kind {
+	if s.fault != nil && (s.fault.kind == kind || s.fault.kind == callAny) {
 		return boom, s.fault
 	}
 
