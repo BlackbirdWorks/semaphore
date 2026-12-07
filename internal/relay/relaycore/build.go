@@ -59,6 +59,8 @@ type builtStores struct {
 	// mongos are all the MongoDB stores, whether their watch is on or not; mongoWatched the ones whose watch is on.
 	mongos       map[string]*mongostore.Store
 	mongoWatched map[string]*mongostore.Store
+	// incremental are the stores that read only what changed, by connection name.
+	incremental map[string]incrementalStore
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
@@ -78,6 +80,7 @@ func objectStores(
 
 		mongos:       make(map[string]*mongostore.Store),
 		mongoWatched: make(map[string]*mongostore.Store),
+		incremental:  make(map[string]incrementalStore),
 	}
 	set := &storeSetting{opts: opts, factory: factory, providers: providers, now: now, built: built}
 
@@ -254,7 +257,7 @@ func addDatabaseStore(
 			return true, fmt.Errorf("%w", err)
 		}
 
-		set.built.stores[name] = store
+		set.built.stores[name], set.built.incremental[name] = store, store
 	case conn.MongoDB() != nil:
 		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers)
 		if err != nil {

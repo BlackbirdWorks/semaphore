@@ -118,6 +118,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	c.collectStores(built.stores)
 	c.watched, c.configMaps = built.watched, built.configMaps
 	c.mongoWatched, c.mongos = built.mongoWatched, built.mongos
+	c.incremental = built.incremental
 	c.warnInsecure(ctx)
 
 	c.limits = limitRequests(cfg, built.stores, built.listers, elapsedClock(deps))

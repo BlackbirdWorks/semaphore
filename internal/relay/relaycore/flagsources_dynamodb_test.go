@@ -46,6 +46,14 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 	require.NotEmpty(t, requests)
 	assert.Equal(t, dynamoAccessKey, requests[0].AccessKey)
 	assert.Equal(t, dynamoTable, requests[0].Table)
+
+	// the status shows how the file was read
+	incremental := harness.core.Status().Incremental
+	require.Len(t, incremental, 1)
+	assert.Equal(t, "ddb", incremental[0].Connection)
+	require.Len(t, incremental[0].Files, 1)
+	assert.Equal(t, "flagtable", incremental[0].Files[0].Key)
+	assert.Equal(t, 1, incremental[0].Files[0].Stats.FullPasses)
 }
 
 // The files of the flags section are one flag set and are loaded together: while the table cannot be read, the section

@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -402,6 +403,41 @@ func TestInfo_MongoDBWatches(t *testing.T) {
 
 			got := infoOfStatus(t, &relaycore.Status{MongoDBWatches: tt.watches})
 			assert.Equal(t, tt.want, got.MongoDBWatches)
+		})
+	}
+}
+
+// An incremental store shows, for each file, how it was read and what it holds: no content and no key.
+func TestInfo_Incremental(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		stores []relaycore.IncrementalStatus
+		want   []model.IncrementalInfo
+	}{
+		{name: "no connection"},
+		{
+			name: "a file read in full and then by deltas",
+			stores: []relaycore.IncrementalStatus{{Connection: "db", Files: []deltaset.KeyStats{{
+				Key: "flags", Stats: deltaset.Stats{
+					LastFullReason: deltaset.ReasonFirst, FullPasses: 1, DeltaPasses: 4, ItemsApplied: 7,
+					TombstonesApplied: 2, HeldTombstones: 2, ItemsWithoutUpdate: 1, FutureItems: 3,
+					StoreNowSupplied: true,
+				},
+			}}}},
+			want: []model.IncrementalInfo{{Connection: "db", Files: []model.IncrementalFileInfo{{
+				File: "flags", LastFullReason: "first", FullReads: 1, DeltaReads: 4, ItemsApplied: 7,
+				TombstonesApplied: 2, TombstonesHeld: 2, ItemsWithoutUpdate: 1, FutureItems: 3, StoreClockSupplied: true,
+			}}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := infoOfStatus(t, &relaycore.Status{Incremental: tt.stores})
+			assert.Equal(t, tt.want, got.Incremental)
 		})
 	}
 }

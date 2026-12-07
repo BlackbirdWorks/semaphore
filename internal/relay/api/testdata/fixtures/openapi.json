@@ -92,6 +92,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "incremental": {
+            "items": {
+              "$ref": "#/components/schemas/IncrementalInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "kubernetesWatches": {
             "items": {
               "$ref": "#/components/schemas/KubernetesWatchInfo"
@@ -825,6 +834,83 @@
         },
         "required": [
           "initialized"
+        ],
+        "type": "object"
+      },
+      "IncrementalFileInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "deltaReads": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "file": {
+            "type": "string"
+          },
+          "fullReads": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "futureItems": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "itemsApplied": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "itemsWithoutUpdate": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastFullReason": {
+            "type": "string"
+          },
+          "storeClockSupplied": {
+            "type": "boolean"
+          },
+          "tombstonesApplied": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tombstonesHeld": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file",
+          "lastFullReason",
+          "fullReads",
+          "deltaReads",
+          "itemsApplied",
+          "tombstonesApplied",
+          "tombstonesHeld",
+          "itemsWithoutUpdate",
+          "futureItems",
+          "storeClockSupplied"
+        ],
+        "type": "object"
+      },
+      "IncrementalInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/IncrementalFileInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connection",
+          "files"
         ],
         "type": "object"
       },

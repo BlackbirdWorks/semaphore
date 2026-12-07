@@ -81,6 +81,7 @@ func configInfo(status *relaycore.Status) model.ConfigInfo {
 	info.RequestLimits = requestLimitInfo(status.RequestLimits)
 	info.KubernetesWatches = kubernetesWatchInfo(status.KubernetesWatches)
 	info.MongoDBWatches = mongoDBWatchInfo(status.MongoDBWatches)
+	info.Incremental = incrementalInfo(status.Incremental)
 	info.EventAccelerator = acceleratorInfo(status.Accelerator)
 	info.LastReload = roundInfo(status.Reloads.LastRound)
 	info.LastApplied = roundInfo(status.Reloads.LastApplied)
@@ -455,6 +456,30 @@ func kubernetesWatchInfo(watches []relaycore.KubernetesWatchStatus) []model.Kube
 			StaleReads:  one.Watch.StaleReads,
 			InsecureTLS: one.InsecureTLS,
 		})
+	}
+
+	return out
+}
+
+// incrementalInfo is the files of the incremental stores as /info shows them.
+func incrementalInfo(stores []relaycore.IncrementalStatus) []model.IncrementalInfo {
+	out := make([]model.IncrementalInfo, 0, len(stores))
+
+	for _, one := range stores {
+		files := make([]model.IncrementalFileInfo, 0, len(one.Files))
+
+		for _, file := range one.Files {
+			stats := file.Stats
+			files = append(files, model.IncrementalFileInfo{
+				File: file.Key, LastFullReason: stats.LastFullReason.String(),
+				FullReads: stats.FullPasses, DeltaReads: stats.DeltaPasses,
+				ItemsApplied: stats.ItemsApplied, TombstonesApplied: stats.TombstonesApplied,
+				TombstonesHeld: stats.HeldTombstones, ItemsWithoutUpdate: stats.ItemsWithoutUpdate,
+				FutureItems: stats.FutureItems, StoreClockSupplied: stats.StoreNowSupplied,
+			})
+		}
+
+		out = append(out, model.IncrementalInfo{Connection: one.Connection, Files: files})
 	}
 
 	return out

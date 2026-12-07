@@ -1,0 +1,35 @@
+package model
+
+// IncrementalInfo is what an incremental store of one connection holds for each of its files. A store reads a file in
+// full the first time and then only what changed since; the counts show which of the two it did, and why. It holds no
+// flag content and no key.
+type IncrementalInfo struct {
+	// Connection is the name of the connection.
+	Connection string `json:"connection"`
+	// Files are the files of the store that were read at least once, sorted by name.
+	Files []IncrementalFileInfo `json:"files"`
+}
+
+// IncrementalFileInfo is the state of one file of an incremental store.
+type IncrementalFileInfo struct {
+	// File is the name of the file (the key without its suffix).
+	File string `json:"file"`
+	// LastFullReason is why the last full read was made: first, noUpdateTime, backstop or reconcile.
+	LastFullReason string `json:"lastFullReason"`
+	// FullReads and DeltaReads count the reads that were applied: the whole file, and only what changed.
+	FullReads  int `json:"fullReads"`
+	DeltaReads int `json:"deltaReads"`
+	// ItemsApplied counts the items that changed the state held in memory, TombstonesApplied the tombstones among them.
+	ItemsApplied      int `json:"itemsApplied"`
+	TombstonesApplied int `json:"tombstonesApplied"`
+	// TombstonesHeld is the number of tombstones the store holds to tell a late delete from an old item.
+	TombstonesHeld int `json:"tombstonesHeld"`
+	// ItemsWithoutUpdate is the number of live items without an update time: while there is one, every read is a full
+	// read.
+	ItemsWithoutUpdate int `json:"itemsWithoutUpdate"`
+	// FutureItems counts the items seen with an update time later than the clock of the store plus the overlap.
+	FutureItems int `json:"futureItems"`
+	// StoreClockSupplied is true when the last read carried the clock of the store; false is the exposure to a clock
+	// of the relay that differs from the one of the writers.
+	StoreClockSupplied bool `json:"storeClockSupplied"`
+}
