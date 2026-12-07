@@ -26,8 +26,8 @@ func aggregates(env *deltaEnv) int {
 }
 
 // TestMongoStore_Get_ProbeCadence: a file not known to be opted in asks the server once in a backstop interval,
-// whatever the class of the answer that says something about the index; at once at the first use. 30 passes at one instant send one statement, and one more
-// pass an interval later sends the next.
+// whatever the class of the answer that says something about the index; at once at the first use. 30 passes at one
+// instant send one statement, and one more pass an interval later sends the next.
 func TestMongoStore_Get_ProbeCadence(t *testing.T) {
 	t.Parallel()
 

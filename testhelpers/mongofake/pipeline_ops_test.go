@@ -9,13 +9,24 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
+const (
+	fieldSize   = "size"
+	fieldPick   = "pick"
+	opCond      = "$cond"
+	opUnknown   = "$unknown"
+	keyPipeline = "pipeline"
+)
+
 // TestServer_Pipeline_Operators: the expression operators and the match forms the fake answers, and what it does with
 // a malformed one.
 func TestServer_Pipeline_Operators(t *testing.T) {
 	t.Parallel()
 
 	docs := []bson.D{
-		{{Key: fieldID, Value: 1}, {Key: fieldFlag, Value: "a"}, {Key: "list", Value: bson.A{1, 2, 3}}, {Key: "n", Value: 5}},
+		{
+			{Key: fieldID, Value: 1}, {Key: fieldFlag, Value: "a"}, {Key: "list", Value: bson.A{1, 2, 3}},
+			{Key: "n", Value: 5},
+		},
 		{{Key: fieldID, Value: 2}, {Key: fieldFlag, Value: "b"}, {Key: "n", Value: 7}},
 	}
 
@@ -33,44 +44,44 @@ func TestServer_Pipeline_Operators(t *testing.T) {
 			pipeline: project(bson.D{
 				{Key: fieldID, Value: 0},
 				{Key: fieldFlag, Value: 1},
-				{Key: "size", Value: bson.D{{Key: "$size", Value: "$list"}}},
+				{Key: fieldSize, Value: bson.D{{Key: "$size", Value: "$list"}}},
 			}),
-			want: []bson.M{{fieldFlag: "a", "size": int32(3)}, {fieldFlag: "b", "size": int32(0)}},
+			want: []bson.M{{fieldFlag: "a", fieldSize: int32(3)}, {fieldFlag: "b", fieldSize: int32(0)}},
 		},
 		{
 			name: "cond picks a branch",
 			pipeline: project(bson.D{
 				{Key: fieldID, Value: 0},
-				{Key: "pick", Value: bson.D{{Key: "$cond", Value: bson.A{
+				{Key: fieldPick, Value: bson.D{{Key: opCond, Value: bson.A{
 					bson.D{{Key: opEq, Value: bson.A{"$n", 5}}}, "five", "other",
 				}}}},
 			}),
-			want: []bson.M{{"pick": "five"}, {"pick": "other"}},
+			want: []bson.M{{fieldPick: "five"}, {fieldPick: "other"}},
 		},
 		{
 			name: "cond with another number of arguments gives no value: the project keeps no document",
 			pipeline: project(bson.D{
 				{Key: fieldID, Value: 0},
-				{Key: "pick", Value: bson.D{{Key: "$cond", Value: bson.A{true, 1}}}},
+				{Key: fieldPick, Value: bson.D{{Key: opCond, Value: bson.A{true, 1}}}},
 			}),
 		},
 		{
 			name: "eq with another number of arguments is false",
 			pipeline: project(bson.D{
 				{Key: fieldID, Value: 0},
-				{Key: "same", Value: bson.D{{Key: opEq, Value: bson.A{"$n"}}}},
+				{Key: fieldSame, Value: bson.D{{Key: opEq, Value: bson.A{"$n"}}}},
 			}),
-			want: []bson.M{{"same": false}, {"same": false}},
+			want: []bson.M{{fieldSame: false}, {fieldSame: false}},
 		},
 		{
 			name: "an operator the fake does not know stays as it is",
 			pipeline: project(bson.D{
 				{Key: fieldID, Value: 0},
-				{Key: "x", Value: bson.D{{Key: "$unknown", Value: bson.A{1}}}},
+				{Key: "x", Value: bson.D{{Key: opUnknown, Value: bson.A{1}}}},
 			}),
 			want: []bson.M{
-				{"x": bson.D{{Key: "$unknown", Value: bson.A{int32(1)}}}},
-				{"x": bson.D{{Key: "$unknown", Value: bson.A{int32(1)}}}},
+				{"x": bson.D{{Key: opUnknown, Value: bson.A{int32(1)}}}},
+				{"x": bson.D{{Key: opUnknown, Value: bson.A{int32(1)}}}},
 			},
 		},
 		{
@@ -99,7 +110,7 @@ func TestServer_Pipeline_Operators(t *testing.T) {
 			pipeline: mongo.Pipeline{
 				{{Key: "$unionWith", Value: bson.D{
 					{Key: "coll", Value: collName},
-					{Key: "pipeline", Value: mongo.Pipeline{{{Key: stageCount, Value: fieldTotal}}}},
+					{Key: keyPipeline, Value: mongo.Pipeline{{{Key: stageCount, Value: fieldTotal}}}},
 				}}},
 				{{Key: stageCount, Value: fieldTotal}},
 			},

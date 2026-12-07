@@ -248,9 +248,9 @@ func (s *Store) ask(
 
 // probe asks the server whether the collection opted in: the delta statement with a time nothing is newer than. It
 // gives the clock of the server and the three counts, and no document. It returns [errNoAnswer] when the statement
-// gave none: a refused hint is the answer "not opted in", and so is a refused permission. Any other failure says nothing
-// about the index and leaves the mode as it was (see probeFailed): the read that follows tells whether the server
-// answers at all.
+// gave none: a refused hint is the answer "not opted in", and so is a refused permission. Any other failure says
+// nothing about the index and leaves the mode as it was (see probeFailed): the read that follows tells whether the
+// server answers at all.
 func (s *Store) probe(ctx context.Context, state *fileState, collection string, limit int64) (*harvest, error) {
 	got, err := s.snapshot(ctx, collection, limit, farFuture())
 	if err != nil && ctx.Err() != nil {
@@ -268,6 +268,15 @@ func (s *Store) probe(ctx context.Context, state *fileState, collection string, 
 
 	state.tried, state.asked = true, s.elapsed()
 
+	if s.settleProbe(ctx, state, collection, err, noRight) {
+		return got, nil
+	}
+
+	return nil, errNoAnswer
+}
+
+// settleProbe takes the answer of the probe into the state of the file. It tells whether the statement gave the count.
+func (s *Store) settleProbe(ctx context.Context, state *fileState, collection string, err error, noRight bool) bool {
 	switch {
 	case indexRefused(err), noRight: // no index, or no right to aggregate: read as before
 		s.settleIndexGone(ctx, state, collection)
@@ -286,10 +295,10 @@ func (s *Store) probe(ctx context.Context, state *fileState, collection string, 
 		s.settleRefused(ctx, state, collection, false)
 		s.settleMode(ctx, state, collection, modeReady)
 
-		return got, nil
+		return true
 	}
 
-	return nil, errNoAnswer
+	return false
 }
 
 // full reads the whole file with the update times and commits it. It looks at the documents against the held ones: a

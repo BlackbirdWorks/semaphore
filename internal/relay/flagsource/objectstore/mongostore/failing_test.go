@@ -33,8 +33,8 @@ func TestMongoStore_Get_StatementFailing(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		fault     mongofake.Fault
 		wantClass string
+		fault     mongofake.Fault
 	}{
 		{name: "a server error", fault: mongofake.FaultError, wantClass: "MongoDB is not available"},
 		{name: "a permission revoked", fault: mongofake.FaultUnauthorized, wantClass: "MongoDB access refused"},
@@ -84,6 +84,7 @@ func TestMongoStore_Get_StatementFailing(t *testing.T) {
 			assert.Empty(t, causeOf(t, store))
 
 			env.srv.Upsert(database, collection, stamped(3, "c", serverNow+500))
+
 			deltas := statsOf(t, store).DeltaPasses
 
 			third, err := read(t.Context(), store, keyFlags, second.ETag)
@@ -136,7 +137,9 @@ func TestMongoStore_Get_FirstUseFailure(t *testing.T) {
 
 		first, err := read(t.Context(), store, keyFlags, "")
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"a":{"updatedAt":"2027-01-15T07:59:59Z"}}`, string(first.Bytes), "as for a file not opted in")
+		assert.JSONEq(
+			t, `{"a":{"updatedAt":"2027-01-15T07:59:59Z"}}`, string(first.Bytes), "as for a file not opted in",
+		)
 		assert.Empty(t, store.Stats(), "not listed before the mode is known")
 
 		env.srv.InjectOn("aggregate", mongofake.FaultNone)

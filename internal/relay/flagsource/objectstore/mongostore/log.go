@@ -24,8 +24,8 @@ const (
 	msgRefused = "mongodb collection: the server refuses the statement of the incremental read; every pass reads the " +
 		"whole collection until it is accepted"
 	msgRefusedGone = "mongodb collection: the server accepts the statement of the incremental read again"
-	msgFailing     = "mongodb collection: the statement of the incremental read keeps failing while the plain read works; " +
-		"every pass reads the whole collection and the statement is asked again at every backstop interval"
+	msgFailing     = "mongodb collection: the statement of the incremental read keeps failing while the plain read " +
+		"works; every pass reads the whole collection and the statement is asked again at every backstop interval"
 	msgFailingGone = "mongodb collection: the statement of the incremental read answers again; reads only the " +
 		"documents changed since the last pass"
 	msgStaleGone = "mongodb collection: the update times are kept current again; reads only the documents changed " +

@@ -68,7 +68,7 @@ func statementOn(coll string, since int64) mongo.Pipeline {
 			{Key: fieldDocs, Value: bson.D{{Key: opSum, Value: 1}}},
 			{
 				Key:   fieldUnstamped,
-				Value: bson.D{{Key: opSum, Value: bson.D{{Key: "$cond", Value: bson.A{"$isStamped", 0, 1}}}}},
+				Value: bson.D{{Key: opSum, Value: bson.D{{Key: opCond, Value: bson.A{"$isStamped", 0, 1}}}}},
 			},
 		}}},
 		{{Key: groupStage, Value: bson.D{
@@ -84,7 +84,7 @@ func statementOn(coll string, since int64) mongo.Pipeline {
 			{Key: "names", Value: 1},
 		}}},
 		{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}, {Key: marker, Value: true}}}},
-		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: coll}, {Key: "pipeline", Value: mongo.Pipeline{
+		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: coll}, {Key: keyPipeline, Value: mongo.Pipeline{
 			{
 				{
 					Key:   matchStage,

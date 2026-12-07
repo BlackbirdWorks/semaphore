@@ -153,7 +153,7 @@ func TestServer_Pipeline_RealServer_Examined(t *testing.T) {
 			require.NoError(t, flags.RunCommand(t.Context(), bson.D{
 				{Key: "explain", Value: bson.D{
 					{Key: "aggregate", Value: coll.Name()},
-					{Key: "pipeline", Value: statementOn(coll.Name(), int64(1000+total-changed))},
+					{Key: keyPipeline, Value: statementOn(coll.Name(), int64(1000+total-changed))},
 					{Key: "hint", Value: "semaphore_updated_at"},
 					{Key: "cursor", Value: bson.D{}},
 				}},

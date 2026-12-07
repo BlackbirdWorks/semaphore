@@ -14,18 +14,20 @@
 // The rule of the question depends on what the failure says about the index.
 //
 //   - The server's answers about the index (no index, no right to aggregate on a file not known to be opted in, a
-//     refused statement) end the question: one statement at first use (and when the state of the file was dropped), then
-//     at most one in a backstop interval; the plain find serves every pass meanwhile.
-//   - Any other failure (a network error, a server that is not the primary, another server error) says nothing about the
-//     index. A file of unknown mode stays unknown and is served by the plain find in the shape of a file that did not
-//     opt in (the Date updatedAt kept: the only safe answer before the mode is known); the next pass asks again. After
-//     3 failures in a row the file is asked once in a backstop interval. The first answer sets the mode, so a transient
-//     first failure changes the ETag once, when the mode becomes known. Nothing is logged for a file whose mode is unknown.
-//   - A file known to be opted in keeps its mode when its statement fails (the same errors, and a refused permission):
-//     the plain find serves that pass in the opted-in shape and the next pass asks again. One failure followed by an
-//     answer logs nothing. From the second failure in a row: one WARN (the class of the error only, never the text of the
-//     driver) and the cause statementFailing in Stats and /info. After 3 in a row: one statement in a backstop interval.
-//     The first answer ends it with one INFO and no cause. A dropped index ends it with the WARN of the dropped index.
+//     refused statement) end the question: one statement at first use (and when the state of the file was dropped),
+//     then at most one in a backstop interval; the plain find serves every pass meanwhile.
+//   - Any other failure (a network error, a server that is not the primary, another server error) says nothing about
+//     the index. A file of unknown mode stays unknown and is served by the plain find in the shape of a file that did
+//     not opt in (the Date updatedAt kept: the only safe answer before the mode is known); the next pass asks again.
+//     After 3 failures in a row the file is asked once in a backstop interval. The first answer sets the mode, so a
+//     transient first failure changes the ETag once, when the mode becomes known. Nothing is logged for a file whose
+//     mode is unknown.
+//   - A file known to be opted in keeps its mode when its statement fails (the same errors, and a refused
+//     permission): the plain find serves that pass in the opted-in shape and the next pass asks again. One failure
+//     followed by an answer logs nothing. From the second failure in a row: one WARN (the class of the error only,
+//     never the text of the driver) and the cause statementFailing in Stats and /info. After 3 in a row: one statement
+//     in a backstop interval. The first answer ends it with one INFO and no cause. A dropped index ends it with the
+//     WARN of the dropped index.
 //   - A refusal of the statement that is no missing index is one ERROR on the change of state and the cause
 //     statementRefused in Stats and /info, until the server accepts the statement (one INFO).
 //   - A size refusal (10334, 4031700, 292, 146) is no failure: the pass reads in full, the mode is kept, and the probe
