@@ -104,7 +104,9 @@ type Config struct {
 	// and verifies the name of the server.
 	CABundlePEM []byte
 	// Timing sets the overlap, the backstop interval and the elapsed source of the sets; zero values keep the defaults of
-	// [deltaset]. The mode is not the caller's: the store always runs its sets in [deltaset.CountMode].
+	// [deltaset], except the backstop, which is ten minutes here. The mode is not the caller's: the store always runs
+	// its sets in [deltaset.CountMode]. It is exported so that black-box tests can set short intervals and an elapsed
+	// source of their own; the relay sets none, as with the option of the DynamoDB store.
 	Timing deltaset.Config
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
@@ -128,13 +130,17 @@ type Store struct {
 	// read, with the update time they were found at.
 	cache      map[string]assembled
 	unreadable map[string]map[string]int64
-	leftOut    storekit.LeftOut
-	broken     storekit.LeftOut
-	columns    Columns
-	closing    ctxwait.Group
-	timeout    time.Duration
-	backstop   time.Duration
-	mu         sync.Mutex
+	// suspect are the files whose update times were found not to be kept current, with the elapsed mark of the last
+	// full read that showed it; wasReady tells whether the last pass of a file read with the update column.
+	suspect  map[string]time.Duration
+	wasReady map[string]bool
+	leftOut  storekit.LeftOut
+	broken   storekit.LeftOut
+	columns  Columns
+	closing  ctxwait.Group
+	timeout  time.Duration
+	backstop time.Duration
+	mu       sync.Mutex
 }
 
 // assembled is the last flag file the store built for a file.
@@ -164,6 +170,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 	timing := cfg.Timing
 	timing.Mode = deltaset.CountMode
+	timing.BackstopEvery = cmp.Or(timing.BackstopEvery, defaultBackstop)
 
 	group, err := deltaset.NewGroup(timing)
 	if err != nil {
@@ -183,6 +190,8 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		elapsed:    timing.Elapsed,
 		backstop:   timing.BackstopEvery,
 		caps:       map[string]entry{},
+		suspect:    map[string]time.Duration{},
+		wasReady:   map[string]bool{},
 		cache:      map[string]assembled{},
 		unreadable: map[string]map[string]int64{},
 		columns:    columns,

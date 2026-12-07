@@ -1,6 +1,7 @@
 package postgresstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -49,6 +50,18 @@ func (s *Store) Retain(keys []string) {
 	for file := range s.unreadable {
 		if !slices.Contains(files, file) {
 			delete(s.unreadable, file)
+		}
+	}
+
+	for file := range s.suspect {
+		if !slices.Contains(files, file) {
+			delete(s.suspect, file)
+		}
+	}
+
+	for file := range s.wasReady {
+		if !slices.Contains(files, file) {
+			delete(s.wasReady, file)
 		}
 	}
 }
@@ -121,9 +134,31 @@ func (s *Store) pass(
 		return objectstore.Object{}, err
 	}
 
-	logTransitions(ctx, key, file, res, ready)
+	s.logPass(ctx, set, key, file, res, ready)
 
 	return s.answer(file, set, res, req, limit)
+}
+
+// logPass logs the changes of state of a pass that read with the update column. A pass that follows one that did not
+// is the opt-in: rows that had no update time then have one now, which is no news, and rows that still have none are.
+func (s *Store) logPass(
+	ctx context.Context, set *deltaset.Set, key storekit.PostgresKey, file string, res deltaset.Result, ready bool,
+) {
+	s.mu.Lock()
+	before := s.wasReady[file]
+	s.wasReady[file] = ready
+	s.mu.Unlock()
+
+	if !ready {
+		return
+	}
+
+	if !before {
+		res.Transitions.WithoutUpdateCleared = false
+		res.Transitions.WithoutUpdateAppeared = set.Stats().ItemsWithoutUpdate > 0
+	}
+
+	logChanges(ctx, key, file, res)
 }
 
 // read does the read the plan says and commits it. A delta that the set refuses (the count disagrees) is followed by
@@ -138,26 +173,61 @@ func (s *Store) read(
 		return res, false, err
 	}
 
-	plan := set.Plan()
-
-	if !plan.Full {
-		got, err := s.snapshot(ctx, key, limit, true, time.UnixMilli(plan.Since).UTC())
-
-		switch {
-		case columnMissing(err):
-			return s.lostColumn(ctx, set, key, file, limit, err)
-		case err != nil:
-			return deltaset.Result{}, false, err
-		}
-
-		res := set.Delta(got.readOf())
-		if res.Outcome == deltaset.Committed {
-			s.reportUnreadable(ctx, file, got, false)
-
-			return res, true, nil
+	if !s.suspected(file) {
+		plan := set.Plan()
+		if !plan.Full {
+			done, err := s.delta(ctx, set, key, file, limit, time.UnixMilli(plan.Since).UTC())
+			if done.over || err != nil {
+				return done.res, done.ready, err
+			}
 		}
 	}
 
+	return s.full(ctx, set, key, file, limit)
+}
+
+// deltaPass is the answer of a delta read: the result, whether the pass read with the update column, and whether the
+// pass is over (a committed delta, or the pass of a table that lost its update column). A delta that the set refuses is
+// not over: the caller reads in full.
+type deltaPass struct {
+	res   deltaset.Result
+	ready bool
+	over  bool
+}
+
+// delta reads the rows changed since the time.
+func (s *Store) delta(
+	ctx context.Context, set *deltaset.Set, key storekit.PostgresKey, file string, limit int64, since time.Time,
+) (deltaPass, error) {
+	got, err := s.snapshot(ctx, key, limit, true, since)
+
+	switch {
+	case columnMissing(err):
+		res, ready, lostErr := s.lostColumn(ctx, set, key, file, limit, err)
+
+		return deltaPass{res: res, ready: ready, over: true}, lostErr
+	case err != nil:
+		return deltaPass{over: true}, err
+	}
+
+	next := s.nextUnreadable(file, got, false)
+	agree(set, got, next)
+
+	res := set.Delta(got.readOf())
+	if res.Outcome != deltaset.Committed {
+		return deltaPass{res: res, ready: true}, nil
+	}
+
+	s.reportUnreadable(ctx, key, file, next)
+
+	return deltaPass{res: res, ready: true, over: true}, nil
+}
+
+// full reads the whole file with the update times and commits it. It looks at the rows against the held ones: a row
+// whose definition changed while its update time did not shows that the writers do not keep the column current.
+func (s *Store) full(
+	ctx context.Context, set *deltaset.Set, key storekit.PostgresKey, file string, limit int64,
+) (deltaset.Result, bool, error) {
 	got, err := s.snapshot(ctx, key, limit, false, time.Time{})
 
 	switch {
@@ -167,11 +237,98 @@ func (s *Store) read(
 		return deltaset.Result{}, false, err
 	}
 
+	stale := stampsStale(set, got)
+	next := s.nextUnreadable(file, got, true)
+	agree(set, got, next)
+
 	res := set.Full(got.readOf())
-	s.reportLeftOut(ctx, file, got)
-	s.reportUnreadable(ctx, file, got, true)
+	s.reportLeftOut(ctx, key, file, got)
+	s.reportUnreadable(ctx, key, file, next)
+	s.settleStale(ctx, set, key, file, stale)
 
 	return res, true, nil
+}
+
+// agree makes the count of the statement the count of the set: a name whose config cannot be read is counted by the
+// statement, and the set holds it only when it held it before (a read never applies an unreadable item).
+func agree(set *deltaset.Set, got *harvest, unreadable map[string]int64) {
+	if !got.counted {
+		return
+	}
+
+	for name := range unreadable {
+		_, held := set.Held(name)
+		if !held {
+			got.count--
+		}
+	}
+}
+
+// stampsStale tells whether a row of a full read has the update time of the held row and another definition: a write
+// that did not move the update time.
+func stampsStale(set *deltaset.Set, got *harvest) bool {
+	live := set.Live()
+	if len(live) == 0 {
+		return false
+	}
+
+	held := make(map[string]deltaset.Item, len(live))
+	for _, item := range live {
+		held[item.Key] = item
+	}
+
+	for _, item := range got.items {
+		before, ok := held[item.Key]
+		if ok && !item.Unreadable && item.Updated != 0 && before.Updated == item.Updated &&
+			!bytes.Equal(before.Definition, item.Definition) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// suspected tells that the file is read in full at every pass because its update times were found not to be kept
+// current.
+func (s *Store) suspected(file string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, ok := s.suspect[file]
+
+	return ok
+}
+
+// settleStale moves the file in and out of the state of a table whose update times are not kept current. It enters it
+// at a full read that shows a row changed at one update time. It leaves it after a backstop interval in which no full
+// read showed one, and the catalog was asked again.
+func (s *Store) settleStale(
+	ctx context.Context, set *deltaset.Set, key storekit.PostgresKey, file string, stale bool,
+) {
+	s.mu.Lock()
+	since, had := s.suspect[file]
+	now := s.elapsed()
+
+	switch {
+	case stale:
+		s.suspect[file] = now
+	case had && now-since >= s.backstop && s.caps[capabilityKey(key)].at > since:
+		delete(s.suspect, file)
+	default:
+		s.mu.Unlock()
+
+		return
+	}
+
+	s.mu.Unlock()
+
+	switch {
+	case stale && !had:
+		set.MarkDeltaUnavailable()
+		logStale(ctx, key, file)
+	case !stale:
+		logStaleGone(ctx, key, file)
+	}
 }
 
 // lostColumn follows a statement that failed for an undefined column. It asks the catalog: when the update column (or
@@ -217,8 +374,8 @@ func (s *Store) readPlain(
 	res := set.Full(got.readOf())
 	res.Transitions.DeltaUnavailableEntered = marked.Transitions.DeltaUnavailableEntered
 
-	s.reportLeftOut(ctx, file, got)
-	s.reportUnreadable(ctx, file, got, true)
+	s.reportLeftOut(ctx, key, file, got)
+	s.reportUnreadable(ctx, key, file, s.nextUnreadable(file, got, true))
 
 	return res, nil
 }

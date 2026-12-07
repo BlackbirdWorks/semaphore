@@ -5,57 +5,74 @@
 //
 // # Reading only what changed
 //
-// A table opts in by having a timestamptz column updated_at ([UpdatedColumn], not a setting) and an enabled BEFORE
-// INSERT OR UPDATE row trigger that sets it. The store finds out once per table by asking the catalog (and again after
-// the backstop interval while the table lacks them, or when a read fails for an undefined column), never by a failing
-// statement. A table without them (every table made for GO Feature Flag) is read in full at every pass, exactly as
-// before; the store logs one INFO line that says what is missing, and /info shows deltaUnavailable.
+// A table opts in by having a timestamptz column updated_at ([UpdatedColumn], not a setting) and a BEFORE INSERT OR
+// UPDATE row trigger that sets it and fires in normal operation for every update: enabled for the origin role (not
+// ENABLE REPLICA TRIGGER), with no column list (not UPDATE OF) and no WHEN condition. The store finds out by asking the
+// catalog at the first use and again every backstop interval, never by a failing statement. A table without them (every
+// table made for GO Feature Flag) is read in full at every pass, exactly as before; the store logs one INFO line that
+// says what is missing, and /info shows deltaUnavailable. A table that loses the trigger (dropped, disabled, changed)
+// while the relay runs is found at the next check: one WARN, full reads at every pass, and deltas again when a later
+// check passes.
 //
-// Migration, to run as the owner of the table:
+// Migration, to run as the owner of the table. It can run again. The function is shared by the tables of a schema (the
+// trigger names carry the table).
 //
-//	ALTER TABLE flags ADD COLUMN updated_at timestamptz NOT NULL DEFAULT clock_timestamp();
+//	ALTER TABLE flags ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT clock_timestamp();
 //
-//	CREATE FUNCTION flags_touch() RETURNS trigger LANGUAGE plpgsql AS $$
+//	CREATE OR REPLACE FUNCTION semaphore_touch_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
 //	BEGIN
 //	    NEW.updated_at := clock_timestamp();
 //	    RETURN NEW;
 //	END $$;
 //
+//	DROP TRIGGER IF EXISTS flags_touch ON flags;
 //	CREATE TRIGGER flags_touch BEFORE INSERT OR UPDATE ON flags
-//	    FOR EACH ROW EXECUTE FUNCTION flags_touch();
+//	    FOR EACH ROW EXECUTE FUNCTION semaphore_touch_updated_at();
 //
-//	CREATE INDEX flags_changed ON flags (flagset, updated_at);
+//	CREATE INDEX IF NOT EXISTS flags_changed ON flags (flagset, updated_at);
 //
-// The relay needs SELECT on the table, as before; the catalog statement needs nothing more. Without the index the
-// reads work, and a delta scans the table.
+// ADD COLUMN with a volatile default (clock_timestamp()) rewrites the table under an ACCESS EXCLUSIVE lock, which a
+// small flag table does not notice. For a large table add the column without a default, fill it in batches, then
+// set the default and NOT NULL: ALTER TABLE flags ADD COLUMN updated_at timestamptz; UPDATE ... in batches; ALTER TABLE
+// flags ALTER COLUMN updated_at SET DEFAULT clock_timestamp(); ALTER TABLE flags ALTER COLUMN updated_at SET NOT NULL.
+// A row whose update time is NULL, infinity or -infinity is a row without an update time: every pass reads the whole
+// table and one WARN says so. CREATE INDEX is not CONCURRENTLY (use that for a table that is written to while it is
+// built). The index on (flagset, updated_at) serves a key with a flag set (flags/one.json); a key for the whole table
+// (flags.json) wants an index on (updated_at). Without an index the reads work, and a delta scans the table.
+//
+// The relay needs SELECT on the table, as before; the catalog statement needs nothing more.
 //
 // # The statement
 //
-// After the first full read a pass is ONE statement: a count of the rows of the file (count of flag names, of the
-// flag set when the key has one), the rows with updated_at at or after the sync mark less the overlap, and the clock of
-// the server (clock_timestamp()). Count and rows come from one snapshot, so they agree and no pass is a full read for
-// nothing. The count costs one pass over the rows of the file (an index-only scan when an index covers the flag
-// set and the flag name); the delta uses the index on (flagset, updated_at). The update times are read as UTC
-// milliseconds, the server clock goes to [deltaset.Read].StoreNow, and the sets run in [deltaset.CountMode]: a delete
-// leaves no trace, so a count that differs from the flags held makes the next read a full one (no tombstones).
+// After the first full read a pass is ONE statement: a count of the distinct flag names of the file (of the flag set
+// when the key has one), the rows with updated_at at or after the sync mark less the overlap, and the clock of the
+// server (clock_timestamp()). Count and rows come from one snapshot, so they agree and no pass is a full read for
+// nothing. A name whose config cannot be read is counted as the set counts it. The count costs one pass over the rows
+// of the file; the delta uses the index. The update times are read as UTC milliseconds, the server clock goes to
+// [deltaset.Read].StoreNow, and the sets run in [deltaset.CountMode]: a delete leaves no trace, so a count that
+// differs from the flags held makes the next read a full one (no tombstones).
 //
 // # What the update time can and cannot show
 //
 // The trigger stamps a row with the clock at the statement that writes it (clock_timestamp(), never now(), which is the
-// start of the transaction). A stamp is not in commit order: a writer transaction that stays open longer than the
-// overlap (two minutes) after its write, while other writers commit later rows and the relay reads, commits a row whose
-// stamp is already before the sync mark less the overlap. What that costs:
+// start of the transaction). A stamp is not in commit order, so a delta can miss a write. The store reads the whole
+// table every ten minutes (the backstop; the read of every pass before this change), which bounds all of these:
 //
-//   - an INSERT or a DELETE is found at the first pass after the commit, by the count (one full read);
-//   - an UPDATE of a flag the relay holds is found by the next backstop full read (one hour by default) and not before;
+//   - a writer transaction that stays open longer than the overlap (two minutes) after its write: an INSERT or a DELETE
+//     is found at the first pass after the commit, by the count; an UPDATE of a flag the relay holds is served at the
+//     next backstop full read, up to ten minutes late;
+//   - a restore that brings back rows with older update times and the same number of rows: served at the next
+//     backstop full read (touch the rows, or restart the relay, to have it at once);
+//   - a writer that changes a row and keeps its update time (a trigger that stamps inserts only): a backstop full read
+//     that finds a held row with another definition at the same update time logs one WARN, and the file is read in
+//     full at every pass until a later catalog check and a quiet interval show the stamps are kept again;
 //   - a transaction shorter than the overlap costs nothing.
 //
-// Write flags in short transactions. Schemes that are commit-ordered (the transaction id horizon of the snapshot)
-// would need a different sync mark than a time and a scan of the table, and are not used.
+// A hot standby is read in full at every pass (one INFO line says why): the stamps come from the primary and the
+// replica lags behind it, so they cannot mark a sync. This is not verified against a real standby.
 //
-// A table that already has an updated_at timestamptz column and a BEFORE row trigger that does not keep it current
-// (for instance an application that sets it on insert only) is read as if it did: its updates are found at the
-// backstop. Rename that column, or have the trigger set it.
+// Write flags in short transactions. A scheme that is commit-ordered (the transaction id horizon of the snapshot) would
+// close the long-transaction window exactly and is not used here.
 //
 // # Rows
 //

@@ -26,22 +26,35 @@ const (
 	capNoTable
 	// capNoColumn: the table has no timestamptz column updated_at.
 	capNoColumn
-	// capNoTrigger: the table has the column but no enabled BEFORE INSERT OR UPDATE row trigger, so nothing keeps the
-	// column current.
+	// capNoTrigger: the table has the column but no trigger that fires in normal operation for every insert and update,
+	// so nothing keeps the column current.
 	capNoTrigger
+	// capStandby: the table is ready, but the server is a hot standby: its update times come from the primary and lag
+	// behind, so they cannot mark a sync.
+	capStandby
 )
+
+// defaultBackstop is the interval of the full read when the setting gives none. It bounds what a delta cannot see: an
+// update committed after a long writer transaction, a restore that brings back older update times, replica lag and a
+// writer that does not keep the column current. The store read the whole table at every pass before the column, so
+// this is a large saving still.
+const defaultBackstop = 10 * time.Minute
 
 // triggerBits is the tgtype of a trigger that fires for each row (1), before (2), on insert (4) and on update (16).
 const triggerBits = "23"
 
 // probeSQL asks the catalog about the table named by $1 (a quoted, qualified name): does it exist, has it a timestamptz
-// column updated_at, and has it an enabled BEFORE INSERT OR UPDATE row trigger. Every role may read the catalog.
+// column updated_at, has it a BEFORE INSERT OR UPDATE row trigger that fires in normal operation for every update (it
+// is enabled for the origin role, 'O' or 'A', not only for replicas; it has no column list, so it is not UPDATE OF; it
+// has no WHEN condition), and is the server a hot standby. Every role may read the catalog.
 const probeSQL = "SELECT to_regclass($1) IS NOT NULL, " +
 	"EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid = to_regclass($1) " +
 	"AND a.attname = '" + UpdatedColumn + "' AND a.atttypid = 'pg_catalog.timestamptz'::regtype " +
 	"AND a.attnum > 0 AND NOT a.attisdropped), " +
 	"EXISTS (SELECT 1 FROM pg_catalog.pg_trigger t WHERE t.tgrelid = to_regclass($1) AND NOT t.tgisinternal " +
-	"AND t.tgenabled <> 'D' AND (t.tgtype & " + triggerBits + ") = " + triggerBits + ")"
+	"AND t.tgenabled IN ('O', 'A') AND t.tgattr::text = '' AND t.tgqual IS NULL " +
+	"AND (t.tgtype & " + triggerBits + ") = " + triggerBits + "), " +
+	"pg_catalog.pg_is_in_recovery()"
 
 // relation is the quoted name of the table of a key.
 func relation(key storekit.PostgresKey) string {
@@ -61,9 +74,10 @@ type entry struct {
 	cap capability
 }
 
-// capabilityOf tells what the table of the key offers. It asks the catalog once: a capability that is ready stays until
-// a delta fails; one that is not is asked again after the backstop interval, so that a column added later is found
-// without a statement that fails at every pass.
+// capabilityOf tells what the table of the key offers. It asks the catalog at first use and again at every backstop
+// interval, whatever it found: a column or a trigger added later is found without a statement that fails at every
+// pass, a trigger that was dropped, disabled or changed is found, and so is a promotion of a standby. A missing table
+// is asked about once per interval too, so that a pass costs one statement as before.
 func (s *Store) capabilityOf(ctx context.Context, key storekit.PostgresKey) (capability, error) {
 	name := capabilityKey(key)
 
@@ -71,7 +85,7 @@ func (s *Store) capabilityOf(ctx context.Context, key storekit.PostgresKey) (cap
 	held, ok := s.caps[name]
 	s.mu.Unlock()
 
-	if ok && (held.cap == capReady || s.elapsed()-held.at < s.backstop && held.cap != capNoTable) {
+	if ok && s.elapsed()-held.at < s.backstop {
 		return held.cap, nil
 	}
 
@@ -85,12 +99,8 @@ func (s *Store) capabilityOf(ctx context.Context, key storekit.PostgresKey) (cap
 	return found, nil
 }
 
-// remember keeps the capability of a table and logs a change of it. A missing table is not kept: the read says so.
+// remember keeps the capability of a table and logs a change of it.
 func (s *Store) remember(ctx context.Context, key storekit.PostgresKey, found capability) {
-	if found == capNoTable {
-		return
-	}
-
 	name := capabilityKey(key)
 
 	s.mu.Lock()
@@ -102,7 +112,7 @@ func (s *Store) remember(ctx context.Context, key storekit.PostgresKey, found ca
 		return
 	}
 
-	logCapability(ctx, key, found)
+	logCapability(ctx, key, before.cap, found)
 }
 
 // probe reads the catalog for the table of the key.
@@ -110,9 +120,9 @@ func (s *Store) probe(ctx context.Context, key storekit.PostgresKey) (capability
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
-	var exists, hasColumn, hasTrigger bool
+	var exists, hasColumn, hasTrigger, standby bool
 
-	err := s.pool.QueryRow(ctx, probeSQL, relation(key)).Scan(&exists, &hasColumn, &hasTrigger)
+	err := s.pool.QueryRow(ctx, probeSQL, relation(key)).Scan(&exists, &hasColumn, &hasTrigger, &standby)
 	if err != nil {
 		return 0, s.failure(ctx, key, err)
 	}
@@ -124,6 +134,8 @@ func (s *Store) probe(ctx context.Context, key storekit.PostgresKey) (capability
 		return capNoColumn, nil
 	case !hasTrigger:
 		return capNoTrigger, nil
+	case standby:
+		return capStandby, nil
 	default:
 		return capReady, nil
 	}
@@ -134,9 +146,11 @@ func (s *Store) probe(ctx context.Context, key storekit.PostgresKey) (capability
 // the key has one) the next parameter, and the mark (for a delta) the last. A config that is over the limit is
 // answered as NULL and a flag that tells so, as in the plain statement.
 //
-// The count is of the rows that have a name (count(name)); for a key without a flag set the same name can be in two
-// flag sets, so it counts the names. A LEFT JOIN gives one row even when no row changed, which carries the count and
-// the clock; the column present tells a row of the delta from that one.
+// The count is of the distinct names of the rows (a row without a name is no flag; the same name in two rows is one
+// flag, as in the file). An update time that is not finite (infinity) is answered as NULL: the row has no update time,
+// which the set handles (every pass reads the whole file, one WARN), and the statement does not fail. A LEFT JOIN
+// gives one row even when no row changed, which carries the count and the clock; the column present tells a row of the
+// delta from that one.
 func (s *Store) snapshotSQL(key storekit.PostgresKey, delta bool, since time.Time, limit int64) (string, []any) {
 	name := pgx.Identifier{s.columns.FlagName}.Sanitize()
 	config := pgx.Identifier{s.columns.Config}.Sanitize()
@@ -147,7 +161,6 @@ func (s *Store) snapshotSQL(key storekit.PostgresKey, delta bool, since time.Tim
 	where := ""
 
 	if key.Flagset != "" {
-		counted = "count(" + name + ")"
 		where = " WHERE " + pgx.Identifier{s.columns.Flagset}.Sanitize() + " = $2"
 		args = append(args, key.Flagset)
 	}
@@ -167,7 +180,8 @@ func (s *Store) snapshotSQL(key storekit.PostgresKey, delta bool, since time.Tim
 
 	sql := "WITH s AS (SELECT " + counted + " AS n FROM " + relation(key) + where + "), " +
 		"d AS (SELECT " + name + " AS c_name, CASE WHEN " + size + " THEN NULL ELSE " + config + " END AS c_config, " +
-		size + " AS c_over, floor(extract(epoch FROM " + updated + ") * 1000)::bigint AS c_upd, true AS c_present FROM " +
+		size + " AS c_over, CASE WHEN isfinite(" + updated + ") THEN floor(extract(epoch FROM " + updated +
+		") * 1000)::bigint END AS c_upd, true AS c_present FROM " +
 		relation(key) + changed + ") " +
 		"SELECT s.n, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, d.c_config, " +
 		"d.c_over, d.c_upd FROM s LEFT JOIN d ON true"

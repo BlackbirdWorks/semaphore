@@ -4,6 +4,7 @@ package postgresstore_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -15,17 +16,37 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
+// get reads the file of the key and keeps nothing.
+func fetch(t *testing.T, store *postgresstore.Store, key, etag string) (objectstore.Object, error) {
+	t.Helper()
+
+	got, err := store.Get(t.Context(), objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
+}
+
 // incrementalDDL is the migration of the package documentation for a table: the column, the trigger function, the
-// trigger and the index. The names of the function and the trigger carry the table, so that tables of one database do
-// not share them.
-func incrementalDDL(name string) []string {
+// trigger and the index. It can run again. The scenarios run in parallel, so each table has a function of its own;
+// [sharedDDL] is the form of the documentation.
+func incrementalDDL(name string) []string { return migration(name, touchFunction+"_"+name) }
+
+// sharedDDL is the migration as the documentation gives it, with the one function that all tables share.
+func sharedDDL(name string) []string { return migration(name, touchFunction) }
+
+const touchFunction = "semaphore_touch_updated_at"
+
+func migration(name, function string) []string {
 	return []string{
-		`ALTER TABLE ` + name + ` ADD COLUMN updated_at timestamptz NOT NULL DEFAULT clock_timestamp()`,
-		`CREATE FUNCTION ` + name + `_touch() RETURNS trigger LANGUAGE plpgsql AS $$
+		`ALTER TABLE ` + name + ` ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT clock_timestamp()`,
+		`CREATE OR REPLACE FUNCTION ` + function + `() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN NEW.updated_at := clock_timestamp(); RETURN NEW; END $$`,
+		`DROP TRIGGER IF EXISTS ` + name + `_touch ON ` + name,
 		`CREATE TRIGGER ` + name + `_touch BEFORE INSERT OR UPDATE ON ` + name +
-			` FOR EACH ROW EXECUTE FUNCTION ` + name + `_touch()`,
-		`CREATE INDEX ` + name + `_changed ON ` + name + ` (flagset, updated_at)`,
+			` FOR EACH ROW EXECUTE FUNCTION ` + function + `()`,
+		`CREATE INDEX IF NOT EXISTS ` + name + `_changed ON ` + name + ` (flagset, updated_at)`,
 	}
 }
 
@@ -124,7 +145,7 @@ func scenarioIncrementalOldTable(t *testing.T, server *realPostgres, _ string) {
 
 	// the column and the trigger are added: found at the backstop interval
 	server.exec(t, incrementalDDL(name)...)
-	clk.advance(deltaset.DefaultBackstopEvery)
+	clk.advance(backstop)
 
 	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: name + "/one.json", Limit: limit})
 	require.NoError(t, err)
@@ -238,11 +259,242 @@ func scenarioIncrementalLongUpdate(t *testing.T, server *realPostgres, _ string)
 	require.ErrorIs(t, err, objectstore.ErrNotModified,
 		"the limit: an update committed after the mark passed its stamp is not in a delta")
 
-	clk.advance(deltaset.DefaultBackstopEvery)
+	clk.advance(backstop)
 
 	got, err = store.Get(t.Context(), objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"x":{"v":"2"},"y":{"v":"2"}}`, string(got.Bytes), "the backstop full read finds it")
+}
+
+// stampedTable is a table with the column and the trigger and the rows x and y of one flag set, and a store on it that
+// logs, with the elapsed source in the hands of the test and the default overlap.
+func stampedTable(t *testing.T, server *realPostgres, name string) (*postgresstore.Store, *deltaEnv, *lockedBuffer) {
+	t.Helper()
+
+	server.exec(t, goffTable(name))
+	server.exec(t, incrementalDDL(name)...)
+	server.exec(t, `INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('x','one','{"v":"1"}')`,
+		`SELECT pg_sleep(0.02)`,
+		`INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('y','one','{"v":"1"}')`)
+
+	logger, logs := capturedLogger()
+	clk := &deltaEnv{}
+	store := storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+		cfg.Timing = deltaset.Config{Elapsed: clk.now, Overlap: time.Millisecond}
+		cfg.Logger = logger
+	})
+
+	return store, clk, logs
+}
+
+func scenarioMigrationRunsTwice(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	const name = "inc_twice"
+
+	server.exec(t, goffTable(name), `INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('a','one','{"v":"1"}')`)
+	server.exec(t, sharedDDL(name)...)
+	server.exec(t, sharedDDL(name)...)
+
+	store := incrementalStore(t, server, &deltaEnv{})
+
+	got, err := fetch(t, store, name+"/one.json", "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"v":"1"}}`, string(got.Bytes))
+	assert.False(t, got.Modified.IsZero())
+}
+
+// A trigger that stops counting while the relay runs is found at the next catalog check, and the deltas come back when
+// it counts again.
+func scenarioTriggerChanges(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	tests := []struct {
+		name    string
+		spoil   string
+		restore string
+	}{
+		{"inc_replica", `ALTER TABLE inc_replica ENABLE REPLICA TRIGGER inc_replica_touch`,
+			`ALTER TABLE inc_replica ENABLE TRIGGER inc_replica_touch`},
+		{"inc_dropped", `DROP TRIGGER inc_dropped_touch ON inc_dropped`,
+			`CREATE TRIGGER inc_dropped_touch BEFORE INSERT OR UPDATE ON inc_dropped FOR EACH ROW ` +
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_dropped()`},
+		{"inc_columns", `DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
+			`BEFORE INSERT OR UPDATE OF config ON inc_columns FOR EACH ROW ` +
+			`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`,
+			`DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
+				`BEFORE INSERT OR UPDATE ON inc_columns FOR EACH ROW ` +
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`},
+	}
+
+	for _, tcase := range tests {
+		store, clk, logs := stampedTable(t, server, tcase.name)
+		key := tcase.name + "/one.json"
+
+		got, err := fetch(t, store, key, "")
+		require.NoError(t, err, tcase.name)
+
+		server.exec(t, tcase.spoil)
+		clk.advance(backstop)
+		server.exec(t, `UPDATE `+tcase.name+` SET config = '{"v":"2"}' WHERE flag_name = 'x'`)
+
+		got, err = fetch(t, store, key, got.ETag)
+		require.NoError(t, err, tcase.name)
+		assert.JSONEq(t, `{"x":{"v":"2"},"y":{"v":"1"}}`, string(got.Bytes), tcase.name)
+		assert.True(t, hasLine(logs, "WARN", "BEFORE INSERT OR UPDATE row trigger"), tcase.name)
+		assert.True(t, store.Stats()[0].Stats.DeltaUnavailable, tcase.name)
+
+		server.exec(t, tcase.restore)
+		clk.advance(backstop)
+
+		got, err = fetch(t, store, key, got.ETag)
+		require.ErrorIs(t, err, objectstore.ErrNotModified, tcase.name)
+
+		server.exec(t, `UPDATE `+tcase.name+` SET config = '{"v":"3"}' WHERE flag_name = 'x'`)
+
+		got, err = fetch(t, store, key, got.ETag)
+		require.NoError(t, err, tcase.name)
+		assert.JSONEq(t, `{"x":{"v":"3"},"y":{"v":"1"}}`, string(got.Bytes), tcase.name)
+		assert.False(t, store.Stats()[0].Stats.DeltaUnavailable, tcase.name)
+	}
+}
+
+// A trigger that stamps a new row and no update keeps the old stamp: the update is found at the backstop full read,
+// which says so once, and from then on every pass reads in full.
+func scenarioTriggerStampsOnlyInserts(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	const name = "inc_insert_only"
+
+	store, clk, logs := stampedTable(t, server, name)
+	key := name + "/one.json"
+
+	server.exec(t, `CREATE OR REPLACE FUNCTION semaphore_touch_updated_at_inc_insert_only()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+IF TG_OP = 'INSERT' THEN NEW.updated_at := clock_timestamp(); ELSE NEW.updated_at := OLD.updated_at; END IF;
+RETURN NEW;
+END $$`)
+
+	got, err := fetch(t, store, key, "")
+	require.NoError(t, err)
+
+	server.exec(t, `UPDATE `+name+` SET config = '{"v":"2"}' WHERE flag_name = 'x'`)
+
+	_, err = fetch(t, store, key, got.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the delta cannot see it")
+
+	clk.advance(backstop)
+
+	got, err = fetch(t, store, key, got.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"x":{"v":"2"},"y":{"v":"1"}}`, string(got.Bytes))
+	assert.Equal(t, 1, countLines(logs, "WARN", "kept current"))
+	assert.NotContains(t, logs.String(), `"v"`, "no row content in the log")
+
+	server.exec(t, `UPDATE `+name+` SET config = '{"v":"3"}' WHERE flag_name = 'x'`)
+
+	got, err = fetch(t, store, key, got.ETag)
+	require.NoError(t, err, "every pass reads in full now")
+	assert.JSONEq(t, `{"x":{"v":"3"},"y":{"v":"1"}}`, string(got.Bytes))
+	assert.True(t, store.Stats()[0].Stats.DeltaUnavailable)
+}
+
+// An update time that is infinity, -infinity or NULL (a column added without a default) does not fail the statement:
+// the row has no update time, every pass reads in full and one WARN says so.
+func scenarioOddStamps(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	tests := []struct {
+		name  string
+		spoil string
+	}{
+		{"inc_infinity", `UPDATE inc_infinity SET updated_at = 'infinity' WHERE flag_name = 'x'`},
+		{"inc_minus_infinity", `UPDATE inc_minus_infinity SET updated_at = '-infinity' WHERE flag_name = 'x'`},
+		{"inc_null", `UPDATE inc_null SET updated_at = NULL WHERE flag_name = 'x'`},
+	}
+
+	for _, tcase := range tests {
+		store, _, logs := stampedTable(t, server, tcase.name)
+		key := tcase.name + "/one.json"
+
+		server.exec(t, `ALTER TABLE `+tcase.name+` DISABLE TRIGGER USER`)
+		server.exec(t, `ALTER TABLE `+tcase.name+` ALTER COLUMN updated_at DROP NOT NULL`, tcase.spoil,
+			`ALTER TABLE `+tcase.name+` ENABLE TRIGGER USER`)
+
+		for range 3 {
+			got, err := fetch(t, store, key, "")
+			require.NoError(t, err, tcase.name)
+			assert.JSONEq(t, `{"x":{"v":"1"},"y":{"v":"1"}}`, string(got.Bytes), tcase.name)
+		}
+
+		assert.Equal(t, 1, countLines(logs, "WARN", "without an update time"), tcase.name)
+		assert.Equal(t, 3, store.Stats()[0].Stats.FullPasses, tcase.name)
+		assert.False(t, hasLine(logs, "ERROR", ""), tcase.name)
+	}
+}
+
+// A row whose config is no JSON object, found at the first read, does not make the count disagree.
+func scenarioUnreadableAtColdStart(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	const name = "inc_unreadable"
+
+	store, _, logs := stampedTable(t, server, name)
+	key := name + "/one.json"
+
+	server.exec(t, `INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('bad','one','[1]')`)
+
+	got, err := fetch(t, store, key, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"x":{"v":"1"},"y":{"v":"1"}}`, string(got.Bytes))
+
+	stats := store.Stats()[0].Stats
+	assert.False(t, stats.Unreconciled)
+	assert.Zero(t, stats.CountOffset)
+	assert.False(t, hasLine(logs, "WARN", "count of rows"))
+
+	server.exec(t, `UPDATE `+name+` SET config = '{"v":"1"}' WHERE flag_name = 'bad'`)
+
+	got, err = fetch(t, store, key, got.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"bad":{"v":"1"},"x":{"v":"1"},"y":{"v":"1"}}`, string(got.Bytes))
+	assert.Zero(t, store.Stats()[0].Stats.CountMismatches)
+}
+
+// A row stamped exactly at the mark less the overlap is read by the delta, with the default overlap of two minutes.
+func scenarioRowAtTheBound(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	const name = "inc_bound"
+
+	server.exec(t, goffTable(name))
+	server.exec(t, incrementalDDL(name)...)
+	server.exec(t, `ALTER TABLE `+name+` DISABLE TRIGGER USER`,
+		`INSERT INTO `+name+` (flag_name, flagset, config, updated_at) VALUES `+
+			`('x','one','{"v":"1"}','2024-01-01 00:00:00+00'),('y','one','{"v":"1"}','2024-01-01 00:10:00+00')`,
+		`ALTER TABLE `+name+` ENABLE TRIGGER USER`)
+
+	clk := &deltaEnv{}
+	store := storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+		cfg.Timing = deltaset.Config{Elapsed: clk.now}
+	})
+	key := name + "/one.json"
+
+	got, err := fetch(t, store, key, "")
+	require.NoError(t, err)
+
+	server.exec(t, `ALTER TABLE `+name+` DISABLE TRIGGER USER`)
+	server.exec(
+		t,
+		`UPDATE `+name+` SET config = '{"v":"2"}', updated_at = '2024-01-01 00:08:00+00' WHERE flag_name = 'x'`,
+	)
+
+	got, err = fetch(t, store, key, got.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"x":{"v":"2"},"y":{"v":"1"}}`, string(got.Bytes))
+	assert.Equal(t, 1, store.Stats()[0].Stats.DeltaPasses)
+	assert.Equal(t, 1, store.Stats()[0].Stats.FullPasses)
 }
 
 func TestPostgresStore_Incremental_RealServer(t *testing.T) {
@@ -264,6 +516,12 @@ func TestPostgresStore_Incremental_RealServer(t *testing.T) {
 		},
 		{name: "a long writer transaction: an insert is found by the count", run: scenarioIncrementalLongTransaction},
 		{name: "a long writer transaction: an update is found by the backstop", run: scenarioIncrementalLongUpdate},
+		{name: "the migration can run twice", run: scenarioMigrationRunsTwice},
+		{name: "a trigger that changes while the relay runs is found, and found again", run: scenarioTriggerChanges},
+		{name: "a trigger that stamps only inserts is found at the full read", run: scenarioTriggerStampsOnlyInserts},
+		{name: "an update time of infinity or NULL does not fail the read", run: scenarioOddStamps},
+		{name: "an unreadable row at the first read does not unsettle the count", run: scenarioUnreadableAtColdStart},
+		{name: "a row stamped at the bound is read", run: scenarioRowAtTheBound},
 	}
 
 	for _, scenario := range scenarios {
