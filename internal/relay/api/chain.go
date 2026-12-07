@@ -193,7 +193,6 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		middleware.NoSniff(),
-		middleware.BodyDump(bodyDumpSkipper(s.logger), bodyDumpHandler()),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)
