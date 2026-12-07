@@ -1,6 +1,6 @@
 // Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters:
-// HINCRBY, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN, ZSCORE, ZRANK, ZCOUNT, ZRANGE
-// (by index) and ZRANGEBYSCORE. It keeps
+// HINCRBY, SET (EX, EXAT), GET, EXISTS, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN,
+// ZSCORE, ZRANK, ZCOUNT, ZRANGE (by index) and ZRANGEBYSCORE. It keeps
 // the semantics of the real commands for the shapes the exporter and the reader send; the docker tests are the
 // judge against a real server.
 package valkeyfake
@@ -35,6 +35,11 @@ const (
 	crlfLen = 2
 )
 
+const (
+	cmdExec    = "EXEC"
+	cmdDiscard = "DISCARD"
+)
+
 var errProtocol = errors.New("not a command")
 
 // Fault is what the fake does to the next data command it receives.
@@ -60,6 +65,7 @@ const ScanPage = 3
 type entry struct {
 	hash     map[string]int64
 	zset     map[string]int64
+	text     string
 	expireAt int64
 }
 
@@ -78,6 +84,12 @@ type Store struct {
 	rejectAll string
 	// multiFaults are the refusals of MULTI itself, the first one due first.
 	multiFaults []queueFault
+	// denied holds the commands that the fake refuses like an ACL does, with the error reply text of each.
+	denied map[string]string
+	// execDenied holds the commands that the fake refuses only when EXEC runs them, with the error reply text of each.
+	execDenied map[string]string
+	// execFaults are the lost answers of EXEC, the first one due first.
+	execFaults []execFault
 	// queueFaults are the refusals of commands at the time they are queued in MULTI, the first one due first.
 	queueFaults []queueFault
 	wg          sync.WaitGroup
@@ -87,6 +99,12 @@ type Store struct {
 	nextErr     Fault
 	skip        int
 	served      int
+}
+
+// execFault is an EXEC whose answer is lost: the connection closes without a reply, after the queue ran or not.
+type execFault struct {
+	skip  int
+	apply bool
 }
 
 type queueFault struct {
@@ -202,6 +220,71 @@ func (s *Store) InjectMultiReply(text string, skip int) {
 	s.multiFaults = append(s.multiFaults, queueFault{text: text, skip: skip})
 }
 
+// Pending is the number of injected faults (queue replies, MULTI refusals, lost answers) that no command has used yet:
+// a test that injects a fault asserts it is zero, so that a fault that never fired cannot pass for one that did.
+func (s *Store) Pending() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.queueFaults) + len(s.multiFaults) + len(s.execFaults)
+}
+
+// InjectLostExec makes the EXEC after skip others lose its answer: the connection closes without a reply. The fault
+// fires on exactly that EXEC and always loses its answer, also for a transaction that the server discards (then
+// nothing is applied). With apply
+// the server ran the queued commands first (the transaction was applied and the client cannot know); without it the
+// server never ran them. Each call adds one fault, due in the order of the calls.
+func (s *Store) InjectLostExec(apply bool, skip int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.execFaults = append(s.execFaults, execFault{skip: skip, apply: apply})
+}
+
+// Deny makes every later call of the commands (names in any case) answer the error reply text, like a user whose ACL
+// does not allow them (for example "NOPERM User u has no permissions to run the 'set' command"). Inside MULTI the
+// refusal is given when the command is queued and EXEC then discards the transaction with EXECABORT, as a server does.
+// Allow lifts it.
+func (s *Store) Deny(text string, commands ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.denied == nil {
+		s.denied = map[string]string{}
+	}
+
+	for _, name := range commands {
+		s.denied[strings.ToUpper(name)] = text
+	}
+}
+
+// DenyAtExec is Deny for a server that checks the ACL when EXEC runs a command, not when it is queued: the commands
+// queue, EXEC runs the others, and the reply of a refused one inside the EXEC array is the error reply text.
+// Allow lifts it.
+func (s *Store) DenyAtExec(text string, commands ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.execDenied == nil {
+		s.execDenied = map[string]string{}
+	}
+
+	for _, name := range commands {
+		s.execDenied[strings.ToUpper(name)] = text
+	}
+}
+
+// Allow lifts the refusal that Deny and DenyAtExec set for the commands.
+func (s *Store) Allow(commands ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, name := range commands {
+		delete(s.denied, strings.ToUpper(name))
+		delete(s.execDenied, strings.ToUpper(name))
+	}
+}
+
 // RejectAll makes every command except the ones that set a connection up (HELLO, CLIENT, SELECT, AUTH, PING) answer the
 // error reply text (for example "WRONGPASS invalid username-password pair or user is disabled.") until RejectAll("")
 // ends it: a server that refuses the login of the client. Nothing is applied while it lasts.
@@ -290,10 +373,12 @@ func (s *Store) Keys() int {
 	return len(s.data)
 }
 
-// Entry is what a key holds: a hash or a sorted set (member to score), and its expiry (Unix seconds, zero for none).
+// Entry is what a key holds: a hash, a sorted set (member to score) or a string, and its expiry (Unix seconds, zero for
+// none).
 type Entry struct {
 	Hash     map[string]int64
 	ZSet     map[string]int64
+	Text     string
 	ExpireAt int64
 }
 
@@ -305,7 +390,7 @@ func (s *Store) Snapshot() map[string]Entry {
 	out := make(map[string]Entry, len(s.data))
 
 	for key, held := range s.data {
-		copied := Entry{ExpireAt: held.expireAt}
+		copied := Entry{ExpireAt: held.expireAt, Text: held.text}
 
 		if held.hash != nil {
 			copied.Hash = maps.Clone(held.hash)
@@ -437,7 +522,15 @@ func (s *Store) dispatch(block *transaction, args []string) (string, bool) {
 		return "-" + text + "\r\n", true
 	}
 
-	if name == "MULTI" || name == "EXEC" || name == "DISCARD" || block.active {
+	if text, denied := s.denial(name); denied && !isHandshake(name) {
+		if block.active && name != cmdExec && name != cmdDiscard {
+			block.aborted = true
+		}
+
+		return "-" + text + "\r\n", true
+	}
+
+	if name == "MULTI" || name == cmdExec || name == cmdDiscard || block.active {
 		return s.transact(block, name, args)
 	}
 
@@ -455,11 +548,11 @@ func (s *Store) transact(block *transaction, name string, args []string) (string
 		block.active = true
 
 		return replyOK, true
-	case "DISCARD":
+	case cmdDiscard:
 		*block = transaction{}
 
 		return replyOK, true
-	case "EXEC":
+	case cmdExec:
 		if !block.active {
 			return "-ERR EXEC without MULTI\r\n", true
 		}
@@ -520,25 +613,69 @@ func (s *Store) refuseQueued(block *transaction) (bool, string) {
 	return true, text
 }
 
+// lostExec returns the lost-answer fault that is due for this EXEC, if one is.
+func (s *Store) lostExec() (execFault, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.execFaults) == 0 {
+		return execFault{}, false
+	}
+
+	due := &s.execFaults[0]
+	if due.skip > 0 {
+		due.skip--
+
+		return execFault{}, false
+	}
+
+	fault := *due
+	s.execFaults = s.execFaults[1:]
+
+	return fault, true
+}
+
 func (s *Store) exec(block *transaction) (string, bool) {
 	queued, aborted := block.queue, block.aborted
 	*block = transaction{}
+
+	if lost, due := s.lostExec(); due {
+		// the answer is lost, also for a transaction that the server discards: nothing is applied then
+		if lost.apply && !aborted {
+			// the same execution as an answered EXEC (refusals at EXEC included); only the reply is dropped
+			s.execQueued(queued)
+		}
+
+		return "", false
+	}
 
 	if aborted {
 		return "-EXECABORT Transaction discarded because of previous errors.\r\n", true
 	}
 
+	return s.execQueued(queued)
+}
+
+// execQueued runs the queued commands of an EXEC and returns the array reply: a command refused at EXEC answers its
+// refusal inside the array and does not run.
+func (s *Store) execQueued(queued [][]string) (string, bool) {
 	var out strings.Builder
 
 	fmt.Fprintf(&out, "*%d\r\n", len(queued))
 
 	for _, args := range queued {
+		if text, refused := s.execDenial(strings.ToUpper(args[0])); refused {
+			_, _ = out.WriteString("-" + text + "\r\n")
+
+			continue
+		}
+
 		reply, keep := s.run(strings.ToUpper(args[0]), args)
 		if !keep {
 			return "", false
 		}
 
-		out.WriteString(reply)
+		_, _ = out.WriteString(reply)
 	}
 
 	return out.String(), true
@@ -620,6 +757,10 @@ func (s *Store) apply(name string, args []string) string {
 	switch name {
 	case "HINCRBY":
 		return s.hincrby(args)
+	case "SET":
+		return s.set(args)
+	case "EXISTS":
+		return s.exists(args)
 	case "EXPIREAT":
 		return s.expireat(args)
 	case "PERSIST":
@@ -646,6 +787,8 @@ func (s *Store) apply(name string, args []string) string {
 // applyRanked is apply for the sorted set reads by rank and score.
 func (s *Store) applyRanked(name string, args []string) string {
 	switch name {
+	case "GET":
+		return s.text(args)
 	case "ZRANGE":
 		return s.zrange(args)
 	case "ZSCORE":
@@ -678,6 +821,63 @@ func (s *Store) hincrby(args []string) string {
 // zeroReply is the integer 0.
 const zeroReply = ":0\r\n"
 
+// oneReply is the integer 1.
+const oneReply = ":1\r\n"
+
+// set is SET key value [EX seconds | EXAT unix-seconds]: the options that the exporter sends.
+func (s *Store) set(args []string) string {
+	held := s.get(args[1])
+	held.text = args[2]
+	held.expireAt = 0
+
+	for i := 3; i+1 < len(args); i += 2 {
+		amount, _ := strconv.ParseInt(args[i+1], 10, 64)
+
+		switch strings.ToUpper(args[i]) {
+		case "EX":
+			held.expireAt = s.now().Unix() + amount
+		case "EXAT":
+			held.expireAt = amount
+		default:
+			return "-ERR the fake takes SET with EX or EXAT only\r\n"
+		}
+	}
+
+	return replyOK
+}
+
+// text is GET key: the string of the key, or the nil reply when there is none or it expired.
+func (s *Store) text(args []string) string {
+	held, ok := s.data[args[1]]
+	if !ok {
+		return "$-1\r\n"
+	}
+
+	if held.expireAt != 0 && held.expireAt <= s.now().Unix() {
+		delete(s.data, args[1])
+
+		return "$-1\r\n"
+	}
+
+	return bulk(held.text)
+}
+
+// exists is EXISTS key, for one key: a key past its expiry is gone, as on a real server.
+func (s *Store) exists(args []string) string {
+	held, ok := s.data[args[1]]
+	if !ok {
+		return zeroReply
+	}
+
+	if held.expireAt != 0 && held.expireAt <= s.now().Unix() {
+		delete(s.data, args[1])
+
+		return zeroReply
+	}
+
+	return oneReply
+}
+
 func (s *Store) expireat(args []string) string {
 	held, ok := s.data[args[1]]
 	if !ok {
@@ -689,7 +889,7 @@ func (s *Store) expireat(args []string) string {
 		delete(s.data, args[1]) // a time in the past deletes the key, as on a real server
 	}
 
-	return ":1\r\n"
+	return oneReply
 }
 
 func (s *Store) persist(args []string) string {
@@ -700,7 +900,7 @@ func (s *Store) persist(args []string) string {
 
 	held.expireAt = 0
 
-	return ":1\r\n"
+	return oneReply
 }
 
 func (s *Store) zadd(args []string) string {
@@ -1142,4 +1342,22 @@ func (s *Store) fault() (faultReply, bool) {
 	}
 
 	return faultReply{}, false
+}
+
+func (s *Store) execDenial(name string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	text, ok := s.execDenied[name]
+
+	return text, ok
+}
+
+func (s *Store) denial(name string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	text, ok := s.denied[name]
+
+	return text, ok
 }

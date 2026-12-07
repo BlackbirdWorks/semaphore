@@ -53,7 +53,7 @@ func TestExporter_Export_ShortOutageThroughTheManager(t *testing.T) {
 	// the clock of the exporter stays where it is: the attempts are all within the same instant, as in a real retry
 	def := events.NewExporterDef("usage", "valkey", "id", wrapped, nil, exporter.Config{
 		Exporter: nil, Now: nil, FlushInterval: time.Hour, MaxEventInMemory: 1 << 20, MaxQueuedEvents: 1 << 20,
-		MaxBytes: 0, MaxFlushBackoff: 0,
+		MaxBytes: 0, MaxFlushBackoff: 0, RetryMaxElapsed: 0,
 	})
 	def.EventType = events.EventTypeUsage
 	def.Pipeline = events.Pipeline{Retry: events.RetryPolicy{

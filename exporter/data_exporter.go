@@ -2,6 +2,7 @@ package exporter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -47,6 +48,19 @@ type Config struct {
 	// success resets it. Zero, or a value up to one second, keeps the fixed pause of one second (the default
 	// outside the relay proxy).
 	MaxFlushBackoff time.Duration
+	// RetryMaxElapsed is the longest the retry of one flush may take (retry.maxElapsed of the relay); zero for none. A
+	// flush is never cut before it: see [Config.FlushDeadline].
+	RetryMaxElapsed time.Duration
+}
+
+// MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow
+// endpoint) must not be cut for ever by a short flush interval.
+const MinFlushDeadline = 30 * time.Second
+
+// FlushDeadline is how long one flush may take before its call of the exporter is cancelled and the events stay queued
+// for the next flush: the largest of the flush interval, [MinFlushDeadline] and the retry budget (RetryMaxElapsed).
+func (c Config) FlushDeadline() time.Duration {
+	return max(c.FlushInterval, MinFlushDeadline, c.RetryMaxElapsed)
 }
 
 // DataExporter receives the events of type T from the shared event store and flushes them to one exporter, every
@@ -71,7 +85,10 @@ type DataExporter[T ExportableEvent] struct {
 	mu       sync.Mutex
 	// running is true while Start runs: Stop logs that it waits for it.
 	running atomic.Bool
-	stopped bool
+	// timingOut is true after a flush that the deadline ended, until a flush that ends clean: the state that the log
+	// follows.
+	timingOut atomic.Bool
+	stopped   bool
 }
 
 // NewDataExporter create a new DataExporter with the given exporter and his consumer information to consume the data
@@ -184,7 +201,8 @@ func (d *DataExporter[T]) flushLast(ctx context.Context) error {
 	// the group's, it ends when the consumer is free and the flush, now aborted, returns.
 	var err error
 
-	d.last.Go(func() { err = d.FlushQueue(ctx) })
+	// the context of Stop is the bound of this flush
+	d.last.Go(func() { err = d.runFlush(ctx, false) })
 
 	waitErr := d.last.Wait(ctx)
 	if waitErr != nil {
@@ -213,7 +231,14 @@ func (d *DataExporter[T]) Flush(ctx context.Context) {
 }
 
 // FlushQueue is Flush, it also returns the error of the flush (the manager uses it to back off).
-func (d *DataExporter[T]) FlushQueue(ctx context.Context) error {
+//
+// The flush ends at its deadline ([Config.FlushDeadline]: the largest of the flush interval, 30 seconds and the retry
+// budget): the call of the exporter is cancelled and the events stay queued for the next flush.
+func (d *DataExporter[T]) FlushQueue(ctx context.Context) error { return d.runFlush(ctx, true) }
+
+// runFlush is FlushQueue; with bounded false it adds no deadline of its own (the last flush of Stop, which the
+// context of Stop bounds).
+func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	store := d.eventStore
 
 	// the flush is a flight: the abort of Stop cancels it, and with it the context that the exporter gets
@@ -225,7 +250,24 @@ func (d *DataExporter[T]) FlushQueue(ctx context.Context) error {
 		return fmt.Errorf("the flush was abandoned: %w", context.Cause(ctx))
 	}
 
+	// no flush runs longer than its deadline: a call that hangs is cancelled, and the events stay queued for the next
+	// flush under the rules of the store and of the retry
+	flight := ctx
+
+	if bounded {
+		var cancelDeadline context.CancelFunc
+
+		ctx, cancelDeadline = context.WithTimeoutCause(flight, d.exporter.FlushDeadline(), errFlushDeadline)
+		defer cancelDeadline()
+	}
+
 	send := func(storeCtx context.Context, events []T) error {
+		// after the end of the flush (its deadline, or the abort of Stop) nothing more is handed to the exporter, whatever
+		// the batch before it answered: the batches not sent stay queued, in order
+		if ctx.Err() != nil {
+			return fmt.Errorf("the flush ended before the batch was sent: %w", context.Cause(ctx))
+		}
+
 		// the values of the store (the number of the flush) with the end of ctx
 		sendCtx, cancel := context.WithCancelCause(storeCtx)
 		defer cancel(nil)
@@ -245,16 +287,53 @@ func (d *DataExporter[T]) FlushQueue(ctx context.Context) error {
 	}
 
 	if err != nil {
+		if d.deadlineEnded(ctx) {
+			d.noteDeadline(ctx)
+
+			err = fmt.Errorf(
+				"the flush ran past its deadline of %s: %w: %w",
+				d.exporter.FlushDeadline(),
+				context.DeadlineExceeded,
+				err,
+			)
+		}
+
 		if d != nil && d.logger != nil {
 			d.logger.ErrorContext(ctx, "error while exporting the pending events", slogkit.Err(err))
 		}
 
 		return fmt.Errorf("process pending events: %w", err)
 	}
+
+	// a flush that reached its deadline is no recovery, even when the exporter answered success for the batch that was
+	// cut: the batch is consumed (the store keeps what the exporter returned), but the flush was too slow
+	if ctx.Err() == nil && d.timingOut.CompareAndSwap(true, false) {
+		d.logger.InfoContext(ctx, "flushes of the exporter end within their deadline again")
+	}
+
 	// release the events everybody has consumed instead of waiting for the periodic cleaning
 	store.CleanQueue()
 
 	return nil
+}
+
+// errFlushDeadline is the cause of a flush context that its own deadline ended. It wraps [context.DeadlineExceeded], so
+// [errors.Is] still finds that, and differs from the cause of a context of the caller.
+var errFlushDeadline = fmt.Errorf("flush deadline: %w", context.DeadlineExceeded)
+
+// deadlineEnded says whether the flush ended because its own deadline passed first, not because its parent (the abort
+// of Stop, or the context of the caller) ended: the cause of a context is the first that ended it, so a caller that
+// ends later, while the exporter cleans up, does not hide the timeout.
+func (*DataExporter[T]) deadlineEnded(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), errFlushDeadline)
+}
+
+// noteDeadline logs, once for each run of flushes that time out, that they do.
+func (d *DataExporter[T]) noteDeadline(ctx context.Context) {
+	if d.timingOut.CompareAndSwap(false, true) {
+		d.logger.WarnContext(ctx, "flush attempts of the exporter time out: the events stay queued for the next flush",
+			slog.Duration("deadline", d.exporter.FlushDeadline()))
+	}
 }
 
 // IsBulk return false if we should directly send the data as soon as it is produce.

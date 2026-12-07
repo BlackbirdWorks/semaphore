@@ -280,6 +280,7 @@ func def(name, identity string) events.ExporterDef {
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	})
 }
 

@@ -28,7 +28,20 @@ var errDial = errors.New("dial refused")
 func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
 	t.Helper()
 
-	fake := valkeyfake.Start(t, now)
+	store, fake := fakeEnvAt(t, now)
+
+	// a fault that a test injects is used by the end of it: one that never fired would let the test pass without the
+	// failure it means to cause
+	t.Cleanup(func() { assert.Zero(t, fake.Pending(), "an injected fault was never used") })
+
+	return store, fake
+}
+
+// fakeEnvAt is fakeEnv with the clock of the server (the expiry of its keys).
+func fakeEnvAt(t *testing.T, serverNow func() time.Time) (env, *valkeyfake.Store) {
+	t.Helper()
+
+	fake := valkeyfake.Start(t, serverNow)
 
 	return env{
 		dial: func() (valkey.Client, error) {
@@ -41,6 +54,13 @@ func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
 
 			snap := fake.Snapshot()
 			for key := range snap {
+				if strings.Contains(key, "}:m:") {
+					// the idempotency markers are checked by their own tests
+					delete(snap, key)
+
+					continue
+				}
+
 				assert.True(t, strings.HasPrefix(key, prefix+":v1:{"), key)
 
 				tag := key[len(prefix)+2 : strings.Index(key[len(prefix)+2:], "}")+len(prefix)+2]
@@ -94,7 +114,7 @@ func TestExporter_Export_Commands(t *testing.T) {
 		"ZADD p:v1:{s}:last GT " + itoa(last.Unix()) + " f",
 		"ZREMRANGEBYSCORE p:v1:{s}:last -inf (" + itoa(wantCutoff),
 		"EXPIREAT p:v1:{s}:last " + itoa(wantExpireLast),
-	}, fake.Commands())
+	}, withoutMarker(t, fake.Commands(), "p:v1:{s}:m:", "EX", "7200"))
 }
 
 // TestExporter_Export_RollingRetention: replicas of two settings write to one store during a rolling change. A
@@ -485,4 +505,26 @@ func TestExporter_Export_NonReplyFailureIsUnavailable(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withoutMarker checks that the last command of a transaction is the SET of its delivery marker (key under keyPrefix,
+// the id of the transaction as the value, a relative expiry) and returns the commands before it.
+func withoutMarker(t *testing.T, cmds []string, keyPrefix string, wantExpiry ...string) []string {
+	t.Helper()
+
+	require.NotEmpty(t, cmds)
+
+	last := strings.Fields(cmds[len(cmds)-1])
+	require.Len(t, last, 3+len(wantExpiry))
+	assert.Equal(t, "SET", last[0])
+	assert.True(t, strings.HasPrefix(last[1], keyPrefix), last[1])
+	assert.Equal(
+		t,
+		strings.TrimPrefix(last[1], keyPrefix)+"-1",
+		last[2],
+		"the value is the id of the first transaction",
+	)
+	assert.Equal(t, wantExpiry, last[3:])
+
+	return cmds[:len(cmds)-1]
 }

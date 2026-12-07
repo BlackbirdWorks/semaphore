@@ -1144,6 +1144,7 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 				Now:             clk.now,
 				MaxBytes:        0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
 			defer func() { _ = mgr.Stop(context.Background()) }()
 

@@ -125,6 +125,7 @@ func TestManager_ExporterLoggerFromContext(t *testing.T) {
 					MaxQueuedEvents:  0,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				}},
 				exporter.DefaultExporterCleanQueueInterval, service)
 
@@ -176,6 +177,7 @@ func TestManager_ExporterLoggersAreIndependent(t *testing.T) {
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		}}, exporter.DefaultExporterCleanQueueInterval, named)
 	mgrSecond := exporter.NewManager[*exporter.FeatureEvent](
 		[]exporter.Config{{
@@ -186,6 +188,7 @@ func TestManager_ExporterLoggersAreIndependent(t *testing.T) {
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		}}, exporter.DefaultExporterCleanQueueInterval, service)
 
 	t.Cleanup(func() {

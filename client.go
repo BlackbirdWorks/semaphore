@@ -163,6 +163,7 @@ func initializeDataExporters(config *Config, logger *slog.Logger) (
 				MaxQueuedEvents:  exp.MaxQueuedEvents,
 				MaxBytes:         0, // the root client has no byte limit
 				MaxFlushBackoff:  0, // the fixed pause of one second
+				RetryMaxElapsed:  0, // the root client has no retry
 				Now:              nil,
 			}
 			if exp.ExporterEventType == TrackingEventExporter {

@@ -60,6 +60,7 @@ func TestDispatcher_ReloadKeepsQueuedEventsOfRealManager(t *testing.T) {
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	}
 	build := func() []events.ExporterDef {
 		return []events.ExporterDef{events.NewExporterDef("a", "file", "v1", sink, nil, cfg)}
@@ -247,6 +248,7 @@ func TestDispatcher_CutDrainReconcilesWhenTheExporterFinishesLate(t *testing.T) 
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			})
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{old})
@@ -325,6 +327,7 @@ func TestDispatcher_CutDrainWithTheEngineManager(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			},
 		),
 	})
