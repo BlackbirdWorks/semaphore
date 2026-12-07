@@ -179,7 +179,7 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 		fail func(t *testing.T, sect *sectionRig)
 		name string
 	}{
-		{name: "missing", fail: func(t *testing.T, sect *sectionRig) {
+		{name: caseMissing, fail: func(t *testing.T, sect *sectionRig) {
 			t.Helper()
 			sect.remove(t, sectB)
 		}},

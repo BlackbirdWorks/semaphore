@@ -543,8 +543,8 @@ func firstFileValues(evs []flagsource.Event) []int {
 }
 
 // A flag set file of two files: the owner reads file a at version 2 (and b) and is slow; b is deleted and a changes to
-// version 3, which the other lane sends with b as a failed file; then the old read ends. Its older state (a at 2, b read)
-// is not sent: a never goes back (newest wins), also when the newer state has a failed file.
+// version 3, which the other lane sends with b as a failed file; then the old read ends. Its older state (a at 2, b
+// read) is not sent: a never goes back (newest wins), also when the newer state has a failed file.
 func TestSource_Run_AnOldReadOfASetWithAFailedFileIsNotSentAfterTheNewerState(t *testing.T) {
 	t.Parallel()
 

@@ -21,6 +21,8 @@ const (
 		"    - {name: m, query: 'targetingKey in segment(\"beta\")', variation: on}\n  defaultRule: {variation: off}\n"
 	brokenSegments = "apiVersion: semaphore/v1\nkind: Segments\nsegments: [\n"
 	segmentsFile   = "s.yaml"
+	caseMissing    = "missing"
+	caseInvalid    = "invalid"
 )
 
 // restartSection starts a core on a directory with a cache directory; a second call is the restart.
@@ -148,7 +150,7 @@ func TestCore_Restart_FlagSetFileKeepsFailingFile(t *testing.T) {
 	require.EqualValues(t, 2, evalOne(first, "fb"))
 	stop(t, first)
 
-	require.NoError(t, os.Remove(filepath.Join(dir, "flags/b.yaml")))
+	require.NoError(t, os.Remove(filepath.Join(dir, "flags", "b.yaml")))
 
 	for range 2 {
 		run := startFlags(t, doc, opts, &flagStore{})
@@ -166,8 +168,11 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 	t.Parallel()
 
 	for name, damage := range map[string]func(*testing.T, *sectionRig){
-		"missing": func(t *testing.T, r *sectionRig) { r.remove(t, segmentsFile) },
-		"invalid": func(_ *testing.T, r *sectionRig) { r.put(segmentsFile, []byte(brokenSegments)) },
+		caseMissing: func(t *testing.T, r *sectionRig) {
+			t.Helper()
+			r.remove(t, segmentsFile)
+		},
+		caseInvalid: func(_ *testing.T, r *sectionRig) { r.put(segmentsFile, []byte(brokenSegments)) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -206,9 +211,9 @@ func TestCore_FlagsSection_SegmentsFileColdStartRefuses(t *testing.T) {
 		files map[string][]byte
 		name  string
 	}{
-		{name: "missing", files: map[string][]byte{sectA: fmt.Appendf(nil, queryFlag, 1)}},
+		{name: caseMissing, files: map[string][]byte{sectA: fmt.Appendf(nil, queryFlag, 1)}},
 		{
-			name:  "invalid",
+			name:  caseInvalid,
 			files: map[string][]byte{sectA: fmt.Appendf(nil, queryFlag, 1), segmentsFile: []byte(brokenSegments)},
 		},
 	}
@@ -235,7 +240,7 @@ func TestCore_FlagsSection_SegmentsFileColdStartRefuses(t *testing.T) {
 func TestCore_FlagSetFile_SegmentsFileColdStartRefuses(t *testing.T) {
 	t.Parallel()
 
-	for name, segments := range map[string]string{"missing": "", "invalid": brokenSegments} {
+	for name, segments := range map[string]string{caseMissing: "", caseInvalid: brokenSegments} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
