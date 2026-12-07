@@ -101,16 +101,14 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 		return nil, err
 	}
 
-	units, unknown, err := s.units(ctx, setWants, setEntries, lists)
+	units, err := s.units(ctx, setWants, setEntries, lists)
 	if err != nil {
 		return nil, err
 	}
 
-	// a source over its budget, and the claims of a flag set file that was never read, are unknown: nothing of that
-	// source changes in this pass, and no other source is told
+	// a source over its budget is not read to the end: nothing of that source changes in this pass, and no other
+	// source is told
 	incomplete = withOver(incomplete, bud)
-	unknown = withoutKnown(unknown, incomplete)
-	incomplete = append(incomplete, unknown...)
 	units = slices.DeleteFunc(units, func(unt *unit) bool { return inIncomplete(incomplete, unt.ref) })
 
 	fileWants := s.fileWants(units)
@@ -177,13 +175,6 @@ func withOver(incomplete []flagsource.Incomplete, bud *budgets) []flagsource.Inc
 	}
 
 	return incomplete
-}
-
-// withoutKnown drops the places that the list names already.
-func withoutKnown(list, known []flagsource.Incomplete) []flagsource.Incomplete {
-	return slices.DeleteFunc(slices.Clone(list), func(inc flagsource.Incomplete) bool {
-		return slices.ContainsFunc(known, func(other flagsource.Incomplete) bool { return other.Scope == inc.Scope })
-	})
 }
 
 // troubleOf words what did not work in a pass: the places that could not be listed and the connections that could
@@ -550,28 +541,20 @@ func (s *lane) keepNamed(w *want, ent *entry) *entry {
 }
 
 // units turns the flag set files into units and resolves their locations. A failure of a file is the problem of its
-// unit; only a failed listing of a source or of a store that is down is the failure of the pass. A flag set file whose
-// own bytes cannot be read now, and whose claims the consumer does not know (it was never read in this process), has no
-// unit: its source is the second result, the places whose claims are unknown in this pass.
+// unit; only a failed listing of a source or of a store that is down is the failure of the pass. A flag set file that
+// was never served and cannot be read now is a unit with a problem like any other: it serves nothing, its flag set is
+// unknown to clients until a later pass reads it, and the other flag sets of its source are served as their own files
+// load.
 func (s *lane) units(
 	ctx context.Context, wants []want, entries map[string]*entry, lists *listCache,
-) ([]*unit, []flagsource.Incomplete, error) {
-	var (
-		units   []*unit
-		unknown []flagsource.Incomplete
-	)
+) ([]*unit, error) {
+	var units []*unit
 
 	seen := map[string]struct{}{}
 
 	for i := range wants {
 		key := wants[i].cacheKey()
 		ent := s.keepNamed(&wants[i], entries[key])
-
-		if !s.claims(wants[i].ref) && ent.problem != nil && ent.problem.reason.Transient() {
-			unknown = appendUnknown(unknown, &wants[i], ent.problem)
-
-			continue
-		}
 
 		if wants[i].named && ent.missing {
 			// a flag set file that its source names and the server never had: not there yet, so no unit
@@ -614,10 +597,10 @@ func (s *lane) units(
 
 	err := s.resolveFiles(ctx, units, lists)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return units, unknown, nil
+	return units, nil
 }
 
 // resolveFiles resolves the entries of every decoded flag set file. It looks twice: the first time it only notes the
@@ -655,26 +638,6 @@ func (s *lane) resolveFiles(ctx context.Context, units []*unit, lists *listCache
 	}
 
 	return nil
-}
-
-// appendUnknown adds the source of a flag set file whose claims are unknown to the places of the pass, once.
-func appendUnknown(list []flagsource.Incomplete, w *want, prob *problem) []flagsource.Incomplete {
-	if w.scope == (flagsource.Scope{}) || slices.ContainsFunc(list, func(inc flagsource.Incomplete) bool {
-		return inc.Scope == w.scope
-	}) {
-		return list
-	}
-
-	reason := prob.reason
-	if reason == flagsource.ReasonTimeout {
-		// a place is incomplete for the reasons of the status (unavailable, refused, unresolved); the detail says the rest
-		reason = flagsource.ReasonUnavailable
-	}
-
-	return append(list, flagsource.Incomplete{
-		Scope: w.scope, Reason: reason,
-		Detail: "the flag set file " + flagsource.Label(w.ref.String()) + " cannot be read yet: " + prob.msg,
-	})
 }
 
 // resolveAll resolves the entries of a flag set file.

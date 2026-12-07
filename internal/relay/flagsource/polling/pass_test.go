@@ -403,12 +403,9 @@ func TestSource_Poll_RateLimitResumesFromTheLastPage(t *testing.T) {
 	elapsed.Store(int64(time.Second))
 
 	events, err := pass(t, src)
-	require.ErrorIs(t, err, polling.ErrPass, "the reads of the flag set files meet the limit")
-	assert.NotEmpty(
-		t,
-		passEvent(t, events).Incomplete,
-		"a flag set file that was never read leaves its source incomplete",
-	)
+	require.NoError(t, err, "a flag set file that was never read and meets the limit is left out of the pass")
+	assert.Empty(t, passEvent(t, events).Incomplete, "its source is not incomplete")
+	assert.Contains(t, kinds(events), flagsource.KindUnreadable, "the flag set file is reported as unreadable")
 	assert.Equal(t,
 		[]string{"", setsPrefix + "set-1.yaml", setsPrefix + "set-3.yaml"}, store.listTokens(),
 		"the listing resumed after the last good page",
@@ -834,22 +831,22 @@ func TestSource_Poll_AProblemStaysInItsFlagSet(t *testing.T) {
 }
 
 // TestSource_Poll_StoreErrorClass: each failure of the store has one class. A flag set file that fails in a way that a
-// retry may fix has unknown claims (its source is incomplete) when it was never read, and a flag set file that fails in
-// a way that no retry fixes claims nothing.
+// retry may fix keeps the claims that the consumer knows (none when it was never read), and a flag set file that fails
+// in a way that no retry fixes claims nothing. Neither leaves its source incomplete.
 func TestSource_Poll_StoreErrorClass(t *testing.T) {
 	t.Parallel()
 
 	const keyA = setsPrefix + "a.yaml"
 
 	tests := []struct {
-		setup          func(*memStore)
-		name           string
-		wantReason     flagsource.Reason
-		wantIncomplete bool
+		setup         func(*memStore)
+		name          string
+		wantReason    flagsource.Reason
+		wantTransient bool
 	}{
 		{
 			name: "a failure of the network, a 5xx", setup: func(s *memStore) { s.flaky[keyA] = true },
-			wantReason: flagsource.ReasonUnavailable, wantIncomplete: true,
+			wantReason: flagsource.ReasonUnavailable, wantTransient: true,
 		},
 		{
 			name: "access denied", setup: func(s *memStore) { s.denied[keyA] = true },
@@ -877,21 +874,12 @@ func TestSource_Poll_StoreErrorClass(t *testing.T) {
 			events, _ := pass(t, src)
 			end := passEvent(t, events)
 
-			if tt.wantIncomplete {
-				require.Len(t, end.Incomplete, 1)
-				assert.Equal(t, tt.wantReason, end.Incomplete[0].Reason)
-				assert.Equal(t, flagsource.Scope{Connection: connSrc, Prefix: setsPrefix}, end.Incomplete[0].Scope)
-				assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events), "no event for the file")
-
-				return
-			}
-
 			assert.Empty(t, end.Incomplete)
 			require.Len(t, events, 2)
 			assert.Equal(t, flagsource.KindUnreadable, events[0].Kind)
 			assert.Equal(t, tt.wantReason, events[0].Reason)
 			assert.Empty(t, events[0].Bytes, "no claims")
-			assert.False(t, events[0].Reason.Transient())
+			assert.Equal(t, tt.wantTransient, events[0].Reason.Transient())
 		})
 	}
 }

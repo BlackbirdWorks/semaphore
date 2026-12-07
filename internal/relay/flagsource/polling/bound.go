@@ -44,9 +44,9 @@ func (s *lane) readBound() time.Duration {
 }
 
 // boundOf is the wait bound of the read of one object. A flag set file that was never served has none, whenever it
-// appears (at the start, after a reload, a file added later): the consumer knows nothing of its claims, so a pass that
-// gives up on it leaves the whole source incomplete and no set of the source is served; the pass waits for its answer
-// as on main, under the limits of the requests. Everything else has the bound of [lane.readBound].
+// appears (at the start, after a reload, a file added later): the consumer knows nothing of its claims, and the pass
+// waits for its answer as on main, under the limits of the requests; a failed read is then left out of the pass, and
+// the other flag sets of the source are served. Everything else has the bound of [lane.readBound].
 func (s *lane) boundOf(w *want) time.Duration {
 	if w.kind == flagsource.KindSetFile && !s.claims(w.ref) {
 		return 0
