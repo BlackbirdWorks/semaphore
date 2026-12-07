@@ -1,9 +1,8 @@
 package mongostore
 
 import (
+	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -67,57 +66,65 @@ var (
 	)
 )
 
-// Config is the setting of a [Store].
+// Config is the setting of a [Store]. The fields are in the order the struct is laid out in memory.
 type Config struct {
-	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
-	Wait poller.Waiter
-	// URI is the connection string. It holds the user and the password, and is never printed.
-	URI storekit.Secret
-	// Logger receives the one line about documents that are not flags. Nil discards it.
-	Logger *slog.Logger
 	// Tracing are the OpenTelemetry providers of the store. The driver v2 has no released stock instrumentation yet
 	// (opentelemetry-go-contrib#10497), so the commands have no client span for now; the field keeps the wiring in place.
 	Tracing tracing.Providers
-	// Database is the database that holds the collections.
-	Database string
+	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
+	Wait poller.Waiter
+	// Logger receives the lines about the collections (documents that are not flags, a change of read mode). Nil
+	// discards them.
+	Logger *slog.Logger
 	// Jitter returns a value in [0, 1) that spreads the pauses of the watch; nil is the random source of the system.
 	Jitter func() float64
+	// URI is the connection string. It holds the user and the password, and is never printed.
+	URI storekit.Secret
+	// Database is the database that holds the collections.
+	Database string
 	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on.
 	CABundlePEM []byte
+	// Timing sets the overlap, the backstop interval and the clock of the incremental reads (see package doc). The zero
+	// value is the default; the mode is always the count compare.
+	Timing deltaset.Config
+	// RequestTimeout bounds one Get from the request to the last document. Zero means
+	// [storekit.DefaultCloudRequestTimeout].
+	RequestTimeout time.Duration
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
 	// RequireAcknowledged refuses, in [NewClient], a URI with an unacknowledged write concern (w=0): the driver
 	// answers a write that the server refused with no error then. Any other write concern passes.
 	RequireAcknowledged bool
-	// RequestTimeout bounds one Get from the request to the last document. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
-	RequestTimeout time.Duration
 }
 
 // Store is an [objectstore.ObjectStore] on the collections of one MongoDB database. A key is the name of a collection
 // and ".json" (flags.json reads the collection flags); the store answers with one JSON document, the flag file, built
 // from every document of the collection. See [Store.Get] for the rules.
 type Store struct {
-	client   *mongo.Client
-	logger   *slog.Logger
-	database *mongo.Database
-	state    *watchState
-	pause    poller.Waiter
-	jitter   func() float64
-	grown    chan struct{}
-	// watches are the cancel functions of the running watches, served the collections the store has read.
-	watches   map[int]context.CancelFunc
-	served    map[string]struct{}
-	tracing   tracing.Providers
-	name      string
-	hosts     string
-	timeout   time.Duration
-	nextWatch int
-	mu        sync.Mutex
-	closed    bool
-	direct    bool
-	// insecure is true when the URI turns the verification of the server certificate off.
-	insecure bool
+	tracing    tracing.Providers
+	files      map[string]*fileState
+	served     map[string]struct{}
+	state      *watchState
+	pause      poller.Waiter
+	jitter     func() float64
+	grown      chan struct{}
+	watches    map[int]context.CancelFunc
+	group      *deltaset.Group
+	elapsed    func() time.Duration
+	logger     *slog.Logger
+	client     *mongo.Client
+	database   *mongo.Database
+	hosts      string
+	name       string
+	backstop   time.Duration
+	overlap    int64
+	timeout    time.Duration
+	nextWatch  int
+	mu         sync.Mutex
+	closed     bool
+	noSnapshot bool
+	direct     bool
+	insecure   bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -136,7 +143,20 @@ func New(cfg *Config) (*Store, error) {
 
 	client, opts, timeout := dialed.client, dialed.opts, dialed.timeout
 
+	timing := cfg.Timing
+	timing.Mode = deltaset.CountMode
+	timing.BackstopEvery = cmp.Or(timing.BackstopEvery, defaultBackstop)
+
+	group, err := deltaset.NewGroup(timing)
+	if err != nil {
+		return nil, fmt.Errorf("mongostore: %w", err)
+	}
+
+	timing = timing.WithDefaults()
+
 	return &Store{
+		group: group, elapsed: timing.Elapsed, backstop: timing.BackstopEvery, overlap: timing.Overlap.Milliseconds(),
+		files:  map[string]*fileState{},
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
 		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
 		served: map[string]struct{}{}, state: &watchState{}, grown: make(chan struct{}, 1),
@@ -260,111 +280,4 @@ func (s *Store) CollectionOf(key string) (string, bool) {
 	name, found := strings.CutSuffix(key, KeySuffix)
 
 	return name, found && storekit.ValidMongoCollection(s.name, name)
-}
-
-// Get implements [objectstore.ObjectStore]. The answer is the flag file of the collection.
-//
-//   - The ETag is the SHA-256 of that document, so an unchanged collection is [objectstore.ErrNotModified]. The
-//     document is rebuilt with its names in order: documents that differ only in the order of their fields, or in
-//     the order they are read, give the same ETag.
-//   - MongoDB keeps no modification time for a collection, and the time of a replica would differ between readers:
-//     Modified is the zero time, the same for every reader.
-//   - A collection that does not exist is [objectstore.ErrNotFound]; one that exists and holds no document is the
-//     empty flag set.
-//   - The collection is read with one find, sorted by _id, in the one consistent view the server gives that command. A
-//     change while the batches are read can tear the answer; the next poll reads the new state.
-func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
-	collection, ok := s.CollectionOf(req.Key)
-	if !ok {
-		return objectstore.Object{}, &objectstore.FetchError{Err: ErrKeyRefused, Reason: objectstore.ReasonDenied}
-	}
-
-	if req.VersionID != "" {
-		return objectstore.Object{}, objectstore.ErrNotFound // a collection keeps no versions
-	}
-
-	limit := max(req.Limit, 0)
-
-	s.serve(collection)
-
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-
-	if s.direct {
-		// a direct connection reads the one server it names, whatever its role: a secondary can lag
-		err := mongoclient.RequirePrimary(ctx, s.database)
-		if err != nil {
-			return objectstore.Object{}, classify(ctx, err)
-		}
-	}
-
-	set, err := s.read(ctx, collection, limit)
-	if err != nil {
-		return objectstore.Object{}, err
-	}
-
-	sum := sha256.Sum256(set.body)
-	etag := hex.EncodeToString(sum[:])
-
-	switch {
-	case req.ETag == etag:
-		return objectstore.Object{}, objectstore.ErrNotModified
-	case int64(len(set.body)) > limit:
-		return objectstore.Object{}, objectstore.ErrTooLarge
-	}
-
-	set.report(logctx.With(ctx, s.logger), s.name, collection)
-
-	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
-}
-
-// read reads the documents of the collection and assembles the flag set file.
-func (s *Store) read(ctx context.Context, collection string, limit int64) (*flagSet, error) {
-	cursor, err := s.database.Collection(collection).Find(ctx, bson.D{},
-		options.Find().SetSort(bson.D{{Key: idField, Value: 1}}))
-	if err != nil {
-		return nil, classify(ctx, err)
-	}
-
-	defer func() { _ = cursor.Close(ctx) }()
-
-	builder := newBuilder(limit)
-
-	for cursor.Next(ctx) {
-		err = builder.add(cursor.Current)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	err = cursor.Err()
-	if err != nil {
-		return nil, classify(ctx, err)
-	}
-
-	if builder.documents == 0 {
-		exists, existsErr := s.exists(ctx, collection)
-		if existsErr != nil {
-			return nil, existsErr
-		}
-
-		if !exists {
-			return nil, objectstore.ErrNotFound
-		}
-	}
-
-	return builder.finish()
-}
-
-// exists tells whether the collection exists. It is asked for an empty answer only: the find answers the same for an
-// empty collection and for one that is not there. With authorizedCollections the answer needs no privilege other than
-// the one on the collection.
-func (s *Store) exists(ctx context.Context, collection string) (bool, error) {
-	names, err := s.database.ListCollectionNames(ctx, bson.D{{Key: "name", Value: collection}},
-		options.ListCollections().SetAuthorizedCollections(true))
-	if err != nil {
-		return false, classify(ctx, err)
-	}
-
-	return len(names) > 0, nil
 }

@@ -442,6 +442,15 @@ func TestInfo_Incremental(t *testing.T) {
 				},
 			}}},
 		},
+		{
+			name: "a file read in full for a reason shows it",
+			stores: []relaycore.IncrementalStatus{{Connection: "db", Files: []model.IncrementalFileInfo{
+				{File: kindFlags, FullReads: 3, Reason: "duplicateNames"},
+			}}},
+			want: []model.IncrementalInfo{{Connection: "db", Files: []model.IncrementalFileInfo{
+				{File: kindFlags, FullReads: 3, Reason: "duplicateNames"},
+			}}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

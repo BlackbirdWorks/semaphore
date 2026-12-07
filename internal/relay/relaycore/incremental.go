@@ -56,6 +56,7 @@ func incrementalFiles(all []deltaset.KeyStats) []model.IncrementalFileInfo {
 			DeltaUnavailable:   stats.DeltaUnavailable,
 			Unreconciled:       stats.Unreconciled,
 			CountOffset:        stats.CountOffset,
+			Reason:             string(all[i].Cause),
 		})
 	}
 

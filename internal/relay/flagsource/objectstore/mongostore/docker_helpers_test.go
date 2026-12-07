@@ -76,5 +76,5 @@ func (m *realMongo) insert(t *testing.T, collection string, docs ...any) {
 
 // readRole is the built-in role that reads every collection of the database of the tests.
 func readRole() bson.A {
-	return bson.A{bson.D{{Key: "role", Value: "read"}, {Key: "db", Value: database}}}
+	return bson.A{bson.D{{Key: fieldRole, Value: "read"}, {Key: "db", Value: database}}}
 }

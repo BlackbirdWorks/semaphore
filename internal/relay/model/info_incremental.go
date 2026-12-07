@@ -16,6 +16,10 @@ type IncrementalFileInfo struct {
 	File string `json:"file"`
 	// LastFullReason is why the last full read was made: first, noUpdateTime, backstop, reconcile or deltaUnavailable.
 	LastFullReason string `json:"lastFullReason"`
+	// Reason is why the file is read in full at every pass although its store offers deltas: documentsWithoutUpdateTime,
+	// duplicateNames, staleUpdateTimes, indexDropped, statementRefused or statementFailing. It is empty, and left out,
+	// while the file is read by deltas and for a store that gives no reason.
+	Reason string `json:"reason,omitempty"`
 	// FullReads and DeltaReads count the reads that were applied: the whole file, and only what changed.
 	FullReads  int `json:"fullReads"`
 	DeltaReads int `json:"deltaReads"`
