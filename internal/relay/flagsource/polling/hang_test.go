@@ -1,0 +1,865 @@
+package polling_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+)
+
+const (
+	// setBoth names two flag files; setOnlyC one, so that two flag sets of one source can be told apart.
+	setBoth  = "apiKeys: [key-ab]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
+	setOnlyC = "apiKeys: [key-c]\nflags:\n  - {key: flags/c.yaml}\n"
+	setSeg   = "apiKeys: [key-s]\nflags:\n  - {key: flags/a.yaml}\nsegments:\n  - {key: segs/s.yaml}\n"
+	fileC    = "flags/c.yaml"
+	fileSeg  = "segs/s.yaml"
+	hangPoll = time.Minute
+	// slowRead is the time one read of the slow store takes; the interval of the passes of the tests of slow reads.
+	slowRead  = 45 * time.Second
+	fastPoll  = 10 * time.Second
+	fastBound = fastPoll
+)
+
+// hangMode is what a read of a key does.
+type hangMode int
+
+const (
+	// hangHonour blocks until its context ends, as a store must.
+	hangHonour hangMode = iota + 1
+	// hangIgnore blocks until released, ignores its context and then answers with the bytes it was given: a store that
+	// returns an old version late.
+	hangIgnore
+	// hangSlow answers what the store holds when the read began, after its delay, and ignores the cancellation.
+	hangSlow
+	// hangSlowHonour answers what the store holds when the read began, after its delay, unless its context ends first.
+	hangSlowHonour
+)
+
+// hangStore is a store whose reads of chosen keys hang.
+type hangStore struct {
+	*memStore
+
+	// active counts the reads of each key that run now, most is the highest count seen, order is the key of each read in
+	// the order they began, total counts the reads of all keys that run now and mostTotal is the highest count seen.
+	modes     map[string]hangMode
+	release   chan struct{}
+	stale     map[string][]byte
+	delays    map[string]time.Duration
+	active    map[string]int
+	most      map[string]int
+	total     int
+	mostTotal int
+	hmu       sync.Mutex
+}
+
+func newHangStore(files map[string]string) *hangStore {
+	return &hangStore{
+		memStore: newMemStore(files), modes: map[string]hangMode{}, stale: map[string][]byte{},
+		release: make(chan struct{}), delays: map[string]time.Duration{}, active: map[string]int{},
+		most: map[string]int{},
+	}
+}
+
+func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	h.hmu.Lock()
+	mode, stale, delay := h.modes[req.Key], h.stale[req.Key], h.delays[req.Key]
+	h.active[req.Key]++
+	h.most[req.Key] = max(h.most[req.Key], h.active[req.Key])
+	h.total++
+	h.mostTotal = max(h.mostTotal, h.total)
+	h.hmu.Unlock()
+
+	defer func() {
+		h.hmu.Lock()
+		h.total--
+		h.active[req.Key]--
+		h.hmu.Unlock()
+	}()
+
+	switch mode {
+	case hangSlow:
+		obj, err := h.memStore.Get(ctx, req)
+
+		time.Sleep(delay)
+
+		return obj, err
+	case hangSlowHonour:
+		obj, err := h.memStore.Get(ctx, req)
+
+		select {
+		case <-time.After(delay):
+			return obj, err
+		case <-ctx.Done():
+			return objectstore.Object{}, fmt.Errorf("get: %w", context.Cause(ctx))
+		}
+	case hangHonour:
+		h.memStore.gets.Add(1)
+		h.memStore.mu.Lock()
+		h.memStore.getsByKey[req.Key]++
+		h.memStore.mu.Unlock()
+
+		<-ctx.Done()
+
+		return objectstore.Object{}, fmt.Errorf("get: %w", context.Cause(ctx))
+	case hangIgnore:
+		h.memStore.gets.Add(1)
+		h.memStore.mu.Lock()
+		h.memStore.getsByKey[req.Key]++
+		h.memStore.mu.Unlock()
+
+		<-h.release
+
+		return objectstore.Object{Bytes: stale, ETag: etagOf(stale), Marker: etagOf(stale)}, nil
+	}
+
+	return h.memStore.Get(ctx, req)
+}
+
+// slow makes the reads of the flag file b take delay each: the store ignores the cancellation.
+func (h *hangStore) slow(delay time.Duration) {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+
+	h.delays[fileB] = delay
+	h.modes[fileB] = hangSlow
+}
+
+// mostAtOnce is the highest number of reads of the key that ran at the same time.
+func (h *hangStore) mostAtOnce(key string) int {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+
+	return h.most[key]
+}
+
+// mostReadsAtOnce is the highest number of reads of all keys that ran at the same time.
+func (h *hangStore) mostReadsAtOnce() int {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+
+	return h.mostTotal
+}
+
+func (h *hangStore) hang(key string, mode hangMode, staleBody string) {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+
+	if mode == 0 {
+		delete(h.modes, key)
+
+		return
+	}
+
+	h.modes[key] = mode
+	h.stale[key] = []byte(staleBody)
+}
+
+// logBuf is a log sink that the readers and the test share.
+type logBuf struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (l *logBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	n, err := l.buf.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("log: %w", err)
+	}
+
+	return n, nil
+}
+
+func (l *logBuf) lines(part string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	var out []string
+
+	for line := range strings.SplitSeq(l.buf.String(), "\n") {
+		if strings.Contains(line, part) {
+			out = append(out, line)
+		}
+	}
+
+	return out
+}
+
+type hangRun struct {
+	src    *polling.Source
+	logs   *logBuf
+	out    chan flagsource.Event
+	cancel context.CancelFunc
+	done   chan error
+	// ended are the events that end a pass, as drain took them.
+	ended []flagsource.Event
+}
+
+// runHang runs the source on the store; start is the start deadline (zero is none).
+func runHang(t *testing.T, store *hangStore, start time.Time) *hangRun {
+	t.Helper()
+
+	return runHangWith(t, store, start, hangPoll, 4)
+}
+
+// runHangWith is runHang with the poll interval and the number of readers.
+func runHangWith(
+	t *testing.T, store *hangStore, start time.Time, interval time.Duration, readers int, more ...polling.SourceSpec,
+) *hangRun {
+	t.Helper()
+
+	logs := &logBuf{}
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
+		Sources: append(
+			[]polling.SourceSpec{sourceSpec()},
+			more...),
+		Concurrency:   readers,
+		DisableJitter: true,
+		PollInterval:  interval,
+		StartDeadline: start,
+		Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
+	})
+	require.NoError(t, err)
+
+	run := newRun(src)
+	run.logs = logs
+
+	return run
+}
+
+// newRun runs the source until the run is stopped.
+func newRun(src *polling.Source) *hangRun {
+	ctx, cancel := context.WithCancel(context.Background())
+	run := &hangRun{
+		src:    src,
+		out:    make(chan flagsource.Event, 4096),
+		cancel: cancel,
+		done:   make(chan error, 1),
+	}
+
+	go func() { run.done <- src.Run(ctx, run.out) }()
+
+	return run
+}
+
+func (r *hangRun) drain() []flagsource.Event {
+	var events []flagsource.Event
+
+	for {
+		select {
+		case event := <-r.out:
+			if event.Kind != flagsource.KindPass {
+				events = append(events, event)
+
+				continue
+			}
+
+			r.ended = append(r.ended, event)
+		default:
+			return events
+		}
+	}
+}
+
+func (r *hangRun) stop(t *testing.T) {
+	t.Helper()
+
+	r.cancel()
+	synctest.Wait()
+	require.NoError(t, <-r.done)
+}
+
+func setOf(events []flagsource.Event, key string) *flagsource.Event {
+	// the newest event of the flag set
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Set.Key == setsPrefix+key {
+			return &events[i]
+		}
+	}
+
+	return nil
+}
+
+func filesOf(event *flagsource.Event) map[string]string {
+	out := map[string]string{}
+	for _, file := range event.Files {
+		out[file.Ref.Key] = string(file.Bytes)
+	}
+
+	return out
+}
+
+func hangFiles() map[string]string {
+	return map[string]string{
+		setsPrefix + "ab.yaml": setBoth,
+		setsPrefix + "c.yaml":  setOnlyC,
+		fileA:                  flagFile(1),
+		fileB:                  flagFile(2),
+		fileC:                  flagFile(3),
+	}
+}
+
+// Cold start is main's: nothing is served yet, so a flag file that hangs holds the first pass until the start deadline,
+// then it is a failed file of its flag set (the request ends with the deadline), and another flag set of the source is
+// served in the same pass. Nothing is sent before.
+func TestSource_Run_ColdStartAHangingFileHoldsThePassUntilTheStartDeadline(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		begin := time.Now()
+		store := newHangStore(hangFiles())
+		store.hang(fileB, hangHonour, "")
+
+		run := runHang(t, store, begin.Add(startBound))
+
+		synctest.Wait()
+		assert.Empty(t, run.drain(), "nothing is sent while the read of b runs")
+
+		time.Sleep(startBound - time.Nanosecond)
+		synctest.Wait()
+		assert.Empty(t, run.drain(), "nothing is sent before the start deadline")
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(startBound), time.Now())
+
+		events := run.drain()
+		both, other := setOf(events, "ab.yaml"), setOf(events, "c.yaml")
+		require.NotNil(t, both)
+		require.NotNil(t, other)
+		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(both))
+		require.Len(t, both.Failed, 1)
+		assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: fileB}, both.Failed[0].Ref)
+		assert.Equal(t, flagsource.ReasonUnavailable, both.Failed[0].Reason)
+		assert.Equal(t, map[string]string{fileC: flagFile(3)}, filesOf(other))
+		assert.Empty(t, other.Failed)
+
+		run.stop(t)
+	})
+}
+
+// versionOf is the number v of the flag file served for the object in the event: "{v: N}".
+func versionOf(event *flagsource.Event, key string) string {
+	body := filesOf(event)[key]
+	start := strings.Index(body, "{v: ")
+
+	if start < 0 {
+		return ""
+	}
+
+	return body[start+len("{v: ") : start+strings.Index(body[start:], "}")]
+}
+
+// Cold start, a store whose read of b takes 30 s and succeeds, start deadline 1 min: main serves the flag set at 30 s,
+// with its flags. So does the pass: no event comes before (no unusable flag set), and the read is not slow.
+func TestSource_Run_ColdStartASlowHealthyFileIsServedWhenItsReadEnds(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const delay = 30 * time.Second
+
+		begin := time.Now()
+		store := newHangStore(hangFiles())
+		store.slow(delay)
+
+		run := runHang(t, store, begin.Add(startBound))
+
+		time.Sleep(delay - time.Nanosecond)
+		synctest.Wait()
+		assert.Empty(t, run.drain(), "no flag set is sent, none is reported unusable, before the read ends")
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(delay), time.Now())
+
+		events := run.drain()
+		assert.Empty(t, unreadableSets(events))
+
+		both := setOf(events, "ab.yaml")
+		require.NotNil(t, both)
+		require.NotNil(t, setOf(events, "c.yaml"))
+		assert.Equal(t, map[string]string{fileA: flagFile(1), fileB: flagFile(2)}, filesOf(both))
+		assert.Empty(t, both.Failed)
+		assert.Zero(t, run.src.Stats().SlowReads)
+		assert.Equal(t, 1, store.getsOf(fileB), "no second request for b")
+
+		run.stop(t)
+	})
+}
+
+// After the start a read of 45 s per pass with an interval of 10 s: the content of b is served, each change of b
+// arrives within the time of one read (not for ever), and there is never a second read of b at once.
+func TestSource_Run_AfterTheStartASlowFileIsServedWithItsReadTime(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newHangStore(hangFiles())
+		store.slow(slowRead)
+
+		run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+		time.Sleep(slowRead)
+		synctest.Wait()
+
+		first := setOf(run.drain(), "ab.yaml")
+		require.NotNil(t, first)
+		assert.Equal(t, "2", versionOf(first, fileB), "b is served although its read takes longer than the bound")
+
+		for version := 20; version <= 40; version += 10 {
+			store.put(fileB, flagFile(version))
+
+			changed := time.Now()
+			seen := ""
+
+			// the change is applied one read after it was noticed: the pass notices it at once or at the next interval
+			for time.Since(changed) <= fastPoll+slowRead+time.Second && seen != strconv.Itoa(version) {
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				if event := setOf(run.drain(), "ab.yaml"); event != nil {
+					seen = versionOf(event, fileB)
+				}
+			}
+
+			assert.Equal(t, strconv.Itoa(version), seen, "the change arrives within the read time of the store")
+			assert.LessOrEqual(t, time.Since(changed), fastPoll+slowRead+time.Second)
+		}
+
+		assert.Equal(t, 1, store.mostAtOnce(fileB), "never two reads of b at once")
+		assert.Equal(t, 4, store.getsOf(fileB), "one read for the first version and one for each change")
+
+		run.stop(t)
+	})
+}
+
+// The pass stops waiting at the bound, the read is not cancelled there: a store that honours cancellation and needs
+// 45 s for b serves b when its read ends, with one request, although the bound of the wait is 10 s.
+func TestSource_Run_AReadIsNotCancelledAtTheBound(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newHangStore(hangFiles())
+		store.modes[fileB], store.delays[fileB] = hangSlowHonour, slowRead
+
+		begin := time.Now()
+		run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+		time.Sleep(slowRead - time.Nanosecond)
+		synctest.Wait()
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(slowRead), time.Now())
+
+		joined := setOf(run.drain(), "ab.yaml")
+		require.NotNil(t, joined)
+		assert.Equal(t, map[string]string{fileA: flagFile(1), fileB: flagFile(2)}, filesOf(joined))
+		assert.Equal(t, 1, store.getsOf(fileB), "one request: the read ran on past the bound")
+
+		run.stop(t)
+	})
+}
+
+// A read that ends at the bound: just before it, the answer is served in the pass and the file is not reported as slow;
+// at the instant and just after it the pass goes on without the file and the answer joins at once, as a later event,
+// with no second request. (The order of two timers of one instant is the scheduler's, so the instant itself is pinned
+// by what must hold either way: the answer is never lost.)
+func TestSource_Run_AnAnswerAroundTheBoundIsNeverLost(t *testing.T) {
+	t.Parallel()
+
+	for _, tcase := range []struct {
+		name     string
+		delay    time.Duration
+		wantSlow bool
+		exact    bool
+	}{
+		{name: "just before", delay: fastBound - time.Nanosecond},
+		{name: "at the bound", delay: fastBound, exact: true},
+		{name: "just after", delay: fastBound + time.Nanosecond, wantSlow: true},
+	} {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				store := newHangStore(hangFiles())
+				run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+				synctest.Wait()
+				run.drain()
+
+				store.put(fileB, flagFile(20))
+				store.slow(tcase.delay)
+
+				time.Sleep(fastPoll + fastBound + time.Second)
+				synctest.Wait()
+
+				event := setOf(run.drain(), "ab.yaml")
+				require.NotNil(t, event)
+				assert.Equal(t, "20", versionOf(event, fileB), "the answer is served")
+				assert.Empty(t, event.Failed)
+				assert.Equal(t, 2, store.getsOf(fileB), "the first read and this one: no second request")
+
+				if !tcase.exact {
+					warned := run.logs.lines("the read of an object reached its time bound")
+					assert.Equal(t, tcase.wantSlow, len(warned) == 1)
+				}
+
+				run.stop(t)
+			})
+		})
+	}
+}
+
+// A store that ignores the cancellation and answers an old version: the read that started last is the one that is
+// applied. The answer of the slow read of b is old content under a marker that the listing does not name, so the pass
+// that takes it reads b again, and a client never goes back to an older version.
+func TestSource_Run_ALateOldAnswerNeverMakesAClientGoBack(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newHangStore(hangFiles())
+		run := runHang(t, store, time.Time{})
+
+		synctest.Wait()
+		run.drain()
+
+		store.put(fileB, flagFile(20))
+		store.hang(fileB, hangIgnore, flagFile(2))
+
+		for range 3 {
+			time.Sleep(hangPoll)
+			synctest.Wait()
+		}
+
+		assert.Equal(t, 2, store.getsOf(fileB), "the first read, and the one that hangs: no more while it runs")
+		assert.Equal(t, 1, store.mostAtOnce(fileB))
+
+		for _, event := range run.drain() {
+			assert.NotEqual(t, "2", versionOf(&event, fileB), "no event with the old content")
+		}
+
+		store.hang(fileB, 0, "")
+		close(store.release)
+		synctest.Wait()
+
+		back := setOf(run.drain(), "ab.yaml")
+		require.NotNil(t, back)
+		assert.Equal(t, "20", versionOf(back, fileB), "the pass that took the late answer read the newest version")
+		assert.Empty(t, back.Failed)
+		assert.Equal(t, 3, store.getsOf(fileB))
+
+		run.stop(t)
+	})
+}
+
+// Two objects, the slow one answers after the fast one changed again: no event carries a version of a that is older
+// than one before it, and the end state is the newest of both.
+func TestSource_Run_AnswersOutOfOrderAcrossObjectsNeverGoBack(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newHangStore(hangFiles())
+		run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+		synctest.Wait()
+		run.drain()
+
+		store.put(fileB, flagFile(20))
+		store.slow(slowRead)
+
+		var seenA []string
+
+		for version := 10; version <= 14; version++ {
+			store.put(fileA, flagFile(version))
+			time.Sleep(fastPoll)
+			synctest.Wait()
+
+			for _, event := range run.drain() {
+				if event.Set.Key == setsPrefix+"ab.yaml" {
+					seenA = append(seenA, versionOf(&event, fileA))
+				}
+			}
+		}
+
+		time.Sleep(slowRead)
+		synctest.Wait()
+
+		for _, event := range run.drain() {
+			if event.Set.Key == setsPrefix+"ab.yaml" {
+				seenA = append(seenA, versionOf(&event, fileA))
+				assert.Equal(t, "20", versionOf(&event, fileB))
+			}
+		}
+
+		assert.True(t, slices.IsSorted(seenA), "a never goes back: %v", seenA)
+		assert.Equal(t, "14", seenA[len(seenA)-1])
+		assert.Equal(t, 1, store.mostAtOnce(fileB))
+
+		run.stop(t)
+	})
+}
+
+// The lane stops (shutdown) while a slow read runs: Run returns at once, the late answer is dropped, and nothing is
+// left behind when the store lets the read go.
+func TestSource_Run_AStopWhileASlowReadRunsReturnsAtOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newHangStore(hangFiles())
+		run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+		synctest.Wait()
+		run.drain()
+
+		store.put(fileB, flagFile(20))
+		store.slow(slowRead)
+
+		time.Sleep(fastPoll + fastBound)
+		synctest.Wait()
+		require.Equal(t, 1, run.src.Stats().SlowReads)
+
+		run.drain()
+
+		stopped := time.Now()
+
+		run.stop(t)
+		assert.Equal(t, stopped, time.Now(), "Run returned at once")
+
+		time.Sleep(slowRead)
+		synctest.Wait()
+		assert.Empty(t, run.drain(), "the late answer is dropped")
+	})
+}
+
+// The place of a slow read is removed by SetSources: its lane stops at once and the late answer is never sent.
+func TestSource_SetSources_RemovingThePlaceOfASlowReadDropsTheLateAnswer(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newHangStore(hangFiles())
+		run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+		synctest.Wait()
+		run.drain()
+
+		store.put(fileB, flagFile(20))
+		store.slow(slowRead)
+
+		time.Sleep(fastPoll + fastBound)
+		synctest.Wait()
+		require.Equal(t, 1, run.src.Stats().SlowReads)
+
+		_, err := run.src.SetSources(nil)
+		require.NoError(t, err)
+
+		time.Sleep(slowRead)
+		synctest.Wait()
+
+		assert.Zero(t, run.src.Stats().SlowReads, "the read ended")
+
+		for _, event := range run.drain() {
+			assert.NotEqual(t, "20", versionOf(&event, fileB), "the late answer is dropped")
+		}
+
+		run.stop(t)
+	})
+}
+
+// Three objects of a connection hang and the store ignores the cancellation: every other object of the connection
+// still gets a read (four readers, three of them held by the hung reads), the pass waits one bound for the hung ones,
+// and the healthy files are served in that pass.
+func TestSource_Run_HungObjectsDoNotStarveTheHealthyOnes(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		files := map[string]string{}
+
+		var set strings.Builder
+
+		set.WriteString("apiKeys: [key-x]\nflags:\n")
+
+		for _, name := range []string{"h1", "h2", "h3", "g1", "g2", "g3", "g4", "g5"} {
+			key := "flags/" + name + ".yaml"
+			files[key] = flagFile(1)
+			set.WriteString("  - {key: " + key + "}\n")
+		}
+
+		files[setsPrefix+"x.yaml"] = set.String()
+		store := newHangStore(files)
+
+		for _, name := range []string{"h1", "h2", "h3"} {
+			store.hang("flags/"+name+".yaml", hangIgnore, flagFile(1))
+		}
+
+		begin := time.Now()
+		run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+		time.Sleep(3 * fastBound)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(3*fastBound), time.Now())
+
+		events := run.drain()
+		require.NotEmpty(t, events)
+		last := setOf(events, "x.yaml")
+		require.NotNil(t, last)
+
+		served := filesOf(last)
+		for _, name := range []string{"g1", "g2", "g3", "g4", "g5"} {
+			assert.Contains(t, served, "flags/"+name+".yaml", "the healthy file is served")
+		}
+
+		for _, failed := range last.Failed {
+			assert.Positive(t, store.getsOf(failed.Ref.Key), "no object is reported without a read: %s", failed.Ref.Key)
+			assert.Equal(t, flagsource.ReasonTimeout, failed.Reason)
+		}
+
+		assert.Len(t, last.Failed, 3)
+
+		for _, name := range []string{"h1", "h2", "h3"} {
+			assert.Equal(t, 1, store.mostAtOnce("flags/"+name+".yaml"), "one read of a hung object, never a pile")
+		}
+
+		close(store.release)
+		run.stop(t)
+	})
+}
+
+// A segments file that hangs is a failed segments file, as a flag file is: the event names it with its kind and the
+// reason, and the flag file of the same flag set is sent.
+func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFileAtTheStartDeadline(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		begin := time.Now()
+		store := newHangStore(
+			map[string]string{setsPrefix + "s.yaml": setSeg, fileA: flagFile(1), fileSeg: "segment: {}\n"},
+		)
+		store.hang(fileSeg, hangHonour, "")
+
+		run := runHang(t, store, begin.Add(startBound))
+
+		synctest.Wait()
+
+		time.Sleep(startBound)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(startBound), time.Now())
+
+		event := setOf(run.drain(), "s.yaml")
+		require.NotNil(t, event)
+		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(event))
+		require.Len(t, event.Failed, 1)
+		assert.Equal(t, flagsource.FileSegments, event.Failed[0].Kind)
+		assert.Equal(t, flagsource.ReasonUnavailable, event.Failed[0].Reason)
+
+		run.stop(t)
+	})
+}
+
+// Many hung objects, the default number of readers: a pass costs about two bounds (the flag set files are read before
+// the flag files, each phase waits one bound for what hangs; an object that gets no reader within the bound is not
+// started, and the rest of the pass is not made to wait for one again), not one bound for each object. The hung flag
+// set file (a lane of its own, never served: its read is waited for as on main) and eight hung flag files hold the
+// readers of their lanes: the other flag files are not started (`timeout`, the last good version stays) until the
+// store ends the hung reads, then the next pass reads them.
+func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const hungFiles = 12
+
+		files := map[string]string{
+			setsPrefix + "ok.yaml": "apiKeys: [key-ok]\nflags:\n  - {key: flags/ok.yaml}\n",
+			"flags/ok.yaml":        flagFile(1),
+		}
+
+		var set strings.Builder
+
+		set.WriteString("apiKeys: [key-h]\nflags:\n")
+
+		for i := range hungFiles {
+			key := fmt.Sprintf("flags/h%02d.yaml", i)
+			files[key] = flagFile(1)
+			set.WriteString("  - {key: " + key + "}\n")
+		}
+
+		files[setsPrefix+"many.yaml"] = set.String()
+		files["hung/hung.yaml"] = setOnlyC
+
+		store := newHangStore(files)
+		store.hang("hung/hung.yaml", hangIgnore, setOnlyC)
+
+		for i := range hungFiles {
+			store.hang(fmt.Sprintf("flags/h%02d.yaml", i), hangIgnore, flagFile(1))
+		}
+
+		begin := time.Now()
+		run := runHangWith(t, store, time.Time{}, fastPoll, 0, polling.SourceSpec{Connection: connSrc, Prefix: "hung/"})
+
+		time.Sleep(2*fastBound - time.Nanosecond)
+		synctest.Wait()
+		assert.Empty(t, run.drain(), "nothing before the second bound")
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(2*fastBound), time.Now())
+
+		events := run.drain()
+		ok, many := setOf(events, "ok.yaml"), setOf(events, "many.yaml")
+		require.NotNil(t, ok)
+		require.NotNil(t, many)
+		assert.Equal(t, flagsource.KindUnreadable, ok.Kind)
+		assert.Equal(t, flagsource.ReasonTimeout, ok.Reason, "not started: the readers are busy with slow reads")
+		assert.Equal(t, 1, store.getsOf("flags/h00.yaml"), "a read was started for the object")
+		assert.Equal(t, 1, store.getsOf("flags/h07.yaml"))
+		assert.Zero(t, store.getsOf("flags/h08.yaml"), "no reader came free: not started")
+		assert.Zero(t, store.getsOf("flags/ok.yaml"))
+		assert.Equal(t, 9, store.mostReadsAtOnce(), "eight readers of the lane of flagsets/, one of the lane of hung/")
+
+		var hung []flagsource.Incomplete
+
+		for _, pass := range run.ended {
+			for _, inc := range pass.Incomplete {
+				if strings.Contains(inc.Detail, "hung.yaml") {
+					hung = append(hung, inc)
+				}
+			}
+		}
+
+		assert.Empty(t, hung, "a flag set file that was never served is waited for, as on main: its pass has not ended")
+
+		close(store.release)
+		time.Sleep(2 * fastPoll)
+		synctest.Wait()
+
+		served := setOf(run.drain(), "ok.yaml")
+		require.NotNil(t, served)
+		assert.Equal(t, map[string]string{"flags/ok.yaml": flagFile(1)}, filesOf(served))
+
+		run.stop(t)
+	})
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver"
 
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
@@ -93,6 +94,20 @@ func TestOptions_ReadConcern(t *testing.T) {
 	assert.Equal(t, "majority", opts.ReadConcern.Level)
 }
 
+// poolClearedError is the retryable error of a pool that was cleared: the driver keeps its cause in the text only.
+type poolClearedError struct{ cause string }
+
+func (p poolClearedError) Error() string {
+	return "connection pool was cleared because another operation failed with: " + p.cause
+}
+
+func (poolClearedError) Retryable() bool { return true }
+
+// loginTextError is an error that is not of the pool and names a login.
+type loginTextError string
+
+func (e loginTextError) Error() string { return string(e) }
+
 func TestRefused(t *testing.T) {
 	t.Parallel()
 
@@ -106,6 +121,23 @@ func TestRefused(t *testing.T) {
 		{name: "a wrapped refusal", err: fmt.Errorf("find: %w", mongo.CommandError{Code: 11}), want: true},
 		{name: "a failure that may pass", err: mongo.CommandError{Code: 11600}},
 		{name: "another error", err: io.EOF},
+		{
+			name: "a failed login behind a cleared pool",
+			err:  poolClearedError{cause: `unable to authenticate using mechanism "PLAIN": Authentication failed.`},
+			want: true,
+		},
+		{
+			name: "a failed login behind a cleared pool, wrapped",
+			err: fmt.Errorf("find: %w", driver.Error{Message: "pool", Wrapped: poolClearedError{
+				cause: `unable to authenticate using mechanism "SCRAM-SHA-256"`,
+			}}),
+			want: true,
+		},
+		{name: "a cleared pool of a network failure", err: poolClearedError{cause: "connection refused"}},
+		{
+			name: "an error that is not of the pool names a login",
+			err:  loginTextError(`unable to authenticate using mechanism`),
+		},
 	}
 
 	for _, tt := range tests {

@@ -2,6 +2,7 @@ package polling
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -58,7 +59,11 @@ func (e *entry) marker() string {
 // want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
 // largest size the object may have.
 type want struct {
-	ref flagsource.Ref
+	// old and floor are what the lane held of the object when its read began (see [lane.boundedRead]): a read that is
+	// abandoned at its bound may still run, so it never looks at the state of the lane again.
+	old   *entry
+	floor time.Time
+	ref   flagsource.Ref
 	// scope is the source that listed the flag set file; zero for a file that no source lists.
 	scope  flagsource.Scope
 	kind   string
@@ -175,6 +180,9 @@ type loadRun struct {
 	firstErr error
 	mu       sync.Mutex
 	once     sync.Once
+	// busy tells that an object waited a full bound for a reader slot without getting one: the rest of the pass does not
+	// wait for a slot again.
+	busy bool
 }
 
 // fail records the first failure and tells the feeder to stop.
@@ -217,6 +225,22 @@ func (r *loadRun) notePanic(connection, detail string) {
 	if prev, ok := r.panics[connection]; !ok || detail < prev {
 		r.panics[connection] = detail
 	}
+}
+
+// markBusy records that no reader slot came free within the bound.
+func (r *loadRun) markBusy() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.busy = true
+}
+
+// isBusy tells that the pass already waited a full bound for a reader slot in vain.
+func (r *loadRun) isBusy() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.busy
 }
 
 // downDetail says why the connection failed earlier in the pass; empty when it is not taken as down.
@@ -266,9 +290,28 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return unavailable("the source is over its budget"), nil
 	}
 
-	ent, err := s.guardedRead(ctx, w)
+	bound, busy := s.boundOf(w), run.isBusy()
+	if bound == 0 {
+		busy = false
+	}
+
+	ent, err := s.boundedRead(ctx, w, bound, busy)
 	if err == nil {
 		return ent, nil
+	}
+
+	if errors.Is(err, errNoSlot) {
+		run.markBusy()
+
+		s.mu.Lock()
+		s.unstarted = true
+		s.mu.Unlock()
+
+		return notStarted(), nil
+	}
+
+	if errors.Is(err, errReadBound) {
+		return s.timedOut(), nil
 	}
 
 	if panicked, isPanic := errors.AsType[*readPanicError](err); isPanic {
@@ -382,6 +425,86 @@ func pickWants(wants []want) map[string]int {
 	return pick
 }
 
+// waitMark is how long an object has waited for a request: since is the number of the pass in which it first needed
+// one, seen the number of the last pass that listed it.
+type waitMark struct {
+	since uint64
+	seen  uint64
+}
+
+// readOrder is the order the pass starts its reads in: the objects that have waited longest for a request first, the
+// listing's order among equals (a stable sort, so it is deterministic). Without it the objects early in the listing
+// take every reader that comes free, and a store slower than the objects change never serves the late ones. An object
+// gets its mark when it first needs a request ([asks]) and keeps it until a read of it starts ([lane.startedRead]), so
+// a read that was not started, failed or was cut keeps its place. An object that needs no request is answered at once,
+// takes no reader, and comes first. Marks are dropped by [lane.dropMarks] at the end of the pass, which has two stages.
+func (s *lane) readOrder(wants []want, pick map[string]int) []int {
+	order := make([]int, 0, len(pick))
+
+	for i := range wants {
+		if pick[wants[i].cacheKey()] == i {
+			order = append(order, i)
+		}
+	}
+
+	since := make(map[string]uint64, len(order))
+
+	s.mu.Lock()
+
+	if s.waiting == nil {
+		s.waiting = map[string]waitMark{}
+	}
+
+	for _, i := range order {
+		key := wants[i].cacheKey()
+		probe := wants[i]
+		probe.old = s.cache[key]
+
+		if !asks(&probe) {
+			delete(s.waiting, key)
+
+			continue
+		}
+
+		mark, held := s.waiting[key]
+		if !held {
+			mark.since = s.started
+		}
+
+		mark.seen = s.started
+		s.waiting[key] = mark
+		since[key] = mark.since
+	}
+
+	s.mu.Unlock()
+
+	slices.SortStableFunc(order, func(a, b int) int {
+		return cmp.Compare(since[wants[a].cacheKey()], since[wants[b].cacheKey()])
+	})
+
+	return order
+}
+
+// startedRead clears the mark of an object whose read starts.
+func (s *lane) startedRead(key string) {
+	s.mu.Lock()
+	delete(s.waiting, key)
+	s.mu.Unlock()
+}
+
+// dropMarks drops the marks of the objects that the pass did not list in either stage, so the marks never outnumber
+// the objects of the last pass.
+func (s *lane) dropMarks() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for key, mark := range s.waiting {
+		if mark.seen != s.started {
+			delete(s.waiting, key)
+		}
+	}
+}
+
 // loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
 // pass, also when the pass fails: the next pass does not read it again. The result is by cache key; a problem of an
 // object (a failed read of a connection included) is in its entry, and the connections that failed are the second
@@ -404,13 +527,10 @@ func (s *lane) loadAll(
 	}
 
 	pick := pickWants(wants)
+	order := s.readOrder(wants, pick)
 
 feed:
-	for i := range wants {
-		if pick[wants[i].cacheKey()] != i {
-			continue
-		}
-
+	for _, i := range order {
 		select {
 		case queue <- &wants[i]:
 		case <-run.stopped:
@@ -448,7 +568,7 @@ func (s *lane) read(ctx context.Context, w *want) (*entry, error) {
 		return &entry{listMarker: w.marker, body: w.preset}, nil
 	}
 
-	return s.load(ctx, w, s.cache[w.cacheKey()])
+	return s.load(ctx, w, w.old)
 }
 
 // load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
@@ -526,6 +646,10 @@ func (s *lane) fetch(
 		// the "not modified" answer contradicts the listing: one disagreement, whatever the whole read brings
 		disagreed = true
 
+		if s.readEnded(ctx) {
+			return objectstore.Object{}, nil, wrapGet(errReadEnded)
+		}
+
 		req.ETag = ""
 		obj, err = backend.Store.Get(ctx, req)
 	}
@@ -535,7 +659,7 @@ func (s *lane) fetch(
 	if err == nil {
 		var other bool
 
-		stale, other = staleRead(w, old, s.floors[w.cacheKey()], &obj)
+		stale, other = staleRead(w, old, w.floor, &obj)
 		disagreed = disagreed || other
 	}
 
@@ -603,6 +727,10 @@ func wrapGet(err error) error {
 func (s *lane) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
 	ctx, endRequest := s.request(ctx)
 	defer endRequest()
+
+	if s.readEnded(ctx) {
+		return false, nil, fmt.Errorf("read: %w", errReadEnded)
+	}
 
 	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
 	if getErr != nil {

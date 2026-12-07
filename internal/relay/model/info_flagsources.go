@@ -32,6 +32,9 @@ type FlagSourceInfo struct {
 	// StartClaimMoves counts the names, API keys and public flag keys that moved from the file of a later source to the
 	// file of an earlier one while the first pull was open.
 	StartClaimMoves uint64 `json:"startClaimMoves,omitzero"`
+	// SlowReads is the number of reads of flag set files and flag files that reached their time bound and still run;
+	// absent when none runs. The file of such a read is a failed file with the reason timeout until it is read.
+	SlowReads int `json:"slowReads,omitzero"`
 	// Generation is the computed generation of this relay, not comparable between relays.
 	Generation uint64 `json:"generation"`
 	// Passes and Failures count the passes and the failed ones.

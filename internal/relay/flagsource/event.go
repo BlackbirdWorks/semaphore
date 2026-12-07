@@ -100,11 +100,15 @@ const (
 	ReasonUnresolved Reason = "unresolved"
 	// ReasonOverBudget: a source passed its budget of objects or bytes in the pass.
 	ReasonOverBudget Reason = "over-budget"
+	// ReasonTimeout: the read of the object reached its time bound; the last good version of the object stays.
+	ReasonTimeout Reason = "timeout"
 )
 
 // Transient tells that a retry may fix the problem: the store could not answer now, or the object changed under the
 // reader. The other reasons are definitive.
-func (r Reason) Transient() bool { return r == ReasonUnavailable || r == ReasonUnstable }
+func (r Reason) Transient() bool {
+	return r == ReasonUnavailable || r == ReasonUnstable || r == ReasonTimeout
+}
 
 // Event is a change that a source tells the consumer. It is plain data. Which fields are set depends on Kind.
 type Event struct {

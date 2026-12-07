@@ -52,6 +52,9 @@ type Stats struct {
 	Disagreements uint64 `json:"disagreements"`
 	// Running is the number of passes in progress now: at most one for each place, zero when the source is stopped.
 	Running int `json:"running"`
+	// SlowReads is the number of reads that the passes stopped waiting for (they reached their time bound) and that
+	// still run: each one belongs to an object that is reported as `timeout`. It falls when the store answers.
+	SlowReads int `json:"slowReads,omitempty"`
 }
 
 // SourceStats is the work of one place that a source looks at.

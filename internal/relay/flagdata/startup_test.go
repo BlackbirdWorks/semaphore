@@ -29,16 +29,28 @@ const (
 	nameTeamB  = "team-b"
 )
 
+const (
+	kindList = "list"
+	kindGet  = "get"
+)
+
 // heldStore is a bucket whose listing of a prefix can be held, and made to fail.
 type heldStore struct {
 	*chainStore
 
 	holds map[string]chan struct{}
-	// seen are the deadlines of the contexts of the requests, in order; delay is how long each request takes
-	seen  []time.Time
+	// seen are the deadlines of the contexts of the requests, in order, with the kind of request (list or get); delay
+	// is how long each request takes
+	seen  []seenRequest
 	delay atomic.Int64
 	down  atomic.Bool
 	mu    sync.Mutex
+}
+
+// seenRequest is the deadline of the context of one request and what the request was.
+type seenRequest struct {
+	deadline time.Time
+	kind     string
 }
 
 func newHeldStore(files map[string]string) *heldStore {
@@ -46,7 +58,7 @@ func newHeldStore(files map[string]string) *heldStore {
 }
 
 func (h *heldStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
-	err := h.observe(ctx)
+	err := h.observe(ctx, kindGet)
 	if err != nil {
 		return objectstore.Object{}, err
 	}
@@ -55,7 +67,7 @@ func (h *heldStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 }
 
 func (h *heldStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
-	err := h.observe(ctx)
+	err := h.observe(ctx, kindList)
 	if err != nil {
 		return objectstore.ListPage{}, err
 	}
@@ -96,11 +108,11 @@ func (h *heldStore) hold(prefix string) func() {
 
 // observe notes the deadline of the context of a request (the zero time for none) and takes the delay of the store; a
 // request whose context ends first fails like a store that is down.
-func (h *heldStore) observe(ctx context.Context) error {
+func (h *heldStore) observe(ctx context.Context, kind string) error {
 	deadline, _ := ctx.Deadline()
 
 	h.mu.Lock()
-	h.seen = append(h.seen, deadline)
+	h.seen = append(h.seen, seenRequest{deadline: deadline, kind: kind})
 	h.mu.Unlock()
 
 	wait := time.Duration(h.delay.Load())
@@ -116,8 +128,8 @@ func (h *heldStore) observe(ctx context.Context) error {
 	}
 }
 
-// deadlines are the deadlines that the requests so far carried.
-func (h *heldStore) deadlines() []time.Time {
+// requests are the requests so far, with the deadline that each carried.
+func (h *heldStore) requests() []seenRequest {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 

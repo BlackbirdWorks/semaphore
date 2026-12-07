@@ -113,10 +113,16 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 	incomplete = append(incomplete, unknown...)
 	units = slices.DeleteFunc(units, func(unt *unit) bool { return inIncomplete(incomplete, unt.ref) })
 
-	fileEntries, fileDown, err := s.loadAll(ctx, s.fileWants(units), bud)
+	fileWants := s.fileWants(units)
+
+	s.noteTouched(setWants, fileWants)
+
+	fileEntries, fileDown, err := s.loadAll(ctx, fileWants, bud)
 	if err != nil {
 		return nil, err
 	}
+
+	s.dropMarks()
 
 	incomplete = withOver(incomplete, bud)
 	units = slices.DeleteFunc(units, func(unt *unit) bool { return inIncomplete(incomplete, unt.ref) })
@@ -659,8 +665,14 @@ func appendUnknown(list []flagsource.Incomplete, w *want, prob *problem) []flags
 		return list
 	}
 
+	reason := prob.reason
+	if reason == flagsource.ReasonTimeout {
+		// a place is incomplete for the reasons of the status (unavailable, refused, unresolved); the detail says the rest
+		reason = flagsource.ReasonUnavailable
+	}
+
 	return append(list, flagsource.Incomplete{
-		Scope: w.scope, Reason: prob.reason,
+		Scope: w.scope, Reason: reason,
 		Detail: "the flag set file " + flagsource.Label(w.ref.String()) + " cannot be read yet: " + prob.msg,
 	})
 }
@@ -1017,4 +1029,22 @@ func (s *lane) keep(setEntries, fileEntries map[string]*entry) {
 	}
 
 	s.cache, s.floors = next, floors
+
+	s.forgetLate()
+}
+
+// noteTouched remembers the connections of the objects that the pass asks for (see [lane.reads]): what the last pass
+// that began asked for is what a nudge must reach, also when that pass failed.
+func (s *lane) noteTouched(lists ...[]want) {
+	touched := map[string]struct{}{}
+
+	for _, wants := range lists {
+		for i := range wants {
+			touched[wants[i].ref.Connection] = struct{}{}
+		}
+	}
+
+	s.mu.Lock()
+	s.touched = touched
+	s.mu.Unlock()
 }
