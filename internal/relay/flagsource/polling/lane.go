@@ -91,7 +91,10 @@ type lane struct {
 	// late are the good answers of slow reads (reads the pass stopped waiting for) that arrived after their pass: the
 	// next pass applies them, with no new request. life is the end of the context the passes of the lane run within.
 	late map[string]lateEntry
-	life <-chan struct{}
+	// waiting are the objects that need a request and have none running, with the pass since which each one waits: a pass
+	// starts its reads in that order (see [lane.readOrder]). It holds only objects the last pass listed.
+	waiting map[string]waitMark
+	life    <-chan struct{}
 	// readers are the reader slots of the lane, [config.Concurrency] of them: a read holds one from its start until its
 	// goroutine ends, so the requests of a lane never exceed what main made.
 	readers chan struct{}
@@ -129,7 +132,9 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	causesMu sync.Mutex
+	// unstarted tells that a pass left objects not started because no reader was free: a read that ends wakes the lane.
+	unstarted bool
+	causesMu  sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
@@ -343,6 +348,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.started++
 	s.runningSince = s.now()
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
+	s.unstarted = false
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind

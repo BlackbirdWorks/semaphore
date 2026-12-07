@@ -180,6 +180,8 @@ func (s *lane) boundedRead(ctx context.Context, w *want, wait time.Duration, bus
 		return nil, errNoSlot
 	}
 
+	s.startedRead(key)
+
 	res, answered := s.startRead(ctx, key, &snap, wait)
 	if !answered {
 		s.noteRead(key, w, true)
@@ -307,13 +309,15 @@ func (s *lane) abandon(read *flight) (readResult, bool) {
 }
 
 // settle is the end of a read that the pass did not wait for: the object and the reader slot are free, and a good
-// answer is kept for the next pass, which applies it. The lane is woken to read it. A lane that stopped needs no check
-// here: a stopped lane runs no pass, so what it keeps is never read, and the lane (with its answers) goes with its
-// place; a read that ends after the stop with an error (the store honours the cancellation) keeps nothing.
+// answer is kept for the next pass, which applies it. The lane is woken to read it, and also when the last pass left
+// objects not started (a reader is free for them now). A lane that stopped needs no check here: a stopped lane runs
+// no pass, so what it keeps is never read, and the lane (with its answers) goes with its place; a read that ends after
+// the stop with an error (the store honours the cancellation) keeps nothing.
 func (s *lane) settle(key string, res readResult) {
 	s.mu.Lock()
 	delete(s.reading, key)
 	s.slowRunning--
+	wake := s.unstarted
 
 	keep := res.err == nil && res.ent != nil && !res.ent.transient
 	if keep {
@@ -328,7 +332,7 @@ func (s *lane) settle(key string, res readResult) {
 
 	<-s.readers
 
-	if keep {
+	if keep || wake {
 		s.wake()
 	}
 }

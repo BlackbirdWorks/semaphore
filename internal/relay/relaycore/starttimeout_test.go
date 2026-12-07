@@ -172,8 +172,7 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 		"the cut request is an unavailable source",
 	)
 	assert.NotContains(t, slowProblem.Detail, httpToken)
-	// before anything is served the pass waits for the hung object until the start deadline, as it always did: the relay
-	// is ready at the deadline, and the source is a problem
+	assert.True(t, statusOf().StartTimedOut, "the start deadline passed")
 
 	_, route := harness.value("key-two")
 	assert.Equal(t, flagruntime.RouteUnknown, route, "the cut source serves nothing yet")
@@ -203,7 +202,7 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 
 	got, _ = harness.value("key-two")
 	assert.EqualValues(t, 2, got)
-	assert.True(t, statusOf().StartTimedOut, "the start ended at the deadline, as before the bound of the wait existed")
+	assert.True(t, statusOf().StartTimedOut, "sticky: the start deadline passed")
 }
 
 // A store whose LISTING never answers is not an object that the pass can go on without: only the start deadline cuts

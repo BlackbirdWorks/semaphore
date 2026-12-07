@@ -122,6 +122,8 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 		return nil, err
 	}
 
+	s.dropMarks()
+
 	incomplete = withOver(incomplete, bud)
 	units = slices.DeleteFunc(units, func(unt *unit) bool { return inIncomplete(incomplete, unt.ref) })
 

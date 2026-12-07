@@ -2,6 +2,7 @@ package polling
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -297,6 +298,10 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 	if errors.Is(err, errNoSlot) {
 		run.markBusy()
 
+		s.mu.Lock()
+		s.unstarted = true
+		s.mu.Unlock()
+
 		return notStarted(), nil
 	}
 
@@ -415,10 +420,20 @@ func pickWants(wants []want) map[string]int {
 	return pick
 }
 
-// readOrder is the order the pass starts its reads in: the order of the wants (the listing's), one want for each
-// object. No further rule is needed for the objects never served or changed to come before the ones that only need a
-// re-check: an object whose marker is held needs no request and is answered at once, so it takes no reader slot.
-func readOrder(wants []want, pick map[string]int) []int {
+// waitMark is how long an object has waited for a request: since is the number of the pass in which it first needed
+// one, seen the number of the last pass that listed it.
+type waitMark struct {
+	since uint64
+	seen  uint64
+}
+
+// readOrder is the order the pass starts its reads in: the objects that have waited longest for a request first, the
+// listing's order among equals (a stable sort, so it is deterministic). Without it the objects early in the listing
+// take every reader that comes free, and a store slower than the objects change never serves the late ones. An object
+// gets its mark when it first needs a request ([asks]) and keeps it until a read of it starts ([lane.startedRead]), so
+// a read that was not started, failed or was cut keeps its place. An object that needs no request is answered at once,
+// takes no reader, and comes first. Marks are dropped by [lane.dropMarks] at the end of the pass, which has two stages.
+func (s *lane) readOrder(wants []want, pick map[string]int) []int {
 	order := make([]int, 0, len(pick))
 
 	for i := range wants {
@@ -427,7 +442,62 @@ func readOrder(wants []want, pick map[string]int) []int {
 		}
 	}
 
+	since := make(map[string]uint64, len(order))
+
+	s.mu.Lock()
+
+	if s.waiting == nil {
+		s.waiting = map[string]waitMark{}
+	}
+
+	for _, i := range order {
+		key := wants[i].cacheKey()
+		probe := wants[i]
+		probe.old = s.cache[key]
+
+		if !asks(&probe) {
+			delete(s.waiting, key)
+
+			continue
+		}
+
+		mark, held := s.waiting[key]
+		if !held {
+			mark.since = s.started
+		}
+
+		mark.seen = s.started
+		s.waiting[key] = mark
+		since[key] = mark.since
+	}
+
+	s.mu.Unlock()
+
+	slices.SortStableFunc(order, func(a, b int) int {
+		return cmp.Compare(since[wants[a].cacheKey()], since[wants[b].cacheKey()])
+	})
+
 	return order
+}
+
+// startedRead clears the mark of an object whose read starts.
+func (s *lane) startedRead(key string) {
+	s.mu.Lock()
+	delete(s.waiting, key)
+	s.mu.Unlock()
+}
+
+// dropMarks drops the marks of the objects that the pass did not list in either stage, so the marks never outnumber
+// the objects of the last pass.
+func (s *lane) dropMarks() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for key, mark := range s.waiting {
+		if mark.seen != s.started {
+			delete(s.waiting, key)
+		}
+	}
 }
 
 // loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
@@ -452,7 +522,7 @@ func (s *lane) loadAll(
 	}
 
 	pick := pickWants(wants)
-	order := readOrder(wants, pick)
+	order := s.readOrder(wants, pick)
 
 feed:
 	for _, i := range order {
