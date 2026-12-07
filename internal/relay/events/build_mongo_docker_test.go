@@ -223,8 +223,8 @@ func TestBuilder_MongoUsageReader_ReadTimeout(t *testing.T) {
 	// 3s is two orders above the tens of milliseconds of a local connect and ping, and still far below the hold of the
 	// row, which the read must not wait for. The default row holds the find for less than the default bound.
 	const (
-		shortHold    = 10 * time.Second
-		defaultHold  = 1500 * time.Millisecond
+		shortHold   = 10 * time.Second
+		defaultHold = 1500 * time.Millisecond
 	)
 
 	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
@@ -273,7 +273,13 @@ exporters:
 		elapsed := time.Since(began)
 
 		if tt.wantTimeout {
-			require.Less(t, elapsed, tt.hold/2, "%s: the read returned at its bound, not at the end of the hold", tt.name)
+			require.Less(
+				t,
+				elapsed,
+				tt.hold/2,
+				"%s: the read returned at its bound, not at the end of the hold",
+				tt.name,
+			)
 
 			require.ErrorIs(
 				t,
