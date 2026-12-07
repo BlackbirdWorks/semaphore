@@ -26,10 +26,10 @@ import (
 func goffDocs() []bson.D {
 	return []bson.D{
 		flagDoc(bson.NewObjectID(), "zeta", bson.E{Key: fieldVariations, Value: bson.D{{Key: "on", Value: true}}},
-			bson.E{Key: "defaultRule", Value: bson.D{{Key: fieldVariation, Value: "on"}}}),
-		flagDoc(bson.NewObjectID(), "alpha", bson.E{Key: "percentage", Value: 12.5},
+			bson.E{Key: fieldDefault, Value: bson.D{{Key: fieldVariation, Value: "on"}}}),
+		flagDoc(bson.NewObjectID(), "alpha", bson.E{Key: fieldPercentage, Value: 12.5},
 			bson.E{Key: "steps", Value: bson.A{int32(1), int64(2), "three", nil}},
-			bson.E{Key: "off", Value: false}),
+			bson.E{Key: fieldOff, Value: false}),
 	}
 }
 
@@ -51,7 +51,8 @@ func TestMongoStore_Get(t *testing.T) {
 			name: "the keys of nested documents come out sorted, whatever their order in the collection",
 			docs: []bson.D{flagDoc(1, "a",
 				bson.E{Key: fieldVariations, Value: bson.D{{Key: "z", Value: true}, {Key: "b", Value: bson.D{
-					{Key: "y", Value: int32(2)}, {Key: "x", Value: int32(1)}}}, {Key: "a", Value: false}}},
+					{Key: "y", Value: int32(2)}, {Key: "x", Value: int32(1)},
+				}}, {Key: "a", Value: false}}},
 				bson.E{Key: "list", Value: bson.A{bson.D{{Key: "n", Value: 2}, {Key: "m", Value: 1}}}})},
 			wantBody: `{"a":{"list":[{"m":1,"n":2}],"variations":{"a":false,"b":{"x":1,"y":2},"z":true}}}`,
 		},
@@ -595,6 +596,7 @@ func TestMongoStore_Logging(t *testing.T) {
 		`"msg":"mongodb collection: a flag name is used by several documents, the one with the greatest _id is used"`,
 	)
 	assert.Contains(t, text, `"collection":"flags"`)
+	// the two lines about the documents: a collection without the index logs nothing else
 	assert.Equal(t, 2, strings.Count(text, `"component":"mongostore"`), "each line of the store carries its component")
 
 	// the service logger that the store was given is not changed: its own lines carry no component

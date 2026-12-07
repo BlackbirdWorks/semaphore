@@ -12,9 +12,31 @@ import (
 // KeyStats are the [Stats] of the set of one file.
 type KeyStats struct {
 	// Key is the file key.
-	Key   string
+	Key string
+	// Cause is why a store that offers deltas reads the file in full at every pass, in the words of /info; the store
+	// sets it, and empty means the file is read by deltas. A store that gives no cause leaves it empty.
+	Cause Cause
 	Stats Stats
 }
+
+// Cause is why a file that could be read by deltas is read in full at every pass.
+type Cause string
+
+// The causes a store can give.
+const (
+	// CauseDocumentsWithoutUpdateTime: a document of the file has no update time.
+	CauseDocumentsWithoutUpdateTime Cause = "documentsWithoutUpdateTime"
+	// CauseDuplicateNames: two documents of the file have one flag name.
+	CauseDuplicateNames Cause = "duplicateNames"
+	// CauseStaleUpdateTimes: the writers of the file do not keep the update times current.
+	CauseStaleUpdateTimes Cause = "staleUpdateTimes"
+	// CauseIndexDropped: the file read by deltas before and the index it needs is gone.
+	CauseIndexDropped Cause = "indexDropped"
+	// CauseStatementRefused: the server refuses the statement of the delta for a reason other than a missing index.
+	CauseStatementRefused Cause = "statementRefused"
+	// CauseStatementFailing: the statement of the delta keeps failing while the plain read of the file works.
+	CauseStatementFailing Cause = "statementFailing"
+)
 
 type member struct {
 	set *Set

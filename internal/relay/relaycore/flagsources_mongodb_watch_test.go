@@ -18,6 +18,7 @@ const (
 	mongoDB         = "flags"
 	mongoCollection = "a"
 	mongoURIEnv     = "MONGO_URI"
+	fieldUpdated    = "updatedAt"
 	// fieldID, fieldVersion and segBeta are names that the documents of the tests use.
 	fieldID      = "_id"
 	fieldVersion = "version"
@@ -29,7 +30,8 @@ const (
 // flagDoc is the document of the flag f, valued value, as GO Feature Flag stores it.
 func flagDoc(value int) bson.D {
 	return bson.D{
-		{Key: fieldID, Value: 1}, {Key: "flag", Value: flagName},
+		{Key: fieldID, Value: 1},
+		{Key: "flag", Value: flagName},
 		{Key: "variations", Value: bson.D{{Key: "v", Value: value}}},
 		{Key: "defaultRule", Value: bson.D{{Key: "variation", Value: "v"}}},
 	}

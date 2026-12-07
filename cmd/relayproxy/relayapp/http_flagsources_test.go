@@ -270,8 +270,8 @@ func (r *relayRig) infoUnreadable(t *testing.T) int {
 		}
 
 		total := 0
-		for _, file := range conn.Files {
-			total += file.UnreadableItems
+		for i := range conn.Files {
+			total += conn.Files[i].UnreadableItems
 		}
 
 		return total

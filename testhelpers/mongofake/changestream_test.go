@@ -67,8 +67,12 @@ func TestMongoFakeServer_ChangeStream_Events(t *testing.T) {
 			emit:   func(s *mongofake.Server) { s.Emit(database, collection, opInsert) },
 			wantOp: opInsert,
 		},
-		{name: "an invalidation ends the stream", emit: func(s *mongofake.Server) { s.Emit(database, "", opInvalid) },
-			wantOp: opInvalid, wantAfter: true},
+		{
+			name:      "an invalidation ends the stream",
+			emit:      func(s *mongofake.Server) { s.Emit(database, "", opInvalid) },
+			wantOp:    opInvalid,
+			wantAfter: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -199,7 +203,7 @@ func pipelineOf(names ...string) mongo.Pipeline {
 		list = append(list, name)
 	}
 
-	return mongo.Pipeline{{{Key: "$match", Value: bson.D{{Key: "$or", Value: bson.A{
+	return mongo.Pipeline{{{Key: matchStage, Value: bson.D{{Key: "$or", Value: bson.A{
 		bson.D{{Key: "ns.coll", Value: bson.D{{Key: opIn, Value: list}}}},
 		bson.D{{Key: "to.coll", Value: bson.D{{Key: opIn, Value: list}}}},
 		bson.D{{Key: "operationType", Value: bson.D{{Key: opIn, Value: bson.A{opInvalid, "dropDatabase"}}}}},
