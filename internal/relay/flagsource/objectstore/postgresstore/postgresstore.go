@@ -126,6 +126,8 @@ type Store struct {
 	group   *deltaset.Group
 	elapsed func() time.Duration
 	caps    map[string]entry
+	// clocks is the clock of the server at the last read of each file, in milliseconds.
+	clocks map[string]int64
 	// cache is the last flag file built for each file; unreadable are the flag names of each file whose config cannot be
 	// read, with the update time they were found at.
 	cache      map[string]assembled
@@ -134,17 +136,15 @@ type Store struct {
 	// full read that showed it; wasReady tells whether the last pass of a file read with the update column.
 	suspect  map[string]time.Duration
 	wasReady map[string]bool
-	// clocks is the clock of the server at the last read of each file, in milliseconds; overlap is the overlap of the
-	// deltas in milliseconds.
-	clocks   map[string]int64
-	overlap  int64
 	leftOut  storekit.LeftOut
 	broken   storekit.LeftOut
 	columns  Columns
 	closing  ctxwait.Group
 	timeout  time.Duration
 	backstop time.Duration
-	mu       sync.Mutex
+	// overlap is the overlap of the deltas in milliseconds.
+	overlap int64
+	mu      sync.Mutex
 }
 
 // assembled is the last flag file the store built for a file.

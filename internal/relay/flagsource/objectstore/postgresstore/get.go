@@ -266,8 +266,8 @@ func (s *Store) keepClock(file string, now int64) {
 }
 
 // staleBefore is the update time before which a row that changed at an unchanged stamp shows a column that is not kept
-// current: the clock of the server at the previous read less the overlap. A row stamped inside that window is read again
-// by the deltas anyway, and two writes in one millisecond are legitimate. Zero (no previous read) matches no row.
+// current: the clock of the server at the previous read less the overlap. A row stamped inside that window is read
+// again by the deltas anyway, and two writes in one millisecond are legitimate. Zero (no previous read) matches no row.
 func (s *Store) staleBefore(file string) int64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
