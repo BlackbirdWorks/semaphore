@@ -96,6 +96,8 @@ func TestExporter_Export_RealServerOldACL(t *testing.T) {
 
 			acl(tt.acl + " +set +get")
 			clk.advance(11 * time.Minute)
+			// a refusal of GET clears only when a GET is answered: the next answer is lost, so that the marker is read
+			arm.Store(tt.lose)
 
 			require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("s", "a", 5, used)}))
 			assert.Equal(t, tt.want+9, readAll(t, admin, "p")[key].Hash["a"])
