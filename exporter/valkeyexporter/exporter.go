@@ -126,10 +126,10 @@ const dropAfter = 3
 const dropAfterAge = time.Minute
 
 // markerTTL is how long the marker of a flag set lives on the server after its last transaction. A marker is only read
-// after a lost answer, and the longest span in which the relay keeps one batch open is the retry of the manager, which
-// the settings cap at one hour (maxElapsed); twice that leaves the marker alive for the last attempt of such a batch
-// and the flush after it. The server holds one marker for each flag set and exporter instance, and a marker of an
-// instance that is gone expires by itself.
+// after a lost answer. A frozen attempt can stay queued for longer than any retry budget (a kept batch, a marker read
+// that keeps failing), so the TTL does not bound it: [markerSafeAge] does, by refusing to take an absent marker of an
+// older attempt for "not delivered". The server holds one marker for each flag set and exporter instance, and a marker
+// of an instance that is gone expires by itself.
 const markerTTL = 2 * time.Hour
 
 // markerSafeAge is the age from which an absent marker no longer proves that its transaction was not applied: a

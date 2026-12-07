@@ -78,23 +78,23 @@ ACL SETUSER relay on >change-me ~semaphore:usage:* -@all +multi +exec +discard +
   flush. The relay keeps the counts and tries again. A password rotation can lose counts if `retry.onExhausted` is
   `drop`, if the outage fills the event store, or if a failing set is dropped at the memory limit (below).
 - A command refused for good before the set runs (a missing permission, an unknown command) drops all counts of that
-  flag set in that flush. A key of another type is found when the set runs: only that command's count is lost. The loss
-  is counted and a warning gives the error code.
+  flag set in that flush; a key of another type loses only that command's count. A warning gives the error code.
 - The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
   runs without a transaction: applied commands count once, failed ones are lost and counted.
-- A flush that the server does not answer ends after `30s` (never cut earlier). A silent node's set uses that time; the next
-  flush sends it last. One flag set is one cluster slot: a busy set loads one node.
+- A flush the server does not answer ends after `30s` (never earlier); that set goes last in the next flush. One flag
+  set is one cluster slot: a busy set loads one node.
 
 ## After a failed flush
 
 - A failed flush is sent again whole, skipping written records. A batch the relay ends (`onExhausted: drop`) is forgotten.
 - It remembers up to 65,536 written records. A set that failed stays for the resend until it failed three flushes in a
-  row, the first at least a minute ago: a short outage is not dropped. A flush that ended before it sent a set does
-  not count against that set. Over that memory such a set is dropped: its counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory may pass the limit, but
-  not the batch (`MaxQueuedEvents`); a record that left the queue is forgotten.
-- If `MULTI` is refused after the first check, the commands run without it: the third flush in a row over the limit ends the batch; nothing is lost.
-- Two cases can count too high: a lost `EXEC` answer whose marker the relay cannot read (a set dropped at the limit
-  may be on the server: the warning counts these as unconfirmed), and a restart or reload between a failed flush and
-  its resend (the written part counts again).
+  row, the first over a minute ago. A flush that ended before it sent a set does not count against it. Over that memory
+  such a set is dropped: its counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory
+  may pass the limit, but not the batch (`MaxQueuedEvents`); a record that left the queue is forgotten.
+- If `MULTI` is refused after the first check, the commands run without it; the third flush over the limit ends the batch.
+- Two cases can count too high: a transaction the server runs late, after its marker was read as absent and the set was
+  sent again, and a restart or reload between a failed flush and its resend (the written part counts again).
+- A lost `EXEC` answer whose marker stays unread over an hour, or a set dropped at the limit, may be on the server: it
+  is not sent again, goes to `Dropped` and the warning counts it as unconfirmed.
 
 Next: [Notifiers](../notifiers/README.md).
