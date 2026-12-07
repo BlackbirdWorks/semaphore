@@ -42,34 +42,42 @@ func TestStartup_OnlyTheFirstPassCarriesTheDeadline(t *testing.T) {
 
 				rig := startUp(t, map[string]*heldStore{connA: store}, []polling.SourceSpec{tcase.spec})
 
-				first := store.deadlines()
+				first := store.requests()
 				require.NotEmpty(t, first)
 
-				// a listing carries the one deadline of the start; a read of an object carries its own bound too, a quarter
-				// of the time left to the deadline, which comes first
-				for _, deadline := range first {
-					assert.True(t, deadline.Equal(begin.Add(startBound)) || deadline.Equal(begin.Add(startBound/4)),
-						"the deadline of the start, or the bound of a read at the start: %s", deadline.Sub(begin))
+				// every request of the first pass carries the one deadline of the start: a listing and a read of an
+				// object alike. (The pass waits a quarter of the time left for one object, but that is the wait of the
+				// pass, not a limit of the request: see the polling tests.)
+				for _, request := range first {
+					assert.Equal(
+						t,
+						begin.Add(startBound),
+						request.deadline,
+						"the one deadline of the start: %s",
+						request.kind,
+					)
 				}
 
 				// a later pass carries its own pass bound, counted from when that pass began (the poll interval of the
-				// rig is a day, so the default bound is five of them), never the start deadline
-				changed := time.Now()
-				store.putAt("flags/a.yaml", flagFile(2), changed)
+				// rig is a day, so the default bound is five of them), for a listing and for a read of an object: never
+				// the start deadline
+				store.putAt("flags/a.yaml", flagFile(2), time.Now())
 				time.Sleep(24 * time.Hour)
 				synctest.Wait()
 
-				over := time.Now()
-
-				later := store.deadlines()[len(first):]
+				later := store.requests()[len(first):]
 				require.NotEmpty(t, later)
 
-				for _, deadline := range later {
-					assert.NotEqual(t, begin.Add(startBound), deadline, "no start deadline after the first pass")
-					assert.False(t, deadline.IsZero(), "a later pass carries its pass bound")
-					assert.False(t, deadline.Before(changed), "the pass bound is counted from the pass begin")
-					assert.False(t, deadline.After(over.Add(laterPassBound)), "within one pass bound of the pass begin")
+				kinds := map[string]bool{}
+
+				for _, request := range later {
+					kinds[request.kind] = true
+
+					assert.Equal(t, begin.Add(24*time.Hour+laterPassBound), request.deadline,
+						"the pass bound, counted from the begin of that pass: %s", request.kind)
 				}
+
+				assert.True(t, kinds[kindGet], "a read of an object was made in the later pass")
 
 				rig.stop()
 			})

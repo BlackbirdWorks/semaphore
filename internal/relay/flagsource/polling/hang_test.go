@@ -186,6 +186,8 @@ type hangRun struct {
 	out    chan flagsource.Event
 	cancel context.CancelFunc
 	done   chan error
+	// ended are the events that end a pass, as drain took them.
+	ended []flagsource.Event
 }
 
 // runHang runs the source on the store; start is the start deadline (zero is none).
@@ -196,15 +198,23 @@ func runHang(t *testing.T, store *hangStore, start time.Time) *hangRun {
 }
 
 // runHangWith is runHang with the poll interval and the number of readers.
-func runHangWith(t *testing.T, store *hangStore, start time.Time, interval time.Duration, readers int) *hangRun {
+func runHangWith(
+	t *testing.T, store *hangStore, start time.Time, interval time.Duration, readers int, more ...polling.SourceSpec,
+) *hangRun {
 	t.Helper()
 
 	logs := &logBuf{}
 
 	src, err := polling.New(&polling.Config{
 		Backends: map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
-		Sources:  []polling.SourceSpec{sourceSpec()}, Concurrency: readers, DisableJitter: true, PollInterval: interval,
-		StartDeadline: start, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		Sources: append(
+			[]polling.SourceSpec{sourceSpec()},
+			more...),
+		Concurrency:   readers,
+		DisableJitter: true,
+		PollInterval:  interval,
+		StartDeadline: start,
+		Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
 	})
 	require.NoError(t, err)
 
@@ -230,7 +240,11 @@ func (r *hangRun) drain() []flagsource.Event {
 		case event := <-r.out:
 			if event.Kind != flagsource.KindPass {
 				events = append(events, event)
+
+				continue
 			}
+
+			r.ended = append(r.ended, event)
 		default:
 			return events
 		}
@@ -728,6 +742,77 @@ func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFile(t *testing.T) {
 		assert.Equal(t, flagsource.FileSegments, event.Failed[0].Kind)
 		assert.Equal(t, flagsource.ReasonTimeout, event.Failed[0].Reason)
 
+		run.stop(t)
+	})
+}
+
+// Many hung objects, the default number of readers: a pass costs about two bounds (the flag set files are read before
+// the flag files, each phase waits one bound for what hangs), not one bound for each object. The flag set file that
+// hangs makes its place incomplete with the reason `unavailable`; the other flag set is served in the same pass, with
+// the flag files that answered, and every hung object has had its read started.
+func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const hungFiles = 12
+
+		files := map[string]string{
+			setsPrefix + "ok.yaml": "apiKeys: [key-ok]\nflags:\n  - {key: flags/ok.yaml}\n",
+			"flags/ok.yaml":        flagFile(1),
+		}
+
+		var set strings.Builder
+
+		set.WriteString("apiKeys: [key-h]\nflags:\n")
+
+		for i := range hungFiles {
+			key := fmt.Sprintf("flags/h%02d.yaml", i)
+			files[key] = flagFile(1)
+			set.WriteString("  - {key: " + key + "}\n")
+		}
+
+		files[setsPrefix+"many.yaml"] = set.String()
+		files["hung/hung.yaml"] = setOnlyC
+
+		store := newHangStore(files)
+		store.hang("hung/hung.yaml", hangIgnore, setOnlyC)
+
+		for i := range hungFiles {
+			store.hang(fmt.Sprintf("flags/h%02d.yaml", i), hangIgnore, flagFile(1))
+		}
+
+		begin := time.Now()
+		run := runHangWith(t, store, time.Time{}, fastPoll, 0, polling.SourceSpec{Connection: connSrc, Prefix: "hung/"})
+
+		time.Sleep(2 * fastBound)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(2*fastBound), time.Now())
+
+		events := run.drain()
+		ok, many := setOf(events, "ok.yaml"), setOf(events, "many.yaml")
+		require.NotNil(t, ok, "the flag set that answers is served in the pass")
+		require.NotNil(t, many)
+		assert.Equal(t, map[string]string{"flags/ok.yaml": flagFile(1)}, filesOf(ok))
+
+		for _, name := range []string{"flags/h00.yaml", "flags/h11.yaml"} {
+			assert.Equal(t, 1, store.getsOf(name), "a read was started for the object")
+		}
+
+		var hung []flagsource.Incomplete
+
+		for _, pass := range run.ended {
+			for _, inc := range pass.Incomplete {
+				if strings.Contains(inc.Detail, "hung.yaml") {
+					hung = append(hung, inc)
+				}
+			}
+		}
+
+		require.NotEmpty(t, hung, "the place of the flag set file that timed out is incomplete")
+		assert.Equal(t, flagsource.ReasonUnavailable, hung[0].Reason, "a timed-out flag set file: unavailable")
+
+		close(store.release)
 		run.stop(t)
 	})
 }
