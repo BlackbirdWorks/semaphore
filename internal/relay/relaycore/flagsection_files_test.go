@@ -271,3 +271,63 @@ func routeOf(rg *sectionRig) flagruntime.Route {
 
 	return route
 }
+
+// The same holds for a flag set file that names several flag files: the files that read are served, the missing one
+// joins when it appears.
+func TestCore_FlagSetFile_MissingFileDoesNotHoldTheOthers(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	put := filePut(t, dir)
+	put("flags/a.yaml", namedFlagDoc("fa", 1))
+	put("flags/c.yaml", namedFlagDoc("fc", 3))
+	put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"+
+		"  - {key: flags/late.yaml}\n  - {key: flags/c.yaml}\n"))
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	harness := startFlags(t, fileDoc(dir, ""), opts, &flagStore{})
+
+	evalOne := func(name string) (any, bool) {
+		set, _ := harness.core.Holder().Load().Route("key-one")
+		if set == nil {
+			return nil, false
+		}
+
+		res, err := harness.core.Evaluator().
+			RawVariation(context.Background(), set, name, ffcontext.NewEvaluationContext("user"), nil)
+
+		return res.Value, err == nil
+	}
+
+	for range sectionPolls {
+		if _, ok := evalOne("fa"); ok {
+			break
+		}
+
+		harness.poll(t)
+	}
+
+	got, ok := evalOne("fa")
+	assert.True(t, ok)
+	assert.EqualValues(t, 1, got)
+
+	got, ok = evalOne("fc")
+	assert.True(t, ok)
+	assert.EqualValues(t, 3, got)
+	assert.True(t, harness.core.Status().FlagSources.Data.Ready)
+
+	put("flags/late.yaml", namedFlagDoc("fl", 5))
+
+	for range sectionPolls {
+		if _, ok := evalOne("fl"); ok {
+			break
+		}
+
+		harness.poll(t)
+	}
+
+	got, ok = evalOne("fl")
+	assert.True(t, ok)
+	assert.EqualValues(t, 5, got)
+}

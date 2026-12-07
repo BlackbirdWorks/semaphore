@@ -34,6 +34,7 @@ const (
 const (
 	msgNotUsable     = "flag data: a flag set file is not usable"
 	msgMoreNotUsable = "flag data: more flag set files are not usable than this log names; /info lists the first ones"
+	msgFileRecovered = "flag data: a file of a flag set is not failing any more"
 	msgLostClaim     = "flag data: a flag set file lost a name, API key or public flag key to another file"
 )
 
@@ -116,6 +117,7 @@ type Consumer struct {
 	passed         map[string]map[flagID]int
 	trees          map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
 	loggedInval    map[string]struct{}
+	failingFiles   map[string]struct{} // the files of served flag sets that fall back to their last good content
 	held           map[string]struct{} // the labels of the flag set files in a place that is not complete
 	lastInvalid    []Problem
 	units          map[flagsource.Ref]*unit
@@ -927,6 +929,28 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 
 	c.lastMore = more
 	c.loggedInval = next
+
+	c.noteRecoveredFiles(ctx)
+}
+
+// noteRecoveredFiles tells, once, that a file of a flag set does not fall back to its last good content any more: it
+// loads again, or it left the flag set file. The failing ones are told, once, as problems of the flag set.
+func (c *Consumer) noteRecoveredFiles(ctx context.Context) {
+	now := map[string]struct{}{}
+
+	for _, unt := range c.units {
+		for i := range unt.fileProblems {
+			now[unt.fileProblems[i].File] = struct{}{}
+		}
+	}
+
+	for file := range c.failingFiles {
+		if _, still := now[file]; !still {
+			c.log.LogAttrs(ctx, slog.LevelInfo, msgFileRecovered, slog.String("file", file))
+		}
+	}
+
+	c.failingFiles = now
 }
 
 // tellProblem writes the record of one flag set file that is not usable.
