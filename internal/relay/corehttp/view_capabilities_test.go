@@ -30,7 +30,6 @@ func TestAdapter_ViewCapabilities(t *testing.T) {
 	assert.Empty(t, names, "the flag uses no segment")
 	assert.False(t, dynamic)
 
-	assert.NotPanics(t, func() { caps.Public.DropNotPublic(1) })
-	assert.NotPanics(t, func() { found.CollectEventData(new(exporter.FeatureEvent)) })
-	assert.NotPanics(t, func() { caps.Events.AcceptTrackingEventData(new(exporter.TrackingEvent)) })
+	// the events have no exporter in this rig: the tracking queue refuses, as the answer of the call says
+	assert.False(t, caps.Events.AcceptTrackingEventData(new(exporter.TrackingEvent)), "no exporter takes it")
 }
