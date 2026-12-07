@@ -184,7 +184,7 @@ func TestSource_Run_StartDeadlineCutsOnlyTheRequestsStillRunning(t *testing.T) {
 		assert.Equal(t, begin.Add(startBound), hung.deadlines()[0])
 
 		// the next pass of the cut source is not bound: it reads everything, slowly, and comes up
-		hung.setDelay(startBound / 3)
+		hung.setDelay(startBound * 2)
 		time.Sleep(2 * time.Hour)
 		synctest.Wait()
 

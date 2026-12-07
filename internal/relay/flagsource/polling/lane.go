@@ -88,6 +88,10 @@ type lane struct {
 	// reading are the objects with a read that runs, an abandoned one included; slowSeen are the objects whose read
 	// reached its bound in the pass, slowBack the ones that answered after they had; slowLogged the ones reported.
 	reading map[string]struct{}
+	// late are the good answers of slow reads (reads the pass stopped waiting for) that arrived after their pass: the
+	// next pass applies them, with no new request. life is the end of the context the passes of the lane run within.
+	late map[string]lateEntry
+	life <-chan struct{}
 	// touched are the connections of the objects that the last pass asked for.
 	touched    map[string]struct{}
 	slowSeen   map[string]string
@@ -105,6 +109,8 @@ type lane struct {
 	roundNo uint64
 	started uint64
 	ended   uint64
+	// slowRunning counts the slow reads that still run.
+	slowRunning int
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
 	// context, not with a read that hangs.
 	delivering uint64
@@ -453,9 +459,12 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 //
 // The lane waits for every reader to return: a late result must not land in the next pass. So the bound relies on the
 // stores honouring their context (the contract of [objectstore.ObjectStore]: Get and List return when it ends); a
-// reader that ignores it would hold the lane. A stop never abandons a reader; only a read that reached its own bound is
-// left behind (see [lane.boundedRead]), and its answer is dropped.
+// reader that ignores it would hold the lane. A stop never abandons a reader; only a read that the pass stopped waiting
+// for at its bound is left behind (see [lane.boundedRead]): it runs on under its own limit, and its answer is applied
+// by a later pass.
 func (s *lane) readPass(ctx context.Context) (*passResult, error) {
+	s.setLife(ctx.Done())
+
 	readCtx, cancel := context.WithTimeout(ctx, s.cfg.PassTimeout)
 	defer cancel()
 

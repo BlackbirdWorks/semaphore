@@ -77,8 +77,8 @@ func TestStartup_OnlyTheFirstPassCarriesTheDeadline(t *testing.T) {
 	}
 }
 
-// A poll after the start whose requests take longer than the bound of a read at the start (and less than the bound of a
-// read after it) succeeds: the start context is gone.
+// A poll after the start that takes longer than the start timeout (and less than any request timeout) succeeds: the
+// start context is gone.
 func TestStartup_SlowPollAfterTheStartIsNotCut(t *testing.T) {
 	t.Parallel()
 
@@ -91,10 +91,9 @@ func TestStartup_SlowPollAfterTheStartIsNotCut(t *testing.T) {
 
 		generation := rig.cons.Status().Generation
 
-		// the changed file is read by requests that each take a third of the start timeout: more than the bound of a read at
-		// the start (a quarter of it)
+		// the changed file is read by requests that each take twice the start timeout
 		store.putAt("flags/a.yaml", flagFile(5), time.Now())
-		store.delay.Store(int64(startBound / 3))
+		store.delay.Store(int64(2 * startBound))
 		time.Sleep(24*time.Hour + 30*startBound)
 		synctest.Wait()
 

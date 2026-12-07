@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
@@ -26,8 +27,9 @@ const (
 // errReadBound is the cause of a read that was cut at its bound.
 var errReadBound = errors.New("polling: the read reached its bound")
 
-// readBound is the bound of one read in the pass that runs: before the start deadline a quarter of the time left to it
-// when the lane began, after it the poll interval, at least [minReadBound] and at most [maxReadBound].
+// readBound is how long the pass waits for the read of one object: before the start deadline a quarter of the time
+// left to it when the pass began, after it the poll interval, at least [minReadBound] and at most [maxReadBound]. It
+// bounds the wait of the pass, never the read: see [lane.boundedRead].
 func (s *lane) readBound() time.Duration {
 	if bound := time.Duration(s.startBound.Load()); bound > 0 {
 		return bound
@@ -36,7 +38,7 @@ func (s *lane) readBound() time.Duration {
 	return min(max(s.cfg.PollInterval, minReadBound), maxReadBound)
 }
 
-// beginStartBound fixes the bound of the reads of the first pass, before the start deadline; zero when it does not
+// beginStartBound fixes the wait of the reads of the first pass, before the start deadline; zero when it does not
 // apply.
 func (s *lane) beginStartBound(starting bool) {
 	if !starting {
@@ -54,85 +56,64 @@ type readResult struct {
 	err error
 }
 
-// boundedRead is [lane.guardedRead] under the bound of one read. The read runs on a goroutine of its own, with a
-// snapshot of what the lane holds of the object: when the bound passes the read is cancelled and the pass goes on
-// without it (the error wraps [errReadBound]), and a store that ignores the cancellation and returns later hands its
-// result to a channel that nobody reads: it can never be applied over a newer state. The object is not read again
-// while such a read still runs, so a hung store holds at most one goroutine for each object.
-func (s *lane) boundedRead(ctx context.Context, w *want) (*entry, error) {
-	if w.preset != nil {
-		return s.guardedRead(ctx, w)
-	}
-
-	key := w.cacheKey()
-	bound := s.readBound()
-
-	if !s.beginRead(key) {
-		s.noteRead(key, w, true)
-
-		return nil, fmt.Errorf("%w: an earlier read of the object is still running", errReadBound)
-	}
-
-	snap := *w
-
-	s.mu.Lock()
-	snap.old, snap.floor = s.cache[key], s.floors[key]
-	s.mu.Unlock()
-
-	rctx, cancel := context.WithTimeoutCause(ctx, bound, errReadBound)
-	defer cancel()
-
-	done := make(chan readResult, 1)
-
-	go func() {
-		ent, err := s.guardedRead(rctx, &snap)
-
-		// the object is free before the result is handed over: the pass that reads it next must find it so
-		s.endRead(key)
-
-		done <- readResult{ent: ent, err: err}
-	}()
-
-	var res readResult
-
-	select {
-	case res = <-done:
-	case <-rctx.Done():
-		if ctx.Err() != nil {
-			// a stop of the pass: the lane waits for its readers, as it always did (see [lane.readPass])
-			res = <-done
-		} else {
-			res.err = fmt.Errorf("read: %w", context.Cause(rctx))
-		}
-	}
-
-	if ctx.Err() == nil && errors.Is(context.Cause(rctx), errReadBound) && res.err != nil {
-		s.noteRead(key, w, true)
-
-		return nil, fmt.Errorf("%w: after %s", errReadBound, bound)
-	}
-
-	s.noteRead(key, w, false)
-
-	return res.ent, res.err
+// flight is one read that runs on a goroutine of its own. The pass takes the answer from done, or, when its wait ends
+// first, marks the read abandoned (the pass goes on without the file, the read does not stop); the reader decides
+// under the same lock which of the two it finds, so an answer is never lost between them.
+type flight struct {
+	done      chan readResult
+	mu        sync.Mutex
+	abandoned bool
 }
 
-// timedOut is the entry of an object whose read reached its bound: a failed file like any other, with a reason of its
-// own.
-func (s *lane) timedOut() *entry {
-	return &entry{
-		problem:   problemf(flagsource.ReasonTimeout, "the read took longer than %s", s.readBound()),
-		transient: true,
-	}
-}
+// admission is what [lane.admit] decides for the read of an object.
+type admission int
 
-// beginRead tells that a read of the object may start: it does not when an abandoned one still runs.
-func (s *lane) beginRead(key string) bool {
+const (
+	// admitRead: a read of the object may start; the object is marked as read until it ends.
+	admitRead admission = iota
+	// admitInline: the object needs no request (its marker is held, it is known to be missing or too large): the
+	// pass answers it from what it holds.
+	admitInline
+	// admitLate: a slow read answered since the last pass, and its answer is the state of the object.
+	admitLate
+	// admitRunning: a slow read of the object still runs, so no other read of it starts.
+	admitRunning
+)
+
+// admit decides, under the lock, what the read of one object is, and takes the snapshot the read works on.
+//
+// Newest wins by start order, and it holds by construction: a read of an object starts only when no read of it runs
+// (the object is in reading from the start of a read to its end), so the read that runs is always the newest one that
+// started, and a later read cannot have been applied. A slow read hands its answer over in the same critical section
+// that frees the object ([lane.settle]), so no read of the object can start between the two.
+func (s *lane) admit(w *want, key string) (want, *entry, admission) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	snap := *w
+	snap.old, snap.floor = s.cache[key], s.floors[key]
+
+	late := s.late[key].ent
+	delete(s.late, key)
+
+	if late != nil {
+		snap.old = late
+
+		// The answer of the slow read is the newest state that was read: it is applied whatever the listing says now.
+		// The read may be old by the time of the listing (a write came after it started): the marker tells, and the
+		// next pass reads again, one read time behind at most, instead of never catching up with a store whose read is
+		// slower than its objects change.
+		if !w.known() {
+			return snap, late, admitLate
+		}
+	}
+
+	if !asks(&snap) {
+		return snap, nil, admitInline
+	}
+
 	if _, running := s.reading[key]; running {
-		return false
+		return snap, nil, admitRunning
 	}
 
 	if s.reading == nil {
@@ -141,7 +122,225 @@ func (s *lane) beginRead(key string) bool {
 
 	s.reading[key] = struct{}{}
 
+	return snap, nil, admitRead
+}
+
+// asks tells that the read of the object makes a request to its store (see [lane.load]).
+func asks(w *want) bool {
+	switch {
+	case w.known():
+		return false
+	case w.old != nil && w.marker != "" && w.old.listMarker == w.marker:
+		return false
+	case w.size > w.limit:
+		return false
+	}
+
 	return true
+}
+
+// boundedRead is [lane.guardedRead] with a bound on the wait of the pass, not on the read.
+//
+// The pass waits at most wait for the answer of a read that makes a request. When that passes, the pass goes on without
+// the object (the error wraps [errReadBound]; the last good version stays), and the read goes on: it ends when the
+// store answers, at the pass timeout counted from its own start (the bound the read had before), or when the lane
+// stops. The answer of such a slow read is kept ([lane.settle]) and the lane is woken: the next pass applies it as an
+// event of the object, with no new request. While a slow read runs no other read of the object starts, so a read
+// goroutine exists for each object at most, and the answer of an older read can never be applied over a newer one.
+func (s *lane) boundedRead(ctx context.Context, w *want, wait time.Duration) (*entry, error) {
+	if w.preset != nil {
+		return s.guardedRead(ctx, w)
+	}
+
+	key := w.cacheKey()
+	snap, late, how := s.admit(w, key)
+
+	switch how {
+	case admitLate:
+		s.noteRead(key, w, false)
+
+		if late.listMarker != "" && w.marker != "" && late.listMarker != w.marker {
+			// the object changed after the slow read began: the next pass reads it again at once
+			s.wake()
+		}
+
+		return late, nil
+	case admitInline:
+		return s.guardedRead(ctx, &snap)
+	case admitRunning:
+		s.noteRead(key, w, true)
+
+		return nil, fmt.Errorf("%w: an earlier read of the object is still running", errReadBound)
+	case admitRead:
+	}
+
+	res, waited := s.startRead(ctx, key, &snap, wait)
+	if !waited {
+		s.noteRead(key, w, true)
+
+		return nil, fmt.Errorf("%w: after %s", errReadBound, wait)
+	}
+
+	s.noteRead(key, w, false)
+
+	return res.ent, res.err
+}
+
+// startRead starts the read on a goroutine and waits for it up to wait; it reports whether the answer came.
+func (s *lane) startRead(ctx context.Context, key string, snap *want, wait time.Duration) (readResult, bool) {
+	life := s.lifeDone()
+	read := &flight{done: make(chan readResult, 1)}
+
+	// The read runs under a context of its own: the values of the pass (logger, span), no cancel of the pass, the pass
+	// timeout counted from the start of the read (what main allowed a read), and the end of the lane (stop, removal of
+	// its place, shutdown) through the watcher. Its owner is the goroutine below: it ends when the store returns, and
+	// frees the object then; at most one runs for each object.
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.PassTimeout)
+
+	go func() {
+		select {
+		case <-life:
+			cancel()
+		case <-rctx.Done():
+		}
+	}()
+
+	go func() {
+		defer cancel()
+
+		ent, err := s.guardedRead(rctx, snap)
+
+		read.mu.Lock()
+		defer read.mu.Unlock()
+
+		if read.abandoned {
+			s.settle(key, readResult{ent: ent, err: err}, life)
+
+			return
+		}
+
+		// the object is free before the result is handed over: the pass that reads it next must find it so
+		s.endRead(key)
+
+		read.done <- readResult{ent: ent, err: err}
+	}()
+
+	wctx, wcancel := context.WithTimeoutCause(ctx, wait, errReadBound)
+	defer wcancel()
+
+	select {
+	case res := <-read.done:
+		return res, true
+	case <-wctx.Done():
+	}
+
+	if ctx.Err() != nil {
+		// a stop of the pass (or its timeout): the read is cancelled and the lane waits for it, as it always did
+		cancel()
+
+		return <-read.done, true
+	}
+
+	return s.abandon(read)
+}
+
+// abandon ends the wait of the pass: a read that has finished is taken, so a finished answer is never reported as slow;
+// any other goes on without the pass.
+func (s *lane) abandon(read *flight) (readResult, bool) {
+	read.mu.Lock()
+	defer read.mu.Unlock()
+
+	select {
+	case res := <-read.done:
+		return res, true
+	default:
+	}
+
+	read.abandoned = true
+
+	s.mu.Lock()
+	s.slowRunning++
+	s.mu.Unlock()
+
+	return readResult{}, false
+}
+
+// settle is the end of a read that the pass did not wait for: the object is free, and a good answer is kept for the
+// next pass, which applies it, unless the lane stopped. The lane is woken to read it.
+func (s *lane) settle(key string, res readResult, life <-chan struct{}) {
+	stopped := false
+
+	select {
+	case <-life:
+		stopped = true
+	default:
+	}
+
+	s.mu.Lock()
+	delete(s.reading, key)
+	s.slowRunning--
+
+	keep := res.err == nil && res.ent != nil && !res.ent.transient && !stopped
+	if keep {
+		if s.late == nil {
+			s.late = map[string]lateEntry{}
+		}
+
+		s.late[key] = lateEntry{ent: res.ent, pass: s.started}
+	}
+
+	s.mu.Unlock()
+
+	if keep {
+		s.wake()
+	}
+}
+
+// lifeDone is the end of the lane's own context, the one that a pass ends within: a stop, the removal of the place, the
+// shutdown.
+func (s *lane) lifeDone() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.life
+}
+
+func (s *lane) setLife(done <-chan struct{}) {
+	s.mu.Lock()
+	s.life = done
+	s.mu.Unlock()
+}
+
+// latePasses is how many passes after the one that began it the answer of a slow read is kept for an object that the
+// passes in between did not ask for (a flag set file that was unusable in them): the answer waits for the pass that
+// asks for the object, and is dropped after that, so nothing piles up for an object that left the configuration.
+const latePasses = 4
+
+// lateEntry is the good answer of a slow read, with the number of the last pass that began when it arrived.
+type lateEntry struct {
+	ent  *entry
+	pass uint64
+}
+
+// forgetLate drops the answers of slow reads that no pass asked for in [latePasses] passes.
+func (s *lane) forgetLate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for key, late := range s.late {
+		if s.started-late.pass > latePasses {
+			delete(s.late, key)
+		}
+	}
+}
+
+// timedOut is the entry of an object whose read reached its bound: a failed file like any other, with a reason of its
+// own.
+func (s *lane) timedOut() *entry {
+	return &entry{
+		problem:   problemf(flagsource.ReasonTimeout, "the read took longer than %s and still runs", s.readBound()),
+		transient: true,
+	}
 }
 
 func (s *lane) endRead(key string) {
@@ -216,7 +415,7 @@ func (s *lane) reportSlow(ctx context.Context) {
 	for _, label := range started {
 		s.log.LogAttrs(ctx, slog.LevelWarn,
 			"flag source: the read of an object reached its time bound, the last good version stays",
-			slog.String("object", label), slog.Duration("bound", s.readBound()))
+			slog.String("object", label), slog.String("bound", s.readBound().String()))
 	}
 
 	for _, label := range ended {

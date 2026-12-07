@@ -225,10 +225,10 @@ func (r *loadRun) notePanic(connection, detail string) {
 	}
 }
 
-// markSlow records that a read of a connection reached its bound. Unlike a failed read it does not make the connection
-// a failure of the pass (the flag files that did not answer are failed files, the others are served), but after
-// [downAfter] of them the other reads of the pass on that connection are not made either: a pass that meets a hung
-// store costs a few bounds, not one for each file.
+// markSlow records that the pass stopped waiting for a read of a connection. It is not a failure of the pass: the flag
+// files that did not answer are failed files, the others are served. After [downAfter] of them the pass waits for the
+// other reads of that connection not at all (see [loadRun.waitedOut]): every read is still started, so no object is
+// reported without one, but a hung store costs a few bounds in a pass, not one for each file.
 func (r *loadRun) markSlow(connection string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -236,7 +236,8 @@ func (r *loadRun) markSlow(connection string) {
 	r.slow[connection]++
 }
 
-func (r *loadRun) slowDown(connection string) bool {
+// waitedOut tells that the pass already stopped waiting for [downAfter] reads of the connection.
+func (r *loadRun) waitedOut(connection string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -286,15 +287,16 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return unavailable(detail), nil
 	}
 
-	if run.slowDown(w.ref.Connection) && w.preset == nil && !w.known() {
-		return s.timedOut(), nil
-	}
-
 	if bud.isOver(w.scope) && w.preset == nil {
 		return unavailable("the source is over its budget"), nil
 	}
 
-	ent, err := s.boundedRead(ctx, w)
+	wait := s.readBound()
+	if run.waitedOut(w.ref.Connection) {
+		wait = 0
+	}
+
+	ent, err := s.boundedRead(ctx, w, wait)
 	if err == nil {
 		return ent, nil
 	}

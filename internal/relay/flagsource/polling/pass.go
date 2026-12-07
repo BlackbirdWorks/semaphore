@@ -1027,6 +1027,8 @@ func (s *lane) keep(setEntries, fileEntries map[string]*entry) {
 	}
 
 	s.cache, s.floors = next, floors
+
+	s.forgetLate()
 }
 
 // noteTouched remembers the connections of the objects that the pass asks for (see [lane.reads]): what the last pass
