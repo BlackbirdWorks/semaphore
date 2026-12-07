@@ -162,7 +162,13 @@ func assertStatusClosesTheStore(
 	assert.Equal(t, wantRequests, requests.Load())
 
 	if row.wantWait > 0 {
-		clk.Advance(row.wantWait)
+		clk.Advance(row.wantWait - time.Second)
+
+		_, err = read(t, store, "")
+		require.Error(t, err)
+		assert.EqualValues(t, 1, requests.Load(), "still held a second before the reset time")
+
+		clk.Advance(time.Second)
 
 		_, err = read(t, store, "")
 		require.Error(t, err)

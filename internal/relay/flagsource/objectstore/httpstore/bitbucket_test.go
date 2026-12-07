@@ -336,6 +336,13 @@ func TestBitbucketStore_Get_RateLimitHeaders(t *testing.T) {
 			wantWait: 5 * time.Minute,
 		},
 		{
+			name: "the reset time is 3 hours ahead", status: http.StatusTooManyRequests,
+			header: http.Header{
+				headerRemaining: {"0"}, headerReset: {strconv.FormatInt(now.Add(3*time.Hour).Unix(), 10)},
+			},
+			wantWait: 3 * time.Hour,
+		},
+		{
 			name: "a 429 with a reset time and no count", status: http.StatusTooManyRequests,
 			header:   http.Header{headerReset: {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)}},
 			wantWait: 5 * time.Minute,
