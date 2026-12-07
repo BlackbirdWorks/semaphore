@@ -60,7 +60,7 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and
 `PERSIST`. Restrict the user to the keys of `keyPrefix`.
 
-- `MULTI` and `DISCARD` run once per flush first; if the server refuses them, nothing is sent.
+- `MULTI` and `DISCARD` run once per flush first; if the server refuses `MULTI`, nothing is sent.
 - Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer.
 
 ## Password
@@ -72,8 +72,8 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
 ## Limits
 
 - A failed login (`WRONGPASS`, `NOAUTH`), a refused `MULTI` or `EXEC`, a full store and any unknown error fail the
-  flush. The relay keeps the counts and tries again. A password rotation loses counts only if `retry.onExhausted` is
-  `drop` or the outage fills the event store.
+  flush. The relay keeps the counts and tries again. A password rotation can lose counts if `retry.onExhausted` is
+  `drop`, if the outage fills the event store, or if a failing set is dropped at the memory limit (below).
 - A command refused for good before the set runs (a missing permission, an unknown command) drops all counts of that
   flag set in that flush. A key of another type is found when the set runs: only that command's count is lost. The loss
   is counted and a warning gives the error code.
@@ -86,9 +86,9 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
 
 - A failed flush is sent again whole, skipping written records. A batch the relay ends (`onExhausted: drop`) is forgotten.
 - It remembers up to 65,536 written records. A set that failed stays for the resend until it failed three flushes in a
-  row, the first at least a minute ago: a short outage is not dropped. Over that memory such a set is dropped: its
-  counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory may pass the limit, but
-  not the batch (`MaxQueuedEvents`).
+  row, the first at least a minute ago: a short outage is not dropped. A flush that ended before it sent a set does
+  not count against that set. Over that memory such a set is dropped: its counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory may pass the limit, but
+  not the batch (`MaxQueuedEvents`); a record that left the queue is forgotten.
 - If `MULTI` is refused after the first check, the commands run without it: the third flush in a row over the limit
   ends the batch; nothing is lost.
 - Two cases can count too high:
