@@ -29,9 +29,6 @@ const (
 	fileC    = "flags/c.yaml"
 	fileSeg  = "segs/s.yaml"
 	hangPoll = time.Minute
-	// the bound that the source documents once a flag set was served: the poll interval, 5 s to 30 s. Before it, the
-	// pass waits as main did: as long as the requests live, which is until the start deadline.
-	wantReadBound = 30 * time.Second
 	// slowRead is the time one read of the slow store takes; the interval of the passes of the tests of slow reads.
 	slowRead  = 45 * time.Second
 	fastPoll  = 10 * time.Second
@@ -49,6 +46,8 @@ const (
 	hangIgnore
 	// hangSlow answers what the store holds when the read began, after its delay, and ignores the cancellation.
 	hangSlow
+	// hangSlowHonour answers what the store holds when the read began, after its delay, unless its context ends first.
+	hangSlowHonour
 )
 
 // hangStore is a store whose reads of chosen keys hang.
@@ -63,7 +62,6 @@ type hangStore struct {
 	delays    map[string]time.Duration
 	active    map[string]int
 	most      map[string]int
-	order     []string
 	total     int
 	mostTotal int
 	hmu       sync.Mutex
@@ -84,7 +82,6 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	h.most[req.Key] = max(h.most[req.Key], h.active[req.Key])
 	h.total++
 	h.mostTotal = max(h.mostTotal, h.total)
-	h.order = append(h.order, req.Key)
 	h.hmu.Unlock()
 
 	defer func() {
@@ -101,6 +98,15 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 		time.Sleep(delay)
 
 		return obj, err
+	case hangSlowHonour:
+		obj, err := h.memStore.Get(ctx, req)
+
+		select {
+		case <-time.After(delay):
+			return obj, err
+		case <-ctx.Done():
+			return objectstore.Object{}, fmt.Errorf("get: %w", context.Cause(ctx))
+		}
 	case hangHonour:
 		h.memStore.gets.Add(1)
 		h.memStore.mu.Lock()
@@ -147,22 +153,6 @@ func (h *hangStore) mostReadsAtOnce() int {
 	defer h.hmu.Unlock()
 
 	return h.mostTotal
-}
-
-// readOrder is the keys of the reads, in the order they began.
-func (h *hangStore) readOrder() []string {
-	h.hmu.Lock()
-	defer h.hmu.Unlock()
-
-	return slices.Clone(h.order)
-}
-
-// runningOf is the number of reads of the key that run now.
-func (h *hangStore) runningOf(key string) int {
-	h.hmu.Lock()
-	defer h.hmu.Unlock()
-
-	return h.active[key]
 }
 
 func (h *hangStore) hang(key string, mode hangMode, staleBody string) {
@@ -458,6 +448,35 @@ func TestSource_Run_AfterTheStartASlowFileIsServedWithItsReadTime(t *testing.T) 
 
 		assert.Equal(t, 1, store.mostAtOnce(fileB), "never two reads of b at once")
 		assert.Equal(t, 4, store.getsOf(fileB), "one read for the first version and one for each change")
+
+		run.stop(t)
+	})
+}
+
+// The pass stops waiting at the bound, the read is not cancelled there: a store that honours cancellation and needs
+// 45 s for b serves b when its read ends, with one request, although the bound of the wait is 10 s.
+func TestSource_Run_AReadIsNotCancelledAtTheBound(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newHangStore(hangFiles())
+		store.modes[fileB], store.delays[fileB] = hangSlowHonour, slowRead
+
+		begin := time.Now()
+		run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+		time.Sleep(slowRead - time.Nanosecond)
+		synctest.Wait()
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(slowRead), time.Now())
+
+		joined := setOf(run.drain(), "ab.yaml")
+		require.NotNil(t, joined)
+		assert.Equal(t, map[string]string{fileA: flagFile(1), fileB: flagFile(2)}, filesOf(joined))
+		assert.Equal(t, 1, store.getsOf(fileB), "one request: the read ran on past the bound")
 
 		run.stop(t)
 	})
@@ -763,8 +782,9 @@ func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFileAtTheStartDeadline
 // Many hung objects, the default number of readers: a pass costs about two bounds (the flag set files are read before
 // the flag files, each phase waits one bound for what hangs; an object that gets no reader within the bound is not
 // started, and the rest of the pass is not made to wait for one again), not one bound for each object. The hung flag
-// set file (a lane of its own) and eight hung flag files hold the readers of their lanes: the other flag files are not started (`timeout`, the last
-// good version stays) until the store ends the hung reads, then the next pass reads them.
+// set file (a lane of its own) and eight hung flag files hold the readers of their lanes: the other flag files are
+// not started (`timeout`, the last good version stays) until the store ends the hung reads, then the next pass reads
+// them.
 func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 	t.Parallel()
 

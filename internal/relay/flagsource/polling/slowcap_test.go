@@ -95,10 +95,10 @@ func TestSource_Run_ColdStartWaitsForTheStartDeadlineAsMainDoes(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		dead       bool
+		wantReason flagsource.Reason
 		wantAt     time.Duration
 		wantKind   flagsource.Kind
-		wantReason flagsource.Reason
+		dead       bool
 	}{
 		{name: "a slow healthy store", wantAt: 30 * time.Second, wantKind: flagsource.KindSet},
 		{name: "a dead connection", dead: true, wantAt: startBound, wantKind: flagsource.KindUnreadable,

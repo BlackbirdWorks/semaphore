@@ -129,7 +129,7 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	causesMu   sync.Mutex
+	causesMu sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
@@ -138,14 +138,27 @@ type lane struct {
 
 func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
 	return &lane{
-		Source: src, key: key, scope: scope, specs: specs,
-		cache: map[string]*entry{}, misses: map[string]miss{}, partial: map[string]*partialList{},
+		Source:        src,
+		key:           key,
+		scope:         scope,
+		specs:         specs,
+		cache:         map[string]*entry{},
+		misses:        map[string]miss{},
+		partial:       map[string]*partialList{},
 		perKeyFolders: map[string]uint64{},
 		nudge: make(
 			chan struct{},
 			1,
-		), endCh: make(chan struct{}), retired: make(chan struct{}), halted: make(chan struct{}),
-		slot: make(chan struct{}, 1), readers: make(chan struct{}, max(src.cfg.Concurrency, 1)), results: map[uint64]error{},
+		),
+		endCh:   make(chan struct{}),
+		retired: make(chan struct{}),
+		halted:  make(chan struct{}),
+		slot: make(
+			chan struct{},
+			1,
+		),
+		readers: make(chan struct{}, max(src.cfg.Concurrency, 1)),
+		results: map[uint64]error{},
 	}
 }
 

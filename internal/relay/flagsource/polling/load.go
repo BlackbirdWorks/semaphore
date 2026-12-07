@@ -173,15 +173,15 @@ type loadRun struct {
 	results  map[string]*entry
 	down     map[string]string
 	failures map[string]int
-	// busy tells that an object waited a full bound for a reader slot without getting one: the rest of the pass does not
-	// wait for a slot again.
-	busy bool
 	// panics are the connections that had an object whose read panicked, with the first such object (by name) of
 	// the pass. A panic is a problem of that object, not of the connection: it is not counted in failures.
 	panics   map[string]string
 	firstErr error
 	mu       sync.Mutex
 	once     sync.Once
+	// busy tells that an object waited a full bound for a reader slot without getting one: the rest of the pass does not
+	// wait for a slot again.
+	busy bool
 }
 
 // fail records the first failure and tells the feeder to stop.
