@@ -134,6 +134,7 @@ func TestInfo(t *testing.T) {
 				LastError:   "list: timeout",
 				Passes:      7,
 				Failures:    2,
+				SlowReads:   1,
 			},
 			Data: flagdata.Status{
 				ContentChecksum: "sum", Generation: 4, Passes: 6, Failures: 1, FlagSets: 2, Flags: 3,
@@ -181,6 +182,7 @@ func TestInfo(t *testing.T) {
 			Failures:        3,
 			FlagSets:        2,
 			Flags:           3,
+			SlowReads:       1,
 			Objects: []model.FlagSourceObjectInfo{
 				{Name: "flagsets/a", Kind: flagspec.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
 					Checksum: "abc", Size: 12},

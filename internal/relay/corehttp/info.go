@@ -372,7 +372,7 @@ func flagSourceInfo(status *relaycore.FlagSourcesStatus) *model.FlagSourceInfo {
 	out := &model.FlagSourceInfo{
 		ContentChecksum: data.ContentChecksum, LastError: pass.LastError, Generation: data.Generation,
 		Passes: pass.Passes, PassesSeen: data.PassesSeen, Failures: pass.Failures + data.Failures,
-		FlagSets: data.FlagSets, Flags: data.Flags,
+		FlagSets: data.FlagSets, Flags: data.Flags, SlowReads: pass.SlowReads,
 		Objects: []model.FlagSourceObjectInfo{}, Invalid: []model.FlagSourceInvalidInfo{},
 	}
 
