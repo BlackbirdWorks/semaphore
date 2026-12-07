@@ -280,18 +280,20 @@ func (g *Client) ForceRefreshWithContext(ctx context.Context) bool {
 // skips its ticks while the client is offline, and goes on at the next tick once it is back online. A poll that is
 // already running when the client goes offline finishes.
 //
-// A client created offline has no retrievers: going online does not give it any.
+// A client created offline (Config.Offline true in New) has no retrievers and cannot get any: SetOffline does
+// nothing for it, it stays offline and IsOffline stays true.
 func (g *Client) SetOffline(control bool) {
-	g.config.SetOffline(control)
-
-	if g.retrieverManager != nil {
-		g.retrieverManager.SetPaused(control)
+	if g.retrieverManager == nil {
+		return
 	}
+
+	g.config.SetOffline(control)
+	g.retrieverManager.SetPaused(control)
 }
 
-// IsOffline allows knowing if the feature flag is in offline mode.
+// IsOffline allows knowing if the feature flag is in offline mode. A client created offline is always offline.
 func (g *Client) IsOffline() bool {
-	return g.config.IsOffline()
+	return g.retrieverManager == nil || g.config.IsOffline()
 }
 
 // GetPollingInterval is the polling interval between two refreshes of the cache.

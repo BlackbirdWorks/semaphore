@@ -1,6 +1,8 @@
 package semaphore_test
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -9,6 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -48,6 +53,13 @@ func TestClient_SetOffline_StopsAndResumesPolling(t *testing.T) {
 		time.Sleep(2 * offlineTestInterval)
 		synctest.Wait()
 		assert.Equal(t, int64(5), retriever.calls.Load(), "a client back online polls at each tick")
+
+		// a flip that ends online keeps polling at every tick, whatever the number of flips
+		client.SetOffline(true)
+		client.SetOffline(false)
+		time.Sleep(3 * offlineTestInterval)
+		synctest.Wait()
+		assert.Equal(t, int64(8), retriever.calls.Load(), "a client set offline and online again stopped polling")
 	})
 }
 
@@ -63,6 +75,8 @@ func TestClient_CreatedOffline(t *testing.T) {
 			Offline:         true,
 		})
 		require.NoError(t, err)
+
+		defer client.Close()
 
 		time.Sleep(5 * offlineTestInterval)
 		synctest.Wait()
@@ -80,9 +94,122 @@ func TestClient_CreatedOffline(t *testing.T) {
 		time.Sleep(5 * offlineTestInterval)
 		synctest.Wait()
 		assert.Zero(t, retriever.calls.Load())
-
-		client.Close()
 	})
+}
+
+// offlineAnswer is what the tests below read of one evaluation.
+type offlineAnswer struct {
+	value  any
+	reason flagdef.ResolutionReason
+	code   flagdef.ErrorCode
+	err    error
+}
+
+func answerOf[T model.JSONType](res model.VariationResult[T], err error) offlineAnswer {
+	return offlineAnswer{value: res.Value, reason: res.Reason, code: res.ErrorCode, err: err}
+}
+
+// A client created offline has no retriever manager: it stays offline whatever SetOffline says, and no evaluation
+// panics.
+func TestClient_CreatedOfflineSetOnline(t *testing.T) {
+	t.Parallel()
+
+	evalCtx := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+	flagKey := fixtures.FlagKeyTest
+
+	tests := []struct {
+		name      string
+		eval      func(c *semaphore.Client) offlineAnswer
+		wantValue any
+	}{
+		{"bool", func(c *semaphore.Client) offlineAnswer {
+			return answerOf(c.BoolVariationDetails(flagKey, evalCtx, true))
+		}, true},
+		{"int", func(c *semaphore.Client) offlineAnswer {
+			return answerOf(c.IntVariationDetails(flagKey, evalCtx, 7))
+		}, 7},
+		{"float64", func(c *semaphore.Client) offlineAnswer {
+			return answerOf(c.Float64VariationDetails(flagKey, evalCtx, 1.5))
+		}, 1.5},
+		{"string", func(c *semaphore.Client) offlineAnswer {
+			return answerOf(c.StringVariationDetails(flagKey, evalCtx, "dflt"))
+		}, "dflt"},
+		{"json array", func(c *semaphore.Client) offlineAnswer {
+			return answerOf(c.JSONArrayVariationDetails(flagKey, evalCtx, []any{"a"}))
+		}, []any{"a"}},
+		{"json object", func(c *semaphore.Client) offlineAnswer {
+			return answerOf(c.JSONVariationDetails(flagKey, evalCtx, map[string]any{"a": 1}))
+		}, map[string]any{"a": 1}},
+	}
+
+	for _, setOnline := range []bool{false, true} {
+		for _, tt := range tests {
+			t.Run(fmt.Sprintf("%s/set online %t", tt.name, setOnline), func(t *testing.T) {
+				t.Parallel()
+
+				client, err := semaphore.New(&semaphore.Config{
+					Retriever: &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+					Offline:   true,
+				})
+				require.NoError(t, err)
+
+				defer client.Close()
+
+				if setOnline {
+					client.SetOffline(false)
+				}
+
+				got := tt.eval(client)
+				require.NoError(t, got.err)
+				assert.Equal(t, tt.wantValue, got.value)
+				assert.Equal(t, flagdef.ReasonOffline, got.reason)
+				assert.Empty(t, got.code)
+				assert.True(t, client.IsOffline(), "a client created offline stays offline")
+
+				state := client.AllFlagsState(evalCtx)
+				assert.Empty(t, state.GetFlags(), "AllFlagsState of an offline client")
+				assert.False(t, client.ForceRefresh())
+			})
+		}
+	}
+}
+
+// SetOffline is a switch for run time: evaluating and AllFlagsState read the offline state while it flips. The race
+// detector reports an unlocked read.
+func TestClient_SetOfflineWhileEvaluating(t *testing.T) {
+	t.Parallel()
+
+	const rounds = 200
+
+	client, err := semaphore.New(&semaphore.Config{
+		Retriever: &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+	})
+	require.NoError(t, err)
+
+	defer client.Close()
+
+	evalCtx := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		for i := range rounds {
+			client.SetOffline(i%2 == 0)
+		}
+	})
+	wg.Go(func() {
+		for range rounds {
+			_, err := client.BoolVariationDetails(fixtures.FlagKeyTest, evalCtx, false)
+			assert.NoError(t, err)
+		}
+	})
+	wg.Go(func() {
+		for range rounds {
+			client.AllFlagsState(evalCtx)
+		}
+	})
+
+	wg.Wait()
 }
 
 func TestClient_ForceRefreshWhileOffline(t *testing.T) {

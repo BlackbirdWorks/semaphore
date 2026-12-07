@@ -438,6 +438,18 @@ test-flag:
 			sdkDefaultUpper,
 		)
 		assert.Equal(t, "true", flagValue, "should use the true value")
+
+		// the file becomes unreachable after a good read: the flags of the last good read stay
+		require.NoError(t, os.Remove(flagFilePath))
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+
+		flagValue, _ = gff.StringVariation(
+			fixtures.FlagKeyTest,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			sdkDefaultUpper,
+		)
+		assert.Equal(t, "true", flagValue, "a file that became unreachable must keep the last good flags")
 	})
 }
 
@@ -570,29 +582,6 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 	assert.False(t, hasTestFlag, "Should resolve to default value if retriever is not ready")
 }
 
-func TestClient_SetOffline(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		gffClient, err := semaphore.New(&semaphore.Config{
-			PollingInterval: 1 * time.Second,
-			Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-			LeveledLogger:   slog.Default(),
-			Offline:         false,
-		})
-		require.NoError(t, err)
-
-		defer gffClient.Close()
-
-		// SetOffline only sets the flag of the configuration: it is not the one that stops the polling
-		gffClient.SetOffline(true)
-		assert.True(t, gffClient.IsOffline())
-
-		gffClient.SetOffline(false)
-		assert.False(t, gffClient.IsOffline())
-	})
-}
-
 func Test_GetPollingInterval(t *testing.T) {
 	t.Parallel()
 
@@ -694,6 +683,8 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 			PersistentFlagConfigurationFile: persistFile.Name(),
 		})
 		require.NoError(t, err)
+		// Close is safe to repeat: step 4 closes the client on purpose, a failed assertion before it closes it here
+		t.Cleanup(gffClient.Close)
 
 		// 1. Checking that the persistence happened (the file is written by a goroutine).
 		synctest.Wait()
@@ -950,7 +941,7 @@ func TestClient_GetEvaluationContextEnrichment(t *testing.T) {
 	}
 }
 
-func TestClient_SetOfflineTable(t *testing.T) {
+func TestClient_SetOffline(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
