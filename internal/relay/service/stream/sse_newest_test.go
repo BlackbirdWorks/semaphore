@@ -394,3 +394,83 @@ func TestSSEServiceIsReadableByAThirdPartyClient(t *testing.T) {
 		require.FailNow(t, "the event was not delivered")
 	}
 }
+
+// An event with no order known (snapshot zero) is the oldest of all: it never reaches a client that has the state or an
+// event of any swap, and it never overwrites a newer event that waits for the client.
+func TestSSEServiceAnEventWithNoOrderIsTheOldest(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		events    []stream.ConfigIdentity
+		wantIDs   []string
+		connected uint64
+		wantStale uint64
+	}{
+		{
+			name: "after a newer event", connected: 0,
+			events:  []stream.ConfigIdentity{change("fff6", 6), change("ggg7", 0)},
+			wantIDs: []string{"fff6"}, wantStale: 1,
+		},
+		{
+			name: "after the state the client connected at", connected: 6,
+			events:  []stream.ConfigIdentity{change("ggg7", 0)},
+			wantIDs: nil, wantStale: 1,
+		},
+		{
+			name: "to a client that has nothing", connected: 0,
+			events:  []stream.ConfigIdentity{change("ggg7", 0)},
+			wantIDs: []string{"ggg7"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				limiter := stream.NewLimiter()
+				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
+
+				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+				client := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, tt.connected), etagB)
+				assert.Empty(t, client.ids())
+
+				for _, event := range tt.events {
+					require.NoError(t, svc.BroadcastConfigChange(resumeStream, event))
+				}
+
+				synctest.Wait()
+				assert.Equal(t, tt.wantIDs, nilIfEmpty(client.ids()))
+				assert.Equal(t, tt.wantStale, staleSSE(limiter))
+			})
+		})
+	}
+}
+
+// An event with no order known that is queued first, while the client reads the state it connects at, is dropped when
+// that state is newer: the floor rose after the event was offered.
+func TestSSEServiceAnEventWithNoOrderQueuedBeforeTheStateIsDropped(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		limiter := stream.NewLimiter()
+		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+		// the client is subscribed when it reads its state: the event comes in between
+		state := func() (stream.ConfigIdentity, error) {
+			err := svc.BroadcastConfigChange(resumeStream, change("ggg7", 0))
+
+			return change(etagB, 6), err
+		}
+
+		client := bubbleClient(t, svc, resumeStream, state, etagB)
+
+		synctest.Wait()
+
+		assert.Empty(t, client.ids())
+		assert.Equal(t, uint64(1), staleSSE(limiter))
+	})
+}
