@@ -20,16 +20,23 @@
 // An item the adapter found but cannot read (a definition in a form it cannot turn into JSON) is passed with
 // [Item].Unreadable. The set never applies it: a delta keeps what it holds for the key, and a full read keeps the held
 // item of that key too (when none is held the key is simply absent, as on a cold start). It does not count as a
-// missing item, does not move the sync mark and does not change the version of the key, so a flag that was good
-// stays served until the writer repairs it, and the adapter reports the item itself.
+// missing item and does not change the version of the key, so a flag that was good stays served until the writer
+// repairs it, and the adapter reports the item itself. Its update time moves the sync mark like that of a readable
+// item (unless it is in the future): an unreadable item that is the newest would otherwise stay in the window of every
+// delta. An adapter that does not read an item again while it is known to be unreadable at that update time must
+// still read it when its update time changes.
 //
 // # Deltas that cannot be read
 //
 // An adapter whose delta needs something that can be missing (a secondary index) calls [Set.MarkDeltaUnavailable]
 // when the delta read is refused for good, and reads the file in full in the same pass; [Stats].DeltaUnavailable and
 // [Transitions] show it, and the mark ends with the next delta that commits. [Set.Held] gives the update time held for
-// a key, so that an adapter that learns update times with the keys can skip reading items it holds already (a write
-// at the same update time is not seen by such a delta, only by the next full read).
+// a key, so that an adapter that learns update times with the keys can skip reading items it holds already. A write at
+// the same update time (a higher revision, a re-create over a tombstone) is not seen by a delta that skips the item. An
+// adapter should skip only items older than the overlap before the store time: the delta re-reads whatever is newer, so
+// a rewrite at one update time is seen at the next pass while it is recent, and an item older than the overlap is
+// skipped, so that an idle pass reads no item. The remaining limit: a rewrite at the same update time of an item older
+// than the overlap is seen at the next full read.
 //
 // # The sync mark
 //

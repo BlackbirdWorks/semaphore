@@ -29,25 +29,25 @@ func TestSet_Unreadable(t *testing.T) {
 			name:      "a delta keeps the held definition",
 			prime:     []deltaset.Item{item("a", minute, 0, `{"v":1}`)},
 			items:     []deltaset.Item{unreadable()},
-			wantFlags: map[string]string{"a": `{"v":1}`}, wantMark: minute,
+			wantFlags: map[string]string{"a": `{"v":1}`}, wantMark: 5 * minute,
 		},
 		{
 			name:      "a delta with nothing held has no flag",
 			items:     []deltaset.Item{unreadable()},
-			wantFlags: map[string]string{},
+			wantFlags: map[string]string{}, wantMark: 5 * minute,
 		},
 		{
 			name:      "a full read keeps the held definition and does not count it as missing",
 			prime:     []deltaset.Item{item("a", minute, 0, `{"v":1}`), item("b", minute, 0, `{"v":2}`)},
 			full:      true,
 			items:     []deltaset.Item{unreadable(), item("b", 2*minute, 0, `{"v":3}`)},
-			wantFlags: map[string]string{"a": `{"v":1}`, "b": `{"v":3}`}, wantMark: 2 * minute, wantChanged: true,
+			wantFlags: map[string]string{"a": `{"v":1}`, "b": `{"v":3}`}, wantMark: 5 * minute, wantChanged: true,
 		},
 		{
 			name:      "a full read of a cold set leaves the key out",
 			full:      true,
 			items:     []deltaset.Item{unreadable(), item("b", minute, 0, `{"v":2}`)},
-			wantFlags: map[string]string{"b": `{"v":2}`}, wantMark: minute, wantChanged: true,
+			wantFlags: map[string]string{"b": `{"v":2}`}, wantMark: 5 * minute, wantChanged: true,
 		},
 	}
 
@@ -122,4 +122,18 @@ func TestSet_MarkDeltaUnavailable(t *testing.T) {
 	delta := set.Delta(read())
 	assert.True(t, delta.Transitions.DeltaUnavailableCleared)
 	assert.False(t, set.Stats().DeltaUnavailable)
+}
+
+func TestSet_Unreadable_FutureDoesNotMoveTheMark(t *testing.T) {
+	t.Parallel()
+
+	set, _ := newSet(t, deltaset.TombstoneMode)
+	set.Full(read(item("a", minute, 0, `{"v":1}`)))
+
+	bad := deltaset.Item{Key: "a", Updated: 100 * minute, Unreadable: true}
+	res := set.Delta(deltaset.Read{Items: []deltaset.Item{bad}, StoreNow: 2 * minute, HasStoreNow: true})
+
+	require.Equal(t, deltaset.Committed, res.Outcome)
+	assert.Equal(t, minute, set.Stats().HighWater)
+	assert.Equal(t, 1, res.FutureItems)
 }

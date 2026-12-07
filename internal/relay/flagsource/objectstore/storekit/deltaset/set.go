@@ -77,6 +77,7 @@ func (s *Set) Full(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	all := r
 	r, unreadable := r.readable()
 	got := merge(nil, r.Items, bound{})
 	s.keepHeld(got.next, unreadable)
@@ -90,7 +91,7 @@ func (s *Set) Full(r Read) Result {
 	}
 
 	changed := fullChanged(s.items, got.next)
-	top, future := s.scan(r)
+	top, future := s.scan(all)
 
 	before := s.state()
 	s.stats.StoreNowSupplied = r.HasStoreNow
@@ -148,6 +149,7 @@ func (s *Set) Delta(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	all := r
 	r, _ = r.readable()
 
 	if !s.synced {
@@ -178,7 +180,7 @@ func (s *Set) Delta(r Read) Result {
 		return s.needFull(true, ReasonMismatch)
 	}
 
-	top, future := s.scan(r)
+	top, future := s.scan(all)
 	s.stats.StoreNowSupplied = r.HasStoreNow
 	s.items, s.mark = next, max(s.mark, top)
 	s.modified = max(s.modified, top)
@@ -374,7 +376,9 @@ func (s *Set) settle(items map[string]Item) {
 }
 
 // scan is the largest update time of a read that may raise the sync mark, and the number of future items. An update
-// time past the store time plus the overlap (when the store time is known) does not raise it.
+// time past the store time plus the overlap (when the store time is known) does not raise it. It is given the whole
+// read, the unreadable items too: such an item moves the mark like a readable one, or the window of the next delta
+// would hold it for ever.
 func (s *Set) scan(r Read) (int64, int) {
 	var top int64
 
