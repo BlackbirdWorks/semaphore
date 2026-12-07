@@ -133,7 +133,8 @@ type ConfigIdentity struct {
 	Stamp string
 	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
 	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
-	// one it announced already. Zero means unknown: the event is not compared with any other.
+	// one it announced already. Zero is the lowest number, not a wildcard: an event with no order known (zero) is
+	// dropped for a client that has a state or an event of any swap.
 	Snapshot uint64
 }
 

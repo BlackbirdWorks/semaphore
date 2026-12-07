@@ -106,7 +106,8 @@ type OrderedWebsocketService interface {
 	// grows, see [ConfigIdentity.Snapshot]). A client never gets a message that is older than the newest it was
 	// queued, nor one that is older than its baseline: a late broadcast of an older swap is dropped. The diff of the
 	// baseline's own swap is sent: the client may not have it, and a repeat names the same flags with the same values.
-	// Zero is no order: the message is always queued.
+	// Zero is the lowest number, not a wildcard: with no order known a message is dropped for a client that has a
+	// baseline or a message of any swap.
 	BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache)
 	// Baseline tells the service the snapshot of the state that a connection was given, read after it was registered:
 	// the messages of older swaps are never written to it (it has their changes already); that of the swap itself is.
@@ -180,8 +181,9 @@ type wsClient struct {
 	closeRequested bool
 }
 
-// wsEntry is a broadcast: the message, prepared once for every client, and the snapshot of the swap it announces (zero
-// when unknown). The clients share it, so a queue holds a pointer for each message.
+// wsEntry is a broadcast: the message, prepared once for every client, and the snapshot of the swap it announces
+// (zero for a change with no order known, the lowest number). The clients share it, so a queue holds a pointer for
+// each message.
 type wsEntry struct {
 	msg      *websocket.PreparedMessage
 	snapshot uint64
@@ -436,7 +438,7 @@ func (c *wsClient) dropOlderLocked() int {
 
 	for i := range c.size {
 		entry := c.queue[(c.head+i)%WebsocketQueueDepth]
-		if entry.snapshot != 0 && entry.snapshot < c.floor {
+		if entry.snapshot < c.floor {
 			continue
 		}
 
@@ -733,16 +735,14 @@ func (w *WebsocketBroker) enqueue(client *wsClient, entry *wsEntry) bool {
 
 	// a message of a swap that is older than what the client has is never queued; a late broadcast of an older swap
 	// must not reach it after a newer one
-	if snapshot != 0 {
-		if snapshot < client.floor || snapshot < client.newest {
-			client.mu.Unlock()
-			w.countStale(1)
+	if snapshot < client.floor || snapshot < client.newest {
+		client.mu.Unlock()
+		w.countStale(1)
 
-			return true
-		}
-
-		client.newest = snapshot
+		return true
 	}
+
+	client.newest = snapshot
 
 	if client.size == WebsocketQueueDepth {
 		client.mu.Unlock()
@@ -954,7 +954,7 @@ func (w *WebsocketBroker) serve(client *wsClient) bool {
 	client.size--
 
 	// the baseline came after the message was queued: the client has the change already
-	if entry.snapshot != 0 && entry.snapshot < client.floor {
+	if entry.snapshot < client.floor {
 		again := (client.size > 0 || client.closeRequested) && !client.dead
 
 		if !again {

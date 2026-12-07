@@ -65,6 +65,8 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 		{name: "swap 7 then the late swap 6", baseline: 0, swaps: []uint64{7, 6}, want: []string{"f7"}, stale: 1},
 		{name: "in order", baseline: 5, swaps: []uint64{6, 7, 8}, want: []string{"f6", "f7", "f8"}},
 		{name: "no order known", baseline: 0, swaps: []uint64{0, 0}, want: []string{"f0", "f0"}},
+		{name: "no order known after a swap", baseline: 0, swaps: []uint64{7, 0}, want: []string{"f7"}, stale: 1},
+		{name: "no order known after the baseline", baseline: 6, swaps: []uint64{0, 7}, want: []string{"f7"}, stale: 1},
 		{
 			name:     "late swap between newer ones",
 			baseline: 2,
