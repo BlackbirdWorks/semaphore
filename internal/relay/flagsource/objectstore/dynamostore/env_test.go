@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -64,8 +65,10 @@ type spyTransport struct {
 	cursor    string
 	lastKey   jsontext.Value
 	prevItems jsontext.Value
-	lefts     []time.Duration
+	deadlines []time.Time
+	ended     int
 	dates     []time.Time
+	fixed     time.Time
 	reads     int
 	rewrites  int
 	mu        sync.Mutex
@@ -127,6 +130,10 @@ func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	resp, err := s.next.RoundTrip(req)
 	if err != nil {
+		if req.Context().Err() != nil {
+			s.markEnded()
+		}
+
 		return nil, fmt.Errorf("round trip: %w", err)
 	}
 
@@ -202,6 +209,14 @@ func (s *spyTransport) setDuplicate() {
 	s.cursor, s.duplicate = callIndex, true
 }
 
+// setFixedDate stamps every answer from now on with this Date, unless setDates gives one.
+func (s *spyTransport) setFixedDate(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.fixed = at
+}
+
 // setDates gives the next answers these Date headers, in order.
 func (s *spyTransport) setDates(dates ...time.Time) {
 	s.mu.Lock()
@@ -210,12 +225,27 @@ func (s *spyTransport) setDates(dates ...time.Time) {
 	s.dates = dates
 }
 
-// timeLeft is the time that was left of the deadline of each request, -1 for a request with none.
-func (s *spyTransport) timeLeft() []time.Duration {
+// deadlinesSeen are the deadlines of the contexts of the requests, in order; the zero time for a request with none.
+func (s *spyTransport) deadlinesSeen() []time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return append([]time.Duration(nil), s.lefts...)
+	return append([]time.Time(nil), s.deadlines...)
+}
+
+// endedRequests is the number of requests whose context ended (a deadline or a cancellation) before the answer came.
+func (s *spyTransport) endedRequests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.ended
+}
+
+func (s *spyTransport) markEnded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.ended++
 }
 
 // take returns what to do with the request: panic, refuse with a fault, answer a cancelled call, or send.
@@ -223,12 +253,8 @@ func (s *spyTransport) take(kind string, req *http.Request) (bool, *fault, bool)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	left := time.Duration(-1)
-	if deadline, has := req.Context().Deadline(); has {
-		left = time.Until(deadline)
-	}
-
-	s.lefts = append(s.lefts, left)
+	deadline, _ := req.Context().Deadline()
+	s.deadlines = append(s.deadlines, deadline)
 
 	boom := s.boom
 	s.boom = false
@@ -250,6 +276,10 @@ func (s *spyTransport) take(kind string, req *http.Request) (bool, *fault, bool)
 func (s *spyTransport) observe(resp *http.Response, kind string, paged bool) *http.Response {
 	payload, err := boundedio.Read(resp.Body, maxBody)
 	_ = resp.Body.Close()
+
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		s.markEnded()
+	}
 
 	if err == nil {
 		payload = s.withCursor(payload, kind, paged)
@@ -282,6 +312,10 @@ func (s *spyTransport) observe(resp *http.Response, kind string, paged bool) *ht
 
 		if s.stripDate {
 			resp.Header.Del("Date")
+		}
+
+		if !s.fixed.IsZero() {
+			resp.Header.Set("Date", s.fixed.UTC().Format(http.TimeFormat))
 		}
 
 		if len(s.dates) > 0 {

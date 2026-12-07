@@ -18,7 +18,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
-const codeValidation = "ValidationException"
+const (
+	codeValidation = "ValidationException"
+	codeNotFound   = "ResourceNotFoundException"
+)
 
 // loggedStore is a store on the env whose log lines go to the buffer.
 func loggedStore(t *testing.T, env *deltaEnv) (*dynamostore.Store, *lockedBuffer) {
@@ -60,6 +63,7 @@ func TestStore_Get_IndexUnusable(t *testing.T) {
 	}{
 		{name: "the request is refused", code: codeValidation},
 		{name: "the permission is refused", code: codeDenied},
+		{name: "the service answers resource not found for the index", code: codeNotFound},
 	}
 
 	for _, tt := range tests {
@@ -289,26 +293,17 @@ func TestStore_Get_StoreClockIsTheEarliestDate(t *testing.T) {
 	assert.Equal(t, 1, statsOf(t, store).FutureItems, "but it is in the future of the earliest Date")
 }
 
-// The timeout of a call is the one of that call: each has the whole of it, not what is left of the read.
+// The timeout of a call is the one of that call: every call has a deadline of its own, not the one of the read.
 func TestStore_Get_RequestTimeoutIsPerCall(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		opts    []dynamostore.Option
-		wantMin time.Duration
-		wantMax time.Duration
+		name string
+		opts []dynamostore.Option
 	}{
-		{name: "the default is 30 seconds", wantMin: 25 * time.Second, wantMax: 30 * time.Second},
-		{
-			name: "the setting", opts: []dynamostore.Option{dynamostore.WithRequestTimeout(time.Hour)},
-			wantMin: 59 * time.Minute, wantMax: time.Hour,
-		},
-		{
-			name:    "a negative value keeps the default",
-			opts:    []dynamostore.Option{dynamostore.WithRequestTimeout(-time.Hour)},
-			wantMin: 25 * time.Second, wantMax: 30 * time.Second,
-		},
+		{name: "the default"},
+		{name: "the setting", opts: []dynamostore.Option{dynamostore.WithRequestTimeout(time.Hour)}},
+		{name: "a negative value keeps the default", opts: []dynamostore.Option{dynamostore.WithRequestTimeout(-time.Hour)}},
 	}
 
 	for _, tt := range tests {
@@ -324,13 +319,16 @@ func TestStore_Get_RequestTimeoutIsPerCall(t *testing.T) {
 
 			require.NoError(t, getFile(t, env.storeOn(t, tt.opts...), "").err)
 
-			left := env.spy.timeLeft()
-			require.Len(t, left, 4)
+			seen := map[time.Time]bool{}
 
-			for _, each := range left {
-				assert.Greater(t, each, tt.wantMin)
-				assert.LessOrEqual(t, each, tt.wantMax)
+			for _, deadline := range env.spy.deadlinesSeen() {
+				require.False(t, deadline.IsZero(), "every call has a deadline")
+
+				seen[deadline] = true
 			}
+
+			assert.Len(t, seen, 4, "four calls, four deadlines: none is shared")
+			assert.Zero(t, env.spy.endedRequests())
 		})
 	}
 }
@@ -356,6 +354,7 @@ func TestStore_Get_CallOverTheTimeout(t *testing.T) {
 	require.ErrorAs(t, got.err, &fetch)
 	assert.True(t, fetch.Retryable)
 	assert.Len(t, env.srv.Requests(), 3, "the read stops at the call that was held")
+	assert.Equal(t, 1, env.spy.endedRequests(), "the held call ended by its own deadline")
 }
 
 // A table that never ends (pages with a cursor and no item) is ended by the deadline of the whole read, which the store

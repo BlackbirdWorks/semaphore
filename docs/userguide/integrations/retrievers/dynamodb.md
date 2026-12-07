@@ -82,9 +82,15 @@ poll asks the index `changed` for the items updated in the last 2 minutes before
 those items from the table. A removal without a tombstone is found at the next full read. It does not use DynamoDB
 Streams.
 
+An item the relay already holds is read again at every poll for about 2 minutes after its `upd`, so a rewrite with
+the same `upd` and a higher `rev` (also a live item written over a tombstone) is served at the next poll. After that
+a quiet poll is one `Query` and no read of the table.
+
 ## Limits
 
 - DynamoDB limits an item to 400 KB, so one flag definition cannot be larger.
+- A rewrite with the same `upd` of an item older than about 2 minutes is seen only at the next full read (at most 10
+  minutes). Give every write a newer `upd` or `rev` and write it within 2 minutes of the first.
 - A table that does not exist keeps the flags it served.
 - The old layout (one item for each flag, key `flag`, read with `Scan`) is not read any more.
 

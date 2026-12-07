@@ -60,7 +60,7 @@ func itemOf(attrs map[string]types.AttributeValue) (deltaset.Item, itemState) {
 		}
 	}
 
-	return deltaset.Item{Key: item.Key, Unreadable: true}, itemBroken
+	return deltaset.Item{Key: item.Key, Updated: item.Updated, Unreadable: true}, itemBroken
 }
 
 func stringOf(value types.AttributeValue) string {

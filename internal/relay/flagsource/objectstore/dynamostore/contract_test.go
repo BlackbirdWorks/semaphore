@@ -88,9 +88,6 @@ func (a *contractAdapter) Get(ctx context.Context) (map[string]string, bool, err
 	return maps.Clone(a.flags), false, nil
 }
 
-// MissesSameVersionRewrite: the delta does not read a key whose update time the set holds.
-func (*contractAdapter) MissesSameVersionRewrite() bool { return true }
-
 func (a *contractAdapter) Advance(d time.Duration) { a.env.advance(d) }
 
 func (a *contractAdapter) Restart() {

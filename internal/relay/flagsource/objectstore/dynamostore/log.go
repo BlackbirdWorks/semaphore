@@ -99,23 +99,23 @@ func (s *Store) logIndex(ctx context.Context, file string, trans deltaset.Transi
 
 // reportUnreadable logs the flags whose item cannot be read, once when their number changes. A delta lists only the
 // items it read: it adds the keys it found unreadable and drops the keys it read well; a full read replaces the set.
-// The count is logged, never a key or a definition.
+// A tombstone read by a delta is an item that reads well, so a deleted unreadable item leaves the count at once; one
+// removed from the table with no tombstone leaves it at the next full read. The count is logged, never a key or a
+// definition.
 func (s *Store) reportUnreadable(ctx context.Context, file string, got harvest, full bool) {
 	s.mu.Lock()
 
 	held := s.unreadable[file]
 	if full || held == nil {
-		held = map[string]struct{}{}
+		held = map[string]int64{}
 	}
 
 	for _, item := range got.items {
-		if !item.Unreadable {
+		if item.Unreadable {
+			held[item.Key] = item.Updated
+		} else {
 			delete(held, item.Key)
 		}
-	}
-
-	for _, key := range got.unreadable {
-		held[key] = struct{}{}
 	}
 
 	s.unreadable[file] = held

@@ -52,14 +52,12 @@ type client interface {
 
 var _ client = (*dynamodb.Client)(nil)
 
-// harvest is what a read collected: the items for the delta set, the keys of the unreadable ones, how many items were
-// left out (see [itemState]) and the size of the definitions, against the size limit of the file.
+// harvest is what a read collected: the items for the delta set (the unreadable ones among them, marked), how many items
+// were left out (see [itemState]) and the size of the definitions, against the size limit of the file.
 type harvest struct {
-	items []deltaset.Item
-	// unreadable are the flag keys of the items in items that the set will not apply (their definition is unreadable).
-	unreadable []string
-	notFlag    int
-	size       int64
+	items   []deltaset.Item
+	notFlag int
+	size    int64
 }
 
 // add maps the items of one answer.
@@ -73,7 +71,6 @@ func (h *harvest) add(attrs []map[string]types.AttributeValue, limit int64) erro
 		}
 
 		if state == itemBroken {
-			h.unreadable = append(h.unreadable, item.Key)
 			h.items = append(h.items, item)
 
 			continue
@@ -95,8 +92,9 @@ type reader struct {
 	store  *Store
 	client client
 	clock  *storeClock
-	// held is the update time the delta set holds for a flag key, and whether it holds the key.
-	held  func(key string) (int64, bool)
+	// known tells whether the store knows the item of a flag key with that update time already: the delta set holds it,
+	// or it was found unreadable at that update time.
+	known func(key string, listed int64) bool
 	pk    string
 	limit int64
 }
@@ -229,8 +227,11 @@ func (r *reader) changedKeys(ctx context.Context, since int64) ([]map[string]typ
 	}
 }
 
-// holds tells whether the set holds the item that the index lists for the sort key with the update time already: such
-// a key is not read again.
+// holds tells whether the item that the index lists for the sort key is known already (see [reader.known]) and old
+// enough not to be read again: its update time is older than the store time of the pass less the overlap. A newer item
+// is read at every pass, so that a rewrite at the same update time (a higher revision, a live item over a tombstone) is
+// seen while it is recent; with no store time nothing is skipped. After about the overlap of quiet a pass is one Query
+// and no batch read. A rewrite at the same update time of an item older than that is seen at the next full read.
 func (r *reader) holds(sortKey string, upd types.AttributeValue) bool {
 	listed := updateOf(upd)
 	if listed <= 0 {
@@ -242,16 +243,21 @@ func (r *reader) holds(sortKey string, upd types.AttributeValue) bool {
 		return false
 	}
 
-	held, ok := r.held(key.Flag())
+	now, has := r.clock.now()
+	if !has || listed >= now-r.store.overlap.Milliseconds() {
+		return false
+	}
 
-	return ok && held == listed
+	return r.known(key.Flag(), listed)
 }
 
 // indexFailure marks the failure of a call to the index that no retry mends: a refused request (the index is missing,
-// or its name or key schema is wrong) or a refused permission. The pass reads the file in full instead.
+// or its name or key schema is wrong), a refused permission, or an answer that the resource is not found (real
+// DynamoDB says ValidationException for a missing index, an emulator may say ResourceNotFoundException). The pass reads
+// the file in full instead; when the table itself is missing, that read fails as not found and the flags stay.
 func indexFailure(err error) error {
 	fetch, isFetch := errors.AsType[*objectstore.FetchError](err)
-	if isFetch && fetch.Reason == objectstore.ReasonDenied {
+	if (isFetch && fetch.Reason == objectstore.ReasonDenied) || errors.Is(err, objectstore.ErrNotFound) {
 		return fmt.Errorf("%w: %w", errIndexUnusable, err)
 	}
 

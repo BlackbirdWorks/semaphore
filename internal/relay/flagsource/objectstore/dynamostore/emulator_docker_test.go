@@ -47,6 +47,13 @@ type emulatorEnv struct {
 func newEmulatorEnv(t *testing.T) *emulatorEnv {
 	t.Helper()
 
+	return newEmulatorEnvWith(t, true)
+}
+
+// newEmulatorEnvWith is a fresh table with the index changed, or without it.
+func newEmulatorEnvWith(t *testing.T, index bool) *emulatorEnv {
+	t.Helper()
+
 	srv := gopherstack.Connect(t)
 	cfg := srv.MustAwsConfig(t)
 	spy := &spyTransport{next: http.DefaultTransport}
@@ -68,35 +75,48 @@ func newEmulatorEnv(t *testing.T) *emulatorEnv {
 		}),
 	}
 
-	env.createTable(t)
+	env.createTable(t, index)
 
 	return env
 }
 
 // createTable is the table the docs ask for: keys pk and sk and the index changed on pk and upd, keys only.
-func (e *emulatorEnv) createTable(t *testing.T) {
+func (e *emulatorEnv) createTable(t *testing.T, index bool) {
 	t.Helper()
 
-	_, err := e.admin.CreateTable(t.Context(), &dynamodb.CreateTableInput{
-		TableName:   aws.String(e.table),
-		BillingMode: types.BillingModePayPerRequest,
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String(dynamokey.AttrPK), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String(dynamokey.AttrSK), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String(dynamokey.AttrUpd), AttributeType: types.ScalarAttributeTypeN},
-		},
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String(dynamokey.AttrPK), KeyType: types.KeyTypeHash},
-			{AttributeName: aws.String(dynamokey.AttrSK), KeyType: types.KeyTypeRange},
-		},
-		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{{
+	var indexes []types.GlobalSecondaryIndex
+
+	if index {
+		indexes = []types.GlobalSecondaryIndex{{
 			IndexName: aws.String(dynamokey.IndexChanged),
 			KeySchema: []types.KeySchemaElement{
 				{AttributeName: aws.String(dynamokey.AttrPK), KeyType: types.KeyTypeHash},
 				{AttributeName: aws.String(dynamokey.AttrUpd), KeyType: types.KeyTypeRange},
 			},
 			Projection: &types.Projection{ProjectionType: types.ProjectionTypeKeysOnly},
-		}},
+		}}
+	}
+
+	attrs := []types.AttributeDefinition{
+		{AttributeName: aws.String(dynamokey.AttrPK), AttributeType: types.ScalarAttributeTypeS},
+		{AttributeName: aws.String(dynamokey.AttrSK), AttributeType: types.ScalarAttributeTypeS},
+	}
+
+	if index {
+		attrs = append(attrs, types.AttributeDefinition{
+			AttributeName: aws.String(dynamokey.AttrUpd), AttributeType: types.ScalarAttributeTypeN,
+		})
+	}
+
+	_, err := e.admin.CreateTable(t.Context(), &dynamodb.CreateTableInput{
+		TableName:            aws.String(e.table),
+		BillingMode:          types.BillingModePayPerRequest,
+		AttributeDefinitions: attrs,
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String(dynamokey.AttrPK), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String(dynamokey.AttrSK), KeyType: types.KeyTypeRange},
+		},
+		GlobalSecondaryIndexes: indexes,
 	})
 	require.NoError(t, err)
 }
@@ -206,6 +226,14 @@ func (s *emulatorStore) Tombstone(key string, updated int64) bool {
 	return true
 }
 
+// SetStoreNow makes the spy stamp every answer of the emulator with this Date: the emulator's own clock is real time and
+// cannot be set, and the store reads the header it is given.
+func (s *emulatorStore) SetStoreNow(ms int64) bool {
+	s.env.spy.setFixedDate(time.UnixMilli(ms))
+
+	return true
+}
+
 func (s *emulatorStore) PutUnreadable(key string, updated int64) bool {
 	item := emulatorFlag(s.file, key, "", strconv.FormatInt(updated, 10), 0)
 	item["def"] = &types.AttributeValueMemberM{
@@ -256,9 +284,6 @@ func (a *emulatorAdapter) Get(ctx context.Context) (map[string]string, bool, err
 	return maps.Clone(a.flags), false, nil
 }
 
-// MissesSameVersionRewrite: the delta does not read a key whose update time the set holds.
-func (*emulatorAdapter) MissesSameVersionRewrite() bool { return true }
-
 func (a *emulatorAdapter) Advance(d time.Duration) { a.env.advance(d) }
 
 func (a *emulatorAdapter) Restart() {
@@ -300,8 +325,8 @@ func emulatorFixture(adapter *emulatorAdapter) storetest.DeltaFixture {
 	}
 }
 
-// The shared delta contract against the emulator. The Date header of the emulator is its real time and a test cannot
-// set it, so the store clock rows that need a settable clock opt out; the clock is asserted apart.
+// The shared delta contract against the emulator. The Date header of the emulator is its real time and cannot be set,
+// so the spy transport in front of it stamps the answers with the time a row asks for (SetStoreNow).
 func TestEmulator_DeltaContract(t *testing.T) {
 	t.Parallel()
 
@@ -311,8 +336,7 @@ func TestEmulator_DeltaContract(t *testing.T) {
 		env := newEmulatorEnv(t)
 
 		return emulatorFixture(&emulatorAdapter{env: env, t: t, store: env.storeOn(t), file: deltaFileKey})
-	}, storetest.WithoutStoreNow("the Date header of the emulator is its real time and cannot be set; "+
-		"storeClockSupplied is asserted in TestEmulator_SuppliesStoreClock"))
+	})
 }
 
 // The emulator sends a Date header, and the store gives it to the set.
@@ -452,4 +476,28 @@ func TestEmulator_Tables(t *testing.T) {
 
 	_, err = emulatorGet(t, missing, "", bodyLimit)
 	require.ErrorIs(t, err, objectstore.ErrNotFound)
+}
+
+// A table without the index changed: the flags load, a later change is served at the next pass by the full read the
+// store does instead, and the stats say the delta is unavailable. The emulator answers a Query on a missing index with
+// ResourceNotFoundException (real DynamoDB: ValidationException); both take this road.
+func TestEmulator_IndexMissing(t *testing.T) {
+	t.Parallel()
+
+	env := newEmulatorEnvWith(t, false)
+	env.put(t, emulatorFlag(deltaFileKey, "a", "uno", "1700000000000", 0))
+
+	adapter := &emulatorAdapter{env: env, t: t, store: env.storeOn(t), file: deltaFileKey}
+
+	flags, _, err := adapter.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"a": "uno"}, flags)
+
+	env.put(t, emulatorFlag(deltaFileKey, "a", "dos", "1700000000100", 0))
+
+	flags, _, err = adapter.Get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"a": "dos"}, flags, "the change is served at the next pass")
+	assert.True(t, adapter.Stats().DeltaUnavailable)
+	assert.Equal(t, deltaset.ReasonDeltaUnavailable, adapter.Stats().LastFullReason)
 }

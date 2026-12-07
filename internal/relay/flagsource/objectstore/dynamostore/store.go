@@ -61,13 +61,14 @@ type Store struct {
 	logger   *slog.Logger
 	group    *deltaset.Group
 	cache    map[string]assembled
-	// unreadable are the flag keys of each file whose item cannot be read; empty is the files whose last full read
-	// found no item at all.
-	unreadable map[string]map[string]struct{}
+	// unreadable are the flag keys of each file whose item cannot be read, with the update time they were found at;
+	// empty is the files whose last full read found no item at all.
+	unreadable map[string]map[string]int64
 	empty      map[string]bool
 	wait       func(ctx context.Context, round int) error
 	connection string
 	table      string
+	overlap    time.Duration
 	leftOut    storekit.LeftOut
 	// broken counts the unreadable flags of a file for the log.
 	broken  storekit.LeftOut
@@ -158,10 +159,11 @@ func New(provider Provider, connectionName string, logger *slog.Logger, opts ...
 		provider:   provider,
 		connection: connectionName,
 		table:      cfg.table,
+		overlap:    cfg.timing.WithDefaults().Overlap,
 		timeout:    cfg.timeout,
 		group:      group,
 		cache:      map[string]assembled{},
-		unreadable: map[string]map[string]struct{}{},
+		unreadable: map[string]map[string]int64{},
 		empty:      map[string]bool{},
 		logger:     logctx.Component(nilguard.LoggerOrDiscard(logger), componentDynamoDB),
 		wait: func(ctx context.Context, round int) error {
@@ -266,7 +268,8 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		var passErr error
 
 		obj, passErr = s.pass(ctx, set, file, &reader{
-			store: s, client: cli, clock: &storeClock{}, limit: max(req.Limit, 0), pk: pkOf(file), held: set.Held,
+			store: s, client: cli, clock: &storeClock{}, limit: max(req.Limit, 0), pk: pkOf(file),
+			known: s.knows(file, set),
 		}, req)
 
 		return passErr
@@ -280,6 +283,23 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	return obj, nil
+}
+
+// knows tells, for a flag key and the update time the index lists for it, whether the pass need not read the item: the
+// set holds an item of that update time, or the item was found unreadable at that update time.
+func (s *Store) knows(file string, set *deltaset.Set) func(key string, listed int64) bool {
+	return func(key string, listed int64) bool {
+		if held, ok := set.Held(key); ok && held == listed {
+			return true
+		}
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		at, bad := s.unreadable[file][key]
+
+		return bad && at == listed
+	}
 }
 
 // pkOf is the partition key of a file that [fileOf] accepted.
