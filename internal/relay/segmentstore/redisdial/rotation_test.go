@@ -1,7 +1,8 @@
 package redisdial_test
 
 import (
-	"strconv"
+	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -14,88 +15,189 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
 
-const firstPassword = "pass-1"
+const (
+	oldPassword = "old-secret-A"
+	newPassword = "new-secret-B"
+	secretFile  = "/run/secrets/redis-password"
+)
 
-// The first connection of a client logs in with the password that was read at build time, and a connection made after
-// the server dropped the first one reads the secret again, so a rotated password is picked up on reconnect.
-func TestNewClientWith_RereadsOnReconnect(t *testing.T) {
-	t.Parallel()
+// secretSource is a password secret that a test rotates: a file with a current content that can be taken away.
+type secretSource struct {
+	mu      sync.Mutex
+	content string
+	gone    bool
+	reads   atomic.Int64
+}
 
-	var reads atomic.Int64
+func (s *secretSource) set(content string, gone bool) {
+	s.mu.Lock()
+	s.content, s.gone = content, gone
+	s.mu.Unlock()
+}
 
-	secrets := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-		if name != "P" {
-			return "", false
+func (s *secretSource) options() bootstrap.LoadOptions {
+	return bootstrap.LoadOptions{ReadFile: func(string) ([]byte, error) {
+		s.reads.Add(1)
+
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		if s.gone {
+			return nil, os.ErrNotExist
 		}
 
-		return "pass-" + strconv.FormatInt(reads.Add(1), 10), true
+		return []byte(s.content + "\n"), nil
 	}}
+}
 
-	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
-	doc := "version: 2\nconnections:\n  c: {type: redis, addresses: [\"" + srv.Addr + "\"], password: {fromEnv: P}}\n"
+// newConnection parses a redis connection to the fake with the body given after the address.
+func newConnection(t *testing.T, srv *respfake.Server, src *secretSource, extra string) *bootstrap.RedisConnection {
+	t.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
+	doc := "version: 2\nconnections:\n  c: {type: redis, addresses: [\"" + srv.Addr + "\"]" + extra + "}\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, src.options())
 	require.NoError(t, err)
 
 	conn := cfg.Connections["c"]
 
-	reads.Store(0)
+	return conn.Redis
+}
 
-	passwords, err := redisdial.ResolvePasswords(conn.Redis, secrets)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, reads.Load())
+const passwordFromFile = ", password: {fromFile: " + secretFile + "}"
 
-	client, err := redisdial.NewClientWith(conn.Redis, passwords, secrets, tracing.Providers{})
+// Every connection of a client logs in with the secret as it reads when the connection is made: a rotation before the
+// first connection, and one before a reconnect, both reach the server.
+func TestNewClient_ReadsEveryConnection(t *testing.T) {
+	t.Parallel()
+
+	src := &secretSource{content: oldPassword}
+	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
+	conn := newConnection(t, srv, src, passwordFromFile)
+
+	client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-	require.NoError(t, client.Ping(t.Context()).Err())
-	assert.EqualValues(t, 1, reads.Load(), "the first connection uses the password of the build")
-	assert.Equal(t, []string{firstPassword}, srv.Passwords())
+	// the secret and the server change after the client was made and before it connects
+	src.set(newPassword, false)
 
+	require.NoError(t, client.Ping(t.Context()).Err())
+	assert.Equal(t, []string{newPassword}, srv.Passwords(), "the first connection reads the secret of its time")
+
+	src.set("third-secret-C", false)
 	srv.DropConnections()
 
 	require.NoError(t, client.Ping(t.Context()).Err())
-	assert.Equal(t, []string{firstPassword, "pass-2"}, srv.Passwords(), "the next connection reads the secret again")
+	assert.Equal(t, []string{newPassword, "third-secret-C"}, srv.Passwords())
 }
 
-// A secret that cannot be read when the client reconnects fails the login with the setting name and nothing of the
-// value; the client keeps no stale password.
-func TestNewClientWith_RereadFails(t *testing.T) {
+// A pool that opens its connections together logs each one in with the current secret.
+func TestNewClient_PoolLogsInWithCurrentSecret(t *testing.T) {
 	t.Parallel()
 
-	var gone atomic.Bool
+	const workers = 10
 
-	secrets := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-		if name != "P" || gone.Load() {
-			return "", false
-		}
-
-		return firstPassword, true
-	}}
-
+	src := &secretSource{content: newPassword}
 	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
-	doc := "version: 2\nconnections:\n  c: {type: redis, addresses: [\"" + srv.Addr + "\"], password: {fromEnv: P}}\n"
+	conn := newConnection(t, srv, src, passwordFromFile+", poolSize: 10")
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
+	client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
 	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-	conn := cfg.Connections["c"]
+	var wg sync.WaitGroup
 
-	passwords, err := redisdial.ResolvePasswords(conn.Redis, secrets)
-	require.NoError(t, err)
+	for range workers {
+		wg.Go(func() { assert.NoError(t, client.Ping(t.Context()).Err()) })
+	}
 
-	client, err := redisdial.NewClientWith(conn.Redis, passwords, secrets, tracing.Providers{})
+	wg.Wait()
+
+	logins := srv.Passwords()
+	require.NotEmpty(t, logins)
+
+	for _, login := range logins {
+		assert.Equal(t, newPassword, login)
+	}
+}
+
+// A connection that names no password, or only a user name, sends no login.
+func TestNewClient_NoPassword(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{"nothing named": "", "user name only": ", username: bob"}
+
+	for name, extra := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &secretSource{}
+			srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
+			conn := newConnection(t, srv, src, extra)
+
+			client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+			require.NoError(t, client.Ping(t.Context()).Err())
+			assert.Empty(t, srv.Passwords(), "no AUTH is sent")
+			assert.Zero(t, src.reads.Load(), "no secret is read")
+		})
+	}
+}
+
+// A secret that cannot be read when a connection is made fails the login with the setting name only, never the path,
+// the text of the file system or a value; the next connection after the secret is back logs in.
+func TestNewClient_RereadFails(t *testing.T) {
+	t.Parallel()
+
+	src := &secretSource{content: oldPassword}
+	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
+	conn := newConnection(t, srv, src, passwordFromFile)
+
+	client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
 	require.NoError(t, client.Ping(t.Context()).Err())
 
-	gone.Store(true)
+	src.set(newPassword, true)
 	srv.DropConnections()
 
 	err = client.Ping(t.Context()).Err()
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), firstPassword)
-	assert.Equal(t, []string{firstPassword}, srv.Passwords())
+	require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
+	assert.Equal(t, "password: secret cannot be resolved", err.Error())
+	assert.NotContains(t, err.Error(), secretFile)
+	assert.NotContains(t, err.Error(), os.ErrNotExist.Error())
+	assert.NotContains(t, err.Error(), oldPassword)
+	assert.NotContains(t, err.Error(), newPassword)
+
+	src.set(newPassword, false)
+
+	require.NoError(t, client.Ping(t.Context()).Err())
+	assert.Equal(t, []string{oldPassword, newPassword}, srv.Passwords())
+}
+
+// A password that the secret names and that reads as nothing is refused, as the valkey connection refuses it: it must
+// never become a login without a password. A re-read that finds the file blank fails the login the same way.
+func TestNewClient_BlankPassword(t *testing.T) {
+	t.Parallel()
+
+	src := &secretSource{content: oldPassword}
+	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
+	conn := newConnection(t, srv, src, passwordFromFile)
+
+	client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+	src.set("  ", false)
+
+	err = client.Ping(t.Context()).Err()
+	require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
+	assert.Empty(t, srv.Passwords(), "no connection logs in without a password")
+
+	_, err = redisdial.NewClient(conn, src.options(), tracing.Providers{})
+	require.EqualError(t, err, "password: secret cannot be resolved: the value is empty")
 }

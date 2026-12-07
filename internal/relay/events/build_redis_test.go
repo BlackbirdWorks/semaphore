@@ -3,7 +3,6 @@ package events_test
 import (
 	"context"
 	"os"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -188,15 +187,18 @@ func TestBuilder_RedisExporter_UnreachableStore(t *testing.T) {
 	assert.NotContains(t, err.Error(), "s3cret-pass-value")
 }
 
-const firstPassword = "pass-1"
-
-// The client logs in with the password that the identity was built from, not with a second read of the secret: the
-// source is read once at build time and the first login sends that value. A connection made after the server dropped
-// it, and the open of the reader, read the secret again, so a rotated password is picked up on reconnect.
-func TestBuilder_RedisExporter_PasswordReadOnceThenRotates(t *testing.T) {
+// The build reads the password once, for the identity. Every connection of the exporter and of its reader logs in with
+// the secret as it reads when the connection is made: a password rotated before the first connection reaches the
+// server, as one rotated before a reconnect does.
+func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	t.Parallel()
 
-	var reads atomic.Int64
+	var (
+		reads   atomic.Int64
+		current atomic.Value
+	)
+
+	current.Store("pass-A")
 
 	opts := bootstrap.LoadOptions{
 		LookupEnv: func(name string) (string, bool) {
@@ -204,7 +206,11 @@ func TestBuilder_RedisExporter_PasswordReadOnceThenRotates(t *testing.T) {
 				return "", false
 			}
 
-			return "pass-" + strconv.FormatInt(reads.Add(1), 10), true
+			reads.Add(1)
+
+			value, _ := current.Load().(string)
+
+			return value, true
 		},
 		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
 	}
@@ -223,7 +229,7 @@ func TestBuilder_RedisExporter_PasswordReadOnceThenRotates(t *testing.T) {
 
 	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
-	require.EqualValues(t, 1, reads.Load(), "the build reads the password once")
+	require.EqualValues(t, 1, reads.Load(), "the build reads the password once, for the identity")
 
 	export := func() {
 		used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
@@ -232,19 +238,21 @@ func TestBuilder_RedisExporter_PasswordReadOnceThenRotates(t *testing.T) {
 			[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	}
 
+	// the secret and the server change between the build and the first connection
+	current.Store("pass-B")
 	export()
-	assert.Equal(t, []string{firstPassword}, srv.Passwords(), "the first login sends the password of the identity")
-	assert.EqualValues(t, 1, reads.Load(), "the client is made from the password of the build")
+	assert.Equal(t, []string{"pass-B"}, srv.Passwords(), "the first connection logs in with the secret of its time")
 
+	current.Store("pass-C")
 	srv.DropConnections()
 	export()
-	assert.Equal(t, []string{firstPassword, "pass-2"}, srv.Passwords(), "a new connection reads the secret again")
+	assert.Equal(t, []string{"pass-B", "pass-C"}, srv.Passwords(), "a new connection reads the secret again")
 
 	store, closer, err := built[0].Usage.Open(t.Context())
 	require.NoError(t, err, "the reader logs in with the secret of its time, not the one of the build")
 	require.NotNil(t, store)
 	require.NoError(t, closer.Close())
-	assert.Equal(t, []string{firstPassword, "pass-2", "pass-3"}, srv.Passwords())
+	assert.Equal(t, []string{"pass-B", "pass-C", "pass-C"}, srv.Passwords(), "the reader opens its own connection")
 }
 
 // A password that cannot be read stops the build with the unresolved-secret error and the name of the setting, and

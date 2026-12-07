@@ -7,7 +7,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"sync/atomic"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/extra/redisotel/v9"
@@ -70,30 +70,49 @@ type redisHandle struct {
 
 // Passwords are the resolved passwords of a connection.
 type Passwords struct {
-	// firstUsed is set by the first connection that logs in with Password. The copies of one result share it.
-	firstUsed *atomic.Bool
-
 	// Password is the password of the server: empty when the connection names none.
 	Password bootstrap.ResolvedSecret
 	// Sentinel is the password of the sentinels: empty when the connection names none.
 	Sentinel bootstrap.ResolvedSecret
 }
 
-// ResolvePasswords reads the passwords that the connection names (an unset one is empty). A caller that needs the
-// values for more than one purpose, such as an identity and a client, reads them once here and passes the one result
-// to [NewClientWith], so that the purposes cannot see two different values of a rotating secret.
+// ResolvePasswords reads the passwords that the connection names (an unset one is empty). A secret that the
+// connection names but that reads as nothing or only white space is an error that names the setting and carries
+// nothing of the value: it must never become a login without a password. The usage exporter hashes the result into its
+// identity, and the sentinel connections log in with it. Every other connection of a client reads the server password
+// again (see [NewClient]).
 func ResolvePasswords(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (Passwords, error) {
-	password, err := conn.Password.Resolve(secrets)
-	if err != nil && conn.Password.IsSet() {
-		return Passwords{}, fmt.Errorf("password: %w", err)
+	password, err := resolveSecret(conn.Password, "password", secrets)
+	if err != nil {
+		return Passwords{}, err
 	}
 
-	sentinel, err := conn.Sentinel.Password.Resolve(secrets)
-	if err != nil && conn.Sentinel.Password.IsSet() {
-		return Passwords{}, fmt.Errorf("sentinel.password: %w", err)
+	sentinel, err := resolveSecret(conn.Sentinel.Password, "sentinel.password", secrets)
+	if err != nil {
+		return Passwords{}, err
 	}
 
-	return Passwords{Password: password, Sentinel: sentinel, firstUsed: new(atomic.Bool)}, nil
+	return Passwords{Password: password, Sentinel: sentinel}, nil
+}
+
+func resolveSecret(
+	secret bootstrap.Secret, setting string, secrets bootstrap.LoadOptions,
+) (bootstrap.ResolvedSecret, error) {
+	if !secret.IsSet() {
+		return bootstrap.ResolvedSecret{}, nil
+	}
+
+	value, err := secret.Resolve(secrets)
+	if err != nil {
+		return bootstrap.ResolvedSecret{}, fmt.Errorf("%s: %w", setting, err)
+	}
+
+	if strings.TrimSpace(value.Reveal()) == "" {
+		return bootstrap.ResolvedSecret{},
+			fmt.Errorf("%s: %w: the value is empty", setting, bootstrap.ErrSecretUnresolved)
+	}
+
+	return value, nil
 }
 
 // Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts, then the keys
@@ -104,16 +123,6 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 	if err != nil {
 		return nil, err
 	}
-
-	return optionsWith(conn, passwords, secrets)
-}
-
-// optionsWith is [Options] with the passwords given, read earlier by [ResolvePasswords]; the other secrets of the
-// connection (the TLS files) are read here.
-func optionsWith(
-	conn *bootstrap.RedisConnection, passwords Passwords, secrets bootstrap.LoadOptions,
-) (*redis.UniversalOptions, error) {
-	var err error
 
 	var tlsCfg *tls.Config
 
@@ -367,6 +376,9 @@ type Client struct {
 // NewClient builds the go-redis client of a connection, with the tracing hook when the providers are enabled. It
 // sends nothing: go-redis connects on the first command. The segment store and the flag source read the one setting
 // of a connection through it, so a connection that serves both is dialled the same way. The caller closes the client.
+// Every connection of the client reads the password secret when it is made, so a rotated file is picked up when the
+// client reconnects, as the valkey client does; with sentinels the passwords stay as they were read when the client was
+// made. A secret that cannot be read fails the login with the setting name only.
 func NewClient(
 	conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
 ) (*Client, error) {
@@ -375,51 +387,23 @@ func NewClient(
 		return nil, err
 	}
 
-	return instrument(opts, providers)
-}
-
-// NewClientWith is [NewClient] with the passwords given, read earlier by [ResolvePasswords]. The first connection that
-// any client made with one result logs in with those passwords. Every later connection, of that client or of another
-// one made with the same result, reads the password again, so a rotated file is picked up when a client reconnects, as
-// the valkey client does. With sentinels the passwords stay as they were read: the
-// library hands the same credentials function to the connections to the sentinels, which log in with another password.
-func NewClientWith(
-	conn *bootstrap.RedisConnection, passwords Passwords, secrets bootstrap.LoadOptions, providers tracing.Providers,
-) (*Client, error) {
-	opts, err := optionsWith(conn, passwords, secrets)
-	if err != nil {
-		return nil, err
-	}
-
 	if conn.Password.IsSet() && !conn.Sentinel.IsSet() {
-		opts.CredentialsProviderContext = rereadAfterFirst(conn, passwords, secrets)
+		// go-redis calls the function for every connection it opens, so a reconnect reads the secret again and picks
+		// up a rotated password. With sentinels it is not set: the library hands the same function to the connections
+		// to the sentinels, which log in with another password, so there the passwords stay as they were read.
+		opts.Password = ""
+		opts.CredentialsProviderContext = func(context.Context) (string, string, error) {
+			fresh, freshErr := resolveSecret(conn.Password, "password", secrets)
+			if freshErr != nil {
+				// only the setting: the text of the resolver names the file or the variable
+				return "", "", fmt.Errorf("password: %w", bootstrap.ErrSecretUnresolved)
+			}
+
+			return conn.Username, fresh.Reveal(), nil
+		}
 	}
 
 	return instrument(opts, providers)
-}
-
-// rereadAfterFirst is the credentials function of a client: it hands out the password that was read at build time for
-// the first connection of the build, and reads the secret again for each later one.
-func rereadAfterFirst(
-	conn *bootstrap.RedisConnection, first Passwords, secrets bootstrap.LoadOptions,
-) func(context.Context) (string, string, error) {
-	used := first.firstUsed
-	if used == nil {
-		used = new(atomic.Bool)
-	}
-
-	return func(context.Context) (string, string, error) {
-		if used.CompareAndSwap(false, true) {
-			return conn.Username, first.Password.Reveal(), nil
-		}
-
-		fresh, err := conn.Password.Resolve(secrets)
-		if err != nil {
-			return "", "", fmt.Errorf("password: %w", err)
-		}
-
-		return conn.Username, fresh.Reveal(), nil
-	}
 }
 
 func instrument(opts *redis.UniversalOptions, providers tracing.Providers) (*Client, error) {

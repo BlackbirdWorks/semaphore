@@ -179,34 +179,26 @@ const (
 	passwordSetting = "password"
 )
 
-// The passwords are read once by ResolvePasswords: NewClientWith logs in with those values, whatever the secret
-// source says later, and reads no password again.
+// ResolvePasswords reads both passwords; with sentinels the client logs in with those values and sets no function
+// that reads the secret again.
 func TestResolvePasswords(t *testing.T) {
 	t.Parallel()
 
 	doc := "version: 2\nconnections:\n  c:\n    type: redis\n    password: {fromEnv: DATA}\n" +
 		"    sentinel: {masterName: mymaster, addresses: [\"s1:26379\"], password: {fromEnv: SENTINEL}}\n"
-	first := bootstrap.LoadOptions{LookupEnv: sentinelSecrets}
+	secrets := bootstrap.LoadOptions{LookupEnv: sentinelSecrets}
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, first)
+	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
 	require.NoError(t, err)
 
 	conn := cfg.Connections["c"]
 
-	passwords, err := redisdial.ResolvePasswords(conn.Redis, first)
+	passwords, err := redisdial.ResolvePasswords(conn.Redis, secrets)
 	require.NoError(t, err)
 	assert.Equal(t, "data-secret", passwords.Password.Reveal())
 	assert.Equal(t, "sentinel-secret", passwords.Sentinel.Reveal())
 
-	var reads int
-
-	rotated := bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) {
-		reads++
-
-		return "rotated", true
-	}}
-
-	client, err := redisdial.NewClientWith(conn.Redis, passwords, rotated, tracing.Providers{})
+	client, err := redisdial.NewClient(conn.Redis, secrets, tracing.Providers{})
 	require.NoError(t, err)
 
 	failover, ok := client.UniversalClient.(*redis.Client)
@@ -216,19 +208,13 @@ func TestResolvePasswords(t *testing.T) {
 	assert.Equal(t, "data-secret", opts.Password)
 	assert.Nil(t, opts.CredentialsProviderContext, "with sentinels the passwords stay as they were read")
 	require.NoError(t, client.Close())
-	assert.Zero(t, reads, "no password is read again")
-
-	unreadable := redisConn(t, oneAddress+`, tls: {enable: true, caBundleFile: /nowhere}`).Redis
-
-	_, err = redisdial.NewClientWith(unreadable, passwords, rotated, tracing.Providers{})
-	require.Error(t, err)
 }
 
 // A password that the connection names and that cannot be read is an error that names the setting.
 func TestResolvePasswords_Unset(t *testing.T) {
 	t.Parallel()
 
-	none := bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }}
+	none := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { return "", name == "BLANK" }}
 	tests := map[string]struct {
 		body    string
 		wantErr string
@@ -239,6 +225,10 @@ func TestResolvePasswords_Unset(t *testing.T) {
 			wantErr: "sentinel.password",
 		},
 		"none named": {body: oneAddress},
+		"blank password": {
+			body:    oneAddress + `, password: {fromEnv: BLANK}`,
+			wantErr: "password: secret cannot be resolved: the value is empty",
+		},
 	}
 
 	for name, tt := range tests {
