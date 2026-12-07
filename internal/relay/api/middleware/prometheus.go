@@ -231,7 +231,7 @@ func (v httpMetricVecs) observeAndCache(key metricKey, elapsed, reqSize, respSiz
 const maxClientLabelValues = 64
 
 // maxMetricSeries is how many resolved HTTP metric label tuples are kept in the lock-free cache.
-const maxMetricSeries = 4096
+const maxMetricSeries = 1024
 
 // otherLabel is the value of a label that is past its limit.
 const otherLabel = "other"

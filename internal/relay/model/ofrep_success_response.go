@@ -271,7 +271,7 @@ func appendOFREPItemValue(dst []byte, value any) ([]byte, error) {
 
 	if stored, ok := value.(flagstate.EncodedValue); ok {
 		if !stored.Held() {
-			return dst, nil
+			return nil, fmt.Errorf("appending value: %w", flagstate.ErrNoEncoding)
 		}
 
 		dst = append(dst, `,"value":`...)

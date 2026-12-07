@@ -20,24 +20,30 @@ import (
 // holds are taken over. A flag is shared and never written after the build, so the generation that held it first and
 // the one that takes it over hold the same value. Anything else (a merge key, an alias, a duplicate key, a text that
 // the decoder refuses) is read as a whole, and gives the answers of the whole-file readers.
+type resolvedTree struct {
+	tree   *flagspec.FlagsTree
+	isJSON bool
+	taken  bool
+}
+
 func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
-	tree, taken, errResult := resolveFlagsTree(svc, obj)
+	resolved, errResult := resolveFlagsTree(svc, obj)
 	if errResult != nil {
 		return errResult
 	}
 
-	out := readTree(svc, tree, obj, prev)
-	out.treeTaken = taken
+	out := readTree(svc, resolved.tree, obj, prev, resolved.isJSON)
+	out.treeTaken = resolved.taken
 
-	if taken {
+	if resolved.taken {
 		// the object is read: the nodes are free now, not when the content that holds the tree is
-		tree.Release()
+		resolved.tree.Release()
 	}
 
 	return out
 }
 
-func resolveFlagsTree(svc *flagdef.Service, obj *Object) (*flagspec.FlagsTree, bool, *parsedFlags) {
+func resolveFlagsTree(svc *flagdef.Service, obj *Object) (resolvedTree, *parsedFlags) {
 	tree, taken := obj.Tree, obj.Tree != nil
 	if taken {
 		// a tree is read by the first build that gets it: the next one parses the bytes, as it must
@@ -45,24 +51,25 @@ func resolveFlagsTree(svc *flagdef.Service, obj *Object) (*flagspec.FlagsTree, b
 	}
 
 	if taken {
-		return tree, true, nil
+		return resolvedTree{tree: tree, isJSON: tree.IsJSON() || jsonFormat(obj), taken: true}, nil
 	}
 
-	if jsonFormat(obj) {
+	isJSON := jsonFormat(obj)
+	if isJSON {
 		parsed, err := flagspec.ParseJSONFlagsTree(obj.Bytes)
 		if err != nil {
-			return nil, false, parseRaw(svc, obj)
+			return resolvedTree{}, parseRaw(svc, obj)
 		}
 
-		return parsed, false, nil
+		return resolvedTree{tree: parsed, isJSON: true}, nil
 	}
 
 	parsed, err := flagspec.ParseFlagsTree(obj.Bytes)
 	if err != nil {
-		return nil, false, &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
+		return resolvedTree{}, &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
 	}
 
-	return parsed, false, nil
+	return resolvedTree{tree: parsed}, nil
 }
 
 func jsonFormat(obj *Object) bool {
@@ -74,9 +81,8 @@ func jsonFormat(obj *Object) bool {
 }
 
 // readTree reads the flags of a tree of the bytes of obj, see [parseTree].
-func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState) *parsedFlags {
+func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState, isJSON bool) *parsedFlags {
 	sum := obj.checksum()
-	isJSON := tree.IsJSON() || jsonFormat(obj)
 
 	entries, plain := tree.Entries()
 	if !plain {

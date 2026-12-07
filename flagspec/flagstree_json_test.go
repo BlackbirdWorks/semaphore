@@ -43,6 +43,16 @@ func TestParseJSONFlagsTree(t *testing.T) {
 			wantPlain: false,
 		},
 		{
+			name:    "non-object invalid json errors",
+			text:    `[1] garbage`,
+			wantErr: true,
+		},
+		{
+			name:    "duplicate top-level key invalid json errors",
+			text:    `{"a":1,"a":2 bad`,
+			wantErr: true,
+		},
+		{
 			name:    "invalid json errors",
 			text:    `{"a":`,
 			wantErr: true,
@@ -122,6 +132,13 @@ func TestFlagsTree_JSONOperations(t *testing.T) {
 	var decoded flagspec.Flags
 	require.NoError(t, tree.Decode(&decoded))
 	assert.Len(t, decoded, 2)
+
+	var subset flagspec.Flags
+	require.NoError(t, tree.DecodeEntries(entries[:1], &subset))
+	assert.Len(t, subset, 1)
+
+	badNameEntries := []flagspec.FlagEntry{{Name: "bad\xffname"}}
+	assert.NotEmpty(t, flagspec.EncodeJSONEntries(badNameEntries))
 
 	info, err := tree.UnknownFields()
 	require.NoError(t, err)

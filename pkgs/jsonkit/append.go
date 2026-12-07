@@ -138,7 +138,8 @@ func appendJSONNumber(dst []byte, num Number) ([]byte, error) {
 		return append(dst, '0'), nil
 	}
 
-	if jsontext.Value(num).Kind() == jsontext.KindNumber && jsontext.Value(num).IsValid() {
+	if !isJSONSpace(num[0]) && !isJSONSpace(num[len(num)-1]) &&
+		jsontext.Value(num).Kind() == jsontext.KindNumber && jsontext.Value(num).IsValid() {
 		return append(dst, num...), nil
 	}
 
@@ -148,6 +149,10 @@ func appendJSONNumber(dst []byte, num Number) ([]byte, error) {
 	}
 
 	return append(dst, encoded...), nil
+}
+
+func isJSONSpace(octet byte) bool {
+	return octet == ' ' || octet == '\t' || octet == '\r' || octet == '\n'
 }
 
 func appendScalarNumber(dst []byte, value any) ([]byte, bool) {

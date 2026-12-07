@@ -111,7 +111,7 @@ type parsedDoc struct {
 // prev is the state of the same object in the running generation, or nil. A YAML or JSON file is read once into a tree;
 // a flag whose text equals the one of the same name in prev is taken from prev as it is (see [parseTree]).
 func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
-	if obj.Format != flagspec.FormatTOML {
+	if yamlFormat(obj.Format) || strings.EqualFold(obj.Format, flagspec.FormatJSON) {
 		return parseTree(svc, obj, prev)
 	}
 

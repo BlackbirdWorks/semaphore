@@ -449,6 +449,18 @@ func TestOFREPResponses_MarshalWireLine(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "unheld encoded value errors",
+			target: &model.OFREPEvaluateSuccessResponse{
+				Key: "unheld", Value: flagstate.EncodedValue{}, Reason: reasonStatic, Variant: "A", Metadata: nil,
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateSuccessResponse{
+					Key: "unheld", Value: flagstate.EncodedValue{}, Reason: reasonStatic, Variant: "A", Metadata: nil,
+				}).MarshalWireLine()
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {

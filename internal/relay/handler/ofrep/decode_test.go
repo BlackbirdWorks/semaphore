@@ -90,6 +90,13 @@ func TestEvaluate_DecodeRequestEdgeCases(t *testing.T) {
 			wantContain: `"key":"` + targetFlag + `"`,
 		},
 		{
+			name:        "duplicate attribute type mismatch falls back to lenient decoder error",
+			body:        `{"context":{"targetingKey":1,"targetingKey":"user-2"}}`,
+			contentType: protocol.MIMEApplicationJSON,
+			wantStatus:  http.StatusBadRequest,
+			wantContain: errInvalidContextCode,
+		},
+		{
 			name:        "trailing comma rejected",
 			body:        `{"context":{"targetingKey":"user-1",}}`,
 			contentType: protocol.MIMEApplicationJSON,

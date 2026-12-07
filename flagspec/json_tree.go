@@ -8,6 +8,7 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -28,9 +29,34 @@ func ParseJSONFlagsTree(data []byte) (*FlagsTree, error) {
 	}
 
 	if tok.Kind() != jsontext.KindBeginObject {
+		if !validJSONDocument(data) {
+			return nil, &DecodeError{Reason: reasonInvalidJSON}
+		}
+
 		return &FlagsTree{jsonData: data, isJSON: true, listed: true, plain: false}, nil
 	}
 
+	entries, plain, err := scanJSONObjectEntries(dec, data)
+	if err != nil {
+		return nil, err
+	}
+
+	if !plain {
+		return &FlagsTree{jsonData: data, isJSON: true, listed: true, plain: false}, nil
+	}
+
+	sortFlagEntries(entries)
+
+	return &FlagsTree{
+		jsonData: data,
+		entries:  entries,
+		isJSON:   true,
+		listed:   true,
+		plain:    true,
+	}, nil
+}
+
+func scanJSONObjectEntries(dec *jsontext.Decoder, data []byte) ([]FlagEntry, bool, error) {
 	var entries []FlagEntry
 
 	seen := map[string]struct{}{}
@@ -40,19 +66,23 @@ func ParseJSONFlagsTree(data []byte) (*FlagsTree, error) {
 	for dec.PeekKind() != jsontext.KindEndObject {
 		keyTok, keyErr := dec.ReadToken()
 		if keyErr != nil || keyTok.Kind() != jsontext.KindString {
-			return nil, &DecodeError{Reason: reasonInvalidJSON}
+			return nil, false, &DecodeError{Reason: reasonInvalidJSON}
 		}
 
 		name := keyTok.String()
 		if _, dup := seen[name]; dup {
-			return &FlagsTree{jsonData: data, isJSON: true, listed: true, plain: false}, nil
+			if !validJSONDocument(data) {
+				return nil, false, &DecodeError{Reason: reasonInvalidJSON}
+			}
+
+			return nil, false, nil
 		}
 
 		seen[name] = struct{}{}
 
 		val, valErr := dec.ReadValue()
 		if valErr != nil {
-			return nil, &DecodeError{Reason: reasonInvalidJSON}
+			return nil, false, &DecodeError{Reason: reasonInvalidJSON}
 		}
 
 		start := len(arena)
@@ -76,23 +106,15 @@ func ParseJSONFlagsTree(data []byte) (*FlagsTree, error) {
 
 	_, endErr := dec.ReadToken()
 	if endErr != nil {
-		return nil, &DecodeError{Reason: reasonInvalidJSON}
+		return nil, false, &DecodeError{Reason: reasonInvalidJSON}
 	}
 
 	_, eofErr := dec.ReadToken()
 	if !errors.Is(eofErr, io.EOF) {
-		return nil, &DecodeError{Reason: "unexpected data after the JSON value"}
+		return nil, false, &DecodeError{Reason: "unexpected data after the JSON value"}
 	}
 
-	sortFlagEntries(entries)
-
-	return &FlagsTree{
-		jsonData: data,
-		entries:  entries,
-		isJSON:   true,
-		listed:   true,
-		plain:    true,
-	}, nil
+	return entries, true, nil
 }
 
 // IsJSON reports whether the tree was constructed from JSON flag entries via [ParseJSONFlagsTree].
@@ -118,12 +140,49 @@ func EncodeJSONEntries(entries []FlagEntry) []byte {
 			buf = append(buf, ',')
 		}
 
-		buf, _ = jsontext.AppendQuote(buf, entries[i].Name)
+		var qErr error
+
+		buf, qErr = jsontext.AppendQuote(buf, entries[i].Name)
+		if qErr != nil {
+			buf, _ = jsontext.AppendQuote(buf, strings.ToValidUTF8(entries[i].Name, "\ufffd"))
+		}
+
 		buf = append(buf, ':')
 		buf = append(buf, entries[i].raw...)
 	}
 
 	return append(buf, '}')
+}
+
+func validJSONDocument(data []byte) bool {
+	dec := jsontext.NewDecoder(
+		bytes.NewReader(data),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+
+	err := dec.SkipValue()
+	if err != nil {
+		return false
+	}
+
+	_, err = dec.ReadToken()
+
+	return errors.Is(err, io.EOF)
+}
+
+func decodeMappingChunks(root *yaml.Node, out any) error {
+	for start := 0; start < len(root.Content); start += keyPair * decodeChunk {
+		end := min(start+keyPair*decodeChunk, len(root.Content))
+		chunk := yaml.Node{Kind: yaml.MappingNode, Tag: tagMap, Content: root.Content[start:end]}
+
+		decErr := chunk.Decode(out)
+		if decErr != nil {
+			return &libraryError{err: decErr}
+		}
+	}
+
+	return nil
 }
 
 func sortFlagEntries(entries []FlagEntry) {
@@ -184,14 +243,9 @@ func (t *FlagsTree) readJSONEntries(entries []FlagEntry) (Flags, []int, error) {
 
 	flags := make(Flags, len(entries))
 
-	for start := 0; start < len(root.Content); start += keyPair * decodeChunk {
-		end := min(start+keyPair*decodeChunk, len(root.Content))
-		chunk := yaml.Node{Kind: yaml.MappingNode, Tag: tagMap, Content: root.Content[start:end]}
-
-		decErr := chunk.Decode(&flags)
-		if decErr != nil {
-			return nil, nil, &DecodeError{Reason: reasonNoMatch, Line: root.Line}
-		}
+	err = decodeMappingChunks(root, &flags)
+	if err != nil {
+		return nil, nil, &DecodeError{Reason: reasonNoMatch, Line: root.Line}
 	}
 
 	err = ValidateFlags(flags)

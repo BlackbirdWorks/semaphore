@@ -145,6 +145,11 @@ func parseOFREPContextEntries(data []byte, pos int, ctx map[string]any) (map[str
 			return nil, false
 		}
 
+		// Duplicate keys (especially across mismatched JSON types) must follow jsonv2's Lenient decoder semantics.
+		if _, dup := ctx[attrKey]; dup {
+			return nil, false
+		}
+
 		ctx[attrKey] = val
 
 		pos = skipJSONSpace(data, afterVal)

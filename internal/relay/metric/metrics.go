@@ -372,7 +372,7 @@ func (m *Metrics) IncAllFlag(flagNames ...string) {
 
 	if m.ShouldCollectBulkMetrics() {
 		for _, flagName := range flagNames {
-			m.allFlagCounterWithFlag.With(prom.Labels{flagNameLabel: flagName}).Inc()
+			m.allFlagCounterWithFlag.WithLabelValues(flagName).Inc()
 		}
 	}
 }

@@ -223,12 +223,7 @@ func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
 			return err
 		}
 
-		err = root.Decode(out)
-		if err != nil {
-			return &libraryError{err: err}
-		}
-
-		return nil
+		return decodeMappingChunks(root, out)
 	}
 
 	content := make([]*yaml.Node, 0, keyPair*min(len(entries), decodeChunk))
