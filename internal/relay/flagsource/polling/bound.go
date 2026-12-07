@@ -366,8 +366,8 @@ func (s *lane) lifeDone() <-chan struct{} {
 	return s.life
 }
 
-// readEnded tells that the lane stopped or the read was cancelled: a read that goes on after it (a store that ignores the
-// cancellation) makes no further request, so that nothing touches a store after its owner closed it.
+// readEnded tells that the lane stopped or the read was cancelled: a read that goes on after it (a store that
+// ignores the cancellation) makes no further request, so that nothing touches a store after its owner closed it.
 func (s *lane) readEnded(ctx context.Context) bool {
 	if ctx.Err() != nil {
 		return true
@@ -413,9 +413,12 @@ func (s *lane) forgetLate() {
 // connSlow is the entry of an object that was not read in this pass because the reads of its connection are slow: the
 // read was not started, or it was cut at its bound. The last good version stays, and the next pass reads the object
 // before the ones it served.
-func (s *lane) connSlow() *entry {
+func connSlow() *entry {
 	return &entry{
-		problem:   problemf(flagsource.ReasonTimeout, "the read was not made in this pass: the reads of the connection are slow"),
+		problem: problemf(
+			flagsource.ReasonTimeout,
+			"the read was not made in this pass: the reads of the connection are slow",
+		),
 		transient: true,
 	}
 }

@@ -92,6 +92,10 @@ type lane struct {
 	// next pass applies them, with no new request. life is the end of the context the passes of the lane run within.
 	late map[string]lateEntry
 	life <-chan struct{}
+	// slowConn counts the slow reads that still run for each connection (see [lane.slowCap]); unread are the objects
+	// that the last passes did not read (the connection was slow): the next pass starts with them.
+	slowConn map[string]int
+	unread   map[string]struct{}
 	// touched are the connections of the objects that the last pass asked for.
 	touched    map[string]struct{}
 	slowSeen   map[string]string
@@ -109,11 +113,8 @@ type lane struct {
 	roundNo uint64
 	started uint64
 	ended   uint64
-	// slowRunning counts the slow reads that still run; slowConn the same for each connection (see [lane.slowCap]).
+	// slowRunning counts the slow reads that still run.
 	slowRunning int
-	slowConn    map[string]int
-	// unread are the objects that the last passes did not read (the connection was slow): the next pass starts with them.
-	unread map[string]struct{}
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
 	// context, not with a read that hangs.
 	delivering uint64

@@ -304,7 +304,7 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		run.markCut(w.ref.Connection)
 		s.markUnread(key)
 
-		return s.connSlow(), nil
+		return connSlow(), nil
 	}
 
 	if errors.Is(err, errReadBound) {
@@ -422,8 +422,8 @@ func pickWants(wants []want) map[string]int {
 	return pick
 }
 
-// readOrder is the order the pass starts its reads in: the objects that an earlier pass did not read (the reads of their
-// connection were slow) first, so that a store whose reads are slow but healthy gets all its objects read over
+// readOrder is the order the pass starts its reads in: the objects that an earlier pass did not read (the reads of
+// their connection were slow) first, so that a store whose reads are slow but healthy gets all its objects read over
 // successive passes; the rest in the order of the wants. It also forgets the unread objects that nothing asks for.
 func (s *lane) readOrder(wants []want, pick map[string]int) []int {
 	s.mu.Lock()

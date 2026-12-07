@@ -45,7 +45,8 @@ func unreadableSets(events []flagsource.Event) []string {
 }
 
 // Cold start, one reader: three files of one flag set hang and four fast ones follow. The fast files are read with the
-// same wait as every file, so both flag sets are served in the first pass: the flag set that has only fast files is never
+// same wait as every file, so both flag sets are served in the first pass: the flag set that has only fast files is
+// never
 // reported unusable, and the other one has its four fast files and three failed ones.
 func TestSource_Run_ColdStartHealthyFilesAreServedInThePassThatReadsThem(t *testing.T) {
 	t.Parallel()
@@ -77,18 +78,18 @@ func TestSource_Run_ColdStartHealthyFilesAreServedInThePassThatReadsThem(t *test
 		events := run.drain()
 		assert.Empty(t, unreadableSets(events), "no flag set is reported unusable")
 
-		x, y := setOf(events, "x.yaml"), setOf(events, "y.yaml")
-		require.NotNil(t, x)
-		require.NotNil(t, y)
-		assert.Len(t, filesOf(x), 4)
-		assert.Len(t, x.Failed, 3)
+		setX, setY := setOf(events, "x.yaml"), setOf(events, "y.yaml")
+		require.NotNil(t, setX)
+		require.NotNil(t, setY)
+		assert.Len(t, filesOf(setX), 4)
+		assert.Len(t, setX.Failed, 3)
 
-		for _, failed := range x.Failed {
+		for _, failed := range setX.Failed {
 			assert.Equal(t, flagsource.ReasonTimeout, failed.Reason)
 		}
 
-		assert.Len(t, filesOf(y), 4)
-		assert.Empty(t, y.Failed)
+		assert.Len(t, filesOf(setY), 4)
+		assert.Empty(t, setY.Failed)
 
 		close(store.release)
 		run.stop(t)
@@ -182,81 +183,116 @@ func TestSource_Run_AConnectionWithItsSlowReadsAtTheCapIsCutForThePass(t *testin
 		synctest.Wait()
 
 		events := run.drain()
-		var a, b *flagsource.Event
+
+		var mainSet, otherSet *flagsource.Event
 
 		for i := range events {
 			switch events[i].Set.Key {
 			case setsPrefix + "a.yaml":
-				a = &events[i]
+				mainSet = &events[i]
 			case "o/b.yaml":
-				b = &events[i]
+				otherSet = &events[i]
 			}
 		}
 
-		require.NotNil(t, a)
-		require.NotNil(t, b)
-		assert.Equal(t, flagsource.KindUnreadable, a.Kind, "the dead connection: nothing of the flag set was read")
-		assert.Equal(t, flagsource.ReasonTimeout, a.Reason)
+		require.NotNil(t, mainSet)
+		require.NotNil(t, otherSet)
+		assert.Equal(
+			t,
+			flagsource.KindUnreadable,
+			mainSet.Kind,
+			"the dead connection: nothing of the flag set was read",
+		)
+		assert.Equal(t, flagsource.ReasonTimeout, mainSet.Reason)
 
 		assert.Zero(t, store.getsOf("flags/g0.yaml"), "no read of the connection starts after the cut")
 		assert.Zero(t, store.getsOf("flags/g1.yaml"))
 		assert.Zero(t, store.runningOf("flags/h3.yaml"), "the read over the cap was cancelled")
-		assert.Len(t, filesOf(b), 3, "the other connection is served in the same pass")
+		assert.Len(t, filesOf(otherSet), 3, "the other connection is served in the same pass")
 		assert.Equal(t, begin.Add(4*fastBound+time.Second), time.Now())
+
+		// the next passes (the dead connection stays dead): the objects that were not read go first, and the connection
+		// is cut again at the first of them, so the healthy files of the connection are still not requested
+		time.Sleep(3 * fastPoll)
+		synctest.Wait()
+
+		assert.Zero(t, store.getsOf("flags/g0.yaml"))
+		assert.Greater(t, store.getsOf("flags/h3.yaml"), 1, "the object that was cut is the first one read again")
 
 		close(store.release)
 		run.stop(t)
 	})
 }
 
-// Twenty files whose reads take 45 s each, eight readers: no pass holds more than the slow cap of reads, and the files
-// that were not read in a pass are read first in the next one, so every file is served after a few passes.
+// Twenty files whose reads are slow, eight readers: no pass holds more than the slow cap of reads, and the files that
+// were not read in a pass (not started, or cut) are read first in the next one, so every file is served after a few
+// passes. At 45 s the reads end before the next ones reach their bound; at 100 s the slow set is full, reads are cut
+// and the rest of the pass is not started.
 func TestSource_Run_SlowButHealthyStoreServesEveryObjectOverPasses(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		const count = 20
+	tests := []struct {
+		name       string
+		delay      time.Duration
+		wantWithin time.Duration
+		// wantMost is the most reads at once; the store of the second row ignores the cancellation, so the reads that
+		// were cut run on to their end (they are not counted by the cap): the bound there is the objects, not the cap.
+		wantMost int
+	}{
+		{name: "45 s reads", delay: slowRead, wantWithin: 4 * time.Minute, wantMost: 16},
+		{name: "100 s reads, store ignores the cancellation", delay: 100 * time.Second, wantWithin: 8 * time.Minute,
+			wantMost: 20},
+	}
 
-		names := make([]string, 0, count)
-		files := map[string]string{}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		for i := range count {
-			name := fmt.Sprintf("f%02d", i)
-			names = append(names, name)
-			files["flags/"+name+".yaml"] = flagFile(1)
-		}
+			synctest.Test(t, func(t *testing.T) {
+				const count = 20
 
-		files[setsPrefix+"x.yaml"] = setOfFiles("key-x", names...)
-		store := newHangStore(files)
+				names := make([]string, 0, count)
+				files := map[string]string{}
 
-		for _, name := range names {
-			key := "flags/" + name + ".yaml"
-			store.modes[key], store.delays[key] = hangSlow, slowRead
-		}
+				for i := range count {
+					name := fmt.Sprintf("f%02d", i)
+					names = append(names, name)
+					files["flags/"+name+".yaml"] = flagFile(1)
+				}
 
-		begin := time.Now()
-		run := runHangWith(t, store, time.Time{}, wantReadBound, 8)
+				files[setsPrefix+"x.yaml"] = setOfFiles("key-x", names...)
+				store := newHangStore(files)
 
-		var served time.Duration
+				for _, name := range names {
+					key := "flags/" + name + ".yaml"
+					store.modes[key], store.delays[key] = hangSlow, tt.delay
+				}
 
-		for range 40 {
-			time.Sleep(10 * time.Second)
-			synctest.Wait()
+				begin := time.Now()
+				run := runHangWith(t, store, time.Time{}, wantReadBound, 8)
 
-			if last := setOf(run.drain(), "x.yaml"); last != nil && len(filesOf(last)) == count {
-				served = time.Since(begin)
+				var served time.Duration
 
-				break
-			}
-		}
+				for range 100 {
+					time.Sleep(10 * time.Second)
+					synctest.Wait()
 
-		assert.Positive(t, served, "every object is served")
-		assert.LessOrEqual(t, served, 4*time.Minute)
-		assert.LessOrEqual(t, store.mostReadsAtOnce(), 16)
-		t.Logf("all %d objects served after %s", count, served)
+					if last := setOf(run.drain(), "x.yaml"); last != nil && len(filesOf(last)) == count {
+						served = time.Since(begin)
 
-		run.stop(t)
-	})
+						break
+					}
+				}
+
+				assert.Positive(t, served, "every object is served")
+				assert.LessOrEqual(t, served, tt.wantWithin)
+				assert.LessOrEqual(t, store.mostReadsAtOnce(), tt.wantMost)
+				t.Logf("all %d objects served after %s", count, served)
+
+				run.stop(t)
+			})
+		})
+	}
 }
 
 // A file leaves its flag set file while its slow read runs, and the read answers after that. No pass asks for the file,
@@ -300,7 +336,12 @@ func TestSource_Run_ALateAnswerNobodyAskedForIsDroppedAfterAFewPasses(t *testing
 			if event.Set.Key == setKey && event.Kind == flagsource.KindSet {
 				seen++
 
-				assert.Equal(t, flagFile(2), filesOf(&event)[fileB], "never the answer of the read that ended long before")
+				assert.Equal(
+					t,
+					flagFile(2),
+					filesOf(&event)[fileB],
+					"never the answer of the read that ended long before",
+				)
 			}
 		}
 
