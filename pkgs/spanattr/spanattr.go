@@ -1,8 +1,6 @@
 package spanattr
 
 import (
-	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -13,9 +11,6 @@ import (
 	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
-	"gopkg.in/yaml.v3"
-
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -38,9 +33,6 @@ var (
 	ErrOperatorRefused = errors.New("header is refused by the operator (spanAttributes.refusedHeaders)")
 	// ErrInvalidHeader is the error of a header name that is empty, a wildcard or not an HTTP token.
 	ErrInvalidHeader = errors.New("not a header name")
-	// ErrUnknownKey is the error of a key that the lists do not have, in a flag file: a misspelled key would drop a
-	// header or a metadata key from the spans without a word.
-	ErrUnknownKey = errors.New("unknown key")
 	// ErrInvalidKey is the error of an empty metadata key.
 	ErrInvalidKey = errors.New("empty metadata key")
 )
@@ -132,41 +124,6 @@ type AttributeLists struct {
 	// FlagMetadata are keys of the metadata of the evaluated flag: each goes on the span as
 	// flagEvaluation.metadata.<key> when its value is a string, boolean or number.
 	FlagMetadata []string `json:"flagMetadata,omitempty" yaml:"flagMetadata,omitempty"`
-}
-
-// UnmarshalJSONFrom reads the lists of a flag file and refuses a member that is not one of them.
-func (l *AttributeLists) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain AttributeLists
-
-	err := jsonv2.UnmarshalDecode(dec, (*plain)(l), jsonkit.Strict())
-	if err != nil {
-		return fmt.Errorf("%w", err)
-	}
-
-	return nil
-}
-
-// UnmarshalYAML reads the lists of a flag file and refuses a key that is not one of them.
-func (l *AttributeLists) UnmarshalYAML(node *yaml.Node) error {
-	type plain AttributeLists
-
-	if node.Kind == yaml.MappingNode {
-		for i := 0; i+1 < len(node.Content); i += 2 {
-			switch node.Content[i].Value {
-			case "requestHeaders", "flagMetadata", "<<":
-			default:
-				return fmt.Errorf("line %d: spanAttributes: %w %q", node.Content[i].Line, ErrUnknownKey,
-					node.Content[i].Value)
-			}
-		}
-	}
-
-	err := node.Decode((*plain)(l))
-	if err != nil {
-		return fmt.Errorf("spanAttributes: %w", err)
-	}
-
-	return nil
 }
 
 // CheckHeader tells why a header name can not go on a span: nil when it can.
