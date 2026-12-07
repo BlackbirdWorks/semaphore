@@ -41,7 +41,7 @@ flagSets:
 | `redis` | `addresses` | `password` | `prefix` or `key` |
 | `valkey` | `addresses` | `password` | `prefix` or `key` |
 | `mongodb` | `uri`, `database` | `uri` | `key: <collection>.json` (flags only) |
-| `postgresql` | `uri` | `uri` | `key: <file>.json` (flags only) |
+| `postgresql` | `uri` | `uri` | `key: <table>.json` (flags only) |
 | `dynamodb` | `region` | `credentials` | `key: <file>.json` (flags only) |
 
 A source that cannot be listed (`http`, `github`, `gitlab`, `bitbucket`, `kubernetesConfigMap`) needs one `key` line

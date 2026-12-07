@@ -40,7 +40,9 @@ aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item '{
 
 `flag` is the name and `def` the definition. `upd` is the update time in Unix milliseconds (UTC); the writer sets it on
 every write and it only grows. A delete is a tombstone: the same keys with `del` = true, a new `upd`, no `def`, and
-`ttl` (seconds) some days ahead. An item with a binary attribute (`B`, `BS`) is left out and its flag is not served.
+`ttl` (seconds) some days ahead. Turn on TTL for the attribute `ttl` on the table, or tombstones stay for ever. `del`
+must be the boolean `true`: any other value leaves the item live. An item with a binary attribute (`B`, `BS`) cannot
+be read: the flag keeps the definition the relay holds, and a warning is logged.
 
 ## Options
 

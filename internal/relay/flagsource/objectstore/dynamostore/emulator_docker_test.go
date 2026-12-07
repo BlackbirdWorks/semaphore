@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -326,4 +327,123 @@ func TestEmulator_SuppliesStoreClock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"a": "uno"}, flags)
 	assert.True(t, adapter.Stats().StoreNowSupplied)
+}
+
+// emulatorDef is the item of a flag with the definition map def.
+func emulatorDef(file, flag string, def map[string]types.AttributeValue) map[string]types.AttributeValue {
+	item := emulatorFlag(file, flag, "", "1700000000000", 0)
+	item["def"] = &types.AttributeValueMemberM{Value: def}
+
+	return item
+}
+
+func emulatorGet(t *testing.T, store *dynamostore.Store, etag string, limit int64) (objectstore.Object, error) {
+	t.Helper()
+
+	return store.Get(t.Context(), objectstore.GetRequest{Key: deltaKey, ETag: etag, Limit: limit})
+}
+
+// The items of the table, with every attribute type the store reads, come out as the flag file.
+func TestEmulator_Types(t *testing.T) {
+	t.Parallel()
+
+	env := newEmulatorEnv(t)
+	num := func(text string) types.AttributeValue { return &types.AttributeValueMemberN{Value: text} }
+	str := func(text string) types.AttributeValue { return &types.AttributeValueMemberS{Value: text} }
+
+	env.put(t, emulatorDef(deltaFileKey, "zeta", map[string]types.AttributeValue{
+		"on":    &types.AttributeValueMemberBOOL{Value: true},
+		"none":  &types.AttributeValueMemberNULL{Value: true},
+		"pct":   num("12.50"),
+		"big":   num("123456789012345678901234567890"),
+		"steps": &types.AttributeValueMemberL{Value: []types.AttributeValue{num("1"), str("two")}},
+		"rule": &types.AttributeValueMemberM{
+			Value: map[string]types.AttributeValue{"variation": str("on"), "a": num("1")},
+		},
+		"tags": &types.AttributeValueMemberSS{Value: []string{"b", "a"}},
+	}))
+	env.put(t, emulatorDef(deltaFileKey, "alpha", map[string]types.AttributeValue{}))
+
+	got, err := emulatorGet(t, env.storeOn(t), "", bodyLimit)
+	require.NoError(t, err)
+	assert.Equal(t, `{"alpha":{},"zeta":{"big":123456789012345678901234567890,"none":null,"on":true,"pct":12.5,`+
+		`"rule":{"a":1,"variation":"on"},"steps":[1,"two"],"tags":["a","b"]}}`, string(got.Bytes))
+}
+
+// A binary attribute cannot be read: with no definition held the flag is not in the file.
+func TestEmulator_Binary(t *testing.T) {
+	t.Parallel()
+
+	env := newEmulatorEnv(t)
+	env.put(t, emulatorDef(deltaFileKey, "ok", map[string]types.AttributeValue{}))
+	env.put(t, emulatorDef(deltaFileKey, "blob", map[string]types.AttributeValue{
+		"bytes": &types.AttributeValueMemberB{Value: []byte{1, 2}},
+	}))
+
+	got, err := emulatorGet(t, env.storeOn(t), "", bodyLimit)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"ok":{}}`, string(got.Bytes))
+}
+
+// A partition of more than one page of a Query (1 MB) is read whole, and the same partition gives the same ETag.
+func TestEmulator_Pages(t *testing.T) {
+	t.Parallel()
+
+	env := newEmulatorEnv(t)
+	filler := strings.Repeat("x", 100_000)
+
+	var want strings.Builder
+
+	want.WriteString("{")
+
+	const items = 25 // 2.5 MB of items: three pages at least
+
+	for i := range items {
+		name := "flag-" + strconv.Itoa(1000+i)
+		env.put(t, emulatorFlag(deltaFileKey, name, filler, "1700000000000", 0))
+
+		if i > 0 {
+			want.WriteString(",")
+		}
+
+		want.WriteString(`"` + name + `":{"v":"` + filler + `"}`)
+	}
+
+	want.WriteString("}")
+
+	const big = 16 << 20
+
+	store := env.storeOn(t)
+
+	first, err := emulatorGet(t, store, "", big)
+	require.NoError(t, err)
+	assert.Equal(t, want.String(), string(first.Bytes))
+
+	_, err = emulatorGet(t, store, first.ETag, big)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+	again, err := emulatorGet(t, env.storeOn(t), "", big)
+	require.NoError(t, err)
+	assert.Equal(t, first.ETag, again.ETag)
+
+	_, err = emulatorGet(t, env.storeOn(t), "", 150_000)
+	require.ErrorIs(t, err, objectstore.ErrTooLarge)
+}
+
+// An empty partition is the empty file; a table that does not exist is not found.
+func TestEmulator_Tables(t *testing.T) {
+	t.Parallel()
+
+	env := newEmulatorEnv(t)
+
+	got, err := emulatorGet(t, env.storeOn(t), "", bodyLimit)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{}`, string(got.Bytes))
+
+	missing, err := dynamostore.New(direct{client: env.client}, connName, nil,
+		dynamostore.WithTable(env.table+"-missing"))
+	require.NoError(t, err)
+
+	_, err = emulatorGet(t, missing, "", bodyLimit)
+	require.ErrorIs(t, err, objectstore.ErrNotFound)
 }
