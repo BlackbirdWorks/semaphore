@@ -327,6 +327,60 @@ func TestRuntime_UsageReader_OpenPanicIsAnErrorAndRetried(t *testing.T) {
 	assert.Equal(t, int32(2), opens.Load())
 }
 
+// A panic in Open releases every concurrent waiter sharing that in-flight open, without leaking the panic value, and
+// lets the next read retry.
+func TestRuntime_UsageReader_OpenPanicReleasesConcurrentWaiters(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const waiters = 4
+
+		var opens atomic.Int32
+
+		started, release := make(chan struct{}), make(chan struct{})
+
+		runtime := events.NewRuntime(&events.RuntimeConfig{})
+		require.NoError(t, runtime.Start(context.Background(), make(chan flagruntime.Change)))
+
+		_, err := runtime.Apply(context.Background(), []events.ExporterDef{
+			lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+				if opens.Add(1) == 1 {
+					close(started)
+					<-release
+					panic("boom")
+				}
+
+				return nil, &countCloser{}, nil
+			}),
+		}, nil)
+		require.NoError(t, err)
+
+		pending := make([]<-chan readResult, waiters)
+		for i := range pending {
+			pending[i] = readAsync(context.Background(), runtime)
+		}
+
+		<-started
+		synctest.Wait()
+		close(release)
+
+		for i, ch := range pending {
+			got := <-ch
+			require.ErrorIs(t, got.err, events.ErrUsageOpenPanic, "waiter %d", i)
+			require.ErrorIs(t, got.err, usage.ErrStore, "waiter %d", i)
+			assert.NotContains(t, got.err.Error(), "boom", "waiter %d", i)
+		}
+
+		reader, _, err := runtime.UsageReader(context.Background(), "u")
+		require.NoError(t, err)
+		assert.NotNil(t, reader)
+		assert.Equal(t, int32(2), opens.Load())
+
+		_, err = runtime.Shutdown(context.Background())
+		require.NoError(t, err)
+	})
+}
+
 // The context of the open does not carry the request logger: a line of the open must not get the fields of one request.
 func TestRuntime_UsageReader_OpenContextHoldsNoRequestLogger(t *testing.T) {
 	t.Parallel()
