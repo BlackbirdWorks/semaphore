@@ -62,7 +62,10 @@ type hangStore struct {
 	// active counts the reads of each key that run now; most is the highest count seen.
 	active map[string]int
 	most   map[string]int
-	hmu    sync.Mutex
+	// total counts the reads of all keys that run now; mostTotal is the highest count seen.
+	total     int
+	mostTotal int
+	hmu       sync.Mutex
 }
 
 func newHangStore(files map[string]string) *hangStore {
@@ -78,10 +81,13 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	mode, stale, delay := h.modes[req.Key], h.stale[req.Key], h.delays[req.Key]
 	h.active[req.Key]++
 	h.most[req.Key] = max(h.most[req.Key], h.active[req.Key])
+	h.total++
+	h.mostTotal = max(h.mostTotal, h.total)
 	h.hmu.Unlock()
 
 	defer func() {
 		h.hmu.Lock()
+		h.total--
 		h.active[req.Key]--
 		h.hmu.Unlock()
 	}()
@@ -131,6 +137,22 @@ func (h *hangStore) mostAtOnce(key string) int {
 	defer h.hmu.Unlock()
 
 	return h.most[key]
+}
+
+// mostReadsAtOnce is the highest number of reads of all keys that ran at the same time.
+func (h *hangStore) mostReadsAtOnce() int {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+
+	return h.mostTotal
+}
+
+// runningOf is the number of reads of the key that run now.
+func (h *hangStore) runningOf(key string) int {
+	h.hmu.Lock()
+	defer h.hmu.Unlock()
+
+	return h.active[key]
 }
 
 func (h *hangStore) hang(key string, mode hangMode, staleBody string) {
@@ -218,10 +240,17 @@ func runHangWith(
 	})
 	require.NoError(t, err)
 
+	run := newRun(src)
+	run.logs = logs
+
+	return run
+}
+
+// newRun runs the source until the run is stopped.
+func newRun(src *polling.Source) *hangRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &hangRun{
 		src:    src,
-		logs:   logs,
 		out:    make(chan flagsource.Event, 4096),
 		cancel: cancel,
 		done:   make(chan error, 1),

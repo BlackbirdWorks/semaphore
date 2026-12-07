@@ -109,8 +109,11 @@ type lane struct {
 	roundNo uint64
 	started uint64
 	ended   uint64
-	// slowRunning counts the slow reads that still run.
+	// slowRunning counts the slow reads that still run; slowConn the same for each connection (see [lane.slowCap]).
 	slowRunning int
+	slowConn    map[string]int
+	// unread are the objects that the last passes did not read (the connection was slow): the next pass starts with them.
+	unread map[string]struct{}
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
 	// context, not with a read that hangs.
 	delivering uint64

@@ -1,0 +1,257 @@
+package polling_test
+
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+)
+
+// setOfFiles is a flag set file that names the flag files.
+func setOfFiles(apiKey string, names ...string) string {
+	var set strings.Builder
+
+	set.WriteString("apiKeys: [" + apiKey + "]\nflags:\n")
+
+	for _, name := range names {
+		set.WriteString("  - {key: flags/" + name + ".yaml}\n")
+	}
+
+	return set.String()
+}
+
+// unreadableSets are the sets that an event said unusable.
+func unreadableSets(events []flagsource.Event) []string {
+	var out []string
+
+	for i := range events {
+		if events[i].Kind == flagsource.KindUnreadable {
+			out = append(out, events[i].Set.Key)
+		}
+	}
+
+	return out
+}
+
+// Cold start, one reader: three files of one flag set hang and four fast ones follow. The fast files are read with the
+// same wait as every file, so both flag sets are served in the first pass: the flag set that has only fast files is never
+// reported unusable, and the other one has its four fast files and three failed ones.
+func TestSource_Run_ColdStartHealthyFilesAreServedInThePassThatReadsThem(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		files := map[string]string{
+			setsPrefix + "x.yaml": setOfFiles("key-x", "s0", "s1", "s2", "g0", "g1", "g2", "g3"),
+			setsPrefix + "y.yaml": setOfFiles("key-y", "g0", "g1", "g2", "g3"),
+		}
+
+		for _, name := range []string{"s0", "s1", "s2", "g0", "g1", "g2", "g3"} {
+			files["flags/"+name+".yaml"] = flagFile(1)
+		}
+
+		store := newHangStore(files)
+
+		for _, name := range []string{"s0", "s1", "s2"} {
+			store.hang("flags/"+name+".yaml", hangIgnore, flagFile(1))
+		}
+
+		begin := time.Now()
+		run := runHangWith(t, store, begin.Add(startBound), hangPoll, 1)
+
+		time.Sleep(3 * wantStartBound)
+		synctest.Wait()
+
+		assert.Equal(t, begin.Add(3*wantStartBound), time.Now())
+
+		events := run.drain()
+		assert.Empty(t, unreadableSets(events), "no flag set is reported unusable")
+
+		x, y := setOf(events, "x.yaml"), setOf(events, "y.yaml")
+		require.NotNil(t, x)
+		require.NotNil(t, y)
+		assert.Len(t, filesOf(x), 4)
+		assert.Len(t, x.Failed, 3)
+
+		for _, failed := range x.Failed {
+			assert.Equal(t, flagsource.ReasonTimeout, failed.Reason)
+		}
+
+		assert.Len(t, filesOf(y), 4)
+		assert.Empty(t, y.Failed)
+
+		close(store.release)
+		run.stop(t)
+	})
+}
+
+// A hundred files, four readers, the first three hang: a connection never has more than twice as many reads running as
+// the source has readers (the ones the pass waits for and the ones past their bound), whatever the answer of the store.
+func TestSource_Run_HungReadsNeverPileUpOnAConnection(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const readers, total = 4, 100
+
+		names := make([]string, 0, total)
+		files := map[string]string{}
+
+		for i := range total {
+			name := fmt.Sprintf("f%03d", i)
+			names = append(names, name)
+			files["flags/"+name+".yaml"] = flagFile(1)
+		}
+
+		files[setsPrefix+"x.yaml"] = setOfFiles("key-x", names...)
+		store := newHangStore(files)
+
+		for _, name := range names[:3] {
+			store.hang("flags/"+name+".yaml", hangIgnore, flagFile(1))
+		}
+
+		run := runHangWith(t, store, time.Time{}, fastPoll, readers)
+
+		time.Sleep(3 * fastBound)
+		synctest.Wait()
+
+		last := setOf(run.drain(), "x.yaml")
+		require.NotNil(t, last)
+		assert.Len(t, filesOf(last), total-3, "every healthy file is served")
+		assert.LessOrEqual(t, store.mostReadsAtOnce(), 2*readers)
+
+		close(store.release)
+		run.stop(t)
+	})
+}
+
+// One reader (the slow set holds three reads at least): three reads hang past their bound, the fourth is cut at its
+// bound, and nothing else of that connection is started in the pass. Another connection is served in the same pass.
+func TestSource_Run_AConnectionWithItsSlowReadsAtTheCapIsCutForThePass(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const other = "other"
+
+		mainFiles := map[string]string{
+			setsPrefix + "a.yaml": setOfFiles("key-a", "h0", "h1", "h2", "h3", "g0", "g1"),
+			"flags/g0.yaml":       flagFile(1),
+			"flags/g1.yaml":       flagFile(1),
+		}
+		store := newHangStore(mainFiles)
+
+		for _, name := range []string{"h0", "h1", "h2"} {
+			store.put("flags/"+name+".yaml", flagFile(1))
+			store.hang("flags/"+name+".yaml", hangIgnore, flagFile(1))
+		}
+
+		store.put("flags/h3.yaml", flagFile(1))
+		store.hang("flags/h3.yaml", hangHonour, "")
+
+		otherStore := newMemStore(map[string]string{
+			"o/b.yaml":      setOfFiles("key-b", "o1", "o2", "o3"),
+			"flags/o1.yaml": flagFile(2), "flags/o2.yaml": flagFile(2), "flags/o3.yaml": flagFile(2),
+		})
+
+		src, err := polling.New(&polling.Config{
+			Backends: map[string]polling.Backend{
+				connSrc: {Store: store, Lister: store},
+				other:   {Store: otherStore, Lister: otherStore},
+			},
+			Sources: []polling.SourceSpec{
+				sourceSpec(), {Connection: other, Prefix: "o/"},
+			},
+			Concurrency: 1, DisableJitter: true, PollInterval: fastPoll,
+			Logger: slog.New(slog.DiscardHandler),
+		})
+		require.NoError(t, err)
+
+		run := newRun(src)
+		begin := time.Now()
+
+		time.Sleep(4*fastBound + time.Second)
+		synctest.Wait()
+
+		events := run.drain()
+		var a, b *flagsource.Event
+
+		for i := range events {
+			switch events[i].Set.Key {
+			case setsPrefix + "a.yaml":
+				a = &events[i]
+			case "o/b.yaml":
+				b = &events[i]
+			}
+		}
+
+		require.NotNil(t, a)
+		require.NotNil(t, b)
+		assert.Equal(t, flagsource.KindUnreadable, a.Kind, "the dead connection: nothing of the flag set was read")
+		assert.Equal(t, flagsource.ReasonTimeout, a.Reason)
+
+		assert.Zero(t, store.getsOf("flags/g0.yaml"), "no read of the connection starts after the cut")
+		assert.Zero(t, store.getsOf("flags/g1.yaml"))
+		assert.Zero(t, store.runningOf("flags/h3.yaml"), "the read over the cap was cancelled")
+		assert.Len(t, filesOf(b), 3, "the other connection is served in the same pass")
+		assert.Equal(t, begin.Add(4*fastBound+time.Second), time.Now())
+
+		close(store.release)
+		run.stop(t)
+	})
+}
+
+// Twenty files whose reads take 45 s each, eight readers: no pass holds more than the slow cap of reads, and the files
+// that were not read in a pass are read first in the next one, so every file is served after a few passes.
+func TestSource_Run_SlowButHealthyStoreServesEveryObjectOverPasses(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const count = 20
+
+		names := make([]string, 0, count)
+		files := map[string]string{}
+
+		for i := range count {
+			name := fmt.Sprintf("f%02d", i)
+			names = append(names, name)
+			files["flags/"+name+".yaml"] = flagFile(1)
+		}
+
+		files[setsPrefix+"x.yaml"] = setOfFiles("key-x", names...)
+		store := newHangStore(files)
+
+		for _, name := range names {
+			key := "flags/" + name + ".yaml"
+			store.modes[key], store.delays[key] = hangSlow, slowRead
+		}
+
+		begin := time.Now()
+		run := runHangWith(t, store, time.Time{}, wantReadBound, 8)
+
+		var served time.Duration
+
+		for range 40 {
+			time.Sleep(10 * time.Second)
+			synctest.Wait()
+
+			if last := setOf(run.drain(), "x.yaml"); last != nil && len(filesOf(last)) == count {
+				served = time.Since(begin)
+
+				break
+			}
+		}
+
+		assert.Positive(t, served, "every object is served")
+		assert.LessOrEqual(t, served, 4*time.Minute)
+		assert.LessOrEqual(t, store.mostReadsAtOnce(), 16)
+		t.Logf("all %d objects served after %s", count, served)
+
+		run.stop(t)
+	})
+}
