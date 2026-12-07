@@ -76,3 +76,19 @@ func TestConsumer_Handle_FailedFileOfASet(t *testing.T) {
 		})
 	}
 }
+
+// A file that keeps failing with another cause: the status says the new cause, so the failure is part of the version
+// of the event (the files read are the same).
+func TestConsumer_Handle_FailedFileChangesCause(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	rig.feed(partialSet(flagsource.ReasonNotFound, "flags src/flags/a.yaml: the object does not exist", 2), pass(setOne))
+	require.Len(t, rig.cons.Status().Invalid, 1)
+	assert.Equal(t, "flags src/flags/a.yaml: the object does not exist", rig.cons.Status().Invalid[0].Reason)
+
+	rig.feed(partialSet(flagsource.ReasonNotFound, "flags src/flags/a.yaml: the store said no", 2), pass(setOne))
+	require.Len(t, rig.cons.Status().Invalid, 1)
+	assert.Equal(t, "flags src/flags/a.yaml: the store said no", rig.cons.Status().Invalid[0].Reason)
+}
