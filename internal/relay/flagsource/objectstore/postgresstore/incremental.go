@@ -161,7 +161,8 @@ func (s *Store) probe(ctx context.Context, key storekit.PostgresKey) (capability
 // flag, as in the file). An update time that is not finite (infinity) is answered as NULL: the row has no update time,
 // which the set handles (every pass reads the whole file, one WARN), and the statement does not fail. A LEFT JOIN
 // gives one row even when no row changed, which carries the count and the clock; the column present tells a row of the
-// delta from that one.
+// delta from that one. The statement also counts the rows with a name (r): more rows than names means that a flag name
+// has several rows, and the read of such a file is in full (see [Store.delta]).
 func (s *Store) snapshotSQL(key storekit.PostgresKey, delta bool, since time.Time, limit int64) (string, []any) {
 	name := pgx.Identifier{s.columns.FlagName}.Sanitize()
 	config := pgx.Identifier{s.columns.Config}.Sanitize()
@@ -189,13 +190,13 @@ func (s *Store) snapshotSQL(key storekit.PostgresKey, delta bool, since time.Tim
 		}
 	}
 
-	sql := "WITH s AS (SELECT " + counted + " AS n FROM " + relation(key) + where + "), " +
-		"d AS (SELECT " + name + " AS c_name, CASE WHEN " + size + " THEN NULL ELSE " + config + " END AS c_config, " +
-		size + " AS c_over, CASE WHEN isfinite(" + updated + ") THEN floor(extract(epoch FROM " + updated +
-		") * 1000)::bigint END AS c_upd, true AS c_present FROM " +
-		relation(key) + changed + ") " +
-		"SELECT s.n, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, d.c_config, " +
-		"d.c_over, d.c_upd FROM s LEFT JOIN d ON true"
+	// derived tables, not CTEs: a CTE name would hide a table of that name in the FROM of the next one
+	sql := "SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, " +
+		"d.c_config, d.c_over, d.c_upd FROM (SELECT " + counted + " AS n, count(" + name + ") AS r FROM " +
+		relation(key) + where + ") s LEFT JOIN (SELECT " + name + " AS c_name, CASE WHEN " + size +
+		" THEN NULL ELSE " + config + " END AS c_config, " + size + " AS c_over, CASE WHEN isfinite(" + updated +
+		") THEN floor(extract(epoch FROM " + updated + ") * 1000)::bigint END AS c_upd, true AS c_present FROM " +
+		relation(key) + changed + ") d ON true"
 
 	return sql, args
 }
@@ -222,6 +223,7 @@ func (s *Store) snapshot(
 	for rows.Next() {
 		var (
 			count   int64
+			named   int64
 			now     int64
 			present *bool
 			one     row
@@ -229,12 +231,12 @@ func (s *Store) snapshot(
 			updated *int64
 		)
 
-		err = rows.Scan(&count, &now, &present, &one.name, &one.config, &over, &updated)
+		err = rows.Scan(&count, &named, &now, &present, &one.name, &one.config, &over, &updated)
 		if err != nil {
 			return nil, quiet(ctx, err)
 		}
 
-		got.count, got.now, got.counted = int(count), now, true
+		got.count, got.distinct, got.named, got.now, got.counted = int(count), int(count), int(named), now, true
 
 		if present == nil {
 			continue

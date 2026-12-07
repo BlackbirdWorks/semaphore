@@ -15,22 +15,20 @@ const (
 	probeSQL = `SELECT to_regclass($1) IS NOT NULL, EXISTS (SELECT 1 FROM x), EXISTS (SELECT 1 FROM y), ` +
 		`pg_is_in_recovery()`
 
-	fullSQL = `WITH s AS (SELECT count(DISTINCT "flag_name") AS n FROM "flags" WHERE "flagset" = $2), ` +
-		`d AS (SELECT "flag_name" AS c_name, CASE WHEN octet_length("config"::text) > $1::bigint THEN NULL ` +
-		`ELSE "config" END AS c_config, ` +
+	fullSQL = `SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, ` +
+		`d.c_config, d.c_over, d.c_upd FROM (SELECT count(DISTINCT "flag_name") AS n, count("flag_name") AS r ` +
+		`FROM "flags" WHERE "flagset" = $2) s LEFT JOIN (SELECT "flag_name" AS c_name, CASE WHEN ` +
+		`octet_length("config"::text) > $1::bigint THEN NULL ELSE "config" END AS c_config, ` +
 		`octet_length("config"::text) > $1::bigint AS c_over, CASE WHEN isfinite("updated_at") THEN ` +
-		`floor(extract(epoch FROM "updated_at") * 1000)::bigint END AS c_upd, ` +
-		`true AS c_present FROM "flags" WHERE "flagset" = $2) ` +
-		`SELECT s.n, floor(extract(epoch FROM ` +
-		`clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, d.c_config, d.c_over, d.c_upd FROM s LEFT JOIN d ON true`
+		`floor(extract(epoch FROM "updated_at") * 1000)::bigint END AS c_upd, true AS c_present FROM "flags" ` +
+		`WHERE "flagset" = $2) d ON true`
 
-	deltaSQL = `WITH s AS (SELECT count(DISTINCT "flag_name") AS n FROM "flags"), d AS (SELECT "flag_name" AS c_name, ` +
-		`CASE WHEN octet_length("config"::text) > $1::bigint THEN NULL ELSE "config" END AS c_config, ` +
-		`octet_length("config"::text) > $1::bigint AS c_over, CASE WHEN isfinite("updated_at") THEN ` +
-		`floor(extract(epoch FROM "updated_at") * 1000)::bigint END AS c_upd, ` +
-		`true AS c_present FROM "flags" WHERE "updated_at" >= $2) ` +
-		`SELECT s.n, floor(extract(epoch FROM ` +
-		`clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, d.c_config, d.c_over, d.c_upd FROM s LEFT JOIN d ON true`
+	deltaSQL = `SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, ` +
+		`d.c_config, d.c_over, d.c_upd FROM (SELECT count(DISTINCT "flag_name") AS n, count("flag_name") AS r ` +
+		`FROM "flags") s LEFT JOIN (SELECT "flag_name" AS c_name, CASE WHEN octet_length("config"::text) > $1::bigint ` +
+		`THEN NULL ELSE "config" END AS c_config, octet_length("config"::text) > $1::bigint AS c_over, ` +
+		`CASE WHEN isfinite("updated_at") THEN floor(extract(epoch FROM "updated_at") * 1000)::bigint END AS c_upd, ` +
+		`true AS c_present FROM "flags" WHERE "updated_at" >= $2) d ON true`
 )
 
 // snapshotRow is the answer of the statement of an incremental read.
@@ -41,6 +39,7 @@ type snapshotRow struct {
 	over    *bool
 	updated *int64
 	count   int64
+	named   int64
 	now     int64
 }
 
@@ -59,7 +58,7 @@ func snapshotOf(t *testing.T, conn *pgx.Conn, sql string, args ...any) []snapsho
 
 		require.NoError(
 			t,
-			rows.Scan(&one.count, &one.now, &one.present, &one.name, &one.config, &one.over, &one.updated),
+			rows.Scan(&one.count, &one.named, &one.now, &one.present, &one.name, &one.config, &one.over, &one.updated),
 		)
 
 		out = append(out, one)
@@ -207,6 +206,7 @@ func TestServer_Snapshot(t *testing.T) {
 	changed := snapshotOf(t, conn, deltaSQL, int64(100), since)
 	require.Len(t, changed, 2, "the rows at or after the time, of every flag set")
 	assert.EqualValues(t, 3, changed[0].count, "the names are counted, c once")
+	assert.EqualValues(t, 4, changed[0].named, "the rows with a name, c twice")
 
 	none := snapshotOf(t, conn, deltaSQL, int64(100), time.UnixMilli(9000).UTC())
 	require.Len(t, none, 1, "one row carries the count when nothing changed")

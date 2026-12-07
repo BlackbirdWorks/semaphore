@@ -65,6 +65,12 @@ func (s *Store) Retain(keys []string) {
 		}
 	}
 
+	for file := range s.duplicates {
+		if !slices.Contains(files, file) {
+			delete(s.duplicates, file)
+		}
+	}
+
 	for file := range s.clocks {
 		if !slices.Contains(files, file) {
 			delete(s.clocks, file)
@@ -179,7 +185,7 @@ func (s *Store) read(
 		return res, false, err
 	}
 
-	if !s.suspected(file) {
+	if !s.suspected(file) && !s.duplicated(file) {
 		plan := set.Plan()
 		if !plan.Full {
 			done, err := s.delta(ctx, set, key, file, limit, time.UnixMilli(plan.Since).UTC())
@@ -216,6 +222,12 @@ func (s *Store) delta(
 		return deltaPass{over: true}, err
 	}
 
+	if got.duplicated() || got.unstamped() {
+		// the rows of the delta cannot tell the winner of a flag name from the rows outside the window, and a row without
+		// a usable update time cannot be told from the held one: the whole file settles it
+		return deltaPass{ready: true}, nil
+	}
+
 	next := s.nextUnreadable(file, got, false)
 	agree(set, got, next)
 
@@ -245,9 +257,14 @@ func (s *Store) full(
 		return deltaset.Result{}, false, err
 	}
 
-	stale := stampsStale(set, got, s.staleBefore(file))
+	// rows of one flag name that change winner are no sign of a column that is not kept current
+	stale := !got.duplicated() && !s.duplicated(file) && stampsStale(set, got, s.staleBefore(file))
 	next := s.nextUnreadable(file, got, true)
 	agree(set, got, next)
+
+	if s.settleDuplicates(ctx, key, file, got.duplicated()) {
+		set.MarkDeltaUnavailable() // the stats say that every pass is a full read
+	}
 
 	res := set.Full(got.readOf())
 	s.reportLeftOut(ctx, key, file, got)
@@ -318,6 +335,35 @@ func stampsStale(set *deltaset.Set, got *harvest, bound int64) bool {
 	}
 
 	return false
+}
+
+// duplicated tells that a flag name has several rows in the file, so that the file is read in full at every pass.
+func (s *Store) duplicated(file string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.duplicates[file]
+}
+
+// settleDuplicates keeps whether a flag name has several rows in the file, logs a change of it once, and tells whether
+// they exist now.
+func (s *Store) settleDuplicates(ctx context.Context, key storekit.PostgresKey, file string, now bool) bool {
+	s.mu.Lock()
+	before := s.duplicates[file]
+
+	if now {
+		s.duplicates[file] = true
+	} else {
+		delete(s.duplicates, file)
+	}
+
+	s.mu.Unlock()
+
+	if now != before {
+		logDuplicates(ctx, key, file, now)
+	}
+
+	return now
 }
 
 // suspected tells that the file is read in full at every pass because its update times were found not to be kept
@@ -468,6 +514,8 @@ func (s *Store) answer(
 		return objectstore.Object{}, err
 	}
 
+	modified := s.modified(file, set)
+
 	switch {
 	case req.ETag == etag:
 		return objectstore.Object{}, objectstore.ErrNotModified
@@ -475,7 +523,32 @@ func (s *Store) answer(
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	return objectstore.Object{Bytes: body, ETag: etag, Modified: set.Modified()}, nil
+	return objectstore.Object{Bytes: body, ETag: etag, Modified: modified}, nil
+}
+
+// modified is the modification time of the flag file: the largest update time of the rows of the flags it holds now
+// (zero when none has one), so that a reader that starts now and one that has read before report the same time for the
+// same flags. An update time past the clock of the server at the last read plus the overlap is a writer error and does
+// not count. A hard delete of the newest row can lower it: the ETag, not this time, tells a change.
+func (s *Store) modified(file string, set *deltaset.Set) time.Time {
+	s.mu.Lock()
+	clock, known := s.clocks[file]
+	overlap := s.overlap
+	s.mu.Unlock()
+
+	var top int64
+
+	for _, item := range set.Live() {
+		if item.Updated > top && (!known || item.Updated <= clock+overlap) {
+			top = item.Updated
+		}
+	}
+
+	if top <= 0 {
+		return time.Time{}
+	}
+
+	return time.UnixMilli(top).UTC()
 }
 
 func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, string, error) {
@@ -483,7 +556,7 @@ func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, stri
 	defer s.mu.Unlock()
 
 	held, ok := s.cache[file]
-	if ok && !changed {
+	if ok && !changed && held.owner == set {
 		return held.body, held.etag, nil
 	}
 
@@ -506,7 +579,7 @@ func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, stri
 	}
 
 	sum := sha256.Sum256(body)
-	held = assembled{body: body, etag: hex.EncodeToString(sum[:])}
+	held = assembled{owner: set, body: body, etag: hex.EncodeToString(sum[:])}
 	s.cache[file] = held
 
 	return held.body, held.etag, nil

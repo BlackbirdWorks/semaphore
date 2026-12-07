@@ -22,6 +22,10 @@ const (
 	msgReady = "postgresql table: reads only the rows changed since the last pass"
 	msgStale = "postgresql table: a row changed and kept its update time, so the update times of this table " +
 		"did not change with its content; every pass reads the whole table until a later check shows they do"
+	msgDuplicates = "postgresql table: a flag name has several rows, so a changed row cannot tell which definition " +
+		"wins; every pass reads the whole file until each flag name has one row"
+	msgDuplicatesGone = "postgresql table: every flag name has one row again; reads only the rows changed since the " +
+		"last pass"
 	msgStaleGone = "postgresql table: the update times are kept current again; reads only the rows changed since " +
 		"the last pass"
 )
@@ -67,6 +71,20 @@ func logStale(ctx context.Context, key storekit.PostgresKey, file string) {
 // logStaleGone logs that the update times are trusted again.
 func logStaleGone(ctx context.Context, key storekit.PostgresKey, file string) {
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo, msgStaleGone, append(where(key), slog.String("file", file))...)
+}
+
+// logDuplicates logs that a flag name has several rows in the file (every pass then reads the whole file) and that it
+// has not any more. It names the table and the file, nothing of a row.
+func logDuplicates(ctx context.Context, key storekit.PostgresKey, file string, now bool) {
+	logger := logctx.From(ctx)
+
+	if now {
+		logger.LogAttrs(ctx, slog.LevelWarn, msgDuplicates, append(where(key), slog.String("file", file))...)
+
+		return
+	}
+
+	logger.LogAttrs(ctx, slog.LevelInfo, msgDuplicatesGone, append(where(key), slog.String("file", file))...)
 }
 
 // logColumn logs a column of the setting that the table does not have.

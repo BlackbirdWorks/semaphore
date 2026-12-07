@@ -136,6 +136,8 @@ type Store struct {
 	// full read that showed it; wasReady tells whether the last pass of a file read with the update column.
 	suspect  map[string]time.Duration
 	wasReady map[string]bool
+	// duplicates are the files in which a flag name has several rows: they are read in full at every pass.
+	duplicates map[string]bool
 	leftOut  storekit.LeftOut
 	broken   storekit.LeftOut
 	columns  Columns
@@ -147,10 +149,12 @@ type Store struct {
 	mu      sync.Mutex
 }
 
-// assembled is the last flag file the store built for a file.
+// assembled is the last flag file the store built for a file, and the set it was built from: a body is reused only for
+// that set, so that a pass of a state that [Store.Retain] dropped never answers for the state that replaced it.
 type assembled struct {
-	etag string
-	body []byte
+	owner *deltaset.Set
+	etag  string
+	body  []byte
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -199,6 +203,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		clocks:     map[string]int64{},
 		overlap:    timing.Overlap.Milliseconds(),
 		cache:      map[string]assembled{},
+		duplicates: map[string]bool{},
 		unreadable: map[string]map[string]int64{},
 		columns:    columns,
 		timeout:    timeout,

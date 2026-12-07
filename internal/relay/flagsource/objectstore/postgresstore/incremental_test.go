@@ -380,7 +380,8 @@ func TestStore_Get_TableWideKeyCountsNames(t *testing.T) {
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 	assert.Zero(t, store.Stats()[0].Stats.CountMismatches, "two rows of one name are one flag")
 	assert.Contains(t, logs.String(), "several rows")
-	assert.Equal(t, 1, store.Stats()[0].Stats.DeltaPasses)
+	assert.Zero(t, store.Stats()[0].Stats.DeltaPasses, "a name with several rows is read in full at every pass")
+	assert.Equal(t, 2, store.Stats()[0].Stats.FullPasses)
 }
 
 func TestStore_Retain(t *testing.T) {

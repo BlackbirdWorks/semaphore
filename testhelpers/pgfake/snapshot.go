@@ -23,10 +23,10 @@ const (
 const (
 	// qualified is the number of parts of a name with a schema.
 	qualified = 2
-	// snapshotColumns is the number of columns of the snapshot statement; the first two carry the count and the clock.
-	snapshotColumns = 7
-	// carried is the number of columns that the count and the clock take of each row.
-	carried = 2
+	// snapshotColumns is the number of columns of the snapshot statement; the first three carry the count, the rows and the clock.
+	snapshotColumns = 8
+	// carried is the number of columns that the count, the rows and the clock take of each row.
+	carried = 3
 	oidInt8 = 20
 	// int8Size is the size of a bigint on the wire.
 	int8Size = 8
@@ -40,14 +40,14 @@ const (
 // The snapshot statement of the flag source: the count of the rows of the file and the rows changed since, in one
 // statement. The where clause of the changed rows is read in a second step.
 var snapshotStatement = regexp.MustCompile(
-	`^WITH s AS \(SELECT (count\(DISTINCT ` + ident + `\)) AS n FROM ` + rel +
-		`(?: WHERE ` + ident + ` = \$2)?\), d AS \(SELECT ` + ident + ` AS c_name, CASE WHEN octet_length\(` + ident +
-		`::text\) > \$1::bigint THEN NULL ELSE ` + ident + ` END AS c_config, octet_length\(` + ident +
-		`::text\) > \$1::bigint AS c_over, CASE WHEN isfinite\("updated_at"\) THEN floor\(extract\(epoch FROM ` +
-		`"updated_at"\) \* 1000\)::bigint END AS c_upd, true AS c_present FROM ` + rel +
-		`( WHERE (?:` + anyIdent + ` = \$2(?: AND "updated_at" >= \$\d+)?|"updated_at" >= \$\d+))?` +
-		`\) SELECT s\.n, floor\(extract\(epoch FROM clock_timestamp\(\)\) ` +
-		`\* 1000\)::bigint, d\.c_present, d\.c_name, d\.c_config, d\.c_over, d\.c_upd FROM s LEFT JOIN d ON true$`,
+	`^SELECT s\.n, s\.r, floor\(extract\(epoch FROM clock_timestamp\(\)\) \* 1000\)::bigint, d\.c_present, ` +
+		`d\.c_name, d\.c_config, d\.c_over, d\.c_upd FROM \(SELECT (count\(DISTINCT ` + ident + `\)) AS n, count\(` +
+		anyIdent + `\) AS r FROM ` + rel + `(?: WHERE ` + ident + ` = \$2)?\) s LEFT JOIN \(SELECT ` + ident +
+		` AS c_name, CASE WHEN octet_length\(` + ident + `::text\) > \$1::bigint THEN NULL ELSE ` + ident +
+		` END AS c_config, octet_length\(` + ident + `::text\) > \$1::bigint AS c_over, CASE WHEN ` +
+		`isfinite\("updated_at"\) THEN floor\(extract\(epoch FROM "updated_at"\) \* 1000\)::bigint END AS c_upd, ` +
+		`true AS c_present FROM ` + rel + `( WHERE (?:` + anyIdent + ` = \$2(?: AND "updated_at" >= \$\d+)?|` +
+		`"updated_at" >= \$\d+))?\) d ON true$`,
 )
 
 // isProbe tells the statement that asks the catalog what a table offers.
@@ -130,7 +130,7 @@ func (r *request) fields() []pgproto3.FieldDescription {
 	switch {
 	case r.kind == kindSnapshot:
 		return []pgproto3.FieldDescription{
-			field("n", oidInt8, int8Size), field("now", oidInt8, int8Size), field("c_present", oidBool, 1),
+			field("n", oidInt8, int8Size), field("r", oidInt8, int8Size), field("now", oidInt8, int8Size), field("c_present", oidBool, 1),
 			field("c_name", oidText, -1), field("c_config", oidJSONB, -1), field("c_over", oidBool, 1),
 			field("c_upd", oidInt8, int8Size),
 		}
@@ -157,12 +157,12 @@ func (s *Server) count(req *request, row [][]byte) {
 
 	switch {
 	case req.kind == kindSnapshot:
-		if row[2] == nil {
+		if row[3] == nil {
 			return
 		}
 
 		s.rowsSent++
-		s.configBytes += len(row[4])
+		s.configBytes += len(row[5])
 	case req.nameCol == "":
 	default:
 		s.rowsSent++
@@ -240,6 +240,7 @@ func parseTime(text string) (int64, bool) {
 func (t *table) snapshotRows(req *request, limit int, flagset *string, since *int64, now int64) [][][]byte {
 	names := map[string]bool{}
 	counted := 0
+	named := 0
 
 	var changed []Row
 
@@ -250,6 +251,7 @@ func (t *table) snapshotRows(req *request, limit int, flagset *string, since *in
 
 		if !row.NullName {
 			counted++
+			named++
 			names[row.Name] = true
 		}
 
@@ -262,7 +264,7 @@ func (t *table) snapshotRows(req *request, limit int, flagset *string, since *in
 		counted = len(names)
 	}
 
-	head := [][]byte{[]byte(strconv.Itoa(counted)), []byte(strconv.FormatInt(now, 10))}
+	head := [][]byte{[]byte(strconv.Itoa(counted)), []byte(strconv.Itoa(named)), []byte(strconv.FormatInt(now, 10))}
 
 	if len(changed) == 0 {
 		return [][][]byte{append(slices.Clone(head), make([][]byte, snapshotColumns-carried)...)}

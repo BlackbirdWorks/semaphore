@@ -444,6 +444,29 @@ func scenarioOddStamps(t *testing.T, server *realPostgres, _ string) {
 	}
 }
 
+// A held row that changes and is stamped with infinity is in the window of the delta and answered without a stamp: the
+// whole file is read, so the new definition is served.
+func scenarioHeldRowStampedInfinity(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	const name = "inc_held_infinity"
+
+	store, _, _ := stampedTable(t, server, name)
+	key := name + "/one.json"
+
+	got, err := fetch(t, store, key, "")
+	require.NoError(t, err)
+
+	server.exec(t, `ALTER TABLE `+name+` DISABLE TRIGGER USER`)
+	server.exec(t, `ALTER TABLE `+name+` ALTER COLUMN updated_at DROP NOT NULL`,
+		`UPDATE `+name+` SET config = '{"v":"2"}', updated_at = 'infinity' WHERE flag_name = 'x'`,
+		`ALTER TABLE `+name+` ENABLE TRIGGER USER`)
+
+	got, err = fetch(t, store, key, got.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"x":{"v":"2"},"y":{"v":"1"}}`, string(got.Bytes))
+}
+
 // A row whose config is no JSON object, found at the first read, does not make the count disagree.
 func scenarioUnreadableAtColdStart(t *testing.T, server *realPostgres, _ string) {
 	t.Helper()
@@ -507,6 +530,62 @@ func scenarioRowAtTheBound(t *testing.T, server *realPostgres, _ string) {
 	assert.Equal(t, 1, store.Stats()[0].Stats.FullPasses)
 }
 
+func scenarioTablesNamedLikeTheAliases(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	// the names the statement gives its derived tables must not hide a table of that name
+	for _, name := range []string{"s", "d", "r", "n"} {
+		server.exec(t, goffTable(name))
+		server.exec(t, incrementalDDL(name)...)
+		server.exec(t, `INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('a','one','{"v":"1"}')`)
+
+		clk := &deltaEnv{}
+		store := incrementalStore(t, server, clk)
+
+		for _, key := range []string{name + "/one.json", "public." + name + "/one.json", name + ".json"} {
+			got, err := fetch(t, store, key, "")
+			require.NoError(t, err, key)
+			assert.JSONEq(t, `{"a":{"v":"1"}}`, string(got.Bytes), key)
+
+			_, err = fetch(t, store, key, got.ETag)
+			require.ErrorIs(t, err, objectstore.ErrNotModified, key)
+		}
+
+		for _, one := range store.Stats() {
+			assert.Positive(t, one.Stats.DeltaPasses, one.Key)
+		}
+	}
+}
+
+func scenarioDuplicateNameWinnerDeleted(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	const name = "inc_dups"
+
+	server.exec(t, goffTable(name))
+	server.exec(t, incrementalDDL(name)...)
+	server.exec(t, `INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('a','x','{"v":"1"}'),('a','y','{"v":"2"}')`)
+
+	clk := &deltaEnv{}
+	store := incrementalStore(t, server, clk)
+	key := name + ".json"
+
+	got, err := fetch(t, store, key, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"v":"2"}}`, string(got.Bytes), "the definition that sorts last")
+
+	server.exec(t, separateSQL, `DELETE FROM `+name+` WHERE flagset = 'y'`)
+
+	got, err = fetch(t, store, key, got.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"v":"1"}}`, string(got.Bytes), "the surviving row")
+	assert.Zero(t, store.Stats()[0].Stats.DeltaPasses)
+
+	_, err = fetch(t, store, key, got.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, 1, store.Stats()[0].Stats.DeltaPasses, "deltas again with one row for each name")
+}
+
 func TestPostgresStore_Incremental_RealServer(t *testing.T) {
 	t.Parallel()
 
@@ -532,6 +611,9 @@ func TestPostgresStore_Incremental_RealServer(t *testing.T) {
 		{name: "an update time of infinity or NULL does not fail the read", run: scenarioOddStamps},
 		{name: "an unreadable row at the first read does not unsettle the count", run: scenarioUnreadableAtColdStart},
 		{name: "a row stamped at the bound is read", run: scenarioRowAtTheBound},
+		{name: "a held row stamped with infinity is read in full", run: scenarioHeldRowStampedInfinity},
+		{name: "tables named like the aliases of the statement are read", run: scenarioTablesNamedLikeTheAliases},
+		{name: "the deleted winner of a duplicate flag name is found", run: scenarioDuplicateNameWinnerDeleted},
 	}
 
 	for _, scenario := range scenarios {

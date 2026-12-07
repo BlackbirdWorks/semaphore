@@ -23,6 +23,11 @@ type harvest struct {
 	// count, now and counted are the answer of the snapshot: the rows that count as items, the clock of the server in UTC
 	// milliseconds, and whether the statement gave them.
 	count int
+	// distinct is the number of distinct flag names as the statement counted them (count is adjusted by [agree]).
+	distinct int
+	// named is the number of rows with a flag name in the file, as the statement counted them: more than distinct means
+	// that a flag name has several rows.
+	named int
 	now   int64
 	// notFlag counts the rows without a name; replaced counts the rows that another row of the same flag name replaced.
 	notFlag  int
@@ -128,4 +133,19 @@ func (h *harvest) readOf() deltaset.Read {
 	}
 
 	return deltaset.Read{Items: h.items, Count: h.count, HasCount: true, StoreNow: h.now, HasStoreNow: true}
+}
+
+// duplicated tells that a flag name has several rows in the file, as the statement counted them.
+func (h *harvest) duplicated() bool { return h.counted && h.named > h.distinct }
+
+// unstamped tells that a readable row of the read has no usable update time (NULL or infinity): a delta cannot tell it
+// from the row held, so the whole file is read.
+func (h *harvest) unstamped() bool {
+	for _, item := range h.items {
+		if !item.Unreadable && item.Updated <= 0 {
+			return true
+		}
+	}
+
+	return false
 }
