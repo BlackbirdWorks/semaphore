@@ -20,7 +20,7 @@ func (g *Client) GetFlagStates(
 		return flagstate.AllFlags{}
 	}
 
-	if g.config.Offline {
+	if g.IsOffline() {
 		return flagstate.NewAllFlags()
 	}
 

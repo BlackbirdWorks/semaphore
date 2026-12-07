@@ -41,8 +41,7 @@ client, err := semaphore.New(&semaphore.Config{
 | Method | Use |
 |---|---|
 | `ForceRefresh()` | Read the sources now |
-| `SetOffline(bool)`, `IsOffline()` | Go offline (no reads, exports or notifications) or read the state |
-| `SetOfflineWithContext(ctx, bool)` | Same, and stops polling while offline. Going back online does not restart polling |
+| `SetOffline(bool)`, `IsOffline()` | Go offline (no reads, exports or notifications) or read the state. Polling skips its ticks while offline and goes on at the next tick once back online. A client created offline has no sources, so going online does not give it any |
 | `Close()` | Stop polling and flush exporters |
 | `GetCacheRefreshDate()` | When the flags were last read |
 

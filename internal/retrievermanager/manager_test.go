@@ -517,6 +517,39 @@ func TestManager_StartPolling(t *testing.T) {
 	}
 }
 
+// TestManager_SetPaused: a paused manager reads no retriever on a tick, and a resumed one polls at the next tick.
+func TestManager_SetPaused(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	r := newCountingRetriever()
+	ticker := newManualTicker()
+	manager := newPollingManager(t, r, false, ticker.New)
+	require.NoError(t, manager.Init(ctx))
+	t.Cleanup(func() { assert.NoError(t, manager.Shutdown(ctx)) })
+
+	<-r.retrieved // the retrieval of Init
+	manager.SetPaused(true)
+
+	// the channel of the ticks holds one tick: when the third send returns, the poll has taken the second one, so it
+	// has finished handling the first
+	for range 3 {
+		ticker.ticks <- time.Time{}
+	}
+
+	assert.Equal(t, 1, r.Calls(), "a paused manager read its retriever")
+
+	manager.SetPaused(false)
+
+	// same argument as above: after the third send the poll has handled the first tick. It fails by this assertion,
+	// not by a hang, when the manager never resumes.
+	for range 3 {
+		ticker.ticks <- time.Time{}
+	}
+
+	assert.GreaterOrEqual(t, r.Calls(), 2, "a resumed manager did not poll")
+}
+
 // TestManagerShutdownStopsThePolling makes sure that Shutdown stops the background updater.
 // Before this was fixed, the polling goroutine outlived Close() forever and kept retrieving
 // flags, updating the cache and rewriting the persistent flag configuration file.
