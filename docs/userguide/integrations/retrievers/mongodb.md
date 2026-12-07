@@ -75,8 +75,8 @@ db.flags.createIndex({ updatedAt: 1, flag: 1 }, { name: "semaphore_updated_at" }
   document), and only the changed documents as documents (5,000 documents, 10 changed: 5,010 keys, 10 documents
   examined; `{ updatedAt: 1 }` alone: 5,010 documents). An index of that name on other keys gives right answers, slower.
 - No such index: the served flags and ETag do not change. The relay sends one `aggregate` that the server refuses, at
-  first use and every 10 minutes (any failure of it waits the same 10 minutes). MongoDB does not log it at the default
-  level, but it counts in `serverStatus().asserts.user`. Drop the index to opt out.
+  first use and every 10 minutes (a network error at first use is retried at the next 3 polls first). MongoDB does not
+  log it at the default level, but it counts in `serverStatus().asserts.user`. Drop the index to opt out.
 
 Every write must set `updatedAt` from the server clock (`$currentDate` or `$$NOW`):
 
@@ -95,6 +95,6 @@ than the last seen, or a write that keeps its `updatedAt`, is found at the full 
   writes: 1,354 of 1,952 torn at `local`, 0 of 1,781 at `snapshot`). An array in `flag`: right counts, slower plan.
 - A document without a Date `updatedAt`, or two with one `flag`: full reads, one warning. `/info` `incremental` lists
   a collection with the index; `reason` says why it is read in full (`documentsWithoutUpdateTime`, `duplicateNames`,
-  `staleUpdateTimes`, `indexDropped`, `statementRefused`); no reason means deltas.
+  `staleUpdateTimes`, `indexDropped`, `statementRefused`, `statementFailing`); no reason means deltas.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).
