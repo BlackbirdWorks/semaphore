@@ -5,7 +5,7 @@ vars:
   DOCKERCMD: docker
   ALL_GO_MOD_DIRS: ./ ./openfeature/provider_tests/go-integration-tests/ ./examples/full/client/
   GO_TAG_SETS: none docker,bench pgo
-  GOLANGCI_LINT_VERSION: '2.15.0'
+  LINT_TOOLS_DIR: ./tools/lint/
   APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261121134650-e1094eeca1b5
   TEST_PKG_SCRIPT: .github/ci-scripts/test-pkgs.sh
   PGO_SCRIPT: .github/ci-scripts/pgo.sh
@@ -131,7 +131,7 @@ tasks:
     desc: Run go mod tidy for all modules in the workspace
     cmds:
       - |
-        for module in {{.ALL_GO_MOD_DIRS}}; do
+        for module in {{.ALL_GO_MOD_DIRS}} {{.LINT_TOOLS_DIR}}; do
           echo "→ Tidying $module"
           (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} mod tidy)
         done
@@ -140,7 +140,7 @@ tasks:
     desc: Check that go.mod and go.sum are tidy
     deps: [tidy]
     cmds:
-      - git diff --exit-code --quiet go.mod go.sum
+      - git diff --exit-code --quiet go.mod go.sum {{.LINT_TOOLS_DIR}}go.mod {{.LINT_TOOLS_DIR}}go.sum
 
   flagspec-api-update:
     desc: Rewrite flagspec/testdata/fixtures/api.txt, the snapshot of the exported API (commit it with an additive API change)
@@ -182,7 +182,7 @@ tasks:
     desc: Run go mod verify for all modules to validate checksums match go.sum
     cmds:
       - |
-        for module in {{.ALL_GO_MOD_DIRS}}; do
+        for module in {{.ALL_GO_MOD_DIRS}} {{.LINT_TOOLS_DIR}}; do
           echo "→ Verifying $module"
           (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} mod verify)
         done
@@ -391,15 +391,18 @@ tasks:
       - 'GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -tags=bench,docker -count=1 -timeout=30m -run TestSegmentLoad -v ./internal/loadtest/segments'
 
   lint-install:
+    desc: Build the pinned golangci-lint (tools/lint/go.mod, the only place that names its version) into ./bin
     internal: true
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
+      - mkdir -p ./bin
+      # The linter is built with the Go release named by the `go` line of tools/lint/go.mod (1.27.0, the one of the official
+      # golangci-lint binary of the pinned version): built with a newer Go it reports findings (revive unhandled-error,
+      # 442 in this repository) that the official binary does not. That line moves only with issue #459.
       - |
-        mkdir -p ./bin
-        if ./bin/golangci-lint version 2>/dev/null | grep -q "version {{.GOLANGCI_LINT_VERSION}} "; then
-          echo "golangci-lint v{{.GOLANGCI_LINT_VERSION}} already installed"
-        else
-          curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b ./bin "v{{.GOLANGCI_LINT_VERSION}}"
-        fi
+        cd "{{.LINT_TOOLS_DIR}}"
+        GOTOOLCHAIN="go$({{.GOCMD}} list -m -f '{{"{{.GoVersion}}"}}')" GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o "{{.ROOT_DIR}}/bin/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 
   lint-run:
     internal: true

@@ -75,6 +75,18 @@ updates:
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/ofrep"
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag"
 
+  # Go modules: the lint tools module (tools/lint/go.mod), the only place that pins golangci-lint
+  - package-ecosystem: gomod
+    directory: "/tools/lint"
+    multi-ecosystem-group: server
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+
   # Go modules: the example client module
   - package-ecosystem: gomod
     directory: "/examples/full/client"

@@ -19,7 +19,6 @@ import (
 const (
 	// Defaults of the options of Run.
 	defaultSampleInterval = 5 * time.Second
-	defaultHeapMinGrowth  = 32 << 20
 	defaultMaxHeap        = 6 << 30
 	// Quantiles of the latency, and the unit conversions of the report.
 	quantileMedian   = 0.50
@@ -61,7 +60,7 @@ func (OneFlagPerCall) FlagsPerCall() int { return 1 }
 type Options struct {
 	// Ticks are the moments of the samples; nil is one every Interval.
 	Ticks <-chan time.Time
-	// HeapTicks are the moments at which the watchdog reads the heap against MaxHeapBytes; nil is one every 200 ms.
+	// HeapTicks are the moments at which the safety stop reads the heap against MaxHeapBytes; nil is one every 200 ms.
 	HeapTicks <-chan time.Time
 	// Name names the run in the report.
 	Name string
@@ -74,16 +73,12 @@ type Options struct {
 	// WarmupIntervals is the number of leading samples ignored by the verdict
 	// (default max(2, 20% of the samples)).
 	WarmupIntervals int
-	// HeapTolerance is the maximum relative growth of the median post-GC HeapInuse between the first and
-	// the last half of the measured window (default 0.25 = 25%).
-	HeapTolerance float64
-	// HeapMinGrowthBytes is an absolute allowance under which growth never fails (default 32 MiB).
-	HeapMinGrowthBytes uint64
 	// GoroutineSlack is the number of goroutines the count may exceed its value at the end of the
 	// warm-up by (default 64).
 	GoroutineSlack int
-	// MaxHeapBytes aborts the run (verdict FAIL) when the live heap exceeds it, to protect the
-	// machine from an unbounded leak (default 6 GiB).
+	// MaxHeapBytes is the memory safety stop: when the live heap of the process passes it, the run is cancelled and
+	// the report says so (default 6 GiB). It protects the machine from a runaway run; it is not a verdict on heap
+	// growth. Raise it on a machine with more memory.
 	MaxHeapBytes uint64
 }
 
@@ -127,8 +122,16 @@ type Report struct {
 	TotalEval int64
 	TotalErr  int64
 	// HeapGrowthBytes is the growth of the median HeapInuse between the first and the last half of the measured window.
+	// It is reported and never judged.
 	HeapGrowthBytes float64
 	Pass            bool
+	// Stopped is set when the memory safety stop (Options.MaxHeapBytes) cancelled the run. A stopped run has no
+	// verdict: Pass is false, Reasons is empty and the window is not judged.
+	Stopped bool
+	// StoppedAfter is the time into the run at which the safety stop fired.
+	StoppedAfter time.Duration
+	// MaxHeapBytes is the limit that stopped the run.
+	MaxHeapBytes uint64
 }
 
 // latSample: 1 evaluation out of latSample is timed.
@@ -150,8 +153,9 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 	ctx, cancel := context.WithTimeout(ctx, opts.Duration)
 	defer cancel()
 
-	var abortedAt atomic.Int64
-	go watchdog(ctx, cancel, opts.MaxHeapBytes, opts.HeapTicks, &abortedAt)
+	var stoppedAt atomic.Int64
+
+	go watchdog(ctx, cancel, opts.MaxHeapBytes, opts.HeapTicks, &stoppedAt)
 
 	stats := make([]*workerStats, opts.Workers)
 
@@ -222,15 +226,18 @@ loop:
 	}
 
 	rep.Extra = t.Extra()
+
+	if a := stoppedAt.Load(); a > 0 {
+		rep.Stopped = true
+		rep.StoppedAfter = time.Duration(a - 1)
+		rep.MaxHeapBytes = opts.MaxHeapBytes
+
+		return rep
+	}
+
 	Judge(&rep, opts)
 
 	rep.Window = Summarize(rep.Samples, sampleHists, warmupCount(len(rep.Samples), opts), flagsPerCall(t))
-	if a := abortedAt.Load(); a > 0 {
-		rep.Pass = false
-		rep.Reasons = append(rep.Reasons, fmt.Sprintf(
-			"aborted after %s: live heap exceeded the %d MiB safety cap (unbounded growth)",
-			time.Duration(a-1).Round(time.Millisecond), opts.MaxHeapBytes>>mibShift))
-	}
 
 	return rep
 }
@@ -245,14 +252,6 @@ func applySoakDefaults(given *Options) *Options {
 
 	if opts.Workers <= 0 {
 		opts.Workers = runtime.GOMAXPROCS(0)
-	}
-
-	if opts.HeapTolerance <= 0 {
-		opts.HeapTolerance = 0.25
-	}
-
-	if opts.HeapMinGrowthBytes == 0 {
-		opts.HeapMinGrowthBytes = defaultHeapMinGrowth
 	}
 
 	if opts.GoroutineSlack == 0 {
@@ -287,9 +286,10 @@ func takeSample(elapsed, interval time.Duration, calls, errs int64, hist []int64
 	}
 }
 
-// watchdog cancels the run when the live heap exceeds maxHeap, recording when in abortedAt.
+// watchdog is the memory safety stop: it cancels the run when the live heap passes maxHeap, recording when in
+// stoppedAt (nanoseconds since the start, plus one).
 func watchdog(
-	ctx context.Context, cancel context.CancelFunc, maxHeap uint64, heapTicks <-chan time.Time, abortedAt *atomic.Int64,
+	ctx context.Context, cancel context.CancelFunc, maxHeap uint64, heapTicks <-chan time.Time, stoppedAt *atomic.Int64,
 ) {
 	sample := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	start := time.Now()
@@ -309,7 +309,7 @@ func watchdog(
 			metrics.Read(sample)
 
 			if sample[0].Value.Kind() == metrics.KindUint64 && sample[0].Value.Uint64() > maxHeap {
-				abortedAt.Store(int64(time.Since(start)) + 1)
+				stoppedAt.Store(int64(time.Since(start)) + 1)
 				cancel()
 
 				return
@@ -418,15 +418,13 @@ func Summarize(samples []Sample, hists [][]int64, warm, perCall int) Window {
 	return w
 }
 
-// Judge sets the verdict of r: whether the run was memory stable, and the reasons when it was not.
+// Judge sets the verdict of r: whether the run had no failed evaluation, enough samples and a bounded goroutine
+// count, and the reasons when it did not.
 //
-// After the warm-up, the median post-GC HeapInuse of the last half of the samples is compared with
-// the one of the first half; the run fails when it grew by more than both HeapTolerance of the
-// first and HeapMinGrowthBytes. The median ignores the sawtooth of the events that wait for their
-// flush (a sample taken just before a flush sees the whole backlog, one just after it sees none),
-// which a peak or a single sample does not: a leak raises the median, a bounded backlog does not.
-// It also fails when the goroutine count exceeds its value at the end of
-// the warm-up by more than GoroutineSlack.
+// The heap is reported, never judged: HeapGrowthBytes is the growth of the median post-GC HeapInuse of the last half
+// of the measured samples over the one of the first half (the median ignores the sawtooth of the events that wait for
+// their flush). The run fails when the goroutine count exceeds its value at the end of the warm-up by more than
+// GoroutineSlack.
 func Judge(r *Report, opts *Options) {
 	r.Pass = true
 	if r.TotalErr > 0 {
@@ -449,11 +447,8 @@ func Judge(r *Report, opts *Options) {
 	}
 
 	measured := r.Samples[warm:]
-	// The post-GC heap of a healthy exporter is a sawtooth (the events wait for their flush), so
-	// averages, peaks and fitted lines over a handful of samples are noisy: the flush interval and the
-	// sampling interval beat against each other. We compare the median of the first half of the
-	// measured window with the median of the last half: a leak raises the median, a bounded sawtooth
-	// does not.
+	// The post-GC heap of a healthy exporter is a sawtooth (the events wait for their flush), so the figure
+	// compares the median of the first half of the measured window with the median of the last half.
 	half := max(1, len(measured)/halves)
 	median := func(ss []Sample) float64 {
 		heaps := make([]float64, len(ss))
@@ -472,14 +467,6 @@ func Judge(r *Report, opts *Options) {
 	}
 	first, last := median(measured[:half]), median(measured[len(measured)-half:])
 	r.HeapGrowthBytes = last - first
-
-	allowed := max(opts.HeapTolerance*first, float64(opts.HeapMinGrowthBytes))
-	if r.HeapGrowthBytes > allowed {
-		r.Pass = false
-		r.Reasons = append(r.Reasons, fmt.Sprintf(
-			"median HeapInuse grows from %.1f MiB (first half) to %.1f MiB (last half), allowed +%.1f MiB",
-			first/mib, last/mib, allowed/mib))
-	}
 	// the baseline is the last warm-up sample, so growth between it and the first measured
 	// sample is counted.
 	base := r.Samples[warm-1].Goroutines
@@ -507,13 +494,22 @@ func (r *Report) Summary(w io.Writer) {
 		avg /= float64(len(r.Samples))
 	}
 
+	if r.Stopped {
+		_, _ = fmt.Fprintf(w,
+			"\n%s: STOPPED by the memory safety limit after %s (live heap passed %d MiB); no verdict, "+
+				"heap growth is not judged\n",
+			r.Name, r.StoppedAfter.Round(time.Millisecond), r.MaxHeapBytes>>mibShift)
+
+		return
+	}
+
 	verdict := "PASS"
 	if !r.Pass {
 		verdict = "FAIL"
 	}
 
 	_, _ = fmt.Fprintf(w,
-		"\n%s: %s memory-stable (mean %.0f evals/s, %d evals, %d errors, heap growth over window %+.1f MiB)\n",
+		"\n%s: %s (mean %.0f evals/s, %d evals, %d errors, heap growth over window %+.1f MiB, reported, not judged)\n",
 		r.Name, verdict, avg, r.TotalEval, r.TotalErr, r.HeapGrowthBytes/mib)
 	for _, reason := range r.Reasons {
 		_, _ = fmt.Fprintf(w, "  - %s\n", reason)

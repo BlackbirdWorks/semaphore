@@ -70,8 +70,9 @@ life of the flag set. A flag set that a later generation carries over by pointer
 
 The HTTP adapter makes the views of the flag sets of a runtime when the runtime is stored (the holder calls it right
 after the store), not on the first keyed request. Until then the adapter held the previous runtime, with its flag sets
-and tables: about 8 MB at 300 flag sets and 30,000 flags. `TestFleet_Memory` (`SEMAPHORE_FLEET_SIZE=full`) reads the
-heap right after a refresh: 110.0 MB before, 100.6 MB now (101.6 MB after a request to every flag set). A request that
+and tables: about 8 MB at 300 flag sets and 30,000 flags. A one-off measurement of the
+heap right after a refresh gave 110.0 MB before and 100.6 MB now (101.6 MB after a request to every flag set); no test
+reproduces these figures. A request that
 loaded a runtime before a swap gets views that are not kept, so it cannot hold the old runtime again.
 
 - The adapter registers its function with `Holder.OnStore` first, then makes the table from the runtime that is current
