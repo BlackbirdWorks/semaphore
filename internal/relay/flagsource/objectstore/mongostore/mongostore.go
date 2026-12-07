@@ -68,74 +68,50 @@ var (
 
 // Config is the setting of a [Store].
 type Config struct {
-	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
-	Wait poller.Waiter
-	// URI is the connection string. It holds the user and the password, and is never printed.
-	URI storekit.Secret
-	// Logger receives the one line about documents that are not flags. Nil discards it.
-	Logger *slog.Logger
-	// Tracing are the OpenTelemetry providers of the store. The driver v2 has no released stock instrumentation yet
-	// (opentelemetry-go-contrib#10497), so the commands have no client span for now; the field keeps the wiring in place.
-	Tracing tracing.Providers
-	// Database is the database that holds the collections.
-	Database string
-	// Jitter returns a value in [0, 1) that spreads the pauses of the watch; nil is the random source of the system.
-	Jitter func() float64
-	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on.
-	CABundlePEM []byte
-	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
-	MinTLSVersion uint16
-	// RequireAcknowledged refuses, in [NewClient], a URI with an unacknowledged write concern (w=0): the driver
-	// answers a write that the server refused with no error then. Any other write concern passes.
+	Tracing             tracing.Providers
+	Wait                poller.Waiter
+	Logger              *slog.Logger
+	Jitter              func() float64
+	URI                 storekit.Secret
+	Database            string
+	CABundlePEM         []byte
+	Timing              deltaset.Config
+	RequestTimeout      time.Duration
+	MinTLSVersion       uint16
 	RequireAcknowledged bool
-	// RequestTimeout bounds one Get from the request to the last document. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
-	RequestTimeout time.Duration
-	// Timing sets the overlap, the backstop interval and the elapsed source of the sets; zero values keep the defaults
-	// of [deltaset], except the backstop, which is ten minutes here. The mode is not the caller's: the store always runs
-	// its sets in [deltaset.CountMode]. It is exported so that black-box tests can set short intervals and an elapsed
-	// source of their own; the relay sets none.
-	Timing deltaset.Config
 }
 
 // Store is an [objectstore.ObjectStore] on the collections of one MongoDB database. A key is the name of a collection
 // and ".json" (flags.json reads the collection flags); the store answers with one JSON document, the flag file, built
 // from every document of the collection. See [Store.Get] for the rules.
 type Store struct {
-	client   *mongo.Client
-	logger   *slog.Logger
-	database *mongo.Database
-	state    *watchState
-	pause    poller.Waiter
-	jitter   func() float64
-	grown    chan struct{}
-	// watches are the cancel functions of the running watches, served the collections the store has read.
-	watches map[int]context.CancelFunc
-	served  map[string]struct{}
-	group   *deltaset.Group
-	elapsed func() time.Duration
-	tracing tracing.Providers
-	// cache is the last flag file built for each file. unreadable are the flag names of each file whose document cannot
-	// be read, with the update time they were found at; clocks is the clock of the server at the last read of each
-	// file, in milliseconds; modes is what the last full read showed of the update times; suspect are the files whose
-	// update times were found not to be kept current, with the elapsed mark of the last full read that showed it.
+	tracing    tracing.Providers
 	cache      map[string]assembled
-	unreadable map[string]map[string]int64
-	clocks     map[string]int64
+	served     map[string]struct{}
+	state      *watchState
+	pause      poller.Waiter
+	jitter     func() float64
+	grown      chan struct{}
+	watches    map[int]context.CancelFunc
 	modes      map[string]readMode
+	group      *deltaset.Group
+	elapsed    func() time.Duration
+	logger     *slog.Logger
+	client     *mongo.Client
+	database   *mongo.Database
+	clocks     map[string]int64
+	unreadable map[string]map[string]int64
 	suspect    map[string]time.Duration
-	// overlap is the overlap of the deltas in milliseconds; backstop is the interval of the full read.
-	overlap   int64
-	backstop  time.Duration
-	name      string
-	hosts     string
-	timeout   time.Duration
-	nextWatch int
-	mu        sync.Mutex
-	closed    bool
-	direct    bool
-	// insecure is true when the URI turns the verification of the server certificate off.
-	insecure bool
+	hosts      string
+	name       string
+	backstop   time.Duration
+	overlap    int64
+	timeout    time.Duration
+	nextWatch  int
+	mu         sync.Mutex
+	closed     bool
+	direct     bool
+	insecure   bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)

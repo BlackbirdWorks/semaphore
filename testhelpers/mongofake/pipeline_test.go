@@ -13,13 +13,22 @@ import (
 )
 
 const (
-	clockMs   = int64(1_800_000_000_000)
-	collName  = "flags"
-	fieldFlag = "flag"
+	typeOperator = "$type"
+	nowField     = "now"
+	matchStage   = "$match"
+	fieldUpdated = "updatedAt"
+	nowVariable  = "$$NOW"
+	clockMs      = int64(1_800_000_000_000)
+	collName     = "flags"
+	fieldFlag    = "flag"
 )
 
 func stampedDoc(id int, flag string, ms int64) bson.D {
-	return bson.D{{Key: fieldID, Value: id}, {Key: fieldFlag, Value: flag}, {Key: "updatedAt", Value: bson.DateTime(ms)}}
+	return bson.D{
+		{Key: fieldID, Value: id},
+		{Key: fieldFlag, Value: flag},
+		{Key: fieldUpdated, Value: bson.DateTime(ms)},
+	}
 }
 
 // facet is the delta statement of the flag source.
@@ -27,16 +36,21 @@ func facet(since int64) mongo.Pipeline {
 	return mongo.Pipeline{
 		{{Key: "$facet", Value: bson.D{
 			{Key: "count", Value: bson.A{
-				bson.D{{Key: "$match", Value: bson.D{{Key: fieldFlag, Value: bson.D{{Key: "$type", Value: "string"}}}}}},
+				bson.D{
+					{
+						Key:   matchStage,
+						Value: bson.D{{Key: fieldFlag, Value: bson.D{{Key: typeOperator, Value: "string"}}}},
+					},
+				},
 				bson.D{{Key: "$group", Value: bson.D{{Key: fieldID, Value: "$" + fieldFlag}}}},
 				bson.D{{Key: "$count", Value: "n"}},
 			}},
 			{Key: "changed", Value: bson.A{
-				bson.D{{Key: "$match", Value: bson.D{{Key: "updatedAt", Value: bson.D{
+				bson.D{{Key: matchStage, Value: bson.D{{Key: fieldUpdated, Value: bson.D{
 					{Key: "$gte", Value: bson.DateTime(since)}}}}}},
 			}},
 		}}},
-		{{Key: "$addFields", Value: bson.D{{Key: "now", Value: "$$NOW"}}}},
+		{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}}}},
 	}
 }
 
@@ -70,9 +84,9 @@ func TestServer_Pipeline(t *testing.T) {
 	tests := []struct {
 		name      string
 		docs      []bson.D
+		wantIDs   []any
 		since     int64
 		wantCount int
-		wantIDs   []any
 	}{
 		{name: "empty collection", wantCount: 0},
 		{
@@ -92,7 +106,7 @@ func TestServer_Pipeline(t *testing.T) {
 			docs: []bson.D{
 				stampedDoc(1, "a", 500), stampedDoc(2, "a", 600), {{Key: fieldID, Value: 3}},
 				{{Key: fieldID, Value: 4}, {Key: fieldFlag, Value: true}},
-				{{Key: fieldID, Value: 5}, {Key: fieldFlag, Value: "c"}, {Key: "updatedAt", Value: "text"}},
+				{{Key: fieldID, Value: 5}, {Key: fieldFlag, Value: "c"}, {Key: fieldUpdated, Value: "text"}},
 			},
 			since:     0,
 			wantCount: 2, wantIDs: []any{int32(1), int32(2)},
@@ -142,7 +156,7 @@ func TestServer_Pipeline_Clock(t *testing.T) {
 
 	cursor, err := coll.Aggregate(t.Context(), mongo.Pipeline{
 		{{Key: "$limit", Value: 1}},
-		{{Key: "$project", Value: bson.D{{Key: fieldID, Value: 0}, {Key: "now", Value: "$$NOW"}}}},
+		{{Key: "$project", Value: bson.D{{Key: fieldID, Value: 0}, {Key: nowField, Value: nowVariable}}}},
 	})
 	require.NoError(t, err)
 
@@ -157,7 +171,7 @@ func TestServer_Pipeline_Clock(t *testing.T) {
 	srv.SetClock(clockMs)
 
 	cursor, err = coll.Aggregate(t.Context(), mongo.Pipeline{{{Key: "$limit", Value: 1}},
-		{{Key: "$project", Value: bson.D{{Key: fieldID, Value: 0}, {Key: "now", Value: "$$NOW"}}}}})
+		{{Key: "$project", Value: bson.D{{Key: fieldID, Value: 0}, {Key: nowField, Value: nowVariable}}}}})
 	require.NoError(t, err)
 	require.NoError(t, cursor.All(t.Context(), &out))
 	assert.Equal(t, bson.DateTime(clockMs), out[0].Now)
@@ -177,6 +191,7 @@ func TestServer_Pipeline_Refusals(t *testing.T) {
 	srv.SetMaxDocument(10)
 
 	_, err = coll.Aggregate(t.Context(), facet(0))
+
 	var command mongo.CommandError
 
 	require.ErrorAs(t, err, &command)
@@ -210,7 +225,7 @@ func TestServer_Pipeline_Match(t *testing.T) {
 	srv := mongofake.New(t)
 	srv.Set(database, collName, stampedDoc(1, "a", 1),
 		bson.D{{Key: fieldID, Value: 2}, {Key: fieldFlag, Value: "b"}},
-		bson.D{{Key: fieldID, Value: 3}, {Key: fieldFlag, Value: "c"}, {Key: "updatedAt", Value: "text"}})
+		bson.D{{Key: fieldID, Value: 3}, {Key: fieldFlag, Value: "c"}, {Key: fieldUpdated, Value: "text"}})
 
 	coll := connect(t, srv.URI(), nil).Database(database).Collection(collName)
 
@@ -220,17 +235,19 @@ func TestServer_Pipeline_Match(t *testing.T) {
 		want   []any
 	}{
 		{
-			name:   "not a date",
-			filter: bson.D{{Key: "updatedAt", Value: bson.D{{Key: "$not", Value: bson.D{{Key: "$type", Value: "date"}}}}}},
-			want:   []any{int32(2), int32(3)},
+			name: "not a date",
+			filter: bson.D{
+				{Key: fieldUpdated, Value: bson.D{{Key: "$not", Value: bson.D{{Key: typeOperator, Value: "date"}}}}},
+			},
+			want: []any{int32(2), int32(3)},
 		},
 		{
 			name:   "an operator the fake does not know matches nothing",
-			filter: bson.D{{Key: "updatedAt", Value: bson.D{{Key: "$lt", Value: 5}}}},
+			filter: bson.D{{Key: fieldUpdated, Value: bson.D{{Key: "$lt", Value: 5}}}},
 		},
 		{
 			name:   "a type the fake does not name matches nothing",
-			filter: bson.D{{Key: fieldFlag, Value: bson.D{{Key: "$type", Value: "int"}}}},
+			filter: bson.D{{Key: fieldFlag, Value: bson.D{{Key: typeOperator, Value: "int"}}}},
 		},
 		{name: "equality", filter: bson.D{{Key: fieldFlag, Value: "b"}}, want: []any{int32(2)}},
 	}
@@ -239,7 +256,7 @@ func TestServer_Pipeline_Match(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cursor, err := coll.Aggregate(t.Context(), mongo.Pipeline{{{Key: "$match", Value: tt.filter}}})
+			cursor, err := coll.Aggregate(t.Context(), mongo.Pipeline{{{Key: matchStage, Value: tt.filter}}})
 			require.NoError(t, err)
 
 			var got []any

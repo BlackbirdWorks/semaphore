@@ -199,7 +199,7 @@ func pipelineOf(names ...string) mongo.Pipeline {
 		list = append(list, name)
 	}
 
-	return mongo.Pipeline{{{Key: "$match", Value: bson.D{{Key: "$or", Value: bson.A{
+	return mongo.Pipeline{{{Key: matchStage, Value: bson.D{{Key: "$or", Value: bson.A{
 		bson.D{{Key: "ns.coll", Value: bson.D{{Key: opIn, Value: list}}}},
 		bson.D{{Key: "to.coll", Value: bson.D{{Key: opIn, Value: list}}}},
 		bson.D{{Key: "operationType", Value: bson.D{{Key: opIn, Value: bson.A{opInvalid, "dropDatabase"}}}}},

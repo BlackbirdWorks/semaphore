@@ -86,29 +86,26 @@ const (
 
 // Server is a MongoDB fake on a loopback port. Its listener is open from New on.
 type Server struct {
-	listener net.Listener
-	done     chan struct{}
-	closed   chan struct{}
-	hold     func(context.Context) error
-	data     map[string][]bson.D
-	cursors  map[int64]*cursor
-	faults   map[string]Fault
-	password string
-	user     string
-	commands []string
-	conns    []net.Conn
-	changes  changeLog
-	wg       sync.WaitGroup
-	nextID   int64
-	fault    Fault
-	mu       sync.Mutex
-	// secondary is the role that hello reports: a secondary has secondary true and is no writable primary.
-	secondary atomic.Bool
-	// clockMs is the clock of the server for $$NOW (zero: the clock of the process); reads counts the documents sent.
-	clockMs atomic.Int64
-	reads   atomic.Int64
-	// maxDocument is the size over which $facet answers an error (zero: the limit of a real server).
+	listener    net.Listener
+	done        chan struct{}
+	closed      chan struct{}
+	hold        func(context.Context) error
+	data        map[string][]bson.D
+	cursors     map[int64]*cursor
+	faults      map[string]Fault
+	password    string
+	user        string
+	conns       []net.Conn
+	commands    []string
+	changes     changeLog
+	wg          sync.WaitGroup
+	nextID      int64
+	fault       Fault
+	clockMs     atomic.Int64
+	reads       atomic.Int64
 	maxDocument atomic.Int64
+	mu          sync.Mutex
+	secondary   atomic.Bool
 	secure      bool
 }
 
@@ -564,11 +561,7 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 
 	switch name {
 	case commandAggregate:
-		if !isChangeStream(command) {
-			return s.pipeline(database, command), true
-		}
-
-		return s.aggregate(database, command), true
+		return s.aggregation(database, command), true
 	case commandFind:
 		return s.find(database, collection, command), true
 	case commandGet:

@@ -20,6 +20,9 @@ import (
 // update times, and a document that a writer stamped with a clock that is far behind.
 const defaultBackstop = 10 * time.Minute
 
+// stageMatch is the aggregation stage that filters documents.
+const stageMatch = "$match"
+
 // The error codes of a $facet whose answer is over the limit of one document (16 MiB): BSONObjectTooLarge, and the
 // code the stage itself raises since MongoDB 5.0.
 const (
@@ -64,12 +67,16 @@ func facetPipeline(since time.Time) mongo.Pipeline {
 	return mongo.Pipeline{
 		{{Key: "$facet", Value: bson.D{
 			{Key: "count", Value: bson.A{
-				bson.D{{Key: "$match", Value: bson.D{{Key: flagField, Value: bson.D{{Key: "$type", Value: "string"}}}}}},
+				bson.D{
+					{Key: stageMatch, Value: bson.D{{Key: flagField, Value: bson.D{{Key: "$type", Value: "string"}}}}},
+				},
 				bson.D{{Key: "$group", Value: bson.D{{Key: idField, Value: "$" + flagField}}}},
 				bson.D{{Key: "$count", Value: "n"}},
 			}},
 			{Key: "changed", Value: bson.A{
-				bson.D{{Key: "$match", Value: bson.D{{Key: updatedField, Value: bson.D{{Key: "$gte", Value: since}}}}}},
+				bson.D{
+					{Key: stageMatch, Value: bson.D{{Key: updatedField, Value: bson.D{{Key: "$gte", Value: since}}}}},
+				},
 			}},
 		}}},
 		{{Key: "$addFields", Value: bson.D{{Key: "now", Value: "$$NOW"}}}},

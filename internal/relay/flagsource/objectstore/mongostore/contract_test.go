@@ -74,13 +74,9 @@ type contractStore struct {
 	file string
 }
 
-func (s *contractStore) doc(key, definition string, rest ...bson.E) bson.D {
-	return append(bson.D{{Key: fieldID, Value: key}, {Key: fieldFlag, Value: key}, {Key: "v", Value: definition}}, rest...)
-}
-
 func (s *contractStore) Put(key, definition string, updated, _ int64) {
 	s.env.srv.Upsert(database, s.file, s.doc(key, definition,
-		bson.E{Key: "updatedAt", Value: bson.DateTime(updated)}))
+		bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(updated)}))
 }
 
 func (s *contractStore) PutWithoutUpdate(key, definition string) {
@@ -95,7 +91,7 @@ func (s *contractStore) Reads() int { return s.env.srv.Reads() }
 func (s *contractStore) PutUnreadable(key string, updated int64) bool {
 	s.env.srv.Upsert(database, s.file, bson.D{
 		{Key: fieldID, Value: key}, {Key: fieldFlag, Value: key}, {Key: "v", Value: math.NaN()},
-		{Key: "updatedAt", Value: bson.DateTime(updated)},
+		{Key: fieldUpdatedAt, Value: bson.DateTime(updated)},
 	})
 
 	return true
@@ -105,6 +101,12 @@ func (s *contractStore) SetStoreNow(ms int64) bool {
 	s.env.srv.SetClock(ms)
 
 	return true
+}
+
+func (*contractStore) doc(key, definition string, rest ...bson.E) bson.D {
+	return append(
+		bson.D{{Key: fieldID, Value: key}, {Key: fieldFlag, Value: key}, {Key: "v", Value: definition}},
+		rest...)
 }
 
 // contractAdapter reads one file through a store, as the polling engine does: it holds the ETag.

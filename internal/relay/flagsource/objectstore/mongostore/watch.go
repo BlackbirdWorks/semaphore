@@ -398,7 +398,7 @@ func pipelineOf(collections []string) mongo.Pipeline {
 	}
 
 	return mongo.Pipeline{
-		{{Key: "$match", Value: bson.D{{Key: "$or", Value: bson.A{
+		{{Key: stageMatch, Value: bson.D{{Key: "$or", Value: bson.A{
 			bson.D{{Key: "ns.coll", Value: bson.D{{Key: opIn, Value: names}}}},
 			bson.D{{Key: "to.coll", Value: bson.D{{Key: opIn, Value: names}}}},
 			bson.D{

@@ -17,18 +17,21 @@ import (
 )
 
 const (
-	serverNow   = int64(1_800_000_000_000)
-	findCommand = "find flags.flags"
-	aggregate   = "aggregate flags.flags"
-	msgLegacyAt = "no document has an updatedAt date"
-	msgPartial  = "some documents have no updatedAt date"
-	msgStale    = "did not change with its content"
-	msgReadyAt  = "reads only the documents changed since the last pass"
+	fieldUpdatedAt = "updatedAt"
+	fieldNote      = "note"
+	keyInc         = "inc.json"
+	serverNow      = int64(1_800_000_000_000)
+	findCommand    = "find flags.flags"
+	aggregate      = "aggregate flags.flags"
+	msgLegacyAt    = "no document has an updatedAt date"
+	msgPartial     = "some documents have no updatedAt date"
+	msgStale       = "did not change with its content"
+	msgReadyAt     = "reads only the documents changed since the last pass"
 )
 
 // stamped is a flag document with its update time, in UTC milliseconds.
 func stamped(id int, name string, ms int64) bson.D {
-	return flagDoc(id, name, bson.E{Key: "updatedAt", Value: bson.DateTime(ms)})
+	return flagDoc(id, name, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(ms)})
 }
 
 func (e *deltaEnv) loggedStore(t *testing.T) (*mongostore.Store, *lockedBuffer) {
@@ -56,7 +59,7 @@ func TestMongoStore_Get_NoUpdatedAt(t *testing.T) {
 
 	env := newDeltaEnv(t)
 	store, out := env.loggedStore(t)
-	env.srv.Set(database, collection, flagDoc(1, "a"), flagDoc(2, "b", bson.E{Key: "note", Value: "x"}))
+	env.srv.Set(database, collection, flagDoc(1, "a"), flagDoc(2, "b", bson.E{Key: fieldNote, Value: "x"}))
 
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
@@ -138,8 +141,16 @@ func TestMongoStore_Get_Changes(t *testing.T) {
 	assert.Equal(t, 2, statsOf(t, store).FullPasses, "a count that disagrees reads in full in the same pass")
 
 	// an update is read by the delta alone
-	env.srv.Upsert(database, collection,
-		flagDoc(3, "c", bson.E{Key: "updatedAt", Value: bson.DateTime(serverNow - 100)}, bson.E{Key: "note", Value: 1}))
+	env.srv.Upsert(
+		database,
+		collection,
+		flagDoc(
+			3,
+			"c",
+			bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 100)},
+			bson.E{Key: fieldNote, Value: 1},
+		),
+	)
 
 	third, err := read(t.Context(), store, keyFlags, second.ETag)
 	require.NoError(t, err)
@@ -162,7 +173,7 @@ func TestMongoStore_Get_UpdateWithoutStamp(t *testing.T) {
 
 	// the content changes and the stamp does not: no delta can see it
 	env.srv.Upsert(database, collection,
-		flagDoc(1, "a", bson.E{Key: "updatedAt", Value: bson.DateTime(old)}, bson.E{Key: "note", Value: 1}))
+		flagDoc(1, "a", bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(old)}, bson.E{Key: fieldNote, Value: 1}))
 
 	_, err = read(t.Context(), store, keyFlags, first.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
@@ -220,7 +231,7 @@ func TestMongoStore_Get_OptIn(t *testing.T) {
 
 	_, err = read(t.Context(), store, keyFlags, obj.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
-	assert.Equal(t, before+1, len(env.srv.Commands()))
+	assert.Len(t, env.srv.Commands(), before+1)
 	assert.Equal(t, 1, statsOf(t, store).DeltaPasses)
 
 	// a document without updatedAt is written to the opted-in collection: the count disagrees, the full read shows it
@@ -280,8 +291,17 @@ func TestMongoStore_Retain(t *testing.T) {
 	env := newDeltaEnv(t)
 	store := env.storeOn(t)
 	env.srv.SetClock(serverNow)
-	env.srv.Set(database, collection, stamped(1, "a", serverNow-10),
-		flagDoc(2, "bad", bson.E{Key: "updatedAt", Value: bson.DateTime(serverNow - 9)}, bson.E{Key: "v", Value: nan()}))
+	env.srv.Set(
+		database,
+		collection,
+		stamped(1, "a", serverNow-10),
+		flagDoc(
+			2,
+			"bad",
+			bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 9)},
+			bson.E{Key: "v", Value: nan()},
+		),
+	)
 	env.srv.Set(database, contractOther, stamped(1, "b", serverNow-10))
 
 	for _, key := range []string{keyFlags, contractOther + ".json"} {
@@ -304,8 +324,17 @@ func TestMongoStore_Get_UnreadableDocument(t *testing.T) {
 	env := newDeltaEnv(t)
 	store := env.storeOn(t)
 	env.srv.SetClock(serverNow)
-	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000),
-		flagDoc(2, "bad", bson.E{Key: "updatedAt", Value: bson.DateTime(serverNow - 900)}, bson.E{Key: "v", Value: nan()}))
+	env.srv.Set(
+		database,
+		collection,
+		stamped(1, "a", serverNow-1000),
+		flagDoc(
+			2,
+			"bad",
+			bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 900)},
+			bson.E{Key: "v", Value: nan()},
+		),
+	)
 
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)

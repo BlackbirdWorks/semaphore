@@ -89,7 +89,10 @@ func (s *Server) Remove(database, collection string, id any) {
 	namespace := database + "." + collection
 	probe := bson.D{{Key: fieldID, Value: id}}
 
-	s.data[namespace] = slices.DeleteFunc(s.data[namespace], func(row bson.D) bool { return compareID(row, probe) == 0 })
+	s.data[namespace] = slices.DeleteFunc(
+		s.data[namespace],
+		func(row bson.D) bool { return compareID(row, probe) == 0 },
+	)
 	s.emitLocked(database, collection, operationUpdate)
 }
 
@@ -99,6 +102,15 @@ func (s *Server) now() bson.DateTime {
 	}
 
 	return bson.NewDateTimeFromTime(clock.Now())
+}
+
+// aggregation answers an aggregate: the opening of a change stream, or a pipeline of the stages the fake knows.
+func (s *Server) aggregation(database string, command bson.Raw) bson.D {
+	if isChangeStream(command) {
+		return s.aggregate(database, command)
+	}
+
+	return s.pipeline(database, command)
 }
 
 // pipeline answers an aggregate that is no change stream: the stages $facet, $match, $group, $count, $addFields,
@@ -177,7 +189,7 @@ func stagesOf(value bson.RawValue) []bson.Raw {
 }
 
 // runStages applies the stages in order, and reports false for a stage it does not know.
-func (s *Server) runStages(docs []bson.Raw, stages []bson.Raw) ([]bson.Raw, bool) {
+func (s *Server) runStages(docs, stages []bson.Raw) ([]bson.Raw, bool) {
 	for _, stage := range stages {
 		element, err := stage.IndexErr(0)
 		if err != nil {
@@ -215,11 +227,12 @@ func (s *Server) runStage(docs []bson.Raw, stage bson.RawElement) ([]bson.Raw, b
 		return group(docs, value), true
 	case stageCount:
 		field, _ := value.StringValueOK()
+
 		if len(docs) == 0 {
 			return nil, true
 		}
 
-		return []bson.Raw{mustMarshal(bson.D{{Key: field, Value: int32(len(docs))}})}, true
+		return []bson.Raw{mustMarshal(bson.D{{Key: field, Value: int64(len(docs))}})}, true
 	case stageLimit:
 		n, _ := value.AsInt64OK()
 
@@ -241,7 +254,7 @@ func (s *Server) addNow(docs []bson.Raw, keep bool) []bson.Raw {
 	out := make([]bson.Raw, 0, len(docs))
 
 	for _, doc := range docs {
-		var fields bson.D
+		fields := make(bson.D, 0, 1)
 
 		if keep {
 			_ = bson.Unmarshal(doc, &fields)
@@ -258,12 +271,12 @@ func (s *Server) facet(docs []bson.Raw, value bson.RawValue) []bson.Raw {
 	branches, _ := value.DocumentOK()
 	elements, _ := branches.Elements()
 
-	result := bson.D{}
+	result := make(bson.D, 0, len(elements))
 
 	for _, branch := range elements {
 		out, _ := s.runStages(docs, stagesOf(branch.Value()))
 
-		array := bson.A{}
+		array := make(bson.A, 0, len(out))
 
 		for _, raw := range out {
 			array = append(array, raw)
@@ -355,7 +368,7 @@ func fieldMatches(got bson.RawValue, present bool, cond bson.RawValue) bool {
 func startsWithDollar(doc bson.Raw) bool {
 	first, err := doc.IndexErr(0)
 
-	return err == nil && len(first.Key()) > 0 && first.Key()[0] == '$'
+	return err == nil && first.Key() != "" && first.Key()[0] == '$'
 }
 
 func operatorMatches(got bson.RawValue, present bool, operator bson.RawElement) bool {
@@ -379,14 +392,15 @@ func operatorMatches(got bson.RawValue, present bool, operator bson.RawElement) 
 }
 
 func typeName(t bson.Type) string {
-	switch t {
-	case bson.TypeString:
+	if t == bson.TypeString {
 		return "string"
-	case bson.TypeDateTime:
-		return "date"
-	default:
-		return ""
 	}
+
+	if t == bson.TypeDateTime {
+		return "date"
+	}
+
+	return ""
 }
 
 func mustMarshal(doc bson.D) bson.Raw {

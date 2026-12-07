@@ -23,14 +23,11 @@ const (
 func (m *realMongo) stamp(t *testing.T, coll, name string, fields ...bson.E) {
 	t.Helper()
 
-	set := bson.D{{Key: fieldFlag, Value: name}}
-	for _, field := range fields {
-		set = append(set, field)
-	}
+	set := append(bson.D{{Key: fieldFlag, Value: name}}, fields...)
 
 	_, err := m.admin.Database(database).Collection(coll).UpdateOne(t.Context(),
 		bson.D{{Key: fieldFlag, Value: name}},
-		bson.D{{Key: "$set", Value: set}, {Key: "$currentDate", Value: bson.D{{Key: "updatedAt", Value: true}}}},
+		bson.D{{Key: "$set", Value: set}, {Key: "$currentDate", Value: bson.D{{Key: fieldUpdatedAt, Value: true}}}},
 		options.UpdateOne().SetUpsert(true))
 	require.NoError(t, err)
 }
@@ -56,12 +53,12 @@ func TestMongoStore_RealServer_Incremental(t *testing.T) {
 		server.stamp(t, "inc", "a")
 		server.stamp(t, "inc", "b")
 
-		first, err := store.Get(t.Context(), objectstore.GetRequest{Key: "inc.json", Limit: realLimit})
+		first, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyInc, Limit: realLimit})
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"a":{},"b":{}}`, string(first.Bytes))
 		assert.False(t, first.Modified.IsZero(), "the stamps of the server are the update times")
 
-		_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "inc.json", ETag: first.ETag, Limit: realLimit})
+		_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyInc, ETag: first.ETag, Limit: realLimit})
 		require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 		stats := store.Stats()
@@ -69,15 +66,15 @@ func TestMongoStore_RealServer_Incremental(t *testing.T) {
 		assert.Equal(t, 1, stats[0].Stats.DeltaPasses, "the second pass is a delta of the real server")
 		assert.True(t, stats[0].Stats.StoreNowSupplied)
 
-		server.stamp(t, "inc", "a", bson.E{Key: "note", Value: 1})
+		server.stamp(t, "inc", "a", bson.E{Key: fieldNote, Value: 1})
 
-		second, err := store.Get(t.Context(), objectstore.GetRequest{Key: "inc.json", ETag: first.ETag, Limit: realLimit})
+		second, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyInc, ETag: first.ETag, Limit: realLimit})
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"a":{"note":1},"b":{}}`, string(second.Bytes))
 
 		server.remove(t, "inc", "b")
 
-		third, err := store.Get(t.Context(), objectstore.GetRequest{Key: "inc.json", ETag: second.ETag, Limit: realLimit})
+		third, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyInc, ETag: second.ETag, Limit: realLimit})
 		require.NoError(t, err)
 		assert.JSONEq(t, `{"a":{"note":1}}`, string(third.Bytes), "a hard delete is found by the count")
 		assert.Equal(t, 2, store.Stats()[0].Stats.FullPasses)
@@ -97,7 +94,10 @@ func TestMongoStore_RealServer_Incremental(t *testing.T) {
 
 		server.stamp(t, "big", "c")
 
-		second, err := store.Get(t.Context(), objectstore.GetRequest{Key: "big.json", ETag: first.ETag, Limit: realLimit})
+		second, err := store.Get(
+			t.Context(),
+			objectstore.GetRequest{Key: "big.json", ETag: first.ETag, Limit: realLimit},
+		)
 		require.NoError(t, err, "the facet answer is over the limit of a document: the pass reads in full")
 		assert.Contains(t, string(second.Bytes), `"c":{}`)
 		assert.Contains(t, string(second.Bytes), `"a":{"v":"xxx`)
