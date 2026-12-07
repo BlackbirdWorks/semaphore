@@ -239,7 +239,7 @@ func (g *Client) CloseWithContext(ctx context.Context) {
 
 // GetCacheRefreshDate gives the last refresh date of the cache.
 func (g *Client) GetCacheRefreshDate() time.Time {
-	if g.IsOffline() {
+	if g.IsOffline() || g.retrieverManager == nil {
 		return time.Time{}
 	}
 
@@ -269,35 +269,24 @@ func (g *Client) ForceRefresh() bool {
 // This function can be called explicitly to refresh the flags if you know that a change has been made in
 // the configuration.
 func (g *Client) ForceRefreshWithContext(ctx context.Context) bool {
-	if g.IsOffline() {
+	if g.IsOffline() || g.retrieverManager == nil {
 		return false
 	}
 
 	return g.retrieverManager.ForceRefresh(ctx)
 }
 
-// SetOffline updates the config Offline parameter.
+// SetOffline updates the config Offline parameter. An offline client reads no retriever: the background polling
+// skips its ticks while the client is offline, and goes on at the next tick once it is back online. A poll that is
+// already running when the client goes offline finishes.
+//
+// A client created offline has no retrievers: going online does not give it any.
 func (g *Client) SetOffline(control bool) {
 	g.config.SetOffline(control)
-}
 
-// SetOfflineWithContext updates the config Offline parameter, and stops (going offline) or restarts
-// (going back online) the background polling of the retrievers.
-//
-// Known limitation: going back online does not restart the background polling. StopPolling
-// closes the background updater channel for good, so the StartPolling call below returns
-// immediately. Fixing this requires recreating the background updater, which is tracked
-// separately.
-func (g *Client) SetOfflineWithContext(ctx context.Context, control bool) {
-	if !g.IsOffline() && control {
-		g.retrieverManager.StopPolling()
+	if g.retrieverManager != nil {
+		g.retrieverManager.SetPaused(control)
 	}
-
-	if g.IsOffline() && !control {
-		g.retrieverManager.StartPolling(ctx)
-	}
-
-	g.SetOffline(control)
 }
 
 // IsOffline allows knowing if the feature flag is in offline mode.

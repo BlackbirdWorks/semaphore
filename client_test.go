@@ -973,7 +973,7 @@ func TestClient_GetEvaluationContextEnrichment(t *testing.T) {
 	}
 }
 
-func TestClient_SetOfflineWithContext(t *testing.T) {
+func TestClient_SetOfflineTable(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -997,7 +997,7 @@ func TestClient_SetOfflineWithContext(t *testing.T) {
 
 			defer client.Close()
 
-			client.SetOfflineWithContext(t.Context(), tt.offline)
+			client.SetOffline(tt.offline)
 
 			assert.Equal(t, tt.wantOffline, client.IsOffline())
 			assert.Equal(t, tt.wantForceResult, client.ForceRefresh(), "an offline client does not refresh")
