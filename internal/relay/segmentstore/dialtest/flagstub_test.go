@@ -626,3 +626,39 @@ func TestStub_SortedSet(t *testing.T) {
 	stub.DropMember("z", "c")
 	assert.Equal(t, 0, int(client.Exists(ctx, "z").Val()), "the key goes with its last member")
 }
+
+// A plain set at the key of a sorted set is the wrong kind of value for ZCARD and ZRANGEBYSCORE, as for a string.
+func TestStub_SortedSet_WrongType(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	client := clientOf(t, stub.Address(), func(o *redis.Options) { o.Protocol = 3 })
+	ctx := t.Context()
+
+	stub.PutSet("plain", "a")
+	stub.Put("text", "x")
+
+	tests := []struct {
+		call func() error
+		name string
+	}{
+		{func() error { return client.ZCard(ctx, "plain").Err() }, "ZCARD of a set"},
+		{
+			func() error {
+				return client.ZRangeByScore(ctx, "plain", &redis.ZRangeBy{Min: "-inf", Max: "+inf"}).Err()
+			},
+			"ZRANGEBYSCORE of a set",
+		},
+		{func() error { return client.ZCard(ctx, "text").Err() }, "ZCARD of a string"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.call()
+			require.Error(t, err)
+			assert.True(t, redis.HasErrorPrefix(err, "WRONGTYPE"))
+		})
+	}
+}

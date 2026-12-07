@@ -145,7 +145,7 @@ func (s *Stub) zsetLocked(name string, args []string) (string, bool) {
 			return replyWrongArgs, true
 		}
 
-		if _, isString := s.values[args[1]]; isString {
+		if s.notSorted(args[1]) {
 			return replyWrongType, true
 		}
 
@@ -163,6 +163,15 @@ func (s *Stub) zsetLocked(name string, args []string) (string, bool) {
 	}
 
 	return "", false
+}
+
+// notSorted tells whether the key holds a string or a plain set: the wrong kind of value for a sorted set command. The
+// caller holds the lock of the store.
+func (s *Stub) notSorted(key string) bool {
+	_, isString := s.values[key]
+	_, isSet := s.sets[key]
+
+	return isString || isSet
 }
 
 func (s *Stub) zadd(args []string) string {
@@ -261,7 +270,7 @@ func (s *Stub) zrangebyscore(args []string) string {
 		return replyWrongArgs
 	}
 
-	if _, isString := s.values[args[1]]; isString {
+	if s.notSorted(args[1]) {
 		return replyWrongType
 	}
 
