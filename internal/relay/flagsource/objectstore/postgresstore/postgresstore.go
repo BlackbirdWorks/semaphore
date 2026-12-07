@@ -134,6 +134,10 @@ type Store struct {
 	// full read that showed it; wasReady tells whether the last pass of a file read with the update column.
 	suspect  map[string]time.Duration
 	wasReady map[string]bool
+	// clocks is the clock of the server at the last read of each file, in milliseconds; overlap is the overlap of the
+	// deltas in milliseconds.
+	clocks   map[string]int64
+	overlap  int64
 	leftOut  storekit.LeftOut
 	broken   storekit.LeftOut
 	columns  Columns
@@ -192,6 +196,8 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		caps:       map[string]entry{},
 		suspect:    map[string]time.Duration{},
 		wasReady:   map[string]bool{},
+		clocks:     map[string]int64{},
+		overlap:    timing.Overlap.Milliseconds(),
 		cache:      map[string]assembled{},
 		unreadable: map[string]map[string]int64{},
 		columns:    columns,

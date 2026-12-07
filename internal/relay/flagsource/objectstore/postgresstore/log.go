@@ -20,8 +20,8 @@ const (
 	msgStandby = "postgresql table: the server is a hot standby, whose update times lag behind the primary; " +
 		"every pass reads the whole table"
 	msgReady = "postgresql table: reads only the rows changed since the last pass"
-	msgStale = "postgresql table: a row changed and kept its update time, so the column is not kept current by the " +
-		"writers of this table; every pass reads the whole table until a later check shows it is"
+	msgStale = "postgresql table: a row changed and kept its update time, so the update times of this table did not change " +
+		"with its content; every pass reads the whole table until a later check shows they do"
 	msgStaleGone = "postgresql table: the update times are kept current again; reads only the rows changed since " +
 		"the last pass"
 )

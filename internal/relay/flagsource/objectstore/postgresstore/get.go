@@ -64,6 +64,12 @@ func (s *Store) Retain(keys []string) {
 			delete(s.wasReady, file)
 		}
 	}
+
+	for file := range s.clocks {
+		if !slices.Contains(files, file) {
+			delete(s.clocks, file)
+		}
+	}
 }
 
 // Get implements [objectstore.ObjectStore]. The answer is the flag file of the table.
@@ -218,6 +224,8 @@ func (s *Store) delta(
 		return deltaPass{res: res, ready: true}, nil
 	}
 
+	s.keepClock(file, got.now)
+
 	s.reportUnreadable(ctx, key, file, next)
 
 	return deltaPass{res: res, ready: true, over: true}, nil
@@ -237,7 +245,7 @@ func (s *Store) full(
 		return deltaset.Result{}, false, err
 	}
 
-	stale := stampsStale(set, got)
+	stale := stampsStale(set, got, s.staleBefore(file))
 	next := s.nextUnreadable(file, got, true)
 	agree(set, got, next)
 
@@ -245,8 +253,31 @@ func (s *Store) full(
 	s.reportLeftOut(ctx, key, file, got)
 	s.reportUnreadable(ctx, key, file, next)
 	s.settleStale(ctx, set, key, file, stale)
+	s.keepClock(file, got.now)
 
 	return res, true, nil
+}
+
+// keepClock keeps the clock of the server at a committed read of the file.
+func (s *Store) keepClock(file string, now int64) {
+	s.mu.Lock()
+	s.clocks[file] = now
+	s.mu.Unlock()
+}
+
+// staleBefore is the update time before which a row that changed at an unchanged stamp shows a column that is not kept
+// current: the clock of the server at the previous read less the overlap. A row stamped inside that window is read again
+// by the deltas anyway, and two writes in one millisecond are legitimate. Zero (no previous read) matches no row.
+func (s *Store) staleBefore(file string) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	last, ok := s.clocks[file]
+	if !ok {
+		return 0
+	}
+
+	return last - s.overlap
 }
 
 // agree makes the count of the statement the count of the set: a name whose config cannot be read is counted by the
@@ -264,9 +295,10 @@ func agree(set *deltaset.Set, got *harvest, unreadable map[string]int64) {
 	}
 }
 
-// stampsStale tells whether a row of a full read has the update time of the held row and another definition: a write
-// that did not move the update time.
-func stampsStale(set *deltaset.Set, got *harvest) bool {
+// stampsStale tells whether a row of a full read has the update time of the held row and another definition, and that
+// update time is older than the bound: a write that did not move the update time of a row the previous read must
+// already have held.
+func stampsStale(set *deltaset.Set, got *harvest, bound int64) bool {
 	live := set.Live()
 	if len(live) == 0 {
 		return false
@@ -279,7 +311,7 @@ func stampsStale(set *deltaset.Set, got *harvest) bool {
 
 	for _, item := range got.items {
 		before, ok := held[item.Key]
-		if ok && !item.Unreadable && item.Updated != 0 && before.Updated == item.Updated &&
+		if ok && !item.Unreadable && item.Updated != 0 && item.Updated < bound && before.Updated == item.Updated &&
 			!bytes.Equal(before.Definition, item.Definition) {
 			return true
 		}

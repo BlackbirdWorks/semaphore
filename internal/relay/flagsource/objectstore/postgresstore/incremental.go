@@ -77,7 +77,8 @@ type entry struct {
 // capabilityOf tells what the table of the key offers. It asks the catalog at first use and again at every backstop
 // interval, whatever it found: a column or a trigger added later is found without a statement that fails at every
 // pass, a trigger that was dropped, disabled or changed is found, and so is a promotion of a standby. A missing table
-// is asked about once per interval too, so that a pass costs one statement as before.
+// is asked about once per interval too, so that a pass costs one statement as before. A probe that fails (a connection
+// error, a timeout) keeps the held answer for one more interval; a probe that answers "not ready" demotes.
 func (s *Store) capabilityOf(ctx context.Context, key storekit.PostgresKey) (capability, error) {
 	name := capabilityKey(key)
 
@@ -91,6 +92,16 @@ func (s *Store) capabilityOf(ctx context.Context, key storekit.PostgresKey) (cap
 
 	found, err := s.probe(ctx, key)
 	if err != nil {
+		if ok && ctx.Err() == nil {
+			// a probe that failed does not fail the pass: the held answer stands for this interval, and the catalog is
+			// asked again at the next one
+			s.mu.Lock()
+			s.caps[name] = entry{cap: held.cap, at: s.elapsed()}
+			s.mu.Unlock()
+
+			return held.cap, nil
+		}
+
 		return 0, err
 	}
 

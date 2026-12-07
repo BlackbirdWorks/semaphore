@@ -38,6 +38,11 @@ func sharedDDL(name string) []string { return migration(name, touchFunction) }
 
 const touchFunction = "semaphore_touch_updated_at"
 
+// separateSQL lets the clock of the server pass 20 ms: it loops on clock_timestamp(), bounded by a counter, so that the
+// update times written before and after differ by more than the overlap of the tests.
+const separateSQL = `DO $$ DECLARE t0 timestamptz := clock_timestamp(); n bigint := 0; BEGIN
+WHILE clock_timestamp() < t0 + interval '20 milliseconds' AND n < 1000000000 LOOP n := n + 1; END LOOP; END $$`
+
 func migration(name, function string) []string {
 	return []string{
 		`ALTER TABLE ` + name + ` ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT clock_timestamp()`,
@@ -83,8 +88,7 @@ func scenarioIncrementalReads(t *testing.T, server *realPostgres, _ string) {
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	// an update, an insert and a row of another flag set
-	_, err = server.admin.Exec(t.Context(), `SELECT pg_sleep(0.01)`)
-	require.NoError(t, err)
+	server.exec(t, separateSQL)
 
 	server.exec(t, `UPDATE `+name+` SET config = '{"v":"2"}' WHERE flag_name = 'a'`,
 		`INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('d','one','{"v":"1"}')`,
@@ -195,8 +199,7 @@ func scenarioIncrementalLongTransaction(t *testing.T, server *realPostgres, _ st
 	require.NoError(t, err)
 
 	// the server clock moves past the overlap while the transaction is open, and another writer commits
-	_, err = server.admin.Exec(t.Context(), `SELECT pg_sleep(0.02)`)
-	require.NoError(t, err)
+	server.exec(t, separateSQL)
 
 	server.exec(t, `UPDATE `+name+` SET config = '{"v":"2"}' WHERE flag_name = 'y'`)
 
@@ -243,8 +246,7 @@ func scenarioIncrementalLongUpdate(t *testing.T, server *realPostgres, _ string)
 
 	_, err = writer.Exec(t.Context(), `UPDATE `+name+` SET config = '{"v":"2"}' WHERE flag_name = 'x'`)
 	require.NoError(t, err)
-	_, err = server.admin.Exec(t.Context(), `SELECT pg_sleep(0.02)`)
-	require.NoError(t, err)
+	server.exec(t, separateSQL)
 
 	server.exec(t, `UPDATE `+name+` SET config = '{"v":"2"}' WHERE flag_name = 'y'`)
 
@@ -274,8 +276,9 @@ func stampedTable(t *testing.T, server *realPostgres, name string) (*postgressto
 	server.exec(t, goffTable(name))
 	server.exec(t, incrementalDDL(name)...)
 	server.exec(t, `INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('x','one','{"v":"1"}')`,
-		`SELECT pg_sleep(0.02)`,
-		`INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('y','one','{"v":"1"}')`)
+		separateSQL,
+		`INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('y','one','{"v":"1"}')`,
+		separateSQL)
 
 	logger, logs := capturedLogger()
 	clk := &deltaEnv{}
@@ -325,6 +328,13 @@ func scenarioTriggerChanges(t *testing.T, server *realPostgres, _ string) {
 			`DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
 				`BEFORE INSERT OR UPDATE ON inc_columns FOR EACH ROW ` +
 				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`},
+		// a WHEN condition is not accepted: the probe asks for tgqual IS NULL
+		{"inc_when", `DROP TRIGGER inc_when_touch ON inc_when; CREATE TRIGGER inc_when_touch ` +
+			`BEFORE INSERT OR UPDATE ON inc_when FOR EACH ROW WHEN (NEW.config IS NOT NULL) ` +
+			`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`,
+			`DROP TRIGGER inc_when_touch ON inc_when; CREATE TRIGGER inc_when_touch ` +
+				`BEFORE INSERT OR UPDATE ON inc_when FOR EACH ROW ` +
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`},
 	}
 
 	for _, tcase := range tests {
@@ -389,7 +399,7 @@ END $$`)
 	got, err = fetch(t, store, key, got.ETag)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"x":{"v":"2"},"y":{"v":"1"}}`, string(got.Bytes))
-	assert.Equal(t, 1, countLines(logs, "WARN", "kept current"))
+	assert.Equal(t, 1, countLines(logs, "WARN", "did not change with its content"))
 	assert.NotContains(t, logs.String(), `"v"`, "no row content in the log")
 
 	server.exec(t, `UPDATE `+name+` SET config = '{"v":"3"}' WHERE flag_name = 'x'`)

@@ -242,7 +242,7 @@ func TestStore_Get_UpdatesThatKeepTheirStampAreFound(t *testing.T) {
 	got, err := env.get(t.Context())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"x":{"v":"2"},"y":{}}`, string(got.Bytes), "the full read serves it")
-	assert.Equal(t, 1, countLines(env.logs, "WARN", "kept current"), "one line")
+	assert.Equal(t, 1, countLines(env.logs, "WARN", "did not change with its content"), "one line")
 	assert.NotContains(t, env.logs.String(), `"v":"2"`, "no row content in the log")
 	assert.True(t, env.stats(t).DeltaUnavailable)
 
@@ -252,14 +252,14 @@ func TestStore_Get_UpdatesThatKeepTheirStampAreFound(t *testing.T) {
 	got, err = env.get(t.Context())
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"x":{"v":"3"},"y":{}}`, string(got.Bytes))
-	assert.Equal(t, 1, countLines(env.logs, "WARN", "kept current"), "not at each pass")
+	assert.Equal(t, 1, countLines(env.logs, "WARN", "did not change with its content"), "not at each pass")
 
 	// a quiet interval and a catalog check that passes: the deltas come back
 	env.env.advance(backstop)
 
 	_, err = env.get(t.Context())
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
-	assert.True(t, hasLine(env.logs, "INFO", "kept current again"))
+	assert.True(t, hasLine(env.logs, "INFO", "update times are kept current again"))
 
 	_, err = env.get(t.Context())
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
@@ -375,4 +375,69 @@ func TestStore_Get_OptInLogsNoNews(t *testing.T) {
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 	assert.NotContains(t, env.logs.String(), "any more", "the rows have an update time now: no news")
 	assert.Equal(t, 2, strings.Count(env.logs.String(), "\n"), "the two lines of the two states")
+}
+
+// Two writes in one millisecond, one pass between them, are legitimate: the second is inside the overlap of the pass.
+func TestStore_Get_TwoWritesInOneMillisecondDoNotDemote(t *testing.T) {
+	t.Parallel()
+
+	env := newRig(t, pgfake.StampTrigger)
+	farClock(env)
+
+	stamp := baseMs + 30*minute
+	env.put("x", `{"v":"1"}`, stamp)
+	env.put("y", `{}`, baseMs)
+
+	_, err := env.get(t.Context())
+	require.NoError(t, err)
+
+	env.put("x", `{"v":"2"}`, stamp)
+
+	env.env.advance(backstop)
+
+	got, err := env.get(t.Context())
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"x":{"v":"2"},"y":{}}`, string(got.Bytes), "the full read serves it")
+	assert.False(t, hasLine(env.logs, "WARN", "did not change with its content"))
+	assert.False(t, env.stats(t).DeltaUnavailable)
+}
+
+// A probe that fails at the backstop does not fail the pass: the held answer stands, the catalog is asked again at the
+// next interval, and a probe that answers "not ready" still demotes.
+func TestStore_Get_ProbeErrorAtTheBackstopKeepsTheCapability(t *testing.T) {
+	t.Parallel()
+
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
+
+	_, err := env.get(t.Context())
+	require.NoError(t, err)
+	require.Len(t, env.srv.Probes(), 1)
+
+	env.srv.InjectProbe(pgfake.FaultShutdown)
+	env.env.advance(backstop)
+	env.put(flagA, `{"v":"2"}`, baseMs+minute)
+
+	got, err := env.get(t.Context())
+	require.NoError(t, err, "the pass serves")
+	assert.JSONEq(t, `{"a":{"v":"2"}}`, string(got.Bytes))
+	assert.Len(t, env.srv.Probes(), 2, "the probe ran and failed")
+	assert.NotContains(t, env.logs.String(), `"level":"WARN"`)
+	assert.False(t, env.stats(t).DeltaUnavailable)
+
+	env.srv.InjectProbe(pgfake.FaultNone)
+	env.env.advance(backstop - time.Millisecond)
+
+	_, err = env.get(t.Context())
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Len(t, env.srv.Probes(), 2, "not asked again before the next interval")
+
+	env.srv.SetStamping("", table, pgfake.StampReplicaTrigger)
+	env.env.advance(time.Millisecond)
+
+	_, err = env.get(t.Context())
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Len(t, env.srv.Probes(), 3, "asked at the next interval")
+	assert.Equal(t, 1, countLines(env.logs, "WARN", "BEFORE INSERT OR UPDATE row trigger"), "an answer demotes")
+	assert.True(t, env.stats(t).DeltaUnavailable)
 }

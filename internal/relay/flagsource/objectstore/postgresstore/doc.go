@@ -71,6 +71,9 @@
 // A hot standby is read in full at every pass (one INFO line says why): the stamps come from the primary and the
 // replica lags behind it, so they cannot mark a sync. This is not verified against a real standby.
 //
+// A table whose trigger never moves the stamp and that is written less often than every ten minutes cycles between
+// full reads and deltas (two log lines about every twenty minutes), and a write is served up to ten minutes late.
+//
 // Write flags in short transactions. A scheme that is commit-ordered (the transaction id horizon of the snapshot) would
 // close the long-transaction window exactly and is not used here.
 //

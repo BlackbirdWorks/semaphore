@@ -156,6 +156,14 @@ func TestServer_Probe(t *testing.T) {
 	var exists, column, trigger, standby bool
 
 	require.Error(t, conn.QueryRow(t.Context(), probeSQL, `"plain"`).Scan(&exists, &column, &trigger, &standby))
+
+	// a fault of the catalog only
+	srv.Inject(pgfake.FaultNone)
+	srv.InjectProbe(pgfake.FaultPermission)
+	require.Error(t, conn.QueryRow(t.Context(), probeSQL, `"plain"`).Scan(&exists, &column, &trigger, &standby))
+
+	srv.InjectProbe(pgfake.FaultNone)
+	require.NoError(t, conn.QueryRow(t.Context(), probeSQL, `"plain"`).Scan(&exists, &column, &trigger, &standby))
 }
 
 func TestServer_Snapshot(t *testing.T) {

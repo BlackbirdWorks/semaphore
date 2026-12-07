@@ -354,6 +354,10 @@ func (s *Server) answer(backend *pgproto3.Backend, conn net.Conn, query string, 
 	}
 
 	fault, hold := s.fault, s.hold
+	if isProbe(query) && fault == FaultNone {
+		fault = s.probeFault
+	}
+
 	s.mu.Unlock()
 
 	if !s.waiting(backend, conn, hold) {

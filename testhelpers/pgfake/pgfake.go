@@ -125,6 +125,7 @@ type Server struct {
 	configBytes int
 	open        int
 	fault       Fault
+	probeFault  Fault
 	clockMs     int64
 	hasClock    bool
 	standby     bool
@@ -220,6 +221,15 @@ func (s *Server) Inject(fault Fault) {
 	defer s.mu.Unlock()
 
 	s.fault = fault
+}
+
+// InjectProbe makes the statements that ask the catalog (and only those) fail the way the fault says until it is
+// called again with [FaultNone]. A fault of [Server.Inject] applies to them too.
+func (s *Server) InjectProbe(fault Fault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.probeFault = fault
 }
 
 // Hold makes the statements wait for hook before they are answered; a hook that returns an error closes the
