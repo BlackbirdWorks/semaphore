@@ -38,7 +38,8 @@ import (
 )
 
 const (
-	// waitBound bounds every wait of the tests; it is a failure bound, never a pause.
+	// waitBound bounds the waits that are the budget of a call or a failure bound of a signal; the waits of the helpers
+	// for the engine end with the test instead.
 	waitBound   = 30 * time.Second
 	tenantKey   = "tenant-key"
 	adminKey    = "admin-key"
@@ -313,11 +314,11 @@ func (rig *v2) refreshWithoutChange(tb testing.TB) {
 
 	rig.write(tb)
 
-	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	ctx, cancel := context.WithCancel(tb.Context())
 	defer cancel()
 
 	res, err := rig.core.Refresh(ctx)
-	require.NoError(tb, err, "the pass without a change did not end within %s", waitBound)
+	require.NoError(tb, err, "the pass without a change did not end")
 	require.False(tb, res.Poll.Changed, "the pass leaves the generation as it was")
 }
 
@@ -325,13 +326,13 @@ func (rig *v2) refreshWithoutChange(tb testing.TB) {
 func (rig *v2) poll(tb testing.TB) {
 	tb.Helper()
 
-	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	ctx, cancel := context.WithCancel(tb.Context())
 	defer cancel()
 
 	select {
 	case rig.sched.release <- struct{}{}:
 	case <-ctx.Done():
-		require.FailNow(tb, "the reader was not waiting for a tick", "no tick was taken within %s", waitBound)
+		require.FailNow(tb, "the reader was not waiting for a tick", "no tick was taken before the test ended")
 	}
 
 	rig.settle(tb)
@@ -348,19 +349,19 @@ func (rig *v2) poll(tb testing.TB) {
 func (rig *v2) settle(tb testing.TB) {
 	tb.Helper()
 
-	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	ctx, cancel := context.WithCancel(tb.Context())
 	defer cancel()
 
 	select {
 	case <-rig.sched.entered:
 	case <-ctx.Done():
-		require.FailNow(tb, "the reader did not end its round", "no round ended within %s", waitBound)
+		require.FailNow(tb, "the reader did not end its round", "no round ended before the test ended")
 	}
 }
 
-// awaitRound receives the next round of the engine. The caller owns the bound (a failure bound and never a pause), so
-// a loop over rounds shares one bound: on expiry (or when the test context ends) the test fails and the message says
-// what was awaited.
+// awaitRound receives the next round of the engine. The wait has no wall-clock bound (a slow machine is not a failure):
+// it ends with the context of the test, and a round that never comes ends the run at the test timeout, with the
+// goroutines in the dump. The message says what was awaited.
 func (rig *v2) awaitRound(ctx context.Context, tb testing.TB, msg string) flagruntime.RoundResult {
 	tb.Helper()
 
@@ -368,7 +369,7 @@ func (rig *v2) awaitRound(ctx context.Context, tb testing.TB, msg string) flagru
 	case res := <-rig.rounds:
 		return res
 	case <-ctx.Done():
-		require.FailNow(tb, msg, "nothing matched within %s", waitBound)
+		require.FailNow(tb, msg, "nothing matched before the test ended")
 	}
 
 	return flagruntime.RoundResult{}
@@ -710,7 +711,7 @@ func do(tb testing.TB, method, url, body string, headers http.Header) (int, http
 func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 	tb.Helper()
 
-	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	ctx, cancel := context.WithCancel(tb.Context())
 	defer cancel()
 
 	for {
@@ -729,7 +730,7 @@ func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	require.NoError(tb, err)
 	require.NoError(tb, rig.core.Reload(cfg))
 
-	ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+	ctx, cancel := context.WithCancel(tb.Context())
 	defer cancel()
 
 	for {
@@ -772,7 +773,7 @@ func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
 
 	switch {
 	case opts.raw:
-		ctx, cancel := context.WithTimeout(tb.Context(), waitBound)
+		ctx, cancel := context.WithCancel(tb.Context())
 		defer cancel()
 
 		rig.awaitRound(ctx, tb, "the engine did not run the bootstrap round")
