@@ -129,6 +129,7 @@ func TestSource_Poll_KeySourceKeepsWhatWasServed(t *testing.T) {
 			require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
 			assert.Equal(t, ref, events[0].Set)
 			assert.Equal(t, flagsource.ReasonUnavailable, events[0].Reason)
+			assert.Contains(t, events[0].Detail, "the last version is kept", "a version was served: it stays")
 			assert.Empty(t, events[0].Bytes, "the claims the consumer knows stay")
 			assert.Equal(t, []flagsource.Ref{ref}, events[1].Present, "the flag set file is still present")
 
@@ -168,6 +169,32 @@ func TestSource_Poll_KeySourceRefusedAtStart(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
 	assert.Equal(t, flagsource.ReasonRefused, events[0].Reason)
+	assert.NotContains(t, events[0].Detail, "the last version is kept", "nothing was ever served: nothing is kept")
+}
+
+// A key whose first read failed for a moment and that is refused afterwards was never served: the problem is the plain
+// one, not "the last version is kept" (there is none), while a served one that is refused keeps its version.
+func TestSource_Poll_KeySourceRefusedAfterAFailedFirstReadKeepsNothing(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{setKey: setA, fileA: flagFile(1)})
+	store.flaky[setKey] = true
+
+	src := keyedSource(t, store)
+
+	events, _ := pass(t, src)
+	require.Equal(t, flagsource.KindUnreadable, events[0].Kind)
+	require.Equal(t, flagsource.ReasonUnavailable, events[0].Reason)
+
+	store.mu.Lock()
+	store.flaky[setKey], store.denied[setKey] = false, true
+	store.mu.Unlock()
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, flagsource.KindUnreadable, events[0].Kind)
+	assert.Equal(t, flagsource.ReasonRefused, events[0].Reason, "the plain problem")
+	assert.NotContains(t, events[0].Detail, "the last version is kept", "nothing was ever served: nothing is kept")
 }
 
 // A key that is missing on the first pass is not an error: the source has nothing from it yet.
@@ -275,4 +302,28 @@ func TestSource_SetSources_KeySources(t *testing.T) {
 	changed, err = src.SetSources([]polling.SourceSpec{{Connection: connSrc, Key: "sets/b.yaml"}})
 	require.NoError(t, err)
 	assert.True(t, changed)
+}
+
+// A key whose flag set file is larger than the limit is read with that limit: the file is unreadable for a reason that
+// no retry fixes, it claims nothing, and the status text says only that it is too large.
+func TestSource_Poll_KeySourceTooLargeAtStart(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{setKey: setA, fileA: flagFile(1)})
+
+	src, err := polling.New(&polling.Config{
+		Backends:        map[string]polling.Backend{connSrc: {Store: store}},
+		Sources:         []polling.SourceSpec{{Connection: connSrc, Key: setKey}},
+		Concurrency:     2,
+		MaxSetFileBytes: 4,
+	})
+	require.NoError(t, err)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
+	assert.Empty(t, events[0].Bytes)
+	assert.False(t, events[0].Reason.Transient())
+	assert.Equal(t, flagsource.ReasonTooLarge, events[0].Reason)
+	assert.Equal(t, "the object is over 4 bytes", events[0].Detail)
 }

@@ -26,9 +26,11 @@
 //     reason that a retry may fix (the network, a 5xx, a limit of requests, a read that changed under the reader) is
 //     [KindUnreadable] with a [Reason.Transient] reason and no bytes when the consumer knows its claims already: the
 //     consumer keeps them and the last good version, and the file affects itself alone. When the source never sent
-//     its claims (a first read), the source sends no event for it and puts its place in [Event.Incomplete] for that
-//     pass. One that could not be read for a reason that no retry fixes (gone, access denied, too large, empty) is
-//     [KindUnreadable] with no bytes and a definitive reason: it claims nothing.
+//     its claims (a first read), the event has the same transient reason and no bytes, the consumer knows no claims
+//     of the file, and nothing is incomplete: the other files of the place go on, and a key that this file would
+//     claim goes to the next file that claims it. When the file can be read, "first wins" applies again, and the key
+//     moves to it. One that could not be read for a reason that no retry fixes (gone, access denied, too large,
+//     empty) is [KindUnreadable] with no bytes and a definitive reason: it claims nothing.
 //   - [Event.Rank] says which source a flag set file belongs to: 0 for the flag set of the bootstrap file, then the
 //     position of the source in the bootstrap file, counted from 1. A file that several sources contain belongs to the
 //     earliest. The consumer gives a claim (an API key, a public flag key, a name) to the first file in the

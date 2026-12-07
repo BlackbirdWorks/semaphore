@@ -1,0 +1,7 @@
+[flag]
+[flag.variations]
+a = true
+b = false
+[flag.defaultRule]
+variation = "a"
+Variation = "b"

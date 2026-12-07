@@ -290,7 +290,7 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return unavailable("the source is over its budget"), nil
 	}
 
-	bound, busy := s.boundOf(w), run.isBusy()
+	bound, busy := s.readBound(), run.isBusy()
 	if bound == 0 {
 		busy = false
 	}
@@ -800,6 +800,10 @@ func describe(err error) string {
 	}
 
 	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
+		if fetch.Reason == objectstore.ReasonLoading {
+			return "the server is still loading its dataset"
+		}
+
 		return fetch.Reason
 	}
 
