@@ -98,7 +98,12 @@ func (s *lane) boundedRead(ctx context.Context, w *want) (*entry, error) {
 	select {
 	case res = <-done:
 	case <-rctx.Done():
-		res.err = fmt.Errorf("read: %w", context.Cause(rctx))
+		if ctx.Err() != nil {
+			// a stop of the pass: the lane waits for its readers, as it always did (see [lane.readPass])
+			res = <-done
+		} else {
+			res.err = fmt.Errorf("read: %w", context.Cause(rctx))
+		}
 	}
 
 	if ctx.Err() == nil && errors.Is(context.Cause(rctx), errReadBound) && res.err != nil {

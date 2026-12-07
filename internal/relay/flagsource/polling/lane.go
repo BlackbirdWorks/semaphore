@@ -453,7 +453,8 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 //
 // The lane waits for every reader to return: a late result must not land in the next pass. So the bound relies on the
 // stores honouring their context (the contract of [objectstore.ObjectStore]: Get and List return when it ends); a
-// reader that ignores it would hold the lane. There is no abandonment of a reader on purpose.
+// reader that ignores it would hold the lane. A stop never abandons a reader; only a read that reached its own bound is
+// left behind (see [lane.boundedRead]), and its answer is dropped.
 func (s *lane) readPass(ctx context.Context) (*passResult, error) {
 	readCtx, cancel := context.WithTimeout(ctx, s.cfg.PassTimeout)
 	defer cancel()
