@@ -2,6 +2,7 @@ package dynamofake
 
 import (
 	"encoding/json/jsontext"
+	"slices"
 )
 
 // MaxBatchKeys is the most keys one BatchGetItem may ask for.
@@ -28,29 +29,6 @@ func (t *keyedTable) lookup(key map[string]jsontext.Value) (*row, error) {
 	}
 
 	return t.rows[probe.id()], nil
-}
-
-// getItem answers GetItem on a keyed table.
-func (s *Server) getItem(req *input) (any, error) {
-	table, found := s.keyed[req.TableName]
-	if !found {
-		return nil, notFound(req.TableName)
-	}
-
-	if req.ProjectionExpression != "" {
-		return nil, invalid("The fake supports no ProjectionExpression")
-	}
-
-	item, err := table.lookup(req.Key)
-	if err != nil {
-		return nil, err
-	}
-
-	if item == nil {
-		return map[string]any{}, nil
-	}
-
-	return map[string]any{"Item": item.raw}, nil
 }
 
 // batchKey is one key of a BatchGetItem, in the order of the request.
@@ -115,7 +93,9 @@ func (s *Server) batchGet(req *input) (any, error) {
 	return s.readBatch(names, keys, req), nil
 }
 
-// readBatch reads the keys, minus the ones the script leaves unprocessed.
+// readBatch reads the keys, minus the ones the script leaves unprocessed. The items come back in the reverse of the
+// order of the request: the service gives no order, and a client that pairs the keys with the items by position must
+// fail here as it would there. The order is fixed, with no random source, so a test is repeatable.
 func (s *Server) readBatch(names []string, keys []batchKey, req *input) any {
 	left := 0
 
@@ -131,7 +111,7 @@ func (s *Server) readBatch(names []string, keys []batchKey, req *input) any {
 		responses[name] = []jsontext.Value{}
 	}
 
-	for _, key := range read {
+	for _, key := range slices.Backward(read) {
 		if item, _ := s.keyed[key.table].lookup(key.key); item != nil {
 			responses[key.table] = append(responses[key.table], item.raw)
 		}

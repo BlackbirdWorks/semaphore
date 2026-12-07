@@ -1,7 +1,7 @@
 // Package dynamofake is a fake of the DynamoDB service for the tests of the DynamoDB flag source: an HTTP server on
 // a loopback port that speaks the JSON protocol of the service and answers Scan from tables it keeps in memory, a
 // page at a time. A keyed table (see [Server.CreateTable]) also answers Query on the table and on its global
-// secondary indexes, GetItem and BatchGetItem, and can make its indexes trail its writes ([Server.SetIndexLag]).
+// secondary indexes and BatchGetItem, and can make its indexes trail its writes ([Server.SetIndexLag]).
 // Every answer has a Date header that a test sets ([Server.SetDate]). It can refuse a request by a script (a status
 // and an error code), check the access key of the signature, and it records the requests. What it models is from the
 // documentation of the protocol and the behaviour of the Go client; it is no DynamoDB: the docker tests of the flag
@@ -33,7 +33,6 @@ import (
 const (
 	scanTarget  = "DynamoDB_20120810.Scan"
 	queryTarget = "DynamoDB_20120810.Query"
-	getTarget   = "DynamoDB_20120810.GetItem"
 	batchTarget = "DynamoDB_20120810.BatchGetItem"
 	typePrefix  = "com.amazonaws.dynamodb.v20120810#"
 
@@ -64,7 +63,7 @@ type Request struct {
 	AccessKey string
 	// Index is the index a Query reads, empty for the table.
 	Index string
-	// Keys is the number of keys of a BatchGetItem, over all its tables.
+	// Keys is the number of keys of a BatchGetItem, over all its tables (a test asserts the chunks of 100).
 	Keys int
 	// ConsistentRead is the setting of the request.
 	ConsistentRead bool
@@ -97,6 +96,7 @@ type Server struct {
 	waiting    []waiter
 	date       atomic.Int64
 	pageSize   int
+	pageItems  int
 	stallFrom  int
 	indexLag   int
 	leaveKeys  int
@@ -116,7 +116,7 @@ func New(tb testing.TB) *Server {
 
 	fake := &Server{
 		tables: map[string][]jsontext.Value{}, keyed: map[string]*keyedTable{}, endless: map[string]bool{},
-		pageSize: DefaultPageSize,
+		pageSize: DefaultPageSize, pageItems: defaultPageItems,
 	}
 	fake.date.Store(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC).UnixNano())
 	fake.srv = httptest.NewServer(http.HandlerFunc(fake.serve))
@@ -152,12 +152,23 @@ func (s *Server) DeleteTable(name string) {
 	delete(s.tables, name)
 }
 
-// SetPageSize sets the number of items of a page of Scan.
+// SetPageSize sets the number of items of a page of Scan (Query has [Server.SetPageItems]).
 func (s *Server) SetPageSize(size int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.pageSize = size
+}
+
+// SetPageItems sets the most items one Query answers before it names the next key. It stands in for the 1 MB limit of
+// the service: a test that needs a Query to page sets it small. The default is 1,000, which a test of a few items does
+// not reach. A Query that matches exactly this many items ends with no next key (the service ends a page by size, and
+// a page that ends with the last item has none either). [Server.SetPageSize] is the page of Scan and is not this.
+func (s *Server) SetPageItems(items int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.pageItems = items
 }
 
 // StallFrom makes the fake hold the answer of the nth request and of every later one (counted from 1): it sends the
@@ -224,9 +235,6 @@ func (s *Server) Requests() []Request {
 // 00:00:00 UTC. A client that reads the clock of the store reads it from this header.
 func (s *Server) SetDate(at time.Time) { s.date.Store(at.UnixNano()) }
 
-// AdvanceDate moves the time of the Date header on.
-func (s *Server) AdvanceDate(by time.Duration) { s.date.Add(int64(by)) }
-
 // release closes the channels of the waiters whose count of requests is reached. The caller holds the lock.
 func (s *Server) release() {
 	kept := s.waiting[:0]
@@ -246,19 +254,19 @@ func (s *Server) release() {
 
 // input is the part of a request that the fake reads, whatever the operation.
 type input struct {
-	ExclusiveStartKey         map[string]jsontext.Value
+	Limit                     *int
 	Key                       map[string]jsontext.Value
 	ExpressionAttributeNames  map[string]string
 	ExpressionAttributeValues map[string]jsontext.Value
 	RequestItems              map[string]batchTable
 	ScanIndexForward          *bool
+	ExclusiveStartKey         map[string]jsontext.Value
 	TableName                 string
-	IndexName                 string
 	KeyConditionExpression    string
 	ProjectionExpression      string
 	FilterExpression          string
 	Select                    string
-	Limit                     int
+	IndexName                 string
 	ConsistentRead            bool
 }
 
@@ -304,7 +312,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	target := r.Header.Get("X-Amz-Target")
 
 	req, valid := parseInput(r.Body)
-	if !valid || !slices.Contains([]string{scanTarget, queryTarget, getTarget, batchTarget}, target) {
+	if !valid || !slices.Contains([]string{scanTarget, queryTarget, batchTarget}, target) {
 		s.writeError(w, Failure{Status: http.StatusBadRequest, Code: codeValidation, Message: messageValidation})
 
 		return
@@ -364,8 +372,6 @@ func (s *Server) operate(w http.ResponseWriter, target string, req *input) {
 	switch target {
 	case queryTarget:
 		out, err = s.query(req)
-	case getTarget:
-		out, err = s.getItem(req)
 	default:
 		out, err = s.batchGet(req)
 	}

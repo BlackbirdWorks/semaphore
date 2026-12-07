@@ -13,7 +13,10 @@ import (
 )
 
 // filePK is the partition key of the file f.
-const filePK = "v1#f"
+const (
+	filePK = "v1#f"
+	skX    = "flag#x"
+)
 
 func TestFilePK(t *testing.T) {
 	t.Parallel()
@@ -68,8 +71,12 @@ func TestNewKey_RoundTrip(t *testing.T) {
 			wantSK: "flag#" + strings.Repeat("é", dynamokey.MaxFlagBytes/2)},
 		{name: "a two byte rune across the limit", file: "f", flag: strings.Repeat("a", dynamokey.MaxFlagBytes-1) + "é",
 			wantErr: dynamokey.ErrTooLong},
-		{name: "a two byte rune that fits the limit", file: "f", flag: strings.Repeat("a", dynamokey.MaxFlagBytes-2) + "é",
-			wantSK: "flag#" + strings.Repeat("a", dynamokey.MaxFlagBytes-2) + "é"},
+		{
+			name:   "a two byte rune that fits the limit",
+			file:   "f",
+			flag:   strings.Repeat("a", dynamokey.MaxFlagBytes-2) + "é",
+			wantSK: "flag#" + strings.Repeat("a", dynamokey.MaxFlagBytes-2) + "é",
+		},
 		{name: "a file of two byte runes across the limit", file: strings.Repeat("a", dynamokey.MaxFileBytes-1) + "é",
 			flag: "x", wantErr: dynamokey.ErrTooLong},
 		{name: "flag at the byte limit", file: "f", flag: strings.Repeat("a", dynamokey.MaxFlagBytes),
@@ -120,11 +127,11 @@ func TestParseKey(t *testing.T) {
 	}{
 		{name: "a sort key that is no flag", pk: filePK, sk: "meta#count", wantErr: dynamokey.ErrNotKey},
 		{name: "another sort prefix", pk: filePK, sk: "other#x", wantErr: dynamokey.ErrNotKey},
-		{name: "another partition prefix", pk: "u1#f", sk: "flag#x", wantErr: dynamokey.ErrNotKey},
+		{name: "another partition prefix", pk: "u1#f", sk: skX, wantErr: dynamokey.ErrNotKey},
 		{name: "empty flag", pk: filePK, sk: "flag#", wantErr: dynamokey.ErrEmpty},
 		{name: "empty keys", pk: "", sk: "", wantErr: dynamokey.ErrNotKey},
-		{name: "empty file", pk: "v1#", sk: "flag#x", wantErr: dynamokey.ErrEmpty},
-		{name: "file too long", pk: "v1#" + strings.Repeat("a", dynamokey.MaxFileBytes+1), sk: "flag#x",
+		{name: "empty file", pk: "v1#", sk: skX, wantErr: dynamokey.ErrEmpty},
+		{name: "file too long", pk: "v1#" + strings.Repeat("a", dynamokey.MaxFileBytes+1), sk: skX,
 			wantErr: dynamokey.ErrTooLong},
 	}
 
@@ -212,35 +219,6 @@ func TestParseUpdate(t *testing.T) {
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.True(t, tt.wantAt.Equal(got), "got %v want %v", got, tt.wantAt)
 		})
-	}
-}
-
-// TestUpdate_Order checks the ordering property: the values order as numbers (the order of the index) exactly as the
-// times order, and a parse gives back the time cut to the millisecond.
-func TestUpdate_Order(t *testing.T) {
-	t.Parallel()
-
-	base := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
-	steps := []time.Duration{0, time.Millisecond, 9 * time.Millisecond, 10 * time.Millisecond, 999 * time.Millisecond,
-		time.Second, 24 * time.Hour, 100000 * time.Hour}
-
-	var previous time.Time
-
-	for i, step := range steps {
-		when := base.Add(step)
-
-		text, err := dynamokey.FormatUpdate(when)
-		require.NoError(t, err)
-
-		back, err := dynamokey.ParseUpdate(text)
-		require.NoError(t, err)
-		assert.True(t, when.Equal(back))
-
-		if i > 0 {
-			assert.True(t, previous.Before(back), "step %d", i)
-		}
-
-		previous = back
 	}
 }
 

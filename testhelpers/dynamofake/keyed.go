@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -15,27 +16,66 @@ import (
 
 // The errors of the Go side of the fake (seeding data).
 var (
-	// ErrNoTable is the error for a table that [Server.CreateTable] did not create.
-	ErrNoTable = errors.New("dynamofake: no such keyed table")
-	// ErrBadItem is the error for an item or key that does not fit the key schema of the table.
-	ErrBadItem = errors.New("dynamofake: item does not fit the key schema")
+	errNoTable = errors.New("dynamofake: no such keyed table")
+	errBadItem = errors.New("dynamofake: item does not fit the key schema")
 )
 
+// The types of a key attribute.
+const (
+	// TypeS is a string key. It is the type of a key whose type is not set.
+	TypeS = "S"
+	// TypeN is a number key.
+	TypeN = "N"
+
+	// maxDigits is the most significant digits of a number of DynamoDB.
+	maxDigits = 38
+)
+
+// numberRE is a decimal number as DynamoDB reads it: a sign, digits, a fraction, an exponent.
+var numberRE = regexp.MustCompile(`^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$`)
+
+// kindOf is the kind byte of a key type.
+func kindOf(keyType string) byte {
+	if keyType == TypeN {
+		return 'N'
+	}
+
+	return 'S'
+}
+
+// validNumber tells whether the text is a decimal number of at most 38 significant digits.
+func validNumber(text string) bool {
+	if !numberRE.MatchString(text) {
+		return false
+	}
+
+	mantissa, _, _ := strings.Cut(strings.ToLower(text), "e")
+	digits := strings.Trim(strings.NewReplacer("+", "", "-", "", ".", "").Replace(mantissa), "0")
+
+	return len(digits) <= maxDigits
+}
+
 // Index is a global secondary index of a keyed table. Both keys are required. An item without both attributes is not
-// in the index (a sparse index).
+// in the index (a sparse index). The types of the keys are [TypeS] or [TypeN]; an empty one is [TypeS].
 type Index struct {
-	Name     string
-	HashKey  string
-	RangeKey string
+	Name      string
+	HashKey   string
+	HashType  string
+	RangeKey  string
+	RangeType string
 	// KeysOnly makes the index project the keys of the table and of the index and nothing else (KEYS_ONLY).
 	KeysOnly bool
 }
 
-// Schema is the key schema of a keyed table: a hash key and a range key, both of type S or N, and its indexes.
+// Schema is the key schema of a keyed table: a hash key and a range key, with their types ([TypeS] or [TypeN]; an
+// empty one is [TypeS]), and its indexes. A write whose key attribute has another type is refused, as the service
+// refuses it, and so is a condition whose operand has another type.
 type Schema struct {
-	HashKey  string
-	RangeKey string
-	Indexes  []Index
+	HashKey   string
+	HashType  string
+	RangeKey  string
+	RangeType string
+	Indexes   []Index
 }
 
 // scalar is a key value of type S or N.
@@ -65,7 +105,7 @@ func parseScalar(value jsontext.Value) (scalar, bool) {
 
 		if name == "N" {
 			num, ok := new(big.Rat).SetString(text)
-			if !ok {
+			if !ok || !validNumber(text) {
 				return scalar{}, false
 			}
 
@@ -76,6 +116,13 @@ func parseScalar(value jsontext.Value) (scalar, bool) {
 	}
 
 	return scalar{}, false
+}
+
+// parseKind reads an attribute value that must be of the kind.
+func parseKind(value jsontext.Value, kind byte) (scalar, bool) {
+	val, ok := parseScalar(value)
+
+	return val, ok && val.kind == kind
 }
 
 // canon is the text that makes two equal values the same: numbers are normalised.
@@ -171,13 +218,13 @@ func (t *keyedTable) drain() {
 }
 
 // CreateTable creates the table with the key schema, or replaces the table of the name with an empty one.
-func (s *Server) CreateTable(name string, schema Schema) {
+func (s *Server) CreateTable(name string, schema *Schema) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	delete(s.tables, name)
 
-	s.keyed[name] = &keyedTable{schema: schema, rows: map[string]*row{}, indexed: map[string]*row{}}
+	s.keyed[name] = &keyedTable{schema: *schema, rows: map[string]*row{}, indexed: map[string]*row{}}
 }
 
 // Put writes an item (the JSON of its attributes in the typed form of the service) to a keyed table, and replaces the
@@ -188,30 +235,33 @@ func (s *Server) Put(name, item string) error {
 
 	table, found := s.keyed[name]
 	if !found {
-		return fmt.Errorf("%w: %s", ErrNoTable, name)
+		return fmt.Errorf("%w: %s", errNoTable, name)
 	}
 
 	var attrs map[string]jsontext.Value
 
 	if json.Unmarshal([]byte(item), &attrs, jsonkit.Lenient()) != nil {
-		return fmt.Errorf("%w: not an item", ErrBadItem)
+		return fmt.Errorf("%w: not an item", errBadItem)
 	}
 
-	hash, hashOK := parseScalar(attrs[table.schema.HashKey])
-	rng, rngOK := parseScalar(attrs[table.schema.RangeKey])
+	hash, hashOK := parseKind(attrs[table.schema.HashKey], kindOf(table.schema.HashType))
+	rng, rngOK := parseKind(attrs[table.schema.RangeKey], kindOf(table.schema.RangeType))
 
 	if !hashOK || !rngOK {
-		return fmt.Errorf("%w: key attributes of %s", ErrBadItem, name)
+		return fmt.Errorf("%w: key attributes of %s", errBadItem, name)
 	}
 
 	for _, index := range table.schema.Indexes {
-		for _, attr := range []string{index.HashKey, index.RangeKey} {
-			if _, has := attrs[attr]; !has {
+		for _, attr := range []struct {
+			name string
+			kind byte
+		}{{index.HashKey, kindOf(index.HashType)}, {index.RangeKey, kindOf(index.RangeType)}} {
+			if _, has := attrs[attr.name]; !has {
 				continue
 			}
 
-			if _, ok := parseScalar(attrs[attr]); !ok {
-				return fmt.Errorf("%w: index key %s is not of type S or N", ErrBadItem, attr)
+			if _, ok := parseKind(attrs[attr.name], attr.kind); !ok {
+				return fmt.Errorf("%w: index key %s has the wrong type or an invalid number", errBadItem, attr.name)
 			}
 		}
 	}
@@ -231,18 +281,18 @@ func (s *Server) Delete(name, key string) error {
 
 	table, found := s.keyed[name]
 	if !found {
-		return fmt.Errorf("%w: %s", ErrNoTable, name)
+		return fmt.Errorf("%w: %s", errNoTable, name)
 	}
 
 	var attrs map[string]jsontext.Value
 
 	if json.Unmarshal([]byte(key), &attrs, jsonkit.Lenient()) != nil {
-		return fmt.Errorf("%w: not a key", ErrBadItem)
+		return fmt.Errorf("%w: not a key", errBadItem)
 	}
 
 	entry, ok := keyOf(table, attrs)
 	if !ok {
-		return fmt.Errorf("%w: key attributes of %s", ErrBadItem, name)
+		return fmt.Errorf("%w: key attributes of %s", errBadItem, name)
 	}
 
 	delete(table.rows, entry.id())
@@ -253,8 +303,8 @@ func (s *Server) Delete(name, key string) error {
 
 // keyOf reads a key (exactly the two key attributes) into a row that carries only the key.
 func keyOf(table *keyedTable, attrs map[string]jsontext.Value) (*row, bool) {
-	hash, hashOK := parseScalar(attrs[table.schema.HashKey])
-	rng, rngOK := parseScalar(attrs[table.schema.RangeKey])
+	hash, hashOK := parseKind(attrs[table.schema.HashKey], kindOf(table.schema.HashType))
+	rng, rngOK := parseKind(attrs[table.schema.RangeKey], kindOf(table.schema.RangeType))
 
 	return &row{hash: hash, rng: rng}, hashOK && rngOK && len(attrs) == 2
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -18,20 +19,26 @@ func invalid(format string, args ...any) error {
 }
 
 const (
-	widthPair       = 2
-	msgNotSupported = "Query key condition not supported"
-	opBeginsWith    = "begins_with"
-	opBetween       = "between"
-	maxConditions   = 2
-	tableKeyAttrs   = 2
-	indexKeyAttrs   = 4
+	opEquals     = "="
+	opBeginsWith = "begins_with"
+	tableKeys    = 2
+	indexKeys    = 4
+	// defaultPageItems is the number of items of a page of Query unless [Server.SetPageItems] says otherwise: far more
+	// than a test of a few items fills, as the 1 MB page of the service is for small items.
+	defaultPageItems = 1000
 )
 
-// condition is one part of a key condition: name op operands.
-type condition struct {
-	name     string
-	op       string
-	operands []scalar
+// The two shapes of a key condition that the fake accepts: the partition by equality, then optionally the sort key
+// by a comparison or by begins_with. Everything else is refused: a fake that is stricter than the service is safe.
+var (
+	partitionRE = regexp.MustCompile(`^\s*(#?\w+)\s*=\s*(:\w+)(?:\s+(?i:and)\s+(.+?))?\s*$`)
+	compareRE   = regexp.MustCompile(`^(#?\w+)\s*(>=|>|=)\s*(:\w+)$`)
+	beginsRE    = regexp.MustCompile(`^begins_with\s*\(\s*(#?\w+)\s*,\s*(:\w+)\s*\)$`)
+)
+
+// notSupported is the refusal of what the fake does not model.
+func notSupported(what string) error {
+	return invalid("The fake does not support %s", what)
 }
 
 // exprScope resolves the names and values of an expression and tracks the ones used.
@@ -60,7 +67,7 @@ func (e *exprScope) name(token string) (string, error) {
 
 func (e *exprScope) value(token string) (scalar, error) {
 	raw, found := e.values[token]
-	if !strings.HasPrefix(token, ":") || !found {
+	if !found {
 		return scalar{}, invalid("An expression attribute value used in expression is not defined; attribute value: %s",
 			token)
 	}
@@ -107,254 +114,98 @@ func mapKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-func isIdent(c byte) bool {
-	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("_#:.-", c) >= 0
-}
-
-// comparisonWidth is the width of the operator that starts with < or >.
-func comparisonWidth(char byte, rest string) int {
-	if strings.HasPrefix(rest, "=") || (char == '<' && strings.HasPrefix(rest, ">")) {
-		return widthPair
-	}
-
-	return 1
-}
-
-// identWidth is the width of the identifier that starts the text.
-func identWidth(text string) int {
-	width := 1
-	for width < len(text) && isIdent(text[width]) {
-		width++
-	}
-
-	return width
-}
-
-// tokenWidth is the width of the token that starts at the offset: 0 for blank space, -1 for a character that no token
-// starts with.
-func tokenWidth(expr string, offset int) int {
-	char := expr[offset]
-
-	switch {
-	case strings.IndexByte(" \t\n", char) >= 0:
-		return 0
-	case strings.IndexByte("(),=", char) >= 0:
-		return 1
-	case char == '<' || char == '>':
-		return comparisonWidth(char, expr[offset+1:])
-	case isIdent(char):
-		return identWidth(expr[offset:])
-	default:
-		return -1
-	}
-}
-
-// tokenize splits a key condition into identifiers, names, values, operators and punctuation.
-func tokenize(expr string) ([]string, error) {
-	var tokens []string
-
-	for offset := 0; offset < len(expr); {
-		width := tokenWidth(expr, offset)
-
-		switch {
-		case width < 0:
-			return nil, invalid("Invalid KeyConditionExpression: Syntax error; token: %q", string(expr[offset]))
-		case width == 0:
-			offset++
-		default:
-			tokens = append(tokens, expr[offset:offset+width])
-			offset += width
-		}
-	}
-
-	return tokens, nil
-}
-
-// keyParser reads the tokens of a key condition.
-type keyParser struct {
-	scope  *exprScope
-	tokens []string
-	pos    int
-}
-
-func (p *keyParser) next() string {
-	if p.pos >= len(p.tokens) {
-		return ""
-	}
-
-	p.pos++
-
-	return p.tokens[p.pos-1]
-}
-
-func (p *keyParser) expect(want string) error {
-	if got := p.next(); got != want {
-		return invalid("Invalid KeyConditionExpression: Syntax error; token: %q, expected: %q", got, want)
-	}
-
-	return nil
-}
-
-func (p *keyParser) operand() (scalar, error) {
-	return p.scope.value(p.next())
-}
-
-// condition reads one condition.
-func (p *keyParser) condition() (condition, error) {
-	first := p.next()
-
-	if first == opBeginsWith {
-		return p.beginsWith()
-	}
-
-	name, err := p.scope.name(first)
-	if err != nil {
-		return condition{}, err
-	}
-
-	oper := p.next()
-
-	switch strings.ToLower(oper) {
-	case "=", "<", "<=", ">", ">=":
-		operand, operandErr := p.operand()
-
-		return condition{name: name, op: oper, operands: []scalar{operand}}, operandErr
-	case opBetween:
-		return p.between(name)
-	default:
-		return condition{}, invalid(msgNotSupported)
-	}
-}
-
-func (p *keyParser) between(name string) (condition, error) {
-	low, err := p.operand()
-	if err != nil {
-		return condition{}, err
-	}
-
-	if and := p.next(); !strings.EqualFold(and, "and") {
-		return condition{}, invalid("Invalid KeyConditionExpression: Syntax error; token: %q, expected: AND", and)
-	}
-
-	high, err := p.operand()
-
-	return condition{name: name, op: opBetween, operands: []scalar{low, high}}, err
-}
-
-func (p *keyParser) beginsWith() (condition, error) {
-	err := p.expect("(")
-	if err != nil {
-		return condition{}, err
-	}
-
-	name, err := p.scope.name(p.next())
-	if err != nil {
-		return condition{}, err
-	}
-
-	err = p.expect(",")
-	if err != nil {
-		return condition{}, err
-	}
-
-	operand, err := p.operand()
-	if err != nil {
-		return condition{}, err
-	}
-
-	if operand.kind != 'S' {
-		return condition{}, invalid("Incorrect operand type for operator or function; operator or function: " +
-			"begins_with, operand type: N")
-	}
-
-	return condition{name: name, op: opBeginsWith, operands: []scalar{operand}}, p.expect(")")
-}
-
 // keyCondition is a parsed key condition: a hash key equality and optionally one condition on the range key.
 type keyCondition struct {
-	hash     condition
-	rng      condition
-	hasRange bool
+	hashName string
+	rngName  string
+	rngOp    string
+	hash     scalar
+	rng      scalar
 }
 
-// parseKey reads a key condition: two conditions at most, in either order.
-func parseKey(expr string, scope *exprScope) (keyCondition, error) {
-	tokens, err := tokenize(expr)
+// resolve reads a name token and a value token.
+func (e *exprScope) resolve(nameToken, valueToken string) (string, scalar, error) {
+	name, err := e.name(nameToken)
 	if err != nil {
-		return keyCondition{}, err
+		return "", scalar{}, err
 	}
 
-	parser := &keyParser{tokens: tokens, scope: scope}
+	val, err := e.value(valueToken)
 
-	var conds []condition
-
-	for {
-		cond, condErr := parser.condition()
-		if condErr != nil {
-			return keyCondition{}, condErr
-		}
-
-		conds = append(conds, cond)
-
-		if parser.pos >= len(tokens) {
-			break
-		}
-
-		if !strings.EqualFold(parser.next(), "and") || len(conds) == maxConditions {
-			return keyCondition{}, invalid(msgNotSupported)
-		}
-	}
-
-	out := keyCondition{hash: conds[0]}
-	if len(conds) == maxConditions {
-		out.rng, out.hasRange = conds[1], true
-	}
-
-	return out, nil
+	return name, val, err
 }
 
-// matches reports whether the value satisfies the condition.
-func (c condition) matches(val scalar) bool {
-	if val.kind != c.operands[0].kind {
-		return false
+// parseKey reads a key condition: the partition by equality, then optionally the sort key by =, > or >= or by
+// begins_with.
+func parseKey(expr string, scope *exprScope) (keyCondition, error) {
+	match := partitionRE.FindStringSubmatch(expr)
+	if match == nil {
+		return keyCondition{}, notSupported("this key condition: " + expr)
 	}
 
-	order := val.compare(c.operands[0])
+	var (
+		cond keyCondition
+		err  error
+	)
 
-	switch c.op {
-	case "=":
+	cond.hashName, cond.hash, err = scope.resolve(match[1], match[2])
+	if err != nil || match[3] == "" {
+		return cond, err
+	}
+
+	if m := compareRE.FindStringSubmatch(match[3]); m != nil {
+		cond.rngOp = m[2]
+		cond.rngName, cond.rng, err = scope.resolve(m[1], m[3])
+
+		return cond, err
+	}
+
+	if m := beginsRE.FindStringSubmatch(match[3]); m != nil {
+		cond.rngOp = opBeginsWith
+		cond.rngName, cond.rng, err = scope.resolve(m[1], m[2])
+
+		return cond, err
+	}
+
+	return cond, notSupported("this key condition: " + expr)
+}
+
+// matches reports whether the value of the sort key satisfies the condition.
+func (c *keyCondition) matches(val scalar) bool {
+	order := val.compare(c.rng)
+
+	switch c.rngOp {
+	case opEquals:
 		return order == 0
-	case "<":
-		return order < 0
-	case "<=":
-		return order <= 0
 	case ">":
 		return order > 0
 	case ">=":
 		return order >= 0
-	case opBeginsWith:
-		return strings.HasPrefix(val.text, c.operands[0].text)
-	default: // between
-		return order >= 0 && val.compare(c.operands[1]) <= 0
+	default: // begins_with
+		return strings.HasPrefix(val.text, c.rng.text)
 	}
 }
 
 // view is the keys of one read target (the table or an index), and what it holds.
 type view struct {
-	hashKey  string
-	rangeKey string
-	keysOnly bool
-	index    bool
+	hashKey   string
+	rangeKey  string
+	hashKind  byte
+	rangeKind byte
+	keysOnly  bool
+	index     bool
 }
 
 func (t *keyedTable) view(name string) (view, error) {
 	if name == "" {
-		return view{hashKey: t.schema.HashKey, rangeKey: t.schema.RangeKey}, nil
+		return view{hashKey: t.schema.HashKey, rangeKey: t.schema.RangeKey, hashKind: kindOf(t.schema.HashType),
+			rangeKind: kindOf(t.schema.RangeType)}, nil
 	}
 
 	for _, index := range t.schema.Indexes {
 		if index.Name == name {
-			return view{hashKey: index.HashKey, rangeKey: index.RangeKey, keysOnly: index.KeysOnly, index: true}, nil
+			return view{hashKey: index.HashKey, rangeKey: index.RangeKey, hashKind: kindOf(index.HashType),
+				rangeKind: kindOf(index.RangeType), keysOnly: index.KeysOnly, index: true}, nil
 		}
 	}
 
@@ -413,23 +264,28 @@ func (t *keyedTable) project(tgt view, r *row) (jsontext.Value, error) {
 	return out, nil
 }
 
-// startKey reads ExclusiveStartKey as a position in the view.
-func (t *keyedTable) startKey(tgt view, start map[string]jsontext.Value) (*entry, error) {
-	known := len(start) == tableKeyAttrs
+// startKey reads ExclusiveStartKey as a position in the view: the keys of the table and of the index, of their types,
+// and in the partition of the query.
+func (t *keyedTable) startKey(tgt view, start map[string]jsontext.Value, partition scalar) (*entry, error) {
+	known := len(start) == tableKeys
 	if tgt.index {
-		known = len(start) == indexKeyAttrs || (len(start) == indexKeyAttrs-1 && tgt.hashKey == t.schema.HashKey)
+		known = len(start) == indexKeys || (len(start) == indexKeys-1 && tgt.hashKey == t.schema.HashKey)
 	}
 
 	pos := &entry{row: &row{}}
 	oks := [4]bool{}
 
-	pos.row.hash, oks[0] = parseScalar(start[t.schema.HashKey])
-	pos.row.rng, oks[1] = parseScalar(start[t.schema.RangeKey])
-	pos.hash, oks[2] = parseScalar(start[tgt.hashKey])
-	pos.rng, oks[3] = parseScalar(start[tgt.rangeKey])
+	pos.row.hash, oks[0] = parseKind(start[t.schema.HashKey], kindOf(t.schema.HashType))
+	pos.row.rng, oks[1] = parseKind(start[t.schema.RangeKey], kindOf(t.schema.RangeType))
+	pos.hash, oks[2] = parseKind(start[tgt.hashKey], tgt.hashKind)
+	pos.rng, oks[3] = parseKind(start[tgt.rangeKey], tgt.rangeKind)
 
 	if !known || slices.Contains(oks[:], false) {
 		return nil, invalid("The provided starting key is invalid")
+	}
+
+	if pos.hash.compare(partition) != 0 {
+		return nil, invalid("The provided starting key is invalid: The provided key element does not match the schema")
 	}
 
 	return pos, nil
@@ -446,7 +302,7 @@ func (t *keyedTable) key(tgt view, e *entry) map[string]jsontext.Value {
 // checkQuery validates a Query and reads its key condition, resolved against the view.
 func checkQuery(table *keyedTable, req *input) (view, keyCondition, error) {
 	if req.Select != "" || req.ProjectionExpression != "" || req.FilterExpression != "" {
-		return view{}, keyCondition{}, invalid("The fake supports no Select, ProjectionExpression or FilterExpression")
+		return view{}, keyCondition{}, notSupported("Select, ProjectionExpression or FilterExpression")
 	}
 
 	tgt, err := table.view(req.IndexName)
@@ -458,7 +314,7 @@ func checkQuery(table *keyedTable, req *input) (view, keyCondition, error) {
 		return view{}, keyCondition{}, invalid("Consistent reads are not supported on global secondary indexes")
 	}
 
-	if req.Limit < 0 {
+	if req.Limit != nil && *req.Limit < 1 {
 		return view{}, keyCondition{}, invalid("Limit must be greater than or equal to 1")
 	}
 
@@ -467,7 +323,7 @@ func checkQuery(table *keyedTable, req *input) (view, keyCondition, error) {
 	return tgt, cond, err
 }
 
-// conditionOf reads the key condition of a request and checks it against the keys of the view.
+// conditionOf reads the key condition of a request and checks it against the keys and the key types of the view.
 func conditionOf(req *input, tgt view) (keyCondition, error) {
 	scope := &exprScope{
 		names: req.ExpressionAttributeNames, values: req.ExpressionAttributeValues,
@@ -484,12 +340,18 @@ func conditionOf(req *input, tgt view) (keyCondition, error) {
 		return cond, err
 	}
 
-	if cond.hasRange && cond.hash.name == tgt.rangeKey && cond.rng.name == tgt.hashKey {
-		cond.hash, cond.rng = cond.rng, cond.hash
+	if cond.hashName != tgt.hashKey || (cond.rngOp != "" && cond.rngName != tgt.rangeKey) {
+		return cond, invalid("Query condition missed key schema element: %s", tgt.hashKey)
 	}
 
-	if cond.hash.name != tgt.hashKey || cond.hash.op != "=" || (cond.hasRange && cond.rng.name != tgt.rangeKey) {
-		return cond, invalid("Query condition missed key schema element: %s", tgt.hashKey)
+	if cond.rngOp == opBeginsWith && tgt.rangeKind != 'S' {
+		return cond, invalid("Incorrect operand type for operator or function; operator or function: begins_with, " +
+			"operand type: N")
+	}
+
+	if cond.hash.kind != tgt.hashKind || (cond.rngOp != "" && cond.rng.kind != tgt.rangeKind) {
+		return cond, invalid("One or more parameter values were invalid: Condition parameter type does not match " +
+			"schema type")
 	}
 
 	return cond, nil
@@ -507,7 +369,7 @@ func (s *Server) query(req *input) (any, error) {
 		return nil, err
 	}
 
-	return table.run(tgt, req, &queryPlan{cond: cond, size: s.pageSize})
+	return table.run(tgt, req, &queryPlan{cond: cond, size: s.pageItems})
 }
 
 // queryPlan is what a Query is run with.
@@ -520,7 +382,7 @@ func (t *keyedTable) run(tgt view, req *input, plan *queryPlan) (any, error) {
 	var matched []*entry
 
 	for _, e := range t.entries(tgt) {
-		if plan.cond.hash.matches(e.hash) && (!plan.cond.hasRange || plan.cond.rng.matches(e.rng)) {
+		if e.hash.compare(plan.cond.hash) == 0 && (plan.cond.rngOp == "" || plan.cond.matches(e.rng)) {
 			matched = append(matched, e)
 		}
 	}
@@ -536,7 +398,7 @@ func (t *keyedTable) run(tgt view, req *input, plan *queryPlan) (any, error) {
 	})
 
 	if len(req.ExclusiveStartKey) > 0 {
-		pos, err := t.startKey(tgt, req.ExclusiveStartKey)
+		pos, err := t.startKey(tgt, req.ExclusiveStartKey, plan.cond.hash)
 		if err != nil {
 			return nil, err
 		}
@@ -557,11 +419,11 @@ func (t *keyedTable) run(tgt view, req *input, plan *queryPlan) (any, error) {
 	return t.page(tgt, matched, req.Limit, plan.size)
 }
 
-// page cuts the matches to one page: at most limit items when it is set, and the page size of the fake.
-func (t *keyedTable) page(tgt view, matched []*entry, limit, size int) (any, error) {
+// page cuts the matches to one page: at most limit items when it is set, and the page cap of the fake.
+func (t *keyedTable) page(tgt view, matched []*entry, limit *int, size int) (any, error) {
 	take := size
-	if limit > 0 {
-		take = min(take, limit)
+	if limit != nil {
+		take = min(take, *limit)
 	}
 
 	more := len(matched) > take
@@ -579,7 +441,7 @@ func (t *keyedTable) page(tgt view, matched []*entry, limit, size int) (any, err
 
 	out := map[string]any{fieldItems: items, fieldCount: len(items), "ScannedCount": len(items)}
 
-	if len(matched) > 0 && (more || (limit > 0 && len(matched) == limit)) {
+	if len(matched) > 0 && (more || (limit != nil && len(matched) == *limit)) {
 		out["LastEvaluatedKey"] = t.key(tgt, matched[len(matched)-1])
 	}
 
