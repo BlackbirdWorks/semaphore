@@ -191,7 +191,10 @@ func (s *Store) pass(
 func (s *Store) read(
 	ctx context.Context, set *deltaset.Set, state *fileState, collection string, limit int64,
 ) (readOutcome, error) {
-	var answer *harvest
+	var (
+		answer       *harvest
+		deltaChanged bool
+	)
 
 	if state.mode != modeLegacy || s.elapsed()-state.asked >= s.backstop {
 		got, err := s.ask(ctx, set, state, collection, limit)
@@ -199,10 +202,14 @@ func (s *Store) read(
 			return readOutcome{res: got.res}, err
 		}
 
-		answer = got.answer
+		// the served file is rebuilt when either read of the pass changed the set
+		answer, deltaChanged = got.answer, got.res.Changed
 	}
 
-	return s.full(ctx, set, state, collection, limit, answer)
+	out, err := s.full(ctx, set, state, collection, limit, answer)
+	out.res.Changed = out.res.Changed || deltaChanged
+
+	return out, err
 }
 
 // ask puts the question of the opt-in to the server: the delta when the plan allows one, else the probe. A delta that

@@ -275,13 +275,18 @@ func (s *Store) delta(
 		return attempt{answer: got}, nil // an empty collection: the full read tells
 	}
 
+	if got.unstamped > 0 || got.docs > got.names {
+		// a document without a Date updatedAt, or two of one name: the count says nothing about what a delta cannot see.
+		// The delta is not committed: the full read of the same pass decides and says why, and compares with the content
+		// the set held before this pass, so that what it changes is served.
+		return attempt{answer: got}, nil
+	}
+
 	next := nextUnreadable(state, got, false)
 	agree(set, got, next)
 
 	res := set.Delta(got.readOf())
-	if res.Outcome != deltaset.Committed || got.unstamped > 0 || got.docs > got.names {
-		// a document without a Date updatedAt, or two of one name: the count says nothing about what a delta cannot see,
-		// so the full read of the same pass decides, and says why
+	if res.Outcome != deltaset.Committed {
 		return attempt{res: res, answer: got}, nil
 	}
 

@@ -106,6 +106,7 @@ type DeltaOption func(*deltaConfig)
 
 // deltaConfig is the configuration of a run: [RunDeltaContract] starts from the defaults.
 type deltaConfig struct {
+	earlyFullReason  string
 	noStoreNowReason string
 	requireStoreNow  bool
 }
@@ -119,6 +120,13 @@ func WithoutStoreNow(reason string) DeltaOption {
 		c.requireStoreNow = false
 		c.noStoreNowReason = reason
 	}
+}
+
+// WithEarlyFullRead is for an adapter whose statement tells, before the delta is applied, that a document has no
+// update time: it reads in full in the same pass and applies no delta, so no count disagreement is counted. The reason
+// is required. The row then asserts the full read, not a mismatch.
+func WithEarlyFullRead(reason string) DeltaOption {
+	return func(c *deltaConfig) { c.earlyFullReason = reason }
 }
 
 const (
@@ -526,11 +534,18 @@ func deltaFaultRows() []deltaRow {
 			env.seed()
 			env.store.PutWithoutUpdate("x", "x-def")
 
+			fulls := env.adapter.Stats().FullPasses
 			flags, _ := env.get()
 
 			if env.adapter.Mode() == deltaset.CountMode {
 				assert.Equal(env.t, "x-def", flags["x"], "the count caught the insert")
-				assert.Equal(env.t, 1, env.adapter.Stats().CountMismatches)
+
+				if env.config.earlyFullReason != "" {
+					assert.Equal(env.t, 0, env.adapter.Stats().CountMismatches, env.config.earlyFullReason)
+					assert.Equal(env.t, fulls+1, env.adapter.Stats().FullPasses, "the same pass read in full")
+				} else {
+					assert.Equal(env.t, 1, env.adapter.Stats().CountMismatches)
+				}
 			} else {
 				assert.NotContains(env.t, flags, "x")
 

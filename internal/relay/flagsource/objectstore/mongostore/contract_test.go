@@ -221,5 +221,5 @@ func TestStore_DeltaContract(t *testing.T) {
 		env := newDeltaEnv(t)
 
 		return fixtureOf(&contractAdapter{env: env, t: t, store: env.storeOn(t), file: contractFile})
-	})
+	}, storetest.WithEarlyFullRead("the statement counts a document without a Date updatedAt: no delta is applied"))
 }
