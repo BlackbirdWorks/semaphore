@@ -64,3 +64,51 @@ func TestStore_PingFault(t *testing.T) {
 		})
 	}
 }
+
+func TestStore_RefusalsOfTheTransactionFrame(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		inject     func(fake *valkeyfake.Store)
+		wantFirst  string
+		wantSecond string
+	}{
+		{
+			name:       "every command refused",
+			inject:     func(f *valkeyfake.Store) { f.RejectAll("WRONGPASS bad") },
+			wantFirst:  "WRONGPASS bad",
+			wantSecond: "WRONGPASS bad",
+		},
+		{
+			name:       "MULTI refused only",
+			inject:     func(f *valkeyfake.Store) { f.InjectMultiReply("NOPERM no multi") },
+			wantFirst:  "NOPERM no multi",
+			wantSecond: "EXEC without MULTI",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := valkeyfake.Start(t, time.Now)
+
+			client, err := valkeygo.NewClient(valkeygo.ClientOption{
+				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+			})
+			require.NoError(t, err)
+			t.Cleanup(client.Close)
+
+			tt.inject(fake)
+
+			replies := client.DoMulti(t.Context(), client.B().Multi().Build(), client.B().Exec().Build())
+			require.ErrorContains(t, replies[0].Error(), tt.wantFirst)
+			require.ErrorContains(t, replies[1].Error(), tt.wantSecond)
+
+			fake.RejectAll("")
+
+			require.NoError(t, client.Do(t.Context(), client.B().Multi().Build()).Error(), "the refusal ends")
+		})
+	}
+}

@@ -62,9 +62,16 @@ type Exporter struct {
 
 	// dropped is the number of counts (the sum of the increments) lost to a refusal for good.
 	dropped atomic.Int64
+	// written holds the records of the flag sets that a failed flush left behind written: the event store sends the
+	// same records again, and a set that was written is not counted twice. Guarded by mu; see [maxWritten].
+	written map[*exporter.UsageEvent]struct{}
 	mu      sync.Mutex
 	closed  bool
 }
+
+// maxWritten caps the memory of the written records of a failed flush. Past it a failed flush stops remembering, and a
+// resend counts the records it did not remember twice (the documented residual case).
+const maxWritten = 1 << 16
 
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
 const rounds = 2
@@ -103,6 +110,14 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return err
 	}
 
+	events = e.unwritten(events)
+	if len(events) == 0 {
+		// a resend of which every record was written by the flush that failed
+		e.forget()
+
+		return nil
+	}
+
 	now := e.clockNow()
 
 	batch, err := usagefold.Fold(events, usagefold.Options{
@@ -117,27 +132,96 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	return e.flush(ctx, keys, batch, now)
+	done, err := e.flush(ctx, keys, batch, now)
+	if err != nil {
+		e.remember(events, done)
+
+		return err
+	}
+
+	e.forget()
+
+	return nil
+}
+
+// unwritten leaves out the records that an earlier failed flush wrote. The event store hands the same record values
+// (pointers) of a batch back when a flush fails; a new batch holds new values, even when its counts are equal.
+func (e *Exporter) unwritten(events []exporter.ExportableEvent) []exporter.ExportableEvent {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if len(e.written) == 0 {
+		return events
+	}
+
+	out := make([]exporter.ExportableEvent, 0, len(events))
+
+	for _, event := range events {
+		if rec, ok := event.(*exporter.UsageEvent); ok {
+			if _, done := e.written[rec]; done {
+				continue
+			}
+		}
+
+		out = append(out, event)
+	}
+
+	return out
+}
+
+// remember keeps the records of the flag sets in done, which a failed flush left behind written.
+func (e *Exporter) remember(events []exporter.ExportableEvent, done map[string]struct{}) {
+	if len(done) == 0 {
+		return
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.written == nil {
+		e.written = map[*exporter.UsageEvent]struct{}{}
+	}
+
+	for _, event := range events {
+		rec, ok := event.(*exporter.UsageEvent)
+		if !ok || len(e.written) >= maxWritten {
+			continue
+		}
+
+		if _, wrote := done[rec.FlagSet]; wrote {
+			e.written[rec] = struct{}{}
+		}
+	}
+}
+
+// forget clears the memory of written records, after a flush that left nothing behind.
+func (e *Exporter) forget() {
+	e.mu.Lock()
+	e.written = nil
+	e.mu.Unlock()
 }
 
 // flush writes each flag set as one transaction (MULTI, the commands, EXEC) each as one pipeline. A set that the server
-// did not commit and that may pass (a connection that broke, a server that is loading) is sent again once, alone: a
-// committed set never is. A set that the server refuses for good is dropped and counted.
-func (e *Exporter) flush(ctx context.Context, keys layout.Layout, batch usagefold.Batch, now time.Time) error {
+// did not commit and that may pass (a connection that broke, a server that is loading, a login that failed) is sent
+// again once, alone: a committed set never is. A set that the server refuses for good is dropped and counted. It
+// returns the sets that left nothing to send again (written or dropped), and an error when the flush must be repeated.
+func (e *Exporter) flush(
+	ctx context.Context, keys layout.Layout, batch usagefold.Batch, now time.Time,
+) (map[string]struct{}, error) {
 	e.mu.Lock()
 	err := e.open()
 	client := e.client
 	e.mu.Unlock()
 
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
 	defer cancel()
 
 	var (
-		lost    lossTally
+		state   flushState
 		first   error
 		pending = batch.SetNames()
 	)
@@ -145,17 +229,37 @@ func (e *Exporter) flush(ctx context.Context, keys layout.Layout, batch usagefol
 	for round := 0; round < rounds && len(pending) > 0; round++ {
 		var failed error
 
-		pending, failed = e.round(ctx, client, keys, batch, pending, now, &lost)
+		pending, failed = e.round(ctx, client, keys, batch, pending, now, &state)
 		first = cmpErr(first, failed)
 	}
 
-	e.noteDropped(ctx, lost)
+	e.noteDropped(ctx, state.lost)
 
-	if len(pending) > 0 {
-		return fmt.Errorf("%w: %d of %d flag sets not written: %w", ErrBatch, len(pending), len(batch.Sets), first)
+	done := make(map[string]struct{}, len(batch.Sets))
+	for name := range batch.Sets {
+		done[name] = struct{}{}
 	}
 
-	return nil
+	for _, name := range pending {
+		delete(done, name)
+	}
+
+	switch {
+	case len(pending) > 0:
+		return done, fmt.Errorf("%w: %d of %d flag sets not written: %w", ErrBatch, len(pending), len(batch.Sets), first)
+	case state.outage != nil:
+		return done, fmt.Errorf("%w: the server refused MULTI: %w", ErrBatch, state.outage)
+	}
+
+	return done, nil
+}
+
+// flushState is what the rounds of one flush collect.
+type flushState struct {
+	// outage is the first failure of a set whose commands ran without a transaction (the server refused MULTI only):
+	// the set is written and not sent again, and the flush fails so that the operator sees the refusal.
+	outage error
+	lost   lossTally
 }
 
 // cmpErr keeps the first error that is set.
@@ -178,7 +282,7 @@ func (e *Exporter) timeout() time.Duration {
 // round sends the pending flag sets and returns the ones that may still be sent, with the first error.
 func (e *Exporter) round(
 	ctx context.Context, client valkey.Client, keys layout.Layout, batch usagefold.Batch, pending []string,
-	now time.Time, lost *lossTally,
+	now time.Time, state *flushState,
 ) ([]string, error) {
 	var (
 		retry []string
@@ -191,7 +295,11 @@ func (e *Exporter) round(
 		held := e.transaction(client, keys, name, batch.Sets[name], now)
 		verdict := judge(client.DoMulti(ctx, held.cmds...), held.weights)
 
-		lost.add(verdict)
+		state.lost.add(verdict)
+
+		if verdict.applied {
+			state.outage = cmpErr(state.outage, verdict.err)
+		}
 
 		if verdict.retry {
 			retry = append(retry, name)
@@ -220,39 +328,84 @@ type verdict struct {
 	refused int
 	// retry is true when the set was not committed and a repeat may pass.
 	retry bool
+	// applied is true when the server refused MULTI but ran the commands that followed, outside a transaction: the set
+	// is written as far as the server allowed and is not sent again.
+	applied bool
 }
 
 // judge reads the replies of one transaction: MULTI, one reply for each queued command, EXEC.
+//
+// A set is dropped only for a refusal that concerns its own commands and that no later flush can cure: a command that
+// the ACL refuses (NOPERM), a key of another type (WRONGTYPE) or a command that is wrong (ERR), each when queued after
+// an accepted MULTI. Everything else fails the flush and leaves the set to the next one: a failed login (NOAUTH,
+// WRONGPASS), a refusal of MULTI or EXEC themselves (an ACL that misses them is an outage of every set), a server that
+// cannot serve now (LOADING, OOM, READONLY, MOVED) and any code this table does not know.
 func judge(replies []valkey.ValkeyResult, weights []int64) verdict {
+	if replies[0].Error() != nil {
+		return judgeMultiRefused(replies, weights)
+	}
+
 	execErr := replies[len(replies)-1].Error()
 	if execErr == nil {
 		return judgeCommitted(replies[len(replies)-1], weights)
 	}
 
-	cause := execErr
+	for _, reply := range replies[1 : len(replies)-1] {
+		code, replied := replyCodeOf(reply.Error())
+		if !replied || code == codeExecAbort {
+			continue
+		}
 
-	for _, reply := range replies[:len(replies)-1] {
-		if code, replied := replyCodeOf(reply.Error()); replied && code != codeExecAbort {
-			cause = reply.Error()
+		if refusedForGood(code) {
+			// refused for good before anything ran: the whole set is lost
+			var total int64
+			for _, weight := range weights {
+				total += weight
+			}
 
-			break
+			return verdict{code: code, lost: total, refused: len(weights)}
+		}
+
+		return verdict{retry: true, err: replyOnly(reply.Error())}
+	}
+
+	// a connection that broke, a deadline, or EXEC itself refused: nothing is known to be applied for the first, and
+	// nothing is applied for the others
+	return verdict{retry: true, err: replyOnly(execErr)}
+}
+
+// judgeMultiRefused reads the replies of a transaction whose MULTI the server refused: a failed login or a refusal of
+// MULTI itself. The set is repeated. The exception is a server that ran the commands after it (an ACL that refuses
+// MULTI only): they were applied outside a transaction, so the set is not sent again, and the flush fails.
+func judgeMultiRefused(replies []valkey.ValkeyResult, weights []int64) verdict {
+	out := verdict{err: replyOnly(replies[0].Error())}
+
+	for i, reply := range replies[1 : len(replies)-1] {
+		err := reply.Error()
+		if err == nil {
+			if queued, qerr := reply.ToString(); qerr != nil || queued != "QUEUED" {
+				out.applied = true
+			}
+
+			continue
+		}
+
+		if code, replied := replyCodeOf(err); replied && refusedForGood(code) {
+			if out.refused == 0 {
+				out.code = code
+			}
+
+			out.lost += weights[i]
+			out.refused++
 		}
 	}
 
-	code, replied := replyCodeOf(cause)
-	if !replied || retryable(code) {
-		// a connection that broke, a deadline or a server that cannot serve now: nothing is known to be applied for the
-		// first, and nothing is applied for the others
-		return verdict{retry: true, err: replyOnly(cause)}
+	if !out.applied {
+		// nothing ran: the counts are not lost
+		return verdict{retry: true, err: out.err}
 	}
 
-	// refused for good before anything ran: the whole set is lost
-	var total int64
-	for _, weight := range weights {
-		total += weight
-	}
-
-	return verdict{code: code, lost: total, refused: len(weights)}
+	return out
 }
 
 // judgeCommitted counts the commands of a committed transaction that failed when they ran (WRONGTYPE on a key that
@@ -298,14 +451,26 @@ func replyCodeOf(err error) (string, bool) {
 	return replycode.Of(err.Error()), true
 }
 
-// retryable says whether a refusal can pass: the server is loading, busy, a replica, out of memory, or the slot moved.
-func retryable(code string) bool {
+// refusedForGood says whether the reply of a queued command is a refusal that no later flush cures.
+func refusedForGood(code string) bool {
 	switch code {
-	case "LOADING", "BUSY", "TRYAGAIN", "CLUSTERDOWN", "MASTERDOWN", "READONLY", "OOM", "MOVED", "ASK", "NOREPLICAS":
+	case "NOPERM", "WRONGTYPE", "ERR":
 		return true
 	}
 
 	return false
+}
+
+// causeOf names the class of a refusal for the log: the code only.
+func causeOf(code string) string {
+	switch code {
+	case "NOPERM":
+		return "a missing permission"
+	case "WRONGTYPE":
+		return "a key of another type"
+	}
+
+	return "a command the server refuses"
 }
 
 // lossTally is what a flush dropped for good.

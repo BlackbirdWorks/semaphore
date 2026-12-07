@@ -74,6 +74,10 @@ type Store struct {
 	before    map[string]func()
 	reply     string
 	log       []string
+	// rejectAll answers every command but PING with this error reply text, empty for none.
+	rejectAll string
+	// multiFaults are the refusals of MULTI itself, the first one due first.
+	multiFaults []string
 	// queueFaults are the refusals of commands at the time they are queued in MULTI, the first one due first.
 	queueFaults []queueFault
 	wg          sync.WaitGroup
@@ -185,6 +189,43 @@ func (s *Store) InjectQueueReply(text string, skip int) {
 	defer s.mu.Unlock()
 
 	s.queueFaults = append(s.queueFaults, queueFault{text: text, skip: skip})
+}
+
+// InjectMultiReply makes the next MULTI answer the error reply text (for example "NOPERM no permissions to run the
+// 'multi' command"): no transaction opens, so the commands that follow run at once and EXEC answers "ERR EXEC without
+// MULTI", as a server does when an ACL refuses MULTI only. Each call adds one refusal, due in the order of the calls.
+func (s *Store) InjectMultiReply(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.multiFaults = append(s.multiFaults, text)
+}
+
+// RejectAll makes every command except PING answer the error reply text (for example "WRONGPASS invalid username-password
+// pair or user is disabled.") until RejectAll("") ends it: a server that refuses the login of the client. The commands that set
+// a connection up (HELLO, CLIENT, SELECT, AUTH, PING) are answered as usual. Nothing is applied while it lasts.
+func (s *Store) RejectAll(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.rejectAll = text
+}
+
+// isHandshake is a command that sets the connection up: RejectAll leaves it alone so that a client can connect.
+func isHandshake(name string) bool {
+	switch name {
+	case "PING", "HELLO", "CLIENT", "SELECT", "AUTH":
+		return true
+	}
+
+	return false
+}
+
+func (s *Store) rejection() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.rejectAll
 }
 
 // Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
@@ -391,6 +432,10 @@ func (s *Store) serve(conn net.Conn) {
 func (s *Store) dispatch(block *transaction, args []string) (string, bool) {
 	name := strings.ToUpper(args[0])
 
+	if text := s.rejection(); text != "" && !isHandshake(name) {
+		return "-" + text + "\r\n", true
+	}
+
 	if name == "MULTI" || name == "EXEC" || name == "DISCARD" || block.active {
 		return s.transact(block, name, args)
 	}
@@ -402,6 +447,10 @@ func (s *Store) dispatch(block *transaction, args []string) (string, bool) {
 func (s *Store) transact(block *transaction, name string, args []string) (string, bool) {
 	switch name {
 	case "MULTI":
+		if text, refused := s.refuseMulti(); refused {
+			return "-" + text + "\r\n", true
+		}
+
 		block.active = true
 
 		return replyOK, true
@@ -410,6 +459,10 @@ func (s *Store) transact(block *transaction, name string, args []string) (string
 
 		return replyOK, true
 	case "EXEC":
+		if !block.active {
+			return "-ERR EXEC without MULTI\r\n", true
+		}
+
 		return s.exec(block)
 	}
 
@@ -422,6 +475,20 @@ func (s *Store) transact(block *transaction, name string, args []string) (string
 	block.queue = append(block.queue, args)
 
 	return "+QUEUED\r\n", true
+}
+
+func (s *Store) refuseMulti() (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.multiFaults) == 0 {
+		return "", false
+	}
+
+	text := s.multiFaults[0]
+	s.multiFaults = s.multiFaults[1:]
+
+	return text, true
 }
 
 func (s *Store) refuseQueued(block *transaction) (bool, string) {
