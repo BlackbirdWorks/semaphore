@@ -1119,14 +1119,8 @@ type group struct {
 	verbs []string
 }
 
-// verbOf is the name of the i-th command between MULTI and EXEC, the verb only; empty when there is none.
-func (g *group) verbOf(i int) string {
-	if i < 0 || i >= len(g.verbs) {
-		return ""
-	}
-
-	return g.verbs[i]
-}
+// verbOf is the name of the i-th command between MULTI and EXEC, the verb only; there is one for each weight.
+func (g *group) verbOf(i int) string { return g.verbs[i] }
 
 // verdict is what the replies of one transaction say.
 type verdict struct {
@@ -1490,11 +1484,8 @@ func (e *Exporter) transaction(
 		out.cmds = append(out.cmds, cmd)
 		out.weights = append(out.weights, weight)
 
-		if words := cmd.Commands(); len(words) > 0 {
-			out.verbs = append(out.verbs, words[0])
-		} else {
-			out.verbs = append(out.verbs, "")
-		}
+		// a built command always starts with its name
+		out.verbs = append(out.verbs, cmd.Commands()[0])
 	}
 
 	horizon := e.LastUsedRetention

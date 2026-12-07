@@ -3,6 +3,7 @@ package kafkaexporter
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 
 	"github.com/IBM/sarama"
@@ -126,12 +127,10 @@ func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage)
 
 		var sendErr error
 
+		// a panic of the producer is the error of the send: the waiter is always released
 		panicErr := panicguard.Call(ctx, "kafka send", func() { sendErr = producer.SendMessages(messages) })
-		if panicErr != nil {
-			sendErr = panicErr
-		}
 
-		result <- sendErr
+		result <- errors.Join(panicErr, sendErr)
 	}()
 
 	select {
