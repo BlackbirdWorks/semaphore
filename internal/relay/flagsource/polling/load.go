@@ -58,7 +58,11 @@ func (e *entry) marker() string {
 // want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
 // largest size the object may have.
 type want struct {
-	ref flagsource.Ref
+	// old and floor are what the lane held of the object when its read began (see [lane.boundedRead]): a read that is
+	// abandoned at its bound may still run, so it never looks at the state of the lane again.
+	old   *entry
+	floor time.Time
+	ref   flagsource.Ref
 	// scope is the source that listed the flag set file; zero for a file that no source lists.
 	scope  flagsource.Scope
 	kind   string
@@ -169,6 +173,8 @@ type loadRun struct {
 	results  map[string]*entry
 	down     map[string]string
 	failures map[string]int
+	// slow counts the reads of each connection that reached their bound in the pass.
+	slow map[string]int
 	// panics are the connections that had an object whose read panicked, with the first such object (by name) of
 	// the pass. A panic is a problem of that object, not of the connection: it is not counted in failures.
 	panics   map[string]string
@@ -219,6 +225,24 @@ func (r *loadRun) notePanic(connection, detail string) {
 	}
 }
 
+// markSlow records that a read of a connection reached its bound. Unlike a failed read it does not make the connection
+// a failure of the pass (the flag files that did not answer are failed files, the others are served), but after
+// [downAfter] of them the other reads of the pass on that connection are not made either: a pass that meets a hung
+// store costs a few bounds, not one for each file.
+func (r *loadRun) markSlow(connection string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.slow[connection]++
+}
+
+func (r *loadRun) slowDown(connection string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.slow[connection] >= downAfter
+}
+
 // downDetail says why the connection failed earlier in the pass; empty when it is not taken as down.
 func (r *loadRun) downDetail(connection string) string {
 	r.mu.Lock()
@@ -262,13 +286,23 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return unavailable(detail), nil
 	}
 
+	if run.slowDown(w.ref.Connection) && w.preset == nil && !w.known() {
+		return s.timedOut(), nil
+	}
+
 	if bud.isOver(w.scope) && w.preset == nil {
 		return unavailable("the source is over its budget"), nil
 	}
 
-	ent, err := s.guardedRead(ctx, w)
+	ent, err := s.boundedRead(ctx, w)
 	if err == nil {
 		return ent, nil
+	}
+
+	if errors.Is(err, errReadBound) {
+		run.markSlow(w.ref.Connection)
+
+		return s.timedOut(), nil
 	}
 
 	if panicked, isPanic := errors.AsType[*readPanicError](err); isPanic {
@@ -393,7 +427,7 @@ func (s *lane) loadAll(
 ) (map[string]*entry, map[string]string, error) {
 	run := &loadRun{
 		stopped: make(chan struct{}), results: make(map[string]*entry, len(wants)), down: map[string]string{},
-		failures: map[string]int{}, panics: map[string]string{},
+		failures: map[string]int{}, slow: map[string]int{}, panics: map[string]string{},
 	}
 	queue := make(chan *want)
 
@@ -448,7 +482,7 @@ func (s *lane) read(ctx context.Context, w *want) (*entry, error) {
 		return &entry{listMarker: w.marker, body: w.preset}, nil
 	}
 
-	return s.load(ctx, w, s.cache[w.cacheKey()])
+	return s.load(ctx, w, w.old)
 }
 
 // load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
@@ -535,7 +569,7 @@ func (s *lane) fetch(
 	if err == nil {
 		var other bool
 
-		stale, other = staleRead(w, old, s.floors[w.cacheKey()], &obj)
+		stale, other = staleRead(w, old, w.floor, &obj)
 		disagreed = disagreed || other
 	}
 

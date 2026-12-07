@@ -39,6 +39,14 @@ func TestConsumer_Handle_FailedFileOfASet(t *testing.T) {
 	}{
 		{name: "never loaded", reason: flagsource.ReasonNotFound, firstGood: false, wantObject: 2},
 		{name: "loaded before", reason: flagsource.ReasonUnavailable, firstGood: true, wantKept: true, wantObject: 3},
+		{name: "a read that hung, never loaded", reason: flagsource.ReasonTimeout, firstGood: false, wantObject: 2},
+		{
+			name:       "a read that hung, loaded before",
+			reason:     flagsource.ReasonTimeout,
+			firstGood:  true,
+			wantKept:   true,
+			wantObject: 3,
+		},
 	}
 
 	for _, test := range tests {

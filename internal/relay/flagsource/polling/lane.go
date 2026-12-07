@@ -84,7 +84,13 @@ type lane struct {
 	floors map[string]time.Time
 	// panicked are the objects whose last read panicked, with the type of the panic value: the stack is logged when an
 	// object enters this set or changes its type, and the read that works again leaves it.
-	panicked   map[string]string
+	panicked map[string]string
+	// reading are the objects with a read that runs, an abandoned one included; slowSeen are the objects whose read
+	// reached its bound in the pass, slowBack the ones that answered after they had; slowLogged the ones reported.
+	reading    map[string]struct{}
+	slowSeen   map[string]string
+	slowBack   map[string]struct{}
+	slowLogged map[string]string
 	scope      flagsource.Scope
 	lastLogged string
 	key        string
@@ -112,7 +118,9 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	causesMu sync.Mutex
+	// startBound is the bound of one read in the first pass before the start deadline, in nanoseconds; zero otherwise.
+	startBound atomic.Int64
+	causesMu   sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
@@ -295,6 +303,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.started++
 	s.runningSince = s.now()
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
+	s.beginStartBound(s.starting.Load())
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
@@ -378,6 +387,8 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	s.mu.Lock()
 	s.delivering = s.started
 	s.mu.Unlock()
+
+	s.reportSlow(ctx)
 
 	err = out.send(ctx, s, res)
 	if err != nil {

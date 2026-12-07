@@ -45,8 +45,11 @@ func TestStartup_OnlyTheFirstPassCarriesTheDeadline(t *testing.T) {
 				first := store.deadlines()
 				require.NotEmpty(t, first)
 
+				// a listing carries the one deadline of the start; a read of an object carries its own bound too, a quarter
+				// of the time left to the deadline, which comes first
 				for _, deadline := range first {
-					assert.Equal(t, begin.Add(startBound), deadline, "the one deadline of the start")
+					assert.True(t, deadline.Equal(begin.Add(startBound)) || deadline.Equal(begin.Add(startBound/4)),
+						"the deadline of the start, or the bound of a read at the start: %s", deadline.Sub(begin))
 				}
 
 				// a later pass carries its own pass bound, counted from when that pass began (the poll interval of the
@@ -74,8 +77,8 @@ func TestStartup_OnlyTheFirstPassCarriesTheDeadline(t *testing.T) {
 	}
 }
 
-// A poll after the start that takes longer than the start timeout (and less than any request timeout) succeeds: the
-// start context is gone.
+// A poll after the start whose requests take longer than the bound of a read at the start (and less than the bound of a
+// read after it) succeeds: the start context is gone.
 func TestStartup_SlowPollAfterTheStartIsNotCut(t *testing.T) {
 	t.Parallel()
 
@@ -88,9 +91,10 @@ func TestStartup_SlowPollAfterTheStartIsNotCut(t *testing.T) {
 
 		generation := rig.cons.Status().Generation
 
-		// the changed file is read by requests that each take twice the start timeout
+		// the changed file is read by requests that each take a third of the start timeout: more than the bound of a read at
+		// the start (a quarter of it)
 		store.putAt("flags/a.yaml", flagFile(5), time.Now())
-		store.delay.Store(int64(2 * startBound))
+		store.delay.Store(int64(startBound / 3))
 		time.Sleep(24*time.Hour + 30*startBound)
 		synctest.Wait()
 
