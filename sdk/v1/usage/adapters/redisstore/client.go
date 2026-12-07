@@ -80,15 +80,22 @@ type config struct {
 }
 
 // WithReadTimeout bounds each call of the store ([store.Store.Counts], [store.Store.LastUsed], [store.Store.Scan], all
-// its round trips together): a read that is not over by then fails with the deadline of the context, whatever the
-// server does (a server that accepts the connection and stops answering holds a read otherwise until the caller's
-// context ends). Zero or less sets no bound.
+// its round trips together): a read that is not over by then fails with the deadline of the context. A server that
+// accepts the connection and stops answering holds a read otherwise until the caller's context ends. Zero or less sets
+// no bound.
+//
+// go-redis applies the deadline of a context to a read from the socket only when the client was made with
+// ContextTimeoutEnabled set to true; the client of the relay is. A client without it ends a read blocked in the socket
+// at its own ReadTimeout (3 seconds by default; the error then is the deadline of the context when the bound has run
+// out by that time) and, with a ReadTimeout of -1, not at all. Make the client with ContextTimeoutEnabled when this
+// option is to bound the reads.
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
 }
 
 // New returns the adapter on the client for a key prefix (empty takes [layout.DefaultPrefix]). A nil client is
-// [ErrNilClient]; a prefix with a brace is [layout.ErrBadPrefix].
+// [ErrNilClient]; a prefix with a brace is [layout.ErrBadPrefix]. The options change how the store reads, see
+// [WithReadTimeout].
 func New(client redis.UniversalClient, prefix string, opts ...Option) (*Store, error) {
 	if client == nil {
 		return nil, ErrNilClient
