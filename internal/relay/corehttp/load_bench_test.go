@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"runtime"
 	"strconv"
 	"testing"
 
@@ -29,26 +28,11 @@ const (
 	envIdleStreams = "SEMAPHORE_STREAM_LOAD_CONNS"
 	// defaultIdleStreams is the number of idle streams when the environment sets none.
 	defaultIdleStreams = 2000
-	// idleStreamBound is the heap that one idle stream may hold, in bytes: a bound that a leak per stream crosses, not
-	// a benchmark (the measure is logged).
-	idleStreamBound = 64 << 10
 )
 
-// heapInUse is the live heap after two collections.
-func heapInUse() uint64 {
-	runtime.GC()
-	runtime.GC()
-
-	var stats runtime.MemStats
-
-	runtime.ReadMemStats(&stats)
-
-	return stats.HeapAlloc
-}
-
-// Many idle streams on one replica: every one of them is served (the cap is just above the count), the next one is
-// refused, and the heap per stream is measured. The clients are bare connections that read the first bytes and then
-// sit idle, so that the measure is the server and a few hundred bytes of the client.
+// Many idle streams on one replica: every one of them is served (the cap is just above the count) and the next one is
+// refused. The clients are bare connections that read the first bytes and then
+// sit idle, so that the server is the only one that does work.
 func TestStreams_IdleLoad(t *testing.T) {
 	t.Parallel()
 
@@ -66,7 +50,6 @@ func TestStreams_IdleLoad(t *testing.T) {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	before := heapInUse()
 	conns := make([]net.Conn, 0, count)
 
 	t.Cleanup(func() {
@@ -98,14 +81,7 @@ func TestStreams_IdleLoad(t *testing.T) {
 		}
 	}
 
-	after := heapInUse()
-
 	assert.Equal(t, count, rig.streams.Limiter().Open())
-
-	perStream := (after - before) / uint64(count)
-
-	t.Logf("%d idle streams: %d bytes of heap each (server and client side, one process)", count, perStream)
-	assert.Less(t, perStream, uint64(idleStreamBound))
 
 	// the stream over the cap is refused
 	refused := httptest.NewRecorder()

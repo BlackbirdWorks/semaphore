@@ -27,6 +27,9 @@ const (
 	glBranchMain = "main"
 	glOld        = "old.yaml"
 	glTag        = "v9.9.9"
+
+	glHeaderRemaining = "Ratelimit-Remaining"
+	glHeaderReset     = "Ratelimit-Reset"
 )
 
 func newGitLabStore(cfg *httpstore.GitLabConfig) (*httpstore.Store, error) {
@@ -333,14 +336,21 @@ func TestGitLabStore_Get_RateLimitHeaders(t *testing.T) {
 		{
 			name: "the reset time", status: http.StatusTooManyRequests,
 			header: http.Header{
-				"Ratelimit-Remaining": {"0"}, "Ratelimit-Reset": {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
+				glHeaderRemaining: {"0"}, glHeaderReset: {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
 			},
 			wantWait: 5 * time.Minute,
 		},
 		{
+			name: "a far reset time holds for 3 hours", status: http.StatusTooManyRequests,
+			header: http.Header{
+				glHeaderRemaining: {"0"}, glHeaderReset: {strconv.FormatInt(now.Add(3*time.Hour).Unix(), 10)},
+			},
+			wantWait: 3 * time.Hour,
+		},
+		{
 			name: "a reset time later than the Retry-After, without a count", status: http.StatusTooManyRequests,
 			header: http.Header{
-				headerRetryAfter: {"30"}, "Ratelimit-Reset": {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
+				headerRetryAfter: {"30"}, glHeaderReset: {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
 			},
 			wantWait: 5 * time.Minute,
 		},
