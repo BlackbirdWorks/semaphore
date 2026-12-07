@@ -53,7 +53,8 @@ INSERT INTO flags (flag_name, flagset, config) VALUES (
 
 ## Credentials and permissions
 
-The relay only reads, with one `SELECT` for each table and poll:
+The relay only reads: one `SELECT` of the table at each poll, and one `SELECT` of the system catalog (`pg_attribute` and
+`pg_trigger`, which every role may read) the first time it reads a table:
 
 ```sql
 CREATE ROLE semaphore LOGIN PASSWORD '...';
@@ -64,8 +65,9 @@ GRANT SELECT ON flags TO semaphore;
 
 ## How changes are picked up
 
-The relay reads the table at every `flagSets.pollInterval`. It does not use `LISTEN` or `NOTIFY`. A table whose
-content did not change is not loaded again.
+The relay reads the table at every `flagSets.pollInterval`. It does not use `LISTEN` or `NOTIFY`. It reads the whole
+table, or only the rows changed since the last poll when the table has a `timestamptz` column `updated_at` that a
+trigger sets. A table whose content did not change is not loaded again.
 
 ## Limits
 
