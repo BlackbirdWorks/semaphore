@@ -91,6 +91,7 @@ func TestAppendValue(t *testing.T) {
 		{name: "float exp high 3", in: 1e100},
 		{name: "float exp below", in: 1e20},
 		{name: "float32", in: float32(3.25)},
+		{name: "float32 exp edge", in: float32(1e-6)},
 		{name: "float32 exp low", in: float32(1e-7)},
 		{name: "float32 exp high", in: float32(1e21)},
 		{name: "float nan", in: math.NaN(), wantErr: true},
@@ -134,6 +135,28 @@ func TestAppendValue(t *testing.T) {
 			assert.Equal(t, string(want), string(got))
 		})
 	}
+}
+
+func TestAppend_CyclicContainers(t *testing.T) {
+	t.Parallel()
+
+	cyclicMap := map[string]any{}
+	cyclicMap["self"] = cyclicMap
+
+	_, wantMapErr := jsonkit.Marshal(cyclicMap)
+	_, gotMapErr := jsonkit.AppendMap(nil, cyclicMap)
+
+	require.Error(t, wantMapErr)
+	require.Error(t, gotMapErr)
+
+	cyclicSlice := make([]any, 1)
+	cyclicSlice[0] = cyclicSlice
+
+	_, wantSliceErr := jsonkit.Marshal(cyclicSlice)
+	_, gotSliceErr := jsonkit.AppendSlice(nil, cyclicSlice)
+
+	require.Error(t, wantSliceErr)
+	require.Error(t, gotSliceErr)
 }
 
 func TestEstimateValueBytes(t *testing.T) {

@@ -108,10 +108,11 @@ type parsedDoc struct {
 
 // parseFlags decodes a flags object with the engine parser and validates every flag with the shared service.
 //
-// prev is the state of the same object in the running generation, or nil. A YAML or JSON file is read once into a tree;
-// a flag whose text equals the one of the same name in prev is taken from prev as it is (see [parseTree]).
+// prev is the state of the same object in the running generation, or nil. A YAML file (that is not JSON text) or an
+// explicit JSON file is read once into a tree; a flag whose text equals the one of the same name in prev is taken from
+// prev as it is (see [parseTree]).
 func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
-	if yamlFormat(obj.Format) || strings.EqualFold(obj.Format, flagspec.FormatJSON) {
+	if (yamlFormat(obj.Format) && !jsonkit.Valid(obj.Bytes)) || strings.EqualFold(obj.Format, flagspec.FormatJSON) {
 		return parseTree(svc, obj, prev)
 	}
 

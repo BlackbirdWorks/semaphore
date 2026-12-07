@@ -1146,21 +1146,34 @@ func TestPrometheus_SeriesCache(t *testing.T) {
 			families, err := reg.Gather()
 			require.NoError(t, err)
 
-			gotSeries, gotCount := 0, 0
+			wantFamilies := []string{
+				subRequests,
+				"sub_request_duration_seconds",
+				"sub_request_size_bytes",
+				"sub_response_size_bytes",
+			}
+
+			countsByFamily := make(map[string]int, len(wantFamilies))
+			seriesByFamily := make(map[string]int, len(wantFamilies))
 
 			for _, family := range families {
-				if family.GetName() != subRequests {
-					continue
-				}
+				name := family.GetName()
+				seriesByFamily[name] = len(family.GetMetric())
 
-				gotSeries = len(family.GetMetric())
-				for _, m := range family.GetMetric() {
-					gotCount += int(m.GetCounter().GetValue())
+				for _, metric := range family.GetMetric() {
+					switch {
+					case metric.GetCounter() != nil:
+						countsByFamily[name] += int(metric.GetCounter().GetValue())
+					case metric.GetHistogram() != nil:
+						countsByFamily[name] += int(metric.GetHistogram().GetSampleCount())
+					}
 				}
 			}
 
-			assert.Equal(t, tt.wantSeries, gotSeries)
-			assert.Equal(t, tt.wantCount, gotCount)
+			for _, name := range wantFamilies {
+				assert.Equal(t, tt.wantSeries, seriesByFamily[name], name)
+				assert.Equal(t, tt.wantCount, countsByFamily[name], name)
+			}
 		})
 	}
 }

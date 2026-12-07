@@ -8,7 +8,6 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // parseTree reads a YAML or JSON flags object. The file is parsed once: the same tree gives the flags
@@ -73,11 +72,7 @@ func resolveFlagsTree(svc *flagdef.Service, obj *Object) (resolvedTree, *parsedF
 }
 
 func jsonFormat(obj *Object) bool {
-	if strings.EqualFold(obj.Format, flagspec.FormatJSON) {
-		return true
-	}
-
-	return yamlFormat(obj.Format) && jsonkit.Valid(obj.Bytes)
+	return strings.EqualFold(obj.Format, flagspec.FormatJSON)
 }
 
 // readTree reads the flags of a tree of the bytes of obj, see [parseTree].

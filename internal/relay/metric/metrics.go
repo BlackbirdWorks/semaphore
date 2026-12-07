@@ -355,13 +355,23 @@ func (m *Metrics) IncFlagNotFoundEvaluation() {
 		return
 	}
 
-	counter, err := m.flagEvaluationCounter.GetMetricWithLabelValues(FlagNotFoundLabelValue)
-	if err != nil {
-		return
-	}
+	m.series.mu.Lock()
 
-	m.flagNotFoundCounter.CompareAndSwap(nil, &counter)
-	(*m.flagNotFoundCounter.Load()).Inc()
+	counter := m.flagNotFoundCounter.Load()
+	if counter == nil {
+		made, err := m.flagEvaluationCounter.GetMetricWithLabelValues(FlagNotFoundLabelValue)
+		if err != nil {
+			m.series.mu.Unlock()
+
+			return
+		}
+
+		counter = &made
+		m.flagNotFoundCounter.Store(counter)
+	}
+	m.series.mu.Unlock()
+
+	(*counter).Inc()
 }
 
 // IncAllFlag increment the number call to AllFlag.

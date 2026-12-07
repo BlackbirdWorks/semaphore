@@ -199,13 +199,13 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) (*check
 	return &checked{flags: len(entries), flagKeys: names, passed: passed}, tree
 }
 
-// treeOf reads a YAML or JSON flag file into a tree: nil for any other file, for a non-plain JSON file, and for a
-// text that the decoder refuses.
+// treeOf reads a YAML flag file that is not JSON text, or an explicit JSON flag file, into a tree: nil for any other
+// file, for a non-plain JSON file, and for a text that the decoder refuses.
 func treeOf(body []byte, format string) *flagspec.FlagsTree {
 	switch strings.ToLower(format) {
 	case "", flagspec.FormatYAML, "yml":
 		if jsonkit.Valid(body) {
-			return jsonTreeOf(body)
+			return nil
 		}
 	case flagspec.FormatJSON:
 		return jsonTreeOf(body)

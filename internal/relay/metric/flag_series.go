@@ -122,6 +122,10 @@ func (s *FlagSeries) Release() {
 		delete(table.entries, name)
 		metrics.flagEvaluationCounter.DeleteLabelValues(name)
 		metrics.allFlagCounterWithFlag.DeleteLabelValues(name)
+
+		if name == FlagNotFoundLabelValue {
+			metrics.flagNotFoundCounter.Store(nil)
+		}
 	}
 }
 

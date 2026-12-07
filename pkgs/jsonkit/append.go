@@ -11,12 +11,13 @@ import (
 const (
 	hexDigits = "0123456789abcdef"
 
-	decimalBase = 10
-	float64Bits = 64
-	float32Bits = 32
-	expTailLen  = 4
-	minExpLarge = 1e21
-	minExpSmall = 1e-6
+	decimalBase    = 10
+	float64Bits    = 64
+	float32Bits    = 32
+	expTailLen     = 4
+	maxAppendDepth = 32
+	minExpLarge    = 1e21
+	minExpSmall    = 1e-6
 
 	// Estimation constants for pre-sizing output slices before appending JSON.
 	approxNumberBytes  = 12
@@ -106,6 +107,19 @@ func appendEscapedASCII(dst []byte, octet byte) []byte {
 // AppendValue appends the JSON-encoded form of value matching [Wire] to dst, avoiding reflection for common primitive
 // and map/slice types.
 func AppendValue(dst []byte, value any) ([]byte, error) {
+	return appendValueDepth(dst, value, 0)
+}
+
+func appendValueDepth(dst []byte, value any, depth int) ([]byte, error) {
+	if depth >= maxAppendDepth {
+		encoded, err := Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+
+		return append(dst, encoded...), nil
+	}
+
 	switch val := value.(type) {
 	case nil:
 		return append(dst, "null"...), nil
@@ -116,9 +130,9 @@ func AppendValue(dst []byte, value any) ([]byte, error) {
 	case Number:
 		return appendJSONNumber(dst, val)
 	case map[string]any:
-		return AppendMap(dst, val)
+		return appendMapDepth(dst, val, depth)
 	case []any:
-		return AppendSlice(dst, val)
+		return appendSliceDepth(dst, val, depth)
 	default:
 		if appended, handled := appendScalarNumber(dst, value); handled {
 			return appended, nil
@@ -186,8 +200,17 @@ func appendScalarNumber(dst []byte, value any) ([]byte, bool) {
 func appendFloat(dst []byte, num float64, bitSize int) []byte {
 	abs := math.Abs(num)
 	fmtByte := byte('f')
+	useExp := false
 
-	if abs != 0 && (abs < minExpSmall || abs >= minExpLarge) {
+	if abs != 0 {
+		if bitSize == float32Bits {
+			useExp = float32(abs) < minExpSmall || float32(abs) >= minExpLarge
+		} else {
+			useExp = abs < minExpSmall || abs >= minExpLarge
+		}
+	}
+
+	if useExp {
 		fmtByte = 'e'
 	}
 
@@ -207,8 +230,21 @@ func appendFloat(dst []byte, num float64, bitSize int) []byte {
 // AppendMap appends a JSON object for entries with keys sorted lexicographically, matching [Wire]. A nil map writes
 // "null".
 func AppendMap(dst []byte, entries map[string]any) ([]byte, error) {
+	return appendMapDepth(dst, entries, 0)
+}
+
+func appendMapDepth(dst []byte, entries map[string]any, depth int) ([]byte, error) {
 	if entries == nil {
 		return append(dst, "null"...), nil
+	}
+
+	if depth >= maxAppendDepth {
+		encoded, err := Marshal(entries)
+		if err != nil {
+			return nil, err
+		}
+
+		return append(dst, encoded...), nil
 	}
 
 	entryCount := len(entries)
@@ -224,7 +260,7 @@ func AppendMap(dst []byte, entries map[string]any) ([]byte, error) {
 
 			var err error
 
-			dst, err = AppendValue(dst, val)
+			dst, err = appendValueDepth(dst, val, depth+1)
 			if err != nil {
 				return nil, err
 			}
@@ -258,7 +294,7 @@ func AppendMap(dst []byte, entries map[string]any) ([]byte, error) {
 
 		var err error
 
-		dst, err = AppendValue(dst, entries[key])
+		dst, err = appendValueDepth(dst, entries[key], depth+1)
 		if err != nil {
 			return nil, err
 		}
@@ -269,8 +305,21 @@ func AppendMap(dst []byte, entries map[string]any) ([]byte, error) {
 
 // AppendSlice appends a JSON array for items matching [Wire]. A nil slice writes "null".
 func AppendSlice(dst []byte, items []any) ([]byte, error) {
+	return appendSliceDepth(dst, items, 0)
+}
+
+func appendSliceDepth(dst []byte, items []any, depth int) ([]byte, error) {
 	if items == nil {
 		return append(dst, "null"...), nil
+	}
+
+	if depth >= maxAppendDepth {
+		encoded, err := Marshal(items)
+		if err != nil {
+			return nil, err
+		}
+
+		return append(dst, encoded...), nil
 	}
 
 	if len(items) == 0 {
@@ -286,7 +335,7 @@ func AppendSlice(dst []byte, items []any) ([]byte, error) {
 
 		var err error
 
-		dst, err = AppendValue(dst, elem)
+		dst, err = appendValueDepth(dst, elem, depth+1)
 		if err != nil {
 			return nil, err
 		}

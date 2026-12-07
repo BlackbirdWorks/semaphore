@@ -272,6 +272,10 @@ func (c *seriesCache) get(key metricKey) (httpMetricSeries, bool) {
 }
 
 func (c *seriesCache) put(key metricKey, series httpMetricSeries) {
+	if len(*c.snap.Load()) >= maxMetricSeries {
+		return
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
