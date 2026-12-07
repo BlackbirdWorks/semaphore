@@ -41,6 +41,7 @@ func TestFlushDuration_IgnoresASteppedSystemClock(t *testing.T) {
 			events.NewExporterDef("a", "file", "v1", &slowExporter{control: control}, nil, exporter.Config{
 				FlushInterval: time.Hour, MaxEventInMemory: 1000, Exporter: nil, Now: nil,
 				MaxQueuedEvents: 0, MaxBytes: 0, MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}),
 		})
 		require.NoError(t, err)

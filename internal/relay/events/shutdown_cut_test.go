@@ -46,6 +46,7 @@ func drainOf(
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		}),
 	})
 	require.NoError(t, err)
@@ -131,6 +132,7 @@ func removeFinished(
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		}),
 	})
 	require.NoError(t, err)

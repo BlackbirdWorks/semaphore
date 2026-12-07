@@ -196,6 +196,7 @@ func TestExporterStatus(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			}
 
 			disp := newDispatcher(t, &events.DispatcherConfig{})
@@ -303,6 +304,7 @@ func exporterDefs(identity string) []events.ExporterDef {
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	})}
 }
 

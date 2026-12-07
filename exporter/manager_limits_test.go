@@ -83,6 +83,7 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 					Now:              nil,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 				{
 					Exporter:         large,
@@ -92,6 +93,7 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 					Now:              nil,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 			}, time.Hour, nil)
 			am := mgr
@@ -231,6 +233,7 @@ func TestNewManager_MaxBytes(t *testing.T) {
 				Now:             nil,
 				MaxQueuedEvents: 0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}}, 0, nil)
 			mgr.Start()
 
@@ -465,6 +468,7 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 				Now:             nil,
 				MaxQueuedEvents: 0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}}, 0, nil)
 			mgr.Start()
 
@@ -567,6 +571,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 					Now:              nil,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 				{
 					Exporter:         healthy,
@@ -576,6 +581,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 					Now:              nil,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 			}, time.Hour, nil)
 			asyncMgr := mgr
@@ -656,6 +662,7 @@ func Test_Manager_QueueLimitBelowFlushThreshold(t *testing.T) {
 				Now:             nil,
 				MaxBytes:        0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
 			for range tt.events {
 				mgr.AddEvent(&exporter.FeatureEvent{
@@ -700,6 +707,7 @@ func Test_Manager_SuccessfulFlushDoesNotBackOff(t *testing.T) {
 			MaxQueuedEvents: 0,
 			MaxBytes:        0,
 			MaxFlushBackoff: 0,
+			RetryMaxElapsed: 0,
 		}}, time.Hour, nil)
 		// also when an assertion fails: the bubble waits for the workers
 		defer func() { _ = asyncMgr.Stop(context.Background()) }()
@@ -734,6 +742,7 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 			Now:             nil,
 			MaxBytes:        0,
 			MaxFlushBackoff: 0,
+			RetryMaxElapsed: 0,
 		}}, time.Hour, nil, exporter.WithFlushWaitBudget(time.Hour))
 		defer func() { _ = mgr.Stop(context.Background()) }()
 

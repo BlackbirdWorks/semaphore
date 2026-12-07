@@ -134,6 +134,7 @@ func runStopCase(t *testing.T, tt *stopCase) {
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	}
 	if tt.periodic {
 		cfg.FlushInterval = time.Second
@@ -240,6 +241,7 @@ func TestManager_StopTwice(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			}}, time.Hour, nil)
 
 		mgr.AddEvent(&exporter.FeatureEvent{
@@ -310,6 +312,7 @@ func TestManager_Stop_WithAHungSynchronousFlush(t *testing.T) {
 					MaxQueuedEvents:  0,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				}}, time.Hour, nil)
 
 			var evaluations sync.WaitGroup

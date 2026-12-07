@@ -2,6 +2,7 @@ package exporter_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -16,12 +17,20 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// hangLimit is how long a hung exporter of these tests waits at most (in the time of the test): a flush that nothing
+// ends fails by its assertion on the time, not by a timeout of the package.
+const hangLimit = 10 * time.Minute
+
+// errNeverEnded is the failure of a hung exporter that its context never ended.
+var errNeverEnded = errors.New("the context of the call never ended")
+
 // blockingExporter blocks in Export until its context ends while hang is set, and counts the events it was handed
-// otherwise.
+// otherwise. A send takes the time in sendTime.
 type blockingExporter struct {
 	hang      atomic.Bool
 	delivered atomic.Int64
 	calls     atomic.Int64
+	sendTime  time.Duration
 }
 
 func (*blockingExporter) IsBulk() bool { return true }
@@ -30,9 +39,18 @@ func (b *blockingExporter) Export(ctx context.Context, events []exporter.Exporta
 	b.calls.Add(1)
 
 	if b.hang.Load() {
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("blocked until the context ended: %w", ctx.Err())
+		case <-time.After(hangLimit):
+			return errNeverEnded
+		}
+	}
 
-		return fmt.Errorf("blocked until the context ended: %w", ctx.Err())
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("the send was cut: %w", ctx.Err())
+	case <-time.After(b.sendTime):
 	}
 
 	b.delivered.Add(int64(len(events)))
@@ -46,7 +64,7 @@ func (b *blockingExporter) Export(ctx context.Context, events []exporter.Exporta
 func TestDataExporter_FlushQueue_Deadline(t *testing.T) {
 	t.Parallel()
 
-	const interval = 10 * time.Second
+	const interval = 90 * time.Second
 
 	synctest.Test(t, func(t *testing.T) {
 		exp := &blockingExporter{}
@@ -60,6 +78,7 @@ func TestDataExporter_FlushQueue_Deadline(t *testing.T) {
 			exporter.Config{
 				Exporter: exp, FlushInterval: interval, Now: nil, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}, "c", store, logger)
 
 		for range 5 {
@@ -114,6 +133,7 @@ func TestDataExporter_FlushQueue_CallerContext(t *testing.T) {
 			exporter.Config{
 				Exporter: exp, FlushInterval: time.Hour, Now: nil, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}, "c", store, logger)
 
 		store.Add(probeEvent())
@@ -127,4 +147,107 @@ func TestDataExporter_FlushQueue_CallerContext(t *testing.T) {
 
 		assert.Zero(t, logs.FilterMessageSnippet("time out").Len())
 	})
+}
+
+// TestDataExporter_FlushQueue_SlowSend: a send that needs longer than a short flush interval is not cut: the deadline
+// of a flush is never shorter than 30 seconds, so a healthy slow endpoint delivers.
+func TestDataExporter_FlushQueue_SlowSend(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		exp := &blockingExporter{sendTime: 5 * time.Second}
+		store := exporter.NewEventStore[*exporter.FeatureEvent](time.Hour)
+		store.AddConsumer("c")
+
+		defer store.Stop()
+
+		logger, logs := slogutil.NewObserver(-8)
+		consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
+			exporter.Config{
+				Exporter: exp, FlushInterval: time.Second, Now: nil, MaxEventInMemory: 0, MaxQueuedEvents: 0,
+				MaxBytes: 0, MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+			}, "c", store, logger)
+
+		for range 5 {
+			store.Add(probeEvent())
+		}
+
+		began := time.Now()
+
+		require.NoError(t, consumer.FlushQueue(t.Context()))
+		assert.Equal(t, 5*time.Second, time.Since(began), "the send took its time")
+		assert.EqualValues(t, 5, exp.delivered.Load(), "delivered by the first flush")
+		assert.Zero(t, logs.FilterMessageSnippet("time out").Len())
+	})
+}
+
+// TestDataExporter_FlushQueue_DeadlineRule: a flush that hangs ends at the largest of the flush interval, 30 seconds
+// and the retry budget, in the time of the test, and the events stay queued.
+func TestDataExporter_FlushQueue_DeadlineRule(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, 30*time.Second, exporter.MinFlushDeadline)
+
+	tests := []struct {
+		name       string
+		interval   time.Duration
+		maxElapsed time.Duration
+		want       time.Duration
+	}{
+		{
+			name:       "the interval is the largest",
+			interval:   90 * time.Second,
+			maxElapsed: 45 * time.Second,
+			want:       90 * time.Second,
+		},
+		{
+			name:       "the floor is the largest",
+			interval:   10 * time.Second,
+			maxElapsed: 20 * time.Second,
+			want:       30 * time.Second,
+		},
+		{
+			name:       "the retry budget is the largest",
+			interval:   10 * time.Second,
+			maxElapsed: 45 * time.Second,
+			want:       45 * time.Second,
+		},
+		{name: "no retry budget", interval: time.Second, maxElapsed: 0, want: 30 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				exp := &blockingExporter{}
+				store := exporter.NewEventStore[*exporter.FeatureEvent](time.Hour)
+				store.AddConsumer("c")
+
+				defer store.Stop()
+
+				cfg := exporter.Config{
+					Exporter: exp, FlushInterval: tt.interval, Now: nil, MaxEventInMemory: 0, MaxQueuedEvents: 0,
+					MaxBytes: 0, MaxFlushBackoff: 0, RetryMaxElapsed: tt.maxElapsed,
+				}
+				assert.Equal(t, tt.want, cfg.FlushDeadline())
+
+				logger, _ := slogutil.NewObserver(-8)
+				consumer := exporter.NewDataExporter[*exporter.FeatureEvent](cfg, "c", store, logger)
+
+				store.Add(probeEvent())
+				exp.hang.Store(true)
+
+				began := time.Now()
+				err := consumer.FlushQueue(t.Context())
+
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+				assert.Equal(t, tt.want, time.Since(began), "the flush ends at its deadline")
+
+				pending, countErr := store.GetPendingEventCount("c")
+				require.NoError(t, countErr)
+				assert.EqualValues(t, 1, pending, "the event stays queued")
+			})
+		})
+	}
 }

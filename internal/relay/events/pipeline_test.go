@@ -404,6 +404,7 @@ func TestDispatcher_Batches(t *testing.T) {
 				Now:             nil,
 				MaxQueuedEvents: 0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			})
 			expDef.Pipeline = tt.pipe
 
@@ -487,6 +488,7 @@ func TestDispatcher_Drain(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			})
 			expDef.Pipeline = events.Pipeline{
 				DrainTimeout: tt.drain,
@@ -573,6 +575,7 @@ func TestDispatcher_RetryEndsAtTheDrainDeadline(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			})
 			expDef.Pipeline = events.Pipeline{
 				DrainTimeout: time.Nanosecond,
@@ -639,6 +642,7 @@ func TestDispatcher_RetryWhileRunning(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			})
 			expDef.Pipeline = events.Pipeline{
 				Retry: events.RetryPolicy{
@@ -887,6 +891,7 @@ func TestDispatcher_NoAttemptAfterTheDrainDeadline(t *testing.T) {
 				Now:             nil,
 				MaxQueuedEvents: 0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			})
 			expDef.Pipeline = events.Pipeline{MaxBytes: 2 * size, DrainTimeout: time.Nanosecond, Retry: tt.retry}
 
@@ -948,6 +953,7 @@ func TestDispatcher_NoRetryFollowsOnExhausted(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			})
 			expDef.Pipeline = events.Pipeline{Retry: tt.retry}
 
@@ -1221,6 +1227,7 @@ func TestDispatcher_NoDuplicateWithTheEngineManager(t *testing.T) {
 				Now:             nil,
 				MaxQueuedEvents: 0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			})
 			expDef.Pipeline = events.Pipeline{MaxBytes: 2 * size, Retry: tt.retry}
 
@@ -1278,6 +1285,7 @@ func TestDispatcher_RetryWaitEndsAtTheDrainDeadline(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			})
 			expDef.Pipeline = events.Pipeline{
 				DrainTimeout: time.Nanosecond,
@@ -1479,6 +1487,7 @@ func TestDispatcher_BackoffDoesNotOverflow(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			})
 			expDef.Pipeline = events.Pipeline{Retry: tt.retry}
 

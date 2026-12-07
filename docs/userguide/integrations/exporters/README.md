@@ -62,7 +62,7 @@ exporters:
 |---|---|---|---|
 | `kind` | string | required | One of the kinds above |
 | `eventType` | string | `feature` | See above |
-| `flushInterval` | duration | `60s` | Time between two sends of the events that waited. For `usage`, the window is the shortest `flushInterval` of your usage exporters |
+| `flushInterval` | duration | `60s` | Time between two sends of the events that waited. A send is cut after the longest of `flushInterval`, `30s` and `retry.maxElapsed`; the events stay queued for the next one. For `usage`, the window is the shortest `flushInterval` of your usage exporters |
 | `maxEventInMemory` | integer | `100000` | Events that wait in memory before a send starts |
 | `maxBytes` | size | none | Largest batch, in bytes of its events as JSON |
 | `overflowPolicy` | string | `dropNewest` | What a full queue does: `dropNewest`, `dropOldest` or `block` |
@@ -71,7 +71,7 @@ exporters:
 | `retry.maxAttempts` | integer | `5` | Tries of one batch, the first included; 1 to 20 |
 | `retry.initialBackoff` | duration | `200ms` | Wait before the second try; it doubles |
 | `retry.maxBackoff` | duration | `5s` | Longest wait between two tries |
-| `retry.maxElapsed` | duration | `30s` | Longest time spent on the tries of one send (a send also ends at `flushInterval`: the events stay queued for the next one) |
+| `retry.maxElapsed` | duration | `30s` | Longest time spent on the tries of one send. A send is never cut before it (it ends at the longest of `flushInterval`, `30s` and this value) |
 | `retry.onExhausted` | string | `keep` | `keep` sends the batch again at the next flush; `drop` drops it and counts it |
 
 A batch that fails is tried again, so a destination can receive an event twice. Events that do not fit in a full queue

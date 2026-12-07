@@ -163,6 +163,7 @@ func TestNewExporterDef(t *testing.T) {
 					MaxQueuedEvents:  0,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 				secrets...)
 
@@ -186,6 +187,7 @@ func TestNewExporterDef_PrintsNothing(t *testing.T) {
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	}, "a-secret-of-some-length")
 
 	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
@@ -291,6 +293,7 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 						MaxQueuedEvents:  0,
 						MaxBytes:         0,
 						MaxFlushBackoff:  0,
+						RetryMaxElapsed:  0,
 					}, tt.secrets...),
 			})
 			require.NoError(t, err)

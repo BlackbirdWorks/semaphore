@@ -268,6 +268,7 @@ func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
 					MaxQueuedEvents:  0,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 			)
 			def.EventType = tt.eventType

@@ -65,6 +65,7 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 					MaxQueuedEvents:  0,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 			}
 
@@ -136,6 +137,7 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 					MaxQueuedEvents:  0,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 			}
 
@@ -205,6 +207,7 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 					MaxQueuedEvents:  0,
 					MaxBytes:         0,
 					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
 				},
 			}
 
@@ -256,6 +259,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		},
 	}
 
@@ -315,6 +319,7 @@ func TestDataExporterManager_nonBulkExporter(t *testing.T) {
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		},
 	}
 
@@ -432,6 +437,7 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		},
 		{
 			FlushInterval:    time.Hour, // only the number of events triggers the flush, never the ticker
@@ -441,6 +447,7 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 			MaxQueuedEvents:  0,
 			MaxBytes:         0,
 			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
 		},
 	}
 
@@ -540,6 +547,7 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			},
 			{
 				FlushInterval:    0,
@@ -549,6 +557,7 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			},
 		}, exporter.DefaultExporterCleanQueueInterval, nil)
 
@@ -701,6 +710,7 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 								MaxQueuedEvents:  0,
 								MaxBytes:         0,
 								MaxFlushBackoff:  0,
+								RetryMaxElapsed:  0,
 							},
 						},
 						10*time.Millisecond,
@@ -862,6 +872,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 				Now:             clk.now,
 				MaxBytes:        0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
 			asyncMgr := mgr
 
@@ -960,6 +971,7 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: 1000, Now: clk.now,
 				MaxBytes:        0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
 			asyncMgr := mgr
 
@@ -1058,6 +1070,7 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 				Now:             nil,
 				MaxBytes:        0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			}}, time.Hour, logger)
 
 			done := make(chan struct{})
@@ -1174,6 +1187,7 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 				MaxFlushBackoff: tt.maxBackoff, Now: clk.now,
 				MaxQueuedEvents: 0,
 				MaxBytes:        0,
+				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
 
 			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
@@ -1250,6 +1264,7 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 					Now:             nil,
 					MaxBytes:        0,
 					MaxFlushBackoff: 0,
+					RetryMaxElapsed: 0,
 				}
 			}
 

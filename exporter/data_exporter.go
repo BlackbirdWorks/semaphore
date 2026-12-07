@@ -48,6 +48,19 @@ type Config struct {
 	// success resets it. Zero, or a value up to one second, keeps the fixed pause of one second (the default
 	// outside the relay proxy).
 	MaxFlushBackoff time.Duration
+	// RetryMaxElapsed is the longest the retry of one flush may take (retry.maxElapsed of the relay); zero for none. A
+	// flush is never cut before it: see [Config.FlushDeadline].
+	RetryMaxElapsed time.Duration
+}
+
+// MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow
+// endpoint) must not be cut for ever by a short flush interval.
+const MinFlushDeadline = 30 * time.Second
+
+// FlushDeadline is how long one flush may take before its call of the exporter is cancelled and the events stay queued
+// for the next flush: the largest of the flush interval, [MinFlushDeadline] and the retry budget (RetryMaxElapsed).
+func (c Config) FlushDeadline() time.Duration {
+	return max(c.FlushInterval, MinFlushDeadline, c.RetryMaxElapsed)
 }
 
 // DataExporter receives the events of type T from the shared event store and flushes them to one exporter, every
@@ -219,8 +232,8 @@ func (d *DataExporter[T]) Flush(ctx context.Context) {
 
 // FlushQueue is Flush, it also returns the error of the flush (the manager uses it to back off).
 //
-// The flush ends when the flush interval of the exporter has passed: the call of the exporter is cancelled and the
-// events stay queued for the next flush.
+// The flush ends at its deadline ([Config.FlushDeadline]: the largest of the flush interval, 30 seconds and the retry
+// budget): the call of the exporter is cancelled and the events stay queued for the next flush.
 func (d *DataExporter[T]) FlushQueue(ctx context.Context) error { return d.runFlush(ctx, true) }
 
 // runFlush is FlushQueue; with bounded false it adds no deadline of its own (the last flush of Stop, which the
@@ -237,14 +250,14 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 		return fmt.Errorf("the flush was abandoned: %w", context.Cause(ctx))
 	}
 
-	// no flush runs longer than the flush interval of the exporter: a call that hangs is cancelled, and the events stay
-	// queued for the next flush under the rules of the store and of the retry
+	// no flush runs longer than its deadline: a call that hangs is cancelled, and the events stay queued for the next
+	// flush under the rules of the store and of the retry
 	flight := ctx
 
 	if bounded {
 		var cancelDeadline context.CancelFunc
 
-		ctx, cancelDeadline = context.WithTimeout(flight, d.exporter.FlushInterval)
+		ctx, cancelDeadline = context.WithTimeout(flight, d.exporter.FlushDeadline())
 		defer cancelDeadline()
 	}
 
@@ -273,7 +286,7 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 
 			err = fmt.Errorf(
 				"the flush ran past its deadline of %s: %w: %w",
-				d.exporter.FlushInterval,
+				d.exporter.FlushDeadline(),
 				context.DeadlineExceeded,
 				err,
 			)
@@ -306,7 +319,7 @@ func (*DataExporter[T]) deadlineEnded(flight, ctx context.Context) bool {
 func (d *DataExporter[T]) noteDeadline(ctx context.Context) {
 	if d.timingOut.CompareAndSwap(false, true) {
 		d.logger.WarnContext(ctx, "flush attempts of the exporter time out: the events stay queued for the next flush",
-			slog.Duration("deadline", d.exporter.FlushInterval))
+			slog.Duration("deadline", d.exporter.FlushDeadline()))
 	}
 }
 

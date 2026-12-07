@@ -325,6 +325,7 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 			Now:             nil,
 			MaxBytes:        0,
 			MaxFlushBackoff: 0,
+			RetryMaxElapsed: 0,
 		}),
 		events.NewExporterDef("b-fast", "file", "v1", fast, nil, exporter.Config{
 			FlushInterval: time.Hour, MaxEventInMemory: 1000, MaxQueuedEvents: burst,
@@ -332,6 +333,7 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 			Now:             nil,
 			MaxBytes:        0,
 			MaxFlushBackoff: 0,
+			RetryMaxElapsed: 0,
 		}),
 	})
 	require.NoError(t, err)

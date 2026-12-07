@@ -245,6 +245,7 @@ func TestDispatcher_ExporterCloseFollowsTheFinalFlush(t *testing.T) {
 				MaxQueuedEvents:  0,
 				MaxBytes:         0,
 				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
 			})
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{def})

@@ -36,6 +36,7 @@ func usageDef(identity string, dialed *atomic.Value, closer *closeFlag) events.E
 		MaxQueuedEvents:  0,
 		MaxBytes:         0,
 		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
 	})
 	built.EventType = events.EventTypeUsage
 	built.Usage = &events.UsageSource{Open: func(context.Context) (usage.Store, io.Closer, error) {

@@ -64,7 +64,7 @@ last use only moves forward, and its attributes change together in one condition
 | `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
 | `lastUsedRetention` | duration | `8760h` (365 days) | How long after a flush a last use stays; `0` never removes it |
 
-Both bucket switches cannot be `false`. `timeouts.request` of the connection bounds a flush and each read (30 seconds by default). See also the [settings every exporter takes](README.md#settings-every-exporter-takes).
+Both bucket switches cannot be `false`. `timeouts.request` of the connection bounds a flush and each read (30 seconds by default); the relay also cuts a flush after the longest of `flushInterval`, `30s` and `retry.maxElapsed`. See also the [settings every exporter takes](README.md#settings-every-exporter-takes).
 
 ## Credentials and permissions
 

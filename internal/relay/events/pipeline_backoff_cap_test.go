@@ -46,6 +46,7 @@ func TestDispatcher_InitialBackoffAboveTheMaximumIsCapped(t *testing.T) {
 				Now:             nil,
 				MaxQueuedEvents: 0,
 				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
 			})
 			expDef.Pipeline = events.Pipeline{Retry: events.RetryPolicy{
 				MaxAttempts: 4, InitialBackoff: tt.initial, MaxBackoff: 100 * time.Millisecond,
