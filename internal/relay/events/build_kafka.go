@@ -41,6 +41,15 @@ func (b Builder) kafkaSettings(
 	return kafkaexporter.Settings{Config: cfg, Topic: spec.Topic, Addresses: slices.Clone(spec.Addresses)}, nil
 }
 
+const (
+	// budgetNumerator and budgetDenominator are the share of the flush deadline that one send may use: three quarters.
+	budgetNumerator   = 3
+	budgetDenominator = 4
+	// attemptParts is the number of quarters of an attempt (dial, write, produce, and two for the read: readParts).
+	attemptParts = 4
+	readParts    = 2
+)
+
 // deriveKafkaBounds sets the timeouts and the retries of one send from the flush deadline, so that a send the broker
 // does not answer ends with an error of sarama before the deadline instead of being abandoned by the exporter. A value
 // the block sets is never changed, and a derived value is never longer than the sarama default.
@@ -72,13 +81,14 @@ func deriveKafkaBounds(cfg *sarama.Config, spec *bootstrap.KafkaSettings, deadli
 		prod.Retry.Max = 1
 	}
 
-	budget := deadline / 4 * 3
-	attempt := max((budget-time.Duration(prod.Retry.Max)*prod.Retry.Backoff)/time.Duration(prod.Retry.Max+1), time.Second)
-	quarter := attempt / 4
+	budget := deadline / budgetDenominator * budgetNumerator
+	backoffs := prod.Retry.Backoff * time.Duration(prod.Retry.Max)
+	attempt := max((budget-backoffs)/time.Duration(prod.Retry.Max+1), time.Second)
+	quarter := attempt / attemptParts
 
 	deriveTimeout(&cfg.Net.DialTimeout, network.DialTimeout, quarter)
 	deriveTimeout(&cfg.Net.WriteTimeout, network.WriteTimeout, quarter)
-	deriveTimeout(&cfg.Net.ReadTimeout, network.ReadTimeout, 2*quarter)
+	deriveTimeout(&cfg.Net.ReadTimeout, network.ReadTimeout, readParts*quarter)
 	deriveTimeout(&prod.Timeout, producer.Timeout, quarter)
 }
 

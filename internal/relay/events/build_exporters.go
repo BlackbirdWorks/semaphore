@@ -450,8 +450,14 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 		}
 
 		deadline := exporter.Config{
-			FlushInterval:   flushInterval(exp),
-			RetryMaxElapsed: PipelineOf(exp).Retry.MaxElapsed,
+			Exporter:         nil,
+			FlushInterval:    flushInterval(exp),
+			MaxEventInMemory: 0,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  PipelineOf(exp).Retry.MaxElapsed,
+			Now:              nil,
 		}.FlushDeadline()
 
 		kafkaCfg, err := b.kafkaSettings(id, exp.Kafka, deadline)

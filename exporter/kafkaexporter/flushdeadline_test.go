@@ -30,8 +30,9 @@ const (
 	failBound = 30 * time.Second
 )
 
-// await takes the next value of the channel, or fails the test with the message when none comes within failBound.
-func await[T any](tb testing.TB, ch <-chan T, what string) T {
+// awaitConn takes the next connection number of the channel, or fails the test with the message when none comes within
+// failBound.
+func awaitConn(tb testing.TB, ch <-chan int, what string) int {
 	tb.Helper()
 
 	select {
@@ -40,9 +41,21 @@ func await[T any](tb testing.TB, ch <-chan T, what string) T {
 	case <-time.After(failBound):
 		require.FailNow(tb, "no event within the bound", what)
 
-		var zero T
+		return 0
+	}
+}
 
-		return zero
+// awaitErr takes the next error of the channel, or fails the test with the message when none comes within failBound.
+func awaitErr(tb testing.TB, ch <-chan error, what string) error {
+	tb.Helper()
+
+	select {
+	case value := <-ch:
+		return value
+	case <-time.After(failBound):
+		require.FailNow(tb, "no event within the bound", what)
+
+		return nil
 	}
 }
 
@@ -232,10 +245,10 @@ func TestExporter_Export_FlushDeadline(t *testing.T) {
 
 	go func() { firstErr <- exp.Export(first, oneEvent()) }()
 
-	await(t, leader.reached, "the first produce request")
+	awaitConn(t, leader.reached, "the first produce request")
 	cancelFirst()
 
-	require.ErrorIs(t, await(t, firstErr, "the end of the first Export"), context.Canceled)
+	require.ErrorIs(t, awaitErr(t, firstErr, "the end of the first Export"), context.Canceled)
 	assert.Equal(t, int64(1), leader.produced.Load(), "the broker was asked once")
 
 	// the next flush waits for the abandoned send, and gives up with its own context: nothing is sent
@@ -255,11 +268,11 @@ func TestExporter_Export_FlushDeadline(t *testing.T) {
 
 	go func() { thirdErr <- exp.Export(third, oneEvent()) }()
 
-	await(t, leader.reached, "the produce request after the abandoned send")
+	awaitConn(t, leader.reached, "the produce request after the abandoned send")
 	assert.Equal(t, int64(2), leader.produced.Load(), "the flush after the abandoned one sends once")
 	cancelThird()
 
-	require.ErrorIs(t, await(t, thirdErr, "the end of the third Export"), context.Canceled)
+	require.ErrorIs(t, awaitErr(t, thirdErr, "the end of the third Export"), context.Canceled)
 
 	// Close returns: the send it waits for ends with the connection
 	leader.release()
@@ -291,10 +304,11 @@ func TestExporter_Export_WaitsForTheAbandonedSend(t *testing.T) {
 
 	go func() { firstErr <- exp.Export(first, oneEvent()) }()
 
-	firstConn := await(t, leader.reached, "the first produce request")
+	firstConn := awaitConn(t, leader.reached, "the first produce request")
+
 	cancelFirst()
 
-	require.ErrorIs(t, await(t, firstErr, "the end of the first Export"), context.Canceled)
+	require.ErrorIs(t, awaitErr(t, firstErr, "the end of the first Export"), context.Canceled)
 
 	// a live context: this Export returns only with the answer of its own send
 	next, cancelNext := context.WithCancel(t.Context())
@@ -304,11 +318,11 @@ func TestExporter_Export_WaitsForTheAbandonedSend(t *testing.T) {
 
 	go func() { nextErr <- exp.Export(next, oneEvent()) }()
 
-	nextConn := await(t, leader.reached, "the produce request of the next Export")
+	nextConn := awaitConn(t, leader.reached, "the produce request of the next Export")
 	assert.NotEqual(t, firstConn, nextConn, "the next send came after the end of the abandoned one")
 
 	cancelNext()
-	require.ErrorIs(t, await(t, nextErr, "the end of the next Export"), context.Canceled)
+	require.ErrorIs(t, awaitErr(t, nextErr, "the end of the next Export"), context.Canceled)
 
 	leader.release()
 	require.NoError(t, exp.Close())
@@ -333,10 +347,10 @@ func TestExporter_Close_WaitsForTheAbandonedSend(t *testing.T) {
 
 	go func() { exportErr <- exp.Export(ctx, oneEvent()) }()
 
-	await(t, leader.reached, "the produce request")
+	awaitConn(t, leader.reached, "the produce request")
 	cancel()
 
-	require.ErrorIs(t, await(t, exportErr, "the end of Export"), context.Canceled)
+	require.ErrorIs(t, awaitErr(t, exportErr, "the end of Export"), context.Canceled)
 
 	closed := make(chan error, 1)
 
@@ -345,6 +359,6 @@ func TestExporter_Close_WaitsForTheAbandonedSend(t *testing.T) {
 	// the broker lets go of the connections: the send ends and Close with it
 	leader.release()
 
-	require.NoError(t, await(t, closed, "the end of Close"))
+	require.NoError(t, awaitErr(t, closed, "the end of Close"))
 	assert.True(t, leader.released.Load(), "Close returned after the broker let go")
 }
