@@ -406,6 +406,50 @@ func TestInfo_MongoDBWatches(t *testing.T) {
 	}
 }
 
+// An incremental store shows, for each file, how it was read and what it holds: no content and no key.
+func TestInfo_Incremental(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		stores []relaycore.IncrementalStatus
+		want   []model.IncrementalInfo
+	}{
+		{name: "no connection"},
+		{
+			name: "a file read in full and then by deltas",
+			stores: []relaycore.IncrementalStatus{{Connection: "db", Files: []model.IncrementalFileInfo{{
+				File: "flags", LastFullReason: "reconcile", FullReads: 1, DeltaReads: 4, ItemsApplied: 7,
+				TombstonesApplied: 2, TombstonesHeld: 2, ItemsWithoutUpdate: 1, FutureItems: 3,
+				StoreClockSupplied: true, DeltaUnavailable: true,
+			}}}},
+			want: []model.IncrementalInfo{{Connection: "db", Files: []model.IncrementalFileInfo{
+				{
+					File:               "flags",
+					LastFullReason:     "reconcile",
+					FullReads:          1,
+					DeltaReads:         4,
+					ItemsApplied:       7,
+					TombstonesApplied:  2,
+					TombstonesHeld:     2,
+					ItemsWithoutUpdate: 1,
+					FutureItems:        3,
+					DeltaUnavailable:   true,
+					StoreClockSupplied: true,
+				},
+			}}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := infoOfStatus(t, &relaycore.Status{Incremental: tt.stores})
+			assert.Equal(t, tt.want, got.Incremental)
+		})
+	}
+}
+
 // unknownFlagFile is a flag file with one flag that carries count unknown fields, named by prefix.
 func unknownFlagFile(flag, prefix string, count int) []byte {
 	var doc strings.Builder

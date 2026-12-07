@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,22 +20,28 @@ import (
 )
 
 const (
-	dynamoTable     = "flagtable"
-	dynamoFlagKey   = dynamoTable + ".json"
+	dynamoFile      = "flagtable"
+	dynamoTable     = "semaphore_flags"
+	dynamoFlagKey   = dynamoFile + ".json"
 	dynamoAccessKey = "AKIAPLANTEDDYNAMO01"
 	dynamoSecretKey = "PLANTED-DYNAMO-SECRET-2718"
 	dynamoAccessEnv = "DYNAMO_ACCESS_KEY"
 	dynamoSecretEnv = "DYNAMO_SECRET_KEY"
 )
 
-// dynamoRemote is the flag store of a relay on a table of the fake DynamoDB service: the plain form of the bootstrap
-// file (flags.sources) names the table, and a flag file that the test puts (the YAML of the shared rig) is written as
-// one item for each flag.
+// dynamoRemote is the flag store of a relay on the single table of the fake DynamoDB service: the plain form of the
+// bootstrap file (flags.sources) names the file, and a flag file that the test puts (the YAML of the shared rig) is
+// written as one item for each flag, with a growing update time. A flag that the new file lacks gets a tombstone.
 type dynamoRemote struct {
 	*remoteStore
 
-	srv *dynamofake.Server
-	env map[string]string
+	srv  *dynamofake.Server
+	env  map[string]string
+	held map[string][]string
+	upd  int64
+	mu   sync.Mutex
+
+	created bool
 }
 
 func newDynamoRemote(t *testing.T) *dynamoRemote {
@@ -45,6 +52,7 @@ func newDynamoRemote(t *testing.T) *dynamoRemote {
 
 	remote := &dynamoRemote{
 		srv: srv, env: map[string]string{dynamoAccessEnv: dynamoAccessKey, dynamoSecretEnv: dynamoSecretKey},
+		held: map[string][]string{}, upd: 1_000_000,
 	}
 	remote.remoteStore = &remoteStore{
 		connection: "    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() + "\n" +
@@ -59,26 +67,56 @@ func newDynamoRemote(t *testing.T) *dynamoRemote {
 
 			require.NoError(t, yaml.Unmarshal(data, &flags))
 
-			items := make([]string, 0, len(flags))
-
-			for _, flag := range slices.Sorted(mapsKeys(flags)) {
-				item := map[string]any{"flag": typed(flag)}
-				for field, value := range flags[flag] {
-					item[field] = typed(value)
-				}
-
-				raw, err := json.Marshal(item, jsonkit.Wire())
-				require.NoError(t, err)
-
-				items = append(items, string(raw))
-			}
-
-			srv.SetTable(strings.TrimSuffix(name, ".yaml"), items...)
+			remote.write(t, strings.TrimSuffix(name, ".yaml"), flags)
 		},
-		remove: func(key string) { srv.DeleteTable(strings.TrimSuffix(strings.TrimPrefix(key, "flags/"), ".yaml")) },
+		remove: func(string) {
+			remote.mu.Lock()
+			defer remote.mu.Unlock()
+
+			srv.DeleteTable(dynamoTable)
+
+			remote.held = map[string][]string{}
+			remote.created = false
+		},
 	}
 
 	return remote
+}
+
+// write makes the items of the file the flags: one item each, and a tombstone for a flag it had and has not any more.
+func (r *dynamoRemote) write(t *testing.T, file string, flags map[string]map[string]any) {
+	t.Helper()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if !r.created {
+		r.srv.CreateFlagTable(dynamoTable)
+
+		r.created = true
+	}
+
+	for _, flag := range r.held[file] {
+		if _, still := flags[flag]; !still {
+			r.upd++
+			require.NoError(t, r.srv.PutTombstone(dynamoTable, file, flag, r.upd))
+		}
+	}
+
+	r.held[file] = slices.Sorted(mapsKeys(flags))
+
+	for _, flag := range r.held[file] {
+		fields := map[string]any{}
+		for field, value := range flags[flag] {
+			fields[field] = typed(value)
+		}
+
+		raw, err := json.Marshal(fields, jsonkit.Wire())
+		require.NoError(t, err)
+
+		r.upd++
+		require.NoError(t, r.srv.PutFlag(dynamoTable, file, flag, string(raw), r.upd))
+	}
 }
 
 // typed is a value in the typed JSON form of DynamoDB.
@@ -116,7 +154,7 @@ const plainDynamo = "flags:\n  sources:\n    - {connection: " + connName + ", ke
 func (r *dynamoRemote) options(extra string) *rigOptions {
 	return &rigOptions{
 		remote: r.remoteStore, plain: plainDynamo, extra: extra,
-		direct: func(s *store) { s.put("flags/"+dynamoTable+".yaml", []byte(flagYAML(1))) },
+		direct: func(s *store) { s.put("flags/"+dynamoFile+".yaml", []byte(flagYAML(1))) },
 		lookupEnv: func(name string) (string, bool) {
 			value, ok := r.env[name]
 
@@ -151,7 +189,7 @@ func TestE2E_RelayDynamoSource(t *testing.T) {
 	assert.Equal(t, state, stateID(t, rig.url, ""), "an unchanged table makes no state")
 
 	// a changed item
-	rig.store.put("flags/"+dynamoTable+".yaml", []byte(flagYAML(2)))
+	rig.store.put("flags/"+dynamoFile+".yaml", []byte(flagYAML(2)))
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
@@ -163,7 +201,7 @@ func TestE2E_RelayDynamoSource(t *testing.T) {
 	assert.Equal(t, stateID(t, rig.url, ""), told.id, "the stream tells the id of the new state")
 
 	// a new flag item is served
-	rig.store.put("flags/"+dynamoTable+".yaml", []byte(flagYAML(2)+flagYAMLOf("g", 7)))
+	rig.store.put("flags/"+dynamoFile+".yaml", []byte(flagYAML(2)+flagYAMLOf("g", 7)))
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
@@ -175,7 +213,7 @@ func TestE2E_RelayDynamoSource(t *testing.T) {
 	assert.NotEqual(t, told.id, again.id, "the next event is the next change, not a second telling")
 
 	// every item deleted: the table is still there, so the flag file is empty and its flags are gone
-	rig.store.put("flags/"+dynamoTable+".yaml", []byte("{}\n"))
+	rig.store.put("flags/"+dynamoFile+".yaml", []byte("{}\n"))
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
@@ -203,8 +241,8 @@ func TestE2E_RelayDynamoSourceKeepsFlagsWhileTheTableIsAway(t *testing.T) {
 		},
 		{
 			name: "the table is deleted and made again",
-			away: func(r *dynamoRemote) { r.remove("flags/" + dynamoTable + ".yaml") },
-			back: func(r *dynamoRemote) { r.put("flags/"+dynamoTable+".yaml", []byte(flagYAML(2))) },
+			away: func(r *dynamoRemote) { r.remove("flags/" + dynamoFile + ".yaml") },
+			back: func(r *dynamoRemote) { r.put("flags/"+dynamoFile+".yaml", []byte(flagYAML(2))) },
 		},
 	}
 
@@ -216,7 +254,7 @@ func TestE2E_RelayDynamoSourceKeepsFlagsWhileTheTableIsAway(t *testing.T) {
 			rig := startRelay(t, remote.options("evaluation:\n  environment: test\n"))
 			rig.awaitGeneration(1)
 
-			rig.store.put("flags/"+dynamoTable+".yaml", []byte(flagYAML(2)))
+			rig.store.put("flags/"+dynamoFile+".yaml", []byte(flagYAML(2)))
 			rig.store.gen++
 			rig.poll()
 
@@ -253,7 +291,7 @@ func TestE2E_RelayDynamoSourceKeepsFlagsWhileTheTableIsAway(t *testing.T) {
 				return !found
 			})
 
-			rig.store.put("flags/"+dynamoTable+".yaml", []byte(flagYAML(3)))
+			rig.store.put("flags/"+dynamoFile+".yaml", []byte(flagYAML(3)))
 			rig.store.gen++
 			rig.pollNext(rig.store.gen)
 

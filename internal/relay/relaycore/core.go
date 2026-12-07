@@ -97,6 +97,8 @@ type Status struct {
 	KubernetesWatches []KubernetesWatchStatus `json:"kubernetesWatches,omitempty"`
 	// MongoDBWatches are the watches of the mongodb connections, in name order.
 	MongoDBWatches []MongoDBWatchStatus `json:"mongodbWatches,omitempty"`
+	// Incremental are the connections whose store reads only what changed, in name order.
+	Incremental []IncrementalStatus `json:"incremental,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
 	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
 	// Reloads counts the rounds of the engine by outcome since the core was built.
@@ -197,6 +199,8 @@ type Core struct {
 	// mongos are all the MongoDB stores by connection name, mongoWatched the ones whose watch is on.
 	mongos       map[string]*mongostore.Store
 	mongoWatched map[string]*mongostore.Store
+	// incremental are the stores that read only what changed, by connection name.
+	incremental map[string]incrementalStore
 	// limits are the request limits of the connections that have one, by connection name.
 	limits map[string]*ratelimit.Store
 	log    *slog.Logger
@@ -295,6 +299,7 @@ func (c *Core) Status() Status {
 		FlagSources:   FlagSourcesStatus{Source: c.src.Stats(), Data: c.data.Status()},
 		RequestLimits: c.requestLimits(), KubernetesWatches: c.kubernetesWatches(),
 		MongoDBWatches:   c.mongoDBWatches(),
+		Incremental:      c.incrementalStatus(),
 		Accelerator:      c.acceleratorStatus(),
 		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),

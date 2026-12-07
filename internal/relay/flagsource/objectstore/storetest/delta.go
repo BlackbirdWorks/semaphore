@@ -42,6 +42,9 @@ type DeltaStore interface {
 	Tombstone(key string, updated int64) bool
 	SkewCount(n int) bool
 	SetStoreNow(ms int64) bool
+	// PutUnreadable writes an item for the key that the adapter finds but cannot read (a definition in a form it cannot
+	// turn into JSON), with an update time.
+	PutUnreadable(key string, updated int64) bool
 }
 
 // NoStoreCapabilities is embedded by a [DeltaStore] to say it has none of the optional capabilities; it overrides
@@ -60,6 +63,9 @@ func (NoStoreCapabilities) SkewCount(int) bool { return false }
 // SetStoreNow sets the time of the store, in UTC milliseconds, for a store whose adapter reads the time of the store
 // with each pass (a database server clock) and gives it to the set.
 func (NoStoreCapabilities) SetStoreNow(int64) bool { return false }
+
+// PutUnreadable writes an item the adapter cannot read, for a store that can hold such an item.
+func (NoStoreCapabilities) PutUnreadable(string, int64) bool { return false }
 
 // NoAdapterCapabilities is embedded by a [DeltaAdapter] to say it has none of the optional capabilities.
 type NoAdapterCapabilities struct{}
@@ -230,6 +236,7 @@ func deltaReadRows() []deltaRow {
 		}},
 		{name: "equal version with different bytes is picked up", run: func(env deltaCase) {
 			env.seed()
+			env.recent()
 			env.store.Put("a", "a2", deltaLater, 0)
 			flags, _ := env.get()
 			require.Equal(env.t, "a2", flags["a"])
@@ -240,8 +247,31 @@ func deltaReadRows() []deltaRow {
 			assert.False(env.t, notModified)
 			assert.Equal(env.t, "a3", flags["a"])
 		}},
+		{name: "a live item written over a tombstone at the same update time with a higher revision is served",
+			run: func(env deltaCase) {
+				env.seed()
+				env.recent()
+
+				if !env.store.Tombstone("b", deltaLater) {
+					env.t.Skip("the store has no delete markers (Tombstone)")
+				}
+
+				flags, _ := env.get()
+				require.NotContains(env.t, flags, "b")
+
+				env.store.Put("b", "b-again", deltaLater, 1)
+
+				flags, notModified := env.get()
+				assert.False(env.t, notModified)
+				assert.Equal(env.t, "b-again", flags["b"])
+			}},
 	}
 }
+
+// recent puts the clock of the store at the update time of the newest seed item (when the store has a clock): a write
+// at that update time is recent, inside the overlap, so that an adapter that skips items it holds already (older than
+// the overlap) still reads it.
+func (c deltaCase) recent() { c.store.SetStoreNow(deltaLater) }
 
 func deltaDeleteRows() []deltaRow {
 	return []deltaRow{
@@ -279,6 +309,7 @@ func deltaDeleteRows() []deltaRow {
 		}},
 		{name: "same timestamp write after the high water mark is picked up", run: func(env deltaCase) {
 			env.seed()
+			env.recent()
 			env.store.Put("a", "a2", deltaLater, 1)
 			flags, _ := env.get()
 			require.Equal(env.t, "a2", flags["a"])
@@ -287,8 +318,8 @@ func deltaDeleteRows() []deltaRow {
 			env.store.Put("n", "n-def", deltaLater, 0)
 
 			flags, _ = env.get()
-			assert.Equal(env.t, "a3", flags["a"], "the greater revision of one update time wins")
 			assert.Equal(env.t, "n-def", flags["n"])
+			assert.Equal(env.t, "a3", flags["a"], "the greater revision of one update time wins")
 		}},
 		{name: "late item inside the overlap is picked up", run: func(env deltaCase) {
 			env.seed()
@@ -427,6 +458,53 @@ func deltaAuthorityRows() []deltaRow {
 			assert.False(env.t, notModified)
 			assert.Equal(env.t, "x2", flags["x"], "no waiting for the backstop")
 			assert.Equal(env.t, 1, env.adapter.Stats().ItemsWithoutUpdate, "not cumulative per read")
+		}},
+	}
+}
+
+// deltaUnreadableRows are the rows of an item the adapter finds but cannot read.
+func deltaUnreadableRows() []deltaRow {
+	return []deltaRow{
+		{name: "an unreadable newer item keeps the held definition, a readable newer one replaces it",
+			run: func(env deltaCase) {
+				env.seed()
+
+				if !env.store.PutUnreadable("a", deltaLater+deltaMinute) {
+					env.t.Skip("the store cannot hold an unreadable item (PutUnreadable)")
+				}
+
+				flags, _ := env.get()
+				assert.Equal(env.t, "a-def", flags["a"], "the held definition stays")
+				assert.Contains(env.t, flags, "b")
+
+				env.store.Put("a", "a-fixed", deltaLater+2*deltaMinute, 0)
+
+				flags, _ = env.get()
+				assert.Equal(env.t, "a-fixed", flags["a"], "a readable newer item is served")
+			}},
+		{name: "an unreadable item on a cold start is absent and the rest is served", run: func(env deltaCase) {
+			env.store.Put("b", "b-def", deltaBase, 0)
+
+			if !env.store.PutUnreadable("a", deltaLater) {
+				env.t.Skip("the store cannot hold an unreadable item (PutUnreadable)")
+			}
+
+			flags, _ := env.get()
+			assert.Equal(env.t, map[string]string{"b": "b-def"}, flags)
+		}},
+		{name: "a full read keeps the held definition of an unreadable item", run: func(env deltaCase) {
+			env.seed()
+
+			if !env.store.PutUnreadable("a", deltaLater+deltaMinute) {
+				env.t.Skip("the store cannot hold an unreadable item (PutUnreadable)")
+			}
+
+			env.fullDue()
+
+			flags, _ := env.get()
+			assert.Equal(env.t, "a-def", flags["a"], "not counted as deleted")
+			assert.Len(env.t, flags, deltaSeedSize)
+			assert.Equal(env.t, deltaSecondRev, env.adapter.Stats().FullPasses)
 		}},
 	}
 }
@@ -570,5 +648,12 @@ func deltaCountRows() []deltaRow {
 }
 
 func deltaRows() []deltaRow {
-	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaAuthorityRows(), deltaFaultRows(), deltaCountRows())
+	return slices.Concat(
+		deltaReadRows(),
+		deltaDeleteRows(),
+		deltaAuthorityRows(),
+		deltaUnreadableRows(),
+		deltaFaultRows(),
+		deltaCountRows(),
+	)
 }

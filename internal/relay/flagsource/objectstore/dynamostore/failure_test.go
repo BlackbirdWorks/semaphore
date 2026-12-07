@@ -18,16 +18,24 @@ func errAsFetch(err error) (*objectstore.FetchError, bool) {
 	return errors.AsType[*objectstore.FetchError](err)
 }
 
+func getFlags(store *dynamostore.Store) error {
+	_, err := store.Get(context.Background(), objectstore.GetRequest{Key: deltaKey, Limit: bodyLimit})
+	if err != nil {
+		return fmt.Errorf("get: %w", err)
+	}
+
+	return nil
+}
+
 func TestStore_Get_Connection(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		kind string
 		conn string
 	}{
 		{name: "an unknown connection", conn: "nope"},
-		{name: "a connection of another kind", conn: "queue", kind: connection.KindSQS},
+		{name: "a connection of another kind", conn: "queue"},
 	}
 
 	for _, tt := range tests {
@@ -45,11 +53,10 @@ func TestStore_Get_Connection(t *testing.T) {
 				},
 			}))
 
-			store := dynamostore.New(fac, tt.conn, nil)
+			store, err := dynamostore.New(fac, tt.conn, nil)
+			require.NoError(t, err)
 
-			_, err := read(t.Context(), store, keyFlags, "")
-
-			fetch, isFetch := errAsFetch(err)
+			fetch, isFetch := errAsFetch(getFlags(store))
 			require.True(t, isFetch)
 			assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
 			assert.False(t, fetch.Retryable)
@@ -57,27 +64,12 @@ func TestStore_Get_Connection(t *testing.T) {
 	}
 }
 
-func TestStore_Get_Ended(t *testing.T) {
-	t.Parallel()
-
-	srv, store := fakeStore(t)
-	srv.SetTable(table, itemA)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	_, err := read(ctx, store, keyFlags, "")
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, srv.Requests())
-}
-
 func TestStore_Get_Unreachable(t *testing.T) {
 	t.Parallel()
 
-	dead := dynamostore.New(factoryOn(t, "http://127.0.0.1:1", settings{retry: connection.Retry{MaxAttempts: 1}}),
-		connName, nil)
+	store := storeOn(t, factoryOn(t, "http://127.0.0.1:1", settings{retry: connection.Retry{MaxAttempts: 1}}))
 
-	_, err := read(t.Context(), dead, keyFlags, "")
+	err := getFlags(store)
 	require.ErrorIs(t, err, dynamostore.ErrUnavailable)
 
 	fetch, isFetch := errAsFetch(err)
@@ -87,10 +79,35 @@ func TestStore_Get_Unreachable(t *testing.T) {
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 }
 
+// The credentials of the connection sign the call: a wrong key is refused by the service, is not retried and is not
+// named in the error.
+func TestStore_Get_Credentials(t *testing.T) {
+	t.Parallel()
+
+	srv, good := onFactory(t)
+	srv.RequireAccessKey(accessKey)
+
+	bad := storeOn(t, factoryOn(t, srv.URL(), settings{accessKey: "AKIAWRONGKEY000002"}))
+
+	require.NoError(t, getFlags(good))
+
+	err := getFlags(bad)
+	require.ErrorIs(t, err, dynamostore.ErrAccessRefused)
+
+	fetch, isFetch := errAsFetch(err)
+	require.True(t, isFetch)
+	assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
+	assert.False(t, fetch.Retryable)
+
+	for _, leak := range []string{"AKIAWRONGKEY000002", accessKey, secretKey, srv.URL()} {
+		assert.NotContains(t, err.Error(), leak)
+	}
+}
+
 func TestStore_Format(t *testing.T) {
 	t.Parallel()
 
-	_, store := fakeStore(t)
+	_, store := onFactory(t)
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		assert.Equal(t, "DynamoDBStore{"+connName+"}", fmt.Sprintf(verb, store))
@@ -100,7 +117,7 @@ func TestStore_Format(t *testing.T) {
 func TestStore_Lifecycle(t *testing.T) {
 	t.Parallel()
 
-	_, store := fakeStore(t)
+	_, store := onFactory(t)
 
 	store.CloseIdleConnections()
 	require.NoError(t, store.Close(context.Background()))

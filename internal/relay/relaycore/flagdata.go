@@ -232,7 +232,44 @@ func (c *Core) reloadSources(cfg *bootstrap.Config) error {
 		c.src.Nudge()
 	}
 
+	c.retainFiles(cfg)
+
 	return nil
+}
+
+// retainFiles tells each store that reads only what changed which files the bootstrap file now names for its
+// connection (the flags section and the direct sources), so that the state of a file that left the file is dropped.
+// The stores are built once, so nothing else would drop it. A file that only a flag set file in another store refers to
+// is not named here: its state is dropped too and the next read of it is a full read.
+func (c *Core) retainFiles(cfg *bootstrap.Config) {
+	for name, store := range c.incremental {
+		store.Retain(keysOf(cfg, name))
+	}
+}
+
+// keysOf are the keys the bootstrap file names for the connection.
+func keysOf(cfg *bootstrap.Config, connection string) []string {
+	var keys []string
+
+	add := func(conn, key string) {
+		if conn == connection && key != "" {
+			keys = append(keys, key)
+		}
+	}
+
+	if cfg.FlagSets != nil {
+		for _, src := range cfg.FlagSets.Sources {
+			add(src.Connection, src.Key)
+		}
+	}
+
+	if cfg.Flags != nil {
+		for _, entry := range slices.Concat(cfg.Flags.Sources, cfg.Flags.Segments) {
+			add(entry.Connection, entry.Key)
+		}
+	}
+
+	return keys
 }
 
 // assembleAccelerator builds the event accelerator when the file asks for it: it reads the queue of an sqs connection

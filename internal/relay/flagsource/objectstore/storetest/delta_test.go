@@ -24,6 +24,7 @@ type deltaRecord struct {
 	updated    int64
 	rev        int64
 	deleted    bool
+	unreadable bool
 }
 
 // deltaStore is one flag file in the fake store: a delta query by update time (an item without one is in no delta, as
@@ -45,6 +46,13 @@ func (s *deltaStore) Put(key, definition string, updated, rev int64) {
 
 func (s *deltaStore) PutWithoutUpdate(key, definition string) {
 	s.records[key] = deltaRecord{definition: definition}
+}
+
+// PutUnreadable writes an item that the adapter reads as unreadable.
+func (s *deltaStore) PutUnreadable(key string, updated int64) bool {
+	s.records[key] = deltaRecord{updated: updated, unreadable: true}
+
+	return true
 }
 
 func (s *deltaStore) HardDelete(key string) { delete(s.records, key) }
@@ -271,6 +279,7 @@ func (s *deltaStore) read(since int64, full bool) []deltaset.Item {
 
 		out = append(out, deltaset.Item{
 			Key: key, Definition: jsontext.Value(r.definition), Updated: r.updated, Rev: r.rev, Deleted: r.deleted,
+			Unreadable: r.unreadable,
 		})
 	}
 

@@ -81,6 +81,7 @@ func configInfo(status *relaycore.Status) model.ConfigInfo {
 	info.RequestLimits = requestLimitInfo(status.RequestLimits)
 	info.KubernetesWatches = kubernetesWatchInfo(status.KubernetesWatches)
 	info.MongoDBWatches = mongoDBWatchInfo(status.MongoDBWatches)
+	info.Incremental = incrementalInfo(status.Incremental)
 	info.EventAccelerator = acceleratorInfo(status.Accelerator)
 	info.LastReload = roundInfo(status.Reloads.LastRound)
 	info.LastApplied = roundInfo(status.Reloads.LastApplied)
@@ -455,6 +456,17 @@ func kubernetesWatchInfo(watches []relaycore.KubernetesWatchStatus) []model.Kube
 			StaleReads:  one.Watch.StaleReads,
 			InsecureTLS: one.InsecureTLS,
 		})
+	}
+
+	return out
+}
+
+// incrementalInfo is the files of the incremental stores as /info shows them.
+func incrementalInfo(stores []relaycore.IncrementalStatus) []model.IncrementalInfo {
+	out := make([]model.IncrementalInfo, 0, len(stores))
+
+	for _, one := range stores {
+		out = append(out, model.IncrementalInfo{Connection: one.Connection, Files: one.Files})
 	}
 
 	return out

@@ -45,6 +45,7 @@ const (
 	tagCloudKeyJSON      = "cloudkeyjson"
 	tagCloudPrefix       = "cloudprefix"
 	tagSpanAttribute     = "span_attribute_problem"
+	tagDynamoTable       = "dynamo_table"
 )
 
 // customRule is the sentinel and the text of a tag of this package.
@@ -93,6 +94,10 @@ func customRules() []customRule {
 		{ErrNotAllowed, tagKubeconfigTLS13, "a kubeconfig client keeps the TLS 1.2 floor of client-go"},
 		{ErrInvalidValue, tagKafkaTLSPair, "certFile and keyFile go together"},
 		{ErrInvalidValue, tagBackoffOrder, "expected at most maxBackoff ({param})"},
+		{
+			ErrInvalidValue, tagDynamoTable,
+			"expected a DynamoDB table name: 3 to 255 letters, digits, underscore, hyphen or dot",
+		},
 		{ErrInvalidValue, tagCloudKeyJSON, "expected a clean relative key that ends in .json"},
 		{ErrInvalidValue, tagCloudPrefix, "expected a prefix without control characters, at most " +
 			strconv.Itoa(storekit.MaxCloudKeyBytes) + " bytes"},
@@ -148,6 +153,7 @@ func newRules() *validate.Validator {
 	validate.Struct(rules, googleRule)
 	validate.Struct(rules, azureRule)
 	validate.Struct(rules, configMapRule)
+	validate.Struct(rules, dynamoRule)
 	validate.Struct(rules, kafkaNetRule)
 	validate.Struct(rules, retryRule)
 
@@ -414,6 +420,14 @@ func googleRule(conn *GoogleStorageConnection, report validate.Report) {
 
 func azureRule(conn *AzureBlobStorageConnection, report validate.Report) {
 	reportEndpoint(conn.Endpoint, report)
+}
+
+// dynamoRule checks the table of a dynamodb connection with the table name rule of DynamoDB. A tag of its own would
+// have to be added to the list of the struct-tag linter in .golangci.yml, so the rule is one of the struct.
+func dynamoRule(conn *DynamoDBConnection, report validate.Report) {
+	if conn.Table != "" && !storekit.ValidDynamoTable(conn.Table) {
+		report("table", tagDynamoTable, "")
+	}
 }
 
 // configMapRule: the way to reach the cluster is a kubeconfig file, an endpoint, or the service account of the pod, and

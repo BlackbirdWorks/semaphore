@@ -15,6 +15,8 @@ import (
 const (
 	dynamoAccessKey = "AKIAPLANTED"
 	dynamoSecretKey = "planted-secret"
+	dynamoTable     = "semaphore_flags"
+	sevenDefinition = `{"variations":{"M":{"v":{"N":"7"}}},"defaultRule":{"M":{"variation":{"S":"v"}}}}`
 )
 
 // A dynamodb connection is read through the AWS client of the connection factory: the table is the flag file of the
@@ -23,8 +25,8 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
-	srv.SetTable("flagtable", `{"flag":{"S":"`+flagName+`"},"variations":{"M":{"v":{"N":"7"}}},`+
-		`"defaultRule":{"M":{"variation":{"S":"v"}}}}`)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", flagName, sevenDefinition, 1000))
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
@@ -43,7 +45,15 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 	requests := srv.Requests()
 	require.NotEmpty(t, requests)
 	assert.Equal(t, dynamoAccessKey, requests[0].AccessKey)
-	assert.Equal(t, "flagtable", requests[0].Table)
+	assert.Equal(t, dynamoTable, requests[0].Table)
+
+	// the status shows how the file was read
+	incremental := harness.core.Status().Incremental
+	require.Len(t, incremental, 1)
+	assert.Equal(t, "ddb", incremental[0].Connection)
+	require.Len(t, incremental[0].Files, 1)
+	assert.Equal(t, "flagtable", incremental[0].Files[0].File)
+	assert.Equal(t, 1, incremental[0].Files[0].FullReads)
 }
 
 // The files of the flags section are one flag set and are loaded together: while the table cannot be read, the section
@@ -52,8 +62,8 @@ func TestCore_FlagsSection_DynamoDBHoldsTheSection(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
-	srv.SetTable("flagtable", `{"flag":{"S":"other"},"variations":{"M":{"v":{"N":"7"}}},`+
-		`"defaultRule":{"M":{"variation":{"S":"v"}}}}`)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", "other", sevenDefinition, 1000))
 	srv.RequireAccessKey(dynamoAccessKey)
 
 	dir := t.TempDir()
@@ -97,7 +107,8 @@ func TestCore_FlagsSection_DynamoDBRequestTimeout(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
-	srv.SetTable("flagtable", `{"flag":{"S":"`+flagName+`"}}`)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", flagName, `{}`, 1000))
 	srv.StallFrom(1)
 
 	hookURL, _ := hookServer(t)
@@ -121,9 +132,9 @@ func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
-	srv.SetTable("flagtable",
-		`{"flag":{"S":"`+flagName+`"},"variations":{"M":{"v":{"N":"7"}}},"defaultRule":{"M":{"variation":{"S":"v"}}}}`,
-		`{"other":{"S":"not a flag"}}`)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", flagName, sevenDefinition, 1000))
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", "blob", `{"b":{"B":"AAEC"}}`, 1000))
 
 	var logs syncBuffer
 
@@ -138,6 +149,68 @@ func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
 	harness := startFlags(t, doc, opts, store)
 	harness.awaitGeneration(t, 1)
 
-	assert.Contains(t, logs.String(), "dynamodb table: items without a string flag attribute")
+	assert.Contains(t, logs.String(), "dynamodb file: items whose definition JSON cannot hold are not read")
 	assert.Contains(t, logs.String(), `"component":"dynamostore"`)
+}
+
+const (
+	retainFileA = "retain-a"
+	retainFileB = "retain-b"
+)
+
+// A reload that drops a flag file of the flags section removes the state of that file from the status; a file that is
+// added again starts with a full read.
+func TestCore_Reload_DynamoDBRetainsTheFilesOfTheFile(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, retainFileA, flagName, sevenDefinition, 1000))
+	require.NoError(t, srv.PutFlag(dynamoTable, retainFileB, "other", sevenDefinition, 1000))
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
+	doc := func(sources string) string {
+		return "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() +
+			"\n    retry: {maxAttempts: 1}\n" +
+			"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
+			"flags:\n  sources:\n" + sources + "flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
+	}
+	one := "    - {connection: ddb, key: " + retainFileA + ".json}\n"
+	two := "    - {connection: ddb, key: " + retainFileB + ".json}\n"
+
+	harness := startFlags(t, doc(one+two), opts, &flagStore{})
+	harness.awaitGeneration(t, 1)
+
+	// files names the files of the status and the full reads of each
+	files := func() map[string]int {
+		incremental := harness.core.Status().Incremental
+		require.Len(t, incremental, 1)
+
+		out := map[string]int{}
+		for _, file := range incremental[0].Files {
+			out[file.File] = file.FullReads
+		}
+
+		return out
+	}
+
+	assert.Equal(t, map[string]int{retainFileA: 1, retainFileB: 1}, files())
+
+	// the reload drops a file: it leaves the status at once
+	require.NoError(t, harness.core.Reload(parse(t, doc(one), opts)))
+	assert.Equal(t, map[string]int{retainFileA: 1}, files())
+
+	// and the next pass does not read it again
+	harness.poll(t)
+	harness.awaitGeneration(t, 2)
+
+	assert.Equal(t, map[string]int{retainFileA: 1}, files())
+
+	// the file comes back: its first read is a full read of a new state, the other file is not read in full again
+	require.NoError(t, harness.core.Reload(parse(t, doc(one+two), opts)))
+	harness.poll(t)
+	harness.awaitGeneration(t, 3)
+
+	assert.Equal(t, map[string]int{retainFileA: 1, retainFileB: 1}, files())
 }

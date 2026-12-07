@@ -1,6 +1,6 @@
 # DynamoDB
 
-Reads flags from a DynamoDB table: one item for each flag.
+Reads flags from one DynamoDB table: one item for each flag, and a flag file is the items of one partition.
 
 ## Example
 
@@ -15,64 +15,83 @@ flags:
     - {connection: dynamo, key: checkout.json}
 ```
 
-`key: checkout.json` reads the table `checkout`. A table is a flag file, so it works in `flags.sources`, or as a flag
-file of a flag set file, but not in `flagSets.sources`. It cannot be listed: a `prefix` is refused.
+`key: checkout.json` reads the flag file `checkout`: the items with `pk = v1#checkout` in the table of the connection
+(`table`, default `semaphore_flags`). A flag file works in `flags.sources`, or as a flag file of a flag set file, but not
+in `flagSets.sources`. It cannot be listed: a `prefix` is refused.
 
 ## What the table holds
 
-A table whose only key is the string attribute `flag` (partition key, no sort key), and one item for each flag:
+A table with the string keys `pk` (partition) and `sk` (sort), and the index `changed` (partition `pk`, sort `upd`, a
+number, projection keys only):
 
 ```shell
-aws dynamodb create-table --region eu-west-1 --table-name checkout \
-  --attribute-definitions AttributeName=flag,AttributeType=S \
-  --key-schema AttributeName=flag,KeyType=HASH --billing-mode PAY_PER_REQUEST
+aws dynamodb create-table --region eu-west-1 --table-name semaphore_flags \
+  --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=S AttributeName=upd,AttributeType=N \
+  --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE --billing-mode PAY_PER_REQUEST \
+  --global-secondary-indexes 'IndexName=changed,KeySchema=[{AttributeName=pk,KeyType=HASH},{AttributeName=upd,KeyType=RANGE}],Projection={ProjectionType=KEYS_ONLY}'
 
-aws dynamodb put-item --region eu-west-1 --table-name checkout --item '{
-  "flag": {"S": "new-checkout"},
-  "variations": {"M": {"enabled": {"BOOL": true}, "disabled": {"BOOL": false}}},
-  "defaultRule": {"M": {"variation": {"S": "enabled"}}}
+aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item '{
+  "pk": {"S": "v1#checkout"}, "sk": {"S": "flag#new-checkout"}, "flag": {"S": "new-checkout"},
+  "upd": {"N": "1767225600000"},
+  "def": {"M": {"variations": {"M": {"enabled": {"BOOL": true}, "disabled": {"BOOL": false}}},
+                "defaultRule": {"M": {"variation": {"S": "enabled"}}}}}
 }'
 ```
 
-The attribute `flag` is the name; the other attributes are the definition. An item without a string `flag`, or with a
-binary attribute (`B`, `BS`), is left out and its flag is not served.
+`flag` is the name and `def` the definition. `upd` is the update time in Unix milliseconds (UTC); the writer sets it on
+every write and it only grows. A delete is a tombstone: the same keys with `del` = true, a new `upd`, no `def`, and
+`ttl` (seconds) some days ahead. Turn on TTL for the attribute `ttl` on the table, or tombstones stay for ever. `del`
+must be the boolean `true`: any other value leaves the item live. An item with a binary attribute (`B`, `BS`) cannot
+be read: the flag keeps the definition the relay holds, and a warning is logged.
 
 ## Options
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `type` | string | required | `dynamodb` |
-| `region` | string | required | The AWS region of the tables |
+| `region` | string | required | The AWS region of the table |
+| `table` | string | `semaphore_flags` | The table that holds the flag files |
 | `endpoint` | string | AWS | An `http` or `https` URL, for an emulator or a VPC endpoint |
 | `credentials.type` | string | `chain` | `chain`, `static`, `assumeRole` or `webIdentity` |
 | `caBundleFile` | string | system roots | A PEM file of extra certificate authorities |
 | `timeouts.connect` | duration | `10s` | Time to open a connection |
-| `timeouts.request` | duration | `30s` | Time for one `Scan` page |
+| `timeouts.request` | duration | `30s` | Time for one `Query` page or `BatchGetItem` |
 | `retry.maxAttempts` | integer | `3` | 1 to 20 |
 | `retry.maxBackoff` | duration | `20s` | Longest wait between tries |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
 ## Credentials and permissions
 
-The default `chain` uses the environment of the relay. The relay only reads, and needs one action on each table:
+The default `chain` uses the environment of the relay. The relay only reads, and needs `Query` on the table and on its index `changed`, and `BatchGetItem` on the table:
 
 ```json
 {
   "Effect": "Allow",
-  "Action": "dynamodb:Scan",
-  "Resource": "arn:aws:dynamodb:eu-west-1:123456789012:table/checkout"
+  "Action": ["dynamodb:Query", "dynamodb:BatchGetItem"],
+  "Resource": [
+    "arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_flags",
+    "arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_flags/index/changed"
+  ]
 }
 ```
 
 ## How changes are picked up
 
-The relay scans the whole table at every `flagSets.pollInterval`, with consistent reads. It does not use DynamoDB
-Streams. An unchanged table is not loaded again.
+The first read of a file, and again every 10 minutes and every hour, is a `Query` of the whole partition. Every other
+poll asks the index `changed` for the items updated in the last 2 minutes before the newest update seen, and reads
+those items from the table. A removal without a tombstone is found at the next full read. It does not use DynamoDB
+Streams.
+
+An item the relay already holds is read again at every poll for about 2 minutes after its `upd`, so a rewrite with
+the same `upd` and a higher `rev` (also a live item written over a tombstone) is served at the next poll. After that
+a quiet poll is one `Query` and no read of the table.
 
 ## Limits
 
-- A scan reads the whole table at every poll: keep the table small and raise `flagSets.pollInterval` for a large one.
 - DynamoDB limits an item to 400 KB, so one flag definition cannot be larger.
-- A table that does not exist keeps the flags it served; an empty table removes its flags.
+- A rewrite with the same `upd` of an item older than about 2 minutes is seen only at the next full read (at most 10
+  minutes). Give every write a newer `upd` or `rev` and write it within 2 minutes of the first.
+- A table that does not exist keeps the flags it served.
+- The old layout (one item for each flag, key `flag`, read with `Scan`) is not read any more.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

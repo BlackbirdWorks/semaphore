@@ -552,14 +552,21 @@ func cloudRequestTimeout(t *bootstrap.CloudTimeouts) time.Duration {
 }
 
 // DynamoDB builds the store of a dynamodb connection on the DynamoDB client that the provider (the connection factory)
-// gives for the connection name. timeouts.request is the deadline of one page of a read.
+// gives for the connection name. table is the single table of the connection and timeouts.request the deadline of one
+// call of a read; the overlap and the reconcile and backstop intervals have the defaults of the store.
 func DynamoDB(
 	provider dynamostore.Provider, name string, conn *bootstrap.DynamoDBConnection, logger *slog.Logger,
-) *dynamostore.Store {
+) (*dynamostore.Store, error) {
 	var request time.Duration
 	if conn.Timeouts != nil {
 		request = duration(conn.Timeouts.Request)
 	}
 
-	return dynamostore.New(provider, name, logger, dynamostore.WithRequestTimeout(request))
+	store, err := dynamostore.New(provider, name, logger,
+		dynamostore.WithTable(conn.Table), dynamostore.WithRequestTimeout(request))
+	if err != nil {
+		return nil, fmt.Errorf("connections.%s: %w", name, err)
+	}
+
+	return store, nil
 }

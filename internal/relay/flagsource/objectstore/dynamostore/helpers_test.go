@@ -1,15 +1,14 @@
 package dynamostore_test
 
 import (
-	"context"
+	"bytes"
 	"fmt"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
@@ -23,9 +22,6 @@ const (
 	limit     = 1 << 20
 	accessKey = "AKIAPLANTEDKEY0001"
 	secretKey = "planted-secret-key-7f3a"
-
-	wantOneFlag = `{"a":{}}`
-	itemA       = `{"flag":{"S":"a"}}`
 )
 
 // settings adjusts the spec of a connection.
@@ -65,27 +61,25 @@ func factoryOn(t *testing.T, endpoint string, set settings, opts ...connection.O
 	return fac
 }
 
-// fakeStore starts a fake and a store on it. One attempt per call: a retry is a thing a test asks for.
-func fakeStore(t *testing.T) (*dynamofake.Server, *dynamostore.Store) {
+// onFactory is a store over the single table of a fake, built the way the relay builds it: through the connection
+// factory. One attempt per call: a retry is a thing a test asks for.
+func onFactory(t *testing.T, opts ...dynamostore.Option) (*dynamofake.Server, *dynamostore.Store) {
 	t.Helper()
 
 	srv := dynamofake.New(t)
+	srv.CreateTable(deltaTable, singleTable())
 
-	return srv, dynamostore.New(
-		factoryOn(t, srv.URL(), settings{retry: connection.Retry{MaxAttempts: 1}}),
-		connName,
-		nil,
-	)
+	return srv, storeOn(t, factoryOn(t, srv.URL(), settings{retry: connection.Retry{MaxAttempts: 1}}), opts...)
 }
 
-// read is one Get at the size limit of the tests.
-func read(ctx context.Context, store *dynamostore.Store, key, etag string) (objectstore.Object, error) {
-	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
-	if err != nil {
-		return got, fmt.Errorf("get: %w", err)
-	}
+// storeOn is a store on the connection of the factory.
+func storeOn(t *testing.T, fac *connection.Factory, opts ...dynamostore.Option) *dynamostore.Store {
+	t.Helper()
 
-	return got, nil
+	store, err := dynamostore.New(fac, connName, nil, opts...)
+	require.NoError(t, err)
+
+	return store
 }
 
 // tracedFactory is a factory whose clients record spans on the providers.
@@ -95,18 +89,27 @@ func tracedFactory(t *testing.T, endpoint string, providers tracing.Providers) *
 	return factoryOn(t, endpoint, settings{retry: connection.Retry{MaxAttempts: 1}}, connection.WithTracing(providers))
 }
 
-// fastRetry is one retry with no wait worth the name.
-func fastRetry() connection.Retry {
-	return connection.Retry{MaxAttempts: 2, MaxBackoff: time.Millisecond}
+// lockedBuffer is a log destination that the goroutines of a test can write.
+type lockedBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
 }
 
-// fakeStoreWith is fakeStore with options of the store.
-func fakeStoreWith(t *testing.T, opts ...dynamostore.Option) (*dynamofake.Server, *dynamostore.Store) {
-	t.Helper()
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 
-	srv := dynamofake.New(t)
+	got, err := l.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
 
-	return srv, dynamostore.New(
-		factoryOn(t, srv.URL(), settings{retry: connection.Retry{MaxAttempts: 1}}), connName, nil, opts...,
-	)
+	return got, nil
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.String()
 }

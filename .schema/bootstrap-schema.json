@@ -501,6 +501,10 @@
                     "enum": [
                         "dynamodb"
                     ]
+                },
+                "table": {
+                    "type": "string",
+                    "default": "semaphore_flags"
                 }
             },
             "additionalProperties": false,

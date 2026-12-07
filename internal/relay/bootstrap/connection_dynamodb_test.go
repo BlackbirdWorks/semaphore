@@ -3,6 +3,7 @@ package bootstrap_test
 import (
 	"encoding/json/v2"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -128,8 +130,10 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 	const head = "version: 2\nconnections:\n  db: {type: dynamodb, region: us-east-1}\n"
 
 	for name, doc := range map[string]string{
-		"a table":       head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
+		"a file":        head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
 		"a dotted name": head + "flags:\n  sources:\n    - {connection: db, key: team.flags-v2.json}\n",
+		"a short name":  head + "flags:\n  sources:\n    - {connection: db, key: ab.json}\n",
+		"a path":        head + "flags:\n  sources:\n    - {connection: db, key: dir/flags.json}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -146,24 +150,19 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 		wantMsg string
 	}{
 		{
-			name:    "a table cannot be listed",
+			name:    "files cannot be listed",
 			doc:     head + "flags:\n  sources:\n    - {connection: db, prefix: flags/}\n",
 			wantErr: bootstrap.ErrNotAllowed, wantMsg: "or dynamodb: it cannot be listed",
 		},
 		{
 			name:    "a table key without the .json suffix",
 			doc:     head + "flags:\n  sources:\n    - {connection: db, key: flags.yaml}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantMsg: "<table>.json",
+			wantErr: bootstrap.ErrInvalidValue, wantMsg: "<file>.json",
 		},
 		{
-			name:    "a table name that is too short",
-			doc:     head + "flags:\n  sources:\n    - {connection: db, key: ab.json}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantMsg: "not a valid DynamoDB table name",
-		},
-		{
-			name:    "a table name with a slash",
-			doc:     head + "flags:\n  sources:\n    - {connection: db, key: dir/flags.json}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantMsg: "not a valid DynamoDB table name",
+			name:    "a file name that is empty",
+			doc:     head + "flags:\n  sources:\n    - {connection: db, key: .json}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantMsg: "file name is empty",
 		},
 		{
 			name:    "a dynamodb connection holds no flag set file",
@@ -181,4 +180,49 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.wantMsg)
 		})
 	}
+}
+
+// The table of the connection is one setting; a name that DynamoDB refuses is refused at the start.
+func TestDynamoDBConnection_Table(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		table     string
+		wantTable string
+		wantErr   bool
+	}{
+		{name: "no table", wantTable: ""},
+		{name: "a named table", table: "my_flags", wantTable: "my_flags"},
+		{name: "too short", table: "ab", wantErr: true},
+		{name: "a slash", table: "a/b", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := "version: 2\nconnections:\n  db: {type: dynamodb, region: us-east-1, table: \"" + tt.table + "\"}\n"
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+			if tt.wantErr {
+				require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
+				assert.Contains(t, err.Error(), "connections.db.table")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantTable, cfg.Connections["db"].Cloud.DynamoDB().Table)
+		})
+	}
+}
+
+// The default of the table in the schema is the default of the store: one name, two places.
+func TestDynamoDBConnection_TableDefault(t *testing.T) {
+	t.Parallel()
+
+	field, found := reflect.TypeFor[bootstrap.DynamoDBConnection]().FieldByName("Table")
+	require.True(t, found)
+	assert.Contains(t, field.Tag.Get("jsonschema"), "default="+dynamokey.DefaultTable)
 }
