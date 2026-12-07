@@ -32,6 +32,10 @@ type fileState struct {
 	hasClock bool
 	// suspected is true while the update times are not kept current (see settleStale).
 	suspected bool
+	// tried is true once the statement was put to the server for this file (the state is new after Retain).
+	tried bool
+	// refused is true while the server refuses the statement for a reason other than the missing index.
+	refused bool
 	// hadIndex is true once the collection was seen opted in: the file stays listed when the index is gone.
 	hadIndex bool
 }
@@ -45,9 +49,11 @@ type shownState struct {
 // publish makes the state of the file the one Stats shows. A collection that never opted in is not listed; one that
 // did and lost its index is, with the cause.
 func (f *fileState) publish() {
-	shown := &shownState{listed: f.mode == modeReady || f.hadIndex}
+	shown := &shownState{listed: f.mode == modeReady || f.hadIndex || f.refused}
 
 	switch {
+	case f.refused:
+		shown.cause = deltaset.CauseStatementRefused
 	case f.mode != modeReady && f.hadIndex:
 		shown.cause = deltaset.CauseIndexDropped
 	case f.reason == reasonBare:

@@ -32,6 +32,8 @@ const (
 	CauseStaleUpdateTimes Cause = "staleUpdateTimes"
 	// CauseIndexDropped: the file read by deltas before and the index it needs is gone.
 	CauseIndexDropped Cause = "indexDropped"
+	// CauseStatementRefused: the server refuses the statement of the delta for a reason other than a missing index.
+	CauseStatementRefused Cause = "statementRefused"
 )
 
 type member struct {

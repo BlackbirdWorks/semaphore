@@ -196,7 +196,7 @@ func (s *Store) read(
 		deltaChanged bool
 	)
 
-	if state.mode != modeLegacy || s.elapsed()-state.asked >= s.backstop {
+	if state.mode == modeReady || !state.tried || s.elapsed()-state.asked >= s.backstop {
 		got, err := s.ask(ctx, set, state, collection, limit)
 		if err != nil || got.done {
 			return readOutcome{res: got.res}, err
@@ -229,6 +229,10 @@ func (s *Store) ask(
 			return got, err
 		}
 
+		if got.failed {
+			return got, nil
+		}
+
 		tried = true
 	}
 
@@ -250,6 +254,8 @@ func (s *Store) ask(
 // state as it was: the read that follows tells whether the server answers at all, and the statement is tried again at
 // the next pass.
 func (s *Store) probe(ctx context.Context, state *fileState, collection string, limit int64) (*harvest, error) {
+	state.tried, state.asked = true, s.elapsed() // every class of failure waits for the backstop interval
+
 	got, err := s.snapshot(ctx, collection, limit, farFuture())
 	if err != nil && ctx.Err() != nil {
 		return nil, classify(ctx, err)
@@ -257,10 +263,18 @@ func (s *Store) probe(ctx context.Context, state *fileState, collection string, 
 
 	switch {
 	case indexRefused(err), mongoclient.Refused(err): // no index, or no right to aggregate: read as before
+		s.settleRefused(ctx, state, collection, false)
 		s.settleMode(ctx, state, collection, modeLegacy)
+	case statementRefused(err):
+		s.settleRefused(ctx, state, collection, true)
+
+		if state.mode == 0 {
+			s.settleMode(ctx, state, collection, modeLegacy) // read in full, until the next question
+		}
 	case facetTooLarge(err):
 		s.settleMode(ctx, state, collection, modeReady) // the hint was accepted: the index exists
 	case err == nil:
+		s.settleRefused(ctx, state, collection, false)
 		s.settleMode(ctx, state, collection, modeReady)
 
 		return got, nil

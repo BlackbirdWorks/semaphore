@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -35,6 +36,8 @@ const (
 
 // The error codes the delta statement is refused with.
 const (
+	// msgNoIndex is the stable part of the message of the server for a hint that names no index (verified on mongo:9).
+	msgNoIndex = "hint provided does not correspond to an existing index"
 	// codeBadValue: the hint names no index (the collection did not opt in, or the index was dropped).
 	codeBadValue = 2
 	// codeNotReplicaSet: the read concern snapshot on a server that is no replica set member.
@@ -89,6 +92,8 @@ type attempt struct {
 	answer *harvest
 	res    deltaset.Result
 	done   bool
+	// failed is true when the statement failed and the plain find of the pass serves: no probe follows it.
+	failed bool
 }
 
 // farFuture is the "since" of a probe: no document changed after it, so the answer holds only the count document.
@@ -147,11 +152,20 @@ func deltaPipeline(collection string, since time.Time) mongo.Pipeline {
 	return slices.Concat(counts, mongo.Pipeline{union})
 }
 
-// indexRefused tells the error of a statement whose hint names no index.
+// indexRefused tells the error of a statement whose hint names no index: BadValue is the generic code of the server, so
+// the message is read too.
 func indexRefused(err error) bool {
 	var command mongo.CommandError
 
-	return errors.As(err, &command) && command.Code == codeBadValue
+	return errors.As(err, &command) && command.Code == codeBadValue && strings.Contains(command.Message, msgNoIndex)
+}
+
+// statementRefused tells the error of a statement that the server refuses (BadValue) for a reason other than the
+// missing index: the server cannot give a delta, and the file is read in full.
+func statementRefused(err error) bool {
+	var command mongo.CommandError
+
+	return errors.As(err, &command) && command.Code == codeBadValue && !strings.Contains(command.Message, msgNoIndex)
 }
 
 // facetTooLarge tells the error of a statement whose answer or group is over a limit of the server.
@@ -273,12 +287,21 @@ func (s *Store) delta(
 	case errors.Is(err, objectstore.ErrTooLarge):
 		return attempt{}, fmt.Errorf("%w", err)
 	case indexRefused(err):
+		s.settleRefused(ctx, state, collection, false)
 		s.settleMode(ctx, state, collection, modeLegacy)
 
 		return attempt{}, nil
-	case err != nil:
+	case statementRefused(err):
+		s.settleRefused(ctx, state, collection, true)
+
+		return attempt{failed: true}, nil
+	case err != nil && ctx.Err() != nil:
 		return attempt{}, classify(ctx, err)
+	case err != nil:
+		return attempt{failed: true}, nil // the mode is kept: the plain find serves this pass, the next pass asks again
 	}
+
+	s.settleRefused(ctx, state, collection, false)
 
 	if !got.answered {
 		return attempt{answer: got}, nil // an empty collection: the full read tells

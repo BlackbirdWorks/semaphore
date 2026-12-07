@@ -19,6 +19,9 @@ const (
 		"the documents changed since the last pass"
 	msgStale = "mongodb collection: a document changed and its updatedAt did not move forward, so the update times of " +
 		"this collection are not kept current; every pass reads the whole collection until a later check shows they are"
+	msgRefused = "mongodb collection: the server refuses the statement of the incremental read; every pass reads the " +
+		"whole collection until it is accepted"
+	msgRefusedGone = "mongodb collection: the server accepts the statement of the incremental read again"
 	msgStaleGone = "mongodb collection: the update times are kept current again; reads only the documents changed " +
 		"since the last pass"
 )
@@ -79,4 +82,23 @@ func (s *Store) logStale(ctx context.Context, file string) {
 // logStaleGone logs that the update times are trusted again.
 func (s *Store) logStaleGone(ctx context.Context, file string) {
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo, msgStaleGone, s.collectionAttrs(file)...)
+}
+
+// settleRefused keeps whether the server refuses the statement for a reason other than the missing index, and logs a
+// change of it, once: ERROR when it begins, INFO when it ends.
+func (s *Store) settleRefused(ctx context.Context, state *fileState, file string, refused bool) {
+	before := state.refused
+	state.refused = refused
+
+	defer state.publish()
+
+	logger := logctx.From(ctx)
+
+	switch {
+	case before == refused:
+	case refused:
+		logger.LogAttrs(ctx, slog.LevelError, msgRefused, s.collectionAttrs(file)...)
+	default:
+		logger.LogAttrs(ctx, slog.LevelInfo, msgRefusedGone, s.collectionAttrs(file)...)
+	}
 }

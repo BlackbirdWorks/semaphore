@@ -429,8 +429,13 @@ func TestMongoStore_Get_StatementFails(t *testing.T) {
 
 	env.srv.InjectOn("aggregate", mongofake.FaultNone)
 
+	_, err = read(t.Context(), store, keyFlags, first.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the next pass does not ask again before the backstop interval")
+
+	env.advance(11 * time.Minute)
+
 	second, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"a":{}}`, string(second.Bytes), "the next pass asks again and finds the index")
+	assert.JSONEq(t, `{"a":{}}`, string(second.Bytes), "the question is asked again once in a backstop interval")
 	assert.True(t, statsOf(t, store).StoreNowSupplied)
 }

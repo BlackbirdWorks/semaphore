@@ -81,6 +81,9 @@ const (
 	// FaultError answers with the error "InternalError" (code 1): a failure of the command that the driver does not take
 	// for a server that is down (the server stays selectable).
 	FaultError
+	// FaultBadValue answers with the error "BadValue" (code 2) for a reason other than a hint that names no index: a
+	// statement the server refuses.
+	FaultBadValue
 	// FaultDrop closes the connection without an answer.
 	FaultDrop
 )
@@ -605,6 +608,8 @@ func faultReply(fault Fault, name, database string) (bson.D, bool, bool) {
 		return failure(codeShutdown, "InterruptedAtShutdown", "interrupted at shutdown"), true, true
 	case FaultError:
 		return failure(codeInternal, "InternalError", "internal error"), true, true
+	case FaultBadValue:
+		return failure(codeBadValue, "BadValue", "the statement is refused"), true, true
 	case FaultDrop:
 		return nil, false, true
 	case FaultNone:

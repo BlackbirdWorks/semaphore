@@ -7,14 +7,23 @@
 // A collection is read incrementally only when the operator created the index semaphore_updated_at on
 // {updatedAt: 1, flag: 1}. Without it the store behaves as before the feature: one find at every pass, the served
 // bytes and ETag unchanged (a Date updatedAt stays in the definition). The question is put to the server by the delta
-// statement itself: an aggregate with that index as its hint, which a server without the index refuses (code 2). That
-// refused aggregate is the one extra command of such a collection: at first use, then once in a backstop interval
-// (and when the state of the file was dropped).
+// statement itself: an aggregate with that index as its hint, which a server without the index refuses (code 2, with
+// the message "hint provided does not correspond to an existing index"; any other code 2 is a refusal of the statement
+// and is not taken for a missing index). That refused aggregate is the one extra command of such a collection.
+//
+// The rule of the question, the same for every class of answer (no index, no right to aggregate, a refused statement,
+// a transient error) while the file is not known to be opted in: one statement at first use (and when the state of the
+// file was dropped), then at most one in a backstop interval; the plain find serves every pass meanwhile. A file known
+// to be opted in keeps its mode when a statement fails: the plain find serves that pass and the next pass asks again.
+// A refusal of the statement that is no missing index is one ERROR on the change of state and the cause
+// statementRefused in Stats and /info, until the server accepts the statement.
 //
 // The delta statement is ONE aggregate. Its hinted pipeline makes one count document with the distinct string flag
 // names, the documents with a string flag, those of them without a Date updatedAt, and the clock of the server
-// ($$NOW); it reads only flag and updatedAt, so the compound index answers it from its keys (measured on MongoDB 9
-// with 5,000 documents: no document examined for it). A $unionWith adds the documents with updatedAt at or after the
+// ($$NOW); two $group stages count the names (no accumulator holds them all: an $addToSet fails at about a million
+// flags). It reads only flag and updatedAt, so the compound index answers it from its keys: each pass reads the N index
+// keys of the collection and no document (measured on MongoDB 9 with 5,000 documents, 10 changed: 5,010 keys examined,
+// 10 documents examined, all of them by the changed branch). A $unionWith adds the documents with updatedAt at or after the
 // sync mark less the overlap (a hint does not reach a sub-pipeline: the planner takes the index for the range). The
 // type of the flag is tested with an expression, so an array that holds a string is no name. On a replica set it runs
 // under read concern snapshot, so both parts read one point in time; a standalone server refuses that (code 123), and
@@ -34,7 +43,7 @@
 //   - An updatedAt that is no BSON Date is no update time.
 //   - The reads go to the primary (the URI may not ask otherwise). After a failover the new primary may hold less than
 //     the old one acknowledged to a writer with a weak write concern; the full read at the backstop repairs it.
-//   - An answer over the limits of the server (10334, 4031700, 292) is read in full.
+//   - An answer over the limits of the server (10334, 4031700, 292, 146) is read in full.
 //   - An index of that name on other keys is accepted by the server: the answers are right, only slow (the counts then
 //     read every document). An array in flag makes the index multikey, which costs the covering, not the answer.
 //   - Stats (and /info) list a file that has the index, with the Cause when it is read in full at every pass.
