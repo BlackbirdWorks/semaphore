@@ -259,6 +259,14 @@ func validateFileFully(file *flagsource.File, format string) *checked {
 		return &checked{err: redact(err)}
 	}
 
+	if kind == flagspec.KindFlags && format == flagspec.FormatTOML {
+		// the format package does not read TOML: the keys of the file are read here, for the pair that one field has
+		err = flagcheck.CheckTOMLKeys(file.Bytes)
+		if err != nil {
+			return &checked{err: redact(err)}
+		}
+	}
+
 	return &checked{}
 }
 
@@ -299,6 +307,11 @@ func redact(err error) error {
 		}
 
 		return problemf("the object is not valid: %d problems%s", len(valid.Problems), first)
+	}
+
+	if keys, ok := errors.AsType[*flagcheck.CaseVariantKeyError](err); ok {
+		// the flag and the spellings of the key are what the author wrote, and no value
+		return problemf("the object is not valid: %s", keys.Error())
 	}
 
 	if checkErr, ok := errors.AsType[*flagcheck.Error](err); ok {
