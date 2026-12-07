@@ -242,12 +242,12 @@ func TestClient_SetOfflineConcurrentEndsConsistent(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
+		name         string
+		wantReads    int64
 		finalOffline bool
-		wantReads int64
 	}{
-		{name: "ends online", finalOffline: false, wantReads: 2},
-		{name: "ends offline", finalOffline: true, wantReads: 1},
+		{name: "ends online", wantReads: 2, finalOffline: false},
+		{name: "ends offline", wantReads: 1, finalOffline: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -256,7 +256,10 @@ func TestClient_SetOfflineConcurrentEndsConsistent(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
 
-				client, err := semaphore.New(&semaphore.Config{PollingInterval: offlineTestInterval, Retriever: retriever})
+				client, err := semaphore.New(&semaphore.Config{
+					PollingInterval: offlineTestInterval,
+					Retriever:       retriever,
+				})
 				require.NoError(t, err)
 
 				defer client.Close()
