@@ -210,16 +210,8 @@ func (s *sequence) evict() {
 	s.step("evict the oldest record")
 }
 
-// flush runs one export with one fault for the next transaction and gives the queue back as the manager does: a nil
-// answer consumes it, an error keeps it.
-func (s *sequence) flush(kind fault) {
-	skip := s.rng.IntN(2)
-
-	if kind == faultLostApplied && (s.markerDenied || s.exp.MarkerRefused()) {
-		// the documented residual: without a marker, an applied set whose answer was lost is sent again
-		kind = faultLostAbsent
-	}
-
+// arm sets up the fault of the next flush.
+func (s *sequence) arm(kind fault, skip int) {
 	switch kind {
 	case faultRefused:
 		s.fake.InjectQueueReply("LOADING the dataset is loading", 0)
@@ -235,6 +227,19 @@ func (s *sequence) flush(kind fault) {
 		s.reads.Store(2)
 	case faultNone:
 	}
+}
+
+// flush runs one export with one fault for the next transaction and gives the queue back as the manager does: a nil
+// answer consumes it, an error keeps it.
+func (s *sequence) flush(kind fault) {
+	skip := s.rng.IntN(2)
+
+	if kind == faultLostApplied && (s.markerDenied || s.exp.MarkerRefused()) {
+		// the documented residual: without a marker, an applied set whose answer was lost is sent again
+		kind = faultLostAbsent
+	}
+
+	s.arm(kind, skip)
 
 	s.step(fmt.Sprintf("flush %d records, fault %s skip %d", len(s.queue), kind, skip))
 
