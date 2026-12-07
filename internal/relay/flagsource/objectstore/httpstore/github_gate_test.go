@@ -141,7 +141,8 @@ func TestGitHubStore_Get_WaitsForTheReset(t *testing.T) {
 
 // The wait the answer asks for: the Retry-After in seconds or as a date, the X-RateLimit-Reset time when no request
 // remains, the later of them when both come, no wait for a time that is past, and the bound of the store for a
-// Retry-After. The reset time is taken as the server gives it, with no cap (GO Feature Flag waits the full reset time).
+// Retry-After.
+// The reset time is taken as the server gives it, with no cap (GO Feature Flag waits the full reset time).
 func TestGitHubStore_Get_Gate(t *testing.T) {
 	t.Parallel()
 
@@ -179,7 +180,7 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			wantWait: far,
 		},
 		{
-			name: "a reset time of exactly one hour", status: http.StatusForbidden,
+			name: "a reset time one hour ahead", status: http.StatusForbidden,
 			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(time.Hour)}},
 			wantWait: time.Hour,
 		},
@@ -439,8 +440,8 @@ func TestHTTPStore_Get_DirectoryMedia(t *testing.T) {
 	}
 }
 
-// The cap of one hour belongs to the reset time header only: a Retry-After wait keeps the bound of the store
-// (MaxRetryAfter, at most 10 minutes by validation), whatever the header asks for.
+// A Retry-After wait keeps the bound of the store (MaxRetryAfter, at most 10 minutes by validation), whatever the
+// header asks for; only the reset time is not bounded.
 func TestHTTPStore_Get_RetryAfterKeepsItsBound(t *testing.T) {
 	t.Parallel()
 

@@ -751,8 +751,8 @@ const (
 	modeRefuse
 )
 
-// keyLog is a list of event keys that lives in a file, not in the heap: the test measures the heap of the process, and
-// a list of 120000 keys kept in memory would grow with the outage and hide what the relay holds.
+// keyLog is a list of event keys that lives in a file: 120000 keys kept in memory would be a large slice for no
+// reason.
 type keyLog struct {
 	file *os.File
 	out  *bufio.Writer
