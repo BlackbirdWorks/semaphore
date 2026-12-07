@@ -35,10 +35,13 @@
 // small flag table does not notice. For a large table add the column without a default, fill it in batches, then
 // set the default and NOT NULL: ALTER TABLE flags ADD COLUMN updated_at timestamptz; UPDATE ... in batches; ALTER TABLE
 // flags ALTER COLUMN updated_at SET DEFAULT clock_timestamp(); ALTER TABLE flags ALTER COLUMN updated_at SET NOT NULL.
-// A row whose update time is NULL, infinity or -infinity is a row without an update time: every pass reads the whole
-// table and one WARN says so. CREATE INDEX is not CONCURRENTLY (use that for a table that is written to while it is
-// built). The index on (flagset, updated_at) serves a key with a flag set (flags/one.json); a key for the whole table
-// (flags.json) wants an index on (updated_at). Without an index the reads work, and a delta scans the table.
+// A row whose update time is NULL, infinity or -infinity is a row without an update time: once a read has seen it,
+// every pass reads the whole table and one WARN says so. A held row that is changed to NULL or -infinity is not matched
+// by the delta (a comparison with NULL or -infinity is not true) and does not change the count: it is served at the
+// next backstop full read. A change to infinity is matched by the delta and read in full at once. CREATE INDEX is not
+// CONCURRENTLY (use that for a table that is written to while it is built). The index on (flagset, updated_at) serves
+// a key with a flag set (flags/one.json); a key for the whole table (flags.json) wants an index on (updated_at).
+// Without an index the reads work, and a delta scans the table.
 //
 // The relay needs SELECT on the table, as before; the catalog statement needs nothing more.
 //
@@ -63,13 +66,19 @@
 //     next backstop full read, up to ten minutes late;
 //   - a restore that brings back rows with older update times and the same number of rows: served at the next
 //     backstop full read (touch the rows, or restart the relay, to have it at once);
+//   - a held row whose update time is changed to NULL or -infinity (a write that bypasses the trigger): served at the
+//     next backstop full read;
 //   - a writer that changes a row and keeps its update time (a trigger that stamps inserts only): a backstop full read
 //     that finds a held row with another definition at the same update time logs one WARN, and the file is read in
-//     full at every pass until a later catalog check and a quiet interval show the stamps are kept again;
+//     full at every pass until a quiet interval has passed after a later catalog attempt and no full read shows it
+//     again (the attempt counts even when it failed and the held answer stood: no successful probe is required);
 //   - a transaction shorter than the overlap costs nothing.
 //
-// A hot standby is read in full at every pass (one INFO line says why): the stamps come from the primary and the
-// replica lags behind it, so they cannot mark a sync. This is not verified against a real standby.
+// A hot standby is read in full at every pass (one line says why): the stamps come from the primary and the replica
+// lags behind it, so they cannot mark a sync. Every snapshot carries pg_is_in_recovery(), so a connection that
+// reaches a
+// standby (a multi-host URI) is found at its first pass, not at the next catalog check. This is not verified against a
+// real standby.
 //
 // A table whose trigger never moves the stamp and that is written less often than every ten minutes cycles between
 // full reads and deltas (two log lines about every twenty minutes), and a write is served up to ten minutes late.
@@ -81,5 +90,9 @@
 //
 // A row whose config is not a JSON object keeps the definition held for its flag name (the flag is absent when none is
 // held, as on a cold start); one ERROR line says how many rows, never which. A row without a flag name is left out.
-// A flag name in several rows of a key without a flag set takes the definition that sorts last in a full read.
+// A flag name in several rows (a key without a flag set that spans flag sets, or a table without a unique constraint)
+// takes the definition that sorts last in a full read. The snapshot also counts the rows with a name: when there are
+// more rows than distinct names, a delta cannot tell the winner of a name from the rows outside its window (a change of
+// the losing row, a delete of the winning one), so such a file is read in full at every pass, one WARN says so and the
+// stats show deltaUnavailable until every name has one row again.
 package postgresstore

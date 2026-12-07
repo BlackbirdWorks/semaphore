@@ -23,10 +23,11 @@ const (
 const (
 	// qualified is the number of parts of a name with a schema.
 	qualified = 2
-	// snapshotColumns is the number of columns of the snapshot statement; the first three carry the count, the rows and the clock.
-	snapshotColumns = 8
-	// carried is the number of columns that the count, the rows and the clock take of each row.
-	carried = 3
+	// snapshotColumns is the number of columns of the snapshot statement; the first four carry the count, the rows,
+	// the clock and the recovery state.
+	snapshotColumns = 9
+	// carried is the number of columns that the count, the rows, the clock and the recovery state take of each row.
+	carried = 4
 	oidInt8 = 20
 	// int8Size is the size of a bigint on the wire.
 	int8Size = 8
@@ -40,7 +41,8 @@ const (
 // The snapshot statement of the flag source: the count of the rows of the file and the rows changed since, in one
 // statement. The where clause of the changed rows is read in a second step.
 var snapshotStatement = regexp.MustCompile(
-	`^SELECT s\.n, s\.r, floor\(extract\(epoch FROM clock_timestamp\(\)\) \* 1000\)::bigint, d\.c_present, ` +
+	`^SELECT s\.n, s\.r, floor\(extract\(epoch FROM clock_timestamp\(\)\) \* 1000\)::bigint, ` +
+		`pg_catalog\.pg_is_in_recovery\(\), d\.c_present, ` +
 		`d\.c_name, d\.c_config, d\.c_over, d\.c_upd FROM \(SELECT (count\(DISTINCT ` + ident + `\)) AS n, count\(` +
 		anyIdent + `\) AS r FROM ` + rel + `(?: WHERE ` + ident + ` = \$2)?\) s LEFT JOIN \(SELECT ` + ident +
 		` AS c_name, CASE WHEN octet_length\(` + ident + `::text\) > \$1::bigint THEN NULL ELSE ` + ident +
@@ -130,8 +132,18 @@ func (r *request) fields() []pgproto3.FieldDescription {
 	switch {
 	case r.kind == kindSnapshot:
 		return []pgproto3.FieldDescription{
-			field("n", oidInt8, int8Size), field("r", oidInt8, int8Size), field("now", oidInt8, int8Size), field("c_present", oidBool, 1),
-			field("c_name", oidText, -1), field("c_config", oidJSONB, -1), field("c_over", oidBool, 1),
+			field(
+				"n",
+				oidInt8,
+				int8Size,
+			),
+			field("r", oidInt8, int8Size),
+			field("now", oidInt8, int8Size),
+			field("recovery", oidBool, 1),
+			field("c_present", oidBool, 1),
+			field("c_name", oidText, -1),
+			field("c_config", oidJSONB, -1),
+			field("c_over", oidBool, 1),
 			field("c_upd", oidInt8, int8Size),
 		}
 	case r.nameCol == "":
@@ -157,12 +169,12 @@ func (s *Server) count(req *request, row [][]byte) {
 
 	switch {
 	case req.kind == kindSnapshot:
-		if row[3] == nil {
+		if row[4] == nil {
 			return
 		}
 
 		s.rowsSent++
-		s.configBytes += len(row[5])
+		s.configBytes += len(row[6])
 	case req.nameCol == "":
 	default:
 		s.rowsSent++
@@ -209,7 +221,7 @@ func (s *Server) snapshot(req *request, tbl *table, args []string) (*request, []
 		since = &at
 	}
 
-	return req, tbl.snapshotRows(req, limit, flagset, since, s.now()), nil
+	return req, tbl.snapshotRows(req, limit, flagset, since, snapshotClock{now: s.now(), standby: s.standby}), nil
 }
 
 // now is the clock of the server in UTC milliseconds.
@@ -235,9 +247,15 @@ func parseTime(text string) (int64, bool) {
 	return 0, false
 }
 
+// snapshotClock is the clock of the server and whether it is a hot standby, as a snapshot answers them.
+type snapshotClock struct {
+	now     int64
+	standby bool
+}
+
 // snapshotRows is the answer: one row for each changed row, with the count and the clock; one row with no changed row
 // when none changed.
-func (t *table) snapshotRows(req *request, limit int, flagset *string, since *int64, now int64) [][][]byte {
+func (t *table) snapshotRows(req *request, limit int, flagset *string, since *int64, clk snapshotClock) [][][]byte {
 	names := map[string]bool{}
 	counted := 0
 	named := 0
@@ -264,7 +282,12 @@ func (t *table) snapshotRows(req *request, limit int, flagset *string, since *in
 		counted = len(names)
 	}
 
-	head := [][]byte{[]byte(strconv.Itoa(counted)), []byte(strconv.Itoa(named)), []byte(strconv.FormatInt(now, 10))}
+	head := [][]byte{
+		[]byte(strconv.Itoa(counted)),
+		[]byte(strconv.Itoa(named)),
+		[]byte(strconv.FormatInt(clk.now, 10)),
+		flag(clk.standby),
+	}
 
 	if len(changed) == 0 {
 		return [][][]byte{append(slices.Clone(head), make([][]byte, snapshotColumns-carried)...)}

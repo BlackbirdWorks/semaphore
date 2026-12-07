@@ -138,12 +138,12 @@ type Store struct {
 	wasReady map[string]bool
 	// duplicates are the files in which a flag name has several rows: they are read in full at every pass.
 	duplicates map[string]bool
-	leftOut  storekit.LeftOut
-	broken   storekit.LeftOut
-	columns  Columns
-	closing  ctxwait.Group
-	timeout  time.Duration
-	backstop time.Duration
+	leftOut    storekit.LeftOut
+	broken     storekit.LeftOut
+	columns    Columns
+	closing    ctxwait.Group
+	timeout    time.Duration
+	backstop   time.Duration
 	// overlap is the overlap of the deltas in milliseconds.
 	overlap int64
 	mu      sync.Mutex

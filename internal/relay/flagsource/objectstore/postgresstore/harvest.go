@@ -34,6 +34,8 @@ type harvest struct {
 	replaced int
 	size     int64
 	counted  bool
+	// standby is the answer of the server to pg_is_in_recovery() in the same statement.
+	standby bool
 }
 
 func newHarvest() *harvest {

@@ -467,6 +467,34 @@ func scenarioHeldRowStampedInfinity(t *testing.T, server *realPostgres, _ string
 	assert.JSONEq(t, `{"x":{"v":"2"},"y":{"v":"1"}}`, string(got.Bytes))
 }
 
+// A held row changed to -infinity or NULL (a write that bypasses the trigger) is not matched by the delta: the backstop
+// full read serves it, as the package documentation says.
+func scenarioHeldRowStampedMinusInfinity(t *testing.T, server *realPostgres, _ string) {
+	t.Helper()
+
+	const name = "inc_held_minus"
+
+	store, clk, _ := stampedTable(t, server, name)
+	key := name + "/one.json"
+
+	got, err := fetch(t, store, key, "")
+	require.NoError(t, err)
+
+	server.exec(t, `ALTER TABLE `+name+` DISABLE TRIGGER USER`)
+	server.exec(t, `ALTER TABLE `+name+` ALTER COLUMN updated_at DROP NOT NULL`,
+		`UPDATE `+name+` SET config = '{"v":"2"}', updated_at = '-infinity' WHERE flag_name = 'x'`,
+		`ALTER TABLE `+name+` ENABLE TRIGGER USER`)
+
+	_, err = fetch(t, store, key, got.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the delta does not match the row")
+
+	clk.advance(10 * time.Minute)
+
+	got, err = fetch(t, store, key, got.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"x":{"v":"2"},"y":{"v":"1"}}`, string(got.Bytes), "the backstop full read")
+}
+
 // A row whose config is no JSON object, found at the first read, does not make the count disagree.
 func scenarioUnreadableAtColdStart(t *testing.T, server *realPostgres, _ string) {
 	t.Helper()
@@ -551,8 +579,9 @@ func scenarioTablesNamedLikeTheAliases(t *testing.T, server *realPostgres, _ str
 			require.ErrorIs(t, err, objectstore.ErrNotModified, key)
 		}
 
-		for _, one := range store.Stats() {
-			assert.Positive(t, one.Stats.DeltaPasses, one.Key)
+		stats := store.Stats()
+		for i := range stats {
+			assert.Positive(t, stats[i].Stats.DeltaPasses, stats[i].Key)
 		}
 	}
 }
@@ -564,7 +593,10 @@ func scenarioDuplicateNameWinnerDeleted(t *testing.T, server *realPostgres, _ st
 
 	server.exec(t, goffTable(name))
 	server.exec(t, incrementalDDL(name)...)
-	server.exec(t, `INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('a','x','{"v":"1"}'),('a','y','{"v":"2"}')`)
+	server.exec(
+		t,
+		`INSERT INTO `+name+` (flag_name, flagset, config) VALUES ('a','x','{"v":"1"}'),('a','y','{"v":"2"}')`,
+	)
 
 	clk := &deltaEnv{}
 	store := incrementalStore(t, server, clk)
@@ -612,6 +644,7 @@ func TestPostgresStore_Incremental_RealServer(t *testing.T) {
 		{name: "an unreadable row at the first read does not unsettle the count", run: scenarioUnreadableAtColdStart},
 		{name: "a row stamped at the bound is read", run: scenarioRowAtTheBound},
 		{name: "a held row stamped with infinity is read in full", run: scenarioHeldRowStampedInfinity},
+		{name: "a held row changed to -infinity is served at the backstop", run: scenarioHeldRowStampedMinusInfinity},
 		{name: "tables named like the aliases of the statement are read", run: scenarioTablesNamedLikeTheAliases},
 		{name: "the deleted winner of a duplicate flag name is found", run: scenarioDuplicateNameWinnerDeleted},
 	}

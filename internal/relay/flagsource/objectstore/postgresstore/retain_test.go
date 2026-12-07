@@ -45,8 +45,8 @@ func TestStore_Get_ReadOfDroppedFileDoesNotAnswerWithTheReplacementsBody(t *test
 	})
 
 	type outcome struct {
-		obj objectstore.Object
 		err error
+		obj objectstore.Object
 	}
 
 	old := make(chan outcome, 1)

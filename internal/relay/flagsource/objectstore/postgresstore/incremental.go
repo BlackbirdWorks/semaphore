@@ -70,8 +70,9 @@ func capabilityKey(key storekit.PostgresKey) string { return relation(key) }
 
 // entry is the capability of a table and the elapsed mark of the probe that found it.
 type entry struct {
-	at  time.Duration
-	cap capability
+	at    time.Duration
+	asked time.Duration
+	cap   capability
 }
 
 // capabilityOf tells what the table of the key offers. It asks the catalog at first use and again at every backstop
@@ -90,14 +91,22 @@ func (s *Store) capabilityOf(ctx context.Context, key storekit.PostgresKey) (cap
 		return held.cap, nil
 	}
 
+	started := s.elapsed()
+
 	found, err := s.probe(ctx, key)
 	if err != nil {
 		if ok && ctx.Err() == nil {
 			// a probe that failed does not fail the pass: the held answer stands for this interval, and the catalog is
-			// asked again at the next one
+			// asked again at the next one. A probe of another file that answered meanwhile is newer than the answer held
+			// here: it stays.
 			s.mu.Lock()
-			s.caps[name] = entry{cap: held.cap, at: s.elapsed()}
-			s.mu.Unlock()
+			defer s.mu.Unlock()
+
+			if now := s.caps[name]; now != held {
+				return now.cap, nil
+			}
+
+			s.caps[name] = entry{cap: held.cap, at: s.elapsed(), asked: held.asked}
 
 			return held.cap, nil
 		}
@@ -105,18 +114,27 @@ func (s *Store) capabilityOf(ctx context.Context, key storekit.PostgresKey) (cap
 		return 0, err
 	}
 
-	s.remember(ctx, key, found)
+	s.remember(ctx, key, found, started)
 
 	return found, nil
 }
 
-// remember keeps the capability of a table and logs a change of it.
-func (s *Store) remember(ctx context.Context, key storekit.PostgresKey, found capability) {
+// remember keeps the capability of a table and logs a change of it. started is the elapsed mark at which the catalog
+// was asked: an answer older than the one held (another file of the table asked the catalog later and answered
+// first) does not replace it.
+func (s *Store) remember(ctx context.Context, key storekit.PostgresKey, found capability, started time.Duration) {
 	name := capabilityKey(key)
 
 	s.mu.Lock()
 	before, had := s.caps[name]
-	s.caps[name] = entry{cap: found, at: s.elapsed()}
+
+	if had && before.asked > started {
+		s.mu.Unlock()
+
+		return
+	}
+
+	s.caps[name] = entry{cap: found, at: s.elapsed(), asked: started}
 	s.mu.Unlock()
 
 	if had && before.cap == found {
@@ -191,7 +209,8 @@ func (s *Store) snapshotSQL(key storekit.PostgresKey, delta bool, since time.Tim
 	}
 
 	// derived tables, not CTEs: a CTE name would hide a table of that name in the FROM of the next one
-	sql := "SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, " +
+	sql := "SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, " +
+		"pg_catalog.pg_is_in_recovery(), d.c_present, d.c_name, " +
 		"d.c_config, d.c_over, d.c_upd FROM (SELECT " + counted + " AS n, count(" + name + ") AS r FROM " +
 		relation(key) + where + ") s LEFT JOIN (SELECT " + name + " AS c_name, CASE WHEN " + size +
 		" THEN NULL ELSE " + config + " END AS c_config, " + size + " AS c_over, CASE WHEN isfinite(" + updated +
@@ -225,18 +244,20 @@ func (s *Store) snapshot(
 			count   int64
 			named   int64
 			now     int64
+			standby bool
 			present *bool
 			one     row
 			over    *bool
 			updated *int64
 		)
 
-		err = rows.Scan(&count, &named, &now, &present, &one.name, &one.config, &over, &updated)
+		err = rows.Scan(&count, &named, &now, &standby, &present, &one.name, &one.config, &over, &updated)
 		if err != nil {
 			return nil, quiet(ctx, err)
 		}
 
 		got.count, got.distinct, got.named, got.now, got.counted = int(count), int(count), int(named), now, true
+		got.standby = standby
 
 		if present == nil {
 			continue

@@ -41,39 +41,19 @@ func (s *Store) Retain(keys []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for file := range s.cache {
-		if !slices.Contains(files, file) {
-			delete(s.cache, file)
-		}
-	}
+	keepOnly(s.cache, files)
+	keepOnly(s.unreadable, files)
+	keepOnly(s.suspect, files)
+	keepOnly(s.wasReady, files)
+	keepOnly(s.duplicates, files)
+	keepOnly(s.clocks, files)
+}
 
-	for file := range s.unreadable {
+// keepOnly drops the entries of the files that are not in the list.
+func keepOnly[V any](held map[string]V, files []string) {
+	for file := range held {
 		if !slices.Contains(files, file) {
-			delete(s.unreadable, file)
-		}
-	}
-
-	for file := range s.suspect {
-		if !slices.Contains(files, file) {
-			delete(s.suspect, file)
-		}
-	}
-
-	for file := range s.wasReady {
-		if !slices.Contains(files, file) {
-			delete(s.wasReady, file)
-		}
-	}
-
-	for file := range s.duplicates {
-		if !slices.Contains(files, file) {
-			delete(s.duplicates, file)
-		}
-	}
-
-	for file := range s.clocks {
-		if !slices.Contains(files, file) {
-			delete(s.clocks, file)
+			delete(held, file)
 		}
 	}
 }
@@ -83,8 +63,11 @@ func (s *Store) Retain(keys []string) {
 //   - The ETag is the SHA-256 of that document, so an unchanged table is [objectstore.ErrNotModified]. The document is
 //     rebuilt with its names in order and its definitions in canonical form: rows that differ only in the order they
 //     are read in, or in the order of the members of their JSON, give the same ETag.
-//   - Modified is the largest update time of the rows when the table has [UpdatedColumn], and the zero time when it has
-//     none: PostgreSQL keeps no modification time for a table, and the time of a replica would differ between readers.
+//   - Modified is the largest update time of the rows of the flags served now when the table is read with
+//     [UpdatedColumn] (a row whose update time is past the server clock plus the overlap does not count), and the zero
+//     time otherwise, a table with the column but no trigger included: PostgreSQL keeps no modification time for a
+//     table. A reader that starts now and one that has read before report the same time for the same flags; a hard
+//     delete of the newest row lowers it, and the ETag, not this time, tells a change.
 //   - A table that does not exist is [objectstore.ErrNotFound]; one that exists and holds no row is the empty flag set.
 //   - A table with the column [UpdatedColumn] (a timestamptz) and an enabled BEFORE INSERT OR UPDATE row trigger that
 //     sets it is read in full on the first pass, at every backstop interval and after a count that disagrees; the
@@ -222,6 +205,13 @@ func (s *Store) delta(
 		return deltaPass{over: true}, err
 	}
 
+	if got.standby {
+		// a standby lags behind the primary: its update times cannot mark a sync; the pass reads in full
+		s.remember(ctx, key, capStandby, s.elapsed())
+
+		return deltaPass{ready: true}, nil
+	}
+
 	if got.duplicated() || got.unstamped() {
 		// the rows of the delta cannot tell the winner of a flag name from the rows outside the window, and a row without
 		// a usable update time cannot be told from the held one: the whole file settles it
@@ -255,6 +245,10 @@ func (s *Store) full(
 		return s.lostColumn(ctx, set, key, file, limit, err)
 	case err != nil:
 		return deltaset.Result{}, false, err
+	}
+
+	if got.standby {
+		s.remember(ctx, key, capStandby, s.elapsed())
 	}
 
 	// rows of one flag name that change winner are no sign of a column that is not kept current
@@ -426,7 +420,7 @@ func (s *Store) lostColumn(
 		return deltaset.Result{}, false, failed
 	}
 
-	s.remember(ctx, key, found)
+	s.remember(ctx, key, found, s.elapsed())
 
 	res, err := s.readPlain(ctx, set, key, file, found, limit)
 

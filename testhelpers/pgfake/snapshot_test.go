@@ -15,7 +15,8 @@ const (
 	probeSQL = `SELECT to_regclass($1) IS NOT NULL, EXISTS (SELECT 1 FROM x), EXISTS (SELECT 1 FROM y), ` +
 		`pg_is_in_recovery()`
 
-	fullSQL = `SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, ` +
+	fullSQL = `SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, ` +
+		`pg_catalog.pg_is_in_recovery(), d.c_present, d.c_name, ` +
 		`d.c_config, d.c_over, d.c_upd FROM (SELECT count(DISTINCT "flag_name") AS n, count("flag_name") AS r ` +
 		`FROM "flags" WHERE "flagset" = $2) s LEFT JOIN (SELECT "flag_name" AS c_name, CASE WHEN ` +
 		`octet_length("config"::text) > $1::bigint THEN NULL ELSE "config" END AS c_config, ` +
@@ -23,7 +24,8 @@ const (
 		`floor(extract(epoch FROM "updated_at") * 1000)::bigint END AS c_upd, true AS c_present FROM "flags" ` +
 		`WHERE "flagset" = $2) d ON true`
 
-	deltaSQL = `SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, d.c_present, d.c_name, ` +
+	deltaSQL = `SELECT s.n, s.r, floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint, ` +
+		`pg_catalog.pg_is_in_recovery(), d.c_present, d.c_name, ` +
 		`d.c_config, d.c_over, d.c_upd FROM (SELECT count(DISTINCT "flag_name") AS n, count("flag_name") AS r ` +
 		`FROM "flags") s LEFT JOIN (SELECT "flag_name" AS c_name, CASE WHEN octet_length("config"::text) > $1::bigint ` +
 		`THEN NULL ELSE "config" END AS c_config, octet_length("config"::text) > $1::bigint AS c_over, ` +
@@ -41,6 +43,7 @@ type snapshotRow struct {
 	count   int64
 	named   int64
 	now     int64
+	standby bool
 }
 
 func snapshotOf(t *testing.T, conn *pgx.Conn, sql string, args ...any) []snapshotRow {
@@ -58,7 +61,17 @@ func snapshotOf(t *testing.T, conn *pgx.Conn, sql string, args ...any) []snapsho
 
 		require.NoError(
 			t,
-			rows.Scan(&one.count, &one.named, &one.now, &one.present, &one.name, &one.config, &one.over, &one.updated),
+			rows.Scan(
+				&one.count,
+				&one.named,
+				&one.now,
+				&one.standby,
+				&one.present,
+				&one.name,
+				&one.config,
+				&one.over,
+				&one.updated,
+			),
 		)
 
 		out = append(out, one)
@@ -193,6 +206,7 @@ func TestServer_Snapshot(t *testing.T) {
 	require.Len(t, full, 3, "the rows of the flag set")
 	assert.EqualValues(t, 3, full[0].count)
 	assert.EqualValues(t, 9000, full[0].now)
+	assert.False(t, full[0].standby)
 	assert.Equal(t, "a", *full[0].name)
 	assert.EqualValues(t, 1000, *full[0].updated)
 	assert.Nil(t, full[2].updated, "a row with no update time")
@@ -207,6 +221,10 @@ func TestServer_Snapshot(t *testing.T) {
 	require.Len(t, changed, 2, "the rows at or after the time, of every flag set")
 	assert.EqualValues(t, 3, changed[0].count, "the names are counted, c once")
 	assert.EqualValues(t, 4, changed[0].named, "the rows with a name, c twice")
+
+	srv.SetStandby(true)
+	assert.True(t, snapshotOf(t, conn, deltaSQL, int64(100), since)[0].standby, "every snapshot says it")
+	srv.SetStandby(false)
 
 	none := snapshotOf(t, conn, deltaSQL, int64(100), time.UnixMilli(9000).UTC())
 	require.Len(t, none, 1, "one row carries the count when nothing changed")
