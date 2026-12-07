@@ -57,18 +57,20 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 
 ## Credentials and permissions
 
-The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE`,
-`PERSIST`, `SET` and `GET` (a marker key for each flag set and relay). Restrict the user to the keys of `keyPrefix`.
+The relay sends `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE`, `PERSIST`, `SET` and
+`GET` (a marker key for each flag set and relay). This user may run only these, on the default `keyPrefix` keys:
 
-- `MULTI` and `DISCARD` run once per flush first; if the server refuses `MULTI`, nothing is sent.
-- Upgrading: grant `SET` and `GET`. Without them the relay still counts (one warning) but can count twice after a lost answer.
-- Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer.
+```text
+ACL SETUSER relay on >change-me ~semaphore:usage:* -@all +multi +exec +discard +hincrby +expireat +zadd +zremrangebyscore +persist +set +get
+```
+
+- `MULTI` and `DISCARD` run once per flush first; a server that refuses `MULTI` gets nothing. Upgrading from a version without markers: grant `SET` and `GET`, or the relay can count twice after a lost answer.
+- Tested with Valkey 9 and Redis 8 (the line above runs on Valkey 9). `ZADD ... GT` needs Redis 6.2 or newer.
 
 ## Password
 
 - The password file is read again at every new connection, so a rotated password is picked up on reconnect. With
-  `sentinel` set the passwords are read once, at start: a rotation needs a restart.
-- An empty password file (or only spaces) is an error.
+  `sentinel` set the passwords are read once, at start: a rotation needs a restart. An empty password file is an error.
 
 ## Limits
 
@@ -80,8 +82,8 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
   is counted and a warning gives the error code.
 - The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
   runs without a transaction: applied commands count once, failed ones are lost and counted.
-- A flush that the server does not answer ends after `30s` (never cut earlier). A silent node's set uses that time; the
-  next flush sends it last. One flag set is one cluster slot: a busy set loads one node.
+- A flush that the server does not answer ends after `30s` (never cut earlier). A silent node's set uses that time; the next
+  flush sends it last. One flag set is one cluster slot: a busy set loads one node.
 
 ## After a failed flush
 
@@ -90,8 +92,7 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
   row, the first at least a minute ago: a short outage is not dropped. A flush that ended before it sent a set does
   not count against that set. Over that memory such a set is dropped: its counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory may pass the limit, but
   not the batch (`MaxQueuedEvents`); a record that left the queue is forgotten.
-- If `MULTI` is refused after the first check, the commands run without it: the third flush in a row over the limit
-  ends the batch; nothing is lost.
+- If `MULTI` is refused after the first check, the commands run without it: the third flush in a row over the limit ends the batch; nothing is lost.
 - Two cases can count too high: a lost `EXEC` answer whose marker the relay cannot read (a set dropped at the limit
   may be on the server: the warning counts these as unconfirmed), and a restart or reload between a failed flush and
   its resend (the written part counts again).

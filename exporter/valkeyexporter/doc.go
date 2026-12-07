@@ -104,19 +104,32 @@
 // (LOADING, a failed login) is not a lost answer and costs no read. If the read fails, the set stays for the next flush
 // and is not sent blindly; the records that arrive meanwhile wait with it; the cap rule above still ends it.
 //
+// What a flag set still owes. One function ([Exporter.owed]) answers it for every transaction of a flush: the records
+// of the set in this flush that no marker proved and no earlier round wrote. Each round of a flush, the repeat without
+// a marker and the frozen part of an attempt ask it again, so a record that a marker proved delivered is never sent a
+// second time, also when the transaction for the rest of the set fails and the flush repeats it. A frozen attempt
+// carries exactly the records its transaction sent. The frozen records are pointers into the open batch, so their
+// memory is bounded by the queue of the manager ([exporter.Config] MaxQueuedEvents), not by the cap; they go when
+// the set is settled, dropped or evicted.
+//
 // A user without the permission for the marker commands. A server that refuses the marker SET (a missing permission,
 // as with the list of commands of versions before the markers) makes the exporter send the same set again at once
 // without a marker: nothing is lost, and nothing is dropped. The exporter then runs without markers, which is the
 // behaviour of versions before them: a lost answer is repeated, so a count can be counted twice. It logs one WARN that
 // names the commands to grant (SET and GET), shows the state through [Exporter.MarkerRefused], asks the server for a
 // marker again once every ten minutes, and logs one INFO when the server accepts it. A refused GET is the same: the
-// outcome of the lost answer cannot be known, so the set is repeated.
+// outcome of the lost answer cannot be known, so the set is repeated. A server that checks the permission only when
+// EXEC runs the marker SET answers NOPERM for that command inside the EXEC answer, after the other commands were
+// applied: the set is counted as delivered and not sent again, the exporter runs without markers as above, and nothing
+// is logged as dropped.
 //
 // What counts can still be wrong. Dropped is the sum of the counts that the server refused, and of the sets that
 // the cap dropped. A set dropped at the cap can be on the server only when its outcome was never read: the WARN
 // names the number of such sets (unconfirmed_sets), the sets whose last attempt had a lost answer and whose marker
-// the exporter could not read in three flushes over a minute. A dropped set with no unconfirmed mark was refused or
-// never applied. Three cases remain at least once: a transaction that the server runs after the exporter read its
+// the exporter could not read in three flushes over a minute. The cap drops a frozen part without one last read of its
+// marker (the read would need the client in the failure path); a delivered part that was never read is therefore
+// counted in Dropped, and only that case. A dropped set with no unconfirmed mark was refused or never applied.
+// Three cases remain at least once: a transaction that the server runs after the exporter read its
 // marker as absent (a command still in flight on a connection that the exporter had given up and replaced: on one
 // connection the probe of the next flush queues behind the stale EXEC, so a slow server is covered, but a dropped and
 // re-dialled connection is not), a rebuild of the exporter (a restart or a configuration reload) between a failed
