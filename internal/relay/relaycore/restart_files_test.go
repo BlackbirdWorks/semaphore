@@ -34,6 +34,22 @@ func restartSection(t *testing.T, dir, cacheDir string, flagKeys, segmentKeys []
 	return &sectionRig{rig: startFlags(t, doc, opts, &flagStore{}), dir: dir, put: filePut(t, dir)}
 }
 
+// wantWell polls the source until the status lists no problem of a file (a missing file is asked for again after a few
+// passes).
+func wantWell(t *testing.T, harness *rig) {
+	t.Helper()
+
+	for range sectionPolls {
+		if len(harness.core.Status().FlagSources.Data.Invalid) == 0 {
+			return
+		}
+
+		harness.poll(t)
+	}
+
+	assert.Empty(t, harness.core.Status().FlagSources.Data.Invalid)
+}
+
 // wantKept waits for the status to list the problems of the files, and checks whether each is served from its last good
 // content.
 func wantKept(t *testing.T, harness *rig, wantKept bool) {
@@ -76,6 +92,7 @@ func TestCore_Restart_FlagsSectionKeepsFailingFile(t *testing.T) {
 		run := restartSection(t, dir, cacheDir, keys, nil)
 		run.wantValue(t, "fa", 1)
 		run.wantValue(t, "fb", 2)
+		run.poll(t)
 		wantKept(t, run.rig, true)
 		assert.Equal(t, 2, run.core.Status().FlagSources.Data.Flags)
 		stop(t, run.rig)
@@ -135,6 +152,7 @@ func TestCore_Restart_FlagSetFileKeepsFailingFile(t *testing.T) {
 
 	for range 2 {
 		run := startFlags(t, doc, opts, &flagStore{})
+		run.poll(t)
 		wantKept(t, run, true)
 		assert.EqualValues(t, 1, evalOne(run, "fa"))
 		assert.EqualValues(t, 2, evalOne(run, "fb"))
@@ -169,11 +187,12 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 
 			run := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
 			run.wantValue(t, "f", 1)
+			run.poll(t)
 			wantKept(t, run.rig, true)
 
 			run.put(segmentsFile, []byte(segmentsA))
 			run.poll(t)
-			assert.Empty(t, run.core.Status().FlagSources.Data.Invalid)
+			wantWell(t, run.rig)
 		})
 	}
 }
@@ -207,7 +226,7 @@ func TestCore_FlagsSection_SegmentsFileColdStartRefuses(t *testing.T) {
 			sect.put(segmentsFile, []byte(segmentsA))
 			sect.wantValue(t, "f", 1)
 			assert.Equal(t, flagruntime.RouteFlagSet, routeOf(sect))
-			assert.Empty(t, sect.core.Status().FlagSources.Data.Invalid)
+			wantWell(t, sect.rig)
 		})
 	}
 }
