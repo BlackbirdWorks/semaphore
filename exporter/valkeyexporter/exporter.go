@@ -410,7 +410,8 @@ func (e *Exporter) newBatch(events []exporter.ExportableEvent) bool {
 
 // forgetEvicted drops from the memory the records that the batch does not hold any more: the queue of the manager can
 // evict its oldest records while the batch is open, and a record that left the queue is never sent again, so nothing
-// of it needs to be known (nor the failure run of a set with no record left). The memory then never holds more than the records of the queue.
+// of it needs to be known, nor the failure run of a set with no record left. The memory then never holds more than the
+// records of the queue.
 func (e *Exporter) forgetEvicted(events []exporter.ExportableEvent) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

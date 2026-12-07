@@ -135,27 +135,27 @@ func TestExporter_Export_EvictedSetStartsFreshRun(t *testing.T) {
 	out.sets["c"].Store(true)
 	out.sets["e"].Store(true)
 
-	a := tenOf("a")
+	passing := tenOf("a")
 	c := tenOf("c")
 
-	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, c)))
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(passing, c)))
 	out.clk.advance(time.Minute)
-	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, c)))
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(passing, c)))
 
 	// c is evicted; e is new and keeps the batch open
-	e := tenOf("e")
+	failing := tenOf("e")
 
 	out.clk.advance(time.Minute)
-	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, e)))
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(passing, failing)))
 
 	// c returns with new records
 	back := tenOf("c")
 
 	out.clk.advance(time.Minute)
-	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, e, back)))
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(passing, failing, back)))
 	assert.Zero(t, out.exp.Dropped(), "the new run of c has one failure, e has two")
 
 	out.clk.advance(time.Minute)
-	require.Error(t, out.exp.Export(t.Context(), slices.Concat(a, e, back)))
+	require.Error(t, out.exp.Export(t.Context(), slices.Concat(passing, failing, back)))
 	assert.EqualValues(t, 10, out.exp.Dropped(), "only e failed three flushes in a row")
 }
