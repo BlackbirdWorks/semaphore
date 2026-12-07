@@ -66,7 +66,7 @@ The relay only reads, with `SCAN`, `STRLEN`, `GETRANGE` and `EXISTS`, and for a 
 redis-cli ACL SETUSER semaphore on '>change-me' '~flags/*' -@all +getrange +strlen +exists +scan +multi +exec +zcard +zrangebyscore +time
 ```
 
-Without the last five commands a flag file is still read, in full at every poll, and the relay logs an error once.
+Without the last five commands a flag file is still read, in full at every poll, and the relay logs an error once; it does not send the refused commands again for 10 minutes.
 
 Keep every `prefix` inside the key patterns of the user. A single server needs nothing more. For a cluster, add
 `+cluster|slots` to the line.
