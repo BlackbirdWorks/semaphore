@@ -21,9 +21,9 @@ import (
 
 const netHTTPPanicPrefix = "http: panic serving"
 
-// panicOnLog is a log handler that panics when it is asked about a level from info to below error while it is armed: the
-// middleware that log through it (the request logger, the access log) panic with it, outside the recovery of the
-// handlers.
+// panicOnLog is a log handler that panics when it is asked about a level from info to below error while it is
+// armed: the middleware that log through it (the request logger, the access log) panic with it, outside the
+// recovery of the handlers.
 type panicOnLog struct {
 	slog.Handler
 

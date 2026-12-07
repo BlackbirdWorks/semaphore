@@ -56,9 +56,9 @@ func total(counts map[string]int64) int64 {
 
 // TestExporter_Export_MemoryCapNeverHoldsAHealthySet: one flag set fails for ever while three healthy sets (one before
 // it and one after it in name order, and one with a name between) bring new records at each of 50 flushes, far past the
-// cap. The manager keeps the batch of a failed flush and ends the batch of a clean one, as here. Every healthy record is
-// in the store after the flush that carries it, once; the memory never passes the cap; the records of the failing set
-// that the cap ended are counted in Dropped.
+// cap. The manager keeps the batch of a failed flush and ends the batch of a clean one, as here. Every healthy record
+// is in the store after the flush that carries it, once; the memory never passes the cap; the records of the failing
+// set that the cap ended are counted in Dropped.
 func TestExporter_Export_MemoryCapNeverHoldsAHealthySet(t *testing.T) {
 	t.Parallel()
 
@@ -92,7 +92,7 @@ func TestExporter_Export_MemoryCapNeverHoldsAHealthySet(t *testing.T) {
 	used := now().Add(-time.Minute)
 	healthy := []string{"a-good", "bbb-good", "z-good"}
 
-	var queue []exporter.ExportableEvent
+	queue := make([]exporter.ExportableEvent, 0, (goodPer*len(healthy)+badPer)*flushes)
 
 	badRecords, pendingBad, dropFlushes := 0, 0, 0
 
@@ -134,7 +134,8 @@ func TestExporter_Export_MemoryCapNeverHoldsAHealthySet(t *testing.T) {
 }
 
 // TestExporter_Export_Remembered: the memory of written records is observable: it fills with the records of a failed
-// flush, ends the batch (dropping the failing set) when it would pass the cap, and clears after a clean flush or an empty one.
+// flush, ends the batch (dropping the failing set) when it would pass the cap, and clears after a clean flush or an
+// empty one.
 func TestExporter_Export_Remembered(t *testing.T) {
 	t.Parallel()
 

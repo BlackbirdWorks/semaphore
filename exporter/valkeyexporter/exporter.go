@@ -172,7 +172,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 // the resend of the whole batch skips them. When remembering them would pass the cap and some sets did not pass, those
 // sets are dropped instead (their counts go to [Exporter.Dropped], one WARN when it starts) and the batch ends: the
 // written sets were delivered once, the memory clears, and no set ever waits for another. A failure with no set left
-// to drop (the server ran the commands without MULTI) keeps its records over the cap: they are the records of one flush.
+// to drop (the server ran the commands without MULTI) keeps the records of that one flush over the cap.
 func (e *Exporter) failed(
 	ctx context.Context, events []exporter.ExportableEvent, done map[string]struct{}, err error,
 ) error {

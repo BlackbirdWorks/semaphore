@@ -956,11 +956,11 @@ func TestServer_LogsNoEvaluationContext(t *testing.T) {
 		name string
 		path string
 	}{
-		{name: "ofrep bulk", path: bulkPath},
-		{name: "ofrep single", path: "/ofrep/v1/evaluate/flags/some-flag"},
-		{name: "all flags", path: "/v1/allflags"},
-		{name: "single evaluation", path: "/v1/feature/some-flag/eval"},
-		{name: "data collector", path: "/v1/data/collector"},
+		{name: "bulk evaluation", path: bulkPath},
+		{name: "single flag of OFREP", path: ofrepEvaluateTestFlag},
+		{name: "all flags", path: v1Allflags},
+		{name: "single evaluation", path: v1FeatureTest},
+		{name: "data collector", path: v1DataCollector},
 	}
 
 	for _, tt := range tests {
