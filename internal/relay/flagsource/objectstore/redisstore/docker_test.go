@@ -173,6 +173,7 @@ const (
 	aclSetUser  = "SETUSER"
 
 	aclReaderPW = ">readerpw"
+	aclReader   = "reader"
 )
 
 const reasonOneServer = "a real server cannot be made to fail, hold or throttle the read of one key: the stub rows do"
@@ -300,7 +301,7 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 
 		for _, command := range [][]any{
 			{
-				aclCmd, aclSetUser, "reader", "on", aclReaderPW, "~flagsets/*", "~flags/*", "~goff:*", aclNone,
+				aclCmd, aclSetUser, aclReader, "on", aclReaderPW, "~flagsets/*", "~flags/*", "~goff:*", aclNone,
 				aclGetRange, aclStrlen, aclExists,
 				"+scan",
 			},
@@ -427,5 +428,63 @@ func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 
 		_, err = read(t.Context(), redialing, "a.yaml", "")
 		require.ErrorIs(t, err, redisstore.ErrAuth, "the next login of the store is with the old password")
+	})
+}
+
+// The sorted set of a flag file on a real Redis and a real Valkey, written with the writer rule of the keysync package
+// (a script with the server clock): a full read, a delta, a change and a delete found by the count; the user has only
+// the commands of the guide.
+func TestDocker_RedisStore_Incremental(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, address string) {
+		t.Helper()
+
+		admin := adminOn(t, address)
+		writer := redis.NewScript(`local t = redis.call("TIME")
+if ARGV[1] == "" then redis.call("ZREM", KEYS[2], ARGV[2]); redis.call("DEL", KEYS[1]) else
+redis.call("ZADD", KEYS[2], t[1] * 1000 + math.floor(t[2] / 1000), ARGV[2]); redis.call("SET", KEYS[1], ARGV[1]) end
+return 1`)
+
+		write := func(name, value string) {
+			t.Helper()
+
+			key := prefixGOFF + name
+			require.NoError(t, writer.Run(t.Context(), admin, []string{key, prefixGOFF + ":updated"}, value, key).Err())
+		}
+
+		require.NoError(t, admin.Do(t.Context(), aclCmd, aclSetUser, aclReader, "on", aclReaderPW, "~goff:*", aclNone,
+			aclGetRange, aclStrlen, aclExists, "+scan", "+multi", "+exec", "+zcard", "+zrangebyscore", "+time").Err())
+
+		write("alpha", flagOne)
+		write("beta", flagTwo)
+
+		store := storeOn(t, address, func(o *redis.UniversalOptions) { o.Username, o.Password = aclReader, "readerpw" },
+			goffFile(prefixGOFF))
+
+		first, err := read(t.Context(), store, goffKey, "")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagTwo+`}`, string(first.Bytes))
+
+		_, err = read(t.Context(), store, goffKey, first.ETag)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+		write("beta", flagOne)
+
+		changed, err := read(t.Context(), store, goffKey, first.ETag)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagOne+`}`, string(changed.Bytes))
+
+		write("alpha", "")
+
+		gone, err := read(t.Context(), store, goffKey, changed.ETag)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"beta":`+flagOne+`}`, string(gone.Bytes), "a delete is found by the count")
+
+		stats := store.Stats()
+		require.Len(t, stats, 1)
+		assert.Positive(t, stats[0].Stats.DeltaPasses)
+		assert.Equal(t, 1, stats[0].Stats.CountMismatches)
+		assert.True(t, stats[0].Stats.StoreNowSupplied)
 	})
 }

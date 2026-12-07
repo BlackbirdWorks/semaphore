@@ -127,7 +127,7 @@ func (r *Reader) read(
 		case errors.Is(err, ErrRefused):
 			r.logState(ctx, file, set.MarkDeltaUnavailable().Transitions, setRefused)
 		case err != nil:
-			return deltaset.Result{}, err
+			return deltaset.Result{}, fmt.Errorf("probe: %w", err)
 		case !snap.Present():
 			r.logState(ctx, file, set.MarkDeltaUnavailable().Transitions, setMissing)
 		default:
@@ -204,7 +204,7 @@ func (r *Reader) fullRead(
 	denied := errors.Is(err, ErrRefused)
 
 	if err != nil && !denied {
-		return deltaset.Result{}, err
+		return deltaset.Result{}, fmt.Errorf("probe: %w", err)
 	}
 
 	usable := err == nil && snap.Present()
@@ -218,7 +218,13 @@ func (r *Reader) fullRead(
 	keys = slices.DeleteFunc(keys, func(key string) bool { return key == setKey })
 	scores := snap.Scores(prefix)
 
-	items, err := r.items(ctx, prefix, keys, limit, func(key string) int64 { return scores[strings.TrimPrefix(key, prefix)] })
+	items, err := r.items(
+		ctx,
+		prefix,
+		keys,
+		limit,
+		func(key string) int64 { return scores[strings.TrimPrefix(key, prefix)] },
+	)
 	if err != nil {
 		return deltaset.Result{}, err
 	}
@@ -241,7 +247,11 @@ func (r *Reader) fullRead(
 
 // answer builds the object of a committed pass. The file is built again only when the live content changed (or when no
 // file is held). The ETag is the SHA-256 of the file, as for every value of the store.
-func (r *Reader) answer(req objectstore.GetRequest, set *deltaset.Set, res deltaset.Result) (objectstore.Object, error) {
+func (r *Reader) answer(
+	req objectstore.GetRequest,
+	set *deltaset.Set,
+	res deltaset.Result,
+) (objectstore.Object, error) {
 	body, etag, err := r.file(req.Key, set, res.Changed, max(req.Limit, 0))
 	if err != nil {
 		return objectstore.Object{}, err

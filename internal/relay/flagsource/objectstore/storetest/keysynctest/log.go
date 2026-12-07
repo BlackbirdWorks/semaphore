@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // Log is a log that tests read: the text of each record, one line each.
@@ -53,5 +54,5 @@ func Logged(t *testing.T) (context.Context, *Log) {
 
 	out := &Log{}
 
-	return logctx.With(t.Context(), slog.New(slog.NewTextHandler(out, nil))), out
+	return logctx.With(t.Context(), slogkit.NewTextLogger(out, slog.LevelInfo)), out
 }

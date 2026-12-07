@@ -21,8 +21,8 @@ const (
 const probeReplies = 3
 
 // probe is the atomic read of the sorted set of a prefix: one MULTI with ZCARD, ZRANGEBYSCORE from since (every member
-// for [keysync.AllScores]) and TIME, then EXEC, so that no write lands between the count and the members. On a cluster all of
-// it is one key, so one slot. A refused command is [keysync.ErrRefused].
+// for [keysync.AllScores]) and TIME, then EXEC, so that no write lands between the count and the members. On a
+// cluster all of it is one key, so one slot. A refused command is [keysync.ErrRefused].
 func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.Snapshot, error) {
 	client, err := s.conn(ctx)
 	if err != nil {

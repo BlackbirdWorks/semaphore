@@ -15,13 +15,15 @@ func factory(
 ) keysynctest.Store {
 	t.Helper()
 
-	return storeOn(t, stub.Address(), nil, func(c *redisstore.Config) {
+	store := storeOn(t, stub.Address(), nil, func(c *redisstore.Config) {
 		for _, file := range files {
 			c.FlagFiles = append(c.FlagFiles, redisstore.FlagFile{Key: file.Key, Prefix: file.Prefix})
 		}
 
 		c.Timing = timing
 	})
+
+	return keysynctest.Wrap(store, store.Stats, store.Retain)
 }
 
 func TestStore_DeltaContract(t *testing.T) {

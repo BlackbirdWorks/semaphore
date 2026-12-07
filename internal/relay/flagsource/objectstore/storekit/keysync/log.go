@@ -21,55 +21,76 @@ const (
 	setRefused
 )
 
-// logState logs the changes of state of one pass, once each: the lines name the store and the flag file
-// (configuration) and counts; nothing of a key, a value or the server. state tells why a delta is not available when
-// it just became so.
+// The lines of the log. They name the store and the flag file (configuration) and counts; nothing of a key, a value or
+// the server.
+const (
+	msgRefused = "flag file: the server refuses the commands that read the sorted set of the prefix (multi, exec, " +
+		"zcard, zrangebyscore, time); every pass reads the whole file until the user may run them"
+	msgMissing = "flag file: the prefix has no sorted set <prefix>:updated, so every pass reads the whole file; " +
+		"a writer that keeps the set makes the passes read only what changed"
+	msgWorks    = "flag file: the sorted set works, passes read only what changed"
+	msgNoMember = "flag file: keys under the prefix have no member in the sorted set, so they have no update time; " +
+		"every pass reads the whole file until the writer adds them"
+	msgMembers = "flag file: every key has a member in the sorted set again"
+	msgDiffer  = "flag file: the sorted set and the keys differ (members with no key, or keys with no member); " +
+		"the keys are served"
+	msgAgree  = "flag file: the sorted set agrees with the keys again"
+	msgFuture = "flag file: members have an update time in the future of the server clock; " +
+		"they are served but do not move the sync mark"
+	msgPast    = "flag file: no member has an update time in the future any more"
+	msgNotJSON = "flag file: values that are no JSON are not read; " +
+		"the flags keep the definition held (a flag with none held is absent)"
+	msgJSONAgain = "flag file: every flag value is JSON again"
+)
+
+// logState logs the changes of state of one pass, once each. state tells why a delta is not available when it just
+// became so.
 func (r *Reader) logState(ctx context.Context, file string, trans deltaset.Transitions, state setState) {
 	logger := logctx.From(ctx)
-	prefix := r.name + " flag file: "
-	where := slog.String("file", file)
+	where := []slog.Attr{slog.String("store", r.name), slog.String("file", file)}
 
 	if trans.DeltaUnavailableEntered {
 		switch state {
 		case setRefused:
-			logger.LogAttrs(ctx, slog.LevelError,
-				prefix+"the server refuses the commands that read the sorted set of the prefix (multi, exec, zcard, "+
-					"zrangebyscore, time); every pass reads the whole file until the user may run them", where)
+			logger.LogAttrs(ctx, slog.LevelError, msgRefused, where...)
 		case setMissing, setFound:
-			logger.LogAttrs(ctx, slog.LevelInfo,
-				prefix+"the prefix has no sorted set <prefix>:updated, so every pass reads the whole file; "+
-					"a writer that keeps the set makes the passes read only what changed", where)
+			logger.LogAttrs(ctx, slog.LevelInfo, msgMissing, where...)
 		}
 	}
 
-	r.logPlain(ctx, trans, prefix, where)
+	logTransitions(ctx, trans, where)
 }
 
-// logPlain logs the changes of state that need no reason.
-func (r *Reader) logPlain(ctx context.Context, trans deltaset.Transitions, prefix string, where slog.Attr) {
+// logTransitions logs the changes of state that need no reason.
+func logTransitions(ctx context.Context, trans deltaset.Transitions, where []slog.Attr) {
 	logger := logctx.From(ctx)
 
-	lines := []struct {
-		text  string
-		level slog.Level
-		on    bool
-	}{
-		{"the sorted set works, passes read only what changed", slog.LevelInfo, trans.DeltaUnavailableCleared},
-		{"keys under the prefix have no member in the sorted set, so they have no update time; " +
-			"every pass reads the whole file until the writer adds them", slog.LevelWarn, trans.WithoutUpdateAppeared},
-		{"every key has a member in the sorted set again", slog.LevelInfo, trans.WithoutUpdateCleared},
-		{"the sorted set and the keys differ (members with no key, or keys with no member); the keys are served",
-			slog.LevelWarn, trans.EnteredUnreconciled},
-		{"the sorted set agrees with the keys again", slog.LevelInfo, trans.LeftUnreconciled},
-		{"members have an update time in the future of the server clock; they are served but do not move the sync mark",
-			slog.LevelWarn, trans.FutureAppeared},
-		{"no member has an update time in the future any more", slog.LevelInfo, trans.FutureCleared},
+	if trans.DeltaUnavailableCleared {
+		logger.LogAttrs(ctx, slog.LevelInfo, msgWorks, where...)
 	}
 
-	for _, line := range lines {
-		if line.on {
-			logger.LogAttrs(ctx, line.level, prefix+line.text, where)
-		}
+	if trans.WithoutUpdateAppeared {
+		logger.LogAttrs(ctx, slog.LevelWarn, msgNoMember, where...)
+	}
+
+	if trans.WithoutUpdateCleared {
+		logger.LogAttrs(ctx, slog.LevelInfo, msgMembers, where...)
+	}
+
+	if trans.EnteredUnreconciled {
+		logger.LogAttrs(ctx, slog.LevelWarn, msgDiffer, where...)
+	}
+
+	if trans.LeftUnreconciled {
+		logger.LogAttrs(ctx, slog.LevelInfo, msgAgree, where...)
+	}
+
+	if trans.FutureAppeared {
+		logger.LogAttrs(ctx, slog.LevelWarn, msgFuture, where...)
+	}
+
+	if trans.FutureCleared {
+		logger.LogAttrs(ctx, slog.LevelInfo, msgPast, where...)
 	}
 }
 
@@ -100,15 +121,13 @@ func (r *Reader) reportUnreadable(ctx context.Context, file string, items []delt
 	r.mu.Unlock()
 
 	logger := logctx.From(ctx)
-	prefix := r.name + " flag file: "
+	store, name := slog.String("store", r.name), slog.String("file", file)
 
 	switch change {
 	case storekit.LeftOutSame:
 	case storekit.LeftOutCleared:
-		logger.LogAttrs(ctx, slog.LevelInfo, prefix+"every flag value is JSON again", slog.String("file", file))
+		logger.LogAttrs(ctx, slog.LevelInfo, msgJSONAgain, store, name)
 	case storekit.LeftOutChanged:
-		logger.LogAttrs(ctx, slog.LevelWarn,
-			prefix+"values that are no JSON are not read; the flags keep the definition held (a flag with none held is absent)",
-			slog.String("file", file), slog.Int("items", count))
+		logger.LogAttrs(ctx, slog.LevelWarn, msgNotJSON, store, name, slog.Int("items", count))
 	}
 }

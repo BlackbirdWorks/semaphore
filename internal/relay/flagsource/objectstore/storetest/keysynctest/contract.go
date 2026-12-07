@@ -116,7 +116,7 @@ func (a *adapter) Get(ctx context.Context) (map[string]string, bool, error) {
 func (a *adapter) Advance(d time.Duration) { a.env.Advance(d) }
 
 func (a *adapter) Restart() {
-	a.env.Store = a.env.newStore()
+	a.env.Store = rebuild(a.env)
 	a.flags, a.etag = nil, ""
 }
 

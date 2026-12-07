@@ -131,7 +131,12 @@ func TestRedisStore_FlagFile_RoundTrips(t *testing.T) {
 
 	assert.Zero(t, trips.singles["get"], "no single GET")
 	assert.Equal(t, 3, trips.singles["scan"], "the cursor of 2,500 keys with COUNT 1000 needs three rounds")
-	assert.Equal(t, []int{5, 1000, 1000, 1000, 1000, 500, 500}, trips.pipelines, "the read of the sorted set, then the values")
+	assert.Equal(
+		t,
+		[]int{5, 1000, 1000, 1000, 1000, 500, 500},
+		trips.pipelines,
+		"the read of the sorted set, then the values",
+	)
 }
 
 // The keys of a document are in order of their names, however many there are and whatever order the server names them

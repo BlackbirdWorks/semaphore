@@ -32,6 +32,16 @@ const (
 	valB             = `{"v":2}`
 	valC             = `{"v":3}`
 	valA2            = `{"v":11}`
+	bodyAB           = `{"a":{"v":1},"b":{"v":2}}`
+	bodyA            = `{"a":{"v":1}}`
+	bodyA2B          = `{"a":{"v":11},"b":{"v":2}}`
+	// memberAt is the update time of the members of the first scenarios, serverAt the time of the server.
+	memberAt = 1000
+	serverAt = 1_000_000
+	// passesWhile is the number of passes that the crash scenarios count full reads over.
+	passesWhile = 2
+	// tinyLimit is a size limit that no flag file fits.
+	tinyLimit = 3
 	// now is the time of the server in the crash scenarios, old the update time of the flags held before them: past
 	// the overlap, so that a delta does not read them again by itself.
 	now = int64(100_000_000)
@@ -52,7 +62,7 @@ func seeded(t *testing.T, factory Factory) (*Env, string) {
 	env.Stub.SetTime(now)
 
 	body, etag := env.Get(t.Context(), "")
-	require.JSONEq(t, `{"a":{"v":1},"b":{"v":2}}`, body)
+	require.JSONEq(t, bodyAB, body)
 
 	body, _ = env.Get(t.Context(), etag)
 	require.Empty(t, body, "the delta of an idle set is not modified")
@@ -97,22 +107,27 @@ func scenarioNoSet(t *testing.T, factory Factory) {
 	env.Stub.Put(keyA, valA)
 
 	body, etag := env.Get(ctx, "")
-	assert.JSONEq(t, `{"a":{"v":1}}`, body)
-	assert.Equal(t, storekit.ValueHash([]byte(body)), etag, "the ETag is the hash of the file, as before the sorted set")
+	assert.JSONEq(t, bodyA, body)
+	assert.Equal(
+		t,
+		storekit.ValueHash([]byte(body)),
+		etag,
+		"the ETag is the hash of the file, as before the sorted set",
+	)
 
 	env.Get(ctx, etag)
 	env.Get(ctx, etag)
 
 	stats, _ := env.Stats()
 	assert.True(t, stats.Unavailable, "the mode is shown: every pass reads the whole file")
-	assert.Equal(t, 3, stats.Full)
+	assert.Equal(t, passesWhile+1, stats.Full)
 	assert.Equal(t, 0, stats.Delta)
-	assert.Equal(t, 3, Commands(env.Stub, "scan"), "a scan at every pass, as before")
+	assert.Equal(t, passesWhile+1, Commands(env.Stub, "scan"), "a scan at every pass, as before")
 	assert.Equal(t, 1, out.Count(logNoSet), "one line for the state, not one for each pass")
 
 	// the writer starts to keep the set: the next pass reads in full and finds it, the one after reads a delta
-	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, 1000)
-	env.Stub.SetTime(1_000_000)
+	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
+	env.Stub.SetTime(serverAt)
 	env.Get(ctx, etag)
 	env.Get(ctx, etag)
 
@@ -130,12 +145,12 @@ func scenarioRefused(t *testing.T, factory Factory) {
 	ctx, out := Logged(t)
 
 	env.Stub.Put(keyA, valA)
-	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, 1000)
+	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
 	env.Stub.FailCommand("ZCARD", replyNoPermZCard)
 
 	for range 3 {
 		body, _ := env.Get(ctx, "")
-		assert.JSONEq(t, `{"a":{"v":1}}`, body, "the keys are read whatever the sorted set")
+		assert.JSONEq(t, bodyA, body, "the keys are read whatever the sorted set")
 	}
 
 	stats, _ := env.Stats()
@@ -149,10 +164,10 @@ func scenarioFailures(t *testing.T, factory Factory) {
 	env := NewEnv(t, factory)
 
 	env.Stub.Put(keyA, valA)
-	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, 1000)
+	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
 
 	body, _ := env.Get(t.Context(), "")
-	require.JSONEq(t, `{"a":{"v":1}}`, body)
+	require.JSONEq(t, bodyA, body)
 
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -164,7 +179,7 @@ func scenarioFailures(t *testing.T, factory Factory) {
 	require.True(t, ok)
 	assert.True(t, fetch.Retryable)
 
-	_, err = env.Store.Get(t.Context(), objectstore.GetRequest{Key: File, Limit: 3})
+	_, err = env.Store.Get(t.Context(), objectstore.GetRequest{Key: File, Limit: tinyLimit})
 	require.ErrorIs(t, err, objectstore.ErrTooLarge)
 }
 
@@ -174,7 +189,7 @@ func scenarioProbe(t *testing.T, factory Factory) {
 	env := NewEnv(t, factory)
 
 	env.Stub.Put(keyA, valA)
-	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, 1000)
+	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
 
 	env.Get(t.Context(), "")
 
@@ -197,7 +212,7 @@ func scenarioRetain(t *testing.T, factory Factory) {
 	env := NewEnv(t, factory)
 
 	env.Stub.Put(keyA, valA)
-	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, 1000)
+	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
 	env.Get(t.Context(), "")
 
 	_, found := env.Stats()
@@ -209,7 +224,7 @@ func scenarioRetain(t *testing.T, factory Factory) {
 	assert.False(t, found, "the state of a file that left the configuration is dropped")
 
 	body, _ := env.Get(t.Context(), "")
-	assert.JSONEq(t, `{"a":{"v":1}}`, body, "a file that comes back starts with a full read")
+	assert.JSONEq(t, bodyA, body, "a file that comes back starts with a full read")
 }
 
 // scenarioUnreadable: a value that is no JSON keeps the held definition, one warning with a count, one line when it is
@@ -234,7 +249,7 @@ func scenarioUnreadable(t *testing.T, factory Factory) {
 	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, now+1)
 
 	body, _ = env.Get(ctx, etag)
-	assert.JSONEq(t, `{"a":{"v":11},"b":{"v":2}}`, body)
+	assert.JSONEq(t, bodyA2B, body)
 	assert.Equal(t, 1, out.Count(logJSONAgain))
 	assert.NotContains(t, out.Text(), "PLANTED")
 
@@ -249,12 +264,12 @@ func scenarioDriftKeyWithoutMember(t *testing.T, factory Factory) {
 	ctx, out := Logged(t)
 
 	env.Stub.Put(keyA, valA)
-	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, 1000)
-	env.Stub.SetTime(1_000_000)
+	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
+	env.Stub.SetTime(serverAt)
 	env.Stub.Put(keyB, valB)
 
 	body, etag := env.Get(ctx, "")
-	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":2}}`, body)
+	assert.JSONEq(t, bodyAB, body)
 
 	env.Get(ctx, etag)
 	env.Get(ctx, etag)
@@ -273,12 +288,12 @@ func scenarioDriftMemberWithoutKey(t *testing.T, factory Factory) {
 	ctx, out := Logged(t)
 
 	env.Stub.Put(keyA, valA)
-	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, 1000)
-	env.Stub.SetTime(1_000_000)
-	env.Stub.PutMember(keysync.SetKey(Prefix), keyB, 1000)
+	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
+	env.Stub.SetTime(serverAt)
+	env.Stub.PutMember(keysync.SetKey(Prefix), keyB, memberAt)
 
 	body, etag := env.Get(ctx, "")
-	assert.JSONEq(t, `{"a":{"v":1}}`, body)
+	assert.JSONEq(t, bodyA, body)
 
 	env.Get(ctx, etag)
 	env.Get(ctx, etag)
@@ -290,23 +305,23 @@ func scenarioDriftMemberWithoutKey(t *testing.T, factory Factory) {
 	assert.Equal(t, 1, out.Count(logNoKey), "once, not at every pass")
 }
 
-// scenarioWriteCrash is each state a writer without a script leaves when it stops between its two commands, and the
-// order the package documents (the member first, the key second: write ZADD then SET, delete ZREM then DEL) against the other order.
-func scenarioWriteCrash(t *testing.T, factory Factory) {
-	t.Helper()
+// crashCase is a state a writer leaves, and what the store does about it.
+type crashCase struct {
+	arrange func(env *Env)
+	// finish is the command the writer would have sent next.
+	finish         func(env *Env)
+	name           string
+	wantBody       string
+	wantAfterBody  string
+	wantFullGrowth bool
+	wantStale      bool
+}
 
+// crashCases are the states of a writer that stops between its two commands, in both orders.
+func crashCases() []crashCase {
 	set := keysync.SetKey(Prefix)
 
-	tests := []struct {
-		arrange func(env *Env)
-		// finish is the command the writer would have sent next.
-		finish         func(env *Env)
-		name           string
-		wantBody       string
-		wantAfterBody  string
-		wantFullGrowth bool
-		wantStale      bool
-	}{
+	return []crashCase{
 		{
 			name: "write, safe order: ZADD done, SET not (new flag): not served, heals when SET comes",
 			arrange: func(env *Env) {
@@ -323,18 +338,18 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			},
 			finish:        func(env *Env) { env.Stub.Put(keyA, valA2) },
 			wantBody:      "",
-			wantAfterBody: `{"a":{"v":11},"b":{"v":2}}`,
+			wantAfterBody: bodyA2B,
 		},
 		{
 			name: "write, safe order: SET after more than the overlap is seen at the backstop only",
 			arrange: func(env *Env) {
 				env.Stub.PutMember(set, keyA, now)
-				env.Get(t.Context(), "")
+				env.Get(env.t.Context(), "")
 				env.Stub.SetTime(now + int64(10*time.Minute/time.Millisecond))
 			},
 			finish:        func(env *Env) { env.Stub.Put(keyA, valA2) },
 			wantBody:      "",
-			wantAfterBody: `{"a":{"v":11},"b":{"v":2}}`,
+			wantAfterBody: bodyA2B,
 			wantStale:     true,
 		},
 		{
@@ -342,9 +357,9 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			arrange: func(env *Env) {
 				env.Stub.Put(keyA, valA2)
 			},
-			finish:        func(env *Env) {},
+			finish:        func(*Env) {},
 			wantBody:      "",
-			wantAfterBody: `{"a":{"v":11},"b":{"v":2}}`,
+			wantAfterBody: bodyA2B,
 			wantStale:     true,
 		},
 		{
@@ -352,7 +367,7 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			arrange: func(env *Env) {
 				env.Stub.Put(keyC, valC)
 			},
-			finish:        func(env *Env) {},
+			finish:        func(*Env) {},
 			wantBody:      "",
 			wantAfterBody: `{"a":{"v":1},"b":{"v":2},"c":{"v":3}}`,
 			wantStale:     true,
@@ -364,7 +379,7 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			},
 			finish:         func(env *Env) { env.Stub.Delete(keyB) },
 			wantBody:       "",
-			wantAfterBody:  `{"a":{"v":1}}`,
+			wantAfterBody:  bodyA,
 			wantFullGrowth: true,
 		},
 		{
@@ -374,21 +389,27 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			},
 			finish:        func(env *Env) { env.Stub.DropMember(set, keyB) },
 			wantBody:      "",
-			wantAfterBody: `{"a":{"v":1}}`,
+			wantAfterBody: bodyA,
 		},
 		{
 			name: "delete, other order: DEL done, ZREM never comes: the flag is gone at the backstop",
 			arrange: func(env *Env) {
 				env.Stub.Delete(keyB)
 			},
-			finish:        func(env *Env) {},
+			finish:        func(*Env) {},
 			wantBody:      "",
-			wantAfterBody: `{"a":{"v":1}}`,
+			wantAfterBody: bodyA,
 			wantStale:     true,
 		},
 	}
+}
 
-	for _, tt := range tests {
+// scenarioWriteCrash runs each state a writer without a script leaves when it stops between its two commands: the order
+// the package documents (the member first, the key second) against the other one.
+func scenarioWriteCrash(t *testing.T, factory Factory) {
+	t.Helper()
+
+	for _, tt := range crashCases() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -397,7 +418,12 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			tt.arrange(env)
 
 			body, etag2 := env.Get(t.Context(), etag)
-			assert.Equal(t, strings.ReplaceAll(tt.wantBody, " ", ""), strings.ReplaceAll(body, " ", ""), "after the crash")
+			assert.Equal(
+				t,
+				strings.ReplaceAll(tt.wantBody, " ", ""),
+				strings.ReplaceAll(body, " ", ""),
+				"after the crash",
+			)
 
 			if body != "" {
 				etag = etag2
@@ -409,7 +435,12 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			env.Get(t.Context(), etag)
 
 			after, _ := env.Stats()
-			assert.Equal(t, tt.wantFullGrowth, after.Full-before.Full == 2, "a full read at every pass while it lasts")
+			assert.Equal(
+				t,
+				tt.wantFullGrowth,
+				after.Full-before.Full == passesWhile,
+				"a full read at every pass while it lasts",
+			)
 
 			tt.finish(env)
 

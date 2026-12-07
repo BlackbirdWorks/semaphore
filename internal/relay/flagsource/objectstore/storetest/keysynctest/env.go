@@ -32,12 +32,24 @@ const (
 // FlagFile is a flag file of a store.
 type FlagFile struct{ Key, Prefix string }
 
-// Store is what the suites need of a store of string keys.
-type Store interface {
+// Store is what the suites need of a store of string keys: its object store, its stats and its Retain.
+type Store struct {
 	objectstore.ObjectStore
-	Stats() []deltaset.KeyStats
-	Retain(keys []string)
+
+	stats  func() []deltaset.KeyStats
+	retain func(keys []string)
 }
+
+// Wrap is the [Store] of a store: its Get, its Stats and its Retain.
+func Wrap(store objectstore.ObjectStore, stats func() []deltaset.KeyStats, retain func(keys []string)) Store {
+	return Store{ObjectStore: store, stats: stats, retain: retain}
+}
+
+// Stats is the state of the flag files of the store.
+func (s Store) Stats() []deltaset.KeyStats { return s.stats() }
+
+// Retain drops the state of the files that are not in keys.
+func (s Store) Retain(keys []string) { s.retain(keys) }
 
 // Factory makes a store over the stub, with the timing and the flag files given. The store is closed when the test
 // ends.
@@ -57,14 +69,18 @@ func NewEnv(t *testing.T, factory Factory) *Env {
 	t.Helper()
 
 	env := &Env{Stub: dialtest.StartStub(t, nil, nil), t: t, factory: factory}
-	env.Store = env.newStore()
+	env.Store = rebuild(env)
 
 	return env
 }
 
-func (e *Env) newStore() Store {
-	return e.factory(e.t, e.Stub, deltaset.Config{Elapsed: func() time.Duration { return time.Duration(e.elapsed.Load()) }},
-		[]FlagFile{{Key: File, Prefix: Prefix}, {Key: OtherFile, Prefix: OtherPrefix}})
+func rebuild(e *Env) Store {
+	return e.factory(
+		e.t,
+		e.Stub,
+		deltaset.Config{Elapsed: func() time.Duration { return time.Duration(e.elapsed.Load()) }},
+		[]FlagFile{{Key: File, Prefix: Prefix}, {Key: OtherFile, Prefix: OtherPrefix}},
+	)
 }
 
 // Advance moves the elapsed source of the store on.

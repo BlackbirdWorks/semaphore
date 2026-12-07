@@ -9,17 +9,36 @@
 //
 // # The writer rule
 //
-// A writer changes the key and its member in one step, with the score from the clock of the server:
+// A writer changes the key and its member, with the score from the clock of the server (TIME). There are two ways.
+//
+// With a hash tag in the prefix (`{goff}:`, so that the flag keys and the set `{goff}::updated` are in one slot of a
+// cluster) one script is atomic, and so is a MULTI/EXEC; in a cluster without the tag the script fails with CROSSSLOT.
+// The order inside the script does not matter:
 //
 //	-- KEYS[1] flag key, KEYS[2] set key (prefix .. ":updated"), ARGV[1] value ("" deletes), ARGV[2] member (the key)
 //	if ARGV[1] == "" then
-//	  redis.call("DEL", KEYS[1]); redis.call("ZREM", KEYS[2], ARGV[2])
+//	  redis.call("ZREM", KEYS[2], ARGV[2]); redis.call("DEL", KEYS[1])
 //	else
 //	  local t = redis.call("TIME")
-//	  redis.call("SET", KEYS[1], ARGV[1])
 //	  redis.call("ZADD", KEYS[2], t[1] * 1000 + math.floor(t[2] / 1000), ARGV[2])
+//	  redis.call("SET", KEYS[1], ARGV[1])
 //	end
 //	return 1
+//
+// Without the tag (or with no script) a writer sends two commands, and the order is the member first, the key second:
+// write is ZADD (score from TIME) then SET, delete is ZREM then DEL. A writer that stops between the two leaves:
+//
+//   - write of a new flag, ZADD done: a member with no key. The flag is not served (the write did not happen); the
+//     count shows an offset of one (WARN once) and deltas go on; the SET is read as soon as it lands.
+//   - rewrite, ZADD done: the score moved, the value is the old one, served. A SET that lands within the overlap (2
+//     minutes of the server clock) is read again by every delta; one that lands later is seen at the next full read,
+//     at most the backstop (1 hour) after the last one.
+//   - delete, ZREM done: a key with no member. The count differs, the pass reads in full, and the key is still there,
+//     so it is served (the delete did not happen); every pass is a full read, with a WARN, until the DEL lands.
+//
+// The other order is worse and is not supported: SET then ZADD leaves a new key that no delta sees (the count counts
+// members only) and a rewrite that no delta sees, both until the backstop; DEL then ZREM leaves a deleted flag served
+// until the ZREM lands or the backstop reads the keys.
 //
 // A prefix without the set is read in full at every pass, as before: the set is the opt-in.
 package keysync
