@@ -598,3 +598,44 @@ func TestServer_Pipeline_Stages(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_Pipeline_FaultBadValue(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, collName, stampedDoc(1, "a", 1))
+	srv.InjectOn("aggregate", mongofake.FaultBadValue)
+
+	coll := connect(t, srv.URI(), nil).Database(database).Collection(collName)
+	_, err := coll.Aggregate(t.Context(), statement(0))
+
+	var command mongo.CommandError
+
+	require.ErrorAs(t, err, &command)
+	assert.Equal(t, int32(2), command.Code)
+	assert.NotContains(t, command.Message, "hint provided", "a refusal that is no missing index")
+}
+
+func TestServer_Pipeline_EmptyPipelineAndSecondary(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, collName, stampedDoc(1, "a", 1))
+
+	db := connect(t, srv.URI(), nil).Database(database)
+
+	cursor, err := db.Collection(collName).Aggregate(t.Context(), mongo.Pipeline{})
+	require.NoError(t, err)
+
+	var out []bson.M
+
+	require.NoError(t, cursor.All(t.Context(), &out))
+	assert.Len(t, out, 1, "no stage: every document")
+
+	srv.SetSecondary(true)
+
+	var hello bson.M
+
+	require.NoError(t, db.RunCommand(t.Context(), bson.D{{Key: "hello", Value: 1}}).Decode(&hello))
+	assert.Equal(t, false, hello["isWritablePrimary"])
+}
