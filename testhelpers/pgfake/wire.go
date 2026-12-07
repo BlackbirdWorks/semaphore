@@ -59,11 +59,18 @@ var (
 // request is a statement the fake understands.
 type request struct {
 	nameCol, configCol, schema, table, flagsetCol string
+	kind                                          kind
 	guarded                                       bool
+	delta                                         bool
+	distinct                                      bool
 }
 
 // parse reads a statement, and reports false for any other.
 func parse(query string) (request, bool) {
+	if req, ok := parseSnapshot(query); ok {
+		return req, true
+	}
+
 	if found := guardedStatement.FindStringSubmatch(query); found != nil {
 		if found[2] != found[3] || found[3] != found[4] {
 			return request{}, false
@@ -339,9 +346,18 @@ func failure(severity, code, message string) *pgproto3.ErrorResponse {
 // answer replies to one statement. It reports false when the connection is over.
 func (s *Server) answer(backend *pgproto3.Backend, conn net.Conn, query string, args []string, simple bool) bool {
 	s.mu.Lock()
-	s.statements = append(s.statements, query)
-	s.arguments = append(s.arguments, slices.Clone(args))
+	if isProbe(query) {
+		s.probes = append(s.probes, query)
+	} else {
+		s.statements = append(s.statements, query)
+		s.arguments = append(s.arguments, slices.Clone(args))
+	}
+
 	fault, hold := s.fault, s.hold
+	if isProbe(query) && fault == FaultNone {
+		fault = s.probeFault
+	}
+
 	s.mu.Unlock()
 
 	if !s.waiting(backend, conn, hold) {
@@ -365,7 +381,7 @@ func (s *Server) answer(backend *pgproto3.Backend, conn net.Conn, query string, 
 		return backend.Flush() == nil
 	}
 
-	req, rows, problem := s.run(query, args, fault)
+	req, rows, problem := s.dispatch(query, args, fault)
 	if problem != nil {
 		backend.Send(problem)
 	} else if !s.sendRows(backend, req, rows) {
@@ -380,18 +396,7 @@ func (s *Server) answer(backend *pgproto3.Backend, conn net.Conn, query string, 
 // sendRows writes the answer one row at a time, so that a client that goes away stops the answer. It reports false when
 // the connection is gone.
 func (s *Server) sendRows(backend *pgproto3.Backend, req *request, rows [][][]byte) bool {
-	fields := []pgproto3.FieldDescription{
-		{Name: []byte("flag_name"), DataTypeOID: oidText, DataTypeSize: -1, TypeModifier: -1},
-		{Name: []byte("config"), DataTypeOID: oidJSONB, DataTypeSize: -1, TypeModifier: -1},
-	}
-	if req.guarded {
-		fields = append(
-			fields,
-			pgproto3.FieldDescription{Name: []byte("over"), DataTypeOID: oidBool, DataTypeSize: 1, TypeModifier: -1},
-		)
-	}
-
-	backend.Send(&pgproto3.RowDescription{Fields: fields})
+	backend.Send(&pgproto3.RowDescription{Fields: req.fields()})
 
 	for _, row := range rows {
 		backend.Send(&pgproto3.DataRow{Values: row})
@@ -400,15 +405,21 @@ func (s *Server) sendRows(backend *pgproto3.Backend, req *request, rows [][][]by
 			return false
 		}
 
-		s.mu.Lock()
-		s.rowsSent++
-		s.configBytes += len(row[1])
-		s.mu.Unlock()
+		s.count(req, row)
 	}
 
 	backend.Send(&pgproto3.CommandComplete{CommandTag: []byte("SELECT " + strconv.Itoa(len(rows)))})
 
 	return true
+}
+
+// dispatch runs the statement of the catalog or the statement of a read.
+func (s *Server) dispatch(query string, args []string, fault Fault) (*request, [][][]byte, *pgproto3.ErrorResponse) {
+	if isProbe(query) {
+		return s.runProbe(args, fault)
+	}
+
+	return s.run(query, args, fault)
 }
 
 // run evaluates the statement: the rows of the answer, or the error of the server.
@@ -421,12 +432,8 @@ func (s *Server) run(query string, args []string, fault Fault) (*request, [][][]
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	switch fault {
-	case FaultShutdown:
-		return &req, nil, failure("FATAL", stateAdminShutdown, "terminating connection due to administrator command")
-	case FaultPermission:
-		return &req, nil, failure("ERROR", statePrivilege, "permission denied for table "+req.table)
-	case FaultNone, FaultDrop:
+	if problem := faulted(fault, req.table); problem != nil {
+		return &req, nil, problem
 	}
 
 	tbl, exists := s.tables[key(req.schema, req.table)]
@@ -439,9 +446,21 @@ func (s *Server) run(query string, args []string, fault Fault) (*request, [][][]
 		return &req, nil, failure("ERROR", stateUndefinedCol, "column does not exist")
 	}
 
+	if req.kind == kindSnapshot && tbl.stamping == StampNone {
+		return &req, nil, failure("ERROR", stateUndefinedCol, `column "updated_at" does not exist`)
+	}
+
 	limit, flagset, problem := arguments(&req, args)
+	if req.kind == kindSnapshot {
+		problem = nil
+	}
+
 	if problem != nil {
 		return &req, nil, problem
+	}
+
+	if req.kind == kindSnapshot {
+		return s.snapshot(&req, tbl, args)
 	}
 
 	return &req, tbl.answerFor(&req, limit, flagset), nil
@@ -524,4 +543,17 @@ func (t *table) answerFor(req *request, limit int, flagset *string) [][][]byte {
 	}
 
 	return out
+}
+
+// faulted is the error that a fault makes the server send, or nil.
+func faulted(fault Fault, table string) *pgproto3.ErrorResponse {
+	switch fault {
+	case FaultShutdown:
+		return failure("FATAL", stateAdminShutdown, "terminating connection due to administrator command")
+	case FaultPermission:
+		return failure("ERROR", statePrivilege, "permission denied for table "+table)
+	case FaultNone, FaultDrop:
+	}
+
+	return nil
 }
