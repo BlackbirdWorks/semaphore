@@ -782,9 +782,9 @@ func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFileAtTheStartDeadline
 // Many hung objects, the default number of readers: a pass costs about two bounds (the flag set files are read before
 // the flag files, each phase waits one bound for what hangs; an object that gets no reader within the bound is not
 // started, and the rest of the pass is not made to wait for one again), not one bound for each object. The hung flag
-// set file (a lane of its own) and eight hung flag files hold the readers of their lanes: the other flag files are
-// not started (`timeout`, the last good version stays) until the store ends the hung reads, then the next pass reads
-// them.
+// set file (a lane of its own, never served: its read is waited for as on main) and eight hung flag files hold the
+// readers of their lanes: the other flag files are not started (`timeout`, the last good version stays) until the
+// store ends the hung reads, then the next pass reads them.
 func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 	t.Parallel()
 
@@ -850,8 +850,7 @@ func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 			}
 		}
 
-		require.NotEmpty(t, hung, "the place of the flag set file that timed out is incomplete")
-		assert.Equal(t, flagsource.ReasonUnavailable, hung[0].Reason, "a timed-out flag set file: unavailable")
+		assert.Empty(t, hung, "a flag set file that was never served is waited for, as on main: its pass has not ended")
 
 		close(store.release)
 		time.Sleep(2 * fastPoll)
