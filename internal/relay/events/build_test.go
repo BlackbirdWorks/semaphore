@@ -209,7 +209,17 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 
 			assert.Equal(t, "e", built[0].Name)
 			assert.Equal(t, tt.wantKind, built[0].Kind)
-			assert.Equal(t, tt.want, built[0].Inner.Unseal())
+
+			got := built[0].Inner.Unseal()
+			if kafka, isKafka := got.(*kafkaexporter.Exporter); isKafka {
+				// the relay always builds the sarama configuration (its bounds follow the flush deadline, see
+				// TestKafkaBoundsOfASendFollowTheFlushDeadline); it is not comparable
+				require.NotNil(t, kafka.Settings.Config)
+
+				kafka.Settings.Config = nil
+			}
+
+			assert.Equal(t, tt.want, got)
 
 			if tt.wantCloser {
 				assert.Same(t, built[0].Inner.Unseal(), built[0].Closer)
