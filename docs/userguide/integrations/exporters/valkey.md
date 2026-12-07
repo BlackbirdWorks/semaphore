@@ -58,12 +58,10 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 ## Credentials and permissions
 
 The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE`,
-`PERSIST`, `SET` and `GET` (one short-lived marker key for each flag set and relay). Restrict the user to the keys of
-`keyPrefix`.
+`PERSIST`, `SET` and `GET` (a marker key for each flag set and relay). Restrict the user to the keys of `keyPrefix`.
 
 - `MULTI` and `DISCARD` run once per flush first; if the server refuses `MULTI`, nothing is sent.
-- Upgrading: grant `SET` and `GET` on the keys of `keyPrefix`. Without them the relay still counts, logs one warning and
-  asks again every ten minutes, but a count can arrive twice after a lost answer.
+- Upgrading: grant `SET` and `GET`. Without them the relay still counts (one warning) but can count twice after a lost answer.
 - Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer.
 
 ## Password
@@ -82,8 +80,8 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
   is counted and a warning gives the error code.
 - The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
   runs without a transaction: applied commands count once, failed ones are lost and counted.
-- A flush that the server does not answer ends after `30s` (the relay never cuts a flush earlier than that). A silent
-  node's set uses that time; the next flush sends it last. The keys of one flag set share one cluster slot: a busy set loads one node.
+- A flush that the server does not answer ends after `30s` (never cut earlier). A silent node's set uses that time; the
+  next flush sends it last. One flag set is one cluster slot: a busy set loads one node.
 
 ## After a failed flush
 
@@ -94,10 +92,8 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
   not the batch (`MaxQueuedEvents`); a record that left the queue is forgotten.
 - If `MULTI` is refused after the first check, the commands run without it: the third flush in a row over the limit
   ends the batch; nothing is lost.
-- Two cases can count too high:
-  - A connection breaks while the server runs `EXEC` and the relay cannot read the marker key: a set dropped at the
-    limit may be on the server (the warning counts these as unconfirmed).
-  - The relay restarts, or a reload rebuilds the exporter, between a failed flush and its resend: the written part
-    counts again.
+- Two cases can count too high: a lost `EXEC` answer whose marker the relay cannot read (a set dropped at the limit
+  may be on the server: the warning counts these as unconfirmed), and a restart or reload between a failed flush and
+  its resend (the written part counts again).
 
 Next: [Notifiers](../notifiers/README.md).
