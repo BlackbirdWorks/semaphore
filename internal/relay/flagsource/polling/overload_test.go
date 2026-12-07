@@ -170,9 +170,9 @@ func runOverload(t *testing.T, period time.Duration) ([]time.Duration, int, time
 
 // Forty files, eight readers, reads of 25 s, every file changes every 60 s or 120 s, for an hour: the store is slower
 // than the changes. The reads start in the order of the longest wait, so no file starves for its place in the listing.
-// Main (measured on the same store): the longest change-to-serve of any file is 220 s at 60 s and 180 s at 120 s, the
+// Main (measured on the same store): the longest change-to-serve of any file is 220 s at 60 s and 160 s at 120 s, the
 // same for every file, 136 and 80 changes pending at the end. A pass waits one bound (10 s) for a reader and the next
-// starts one poll interval later (10 s), so the branch may be late by that much: 240 s and 200 s at most. The first and
+// starts one poll interval later (10 s), so the branch may be late by that much: 240 s and 180 s at most. The first and
 // the last file of the listing differ by 25 s and 80 s (a file whose wait ended in one wave of reads against the next).
 func TestSource_Run_OverloadedStoreServesNoFileLaterThanMainByMoreThanABound(t *testing.T) {
 	t.Parallel()
@@ -189,7 +189,7 @@ func TestSource_Run_OverloadedStoreServesNoFileLaterThanMainByMoreThanABound(t *
 		{name: "changes every 60 s", period: time.Minute, wantFirst: 145 * time.Second, wantLast: 170 * time.Second,
 			wantMainMax: 220 * time.Second, wantPending: 88, wantOldest: 2 * time.Minute},
 		{name: "changes every 120 s", period: 2 * time.Minute, wantFirst: 100 * time.Second,
-			wantLast: 180 * time.Second, wantMainMax: 180 * time.Second, wantPending: 56, wantOldest: 2 * time.Minute},
+			wantLast: 180 * time.Second, wantMainMax: 160 * time.Second, wantPending: 56, wantOldest: 2 * time.Minute},
 	}
 
 	for _, tt := range tests {
