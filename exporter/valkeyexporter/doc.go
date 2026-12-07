@@ -59,8 +59,9 @@
 // ([Exporter.Remembered]). The memory is capped ([Exporter.MaxRemembered]): a flag set whose records would not fit is
 // held back, not written ([Exporter.Held], [ErrHeldBack]), so a resend never counts a record twice. If no set fits, the
 // first one by name is written anyway, so that the exporter progresses; the memory then exceeds the cap by that set,
-// and by one more at each later failed flush that does the same. A set that does not fit therefore waits for a clean flush, and can wait long while another set keeps failing or a set
-// of an earlier name keeps bringing records: the cap bounds memory before it bounds the delay of a set.
+// and by one more at each later failed flush that does the same. A set that does not fit therefore waits for a clean
+// flush, and can wait long while another set keeps failing or a set of an earlier name keeps bringing records: the cap
+// bounds memory before it bounds the delay of a set.
 //
 // Counts are AT LEAST ONCE in these cases only: a connection that breaks while EXEC runs (the answer is lost, and the
 // server may have applied the set), and a rebuild of the exporter (a restart or a configuration reload) between a
