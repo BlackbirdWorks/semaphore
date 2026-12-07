@@ -79,6 +79,20 @@ type Store struct {
 	nextErr   Fault
 	skip      int
 	served    int
+	// queueFaults are the refusals of commands at the time they are queued in MULTI, the first one due first.
+	queueFaults []queueFault
+}
+
+type queueFault struct {
+	text string
+	skip int
+}
+
+// transaction is the MULTI block of one connection.
+type transaction struct {
+	queue   [][]string
+	active  bool
+	aborted bool
 }
 
 // Start runs a store until the end of the test. now is the clock that EXPIREAT compares with.
@@ -158,6 +172,17 @@ func (s *Store) InjectReply(text string, skip int) {
 	defer s.mu.Unlock()
 
 	s.nextErr, s.skip, s.reply, s.pingFault = FaultReply, skip, text, false
+}
+
+// InjectQueueReply makes the command after skip others, queued inside MULTI, answer the error reply text at once (for
+// example "NOPERM no permissions to run the 'hincrby' command"): the transaction is then discarded by EXEC with
+// EXECABORT and nothing in it is applied, as a server does. Each call adds one refusal; they apply in the order of the
+// calls, one for each transaction.
+func (s *Store) InjectQueueReply(text string, skip int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.queueFaults = append(s.queueFaults, queueFault{text: text, skip: skip})
 }
 
 // Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
@@ -341,6 +366,7 @@ func (s *Store) serve(conn net.Conn) {
 	defer conn.Close()
 
 	reader := bufio.NewReader(conn)
+	tx := &transaction{}
 
 	for {
 		args, err := readCommand(reader)
@@ -348,7 +374,7 @@ func (s *Store) serve(conn net.Conn) {
 			return
 		}
 
-		reply, keep := s.dispatch(args)
+		reply, keep := s.dispatch(tx, args)
 		if !keep {
 			return
 		}
@@ -360,9 +386,88 @@ func (s *Store) serve(conn net.Conn) {
 	}
 }
 
-func (s *Store) dispatch(args []string) (string, bool) {
+func (s *Store) dispatch(tx *transaction, args []string) (string, bool) {
 	name := strings.ToUpper(args[0])
 
+	if name == "MULTI" || name == "EXEC" || name == "DISCARD" || tx.active {
+		return s.transact(tx, name, args)
+	}
+
+	return s.run(name, args)
+}
+
+// transact handles the commands of a MULTI block: it queues, and EXEC runs the queue and answers an array.
+func (s *Store) transact(tx *transaction, name string, args []string) (string, bool) {
+	switch name {
+	case "MULTI":
+		tx.active = true
+
+		return "+OK\r\n", true
+	case "DISCARD":
+		*tx = transaction{}
+
+		return "+OK\r\n", true
+	case "EXEC":
+		return s.exec(tx)
+	}
+
+	if refused, text := s.refuseQueued(tx); refused {
+		tx.aborted = true
+
+		return "-" + text + "\r\n", true
+	}
+
+	tx.queue = append(tx.queue, args)
+
+	return "+QUEUED\r\n", true
+}
+
+func (s *Store) refuseQueued(tx *transaction) (bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(s.queueFaults) == 0 || tx.aborted {
+		return false, ""
+	}
+
+	due := &s.queueFaults[0]
+	if due.skip > 0 {
+		due.skip--
+
+		return false, ""
+	}
+
+	text := due.text
+	s.queueFaults = s.queueFaults[1:]
+
+	return true, text
+}
+
+func (s *Store) exec(tx *transaction) (string, bool) {
+	queued, aborted := tx.queue, tx.aborted
+	*tx = transaction{}
+
+	if aborted {
+		return "-EXECABORT Transaction discarded because of previous errors.\r\n", true
+	}
+
+	var out strings.Builder
+
+	fmt.Fprintf(&out, "*%d\r\n", len(queued))
+
+	for _, args := range queued {
+		reply, keep := s.run(strings.ToUpper(args[0]), args)
+		if !keep {
+			return "", false
+		}
+
+		out.WriteString(reply)
+	}
+
+	return out.String(), true
+}
+
+func (s *Store) run(name string, args []string) (string, bool) {
 	switch name {
 	case "HELLO":
 		if len(args) > 1 && args[1] == "2" {

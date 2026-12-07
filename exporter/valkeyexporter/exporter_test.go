@@ -3,6 +3,7 @@ package valkeyexporter_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -17,6 +18,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -225,26 +228,12 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		wantErrs     []error
-		fault        valkeyfake.Fault
-		skip         int
-		wantCommands int
-		deadline     bool
+		name     string
+		wantErrs []error
+		fault    valkeyfake.Fault
+		skip     int
+		deadline bool
 	}{
-		{
-			name:         "an error answer of one command fails the batch",
-			fault:        valkeyfake.FaultError,
-			skip:         2,
-			wantErrs:     []error{valkeyexporter.ErrBatch},
-			wantCommands: 7,
-		},
-		{
-			name:     "a connection that closes fails the batch",
-			fault:    valkeyfake.FaultClose,
-			skip:     1,
-			wantErrs: []error{valkeyexporter.ErrBatch, valkeyexporter.ErrUnavailable},
-		},
 		{
 			name:     "a store that never answers fails at the deadline",
 			fault:    valkeyfake.FaultHang,
@@ -286,10 +275,6 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 
 			for _, want := range tt.wantErrs {
 				require.ErrorIs(t, err, want)
-			}
-
-			if tt.wantCommands > 0 {
-				assert.Len(t, fake.Commands(), tt.wantCommands, "no command is retried by the exporter")
 			}
 		})
 	}
@@ -346,8 +331,8 @@ func TestExporter_IsBulk(t *testing.T) {
 	assert.True(t, (&valkeyexporter.Exporter{}).IsBulk())
 }
 
-// A reply of the server reaches the error as its code word only: the text of a reply can hold a key name (the flag set
-// and the prefix) or an address.
+// A reply of the server reaches the error and the log as its code word only: the text of a reply can hold a key name
+// (the flag set and the prefix) or an address.
 func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 	t.Parallel()
 
@@ -358,6 +343,8 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 		reply string
 		code  string
 		leaks []string
+		// retried is true for a refusal that may pass: it fails the flush, after the repeat.
+		retried bool
 	}{
 		{
 			name:  "an ACL refusal that names the key",
@@ -368,7 +355,7 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 		{
 			name:  "a redirection that holds an address",
 			reply: "MOVED 3999 10.9.8.7:6381",
-			code:  "MOVED",
+			code:  "MOVED", retried: true,
 			leaks: []string{"10.9.8.7", "6381", "3999"},
 		},
 		{
@@ -390,8 +377,14 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			t.Parallel()
 
 			store, fake := fakeEnv(t)
+			logger, logs := slogutil.NewObserver(-8)
+			ctx := logctx.With(t.Context(), logger)
 
-			fake.InjectReply(tt.reply, 1)
+			fake.InjectQueueReply(tt.reply, 1)
+
+			if tt.retried {
+				fake.InjectQueueReply(tt.reply, 1)
+			}
 
 			exp := &valkeyexporter.Exporter{
 				Dial: store.dial, KeyPrefix: prefix, HourlyRetention: time.Hour, DailyRetention: time.Hour,
@@ -401,12 +394,29 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 			record := usage("flagset-x", "f", 1, now().Add(-time.Minute))
-			err := exp.Export(t.Context(), []exporter.ExportableEvent{record})
-			require.ErrorIs(t, err, valkeyexporter.ErrBatch)
-			assert.Contains(t, err.Error(), "valkeyexporter: store replied "+tt.code)
+			err := exp.Export(ctx, []exporter.ExportableEvent{record})
+
+			text := ""
+
+			if tt.retried {
+				require.ErrorIs(t, err, valkeyexporter.ErrBatch)
+				assert.Contains(t, err.Error(), "valkeyexporter: store replied "+tt.code)
+
+				text = err.Error()
+			} else {
+				require.NoError(t, err, "a refusal for good drops the counts and does not fail the flush")
+				assert.Equal(t, int64(2), exp.Dropped(), "the hourly and the daily count are lost")
+				assert.Equal(t, 1, logs.FilterMessageSnippet("refuses for good").Len())
+
+				for _, entry := range logs.All() {
+					text += entry.Message + fmt.Sprint(entry.ContextMap())
+				}
+
+				assert.Contains(t, text, tt.code)
+			}
 
 			for _, leak := range append(tt.leaks, fake.Addr()) {
-				assert.NotContains(t, err.Error(), leak)
+				assert.NotContains(t, text, leak)
 			}
 		})
 	}
@@ -443,8 +453,6 @@ func TestExporter_Export_NonReplyFailureIsUnavailable(t *testing.T) {
 
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
-			} else {
-				fake.Inject(valkeyfake.FaultClose, 1)
 			}
 
 			exp := &valkeyexporter.Exporter{
@@ -453,6 +461,12 @@ func TestExporter_Export_NonReplyFailureIsUnavailable(t *testing.T) {
 			}
 
 			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+			if !tt.cancel {
+				// the server goes away after the first flush: the repeat of the flush fails too
+				require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("warm", "f", 1, now())}))
+				fake.Close()
+			}
 
 			err := exp.Export(ctx, []exporter.ExportableEvent{usage("flagset-x", "f", 1, now().Add(-time.Minute))})
 			require.ErrorIs(t, err, valkeyexporter.ErrBatch)

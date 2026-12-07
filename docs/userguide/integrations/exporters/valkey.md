@@ -64,7 +64,13 @@ The relay writes with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and `PER
 
 ## Limits
 
-- Counts are at least once: a batch that fails after the server applied it is sent again and counts twice.
+- Each flag set is written in one `MULTI`/`EXEC`, and a set that the server committed is not sent again. A set that
+  fails in a way that may pass is sent again once in the same flush.
+- A command that the server refuses for good (a key of another type, a missing permission) is dropped, not sent again;
+  its counts are lost, a warning with the error code tells when it starts, and the exporter counts them.
+- Counts are at least once in two cases: the connection breaks while the server runs `EXEC` (the relay cannot know if it
+  applied), and a flush fails after some sets were committed (all are sent again). Then counts can be too high.
+- A flush that the server does not answer ends after `30s`.
 - All the keys of one flag set are in one cluster slot, so a very busy flag set loads one node.
 
 Next: [Notifiers](../notifiers/README.md).
