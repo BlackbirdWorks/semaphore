@@ -183,9 +183,9 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			counters := make([]atomic.Int64, tt.evaluators)
+			evaluated := make(chan int, 256)
 			stop := make(chan struct{})
-			wg := startEvaluators(client, counters, stop)
+			wg := startEvaluators(client, tt.evaluators, evaluated, stop)
 
 			defer func() {
 				close(stop)
@@ -194,33 +194,36 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 				client.Close()
 			}()
 
-			require.Eventually(t, func() bool { return client.DroppedEvents() > 0 }, time.Minute, time.Millisecond,
-				"the queue never overflowed")
-
-			before := make([]int64, len(counters))
-			for i := range counters {
-				before[i] = counters[i].Load()
-			}
-			// every evaluator keeps evaluating while the sink is blocked.
-			progressed := assert.Eventually(t, func() bool {
-				return allAdvanced(counters, before, 1000)
-			}, time.Minute, time.Millisecond, "an evaluation is blocked by the log sink")
-			assert.Equal(t, tt.wantProgress, progressed)
-			// and the warning is written by someone else.
+			// the warning about the dropped events is written at the first drop, and it blocks in the sink: no wait
+			// for the queue to overflow, and no evaluation after this point is held by a sink that was not blocked
 			select {
 			case <-sink.Entered():
 			case <-time.After(time.Minute):
 				require.Fail(t, "the drop warning was not written")
 			}
+
+			// the evaluations done until now do not count
+			for drained := false; !drained; {
+				select {
+				case <-evaluated:
+				default:
+					drained = true
+				}
+			}
+
+			// every evaluator keeps evaluating while the sink is blocked.
+			progressed := awaitEach(evaluated, tt.evaluators, 1000, time.After(time.Minute))
+			assert.Equal(t, tt.wantProgress, progressed, "an evaluation is blocked by the log sink")
 		})
 	}
 }
 
-// startEvaluators runs one evaluating goroutine per counter until stop is closed, and counts the evaluations.
-func startEvaluators(client *semaphore.Client, counters []atomic.Int64, stop <-chan struct{}) *sync.WaitGroup {
+// startEvaluators runs the given number of evaluating goroutines until stop is closed; each evaluation done is
+// reported on evaluated with the number of its goroutine.
+func startEvaluators(client *semaphore.Client, count int, evaluated chan<- int, stop <-chan struct{}) *sync.WaitGroup {
 	var wg sync.WaitGroup
 
-	for i := range counters {
+	for i := range count {
 		wg.Go(func() {
 			for {
 				select {
@@ -235,7 +238,11 @@ func startEvaluators(client *semaphore.Client, counters []atomic.Int64, stop <-c
 					false,
 				)
 
-				counters[i].Add(1)
+				select {
+				case evaluated <- i:
+				case <-stop:
+					return
+				}
 			}
 		})
 	}
@@ -243,10 +250,19 @@ func startEvaluators(client *semaphore.Client, counters []atomic.Int64, stop <-c
 	return &wg
 }
 
-// allAdvanced reports whether every counter is at least by above its value before.
-func allAdvanced(counters []atomic.Int64, before []int64, by int64) bool {
-	for i := range counters {
-		if counters[i].Load() < before[i]+by {
+// awaitEach reports whether every one of count goroutines reported each evaluations before the bound fires.
+func awaitEach(evaluated <-chan int, count, each int, bound <-chan time.Time) bool {
+	seen := make([]int, count)
+
+	for reached := 0; reached < count; {
+		select {
+		case i := <-evaluated:
+			seen[i]++
+
+			if seen[i] == each {
+				reached++
+			}
+		case <-bound:
 			return false
 		}
 	}
