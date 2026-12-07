@@ -340,3 +340,29 @@ func TestMongoStore_Get_ClockLost(t *testing.T) {
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 	assert.True(t, statsOf(t, store).StoreNowSupplied, "a statement that answers again brings the clock back")
 }
+
+// TestMongoStore_Get_DuplicateAppears: a second document of a name that appears while the file is read by deltas is
+// seen by the count of the statement (documents above names): the pass reads in full, and the greater _id wins as it
+// does in a full read, though the delta alone would take the document with the later update time.
+func TestMongoStore_Get_DuplicateAppears(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store, out := env.loggedStore(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, flagDoc(5, "a",
+		bson.E{Key: fieldNote, Value: "five"}, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 5000)}))
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"note":"five"}}`, string(first.Bytes))
+
+	env.srv.Upsert(database, collection, flagDoc(2, "a",
+		bson.E{Key: fieldNote, Value: "two"}, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 100)}))
+
+	_, err = read(t.Context(), store, keyFlags, first.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the greater _id wins: the file does not change")
+
+	assert.Equal(t, 1, strings.Count(out.String(), "a flag name is used by several documents; every pass"))
+	assert.Equal(t, deltaset.CauseDuplicateNames, causeOf(t, store))
+}
