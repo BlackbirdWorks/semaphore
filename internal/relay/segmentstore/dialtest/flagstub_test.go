@@ -645,7 +645,7 @@ func TestStub_SortedSet_WrongType(t *testing.T) {
 		{func() error { return client.ZCard(ctx, "plain").Err() }, "ZCARD of a set"},
 		{
 			func() error {
-				return client.ZRangeByScore(ctx, "plain", &redis.ZRangeBy{Min: "-inf", Max: "+inf"}).Err()
+				return client.Do(ctx, "ZRANGEBYSCORE", "plain", "-inf", "+inf").Err()
 			},
 			"ZRANGEBYSCORE of a set",
 		},

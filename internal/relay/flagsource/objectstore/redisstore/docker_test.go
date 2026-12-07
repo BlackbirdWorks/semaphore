@@ -172,7 +172,9 @@ const (
 	aclCmd      = "ACL"
 	aclSetUser  = "SETUSER"
 
+	aclScan     = "+scan"
 	aclReaderPW = ">readerpw"
+	aclPassword = "readerpw"
 	aclReader   = "reader"
 )
 
@@ -303,10 +305,10 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 			{
 				aclCmd, aclSetUser, aclReader, "on", aclReaderPW, "~flagsets/*", "~flags/*", "~goff:*", aclNone,
 				aclGetRange, aclStrlen, aclExists,
-				"+scan",
+				aclScan,
 			},
 			{aclCmd, aclSetUser, "noscan", "on", aclReaderPW, "~flagsets/*", aclNone, aclGetRange, aclStrlen, aclExists},
-			{aclCmd, aclSetUser, "nokeys", "on", aclReaderPW, aclNone, aclGetRange, aclStrlen, aclExists, "+scan"},
+			{aclCmd, aclSetUser, "nokeys", "on", aclReaderPW, aclNone, aclGetRange, aclStrlen, aclExists, aclScan},
 		} {
 			require.NoError(t, admin.Do(t.Context(), command...).Err())
 		}
@@ -334,7 +336,7 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 
 		// the flag file of the layout of GO Feature Flag is read with the same user
 		goff := storeOn(t, address, func(o *redis.UniversalOptions) {
-			o.Username, o.Password, o.DisableIdentity = "reader", "readerpw", false
+			o.Username, o.Password, o.DisableIdentity = aclReader, aclPassword, false
 		},
 			func(cfg *redisstore.Config) {
 				cfg.FlagFiles = []redisstore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}}
@@ -454,7 +456,7 @@ return 1`)
 		}
 
 		require.NoError(t, admin.Do(t.Context(), aclCmd, aclSetUser, aclReader, "on", aclReaderPW, "~goff:*", aclNone,
-			aclGetRange, aclStrlen, aclExists, "+scan", "+multi", "+exec", "+zcard", "+zrangebyscore", "+time").Err())
+			aclGetRange, aclStrlen, aclExists, aclScan, "+multi", "+exec", "+zcard", "+zrangebyscore", "+time").Err())
 
 		write("alpha", flagOne)
 		write("beta", flagTwo)

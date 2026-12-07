@@ -737,14 +737,16 @@ func scenarioSetRemovedWhileSpaced(t *testing.T, factory Factory) {
 	env, etag := seeded(t, factory)
 	set := keysync.SetKey(Prefix)
 
-	for _, orphan := range []string{keyC, Prefix + "d"} {
+	orphans := []string{keyC, Prefix + "d"}
+
+	for _, orphan := range orphans {
 		env.Stub.PutMember(set, orphan, now)
 
 		_, etag = env.Get(t.Context(), etag)
 	}
 
 	stats, _ := env.Stats()
-	require.Equal(t, 2, stats.Offset, "the offset moved at two full reads in a row: the full reads are spaced out")
+	require.Equal(t, len(orphans), stats.Offset, "the offset moved at full reads in a row")
 
 	for _, member := range []string{keyA, keyB, keyC, Prefix + "d"} {
 		env.Stub.DropMember(set, member)

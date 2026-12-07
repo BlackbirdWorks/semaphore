@@ -291,3 +291,52 @@ func TestDocker_RedisStore_IncrementalSetKeyIsString(t *testing.T) {
 		assert.Equal(t, 3, stats[0].Stats.FullPasses)
 	})
 }
+
+// A user whose ACL allows MULTI and EXEC but refuses one command of the probe, on a real server: the refusal is the
+// refused probe, so the flags are served by full reads and no pass fails.
+func TestDocker_RedisStore_IncrementalProbeRefused(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, address string) {
+		t.Helper()
+
+		admin := adminOn(t, address)
+
+		require.NoError(t, admin.Set(t.Context(), prefixGOFF+"alpha", flagOne, 0).Err())
+		require.NoError(t, admin.Set(t.Context(), prefixGOFF+"beta", flagTwo, 0).Err())
+		require.NoError(t, admin.ZAdd(t.Context(), keysync.SetKey(prefixGOFF),
+			redis.Z{Score: 1000, Member: prefixGOFF + "alpha"}).Err())
+
+		probeCommands := []string{"zcard", "zrangebyscore", "time"}
+
+		for _, refusedCmd := range probeCommands {
+			t.Run(refusedCmd, func(t *testing.T) {
+				args := []any{aclCmd, aclSetUser, "no" + refusedCmd, "on", aclReaderPW, "~goff:*", aclNone,
+					aclGetRange, aclStrlen, aclExists, aclScan, "+multi", "+exec"}
+
+				for _, cmd := range probeCommands {
+					if cmd != refusedCmd {
+						args = append(args, "+"+cmd)
+					}
+				}
+
+				require.NoError(t, admin.Do(t.Context(), args...).Err())
+
+				store := storeOn(t, address, func(o *redis.UniversalOptions) {
+					o.Username, o.Password = "no"+refusedCmd, aclPassword
+				}, goffFile(prefixGOFF))
+
+				for range 3 {
+					got, readErr := read(t.Context(), store, goffKey, "")
+					require.NoError(t, readErr, "a refused probe is no failed pass")
+					assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagTwo+`}`, string(got.Bytes))
+				}
+
+				stats := store.Stats()
+				require.Len(t, stats, 1)
+				assert.True(t, stats[0].Stats.DeltaUnavailable)
+				assert.Zero(t, stats[0].Stats.DeltaPasses)
+			})
+		}
+	})
+}

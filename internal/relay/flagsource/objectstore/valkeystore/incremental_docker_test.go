@@ -285,3 +285,64 @@ func TestDocker_ValkeyStore_IncrementalSetKeyIsString(t *testing.T) {
 		assert.Equal(t, 3, stats[0].Stats.FullPasses)
 	})
 }
+
+// A user whose ACL allows MULTI and EXEC but refuses one command of the probe, on a real server: the refusal is the
+// refused probe, so the flags are served by full reads and no pass fails.
+func TestDocker_ValkeyStore_IncrementalProbeRefused(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, server *segmenttest.Server) {
+		t.Helper()
+
+		admin := adminOn(t, server)
+
+		set(t, admin, prefixGOFF+"alpha", flagOne)
+		set(t, admin, prefixGOFF+"beta", flagTwo)
+
+		setKey := keysync.SetKey(prefixGOFF)
+		member := admin.B().Zadd().Key(setKey).ScoreMember().ScoreMember(1000, prefixGOFF+"alpha").Build()
+		require.NoError(t, admin.Do(t.Context(), member).Error())
+
+		probeCommands := []string{"zcard", "zrangebyscore", "time"}
+
+		for _, refusedCmd := range probeCommands {
+			t.Run(refusedCmd, func(t *testing.T) {
+				allowed := []string{"+getrange", "+strlen", "+exists", "+scan", "+multi", "+exec"}
+
+				for _, cmd := range probeCommands {
+					if cmd != refusedCmd {
+						allowed = append(allowed, "+"+cmd)
+					}
+				}
+
+				user := "no" + refusedCmd
+				acl := admin.B().Arbitrary("ACL", "SETUSER", user).Args(
+					append([]string{"on", ">readerpw", "~goff:*", "-@all"}, allowed...)...,
+				).Build()
+				require.NoError(t, admin.Do(t.Context(), acl).Error())
+
+				opt := server.ValkeyOption()
+				opt.Username, opt.Password = user, "readerpw"
+
+				store, err := valkeystore.New(&valkeystore.Config{
+					Dial:      func() (valkey.Client, error) { return valkey.NewClient(opt) },
+					FlagFiles: []valkeystore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}},
+				})
+				require.NoError(t, err)
+
+				t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+
+				for range 3 {
+					got, readErr := read(t.Context(), store, goffKey, "")
+					require.NoError(t, readErr, "a refused probe is no failed pass")
+					assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagTwo+`}`, string(got.Bytes))
+				}
+
+				stats := store.Stats()
+				require.Len(t, stats, 1)
+				assert.True(t, stats[0].Stats.DeltaUnavailable)
+				assert.Zero(t, stats[0].Stats.DeltaPasses)
+			})
+		}
+	})
+}
