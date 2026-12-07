@@ -164,6 +164,8 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		e.forget(ctx)
 	}
 
+	e.forgetEvicted(events)
+
 	events = e.unwritten(events)
 	if len(events) == 0 {
 		// a resend of which every record was written by the flush that failed
@@ -189,9 +191,9 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	done, err := e.flush(ctx, keys, batch, now)
+	done, sent, err := e.flush(ctx, keys, batch, now)
 	if err != nil {
-		return e.failed(ctx, events, done, now, err)
+		return e.failed(ctx, events, flushed{done: done, sent: sent}, now, err)
 	}
 
 	e.forget(ctx)
@@ -204,11 +206,13 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 // the cap (remembering would pass [Exporter.MaxRemembered]) a set that failed [dropAfter] flushes in a row is dropped:
 // its counts go to [Exporter.Dropped], one WARN when it starts, and its records are remembered as skipped, so no resend
 // counts them. A set that failed fewer flushes stays for the resend, exactly as below the cap. When no set is left to
-// resend the batch ends (nil) and the memory clears. A flush that never reached the sets (the dial, the probe) counts
-// for no set.
+// resend the batch ends (nil) and the memory clears. A flush that never reached a set (the dial, the probe, or a
+// flush that ended before the set was sent) counts for no failure of that set; the records that the queue of the manager
+// evicted are forgotten.
 func (e *Exporter) failed(
-	ctx context.Context, events []exporter.ExportableEvent, done map[string]struct{}, now time.Time, err error,
+	ctx context.Context, events []exporter.ExportableEvent, result flushed, now time.Time, err error,
 ) error {
+	done := result.done
 	if done == nil {
 		return err
 	}
@@ -217,9 +221,9 @@ func (e *Exporter) failed(
 
 	e.mu.Lock()
 	e.track(events)
-	e.countFailures(done, tally, now)
+	e.countFailures(result, tally, now)
 	over := len(e.written)+tally.passed > e.maxRemembered()
-	drop := e.persistent(tally, now)
+	drop := e.persistent(tally, result.sent, now)
 
 	if !over {
 		e.overFlushes = 0
@@ -330,18 +334,29 @@ func tallyOf(events []exporter.ExportableEvent, done map[string]struct{}) failur
 	return out
 }
 
-// countFailures counts one more failed flush for each set that did not pass and forgets the count of the sets that
-// passed. The caller holds the lock.
-func (e *Exporter) countFailures(done map[string]struct{}, tally failureTally, now time.Time) {
+// flushed is what a failed flush says of the flag sets: the ones that left nothing to send again, and the ones that were
+// really sent to the server (a flush that ended before it reached a set did not).
+type flushed struct {
+	done map[string]struct{}
+	sent map[string]struct{}
+}
+
+// countFailures counts one more failed flush for each set that was sent and did not pass, and forgets the count of the
+// sets that passed. A set that the flush never reached keeps its run as it was. The caller holds the lock.
+func (e *Exporter) countFailures(result flushed, tally failureTally, now time.Time) {
 	if e.fails == nil {
 		e.fails = map[string]failRun{}
 	}
 
-	for name := range done {
+	for name := range result.done {
 		delete(e.fails, name)
 	}
 
 	for name := range tally.failing {
+		if _, sent := result.sent[name]; !sent {
+			continue
+		}
+
 		run := e.fails[name]
 		if run.count == 0 {
 			run.since = now
@@ -393,12 +408,50 @@ func (e *Exporter) newBatch(events []exporter.ExportableEvent) bool {
 	return true
 }
 
-// persistent returns the failing sets that failed [dropAfter] flushes in a row, the first of them at least
-// [dropAfterAge] ago. The caller holds the lock.
-func (e *Exporter) persistent(tally failureTally, now time.Time) map[string]struct{} {
+// forgetEvicted drops from the memory the records that the batch does not hold any more: the queue of the manager can
+// evict its oldest records while the batch is open, and a record that left the queue is never sent again, so nothing
+// of it needs to be known. The memory then never holds more than the records of the queue.
+func (e *Exporter) forgetEvicted(events []exporter.ExportableEvent) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if len(e.openBatch) == 0 && len(e.written) == 0 {
+		return
+	}
+
+	held := make(map[*exporter.UsageEvent]struct{}, len(events))
+
+	for _, event := range events {
+		if rec, ok := event.(*exporter.UsageEvent); ok {
+			held[rec] = struct{}{}
+		}
+	}
+
+	for rec := range e.openBatch {
+		if _, ok := held[rec]; !ok {
+			delete(e.openBatch, rec)
+		}
+	}
+
+	for rec := range e.written {
+		if _, ok := held[rec]; !ok {
+			delete(e.written, rec)
+		}
+	}
+
+	e.remembered.Store(int64(len(e.written)))
+}
+
+// persistent returns the failing sets that were sent in this flush and failed [dropAfter] flushes in a row, the first of
+// them at least [dropAfterAge] ago. The caller holds the lock.
+func (e *Exporter) persistent(tally failureTally, sent map[string]struct{}, now time.Time) map[string]struct{} {
 	out := map[string]struct{}{}
 
 	for name := range tally.failing {
+		if _, was := sent[name]; !was {
+			continue
+		}
+
 		run := e.fails[name]
 		if run.count >= dropAfter && now.Sub(run.since) >= dropAfterAge {
 			out[name] = struct{}{}
@@ -543,14 +596,14 @@ func (e *Exporter) forget(ctx context.Context) {
 // returns the sets that left nothing to send again (written or dropped), and an error when the flush must be repeated.
 func (e *Exporter) flush(
 	ctx context.Context, keys layout.Layout, batch usagefold.Batch, now time.Time,
-) (map[string]struct{}, error) {
+) (map[string]struct{}, map[string]struct{}, error) {
 	e.mu.Lock()
 	err := e.open()
 	client := e.client
 	e.mu.Unlock()
 
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
@@ -558,11 +611,11 @@ func (e *Exporter) flush(
 
 	err = e.probe(ctx, client)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var (
-		state   flushState
+		state   = flushState{sent: map[string]struct{}{}}
 		first   error
 		pending = e.sendOrder(batch.SetNames())
 	)
@@ -589,13 +642,13 @@ func (e *Exporter) flush(
 
 	switch {
 	case len(pending) > 0:
-		return done, fmt.Errorf(
+		return done, state.sent, fmt.Errorf(
 			"%w: %d of %d flag sets not written: %w", ErrBatch, len(pending), len(batch.Sets), first)
 	case state.outage != nil:
-		return done, fmt.Errorf("%w: the server refused MULTI: %w", ErrBatch, state.outage)
+		return done, state.sent, fmt.Errorf("%w: the server refused MULTI: %w", ErrBatch, state.outage)
 	}
 
-	return done, nil
+	return done, state.sent, nil
 }
 
 // sendOrder puts the flag sets whose last call used up the deadline of a flush after all others, so that a node that
@@ -702,6 +755,9 @@ type flushState struct {
 	// the set is written and not sent again, and the flush fails so that the operator sees the refusal.
 	outage error
 	lost   lossTally
+	// sent holds the flag sets whose transaction was sent while the context of the flush was alive: a set after the
+	// end of the flush never reached the server.
+	sent map[string]struct{}
 }
 
 // cmpErr keeps the first error that is set.
@@ -736,6 +792,11 @@ func (e *Exporter) round(
 	for _, name := range pending {
 		held := e.transaction(client, keys, name, batch.Sets[name], now)
 		live := ctx.Err() == nil
+
+		if live {
+			state.sent[name] = struct{}{}
+		}
+
 		verdict := judge(client.DoMulti(ctx, held.cmds...), held.weights)
 
 		if live && verdict.retry && ctx.Err() != nil {

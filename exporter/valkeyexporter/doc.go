@@ -80,7 +80,9 @@
 // limits ([exporter.Config] MaxQueuedEvents). A set that stays down is dropped at its first failed flush that is a
 // minute old and at least the third; sets that start to fail one after the other can keep the memory over the cap for
 // longer, each for its own run. Besides the remembered records the exporter keeps one pointer for each record of the
-// open batch and one counter for each flag set of it; they go with the batch. A record is never counted twice by this
+// open batch and one counter for each flag set of it; they go with the batch, and a record that the queue of the manager
+// evicted is forgotten at the next flush. A flush that ended before it sent a flag set (its context ended) does not count
+// as a failure of that set. A record is never counted twice by this
 // memory.
 //
 // Limit (also on earlier versions): when the connection breaks while EXEC runs, the server may have applied the set
