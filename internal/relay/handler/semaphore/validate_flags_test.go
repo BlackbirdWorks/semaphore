@@ -402,6 +402,18 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			},
 		},
 		{
+			name:        "toml keys of one field that differ only in case",
+			contentType: applicationToml,
+			body:        "[f]\n[f.variations]\na = true\nb = false\n[f.defaultRule]\nvariation = \"a\"\nVariation = \"b\"\n",
+			wantStatus:  http.StatusUnprocessableEntity,
+			wantErrors: []controller.FlagValidationError{
+				{
+					Flag:    "f",
+					Message: `flag "f": the keys "variation" and "Variation" name the same field and differ only in case`,
+				},
+			},
+		},
+		{
 			name: "yaml repeat and a wrongly typed flag are both reported", contentType: applicationYaml,
 			body:       "g:\n  metadata: {x: 1}\n  metadata: {x: 2}\nh:\n  variations: 5\n",
 			wantStatus: http.StatusUnprocessableEntity,
