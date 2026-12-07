@@ -105,6 +105,9 @@ type Exporter struct {
 	// markerRefused is true while the server refuses the marker commands (SET, GET): the exporter then runs without
 	// markers, and a lost answer is repeated blind, as before markers existed.
 	markerRefused atomic.Bool
+	// setRefused and getRefused say which marker command the server refuses; markerRefused is true when either is.
+	// Guarded by mu.
+	setRefused, getRefused bool
 	// overFlushes counts the flushes in a row over the cap with no set left to send. Guarded by mu.
 	overFlushes int
 	// markerSeq numbers the transactions of this exporter. Guarded by mu.
@@ -582,26 +585,22 @@ func (e *Exporter) noteCap(ctx context.Context, records int, counts int64, uncon
 	)
 }
 
-// noteUnconfirmed logs, once for each run of drops, the frozen records that were not sent again because their marker
-// is older than [markerSafeAge] and absent: they may be on the server.
-func (e *Exporter) noteUnconfirmed(ctx context.Context, records int, counts int64) {
-	e.mu.Lock()
-	changed := !e.capped
-	e.capped = true
-	e.mu.Unlock()
-
-	if !changed {
+// noteUnconfirmed logs, once for each flush that did it, the frozen records that were not sent again because their
+// marker is older than [markerSafeAge] and absent: they may be on the server. Each such drop is a loss that nothing
+// else reports, so none is left out; the cap flag is not used (it belongs to the cap alone).
+func (e *Exporter) noteUnconfirmed(ctx context.Context, tally unconfirmedTally) {
+	if tally.sets == 0 {
 		return
 	}
 
 	logctx.Component(logctx.From(ctx), "exporter").LogAttrs(
 		ctx,
 		slog.LevelWarn,
-		"the usage exporter drops the counts of a lost answer whose marker may have expired: "+
+		"the usage exporter drops the counts of lost answers whose marker may have expired: "+
 			"they may or may not be on the server",
-		slog.Int("records", records),
-		slog.Int64("counts", counts),
-		slog.Int("unconfirmed_sets", 1),
+		slog.Int("records", tally.records),
+		slog.Int64("counts", tally.counts),
+		slog.Int("unconfirmed_sets", tally.sets),
 		slog.Int64("total", e.dropped.Load()),
 	)
 }
@@ -739,6 +738,7 @@ func (e *Exporter) flush(
 	}
 
 	e.noteDropped(ctx, state.lost)
+	e.noteUnconfirmed(ctx, state.unconfirmed)
 
 	done := make(map[string]struct{}, len(batch.Sets))
 	for name := range batch.Sets {
@@ -875,6 +875,15 @@ type flushState struct {
 	// batch is the fold of all records of the flush: [Exporter.owed] hands out its set while nothing of it was written.
 	batch usagefold.Batch
 	lost  lossTally
+	// unconfirmed is what this flush dropped because an absent marker was too old to prove "not delivered".
+	unconfirmed unconfirmedTally
+}
+
+// unconfirmedTally is the frozen attempts that a flush dropped for an absent marker older than [markerSafeAge].
+type unconfirmedTally struct {
+	sets    int
+	records int
+	counts  int64
 }
 
 func newFlushState(events []exporter.ExportableEvent, batch usagefold.Batch) flushState {
@@ -990,7 +999,7 @@ func (e *Exporter) transmit(
 	result := judge(client.DoMulti(ctx, held.cmds...), held.weights, marker.use)
 
 	if result.markerRefused {
-		e.noteMarker(ctx, true, now)
+		e.noteMarker(ctx, markerSet, true, now)
 
 		marker = marker.without()
 		held = e.transaction(client, keys, name, set, now, marker)
@@ -999,9 +1008,9 @@ func (e *Exporter) transmit(
 
 	switch {
 	case result.markerDenied:
-		e.noteMarker(ctx, true, now)
+		e.noteMarker(ctx, markerSet, true, now)
 	case result.committed && marker.use:
-		e.noteMarker(ctx, false, now)
+		e.noteMarker(ctx, markerSet, false, now)
 	}
 
 	return marker, result, live
@@ -1036,7 +1045,9 @@ func (e *Exporter) settleEarlier(
 		// not sent again: a double count is worse than an honest, counted loss
 		e.settleDelivered(prior)
 		e.dropped.Add(prior.counts())
-		e.noteUnconfirmed(ctx, len(prior.records), prior.counts())
+		state.unconfirmed.sets++
+		state.unconfirmed.records += len(prior.records)
+		state.unconfirmed.counts += prior.counts()
 	}
 
 	return false, nil
@@ -1520,15 +1531,39 @@ func (e *Exporter) markerDue(now time.Time) bool {
 	return true
 }
 
-// noteMarker records whether the server refuses the marker commands, and logs the change: WARN when it starts to, INFO
-// when it accepts a marker again. The log names the commands, never a key.
-func (e *Exporter) noteMarker(ctx context.Context, refused bool, now time.Time) {
-	if e.markerRefused.Load() == refused {
+// markerCommand is the marker command that the server accepted or refused.
+type markerCommand int
+
+const (
+	markerSet markerCommand = iota
+	markerGet
+)
+
+// noteMarker records whether the server refuses a marker command, and logs the change: WARN when the exporter starts
+// to run without markers, INFO when neither command is refused any more. A refusal of GET is cleared by a GET that the
+// server answers, never by a SET that it accepts: a marker that cannot be read settles nothing. The log names the
+// commands, never a key.
+func (e *Exporter) noteMarker(ctx context.Context, command markerCommand, refused bool, now time.Time) {
+	if !refused && !e.markerRefused.Load() {
 		return
 	}
 
 	e.mu.Lock()
-	changed := e.markerRefused.Swap(refused) != refused
+
+	flag := &e.setRefused
+	if command == markerGet {
+		flag = &e.getRefused
+	}
+
+	if *flag == refused {
+		e.mu.Unlock()
+
+		return
+	}
+
+	*flag = refused
+	refusing := e.setRefused || e.getRefused
+	changed := e.markerRefused.Swap(refusing) != refusing
 
 	if refused {
 		e.markerRetryAt = now.Add(markerRetryAfter)
@@ -1639,7 +1674,7 @@ func (e *Exporter) resolve(
 		if code, replied := replyCodeOf(err); replied && code == codeNoPerm {
 			// the user may not read markers: the outcome cannot be known, so the set is repeated as it was before
 			// markers, and the exporter runs without them until the server accepts them
-			e.noteMarker(ctx, true, now)
+			e.noteMarker(ctx, markerGet, true, now)
 			e.mu.Lock()
 			delete(e.markers, name)
 			e.mu.Unlock()
@@ -1649,6 +1684,8 @@ func (e *Exporter) resolve(
 
 		return false, false, fmt.Errorf("%w: the outcome of the last attempt is unknown: %w", ErrBatch, replyOnly(err))
 	}
+
+	e.noteMarker(ctx, markerGet, false, now)
 
 	e.mu.Lock()
 	delete(e.markers, name)
