@@ -91,6 +91,8 @@ func RunScenarios(t *testing.T, factory Factory) {
 		{scenarioNoSet, "no set"},
 		{scenarioRefused, "commands refused"},
 		{scenarioWrongType, "the key of the set holds a string"},
+		{scenarioWarmRefused, "a warm store whose ACL starts to refuse the probe"},
+		{scenarioWarmWrongType, "a warm store whose key of the set becomes a string"},
 		{scenarioRace, "a writer between the probe and the keys"},
 		{scenarioBackstop, "a key gone with its member left is healed at the backstop"},
 		{scenarioBound, "a member at the score of the bound"},
@@ -230,6 +232,70 @@ func scenarioWrongType(t *testing.T, factory Factory) {
 	stats, _ = env.Stats()
 	assert.False(t, stats.Unavailable)
 	assert.Equal(t, 1, out.Count(logWorks))
+}
+
+// scenarioWarmRefused: deltas work, then the ACL starts to refuse the probe. In that pass the refused probe is sent
+// once (the pass falls back to the full read without asking again) and the flags are served.
+func scenarioWarmRefused(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env, _ := seeded(t, factory)
+	ctx, out := Logged(t)
+
+	before := Commands(env.Stub, "multi")
+
+	env.Stub.FailCommand("ZCARD", replyNoPermZCard)
+
+	body, _ := env.Get(ctx, "")
+	assert.JSONEq(t, bodyAB, body, "the keys are read whatever the sorted set")
+	assert.Equal(t, before+1, Commands(env.Stub, "multi"), "the refused probe is sent once in the pass, not twice")
+	assert.Equal(t, 1, out.Count(logRefused))
+
+	env.Get(ctx, "")
+	assert.Equal(t, before+1, Commands(env.Stub, "multi"), "and not again before the interval is over")
+}
+
+// scenarioWarmWrongType: deltas work, then the key of the set is replaced by a string: every pass still serves the
+// flags (also one written after the replacement), one ERROR says why; a proper set brings the deltas back, one INFO.
+func scenarioWarmWrongType(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env, etag := seeded(t, factory)
+	ctx, out := Logged(t)
+	set := keysync.SetKey(Prefix)
+
+	env.Stub.Delete(set)
+	env.Stub.Put(set, valB)
+
+	for range refusedPasses {
+		body, _ := env.Get(ctx, "")
+		assert.JSONEq(t, bodyAB, body, "the flags are served at every pass; the string is no flag")
+	}
+
+	env.Stub.Put(keyC, valC)
+
+	body, _ := env.Get(ctx, "")
+	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":2},"c":{"v":3}}`, body, "a flag written after the replacement is served")
+	assert.Equal(t, 1, out.Count(logWrongType), "one line for the change")
+	assert.Contains(t, out.Text(), levelError)
+	assert.NotContains(t, out.Text(), valB)
+
+	stats, _ := env.Stats()
+	assert.True(t, stats.Unavailable)
+
+	env.Stub.Delete(set)
+	env.Stub.PutMember(set, keyA, memberAt)
+	env.Stub.PutMember(set, keyB, memberAt)
+	env.Stub.PutMember(set, keyC, memberAt)
+	env.Stub.SetTime(serverAt)
+	env.Get(ctx, etag)
+	env.Get(ctx, etag)
+
+	stats, _ = env.Stats()
+	assert.False(t, stats.Unavailable)
+	assert.Positive(t, stats.Delta)
+	assert.Equal(t, 1, out.Count(logWorks))
+	assert.Equal(t, 1, out.Count(logWrongType))
 }
 
 // scenarioRace: a writer lands between the probe of a full read and the keys it reads. The count of that read is not
