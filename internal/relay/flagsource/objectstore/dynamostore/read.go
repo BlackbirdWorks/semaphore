@@ -52,8 +52,8 @@ type client interface {
 
 var _ client = (*dynamodb.Client)(nil)
 
-// harvest is what a read collected: the items for the delta set (the unreadable ones among them, marked), how many items
-// were left out (see [itemState]) and the size of the definitions, against the size limit of the file.
+// harvest is what a read collected: the items for the delta set (the unreadable ones among them, marked), how many
+// items were left out (see [itemState]) and the size of the definitions, against the size limit of the file.
 type harvest struct {
 	items   []deltaset.Item
 	notFlag int

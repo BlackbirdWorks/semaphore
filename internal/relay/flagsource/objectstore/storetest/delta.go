@@ -247,16 +247,6 @@ func deltaReadRows() []deltaRow {
 			assert.False(env.t, notModified)
 			assert.Equal(env.t, "a3", flags["a"])
 		}},
-	}
-}
-
-// recent puts the clock of the store at the update time of the newest seed item (when the store has a clock): a write
-// at that update time is recent, inside the overlap, so that an adapter that skips items it holds already (older than
-// the overlap) still reads it.
-func (c deltaCase) recent() { c.store.SetStoreNow(deltaLater) }
-
-func deltaDeleteRows() []deltaRow {
-	return []deltaRow{
 		{name: "a live item written over a tombstone at the same update time with a higher revision is served",
 			run: func(env deltaCase) {
 				env.seed()
@@ -275,6 +265,16 @@ func deltaDeleteRows() []deltaRow {
 				assert.False(env.t, notModified)
 				assert.Equal(env.t, "b-again", flags["b"])
 			}},
+	}
+}
+
+// recent puts the clock of the store at the update time of the newest seed item (when the store has a clock): a write
+// at that update time is recent, inside the overlap, so that an adapter that skips items it holds already (older than
+// the overlap) still reads it.
+func (c deltaCase) recent() { c.store.SetStoreNow(deltaLater) }
+
+func deltaDeleteRows() []deltaRow {
+	return []deltaRow{
 		{name: "hard delete: count mode next pass, tombstone mode at the reconcile", run: func(env deltaCase) {
 			env.seed()
 			env.store.HardDelete("b")
@@ -504,7 +504,7 @@ func deltaUnreadableRows() []deltaRow {
 			flags, _ := env.get()
 			assert.Equal(env.t, "a-def", flags["a"], "not counted as deleted")
 			assert.Len(env.t, flags, deltaSeedSize)
-			assert.Equal(env.t, 2, env.adapter.Stats().FullPasses)
+			assert.Equal(env.t, deltaSecondRev, env.adapter.Stats().FullPasses)
 		}},
 	}
 }
@@ -648,5 +648,12 @@ func deltaCountRows() []deltaRow {
 }
 
 func deltaRows() []deltaRow {
-	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaAuthorityRows(), deltaUnreadableRows(), deltaFaultRows(), deltaCountRows())
+	return slices.Concat(
+		deltaReadRows(),
+		deltaDeleteRows(),
+		deltaAuthorityRows(),
+		deltaUnreadableRows(),
+		deltaFaultRows(),
+		deltaCountRows(),
+	)
 }

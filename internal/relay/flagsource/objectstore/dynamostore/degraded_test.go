@@ -303,7 +303,10 @@ func TestStore_Get_RequestTimeoutIsPerCall(t *testing.T) {
 	}{
 		{name: "the default"},
 		{name: "the setting", opts: []dynamostore.Option{dynamostore.WithRequestTimeout(time.Hour)}},
-		{name: "a negative value keeps the default", opts: []dynamostore.Option{dynamostore.WithRequestTimeout(-time.Hour)}},
+		{
+			name: "a negative value keeps the default",
+			opts: []dynamostore.Option{dynamostore.WithRequestTimeout(-time.Hour)},
+		},
 	}
 
 	for _, tt := range tests {

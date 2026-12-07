@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	flagADef = "a-def"
 	minuteMs = int64(60_000)
 	// unreadableFormat is the item of flag a that the store cannot read (a binary attribute), with an update time.
 	unreadableFormat = `{"pk":{"S":"v1#flags"},"sk":{"S":"flag#a"},"upd":{"N":"%s"},"def":{"M":{"blob":{"B":"AAEC"}}}}`
@@ -40,19 +41,25 @@ func TestStore_Get_SameUpdateRewrite(t *testing.T) {
 
 	tests := []struct {
 		name          string
+		wantFlag      string
 		storeAt       int64
+		wantBatchRead int
 		strip         bool
 		tombstone     bool
-		wantFlag      string
-		wantBatchRead int
 	}{
-		{name: "inside the overlap a higher revision is read", storeAt: updLater + minuteMs, wantFlag: "a2", wantBatchRead: 1},
+		{
+			name: "inside the overlap a higher revision is read", storeAt: updLater + minuteMs,
+			wantFlag: "a2", wantBatchRead: 1,
+		},
 		{
 			name: "inside the overlap a live item over a tombstone is read", storeAt: updLater + minuteMs,
 			tombstone: true, wantFlag: "a2", wantBatchRead: 1,
 		},
 		{name: "past the overlap it is the full read that sees it", storeAt: updLater + 3*minuteMs, wantFlag: "a1"},
-		{name: "with no store time nothing is skipped", storeAt: updLater + 3*minuteMs, strip: true, wantFlag: "a2", wantBatchRead: 1},
+		{
+			name: "with no store time nothing is skipped", storeAt: updLater + 3*minuteMs, strip: true,
+			wantFlag: "a2", wantBatchRead: 1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -145,13 +152,22 @@ func TestStore_Get_UnreadableFix(t *testing.T) {
 
 	tests := []struct {
 		name       string
+		wantAtOnce string
 		storeAt    int64
 		fixAt      int64
-		wantAtOnce string
 	}{
-		{name: "a newer update time", storeAt: updLater + 3*minuteMs, fixAt: updLater + minuteMs, wantAtOnce: "a-fixed"},
-		{name: "the same update time inside the overlap", storeAt: updLater + minuteMs, fixAt: updLater, wantAtOnce: "a-fixed"},
-		{name: "the same update time past the overlap", storeAt: updLater + 3*minuteMs, fixAt: updLater, wantAtOnce: "a-def"},
+		{
+			name: "a newer update time", storeAt: updLater + 3*minuteMs, fixAt: updLater + minuteMs,
+			wantAtOnce: "a-fixed",
+		},
+		{
+			name: "the same update time inside the overlap", storeAt: updLater + minuteMs, fixAt: updLater,
+			wantAtOnce: "a-fixed",
+		},
+		{
+			name: "the same update time past the overlap", storeAt: updLater + 3*minuteMs, fixAt: updLater,
+			wantAtOnce: flagADef,
+		},
 	}
 
 	for _, tt := range tests {
@@ -200,7 +216,7 @@ func TestStore_Get_UnreadableDeleted(t *testing.T) {
 			t.Parallel()
 
 			env := newDeltaEnv(t)
-			env.put(t, flagItem(deltaFileKey, "a", "a-def", at(updBase), 0))
+			env.put(t, flagItem(deltaFileKey, "a", flagADef, at(updBase), 0))
 			env.put(t, flagItem(deltaFileKey, "b", "b-def", at(updBase), 0))
 
 			store, out := loggedStore(t, env)

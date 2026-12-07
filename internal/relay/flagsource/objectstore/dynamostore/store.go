@@ -68,11 +68,11 @@ type Store struct {
 	wait       func(ctx context.Context, round int) error
 	connection string
 	table      string
-	overlap    time.Duration
 	leftOut    storekit.LeftOut
 	// broken counts the unreadable flags of a file for the log.
 	broken  storekit.LeftOut
 	timeout time.Duration
+	overlap time.Duration
 	mu      sync.Mutex
 }
 

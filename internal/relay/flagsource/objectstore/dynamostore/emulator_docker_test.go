@@ -226,8 +226,8 @@ func (s *emulatorStore) Tombstone(key string, updated int64) bool {
 	return true
 }
 
-// SetStoreNow makes the spy stamp every answer of the emulator with this Date: the emulator's own clock is real time and
-// cannot be set, and the store reads the header it is given.
+// SetStoreNow makes the spy stamp every answer of the emulator with this Date: the emulator's own clock is real time
+// and cannot be set, and the store reads the header it is given.
 func (s *emulatorStore) SetStoreNow(ms int64) bool {
 	s.env.spy.setFixedDate(time.UnixMilli(ms))
 

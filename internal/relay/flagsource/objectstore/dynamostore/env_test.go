@@ -65,10 +65,10 @@ type spyTransport struct {
 	cursor    string
 	lastKey   jsontext.Value
 	prevItems jsontext.Value
-	deadlines []time.Time
-	ended     int
-	dates     []time.Time
 	fixed     time.Time
+	deadlines []time.Time
+	dates     []time.Time
+	ended     int
 	reads     int
 	rewrites  int
 	mu        sync.Mutex

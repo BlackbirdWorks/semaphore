@@ -308,7 +308,7 @@ func TestStore_Get_Ties(t *testing.T) {
 	second := getFile(t, store, first.etag)
 	require.NoError(t, second.err)
 	assert.Equal(t, map[string]string{
-		"a": "a-def", "b": "b-def", "c": "c-def", "x": "x-def", "y": "y-def", "z": "z-def",
+		"a": flagADef, "b": "b-def", "c": "c-def", "x": "x-def", "y": "y-def", "z": "z-def",
 	}, second.flags, "every item of one update time")
 
 	env.put(t, flagItem(deltaFileKey, "x", "x-rev", at(updLater), 1))
