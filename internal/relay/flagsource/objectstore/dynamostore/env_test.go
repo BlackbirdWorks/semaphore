@@ -60,12 +60,19 @@ type fault struct {
 type spyTransport struct {
 	next      http.RoundTripper
 	fault     *fault
+	cancel    context.CancelFunc
 	cursor    string
+	lastKey   jsontext.Value
+	prevItems jsontext.Value
+	lefts     []time.Duration
+	dates     []time.Time
 	reads     int
 	rewrites  int
 	mu        sync.Mutex
 	boom      bool
 	stripDate bool
+	endless   bool
+	duplicate bool
 }
 
 func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -93,9 +100,18 @@ func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		kind = callIndex
 	}
 
-	boom, refuse := s.take(kind)
+	boom, refuse, cancelled := s.take(kind, req)
 	if boom {
 		panic("the spy transport was told to panic")
+	}
+
+	if cancelled {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/x-amz-json-1.0"}},
+			Body:       io.NopCloser(strings.NewReader(`{"Items":[],"Count":0,"Responses":{}}`)),
+			Request:    req,
+		}, nil
 	}
 
 	if refuse != nil {
@@ -114,7 +130,7 @@ func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("round trip: %w", err)
 	}
 
-	return s.observe(resp, kind), nil
+	return s.observe(resp, kind, strings.Contains(string(body), "ExclusiveStartKey")), nil
 }
 
 func (s *spyTransport) arm(f *fault) {
@@ -161,28 +177,82 @@ func (s *spyTransport) itemReads() int {
 	return s.reads
 }
 
-// take returns what to do with the request: panic, refuse with a fault, or send.
-func (s *spyTransport) take(kind string) (bool, *fault) {
+// setCanceller makes the spy end the context of the caller (cancel) at the first request and answer it with a success
+// and no item: the answer of a call whose body the cancellation cut short.
+func (s *spyTransport) setCanceller(cancel context.CancelFunc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.cancel = cancel
+}
+
+// setEndless makes every Query answer of the kind carry a LastEvaluatedKey, with no item after the first page.
+func (s *spyTransport) setEndless(kind string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.cursor, s.endless = kind, true
+}
+
+// setDuplicate makes the second page of the next index Query list the items of the first again.
+func (s *spyTransport) setDuplicate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.cursor, s.duplicate = callIndex, true
+}
+
+// setDates gives the next answers these Date headers, in order.
+func (s *spyTransport) setDates(dates ...time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.dates = dates
+}
+
+// timeLeft is the time that was left of the deadline of each request, -1 for a request with none.
+func (s *spyTransport) timeLeft() []time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]time.Duration(nil), s.lefts...)
+}
+
+// take returns what to do with the request: panic, refuse with a fault, answer a cancelled call, or send.
+func (s *spyTransport) take(kind string, req *http.Request) (bool, *fault, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	left := time.Duration(-1)
+	if deadline, has := req.Context().Deadline(); has {
+		left = time.Until(deadline)
+	}
+
+	s.lefts = append(s.lefts, left)
 
 	boom := s.boom
 	s.boom = false
 
-	if s.fault != nil && (s.fault.kind == kind || s.fault.kind == callAny) {
-		return boom, s.fault
+	if s.cancel != nil {
+		s.cancel()
+
+		return boom, nil, true
 	}
 
-	return boom, nil
+	if s.fault != nil && (s.fault.kind == kind || s.fault.kind == callAny) {
+		return boom, s.fault, false
+	}
+
+	return boom, nil, false
 }
 
 // observe counts the items of an answer that come from the table and strips the Date header when asked.
-func (s *spyTransport) observe(resp *http.Response, kind string) *http.Response {
+func (s *spyTransport) observe(resp *http.Response, kind string, paged bool) *http.Response {
 	payload, err := boundedio.Read(resp.Body, maxBody)
 	_ = resp.Body.Close()
 
 	if err == nil {
-		payload = s.withCursor(payload, kind)
+		payload = s.withCursor(payload, kind, paged)
 		resp.ContentLength = int64(len(payload))
 		resp.Header.Del("Content-Length")
 	}
@@ -213,6 +283,11 @@ func (s *spyTransport) observe(resp *http.Response, kind string) *http.Response 
 		if s.stripDate {
 			resp.Header.Del("Date")
 		}
+
+		if len(s.dates) > 0 {
+			resp.Header.Set("Date", s.dates[0].UTC().Format(http.TimeFormat))
+			s.dates = s.dates[1:]
+		}
 	}
 
 	return resp
@@ -220,11 +295,12 @@ func (s *spyTransport) observe(resp *http.Response, kind string) *http.Response 
 
 // withCursor adds the LastEvaluatedKey that setCursor asked for to the answer, once. The key holds the attributes of
 // the key of the table, and the update time for the index.
-func (s *spyTransport) withCursor(payload []byte, kind string) []byte {
+func (s *spyTransport) withCursor(payload []byte, kind string, paged bool) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.cursor == "" || s.cursor != kind {
+	again := paged && s.duplicate && s.prevItems != nil && kind == callIndex
+	if !again && (s.cursor == "" || s.cursor != kind) {
 		return payload
 	}
 
@@ -233,8 +309,14 @@ func (s *spyTransport) withCursor(payload []byte, kind string) []byte {
 	var items []map[string]jsontext.Value
 
 	if json.Unmarshal(payload, &answer, jsonkit.Lenient()) != nil ||
-		json.Unmarshal(answer["Items"], &items, jsonkit.Lenient()) != nil || len(items) == 0 {
+		json.Unmarshal(answer["Items"], &items, jsonkit.Lenient()) != nil {
 		return payload
+	}
+
+	if again {
+		answer["Items"], s.prevItems, s.duplicate = s.prevItems, nil, false
+
+		return s.encode(answer, payload)
 	}
 
 	attrs := []string{dynamokey.AttrPK, dynamokey.AttrSK}
@@ -242,25 +324,46 @@ func (s *spyTransport) withCursor(payload []byte, kind string) []byte {
 		attrs = append(attrs, dynamokey.AttrUpd)
 	}
 
-	last := map[string]jsontext.Value{}
-	for _, attr := range attrs {
-		last[attr] = items[len(items)-1][attr]
-	}
+	var lastKey jsontext.Value
 
-	var err error
+	switch {
+	case len(items) > 0:
+		last := map[string]jsontext.Value{}
+		for _, attr := range attrs {
+			last[attr] = items[len(items)-1][attr]
+		}
 
-	answer["LastEvaluatedKey"], err = json.Marshal(last, jsonkit.Wire())
-	if err != nil {
+		var err error
+
+		lastKey, err = json.Marshal(last, jsonkit.Wire())
+		if err != nil {
+			return payload
+		}
+
+		s.lastKey, s.prevItems = lastKey, answer["Items"]
+	case s.endless && s.lastKey != nil:
+		lastKey = s.lastKey
+	default:
 		return payload
 	}
 
+	answer["LastEvaluatedKey"] = lastKey
+
+	out := s.encode(answer, payload)
+	if !s.endless {
+		s.cursor = ""
+	}
+
+	s.rewrites++
+
+	return out
+}
+
+func (s *spyTransport) encode(answer map[string]jsontext.Value, fallback []byte) []byte {
 	out, err := json.Marshal(answer, jsonkit.Wire())
 	if err != nil {
-		return payload
+		return fallback
 	}
-
-	s.cursor = ""
-	s.rewrites++
 
 	return out
 }

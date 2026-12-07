@@ -2,6 +2,7 @@ package dynamostore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -38,6 +39,9 @@ const (
 	valueSince = ":since"
 )
 
+// errIndexUnusable is the cause of a failed call to the index changed that no retry mends.
+var errIndexUnusable = errors.New("dynamostore: the index cannot be used")
+
 // client is the part of the DynamoDB client the store calls: *dynamodb.Client satisfies it.
 type client interface {
 	Query(ctx context.Context, in *dynamodb.QueryInput, opts ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
@@ -48,12 +52,14 @@ type client interface {
 
 var _ client = (*dynamodb.Client)(nil)
 
-// harvest is what a read collected: the items for the delta set, how many items were left out (see [itemState]) and the
-// size of the definitions, against the size limit of the file.
+// harvest is what a read collected: the items for the delta set, the keys of the unreadable ones, how many items were
+// left out (see [itemState]) and the size of the definitions, against the size limit of the file.
 type harvest struct {
-	items   []deltaset.Item
-	notFlag int
-	size    int64
+	items []deltaset.Item
+	// unreadable are the flag keys of the items in items that the set will not apply (their definition is unreadable).
+	unreadable []string
+	notFlag    int
+	size       int64
 }
 
 // add maps the items of one answer.
@@ -67,7 +73,10 @@ func (h *harvest) add(attrs []map[string]types.AttributeValue, limit int64) erro
 		}
 
 		if state == itemBroken {
-			h.notFlag++
+			h.unreadable = append(h.unreadable, item.Key)
+			h.items = append(h.items, item)
+
+			continue
 		}
 
 		h.size += int64(len(item.Key) + len(item.Definition))
@@ -86,8 +95,10 @@ type reader struct {
 	store  *Store
 	client client
 	clock  *storeClock
-	pk     string
-	limit  int64
+	// held is the update time the delta set holds for a flag key, and whether it holds the key.
+	held  func(key string) (int64, bool)
+	pk    string
+	limit int64
 }
 
 // skPrefix is the prefix of the sort key of every flag of a file, taken from the key schema package, which keeps it to
@@ -189,7 +200,7 @@ func (r *reader) changedKeys(ctx context.Context, since int64) ([]map[string]typ
 	for {
 		out, err := r.query(ctx, input)
 		if err != nil {
-			return nil, err
+			return nil, indexFailure(err)
 		}
 
 		for _, item := range out.Items {
@@ -199,6 +210,10 @@ func (r *reader) changedKeys(ctx context.Context, since int64) ([]map[string]typ
 			}
 
 			seen[sortKey.Value] = true
+
+			if r.holds(sortKey.Value, item[dynamokey.AttrUpd]) {
+				continue
+			}
 
 			keys = append(keys, map[string]types.AttributeValue{
 				dynamokey.AttrPK: &types.AttributeValueMemberS{Value: r.pk},
@@ -212,6 +227,35 @@ func (r *reader) changedKeys(ctx context.Context, since int64) ([]map[string]typ
 
 		input.ExclusiveStartKey = out.LastEvaluatedKey
 	}
+}
+
+// holds tells whether the set holds the item that the index lists for the sort key with the update time already: such
+// a key is not read again.
+func (r *reader) holds(sortKey string, upd types.AttributeValue) bool {
+	listed := updateOf(upd)
+	if listed <= 0 {
+		return false
+	}
+
+	key, err := dynamokey.ParseKey(r.pk, sortKey)
+	if err != nil {
+		return false
+	}
+
+	held, ok := r.held(key.Flag())
+
+	return ok && held == listed
+}
+
+// indexFailure marks the failure of a call to the index that no retry mends: a refused request (the index is missing,
+// or its name or key schema is wrong) or a refused permission. The pass reads the file in full instead.
+func indexFailure(err error) error {
+	fetch, isFetch := errors.AsType[*objectstore.FetchError](err)
+	if isFetch && fetch.Reason == objectstore.ReasonDenied {
+		return fmt.Errorf("%w: %w", errIndexUnusable, err)
+	}
+
+	return err
 }
 
 // fetch reads the items of up to [maxBatchKeys] keys from the table, consistently. What the service leaves

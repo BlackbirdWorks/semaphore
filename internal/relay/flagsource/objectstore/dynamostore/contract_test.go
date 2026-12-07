@@ -45,6 +45,13 @@ func (s *contractStore) Tombstone(key string, updated int64) bool {
 	return true
 }
 
+func (s *contractStore) PutUnreadable(key string, updated int64) bool {
+	s.env.put(s.t, `{"pk":{"S":"v1#`+s.file+`"},"sk":{"S":"flag#`+key+`"},"upd":{"N":"`+
+		strconv.FormatInt(updated, 10)+`"},"def":{"M":{"blob":{"B":"AAEC"}}}}`)
+
+	return true
+}
+
 func (s *contractStore) SetStoreNow(ms int64) bool {
 	s.env.srv.SetDate(time.UnixMilli(ms))
 
@@ -80,6 +87,9 @@ func (a *contractAdapter) Get(ctx context.Context) (map[string]string, bool, err
 
 	return maps.Clone(a.flags), false, nil
 }
+
+// MissesSameVersionRewrite: the delta does not read a key whose update time the set holds.
+func (*contractAdapter) MissesSameVersionRewrite() bool { return true }
 
 func (a *contractAdapter) Advance(d time.Duration) { a.env.advance(d) }
 

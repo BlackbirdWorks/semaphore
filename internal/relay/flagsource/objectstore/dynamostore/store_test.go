@@ -108,15 +108,14 @@ func TestStore_Get_Reads(t *testing.T) {
 	batches := requestsOf(env, targetBatch)
 	require.Len(t, batches, 1)
 	assert.True(t, batches[0].ConsistentRead)
-	assert.Equal(t, 3, batches[0].Keys, "every item is inside the overlap of the mark")
+	assert.Equal(t, 1, batches[0].Keys, "the index lists every item inside the overlap: only a is not held yet")
 
-	// nothing changed: the items inside the overlap are read again and change nothing: not modified
+	// nothing changed: the index lists the items inside the overlap with the update times the store holds, so an idle
+	// poll is one index Query and no read of the table
 	third := getFile(t, store, second.etag)
 	assert.True(t, third.notModified)
-
-	batches = requestsOf(env, targetBatch)
-	require.Len(t, batches, 2)
-	assert.Equal(t, 1, batches[1].Keys, "the mark moved to the new item: only it is inside the overlap")
+	assert.Len(t, requestsOf(env, targetQuery), 3)
+	assert.Len(t, requestsOf(env, targetBatch), 1, "an idle poll reads no item")
 }
 
 func TestStore_Get_Paging(t *testing.T) {
@@ -316,7 +315,13 @@ func TestStore_Get_Ties(t *testing.T) {
 
 	third := getFile(t, store, second.etag)
 	require.NoError(t, third.err)
-	assert.Equal(t, "x-rev", third.flags["x"], "the greater revision of one update time")
+	assert.True(t, third.notModified, "a delta skips a key whose update time is held")
+
+	env.advance(deltaset.DefaultReconcileEvery)
+
+	fourth := getFile(t, store, third.etag)
+	require.NoError(t, fourth.err)
+	assert.Equal(t, "x-rev", fourth.flags["x"], "the greater revision of one update time, at the full read")
 }
 
 func TestStore_Get_ListedButGone(t *testing.T) {
@@ -629,8 +634,19 @@ func TestStore_Get_LeftOut(t *testing.T) {
 
 	second := getFile(t, store, first.etag)
 	require.NoError(t, second.err)
-	assert.NotContains(t, second.flags, "a", "a definition that JSON cannot hold is left out, not served stale")
-	assert.Equal(t, "b-def", second.flags["b"])
+	assert.True(t, second.notModified, "a definition that JSON cannot hold keeps the held flag, so nothing changed")
+
+	// a full read keeps it too; a store that holds none leaves the flag out
+	env.advance(deltaset.DefaultReconcileEvery)
+
+	third := getFile(t, store, second.etag)
+	require.NoError(t, third.err)
+	assert.True(t, third.notModified)
+
+	cold := getFile(t, env.storeOn(t), "")
+	require.NoError(t, cold.err)
+	assert.NotContains(t, cold.flags, "a")
+	assert.Equal(t, "b-def", cold.flags["b"])
 }
 
 func TestStore_Get_Request(t *testing.T) {

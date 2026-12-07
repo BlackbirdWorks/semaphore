@@ -204,6 +204,17 @@ func (s *emulatorStore) Tombstone(key string, updated int64) bool {
 	return true
 }
 
+func (s *emulatorStore) PutUnreadable(key string, updated int64) bool {
+	item := emulatorFlag(s.file, key, "", strconv.FormatInt(updated, 10), 0)
+	item["def"] = &types.AttributeValueMemberM{
+		Value: map[string]types.AttributeValue{"blob": &types.AttributeValueMemberB{Value: []byte{0, 1, 2}}},
+	}
+
+	s.env.put(s.t, item)
+
+	return true
+}
+
 // emulatorAdapter reads one file through a store, as the polling engine does: it holds the ETag.
 type emulatorAdapter struct {
 	storetest.NoAdapterCapabilities
@@ -242,6 +253,9 @@ func (a *emulatorAdapter) Get(ctx context.Context) (map[string]string, bool, err
 
 	return maps.Clone(a.flags), false, nil
 }
+
+// MissesSameVersionRewrite: the delta does not read a key whose update time the set holds.
+func (*emulatorAdapter) MissesSameVersionRewrite() bool { return true }
 
 func (a *emulatorAdapter) Advance(d time.Duration) { a.env.advance(d) }
 

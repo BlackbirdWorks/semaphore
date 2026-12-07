@@ -23,12 +23,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
-// OverallFactor is the number of request timeouts that one read of a file may take: with the default of 30 seconds
+// overallFactor is the number of request timeouts that one read of a file may take: with the default of 30 seconds
 // the read ends after 5 minutes, whatever the pages are.
-const OverallFactor = 10
+const overallFactor = 10
 
-// KeySuffix ends the key of a flag set: the file is the key without it.
-const KeySuffix = ".json"
+// keySuffix ends the key of a flag set: the file is the key without it.
+const keySuffix = ".json"
 
 // componentDynamoDB is the value of the component attribute of the lines of the store.
 const componentDynamoDB = "dynamostore"
@@ -65,8 +65,13 @@ type Store struct {
 	connection string
 	table      string
 	leftOut    storekit.LeftOut
-	timeout    time.Duration
-	mu         sync.Mutex
+	// broken counts the flags of a file whose item is unreadable, by file; the keys of them are in unreadable.
+	broken     storekit.LeftOut
+	unreadable map[string]map[string]struct{}
+	// empty is the files whose last full read found no item at all.
+	empty   map[string]bool
+	timeout time.Duration
+	mu      sync.Mutex
 }
 
 // assembled is the last flag file the store built for a file.
@@ -95,7 +100,7 @@ func WithTable(name string) Option {
 }
 
 // WithRequestTimeout bounds each call of a read (a page of a Query, a BatchGetItem) with all the attempts of the
-// SDK. The read as a whole has a deadline of [OverallFactor] times that, and the context of the caller. Zero or less
+// SDK. The read as a whole has a deadline of [overallFactor] times that, and the context of the caller. Zero or less
 // keeps [storekit.DefaultCloudRequestTimeout].
 func WithRequestTimeout(timeout time.Duration) Option {
 	return func(c *config) {
@@ -155,6 +160,8 @@ func New(provider Provider, connectionName string, logger *slog.Logger, opts ...
 		timeout:    cfg.timeout,
 		group:      group,
 		cache:      map[string]assembled{},
+		unreadable: map[string]map[string]struct{}{},
+		empty:      map[string]bool{},
 		logger:     logctx.Component(nilguard.LoggerOrDiscard(logger), componentDynamoDB),
 		wait: func(ctx context.Context, round int) error {
 			return ctxwait.Sleep(ctx, cfg.backoff(round))
@@ -195,11 +202,23 @@ func (s *Store) Retain(keys []string) {
 			delete(s.cache, file)
 		}
 	}
+
+	for file := range s.unreadable {
+		if !slices.Contains(files, file) {
+			delete(s.unreadable, file)
+		}
+	}
+
+	for file := range s.empty {
+		if !slices.Contains(files, file) {
+			delete(s.empty, file)
+		}
+	}
 }
 
-// fileOf is the file of a key: the key without [KeySuffix].
+// fileOf is the file of a key: the key without [keySuffix].
 func fileOf(key string) (string, bool) {
-	name, found := strings.CutSuffix(key, KeySuffix)
+	name, found := strings.CutSuffix(key, keySuffix)
 	if !found {
 		return "", false
 	}
@@ -220,7 +239,7 @@ func fileOf(key string) (string, bool) {
 //     reconcile read.
 //   - A table that does not exist is [objectstore.ErrNotFound]; a failed read leaves the state of the file as it was.
 //   - Each call has its own request timeout (see [WithRequestTimeout]); the read as a whole ends after
-//     [OverallFactor] of them, or with the context of the caller.
+//     [overallFactor] of them, or with the context of the caller.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	file, ok := fileOf(req.Key)
 	if !ok {
@@ -237,7 +256,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied}
 	}
 
-	ctx, cancel := context.WithTimeout(logctx.With(ctx, s.logger), s.timeout*OverallFactor)
+	ctx, cancel := context.WithTimeout(logctx.With(ctx, s.logger), s.timeout*overallFactor)
 	defer cancel()
 
 	var obj objectstore.Object
@@ -246,7 +265,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		var passErr error
 
 		obj, passErr = s.pass(ctx, set, file, &reader{
-			store: s, client: cli, clock: &storeClock{}, limit: max(req.Limit, 0), pk: pkOf(file),
+			store: s, client: cli, clock: &storeClock{}, limit: max(req.Limit, 0), pk: pkOf(file), held: set.Held,
 		}, req)
 
 		return passErr
@@ -284,19 +303,27 @@ func (s *Store) pass(
 }
 
 // read does the read the plan says and commits it. A delta that the set refuses (it wants a full read) is followed by
-// the full read in the same pass.
+// the full read in the same pass, and so is a delta whose index is missing or refused: the flags stay current at the
+// price of a full read for every pass, and the file says so (log and stats) until the index works.
 func (s *Store) read(ctx context.Context, set *deltaset.Set, file string, rdr *reader) (deltaset.Result, error) {
 	plan := set.Plan()
 
 	if !plan.Full {
 		got, err := rdr.delta(ctx, plan.Since)
-		if err != nil {
-			return deltaset.Result{}, err
-		}
 
-		res := set.Delta(readOf(got, rdr.clock))
-		if res.Outcome == deltaset.Committed {
-			return res, nil
+		switch {
+		case errors.Is(err, errIndexUnusable):
+			s.logIndex(ctx, file, set.MarkDeltaUnavailable().Transitions)
+		case err != nil:
+			return deltaset.Result{}, err
+		default:
+			res := set.Delta(readOf(got, rdr.clock))
+			if res.Outcome == deltaset.Committed {
+				s.logIndex(ctx, file, res.Transitions)
+				s.reportUnreadable(ctx, file, got, false)
+
+				return res, nil
+			}
 		}
 	}
 
@@ -307,6 +334,8 @@ func (s *Store) read(ctx context.Context, set *deltaset.Set, file string, rdr *r
 
 	res := set.Full(readOf(got, rdr.clock))
 	s.reportLeftOut(ctx, file, got.notFlag)
+	s.reportUnreadable(ctx, file, got, true)
+	s.reportEmpty(ctx, file, got)
 
 	return res, nil
 }

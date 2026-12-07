@@ -17,9 +17,9 @@ type itemState int
 const (
 	// itemKept is a flag or a tombstone, as the delta set takes it.
 	itemKept itemState = iota
-	// itemBroken is an item whose key is a flag but whose definition JSON cannot hold: it is left out of the flag
-	// file, as the old layout left such an item out. It goes to the delta set as a tombstone with its version, so
-	// that a definition that WAS good does not stay served after the writer made it bad.
+	// itemBroken is an item whose key is a flag but whose definition JSON cannot hold. It goes to the delta set as an
+	// unreadable item: the definition the set holds for the flag stays served (a typo of a writer does not remove a
+	// flag), and none is invented when none is held.
 	itemBroken
 	// itemNoKey is an item whose partition or sort key is not that of a flag of the table: nothing says which flag it
 	// is, so nothing is invented and it is counted and left out.
@@ -60,9 +60,7 @@ func itemOf(attrs map[string]types.AttributeValue) (deltaset.Item, itemState) {
 		}
 	}
 
-	item.Deleted = true
-
-	return item, itemBroken
+	return deltaset.Item{Key: item.Key, Unreadable: true}, itemBroken
 }
 
 func stringOf(value types.AttributeValue) string {

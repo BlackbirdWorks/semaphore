@@ -6,6 +6,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
@@ -71,7 +72,90 @@ func (s *Store) reportLeftOut(ctx context.Context, file string, notFlag int) {
 		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: no items are left out any more", where...)
 	case storekit.LeftOutChanged:
 		logger.LogAttrs(ctx, slog.LevelError,
-			"dynamodb file: items that are no flag of the file, or whose definition JSON cannot hold, are left out",
+			"dynamodb file: items that are no flag of the file are left out",
 			append(where, slog.Int("items", notFlag))...)
+	}
+}
+
+// logIndex logs the change of state of the index changed: the ERROR once when a delta cannot use it (the pass read the
+// file in full instead), the INFO once when a delta works again.
+func (s *Store) logIndex(ctx context.Context, file string, trans deltaset.Transitions) {
+	logger := logctx.From(ctx)
+
+	if trans.DeltaUnavailableEntered {
+		logger.LogAttrs(ctx, slog.LevelError,
+			"dynamodb file: the index "+dynamokey.IndexChanged+" cannot be used (it is missing, or the request or the "+
+				"permission to query it is refused); every pass reads the whole file until it works: create the index "+
+				"on the table named by the setting table",
+			s.where(file)...)
+	}
+
+	if trans.DeltaUnavailableCleared {
+		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: the index "+dynamokey.IndexChanged+" works again", s.where(file)...)
+	}
+}
+
+// reportUnreadable logs the flags whose item cannot be read, once when their number changes. A delta lists only the
+// items it read: it adds the keys it found unreadable and drops the keys it read well; a full read replaces the set.
+// The count is logged, never a key or a definition.
+func (s *Store) reportUnreadable(ctx context.Context, file string, got harvest, full bool) {
+	s.mu.Lock()
+
+	held := s.unreadable[file]
+	if full || held == nil {
+		held = map[string]struct{}{}
+	}
+
+	for _, item := range got.items {
+		if !item.Unreadable {
+			delete(held, item.Key)
+		}
+	}
+
+	for _, key := range got.unreadable {
+		held[key] = struct{}{}
+	}
+
+	s.unreadable[file] = held
+	count := len(held)
+	change := s.broken.Observe(file, count, 0)
+
+	s.mu.Unlock()
+
+	logger := logctx.From(ctx)
+
+	switch change {
+	case storekit.LeftOutSame:
+	case storekit.LeftOutCleared:
+		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: every flag item can be read again", s.where(file)...)
+	case storekit.LeftOutChanged:
+		logger.LogAttrs(ctx, slog.LevelWarn,
+			"dynamodb file: items whose definition JSON cannot hold are not read; the flags keep the definition held "+
+				"(a flag with none held is absent)",
+			append(s.where(file), slog.Int("items", count))...)
+	}
+}
+
+// reportEmpty logs a file whose full read found no item at all, once, and the first read that finds items again. An
+// empty partition is an empty file, which is what a flag source key of the old layout (a table name) turns into after
+// an upgrade.
+func (s *Store) reportEmpty(ctx context.Context, file string, got harvest) {
+	none := len(got.items) == 0 && got.notFlag == 0
+
+	s.mu.Lock()
+	was := s.empty[file]
+	s.empty[file] = none
+	s.mu.Unlock()
+
+	logger := logctx.From(ctx)
+
+	switch {
+	case none && !was:
+		logger.LogAttrs(ctx, slog.LevelWarn,
+			"dynamodb file: the partition v1#<file> of the table holds no items, so the file is empty; if the flags "+
+				"are in the table of an older layout, move them or change the setting table",
+			s.where(file)...)
+	case !none && was:
+		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: the partition holds items", s.where(file)...)
 	}
 }
