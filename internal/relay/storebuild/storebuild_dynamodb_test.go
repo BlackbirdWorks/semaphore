@@ -1,6 +1,7 @@
 package storebuild_test
 
 import (
+	"cmp"
 	"context"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
@@ -23,10 +25,15 @@ func TestDynamoDB_Store(t *testing.T) {
 	tests := []struct {
 		conn     *bootstrap.DynamoDBConnection
 		name     string
+		table    string
 		wantBody string
 		stall    bool
 	}{
 		{name: "no timeouts", conn: &bootstrap.DynamoDBConnection{}, wantBody: `{"a":{}}`},
+		{
+			name: "table is the table of the connection", conn: &bootstrap.DynamoDBConnection{Table: "my_flags"},
+			table: "my_flags", wantBody: `{"a":{}}`,
+		},
 		{
 			name: "timeouts without a request timeout", wantBody: `{"a":{}}`,
 			conn: &bootstrap.DynamoDBConnection{Timeouts: &bootstrap.Timeouts{}},
@@ -41,8 +48,11 @@ func TestDynamoDB_Store(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			table := cmp.Or(tt.table, "semaphore_flags")
+
 			srv := dynamofake.New(t)
-			srv.SetTable("flags", `{"flag":{"S":"a"}}`)
+			srv.CreateFlagTable(table)
+			require.NoError(t, srv.PutFlag(table, "flags", "a", `{}`, 1000))
 
 			if tt.stall {
 				srv.StallFrom(1)
@@ -59,7 +69,8 @@ func TestDynamoDB_Store(t *testing.T) {
 				},
 			}))
 
-			store := storebuild.DynamoDB(fac, "db", tt.conn, nil)
+			store, err := storebuild.DynamoDB(fac, "db", tt.conn, nil)
+			require.NoError(t, err)
 
 			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "flags.json", Limit: 1 << 20})
 			if tt.stall {
@@ -72,4 +83,12 @@ func TestDynamoDB_Store(t *testing.T) {
 			assert.JSONEq(t, tt.wantBody, string(obj.Bytes))
 		})
 	}
+}
+
+func TestDynamoDB_TableRefused(t *testing.T) {
+	t.Parallel()
+
+	_, err := storebuild.DynamoDB(connection.New(), "db", &bootstrap.DynamoDBConnection{Table: "a b"}, nil)
+	require.ErrorIs(t, err, dynamostore.ErrTableRefused)
+	assert.Contains(t, err.Error(), "connections.db")
 }

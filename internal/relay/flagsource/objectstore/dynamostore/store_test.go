@@ -38,7 +38,7 @@ type pass struct {
 	notModified bool
 }
 
-func getFile(t *testing.T, store *dynamostore.DeltaStore, etag string) pass {
+func getFile(t *testing.T, store *dynamostore.Store, etag string) pass {
 	t.Helper()
 
 	got, err := store.Get(t.Context(), objectstore.GetRequest{Key: deltaKey, ETag: etag, Limit: bodyLimit})
@@ -54,7 +54,7 @@ func getFile(t *testing.T, store *dynamostore.DeltaStore, etag string) pass {
 }
 
 // seeded is an env with three items at updBase and a store that has read them.
-func seeded(t *testing.T) (*deltaEnv, *dynamostore.DeltaStore, pass) {
+func seeded(t *testing.T) (*deltaEnv, *dynamostore.Store, pass) {
 	t.Helper()
 
 	env := newDeltaEnv(t)
@@ -82,7 +82,7 @@ func requestsOf(env *deltaEnv, target string) []dynamofake.Request {
 	return out
 }
 
-func TestDeltaStore_Get_Reads(t *testing.T) {
+func TestStore_Get_Reads(t *testing.T) {
 	t.Parallel()
 
 	env, store, first := seeded(t)
@@ -119,7 +119,7 @@ func TestDeltaStore_Get_Reads(t *testing.T) {
 	assert.Equal(t, 1, batches[1].Keys, "the mark moved to the new item: only it is inside the overlap")
 }
 
-func TestDeltaStore_Get_Paging(t *testing.T) {
+func TestStore_Get_Paging(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -189,7 +189,7 @@ func continued(env *deltaEnv) int {
 	return count
 }
 
-func TestDeltaStore_Get_BatchChunks(t *testing.T) {
+func TestStore_Get_BatchChunks(t *testing.T) {
 	t.Parallel()
 
 	const items = 250
@@ -219,7 +219,7 @@ func TestDeltaStore_Get_BatchChunks(t *testing.T) {
 	assert.Equal(t, []int{100, 100, 50}, chunks)
 }
 
-func TestDeltaStore_Get_Unprocessed(t *testing.T) {
+func TestStore_Get_Unprocessed(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -270,7 +270,7 @@ func TestDeltaStore_Get_Unprocessed(t *testing.T) {
 	}
 }
 
-func TestDeltaStore_Get_IndexLag(t *testing.T) {
+func TestStore_Get_IndexLag(t *testing.T) {
 	t.Parallel()
 
 	env, store, first := seeded(t)
@@ -297,7 +297,7 @@ func TestDeltaStore_Get_IndexLag(t *testing.T) {
 	assert.Equal(t, "n-late", got.flags["n"], "a later pass inside the overlap does")
 }
 
-func TestDeltaStore_Get_Ties(t *testing.T) {
+func TestStore_Get_Ties(t *testing.T) {
 	t.Parallel()
 
 	env, store, first := seeded(t)
@@ -319,7 +319,7 @@ func TestDeltaStore_Get_Ties(t *testing.T) {
 	assert.Equal(t, "x-rev", third.flags["x"], "the greater revision of one update time")
 }
 
-func TestDeltaStore_Get_ListedButGone(t *testing.T) {
+func TestStore_Get_ListedButGone(t *testing.T) {
 	t.Parallel()
 
 	env, store, first := seeded(t)
@@ -345,7 +345,7 @@ func TestDeltaStore_Get_ListedButGone(t *testing.T) {
 	assert.NotContains(t, third.flags, "c")
 }
 
-func TestDeltaStore_Get_Faults(t *testing.T) {
+func TestStore_Get_Faults(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -411,7 +411,7 @@ func TestDeltaStore_Get_Faults(t *testing.T) {
 	}
 }
 
-func TestDeltaStore_Get_FailureKeepsState(t *testing.T) {
+func TestStore_Get_FailureKeepsState(t *testing.T) {
 	t.Parallel()
 
 	env, store, first := seeded(t)
@@ -427,7 +427,7 @@ func TestDeltaStore_Get_FailureKeepsState(t *testing.T) {
 	assert.True(t, again.notModified, "the held file is the one before the failure")
 }
 
-func TestDeltaStore_Get_Tables(t *testing.T) {
+func TestStore_Get_Tables(t *testing.T) {
 	t.Parallel()
 
 	t.Run("a missing table is not found", func(t *testing.T) {
@@ -462,7 +462,7 @@ func TestDeltaStore_Get_Tables(t *testing.T) {
 	})
 }
 
-func TestDeltaStore_Get_StoreClock(t *testing.T) {
+func TestStore_Get_StoreClock(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -493,7 +493,7 @@ func TestDeltaStore_Get_StoreClock(t *testing.T) {
 	}
 }
 
-func TestDeltaStore_Get_Cancelled(t *testing.T) {
+func TestStore_Get_Cancelled(t *testing.T) {
 	t.Parallel()
 
 	env := newDeltaEnv(t)
@@ -522,7 +522,7 @@ func TestDeltaStore_Get_Cancelled(t *testing.T) {
 	require.ErrorAs(t, err, &fetch)
 }
 
-func TestDeltaStore_Get_Logs(t *testing.T) {
+func TestStore_Get_Logs(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -574,7 +574,7 @@ func TestDeltaStore_Get_Logs(t *testing.T) {
 			out := &lockedBuffer{}
 			logger := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-			store, err := dynamostore.NewDelta(direct{client: env.client}, connName, logger,
+			store, err := dynamostore.New(direct{client: env.client}, connName, logger,
 				dynamostore.WithTiming(deltaset.Config{Elapsed: env.now}))
 			require.NoError(t, err)
 
@@ -596,7 +596,7 @@ func TestDeltaStore_Get_Logs(t *testing.T) {
 	}
 }
 
-func TestDeltaStore_Get_StoreClockLost(t *testing.T) {
+func TestStore_Get_StoreClockLost(t *testing.T) {
 	t.Parallel()
 
 	env, _, first := seeded(t)
@@ -605,7 +605,7 @@ func TestDeltaStore_Get_StoreClockLost(t *testing.T) {
 	out := &lockedBuffer{}
 	logger := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
-	store, err := dynamostore.NewDelta(direct{client: env.client}, connName, logger,
+	store, err := dynamostore.New(direct{client: env.client}, connName, logger,
 		dynamostore.WithTiming(deltaset.Config{Elapsed: env.now}))
 	require.NoError(t, err)
 
@@ -619,7 +619,7 @@ func TestDeltaStore_Get_StoreClockLost(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(out.String(), "carry no usable Date header"))
 }
 
-func TestDeltaStore_Get_LeftOut(t *testing.T) {
+func TestStore_Get_LeftOut(t *testing.T) {
 	t.Parallel()
 
 	env, store, first := seeded(t)
@@ -633,7 +633,7 @@ func TestDeltaStore_Get_LeftOut(t *testing.T) {
 	assert.Equal(t, "b-def", second.flags["b"])
 }
 
-func TestDeltaStore_Get_Request(t *testing.T) {
+func TestStore_Get_Request(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -687,10 +687,10 @@ func TestDeltaStore_Get_Request(t *testing.T) {
 	}
 }
 
-func TestDeltaStore_Get_Provider(t *testing.T) {
+func TestStore_Get_Provider(t *testing.T) {
 	t.Parallel()
 
-	store, err := dynamostore.NewDelta(failingProvider{}, connName, nil)
+	store, err := dynamostore.New(failingProvider{}, connName, nil)
 	require.NoError(t, err)
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: deltaKey, Limit: bodyLimit})
@@ -702,24 +702,24 @@ func TestDeltaStore_Get_Provider(t *testing.T) {
 	assert.Equal(t, "DynamoDBStore{"+connName+"}", fmt.Sprintf("%v", store))
 }
 
-func TestNewDelta(t *testing.T) {
+func TestNew(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		wantErr error
 		name    string
-		opts    []dynamostore.DeltaOption
+		opts    []dynamostore.Option
 	}{
 		{name: "defaults"},
-		{name: "options", opts: []dynamostore.DeltaOption{
-			dynamostore.WithTable("t_1"), dynamostore.WithDeltaRequestTimeout(time.Second),
-			dynamostore.WithDeltaRequestTimeout(0), dynamostore.WithBackoff(nil), dynamostore.WithTable(""),
+		{name: "options", opts: []dynamostore.Option{
+			dynamostore.WithTable("t_1"), dynamostore.WithRequestTimeout(time.Second),
+			dynamostore.WithRequestTimeout(0), dynamostore.WithBackoff(nil), dynamostore.WithTable(""),
 		}},
-		{name: "a table DynamoDB refuses", opts: []dynamostore.DeltaOption{dynamostore.WithTable("a b")},
+		{name: "a table DynamoDB refuses", opts: []dynamostore.Option{dynamostore.WithTable("a b")},
 			wantErr: dynamostore.ErrTableRefused},
 		{
 			name:    "a negative overlap",
-			opts:    []dynamostore.DeltaOption{dynamostore.WithTiming(deltaset.Config{Overlap: -1})},
+			opts:    []dynamostore.Option{dynamostore.WithTiming(deltaset.Config{Overlap: -1})},
 			wantErr: deltaset.ErrInvalidConfig,
 		},
 	}
@@ -728,7 +728,7 @@ func TestNewDelta(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := dynamostore.NewDelta(failingProvider{}, connName, nil, tt.opts...)
+			store, err := dynamostore.New(failingProvider{}, connName, nil, tt.opts...)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 

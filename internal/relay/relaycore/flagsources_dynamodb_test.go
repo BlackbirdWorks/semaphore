@@ -15,6 +15,8 @@ import (
 const (
 	dynamoAccessKey = "AKIAPLANTED"
 	dynamoSecretKey = "planted-secret"
+	dynamoTable     = "semaphore_flags"
+	sevenDefinition = `{"variations":{"M":{"v":{"N":"7"}}},"defaultRule":{"M":{"variation":{"S":"v"}}}}`
 )
 
 // A dynamodb connection is read through the AWS client of the connection factory: the table is the flag file of the
@@ -23,8 +25,8 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
-	srv.SetTable("flagtable", `{"flag":{"S":"`+flagName+`"},"variations":{"M":{"v":{"N":"7"}}},`+
-		`"defaultRule":{"M":{"variation":{"S":"v"}}}}`)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", flagName, sevenDefinition, 1000))
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
@@ -43,7 +45,7 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 	requests := srv.Requests()
 	require.NotEmpty(t, requests)
 	assert.Equal(t, dynamoAccessKey, requests[0].AccessKey)
-	assert.Equal(t, "flagtable", requests[0].Table)
+	assert.Equal(t, dynamoTable, requests[0].Table)
 }
 
 // The files of the flags section are one flag set and are loaded together: while the table cannot be read, the section
@@ -52,8 +54,8 @@ func TestCore_FlagsSection_DynamoDBHoldsTheSection(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
-	srv.SetTable("flagtable", `{"flag":{"S":"other"},"variations":{"M":{"v":{"N":"7"}}},`+
-		`"defaultRule":{"M":{"variation":{"S":"v"}}}}`)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", "other", sevenDefinition, 1000))
 	srv.RequireAccessKey(dynamoAccessKey)
 
 	dir := t.TempDir()
@@ -97,7 +99,8 @@ func TestCore_FlagsSection_DynamoDBRequestTimeout(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
-	srv.SetTable("flagtable", `{"flag":{"S":"`+flagName+`"}}`)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", flagName, `{}`, 1000))
 	srv.StallFrom(1)
 
 	hookURL, _ := hookServer(t)
@@ -121,9 +124,9 @@ func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
-	srv.SetTable("flagtable",
-		`{"flag":{"S":"`+flagName+`"},"variations":{"M":{"v":{"N":"7"}}},"defaultRule":{"M":{"variation":{"S":"v"}}}}`,
-		`{"other":{"S":"not a flag"}}`)
+	srv.CreateFlagTable(dynamoTable)
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", flagName, sevenDefinition, 1000))
+	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", "blob", `{"b":{"B":"AAEC"}}`, 1000))
 
 	var logs syncBuffer
 
@@ -138,6 +141,6 @@ func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
 	harness := startFlags(t, doc, opts, store)
 	harness.awaitGeneration(t, 1)
 
-	assert.Contains(t, logs.String(), "dynamodb table: items without a string flag attribute")
+	assert.Contains(t, logs.String(), "dynamodb file: items that are no flag of the file")
 	assert.Contains(t, logs.String(), `"component":"dynamostore"`)
 }

@@ -57,7 +57,7 @@ type contractAdapter struct {
 
 	env   *deltaEnv
 	t     *testing.T
-	store *dynamostore.DeltaStore
+	store *dynamostore.Store
 	flags map[string]string
 	other *contractAdapter
 	file  string

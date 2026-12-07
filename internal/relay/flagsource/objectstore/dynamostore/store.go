@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
@@ -20,6 +22,23 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
+// OverallFactor is the number of request timeouts that one read of a file may take: with the default of 30 seconds
+// the read ends after 5 minutes, whatever the pages are.
+const OverallFactor = 10
+
+// KeySuffix ends the key of a flag set: the file is the key without it.
+const KeySuffix = ".json"
+
+// componentDynamoDB is the value of the component attribute of the lines of the store.
+const componentDynamoDB = "dynamostore"
+
+// Provider gives the DynamoDB client of a named connection. The connection factory (internal/connection) implements
+// it. The store asks on every call, so a client the factory replaced after a reload is picked up and there is never a
+// second client for the connection.
+type Provider interface {
+	DynamoDB(ctx context.Context, name string) (*dynamodb.Client, error)
+}
+
 var (
 	// ErrFileRefused is the cause of a key that is no file name followed by ".json", or whose file name makes no
 	// partition key (empty, not UTF-8, too long).
@@ -28,13 +47,13 @@ var (
 	ErrTableRefused = errors.New("objectstore: the DynamoDB table name is not valid")
 )
 
-// DeltaStore is an [objectstore.ObjectStore] on the single table of a connection (see [dynamokey]): a key is a file
+// Store is an [objectstore.ObjectStore] on the single table of a connection (see [dynamokey]): a key is a file
 // and ".json" (flags.json is the file flags, the items with the partition key v1#flags), and the answer is one JSON
 // document, the flag file, with one flag for each live item of the file.
 //
-// The store reads a file in full on the first pass and then only what changed (see [DeltaStore.Get]); it keeps the
+// The store reads a file in full on the first pass and then only what changed (see [Store.Get]); it keeps the
 // state in memory and starts no goroutine.
-type DeltaStore struct {
+type Store struct {
 	objectstore.NoLifecycle
 
 	provider   Provider
@@ -55,10 +74,10 @@ type assembled struct {
 	body []byte
 }
 
-// DeltaOption adjusts a [DeltaStore].
-type DeltaOption func(*deltaConfig)
+// Option adjusts a [Store].
+type Option func(*config)
 
-type deltaConfig struct {
+type config struct {
 	backoff func(round int) time.Duration
 	table   string
 	timing  deltaset.Config
@@ -66,19 +85,19 @@ type deltaConfig struct {
 }
 
 // WithTable names the table of the connection. Empty keeps [dynamokey.DefaultTable].
-func WithTable(name string) DeltaOption {
-	return func(c *deltaConfig) {
+func WithTable(name string) Option {
+	return func(c *config) {
 		if name != "" {
 			c.table = name
 		}
 	}
 }
 
-// WithDeltaRequestTimeout bounds each call of a read (a page of a Query, a BatchGetItem) with all the attempts of the
+// WithRequestTimeout bounds each call of a read (a page of a Query, a BatchGetItem) with all the attempts of the
 // SDK. The read as a whole has a deadline of [OverallFactor] times that, and the context of the caller. Zero or less
 // keeps [storekit.DefaultCloudRequestTimeout].
-func WithDeltaRequestTimeout(timeout time.Duration) DeltaOption {
-	return func(c *deltaConfig) {
+func WithRequestTimeout(timeout time.Duration) Option {
+	return func(c *config) {
 		if timeout > 0 {
 			c.timeout = timeout
 		}
@@ -88,27 +107,27 @@ func WithDeltaRequestTimeout(timeout time.Duration) DeltaOption {
 // WithTiming sets the overlap, the backstop and reconcile intervals and the elapsed source of the sets (zero values
 // keep the defaults of [deltaset]). The mode is not the caller's: the store always runs its sets in
 // [deltaset.TombstoneMode].
-func WithTiming(cfg deltaset.Config) DeltaOption {
-	return func(c *deltaConfig) { c.timing = cfg }
+func WithTiming(cfg deltaset.Config) Option {
+	return func(c *config) { c.timing = cfg }
 }
 
 // WithBackoff sets the wait before a retry of the keys that a BatchGetItem left unprocessed, by the number of the
 // retry (0 is the first). The default doubles from 50 ms up to one second.
-func WithBackoff(backoff func(round int) time.Duration) DeltaOption {
-	return func(c *deltaConfig) {
+func WithBackoff(backoff func(round int) time.Duration) Option {
+	return func(c *config) {
 		if backoff != nil {
 			c.backoff = backoff
 		}
 	}
 }
 
-var _ objectstore.ObjectStore = (*DeltaStore)(nil)
+var _ objectstore.ObjectStore = (*Store)(nil)
 
-// NewDelta returns the store of the single table of the connection named connectionName. The logger receives the lines
+// New returns the store of the single table of the connection named connectionName. The logger receives the lines
 // about the state of a file; nil discards it. It fails with [ErrTableRefused] for a table name DynamoDB refuses and
 // with [deltaset.ErrInvalidConfig] for a timing it refuses.
-func NewDelta(provider Provider, connectionName string, logger *slog.Logger, opts ...DeltaOption) (*DeltaStore, error) {
-	cfg := deltaConfig{
+func New(provider Provider, connectionName string, logger *slog.Logger, opts ...Option) (*Store, error) {
+	cfg := config{
 		table:   dynamokey.DefaultTable,
 		timeout: storekit.DefaultCloudRequestTimeout,
 		backoff: defaultBackoff,
@@ -128,7 +147,7 @@ func NewDelta(provider Provider, connectionName string, logger *slog.Logger, opt
 		return nil, fmt.Errorf("dynamostore: %w", err)
 	}
 
-	return &DeltaStore{
+	return &Store{
 		provider:   provider,
 		connection: connectionName,
 		table:      cfg.table,
@@ -143,13 +162,13 @@ func NewDelta(provider Provider, connectionName string, logger *slog.Logger, opt
 }
 
 // Format implements [fmt.Formatter]: every verb prints the name of the connection and nothing else.
-func (s *DeltaStore) Format(f fmt.State, _ rune) {
+func (s *Store) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("DynamoDBStore{" + s.connection + "}"))
 }
 
 // Stats is the state of the file sets the store holds, sorted by file: passes, items applied, tombstones held, the
 // high water mark, whether the store clock was supplied.
-func (s *DeltaStore) Stats() []deltaset.KeyStats { return s.group.Stats() }
+func (s *Store) Stats() []deltaset.KeyStats { return s.group.Stats() }
 
 // fileOf is the file of a key: the key without [KeySuffix].
 func fileOf(key string) (string, bool) {
@@ -173,9 +192,9 @@ func fileOf(key string) (string, bool) {
 //   - A deleted flag is a tombstone item; one removed from the table with no tombstone is seen at the next
 //     reconcile read.
 //   - A table that does not exist is [objectstore.ErrNotFound]; a failed read leaves the state of the file as it was.
-//   - Each call has its own request timeout (see [WithDeltaRequestTimeout]); the read as a whole ends after
+//   - Each call has its own request timeout (see [WithRequestTimeout]); the read as a whole ends after
 //     [OverallFactor] of them, or with the context of the caller.
-func (s *DeltaStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	file, ok := fileOf(req.Key)
 	if !ok {
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrFileRefused, Reason: objectstore.ReasonDenied}
@@ -224,7 +243,7 @@ func pkOf(file string) string {
 }
 
 // pass is one pass of one file: the read the plan asks for, then the answer.
-func (s *DeltaStore) pass(
+func (s *Store) pass(
 	ctx context.Context, set *deltaset.Set, file string, rdr *reader, req objectstore.GetRequest,
 ) (objectstore.Object, error) {
 	res, err := s.read(ctx, set, file, rdr)
@@ -239,7 +258,7 @@ func (s *DeltaStore) pass(
 
 // read does the read the plan says and commits it. A delta that the set refuses (it wants a full read) is followed by
 // the full read in the same pass.
-func (s *DeltaStore) read(ctx context.Context, set *deltaset.Set, file string, rdr *reader) (deltaset.Result, error) {
+func (s *Store) read(ctx context.Context, set *deltaset.Set, file string, rdr *reader) (deltaset.Result, error) {
 	plan := set.Plan()
 
 	if !plan.Full {
@@ -273,7 +292,7 @@ func readOf(got harvest, clk *storeClock) deltaset.Read {
 
 // answer builds the object of a committed pass. The file is built again only when the live content changed (or when
 // no file is held: the first pass, or after a file that was refused for its size).
-func (s *DeltaStore) answer(
+func (s *Store) answer(
 	file string, set *deltaset.Set, res deltaset.Result, req objectstore.GetRequest, limit int64,
 ) (objectstore.Object, error) {
 	body, etag, err := s.file(file, set, res.Changed)
@@ -292,7 +311,7 @@ func (s *DeltaStore) answer(
 	return objectstore.Object{Bytes: body, ETag: etag, Modified: set.Modified()}, nil
 }
 
-func (s *DeltaStore) file(file string, set *deltaset.Set, changed bool) ([]byte, string, error) {
+func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

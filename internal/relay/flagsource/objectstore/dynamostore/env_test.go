@@ -247,15 +247,15 @@ func singleTable() *dynamofake.Schema {
 }
 
 // storeOn is a store whose sets read the elapsed time of the env and which does not wait between retries.
-func (e *deltaEnv) storeOn(t *testing.T, opts ...dynamostore.DeltaOption) *dynamostore.DeltaStore {
+func (e *deltaEnv) storeOn(t *testing.T, opts ...dynamostore.Option) *dynamostore.Store {
 	t.Helper()
 
-	all := append([]dynamostore.DeltaOption{
+	all := append([]dynamostore.Option{
 		dynamostore.WithTiming(deltaset.Config{Elapsed: e.now}),
 		dynamostore.WithBackoff(func(int) time.Duration { return 0 }),
 	}, opts...)
 
-	store, err := dynamostore.NewDelta(direct{client: e.client}, connName, nil, all...)
+	store, err := dynamostore.New(direct{client: e.client}, connName, nil, all...)
 	require.NoError(t, err)
 
 	return store

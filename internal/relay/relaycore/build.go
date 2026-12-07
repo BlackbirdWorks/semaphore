@@ -249,7 +249,12 @@ func addDatabaseStore(
 
 		set.built.stores[name] = store
 	case conn.DynamoDB() != nil:
-		set.built.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, logctx.From(ctx))
+		store, err := storebuild.DynamoDB(set.factory, name, conn.Dynamo, logctx.From(ctx))
+		if err != nil {
+			return true, fmt.Errorf("%w", err)
+		}
+
+		set.built.stores[name] = store
 	case conn.MongoDB() != nil:
 		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers)
 		if err != nil {

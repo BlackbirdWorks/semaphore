@@ -83,7 +83,7 @@ func (h *harvest) add(attrs []map[string]types.AttributeValue, limit int64) erro
 
 // reader is one pass of a store over one file: the client, the clock of the pass and the limit.
 type reader struct {
-	store  *DeltaStore
+	store  *Store
 	client client
 	clock  *storeClock
 	pk     string

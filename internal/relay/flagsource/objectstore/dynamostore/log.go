@@ -11,7 +11,7 @@ import (
 
 // logTransitions logs the changes of state of one pass, once each: the lines name the connection, the table and the
 // file (configuration), and count; nothing of an item.
-func (s *DeltaStore) logTransitions(ctx context.Context, file string, res deltaset.Result) {
+func (s *Store) logTransitions(ctx context.Context, file string, res deltaset.Result) {
 	logger := logctx.From(ctx)
 	trans := res.Transitions
 	where := s.where(file)
@@ -52,7 +52,7 @@ func (s *DeltaStore) logTransitions(ctx context.Context, file string, res deltas
 }
 
 // where are the attributes that name the place of a line: configuration only.
-func (s *DeltaStore) where(file string) []slog.Attr {
+func (s *Store) where(file string) []slog.Attr {
 	return []slog.Attr{
 		slog.String("connection", s.connection),
 		slog.String("table", s.table),
@@ -61,7 +61,7 @@ func (s *DeltaStore) where(file string) []slog.Attr {
 }
 
 // reportLeftOut logs what a full read left out of the file, once when it appears or when the count changes.
-func (s *DeltaStore) reportLeftOut(ctx context.Context, file string, notFlag int) {
+func (s *Store) reportLeftOut(ctx context.Context, file string, notFlag int) {
 	logger := logctx.From(ctx)
 	where := s.where(file)
 
