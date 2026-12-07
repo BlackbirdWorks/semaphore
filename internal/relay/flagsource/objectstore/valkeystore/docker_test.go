@@ -385,3 +385,73 @@ func loginStore(t *testing.T, opt *valkey.ClientOption) *valkeystore.Store {
 
 	return store
 }
+
+// The sorted set of a flag file on a real server, written with the writer rule of the keysync package (a script with the
+// server clock): a full read, a delta, a change, and a delete found by the count; the user needs the commands of the
+// guide only.
+func TestDocker_ValkeyStore_Incremental(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, server *segmenttest.Server) {
+		t.Helper()
+
+		admin := adminOn(t, server)
+		writer := `local t = redis.call("TIME")
+if ARGV[1] == "" then redis.call("DEL", KEYS[1]); redis.call("ZREM", KEYS[2], ARGV[2]) else
+redis.call("SET", KEYS[1], ARGV[1]); redis.call("ZADD", KEYS[2], t[1] * 1000 + math.floor(t[2] / 1000), ARGV[2]) end
+return 1`
+
+		write := func(name, value string) {
+			t.Helper()
+
+			key := prefixGOFF + name
+			cmd := admin.B().Eval().Script(writer).Numkeys(2).Key(key, prefixGOFF+":updated").Arg(value, key).Build()
+			require.NoError(t, admin.Do(t.Context(), cmd).Error())
+		}
+
+		acl := admin.B().Arbitrary("ACL", "SETUSER", "reader").Args(
+			"on", ">readerpw", "~goff:*", "-@all", "+getrange", "+strlen", "+exists", "+scan", "+multi", "+exec",
+			"+zcard", "+zrangebyscore", "+time",
+		).Build()
+		require.NoError(t, admin.Do(t.Context(), acl).Error())
+
+		write("alpha", flagOne)
+		write("beta", flagTwo)
+
+		opt := server.ValkeyOption()
+		opt.Username, opt.Password = "reader", "readerpw"
+
+		store, err := valkeystore.New(&valkeystore.Config{
+			Dial:      func() (valkey.Client, error) { return valkey.NewClient(opt) },
+			FlagFiles: []valkeystore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}},
+		})
+		require.NoError(t, err)
+
+		t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+
+		first, err := read(t.Context(), store, goffKey, "")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagTwo+`}`, string(first.Bytes))
+
+		_, err = read(t.Context(), store, goffKey, first.ETag)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+		write("beta", flagOne)
+
+		changed, err := read(t.Context(), store, goffKey, first.ETag)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagOne+`}`, string(changed.Bytes))
+
+		write("alpha", "")
+
+		gone, err := read(t.Context(), store, goffKey, changed.ETag)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"beta":`+flagOne+`}`, string(gone.Bytes), "a delete is found by the count")
+
+		stats := store.Stats()
+		require.Len(t, stats, 1)
+		assert.Positive(t, stats[0].Stats.DeltaPasses)
+		assert.Equal(t, 1, stats[0].Stats.CountMismatches)
+		assert.True(t, stats[0].Stats.StoreNowSupplied)
+	})
+}

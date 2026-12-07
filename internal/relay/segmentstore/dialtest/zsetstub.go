@@ -84,14 +84,18 @@ func (s *Stub) SetTime(ms int64) { s.storeTime.Store(ms) }
 func (s *Stub) transaction(sess *session, name string, args []string) (string, bool) {
 	switch {
 	case name == "MULTI":
-		sess.inTx, sess.queue = true, nil
+		sess.inTx, sess.queue, sess.aborted = true, nil, false
 
 		return "+OK\r\n", true
 	case name == "EXEC" && !sess.inTx:
 		return "-ERR EXEC without MULTI\r\n", true
 	case name == "EXEC":
-		queue := sess.queue
-		sess.inTx, sess.queue = false, nil
+		queue, aborted := sess.queue, sess.aborted
+		sess.inTx, sess.queue, sess.aborted = false, nil, false
+
+		if aborted {
+			return "-EXECABORT Transaction discarded because of previous errors.\r\n", true
+		}
 
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -265,4 +269,15 @@ func (s *Stub) zrangebyscore(args []string) string {
 	}
 
 	return out.String()
+}
+
+// failed notes that a command got a fault as its answer: inside a transaction the transaction is discarded at EXEC,
+// and a faulted EXEC ends it.
+func (sess *session) failed(name string) {
+	switch {
+	case name == "EXEC":
+		sess.inTx, sess.queue, sess.aborted = false, nil, false
+	case sess.inTx && name != "MULTI":
+		sess.aborted = true
+	}
 }

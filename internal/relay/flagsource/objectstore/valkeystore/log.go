@@ -55,7 +55,7 @@ func (s *Store) logSetState(ctx context.Context, file string, trans deltaset.Tra
 
 	if trans.EnteredUnreconciled {
 		logger.LogAttrs(ctx, slog.LevelWarn,
-			"valkey flag file: the sorted set holds members that have no key (or lacks some); the keys are served", where)
+			"valkey flag file: the sorted set and the keys differ (members with no key, or keys with no member); the keys are served", where)
 	}
 
 	if trans.LeftUnreconciled {

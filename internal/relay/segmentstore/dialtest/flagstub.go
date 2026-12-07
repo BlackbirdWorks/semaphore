@@ -55,6 +55,8 @@ type session struct {
 	queue  [][]string
 	authed bool
 	inTx   bool
+	// aborted is a transaction with a command that was refused: EXEC discards it.
+	aborted bool
 }
 
 // Put sets the string value of a key, as SET does.
@@ -406,6 +408,8 @@ func (s *Stub) dispatch(sess *session, args []string) (string, bool) {
 	}
 
 	if plan.fault != "" {
+		sess.failed(name)
+
 		return plan.fault, true
 	}
 

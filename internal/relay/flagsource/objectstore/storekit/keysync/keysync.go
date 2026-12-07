@@ -19,6 +19,7 @@
 //	  redis.call("SET", KEYS[1], ARGV[1])
 //	  redis.call("ZADD", KEYS[2], t[1] * 1000 + math.floor(t[2] / 1000), ARGV[2])
 //	end
+//	return 1
 //
 // A prefix without the set is read in full at every pass, as before: the set is the opt-in.
 package keysync
