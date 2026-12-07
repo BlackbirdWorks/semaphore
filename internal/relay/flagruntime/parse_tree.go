@@ -3,13 +3,14 @@ package flagruntime
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
-// parseTree reads a YAML flags object that is not JSON text. The file is parsed once: the same tree gives the flags
+// parseTree reads a YAML or JSON flags object. The file is parsed once: the same tree gives the flags
 // and the report of the unknown fields (the engine parser and the format reader each parsed it before).
 //
 // When the top level of the file is a plain mapping (see [flagspec.FlagsTree.Entries]) every flag has a digest of
@@ -18,40 +19,78 @@ import (
 // holds are taken over. A flag is shared and never written after the build, so the generation that held it first and
 // the one that takes it over hold the same value. Anything else (a merge key, an alias, a duplicate key, a text that
 // the decoder refuses) is read as a whole, and gives the answers of the whole-file readers.
+type resolvedTree struct {
+	tree   *flagspec.FlagsTree
+	isJSON bool
+	taken  bool
+}
+
 func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
+	resolved, errResult := resolveFlagsTree(svc, obj)
+	if errResult != nil {
+		return errResult
+	}
+
+	out := readTree(svc, resolved.tree, obj, prev, resolved.isJSON)
+	out.treeTaken = resolved.taken
+
+	if resolved.taken {
+		// the object is read: the nodes are free now, not when the content that holds the tree is
+		resolved.tree.Release()
+	}
+
+	return out
+}
+
+func resolveFlagsTree(svc *flagdef.Service, obj *Object) (resolvedTree, *parsedFlags) {
 	tree, taken := obj.Tree, obj.Tree != nil
 	if taken {
 		// a tree is read by the first build that gets it: the next one parses the bytes, as it must
 		taken = tree.Take()
 	}
 
-	if !taken {
-		var err error
-
-		tree, err = flagspec.ParseFlagsTree(obj.Bytes)
-		if err != nil {
-			return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
-		}
-	}
-
-	out := readTree(svc, tree, obj, prev)
-	out.treeTaken = taken
-
 	if taken {
-		// the object is read: the nodes are free now, not when the content that holds the tree is
-		tree.Release()
+		return resolvedTree{tree: tree, isJSON: tree.IsJSON() || jsonFormat(obj), taken: true}, nil
 	}
 
-	return out
+	isJSON := jsonFormat(obj)
+	if isJSON {
+		parsed, err := flagspec.ParseJSONFlagsTree(obj.Bytes)
+		if err != nil {
+			return resolvedTree{}, parseRaw(svc, obj)
+		}
+
+		return resolvedTree{tree: parsed, isJSON: true}, nil
+	}
+
+	parsed, err := flagspec.ParseFlagsTree(obj.Bytes)
+	if err != nil {
+		return resolvedTree{}, &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
+	}
+
+	return resolvedTree{tree: parsed}, nil
+}
+
+func jsonFormat(obj *Object) bool {
+	return strings.EqualFold(obj.Format, flagspec.FormatJSON)
 }
 
 // readTree reads the flags of a tree of the bytes of obj, see [parseTree].
-func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState) *parsedFlags {
+func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState, isJSON bool) *parsedFlags {
 	sum := obj.checksum()
 
 	entries, plain := tree.Entries()
 	if !plain {
-		return parseWhole(svc, tree, sum)
+		return fallbackWholeTree(svc, tree, obj, sum, isJSON)
+	}
+
+	// the flags to read: the ones that prev does not hold with this very text
+	held := heldSources(prev, obj.Format)
+	fresh := collectFreshEntries(entries, held)
+
+	raw, ok := decodeFreshEntries(tree, obj, fresh, isJSON)
+	if !ok {
+		return fallbackWholeTree(svc, tree, obj, sum, isJSON)
 	}
 
 	out := &parsedFlags{
@@ -61,10 +100,29 @@ func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev 
 		sources: make(map[string]flagSource, len(entries)),
 	}
 
-	// the flags to read: the ones that prev does not hold with this very text
-	held := heldSources(prev, obj.Format)
-	fresh := make([]flagspec.FlagEntry, 0, len(entries))
+	checks := checkEntries(tree, entries, held)
+	out.reused = len(entries) - len(fresh)
+	out.checksReused = checks.reused
 
+	populateTreeFlags(out, svc, entries, held, prev, raw, checks, sum)
+
+	out.unknownCount, out.unknownFields = checks.report(out.sources, entries)
+
+	return out
+}
+
+func fallbackWholeTree(
+	svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, sum string, isJSON bool,
+) *parsedFlags {
+	if isJSON {
+		return parseRaw(svc, obj)
+	}
+
+	return parseWhole(svc, tree, sum)
+}
+
+func collectFreshEntries(entries []flagspec.FlagEntry, held heldFlags) []flagspec.FlagEntry {
+	fresh := make([]flagspec.FlagEntry, 0, len(entries))
 	for i := range entries {
 		if src, ok := held.source(entries[i].Name); ok && src.digest == entries[i].Digest {
 			continue
@@ -73,18 +131,52 @@ func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev 
 		fresh = append(fresh, entries[i])
 	}
 
-	raw := make(map[string]dto.DTO, len(fresh))
+	return fresh
+}
 
-	err := tree.DecodeEntries(fresh, &raw)
-	if err != nil || len(raw) != len(fresh) {
-		// the message of the file is the one of the whole-file decode, with the lines of the whole file
-		return parseWhole(svc, tree, sum)
+func decodeFreshEntries(
+	tree *flagspec.FlagsTree, obj *Object, fresh []flagspec.FlagEntry, isJSON bool,
+) (map[string]dto.DTO, bool) {
+	if len(fresh) == 0 {
+		return nil, true
 	}
 
-	checks := checkEntries(tree, entries, held)
-	out.reused = len(entries) - len(fresh)
-	out.checksReused = checks.reused
+	var (
+		raw map[string]dto.DTO
+		err error
+	)
 
+	switch {
+	case tree.IsJSON():
+		raw, err = dto.ConvertToFlagStruct(flagspec.EncodeJSONEntries(fresh), flagspec.FormatJSON)
+	case isJSON:
+		raw, err = dto.ConvertToFlagStruct(obj.Bytes, obj.Format)
+	default:
+		raw = make(map[string]dto.DTO, len(fresh))
+		err = tree.DecodeEntries(fresh, &raw)
+	}
+
+	if err != nil {
+		return nil, false
+	}
+
+	if (!isJSON || tree.IsJSON()) && len(raw) != len(fresh) {
+		return nil, false
+	}
+
+	return raw, true
+}
+
+func populateTreeFlags(
+	out *parsedFlags,
+	svc *flagdef.Service,
+	entries []flagspec.FlagEntry,
+	held heldFlags,
+	prev *objState,
+	raw map[string]dto.DTO,
+	checks *checkResults,
+	sum string,
+) {
 	for i := range entries {
 		entry := &entries[i]
 		src := flagSource{digest: entry.Digest}
@@ -104,10 +196,6 @@ func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev 
 		src.unknown, src.steps, src.checked = checks.of(i)
 		out.sources[entry.Name] = src
 	}
-
-	out.unknownCount, out.unknownFields = checks.report(out.sources, entries)
-
-	return out
 }
 
 // parseWhole reads a tree as a whole: the engine parser decodes the whole file, the format reader checks the whole

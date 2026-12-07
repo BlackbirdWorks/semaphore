@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -91,7 +92,16 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		encodeValues(enc, allFlags.GetFlags())
 	}
 
-	werr := helper.WriteJSON(w, http.StatusOK, allFlags)
+	w.Header().Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	w.WriteHeader(http.StatusOK)
+
+	body, werr := allFlags.MarshalWireLine()
+	if werr != nil {
+		return fmt.Errorf("writing the response of all flags: %w", werr)
+	}
+
+	//nolint:gosec // G705: application/json body emitted by jsonkit wire encoder
+	_, werr = w.Write(body)
 	if werr != nil {
 		return fmt.Errorf("writing the response of all flags: %w", werr)
 	}

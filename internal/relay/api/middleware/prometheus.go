@@ -3,6 +3,7 @@ package middleware
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -139,7 +140,15 @@ func Prometheus(cfg PrometheusConfig) (Func, error) {
 	// labels is bounded, the others are counted as "other". The method is the client's too: only the standard ones
 	// have a label.
 	hosts, paths := newLabelGuard(maxClientLabelValues), newLabelGuard(maxClientLabelValues)
-	routes := &routeLabels{}
+	routes := newRouteLabels()
+	series := newSeriesCache()
+	vecs := httpMetricVecs{
+		count:    requestCount,
+		duration: requestDuration,
+		reqSize:  requestSize,
+		respSize: responseSize,
+		series:   series,
+	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -157,53 +166,149 @@ func Prometheus(cfg PrometheusConfig) (Func, error) {
 			// path that no route serves) can not fill the slots and turn the label of a real host into "other".
 			admit := status < http.StatusBadRequest
 
-			values := [...]string{
-				statusValue(status),
-				methodValue(r.Method),
-				hosts.value(r.Host, admit),
-				routeValue(r, routes, paths, admit),
+			key := metricKey{
+				code:   statusValue(status),
+				method: methodValue(r.Method),
+				host:   hosts.value(r.Host, admit),
+				url:    routeValue(r, routes, paths, admit),
 			}
 
-			durObs, durErr := requestDuration.GetMetricWithLabelValues(values[:]...)
-			if durErr == nil {
-				durObs.Observe(elapsed)
+			if entry, ok := series.get(key); ok {
+				entry.duration.Observe(elapsed)
+				entry.count.Inc()
+				entry.reqSize.Observe(float64(reqSize))
+				entry.respSize.Observe(float64(size))
+
+				return
 			}
 
-			cntObs, cntErr := requestCount.GetMetricWithLabelValues(values[:]...)
-			if cntErr == nil {
-				cntObs.Inc()
-			}
-
-			reqObs, reqErr := requestSize.GetMetricWithLabelValues(values[:]...)
-			if reqErr == nil {
-				reqObs.Observe(float64(reqSize))
-			}
-
-			respObs, respErr := responseSize.GetMetricWithLabelValues(values[:]...)
-			if respErr == nil {
-				respObs.Observe(float64(size))
-			}
+			vecs.observeAndCache(key, elapsed, float64(reqSize), float64(size))
 		})
 	}, nil
+}
+
+type httpMetricVecs struct {
+	count    *prometheus.CounterVec
+	duration *prometheus.HistogramVec
+	reqSize  *prometheus.HistogramVec
+	respSize *prometheus.HistogramVec
+	series   *seriesCache
+}
+
+func (v httpMetricVecs) observeAndCache(key metricKey, elapsed, reqSize, respSize float64) {
+	durObs, durErr := v.duration.GetMetricWithLabelValues(key.code, key.method, key.host, key.url)
+	if durErr == nil {
+		durObs.Observe(elapsed)
+	}
+
+	cntObs, cntErr := v.count.GetMetricWithLabelValues(key.code, key.method, key.host, key.url)
+	if cntErr == nil {
+		cntObs.Inc()
+	}
+
+	reqObs, reqErr := v.reqSize.GetMetricWithLabelValues(key.code, key.method, key.host, key.url)
+	if reqErr == nil {
+		reqObs.Observe(reqSize)
+	}
+
+	respObs, respErr := v.respSize.GetMetricWithLabelValues(key.code, key.method, key.host, key.url)
+	if respErr == nil {
+		respObs.Observe(respSize)
+	}
+
+	if durErr == nil && cntErr == nil && reqErr == nil && respErr == nil {
+		v.series.put(key, httpMetricSeries{
+			duration: durObs,
+			count:    cntObs,
+			reqSize:  reqObs,
+			respSize: respObs,
+		})
+	}
 }
 
 // maxClientLabelValues is how many distinct values of a label that the client chooses (the host, the path that no
 // route serves) get a series each.
 const maxClientLabelValues = 64
 
+// maxMetricSeries is how many resolved HTTP metric label tuples are kept in the lock-free cache.
+const maxMetricSeries = 1024
+
 // otherLabel is the value of a label that is past its limit.
 const otherLabel = "other"
+
+type metricKey struct {
+	code   string
+	method string
+	host   string
+	url    string
+}
+
+type httpMetricSeries struct {
+	duration prometheus.Observer
+	count    prometheus.Counter
+	reqSize  prometheus.Observer
+	respSize prometheus.Observer
+}
+
+// seriesCache maps a resolved label tuple to its pre-resolved Prometheus child metrics via copy-on-write snapshots so
+// steady-state requests observe without taking a lock or hashing label strings.
+type seriesCache struct {
+	snap atomic.Pointer[map[metricKey]httpMetricSeries]
+	mu   sync.Mutex
+}
+
+func newSeriesCache() *seriesCache {
+	c := &seriesCache{}
+	m := map[metricKey]httpMetricSeries{}
+	c.snap.Store(&m)
+
+	return c
+}
+
+func (c *seriesCache) get(key metricKey) (httpMetricSeries, bool) {
+	s, ok := (*c.snap.Load())[key]
+
+	return s, ok
+}
+
+func (c *seriesCache) put(key metricKey, series httpMetricSeries) {
+	if len(*c.snap.Load()) >= maxMetricSeries {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	cur := *c.snap.Load()
+	if _, ok := cur[key]; ok || len(cur) >= maxMetricSeries {
+		return
+	}
+
+	next := make(map[metricKey]httpMetricSeries, len(cur)+1)
+	maps.Copy(next, cur)
+
+	cloned := metricKey{
+		code:   strings.Clone(key.code),
+		method: strings.Clone(key.method),
+		host:   strings.Clone(key.host),
+		url:    strings.Clone(key.url),
+	}
+	next[cloned] = series
+	c.snap.Store(&next)
+}
 
 // routeValue is the url label of a request: its route, or its path when no route serves it (a guarded value: the path
 // is the client's).
 func routeValue(r *http.Request, routes *routeLabels, paths *labelGuard, admit bool) string {
-	route := routes.pattern(r)
-
-	if namesPath(r.Pattern) {
-		route = paths.value(route, admit)
+	if route, ok := routes.cached(r.Pattern); ok {
+		return route
 	}
 
-	return strings.ToValidUTF8(route, "\uFFFD")
+	if namesPath(r.Pattern) {
+		return strings.ToValidUTF8(paths.value(r.URL.Path, admit), "\uFFFD")
+	}
+
+	return routes.store(r)
 }
 
 // statusValue is the code label of a status: the text of the number, without building it for the usual ones.
@@ -237,26 +342,47 @@ func statusValue(status int) string {
 // does otherwise.
 const maxRouteLabels = 1024
 
-// routeLabels keeps the label of each pattern of the mux, so that a request does not build it again.
+// routeLabels keeps the sanitized label of each pattern of the mux via copy-on-write snapshots so a steady-state
+// request resolves its route label without locking or re-validating UTF-8.
 type routeLabels struct {
-	labels sync.Map
-	count  atomic.Int64
+	snap atomic.Pointer[map[string]string]
+	mu   sync.Mutex
 }
 
-// pattern is [RoutePattern] of the request, built once for each pattern of the mux. A pattern that names the path (the
-// one of a request that no route serves) is not kept: its label is the path of the request.
-func (l *routeLabels) pattern(r *http.Request) string {
-	if label, ok := l.labels.Load(r.Pattern); ok {
-		text, _ := label.(string)
+func newRouteLabels() *routeLabels {
+	l := &routeLabels{}
+	m := map[string]string{}
+	l.snap.Store(&m)
 
-		return text
+	return l
+}
+
+func (l *routeLabels) cached(pattern string) (string, bool) {
+	label, ok := (*l.snap.Load())[pattern]
+
+	return label, ok
+}
+
+// store sanitizes [RoutePattern] once for a routed request and caches it under r.Pattern when below maxRouteLabels.
+func (l *routeLabels) store(r *http.Request) string {
+	label := strings.ToValidUTF8(RoutePattern(r), "\uFFFD")
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	cur := *l.snap.Load()
+	if existing, ok := cur[r.Pattern]; ok {
+		return existing
 	}
 
-	label := RoutePattern(r)
-	if !namesPath(r.Pattern) && l.count.Load() < maxRouteLabels {
-		l.count.Add(1)
-		l.labels.Store(strings.Clone(r.Pattern), label)
+	if len(cur) >= maxRouteLabels {
+		return label
 	}
+
+	next := make(map[string]string, len(cur)+1)
+	maps.Copy(next, cur)
+	next[strings.Clone(r.Pattern)] = label
+	l.snap.Store(&next)
 
 	return label
 }
@@ -274,23 +400,24 @@ func methodValue(method string) string {
 }
 
 // labelGuard limits the number of values of a label that the client chooses: the first limit values that come with a
-// served request are kept, every other value is "other". Its memory is bounded by the limit.
+// served request are kept, every other value is "other". Its memory is bounded by the limit, and steady-state reads
+// are lock-free via a copy-on-write snapshot.
 type labelGuard struct {
-	seen  map[string]struct{}
+	snap  atomic.Pointer[map[string]struct{}]
 	limit int
-	mu    sync.RWMutex
+	mu    sync.Mutex
 }
 
 func newLabelGuard(limit int) *labelGuard {
-	return &labelGuard{seen: make(map[string]struct{}, limit), limit: limit}
+	g := &labelGuard{limit: limit}
+	m := make(map[string]struct{}, limit)
+	g.snap.Store(&m)
+
+	return g
 }
 
 func (g *labelGuard) value(label string, admit bool) string {
-	g.mu.RLock()
-	_, ok := g.seen[label]
-	g.mu.RUnlock()
-
-	if ok {
+	if _, ok := (*g.snap.Load())[label]; ok {
 		return label
 	}
 
@@ -301,15 +428,19 @@ func (g *labelGuard) value(label string, admit bool) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	if _, ok = g.seen[label]; ok {
+	cur := *g.snap.Load()
+	if _, ok := cur[label]; ok {
 		return label
 	}
 
-	if len(g.seen) >= g.limit {
+	if len(cur) >= g.limit {
 		return otherLabel
 	}
 
-	g.seen[strings.Clone(label)] = struct{}{}
+	next := make(map[string]struct{}, len(cur)+1)
+	maps.Copy(next, cur)
+	next[strings.Clone(label)] = struct{}{}
+	g.snap.Store(&next)
 
 	return label
 }

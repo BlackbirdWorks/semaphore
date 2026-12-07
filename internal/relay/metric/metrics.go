@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	prom "github.com/prometheus/client_golang/prometheus"
@@ -58,6 +59,7 @@ const (
 type Metrics struct {
 	// series are the flags that the flag set generations hold, see [FlagSeries].
 	series                   seriesTable
+	flagNotFoundCounter      atomic.Pointer[prom.Counter]
 	flagConfigurationCounter prom.Counter
 	flagUpdateCounter        prom.Counter
 	getManifestCounter       prom.Counter
@@ -343,7 +345,33 @@ func (m *Metrics) IncFlagEvaluation(flagName string) {
 // We are not using the flag key as label, because every unknown key sent by a client would create
 // a new time series that is never deleted.
 func (m *Metrics) IncFlagNotFoundEvaluation() {
-	m.IncFlagEvaluation(FlagNotFoundLabelValue)
+	if m.flagEvaluationCounter.MetricVec == nil {
+		return
+	}
+
+	if counter := m.flagNotFoundCounter.Load(); counter != nil {
+		(*counter).Inc()
+
+		return
+	}
+
+	m.series.mu.Lock()
+
+	counter := m.flagNotFoundCounter.Load()
+	if counter == nil {
+		made, err := m.flagEvaluationCounter.GetMetricWithLabelValues(FlagNotFoundLabelValue)
+		if err != nil {
+			m.series.mu.Unlock()
+
+			return
+		}
+
+		counter = &made
+		m.flagNotFoundCounter.Store(counter)
+	}
+	m.series.mu.Unlock()
+
+	(*counter).Inc()
 }
 
 // IncAllFlag increment the number call to AllFlag.
@@ -354,7 +382,7 @@ func (m *Metrics) IncAllFlag(flagNames ...string) {
 
 	if m.ShouldCollectBulkMetrics() {
 		for _, flagName := range flagNames {
-			m.allFlagCounterWithFlag.With(prom.Labels{flagNameLabel: flagName}).Inc()
+			m.allFlagCounterWithFlag.WithLabelValues(flagName).Inc()
 		}
 	}
 }
@@ -386,7 +414,7 @@ func (m *Metrics) IncBulkNotModified() {
 // IncBulkFlag counts one flag in a bulk evaluation by its name, when per-flag-name metrics are collected.
 func (m *Metrics) IncBulkFlag(flagName string) {
 	if m.ShouldCollectBulkMetrics() {
-		m.allFlagCounterWithFlag.With(prom.Labels{flagNameLabel: flagName}).Inc()
+		m.allFlagCounterWithFlag.WithLabelValues(flagName).Inc()
 	}
 }
 

@@ -318,3 +318,21 @@ func TestFlagSeries_Holds(t *testing.T) {
 
 	assert.False(t, none.Holds(0, names()))
 }
+
+// TestMetrics_IncFlagNotFoundEvaluation_ResetsOnRelease verifies releasing a flag named FLAG_NOT_FOUND
+// invalidates the cached not-found counter so subsequent missing-flag increments still reach exported metrics.
+func TestMetrics_IncFlagNotFoundEvaluation_ResetsOnRelease(t *testing.T) {
+	t.Parallel()
+
+	metrics := newMetrics(t, false)
+	metrics.IncFlagNotFoundEvaluation()
+
+	set := metrics.RetainFlagSeries(1, names(metric.FlagNotFoundLabelValue))
+	require.True(t, set.CountEvaluation(metric.FlagNotFoundLabelValue))
+	set.Release()
+
+	metrics.IncFlagNotFoundEvaluation()
+
+	got := series(t, metrics, evaluations)
+	assert.InDelta(t, 1.0, got[flagSeries(evaluations, metric.FlagNotFoundLabelValue)], 0)
+}

@@ -182,3 +182,26 @@ func TestBuilder_Build_HandedJSONTree(t *testing.T) {
 	assert.Equal(t, answerOf(t, plain), answerOf(t, handed))
 	assert.Zero(t, build(tree).Stats.TreesTaken, "a tree is claimed once")
 }
+
+// JSON-shaped YAML keeps the YAML DTO decoder so 64-bit integer precision is not lost to float64 JSON decoding.
+func TestBuilder_Build_JSONShapedYAMLKeepsPrecision(t *testing.T) {
+	t.Parallel()
+
+	const text = `{"x":{"variations":{"a":9007199254740993},"defaultRule":{"variation":"a"}}}`
+
+	built, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).Build(
+		context.Background(),
+		treeContent(t, 1, "yaml", text),
+	)
+	require.NoError(t, err)
+
+	set := built.Runtime.FlagSets[treeSetName]
+	require.NotNil(t, set)
+	require.Contains(t, set.Flags, "x")
+	require.NotNil(t, set.Flags["x"].Variations)
+	require.Contains(t, *set.Flags["x"].Variations, "a")
+
+	got := (*set.Flags["x"].Variations)["a"]
+	require.NotNil(t, got)
+	assert.Equal(t, int(9007199254740993), *got)
+}

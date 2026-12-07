@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // OFREPEvaluateSuccessResponse is the OFREP evaluation result (also the bulk result items, whose strong ETag hashes
@@ -111,4 +112,207 @@ func writeResult(
 	}
 
 	return nil
+}
+
+const (
+	ofrepItemBaseBytes      = 36
+	ofrepValueKeyOverhead   = 9
+	ofrepRelayMetaBaseBytes = 14
+	ofrepRuleNameOverhead   = 23
+	ofrepLegacyCacheBytes   = 30
+	ofrepCacheBytes         = 27
+	ofrepSegmentStatusBytes = 43
+	ofrepErrorCodeOverhead  = 15
+	ofrepErrorDetOverhead   = 18
+)
+
+type ofrepErrorFields struct {
+	code    string
+	details string
+}
+
+// MarshalWireLine encodes the single-flag relay response into a newline-terminated JSON buffer matching [jsonkit.Wire].
+func (r *OFREPEvaluateRelayResponse) MarshalWireLine() ([]byte, error) {
+	var relay *RelayMetadata
+	if r.Metadata != nil && !r.Metadata.Empty() {
+		relay = r.Metadata
+	}
+
+	size := estimateOFREPItemBytes(r.Key, r.Value, r.Reason, r.Variant, 0, relay, ofrepErrorFields{}) + 1
+	dst := make([]byte, 0, size)
+
+	dst, err := appendOFREPItem(dst, r.Key, r.Value, r.Reason, r.Variant, nil, relay, ofrepErrorFields{})
+	if err != nil {
+		return nil, fmt.Errorf("encoding an evaluation result: %w", err)
+	}
+
+	return append(dst, '\n'), nil
+}
+
+// MarshalWireLine encodes the single-flag response into a newline-terminated JSON buffer matching [jsonkit.Wire].
+func (r *OFREPEvaluateSuccessResponse) MarshalWireLine() ([]byte, error) {
+	size := estimateOFREPItemBytes(
+		r.Key, r.Value, r.Reason, r.Variant, jsonkit.EstimateMapBytes(r.Metadata), nil, ofrepErrorFields{},
+	) + 1
+	dst := make([]byte, 0, size)
+
+	dst, err := appendOFREPItem(dst, r.Key, r.Value, r.Reason, r.Variant, r.Metadata, nil, ofrepErrorFields{})
+	if err != nil {
+		return nil, fmt.Errorf("encoding an evaluation result: %w", err)
+	}
+
+	return append(dst, '\n'), nil
+}
+
+func estimateOFREPItemBytes(
+	key string,
+	value any,
+	reason, variant string,
+	metaBytes int,
+	metaRelay *RelayMetadata,
+	errFields ofrepErrorFields,
+) int {
+	size := ofrepItemBaseBytes + len(key) + len(reason) + len(variant) + metaBytes
+
+	if value != nil {
+		if enc, ok := value.(flagstate.EncodedValue); ok {
+			if enc.Held() {
+				size += ofrepValueKeyOverhead + enc.Len()
+			}
+		} else {
+			size += ofrepValueKeyOverhead + jsonkit.EstimateValueBytes(value)
+		}
+	}
+
+	size += estimateRelayMetadataBytes(metaRelay)
+
+	if errFields.code != "" {
+		size += ofrepErrorCodeOverhead + len(errFields.code)
+	}
+
+	if errFields.details != "" {
+		size += ofrepErrorDetOverhead + len(errFields.details)
+	}
+
+	return size
+}
+
+func estimateRelayMetadataBytes(metaRelay *RelayMetadata) int {
+	if metaRelay == nil {
+		return 0
+	}
+
+	size := ofrepRelayMetaBaseBytes
+	if metaRelay.EvaluatedRuleName != "" {
+		size += ofrepRuleNameOverhead + len(metaRelay.EvaluatedRuleName)
+	}
+
+	if metaRelay.LegacyCacheable {
+		size += ofrepLegacyCacheBytes
+	}
+
+	if metaRelay.Cacheable {
+		size += ofrepCacheBytes
+	}
+
+	if metaRelay.SegmentStatus != SegmentStatusNone {
+		size += ofrepSegmentStatusBytes
+	}
+
+	return size
+}
+
+func appendOFREPItem(
+	dst []byte,
+	key string,
+	value any,
+	reason, variant string,
+	metaMap map[string]any,
+	metaRelay *RelayMetadata,
+	errFields ofrepErrorFields,
+) ([]byte, error) {
+	var err error
+
+	dst = append(dst, `{"key":`...)
+	dst = jsonkit.AppendString(dst, key)
+
+	dst, err = appendOFREPItemValue(dst, value)
+	if err != nil {
+		return nil, err
+	}
+
+	dst = append(dst, `,"reason":`...)
+	dst = jsonkit.AppendString(dst, reason)
+	dst = append(dst, `,"variant":`...)
+	dst = jsonkit.AppendString(dst, variant)
+
+	dst, err = appendOFREPItemMeta(dst, metaMap, metaRelay)
+	if err != nil {
+		return nil, err
+	}
+
+	if errFields.code != "" {
+		dst = append(dst, `,"errorCode":`...)
+		dst = jsonkit.AppendString(dst, errFields.code)
+	}
+
+	if errFields.details != "" {
+		dst = append(dst, `,"errorDetails":`...)
+		dst = jsonkit.AppendString(dst, errFields.details)
+	}
+
+	return append(dst, '}'), nil
+}
+
+func appendOFREPItemValue(dst []byte, value any) ([]byte, error) {
+	if value == nil {
+		return dst, nil
+	}
+
+	if stored, ok := value.(flagstate.EncodedValue); ok {
+		if !stored.Held() {
+			return nil, fmt.Errorf("appending value: %w", flagstate.ErrNoEncoding)
+		}
+
+		dst = append(dst, `,"value":`...)
+
+		return append(dst, stored.Raw()...), nil
+	}
+
+	dst = append(dst, `,"value":`...)
+
+	var err error
+
+	dst, err = jsonkit.AppendValue(dst, value)
+	if err != nil {
+		return nil, fmt.Errorf("appending value: %w", err)
+	}
+
+	return dst, nil
+}
+
+func appendOFREPItemMeta(dst []byte, metaMap map[string]any, metaRelay *RelayMetadata) ([]byte, error) {
+	var err error
+
+	if metaRelay != nil {
+		dst = append(dst, `,"metadata":`...)
+
+		dst, err = appendRelayMetadata(dst, metaRelay)
+		if err != nil {
+			return nil, fmt.Errorf("appending relay metadata: %w", err)
+		}
+
+		return dst, nil
+	}
+
+	if len(metaMap) > 0 {
+		dst = append(dst, `,"metadata":`...)
+
+		dst, err = jsonkit.AppendMap(dst, metaMap)
+		if err != nil {
+			return nil, fmt.Errorf("appending metadata map: %w", err)
+		}
+	}
+
+	return dst, nil
 }

@@ -25,7 +25,8 @@ import (
 // string (read by the text unmarshaler of [time.Time], RFC 3339) or a timestamp (read by the YAML library from the
 // same text).
 type FlagsTree struct {
-	doc *yaml.Node
+	doc      *yaml.Node
+	jsonData []byte
 	// second is why a second document could not be skipped: the unknown fields of such a file are not reported.
 	second error
 	// fields is what the checks of the flags learned of the flag type, shared by them.
@@ -39,6 +40,7 @@ type FlagsTree struct {
 	entries []FlagEntry
 	// taken is set by the first [FlagsTree.Take].
 	taken  atomic.Bool
+	isJSON bool
 	listed bool
 	plain  bool
 }
@@ -49,6 +51,7 @@ type FlagEntry struct {
 	value *yaml.Node
 	// Name is the key of the flag.
 	Name string
+	raw  []byte
 	// Digest is the SHA-256 of the value node tree: kind, style, tag, anchor and text of every node, in order. Two
 	// flags with the same digest decode and check the same, whatever line they sit on and whatever the text around
 	// them is. The anchor is in it because the check of a time reads it (an anchored time is refused).
@@ -111,6 +114,24 @@ func (t *FlagsTree) Single() bool { return t.second == nil }
 
 // Decode decodes the whole file into out, as the engine parser does. An empty file leaves out as it is.
 func (t *FlagsTree) Decode(out any) error {
+	if t.isJSON {
+		if len(t.jsonData) == 0 {
+			return nil
+		}
+
+		root, err := jsonTree(t.jsonData)
+		if err != nil {
+			return err
+		}
+
+		err = root.Decode(out)
+		if err != nil {
+			return &libraryError{err: err}
+		}
+
+		return nil
+	}
+
 	if t.doc == nil {
 		return nil
 	}
@@ -126,6 +147,12 @@ func (t *FlagsTree) Decode(out any) error {
 // UnknownFields checks the whole file against the flag format and lists the unknown fields, as [UnmarshalFlags]
 // does. Call it after every [FlagsTree.Decode]: the check rewrites time nodes.
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error) {
+	if t.isJSON {
+		_, info, err := UnmarshalFlags(t.jsonData, FormatJSON)
+
+		return info, err
+	}
+
 	if t.second != nil {
 		return DecodeInfo{}, t.second
 	}
@@ -188,6 +215,17 @@ const decodeChunk = 128
 // type. It reports what [FlagsTree.Decode] reports for the same flags, except that the position of an error is not
 // meant to be shown: a caller that needs the message of the whole file decodes the whole file.
 func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
+	if len(entries) > 0 && entries[0].key == nil {
+		buf := EncodeJSONEntries(entries)
+
+		root, err := jsonTree(buf)
+		if err != nil {
+			return err
+		}
+
+		return decodeMappingChunks(root, out)
+	}
+
 	content := make([]*yaml.Node, 0, keyPair*min(len(entries), decodeChunk))
 
 	for start := 0; start < len(entries); start += decodeChunk {
@@ -217,6 +255,10 @@ func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
 // text of the refusal reads the file by [UnmarshalFlags]. A file with a second document is refused. The check rewrites
 // time nodes: call it after every other decode of the same entries.
 func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
+	if t.isJSON {
+		return t.readJSONEntries(entries)
+	}
+
 	if t.second != nil {
 		return nil, nil, t.second
 	}
@@ -284,6 +326,10 @@ func (t *FlagsTree) Checked(entry *FlagEntry) (FlagCheck, bool) {
 // of the file. A flag that fails the check makes the check of the whole file fail. Call it after the decode of the
 // entry: the check rewrites time nodes.
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
+	if t.isJSON {
+		return t.checkJSONEntry(entry)
+	}
+
 	walk := walker{fields: t.fields, stack: t.stack[:0]}
 	defer func() { t.fields, t.stack = walk.fields, walk.stack[:0] }()
 
@@ -311,8 +357,8 @@ func (t *FlagsTree) Take() bool { return !t.taken.Swap(true) }
 // Release lets go of the nodes of the tree, so that the memory of a tree that was read is free as soon as its reader is
 // done, and not when the last holder of the tree is. The tree is empty afterwards: the caller reads it no more.
 func (t *FlagsTree) Release() {
-	t.doc, t.entries, t.fields, t.stack, t.checked = nil, nil, nil, nil, nil
-	t.listed, t.plain = true, false
+	t.doc, t.jsonData, t.entries, t.fields, t.stack, t.checked = nil, nil, nil, nil, nil, nil
+	t.isJSON, t.listed, t.plain = false, true, false
 }
 
 // remember keeps the checks that [FlagsTree.ReadEntries] made, for [FlagsTree.Checked].
