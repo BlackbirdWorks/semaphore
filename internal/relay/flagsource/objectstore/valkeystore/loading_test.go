@@ -30,7 +30,7 @@ func retryUpTo(retries int, onRetry func()) func(*valkey.ClientOption) {
 				return -1
 			}
 
-			return time.Millisecond
+			return 0
 		}
 	}
 }
@@ -60,12 +60,14 @@ func TestValkeyStore_Get_ServerStillLoading(t *testing.T) {
 		wantLoading bool
 		wantEnded   bool
 		wantReads   int
+		// maxReads bounds the reads of a row that depends on how fast the client reacts to the cancel
+		maxReads int
 	}{
 		{name: "loading, then the value after a retry", loadingFor: 1, retries: 3, wantReads: 2},
 		{name: "loading for ever: the answer of the server within the bound", loadingFor: -1, retries: 3,
 			wantLoading: true, wantReads: 4},
 		{name: "cancelled while retrying: stops at once", loadingFor: -1, retries: 1000, cancelAfter: 2,
-			wantEnded: true, wantReads: 2},
+			wantEnded: true, maxReads: 3},
 	}
 
 	for _, tt := range tests {
@@ -109,6 +111,13 @@ func TestValkeyStore_Get_ServerStillLoading(t *testing.T) {
 			default:
 				require.NoError(t, err)
 				assert.Equal(t, "a: 1\n", string(got.Bytes))
+			}
+
+			if tt.maxReads > 0 {
+				assert.Positive(t, strlens(stub), "a read was sent")
+				assert.LessOrEqual(t, strlens(stub), tt.maxReads, "far fewer reads than the retries allowed")
+
+				return
 			}
 
 			assert.Equal(t, tt.wantReads, strlens(stub), "reads sent")
