@@ -197,8 +197,8 @@ func TestValkeyStore_Failures(t *testing.T) {
 			wantReason: objectstore.ReasonDenied,
 		},
 		{
-			name: "a server that is loading", fail: replyLoading, wantCause: valkeystore.ErrServer,
-			wantReason: objectstore.ReasonError, wantRetry: true,
+			name: "a server that is loading", fail: replyLoading, wantCause: valkeystore.ErrLoading,
+			wantReason: objectstore.ReasonLoading, wantRetry: true,
 		},
 	}
 

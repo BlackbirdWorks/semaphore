@@ -14,6 +14,7 @@ import (
 const (
 	invalidJSON = "testdata/invalid.json"
 	jsonName    = "json"
+	tomlName    = "toml"
 )
 
 func TestLinter_Lint(t *testing.T) {
@@ -84,7 +85,7 @@ func TestLinter_Lint(t *testing.T) {
 			name: "invalid toml",
 			linter: linter.Linter{
 				InputFile:   "testdata/invalid.toml",
-				InputFormat: "toml",
+				InputFormat: tomlName,
 			},
 			wantErrs: []string{
 				"testdata/invalid.toml: could not parse file (toml): decoding the flags: toml: basic strings cannot have new lines",
@@ -137,9 +138,17 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name:   "toml table twice",
-			linter: linter.Linter{InputFile: "testdata/duplicate.toml", InputFormat: "toml"},
+			linter: linter.Linter{InputFile: "testdata/duplicate.toml", InputFormat: tomlName},
 			wantErrs: []string{
 				"testdata/duplicate.toml: invalid flag flag: duplicate name in field flag.defaultRule (repeated at line 6)",
+			},
+		},
+		{
+			name:   "toml keys of one field that differ only in case, as the relay refuses them",
+			linter: linter.Linter{InputFile: "testdata/case-variant.toml", InputFormat: tomlName},
+			wantErrs: []string{
+				"testdata/case-variant.toml: flag \"flag\": the keys \"variation\" and \"Variation\" name the same " +
+					"field and differ only in case",
 			},
 		},
 		{

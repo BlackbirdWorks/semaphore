@@ -3,8 +3,10 @@ package linter
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	clihelper "github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 )
 
@@ -46,6 +48,14 @@ func (l *Linter) Lint() []error {
 	rest := flagfile.ParseProblem(parseErr, file.Format, duplicates)
 	if rest != nil {
 		errs = append(errs, fmt.Errorf("%s: %w", file.Path, rest))
+	}
+
+	// the relay refuses a TOML file with two keys of one field that differ only in case: lint says so with its text
+	if parseErr == nil && strings.EqualFold(file.Format, "toml") {
+		keysErr := flagcheck.CheckTOMLKeys(file.Data)
+		if keysErr != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", file.Path, keysErr))
+		}
 	}
 
 	return errs

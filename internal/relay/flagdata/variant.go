@@ -259,6 +259,14 @@ func validateFileFully(file *flagsource.File, format string) *checked {
 		return &checked{err: redact(err)}
 	}
 
+	if kind == flagspec.KindFlags && format == flagspec.FormatTOML {
+		// the format package does not read TOML: the keys of the file are read here, for the pair that one field has
+		err = flagcheck.CheckTOMLKeys(file.Bytes)
+		if err != nil {
+			return &checked{err: redact(err)}
+		}
+	}
+
 	return &checked{}
 }
 
@@ -281,8 +289,12 @@ func validateFlagsFully(body []byte, format string) *checked {
 	return &checked{flags: len(flags), flagKeys: slices.Sorted(maps.Keys(flags)), tree: tree}
 }
 
-// redact turns the error of a decoder or of a validation into text that holds no value and no name from the object:
-// its class, and the line when the decoder gives one.
+// redact turns the error of a decoder or of a validation into text that holds no value of the object: its class, the
+// counts and codes of the problems, and the line when the decoder gives one. One name from the object may appear: for a
+// TOML flag file with two keys of one field that differ only in case, the key of the flag and the two spellings of the
+// field name, each quoted and cut (see [flagcheck.CaseVariantKeyError]). The operator must know which flag to fix, and
+// the key of a flag and the name of a field of the flag definition are what the author wrote, never a value, an API key
+// or content. Nothing else from the object is named.
 func redact(err error) error {
 	if decode, ok := errors.AsType[*flagspec.DecodeError](err); ok {
 		if decode.Line > 0 {
@@ -299,6 +311,11 @@ func redact(err error) error {
 		}
 
 		return problemf("the object is not valid: %d problems%s", len(valid.Problems), first)
+	}
+
+	if keys, ok := errors.AsType[*flagcheck.CaseVariantKeyError](err); ok {
+		// the flag and the spellings of the key are what the author wrote, and no value
+		return problemf("the object is not valid: %s", keys.Error())
 	}
 
 	if checkErr, ok := errors.AsType[*flagcheck.Error](err); ok {

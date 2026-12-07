@@ -28,6 +28,7 @@ const (
 	setSeg   = "apiKeys: [key-s]\nflags:\n  - {key: flags/a.yaml}\nsegments:\n  - {key: segs/s.yaml}\n"
 	fileC    = "flags/c.yaml"
 	fileSeg  = "segs/s.yaml"
+	fileOK   = "flags/ok.yaml"
 	hangPoll = time.Minute
 	// slowRead is the time one read of the slow store takes; the interval of the passes of the tests of slow reads.
 	slowRead  = 45 * time.Second
@@ -747,6 +748,69 @@ func TestSource_Run_HungObjectsDoNotStarveTheHealthyOnes(t *testing.T) {
 	})
 }
 
+// A flag set file that was never served and whose read hangs (whether the store ends it with the context or not) does
+// not freeze the other flag sets of its source: at the read bound it is left out of the pass, the good set is updated
+// by every pass for ten minutes, and the hung file is told once.
+func TestSource_Run_AHungFlagSetFileThatWasNeverServedLeavesTheOthersUpdating(t *testing.T) {
+	t.Parallel()
+
+	modes := []struct {
+		name string
+		mode hangMode
+	}{{"honours the context", hangHonour}, {"ignores the context", hangIgnore}}
+
+	for _, tt := range modes {
+		t.Run(tt.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				synctest.Test(t, func(t *testing.T) {
+					store := newHangStore(map[string]string{
+						setsPrefix + "ok.yaml":  "apiKeys: [key-ok]\nflags:\n  - {key: flags/ok.yaml}\n",
+						fileOK:                  flagFile(1),
+						setsPrefix + "bad.yaml": setOnlyC,
+						fileC:                   flagFile(1),
+					})
+					store.hang(setsPrefix+"bad.yaml", tt.mode, setOnlyC)
+
+					run := runHangWith(t, store, time.Now().Add(-time.Second), fastPoll, 4)
+
+					var told, updates int
+
+					for version := 2; version < 12; version++ {
+						time.Sleep(time.Minute - 2*fastPoll)
+						synctest.Wait()
+
+						store.put(fileOK, flagFile(version))
+
+						time.Sleep(2 * fastPoll)
+						synctest.Wait()
+
+						events := run.drain()
+
+						if got := setOf(events, "ok.yaml"); got != nil {
+							assert.Equal(t, map[string]string{fileOK: flagFile(version)}, filesOf(got))
+
+							updates++
+						}
+
+						if bad := setOf(events, "bad.yaml"); bad != nil {
+							assert.Equal(t, flagsource.KindUnreadable, bad.Kind)
+
+							told++
+						}
+					}
+
+					assert.Equal(t, 10, updates, "the good set is updated every minute for ten minutes")
+					assert.LessOrEqual(t, told, 1, "the hung file is told once, not at every pass")
+
+					close(store.release)
+					run.stop(t)
+				})
+			})
+	}
+}
+
 // A segments file that hangs is a failed segments file, as a flag file is: the event names it with its kind and the
 // reason, and the flag file of the same flag set is sent.
 func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFileAtTheStartDeadline(t *testing.T) {
@@ -782,7 +846,7 @@ func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFileAtTheStartDeadline
 // Many hung objects, the default number of readers: a pass costs about two bounds (the flag set files are read before
 // the flag files, each phase waits one bound for what hangs; an object that gets no reader within the bound is not
 // started, and the rest of the pass is not made to wait for one again), not one bound for each object. The hung flag
-// set file (a lane of its own, never served: its read is waited for as on main) and eight hung flag files hold the
+// set file (a lane of its own, never served: left out at the first bound) and eight hung flag files hold the
 // readers of their lanes: the other flag files are not started (`timeout`, the last good version stays) until the
 // store ends the hung reads, then the next pass reads them.
 func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
@@ -821,7 +885,15 @@ func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 
 		time.Sleep(2*fastBound - time.Nanosecond)
 		synctest.Wait()
-		assert.Empty(t, run.drain(), "nothing before the second bound")
+
+		// the hung flag set file was never served: at the bound it is left out of the pass like any other (an
+		// unreadable file with no claims), and the lane of its source is not held for it any more
+		early := run.drain()
+		require.Len(t, early, 1, "only the hung flag set file before the second bound")
+
+		assert.Equal(t, flagsource.KindUnreadable, early[0].Kind)
+		assert.Equal(t, flagsource.ReasonTimeout, early[0].Reason)
+		assert.Contains(t, early[0].Set.String(), "hung/hung.yaml")
 
 		time.Sleep(time.Nanosecond)
 		synctest.Wait()
@@ -850,7 +922,7 @@ func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 			}
 		}
 
-		assert.Empty(t, hung, "a flag set file that was never served is waited for, as on main: its pass has not ended")
+		assert.Empty(t, hung, "a flag set file that was never served is a problem of its own, not an incomplete source")
 
 		close(store.release)
 		time.Sleep(2 * fastPoll)

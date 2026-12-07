@@ -90,6 +90,13 @@ func Check(body []byte, format string) error {
 		return fmt.Errorf("%w: %w", ErrInvalid, &decodeError{err: err, format: strings.ToLower(format), body: body})
 	}
 
+	if strings.EqualFold(format, "toml") {
+		err = CheckTOMLKeys(body)
+		if err != nil {
+			return err
+		}
+	}
+
 	return problemsOf(flags)
 }
 
