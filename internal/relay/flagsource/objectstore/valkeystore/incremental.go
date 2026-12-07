@@ -48,7 +48,11 @@ func (s *Store) Retain(keys []string) {
 }
 
 // virtualFile is one Get of a flag file: the read the plan asks for, then the answer.
-func (s *Store) virtualFile(ctx context.Context, req objectstore.GetRequest, prefix string) (objectstore.Object, error) {
+func (s *Store) virtualFile(
+	ctx context.Context,
+	req objectstore.GetRequest,
+	prefix string,
+) (objectstore.Object, error) {
 	var obj objectstore.Object
 
 	err := s.group.Pass(ctx, req.Key, func(set *deltaset.Set) error {
@@ -84,11 +88,11 @@ func (s *Store) read(
 
 		switch {
 		case errors.Is(err, errProbeRefused):
-			s.logSetState(ctx, file, set.MarkDeltaUnavailable().Transitions, setRefused)
+			logSetState(ctx, file, set.MarkDeltaUnavailable().Transitions, setRefused)
 		case err != nil:
 			return deltaset.Result{}, err
 		case !snap.Present():
-			s.logSetState(ctx, file, set.MarkDeltaUnavailable().Transitions, setMissing)
+			logSetState(ctx, file, set.MarkDeltaUnavailable().Transitions, setMissing)
 		default:
 			items, readErr := s.deltaItems(ctx, set, prefix, snap, limit)
 			if readErr != nil {
@@ -97,7 +101,7 @@ func (s *Store) read(
 
 			res := set.Delta(snap.Read(items, true))
 			if res.Outcome == deltaset.Committed {
-				s.logSetState(ctx, file, res.Transitions, setFound)
+				logSetState(ctx, file, res.Transitions, setFound)
 
 				return res, nil
 			}
@@ -173,13 +177,19 @@ func (s *Store) fullRead(
 	keys = slices.DeleteFunc(keys, func(key string) bool { return key == setKey })
 	scores := snap.Scores(prefix)
 
-	items, err := s.items(ctx, prefix, keys, limit, func(key string) int64 { return scores[strings.TrimPrefix(key, prefix)] })
+	items, err := s.items(
+		ctx,
+		prefix,
+		keys,
+		limit,
+		func(key string) int64 { return scores[strings.TrimPrefix(key, prefix)] },
+	)
 	if err != nil {
 		return deltaset.Result{}, err
 	}
 
 	res := set.Full(snap.Read(items, usable))
-	s.logSetState(ctx, file, res.Transitions, setFound)
+	logSetState(ctx, file, res.Transitions, setFound)
 
 	if !usable {
 		state := setMissing
@@ -187,7 +197,7 @@ func (s *Store) fullRead(
 			state = setRefused
 		}
 
-		s.logSetState(ctx, file, set.MarkDeltaUnavailable().Transitions, state)
+		logSetState(ctx, file, set.MarkDeltaUnavailable().Transitions, state)
 	}
 
 	return res, nil

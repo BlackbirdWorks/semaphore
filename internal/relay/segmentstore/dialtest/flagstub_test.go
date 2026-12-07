@@ -601,7 +601,7 @@ func TestStub_SortedSet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []redis.Z{{Score: 20, Member: "b"}, {Score: 30, Member: "c"}}, got)
 
-	members, err := client.ZRangeByScore(ctx, "z", &redis.ZRangeBy{Min: "-inf", Max: "20"}).Result()
+	members, err := client.Do(ctx, "ZRANGEBYSCORE", "z", "-inf", "20").StringSlice()
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a", "b"}, members)
 

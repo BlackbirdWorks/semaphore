@@ -56,7 +56,7 @@ func TestSnapshot_Wanted(t *testing.T) {
 		return score, ok
 	})
 
-	var keys []string
+	keys := make([]string, 0, len(got))
 	for _, member := range got {
 		keys = append(keys, member.Key)
 	}
@@ -68,7 +68,11 @@ func TestSnapshot_Wanted(t *testing.T) {
 func TestSnapshot_ScoresPresentRead(t *testing.T) {
 	t.Parallel()
 
-	snap := keysync.Snapshot{Count: 2, StoreNow: 5, Members: []keysync.Member{{Key: "p:a", Score: 7}, {Key: "x", Score: 1}}}
+	snap := keysync.Snapshot{
+		Count:    2,
+		StoreNow: 5,
+		Members:  []keysync.Member{{Key: "p:a", Score: 7}, {Key: "x", Score: 1}},
+	}
 
 	assert.Equal(t, map[string]int64{"a": 7}, snap.Scores("p:"))
 	assert.True(t, snap.Present())
@@ -85,10 +89,10 @@ func TestDefinition(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr error
 		name    string
 		value   string
 		want    string
-		wantErr error
 	}{
 		{name: "compacted", value: "{ \"a\": 1 }", want: `{"a":1}`},
 		{name: "not json", value: "{", wantErr: storekit.ErrFlagNotJSON},
@@ -117,11 +121,11 @@ func TestDocument(t *testing.T) {
 	live := []deltaset.Item{{Key: "a", Definition: []byte(`{"v":1}`)}, {Key: "b", Definition: []byte(`{"v":2}`)}}
 
 	tests := []struct {
+		wantErr error
 		name    string
+		want    string
 		live    []deltaset.Item
 		limit   int64
-		want    string
-		wantErr error
 	}{
 		{name: "two flags", live: live, limit: 1000, want: `{"a":{"v":1},"b":{"v":2}}`},
 		{name: "none", limit: 1000, want: `{}`},

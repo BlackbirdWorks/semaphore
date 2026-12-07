@@ -386,9 +386,9 @@ func loginStore(t *testing.T, opt *valkey.ClientOption) *valkeystore.Store {
 	return store
 }
 
-// The sorted set of a flag file on a real server, written with the writer rule of the keysync package (a script with the
-// server clock): a full read, a delta, a change, and a delete found by the count; the user needs the commands of the
-// guide only.
+// The sorted set of a flag file on a real server, written with the writer rule of the keysync package (a script
+// with the server clock): a full read, a delta, a change and a delete found by the count; the user has only the
+// commands of the guide.
 func TestDocker_ValkeyStore_Incremental(t *testing.T) {
 	t.Parallel()
 

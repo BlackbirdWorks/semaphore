@@ -21,6 +21,7 @@ const (
 )
 
 const (
+	cmdExec        = "EXEC"
 	replyWrongArgs = "-ERR wrong number of arguments\r\n"
 	replySyntax    = "-ERR syntax error\r\n"
 )
@@ -34,10 +35,10 @@ func (s *Stub) PutMember(key, member string, score int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.putMember(key, member, score)
+	s.storeMember(key, member, score)
 }
 
-func (s *Stub) putMember(key, member string, score int64) {
+func (s *Stub) storeMember(key, member string, score int64) {
 	if s.zsets == nil {
 		s.zsets = map[string]map[string]int64{}
 	}
@@ -58,10 +59,10 @@ func (s *Stub) DropMember(key, member string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.dropMember(key, member)
+	s.removeMember(key, member)
 }
 
-func (s *Stub) dropMember(key, member string) int {
+func (s *Stub) removeMember(key, member string) int {
 	members := s.zsets[key]
 	if _, ok := members[member]; !ok {
 		return 0
@@ -87,9 +88,9 @@ func (s *Stub) transaction(sess *session, name string, args []string) (string, b
 		sess.inTx, sess.queue, sess.aborted = true, nil, false
 
 		return "+OK\r\n", true
-	case name == "EXEC" && !sess.inTx:
+	case name == cmdExec && !sess.inTx:
 		return "-ERR EXEC without MULTI\r\n", true
-	case name == "EXEC":
+	case name == cmdExec:
 		queue, aborted := sess.queue, sess.aborted
 		sess.inTx, sess.queue, sess.aborted = false, nil, false
 
@@ -147,13 +148,13 @@ func (s *Stub) zsetLocked(name string, args []string) (string, bool) {
 	case "ZRANGEBYSCORE":
 		return s.zrangebyscore(args), true
 	case "TIME":
-		ms := s.storeTime.Load()
-		if ms == 0 {
-			ms = clock.Now().UnixMilli()
+		millis := s.storeTime.Load()
+		if millis == 0 {
+			millis = clock.Now().UnixMilli()
 		}
 
-		return "*2\r\n" + bulk(strconv.FormatInt(ms/msPerSecond, 10)) +
-			bulk(strconv.FormatInt(ms%msPerSecond*usPerMilli, 10)), true
+		return "*2\r\n" + bulk(strconv.FormatInt(millis/msPerSecond, 10)) +
+			bulk(strconv.FormatInt(millis%msPerSecond*usPerMilli, 10)), true
 	}
 
 	return "", false
@@ -176,7 +177,7 @@ func (s *Stub) zadd(args []string) string {
 			added++
 		}
 
-		s.putMember(args[1], args[i+1], score)
+		s.storeMember(args[1], args[i+1], score)
 	}
 
 	return ":" + strconv.Itoa(added) + "\r\n"
@@ -189,7 +190,7 @@ func (s *Stub) zrem(args []string) string {
 
 	removed := 0
 	for _, member := range args[2:] {
-		removed += s.dropMember(args[1], member)
+		removed += s.removeMember(args[1], member)
 	}
 
 	return ":" + strconv.Itoa(removed) + "\r\n"
@@ -212,6 +213,42 @@ func bound(text string) (float64, bool, bool) {
 	return value, exclusive, err == nil
 }
 
+// scoreRange is the range of a ZRANGEBYSCORE: its bounds, which of them are open, and whether the scores are asked.
+type scoreRange struct {
+	low, high         float64
+	lowOpen, highOpen bool
+	withScores        bool
+}
+
+func (r scoreRange) has(score int64) bool {
+	value := float64(score)
+
+	return value >= r.low && value <= r.high && !(r.lowOpen && value == r.low) && !(r.highOpen && value == r.high)
+}
+
+// rangeOfArgs reads min, max and WITHSCORES; the error is the reply of the server.
+func rangeOfArgs(args []string) (scoreRange, string) {
+	low, lowOpen, okLow := bound(args[2])
+	high, highOpen, okHigh := bound(args[3])
+
+	if !okLow || !okHigh {
+		return scoreRange{}, "-ERR min or max is not a float\r\n"
+	}
+
+	withScores := len(args) > argsOfZRange && strings.EqualFold(args[argsOfZRange], "WITHSCORES")
+	if len(args) > argsOfZRange && !withScores {
+		return scoreRange{}, replySyntax
+	}
+
+	return scoreRange{low: low, high: high, lowOpen: lowOpen, highOpen: highOpen, withScores: withScores}, ""
+}
+
+// scored is a member with its score.
+type scored struct {
+	member string
+	score  int64
+}
+
 // zrangebyscore answers ZRANGEBYSCORE key min max [WITHSCORES]: the members in the range ordered by score and then by
 // name, each with its score as a pair when asked.
 func (s *Stub) zrangebyscore(args []string) string {
@@ -219,36 +256,20 @@ func (s *Stub) zrangebyscore(args []string) string {
 		return replyWrongArgs
 	}
 
-	low, lowOpen, okLow := bound(args[2])
-	high, highOpen, okHigh := bound(args[3])
-
-	if !okLow || !okHigh {
-		return "-ERR min or max is not a float\r\n"
+	want, bad := rangeOfArgs(args)
+	if bad != "" {
+		return bad
 	}
 
-	withScores := len(args) > argsOfZRange && strings.EqualFold(args[argsOfZRange], "WITHSCORES")
-	if len(args) > argsOfZRange && !withScores {
-		return replySyntax
-	}
-
-	type pair struct {
-		member string
-		score  int64
-	}
-
-	var found []pair
+	var found []scored
 
 	for member, score := range s.zsets[args[1]] {
-		value := float64(score)
-
-		if value < low || value > high || lowOpen && value == low || highOpen && value == high {
-			continue
+		if want.has(score) {
+			found = append(found, scored{member: member, score: score})
 		}
-
-		found = append(found, pair{member: member, score: score})
 	}
 
-	slices.SortFunc(found, func(a, b pair) int {
+	slices.SortFunc(found, func(a, b scored) int {
 		if a.score != b.score {
 			return cmp.Compare(a.score, b.score)
 		}
@@ -261,7 +282,7 @@ func (s *Stub) zrangebyscore(args []string) string {
 	out.WriteString("*" + strconv.Itoa(len(found)) + "\r\n")
 
 	for _, one := range found {
-		if withScores {
+		if want.withScores {
 			out.WriteString("*2\r\n" + bulk(one.member) + "," + strconv.FormatInt(one.score, 10) + "\r\n")
 		} else {
 			out.WriteString(bulk(one.member))
@@ -275,7 +296,7 @@ func (s *Stub) zrangebyscore(args []string) string {
 // and a faulted EXEC ends it.
 func (sess *session) failed(name string) {
 	switch {
-	case name == "EXEC":
+	case name == cmdExec:
 		sess.inTx, sess.queue, sess.aborted = false, nil, false
 	case sess.inTx && name != "MULTI":
 		sess.aborted = true

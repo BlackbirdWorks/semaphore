@@ -22,15 +22,15 @@ import (
 
 const (
 	replyNoPermZCard = "-NOPERM this user has no permissions to run the 'zcard' command\r\n"
-	logNoSet        = "has no sorted set"
-	logNoMember     = "have no member"
-	logNoKey        = "sorted set and the keys differ"
-	logRefused      = "refuses the commands"
-	logWorks        = "the sorted set works"
-	keyA            = contractPrefix + "a"
-	keyB            = contractPrefix + "b"
-	valA            = `{"v":1}`
-	valB            = `{"v":2}`
+	logNoSet         = "has no sorted set"
+	logNoMember      = "have no member"
+	logNoKey         = "sorted set and the keys differ"
+	logRefused       = "refuses the commands"
+	logWorks         = "the sorted set works"
+	keyA             = contractPrefix + "a"
+	keyB             = contractPrefix + "b"
+	valA             = `{"v":1}`
+	valB             = `{"v":2}`
 )
 
 // lines is a log that tests read: the text of each record, one line each.
@@ -67,21 +67,29 @@ func logged(t *testing.T) (context.Context, *lines) {
 	return logctx.With(t.Context(), slog.New(slog.NewTextHandler(out, nil))), out
 }
 
-func statsOf(store *valkeystore.Store) (stats struct {
+// fileStats is what the tests read of the stats of the flag file.
+type fileStats struct {
 	full, delta, withoutUpdate, mismatches int
 	unavailable, unreconciled              bool
-}, found bool) {
-	for _, one := range store.Stats() {
-		if one.Key == contractFile {
-			stats.full, stats.delta = one.Stats.FullPasses, one.Stats.DeltaPasses
-			stats.withoutUpdate, stats.mismatches = one.Stats.ItemsWithoutUpdate, one.Stats.CountMismatches
-			stats.unavailable, stats.unreconciled = one.Stats.DeltaUnavailable, one.Stats.Unreconciled
+}
 
-			return stats, true
+func statsOf(store *valkeystore.Store) (fileStats, bool) {
+	all := store.Stats()
+
+	for i := range all {
+		if all[i].Key != contractFile {
+			continue
 		}
+
+		st := &all[i].Stats
+
+		return fileStats{
+			full: st.FullPasses, delta: st.DeltaPasses, withoutUpdate: st.ItemsWithoutUpdate,
+			mismatches: st.CountMismatches, unavailable: st.DeltaUnavailable, unreconciled: st.Unreconciled,
+		}, true
 	}
 
-	return stats, false
+	return fileStats{}, false
 }
 
 func getFlags(ctx context.Context, t *testing.T, store *valkeystore.Store, etag string) (string, string) {
@@ -98,15 +106,15 @@ func getFlags(ctx context.Context, t *testing.T, store *valkeystore.Store, etag 
 }
 
 func countCommands(stub *dialtest.Stub, name string) int {
-	n := 0
+	total := 0
 
 	for _, args := range stub.Commands() {
 		if strings.EqualFold(args[0], name) {
-			n++
+			total++
 		}
 	}
 
-	return n
+	return total
 }
 
 func TestStore_Incremental_NoSet(t *testing.T) {

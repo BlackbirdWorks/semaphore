@@ -26,13 +26,13 @@ type Config struct {
 	Dial func() (valkey.Client, error)
 	// FlagFiles are the virtual flag files of the layout of GO Feature Flag.
 	FlagFiles []FlagFile
-	// RequestTimeout bounds one Get or List, every command of it together. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
-	RequestTimeout time.Duration
 	// Timing sets the overlap, the backstop interval and the elapsed source of the flag files that read only what
 	// changed (zero values keep the defaults of [deltaset]). The mode is not the caller's: the store always runs its
 	// sets in [deltaset.CountMode].
 	Timing deltaset.Config
+	// RequestTimeout bounds one Get or List, every command of it together. Zero means
+	// [storekit.DefaultCloudRequestTimeout].
+	RequestTimeout time.Duration
 }
 
 // Store is an [objectstore.ObjectStore] and [objectstore.Lister] on the string keys of a Valkey server. The layout is

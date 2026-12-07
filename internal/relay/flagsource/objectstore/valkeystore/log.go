@@ -22,16 +22,20 @@ const (
 
 // logSetState logs the changes of state of one pass, once each: the lines name the flag file (configuration) and
 // counts; nothing of a key, a value or the server. state tells why a delta is not available when it just became so.
-func (s *Store) logSetState(ctx context.Context, file string, trans deltaset.Transitions, state setState) {
+func logSetState(ctx context.Context, file string, trans deltaset.Transitions, state setState) {
 	logger := logctx.From(ctx)
 	where := slog.String("file", file)
 
 	if trans.DeltaUnavailableEntered {
 		switch state {
 		case setRefused:
-			logger.LogAttrs(ctx, slog.LevelError,
+			logger.LogAttrs(
+				ctx,
+				slog.LevelError,
 				"valkey flag file: the server refuses the commands that read the sorted set of the prefix (multi, exec, zcard, "+
-					"zrangebyscore, time); every pass reads the whole file until the user may run them", where)
+					"zrangebyscore, time); every pass reads the whole file until the user may run them",
+				where,
+			)
 		case setMissing, setFound:
 			logger.LogAttrs(ctx, slog.LevelInfo,
 				"valkey flag file: the prefix has no sorted set <prefix>:updated, so every pass reads the whole file; "+
@@ -40,7 +44,12 @@ func (s *Store) logSetState(ctx context.Context, file string, trans deltaset.Tra
 	}
 
 	if trans.DeltaUnavailableCleared {
-		logger.LogAttrs(ctx, slog.LevelInfo, "valkey flag file: the sorted set works, passes read only what changed", where)
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"valkey flag file: the sorted set works, passes read only what changed",
+			where,
+		)
 	}
 
 	if trans.WithoutUpdateAppeared {
@@ -54,8 +63,13 @@ func (s *Store) logSetState(ctx context.Context, file string, trans deltaset.Tra
 	}
 
 	if trans.EnteredUnreconciled {
-		logger.LogAttrs(ctx, slog.LevelWarn,
-			"valkey flag file: the sorted set and the keys differ (members with no key, or keys with no member); the keys are served", where)
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"valkey flag file: the sorted set and the keys differ (members with no key, or keys with no member); "+
+				"the keys are served",
+			where,
+		)
 	}
 
 	if trans.LeftUnreconciled {
@@ -63,12 +77,21 @@ func (s *Store) logSetState(ctx context.Context, file string, trans deltaset.Tra
 	}
 
 	if trans.FutureAppeared {
-		logger.LogAttrs(ctx, slog.LevelWarn,
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
 			"valkey flag file: members have an update time in the future of the server clock; they are served but do not "+
-				"move the sync mark", where)
+				"move the sync mark",
+			where,
+		)
 	}
 
 	if trans.FutureCleared {
-		logger.LogAttrs(ctx, slog.LevelInfo, "valkey flag file: no member has an update time in the future any more", where)
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"valkey flag file: no member has an update time in the future any more",
+			where,
+		)
 	}
 }

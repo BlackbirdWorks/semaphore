@@ -33,8 +33,8 @@ const (
 type contractEnv struct {
 	stub    *dialtest.Stub
 	store   *valkeystore.Store
-	elapsed atomic.Int64
 	t       *testing.T
+	elapsed atomic.Int64
 }
 
 func newContractEnv(t *testing.T) *contractEnv {
@@ -61,10 +61,6 @@ type contractStore struct {
 
 	env    *contractEnv
 	prefix string
-}
-
-func (s *contractStore) member(key string, updated int64) {
-	s.env.stub.PutMember(keysync.SetKey(s.prefix), s.prefix+key, updated)
 }
 
 func (s *contractStore) Put(key, definition string, updated, _ int64) {
@@ -104,6 +100,10 @@ func (s *contractStore) SetStoreNow(ms int64) bool {
 	s.env.stub.SetTime(ms)
 
 	return true
+}
+
+func (s *contractStore) member(key string, updated int64) {
+	s.env.stub.PutMember(keysync.SetKey(s.prefix), s.prefix+key, updated)
 }
 
 // contractAdapter reads one flag file as the polling engine does: it holds the ETag.
@@ -151,9 +151,10 @@ func (a *contractAdapter) FailNextRead() {
 }
 
 func (a *contractAdapter) Stats() deltaset.Stats {
-	for _, one := range a.env.store.Stats() {
-		if one.Key == a.file {
-			return one.Stats
+	all := a.env.store.Stats()
+	for i := range all {
+		if all[i].Key == a.file {
+			return all[i].Stats
 		}
 	}
 
