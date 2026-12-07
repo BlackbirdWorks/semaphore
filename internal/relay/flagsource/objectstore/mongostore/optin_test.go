@@ -88,9 +88,22 @@ func TestMongoStore_Get_DuplicateNames(t *testing.T) {
 	env := newDeltaEnv(t)
 	store, out := env.loggedStore(t)
 	env.srv.SetClock(serverNow)
-	env.srv.Set(database, collection,
-		flagDoc(1, "a", bson.E{Key: fieldNote, Value: "one"}, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 5000)}),
-		flagDoc(2, "a", bson.E{Key: fieldNote, Value: "two"}, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 4000)}))
+	env.srv.Set(
+		database,
+		collection,
+		flagDoc(
+			1,
+			"a",
+			bson.E{Key: fieldNote, Value: "one"},
+			bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 5000)},
+		),
+		flagDoc(
+			2,
+			"a",
+			bson.E{Key: fieldNote, Value: "two"},
+			bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 4000)},
+		),
+	)
 
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
@@ -105,8 +118,16 @@ func TestMongoStore_Get_DuplicateNames(t *testing.T) {
 	assert.Contains(t, out.String(), "each name is used once", "and the state is left once")
 	assert.Zero(t, statsOf(t, store).DeltaPasses)
 
-	env.srv.Upsert(database, collection,
-		flagDoc(1, "a", bson.E{Key: fieldNote, Value: "one2"}, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 100)}))
+	env.srv.Upsert(
+		database,
+		collection,
+		flagDoc(
+			1,
+			"a",
+			bson.E{Key: fieldNote, Value: "one2"},
+			bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow - 100)},
+		),
+	)
 
 	third, err := read(t.Context(), store, keyFlags, second.ETag)
 	require.NoError(t, err)
@@ -148,8 +169,8 @@ func TestMongoStore_Get_TooLarge(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
 		limit func(env *deltaEnv)
+		name  string
 	}{
 		{name: "a document over 16 MiB (10334)", limit: func(env *deltaEnv) { env.srv.SetMaxDocument(10) }},
 		{name: "a group over its memory (292)", limit: func(env *deltaEnv) { env.srv.SetGroupMemory(1) }},

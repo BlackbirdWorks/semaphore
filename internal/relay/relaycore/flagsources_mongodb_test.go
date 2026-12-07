@@ -144,17 +144,10 @@ func TestFlagSourcesMongoDB_IncrementalStatus(t *testing.T) {
 	srv.SetClock(1_800_000_000_000)
 	srv.AddIndex("flags", "sets", "semaphore_updated_at", bson.D{{Key: "updatedAt", Value: 1}})
 
-	definition := func(collection string) bson.D {
-		return bson.D{
-			{Key: "_id", Value: 1}, {Key: "flag", Value: flagName},
-			{Key: "variations", Value: bson.D{{Key: "v", Value: 7}}},
-			{Key: "defaultRule", Value: bson.D{{Key: "variation", Value: "v"}}},
-			{Key: "updatedAt", Value: bson.DateTime(1_799_999_000_000)},
-		}
-	}
+	definition := append(flagDoc(7), bson.E{Key: "updatedAt", Value: bson.DateTime(1_799_999_000_000)})
 
-	srv.Set("flags", "sets", definition("sets"))
-	srv.Set("flags", "plain", definition("plain"))
+	srv.Set("flags", "sets", definition)
+	srv.Set("flags", "plain", definition)
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: srv.URI()})

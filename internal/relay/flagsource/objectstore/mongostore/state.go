@@ -34,11 +34,11 @@ func (s *Store) bind(file string, set *deltaset.Set) *fileState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	st := s.files[file]
-	if st == nil || st.owner != set {
-		st = &fileState{owner: set, unreadable: map[string]int64{}}
-		s.files[file] = st
+	state := s.files[file]
+	if state == nil || state.owner != set {
+		state = &fileState{owner: set, unreadable: map[string]int64{}}
+		s.files[file] = state
 	}
 
-	return st
+	return state
 }

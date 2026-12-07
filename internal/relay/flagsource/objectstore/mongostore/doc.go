@@ -19,8 +19,8 @@
 //
 // A count that disagrees with the held flags (a delete) reads the collection in full in the same pass; so does a
 // document without a Date updatedAt, and two documents of one name (every pass, until fixed). A full read is made
-// every backstop interval (ten minutes). The state is held in a [deltaset.Set] for each collection, and the other state of
-// a file belongs to that set. The change stream only wakes the poll.
+// every backstop interval (ten minutes). The state is held in a [deltaset.Set] for each collection, and the other
+// state of a file belongs to that set. The change stream only wakes the poll.
 //
 // # Limits
 //

@@ -51,10 +51,9 @@ const answerMarker = "semaphoreCount"
 type readMode int
 
 const (
-	// modeUnknown: not asked yet.
-	modeUnknown readMode = iota
 	// modeLegacy: the collection did not opt in (no index of the name): one find at every pass, as before the feature.
-	modeLegacy
+	// The zero value of readMode is "not asked yet".
+	modeLegacy readMode = iota + 1
 	// modeReady: the collection opted in: a pass reads the documents changed since the sync mark.
 	modeReady
 )
@@ -69,6 +68,17 @@ const (
 	// reasonDuplicate: two documents have one flag name.
 	reasonDuplicate
 )
+
+// errNoAnswer is what [Store.probe] returns when the statement gave no count: the caller reads without one.
+var errNoAnswer = errors.New("mongostore: the statement gave no answer")
+
+// attempt is what a try at the delta statement leaves for the pass: the committed result (done), or the answer the
+// statement gave before the full read that follows it.
+type attempt struct {
+	answer *harvest
+	res    deltaset.Result
+	done   bool
+}
 
 // farFuture is the "since" of a probe: no document changed after it, so the answer holds only the count document.
 func farFuture() time.Time { return time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) }
@@ -149,7 +159,7 @@ func (s *Store) aggregate(ctx context.Context, collection string, since time.Tim
 
 		cursor, err := coll.Aggregate(ctx, deltaPipeline(collection, since), opts)
 		if !notReplicaSet(err) {
-			return cursor, err
+			return cursor, aggregateFailed(err)
 		}
 
 		s.mu.Lock()
@@ -157,7 +167,18 @@ func (s *Store) aggregate(ctx context.Context, collection string, since time.Tim
 		s.mu.Unlock()
 	}
 
-	return s.database.Collection(collection).Aggregate(ctx, deltaPipeline(collection, since), opts)
+	cursor, err := s.database.Collection(collection).Aggregate(ctx, deltaPipeline(collection, since), opts)
+
+	return cursor, aggregateFailed(err)
+}
+
+// aggregateFailed names the statement in an error of it; no error stays none.
+func aggregateFailed(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("aggregate: %w", err)
 }
 
 // snapshot reads the documents changed since the time, with the three counts and the clock of the server, in one
@@ -165,7 +186,7 @@ func (s *Store) aggregate(ctx context.Context, collection string, since time.Tim
 func (s *Store) snapshot(ctx context.Context, collection string, limit int64, since time.Time) (*harvest, error) {
 	cursor, err := s.aggregate(ctx, collection, since)
 	if err != nil {
-		return nil, fmt.Errorf("aggregate: %w", err)
+		return nil, err
 	}
 
 	defer func() { _ = cursor.Close(ctx) }()
@@ -210,52 +231,52 @@ func (h *harvest) fromCounts(raw bson.Raw) {
 // that the set refuses (the count disagrees) or that the server cannot answer for its size is not over: the caller
 // reads in full, with the answer when the server gave one (it holds the clock).
 func (s *Store) delta(
-	ctx context.Context, set *deltaset.Set, st *fileState, collection string, limit int64, since time.Time,
-) (deltaset.Result, bool, *harvest, error) {
+	ctx context.Context, set *deltaset.Set, state *fileState, collection string, limit int64, since time.Time,
+) (attempt, error) {
 	got, err := s.snapshot(ctx, collection, limit, since)
 
 	switch {
 	case facetTooLarge(err):
-		return deltaset.Result{}, false, nil, nil
+		return attempt{}, nil
 	case errors.Is(err, objectstore.ErrTooLarge):
-		return deltaset.Result{}, false, nil, fmt.Errorf("%w", err)
+		return attempt{}, fmt.Errorf("%w", err)
 	case indexRefused(err):
-		s.settleMode(ctx, st, collection, modeLegacy)
+		s.settleMode(ctx, state, collection, modeLegacy)
 
-		return deltaset.Result{}, false, nil, nil
+		return attempt{}, nil
 	case err != nil:
-		return deltaset.Result{}, false, nil, classify(ctx, err)
+		return attempt{}, classify(ctx, err)
 	}
 
 	if !got.answered {
-		return deltaset.Result{}, false, got, nil // an empty collection: the full read tells
+		return attempt{answer: got}, nil // an empty collection: the full read tells
 	}
 
-	next := nextUnreadable(st, got, false)
+	next := nextUnreadable(state, got, false)
 	agree(set, got, next)
 
 	res := set.Delta(got.readOf())
 	if res.Outcome != deltaset.Committed || got.unstamped > 0 || got.docs > got.names {
 		// a document without a Date updatedAt, or two of one name: the count says nothing about what a delta cannot see,
 		// so the full read of the same pass decides, and says why
-		return res, false, got, nil
+		return attempt{res: res, answer: got}, nil
 	}
 
-	st.clock, st.hasClock = got.now, true
-	st.unreadable = next
+	state.clock, state.hasClock = got.now, true
+	state.unreadable = next
 
-	return res, true, got, nil
+	return attempt{res: res, answer: got, done: true}, nil
 }
 
 // staleBefore is the update time before which a document that changed at an unchanged or an older stamp shows an
 // updatedAt that is not kept current: the clock of the server at the previous read less the overlap. A document
 // stamped inside that window is read again by the deltas anyway. Zero (no previous read) matches no document.
-func (s *Store) staleBefore(st *fileState) int64 {
-	if !st.hasClock {
+func (s *Store) staleBefore(state *fileState) int64 {
+	if !state.hasClock {
 		return 0
 	}
 
-	return st.clock - s.overlap
+	return state.clock - s.overlap
 }
 
 // agree makes the count of the statement the count of the set: a name whose document cannot be read is counted by the
@@ -272,10 +293,10 @@ func agree(set *deltaset.Set, got *harvest, unreadable map[string]int64) {
 // nextUnreadable is the flag names of a file whose document cannot be read, with the update time they were found at,
 // after the read: a delta lists only the documents it read, so it adds the names it found unreadable and drops the
 // names it read well; a full read replaces the list.
-func nextUnreadable(st *fileState, got *harvest, full bool) map[string]int64 {
+func nextUnreadable(state *fileState, got *harvest, full bool) map[string]int64 {
 	held := map[string]int64{}
 	if !full {
-		maps.Copy(held, st.unreadable)
+		maps.Copy(held, state.unreadable)
 	}
 
 	for _, item := range got.items {
@@ -317,20 +338,20 @@ func stampsStale(set *deltaset.Set, got *harvest, bound int64) bool {
 // settleStale moves the file in and out of the state of a collection whose update times are not kept current. It
 // enters it at a full read that shows a document changed at an old update time. It leaves it after a backstop interval
 // in which no full read showed one.
-func (s *Store) settleStale(ctx context.Context, set *deltaset.Set, st *fileState, file string, stale bool) {
+func (s *Store) settleStale(ctx context.Context, set *deltaset.Set, state *fileState, file string, stale bool) {
 	now := s.elapsed()
 
 	switch {
 	case stale:
-		had := st.suspected
-		st.suspected, st.suspectSince = true, now
+		had := state.suspected
+		state.suspected, state.suspectSince = true, now
 
 		if !had {
 			set.MarkDeltaUnavailable()
 			s.logStale(ctx, file)
 		}
-	case st.suspected && now-st.suspectSince >= s.backstop:
-		st.suspected = false
+	case state.suspected && now-state.suspectSince >= s.backstop:
+		state.suspected = false
 
 		s.logStaleGone(ctx, file)
 	}

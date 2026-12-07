@@ -2,6 +2,7 @@ package mongofake
 
 import (
 	"bytes"
+	"math"
 	"slices"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -27,6 +28,8 @@ const (
 	codeNotReplicaSet = 123
 	snapshotLevel     = "snapshot"
 	typeMissing       = "missing"
+	eqArgs            = 2
+	condArgs          = 3
 )
 
 // isChangeStream tells whether the pipeline of the command opens a change stream.
@@ -292,7 +295,7 @@ func (s *Server) runStage(database string, docs []bson.Raw, stage bson.RawElemen
 			return nil, nil
 		}
 
-		return []bson.Raw{mustMarshal(bson.D{{Key: field, Value: int32(len(docs))}})}, nil
+		return []bson.Raw{mustMarshal(bson.D{{Key: field, Value: int32Of(int64(len(docs)))}})}, nil
 	case stageLimit:
 		n, _ := value.AsInt64OK()
 
@@ -381,36 +384,86 @@ func projectExcludes(elements []bson.RawElement, field string) bool {
 	return false
 }
 
+// groupBucket is the state of one group: its _id and what its accumulators hold.
+type groupBucket struct {
+	id   bson.RawValue
+	sets map[string][]bson.RawValue
+	sums map[string]int64
+}
+
+// grouping is the buckets of one $group in the order they were first seen, with the size of what the sets hold.
+type grouping struct {
+	keys    [][]byte
+	buckets []*groupBucket
+	held    int64
+}
+
+// bucketOf returns the bucket of the _id value, a new one for a value not seen before.
+func (g *grouping) bucketOf(id bson.RawValue) *groupBucket {
+	key := append([]byte{byte(id.Type)}, id.Value...)
+
+	found := slices.IndexFunc(g.keys, func(k []byte) bool { return bytes.Equal(k, key) })
+	if found < 0 {
+		g.keys = append(g.keys, key)
+		g.buckets = append(
+			g.buckets,
+			&groupBucket{id: id, sets: map[string][]bson.RawValue{}, sums: map[string]int64{}},
+		)
+		found = len(g.buckets) - 1
+	}
+
+	return g.buckets[found]
+}
+
+// accumulate adds the document to the bucket under the accumulator of the element.
+func (g *grouping) accumulate(one *groupBucket, name, operator string, operand bson.RawValue) {
+	switch operator {
+	case "$sum":
+		number, _ := operand.AsInt64OK()
+		one.sums[name] += number
+	case "$addToSet":
+		if !slices.ContainsFunc(one.sets[name], func(v bson.RawValue) bool { return equalValues(v, operand) }) {
+			one.sets[name] = append(one.sets[name], operand)
+			g.held += int64(len(operand.Value))
+		}
+	}
+}
+
+// result is the document of the bucket: its _id and the value of each accumulator.
+func (one *groupBucket) result(elements []bson.RawElement) bson.D {
+	fields := bson.D{{Key: fieldID, Value: one.id}}
+
+	for _, element := range elements {
+		accumulator, isDoc := element.Value().DocumentOK()
+		first, _ := accumulator.IndexErr(0)
+
+		switch {
+		case element.Key() == fieldID || !isDoc:
+		case first.Key() == "$sum":
+			fields = append(fields, bson.E{Key: element.Key(), Value: int32Of(one.sums[element.Key()])})
+		default:
+			set := bson.A{}
+			for _, v := range one.sets[element.Key()] {
+				set = append(set, v)
+			}
+
+			fields = append(fields, bson.E{Key: element.Key(), Value: set})
+		}
+	}
+
+	return fields
+}
+
 // group answers one document for each distinct value of the _id expression, with the accumulators $addToSet and $sum.
 // An empty input gives no document, as on a real server.
 func (s *Server) group(docs []bson.Raw, spec bson.RawValue) ([]bson.Raw, *stageError) {
 	body, _ := spec.DocumentOK()
 	elements, _ := body.Elements()
 
-	type bucket struct {
-		id   bson.RawValue
-		sets map[string][]bson.RawValue
-		sums map[string]int64
-	}
-
-	var (
-		keys    [][]byte
-		buckets []*bucket
-		held    int64
-	)
+	var groups grouping
 
 	for _, doc := range docs {
-		id := s.eval(doc, body.Lookup(fieldID))
-		key := append([]byte{byte(id.Type)}, id.Value...)
-		at := slices.IndexFunc(keys, func(k []byte) bool { return bytes.Equal(k, key) })
-
-		if at < 0 {
-			keys = append(keys, key)
-			buckets = append(buckets, &bucket{id: id, sets: map[string][]bson.RawValue{}, sums: map[string]int64{}})
-			at = len(buckets) - 1
-		}
-
-		one := buckets[at]
+		one := groups.bucketOf(s.eval(doc, body.Lookup(fieldID)))
 
 		for _, element := range elements {
 			if element.Key() == fieldID {
@@ -419,51 +472,29 @@ func (s *Server) group(docs []bson.Raw, spec bson.RawValue) ([]bson.Raw, *stageE
 
 			accumulator, _ := element.Value().DocumentOK()
 			first, _ := accumulator.IndexErr(0)
-			operand := s.eval(doc, first.Value())
 
-			switch first.Key() {
-			case "$sum":
-				number, _ := operand.AsInt64OK()
-				one.sums[element.Key()] += number
-			case "$addToSet":
-				if !slices.ContainsFunc(one.sets[element.Key()], func(v bson.RawValue) bool { return equalValues(v, operand) }) {
-					one.sets[element.Key()] = append(one.sets[element.Key()], operand)
-					held += int64(len(operand.Value))
-				}
-			}
+			groups.accumulate(one, element.Key(), first.Key(), s.eval(doc, first.Value()))
 		}
 	}
 
-	if limit := s.groupMemory.Load(); limit != 0 && held > limit {
-		return nil, &stageError{code: codeGroupMemory, name: "QueryExceededMemoryLimitNoDiskUseAllowed", text: "memory limit"}
+	if limit := s.groupMemory.Load(); limit != 0 && groups.held > limit {
+		return nil, &stageError{
+			code: codeGroupMemory,
+			name: "QueryExceededMemoryLimitNoDiskUseAllowed",
+			text: "memory limit",
+		}
 	}
 
-	out := make([]bson.Raw, 0, len(buckets))
+	out := make([]bson.Raw, 0, len(groups.buckets))
 
-	for _, one := range buckets {
-		fields := bson.D{{Key: fieldID, Value: one.id}}
-
-		for _, element := range elements {
-			accumulator, isDoc := element.Value().DocumentOK()
-			first, _ := accumulator.IndexErr(0)
-
-			switch {
-			case element.Key() == fieldID || !isDoc:
-			case first.Key() == "$sum":
-				fields = append(fields, bson.E{Key: element.Key(), Value: int32(one.sums[element.Key()])})
-			default:
-				set := bson.A{}
-				for _, v := range one.sets[element.Key()] {
-					set = append(set, v)
-				}
-
-				fields = append(fields, bson.E{Key: element.Key(), Value: set})
-			}
-		}
-
-		raw := mustMarshal(fields)
+	for _, one := range groups.buckets {
+		raw := mustMarshal(one.result(elements))
 		if len(raw) > s.limit() {
-			return nil, &stageError{code: codeTooLarge, name: "Location10334", text: "BSONObj size is invalid, over the limit"}
+			return nil, &stageError{
+				code: codeTooLarge,
+				name: "Location10334",
+				text: "BSONObj size is invalid, over the limit",
+			}
 		}
 
 		out = append(out, raw)
@@ -472,14 +503,27 @@ func (s *Server) group(docs []bson.Raw, spec bson.RawValue) ([]bson.Raw, *stageE
 	return out, nil
 }
 
-func equalValues(a, b bson.RawValue) bool {
-	if left, isNumber := a.AsInt64OK(); isNumber {
-		right, other := b.AsInt64OK()
-
-		return other && left == right
+// int32Of is the 32 bit integer a real server answers a count with; a count over the range stays at its edge.
+func int32Of(count int64) int32 {
+	if count > math.MaxInt32 {
+		return math.MaxInt32
 	}
 
-	return a.Type == b.Type && bytes.Equal(a.Value, b.Value)
+	if count < math.MinInt32 {
+		return math.MinInt32
+	}
+
+	return int32(count)
+}
+
+func equalValues(one, other bson.RawValue) bool {
+	if left, isNumber := one.AsInt64OK(); isNumber {
+		right, isNumberToo := other.AsInt64OK()
+
+		return isNumberToo && left == right
+	}
+
+	return one.Type == other.Type && bytes.Equal(one.Value, other.Value)
 }
 
 func rawOf(x any) bson.RawValue {
@@ -518,25 +562,30 @@ func (s *Server) eval(doc bson.Raw, expr bson.RawValue) bson.RawValue {
 	case "$type":
 		return rawOf(typeName(s.eval(doc, first.Value()).Type))
 	case "$eq":
-		return rawOf(len(list) == 2 && equalValues(s.eval(doc, list[0]), s.eval(doc, list[1])))
+		return rawOf(len(list) == eqArgs && equalValues(s.eval(doc, list[0]), s.eval(doc, list[1])))
 	case "$cond":
-		if len(list) != 3 {
-			return bson.RawValue{}
-		}
-
-		if truthy(s.eval(doc, list[0])) {
-			return s.eval(doc, list[1])
-		}
-
-		return s.eval(doc, list[2])
+		return s.cond(doc, list)
 	case "$size":
 		array, _ := s.eval(doc, first.Value()).ArrayOK()
 		items, _ := array.Values()
 
-		return rawOf(int32(len(items)))
+		return rawOf(int32Of(int64(len(items))))
 	}
 
 	return expr
+}
+
+// cond is the operator $cond of the three arguments: the condition, the value when it holds, the value when not.
+func (s *Server) cond(doc bson.Raw, list []bson.RawValue) bson.RawValue {
+	if len(list) != condArgs {
+		return bson.RawValue{}
+	}
+
+	if truthy(s.eval(doc, list[0])) {
+		return s.eval(doc, list[1])
+	}
+
+	return s.eval(doc, list[2])
 }
 
 func truthy(v bson.RawValue) bool {
@@ -633,16 +682,30 @@ func hasType(got bson.RawValue, name string) bool {
 
 // typeName is the name the operator $type uses; the zero type is a field that is missing.
 func typeName(t bson.Type) string {
-	names := map[bson.Type]string{
-		bson.TypeDouble: "double", bson.TypeString: "string", bson.TypeEmbeddedDocument: "object",
-		bson.TypeArray: "array", bson.TypeBinary: "binData", bson.TypeObjectID: "objectId",
-		bson.TypeBoolean: "bool", bson.TypeDateTime: "date", bson.TypeNull: "null", bson.TypeRegex: "regex",
-		bson.TypeInt32: "int", bson.TypeTimestamp: "timestamp", bson.TypeInt64: "long",
-		bson.TypeDecimal128: "decimal",
+	names := []struct {
+		name string
+		kind bson.Type
+	}{
+		{name: "double", kind: bson.TypeDouble},
+		{name: "string", kind: bson.TypeString},
+		{name: "object", kind: bson.TypeEmbeddedDocument},
+		{name: "array", kind: bson.TypeArray},
+		{name: "binData", kind: bson.TypeBinary},
+		{name: "objectId", kind: bson.TypeObjectID},
+		{name: "bool", kind: bson.TypeBoolean},
+		{name: "date", kind: bson.TypeDateTime},
+		{name: "null", kind: bson.TypeNull},
+		{name: "regex", kind: bson.TypeRegex},
+		{name: "int", kind: bson.TypeInt32},
+		{name: "timestamp", kind: bson.TypeTimestamp},
+		{name: "long", kind: bson.TypeInt64},
+		{name: "decimal", kind: bson.TypeDecimal128},
 	}
 
-	if name, known := names[t]; known {
-		return name
+	for _, known := range names {
+		if known.kind == t {
+			return known.name
+		}
 	}
 
 	return typeMissing

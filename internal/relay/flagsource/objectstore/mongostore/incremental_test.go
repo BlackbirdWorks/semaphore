@@ -62,8 +62,17 @@ func TestMongoStore_Get_NoIndex(t *testing.T) {
 	env := newDeltaEnv(t)
 	store, out := env.loggedStore(t)
 	env.srv.DropIndex(database, collection, indexName)
-	env.srv.Set(database, collection, flagDoc(1, "a"),
-		flagDoc(2, "b", bson.E{Key: fieldNote, Value: "x"}, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow)}))
+	env.srv.Set(
+		database,
+		collection,
+		flagDoc(1, "a"),
+		flagDoc(
+			2,
+			"b",
+			bson.E{Key: fieldNote, Value: "x"},
+			bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(serverNow)},
+		),
+	)
 
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
@@ -397,7 +406,12 @@ func TestMongoStore_Get_StatementFails(t *testing.T) {
 
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err, "a statement that fails for no reason of the index does not fail the plain read")
-	assert.JSONEq(t, `{"a":{"updatedAt":"2027-01-15T07:59:59Z"}}`, string(first.Bytes), "read as a collection without the index")
+	assert.JSONEq(
+		t,
+		`{"a":{"updatedAt":"2027-01-15T07:59:59Z"}}`,
+		string(first.Bytes),
+		"read as a collection without the index",
+	)
 
 	env.srv.InjectOn("aggregate", mongofake.FaultNone)
 

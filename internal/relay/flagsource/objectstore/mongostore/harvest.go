@@ -30,7 +30,8 @@ type harvest struct {
 	replaced int
 	// documents counts every document read, flags or not.
 	documents int
-	// stamped and bare count the documents with a flag name that have, and have not, a Date updatedAt (in a collection that opted in).
+	// stamped and bare count the documents with a flag name that have, and have not, a Date updatedAt (in a
+	// collection that opted in).
 	stamped int
 	bare    int
 	size    int64

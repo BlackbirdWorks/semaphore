@@ -37,10 +37,10 @@ type document struct {
 }
 
 // parseDocument reads one document, as GO Feature Flag reads it: the flag field names the flag and is removed, the
-// other fields are the definition. In a collection that opted in (strip), a Date in updatedAt is the update time and is
-// no part of the definition; in any other collection, and for any other value of that field, it stays in the definition,
-// as it did before the field had a meaning. A document that cannot be decoded, or has
-// no string flag field, is not named; one that holds a value that JSON cannot hold (NaN) is named and not readable.
+// other fields are the definition. In a collection that opted in (strip), a Date in updatedAt is the update time and
+// is no part of the definition; in any other collection, and for any other value of that field, it stays in the
+// definition, as it did before the field had a meaning. A document that cannot be decoded, or has no string
+// flag field, is not named; one that holds a value that JSON cannot hold (NaN) is named and not readable.
 func parseDocument(raw bson.Raw, strip bool) document {
 	var doc bson.M
 

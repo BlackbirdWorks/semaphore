@@ -88,28 +88,28 @@ const (
 // Server is a MongoDB fake on a loopback port. Its listener is open from New on.
 type Server struct {
 	listener    net.Listener
-	done        chan struct{}
+	faults      map[string]Fault
 	closed      chan struct{}
 	hold        func(context.Context) error
 	data        map[string][]bson.D
 	cursors     map[int64]*cursor
-	faults      map[string]Fault
+	indexes     map[string]map[string]bson.D
+	done        chan struct{}
 	password    string
 	user        string
 	conns       []net.Conn
 	commands    []string
 	changes     changeLog
 	wg          sync.WaitGroup
-	nextID      int64
 	fault       Fault
 	clockMs     atomic.Int64
 	reads       atomic.Int64
 	maxDocument atomic.Int64
 	groupMemory atomic.Int64
 	snapshots   atomic.Int64
-	indexes     map[string]map[string]bson.D
-	snapshot    atomic.Bool
+	nextID      int64
 	mu          sync.Mutex
+	snapshot    atomic.Bool
 	secondary   atomic.Bool
 	secure      bool
 }
@@ -284,6 +284,22 @@ func (s *Server) Close() {
 
 // SetSecondary makes hello answer as a secondary (true) or as a primary (false), from the next answer on: a step-down.
 func (s *Server) SetSecondary(secondary bool) { s.secondary.Store(secondary) }
+
+// AddIndex tells the server that the collection has an index of the name and the keys, as createIndexes does.
+func (s *Server) AddIndex(database, collection, name string, keys bson.D) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.addIndexLocked(database+"."+collection, name, keys)
+}
+
+// DropIndex removes the index of the name, as dropIndexes does.
+func (s *Server) DropIndex(database, collection, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.indexes[database+"."+collection], name)
+}
 
 func (s *Server) accept() {
 	defer s.wg.Done()
@@ -845,22 +861,6 @@ func (s *Server) changeIndexes(name string, command bson.Raw) bson.D {
 	}
 
 	return ok()
-}
-
-// AddIndex tells the server that the collection has an index of the name and the keys, as createIndexes does.
-func (s *Server) AddIndex(database, collection, name string, keys bson.D) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.addIndexLocked(database+"."+collection, name, keys)
-}
-
-// DropIndex removes the index of the name, as dropIndexes does.
-func (s *Server) DropIndex(database, collection, name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	delete(s.indexes[database+"."+collection], name)
 }
 
 func (s *Server) addIndexLocked(namespace, name string, keys bson.D) {

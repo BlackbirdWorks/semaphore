@@ -31,9 +31,9 @@ func (s *Store) collectionAttrs(file string) []slog.Attr {
 // settleMode keeps what the server answered of the opt-in of the file and logs a change of it, once: INFO when the
 // index appears, WARN when it is gone. A collection that never had the index logs nothing: it is how every existing
 // deployment starts.
-func (s *Store) settleMode(ctx context.Context, st *fileState, file string, mode readMode) {
-	before := st.mode
-	st.mode, st.asked = mode, s.elapsed()
+func (s *Store) settleMode(ctx context.Context, state *fileState, file string, mode readMode) {
+	before := state.mode
+	state.mode, state.asked = mode, s.elapsed()
 
 	logger := logctx.From(ctx)
 
@@ -47,11 +47,12 @@ func (s *Store) settleMode(ctx context.Context, st *fileState, file string, mode
 }
 
 // settleReason keeps why an opted in collection is read in full at every pass, and logs a change of it, once.
-func (s *Store) settleReason(ctx context.Context, st *fileState, file string, now reason, count int) {
-	before := st.reason
-	st.reason = now
+func (s *Store) settleReason(ctx context.Context, state *fileState, file string, now reason, count int) {
+	before := state.reason
+	state.reason = now
 
 	logger := logctx.From(ctx)
+
 	attrs := append(s.collectionAttrs(file), slog.Int("documents", count))
 
 	switch {

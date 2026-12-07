@@ -18,6 +18,7 @@ const (
 	typeOperator = "$type"
 	nowField     = "now"
 	matchStage   = "$match"
+	projectStage = "$project"
 	fieldUpdated = "updatedAt"
 	nowVariable  = "$$NOW"
 	clockMs      = int64(1_800_000_000_000)
@@ -40,17 +41,27 @@ func statement(since int64) mongo.Pipeline {
 	isDate := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldUpdated}}, "date"}}}
 
 	return mongo.Pipeline{
-		{{Key: matchStage, Value: bson.D{{Key: fieldUpdated, Value: bson.D{{Key: "$gte", Value: bson.DateTime(since)}}}}}},
+		{
+			{
+				Key:   matchStage,
+				Value: bson.D{{Key: fieldUpdated, Value: bson.D{{Key: "$gte", Value: bson.DateTime(since)}}}},
+			},
+		},
 		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: collName}, {Key: "pipeline", Value: mongo.Pipeline{
 			{{Key: matchStage, Value: bson.D{{Key: "$expr", Value: isString}}}},
 			{{Key: "$group", Value: bson.D{
 				{Key: fieldID, Value: nil},
 				{Key: "names", Value: bson.D{{Key: "$addToSet", Value: "$" + fieldFlag}}},
 				{Key: "docs", Value: bson.D{{Key: "$sum", Value: 1}}},
-				{Key: "unstamped", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{isDate, 0, 1}}}}}},
+				{
+					Key:   "unstamped",
+					Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{isDate, 0, 1}}}}},
+				},
 			}}},
-			{{Key: "$project", Value: bson.D{
-				{Key: fieldID, Value: 0}, {Key: "docs", Value: 1}, {Key: "unstamped", Value: 1},
+			{{Key: projectStage, Value: bson.D{
+				{Key: fieldID, Value: 0},
+				{Key: "docs", Value: 1},
+				{Key: "unstamped", Value: 1},
 				{Key: "names", Value: bson.D{{Key: "$size", Value: "$names"}}},
 			}}},
 			{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}, {Key: marker, Value: true}}}},
@@ -60,13 +71,13 @@ func statement(since int64) mongo.Pipeline {
 
 // answer is what the statement gives: the changed documents, and the count document when there is one.
 type answer struct {
-	Changed []any
-	Counts  *struct {
+	Counts *struct {
 		Names     int32         `bson:"names"`
 		Docs      int32         `bson:"docs"`
 		Unstamped int32         `bson:"unstamped"`
 		Now       bson.DateTime `bson:"now"`
 	}
+	Changed []any
 }
 
 func aggregateOne(t *testing.T, coll *mongo.Collection, pipeline mongo.Pipeline) (answer, error) {
@@ -127,12 +138,24 @@ func TestServer_Pipeline(t *testing.T) {
 		since        int64
 	}{
 		{name: "empty collection", wantNoCounts: true},
-		{name: "one stamped", docs: []bson.D{plain(1, named, date)}, wantNames: 1, wantDocs: 1, wantChanged: []any{int32(1)}},
+		{
+			name:        "one stamped",
+			docs:        []bson.D{plain(1, named, date)},
+			wantNames:   1,
+			wantDocs:    1,
+			wantChanged: []any{int32(1)},
+		},
 		{
 			name: "the bound is included", docs: []bson.D{plain(1, named, date)}, since: 500,
 			wantNames: 1, wantDocs: 1, wantChanged: []any{int32(1)},
 		},
-		{name: "the bound is excluded below", docs: []bson.D{plain(1, named, date)}, since: 501, wantNames: 1, wantDocs: 1},
+		{
+			name:      "the bound is excluded below",
+			docs:      []bson.D{plain(1, named, date)},
+			since:     501,
+			wantNames: 1,
+			wantDocs:  1,
+		},
 		{name: "no updatedAt", docs: []bson.D{plain(1, named)}, wantNames: 1, wantDocs: 1, wantUnstamp: 1},
 		{
 			name: "null updatedAt", docs: []bson.D{plain(1, named, bson.E{Key: fieldUpdated, Value: nil})},
@@ -159,7 +182,11 @@ func TestServer_Pipeline(t *testing.T) {
 		{
 			name: "a flag that is no string is no name: array, null, number, bool, missing",
 			docs: []bson.D{
-				plain(1, bson.E{Key: fieldFlag, Value: bson.A{"a"}}, date), plain(2, bson.E{Key: fieldFlag, Value: nil}, date),
+				plain(
+					1,
+					bson.E{Key: fieldFlag, Value: bson.A{"a"}},
+					date,
+				), plain(2, bson.E{Key: fieldFlag, Value: nil}, date),
 				plain(3, bson.E{Key: fieldFlag, Value: 5}, date), plain(4, bson.E{Key: fieldFlag, Value: true}, date),
 				plain(5, date), plain(6, named, date),
 			},
@@ -167,8 +194,10 @@ func TestServer_Pipeline(t *testing.T) {
 			wantChanged: []any{int32(1), int32(2), int32(3), int32(4), int32(5), int32(6)},
 		},
 		{
-			name: "only documents that are no flag", docs: []bson.D{plain(1, bson.E{Key: fieldFlag, Value: bson.A{"a"}}, date)},
-			wantNoCounts: true, wantChanged: []any{int32(1)},
+			name:         "only documents that are no flag",
+			docs:         []bson.D{plain(1, bson.E{Key: fieldFlag, Value: bson.A{"a"}}, date)},
+			wantNoCounts: true,
+			wantChanged:  []any{int32(1)},
 		},
 	}
 
@@ -274,7 +303,7 @@ func TestServer_Pipeline_Clock(t *testing.T) {
 
 	cursor, err := coll.Aggregate(t.Context(), mongo.Pipeline{
 		{{Key: "$limit", Value: 1}},
-		{{Key: "$project", Value: bson.D{{Key: fieldID, Value: 0}, {Key: nowField, Value: nowVariable}}}},
+		{{Key: projectStage, Value: bson.D{{Key: fieldID, Value: 0}, {Key: nowField, Value: nowVariable}}}},
 	})
 	require.NoError(t, err)
 
@@ -288,8 +317,10 @@ func TestServer_Pipeline_Clock(t *testing.T) {
 
 	srv.SetClock(clockMs)
 
-	cursor, err = coll.Aggregate(t.Context(), mongo.Pipeline{{{Key: "$limit", Value: 1}},
-		{{Key: "$project", Value: bson.D{{Key: fieldID, Value: 0}, {Key: nowField, Value: nowVariable}}}}})
+	cursor, err = coll.Aggregate(t.Context(), mongo.Pipeline{
+		{{Key: "$limit", Value: 1}},
+		{{Key: projectStage, Value: bson.D{{Key: fieldID, Value: 0}, {Key: nowField, Value: nowVariable}}}},
+	})
 	require.NoError(t, err)
 	require.NoError(t, cursor.All(t.Context(), &out))
 	assert.Equal(t, bson.DateTime(clockMs), out[0].Now)
