@@ -144,6 +144,10 @@ func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags 
 		}
 
 		out.treeTaken = taken
+	} else if keys := dto.UnknownSpanKeys(obj.Bytes); len(keys) > 0 {
+		// the TOML reader reports no unknown field: the one block whose misspelled key loses a header is walked for
+		out.unknownCount = len(keys)
+		out.unknownFields = CapUnknownFieldPaths(keys)
 	}
 
 	for _, name := range names {

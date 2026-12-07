@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/textproto"
+	"reflect"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -124,6 +125,19 @@ type AttributeLists struct {
 	// FlagMetadata are keys of the metadata of the evaluated flag: each goes on the span as
 	// flagEvaluation.metadata.<key> when its value is a string, boolean or number.
 	FlagMetadata []string `json:"flagMetadata,omitempty" yaml:"flagMetadata,omitempty"`
+}
+
+// Keys are the keys of the spanAttributes block of a flag, as the flag file writes them: the one list, read from the
+// field tags of [AttributeLists], that every file format checks a key against.
+func Keys() []string {
+	var keys []string
+
+	for field := range reflect.TypeFor[AttributeLists]().Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		keys = append(keys, name)
+	}
+
+	return keys
 }
 
 // CheckHeader tells why a header name can not go on a span: nil when it can.

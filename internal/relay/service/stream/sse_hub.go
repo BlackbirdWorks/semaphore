@@ -10,7 +10,7 @@ type sseEvent struct {
 	id string
 	// wire is the frame as it is written on the stream.
 	wire string
-	// snapshot orders the events of a flag set, zero when unknown (see [ConfigIdentity.Snapshot]).
+	// snapshot orders the events of a flag set (see [ConfigIdentity.Snapshot]); zero is the lowest number, not a wildcard.
 	snapshot uint64
 }
 
@@ -45,15 +45,13 @@ func (o *sseObserver) redundant(id string) bool {
 func (o *sseObserver) offer(event *sseEvent) (bool, bool) {
 	o.mu.Lock()
 
-	if event.snapshot != 0 {
-		if event.snapshot < o.floor || event.snapshot < o.newest {
-			o.mu.Unlock()
+	if event.snapshot < o.floor || event.snapshot < o.newest {
+		o.mu.Unlock()
 
-			return true, false
-		}
-
-		o.newest = event.snapshot
+		return true, false
 	}
+
+	o.newest = event.snapshot
 
 	superseded := o.pending != nil
 	o.pending = event
@@ -90,7 +88,7 @@ func (o *sseObserver) take() (*sseEvent, bool, bool) {
 	event, heartbeat := o.pending, o.heartbeat
 	o.pending, o.heartbeat = nil, false
 
-	if event != nil && event.snapshot != 0 && event.snapshot < o.floor {
+	if event != nil && event.snapshot < o.floor {
 		return nil, heartbeat, true
 	}
 

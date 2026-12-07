@@ -24,8 +24,9 @@ import (
 // flagset names so that only clients connected with an API key belonging to a given
 // flagset receive the corresponding events.
 type SSEService interface {
-	// BroadcastFlagChanges sends an OFREP refetchEvaluation event to all clients
-	// subscribed to the given flagset stream.
+	// BroadcastFlagChanges sends an OFREP refetchEvaluation event to the clients subscribed to the given flagset
+	// stream, with no order known: that event is the oldest there is, so a client that already has a floor or an
+	// event of a swap queued does not get it, and a client with neither does.
 	BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache) error
 	// BroadcastConfigChange is BroadcastFlagChanges for a change whose configuration is known: the event carries
 	// its identity, which a provider names in the re-fetch.
@@ -118,7 +119,8 @@ func NewSSEBroker(opts ...Option) *SSEBroker {
 }
 
 // BroadcastFlagChanges only notifies that the flags changed, the diff is not sent:
-// providers re-fetch their evaluations when they receive the event.
+// providers re-fetch their evaluations when they receive the event. The event has no order known and is the oldest:
+// see [SSEService].
 func (s *SSEBroker) BroadcastFlagChanges(flagsetName string, _ notifier.DiffCache) error {
 	return s.BroadcastConfigChange(flagsetName, ConfigIdentity{ModifiedAt: clock.Now()})
 }
@@ -133,7 +135,8 @@ type ConfigIdentity struct {
 	Stamp string
 	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
 	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
-	// one it announced already. Zero means unknown: the event is not compared with any other.
+	// one it announced already. Zero is the lowest number, not a wildcard: an event with no order known (zero) is
+	// dropped for a client that has a state or an event of any swap.
 	Snapshot uint64
 }
 
