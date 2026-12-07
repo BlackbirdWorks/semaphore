@@ -136,6 +136,30 @@ func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 	assert.Zero(t, svc.Stats().Pending)
 }
 
+// A message with no order known that waits for a client that is not given its state yet is dropped when the baseline
+// comes after it: it is older than the state of the client, as any message of an older swap is.
+func TestWebsocketNoOrderKnownMessageQueuedBeforeTheBaselineIsDropped(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketBroker()
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+	client := dial(t)
+	svc.RegisterAnonymous(client, "set")
+
+	// nothing is written to the client before its baseline; the message with no order waits for it
+	svc.BroadcastChange("set", 0, swapDiff("f0"))
+	svc.Baseline(client, 6)
+	svc.BroadcastChange("set", 7, swapDiff("f7"))
+
+	assert.Equal(t, string(encoded(t, swapDiff("f7"))), string(client.next(t)))
+	waitIdle(t, svc)
+
+	assert.Equal(t, uint64(1), svc.Stats().Stale)
+	assert.Zero(t, svc.Stats().Pending)
+}
+
 // A client that does not read delays no other flag set: the broadcast of one flag set never waits for the clients of
 // another, and a message that is not newer than the state of a client is dropped without a writer.
 func TestWebsocketStalledFlagSetDoesNotDelayTheNewestOfAnother(t *testing.T) {

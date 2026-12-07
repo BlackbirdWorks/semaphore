@@ -447,3 +447,30 @@ func TestSSEServiceAnEventWithNoOrderIsTheOldest(t *testing.T) {
 		})
 	}
 }
+
+// An event with no order known that is queued first, while the client reads the state it connects at, is dropped when
+// that state is newer: the floor rose after the event was offered.
+func TestSSEServiceAnEventWithNoOrderQueuedBeforeTheStateIsDropped(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		limiter := stream.NewLimiter()
+		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+		// the client is subscribed when it reads its state: the event comes in between
+		state := func() (stream.ConfigIdentity, error) {
+			err := svc.BroadcastConfigChange(resumeStream, change("ggg7", 0))
+
+			return change(etagB, 6), err
+		}
+
+		client := bubbleClient(t, svc, resumeStream, state, etagB)
+
+		synctest.Wait()
+
+		assert.Empty(t, client.ids())
+		assert.Equal(t, uint64(1), staleSSE(limiter))
+	})
+}
