@@ -4,6 +4,7 @@ package valkeyexporter_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -45,6 +46,7 @@ func readAll(t *testing.T, client valkey.Client, prefix string) map[string]entry
 	require.NoError(t, err)
 
 	out := map[string]entry{}
+
 	for _, key := range keys {
 		if strings.Contains(key, "}:m:") {
 			// the idempotency markers are checked by their own tests
@@ -364,7 +366,7 @@ func TestExporter_Export_RealServerLostAnswer(t *testing.T) {
 				Dial: func() (valkey.Client, error) {
 					client, err := valkey.NewClient(option)
 					if err != nil {
-						return nil, err
+						return nil, fmt.Errorf("client: %w", err)
 					}
 
 					return answerLost{Client: client, arm: arm}, nil
@@ -394,7 +396,8 @@ func TestExporter_Export_RealServerLostAnswer(t *testing.T) {
 			var marker []string
 
 			for _, node := range reader.Nodes() {
-				found, keysErr := node.Do(t.Context(), node.B().Keys().Pattern("u:v1:{tenant}:m:*").Build()).AsStrSlice()
+				found, keysErr := node.Do(t.Context(), node.B().Keys().Pattern("u:v1:{tenant}:m:*").Build()).
+					AsStrSlice()
 				require.NoError(t, keysErr)
 
 				marker = append(marker, found...)

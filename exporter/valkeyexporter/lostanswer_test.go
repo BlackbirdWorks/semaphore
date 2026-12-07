@@ -40,8 +40,15 @@ func (c blindReads) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyR
 	return c.Client.Do(ctx, cmd)
 }
 
-// lostEnv is an exporter over the fake with reads that a test can turn blind.
-func lostEnv(t *testing.T) (*valkeyexporter.Exporter, *valkeyfake.Store, *atomic.Bool, *stepClock) {
+// lostRig is an exporter over the fake with reads that a test can turn blind, and the clock of the exporter.
+type lostRig struct {
+	exp   *valkeyexporter.Exporter
+	fake  *valkeyfake.Store
+	blind *atomic.Bool
+	clk   *stepClock
+}
+
+func lostEnv(t *testing.T) lostRig {
 	t.Helper()
 
 	store, fake := fakeEnv(t)
@@ -60,7 +67,7 @@ func lostEnv(t *testing.T) (*valkeyexporter.Exporter, *valkeyfake.Store, *atomic
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	return exp, fake, blind, clk
+	return lostRig{exp: exp, fake: fake, blind: blind, clk: clk}
 }
 
 func held(fake *valkeyfake.Store, set string) int64 {
@@ -82,18 +89,18 @@ func markers(fake *valkeyfake.Store) map[string]valkeyfake.Entry {
 }
 
 func reads(fake *valkeyfake.Store) int {
-	n := 0
+	count := 0
 
 	for _, cmd := range fake.Commands() {
 		if strings.HasPrefix(cmd, "EXISTS ") {
-			n++
+			count++
 		}
 	}
 
-	return n
+	return count
 }
 
-// TestExporter_Export_LostAnswer: the answer of EXEC is lost. The repeat asks for the marker that the transaction wrote:
+// TestExporter_Export_LostAnswer: the answer of EXEC is lost. The repeat asks for the marker the transaction wrote:
 // present means the server applied the set (it is not sent again, not dropped), absent means it did not (it is sent
 // once). A refusal of the server is no lost answer and costs no read.
 func TestExporter_Export_LostAnswer(t *testing.T) {
@@ -129,7 +136,8 @@ func TestExporter_Export_LostAnswer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			exp, fake, _, _ := lostEnv(t)
+			rig := lostEnv(t)
+			exp, fake := rig.exp, rig.fake
 			used := now().Add(-time.Minute)
 
 			tt.inject(fake)
@@ -157,7 +165,8 @@ func TestExporter_Export_LostAnswer(t *testing.T) {
 func TestExporter_Export_MarkerReadFails(t *testing.T) {
 	t.Parallel()
 
-	exp, fake, blind, clk := lostEnv(t)
+	rig := lostEnv(t)
+	exp, fake, blind, clk := rig.exp, rig.fake, rig.blind, rig.clk
 	events := []exporter.ExportableEvent{usage("s", "a", 5, now().Add(-time.Minute))}
 
 	fake.InjectLostExec(true, 0)
@@ -180,7 +189,8 @@ func TestExporter_Export_MarkerReadFails(t *testing.T) {
 func TestExporter_Export_MarkerAbsentAfterReadFailure(t *testing.T) {
 	t.Parallel()
 
-	exp, fake, blind, clk := lostEnv(t)
+	rig := lostEnv(t)
+	exp, fake, blind, clk := rig.exp, rig.fake, rig.blind, rig.clk
 	events := []exporter.ExportableEvent{usage("s", "a", 5, now().Add(-time.Minute))}
 
 	fake.InjectLostExec(false, 0)
@@ -203,7 +213,8 @@ func TestExporter_Export_MarkerAbsentAfterReadFailure(t *testing.T) {
 func TestExporter_Export_CapWithUnconfirmedSet(t *testing.T) {
 	t.Parallel()
 
-	exp, fake, blind, clk := lostEnv(t)
+	rig := lostEnv(t)
+	exp, fake, blind, clk := rig.exp, rig.fake, rig.blind, rig.clk
 	exp.MaxRemembered = 3
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
@@ -239,7 +250,8 @@ func TestExporter_Export_CapWithUnconfirmedSet(t *testing.T) {
 func TestExporter_Export_NewBatchAfterDelivery(t *testing.T) {
 	t.Parallel()
 
-	exp, fake, _, _ := lostEnv(t)
+	rig := lostEnv(t)
+	exp, fake := rig.exp, rig.fake
 	used := now().Add(-time.Minute)
 
 	fake.InjectLostExec(true, 0)
@@ -256,13 +268,17 @@ func TestExporter_Export_NewBatchAfterDelivery(t *testing.T) {
 func TestExporter_Export_EvictedSetForgetsItsMarker(t *testing.T) {
 	t.Parallel()
 
-	exp, fake, blind, _ := lostEnv(t)
+	rig := lostEnv(t)
+	exp, fake, blind := rig.exp, rig.fake, rig.blind
 	used := now().Add(-time.Minute)
 
 	fake.InjectLostExec(true, 0)
 	blind.Store(true)
 
-	require.Error(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 5, used), usage("t", "a", 1, used)}))
+	require.Error(
+		t,
+		exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 5, used), usage("t", "a", 1, used)}),
+	)
 	blind.Store(false)
 
 	// s left the queue: only t is sent now

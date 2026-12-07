@@ -1,6 +1,6 @@
 // Package valkeyfake is an in-process RESP server with the commands that write and read the usage counters:
-// HINCRBY, SET (EX, EXAT), EXISTS, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN, ZSCORE, ZRANK, ZCOUNT, ZRANGE
-// (by index) and ZRANGEBYSCORE. It keeps
+// HINCRBY, SET (EX, EXAT), EXISTS, EXPIREAT, PERSIST, ZADD GT, ZREMRANGEBYSCORE, HMGET, HSCAN, ZMSCORE, ZSCAN, ZSCORE,
+// ZRANK, ZCOUNT, ZRANGE (by index) and ZRANGEBYSCORE. It keeps
 // the semantics of the real commands for the shapes the exporter and the reader send; the docker tests are the
 // judge against a real server.
 package valkeyfake
@@ -58,9 +58,9 @@ const (
 const ScanPage = 3
 
 type entry struct {
-	text     string
 	hash     map[string]int64
 	zset     map[string]int64
+	text     string
 	expireAt int64
 }
 
@@ -733,6 +733,9 @@ func (s *Store) hincrby(args []string) string {
 // zeroReply is the integer 0.
 const zeroReply = ":0\r\n"
 
+// oneReply is the integer 1.
+const oneReply = ":1\r\n"
+
 // set is SET key value [EX seconds | EXAT unix-seconds]: the options that the exporter sends.
 func (s *Store) set(args []string) string {
 	held := s.get(args[1])
@@ -740,13 +743,13 @@ func (s *Store) set(args []string) string {
 	held.expireAt = 0
 
 	for i := 3; i+1 < len(args); i += 2 {
-		n, _ := strconv.ParseInt(args[i+1], 10, 64)
+		amount, _ := strconv.ParseInt(args[i+1], 10, 64)
 
 		switch strings.ToUpper(args[i]) {
 		case "EX":
-			held.expireAt = s.now().Unix() + n
+			held.expireAt = s.now().Unix() + amount
 		case "EXAT":
-			held.expireAt = n
+			held.expireAt = amount
 		default:
 			return "-ERR the fake takes SET with EX or EXAT only\r\n"
 		}
@@ -768,7 +771,7 @@ func (s *Store) exists(args []string) string {
 		return zeroReply
 	}
 
-	return ":1\r\n"
+	return oneReply
 }
 
 func (s *Store) expireat(args []string) string {
@@ -782,7 +785,7 @@ func (s *Store) expireat(args []string) string {
 		delete(s.data, args[1]) // a time in the past deletes the key, as on a real server
 	}
 
-	return ":1\r\n"
+	return oneReply
 }
 
 func (s *Store) persist(args []string) string {
@@ -793,7 +796,7 @@ func (s *Store) persist(args []string) string {
 
 	held.expireAt = 0
 
-	return ":1\r\n"
+	return oneReply
 }
 
 func (s *Store) zadd(args []string) string {

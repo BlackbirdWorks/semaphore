@@ -2,6 +2,7 @@ package exporter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -71,7 +72,10 @@ type DataExporter[T ExportableEvent] struct {
 	mu       sync.Mutex
 	// running is true while Start runs: Stop logs that it waits for it.
 	running atomic.Bool
-	stopped bool
+	// timingOut is true after a flush that the deadline ended, until a flush that ends clean: the state that the log
+	// follows.
+	timingOut atomic.Bool
+	stopped   bool
 }
 
 // NewDataExporter create a new DataExporter with the given exporter and his consumer information to consume the data
@@ -184,7 +188,8 @@ func (d *DataExporter[T]) flushLast(ctx context.Context) error {
 	// the group's, it ends when the consumer is free and the flush, now aborted, returns.
 	var err error
 
-	d.last.Go(func() { err = d.FlushQueue(ctx) })
+	// the context of Stop is the bound of this flush
+	d.last.Go(func() { err = d.runFlush(ctx, false) })
 
 	waitErr := d.last.Wait(ctx)
 	if waitErr != nil {
@@ -213,7 +218,14 @@ func (d *DataExporter[T]) Flush(ctx context.Context) {
 }
 
 // FlushQueue is Flush, it also returns the error of the flush (the manager uses it to back off).
-func (d *DataExporter[T]) FlushQueue(ctx context.Context) error {
+//
+// The flush ends when the flush interval of the exporter has passed: the call of the exporter is cancelled and the
+// events stay queued for the next flush.
+func (d *DataExporter[T]) FlushQueue(ctx context.Context) error { return d.runFlush(ctx, true) }
+
+// runFlush is FlushQueue; with bounded false it adds no deadline of its own (the last flush of Stop, which the
+// context of Stop bounds).
+func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	store := d.eventStore
 
 	// the flush is a flight: the abort of Stop cancels it, and with it the context that the exporter gets
@@ -223,6 +235,17 @@ func (d *DataExporter[T]) FlushQueue(ctx context.Context) error {
 	// a flush that begins after the abort of Stop calls no exporter: its context is already cancelled
 	if ctx.Err() != nil {
 		return fmt.Errorf("the flush was abandoned: %w", context.Cause(ctx))
+	}
+
+	// no flush runs longer than the flush interval of the exporter: a call that hangs is cancelled, and the events stay
+	// queued for the next flush under the rules of the store and of the retry
+	flight := ctx
+
+	if bounded {
+		var cancelDeadline context.CancelFunc
+
+		ctx, cancelDeadline = context.WithTimeout(flight, d.exporter.FlushInterval)
+		defer cancelDeadline()
 	}
 
 	send := func(storeCtx context.Context, events []T) error {
@@ -245,16 +268,46 @@ func (d *DataExporter[T]) FlushQueue(ctx context.Context) error {
 	}
 
 	if err != nil {
+		if d.deadlineEnded(flight, ctx) {
+			d.noteDeadline(ctx)
+
+			err = fmt.Errorf(
+				"the flush ran past its deadline of %s: %w: %w",
+				d.exporter.FlushInterval,
+				context.DeadlineExceeded,
+				err,
+			)
+		}
+
 		if d != nil && d.logger != nil {
 			d.logger.ErrorContext(ctx, "error while exporting the pending events", slogkit.Err(err))
 		}
 
 		return fmt.Errorf("process pending events: %w", err)
 	}
+
+	if d.timingOut.CompareAndSwap(true, false) {
+		d.logger.InfoContext(ctx, "flushes of the exporter end within their deadline again")
+	}
+
 	// release the events everybody has consumed instead of waiting for the periodic cleaning
 	store.CleanQueue()
 
 	return nil
+}
+
+// deadlineEnded says whether the flush ended because its own deadline passed, not because its parent (the abort of
+// Stop, or the context of the caller) ended.
+func (*DataExporter[T]) deadlineEnded(flight, ctx context.Context) bool {
+	return flight.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
+}
+
+// noteDeadline logs, once for each run of flushes that time out, that they do.
+func (d *DataExporter[T]) noteDeadline(ctx context.Context) {
+	if d.timingOut.CompareAndSwap(false, true) {
+		d.logger.WarnContext(ctx, "flush attempts of the exporter time out: the events stay queued for the next flush",
+			slog.Duration("deadline", d.exporter.FlushInterval))
+	}
 }
 
 // IsBulk return false if we should directly send the data as soon as it is produce.

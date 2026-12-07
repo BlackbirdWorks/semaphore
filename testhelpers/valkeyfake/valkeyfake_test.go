@@ -118,7 +118,7 @@ func TestStore_RefusalsOfTheTransactionFrame(t *testing.T) {
 func TestStore_SetExistsAndLostExec(t *testing.T) {
 	t.Parallel()
 
-	at := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+	instant := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
 		name       string
@@ -128,9 +128,20 @@ func TestStore_SetExistsAndLostExec(t *testing.T) {
 		wantExpire int64
 		wantEx     int64
 	}{
-		{name: "a plain transaction", wantExists: 1, wantExpire: at.Add(time.Hour).Unix(), wantEx: at.Unix() + 60},
-		{name: "lost after it ran", lostExec: true, apply: true, wantExists: 1, wantExpire: at.Add(time.Hour).Unix(),
-			wantEx: at.Unix() + 60},
+		{
+			name:       "a plain transaction",
+			wantExists: 1,
+			wantExpire: instant.Add(time.Hour).Unix(),
+			wantEx:     instant.Unix() + 60,
+		},
+		{
+			name:       "lost after it ran",
+			lostExec:   true,
+			apply:      true,
+			wantExists: 1,
+			wantExpire: instant.Add(time.Hour).Unix(),
+			wantEx:     instant.Unix() + 60,
+		},
 		{name: "lost before it ran", lostExec: true},
 	}
 
@@ -138,7 +149,7 @@ func TestStore_SetExistsAndLostExec(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			fake := valkeyfake.Start(t, func() time.Time { return at })
+			fake := valkeyfake.Start(t, func() time.Time { return instant })
 
 			client, err := valkeygo.NewClient(valkeygo.ClientOption{
 				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
@@ -152,7 +163,7 @@ func TestStore_SetExistsAndLostExec(t *testing.T) {
 
 			replies := client.DoMulti(t.Context(),
 				client.B().Multi().Build(),
-				client.B().Set().Key("k").Value("1").ExatTimestamp(at.Add(time.Hour).Unix()).Build(),
+				client.B().Set().Key("k").Value("1").ExatTimestamp(instant.Add(time.Hour).Unix()).Build(),
 				client.B().Set().Key("e").Value("1").ExSeconds(60).Build(),
 				client.B().Exec().Build(),
 			)
@@ -177,8 +188,8 @@ func TestStore_SetExistsAndLostExec(t *testing.T) {
 func TestStore_ExistsExpired(t *testing.T) {
 	t.Parallel()
 
-	at := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
-	fake := valkeyfake.Start(t, func() time.Time { return at })
+	instant := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
+	fake := valkeyfake.Start(t, func() time.Time { return instant })
 
 	client, err := valkeygo.NewClient(valkeygo.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
@@ -187,7 +198,7 @@ func TestStore_ExistsExpired(t *testing.T) {
 	t.Cleanup(client.Close)
 
 	require.NoError(t, client.Do(t.Context(),
-		client.B().Set().Key("old").Value("1").ExatTimestamp(at.Add(-time.Second).Unix()).Build()).Error())
+		client.B().Set().Key("old").Value("1").ExatTimestamp(instant.Add(-time.Second).Unix()).Build()).Error())
 
 	got, err := client.Do(t.Context(), client.B().Exists().Key("old").Build()).AsInt64()
 	require.NoError(t, err)

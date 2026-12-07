@@ -67,14 +67,12 @@ type Exporter struct {
 	// EXEC was lost), the id of the marker that transaction wrote. The next attempt asks the server for it before it
 	// sends the set again. It is cleared with the batch. Guarded by mu.
 	markers map[string]string
-	// instance is the random name of this exporter in the ids of its markers, made at the first marker. Guarded by mu.
-	instance string
-	// markerSeq numbers the markers of this exporter. Guarded by mu.
-	markerSeq uint64
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// droppedCode is the code of the refusal of the last flush, empty for none.
 	droppedCode string
+	// instance is the random name of this exporter in the ids of its markers, made at the first marker. Guarded by mu.
+	instance string
 	// HourlyRetention is how long after its end an hourly bucket lives; zero turns hourly buckets off.
 	HourlyRetention time.Duration
 	// DailyRetention is how long after its end a daily bucket lives; zero turns daily buckets off.
@@ -101,6 +99,8 @@ type Exporter struct {
 	noTx bool
 	// overFlushes counts the flushes in a row over the cap with no set left to send. Guarded by mu.
 	overFlushes int
+	// markerSeq numbers the markers of this exporter. Guarded by mu.
+	markerSeq uint64
 }
 
 // DefaultMaxRemembered caps the memory of the written records of a failed flush. Over it, a flag set that failed
@@ -834,62 +834,69 @@ func (e *Exporter) round(
 	// one pipeline for each flag set: on a cluster the commands of one call must share a slot, and a transaction's keys
 	// do (the hash tag of the flag set)
 	for _, name := range pending {
-		live := ctx.Err() == nil
-
-		delivered, err := e.resolve(ctx, client, keys, name)
-		if err != nil {
-			// the outcome of the earlier attempt is unknown and cannot be read now: keep the set for the next flush,
-			// never send it blindly
-			if live {
-				state.sent[name] = struct{}{}
-
-				if ctx.Err() != nil {
-					e.markSlow(name)
-				}
-			}
-
+		again, failure := e.sendSet(ctx, client, keys, batch, name, now, state)
+		if again {
 			retry = append(retry, name)
-			first = cmpErr(first, err)
-
-			continue
-		}
-
-		if delivered {
-			continue
-		}
-
-		marker := e.newMarker(keys, name)
-		held := e.transaction(client, keys, name, batch.Sets[name], now, marker)
-		live = ctx.Err() == nil
-
-		if live {
-			state.sent[name] = struct{}{}
-		}
-
-		verdict := judge(client.DoMulti(ctx, held.cmds...), held.weights)
-
-		if live && verdict.retry && ctx.Err() != nil {
-			// this call used up the deadline: the sets after it never got their turn
-			e.markSlow(name)
-		}
-
-		if verdict.ambiguous && live {
-			e.openMarker(name, marker.id)
-		}
-
-		state.lost.add(verdict)
-
-		if verdict.applied {
-			state.outage = cmpErr(state.outage, verdict.err)
-		}
-
-		if verdict.retry {
-			retry = append(retry, name)
-			first = cmpErr(first, verdict.err)
+			first = cmpErr(first, failure)
 		}
 	}
 
 	return retry, first
+}
+
+// sendSet sends one flag set: it first settles the outcome of an earlier lost answer, then sends the transaction. It
+// returns true and the failure when the set may still be sent.
+func (e *Exporter) sendSet(
+	ctx context.Context, client valkey.Client, keys layout.Layout, batch usagefold.Batch, name string, now time.Time,
+	state *flushState,
+) (bool, error) {
+	live := ctx.Err() == nil
+
+	delivered, err := e.resolve(ctx, client, keys, name)
+	if err != nil {
+		// the outcome of the earlier attempt is unknown and cannot be read now: keep the set for the next flush,
+		// never send it blindly
+		if live {
+			state.sent[name] = struct{}{}
+
+			if ctx.Err() != nil {
+				e.markSlow(name)
+			}
+		}
+
+		return true, err
+	}
+
+	if delivered {
+		return false, nil
+	}
+
+	marker := e.newMarker(keys, name)
+	held := e.transaction(client, keys, name, batch.Sets[name], now, marker)
+	live = ctx.Err() == nil
+
+	if live {
+		state.sent[name] = struct{}{}
+	}
+
+	verdict := judge(client.DoMulti(ctx, held.cmds...), held.weights)
+
+	if live && verdict.retry && ctx.Err() != nil {
+		// this call used up the deadline: the sets after it never got their turn
+		e.markSlow(name)
+	}
+
+	if verdict.ambiguous && live {
+		e.openMarker(name, marker.id)
+	}
+
+	state.lost.add(verdict)
+
+	if verdict.applied {
+		state.outage = cmpErr(state.outage, verdict.err)
+	}
+
+	return verdict.retry, verdict.err
 }
 
 // group is the transaction of one flag set.

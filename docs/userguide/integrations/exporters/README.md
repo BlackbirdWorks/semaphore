@@ -71,7 +71,7 @@ exporters:
 | `retry.maxAttempts` | integer | `5` | Tries of one batch, the first included; 1 to 20 |
 | `retry.initialBackoff` | duration | `200ms` | Wait before the second try; it doubles |
 | `retry.maxBackoff` | duration | `5s` | Longest wait between two tries |
-| `retry.maxElapsed` | duration | `30s` | Longest time spent on the tries of one send |
+| `retry.maxElapsed` | duration | `30s` | Longest time spent on the tries of one send (a send also ends at `flushInterval`: the events stay queued for the next one) |
 | `retry.onExhausted` | string | `keep` | `keep` sends the batch again at the next flush; `drop` drops it and counts it |
 
 A batch that fails is tried again, so a destination can receive an event twice. Events that do not fit in a full queue
