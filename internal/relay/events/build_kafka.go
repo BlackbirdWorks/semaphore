@@ -13,36 +13,103 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events/kafka"
 )
 
-// kafkaSettings builds the settings of the kafka exporter. When the block sets none of the producer settings the
-// sarama configuration stays nil, and the exporter takes the sarama defaults, as in version 1. Otherwise the
-// settings are applied on the sarama defaults (a zero value keeps the default) and the producer is made to
-// return successes and errors, which the synchronous producer needs.
-func (b Builder) kafkaSettings(id *identity, spec *bootstrap.KafkaSettings) (kafkaexporter.Settings, error) {
-	settings := kafkaexporter.Settings{
-		Config: nil, Topic: spec.Topic, Addresses: slices.Clone(spec.Addresses),
-	}
-
-	if !hasKafkaConfig(spec) {
-		return settings, nil
-	}
-
+// kafkaSettings builds the settings of the kafka exporter. The settings are applied on the sarama defaults (a zero
+// value keeps the default) and the producer is made to return successes and errors, which the synchronous producer
+// needs. The bounds of one send that the block leaves unset are derived from the flush deadline of the exporter, see
+// [deriveKafkaBounds].
+func (b Builder) kafkaSettings(
+	id *identity, spec *bootstrap.KafkaSettings, deadline time.Duration,
+) (kafkaexporter.Settings, error) {
 	cfg := sarama.NewConfig()
 
-	err := b.applyKafkaTop(id, cfg, spec)
-	if err != nil {
-		return kafkaexporter.Settings{}, err
+	if hasKafkaConfig(spec) {
+		err := b.applyKafkaTop(id, cfg, spec)
+		if err != nil {
+			return kafkaexporter.Settings{}, err
+		}
+
+		applyKafkaMetadata(cfg, spec.Metadata)
+		applyKafkaProducer(cfg, spec.Producer)
 	}
 
-	applyKafkaMetadata(cfg, spec.Metadata)
-	applyKafkaProducer(cfg, spec.Producer)
+	deriveKafkaBounds(cfg, spec, deadline)
 
 	// the exporter uses a synchronous producer, which needs both
 	cfg.Producer.Return.Errors = true
 	cfg.Producer.Return.Successes = true
 
-	settings.Config = cfg
+	return kafkaexporter.Settings{Config: cfg, Topic: spec.Topic, Addresses: slices.Clone(spec.Addresses)}, nil
+}
 
-	return settings, nil
+const (
+	// budgetNumerator and budgetDenominator are the share of the flush deadline that one send may use: three quarters.
+	budgetNumerator   = 3
+	budgetDenominator = 4
+	// attemptParts is the number of quarters of an attempt (dial, write, produce, and two for the read: readParts).
+	attemptParts = 4
+	readParts    = 2
+)
+
+// deriveKafkaBounds sets the timeouts and the retries of one send from the flush deadline, so that the produce request
+// to a broker that does not answer ends with an error of sarama before the deadline instead of being abandoned by the
+// exporter. A value
+// the block sets is never changed, and a derived value is never longer than the sarama default.
+//
+// The budget of one send is three quarters of the deadline. One attempt needs a dial, a write and the read of the
+// answer, and a retry adds the backoff before it: with r retries, attempt = (budget - r*backoff) / (r+1). The attempt
+// is split in quarters: DialTimeout, WriteTimeout and Producer.Timeout (the time the broker may hold the request) get
+// one quarter each and ReadTimeout gets two, more than the time the broker may hold the request. The retries default
+// to one, as the next flush sends the batch again. Without a setting of the block, a send is over after
+// (r+1)*attempt + r*backoff = three quarters of the deadline; for the deadline of 30 seconds and the backoff of 100 ms
+// that is 2.8 s of dial, write and Producer.Timeout, 5.6 s of read, one retry, 22.5 s at most. With the default flush
+// interval of 60 seconds the deadline is 60 seconds: 5.6 s, 11.2 s, one retry, 45 s at most.
+//
+// The figure covers the produce request only. After a failed attempt sarama also refreshes the metadata of the topic
+// (client.tryRefreshMetadata) with Metadata.Retry.Max 3 (four tries), Metadata.Retry.Backoff 250 ms and
+// Metadata.Timeout 0 (no deadline), and each try asks every known broker in turn, a dead one costing a full
+// DialTimeout: with three dead brokers that is 4*3*5.6 s + 3*250 ms = 68 s, more than the whole deadline. The
+// metadata bounds are NOT derived. Metadata.Timeout is only a deadline that is checked between two broker tries (the
+// try that is running is not cut), and the same client uses it for its start-up fetch and its background refresh; a
+// value short enough to bound a send for any number of brokers and retries leaves a dial of about 1.4 s (the budget
+// shared by the produce attempts and about three refreshes), and a healthy broker behind TLS and SASL on a WAN link
+// would fail the start-up. An existing deployment that worked must keep working, so the bound of a send that includes
+// the metadata refresh is the abandon path of the exporter at the flush deadline, and a block that needs more
+// can set the metadata values itself.
+func deriveKafkaBounds(cfg *sarama.Config, spec *bootstrap.KafkaSettings, deadline time.Duration) {
+	var (
+		network  bootstrap.KafkaNet
+		producer bootstrap.KafkaProducer
+	)
+
+	if spec.Net != nil {
+		network = *spec.Net
+	}
+
+	if spec.Producer != nil {
+		producer = *spec.Producer
+	}
+
+	prod := &cfg.Producer
+	if producer.Retry == nil || producer.Retry.Max == 0 {
+		prod.Retry.Max = 1
+	}
+
+	budget := deadline / budgetDenominator * budgetNumerator
+	backoffs := prod.Retry.Backoff * time.Duration(prod.Retry.Max)
+	attempt := max((budget-backoffs)/time.Duration(prod.Retry.Max+1), time.Second)
+	quarter := attempt / attemptParts
+
+	deriveTimeout(&cfg.Net.DialTimeout, network.DialTimeout, quarter)
+	deriveTimeout(&cfg.Net.WriteTimeout, network.WriteTimeout, quarter)
+	deriveTimeout(&cfg.Net.ReadTimeout, network.ReadTimeout, readParts*quarter)
+	deriveTimeout(&prod.Timeout, producer.Timeout, quarter)
+}
+
+// deriveTimeout lowers a timeout that the block did not set to the derived one.
+func deriveTimeout(dst *time.Duration, set *bootstrap.Duration, derived time.Duration) {
+	if set == nil || *set <= 0 {
+		*dst = min(*dst, derived)
+	}
 }
 
 func hasKafkaConfig(spec *bootstrap.KafkaSettings) bool {

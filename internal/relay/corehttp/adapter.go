@@ -230,12 +230,7 @@ func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 // FlagKeys returns the sorted keys of the flags of the flag set of the current runtime, and false when no flag set has
 // the name.
 func (a *Adapter) FlagKeys(flagSet string) ([]string, bool) {
-	runtime := a.holder.Load()
-	if runtime == nil {
-		return nil, false
-	}
-
-	found, ok := runtime.FlagSetByName(flagSet)
+	found, ok := a.holder.Load().FlagSetByName(flagSet)
 	if !ok {
 		return nil, false
 	}
@@ -243,14 +238,15 @@ func (a *Adapter) FlagKeys(flagSet string) ([]string, bool) {
 	return slices.Sorted(maps.Keys(found.Flags)), true
 }
 
-// views returns the views of the flag sets of the runtime. A flag set that did not change keeps its pointer across
-// the generations, so its view is reused. The table is made when the runtime is stored (see [NewAdapter]) and a request
-// finds it ready. A request that meets a runtime that is not the current one any more (it loaded it before a swap)
-// gets views that are not kept: the table never goes back to a runtime that was replaced, so it never holds one.
-func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*view {
+// views returns the views of the flag sets of the runtime, and whether the runtime is the one that is live. A flag set
+// that did not change keeps its pointer across the generations, so its view is reused. The table is made when the
+// runtime is stored (see [NewAdapter]) and a request finds it ready. A runtime that was replaced after the caller
+// loaded it has no views: the table never goes back to a runtime that was replaced, and views that no table keeps would
+// have no counters, so the caller loads the runtime again.
+func (a *Adapter) views(current *flagruntime.Runtime) (map[*flagruntime.FlagSet]*view, bool) {
 	prev := a.table.Load()
 	if prev != nil && prev.rt == current {
-		return prev.views
+		return prev.views, true
 	}
 
 	a.rebuild.Lock()
@@ -258,25 +254,27 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 
 	prev = a.table.Load()
 	if prev != nil && prev.rt == current {
-		return prev.views
+		return prev.views, true
+	}
+
+	if a.holder.Load() != current {
+		return nil, false
 	}
 
 	views := a.makeViews(prev, current)
 
-	if a.holder.Load() == current {
-		// the series of the new views are held before those of the views that go: a flag that stays keeps its series
-		before := &viewsByName{table: prev}
+	// the series of the new views are held before those of the views that go: a flag that stays keeps its series
+	before := &viewsByName{table: prev}
 
-		for _, made := range views {
-			made.attach(a.metrics, before)
-			made.attachUsage(a.ledger)
-		}
-
-		a.table.Store(&viewTable{rt: current, views: views})
-		prev.releaseUnlessIn(views)
+	for _, made := range views {
+		made.attach(a.metrics, before)
+		made.attachUsage(a.ledger)
 	}
 
-	return views
+	a.table.Store(&viewTable{rt: current, views: views})
+	prev.releaseUnlessIn(views)
+
+	return views, true
 }
 
 // viewsOf returns the views of the table; a nil table has none.
@@ -345,29 +343,42 @@ func (a *Adapter) newView(set *flagruntime.FlagSet, snapshot uint64) *view {
 
 // lookup routes a key to the view of its flag set. A flag set that is known but not loaded (pending) is routed too:
 // it serves no flags. An admin key, an unknown key and an empty key have no flag set.
+//
+// The loop is not bounded: an iteration happens only when a swap completed since the load before it, and only the
+// engine goroutine swaps, once per reconcile round (seconds apart at the fastest). Nothing was served or counted in an
+// iteration that goes round again, so no count is lost by it.
 func (a *Adapter) lookup(apiKey string) (*view, error) {
-	current := a.holder.Load()
+	for {
+		current := a.holder.Load()
 
-	// no key: only the public flag set serves the request. A key that is given never comes to it.
-	if apiKey == "" && current.Public == nil {
-		return nil, errNoAPIKey
+		// no key: only the public flag set serves the request. A key that is given never comes to it.
+		if apiKey == "" && current.Public == nil {
+			return nil, errNoAPIKey
+		}
+
+		set, route := current.Route(apiKey)
+		if route == flagruntime.RouteAdmin {
+			return nil, fmt.Errorf("%w", service.NewAdminKeyError(errFlagSetNotFound.Error()))
+		}
+
+		if route != flagruntime.RouteFlagSet && route != flagruntime.RoutePending {
+			return nil, errFlagSetNotFound
+		}
+
+		views, live := a.views(current)
+		if !live {
+			// a swap replaced the runtime after it was loaded and nothing was served from it yet: route again in the
+			// new one, so every answer is counted on the counters of a table
+			continue
+		}
+
+		found, ok := views[set]
+		if !ok {
+			return nil, errFlagSetNotFound
+		}
+
+		return found, nil
 	}
-
-	set, route := current.Route(apiKey)
-	if route == flagruntime.RouteAdmin {
-		return nil, fmt.Errorf("%w", service.NewAdminKeyError(errFlagSetNotFound.Error()))
-	}
-
-	if route != flagruntime.RouteFlagSet && route != flagruntime.RoutePending {
-		return nil, errFlagSetNotFound
-	}
-
-	found, ok := a.views(current)[set]
-	if !ok {
-		return nil, errFlagSetNotFound
-	}
-
-	return found, nil
 }
 
 // view is the flag set of one runtime, the handlers read from.
