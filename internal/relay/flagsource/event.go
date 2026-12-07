@@ -106,6 +106,22 @@ const (
 // reader. The other reasons are definitive.
 func (r Reason) Transient() bool { return r == ReasonUnavailable || r == ReasonUnstable }
 
+// FileFailure is a flag file or segments file that a flag set file names and that the pass could not read, while others of
+// the same flag set file could be read ([KindSet]). The consumer keeps serving the last good content of that file.
+type FileFailure struct {
+	// Detail is bounded text about the problem, never content.
+	Detail string
+	// Reason says why in the closed set of [Reason].
+	Reason Reason
+	// Ref is where the file is.
+	Ref Ref
+	// Kind is [FileFlags] or [FileSegments].
+	Kind FileKind
+	// Position is the place of the file among the files that the flag set file names, in the order that decides which
+	// definition wins: the readable files of [Event.Files] fill the other places in order.
+	Position int
+}
+
 // Event is a change that a source tells the consumer. It is plain data. Which fields are set depends on Kind.
 type Event struct {
 	// Modified is the modification time that the store reports for the flag set file ([KindSet]); zero when it does
@@ -125,6 +141,9 @@ type Event struct {
 	// Files are the flag files and segments files the flag set file names, with their content ([KindSet]). A flag set
 	// file that cannot be decoded has none: the consumer reports the problem it finds.
 	Files []File
+	// Failed lists the files that the flag set file names and the pass could not read ([KindSet]); the flag set file is
+	// sent with the files that could be read. When none could be read the event is [KindUnreadable].
+	Failed []FileFailure
 	// Present lists every flag set file the source found in the places of the pass that it completed ([KindPass]),
 	// unreadable ones included. A flag set file that is not in it, and is in no place of Incomplete, is gone.
 	Present []Ref

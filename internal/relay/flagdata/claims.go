@@ -75,6 +75,11 @@ func pick(claimants []*claimant) *picked {
 			got.origins = append(got.origins, claim.unt.origin)
 		}
 
+		if chosen != nil && chosen == claim.unt.cur {
+			// served as it is: the files that fall back to their last good content are told apart
+			got.invalid = append(got.invalid, claim.unt.fileProblems...)
+		}
+
 		if !claim.unt.ghost && (chosen == nil || chosen != claim.unt.cur) {
 			got.invalid = append(
 				got.invalid,

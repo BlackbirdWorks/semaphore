@@ -75,11 +75,12 @@ func TestCore_UnsupportedVersion(t *testing.T) {
 			wantFlagSet: 1,
 		},
 		{
-			name:        "a segments file with an unsupported version refuses the flag set that names it",
+			name:        "a segments file with an unsupported version is left out, the flag set is served and says so",
 			files:       map[string]string{pathSetOne: setWithSegment, "segments/s.yaml": futureSegments},
-			wantRoutes:  map[string]flagruntime.Route{apiKeyOne: flagruntime.RouteUnknown},
-			wantInvalid: map[string]bool{fileSetOne: false},
+			wantRoutes:  map[string]flagruntime.Route{apiKeyOne: flagruntime.RouteFlagSet},
+			wantInvalid: map[string]bool{fileSetOne + " / segments control/segments/s.yaml": false},
 			wantReason:  reasonObjectInvalid,
+			wantFlagSet: 1,
 		},
 		{
 			name:        "a supported segments file raises nothing",

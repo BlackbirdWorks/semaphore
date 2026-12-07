@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -42,7 +44,9 @@ func setEvent(key, body string, files map[string]string) flagsource.Event {
 		Kind: flagsource.KindSet, Set: ref(key), Marker: hex.EncodeToString(sum.Sum(nil)), Bytes: []byte(body),
 	}
 
-	for fkey, content := range files {
+	// the order of the files decides which definition wins: the same files are always sent in the same order
+	for _, fkey := range slices.Sorted(maps.Keys(files)) {
+		content := files[fkey]
 		event.Files = append(event.Files, flagsource.File{
 			Ref: ref(fkey), Kind: flagsource.FileFlags, Marker: strconv.Itoa(len(content)), Bytes: []byte(content),
 		})

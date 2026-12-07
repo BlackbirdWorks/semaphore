@@ -98,6 +98,11 @@ type unit struct {
 	content string
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
 	rank int
+	// good is the last good content of each file that the flag set file names (see [goodKey]): what a file that fails
+	// serves in its place. It holds the files of the last version that was built, and no other.
+	good map[string]flagsource.File
+	// fileProblems are the files of the current version that are not served as they are.
+	fileProblems []Problem
 	// ghost tells that no source has listed the flag set file yet, and a restored version of it is served until one
 	// does: the place that holds it is not listed now.
 	ghost bool
@@ -440,13 +445,17 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 
 	if err != nil {
 		unt.cur, unt.err, unt.kind = nil, err, ProblemInvalid
+		unt.fileProblems = nil
 
 		c.dropSuperseded(superseded, nil)
 
 		return
 	}
 
-	unt.cur, unt.err = c.variantOf(event, file, claims.name)
+	unt.cur, unt.err = c.variantOf(unt, event, file, claims.name)
+	if unt.err != nil {
+		unt.fileProblems = nil
+	}
 	unt.kind = kindOfErr(unt.err)
 	c.dropSuperseded(superseded, unt.cur)
 }
@@ -457,6 +466,7 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	unt.version = versionOf(event)
 	unt.content = contentOf(event)
 	unt.cur = nil
+	unt.fileProblems = nil
 
 	switch {
 	case len(event.Bytes) > 0:
@@ -1038,6 +1048,11 @@ func versionOf(event *flagsource.Event) string {
 		)
 	}
 
+	for i := range event.Failed {
+		out.WriteString("\x00!" + event.Failed[i].Ref.String() + "\x00" + string(event.Failed[i].Reason) + "\x00" +
+			event.Failed[i].Detail)
+	}
+
 	return out.String()
 }
 
@@ -1057,6 +1072,10 @@ func contentOf(event *flagsource.Event) string {
 			"\x00" + event.Files[i].Ref.String() + "\x00" + event.Files[i].Marker + "\x00" +
 				strconv.Itoa(len(event.Files[i].Bytes)),
 		)
+	}
+
+	for i := range event.Failed {
+		out.WriteString("\x00!" + event.Failed[i].Ref.String() + "\x00" + string(event.Failed[i].Reason))
 	}
 
 	return out.String()
