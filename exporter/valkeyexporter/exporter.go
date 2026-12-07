@@ -132,11 +132,16 @@ const dropAfterAge = time.Minute
 // of an instance that is gone expires by itself.
 const markerTTL = 2 * time.Hour
 
+// markerSlack is the margin between [markerSafeAge] and [markerTTL]: the age of an attempt starts at the flush time,
+// before the request is sent, and the TTL of its marker starts when the server runs EXEC (later by at most the request
+// timeout), so the clock of the relay can only read an age that is too large, never too small. The margin covers the
+// steps of the clock of the relay, the scheduling of the flush and the rounding of the read.
+const markerSlack = 10 * time.Minute
+
 // markerSafeAge is the age from which an absent marker no longer proves that its transaction was not applied: a
 // transaction that waited longer than this for its read (the server was down, the set stayed queued) may have had its
-// marker expire, with the counts applied. Half the TTL leaves room for the slack between the clock of the relay and
-// the one of the server.
-const markerSafeAge = markerTTL / 2
+// marker expire, with the counts applied.
+const markerSafeAge = markerTTL - markerSlack
 
 // markerRetryAfter is how long the exporter runs without markers after the server refused the marker commands before it
 // asks again, so that a fixed ACL heals without a restart.
@@ -471,7 +476,7 @@ func (e *Exporter) forgetEvicted(events []exporter.ExportableEvent) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	if len(e.openBatch) == 0 && len(e.written) == 0 {
+	if len(e.openBatch) == 0 && len(e.written) == 0 && len(e.markers) == 0 {
 		return
 	}
 
@@ -492,8 +497,16 @@ func (e *Exporter) forgetEvicted(events []exporter.ExportableEvent) {
 		}
 	}
 
-	for name := range e.markers {
-		if _, ok := sets[name]; !ok {
+	// an open attempt keeps only the records that the queue still holds, with its own id and time: an evicted record
+	// is counted by the manager and must neither be sent again nor be counted in Dropped
+	for name, att := range e.markers {
+		for rec := range att.records {
+			if _, ok := held[rec]; !ok {
+				delete(att.records, rec)
+			}
+		}
+
+		if len(att.records) == 0 {
 			delete(e.markers, name)
 		}
 	}
@@ -1645,7 +1658,7 @@ func (e *Exporter) resolve(
 		return true, false, nil
 	}
 
-	return false, now.Sub(prior.at) > markerSafeAge, nil
+	return false, e.clockNow().Sub(prior.at) > markerSafeAge, nil
 }
 
 // replyError is the error of a command that the server answered. It keeps the code word of the reply only: the text of
