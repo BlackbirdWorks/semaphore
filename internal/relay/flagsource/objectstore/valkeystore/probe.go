@@ -23,7 +23,8 @@ const probeReplies = 3
 // probe is the atomic read of the sorted set of a prefix: one MULTI with ZCARD, ZRANGEBYSCORE from since (every member
 // for [keysync.AllScores]) and TIME, then EXEC, so that no write lands between the count and the members. On a
 // cluster all of it is one key, so one slot. A refused command is [keysync.ErrRefused]; a key of the set that holds
-// another kind of value is [keysync.ErrWrongType].
+// another kind of value is [keysync.ErrWrongType]. A command refused when it runs, inside the answer of EXEC, is a
+// refusal as one refused when it is queued.
 func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.Snapshot, error) {
 	client, err := s.conn(ctx)
 	if err != nil {
@@ -59,7 +60,7 @@ func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.
 	}
 
 	snap, err := snapshotOf(results[len(results)-1])
-	if errors.Is(err, keysync.ErrWrongType) {
+	if errors.Is(err, keysync.ErrWrongType) || errors.Is(err, keysync.ErrRefused) {
 		return keysync.Snapshot{}, err
 	}
 
@@ -78,6 +79,11 @@ func snapshotOf(exec valkey.ValkeyResult) (keysync.Snapshot, error) {
 	}
 
 	for _, reply := range replies {
+		nested, replied := replyOf(reply.Error())
+		if replied && refused(nested.Error()) {
+			return keysync.Snapshot{}, fmt.Errorf("%w", keysync.ErrRefused)
+		}
+
 		if isWrongType(reply.Error()) {
 			return keysync.Snapshot{}, fmt.Errorf("%w", keysync.ErrWrongType)
 		}

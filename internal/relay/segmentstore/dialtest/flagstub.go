@@ -38,6 +38,8 @@ type extras struct {
 	// faultLeft is the number of commands that a fault of faultCmd still answers; a name that is not in it answers
 	// until it is cleared.
 	faultLeft map[string]int
+	// faultExec are the replies that a command inside a transaction gets at EXEC (the command was queued).
+	faultExec map[string]string
 	held      map[string]func(context.Context)
 	before    map[string]func()
 	stalled   map[string]func(context.Context)
@@ -128,6 +130,34 @@ func (s *Stub) FailCommand(name, raw string) {
 	}
 
 	s.extra.faultCmd[strings.ToUpper(name)] = raw
+}
+
+// FailInExec makes every command of that name, once queued by MULTI, answer with raw inside the array that EXEC
+// returns, as a server does when the ACL of the user changes between the queueing and EXEC; until it is called again
+// with an empty reply. The command is accepted when queued.
+func (s *Stub) FailInExec(name, raw string) {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.faultExec == nil {
+		s.extra.faultExec = map[string]string{}
+	}
+
+	if raw == "" {
+		delete(s.extra.faultExec, strings.ToUpper(name))
+
+		return
+	}
+
+	s.extra.faultExec[strings.ToUpper(name)] = raw
+}
+
+// execFault is the reply that a queued command gets at EXEC instead of its own, or the empty string.
+func (s *Stub) execFault(name string) string {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	return s.extra.faultExec[name]
 }
 
 // FailCommandTimes makes the next times commands of that name answer with raw, then goes back to the normal answers.

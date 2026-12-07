@@ -92,6 +92,7 @@ func RunScenarios(t *testing.T, factory Factory) {
 		{scenarioRefused, "commands refused"},
 		{scenarioWrongType, "the key of the set holds a string"},
 		{scenarioWarmRefused, "a warm store whose ACL starts to refuse the probe"},
+		{scenarioWarmRefusedInExec, "a warm store whose ACL refuses a command of the probe at EXEC"},
 		{scenarioWarmWrongType, "a warm store whose key of the set becomes a string"},
 		{scenarioRace, "a writer between the probe and the keys"},
 		{scenarioBackstop, "a key gone with its member left is healed at the backstop"},
@@ -255,6 +256,34 @@ func scenarioWarmRefused(t *testing.T, factory Factory) {
 
 	env.Get(ctx, "")
 	assert.Equal(t, before+1, Commands(env.Stub, "multi"), "and not again before the interval is over")
+}
+
+// scenarioWarmRefusedInExec: the refusal is not at queue time but in the array that EXEC answers (the ACL changed
+// between the two, or a command is refused only when it runs): it is the refusal of the commands, never a failed pass.
+func scenarioWarmRefusedInExec(t *testing.T, factory Factory) {
+	t.Helper()
+
+	for _, command := range []string{"ZCARD", "ZRANGEBYSCORE", "TIME"} {
+		t.Run(command, func(t *testing.T) {
+			t.Parallel()
+
+			env, _ := seeded(t, factory)
+			ctx, out := Logged(t)
+
+			before := Commands(env.Stub, "multi")
+
+			env.Stub.FailInExec(command, strings.Replace(replyNoPermZCard, "zcard", strings.ToLower(command), 1))
+
+			body, _ := env.Get(ctx, "")
+			assert.JSONEq(t, bodyAB, body, "the keys are read whatever the sorted set")
+			assert.Equal(t, before+1, Commands(env.Stub, "multi"), "the refused probe is sent once in the pass")
+			assert.Equal(t, 1, out.Count(logRefused))
+			assert.Contains(t, out.Text(), levelError)
+
+			stats, _ := env.Stats()
+			assert.True(t, stats.Unavailable)
+		})
+	}
 }
 
 // scenarioWarmWrongType: deltas work, then the key of the set is replaced by a string: every pass still serves the

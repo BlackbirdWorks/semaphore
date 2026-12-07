@@ -107,7 +107,15 @@ func (s *Stub) transaction(sess *session, name string, args []string) (string, b
 		out.WriteString("*" + strconv.Itoa(len(queue)) + "\r\n")
 
 		for _, one := range queue {
-			reply, handled := s.zsetLocked(strings.ToUpper(one[0]), one)
+			name := strings.ToUpper(one[0])
+
+			if fault := s.execFault(name); fault != "" {
+				out.WriteString(fault)
+
+				continue
+			}
+
+			reply, handled := s.zsetLocked(name, one)
 			if !handled {
 				reply = "-ERR unknown command\r\n"
 			}
