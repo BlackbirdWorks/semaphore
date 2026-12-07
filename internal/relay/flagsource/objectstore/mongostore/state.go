@@ -36,6 +36,10 @@ type fileState struct {
 	tried bool
 	// refused is true while the server refuses the statement for a reason other than the missing index.
 	refused bool
+	// failures counts the consecutive statements that failed without any answer about the index (reset by an answer).
+	failures int
+	// failing is true while the statement keeps failing for a file known to be opted in (it was logged once).
+	failing bool
 	// hadIndex is true once the collection was seen opted in: the file stays listed when the index is gone.
 	hadIndex bool
 }
@@ -54,6 +58,8 @@ func (f *fileState) publish() {
 	switch {
 	case f.refused:
 		shown.cause = deltaset.CauseStatementRefused
+	case f.failing:
+		shown.cause = deltaset.CauseStatementFailing
 	case f.mode != modeReady && f.hadIndex:
 		shown.cause = deltaset.CauseIndexDropped
 	case f.reason == reasonBare:

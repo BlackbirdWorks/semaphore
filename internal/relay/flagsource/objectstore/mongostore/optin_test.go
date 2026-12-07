@@ -177,7 +177,9 @@ func TestMongoStore_Get_StampMovedBack(t *testing.T) {
 }
 
 // TestMongoStore_Get_TooLarge: every refusal of the server for the size of the statement is a full read, never a failed
-// pass.
+// pass. The mapped codes differ from any other failure in what the operator sees and in the cost: no WARN and no
+// cause (a size limit is no failing statement), the mode kept, and the statement is followed by the probe in the same
+// pass (two aggregates for each pass).
 func TestMongoStore_Get_TooLarge(t *testing.T) {
 	t.Parallel()
 
@@ -191,6 +193,10 @@ func TestMongoStore_Get_TooLarge(t *testing.T) {
 			env.srv.SetGroupMemoryCode(146)
 			env.srv.SetGroupMemory(1)
 		}},
+		{name: "a facet over its limit (4031700)", limit: func(env *deltaEnv) {
+			env.srv.SetGroupMemoryCode(4031700)
+			env.srv.SetGroupMemory(1)
+		}},
 	}
 
 	for _, tt := range tests {
@@ -198,7 +204,7 @@ func TestMongoStore_Get_TooLarge(t *testing.T) {
 			t.Parallel()
 
 			env := newDeltaEnv(t)
-			store := env.storeOn(t)
+			store, out := env.loggedStore(t)
 			env.srv.SetClock(serverNow)
 			env.srv.Set(database, collection, stamped(1, "a", serverNow-1000))
 
@@ -208,10 +214,21 @@ func TestMongoStore_Get_TooLarge(t *testing.T) {
 			tt.limit(env)
 			env.srv.Upsert(database, collection, stamped(2, "b", serverNow-500))
 
+			before := aggregates(env)
+
 			got, err := read(t.Context(), store, keyFlags, first.ETag)
 			require.NoError(t, err)
 			assert.JSONEq(t, `{"a":{},"b":{}}`, string(got.Bytes))
 			assert.Equal(t, 2, statsOf(t, store).FullPasses)
+
+			for range 4 {
+				_, err = read(t.Context(), store, keyFlags, got.ETag)
+				require.ErrorIs(t, err, objectstore.ErrNotModified)
+			}
+
+			assert.Equal(t, before+10, aggregates(env), "the statement and the probe at every pass: 5 passes")
+			assert.NotContains(t, out.String(), msgFailing, "a size limit is no failing statement")
+			assert.Empty(t, causeOf(t, store))
 		})
 	}
 }

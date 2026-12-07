@@ -34,6 +34,8 @@ const (
 	CauseIndexDropped Cause = "indexDropped"
 	// CauseStatementRefused: the server refuses the statement of the delta for a reason other than a missing index.
 	CauseStatementRefused Cause = "statementRefused"
+	// CauseStatementFailing: the statement of the delta keeps failing while the plain read of the file works.
+	CauseStatementFailing Cause = "statementFailing"
 )
 
 type member struct {

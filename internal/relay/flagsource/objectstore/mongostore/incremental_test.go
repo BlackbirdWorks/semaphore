@@ -23,6 +23,9 @@ const (
 	serverNow      = int64(1_800_000_000_000)
 	findCommand    = "find flags.flags"
 	aggregate      = "aggregate flags.flags"
+	msgFailing     = "keeps failing while the plain read works"
+	msgAnswers     = "answers again"
+	msgAccepts     = "accepts the statement"
 	msgGone        = "is gone; every pass reads the whole collection"
 	msgBare        = "a document has no Date updatedAt"
 	msgStale       = "are not kept current"
@@ -429,13 +432,8 @@ func TestMongoStore_Get_StatementFails(t *testing.T) {
 
 	env.srv.InjectOn("aggregate", mongofake.FaultNone)
 
-	_, err = read(t.Context(), store, keyFlags, first.ETag)
-	require.ErrorIs(t, err, objectstore.ErrNotModified, "the next pass does not ask again before the backstop interval")
-
-	env.advance(11 * time.Minute)
-
-	second, err := read(t.Context(), store, keyFlags, "")
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"a":{}}`, string(second.Bytes), "the question is asked again once in a backstop interval")
+	second, err := read(t.Context(), store, keyFlags, first.ETag)
+	require.NoError(t, err, "a file of unknown mode asks again at the next pass")
+	assert.JSONEq(t, `{"a":{}}`, string(second.Bytes))
 	assert.True(t, statsOf(t, store).StoreNowSupplied)
 }

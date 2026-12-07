@@ -191,25 +191,23 @@ func (s *Store) pass(
 func (s *Store) read(
 	ctx context.Context, set *deltaset.Set, state *fileState, collection string, limit int64,
 ) (readOutcome, error) {
-	var (
-		answer       *harvest
-		deltaChanged bool
-	)
+	var answer *harvest
 
-	if state.mode == modeReady || !state.tried || s.elapsed()-state.asked >= s.backstop {
+	// a file known to be opted in asks at every pass until its statement has failed failuresBeforeBackoff times in a
+	// row; a file of unknown mode asks at every pass until the statement has answered about the index or has failed
+	// that often; after that, and for a file known not to be opted in, the question is asked once in a backstop interval
+	ready := state.mode == modeReady && state.failures < failuresBeforeBackoff
+
+	if ready || !state.tried || s.elapsed()-state.asked >= s.backstop {
 		got, err := s.ask(ctx, set, state, collection, limit)
 		if err != nil || got.done {
 			return readOutcome{res: got.res}, err
 		}
 
-		// the served file is rebuilt when either read of the pass changed the set
-		answer, deltaChanged = got.answer, got.res.Changed
+		answer = got.answer
 	}
 
-	out, err := s.full(ctx, set, state, collection, limit, answer)
-	out.res.Changed = out.res.Changed || deltaChanged
-
-	return out, err
+	return s.full(ctx, set, state, collection, limit, answer)
 }
 
 // ask puts the question of the opt-in to the server: the delta when the plan allows one, else the probe. A delta that
@@ -250,30 +248,41 @@ func (s *Store) ask(
 
 // probe asks the server whether the collection opted in: the delta statement with a time nothing is newer than. It
 // gives the clock of the server and the three counts, and no document. It returns [errNoAnswer] when the statement
-// gave none: a refused hint is the answer "not opted in", and so is a refused permission; any other failure leaves the
-// state as it was: the read that follows tells whether the server answers at all, and the statement is tried again at
-// the next pass.
+// gave none: a refused hint is the answer "not opted in", and so is a refused permission. Any other failure says nothing
+// about the index and leaves the mode as it was (see probeFailed): the read that follows tells whether the server
+// answers at all.
 func (s *Store) probe(ctx context.Context, state *fileState, collection string, limit int64) (*harvest, error) {
-	state.tried, state.asked = true, s.elapsed() // every class of failure waits for the backstop interval
-
 	got, err := s.snapshot(ctx, collection, limit, farFuture())
 	if err != nil && ctx.Err() != nil {
 		return nil, classify(ctx, err)
 	}
 
+	// a refused permission says "not opted in" of a file of unknown mode; of a file known to be opted in it is a failure
+	noRight := mongoclient.Refused(err) && state.mode != modeReady
+
+	if err != nil && !indexRefused(err) && !noRight && !statementRefused(err) && !facetTooLarge(err) {
+		s.probeFailed(ctx, state, collection, err)
+
+		return nil, errNoAnswer
+	}
+
+	state.tried, state.asked = true, s.elapsed()
+
 	switch {
-	case indexRefused(err), mongoclient.Refused(err): // no index, or no right to aggregate: read as before
-		s.settleRefused(ctx, state, collection, false)
-		s.settleMode(ctx, state, collection, modeLegacy)
+	case indexRefused(err), noRight: // no index, or no right to aggregate: read as before
+		s.settleIndexGone(ctx, state, collection)
 	case statementRefused(err):
+		state.failures, state.failing = 0, false
 		s.settleRefused(ctx, state, collection, true)
 
 		if state.mode == 0 {
 			s.settleMode(ctx, state, collection, modeLegacy) // read in full, until the next question
 		}
 	case facetTooLarge(err):
+		s.settleAnswered(ctx, state, collection)
 		s.settleMode(ctx, state, collection, modeReady) // the hint was accepted: the index exists
-	case err == nil:
+	default:
+		s.settleAnswered(ctx, state, collection)
 		s.settleRefused(ctx, state, collection, false)
 		s.settleMode(ctx, state, collection, modeReady)
 

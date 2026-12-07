@@ -26,7 +26,7 @@ func aggregates(env *deltaEnv) int {
 }
 
 // TestMongoStore_Get_ProbeCadence: a file not known to be opted in asks the server once in a backstop interval,
-// whatever the class of the answer; at once at the first use. 30 passes at one instant send one statement, and one more
+// whatever the class of the answer that says something about the index; at once at the first use. 30 passes at one instant send one statement, and one more
 // pass an interval later sends the next.
 func TestMongoStore_Get_ProbeCadence(t *testing.T) {
 	t.Parallel()
@@ -39,7 +39,6 @@ func TestMongoStore_Get_ProbeCadence(t *testing.T) {
 		{name: "no right to aggregate", setup: func(env *deltaEnv) {
 			env.srv.InjectOn("aggregate", mongofake.FaultUnauthorized)
 		}},
-		{name: "a transient error", setup: func(env *deltaEnv) { env.srv.InjectOn("aggregate", mongofake.FaultError) }},
 		{name: "a statement the server refuses", setup: func(env *deltaEnv) {
 			env.srv.InjectOn("aggregate", mongofake.FaultBadValue)
 		}},
@@ -108,12 +107,24 @@ func TestMongoStore_Get_StatementRefused(t *testing.T) {
 }
 
 // TestMongoStore_Get_OptedInStatementFails: a file that is known to be opted in keeps its mode when a statement fails
-// (a transient error, or a refusal): the plain find serves that pass and the next pass asks again.
+// (a failing statement, or a refusal): the plain find serves that pass and the next pass asks again; a failing
+// statement is asked 3 times in a row, then once in a backstop interval, a refused one at every pass.
 func TestMongoStore_Get_OptedInStatementFails(t *testing.T) {
 	t.Parallel()
 
-	for _, fault := range []mongofake.Fault{mongofake.FaultError, mongofake.FaultBadValue} {
-		t.Run("", func(t *testing.T) {
+	tests := []struct {
+		name           string
+		fault          mongofake.Fault
+		wantAggregates int
+	}{
+		{name: "a failing statement backs off", fault: mongofake.FaultError, wantAggregates: 3},
+		{name: "a refused statement is asked at every pass", fault: mongofake.FaultBadValue, wantAggregates: 29},
+	}
+
+	for _, tt := range tests {
+		fault, wantAggregates := tt.fault, tt.wantAggregates
+
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			env := newDeltaEnv(t)
@@ -146,10 +157,11 @@ func TestMongoStore_Get_OptedInStatementFails(t *testing.T) {
 				require.ErrorIs(t, err, objectstore.ErrNotModified)
 			}
 
-			assert.Equal(t, before+29, aggregates(env), "one statement at every pass")
+			assert.Equal(t, before+wantAggregates, aggregates(env))
 			require.Len(t, store.Stats(), 1, "the file keeps its mode")
 
 			env.srv.InjectOn("aggregate", mongofake.FaultNone)
+			env.advance(11 * time.Minute)
 
 			_, err = read(t.Context(), store, keyFlags, second.ETag)
 			require.ErrorIs(t, err, objectstore.ErrNotModified)

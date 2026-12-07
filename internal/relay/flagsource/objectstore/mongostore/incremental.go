@@ -24,6 +24,17 @@ import (
 // update times, and a document that a writer stamped with a clock that is far behind.
 const defaultBackstop = 10 * time.Minute
 
+// The cadence of a statement that fails with an error that says nothing about the index (a network error, a server
+// that is not the primary, a refused permission on a file known to be opted in, any other server error).
+const (
+	// failuresBeforeWarn is the number of consecutive failed statements of a file known to be opted in after which the
+	// state is logged (one WARN) and shown in /info: one failed statement followed by an answer is no change of state.
+	failuresBeforeWarn = 2
+	// failuresBeforeBackoff is the number of consecutive failed statements after which the statement is asked once in a
+	// backstop interval instead of at every pass. Before it, the next pass asks again.
+	failuresBeforeBackoff = 3
+)
+
 // updatedIndex is the name of the index that opts a collection in to incremental reads: an index on {updatedAt: 1}
 // that the operator creates. The delta statement names it as its hint, so a server without it refuses the statement.
 const updatedIndex = "semaphore_updated_at"
@@ -289,24 +300,30 @@ func (s *Store) delta(
 
 	switch {
 	case facetTooLarge(err):
+		s.settleAnswered(ctx, state, collection)
+
 		return attempt{}, nil
 	case errors.Is(err, objectstore.ErrTooLarge):
 		return attempt{}, fmt.Errorf("%w", err)
 	case indexRefused(err):
-		s.settleRefused(ctx, state, collection, false)
-		s.settleMode(ctx, state, collection, modeLegacy)
+		s.settleIndexGone(ctx, state, collection)
 
 		return attempt{}, nil
 	case statementRefused(err):
+		state.failures, state.failing = 0, false
 		s.settleRefused(ctx, state, collection, true)
 
 		return attempt{failed: true}, nil
 	case err != nil && ctx.Err() != nil:
 		return attempt{}, classify(ctx, err)
 	case statementFailed(err):
-		return attempt{failed: true}, nil // the mode is kept: the plain find serves this pass, the next pass asks again
+		// the mode is kept: the plain find serves this pass; the next pass asks again, until the backoff
+		s.settleFailed(ctx, state, collection, err)
+
+		return attempt{failed: true}, nil
 	}
 
+	s.settleAnswered(ctx, state, collection)
 	s.settleRefused(ctx, state, collection, false)
 
 	if !got.answered {
@@ -314,6 +331,7 @@ func (s *Store) delta(
 	}
 
 	if got.unstamped > 0 || got.docs > got.names {
+		// invariant: a pass that will read in full never commits a delta (so the full read alone reports the change)
 		// a document without a Date updatedAt, or two of one name: the count says nothing about what a delta cannot see.
 		// The delta is not committed: the full read of the same pass decides and says why, and compares with the content
 		// the set held before this pass, so that what it changes is served.
