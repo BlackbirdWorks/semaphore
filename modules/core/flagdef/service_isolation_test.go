@@ -10,39 +10,80 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-// Two services hold their own evaluator for the same query text: a query compiled on one is compiled again on the
-// other, the counters of one do not move when the other works, and closing one leaves the other with what it holds.
+// Two services hold their own evaluator for the same query text (for both Nikunjy and JsonLogic queries): a query
+// compiled on one is compiled again on the other, the counters of one do not move when the other works, and closing
+// one leaves the other with what it holds.
 func TestService_TwoServicesKeepTheirOwnEvaluator(t *testing.T) {
 	t.Parallel()
 
-	date := clocktest.Instant()
-	compiledOnce := flagdef.Stats{QueriesCompiled: 1, CompiledQueries: 1, QueriesParsed: 1, ParsedQueries: 1}
+	tests := []struct {
+		name         string
+		query        string
+		wantCompiled flagdef.Stats
+		wantClosed   flagdef.Stats
+	}{
+		{
+			name:         "nikunjy",
+			query:        queryPlanPro,
+			wantCompiled: flagdef.Stats{QueriesCompiled: 1, CompiledQueries: 1, QueriesParsed: 1, ParsedQueries: 1},
+			wantClosed:   flagdef.Stats{QueriesCompiled: 1, QueriesParsed: 1},
+		},
+		{
+			name:         "jsonlogic",
+			query:        queryAgeAdult,
+			wantCompiled: flagdef.Stats{QueriesCompiled: 1, CompiledQueries: 1},
+			wantClosed:   flagdef.Stats{QueriesCompiled: 1},
+		},
+	}
 
-	first, second := flagdef.NewService(), flagdef.NewService()
-	flagOne := onOffFlag(queryRule("a", queryPlanPro))
-	flagTwo := onOffFlag(queryRule("a", queryPlanPro))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	evaluate(first, flagOne, date)
+			date := clocktest.Instant()
 
-	assert.Equal(t, compiledOnce, first.Stats())
-	assert.Equal(t, flagdef.Stats{}, second.Stats(), "what the first service compiled is not known to the second")
+			first, second := flagdef.NewService(), flagdef.NewService()
+			flagOne := onOffFlag(queryRule("a", tt.query))
+			flagTwo := onOffFlag(queryRule("a", tt.query))
 
-	evaluate(second, flagTwo, date)
+			evaluate(first, flagOne, date)
 
-	assert.Equal(t, compiledOnce, first.Stats(), "the work of the second service does not count on the first")
-	assert.Equal(t, compiledOnce, second.Stats(), "the same text is compiled again by the second service")
+			assert.Equal(t, tt.wantCompiled, first.Stats())
+			assert.Equal(
+				t,
+				flagdef.Stats{},
+				second.Stats(),
+				"what the first service compiled is not known to the second",
+			)
 
-	first.Close()
+			evaluate(second, flagTwo, date)
 
-	assert.Equal(t, flagdef.Stats{QueriesCompiled: 1, QueriesParsed: 1}, first.Stats(), "Close empties the first")
-	assert.Equal(t, compiledOnce, second.Stats(), "Close of the first does not touch the second")
+			assert.Equal(
+				t,
+				tt.wantCompiled,
+				first.Stats(),
+				"the work of the second service does not count on the first",
+			)
+			assert.Equal(
+				t,
+				tt.wantCompiled,
+				second.Stats(),
+				"the same text is compiled again by the second service",
+			)
 
-	evaluate(second, flagTwo, date)
+			first.Close()
 
-	require.Equal(
-		t,
-		compiledOnce,
-		second.Stats(),
-		"the second still evaluates with its own evaluator, compiling nothing",
-	)
+			assert.Equal(t, tt.wantClosed, first.Stats(), "Close empties the first")
+			assert.Equal(t, tt.wantCompiled, second.Stats(), "Close of the first does not touch the second")
+
+			evaluate(second, flagTwo, date)
+
+			require.Equal(
+				t,
+				tt.wantCompiled,
+				second.Stats(),
+				"the second still evaluates with its own evaluator, compiling nothing",
+			)
+		})
+	}
 }

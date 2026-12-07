@@ -23,11 +23,12 @@ import (
 type exportBackend struct {
 	server *httptest.Server
 	// arrived is closed by the first request, abandoned when a request ended because its client went away.
-	arrived   chan struct{}
-	abandoned chan struct{}
-	gate      chan struct{}
-	events    atomic.Int64
-	hang      bool
+	arrived    chan struct{}
+	abandoned  chan struct{}
+	gate       chan struct{}
+	events     atomic.Int64
+	failStatus int
+	hang       bool
 }
 
 // newExportBackend starts a backend. With hang it never answers; with a gate it answers once the gate is closed; else
@@ -35,7 +36,26 @@ type exportBackend struct {
 func newExportBackend(tb testing.TB, hang bool, gate chan struct{}) *exportBackend {
 	tb.Helper()
 
-	backend := &exportBackend{arrived: make(chan struct{}), abandoned: make(chan struct{}), gate: gate, hang: hang}
+	return newExportBackendWithStatus(tb, hang, gate, 0)
+}
+
+// newFailingExportBackend starts a backend that answers every request at once with failStatus.
+func newFailingExportBackend(tb testing.TB, failStatus int) *exportBackend {
+	tb.Helper()
+
+	return newExportBackendWithStatus(tb, false, nil, failStatus)
+}
+
+func newExportBackendWithStatus(tb testing.TB, hang bool, gate chan struct{}, failStatus int) *exportBackend {
+	tb.Helper()
+
+	backend := &exportBackend{
+		arrived:    make(chan struct{}),
+		abandoned:  make(chan struct{}),
+		gate:       gate,
+		failStatus: failStatus,
+		hang:       hang,
+	}
 
 	var arrived, abandoned sync.Once
 
@@ -44,6 +64,12 @@ func newExportBackend(tb testing.TB, hang bool, gate chan struct{}) *exportBacke
 		body, _ := io.ReadAll(r.Body)
 
 		arrived.Do(func() { close(backend.arrived) })
+
+		if backend.failStatus != 0 {
+			w.WriteHeader(backend.failStatus)
+
+			return
+		}
 
 		if backend.hang || backend.gate != nil {
 			var open <-chan struct{}
@@ -84,8 +110,17 @@ func newExportBackend(tb testing.TB, hang bool, gate chan struct{}) *exportBacke
 func exporterRig(tb testing.TB, backend *exportBackend, extra string, ropts *rigOptions) *relayRig {
 	tb.Helper()
 
+	return exporterRigWith(tb, backend, "exporters:\n  slow: {kind: webhook, endpointUrl: {fromEnv: BACKEND_URL}}\n",
+		extra, ropts)
+}
+
+func exporterRigWith(
+	tb testing.TB, backend *exportBackend, exporterBlock, extra string, ropts *rigOptions,
+) *relayRig {
+	tb.Helper()
+
 	ropts.exporterWindow = true
-	ropts.extra = "exporters:\n  slow: {kind: webhook, endpointUrl: {fromEnv: BACKEND_URL}}\n" + extra
+	ropts.extra = exporterBlock + extra
 	ropts.lookupEnv = func(name string) (string, bool) {
 		if name == "BACKEND_URL" {
 			return backend.server.URL, true
@@ -283,6 +318,39 @@ func TestShutdownCutsAHungExporterAtTheEndOfItsWindow(t *testing.T) {
 	assert.Contains(t, log, `"pending":1`)
 	assert.Equal(t, 1, strings.Count(log, "shutdown finished with undelivered events"), "one warning")
 	assert.Contains(t, log, `"exportersCut":1`)
+	assert.Contains(t, log, `"notConfirmedDelivered":1`)
+	assert.NotContains(t, log, "shutdown: exporters drained")
+	assert.Zero(t, backend.events.Load())
+}
+
+// An exporter that fails at once and keeps its batch finishes inside its drain window without being cut: shutdown
+// exits 0 and logs a warning naming the count of undelivered events, with exportersCut at 0.
+func TestShutdownWarnsWhenAnExporterFailsAtOnce(t *testing.T) {
+	t.Parallel()
+
+	backend := newFailingExportBackend(t, http.StatusInternalServerError)
+	cfg := "exporters:\n  slow:\n    kind: webhook\n" +
+		"    endpointUrl: {fromEnv: BACKEND_URL}\n" +
+		"    retry: {maxAttempts: 1, onExhausted: keep}\n"
+	rig := exporterRigWith(t, backend, cfg, "", &rigOptions{})
+
+	status, _ := rig.evaluate(tenantKey)
+	require.Equal(t, http.StatusOK, status)
+
+	rig.cancel()
+	rig.awaitTimeout()
+	rig.awaitWindow()
+	awaitClosed(t, backend.arrived, "the exporter did not reach its backend", rig)
+
+	assert.Equal(t, 0, rig.awaitCode(), "undelivered events warn without failing shutdown")
+	assertNoLeft(t, rig)
+
+	log := rig.stderr.String()
+	assert.Contains(t, log, "the exporter was abandoned at the end of its drain window")
+	assert.Contains(t, log, `"pending":1`)
+	assert.Contains(t, log, `"deadlinePassed":false`)
+	assert.Equal(t, 1, strings.Count(log, "shutdown finished with undelivered events"), "one warning")
+	assert.Contains(t, log, `"exportersCut":0`)
 	assert.Contains(t, log, `"notConfirmedDelivered":1`)
 	assert.NotContains(t, log, "shutdown: exporters drained")
 	assert.Zero(t, backend.events.Load())
