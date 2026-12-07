@@ -223,7 +223,7 @@ func TestBuilder_MongoUsageReader_ReadTimeout(t *testing.T) {
 	// 3s is two orders above the tens of milliseconds of a local connect and ping, and still far below the hold of the
 	// row, which the read must not wait for. The default row holds the find for less than the default bound.
 	const (
-		shortHold    = 30 * time.Second
+		shortHold    = 10 * time.Second
 		defaultHold  = 1500 * time.Millisecond
 	)
 
