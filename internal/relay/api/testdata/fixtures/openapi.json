@@ -655,6 +655,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "slowReads": {
+            "format": "int64",
+            "type": "integer"
+          },
           "startClaimMoves": {
             "format": "int64",
             "minimum": 0,

@@ -174,6 +174,27 @@ func (s *Source) Nudge() bool {
 	return taken
 }
 
+// NudgeConnection asks for a pass now of the places that read from the connection, and of no other: a watch of one
+// connection (a ConfigMap, a collection) costs no request of the places that look elsewhere. A place reads from a
+// connection when a source of it names the connection, when it read an object of it in its last passes (a flag set
+// file may name the files of any connection), and always the flag set of the bootstrap file, whose files may be on any
+// connection. Like [Source.Nudge] it never blocks, and it reports whether a place took it.
+func (s *Source) NudgeConnection(connection string) bool {
+	s.mu.Lock()
+	targets := s.targets()
+	s.mu.Unlock()
+
+	taken := false
+
+	for _, one := range targets {
+		if one.reads(connection) && one.nudged() {
+			taken = true
+		}
+	}
+
+	return taken
+}
+
 // Refresh implements [flagsource.Source]: it runs a pass of every place that starts after the call, and returns when
 // they all ended, with the result of that pass of each place. When [Source.Run] stops before they ended it returns an
 // error that wraps [ErrStopped].
@@ -378,6 +399,8 @@ func (s *Source) Stats() flagsource.Stats {
 		if !one.runningSince.IsZero() {
 			out.Running++
 		}
+
+		out.SlowReads += one.slowRunning
 
 		if one.errMsg != "" && !one.errAt.Before(failedAt) {
 			out.LastError, out.LastErrorAt, failedAt = one.errMsg, one.errAt, one.errAt

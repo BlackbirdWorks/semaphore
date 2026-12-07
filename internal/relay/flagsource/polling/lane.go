@@ -84,7 +84,25 @@ type lane struct {
 	floors map[string]time.Time
 	// panicked are the objects whose last read panicked, with the type of the panic value: the stack is logged when an
 	// object enters this set or changes its type, and the read that works again leaves it.
-	panicked   map[string]string
+	panicked map[string]string
+	// reading are the objects with a read that runs, an abandoned one included; slowSeen are the objects whose read
+	// reached its bound in the pass, slowBack the ones that answered after they had; slowLogged the ones reported.
+	reading map[string]struct{}
+	// late are the good answers of slow reads (reads the pass stopped waiting for) that arrived after their pass: the
+	// next pass applies them, with no new request. life is the end of the context the passes of the lane run within.
+	late map[string]lateEntry
+	// waiting are the objects that need a request and have none running, with the pass since which each one waits: a pass
+	// starts its reads in that order (see [lane.readOrder]). It holds only objects the last pass listed.
+	waiting map[string]waitMark
+	life    <-chan struct{}
+	// readers are the reader slots of the lane, [config.Concurrency] of them: a read holds one from its start until its
+	// goroutine ends, so the requests of a lane never exceed what main made.
+	readers chan struct{}
+	// touched are the connections of the objects that the last pass asked for.
+	touched    map[string]struct{}
+	slowSeen   map[string]string
+	slowBack   map[string]struct{}
+	slowLogged map[string]string
 	scope      flagsource.Scope
 	lastLogged string
 	key        string
@@ -97,6 +115,8 @@ type lane struct {
 	roundNo uint64
 	started uint64
 	ended   uint64
+	// slowRunning counts the slow reads that still run.
+	slowRunning int
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
 	// context, not with a read that hangs.
 	delivering uint64
@@ -112,7 +132,9 @@ type lane struct {
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
-	causesMu sync.Mutex
+	// unstarted tells that a pass left objects not started because no reader was free: a read that ends wakes the lane.
+	unstarted bool
+	causesMu  sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
@@ -121,14 +143,27 @@ type lane struct {
 
 func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
 	return &lane{
-		Source: src, key: key, scope: scope, specs: specs,
-		cache: map[string]*entry{}, misses: map[string]miss{}, partial: map[string]*partialList{},
+		Source:        src,
+		key:           key,
+		scope:         scope,
+		specs:         specs,
+		cache:         map[string]*entry{},
+		misses:        map[string]miss{},
+		partial:       map[string]*partialList{},
 		perKeyFolders: map[string]uint64{},
 		nudge: make(
 			chan struct{},
 			1,
-		), endCh: make(chan struct{}), retired: make(chan struct{}), halted: make(chan struct{}),
-		slot: make(chan struct{}, 1), results: map[uint64]error{},
+		),
+		endCh:   make(chan struct{}),
+		retired: make(chan struct{}),
+		halted:  make(chan struct{}),
+		slot: make(
+			chan struct{},
+			1,
+		),
+		readers: make(chan struct{}, max(src.cfg.Concurrency, 1)),
+		results: map[uint64]error{},
 	}
 }
 
@@ -186,6 +221,24 @@ func (s *lane) nudged() bool {
 	s.wake()
 
 	return true
+}
+
+// reads tells that the place looks at objects of the connection: a source of it names the connection, the pass read an
+// object of it, or the place is the flag set of the bootstrap file (or the pass of [Source.Poll], which reads every
+// source).
+func (s *lane) reads(connection string) bool {
+	if s.whole || s.withDefault || slices.ContainsFunc(s.specs, func(spec SourceSpec) bool {
+		return spec.Connection == connection
+	}) {
+		return true
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, ok := s.touched[connection]
+
+	return ok
 }
 
 func (s *lane) wake() {
@@ -295,6 +348,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.started++
 	s.runningSince = s.now()
 	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
+	s.unstarted = false
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
@@ -379,6 +433,8 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	s.delivering = s.started
 	s.mu.Unlock()
 
+	s.reportSlow(ctx)
+
 	err = out.send(ctx, s, res)
 	if err != nil {
 		err = fmt.Errorf("polling: %w", err)
@@ -422,8 +478,12 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 //
 // The lane waits for every reader to return: a late result must not land in the next pass. So the bound relies on the
 // stores honouring their context (the contract of [objectstore.ObjectStore]: Get and List return when it ends); a
-// reader that ignores it would hold the lane. There is no abandonment of a reader on purpose.
+// reader that ignores it would hold the lane. A stop never abandons a reader; only a read that the pass stopped waiting
+// for at its bound is left behind (see [lane.boundedRead]): it runs on under its own limit, and its answer is applied
+// by a later pass.
 func (s *lane) readPass(ctx context.Context) (*passResult, error) {
+	s.setLife(ctx.Done())
+
 	readCtx, cancel := context.WithTimeout(ctx, s.cfg.PassTimeout)
 	defer cancel()
 

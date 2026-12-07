@@ -301,20 +301,21 @@ const lateReleaseBound = 5 * time.Second
 const segmentVersionTick = 100 * time.Millisecond
 
 // runWatches starts the watch of every ConfigMap and mongodb connection that has one: a change of the ConfigMap or
-// of a collection asks the change source for a pass at once (the pass reads the object, so the watch carries no state
-// and the polling stays the safety net). The watches end with ctx, and [sync.WaitGroup.Wait] of the caller joins them.
+// of a collection asks the places that read from that connection for a pass at once, and no other place (the pass
+// reads the object, so the watch carries no state and the polling stays the safety net). The watches end with ctx, and
+// [sync.WaitGroup.Wait] of the caller joins them.
 func (c *Core) runWatches(ctx context.Context, loops *sync.WaitGroup) {
 	ctx = logctx.With(ctx, logctx.Component(c.log, tracing.ComponentFlagSource))
 
 	for _, name := range slices.Sorted(maps.Keys(c.watched)) {
 		store := c.watched[name]
 
-		loops.Go(func() { store.Watch(ctx, func() { c.src.Nudge() }) })
+		loops.Go(func() { store.Watch(ctx, func() { c.poll.NudgeConnection(name) }) })
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(c.mongoWatched)) {
 		store := c.mongoWatched[name]
 
-		loops.Go(func() { store.Watch(ctx, func() { c.src.Nudge() }) })
+		loops.Go(func() { store.Watch(ctx, func() { c.poll.NudgeConnection(name) }) })
 	}
 }

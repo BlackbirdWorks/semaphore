@@ -1,8 +1,10 @@
 package relaycore_test
 
 import (
+	"net"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -201,4 +203,70 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	got, _ = harness.value("key-two")
 	assert.EqualValues(t, 2, got)
 	assert.True(t, statusOf().StartTimedOut, "sticky: the start deadline passed")
+}
+
+// A store whose LISTING never answers is not an object that the pass can go on without: only the start deadline cuts
+// it.
+// The relay is ready when the deadline passes, the status says that the start timed out, the hung source is a problem
+// with no address in it, and the source that answered was served before.
+func TestE2E_StartTimeoutCutsAHungListingAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	fast := httpfake.New(httpfake.ETag)
+	fastSrv := httptest.NewServer(fast)
+	t.Cleanup(fastSrv.Close)
+
+	fast.Put("flags/a.yaml", flagsYAML(1))
+	fast.Put("sets/one.yaml", []byte(setFileOne))
+
+	// a server that accepts the connection and never answers: the SCAN of the listing hangs
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, listener.Close()) })
+
+	var held sync.WaitGroup
+
+	held.Go(func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+
+			t.Cleanup(func() { assert.NoError(t, conn.Close()) })
+		}
+	})
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	deps, harness := newDeps(t, opts)
+
+	doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") +
+		"  slow: {type: redis, addresses: [\"" + listener.Addr().String() + "\"]}\n" +
+		flagTail(httpSources("fast", "sets/one.yaml")+"    - {connection: slow, prefix: sets/}\n", "")
+
+	harness.start(t, parse(t, doc, opts), deps)
+
+	statusOf := func() flagdata.Status { return harness.core.Status().FlagSources.Data }
+
+	require.Eventually(t, func() bool { return statusOf().Ready }, waitBound*2, 10*time.Millisecond)
+
+	status := statusOf()
+	assert.True(t, status.StartTimedOut, "the start deadline cut the listing")
+
+	var found bool
+
+	for _, problem := range status.Incomplete {
+		if strings.Contains(problem.Source, "slow") {
+			found = true
+
+			assert.NotContains(t, problem.Detail, listener.Addr().String())
+		}
+	}
+
+	assert.True(t, found, "the hung source is a problem")
+
+	got, route := harness.value("key-one")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 1, got)
 }

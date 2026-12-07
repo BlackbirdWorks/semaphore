@@ -86,6 +86,9 @@ const (
 	FaultBadValue
 	// FaultDrop closes the connection without an answer.
 	FaultDrop
+	// FaultDropAfterAnswer answers, then closes the connection: on saslStart it is the refusal of a wrong password
+	// followed by a socket that the server shuts at once.
+	FaultDropAfterAnswer
 )
 
 // Server is a MongoDB fake on a loopback port. Its listener is open from New on.
@@ -370,12 +373,14 @@ func (s *Server) serve(conn net.Conn) {
 		}
 
 		reply, keep := s.handle(ctx, &state, msg)
-		if !keep {
-			return
+		if reply != nil {
+			_, err = conn.Write(frame(msg, reply))
+			if err != nil {
+				return
+			}
 		}
 
-		_, err = conn.Write(frame(msg, reply))
-		if err != nil {
+		if !keep {
 			return
 		}
 	}
@@ -512,10 +517,18 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 	case "createIndexes", "dropIndexes":
 		return s.changeIndexes(name, msg.command), true
 	case "saslStart":
+		s.mu.Lock()
+		fault := s.faults[name]
+		s.mu.Unlock()
+
 		reply, accepted := s.login(msg.command)
 		sess.loggedIn = accepted
 
-		return reply, true
+		if fault == FaultDrop {
+			return nil, false
+		}
+
+		return reply, fault != FaultDropAfterAnswer
 	case commandFind, commandGet, commandList, commandAggregate:
 		return s.answerData(ctx, sess, name, msg.command)
 	}
@@ -612,7 +625,7 @@ func faultReply(fault Fault, name, database string) (bson.D, bool, bool) {
 		return failure(codeBadValue, "BadValue", "the statement is refused"), true, true
 	case FaultDrop:
 		return nil, false, true
-	case FaultNone:
+	case FaultNone, FaultDropAfterAnswer: // the second one is for saslStart only
 	}
 
 	return nil, true, false

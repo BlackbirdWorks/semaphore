@@ -457,6 +457,7 @@ func TestMongoStore_Get_Login(t *testing.T) {
 	tests := []struct {
 		uri        func(host string) string
 		name       string
+		fault      mongofake.Fault
 		wantDenied bool
 	}{
 		{name: "the right password", uri: func(host string) string { return plainURI(host, "reader", password) }},
@@ -471,6 +472,18 @@ func TestMongoStore_Get_Login(t *testing.T) {
 			wantDenied: true,
 		},
 		{name: "no login at all", uri: func(host string) string { return "mongodb://" + host }, wantDenied: true},
+		{
+			name:       "a wrong password and the server closes without an answer",
+			uri:        func(host string) string { return plainURI(host, "reader", "nope") },
+			fault:      mongofake.FaultDrop,
+			wantDenied: true,
+		},
+		{
+			name:       "a wrong password and the server closes after the answer",
+			uri:        func(host string) string { return plainURI(host, "reader", "nope") },
+			fault:      mongofake.FaultDropAfterAnswer,
+			wantDenied: true,
+		},
 	}
 
 	for _, tcase := range tests {
@@ -479,6 +492,7 @@ func TestMongoStore_Get_Login(t *testing.T) {
 
 			srv := mongofake.New(t)
 			srv.Require("reader", password)
+			srv.InjectOn("saslStart", tcase.fault)
 			srv.Set(database, collection, goffDocs()...)
 
 			store := storeOn(t, tcase.uri(srv.Host()), nil)
