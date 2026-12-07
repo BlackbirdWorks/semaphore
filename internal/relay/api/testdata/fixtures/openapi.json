@@ -840,6 +840,10 @@
       "IncrementalFileInfo": {
         "additionalProperties": false,
         "properties": {
+          "countOffset": {
+            "format": "int64",
+            "type": "integer"
+          },
           "deltaReads": {
             "format": "int64",
             "type": "integer"
@@ -879,6 +883,13 @@
           "tombstonesHeld": {
             "format": "int64",
             "type": "integer"
+          },
+          "unreadableItems": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unreconciled": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -891,7 +902,10 @@
           "tombstonesHeld",
           "itemsWithoutUpdate",
           "futureItems",
+          "unreadableItems",
+          "countOffset",
           "deltaUnavailable",
+          "unreconciled",
           "storeClockSupplied"
         ],
         "type": "object"

@@ -18,6 +18,7 @@ const minFlaps = 2
 // Delta) is one unit that [Group.Pass] serialises per file.
 type Set struct {
 	items         map[string]Item
+	bad           map[string]struct{}
 	cfg           Config
 	stats         Stats
 	mu            sync.Mutex
@@ -43,7 +44,7 @@ func New(cfg Config) (*Set, error) {
 		return nil, err
 	}
 
-	return &Set{cfg: cfg.WithDefaults(), items: map[string]Item{}}, nil
+	return &Set{cfg: cfg.WithDefaults(), items: map[string]Item{}, bad: map[string]struct{}{}}, nil
 }
 
 // Plan says what to read now. A full read is planned for the first pass, after a mismatch, every pass while a held
@@ -81,6 +82,7 @@ func (s *Set) Full(r Read) Result {
 	r, unreadable := r.readable()
 	got := merge(nil, r.Items, bound{})
 	s.keepHeld(got.next, unreadable)
+	s.bad = unreadableKeys(unreadable)
 
 	differs := 0
 
@@ -188,6 +190,7 @@ func (s *Set) Delta(r Read) Result {
 	s.stats.DeltaUnavailable = false
 	s.stats.ItemsApplied += applied.applied
 	s.stats.TombstonesApplied += applied.tombstones
+	s.trackUnreadable(all.Items)
 
 	if len(r.Items) > 0 {
 		s.settle(next)
@@ -261,7 +264,34 @@ func (s *Set) Stats() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.stats
+	stats := s.stats
+	stats.UnreadableItems = len(s.bad)
+
+	return stats
+}
+
+// unreadableKeys is the set of keys of the unreadable items of a read.
+func unreadableKeys(items []Item) map[string]struct{} {
+	keys := make(map[string]struct{}, len(items))
+
+	for _, item := range items {
+		keys[item.Key] = struct{}{}
+	}
+
+	return keys
+}
+
+// trackUnreadable updates the keys known to be unreadable by the items a delta read: an unreadable item adds its key,
+// an item that reads well (a tombstone too) drops it. A key that left the store without a tombstone leaves at the next
+// full read.
+func (s *Set) trackUnreadable(items []Item) {
+	for _, item := range items {
+		if item.Unreadable {
+			s.bad[item.Key] = struct{}{}
+		} else {
+			delete(s.bad, item.Key)
+		}
+	}
 }
 
 // keepHeld puts the held item of each unreadable key into the items of a full read that lack it.

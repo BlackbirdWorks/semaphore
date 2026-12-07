@@ -58,11 +58,13 @@ new-checkout:
 
 ## Credentials and permissions
 
-The relay only reads, with `SCAN`, `STRLEN`, `GETRANGE` and `EXISTS`:
+The relay only reads, with `SCAN`, `STRLEN`, `GETRANGE` and `EXISTS`, and for a `flagFiles` entry also with `MULTI`, `EXEC`, `ZCARD`, `ZRANGEBYSCORE` and `TIME` (it reads the sorted set `<prefix>:updated`, which the key pattern must cover):
 
 ```shell
-valkey-cli ACL SETUSER semaphore on '>change-me' '~flags/*' -@all +getrange +strlen +exists +scan
+valkey-cli ACL SETUSER semaphore on '>change-me' '~flags/*' -@all +getrange +strlen +exists +scan +multi +exec +zcard +zrangebyscore +time
 ```
+
+Without the last five commands a flag file is still read, in full at every poll, and the relay logs an error once; it does not send the refused commands again for 10 minutes.
 
 A single server needs nothing more. For a cluster, add `+cluster|slots` to the line.
 

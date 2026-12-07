@@ -112,6 +112,7 @@ func objectStores(
 			}
 
 			built.stores[name], built.listers[name] = store, store
+			built.addIncremental(name, store, len(conn.Redis.FlagFiles))
 		case conn.Valkey != nil:
 			store, err := storebuild.Valkey(conn.Valkey, opts, providers)
 			if err != nil {
@@ -119,6 +120,7 @@ func objectStores(
 			}
 
 			built.stores[name], built.listers[name] = store, store
+			built.addIncremental(name, store, len(conn.Valkey.FlagFiles))
 		case conn.Cloud != nil:
 			err := addCloudStore(ctx, name, conn.Cloud, set)
 			if err != nil {
@@ -274,4 +276,12 @@ func addDatabaseStore(
 	}
 
 	return true, nil
+}
+
+// addIncremental registers a store that reads only what changed, when it has files that do: a store with none has no
+// state to show.
+func (b *builtStores) addIncremental(name string, store incrementalStore, files int) {
+	if files > 0 {
+		b.incremental[name] = store
+	}
 }

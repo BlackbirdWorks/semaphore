@@ -420,8 +420,8 @@ func TestInfo_Incremental(t *testing.T) {
 			name: "a file read in full and then by deltas",
 			stores: []relaycore.IncrementalStatus{{Connection: "db", Files: []model.IncrementalFileInfo{{
 				File: "flags", LastFullReason: "reconcile", FullReads: 1, DeltaReads: 4, ItemsApplied: 7,
-				TombstonesApplied: 2, TombstonesHeld: 2, ItemsWithoutUpdate: 1, FutureItems: 3,
-				StoreClockSupplied: true, DeltaUnavailable: true,
+				TombstonesApplied: 2, TombstonesHeld: 2, ItemsWithoutUpdate: 1, FutureItems: 3, UnreadableItems: 2,
+				StoreClockSupplied: true, DeltaUnavailable: true, Unreconciled: true, CountOffset: 2,
 			}}}},
 			want: []model.IncrementalInfo{{Connection: "db", Files: []model.IncrementalFileInfo{
 				{
@@ -434,7 +434,10 @@ func TestInfo_Incremental(t *testing.T) {
 					TombstonesHeld:     2,
 					ItemsWithoutUpdate: 1,
 					FutureItems:        3,
+					UnreadableItems:    2,
 					DeltaUnavailable:   true,
+					Unreconciled:       true,
+					CountOffset:        2,
 					StoreClockSupplied: true,
 				},
 			}}},
