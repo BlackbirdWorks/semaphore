@@ -7,9 +7,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
-// incrementalStore is a store that reads only what changed: it tells the state of each file it holds.
+// incrementalStore is a store that reads only what changed: it tells the state of each file it holds, and drops the
+// state of the files that left the configuration.
 type incrementalStore interface {
 	Stats() []deltaset.KeyStats
+	// Retain keeps the state of the files of these keys only.
+	Retain(keys []string)
 }
 
 // IncrementalStatus is the state of the files of one connection whose store reads only what changed.

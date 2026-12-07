@@ -749,3 +749,59 @@ var errNoClient = errors.New("no such connection")
 func (failingProvider) DynamoDB(context.Context, string) (*dynamodb.Client, error) {
 	return nil, errNoClient
 }
+
+// Retain drops the state of the files that are not named: they are no longer shown by Stats, and a file that comes back
+// starts with a full read. Keys that are no file are ignored.
+func TestStore_Retain(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		keep      []string
+		wantFiles []string
+		wantDelta int
+	}{
+		{name: "one file kept", keep: []string{"one.json"}, wantFiles: []string{"one"}},
+		{name: "both kept", keep: []string{"one.json", "two.json"}, wantFiles: []string{"one", "two"}, wantDelta: 1},
+		{name: "keys that are no file are ignored", keep: []string{"one.json", "two.yaml", ""}, wantFiles: []string{"one"}},
+		{name: "nothing kept", keep: nil, wantFiles: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newDeltaEnv(t)
+			env.put(t, flagItem("one", "a", "1", at(updBase), 0))
+			env.put(t, flagItem("two", "b", "2", at(updBase), 0))
+
+			store := env.storeOn(t)
+
+			for _, key := range []string{"one.json", "two.json"} {
+				_, err := store.Get(t.Context(), objectstore.GetRequest{Key: key, Limit: bodyLimit})
+				require.NoError(t, err)
+			}
+
+			store.Retain(tt.keep)
+
+			var files []string
+			for _, one := range store.Stats() {
+				files = append(files, one.Key)
+			}
+
+			assert.Equal(t, tt.wantFiles, files)
+
+			// a dropped file is read in full again, with no ETag the store remembers
+			got, err := store.Get(t.Context(), objectstore.GetRequest{Key: "two.json", Limit: bodyLimit})
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{"b": "2"}, decode(t, got.Bytes))
+
+			for _, one := range store.Stats() {
+				if one.Key == "two" {
+					assert.Equal(t, 1, one.Stats.FullPasses)
+					assert.Equal(t, tt.wantDelta, one.Stats.DeltaPasses)
+				}
+			}
+		})
+	}
+}

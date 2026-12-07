@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -169,6 +170,32 @@ func (s *Store) Format(f fmt.State, _ rune) {
 // Stats is the state of the file sets the store holds, sorted by file: passes, items applied, tombstones held, the
 // high water mark, whether the store clock was supplied.
 func (s *Store) Stats() []deltaset.KeyStats { return s.group.Stats() }
+
+// Retain keeps the state of the files of the keys and drops the state of every other file: its set, with the tombstones
+// it holds, and the file it built, so that a file that leaves the configuration is not held (or shown by Stats) for
+// good, and one that comes back starts with a full read. A key that is no key of a file is ignored. A read of a
+// dropped file that is in flight finishes on the state it holds, which nothing refers to afterwards.
+func (s *Store) Retain(keys []string) {
+	files := make([]string, 0, len(keys))
+
+	for _, key := range keys {
+		file, ok := fileOf(key)
+		if ok {
+			files = append(files, file)
+		}
+	}
+
+	s.group.Retain(files)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for file := range s.cache {
+		if !slices.Contains(files, file) {
+			delete(s.cache, file)
+		}
+	}
+}
 
 // fileOf is the file of a key: the key without [KeySuffix].
 func fileOf(key string) (string, bool) {
