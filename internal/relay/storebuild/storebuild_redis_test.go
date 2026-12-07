@@ -42,7 +42,7 @@ func TestRedis_StoreFailures(t *testing.T) {
 	}{
 		{
 			name: "a password that is not set", extra: "", opts: options(envMap{}, fileMap{}),
-			wantContain: "password",
+			wantContain: passwordKey,
 		},
 		{
 			name: "a CA bundle that cannot be read", extra: tlsOn, opts: options(envMap{redisEnv: "x"}, fileMap{}),

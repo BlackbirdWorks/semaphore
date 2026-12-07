@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
@@ -73,7 +74,7 @@ func TestDialer_Plan(t *testing.T) {
 		body          string
 		wantDialBound time.Duration
 	}{
-		{name: "default", body: `addresses: ["a:1"]`, wantDialBound: dialkit.DefaultDialBound},
+		{name: "default", body: oneAddress, wantDialBound: dialkit.DefaultDialBound},
 		{name: "set", body: `addresses: ["a:1"], timeouts: {connect: 1s}`, wantDialBound: time.Second},
 		{name: "io only", body: `addresses: ["a:1"], timeouts: {io: 1s}`, wantDialBound: dialkit.DefaultDialBound},
 	}
@@ -171,7 +172,18 @@ func TestClientOption(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, []string{"a:1"}, opt.InitAddress)
 			assert.Equal(t, tt.wantUser, opt.Username)
-			assert.Equal(t, tt.wantPassword, opt.Password)
+			assert.Empty(t, opt.Password, "the password is given by the function, read again at each connection")
+
+			if tt.wantPassword == "" {
+				assert.Nil(t, opt.AuthCredentialsFn)
+			} else {
+				require.NotNil(t, opt.AuthCredentialsFn)
+
+				got, fnErr := opt.AuthCredentialsFn(valkey.AuthCredentialsContext{})
+				require.NoError(t, fnErr)
+				assert.Equal(t, valkey.AuthCredentials{Username: tt.wantUser, Password: tt.wantPassword}, got)
+			}
+
 			assert.Equal(t, tt.wantTimeout, timeout)
 			assert.Equal(t, tt.wantWrite, opt.ConnWriteTimeout)
 			assert.Equal(t, tt.wantDial, opt.Dialer.Timeout)

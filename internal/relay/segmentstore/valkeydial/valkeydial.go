@@ -151,6 +151,55 @@ func ClientPolicy() optyaml.Policy {
 	}
 }
 
+// Credentials are the secrets of a valkey connection, read from the files and variables that the connection names.
+type Credentials struct {
+	// Password is the password of the server: empty when the connection names no password.
+	Password bootstrap.ResolvedSecret
+	// SentinelPassword is the password of the sentinels: empty when the connection names none.
+	SentinelPassword bootstrap.ResolvedSecret
+}
+
+// ResolveCredentials reads the secrets of a connection. It is the one place that does: every dial of the connection
+// (the flag source, the segments, the usage exporter and its reader, the segment tool of the CLI) goes through it, and
+// the check of the settings before the start is a call of it, so a start and a dial never read differently. A dial
+// reads again, so a rotated file is picked up when the client reconnects.
+// A secret that the connection names but that reads as nothing or only white space is an error that names the setting
+// and carries nothing of the value: it must never become a login without a password. A connection that names no
+// password has none, and that is valid. A trailing line break of a file is not part of the secret.
+func ResolveCredentials(conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOptions) (Credentials, error) {
+	password, err := resolveSecret(conn.Password, "password", secrets)
+	if err != nil {
+		return Credentials{}, err
+	}
+
+	sentinelPassword, err := resolveSecret(conn.Sentinel.Password, "sentinel.password", secrets)
+	if err != nil {
+		return Credentials{}, err
+	}
+
+	return Credentials{Password: password, SentinelPassword: sentinelPassword}, nil
+}
+
+func resolveSecret(
+	secret bootstrap.Secret, setting string, secrets bootstrap.LoadOptions,
+) (bootstrap.ResolvedSecret, error) {
+	if !secret.IsSet() {
+		return bootstrap.ResolvedSecret{}, nil
+	}
+
+	value, err := secret.Resolve(secrets)
+	if err != nil {
+		return bootstrap.ResolvedSecret{}, fmt.Errorf("%s: %w", setting, err)
+	}
+
+	if strings.TrimSpace(value.Reveal()) == "" {
+		return bootstrap.ResolvedSecret{},
+			fmt.Errorf("%s: %w: the value is empty", setting, bootstrap.ErrSecretUnresolved)
+	}
+
+	return value, nil
+}
+
 // ClientOption is the valkey-go option of a connection: the address, the credentials, TLS and the timeouts, then the
 // keys of its client section (strict, typed, see [optyaml.Decode]).
 // The relay and the segment tool of the CLI dial with it. The second result is the lookup timeout of the connection.
@@ -158,9 +207,9 @@ func ClientOption(
 	conn *bootstrap.ValkeyConnection,
 	secrets bootstrap.LoadOptions,
 ) (valkey.ClientOption, time.Duration, error) {
-	password, err := conn.Password.Resolve(secrets)
-	if err != nil && conn.Password.IsSet() {
-		return valkey.ClientOption{}, 0, fmt.Errorf("password: %w", err)
+	creds, err := ResolveCredentials(conn, secrets)
+	if err != nil {
+		return valkey.ClientOption{}, 0, err
 	}
 
 	var tlsCfg *tls.Config
@@ -176,7 +225,7 @@ func ClientOption(
 		InitAddress:       conn.Addresses,
 		SelectDB:          conn.DB,
 		Username:          conn.Username,
-		Password:          password.Reveal(),
+		Password:          creds.Password.Reveal(),
 		TLSConfig:         tlsCfg,
 		ForceSingleClient: conn.ForceSingleClient,
 		// the lookups go through DoMulti, which is never cached: the resolver caches
@@ -201,11 +250,23 @@ func ClientOption(
 		}
 	}
 
-	if sentinel := &conn.Sentinel; sentinel.IsSet() {
-		sentinelOpt, sentinelErr := sentinelOption(sentinel, tlsCfg, conn.Timeouts, secrets)
-		if sentinelErr != nil {
-			return valkey.ClientOption{}, 0, sentinelErr
+	if conn.Password.IsSet() && !conn.Sentinel.IsSet() {
+		// valkey-go calls the function for every connection it opens, so a reconnect reads the secret again and picks
+		// up a rotated password. With sentinels it is not set: the library hands the same function to the connections
+		// to the sentinels, which log in with another password, so there the passwords stay as the library takes
+		// them, read now.
+		opt.Password, opt.AuthCredentialsFn = "", func(valkey.AuthCredentialsContext) (valkey.AuthCredentials, error) {
+			fresh, freshErr := ResolveCredentials(conn, secrets)
+			if freshErr != nil {
+				return valkey.AuthCredentials{}, freshErr
+			}
+
+			return valkey.AuthCredentials{Username: conn.Username, Password: fresh.Password.Reveal()}, nil
 		}
+	}
+
+	if sentinel := &conn.Sentinel; sentinel.IsSet() {
+		sentinelOpt := sentinelOption(sentinel, creds, tlsCfg, conn.Timeouts)
 
 		// valkey-go asks the sentinels (InitAddress) for the master and follows a failover; ReplicaOnly and
 		// SendToReplicas stay off, so every command goes to the master
@@ -302,23 +363,17 @@ const topologyRefresh = 5 * time.Second
 // sentinelOption is the valkey-go Sentinel option of a connection: the master set, the login of the sentinels, and the
 // TLS setting and the connect timeout of the connection (the sentinels and the master share them).
 func sentinelOption(
-	sentinel *bootstrap.StoreSentinel, tlsCfg *tls.Config, timeouts *bootstrap.ValkeyTimeouts,
-	secrets bootstrap.LoadOptions,
-) (valkey.SentinelOption, error) {
-	password, err := sentinel.Password.Resolve(secrets)
-	if err != nil && sentinel.Password.IsSet() {
-		return valkey.SentinelOption{}, fmt.Errorf("sentinel.password: %w", err)
-	}
-
+	sentinel *bootstrap.StoreSentinel, creds Credentials, tlsCfg *tls.Config, timeouts *bootstrap.ValkeyTimeouts,
+) valkey.SentinelOption {
 	opt := valkey.SentinelOption{
-		MasterSet: sentinel.MasterName, Username: sentinel.Username, Password: password.Reveal(), TLSConfig: tlsCfg,
-		TopologyRefreshInterval: topologyRefresh,
+		MasterSet: sentinel.MasterName, Username: sentinel.Username, Password: creds.SentinelPassword.Reveal(),
+		TLSConfig: tlsCfg, TopologyRefreshInterval: topologyRefresh,
 	}
 	if timeouts != nil {
 		opt.Dialer.Timeout = dialkit.Duration(timeouts.Connect)
 	}
 
-	return opt, nil
+	return opt
 }
 
 func dial(

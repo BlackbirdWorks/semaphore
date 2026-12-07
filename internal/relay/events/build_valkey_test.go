@@ -19,6 +19,8 @@ const connStore = "store"
 
 const envPass = "VK_PASS"
 
+const passwordSetting = "connection.password: "
+
 const valkeyConnections = `version: 2
 connections:
   store: {type: valkey, addresses: ["127.0.0.1:1"], password: {fromEnv: VK_PASS}}
@@ -285,5 +287,34 @@ func TestBuilder_ValkeyExporter_OpenHonoursContext(t *testing.T) {
 		require.ErrorIs(t, openErr, context.Canceled)
 	case <-bound.Done():
 		require.FailNow(t, "the open did not end with its context")
+	}
+}
+
+// A password that the connection names and that reads as nothing is refused when the exporter is built, with the
+// setting named, as the dial refuses it.
+func TestBuilder_ValkeyExporter_EmptyPasswordIsRefused(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		env     map[string]string
+		name    string
+		wantErr string
+	}{
+		{name: "empty", env: map[string]string{envPass: ""}, wantErr: passwordSetting},
+		{name: "white space", env: map[string]string{envPass: "  "}, wantErr: passwordSetting},
+		{name: "unset", env: map[string]string{}, wantErr: passwordSetting},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := "exporters:\n  e: {kind: valkey, connection: store, eventType: usage}\n"
+			cfg, opts := parseDoc(t, valkeyConnections+body, tt.env)
+
+			_, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.ErrorIs(t, err, events.ErrUnresolvedSecret)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
 	}
 }

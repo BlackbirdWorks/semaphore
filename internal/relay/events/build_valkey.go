@@ -36,16 +36,15 @@ func (b Builder) valkeyExporter(
 		return builtExporter{}, settingsError("connection", err.Error())
 	}
 
-	// the passwords are part of the identity: a rotated secret rebuilds the exporter
-	_, err = b.secret(id, "connection.password", conn.Valkey.Password)
+	// the passwords are part of the identity: a rotated secret rebuilds the exporter. The dial reads them through the
+	// same function.
+	creds, err := valkeydial.ResolveCredentials(conn.Valkey, b.Secrets)
 	if err != nil {
-		return builtExporter{}, err
+		return builtExporter{}, fmt.Errorf("%w: connection.%w", ErrUnresolvedSecret, err)
 	}
 
-	_, err = b.secret(id, "connection.sentinel.password", conn.Valkey.Sentinel.Password)
-	if err != nil {
-		return builtExporter{}, err
-	}
+	id.addSecret("connection.password", conn.Valkey.Password, creds.Password.Reveal())
+	id.addSecret("connection.sentinel.password", conn.Valkey.Sentinel.Password, creds.SentinelPassword.Reveal())
 
 	err = b.connectionIdentity(id, exp.Connection, conn)
 	if err != nil {
