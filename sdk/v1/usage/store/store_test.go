@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -130,4 +132,30 @@ func TestParseCursor(t *testing.T) {
 		_, _, err = store.ParseCursor("set", cursor)
 		require.ErrorIs(t, err, store.ErrInvalidPage, cursor)
 	}
+}
+
+// the longest cursor (an 8-digit tag, the lowest second, a 1,024-byte key) is read back and is exactly the bound.
+func TestParseCursor_Longest(t *testing.T) {
+	t.Parallel()
+
+	const longest = 1024
+
+	key := strings.Repeat("k", longest)
+
+	var widest int
+
+	for i := range 64 {
+		set := fmt.Sprintf("set-%d", i)
+		cursor := store.EncodeCursor(set, math.MinInt64, key)
+
+		require.LessOrEqual(t, len(cursor), store.MaxCursorLen, set)
+		widest = max(widest, len(cursor))
+
+		at, got, err := store.ParseCursor(set, cursor)
+		require.NoError(t, err, set)
+		assert.Equal(t, int64(math.MinInt64), at)
+		assert.Equal(t, key, got)
+	}
+
+	assert.Equal(t, store.MaxCursorLen, widest)
 }

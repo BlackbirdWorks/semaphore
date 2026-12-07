@@ -37,10 +37,31 @@ const (
 // base is a UTC midnight far from any real clock; the contract only uses instants around it.
 func base() time.Time { return time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC) }
 
+// DefaultMaxKeyBytes is the longest flag key that a store must hold unless [Config] says less: the flag-file bound.
+const DefaultMaxKeyBytes = 1024
+
+// Config tells the contract what a store can hold.
+type Config struct {
+	// MaxKeyBytes is the longest flag key the store holds; zero means [DefaultMaxKeyBytes].
+	MaxKeyBytes int
+}
+
 // RunStoreContract runs the behaviour every [usage.Store] must have. newStore returns a fresh, empty store and a
 // seeder that writes to it the way the writer does (see [Seeder]). Every case runs in parallel on its own store.
 func RunStoreContract(t *testing.T, newStore func(t *testing.T) (usage.Store, Seeder)) {
 	t.Helper()
+
+	RunStoreContractWith(t, Config{}, newStore)
+}
+
+// RunStoreContractWith is [RunStoreContract] for a store with the limits of cfg.
+func RunStoreContractWith(t *testing.T, cfg Config, newStore func(t *testing.T) (usage.Store, Seeder)) {
+	t.Helper()
+
+	longest := cfg.MaxKeyBytes
+	if longest <= 0 {
+		longest = DefaultMaxKeyBytes
+	}
 
 	cases := map[string]func(t *testing.T, store usage.Store, seed Seeder){
 		"counts of named keys are zero-filled in order": contractNamedCounts,
@@ -55,14 +76,19 @@ func RunStoreContract(t *testing.T, newStore func(t *testing.T) (usage.Store, Se
 		"scan pages through ties far larger than a page": contractScanManyTies,
 		"scan limit default, maximum and negative":       contractScanLimits,
 		"scan with a malformed cursor":                   contractScanBadCursor,
-		"last uses have second precision":                contractSecondPrecision,
-		"counts bounds are rounded outward in UTC":       contractUnalignedBounds,
-		"counts of a period that is not forward":         contractBackwardPeriod,
-		"nil and empty keys mean every key":              contractEmptyKeys,
-		"more than 1,000 keys and 32 buckets":            contractManyKeys,
-		"flag set names with odd characters stay apart":  contractOddNames,
-		"last use never moves back":                      contractLastMonotone,
-		"a cancelled context is an error":                contractCancelled,
+		"paging over the longest storable keys": func(t *testing.T, store usage.Store, seed Seeder) {
+			t.Helper()
+
+			contractScanLongestKeys(t, store, seed, longest)
+		},
+		"last uses have second precision":               contractSecondPrecision,
+		"counts bounds are rounded outward in UTC":      contractUnalignedBounds,
+		"counts of a period that is not forward":        contractBackwardPeriod,
+		"nil and empty keys mean every key":             contractEmptyKeys,
+		"more than 1,000 keys and 32 buckets":           contractManyKeys,
+		"flag set names with odd characters stay apart": contractOddNames,
+		"last use never moves back":                     contractLastMonotone,
+		"a cancelled context is an error":               contractCancelled,
 	}
 
 	for name, run := range cases {
@@ -297,7 +323,7 @@ const (
 	manyTies          = 5000
 	manyTiesLimit     = 100
 	pagesBeforeWrites = 5
-	maxCursorLen      = 1024 // store.MaxCursorLen
+	tooLongCursor     = 4096 // far above store.MaxCursorLen
 	earlyTie          = 200
 	lateTie           = 3000
 )
@@ -404,14 +430,48 @@ func contractScanBadCursor(t *testing.T, store usage.Store, seed Seeder) {
 
 	cursors := []string{
 		"50", "%%%", "bm9zZXA", "bm9wZTprZXk",
-		foreign.Next,                        // made for another flag set
-		strings.Repeat("a", maxCursorLen+1), // longer than any cursor of a store
+		foreign.Next,                       // made for another flag set
+		strings.Repeat("a", tooLongCursor), // longer than any cursor of a store
 	}
 
 	for _, cursor := range cursors {
 		_, err = store.Scan(t.Context(), "s", base(), usage.Page{Cursor: cursor})
 		require.ErrorIs(t, err, usage.ErrInvalidPage, cursor)
 	}
+}
+
+// contractScanLongestKeys: keys of the longest length the store holds, pages of one: every Next is accepted by the
+// next call and the pages together hold exactly the keys.
+func contractScanLongestKeys(t *testing.T, store usage.Store, seed Seeder, longest int) {
+	t.Helper()
+
+	const numbered = 2 // the key starts with two digits, so that the keys differ and sort in order
+
+	want := make([]string, 0, three)
+
+	for i := range three {
+		key := fmt.Sprintf("%02d", i) + strings.Repeat("k", longest-numbered)
+		want = append(want, key)
+		seed.Add(usage.Flag{FlagSet: "s", Key: key}, base().Add(hour), 1)
+	}
+
+	var got []string
+
+	page := usage.Page{Limit: 1}
+
+	for range three + 1 {
+		res, err := store.Scan(t.Context(), "s", base().Add(day), page)
+		require.NoError(t, err)
+
+		got = append(got, keysOf(res)...)
+		if res.Next == "" {
+			break
+		}
+
+		page.Cursor = res.Next
+	}
+
+	assert.Equal(t, want, got)
 }
 
 // contractSecondPrecision: last uses are whole seconds in every store, and "before" is cut to the second.
