@@ -38,7 +38,9 @@ var errProtocol = errors.New("not a command")
 // handshake of go-redis and valkey-go (HELLO, CLIENT, SELECT, CLUSTER, PING) and the commands of the segment
 // providers (SMISMEMBER, GET) over the sets and values it was given; [Stub.Answer] replaces every reply.
 type Stub struct {
-	sets   map[string]map[string]bool
+	sets map[string]map[string]bool
+	// zsets are the sorted sets, member to score.
+	zsets  map[string]map[string]int64
 	values map[string]string
 	ln     net.Listener
 	conns  map[net.Conn]struct{}
@@ -48,7 +50,9 @@ type Stub struct {
 	answer atomic.Pointer[string]
 	// extra is what the flag source tests arrange: faults, credentials, the log of commands, a cluster.
 	extra extras
-	wg    sync.WaitGroup
+	// storeTime is the answer of TIME in milliseconds (zero: the clock).
+	storeTime atomic.Int64
+	wg        sync.WaitGroup
 	// accepting is the accept loop, which ends when the listener is closed.
 	accepting sync.WaitGroup
 	mu        sync.Mutex

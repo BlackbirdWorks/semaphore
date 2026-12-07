@@ -38,7 +38,10 @@ type extras struct {
 	// faultLeft is the number of commands that a fault of faultCmd still answers; a name that is not in it answers
 	// until it is cleared.
 	faultLeft map[string]int
+	// faultExec are the replies that a command inside a transaction gets at EXEC (the command was queued).
+	faultExec map[string]string
 	held      map[string]func(context.Context)
+	before    map[string]func()
 	stalled   map[string]func(context.Context)
 	topology  *topology
 	user      string
@@ -52,7 +55,11 @@ type extras struct {
 type session struct {
 	// held is the connection that the commands are read through: it keeps what the watcher of a hold read.
 	held   *stashConn
+	queue  [][]string
 	authed bool
+	inTx   bool
+	// aborted is a transaction with a command that was refused: EXEC discards it.
+	aborted bool
 }
 
 // Put sets the string value of a key, as SET does.
@@ -125,6 +132,34 @@ func (s *Stub) FailCommand(name, raw string) {
 	s.extra.faultCmd[strings.ToUpper(name)] = raw
 }
 
+// FailInExec makes every command of that name, once queued by MULTI, answer with raw inside the array that EXEC
+// returns, as a server does when the ACL of the user changes between the queueing and EXEC; until it is called again
+// with an empty reply. The command is accepted when queued.
+func (s *Stub) FailInExec(name, raw string) {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.faultExec == nil {
+		s.extra.faultExec = map[string]string{}
+	}
+
+	if raw == "" {
+		delete(s.extra.faultExec, strings.ToUpper(name))
+
+		return
+	}
+
+	s.extra.faultExec[strings.ToUpper(name)] = raw
+}
+
+// execFault is the reply that a queued command gets at EXEC instead of its own, or the empty string.
+func (s *Stub) execFault(name string) string {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	return s.extra.faultExec[name]
+}
+
 // FailCommandTimes makes the next times commands of that name answer with raw, then goes back to the normal answers.
 func (s *Stub) FailCommandTimes(name, raw string, times int) {
 	s.FailCommand(name, raw)
@@ -155,6 +190,25 @@ func (s *Stub) spend(name string) {
 	}
 
 	s.extra.faultLeft[name] = left - 1
+}
+
+// Before makes the stub call hook just before it answers a command of that name (a writer that lands between two
+// commands of a client). It runs outside the locks of the stub, so it may write to it. A nil hook clears it.
+func (s *Stub) Before(name string, hook func()) {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.before == nil {
+		s.extra.before = map[string]func(){}
+	}
+
+	if hook == nil {
+		delete(s.extra.before, strings.ToUpper(name))
+
+		return
+	}
+
+	s.extra.before[strings.ToUpper(name)] = hook
 }
 
 // HoldKey makes a GET of the key call hold before it is answered, with a context that ends when the client closes the
@@ -349,6 +403,7 @@ func (s *Stub) Commands() [][]string {
 // intake is what the stub decides about a command while it holds the lock of the arrangements: the faults that apply,
 // whether a login is due, and the hold or stall of the key.
 type intake struct {
+	before   func()
 	hold     func(context.Context)
 	stall    func(context.Context)
 	fault    string
@@ -362,7 +417,7 @@ func (s *Stub) take(name string, args []string) intake {
 
 	s.extra.log = append(s.extra.log, slices.Clone(args))
 
-	plan := intake{needAuth: s.extra.needAuth, fault: s.extra.faultCmd[name]}
+	plan := intake{needAuth: s.extra.needAuth, fault: s.extra.faultCmd[name], before: s.extra.before[name]}
 
 	switch {
 	case plan.fault != "":
@@ -404,7 +459,13 @@ func (s *Stub) dispatch(sess *session, args []string) (string, bool) {
 	}
 
 	if plan.fault != "" {
+		sess.failed(name)
+
 		return plan.fault, true
+	}
+
+	if plan.before != nil {
+		plan.before()
 	}
 
 	if plan.hold != nil {
@@ -413,6 +474,10 @@ func (s *Stub) dispatch(sess *session, args []string) (string, bool) {
 
 	if plan.stall != nil {
 		return stalledReply(sess.held, s.readOf(name, args), plan.stall)
+	}
+
+	if reply, handled := s.transaction(sess, name, args); handled {
+		return reply, true
 	}
 
 	return s.serveCommand(name, args)
@@ -441,6 +506,10 @@ func (s *Stub) serveCommand(name string, args []string) (string, bool) {
 		return s.getrange(args), true
 	case "EXISTS":
 		return s.exists(args), true
+	}
+
+	if reply, handled := s.zsetCommand(name, args); handled {
+		return reply, true
 	}
 
 	return s.reply(args)
@@ -479,9 +548,10 @@ func (s *Stub) exists(args []string) string {
 	s.mu.Lock()
 	_, isString := s.values[args[1]]
 	_, isSet := s.sets[args[1]]
+	_, isZSet := s.zsets[args[1]]
 	s.mu.Unlock()
 
-	return ":" + strconv.Itoa(boolInt(isString || isSet)) + "\r\n"
+	return ":" + strconv.Itoa(boolInt(isString || isSet || isZSet)) + "\r\n"
 }
 
 // strlen answers STRLEN: the length of the string, zero for a key that is not there, WRONGTYPE for a set.
@@ -500,9 +570,10 @@ func (s *Stub) strlen(args []string) string {
 func (s *Stub) getWrongType(args []string) (string, bool) {
 	s.mu.Lock()
 	_, isSet := s.sets[args[1]]
+	_, isZSet := s.zsets[args[1]]
 	s.mu.Unlock()
 
-	if isSet {
+	if isSet || isZSet {
 		return "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n", true
 	}
 
@@ -588,6 +659,7 @@ func (s *Stub) scan(args []string) string {
 	s.mu.Lock()
 	keys := slices.Collect(maps.Keys(s.values))
 	keys = slices.AppendSeq(keys, maps.Keys(s.sets))
+	keys = slices.AppendSeq(keys, maps.Keys(s.zsets))
 	s.mu.Unlock()
 
 	slices.Sort(keys)

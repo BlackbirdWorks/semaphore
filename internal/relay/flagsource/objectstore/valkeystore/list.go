@@ -51,7 +51,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 
 // describe is the entry of a key: its marker and size come from its value.
 func (s *Store) describe(ctx context.Context, name string) (objectstore.ListEntry, error) {
-	value, err := s.object(ctx, name, flagspec.DefaultMaxObjectBytes)
+	value, err := s.content(ctx, name)
 
 	if errors.Is(err, objectstore.ErrTooLarge) {
 		return objectstore.ListEntry{Key: name, Marker: oversize, Size: flagspec.DefaultMaxObjectBytes + 1}, nil
@@ -62,6 +62,22 @@ func (s *Store) describe(ctx context.Context, name string) (objectstore.ListEntr
 	}
 
 	return objectstore.ListEntry{Key: name, Marker: storekit.ValueHash(value), Size: int64(len(value))}, nil
+}
+
+// content is the value of a key, or the flag file of a virtual one: the file a Get reads (the same pass, so a listing
+// reads only what changed too).
+func (s *Store) content(ctx context.Context, name string) ([]byte, error) {
+	prefix, virtual := s.virtual[name]
+	if !virtual {
+		return s.object(ctx, name, flagspec.DefaultMaxObjectBytes)
+	}
+
+	obj, err := s.virtualFile(ctx, objectstore.GetRequest{Key: name, Limit: flagspec.DefaultMaxObjectBytes}, prefix)
+	if err != nil {
+		return nil, err
+	}
+
+	return obj.Bytes, nil
 }
 
 // CanHead implements [objectstore.Lister]: Head is a GET.

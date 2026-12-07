@@ -26,8 +26,6 @@ var (
 	ErrServer = errors.New("valkey: the server answered with an error")
 	// ErrChanged is the cause of a value that grew while the store read it: the read is tried again.
 	ErrChanged = errors.New("valkey: a value changed while it was read")
-	// ErrNotJSON is the cause of a value under the prefix of a flag file that is not JSON.
-	ErrNotJSON = errors.New("valkey: a value of a flag file is not JSON")
 )
 
 // refused reports whether the error of the server is one that a retry does not fix without a change of the setting or

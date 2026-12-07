@@ -135,7 +135,11 @@ func TestRedis_Tracing(t *testing.T) {
 	}
 
 	// the value, the flag file and the listing: each reads in a pipeline of lengths and one of values (a client span for
-	// each pipeline, named by its commands), and the flag file and the listing scan
-	want := map[string]int{"redis.pipeline strlen": 3, "redis.pipeline getrange": 3, "scan": 2}
+	// each pipeline, named by its commands), and the flag file and the listing scan; the flag file starts with the one
+	// transaction that reads its sorted set
+	want := map[string]int{
+		"redis.pipeline strlen": 3, "redis.pipeline getrange": 3, "scan": 2,
+		"redis.pipeline multi zcard zrangebyscore time exec": 1,
+	}
 	assert.Equal(t, want, spans, "one client span for each command and each pipeline")
 }

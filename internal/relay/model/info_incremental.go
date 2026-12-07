@@ -29,9 +29,19 @@ type IncrementalFileInfo struct {
 	ItemsWithoutUpdate int `json:"itemsWithoutUpdate"`
 	// FutureItems counts the items seen with an update time later than the clock of the store plus the overlap.
 	FutureItems int `json:"futureItems"`
+	// UnreadableItems is the number of items of the file that cannot be read now (a value that is not JSON, say): the
+	// flag keeps the definition held, and is absent when none is held. It is back to zero once every such item is
+	// repaired or deleted.
+	UnreadableItems int `json:"unreadableItems"`
+	// CountOffset is the constant that the count of the store differs from the live items read in full by (see
+	// Unreconciled).
+	CountOffset int `json:"countOffset"`
 	// DeltaUnavailable is true while the store cannot answer a delta (the index it reads deltas from is missing or
 	// refused): every read is then a full read, and the flags stay current at that cost.
 	DeltaUnavailable bool `json:"deltaUnavailable"`
+	// Unreconciled is true while the count the store gives (a sorted set, a counter) differs from the items it lists by
+	// a constant, CountOffset: a member with no key, say. The flags served are the ones the store lists.
+	Unreconciled bool `json:"unreconciled"`
 	// StoreClockSupplied is true when the last read carried the clock of the store; false is the exposure to a clock
 	// of the relay that differs from the one of the writers.
 	StoreClockSupplied bool `json:"storeClockSupplied"`

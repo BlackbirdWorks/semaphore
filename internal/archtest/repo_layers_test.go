@@ -115,7 +115,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "modules/core/segment/segmenttest/...", Layer: layerTestSupport},
 		{Path: "modules/core/segment/segmentadmin/admintest", Layer: layerTestSupport},
 		{Path: pkgSegStore + "/dialtest", Layer: layerTestSupport},
-		{Path: pkgObjStore + "/storetest", Layer: layerTestSupport},
+		{Path: pkgObjStore + "/storetest/...", Layer: layerTestSupport},
 		{Path: pkgObjStore + "/azurestore/ambientauth", Layer: layerTestSupport},
 		{Path: "internal/archtest", Layer: layerTestSupport},
 		{Path: "internal/docstest", Layer: layerTestSupport},
