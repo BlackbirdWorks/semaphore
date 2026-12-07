@@ -117,15 +117,18 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
 func (t *FlagsTree) Checked(entry *FlagEntry) (FlagCheck, bool)
 func (t *FlagsTree) Decode(out any) error
 func (t *FlagsTree) Entries() ([]FlagEntry, bool)
+func (t *FlagsTree) IsJSON() bool
 func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error)
 func (t *FlagsTree) Release()
 func (t *FlagsTree) Single() bool
 func (t *FlagsTree) Take() bool
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error)
 func ChecksumOf(data []byte) Checksum
+func EncodeJSONEntries(entries []FlagEntry) []byte
 func Marshal(m *Document) ([]byte, error)
 func MarshalFlagSet(d *FlagSetFile) ([]byte, error)
 func ParseFlagsTree(data []byte) (*FlagsTree, error)
+func ParseJSONFlagsTree(data []byte) (*FlagsTree, error)
 func StepsExceeded(steps int) bool
 func Unmarshal(data []byte) (*Document, DecodeInfo, error)
 func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error)

@@ -9,6 +9,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -166,4 +168,112 @@ func stateOf(value string) *flagstate.FlagState {
 	state.Value = value
 
 	return &state
+}
+
+func TestAllFlags_MarshalWireLine(t *testing.T) {
+	t.Parallel()
+
+	stored, err := flagstate.EncodeValue(map[string]any{"z": 1, "html": "<&>", "js": "\u2028"})
+	require.NoError(t, err)
+
+	tests := []struct {
+		build   func() flagstate.AllFlags
+		name    string
+		wantErr bool
+	}{
+		{
+			name:  "zero invalid",
+			build: func() flagstate.AllFlags { return flagstate.AllFlags{} },
+		},
+		{
+			name:  "empty valid",
+			build: flagstate.NewAllFlags,
+		},
+		{
+			name: "mixed plain, stored, metadata, errorDetails, segmentStatus",
+			build: func() flagstate.AllFlags {
+				all := flagstate.NewAllFlagsSized(3)
+				all.AddFlag("b-flag", &flagstate.FlagState{
+					Value:         stored,
+					Timestamp:     1700000001,
+					VariationType: "v1",
+					TrackEvents:   true,
+					Failed:        false,
+					ErrorCode:     "",
+					ErrorDetails:  "",
+					Reason:        flagdef.ReasonTargetingMatch,
+					Metadata:      map[string]any{"b": true, "a": 1},
+					SegmentStatus: segment.StatusStale,
+				})
+				all.AddFlag("a-flag", &flagstate.FlagState{
+					Value:         "<ok>",
+					Timestamp:     1700000002,
+					VariationType: "v2",
+					TrackEvents:   false,
+					Failed:        true,
+					ErrorCode:     flagdef.ErrorCodeGeneral,
+					ErrorDetails:  "bad\nline",
+					Reason:        flagdef.ReasonError,
+					Metadata:      nil,
+					SegmentStatus: segment.StatusHealthy,
+				})
+				all.AddFlag("c-flag", &flagstate.FlagState{
+					Value:         nil,
+					Timestamp:     0,
+					VariationType: "SdkDefault",
+					TrackEvents:   false,
+					Failed:        false,
+					ErrorCode:     "",
+					ErrorDetails:  "",
+					Reason:        flagdef.ReasonDisabled,
+					Metadata:      nil,
+					SegmentStatus: segment.StatusHealthy,
+				})
+
+				return all
+			},
+		},
+		{
+			name: "unheld encoded value fails",
+			build: func() flagstate.AllFlags {
+				all := flagstate.NewAllFlagsSized(1)
+				all.AddFlag("bad", &flagstate.FlagState{
+					Value:         flagstate.EncodedValue{},
+					Timestamp:     0,
+					VariationType: "",
+					TrackEvents:   false,
+					Failed:        false,
+					ErrorCode:     "",
+					ErrorDetails:  "",
+					Reason:        "",
+					Metadata:      nil,
+					SegmentStatus: segment.StatusHealthy,
+				})
+
+				return all
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			all := tt.build()
+			want, wantErr := jsonkit.MarshalWireLine(all)
+			got, gotErr := all.MarshalWireLine()
+
+			if tt.wantErr {
+				require.Error(t, wantErr)
+				require.Error(t, gotErr)
+
+				return
+			}
+
+			require.NoError(t, wantErr)
+			require.NoError(t, gotErr)
+			assert.Equal(t, string(want), string(got))
+		})
+	}
 }

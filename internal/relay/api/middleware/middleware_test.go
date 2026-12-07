@@ -1073,3 +1073,94 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 		})
 	}
 }
+
+// TestPrometheus_SeriesCache verifies repeated routed requests reuse cached series and invalid UTF-8 labels
+// are handled safely.
+func TestPrometheus_SeriesCache(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		pattern    string
+		host       string
+		path       string
+		repeat     int
+		wantCount  int
+		wantSeries int
+	}{
+		{
+			name:       "routed cache hit",
+			pattern:    "POST /ofrep/v1/evaluate/flags/{flagKey}",
+			host:       "relay.example",
+			path:       "/ofrep/v1/evaluate/flags/f1",
+			repeat:     4,
+			wantCount:  4,
+			wantSeries: 1,
+		},
+		{
+			name:       "invalid utf8 path sanitized",
+			pattern:    "/",
+			host:       "relay.example",
+			path:       "/bad\xffpath",
+			repeat:     2,
+			wantCount:  2,
+			wantSeries: 1,
+		},
+		{
+			name:       "invalid utf8 host dropped safely",
+			pattern:    "GET /health",
+			host:       "bad\xffhost",
+			path:       "/health",
+			repeat:     2,
+			wantCount:  0,
+			wantSeries: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			reg := prometheus.NewRegistry()
+			prom, err := middleware.Prometheus(middleware.PrometheusConfig{
+				Registerer:        reg,
+				Subsystem:         subsystem,
+				HistogramOptsFunc: nil,
+			})
+			require.NoError(t, err)
+
+			handler := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Pattern = tt.pattern
+
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(tea))
+			}))
+
+			for range tt.repeat {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+				req.Host = tt.host
+				req.URL.Path = tt.path
+				serve(handler, req)
+			}
+
+			families, err := reg.Gather()
+			require.NoError(t, err)
+
+			gotSeries, gotCount := 0, 0
+
+			for _, family := range families {
+				if family.GetName() != subRequests {
+					continue
+				}
+
+				gotSeries = len(family.GetMetric())
+				for _, m := range family.GetMetric() {
+					gotCount += int(m.GetCounter().GetValue())
+				}
+			}
+
+			assert.Equal(t, tt.wantSeries, gotSeries)
+			assert.Equal(t, tt.wantCount, gotCount)
+		})
+	}
+}

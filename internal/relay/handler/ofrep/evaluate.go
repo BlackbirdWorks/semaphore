@@ -22,7 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -97,9 +97,9 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 			"No key provided in the URL"))
 	}
 
-	reqBody := new(model.OFREPEvalFlagRequest)
+	var reqBody model.OFREPEvalFlagRequest
 
-	err := bindBody(w, r, reqBody)
+	err := bindOFREPRequest(w, r, &reqBody)
 	if err != nil {
 		return writeJSON(
 			w,
@@ -108,7 +108,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		)
 	}
 
-	validateErr := assertOFREPEvaluateRequest(reqBody)
+	validateErr := assertOFREPEvaluateRequest(&reqBody)
 	if validateErr != nil {
 		return writeJSON(w, http.StatusBadRequest, model.OFREPEvaluateResponseError{
 			OFREPCommonResponseError: *validateErr,
@@ -116,7 +116,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		})
 	}
 
-	evalCtx, err := evaluationContextFromOFREPRequest(reqBody)
+	evalCtx, err := evaluationContextFromOFREPRequest(&reqBody)
 	if err != nil {
 		return writeJSON(w, http.StatusBadRequest, err)
 	}
@@ -179,19 +179,19 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 
 // BulkEvaluate is the entry point to evaluate in bulk flags using the OpenFeature Remote Evaluation Protocol.
 func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) error {
-	request := new(model.OFREPEvalFlagRequest)
+	var request model.OFREPEvalFlagRequest
 
-	err := bindBody(w, r, request)
+	err := bindOFREPRequest(w, r, &request)
 	if err != nil {
 		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
 	}
 
-	validateErr := assertOFREPEvaluateRequest(request)
+	validateErr := assertOFREPEvaluateRequest(&request)
 	if validateErr != nil {
 		return writeJSON(w, http.StatusBadRequest, validateErr)
 	}
 
-	evalCtx, err := evaluationContextFromOFREPRequest(request)
+	evalCtx, err := evaluationContextFromOFREPRequest(&request)
 	if err != nil {
 		return writeJSON(w, http.StatusBadRequest, err)
 	}
@@ -256,27 +256,52 @@ type relayAnswer struct {
 	metadata model.RelayMetadata
 }
 
-// writeSingle writes the answer of a single evaluation. A typed answer and its metadata are one allocation:
-// the metadata is a field of the block that the response points into.
+// writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack:
+// the response is encoded directly into one newline-terminated buffer without heap-allocating the response struct.
 func (h *EvaluateCtrl) writeSingle(
 	w http.ResponseWriter, flagKey string, flagValue *coremodel.RawVarResult, value any, reason string,
 ) error {
+	hdr := w.Header()
+	hdr.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	w.WriteHeader(http.StatusOK)
+
 	metadata, relay, typed := h.singleMetadata(flagValue)
 	if typed {
 		h.metrics.IncTypedMetadataAnswer()
 
-		answer := &relayAnswer{metadata: relay}
+		answer := relayAnswer{metadata: relay}
 		answer.response = model.OFREPEvaluateRelayResponse{
 			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: &answer.metadata,
 		}
 
-		// a pointer: the encoder calls the streaming method of the result only on a value that it can address
-		return writeJSON(w, http.StatusOK, &answer.response)
+		body, err := answer.response.MarshalWireLine()
+		if err != nil {
+			return fmt.Errorf("writing the OFREP response: %w", err)
+		}
+
+		_, err = w.Write(body)
+		if err != nil {
+			return fmt.Errorf("writing the OFREP response: %w", err)
+		}
+
+		return nil
 	}
 
-	return writeJSON(w, http.StatusOK, &model.OFREPEvaluateSuccessResponse{
+	resp := model.OFREPEvaluateSuccessResponse{
 		Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: metadata,
-	})
+	}
+
+	body, err := resp.MarshalWireLine()
+	if err != nil {
+		return fmt.Errorf("writing the OFREP response: %w", err)
+	}
+
+	_, err = w.Write(body)
+	if err != nil {
+		return fmt.Errorf("writing the OFREP response: %w", err)
+	}
+
+	return nil
 }
 
 // singleMetadata is the metadata of the answer to a single evaluation: a [model.RelayMetadata] when the flag has no
@@ -632,29 +657,6 @@ const MaxBodyBytes = helper.MaxBodyBytes
 
 // ErrBodyTooLarge is the error of a request body larger than MaxBodyBytes.
 var ErrBodyTooLarge = errors.New("the request body is too large")
-
-// bindBody decodes the JSON body of the request. A body that is larger than MaxBodyBytes is refused before it is
-// read when its length is known, and while it is read when it is not (no allocation on the way).
-func bindBody(w http.ResponseWriter, r *http.Request, target any) error {
-	if r.ContentLength > MaxBodyBytes {
-		return fmt.Errorf("%w: %d bytes, the limit is %d", ErrBodyTooLarge, r.ContentLength, MaxBodyBytes)
-	}
-
-	if r.ContentLength < 0 {
-		boundedio.LimitBody(w, r, MaxBodyBytes)
-	}
-
-	err := helper.BindBody(r, target)
-	if err != nil {
-		if boundedio.TooLarge(err) {
-			return fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
-		}
-
-		return fmt.Errorf("%w", err)
-	}
-
-	return nil
-}
 
 // flagSetError turns the failure to find the flag set of a request into the error to send. A key that
 // authenticated and is an admin key may not evaluate flags: the client is forbidden to. Every other failure keeps
