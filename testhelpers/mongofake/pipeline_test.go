@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
@@ -21,6 +23,7 @@ const (
 	clockMs      = int64(1_800_000_000_000)
 	collName     = "flags"
 	fieldFlag    = "flag"
+	marker       = "semaphoreCount"
 )
 
 func stampedDoc(id int, flag string, ms int64) bson.D {
@@ -31,85 +34,141 @@ func stampedDoc(id int, flag string, ms int64) bson.D {
 	}
 }
 
-// facet is the delta statement of the flag source.
-func facet(since int64) mongo.Pipeline {
+// statement is the delta statement of the flag source.
+func statement(since int64) mongo.Pipeline {
+	isString := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldFlag}}, "string"}}}
+	isDate := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldUpdated}}, "date"}}}
+
 	return mongo.Pipeline{
-		{{Key: "$facet", Value: bson.D{
-			{Key: "count", Value: bson.A{
-				bson.D{
-					{
-						Key:   matchStage,
-						Value: bson.D{{Key: fieldFlag, Value: bson.D{{Key: typeOperator, Value: "string"}}}},
-					},
-				},
-				bson.D{{Key: "$group", Value: bson.D{{Key: fieldID, Value: "$" + fieldFlag}}}},
-				bson.D{{Key: "$count", Value: "n"}},
-			}},
-			{Key: "changed", Value: bson.A{
-				bson.D{{Key: matchStage, Value: bson.D{{Key: fieldUpdated, Value: bson.D{
-					{Key: "$gte", Value: bson.DateTime(since)}}}}}},
-			}},
-		}}},
-		{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}}}},
+		{{Key: matchStage, Value: bson.D{{Key: fieldUpdated, Value: bson.D{{Key: "$gte", Value: bson.DateTime(since)}}}}}},
+		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: collName}, {Key: "pipeline", Value: mongo.Pipeline{
+			{{Key: matchStage, Value: bson.D{{Key: "$expr", Value: isString}}}},
+			{{Key: "$group", Value: bson.D{
+				{Key: fieldID, Value: nil},
+				{Key: "names", Value: bson.D{{Key: "$addToSet", Value: "$" + fieldFlag}}},
+				{Key: "docs", Value: bson.D{{Key: "$sum", Value: 1}}},
+				{Key: "unstamped", Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{isDate, 0, 1}}}}}},
+			}}},
+			{{Key: "$project", Value: bson.D{
+				{Key: fieldID, Value: 0}, {Key: "docs", Value: 1}, {Key: "unstamped", Value: 1},
+				{Key: "names", Value: bson.D{{Key: "$size", Value: "$names"}}},
+			}}},
+			{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}, {Key: marker, Value: true}}}},
+		}}}}},
 	}
 }
 
-type facetAnswer struct {
-	Count []struct {
-		N int32 `bson:"n"`
-	} `bson:"count"`
-	Changed []bson.D      `bson:"changed"`
-	Now     bson.DateTime `bson:"now"`
+// answer is what the statement gives: the changed documents, and the count document when there is one.
+type answer struct {
+	Changed []any
+	Counts  *struct {
+		Names     int32         `bson:"names"`
+		Docs      int32         `bson:"docs"`
+		Unstamped int32         `bson:"unstamped"`
+		Now       bson.DateTime `bson:"now"`
+	}
 }
 
-func aggregateOne(t *testing.T, coll *mongo.Collection, pipeline mongo.Pipeline) (facetAnswer, error) {
+func aggregateOne(t *testing.T, coll *mongo.Collection, pipeline mongo.Pipeline) (answer, error) {
 	t.Helper()
 
 	cursor, err := coll.Aggregate(t.Context(), pipeline)
 	if err != nil {
-		return facetAnswer{}, fmt.Errorf("aggregate: %w", err)
+		return answer{}, fmt.Errorf("aggregate: %w", err)
 	}
 
-	var out []facetAnswer
+	var (
+		out []bson.Raw
+		got answer
+	)
 
 	require.NoError(t, cursor.All(t.Context(), &out))
-	require.Len(t, out, 1)
 
-	return out[0], nil
+	for _, raw := range out {
+		if raw.Lookup(marker).Type == 0 {
+			got.Changed = append(got.Changed, raw.Lookup(fieldID).Int32())
+
+			continue
+		}
+
+		got.Counts = &struct {
+			Names     int32         `bson:"names"`
+			Docs      int32         `bson:"docs"`
+			Unstamped int32         `bson:"unstamped"`
+			Now       bson.DateTime `bson:"now"`
+		}{}
+
+		require.NoError(t, bson.Unmarshal(raw, got.Counts))
+	}
+
+	return got, nil
 }
 
+// TestServer_Pipeline runs the statement over the shapes of document that a real server was measured on (the same
+// table is run against a real server by the docker test of the flag source).
 func TestServer_Pipeline(t *testing.T) {
 	t.Parallel()
 
+	plain := func(id int, fields ...bson.E) bson.D {
+		return append(bson.D{{Key: fieldID, Value: id}}, fields...)
+	}
+
+	date := bson.E{Key: fieldUpdated, Value: bson.DateTime(500)}
+	named := bson.E{Key: fieldFlag, Value: "a"}
+
 	tests := []struct {
-		name      string
-		docs      []bson.D
-		wantIDs   []any
-		since     int64
-		wantCount int
+		name         string
+		docs         []bson.D
+		wantChanged  []any
+		wantNames    int32
+		wantDocs     int32
+		wantUnstamp  int32
+		wantNoCounts bool
+		since        int64
 	}{
-		{name: "empty collection", wantCount: 0},
+		{name: "empty collection", wantNoCounts: true},
+		{name: "one stamped", docs: []bson.D{plain(1, named, date)}, wantNames: 1, wantDocs: 1, wantChanged: []any{int32(1)}},
 		{
-			name:      "all changed",
-			docs:      []bson.D{stampedDoc(1, "a", 100), stampedDoc(2, "b", 200)},
-			since:     100,
-			wantCount: 2, wantIDs: []any{int32(1), int32(2)},
+			name: "the bound is included", docs: []bson.D{plain(1, named, date)}, since: 500,
+			wantNames: 1, wantDocs: 1, wantChanged: []any{int32(1)},
+		},
+		{name: "the bound is excluded below", docs: []bson.D{plain(1, named, date)}, since: 501, wantNames: 1, wantDocs: 1},
+		{name: "no updatedAt", docs: []bson.D{plain(1, named)}, wantNames: 1, wantDocs: 1, wantUnstamp: 1},
+		{
+			name: "null updatedAt", docs: []bson.D{plain(1, named, bson.E{Key: fieldUpdated, Value: nil})},
+			wantNames: 1, wantDocs: 1, wantUnstamp: 1,
 		},
 		{
-			name:      "the bound is included",
-			docs:      []bson.D{stampedDoc(1, "a", 99), stampedDoc(2, "b", 100)},
-			since:     100,
-			wantCount: 2, wantIDs: []any{int32(2)},
+			name: "string updatedAt", docs: []bson.D{plain(1, named, bson.E{Key: fieldUpdated, Value: "x"})},
+			wantNames: 1, wantDocs: 1, wantUnstamp: 1,
 		},
 		{
-			name: "names count once, a document without a string name is no flag, no date is in no delta",
+			name: "int updatedAt", docs: []bson.D{plain(1, named, bson.E{Key: fieldUpdated, Value: int64(5)})},
+			wantNames: 1, wantDocs: 1, wantUnstamp: 1,
+		},
+		{
+			name:      "two documents of one name",
+			docs:      []bson.D{plain(1, named, date), plain(2, named, date)},
+			wantNames: 1, wantDocs: 2, wantChanged: []any{int32(1), int32(2)},
+		},
+		{
+			name:      "names that differ in case are two",
+			docs:      []bson.D{plain(1, named, date), plain(2, bson.E{Key: fieldFlag, Value: "A"}, date)},
+			wantNames: 2, wantDocs: 2, wantChanged: []any{int32(1), int32(2)},
+		},
+		{
+			name: "a flag that is no string is no name: array, null, number, bool, missing",
 			docs: []bson.D{
-				stampedDoc(1, "a", 500), stampedDoc(2, "a", 600), {{Key: fieldID, Value: 3}},
-				{{Key: fieldID, Value: 4}, {Key: fieldFlag, Value: true}},
-				{{Key: fieldID, Value: 5}, {Key: fieldFlag, Value: "c"}, {Key: fieldUpdated, Value: "text"}},
+				plain(1, bson.E{Key: fieldFlag, Value: bson.A{"a"}}, date), plain(2, bson.E{Key: fieldFlag, Value: nil}, date),
+				plain(3, bson.E{Key: fieldFlag, Value: 5}, date), plain(4, bson.E{Key: fieldFlag, Value: true}, date),
+				plain(5, date), plain(6, named, date),
 			},
-			since:     0,
-			wantCount: 2, wantIDs: []any{int32(1), int32(2)},
+			wantNames: 1, wantDocs: 1,
+			wantChanged: []any{int32(1), int32(2), int32(3), int32(4), int32(5), int32(6)},
+		},
+		{
+			name: "only documents that are no flag", docs: []bson.D{plain(1, bson.E{Key: fieldFlag, Value: bson.A{"a"}}, date)},
+			wantNoCounts: true, wantChanged: []any{int32(1)},
 		},
 	}
 
@@ -123,27 +182,86 @@ func TestServer_Pipeline(t *testing.T) {
 
 			coll := connect(t, srv.URI(), nil).Database(database).Collection(collName)
 
-			got, err := aggregateOne(t, coll, facet(tt.since))
+			got, err := aggregateOne(t, coll, statement(tt.since))
 			require.NoError(t, err)
 
-			count := 0
-			if len(got.Count) > 0 {
-				count = int(got.Count[0].N)
+			assert.Equal(t, tt.wantChanged, got.Changed)
+			assert.Equal(t, len(tt.wantChanged), srv.Reads(), "the changed documents are the reads")
+
+			if tt.wantNoCounts {
+				assert.Nil(t, got.Counts)
+
+				return
 			}
 
-			assert.Equal(t, tt.wantCount, count)
-			assert.Equal(t, bson.DateTime(clockMs), got.Now)
-			assert.Equal(t, len(tt.wantIDs), srv.Reads())
-
-			var ids []any
-
-			for _, doc := range got.Changed {
-				ids = append(ids, doc[0].Value)
-			}
-
-			assert.Equal(t, tt.wantIDs, ids)
+			require.NotNil(t, got.Counts)
+			assert.Equal(t, tt.wantNames, got.Counts.Names)
+			assert.Equal(t, tt.wantDocs, got.Counts.Docs)
+			assert.Equal(t, tt.wantUnstamp, got.Counts.Unstamped)
+			assert.Equal(t, bson.DateTime(clockMs), got.Counts.Now)
 		})
 	}
+}
+
+func TestServer_Hint(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, collName, stampedDoc(1, "a", 1))
+
+	coll := connect(t, srv.URI(), nil).Database(database).Collection(collName)
+	hinted := options.Aggregate().SetHint("semaphore_updated_at")
+
+	_, err := coll.Aggregate(t.Context(), statement(0), hinted)
+
+	var command mongo.CommandError
+
+	require.ErrorAs(t, err, &command)
+	assert.Equal(t, int32(2), command.Code, "a hint that names no index is refused with BadValue")
+
+	_, err = coll.Indexes().CreateOne(t.Context(), mongo.IndexModel{
+		Keys: bson.D{{Key: fieldUpdated, Value: 1}}, Options: options.Index().SetName("semaphore_updated_at"),
+	})
+	require.NoError(t, err)
+
+	_, err = coll.Aggregate(t.Context(), statement(0), hinted)
+	require.NoError(t, err)
+
+	require.NoError(t, coll.Indexes().DropOne(t.Context(), "semaphore_updated_at"))
+	require.Error(t, coll.Indexes().DropOne(t.Context(), "semaphore_updated_at"), "an index that is not there")
+
+	_, err = coll.Aggregate(t.Context(), statement(0), hinted)
+	require.Error(t, err)
+
+	srv.AddIndex(database, collName, "semaphore_updated_at", bson.D{{Key: fieldUpdated, Value: 1}})
+	srv.DropIndex(database, collName, "semaphore_updated_at")
+
+	_, err = coll.Aggregate(t.Context(), statement(0), hinted)
+	require.Error(t, err)
+}
+
+func TestServer_ReadConcern(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, collName, stampedDoc(1, "a", 1))
+
+	snapshot := connect(t, srv.URI(), nil).Database(database).
+		Collection(collName, options.Collection().SetReadConcern(readconcern.Snapshot()))
+
+	_, err := snapshot.Aggregate(t.Context(), statement(0))
+
+	var command mongo.CommandError
+
+	require.ErrorAs(t, err, &command)
+	assert.Equal(t, int32(123), command.Code, "a standalone server refuses snapshot")
+	assert.Zero(t, srv.Snapshots())
+
+	srv.AllowSnapshot(true)
+
+	_, err = snapshot.Aggregate(t.Context(), statement(0))
+	require.NoError(t, err)
+	assert.Equal(t, 1, srv.Snapshots())
 }
 
 func TestServer_Pipeline_Clock(t *testing.T) {
@@ -190,12 +308,19 @@ func TestServer_Pipeline_Refusals(t *testing.T) {
 
 	srv.SetMaxDocument(10)
 
-	_, err = coll.Aggregate(t.Context(), facet(0))
+	_, err = coll.Aggregate(t.Context(), statement(0))
 
 	var command mongo.CommandError
 
 	require.ErrorAs(t, err, &command)
-	assert.Equal(t, int32(4031700), command.Code, "an answer over the limit of a document")
+	assert.Equal(t, int32(10334), command.Code, "a document over the limit of a document")
+
+	srv.SetMaxDocument(0)
+	srv.SetGroupMemory(1)
+
+	_, err = coll.Aggregate(t.Context(), statement(0))
+	require.ErrorAs(t, err, &command)
+	assert.Equal(t, int32(292), command.Code, "a group over its memory")
 }
 
 func TestServer_UpsertRemove(t *testing.T) {

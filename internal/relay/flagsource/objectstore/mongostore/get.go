@@ -33,9 +33,22 @@ type readOutcome struct {
 	res  deltaset.Result
 }
 
-// Stats is the state of the files the store holds, sorted by file: passes, items applied, the high water mark, whether
-// the clock of the server was supplied, and whether the collection lacks what a delta needs (deltaUnavailable).
-func (s *Store) Stats() []deltaset.KeyStats { return s.group.Stats() }
+// Stats is the state of the files the store reads incrementally, sorted by file: passes, items applied, the high water
+// mark, whether the clock of the server was supplied, and whether the collection is read in full at every pass
+// (deltaUnavailable: a document has no Date updatedAt, two documents have one name, the update times are not kept
+// current). A collection that did not opt in with the index is not listed: it is read as before the feature.
+func (s *Store) Stats() []deltaset.KeyStats {
+	all := s.group.Stats()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.DeleteFunc(all, func(one deltaset.KeyStats) bool {
+		st := s.files[one.Key]
+
+		return st == nil || st.mode != modeReady
+	})
+}
 
 // Retain keeps the state of the files of the keys and drops the state of every other file: its set and the file it
 // built, so that a file that leaves the configuration is not held (or shown by Stats) for good, and one that comes
@@ -56,35 +69,9 @@ func (s *Store) Retain(keys []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	keep := func(file string) bool { return slices.Contains(files, file) }
-
-	for file := range s.cache {
-		if !keep(file) {
-			delete(s.cache, file)
-		}
-	}
-
-	for file := range s.unreadable {
-		if !keep(file) {
-			delete(s.unreadable, file)
-		}
-	}
-
-	for file := range s.clocks {
-		if !keep(file) {
-			delete(s.clocks, file)
-		}
-	}
-
-	for file := range s.modes {
-		if !keep(file) {
-			delete(s.modes, file)
-		}
-	}
-
-	for file := range s.suspect {
-		if !keep(file) {
-			delete(s.suspect, file)
+	for file := range s.files {
+		if !slices.Contains(files, file) {
+			delete(s.files, file)
 		}
 	}
 }
@@ -156,13 +143,14 @@ func (s *Store) pass(
 	ctx context.Context, set *deltaset.Set, collection string, req objectstore.GetRequest,
 ) (objectstore.Object, error) {
 	limit := max(req.Limit, 0)
+	st := s.bind(collection, set)
 
-	read, err := s.read(ctx, set, collection, limit)
+	read, err := s.read(ctx, set, st, collection, limit)
 	if err != nil {
 		return objectstore.Object{}, err
 	}
 
-	body, etag, err := s.file(collection, set, read.res.Changed)
+	body, etag, err := s.file(st, set, read.res.Changed)
 	if err != nil {
 		return objectstore.Object{}, err
 	}
@@ -182,72 +170,129 @@ func (s *Store) pass(
 	return objectstore.Object{Bytes: bytes.Clone(body), ETag: etag, Modified: set.Modified()}, nil
 }
 
-// read does the read the plan says and commits it. A delta that the set refuses (the count disagrees) or that the
-// server cannot answer for its size is followed by the full read in the same pass. A collection that cannot give a
-// delta is read in full by the plain find.
-func (s *Store) read(ctx context.Context, set *deltaset.Set, collection string, limit int64) (readOutcome, error) {
-	if s.mode(collection) == modeReady && !s.suspected(collection) {
-		plan := set.Plan()
-		if !plan.Full {
-			res, done, err := s.delta(ctx, set, collection, collection, limit, time.UnixMilli(plan.Since).UTC())
+// read does the read the plan says and commits it. The opt-in is asked of the server by the delta statement itself: a
+// server that refuses its hint has no index of the name, and the collection is read as before the feature, by the
+// plain find. That refusal is asked again only once in a backstop interval. A delta that the set refuses (the count
+// disagrees) or that the server cannot answer for its size is followed by the full read in the same pass.
+func (s *Store) read(
+	ctx context.Context, set *deltaset.Set, st *fileState, collection string, limit int64,
+) (readOutcome, error) {
+	var answer *harvest
+
+	if st.mode != modeLegacy || s.elapsed()-st.asked >= s.backstop {
+		plan, tried := set.Plan(), false
+
+		if st.mode == modeReady && !plan.Full && !st.suspected && st.reason == reasonNone {
+			res, done, got, err := s.delta(ctx, set, st, collection, limit, time.UnixMilli(plan.Since).UTC())
 			if err != nil || done {
 				return readOutcome{res: res}, err
+			}
+
+			answer, tried = got, true
+		}
+
+		// a delta that the server refused for the hint has just answered the question: not opted in
+		if answer == nil && (st.mode != modeLegacy || !tried) {
+			var err error
+
+			answer, err = s.probe(ctx, st, collection, limit)
+			if err != nil {
+				return readOutcome{}, err
 			}
 		}
 	}
 
-	return s.full(ctx, set, collection, limit)
+	return s.full(ctx, set, st, collection, limit, answer)
 }
 
-func (s *Store) mode(file string) readMode {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// probe asks the server whether the collection opted in: the delta statement with a time nothing is newer than. It
+// gives the clock of the server and the three counts, and no document. A refused hint is the answer "not opted in", and
+// so is a refused permission; any other failure leaves the state as it was: the read that follows tells whether the
+// server answers at all, and the statement is tried again at the next pass.
+func (s *Store) probe(ctx context.Context, st *fileState, collection string, limit int64) (*harvest, error) {
+	got, err := s.snapshot(ctx, collection, limit, farFuture())
 
-	return s.modes[file]
+	switch {
+	case indexRefused(err):
+		s.settleMode(ctx, st, collection, modeLegacy)
+
+		return nil, nil
+	case facetTooLarge(err):
+		s.settleMode(ctx, st, collection, modeReady) // the hint was accepted: the index exists
+
+		return nil, nil
+	case ctx.Err() != nil:
+		return nil, classify(ctx, err)
+	case mongoclient.Refused(err):
+		s.settleMode(ctx, st, collection, modeLegacy) // no right to aggregate: read as before, ask again later
+
+		return nil, nil
+	case err != nil:
+		return nil, nil // the state stays as it was and the plain read decides whether the server answers at all
+	}
+
+	s.settleMode(ctx, st, collection, modeReady)
+
+	return got, nil
 }
 
 // full reads the whole file with the update times and commits it. It looks at the documents against the held ones: a
-// document whose definition changed while its update time did not shows that the writers do not keep the field
-// current.
-func (s *Store) full(ctx context.Context, set *deltaset.Set, collection string, limit int64) (readOutcome, error) {
-	got, err := s.find(ctx, collection, limit)
+// document whose definition changed while its update time did not move forward shows that the writers do not keep the
+// field current. A collection that did not opt in is read as before: the update time is not read.
+func (s *Store) full(
+	ctx context.Context, set *deltaset.Set, st *fileState, collection string, limit int64, answer *harvest,
+) (readOutcome, error) {
+	opted := st.mode == modeReady
+
+	got, err := s.find(ctx, collection, limit, opted)
 	if err != nil {
 		return readOutcome{}, err
 	}
 
-	mode := modeOf(got)
-
-	if mode == modeReady {
-		// the clock is asked after the documents: a later clock only makes the check of a future update time more lenient
-		got.now, got.hasNow = s.serverNow(ctx, collection)
+	if answer != nil && answer.hasNow {
+		got.now, got.hasNow = answer.now, true
 	}
 
-	if mode == modeLegacy || mode == modePartial {
-		set.MarkDeltaUnavailable()
-	}
-
-	stale := stampsStale(set, got, s.staleBefore(collection))
-	next := s.nextUnreadable(collection, got, true)
+	next := nextUnreadable(st, got, true)
 	got.count, got.counted = len(got.items), true
 	agree(set, got, next)
 
-	res := set.Full(got.readOf())
+	why := reasonNone
 
-	s.keepUnreadable(collection, next)
-
-	if got.hasNow {
-		s.keepClock(collection, got.now)
+	switch {
+	case !opted:
+		set.MarkDeltaUnavailable()
+	case got.bare > 0:
+		why = reasonBare
+	case got.duplicated():
+		why = reasonDuplicate
 	}
 
-	s.settleStale(ctx, set, collection, stale)
-	s.settleMode(ctx, collection, mode, got)
+	if why != reasonNone {
+		set.MarkDeltaUnavailable()
+	}
+
+	stale := opted && stampsStale(set, got, s.staleBefore(st))
+	res := set.Full(got.readOf())
+
+	st.unreadable = next
+
+	if got.hasNow {
+		st.clock, st.hasClock = got.now, true
+	}
+
+	if opted {
+		s.settleReason(ctx, st, collection, why, max(got.bare, got.named()-len(got.items)))
+		s.settleStale(ctx, set, st, collection, stale)
+	}
 
 	return readOutcome{res: res, full: got}, nil
 }
 
 // find reads every document of the collection, sorted by _id, in the one consistent view the server gives that
-// command. A change while the batches are read can tear the answer; the next pass reads the new state.
-func (s *Store) find(ctx context.Context, collection string, limit int64) (*harvest, error) {
+// command. A change while the batches are read can tear the answer; the next pass reads the new state. strip is true
+// for a collection that opted in: the Date updatedAt is read as the update time.
+func (s *Store) find(ctx context.Context, collection string, limit int64, strip bool) (*harvest, error) {
 	cursor, err := s.database.Collection(collection).Find(ctx, bson.D{},
 		options.Find().SetSort(bson.D{{Key: idField, Value: 1}}))
 	if err != nil {
@@ -256,7 +301,7 @@ func (s *Store) find(ctx context.Context, collection string, limit int64) (*harv
 
 	defer func() { _ = cursor.Close(ctx) }()
 
-	got := newHarvest()
+	got := newHarvest(strip)
 
 	for cursor.Next(ctx) {
 		err = got.add(cursor.Current, limit)
@@ -299,12 +344,9 @@ func (s *Store) exists(ctx context.Context, collection string) (bool, error) {
 
 // file builds the flag file of the held items. The file is built again only when the live content changed (or when no
 // file is held: the first pass, or after a file that was refused for its size).
-func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	held, ok := s.cache[file]
-	if ok && !changed {
+func (s *Store) file(st *fileState, set *deltaset.Set, changed bool) ([]byte, string, error) {
+	held := st.cache
+	if held.body != nil && !changed {
 		return held.body, held.etag, nil
 	}
 
@@ -313,7 +355,7 @@ func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, stri
 	for _, item := range set.Live() {
 		err := flags.Put(item.Key, item.Definition)
 		if err != nil {
-			delete(s.cache, file)
+			st.cache = assembled{}
 
 			return nil, "", fmt.Errorf("mongodb flag file: %w", err)
 		}
@@ -321,14 +363,14 @@ func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, stri
 
 	body, err := flags.Marshal()
 	if err != nil {
-		delete(s.cache, file)
+		st.cache = assembled{}
 
 		return nil, "", &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	sum := sha256.Sum256(body)
 	held = assembled{body: body, etag: hex.EncodeToString(sum[:])}
-	s.cache[file] = held
+	st.cache = held
 
 	return held.body, held.etag, nil
 }

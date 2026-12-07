@@ -8,13 +8,17 @@ import (
 )
 
 const (
-	msgLegacy = "mongodb collection: no document has an updatedAt date; every pass reads the whole collection. " +
-		"To read only what changed, set updatedAt in every document (see the MongoDB page)"
-	msgPartial = "mongodb collection: some documents have no updatedAt date; every pass reads the whole collection " +
-		"until every document has one"
-	msgReady = "mongodb collection: reads only the documents changed since the last pass"
-	msgStale = "mongodb collection: a document changed and kept its updatedAt, so the update times of this collection " +
-		"did not change with its content; every pass reads the whole collection until a later check shows they do"
+	msgReady = "mongodb collection: the index " + updatedIndex + " exists; reads only the documents changed since the " +
+		"last pass"
+	msgLegacy = "mongodb collection: the index " + updatedIndex + " is gone; every pass reads the whole collection"
+	msgBare   = "mongodb collection: a document has no Date updatedAt; every pass reads the whole collection until " +
+		"every document has one"
+	msgDuplicate = "mongodb collection: a flag name is used by several documents; every pass reads the whole " +
+		"collection until each name is used once"
+	msgReasonGone = "mongodb collection: every document has a Date updatedAt and each name is used once; reads only " +
+		"the documents changed since the last pass"
+	msgStale = "mongodb collection: a document changed and its updatedAt did not move forward, so the update times of " +
+		"this collection are not kept current; every pass reads the whole collection until a later check shows they are"
 	msgStaleGone = "mongodb collection: the update times are kept current again; reads only the documents changed " +
 		"since the last pass"
 )
@@ -24,35 +28,40 @@ func (s *Store) collectionAttrs(file string) []slog.Attr {
 	return []slog.Attr{slog.String("database", s.name), slog.String("collection", file)}
 }
 
-// settleMode keeps what a full read showed of the update times of the file and logs a change of it, once: INFO for a
-// collection without the field, which is how every existing deployment starts and still works; WARN for one that
-// read deltas and lost what it needs, or whose documents are only partly stamped.
-func (s *Store) settleMode(ctx context.Context, file string, mode readMode, got *harvest) {
-	s.mu.Lock()
-	before := s.modes[file]
-	s.modes[file] = mode
-	s.mu.Unlock()
-
-	if before == mode || mode == modeUnknown {
-		return
-	}
+// settleMode keeps what the server answered of the opt-in of the file and logs a change of it, once: INFO when the
+// index appears, WARN when it is gone. A collection that never had the index logs nothing: it is how every existing
+// deployment starts.
+func (s *Store) settleMode(ctx context.Context, st *fileState, file string, mode readMode) {
+	before := st.mode
+	st.mode, st.asked = mode, s.elapsed()
 
 	logger := logctx.From(ctx)
-	attrs := s.collectionAttrs(file)
 
-	switch mode {
-	case modeLegacy:
-		level := slog.LevelInfo
-		if before == modeReady {
-			level = slog.LevelWarn
-		}
+	switch {
+	case before == mode:
+	case mode == modeReady:
+		logger.LogAttrs(ctx, slog.LevelInfo, msgReady, s.collectionAttrs(file)...)
+	case before == modeReady:
+		logger.LogAttrs(ctx, slog.LevelWarn, msgLegacy, s.collectionAttrs(file)...)
+	}
+}
 
-		logger.LogAttrs(ctx, level, msgLegacy, attrs...)
-	case modePartial:
-		logger.LogAttrs(ctx, slog.LevelWarn, msgPartial, append(attrs, slog.Int("documents", got.unstamped))...)
-	case modeReady:
-		logger.LogAttrs(ctx, slog.LevelInfo, msgReady, attrs...)
-	case modeUnknown:
+// settleReason keeps why an opted in collection is read in full at every pass, and logs a change of it, once.
+func (s *Store) settleReason(ctx context.Context, st *fileState, file string, now reason, count int) {
+	before := st.reason
+	st.reason = now
+
+	logger := logctx.From(ctx)
+	attrs := append(s.collectionAttrs(file), slog.Int("documents", count))
+
+	switch {
+	case before == now:
+	case now == reasonBare:
+		logger.LogAttrs(ctx, slog.LevelWarn, msgBare, attrs...)
+	case now == reasonDuplicate:
+		logger.LogAttrs(ctx, slog.LevelWarn, msgDuplicate, attrs...)
+	default:
+		logger.LogAttrs(ctx, slog.LevelInfo, msgReasonGone, s.collectionAttrs(file)...)
 	}
 }
 

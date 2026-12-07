@@ -23,6 +23,8 @@ import (
 
 // The two files of the contract: two collections of one database.
 const (
+	// indexName is the index that opts a collection in.
+	indexName     = "semaphore_updated_at"
 	contractFile  = "flags"
 	contractOther = "other"
 )
@@ -40,6 +42,11 @@ func newDeltaEnv(t *testing.T) *deltaEnv {
 	srv := mongofake.New(t)
 	srv.Set(database, contractFile)
 	srv.Set(database, contractOther)
+	srv.AllowSnapshot(true)
+
+	for _, name := range []string{contractFile, contractOther} {
+		srv.AddIndex(database, name, indexName, bson.D{{Key: fieldUpdatedAt, Value: 1}})
+	}
 
 	return &deltaEnv{srv: srv}
 }

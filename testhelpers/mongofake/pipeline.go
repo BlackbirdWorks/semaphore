@@ -12,7 +12,7 @@ import (
 // The stages and operators the fake knows beyond the change stream: what the delta read of the flag source sends.
 const (
 	stageChangeStream = "$changeStream"
-	stageFacet        = "$facet"
+	stageUnionWith    = "$unionWith"
 	stageMatch        = "$match"
 	stageGroup        = "$group"
 	stageCount        = "$count"
@@ -21,8 +21,12 @@ const (
 	stageProject      = "$project"
 	variableNow       = "$$NOW"
 
-	codeFacetTooLarge = 4031700
+	codeTooLarge      = 10334
+	codeGroupMemory   = 292
 	codeBadPipeline   = 40324
+	codeNotReplicaSet = 123
+	snapshotLevel     = "snapshot"
+	typeMissing       = "missing"
 )
 
 // isChangeStream tells whether the pipeline of the command opens a change stream.
@@ -51,13 +55,24 @@ func isChangeStream(command bson.Raw) bool {
 // the process.
 func (s *Server) SetClock(ms int64) { s.clockMs.Store(ms) }
 
-// Reads is the number of documents the server has answered with: those of a find, and those of the changed branch of a
-// $facet.
+// Reads is the number of documents the server has answered with: those of a find, and the documents of an aggregate
+// that are no count document (the one that carries the field semaphoreCount).
 func (s *Server) Reads() int { return int(s.reads.Load()) }
 
-// SetMaxDocument sets the size over which an answer of $facet is refused (code 4031700), in bytes; zero (the default)
-// is the 16 MiB of a real server.
+// SetMaxDocument sets the size over which a document of a $group or of the answer of an aggregate is refused (code
+// 10334, BSONObjectTooLarge), in bytes; zero (the default) is the 16 MiB of a real server.
 func (s *Server) SetMaxDocument(n int) { s.maxDocument.Store(int64(n)) }
+
+// SetGroupMemory sets the size of the values a $group may hold over which it fails (code 292, as a real server does
+// at 100 MiB without allowDiskUse), in bytes; zero (the default) is no limit.
+func (s *Server) SetGroupMemory(n int) { s.groupMemory.Store(int64(n)) }
+
+// AllowSnapshot makes the server accept the read concern snapshot, as a replica set member does; a standalone server
+// (the default) refuses it with code 123.
+func (s *Server) AllowSnapshot(allowed bool) { s.snapshot.Store(allowed) }
+
+// Snapshots is the number of aggregates the server answered under the read concern snapshot.
+func (s *Server) Snapshots() int { return int(s.snapshots.Load()) }
 
 // Upsert replaces the document of the collection that has the _id of doc, or adds it.
 func (s *Server) Upsert(database, collection string, doc bson.D) {
@@ -113,28 +128,67 @@ func (s *Server) aggregation(database string, command bson.Raw) bson.D {
 	return s.pipeline(database, command)
 }
 
-// pipeline answers an aggregate that is no change stream: the stages $facet, $match, $group, $count, $addFields,
-// $limit and $project, with the operators the flag source sends ($type string, $gte on dates, equality) and the
-// variable $$NOW. It is no aggregation engine: any other stage is refused.
-func (s *Server) pipeline(database string, command bson.Raw) bson.D {
-	name, _ := command.Lookup(commandAggregate).StringValueOK()
+// stageError is the refusal of a stage.
+type stageError struct {
+	name string
+	text string
+	code int32
+}
 
-	docs := make([]bson.Raw, 0, len(s.data[database+"."+name]))
+func (e *stageError) reply() bson.D { return failure(e.code, e.name, e.text) }
 
-	for _, doc := range s.data[database+"."+name] {
-		raw, err := bson.Marshal(doc)
-		if err == nil {
-			docs = append(docs, raw)
+// indexRefusal checks the hint and the read concern of an aggregate. A hint that names no index is refused with code 2
+// as a real server does; the read concern snapshot is refused unless the server was told to accept it.
+func (s *Server) indexRefusal(namespace string, command bson.Raw) *stageError {
+	if level, _ := command.Lookup("readConcern", "level").StringValueOK(); level == snapshotLevel {
+		if !s.snapshot.Load() {
+			return &stageError{
+				code: codeNotReplicaSet, name: "NotAReplicaSet",
+				text: "node needs to be a replica set member to use readConcern: snapshot",
+			}
+		}
+
+		s.snapshots.Add(1)
+	}
+
+	hint := command.Lookup("hint")
+	if hint.Type == 0 {
+		return nil
+	}
+
+	name, isName := hint.StringValueOK()
+	if !isName {
+		return nil
+	}
+
+	if _, found := s.indexes[namespace][name]; !found && name != "_id_" {
+		return &stageError{
+			code: codeBadValue, name: "BadValue",
+			text: "error enumerating plans for query: hint provided does not correspond to an existing index",
 		}
 	}
 
-	out, ok := s.runStages(docs, stagesOf(command.Lookup("pipeline")))
-	if !ok {
-		return failure(codeBadPipeline, "Location40324", "the fake does not know this stage")
+	return nil
+}
+
+// pipeline answers an aggregate that is no change stream: the stages $match, $group, $count, $addFields, $limit,
+// $project and $unionWith, with the operators the flag source sends and the variable $$NOW. It is no aggregation
+// engine: any other stage is refused.
+func (s *Server) pipeline(database string, command bson.Raw) bson.D {
+	name, _ := command.Lookup(commandAggregate).StringValueOK()
+	namespace := database + "." + name
+
+	if refusal := s.indexRefusal(namespace, command); refusal != nil {
+		return refusal.reply()
 	}
 
-	if s.facetTooLarge(out) {
-		return failure(codeFacetTooLarge, "Location4031700", "document constructed by $facet is too large")
+	out, failed := s.runStages(database, s.rawDocs(namespace), stagesOf(command.Lookup("pipeline")))
+	if failed != nil {
+		return failed.reply()
+	}
+
+	if s.tooLarge(out) {
+		return failure(codeTooLarge, "Location10334", "BSONObj size is invalid, over the limit")
 	}
 
 	reply := make([]bson.D, 0, len(out))
@@ -144,26 +198,40 @@ func (s *Server) pipeline(database string, command bson.Raw) bson.D {
 
 		if bson.Unmarshal(raw, &doc) == nil {
 			reply = append(reply, doc)
+
+			if raw.Lookup("semaphoreCount").Type == 0 {
+				s.reads.Add(1)
+			}
 		}
 	}
 
-	return s.batch("firstBatch", database+"."+name, reply, defaultBatchSize)
+	return s.batch("firstBatch", namespace, reply, defaultBatchSize)
 }
 
-// facetTooLarge tells whether one document of the answer is over the limit of a document.
-func (s *Server) facetTooLarge(out []bson.Raw) bool {
-	limit := int(s.maxDocument.Load())
-	if limit == 0 {
-		limit = maxBSONSize
-	}
+func (s *Server) rawDocs(namespace string) []bson.Raw {
+	docs := make([]bson.Raw, 0, len(s.data[namespace]))
 
-	for _, raw := range out {
-		if len(raw) > limit {
-			return true
+	for _, doc := range s.data[namespace] {
+		raw, err := bson.Marshal(doc)
+		if err == nil {
+			docs = append(docs, raw)
 		}
 	}
 
-	return false
+	return docs
+}
+
+func (s *Server) limit() int {
+	if limit := int(s.maxDocument.Load()); limit != 0 {
+		return limit
+	}
+
+	return maxBSONSize
+}
+
+// tooLarge tells whether one document of the answer is over the limit of a document.
+func (s *Server) tooLarge(out []bson.Raw) bool {
+	return slices.ContainsFunc(out, func(raw bson.Raw) bool { return len(raw) > s.limit() })
 }
 
 func stagesOf(value bson.RawValue) []bson.Raw {
@@ -188,139 +256,124 @@ func stagesOf(value bson.RawValue) []bson.Raw {
 	return out
 }
 
-// runStages applies the stages in order, and reports false for a stage it does not know.
-func (s *Server) runStages(docs, stages []bson.Raw) ([]bson.Raw, bool) {
+// runStages applies the stages in order, and reports the refusal of a stage it does not know or that fails.
+func (s *Server) runStages(database string, docs, stages []bson.Raw) ([]bson.Raw, *stageError) {
 	for _, stage := range stages {
 		element, err := stage.IndexErr(0)
 		if err != nil {
-			return nil, false
+			return nil, &stageError{code: codeBadPipeline, name: "Location40324", text: "empty stage"}
 		}
 
-		var known bool
+		var failed *stageError
 
-		docs, known = s.runStage(docs, element)
-		if !known {
-			return nil, false
+		docs, failed = s.runStage(database, docs, element)
+		if failed != nil {
+			return nil, failed
 		}
 	}
 
-	return docs, true
+	return docs, nil
 }
 
-func (s *Server) runStage(docs []bson.Raw, stage bson.RawElement) ([]bson.Raw, bool) {
+func (s *Server) runStage(database string, docs []bson.Raw, stage bson.RawElement) ([]bson.Raw, *stageError) {
 	value := stage.Value()
 
 	switch stage.Key() {
 	case stageMatch:
 		filter, _ := value.DocumentOK()
 
-		out := make([]bson.Raw, 0, len(docs))
-
-		for _, doc := range docs {
-			if matches(doc, filter) {
-				out = append(out, doc)
-			}
-		}
-
-		return out, true
+		return slices.DeleteFunc(slices.Clone(docs), func(doc bson.Raw) bool { return !s.matches(doc, filter) }), nil
 	case stageGroup:
-		return group(docs, value), true
+		return s.group(docs, value)
 	case stageCount:
 		field, _ := value.StringValueOK()
 
 		if len(docs) == 0 {
-			return nil, true
+			return nil, nil
 		}
 
-		return []bson.Raw{mustMarshal(bson.D{{Key: field, Value: int64(len(docs))}})}, true
+		return []bson.Raw{mustMarshal(bson.D{{Key: field, Value: int32(len(docs))}})}, nil
 	case stageLimit:
 		n, _ := value.AsInt64OK()
 
-		return docs[:min(int(n), len(docs))], true
+		return docs[:min(int(n), len(docs))], nil
 	case stageProject:
-		return s.addNow(docs, false), true
+		return s.project(docs, value), nil
 	case stageAddFields:
-		return s.addNow(docs, true), true
-	case stageFacet:
-		return s.facet(docs, value), true
+		return s.addFields(docs, value), nil
+	case stageUnionWith:
+		spec, _ := value.DocumentOK()
+		coll, _ := spec.Lookup("coll").StringValueOK()
+
+		more, failed := s.runStages(database, s.rawDocs(database+"."+coll), stagesOf(spec.Lookup("pipeline")))
+		if failed != nil {
+			return nil, failed
+		}
+
+		return append(slices.Clone(docs), more...), nil
 	}
 
-	return nil, false
+	return nil, &stageError{code: codeBadPipeline, name: "Location40324", text: "the fake does not know this stage"}
 }
 
-// addNow adds the field now, the clock of the server, to every document ($addFields), or replaces every document by one
-// that holds it ($project).
-func (s *Server) addNow(docs []bson.Raw, keep bool) []bson.Raw {
+// addFields adds the computed fields to every document.
+func (s *Server) addFields(docs []bson.Raw, spec bson.RawValue) []bson.Raw {
+	body, _ := spec.DocumentOK()
+	elements, _ := body.Elements()
 	out := make([]bson.Raw, 0, len(docs))
 
 	for _, doc := range docs {
-		fields := make(bson.D, 0, 1)
+		fields := make(bson.D, 0, len(elements)+1)
+		_ = bson.Unmarshal(doc, &fields)
 
-		if keep {
-			_ = bson.Unmarshal(doc, &fields)
+		for _, element := range elements {
+			fields = append(fields, bson.E{Key: element.Key(), Value: s.eval(doc, element.Value())})
 		}
 
-		out = append(out, mustMarshal(append(fields, bson.E{Key: "now", Value: s.now()})))
+		out = append(out, mustMarshal(fields))
 	}
 
 	return out
 }
 
-// facet runs each branch over the same input and answers one document that holds the output of each.
-func (s *Server) facet(docs []bson.Raw, value bson.RawValue) []bson.Raw {
-	branches, _ := value.DocumentOK()
-	elements, _ := branches.Elements()
-
-	result := make(bson.D, 0, len(elements))
-
-	for _, branch := range elements {
-		out, _ := s.runStages(docs, stagesOf(branch.Value()))
-
-		array := make(bson.A, 0, len(out))
-
-		for _, raw := range out {
-			array = append(array, raw)
-		}
-
-		if branch.Key() == "changed" {
-			s.reads.Add(int64(len(out)))
-		}
-
-		result = append(result, bson.E{Key: branch.Key(), Value: array})
-	}
-
-	return []bson.Raw{mustMarshal(result)}
-}
-
-// group answers one document {_id: value} for each distinct value of the field the _id names ("$field").
-func group(docs []bson.Raw, spec bson.RawValue) []bson.Raw {
+// project builds a document from the specification: 0 leaves a field out, 1 keeps it, anything else is computed.
+func (s *Server) project(docs []bson.Raw, spec bson.RawValue) []bson.Raw {
 	body, _ := spec.DocumentOK()
-	path, _ := body.Lookup(fieldID).StringValueOK()
-	field := path[min(1, len(path)):]
-
-	var (
-		seen [][]byte
-		out  []bson.Raw
-	)
+	elements, _ := body.Elements()
+	out := make([]bson.Raw, 0, len(docs))
 
 	for _, doc := range docs {
-		value := doc.Lookup(field)
-		key := append([]byte{byte(value.Type)}, value.Value...)
+		fields := bson.D{}
 
-		if containsBytes(seen, key) {
-			continue
+		if id := doc.Lookup(fieldID); id.Type != 0 && !projectExcludes(elements, fieldID) {
+			fields = append(fields, bson.E{Key: fieldID, Value: id})
 		}
 
-		seen = append(seen, key)
-		out = append(out, mustMarshal(bson.D{{Key: fieldID, Value: value}}))
+		for _, element := range elements {
+			if element.Key() == fieldID {
+				continue
+			}
+
+			if number, isNumber := element.Value().AsInt64OK(); isNumber {
+				if kept := doc.Lookup(element.Key()); number != 0 && kept.Type != 0 {
+					fields = append(fields, bson.E{Key: element.Key(), Value: kept})
+				}
+
+				continue
+			}
+
+			fields = append(fields, bson.E{Key: element.Key(), Value: s.eval(doc, element.Value())})
+		}
+
+		out = append(out, mustMarshal(fields))
 	}
 
 	return out
 }
 
-func containsBytes(all [][]byte, one []byte) bool {
-	for _, each := range all {
-		if bytes.Equal(each, one) {
+func projectExcludes(elements []bson.RawElement, field string) bool {
+	for _, element := range elements {
+		if number, isNumber := element.Value().AsInt64OK(); element.Key() == field && isNumber && number == 0 {
 			return true
 		}
 	}
@@ -328,19 +381,189 @@ func containsBytes(all [][]byte, one []byte) bool {
 	return false
 }
 
+// group answers one document for each distinct value of the _id expression, with the accumulators $addToSet and $sum.
+// An empty input gives no document, as on a real server.
+func (s *Server) group(docs []bson.Raw, spec bson.RawValue) ([]bson.Raw, *stageError) {
+	body, _ := spec.DocumentOK()
+	elements, _ := body.Elements()
+
+	type bucket struct {
+		id   bson.RawValue
+		sets map[string][]bson.RawValue
+		sums map[string]int64
+	}
+
+	var (
+		keys    [][]byte
+		buckets []*bucket
+		held    int64
+	)
+
+	for _, doc := range docs {
+		id := s.eval(doc, body.Lookup(fieldID))
+		key := append([]byte{byte(id.Type)}, id.Value...)
+		at := slices.IndexFunc(keys, func(k []byte) bool { return bytes.Equal(k, key) })
+
+		if at < 0 {
+			keys = append(keys, key)
+			buckets = append(buckets, &bucket{id: id, sets: map[string][]bson.RawValue{}, sums: map[string]int64{}})
+			at = len(buckets) - 1
+		}
+
+		one := buckets[at]
+
+		for _, element := range elements {
+			if element.Key() == fieldID {
+				continue
+			}
+
+			accumulator, _ := element.Value().DocumentOK()
+			first, _ := accumulator.IndexErr(0)
+			operand := s.eval(doc, first.Value())
+
+			switch first.Key() {
+			case "$sum":
+				number, _ := operand.AsInt64OK()
+				one.sums[element.Key()] += number
+			case "$addToSet":
+				if !slices.ContainsFunc(one.sets[element.Key()], func(v bson.RawValue) bool { return equalValues(v, operand) }) {
+					one.sets[element.Key()] = append(one.sets[element.Key()], operand)
+					held += int64(len(operand.Value))
+				}
+			}
+		}
+	}
+
+	if limit := s.groupMemory.Load(); limit != 0 && held > limit {
+		return nil, &stageError{code: codeGroupMemory, name: "QueryExceededMemoryLimitNoDiskUseAllowed", text: "memory limit"}
+	}
+
+	out := make([]bson.Raw, 0, len(buckets))
+
+	for _, one := range buckets {
+		fields := bson.D{{Key: fieldID, Value: one.id}}
+
+		for _, element := range elements {
+			accumulator, isDoc := element.Value().DocumentOK()
+			first, _ := accumulator.IndexErr(0)
+
+			switch {
+			case element.Key() == fieldID || !isDoc:
+			case first.Key() == "$sum":
+				fields = append(fields, bson.E{Key: element.Key(), Value: int32(one.sums[element.Key()])})
+			default:
+				set := bson.A{}
+				for _, v := range one.sets[element.Key()] {
+					set = append(set, v)
+				}
+
+				fields = append(fields, bson.E{Key: element.Key(), Value: set})
+			}
+		}
+
+		raw := mustMarshal(fields)
+		if len(raw) > s.limit() {
+			return nil, &stageError{code: codeTooLarge, name: "Location10334", text: "BSONObj size is invalid, over the limit"}
+		}
+
+		out = append(out, raw)
+	}
+
+	return out, nil
+}
+
+func equalValues(a, b bson.RawValue) bool {
+	if left, isNumber := a.AsInt64OK(); isNumber {
+		right, other := b.AsInt64OK()
+
+		return other && left == right
+	}
+
+	return a.Type == b.Type && bytes.Equal(a.Value, b.Value)
+}
+
+func rawOf(x any) bson.RawValue {
+	kind, data, err := bson.MarshalValue(x)
+	if err != nil {
+		return bson.RawValue{}
+	}
+
+	return bson.RawValue{Type: kind, Value: data}
+}
+
+// eval computes an expression for a document: a literal, "$field", "$$NOW", and the operators $type, $eq, $cond and
+// $size.
+func (s *Server) eval(doc bson.Raw, expr bson.RawValue) bson.RawValue {
+	if text, isString := expr.StringValueOK(); isString {
+		switch {
+		case text == variableNow:
+			return rawOf(s.now())
+		case len(text) > 1 && text[0] == '$':
+			return doc.Lookup(text[1:])
+		}
+
+		return expr
+	}
+
+	operators, isDoc := expr.DocumentOK()
+	if !isDoc || !startsWithDollar(operators) {
+		return expr
+	}
+
+	first, _ := operators.IndexErr(0)
+	args, _ := first.Value().ArrayOK()
+	list, _ := args.Values()
+
+	switch first.Key() {
+	case "$type":
+		return rawOf(typeName(s.eval(doc, first.Value()).Type))
+	case "$eq":
+		return rawOf(len(list) == 2 && equalValues(s.eval(doc, list[0]), s.eval(doc, list[1])))
+	case "$cond":
+		if len(list) != 3 {
+			return bson.RawValue{}
+		}
+
+		if truthy(s.eval(doc, list[0])) {
+			return s.eval(doc, list[1])
+		}
+
+		return s.eval(doc, list[2])
+	case "$size":
+		array, _ := s.eval(doc, first.Value()).ArrayOK()
+		items, _ := array.Values()
+
+		return rawOf(int32(len(items)))
+	}
+
+	return expr
+}
+
+func truthy(v bson.RawValue) bool {
+	b, isBool := v.BooleanOK()
+
+	return isBool && b
+}
+
 // matches tells whether the document passes the filter: each field is an equality or a document of the operators $type
-// (string, date), $gte (on a date) and $not with one of those.
-func matches(doc, filter bson.Raw) bool {
+// (a name), $gte (on a date) and $not with one of those; $expr holds an expression.
+func (s *Server) matches(doc, filter bson.Raw) bool {
 	elements, err := filter.Elements()
 	if err != nil {
 		return false
 	}
 
 	for _, want := range elements {
-		got, lookupErr := doc.LookupErr(want.Key())
-		present := lookupErr == nil
+		if want.Key() == "$expr" {
+			if !truthy(s.eval(doc, want.Value())) {
+				return false
+			}
 
-		if !fieldMatches(got, present, want.Value()) {
+			continue
+		}
+
+		got, lookupErr := doc.LookupErr(want.Key())
+		if !fieldMatches(got, lookupErr == nil, want.Value()) {
 			return false
 		}
 	}
@@ -378,7 +601,7 @@ func operatorMatches(got bson.RawValue, present bool, operator bson.RawElement) 
 	case "$type":
 		name, _ := value.StringValueOK()
 
-		return present && typeName(got.Type) == name
+		return present && hasType(got, name)
 	case "$not":
 		inner, _ := value.DocumentOK()
 
@@ -391,16 +614,38 @@ func operatorMatches(got bson.RawValue, present bool, operator bson.RawElement) 
 	return false
 }
 
+// hasType is the query operator $type: a value has the type, and so does an array that holds an element of it (the
+// array is matched through its elements, as on a real server).
+func hasType(got bson.RawValue, name string) bool {
+	if typeName(got.Type) == name {
+		return true
+	}
+
+	array, isArray := got.ArrayOK()
+	if !isArray {
+		return false
+	}
+
+	values, _ := array.Values()
+
+	return slices.ContainsFunc(values, func(element bson.RawValue) bool { return typeName(element.Type) == name })
+}
+
+// typeName is the name the operator $type uses; the zero type is a field that is missing.
 func typeName(t bson.Type) string {
-	if t == bson.TypeString {
-		return "string"
+	names := map[bson.Type]string{
+		bson.TypeDouble: "double", bson.TypeString: "string", bson.TypeEmbeddedDocument: "object",
+		bson.TypeArray: "array", bson.TypeBinary: "binData", bson.TypeObjectID: "objectId",
+		bson.TypeBoolean: "bool", bson.TypeDateTime: "date", bson.TypeNull: "null", bson.TypeRegex: "regex",
+		bson.TypeInt32: "int", bson.TypeTimestamp: "timestamp", bson.TypeInt64: "long",
+		bson.TypeDecimal128: "decimal",
 	}
 
-	if t == bson.TypeDateTime {
-		return "date"
+	if name, known := names[t]; known {
+		return name
 	}
 
-	return ""
+	return typeMissing
 }
 
 func mustMarshal(doc bson.D) bson.Raw {

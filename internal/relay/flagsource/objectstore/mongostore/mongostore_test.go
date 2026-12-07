@@ -595,9 +595,8 @@ func TestMongoStore_Logging(t *testing.T) {
 		`"msg":"mongodb collection: a flag name is used by several documents, the one with the greatest _id is used"`,
 	)
 	assert.Contains(t, text, `"collection":"flags"`)
-	// the two lines about the documents, and the one INFO line that says the collection has no updatedAt
-	assert.Equal(t, 3, strings.Count(text, `"component":"mongostore"`), "each line of the store carries its component")
-	assert.Contains(t, text, `"msg":"mongodb collection: no document has an updatedAt date;`)
+	// the two lines about the documents: a collection without the index logs nothing else
+	assert.Equal(t, 2, strings.Count(text, `"component":"mongostore"`), "each line of the store carries its component")
 
 	// the service logger that the store was given is not changed: its own lines carry no component
 	logger.Info("service line")

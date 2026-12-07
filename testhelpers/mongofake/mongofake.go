@@ -45,6 +45,7 @@ const (
 	sessionMinutes     = 30
 	codeInternal       = 1
 	codeBadValue       = 2
+	codeIndexMissing   = 27
 	codeUnauthorized   = 13
 	codeAuthFailed     = 18
 	codeCommandMissing = 59
@@ -104,6 +105,10 @@ type Server struct {
 	clockMs     atomic.Int64
 	reads       atomic.Int64
 	maxDocument atomic.Int64
+	groupMemory atomic.Int64
+	snapshots   atomic.Int64
+	indexes     map[string]map[string]bson.D
+	snapshot    atomic.Bool
 	mu          sync.Mutex
 	secondary   atomic.Bool
 	secure      bool
@@ -484,6 +489,8 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 		}
 
 		return s.killCursors(msg.command), true
+	case "createIndexes", "dropIndexes":
+		return s.changeIndexes(name, msg.command), true
 	case "saslStart":
 		reply, accepted := s.login(msg.command)
 		sess.loggedIn = accepted
@@ -803,4 +810,67 @@ func idOf(doc bson.D) any {
 	}
 
 	return -1
+}
+
+// changeIndexes answers createIndexes and dropIndexes: the fake keeps the names and the keys of the indexes of a
+// collection, which the hint of an aggregate is checked against. It builds none.
+func (s *Server) changeIndexes(name string, command bson.Raw) bson.D {
+	database, _ := command.Lookup(fieldDatabase).StringValueOK()
+	collection, _ := command.Lookup(name).StringValueOK()
+	namespace := database + "." + collection
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if name == "dropIndexes" {
+		index, _ := command.Lookup("index").StringValueOK()
+		if _, found := s.indexes[namespace][index]; !found {
+			return failure(codeIndexMissing, "IndexNotFound", "index not found with name ["+index+"]")
+		}
+
+		delete(s.indexes[namespace], index)
+
+		return ok()
+	}
+
+	specs, _ := command.Lookup("indexes").Array().Values()
+
+	for _, spec := range specs {
+		index, _ := spec.Document().Lookup("name").StringValueOK()
+
+		var keys bson.D
+
+		_ = bson.Unmarshal(spec.Document().Lookup("key").Document(), &keys)
+		s.addIndexLocked(namespace, index, keys)
+	}
+
+	return ok()
+}
+
+// AddIndex tells the server that the collection has an index of the name and the keys, as createIndexes does.
+func (s *Server) AddIndex(database, collection, name string, keys bson.D) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.addIndexLocked(database+"."+collection, name, keys)
+}
+
+// DropIndex removes the index of the name, as dropIndexes does.
+func (s *Server) DropIndex(database, collection, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.indexes[database+"."+collection], name)
+}
+
+func (s *Server) addIndexLocked(namespace, name string, keys bson.D) {
+	if s.indexes == nil {
+		s.indexes = map[string]map[string]bson.D{}
+	}
+
+	if s.indexes[namespace] == nil {
+		s.indexes[namespace] = map[string]bson.D{}
+	}
+
+	s.indexes[namespace][name] = keys
 }

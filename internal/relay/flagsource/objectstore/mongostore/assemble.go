@@ -18,8 +18,8 @@ const (
 	flagField = "flag"
 	// idField is the identifier MongoDB adds to every document. It is no part of a flag and is left out.
 	idField = "_id"
-	// updatedField is the field that holds the update time of a document. It is not a setting: a collection opts in to
-	// incremental reads by having it as a BSON Date in every document (see the package documentation).
+	// updatedField is the field that holds the update time of a document. A collection opts in to incremental reads by
+	// an index of this name (see updatedIndex), and then by having it as a BSON Date in every document.
 	updatedField = "updatedAt"
 )
 
@@ -37,10 +37,11 @@ type document struct {
 }
 
 // parseDocument reads one document, as GO Feature Flag reads it: the flag field names the flag and is removed, the
-// other fields are the definition. A Date in updatedAt is the update time and is no part of the definition; any other
-// value of that field stays in it, as it did before the field had a meaning. A document that cannot be decoded, or has
+// other fields are the definition. In a collection that opted in (strip), a Date in updatedAt is the update time and is
+// no part of the definition; in any other collection, and for any other value of that field, it stays in the definition,
+// as it did before the field had a meaning. A document that cannot be decoded, or has
 // no string flag field, is not named; one that holds a value that JSON cannot hold (NaN) is named and not readable.
-func parseDocument(raw bson.Raw) document {
+func parseDocument(raw bson.Raw, strip bool) document {
 	var doc bson.M
 
 	// DefaultDocumentM: a nested document is a map, as with driver v1, so its keys come out sorted and the bytes (and the
@@ -59,7 +60,8 @@ func parseDocument(raw bson.Raw) document {
 
 	out := document{name: name, named: true}
 
-	if stamp, isDate := doc[updatedField].(bson.DateTime); isDate {
+	stamp, isDate := doc[updatedField].(bson.DateTime)
+	if strip && isDate {
 		out.stamped, out.updated = true, int64(stamp)
 
 		delete(doc, updatedField)

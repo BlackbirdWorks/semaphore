@@ -66,18 +66,34 @@ var (
 	)
 )
 
-// Config is the setting of a [Store].
+// Config is the setting of a [Store]. The fields are in the order the struct is laid out in memory.
 type Config struct {
-	Tracing             tracing.Providers
-	Wait                poller.Waiter
-	Logger              *slog.Logger
-	Jitter              func() float64
-	URI                 storekit.Secret
-	Database            string
-	CABundlePEM         []byte
-	Timing              deltaset.Config
-	RequestTimeout      time.Duration
-	MinTLSVersion       uint16
+	// Tracing are the OpenTelemetry providers of the store. The driver v2 has no released stock instrumentation yet
+	// (opentelemetry-go-contrib#10497), so the commands have no client span for now; the field keeps the wiring in place.
+	Tracing tracing.Providers
+	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
+	Wait poller.Waiter
+	// Logger receives the lines about the collections (documents that are not flags, a change of read mode). Nil
+	// discards them.
+	Logger *slog.Logger
+	// Jitter returns a value in [0, 1) that spreads the pauses of the watch; nil is the random source of the system.
+	Jitter func() float64
+	// URI is the connection string. It holds the user and the password, and is never printed.
+	URI storekit.Secret
+	// Database is the database that holds the collections.
+	Database string
+	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on.
+	CABundlePEM []byte
+	// Timing sets the overlap, the backstop interval and the clock of the incremental reads (see package doc). The zero
+	// value is the default; the mode is always the count compare.
+	Timing deltaset.Config
+	// RequestTimeout bounds one Get from the request to the last document. Zero means
+	// [storekit.DefaultCloudRequestTimeout].
+	RequestTimeout time.Duration
+	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
+	MinTLSVersion uint16
+	// RequireAcknowledged refuses, in [NewClient], a URI with an unacknowledged write concern (w=0): the driver
+	// answers a write that the server refused with no error then. Any other write concern passes.
 	RequireAcknowledged bool
 }
 
@@ -86,22 +102,18 @@ type Config struct {
 // from every document of the collection. See [Store.Get] for the rules.
 type Store struct {
 	tracing    tracing.Providers
-	cache      map[string]assembled
+	files      map[string]*fileState
 	served     map[string]struct{}
 	state      *watchState
 	pause      poller.Waiter
 	jitter     func() float64
 	grown      chan struct{}
 	watches    map[int]context.CancelFunc
-	modes      map[string]readMode
 	group      *deltaset.Group
 	elapsed    func() time.Duration
 	logger     *slog.Logger
 	client     *mongo.Client
 	database   *mongo.Database
-	clocks     map[string]int64
-	unreadable map[string]map[string]int64
-	suspect    map[string]time.Duration
 	hosts      string
 	name       string
 	backstop   time.Duration
@@ -110,6 +122,7 @@ type Store struct {
 	nextWatch  int
 	mu         sync.Mutex
 	closed     bool
+	noSnapshot bool
 	direct     bool
 	insecure   bool
 }
@@ -143,8 +156,7 @@ func New(cfg *Config) (*Store, error) {
 
 	return &Store{
 		group: group, elapsed: timing.Elapsed, backstop: timing.BackstopEvery, overlap: timing.Overlap.Milliseconds(),
-		cache: map[string]assembled{}, unreadable: map[string]map[string]int64{}, clocks: map[string]int64{},
-		modes: map[string]readMode{}, suspect: map[string]time.Duration{},
+		files:  map[string]*fileState{},
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
 		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
 		served: map[string]struct{}{}, state: &watchState{}, grown: make(chan struct{}, 1),

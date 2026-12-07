@@ -30,16 +30,31 @@ type harvest struct {
 	replaced int
 	// documents counts every document read, flags or not.
 	documents int
-	// stamped and unstamped count the documents with a flag name that have, and have not, a Date updatedAt.
-	stamped   int
+	// stamped and bare count the documents with a flag name that have, and have not, a Date updatedAt (in a collection that opted in).
+	stamped int
+	bare    int
+	size    int64
+	counted bool
+	hasNow  bool
+	strip   bool
+	// answered is true when the delta statement gave its count document; names, docs and unstamped are its three
+	// numbers: the distinct flag names, the documents with a string flag, and those of them without a Date updatedAt.
+	answered  bool
+	names     int
+	docs      int
 	unstamped int
-	size      int64
-	counted   bool
-	hasNow    bool
 }
 
-func newHarvest() *harvest {
-	return &harvest{index: map[string]int{}, sizes: map[string]int64{}}
+// named is the number of documents with a string flag field that the read saw.
+func (h *harvest) named() int { return h.stamped + h.bare }
+
+// duplicated tells that two documents of a full read have one flag name.
+func (h *harvest) duplicated() bool { return h.named() > len(h.items) }
+
+// newHarvest starts a read. strip is true for a collection that opted in: a Date updatedAt is then its update time and
+// no part of the definition.
+func newHarvest(strip bool) *harvest {
+	return &harvest{index: map[string]int{}, sizes: map[string]int64{}, strip: strip}
 }
 
 // add takes one document, as GO Feature Flag reads it: the flag field names the flag and is removed, the other fields
@@ -50,7 +65,7 @@ func newHarvest() *harvest {
 func (h *harvest) add(raw bson.Raw, limit int64) error {
 	h.documents++
 
-	doc := parseDocument(raw)
+	doc := parseDocument(raw, h.strip)
 
 	if !doc.named {
 		h.notFlag++
@@ -61,7 +76,7 @@ func (h *harvest) add(raw bson.Raw, limit int64) error {
 	if doc.stamped {
 		h.stamped++
 	} else {
-		h.unstamped++
+		h.bare++
 	}
 
 	if !doc.readable {
