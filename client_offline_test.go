@@ -99,10 +99,10 @@ func TestClient_CreatedOffline(t *testing.T) {
 
 // offlineAnswer is what the tests below read of one evaluation.
 type offlineAnswer struct {
+	err    error
 	value  any
 	reason flagdef.ResolutionReason
 	code   flagdef.ErrorCode
-	err    error
 }
 
 func answerOf[T model.JSONType](res model.VariationResult[T], err error) offlineAnswer {
@@ -118,28 +118,52 @@ func TestClient_CreatedOfflineSetOnline(t *testing.T) {
 	flagKey := fixtures.FlagKeyTest
 
 	tests := []struct {
-		name      string
 		eval      func(c *semaphore.Client) offlineAnswer
 		wantValue any
+		name      string
 	}{
-		{"bool", func(c *semaphore.Client) offlineAnswer {
-			return answerOf(c.BoolVariationDetails(flagKey, evalCtx, true))
-		}, true},
-		{"int", func(c *semaphore.Client) offlineAnswer {
-			return answerOf(c.IntVariationDetails(flagKey, evalCtx, 7))
-		}, 7},
-		{"float64", func(c *semaphore.Client) offlineAnswer {
-			return answerOf(c.Float64VariationDetails(flagKey, evalCtx, 1.5))
-		}, 1.5},
-		{"string", func(c *semaphore.Client) offlineAnswer {
-			return answerOf(c.StringVariationDetails(flagKey, evalCtx, "dflt"))
-		}, "dflt"},
-		{"json array", func(c *semaphore.Client) offlineAnswer {
-			return answerOf(c.JSONArrayVariationDetails(flagKey, evalCtx, []any{"a"}))
-		}, []any{"a"}},
-		{"json object", func(c *semaphore.Client) offlineAnswer {
-			return answerOf(c.JSONVariationDetails(flagKey, evalCtx, map[string]any{"a": 1}))
-		}, map[string]any{"a": 1}},
+		{
+			name: "bool",
+			eval: func(c *semaphore.Client) offlineAnswer {
+				return answerOf(c.BoolVariationDetails(flagKey, evalCtx, true))
+			},
+			wantValue: true,
+		},
+		{
+			name: "int",
+			eval: func(c *semaphore.Client) offlineAnswer {
+				return answerOf(c.IntVariationDetails(flagKey, evalCtx, 7))
+			},
+			wantValue: 7,
+		},
+		{
+			name: "float64",
+			eval: func(c *semaphore.Client) offlineAnswer {
+				return answerOf(c.Float64VariationDetails(flagKey, evalCtx, 1.5))
+			},
+			wantValue: 1.5,
+		},
+		{
+			name: "string",
+			eval: func(c *semaphore.Client) offlineAnswer {
+				return answerOf(c.StringVariationDetails(flagKey, evalCtx, "dflt"))
+			},
+			wantValue: "dflt",
+		},
+		{
+			name: "json array",
+			eval: func(c *semaphore.Client) offlineAnswer {
+				return answerOf(c.JSONArrayVariationDetails(flagKey, evalCtx, []any{"a"}))
+			},
+			wantValue: []any{"a"},
+		},
+		{
+			name: "json object",
+			eval: func(c *semaphore.Client) offlineAnswer {
+				return answerOf(c.JSONVariationDetails(flagKey, evalCtx, map[string]any{"a": 1}))
+			},
+			wantValue: map[string]any{"a": 1},
+		},
 	}
 
 	for _, setOnline := range []bool{false, true} {
@@ -199,8 +223,8 @@ func TestClient_SetOfflineWhileEvaluating(t *testing.T) {
 	})
 	wg.Go(func() {
 		for range rounds {
-			_, err := client.BoolVariationDetails(fixtures.FlagKeyTest, evalCtx, false)
-			assert.NoError(t, err)
+			_, evalErr := client.BoolVariationDetails(fixtures.FlagKeyTest, evalCtx, false)
+			assert.NoError(t, evalErr)
 		}
 	})
 	wg.Go(func() {
