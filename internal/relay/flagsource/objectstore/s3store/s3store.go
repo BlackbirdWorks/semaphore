@@ -72,6 +72,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	limit := max(req.Limit, 0) // a negative limit is a zero one: see objectstore.GetRequest.Limit
 
+	// the bound covers the headers and the body: the context lives until the body is read, and ends with the call
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
 	out, err := client.GetObject(ctx, input)
 	if err != nil {
 		return objectstore.Object{}, classifyS3(err, req.VersionID != "")

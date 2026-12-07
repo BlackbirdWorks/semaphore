@@ -363,7 +363,7 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	ctx, span := s.cfg.Tracing.Background(ctx, tracing.ComponentFlagSource, passOperation, trace.WithLinks(causes...))
 	defer span.End()
 
-	res, err := s.compute(ctx)
+	res, err := s.readPass(ctx)
 	if err != nil {
 		s.failed(ctx, err, false)
 		s.endPass(ctx, span, nil, err)
@@ -414,6 +414,21 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	}
 
 	return nil
+}
+
+// readPass runs the reading of a pass under the pass timeout. A store that stalls (a body that never ends) is cut
+// when the bound is reached: the requests return, the pass fails with [ErrPass] and the lane is free for the next one.
+// The bound ends the reading only: delivering to the consumer runs under the context of the lane.
+func (s *lane) readPass(ctx context.Context) (*passResult, error) {
+	readCtx, cancel := context.WithTimeout(ctx, s.cfg.PassTimeout)
+	defer cancel()
+
+	res, err := s.compute(readCtx)
+	if err != nil && ctx.Err() == nil && readCtx.Err() != nil {
+		return nil, fmt.Errorf("%w: the pass was abandoned after %s: %w", ErrPass, s.cfg.PassTimeout, readCtx.Err())
+	}
+
+	return res, err
 }
 
 // place is the configured place of a source for a span: its prefix or its key, with no query string or fragment (a key
