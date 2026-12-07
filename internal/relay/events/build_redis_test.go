@@ -257,7 +257,8 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	require.NoError(t, err, "the reader logs in with the secret of its time, not the one of the build")
 	require.NotNil(t, store)
 	require.NoError(t, closer.Close())
-	assert.Equal(t, []string{secondPassword, thirdPassword, thirdPassword}, srv.Passwords(), "the reader opens its own connection")
+	assert.Equal(t, []string{secondPassword, thirdPassword, thirdPassword}, srv.Passwords(),
+		"the reader opens its own connection")
 }
 
 // A password that cannot be read stops the build with the unresolved-secret error and the name of the setting, and
