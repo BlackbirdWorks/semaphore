@@ -89,9 +89,9 @@ The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT
 ## After a failed flush
 
 - A flush that fails after some sets were committed is sent again whole; written records are skipped: they count once.
-- It remembers up to 65,536 written records. Past that it holds a flag set back (the flush fails) until a clean
-  flush clears the memory; a held set can wait long while another set keeps failing. A warning logs it. If no set fits,
-  the first by name is written anyway, at each later failed flush too: the memory can pass the limit by several sets.
+- It remembers up to 65,536 written records. A failed flush that would leave more drops the flag sets that did not
+  pass in it and ends the batch: the lost counts are added to `Dropped` and a warning logs it. A healthy set is
+  never held back by another set; the memory is cleared by the end of the batch.
 - Two cases can count too high:
   - A connection breaks while the server runs `EXEC` (the relay cannot know if it applied).
   - The relay restarts, or a reload rebuilds the exporter, between a failed flush and its resend: the memory is gone

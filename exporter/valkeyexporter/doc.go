@@ -55,13 +55,15 @@
 // to [Exporter.Dropped] (the folded commands cannot be sent alone without risking the applied ones), and the flush
 // fails.
 //
-// The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend skips them
-// ([Exporter.Remembered]). The memory is capped ([Exporter.MaxRemembered]): a flag set whose records would not fit is
-// held back, not written ([Exporter.Held], [ErrHeldBack]), so a resend never counts a record twice. If no set fits, the
-// first one by name is written anyway, so that the exporter progresses; the memory then exceeds the cap by that set,
-// and by one more at each later failed flush that does the same. A set that does not fit therefore waits for a clean
-// flush, and can wait long while another set keeps failing or a set of an earlier name keeps bringing records: the cap
-// bounds memory before it bounds the delay of a set.
+// The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend (the whole
+// batch) skips them ([Exporter.Remembered]). The memory is capped ([Exporter.MaxRemembered]) and no set waits for
+// another: every set is written in the flush that carries it. When a failed flush would leave more than the cap, the
+// sets that did not pass in it are dropped instead: their counts are added to [Exporter.Dropped], one WARN logs it,
+// and the flush returns nil, so the manager ends the batch and the memory clears. The written sets were delivered
+// once, the dropped ones are lost, so a record is never counted twice. The memory after a flush is at most the cap;
+// during a flush it is at most the cap plus the records of that flush. The one case that can pass the cap is a server
+// that ran the commands of a flush without MULTI: nothing is left to drop, so the records of that flush are
+// remembered over the cap.
 //
 // Counts are AT LEAST ONCE in these cases only: a connection that breaks while EXEC runs (the answer is lost, and the
 // server may have applied the set), and a rebuild of the exporter (a restart or a configuration reload) between a

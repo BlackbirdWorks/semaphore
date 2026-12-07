@@ -36,9 +36,6 @@ var (
 	// ErrTransactionsRefused is the class of a flush that the server stopped before any count was sent: the user may not
 	// run MULTI (a missing permission class, "transaction" commands). Nothing was sent, dropped or remembered.
 	ErrTransactionsRefused = errors.New("valkeyexporter: transactions refused (the user needs MULTI, EXEC and DISCARD)")
-	// ErrHeldBack is wrapped around the failure of a flush that kept flag sets back, because remembering the records
-	// of more sets than [MaxRemembered] would let a resend count them twice.
-	ErrHeldBack = errors.New("valkeyexporter: flag sets held back")
 )
 
 // DefaultKeyPrefix is the key prefix of an entry that sets none.
@@ -72,26 +69,25 @@ type Exporter struct {
 	LastUsedRetention time.Duration
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
-	// MaxRemembered caps the records that the exporter remembers as written; zero takes [DefaultMaxRemembered]. A flag
-	// set whose records would not fit is held back for a later flush.
+	// MaxRemembered caps the records that the exporter remembers as written; zero takes [DefaultMaxRemembered]. When a
+	// failed flush would leave more than that, the flag sets that did not pass in it are dropped (see [Exporter.Dropped]).
 	MaxRemembered int
 
 	// dropped is the number of counts (the sum of the increments) lost to a refusal for good.
 	dropped atomic.Int64
-	// held is the number of flag sets held back by the cap, summed over all flushes.
-	held atomic.Int64
 	// remembered mirrors len(written) for [Exporter.Remembered].
 	remembered atomic.Int64
 	mu         sync.Mutex
 	closed     bool
-	// capped is true while the cap holds sets back.
+	// capped is true after a flush that dropped flag sets at the cap, until a flush ends clean.
 	capped bool
 	// noTx is true while the server refuses MULTI.
 	noTx bool
 }
 
-// DefaultMaxRemembered caps the memory of the written records of a failed flush. A flag set that would not fit is held
-// back (not written) until the memory clears, so a resend never counts a record twice.
+// DefaultMaxRemembered caps the memory of the written records of a failed flush. A failed flush that would leave more
+// drops the flag sets that did not pass (counted in [Exporter.Dropped]) and ends the batch, so the memory clears and no
+// resend counts a record twice.
 const DefaultMaxRemembered = 1 << 16
 
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
@@ -104,9 +100,6 @@ func (e *Exporter) Dropped() int64 { return e.dropped.Load() }
 
 // Remembered is the number of records that the exporter now remembers as written by a flush that failed.
 func (e *Exporter) Remembered() int { return int(e.remembered.Load()) }
-
-// Held is the number of flag sets that the cap held back, summed over all flushes.
-func (e *Exporter) Held() int64 { return e.held.Load() }
 
 // IsBulk reports true: the records are written once for each flush.
 func (*Exporter) IsBulk() bool { return true }
@@ -165,24 +158,9 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	batch, held := e.admit(ctx, events, batch)
-
 	done, err := e.flush(ctx, keys, batch, now)
 	if err != nil {
-		e.remember(events, done)
-
-		return err
-	}
-
-	if held > 0 {
-		e.remember(events, done)
-
-		return fmt.Errorf(
-			"%w: %w: %d flag sets wait for the memory of written records to clear",
-			ErrBatch,
-			ErrHeldBack,
-			held,
-		)
+		return e.failed(ctx, events, done, err)
 	}
 
 	e.forget(ctx)
@@ -190,68 +168,72 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	return nil
 }
 
-// admit leaves out of the batch the flag sets whose records the exporter could not remember if this flush failed: a
-// record is written only if it can be remembered. Sets are taken in name order while they fit under the cap. When
-// none fits, the first one goes anyway, so that the exporter always progresses (the memory then exceeds the cap by the
-// records of that set, which the event store holds anyway). It returns the batch to write and the number of sets held.
-func (e *Exporter) admit(
-	ctx context.Context,
-	events []exporter.ExportableEvent,
-	batch usagefold.Batch,
-) (usagefold.Batch, int) {
-	sizes := map[string]int{}
+// failed handles a flush that must be repeated. The records of the flag sets that were written are remembered, so that
+// the resend of the whole batch skips them. When remembering them would pass the cap and some sets did not pass, those
+// sets are dropped instead (their counts go to [Exporter.Dropped], one WARN when it starts) and the batch ends: the
+// written sets were delivered once, the memory clears, and no set ever waits for another. A failure with no set left
+// to drop (the server ran the commands without MULTI) keeps its records over the cap: they are the records of one flush.
+func (e *Exporter) failed(
+	ctx context.Context, events []exporter.ExportableEvent, done map[string]struct{}, err error,
+) error {
+	var written, lost int
+
+	var counts int64
 
 	for _, event := range events {
-		if rec, ok := event.(*exporter.UsageEvent); ok {
-			sizes[rec.FlagSet]++
-		}
-	}
-
-	e.mu.Lock()
-	room := e.maxRemembered() - len(e.written)
-	e.mu.Unlock()
-
-	var (
-		keep = make(map[string]*usagefold.Set, len(batch.Sets))
-		held []string
-	)
-
-	for _, name := range batch.SetNames() {
-		if sizes[name] <= room {
-			room -= sizes[name]
-			keep[name] = batch.Sets[name]
-
+		rec, ok := event.(*exporter.UsageEvent)
+		if !ok {
 			continue
 		}
 
-		held = append(held, name)
+		if _, wrote := done[rec.FlagSet]; wrote {
+			written++
+		} else {
+			lost++
+			counts += rec.Count
+		}
 	}
 
-	if len(keep) == 0 {
-		keep[held[0]] = batch.Sets[held[0]]
-		held = held[1:]
+	e.mu.Lock()
+	over := len(e.written)+written > e.maxRemembered()
+	e.mu.Unlock()
+
+	if !over || lost == 0 {
+		e.remember(events, done)
+
+		return err
 	}
 
-	e.held.Add(int64(len(held)))
-	e.noteCap(ctx, len(held) > 0)
+	e.dropped.Add(counts)
+	e.noteCap(ctx, lost, counts)
+	e.forgetWritten()
 
-	batch.Sets = keep
-
-	return batch, len(held)
+	return nil
 }
 
-// noteCap logs when the cap starts to hold sets back (WARN) and when it stops (INFO, from forget).
-func (e *Exporter) noteCap(ctx context.Context, capped bool) {
+// noteCap logs when the cap starts to drop flag sets (WARN); the INFO that it stopped comes from forget.
+func (e *Exporter) noteCap(ctx context.Context, records int, counts int64) {
 	e.mu.Lock()
-	changed := capped && !e.capped
-	e.capped = e.capped || capped
+	changed := !e.capped
+	e.capped = true
 	e.mu.Unlock()
 
 	if changed {
 		logctx.Component(logctx.From(ctx), "exporter").LogAttrs(ctx, slog.LevelWarn,
-			"the usage exporter holds flag sets back: the memory of written records is full",
-			slog.Int("limit", e.maxRemembered()))
+			"the usage exporter drops the counts of flag sets that cannot be written: the memory of written records is full",
+			slog.Int("limit", e.maxRemembered()), slog.Int("records", records), slog.Int64("counts", counts),
+			slog.Int64("total", e.dropped.Load()))
 	}
+}
+
+// forgetWritten clears the memory of written records, keeping the state of the cap for the log of the next clean flush.
+func (e *Exporter) forgetWritten() {
+	e.mu.Lock()
+	e.written = nil
+	e.slow = nil
+	e.mu.Unlock()
+
+	e.remembered.Store(0)
 }
 
 func (e *Exporter) maxRemembered() int {
@@ -327,7 +309,7 @@ func (e *Exporter) forget(ctx context.Context) {
 
 	if was {
 		logctx.Component(logctx.From(ctx), "exporter").LogAttrs(ctx, slog.LevelInfo,
-			"the usage exporter holds no flag sets back again")
+			"the usage exporter drops no flag sets at the memory cap again")
 	}
 }
 
