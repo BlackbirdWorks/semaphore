@@ -160,7 +160,10 @@ func (h *UsageRead) readTotals(
 		return UsageTotals{}, h.usageFailure(ctx, name, err)
 	}
 
-	h.answered(ctx, name)
+	if !res.Period.From.Equal(res.Period.To) {
+		// a window that clamping emptied never reached the store: it says nothing of the store's health
+		h.answered(ctx, name)
+	}
 
 	counts := map[string]int64{}
 	for _, total := range res.Totals {

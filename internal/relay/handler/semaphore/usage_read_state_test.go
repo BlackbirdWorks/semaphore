@@ -78,3 +78,34 @@ func TestUsageRead_ClientCancelIsNoStoreFailure(t *testing.T) {
 	assert.Equal(t, 499, code)
 	assert.Empty(t, out.String(), "the store did not fail")
 }
+
+// A window that lies wholly before what the store keeps is answered without asking the store: it says nothing of the
+// store's health, so it neither clears a failure nor logs a recovery. The first real answer does.
+func TestUsageRead_EmptyWindowDoesNotClearFailure(t *testing.T) {
+	t.Parallel()
+
+	_, reader := usageStore(t)
+
+	var out bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&out, nil)))
+	readers := &switchReaders{}
+	readers.current.Store(&usageReaders{err: usage.ErrStore})
+	client := semaphore.NewUsageRead(readers, usageFlags{}, usageNow)
+
+	_, err := client.Last(ctx, &semaphore.UsageLastInput{FlagSet: usageSet})
+	require.Error(t, err)
+
+	readers.current.Store(&usageReaders{reader: reader})
+
+	old := semaphore.UsageWindow{From: "1970-01-01T00:00:00Z", To: "1970-01-02T00:00:00Z"}
+	got, err := client.Totals(ctx, &semaphore.UsageTotalsInput{UsageWindow: old, FlagSet: usageSet})
+	require.NoError(t, err)
+	assert.True(t, got.Body.Partial, "the window was cut to nothing")
+	assert.Empty(t, got.Body.Counts)
+	assert.Zero(t, strings.Count(out.String(), "answers again"), "no store answered")
+
+	_, err = client.Last(ctx, &semaphore.UsageLastInput{FlagSet: usageSet})
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(out.String(), "the usage store answers again"), "the real answer logs it")
+}
