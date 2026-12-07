@@ -55,13 +55,38 @@
 // to [Exporter.Dropped] (the folded commands cannot be sent alone without risking the applied ones), and the flush
 // fails.
 //
-// The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend skips them
-// ([Exporter.Remembered]). The memory is capped ([Exporter.MaxRemembered]): a flag set whose records would not fit is
-// held back, not written ([Exporter.Held], [ErrHeldBack]), so a resend never counts a record twice. If no set fits, the
-// first one by name is written anyway, so that the exporter progresses; the memory then exceeds the cap by that set,
-// and by one more at each later failed flush that does the same. A set that does not fit therefore waits for a clean
-// flush, and can wait long while another set keeps failing or a set of an earlier name keeps bringing records: the cap
-// bounds memory before it bounds the delay of a set.
+// The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend (the whole
+// batch) skips them ([Exporter.Remembered]). Every set is written in the flush that carries it and no set waits for
+// another. The memory is capped ([Exporter.MaxRemembered], default 65,536 records) with this rule:
+//   - a flag set that did not pass stays for the resend, also over the cap, until it has failed three flushes in a row
+//     and its first failure of that run is at least a minute old (read from [Exporter.Now]). The retry of the manager
+//     calls Export for each attempt, so three attempts can be less than a second: a short outage is kept for the
+//     resend, as long as it is shorter than a minute or than three flushes. A pass resets the run, and a flush that
+//     never reached the sets (a failed dial or probe) counts for no set;
+//   - over the cap, a set that meets both conditions is dropped: its counts are added to [Exporter.Dropped], one WARN
+//     logs it, and its records are skipped from then on. When no set is left to resend, the flush returns nil, the
+//     manager ends the batch and the memory clears (one INFO);
+//   - a server that refuses MULTI after the probe runs the commands without a transaction: those records are applied,
+//     only the error keeps the batch. Over the cap, the third flush in a row that stays over it returns nil and
+//     releases them (one WARN); nothing is lost and nothing counts twice;
+//   - the memory belongs to one batch. The exporter keeps a pointer to each record of the failed batch and knows a
+//     resend by them: a batch that holds none of them is a new one (the manager ended the old one without a call, for
+//     example with retry.onExhausted drop), and the failure runs and the remembered records of the old batch are
+//     released before it is exported.
+//
+// Bound: the records that count against the cap are at most the cap after a failed flush, except while a set is kept
+// that failed fewer than three flushes in a row or for less than a minute, or for the first two flushes in a row over
+// the cap of the case without MULTI. Then the memory holds at most the records of the open batch, which the manager
+// limits ([exporter.Config] MaxQueuedEvents). A set that stays down is dropped at its first failed flush that is a
+// minute old and at least the third; sets that start to fail one after the other can keep the memory over the cap for
+// longer, each for its own run. Besides the remembered records the exporter keeps one pointer for each record of the
+// open batch and one counter for each flag set of it; they go with the batch, and a record that the queue of the
+// manager evicted is forgotten at the next flush. A flush that ended before it sent a flag set (its context ended) does
+// not count as a failure of that set. A record is never counted twice by this memory.
+//
+// Limit (also on earlier versions): when the connection breaks while EXEC runs, the server may have applied the set
+// and the answer is lost; the repeat in the same flush then adds the set again. A set dropped at the cap may also have
+// been applied (it is counted in Dropped and the server may hold it). The exporter does not make counts exact.
 //
 // Counts are AT LEAST ONCE in these cases only: a connection that breaks while EXEC runs (the answer is lost, and the
 // server may have applied the set), and a rebuild of the exporter (a restart or a configuration reload) between a

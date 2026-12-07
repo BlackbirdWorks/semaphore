@@ -75,6 +75,11 @@ func pick(claimants []*claimant) *picked {
 			got.origins = append(got.origins, claim.unt.origin)
 		}
 
+		if chosen != nil && chosen == claim.unt.cur {
+			// served as it is: the files that fall back to their last good content are told apart
+			got.invalid = append(got.invalid, claim.unt.fileProblems...)
+		}
+
 		if !claim.unt.ghost && (chosen == nil || chosen != claim.unt.cur) {
 			got.invalid = append(
 				got.invalid,
@@ -128,6 +133,13 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 
 	// a claim moved only when the generation that holds the move was built
 	c.trackClaims(claimants)
+
+	// the files of a version that the generation serves are its last good content now
+	for _, claim := range claimants {
+		if claim.chosen != nil && claim.chosen == claim.unt.cur && claim.unt.pending != nil {
+			claim.unt.good, claim.unt.pending = claim.unt.pending, nil
+		}
+	}
 
 	// the choice is the served state only now that the generation is built
 	next := map[string]*variant{}

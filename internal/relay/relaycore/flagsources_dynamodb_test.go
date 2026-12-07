@@ -56,9 +56,9 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 	assert.Equal(t, 1, incremental[0].Files[0].FullReads)
 }
 
-// The files of the flags section are one flag set and are loaded together: while the table cannot be read, the section
-// keeps its previous state, the other files with it, until the table can be read again.
-func TestCore_FlagsSection_DynamoDBHoldsTheSection(t *testing.T) {
+// The files of the flags section load on their own: while the table cannot be read, the change of the other file is
+// served and the table keeps its last good flags; when the table can be read again its flags are served as they are.
+func TestCore_FlagsSection_DynamoDBFailureHoldsNothing(t *testing.T) {
 	t.Parallel()
 
 	srv := dynamofake.New(t)
@@ -81,21 +81,26 @@ func TestCore_FlagsSection_DynamoDBHoldsTheSection(t *testing.T) {
 	harness := startFlags(t, doc, opts, &flagStore{})
 	harness.awaitGeneration(t, 1)
 
+	sect := &sectionRig{rig: harness}
 	got, _ := harness.value("")
 	assert.EqualValues(t, 1, got)
 
-	// the table is refused, the file changes: the change is not served
+	// the table is refused, the file changes: the change is served, the table keeps its last good flags
 	srv.RequireAccessKey("AKIAOTHER")
 	put("flags/a.yaml", flagsYAML(2))
 	harness.poll(t)
+	harness.awaitGeneration(t, 2)
 
 	got, _ = harness.value("")
-	assert.EqualValues(t, 1, got, "the file waits for the table")
+	assert.EqualValues(t, 2, got, "the file does not wait for the table")
 
-	// the table is readable again: the change is served
+	other, served := sect.eval("other", "user")
+	assert.True(t, served, "the table keeps its last good flags")
+	assert.EqualValues(t, 7, other)
+
+	// the table is readable again: nothing changes
 	srv.RequireAccessKey(dynamoAccessKey)
 	harness.poll(t)
-	harness.awaitGeneration(t, 2)
 
 	got, _ = harness.value("")
 	assert.EqualValues(t, 2, got)

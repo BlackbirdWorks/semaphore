@@ -35,7 +35,7 @@ import (
 //  4. cleanpath: the path is cleaned (double slash, dot segments) before the mux routes it;
 //  5. the version header and X-Content-Type-Options: nosniff, so that every answer carries them, the 500 of a
 //     recovered panic included;
-//  6. the request body dump (debug level) and the HTTP metrics (API listener only);
+//  6. the HTTP metrics (API listener only);
 //  7. CORS (answers the preflight requests, so these are logged, traced and counted too);
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500.
@@ -51,11 +51,11 @@ import (
 // received, so the ones that read the route after the request was served (the span name, the access log) see it. The
 // metrics label reads it as well and sits next to the mux.
 //
-// The health and probe endpoints of the main listener are not traced and their body is not dumped; the access log and
+// The health and probe endpoints of the main listener are not traced; the access log and
 // the HTTP metrics see them like any request (the access log skips /health unless the debug level is on).
 //
-// The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced)
-// and without the body dump. The authentication and the ETag are per route: they are middleware of the operations.
+// The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced).
+// The authentication and the ETag are per route: they are middleware of the operations.
 
 // tracingProviders are the providers of the work that the server starts for itself (the checks that requests ask for):
 // the ones the server was given, else the ones of the OpenTelemetry service.
@@ -193,7 +193,6 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		middleware.NoSniff(),
-		middleware.BodyDump(bodyDumpSkipper(s.logger), bodyDumpHandler()),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)

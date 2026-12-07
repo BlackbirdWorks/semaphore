@@ -21,9 +21,9 @@ import (
 
 const netHTTPPanicPrefix = "http: panic serving"
 
-// panicOnLog is a log handler that panics when it is asked about a level below the error level while it is armed: the
-// middleware that log through it (the request logger, the access log) panic with it, outside the recovery of the
-// handlers.
+// panicOnLog is a log handler that panics when it is asked about a level from info to below error while it is
+// armed: the middleware that log through it (the request logger, the access log) panic with it, outside the
+// recovery of the handlers.
 type panicOnLog struct {
 	slog.Handler
 
@@ -31,7 +31,7 @@ type panicOnLog struct {
 }
 
 func (h panicOnLog) Enabled(ctx context.Context, level slog.Level) bool {
-	if level < slog.LevelError && h.armed.Load() {
+	if level >= slog.LevelInfo && level < slog.LevelError && h.armed.Load() {
 		panic("boom")
 	}
 
@@ -103,8 +103,8 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	client := testclient.New(t)
-	get := func() (*http.Response, error) {
-		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+streamV1Sse, http.NoBody)
+	get := func(path string) (*http.Response, error) {
+		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, http.NoBody)
 		require.NoError(t, reqErr)
 
 		return client.Do(req)
@@ -112,7 +112,8 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 
 	armed.Store(true)
 
-	resp, err := get()
+	// a route that does not exist: the access log writes it at the warning level, after the handlers, outside the recovery
+	resp, err := get("/no-such-route")
 	if err == nil {
 		_ = resp.Body.Close()
 	}
@@ -125,7 +126,7 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	require.Len(t, records, 1)
 	assert.Equal(t, slog.LevelError, records[0].Level)
 
-	resp, err = get()
+	resp, err = get(streamV1Sse)
 	require.NoError(t, err, "the next request, on a new connection, is served")
 
 	defer func() { _ = resp.Body.Close() }()

@@ -7,6 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
 // Restored is the state a restart brings back from the cache directory: the generation the last run served and the
@@ -171,4 +172,31 @@ func restoredVariant(obj *flagspec.Object, body []byte, byName map[string]*built
 	vari.objs = append(vari.objs, builtObj{obj: *obj, body: body})
 
 	return vari
+}
+
+// restoredGood is the last good content of each file of a restored version: the cache records the place of every flag
+// and segments object, so a file that fails after a restart serves what it served before it, until it loads or leaves
+// the flag set file. A cache written by an older release holds the same records, so it is read the same way.
+func restoredGood(vari *variant) map[string]flagsource.File {
+	if vari == nil {
+		return nil
+	}
+
+	good := map[string]flagsource.File{}
+
+	for i := range vari.objs {
+		obj := &vari.objs[i].obj
+
+		kind := flagsource.FileKind(obj.Kind)
+		if kind != flagsource.FileFlags && kind != flagsource.FileSegments {
+			continue
+		}
+
+		ref := flagsource.Ref{Connection: obj.Connection, Key: obj.Key}
+		good[goodKey(kind, ref)] = flagsource.File{
+			Ref: ref, Kind: kind, Bytes: vari.objs[i].body, Modified: modifiedOf(obj),
+		}
+	}
+
+	return good
 }

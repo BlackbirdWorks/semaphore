@@ -125,6 +125,9 @@ type Event struct {
 	// Files are the flag files and segments files the flag set file names, with their content ([KindSet]). A flag set
 	// file that cannot be decoded has none: the consumer reports the problem it finds.
 	Files []File
+	// Failed lists the files that the flag set file names and the pass could not read ([KindSet]); the flag set file is
+	// sent with the files that could be read. When none could be read the event is [KindUnreadable].
+	Failed []FileFailure
 	// Present lists every flag set file the source found in the places of the pass that it completed ([KindPass]),
 	// unreadable ones included. A flag set file that is not in it, and is in no place of Incomplete, is gone.
 	Present []Ref

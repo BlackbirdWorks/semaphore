@@ -461,13 +461,14 @@ invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flag set: flagspe
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/a.txt: the extension of the key is not usable"
 == set-first-bad-yaml
-generation=1 flagSets=1 flags=2 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not a valid document: decode error at line 1"
+generation=2 flagSets=1 flags=2 lastError=""
+invalid file=src/flagsets/diff.yaml / flags src/flags/a.yaml keptPrevious=true reason="the object is not a valid document: decode error at line 1"
 object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
-object {"name":"f-158b6775b8cc-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-158b6775b8cc-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
-flagset diff flags=1
+flagset diff flags=2
   flag "base" d495a294b162ef90
+  flag "f" 6a578fc5b876504a
 == set-limit-ok
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -510,21 +511,23 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "f" a483eb3123fe3a1e
 == set-second-bad-flag
-generation=1 flagSets=1 flags=2 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/b.yaml: the object is not valid: 1 problems, first problem: undeclared-variation"
-object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=2 lastError=""
+invalid file=src/flagsets/diff.yaml / flags src/flags/b.yaml keptPrevious=true reason="the object is not valid: 1 problems, first problem: undeclared-variation"
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"f-158b6775b8cc-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
-flagset diff flags=1
+flagset diff flags=2
   flag "base" d495a294b162ef90
+  flag "f" 6a578fc5b876504a
 == set-second-bad-yaml
-generation=1 flagSets=1 flags=2 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/b.yaml: the object is not a valid document: decode error at line 1"
-object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=2 lastError=""
+invalid file=src/flagsets/diff.yaml / flags src/flags/b.yaml keptPrevious=true reason="the object is not a valid document: decode error at line 1"
+object {"name":"f-0d1db956612a-f8184f37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"f-158b6775b8cc-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
-flagset diff flags=1
+flagset diff flags=2
   flag "base" d495a294b162ef90
+  flag "f" 6a578fc5b876504a
 == set-segment-missing
 generation=1 flagSets=1 flags=1 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not valid: 1 flags do not pass the flag check"
@@ -559,18 +562,18 @@ flagset diff flags=2
   flag "f" 6a578fc5b876504a
   flag "g" 6b0fd2a9e67f6476
 == set-with-segments
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not valid: 1 flags do not pass the flag check"
+generation=2 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml / flags src/flags/a.yaml keptPrevious=true reason="the object is not valid: 1 flags do not pass the flag check"
 object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
-object {"name":"f-c0fd32424c4f-2091419f","kind":"segments","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+object {"name":"f-c0fd32424c4f-8705f5ae","kind":"segments","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == set-with-segments-json
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/a.yaml: the object is not valid: 1 flags do not pass the flag check"
+generation=2 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/diff.yaml / flags src/flags/a.yaml keptPrevious=true reason="the object is not valid: 1 flags do not pass the flag check"
 object {"name":"f-0d1db956612a-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
-object {"name":"f-71c785ff02bf-ac7a3965","kind":"segments","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+object {"name":"f-71c785ff02bf-0e178de9","kind":"segments","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
   flag "base" d495a294b162ef90

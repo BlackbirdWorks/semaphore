@@ -351,38 +351,6 @@ func Test_TracingMainHealth(t *testing.T) {
 	}
 }
 
-// Test_BodyDumpHealth checks that the debug dump of the request body skips the health and probe endpoints.
-func Test_BodyDumpHealth(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		method   string
-		path     string
-		wantDump int
-	}{
-		{name: "client request", method: http.MethodPost, path: v1Allflags, wantDump: 1},
-		{name: "readyz", method: http.MethodGet, path: readyzPath},
-		{name: "health", method: http.MethodGet, path: healthPath},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			logger, logs := slogutil.NewObserver(slog.LevelDebug)
-			srv := listenerServer(t, 0, logger)
-
-			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, strings.NewReader(`{"secret":"x"}`))
-			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-
-			srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
-
-			assert.Equal(t, tt.wantDump, logs.FilterMessage("Request info").Len())
-		})
-	}
-}
-
 // Test_OTelMetrics checks that the HTTP server metrics of a request go to the meter provider of the service,
 // with the route.
 func Test_OTelMetrics(t *testing.T) {

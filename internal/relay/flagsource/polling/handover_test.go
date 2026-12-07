@@ -519,3 +519,68 @@ func TestSource_Run_AnUnchangedFileThatChangesOwnerBetweenAKeyAndAPrefixSourceIs
 	assertContinuous(t, got)
 	rig.stop(t)
 }
+
+const setAB = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
+
+// firstFileValues are the values of the first flag file in the Set events of the owned flag set file, with or without a
+// second file that failed.
+func firstFileValues(evs []flagsource.Event) []int {
+	var out []int
+
+	for i := range evs {
+		if evs[i].Kind != flagsource.KindSet || evs[i].Set != ownedRef() {
+			continue
+		}
+
+		for value := 1; value <= 9; value++ {
+			if len(evs[i].Files) > 0 && string(evs[i].Files[0].Bytes) == flagFile(value) {
+				out = append(out, value)
+			}
+		}
+	}
+
+	return out
+}
+
+// A flag set file of two files: the owner reads file a at version 2 (and b) and is slow; b is deleted and a changes to
+// version 3, which the other lane sends with b as a failed file; then the old read ends. Its older state (a at 2, b
+// read) is not sent: a never goes back (newest wins), also when the newer state has a failed file.
+func TestSource_Run_AnOldReadOfASetWithAFailedFileIsNotSentAfterTheNewerState(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec(), keySpec())
+
+	store.put(ownedKey, setAB)
+	store.put(fileB, flagFile(1))
+	require.True(t, rig.src.Nudge())
+	collect(t, rig, func(got []flagsource.Event) bool { return slices.Contains(firstFileValues(got), 1) })
+
+	store.slowRead(flagFile(2))
+	store.put(fileA, flagFile(2))
+	require.True(t, rig.src.Nudge())
+	awaitEntered(t, store)
+
+	store.put(fileA, flagFile(3))
+	store.remove(fileB)
+
+	_, err := rig.src.SetSources([]polling.SourceSpec{keySpec(), prefixSpec()})
+	require.NoError(t, err)
+
+	require.True(t, rig.src.Nudge())
+
+	got := collect(t, rig, func(got []flagsource.Event) bool { return slices.Contains(firstFileValues(got), 3) })
+
+	_, err = rig.src.SetSources([]polling.SourceSpec{prefixSpec(), keySpec()})
+	require.NoError(t, err)
+
+	store.release()
+	require.NoError(t, rig.src.Refresh(t.Context()))
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got = append(got, drainEvents(rig.out)...)
+
+	states := firstFileValues(got)
+	assert.True(t, slices.IsSorted(states), "a state came after a newer one: %v", describe(got))
+	assert.Equal(t, 3, states[len(states)-1], "%v", describe(got))
+	rig.stop(t)
+}

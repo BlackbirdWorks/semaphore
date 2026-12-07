@@ -262,23 +262,27 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 	}
 	parts := []string{"s", identOf(unt.ent.body, unt.marker), rankText(unt.rank), timeText(unt.modified)}
 
-	for _, loc := range unt.files {
+	var firstProblem *flagsource.Event
+
+	for pos, loc := range unt.files {
 		w := want{kind: string(loc.kind), ref: loc.ref}
 		ent := files[w.cacheKey()]
 
 		if ent.problem != nil {
-			problemEv := flagsource.Event{
-				Kind: flagsource.KindUnreadable, Set: unt.ref, Marker: unt.marker, Reason: ent.problem.reason,
-				Detail: fmt.Sprintf("%s %s: %s", loc.kind, flagsource.Label(loc.ref.String()), ent.problem.msg),
-				Bytes:  unt.ent.body,
+			detail := fmt.Sprintf("%s %s: %s", loc.kind, flagsource.Label(loc.ref.String()), ent.problem.msg)
+			event.Failed = append(event.Failed, flagsource.FileFailure{
+				Ref: loc.ref, Kind: loc.kind, Reason: ent.problem.reason, Detail: detail, Position: pos,
+			})
+			parts = append(parts, "f", loc.ref.String(), string(ent.problem.reason), detail)
+
+			if firstProblem == nil {
+				firstProblem = &flagsource.Event{
+					Kind: flagsource.KindUnreadable, Set: unt.ref, Marker: unt.marker, Reason: ent.problem.reason,
+					Detail: detail, Bytes: unt.ent.body,
+				}
 			}
 
-			return problemEv, signature(
-				"u",
-				identOf(unt.ent.body, unt.marker),
-				string(problemEv.Reason),
-				problemEv.Detail,
-			)
+			continue
 		}
 
 		// the listing says when the object was written; a store that does not list says it with the read
@@ -292,6 +296,13 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body, Modified: modified},
 		)
 		parts = append(parts, loc.ref.String(), identOf(ent.body, ent.marker()), timeText(modified))
+	}
+
+	if firstProblem != nil && len(event.Files) == 0 {
+		// none of the files could be read: nothing of the flag set file is new
+		return *firstProblem, signature(
+			"u", identOf(unt.ent.body, unt.marker), string(firstProblem.Reason), firstProblem.Detail,
+		)
 	}
 
 	return event, signature(parts...)

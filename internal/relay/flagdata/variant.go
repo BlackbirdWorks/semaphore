@@ -332,65 +332,233 @@ func claimsOf(ref flagsource.Ref, body []byte) (*flagsource.SetFile, *setClaims,
 	return file, &setClaims{name: name, keys: slices.Clone(file.APIKeys)}, nil
 }
 
-// variantOf builds what the content of a Set event would serve, and validates it as the relay always did.
-// The error says
-// why the flag set file is not usable, never a value.
-func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, name string) (*variant, error) {
-	vari := &variant{name: name, keys: slices.Clone(file.APIKeys)}
-	set := flagspec.FlagSet{Name: name, APIKeys: slices.Clone(file.APIKeys)}
+// slot is one place among the files that a flag set file names: the content to serve there, and what is wrong with it.
+type slot struct {
+	file    *flagsource.File
+	problem *Problem
+}
+
+// goodKey names a file for the table of the last good content of a flag set file.
+func goodKey(kind flagsource.FileKind, ref flagsource.Ref) string {
+	return string(kind) + "\x00" + ref.String()
+}
+
+// fileProblem is the record of a file of a flag set file that is not served as it is now.
+func fileProblem(
+	unt *unit, kind flagsource.FileKind, ref flagsource.Ref, reason string, pk ProblemKind, kept bool,
+) *Problem {
+	return &Problem{
+		File:   unt.label + " / " + string(kind) + " " + flagsource.Label(ref.String()),
+		Reason: reason, Kind: pk, KeptPrevious: kept,
+	}
+}
+
+// slotsOf lays out the files of an event in the order that the flag set file names them: the failed ones at their
+// places, the readable ones in the others.
+func slotsOf(event *flagsource.Event) []slot {
+	slots := make([]slot, len(event.Files)+len(event.Failed))
+	taken := make([]bool, len(slots))
+
+	for i := range event.Failed {
+		pos := min(max(event.Failed[i].Position, 0), len(slots)-1)
+		for taken[pos] {
+			pos = (pos + 1) % len(slots)
+		}
+
+		taken[pos] = true
+		slots[pos].problem = &Problem{
+			Reason: event.Failed[i].Detail, Kind: kindOfReason(event.Failed[i].Reason),
+		}
+		slots[pos].file = &flagsource.File{Ref: event.Failed[i].Ref, Kind: event.Failed[i].Kind}
+	}
+
+	next := 0
 
 	for i := range event.Files {
-		item := &event.Files[i]
-
-		format, ok := flagsource.FormatOf(item.Ref.Key, string(item.Kind))
-		if !ok {
-			return nil, problemf(
-				"%s %s: the extension of the key is not usable",
-				item.Kind,
-				flagsource.Label(item.Ref.String()),
-			)
+		for taken[next] {
+			next++
 		}
 
-		sum := flagspec.ChecksumOf(item.Bytes)
+		slots[next].file = &event.Files[i]
+		taken[next] = true
+	}
 
-		got := c.check(item, format, sum)
-		if got.err != nil {
-			return nil, fmt.Errorf("%s %s: %w", item.Kind, flagsource.Label(item.Ref.String()), got.err)
+	return slots
+}
+
+// variantOf builds what the content of a Set event would serve, and validates it as the relay always did. A file that
+// failed to read, or that is not valid, serves its last good content in its place; one that never loaded serves
+// nothing, except a segments file that never loaded, which refuses the flag set (flags that name its segments would
+// answer their default). A restored version seeds the last good content of each file (see [restoredGood]). The flag set
+// file fails as a whole only when none of its files is readable and valid now. The error says why
+// the flag set file is not usable, never a value.
+func (c *Consumer) variantOf(
+	unt *unit, event *flagsource.Event, file *flagsource.SetFile, name string,
+) (*variant, error) {
+	vari := &variant{name: name, keys: slices.Clone(file.APIKeys)}
+	set := flagspec.FlagSet{Name: name, APIKeys: slices.Clone(file.APIKeys)}
+	good := map[string]flagsource.File{}
+
+	var (
+		problems []Problem
+		firstErr error
+		used     []*flagsource.File
+		fresh    int
+		// noSegments tells that a segments file never loaded
+		noSegments bool
+	)
+
+	slots := slotsOf(event)
+	unt.forgetUnnamed(slots)
+
+	for _, slt := range slots {
+		item, prob := c.serve(unt, &slt)
+		if prob != nil {
+			problems = append(problems, *prob)
+
+			if firstErr == nil {
+				firstErr = problemf("%s", firstReason(&slt, prob))
+			}
+
+			// a segments file that never loaded cannot be left out: flags that name its segments would evaluate to their
+			// default for real users, so the flag set is not served until the file loads
+			if item == nil && slt.file.Kind == flagsource.FileSegments {
+				noSegments = true
+			}
+		} else {
+			fresh++
 		}
 
-		// the check is kept for the content; its tree goes with the object that this file becomes
-		tree := got.takeTree()
-
-		into := &set.Sources
-		if item.Kind == flagsource.FileSegments {
-			into = &set.SegmentSources
-		}
-
-		objName := objectName(string(item.Kind), item.Ref.Connection, item.Ref.Key, sum.Value)
-		if slices.Contains(*into, objName) {
+		if item == nil {
 			continue
 		}
 
-		*into = append(*into, objName)
+		c.add(vari, &set, item)
 
-		c.hold(objName, tree, len(item.Bytes))
-
-		vari.objs = append(vari.objs, builtObj{
-			obj: flagspec.Object{
-				Name:       objName,
-				Kind:       string(item.Kind),
-				Connection: item.Ref.Connection,
-				Key:        item.Ref.Key,
-				Format:     format,
-				Checksum:   sum,
-				Size:       int64(len(item.Bytes)),
-				Modified:   timePtr(item.Modified),
-			},
-			body: item.Bytes, flags: got.flags, flagKeys: got.flagKeys,
-		})
+		used = append(used, item)
+		good[goodKey(item.Kind, item.Ref)] = *item
 	}
 
-	return c.finish(vari, &set, event.Set, newest(event))
+	if noSegments {
+		return nil, firstErr
+	}
+
+	// no file of the flag set file is readable and valid now: the flag set file is not usable, as a whole, and the
+	// flag set serves its last good version
+	if fresh == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+
+	out, err := c.finish(vari, &set, event.Set, newest(event, used))
+	if err != nil {
+		if firstErr != nil {
+			// a file that does not serve is the likelier cause of a flag set that has nothing to serve
+			return nil, firstErr
+		}
+
+		return nil, err
+	}
+
+	// the files become the last good content only when the generation that holds them is served (see [unit.pending])
+	unt.pending, unt.fileProblems = good, problems
+
+	return out, nil
+}
+
+// forgetUnnamed drops the last good content of the files that the flag set file does not name any more, whether or not
+// the flag set can be built now: a file that leaves the definition leaves at once, and its old content never serves
+// again.
+func (u *unit) forgetUnnamed(slots []slot) {
+	named := make(map[string]struct{}, len(slots))
+	for i := range slots {
+		named[goodKey(slots[i].file.Kind, slots[i].file.Ref)] = struct{}{}
+	}
+
+	for key := range u.good {
+		if _, ok := named[key]; !ok {
+			delete(u.good, key)
+		}
+	}
+}
+
+// firstReason words the problem of a file for the flag set file that fails as a whole: a problem that the source told
+// already names the file.
+func firstReason(slt *slot, prob *Problem) string {
+	if slt.problem != nil {
+		return prob.Reason
+	}
+
+	return string(slt.file.Kind) + " " + flagsource.Label(slt.file.Ref.String()) + ": " + prob.Reason
+}
+
+// serve picks the content to serve for one place: the fresh file when it reads and validates, else the last good
+// content of the file, else nothing. The problem says what is wrong with the fresh file.
+func (c *Consumer) serve(unt *unit, slt *slot) (*flagsource.File, *Problem) {
+	file := slt.file
+	last, hadGood := unt.good[goodKey(file.Kind, file.Ref)]
+
+	fallback := func(reason string, kind ProblemKind) (*flagsource.File, *Problem) {
+		prob := fileProblem(unt, file.Kind, file.Ref, reason, kind, hadGood)
+		if hadGood {
+			return &last, prob
+		}
+
+		return nil, prob
+	}
+
+	if slt.problem != nil {
+		return fallback(slt.problem.Reason, slt.problem.Kind)
+	}
+
+	format, ok := flagsource.FormatOf(file.Ref.Key, string(file.Kind))
+	if !ok {
+		return fallback("the extension of the key is not usable", ProblemInvalid)
+	}
+
+	got := c.check(file, format, flagspec.ChecksumOf(file.Bytes))
+	if got.err != nil {
+		return fallback(got.err.Error(), ProblemInvalid)
+	}
+
+	return file, nil
+}
+
+// add puts one file into the variant.
+func (c *Consumer) add(vari *variant, set *flagspec.FlagSet, item *flagsource.File) {
+	format, _ := flagsource.FormatOf(item.Ref.Key, string(item.Kind))
+	sum := flagspec.ChecksumOf(item.Bytes)
+	got := c.check(item, format, sum)
+
+	// the check is kept for the content; its tree goes with the object that this file becomes
+	tree := got.takeTree()
+
+	into := &set.Sources
+	if item.Kind == flagsource.FileSegments {
+		into = &set.SegmentSources
+	}
+
+	objName := objectName(string(item.Kind), item.Ref.Connection, item.Ref.Key, sum.Value)
+	if slices.Contains(*into, objName) {
+		return
+	}
+
+	*into = append(*into, objName)
+
+	c.hold(objName, tree, len(item.Bytes))
+
+	vari.objs = append(vari.objs, builtObj{
+		obj: flagspec.Object{
+			Name:       objName,
+			Kind:       string(item.Kind),
+			Connection: item.Ref.Connection,
+			Key:        item.Ref.Key,
+			Format:     format,
+			Checksum:   sum,
+			Size:       int64(len(item.Bytes)),
+			Modified:   timePtr(item.Modified),
+		},
+		body: item.Bytes, flags: got.flags, flagKeys: got.flagKeys,
+	})
 }
 
 // finish adds the document of the flag set to the variant and validates the whole.
@@ -449,12 +617,12 @@ func problemf(format string, args ...any) error {
 
 // newest is the latest modification time that the store reported for the flag set file and the files it names: the
 // date of the flag set. Zero when the store reported none.
-func newest(event *flagsource.Event) time.Time {
+func newest(event *flagsource.Event, used []*flagsource.File) time.Time {
 	latest := event.Modified
 
-	for i := range event.Files {
-		if event.Files[i].Modified.After(latest) {
-			latest = event.Files[i].Modified
+	for _, item := range used {
+		if item.Modified.After(latest) {
+			latest = item.Modified
 		}
 	}
 
