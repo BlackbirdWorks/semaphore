@@ -17,6 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
+const wantOne = `{"a":{}}`
+
 func TestDynamoDB_Store(t *testing.T) {
 	t.Parallel()
 
@@ -29,13 +31,13 @@ func TestDynamoDB_Store(t *testing.T) {
 		wantBody string
 		stall    bool
 	}{
-		{name: "no timeouts", conn: &bootstrap.DynamoDBConnection{}, wantBody: `{"a":{}}`},
+		{name: "no timeouts", conn: &bootstrap.DynamoDBConnection{}, wantBody: wantOne},
 		{
 			name: "table is the table of the connection", conn: &bootstrap.DynamoDBConnection{Table: "my_flags"},
-			table: "my_flags", wantBody: `{"a":{}}`,
+			table: "my_flags", wantBody: wantOne,
 		},
 		{
-			name: "timeouts without a request timeout", wantBody: `{"a":{}}`,
+			name: "timeouts without a request timeout", wantBody: wantOne,
 			conn: &bootstrap.DynamoDBConnection{Timeouts: &bootstrap.Timeouts{}},
 		},
 		{

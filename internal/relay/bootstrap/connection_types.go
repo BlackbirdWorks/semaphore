@@ -79,10 +79,11 @@ func (*DynamoDBConnection) keyProblem(key string) string {
 	name, found := strings.CutSuffix(key, dynamoKeySuffix)
 
 	if !found {
-		return "expected <file>" + dynamoKeySuffix + ": a dynamodb connection reads the items of one file as a .json flag file"
+		return "expected <file>" + dynamoKeySuffix + ": a dynamodb connection reads one file as a .json flag file"
 	}
 
-	if _, err := dynamokey.FilePK(name); err != nil {
+	_, err := dynamokey.FilePK(name)
+	if err != nil {
 		return "the file name is empty, not UTF-8 or too long for a DynamoDB partition key"
 	}
 

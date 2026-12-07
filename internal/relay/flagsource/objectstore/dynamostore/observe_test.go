@@ -13,6 +13,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
+// The operations of the client spans.
+const (
+	opQuery = "Query"
+	opBatch = "BatchGetItem"
+)
+
 const marker = "planted-flag-content-9c1d"
 
 // everyText is every name, key, value and description of a span, as one text.
@@ -45,11 +51,11 @@ func TestStore_Tracing(t *testing.T) {
 		wantCalls   []string
 		wantErrSpan bool
 	}{
-		{name: "a first read is a Query", wantCalls: []string{"Query"}},
+		{name: "a first read is a Query", wantCalls: []string{opQuery}},
 		{
 			name:        "a refused read",
 			failure:     &dynamofake.Failure{Status: 400, Code: "AccessDeniedException", Message: "not allowed"},
-			wantCalls:   []string{"Query"},
+			wantCalls:   []string{opQuery},
 			wantErrSpan: true,
 		},
 	}
@@ -96,7 +102,7 @@ func TestStore_Tracing_Delta(t *testing.T) {
 	require.NoError(t, srv.Put(deltaTable, flagItem("flags", "a", marker+"2", at(2000), 2)))
 	require.NoError(t, getFlags(store))
 
-	assert.Equal(t, []string{"Query", "BatchGetItem"}, callSpans(t, exporter))
+	assert.Equal(t, []string{opQuery, opBatch}, callSpans(t, exporter))
 }
 
 // callSpans is the operation of each client span, in order, after a check that no span says more than that.
@@ -115,7 +121,7 @@ func callSpans(t *testing.T, exporter *tracetest.InMemoryExporter) []string {
 			assert.NotContains(t, text, secret)
 		}
 
-		for _, op := range []string{"BatchGetItem", "Query"} {
+		for _, op := range []string{opBatch, opQuery} {
 			if strings.Contains(spans[i].Name, op) {
 				calls = append(calls, op)
 			}

@@ -468,10 +468,10 @@ func incrementalInfo(stores []relaycore.IncrementalStatus) []model.IncrementalIn
 	for _, one := range stores {
 		files := make([]model.IncrementalFileInfo, 0, len(one.Files))
 
-		for _, file := range one.Files {
-			stats := file.Stats
+		for i := range one.Files {
+			stats := one.Files[i].Stats
 			files = append(files, model.IncrementalFileInfo{
-				File: file.Key, LastFullReason: stats.LastFullReason.String(),
+				File: one.Files[i].Key, LastFullReason: stats.LastFullReason.String(),
 				FullReads: stats.FullPasses, DeltaReads: stats.DeltaPasses,
 				ItemsApplied: stats.ItemsApplied, TombstonesApplied: stats.TombstonesApplied,
 				TombstonesHeld: stats.HeldTombstones, ItemsWithoutUpdate: stats.ItemsWithoutUpdate,

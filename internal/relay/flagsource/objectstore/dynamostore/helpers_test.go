@@ -22,9 +22,6 @@ const (
 	limit     = 1 << 20
 	accessKey = "AKIAPLANTEDKEY0001"
 	secretKey = "planted-secret-key-7f3a"
-
-	wantOneFlag = `{"a":{}}`
-	itemA       = `{"flag":{"S":"a"}}`
 )
 
 // settings adjusts the spec of a connection.

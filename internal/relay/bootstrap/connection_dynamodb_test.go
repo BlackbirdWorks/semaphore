@@ -128,7 +128,7 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 	const head = "version: 2\nconnections:\n  db: {type: dynamodb, region: us-east-1}\n"
 
 	for name, doc := range map[string]string{
-		"a table":       head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
+		"a file":        head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
 		"a dotted name": head + "flags:\n  sources:\n    - {connection: db, key: team.flags-v2.json}\n",
 		"a short name":  head + "flags:\n  sources:\n    - {connection: db, key: ab.json}\n",
 		"a path":        head + "flags:\n  sources:\n    - {connection: db, key: dir/flags.json}\n",
@@ -190,8 +190,8 @@ func TestDynamoDBConnection_Table(t *testing.T) {
 		wantTable string
 		wantErr   bool
 	}{
-		{name: "not set", wantTable: ""},
-		{name: "a table", table: "my_flags", wantTable: "my_flags"},
+		{name: "no table", wantTable: ""},
+		{name: "a named table", table: "my_flags", wantTable: "my_flags"},
 		{name: "too short", table: "ab", wantErr: true},
 		{name: "a slash", table: "a/b", wantErr: true},
 	}

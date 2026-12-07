@@ -31,7 +31,8 @@ func TestStore_Get_Types(t *testing.T) {
 		wantBody   string
 	}{
 		{
-			name: "every type", wantBody: `{"a":{"b":true,"l":[1,"x",null],"m":{"k":"v"},"n":1.50,"ns":[1,2],"s":"t","ss":["a","b"],"z":null}}`,
+			name:     "every type",
+			wantBody: `{"a":{"b":true,"l":[1,"x",null],"m":{"k":"v"},"n":1.50,"ns":[1,2],"s":"t","ss":["a","b"],"z":null}}`,
 			definition: `{"s":{"S":"t"},"n":{"N":"1.50"},"b":{"BOOL":true},"z":{"NULL":true},` +
 				`"l":{"L":[{"N":"1"},{"S":"x"},{"NULL":true}]},"m":{"M":{"k":{"S":"v"}}},` +
 				`"ss":{"SS":["b","a"]},"ns":{"NS":["2","1"]}}`,
