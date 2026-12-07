@@ -147,7 +147,7 @@ func TestExporter_Export_Remembered(t *testing.T) {
 		wantBatchErr bool
 	}{
 		{name: "everything fits", limit: 10, wantRemember: 4, wantBatchErr: true},
-		{name: "the failing set is dropped at the cap", limit: 3, wantDropped: 1},
+		{name: "a set that failed once is kept at the cap", limit: 3, wantRemember: 4, wantBatchErr: true},
 	}
 
 	for _, tt := range tests {

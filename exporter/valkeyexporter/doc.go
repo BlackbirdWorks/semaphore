@@ -56,14 +56,27 @@
 // fails.
 //
 // The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend (the whole
-// batch) skips them ([Exporter.Remembered]). The memory is capped ([Exporter.MaxRemembered]) and no set waits for
-// another: every set is written in the flush that carries it. When a failed flush would leave more than the cap, the
-// sets that did not pass in it are dropped instead: their counts are added to [Exporter.Dropped], one WARN logs it,
-// and the flush returns nil, so the manager ends the batch and the memory clears. The written sets were delivered
-// once, the dropped ones are lost, so a record is never counted twice. The memory after a flush is at most the cap;
-// during a flush it is at most the cap plus the records of that flush. The one case that can pass the cap is a server
-// that ran the commands of a flush without MULTI: nothing is left to drop, so the records of that flush are
-// remembered over the cap.
+// batch) skips them ([Exporter.Remembered]). Every set is written in the flush that carries it and no set waits for
+// another. The memory is capped ([Exporter.MaxRemembered], default 65,536 records) with this rule:
+//   - a set that did not pass stays for the resend, also over the cap, until it has failed three flushes in a row; a
+//     pass resets its count, and a flush that never reached the sets (a failed dial or probe) counts for no set;
+//   - over the cap, a set that failed three flushes in a row is dropped: its counts are added to [Exporter.Dropped],
+//     one WARN logs it, and its records are skipped from then on. When no set is left to resend, the flush returns nil,
+//     the manager ends the batch and the memory clears (one INFO). A short failure (a failover, a restart) is retried
+//     and loses nothing;
+//   - a server that refuses MULTI after the probe runs the commands without a transaction: those records are applied,
+//     only the error keeps the batch. Over the cap, the third flush in a row that stays over it returns nil and
+//     releases them (one WARN); nothing is lost and nothing counts twice.
+//
+// Bound: after a failed flush the memory is at most the cap, except while a set that failed fewer than three flushes in
+// a row is kept, or for the first two flushes in a row over the cap of the case without MULTI. Then it is at most the
+// records of the batch, which the manager limits (MaxQueuedEvents). With one set that stays down, the memory passes the
+// cap for at most two flushes and then the set is dropped; sets that start to fail one after the other can keep the
+// memory over the cap for longer, each for its own two flushes. A record is never counted twice by this memory.
+//
+// Limit (also on earlier versions): when the connection breaks while EXEC runs, the server may have applied the set
+// and the answer is lost; the repeat in the same flush then adds the set again. A set dropped at the cap may also have
+// been applied (it is counted in Dropped and the server may hold it). The exporter does not make counts exact.
 //
 // Counts are AT LEAST ONCE in these cases only: a connection that breaks while EXEC runs (the answer is lost, and the
 // server may have applied the set), and a rebuild of the exporter (a restart or a configuration reload) between a

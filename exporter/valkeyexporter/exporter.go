@@ -56,6 +56,8 @@ type Exporter struct {
 	// slow holds the flag sets whose last call used up the deadline of a flush: they go last in the next flush, so
 	// that a node that does not answer cannot keep the sets of healthy nodes from being sent. Guarded by mu.
 	slow map[string]struct{}
+	// fails counts, for each flag set of the batch, its failed flushes in a row; a pass removes it. Guarded by mu.
+	fails map[string]int
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// droppedCode is the code of the refusal of the last flush, empty for none.
@@ -70,7 +72,8 @@ type Exporter struct {
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
 	// MaxRemembered caps the records that the exporter remembers as written; zero takes [DefaultMaxRemembered]. When a
-	// failed flush would leave more than that, the flag sets that did not pass in it are dropped (see [Exporter.Dropped]).
+	// failed flush would leave more than that, the flag sets that failed three flushes in a row are dropped (see
+	// [Exporter.Dropped]).
 	MaxRemembered int
 
 	// dropped is the number of counts (the sum of the increments) lost to a refusal for good.
@@ -83,12 +86,18 @@ type Exporter struct {
 	capped bool
 	// noTx is true while the server refuses MULTI.
 	noTx bool
+	// overFlushes counts the flushes in a row over the cap with no set left to send. Guarded by mu.
+	overFlushes int
 }
 
-// DefaultMaxRemembered caps the memory of the written records of a failed flush. A failed flush that would leave more
-// drops the flag sets that did not pass (counted in [Exporter.Dropped]) and ends the batch, so the memory clears and no
-// resend counts a record twice.
+// DefaultMaxRemembered caps the memory of the written records of a failed flush. Over it, a flag set that failed
+// [dropAfter] flushes in a row is dropped (counted in [Exporter.Dropped]); the batch ends when no set is left to
+// resend, so the memory clears and no resend counts a record twice.
 const DefaultMaxRemembered = 1 << 16
+
+// dropAfter is the number of flushes in a row that a flag set must fail before the cap may drop it: a short failure (a
+// failover, a restart) is retried, a set that stays down is not kept for ever.
+const dropAfter = 3
 
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
 const rounds = 2
@@ -168,17 +177,114 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	return nil
 }
 
-// failed handles a flush that must be repeated. The records of the flag sets that were written are remembered, so that
-// the resend of the whole batch skips them. When remembering them would pass the cap and some sets did not pass, those
-// sets are dropped instead (their counts go to [Exporter.Dropped], one WARN when it starts) and the batch ends: the
-// written sets were delivered once, the memory clears, and no set ever waits for another. A failure with no set left
-// to drop (the server ran the commands without MULTI) keeps the records of that one flush over the cap.
+// failed handles a flush that must be repeated. The records of the flag sets that passed are remembered, so that the
+// resend of the whole batch skips them. Each flag set that did not pass has its failed flushes in a row counted. Over
+// the cap (remembering would pass [Exporter.MaxRemembered]) a set that failed [dropAfter] flushes in a row is dropped:
+// its counts go to [Exporter.Dropped], one WARN when it starts, and its records are remembered as skipped, so no resend
+// counts them. A set that failed fewer flushes stays for the resend, exactly as below the cap. When no set is left to
+// resend the batch ends (nil) and the memory clears. A flush that never reached the sets (the dial, the probe) counts
+// for no set.
 func (e *Exporter) failed(
 	ctx context.Context, events []exporter.ExportableEvent, done map[string]struct{}, err error,
 ) error {
-	var written, lost int
+	if done == nil {
+		return err
+	}
 
-	var counts int64
+	tally := tallyOf(events, done)
+
+	e.mu.Lock()
+	e.countFailures(done, tally)
+	over := len(e.written)+tally.passed > e.maxRemembered()
+	drop := e.persistent(tally)
+
+	if !over {
+		e.overFlushes = 0
+		drop = nil
+	}
+
+	e.mu.Unlock()
+
+	switch {
+	case len(drop) > 0:
+		return e.dropSets(ctx, events, done, tally, drop, err)
+	case over && len(tally.failing) == 0 && e.releaseApplied():
+		e.noteCap(ctx, 0, 0)
+		e.forgetWritten()
+
+		return nil
+	}
+
+	e.remember(events, done)
+
+	return err
+}
+
+// dropSets drops the flag sets in drop (counted in Dropped, logged once), and ends the batch when no set is left to
+// resend.
+func (e *Exporter) dropSets(
+	ctx context.Context, events []exporter.ExportableEvent, done map[string]struct{}, tally failureTally,
+	drop map[string]struct{}, err error,
+) error {
+	var counts, records int64
+
+	skip := make(map[string]struct{}, len(done)+len(drop))
+	for name := range done {
+		skip[name] = struct{}{}
+	}
+
+	for name := range drop {
+		skip[name] = struct{}{}
+		counts += tally.failing[name].counts
+		records += tally.failing[name].records
+	}
+
+	e.dropped.Add(counts)
+	e.noteCap(ctx, int(records), counts)
+
+	e.mu.Lock()
+	for name := range drop {
+		delete(e.fails, name)
+	}
+	e.mu.Unlock()
+
+	if len(drop) == len(tally.failing) {
+		e.forgetWritten()
+
+		return nil
+	}
+
+	e.remember(events, skip)
+
+	return err
+}
+
+// releaseApplied says whether the memory is over the cap for the [dropAfter]th flush in a row with no set left to send:
+// the server ran the commands without MULTI, so the records are applied and only the error keeps the batch.
+func (e *Exporter) releaseApplied() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.overFlushes++
+
+	return e.overFlushes >= dropAfter
+}
+
+// failureTally is what a failed flush says of its records.
+type failureTally struct {
+	failing map[string]setTally
+	// passed is the number of records of the sets that passed.
+	passed int
+}
+
+// setTally is the records and the counts of one flag set that did not pass.
+type setTally struct {
+	records int64
+	counts  int64
+}
+
+func tallyOf(events []exporter.ExportableEvent, done map[string]struct{}) failureTally {
+	out := failureTally{failing: map[string]setTally{}}
 
 	for _, event := range events {
 		rec, ok := event.(*exporter.UsageEvent)
@@ -187,43 +293,83 @@ func (e *Exporter) failed(
 		}
 
 		if _, wrote := done[rec.FlagSet]; wrote {
-			written++
-		} else {
-			lost++
-			counts += rec.Count
+			out.passed++
+
+			continue
+		}
+
+		set := out.failing[rec.FlagSet]
+		set.records++
+		set.counts += rec.Count
+		out.failing[rec.FlagSet] = set
+	}
+
+	return out
+}
+
+// countFailures counts one more failed flush for each set that did not pass and forgets the count of the sets that
+// passed. The caller holds the lock.
+func (e *Exporter) countFailures(done map[string]struct{}, tally failureTally) {
+	if e.fails == nil {
+		e.fails = map[string]int{}
+	}
+
+	for name := range done {
+		delete(e.fails, name)
+	}
+
+	for name := range tally.failing {
+		e.fails[name]++
+	}
+}
+
+// persistent returns the failing sets that failed [dropAfter] flushes in a row. The caller holds the lock.
+func (e *Exporter) persistent(tally failureTally) map[string]struct{} {
+	out := map[string]struct{}{}
+
+	for name := range tally.failing {
+		if e.fails[name] >= dropAfter {
+			out[name] = struct{}{}
 		}
 	}
 
-	e.mu.Lock()
-	over := len(e.written)+written > e.maxRemembered()
-	e.mu.Unlock()
-
-	if !over || lost == 0 {
-		e.remember(events, done)
-
-		return err
-	}
-
-	e.dropped.Add(counts)
-	e.noteCap(ctx, lost, counts)
-	e.forgetWritten()
-
-	return nil
+	return out
 }
 
-// noteCap logs when the cap starts to drop flag sets (WARN); the INFO that it stopped comes from forget.
+// noteCap logs when the cap starts to drop flag sets, or to release applied records (WARN); the INFO that it stopped
+// comes from forget.
 func (e *Exporter) noteCap(ctx context.Context, records int, counts int64) {
 	e.mu.Lock()
 	changed := !e.capped
 	e.capped = true
 	e.mu.Unlock()
 
-	if changed {
-		logctx.Component(logctx.From(ctx), "exporter").LogAttrs(ctx, slog.LevelWarn,
-			"the usage exporter drops the counts of flag sets that cannot be written: the memory of written records is full",
-			slog.Int("limit", e.maxRemembered()), slog.Int("records", records), slog.Int64("counts", counts),
-			slog.Int64("total", e.dropped.Load()))
+	if !changed {
+		return
 	}
+
+	logger := logctx.Component(logctx.From(ctx), "exporter")
+
+	if records == 0 {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"the usage exporter ends a batch that a server without MULTI keeps failing: the memory of written records is full",
+			slog.Int("limit", e.maxRemembered()),
+		)
+
+		return
+	}
+
+	logger.LogAttrs(
+		ctx,
+		slog.LevelWarn,
+		"the usage exporter drops the counts of flag sets that cannot be written: the memory of written records is full",
+		slog.Int("limit", e.maxRemembered()),
+		slog.Int("records", records),
+		slog.Int64("counts", counts),
+		slog.Int64("total", e.dropped.Load()),
+	)
 }
 
 // forgetWritten clears the memory of written records, keeping the state of the cap for the log of the next clean flush.
@@ -231,6 +377,8 @@ func (e *Exporter) forgetWritten() {
 	e.mu.Lock()
 	e.written = nil
 	e.slow = nil
+	e.fails = nil
+	e.overFlushes = 0
 	e.mu.Unlock()
 
 	e.remembered.Store(0)
@@ -301,6 +449,8 @@ func (e *Exporter) forget(ctx context.Context) {
 	e.mu.Lock()
 	e.written = nil
 	e.slow = nil
+	e.fails = nil
+	e.overFlushes = 0
 	was := e.capped
 	e.capped = false
 	e.mu.Unlock()
@@ -309,7 +459,7 @@ func (e *Exporter) forget(ctx context.Context) {
 
 	if was {
 		logctx.Component(logctx.From(ctx), "exporter").LogAttrs(ctx, slog.LevelInfo,
-			"the usage exporter drops no flag sets at the memory cap again")
+			"the usage exporter is under its memory cap again")
 	}
 }
 
