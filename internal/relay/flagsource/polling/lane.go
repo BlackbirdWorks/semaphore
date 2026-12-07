@@ -87,7 +87,9 @@ type lane struct {
 	panicked map[string]string
 	// reading are the objects with a read that runs, an abandoned one included; slowSeen are the objects whose read
 	// reached its bound in the pass, slowBack the ones that answered after they had; slowLogged the ones reported.
-	reading    map[string]struct{}
+	reading map[string]struct{}
+	// touched are the connections of the objects that the last pass asked for.
+	touched    map[string]struct{}
 	slowSeen   map[string]string
 	slowBack   map[string]struct{}
 	slowLogged map[string]string
@@ -194,6 +196,24 @@ func (s *lane) nudged() bool {
 	s.wake()
 
 	return true
+}
+
+// reads tells that the place looks at objects of the connection: a source of it names the connection, the pass read an
+// object of it, or the place is the flag set of the bootstrap file (or the pass of [Source.Poll], which reads every
+// source).
+func (s *lane) reads(connection string) bool {
+	if s.whole || s.withDefault || slices.ContainsFunc(s.specs, func(spec SourceSpec) bool {
+		return spec.Connection == connection
+	}) {
+		return true
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	_, ok := s.touched[connection]
+
+	return ok
 }
 
 func (s *lane) wake() {
