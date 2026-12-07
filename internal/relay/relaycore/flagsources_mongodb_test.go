@@ -142,17 +142,20 @@ func TestFlagSourcesMongoDB_IncrementalStatus(t *testing.T) {
 
 	srv := mongofake.New(t)
 	srv.SetClock(1_800_000_000_000)
-	srv.AddIndex("flags", "sets", "semaphore_updated_at", bson.D{{Key: "updatedAt", Value: 1}})
+	srv.AddIndex("flags", "sets", "semaphore_updated_at", bson.D{{Key: fieldUpdated, Value: 1}})
 
-	definition := append(flagDoc(7), bson.E{Key: "updatedAt", Value: bson.DateTime(1_799_999_000_000)})
+	definition := append(flagDoc(7), bson.E{Key: fieldUpdated, Value: bson.DateTime(1_799_999_000_000)})
 
 	srv.Set("flags", "sets", definition)
 	srv.Set("flags", "plain", definition)
+	srv.AddIndex("flags", "bare", "semaphore_updated_at", bson.D{{Key: fieldUpdated, Value: 1}})
+	srv.Set("flags", "bare", flagDoc(7))
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: srv.URI()})
 	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
 		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n    - {connection: repo, key: plain.json}\n" +
+		"    - {connection: repo, key: bare.json}\n" +
 		"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
 
 	harness := startFlags(t, doc, opts, &flagStore{})
@@ -161,7 +164,10 @@ func TestFlagSourcesMongoDB_IncrementalStatus(t *testing.T) {
 	incremental := harness.core.Status().Incremental
 	require.Len(t, incremental, 1)
 	assert.Equal(t, "repo", incremental[0].Connection)
-	require.Len(t, incremental[0].Files, 1, "the collection without the index is not an incremental file")
-	assert.Equal(t, "sets", incremental[0].Files[0].File)
-	assert.True(t, incremental[0].Files[0].StoreClockSupplied)
+	require.Len(t, incremental[0].Files, 2, "the collection without the index is not an incremental file")
+	assert.Equal(t, "bare", incremental[0].Files[0].File)
+	assert.Equal(t, "documentsWithoutUpdateTime", incremental[0].Files[0].Reason, "a document has no update time")
+	assert.Equal(t, "sets", incremental[0].Files[1].File)
+	assert.Empty(t, incremental[0].Files[1].Reason, "a file read by deltas has no reason")
+	assert.True(t, incremental[0].Files[1].StoreClockSupplied)
 }

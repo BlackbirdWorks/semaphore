@@ -364,6 +364,8 @@ func stampsStale(set *deltaset.Set, got *harvest, bound int64) bool {
 func (s *Store) settleStale(ctx context.Context, set *deltaset.Set, state *fileState, file string, stale bool) {
 	now := s.elapsed()
 
+	defer state.publish()
+
 	switch {
 	case stale:
 		had := state.suspected

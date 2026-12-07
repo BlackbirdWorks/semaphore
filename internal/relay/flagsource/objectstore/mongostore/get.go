@@ -36,18 +36,32 @@ type readOutcome struct {
 // Stats is the state of the files the store reads incrementally, sorted by file: passes, items applied, the high water
 // mark, whether the clock of the server was supplied, and whether the collection is read in full at every pass
 // (deltaUnavailable: a document has no Date updatedAt, two documents have one name, the update times are not kept
-// current). A collection that did not opt in with the index is not listed: it is read as before the feature.
+// current, the index is gone: the Cause says which). A collection that never opted in with the index is not listed: it
+// is read as before the feature.
 func (s *Store) Stats() []deltaset.KeyStats {
 	all := s.group.Stats()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return slices.DeleteFunc(all, func(one deltaset.KeyStats) bool {
-		state := s.files[one.Key]
+	listed := all[:0]
 
-		return state == nil || state.mode != modeReady
-	})
+	for i := range all {
+		state := s.files[all[i].Key]
+		if state == nil {
+			continue
+		}
+
+		shown := state.shown.Load()
+		if shown == nil || !shown.listed {
+			continue
+		}
+
+		all[i].Cause = shown.cause
+		listed = append(listed, all[i])
+	}
+
+	return listed
 }
 
 // Retain keeps the state of the files of the keys and drops the state of every other file: its set and the file it

@@ -12,6 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
 // TestMongoStore_Get_Snapshot: the delta statement asks for the read concern snapshot; a server that is no replica
@@ -78,6 +79,14 @@ func TestMongoStore_Get_ReplaceWithoutStamp(t *testing.T) {
 	assert.JSONEq(t, `{"a":{"note":"REPLACED"},"b":{}}`, string(second.Bytes))
 	assert.Equal(t, 1, strings.Count(out.String(), msgBare))
 	assert.True(t, statsOf(t, store).DeltaUnavailable)
+	assert.Equal(t, deltaset.CauseDocumentsWithoutUpdateTime, causeOf(t, store))
+
+	env.srv.Upsert(database, collection, stamped(1, "a", serverNow-10))
+
+	third, err := read(t.Context(), store, keyFlags, second.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{},"b":{}}`, string(third.Bytes))
+	assert.Empty(t, causeOf(t, store), "the cause is gone once every document has an update time")
 }
 
 // TestMongoStore_Get_DuplicateNames: two documents of one name are read in full at every pass, so a delete or an update
@@ -108,6 +117,7 @@ func TestMongoStore_Get_DuplicateNames(t *testing.T) {
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"note":"two"}}`, string(first.Bytes), "the greater _id")
+	assert.Equal(t, deltaset.CauseDuplicateNames, causeOf(t, store))
 	assert.Equal(t, 1, strings.Count(out.String(), "a flag name is used by several documents; every pass"))
 
 	env.srv.Remove(database, collection, 2)
@@ -117,6 +127,7 @@ func TestMongoStore_Get_DuplicateNames(t *testing.T) {
 	assert.JSONEq(t, `{"a":{"note":"one"}}`, string(second.Bytes), "the deleted document is not served")
 	assert.Contains(t, out.String(), "each name is used once", "and the state is left once")
 	assert.Zero(t, statsOf(t, store).DeltaPasses)
+	assert.Empty(t, causeOf(t, store), "the cause is gone with the duplicate")
 
 	env.srv.Upsert(
 		database,
@@ -161,6 +172,7 @@ func TestMongoStore_Get_StampMovedBack(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"note":1},"b":{}}`, string(got.Bytes))
 	assert.Equal(t, 1, strings.Count(out.String(), msgStale))
+	assert.Equal(t, deltaset.CauseStaleUpdateTimes, causeOf(t, store))
 }
 
 // TestMongoStore_Get_TooLarge: every refusal of the server for the size of the statement is a full read, never a failed
@@ -200,7 +212,7 @@ func TestMongoStore_Get_TooLarge(t *testing.T) {
 }
 
 // TestMongoStore_Get_IndexDropped: an opted in collection whose index is dropped is read as before, with one WARN, and
-// is no longer listed.
+// stays listed with the cause indexDropped, and is read by deltas again when the index is back.
 func TestMongoStore_Get_IndexDropped(t *testing.T) {
 	t.Parallel()
 
@@ -221,7 +233,15 @@ func TestMongoStore_Get_IndexDropped(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, strings.Count(out.String(), msgGone))
-	assert.Empty(t, store.Stats())
+	assert.Equal(t, deltaset.CauseIndexDropped, causeOf(t, store), "the operator sees why in /info")
+
+	env.srv.AddIndex(database, collection, indexName, bson.D{{Key: fieldUpdatedAt, Value: 1}})
+	env.advance(11 * time.Minute)
+
+	back, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{}}`, string(back.Bytes), "the date is no part of the definition again")
+	assert.Empty(t, causeOf(t, store), "the cause is gone when the index is back")
 }
 
 // TestMongoStore_Retain_InFlight: a pass that finishes after Retain dropped its file leaves nothing behind that a file

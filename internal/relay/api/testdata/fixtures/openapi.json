@@ -873,6 +873,9 @@
           "lastFullReason": {
             "type": "string"
           },
+          "reason": {
+            "type": "string"
+          },
           "storeClockSupplied": {
             "type": "boolean"
           },

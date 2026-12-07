@@ -1,6 +1,7 @@
 package mongostore
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
@@ -14,6 +15,9 @@ type fileState struct {
 	owner *deltaset.Set
 	// unreadable are the flag names of the file whose document cannot be read now, with their update time.
 	unreadable map[string]int64
+	// shown is what Stats says of the file; it is set at the end of each change, under the pass of the file, and read
+	// by Stats at any time.
+	shown atomic.Pointer[shownState]
 	// cache is the last flag file built from the owner.
 	cache assembled
 	// asked is the elapsed time at which the opt-in was last asked of the server.
@@ -21,12 +25,40 @@ type fileState struct {
 	// suspectSince is the elapsed time of the last full read that showed stale update times.
 	suspectSince time.Duration
 	// clock is the clock of the server at the last committed read, in UTC milliseconds.
-	clock    int64
-	mode     readMode
-	reason   reason
+	clock  int64
+	mode   readMode
+	reason reason
+	// hasClock is true once a read gave the clock of the server.
 	hasClock bool
 	// suspected is true while the update times are not kept current (see settleStale).
 	suspected bool
+	// hadIndex is true once the collection was seen opted in: the file stays listed when the index is gone.
+	hadIndex bool
+}
+
+// shownState is what Stats says of a file: whether it is listed, and why it is read in full.
+type shownState struct {
+	cause  deltaset.Cause
+	listed bool
+}
+
+// publish makes the state of the file the one Stats shows. A collection that never opted in is not listed; one that
+// did and lost its index is, with the cause.
+func (f *fileState) publish() {
+	shown := &shownState{listed: f.mode == modeReady || f.hadIndex}
+
+	switch {
+	case f.mode != modeReady && f.hadIndex:
+		shown.cause = deltaset.CauseIndexDropped
+	case f.reason == reasonBare:
+		shown.cause = deltaset.CauseDocumentsWithoutUpdateTime
+	case f.reason == reasonDuplicate:
+		shown.cause = deltaset.CauseDuplicateNames
+	case f.suspected:
+		shown.cause = deltaset.CauseStaleUpdateTimes
+	}
+
+	f.shown.Store(shown)
 }
 
 // bind returns the state of the file for the set, a new one when the file has none or belongs to another set.

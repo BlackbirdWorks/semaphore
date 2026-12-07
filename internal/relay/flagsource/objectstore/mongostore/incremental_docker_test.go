@@ -265,7 +265,8 @@ func realIndexLifecycle(t *testing.T, server *realMongo, reader string) {
 	require.NoError(t, err, "the dropped index fails no pass: the same pass reads in full")
 	assert.Contains(t, string(fourth.Bytes), `"c":{`)
 	assert.Contains(t, string(fourth.Bytes), fieldUpdatedAt, "dropped: read as before")
-	assert.Empty(t, store.Stats())
+	require.Len(t, store.Stats(), 1, "a file that had the index stays listed")
+	assert.Equal(t, deltaset.CauseIndexDropped, store.Stats()[0].Cause)
 }
 
 func realSingleKey(t *testing.T, server *realMongo, reader string) {

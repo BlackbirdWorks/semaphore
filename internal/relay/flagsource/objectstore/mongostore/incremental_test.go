@@ -45,6 +45,17 @@ func (e *deltaEnv) loggedStore(t *testing.T) (*mongostore.Store, *lockedBuffer) 
 	}), out
 }
 
+// causeOf is the Cause that Stats gives for the one listed file: why it is read in full at every pass, empty when it is
+// read by deltas.
+func causeOf(t *testing.T, store *mongostore.Store) deltaset.Cause {
+	t.Helper()
+
+	all := store.Stats()
+	require.Len(t, all, 1)
+
+	return all[0].Cause
+}
+
 func statsOf(t *testing.T, store *mongostore.Store) deltaset.Stats {
 	t.Helper()
 
@@ -192,6 +203,7 @@ func TestMongoStore_Get_UpdateWithoutStamp(t *testing.T) {
 
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
+	assert.Empty(t, causeOf(t, store), "a file read by deltas has no cause")
 
 	// the content changes and the stamp does not: no delta can see it
 	env.srv.Upsert(database, collection,
@@ -207,6 +219,7 @@ func TestMongoStore_Get_UpdateWithoutStamp(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"note":1},"b":{}}`, string(second.Bytes))
 	assert.Equal(t, 1, strings.Count(out.String(), msgStale))
+	assert.Equal(t, deltaset.CauseStaleUpdateTimes, causeOf(t, store))
 
 	// until a quiet interval has passed every pass is a full read
 	_, err = read(t.Context(), store, keyFlags, second.ETag)
@@ -219,6 +232,7 @@ func TestMongoStore_Get_UpdateWithoutStamp(t *testing.T) {
 	_, err = read(t.Context(), store, keyFlags, second.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 	assert.Contains(t, out.String(), "update times are kept current again")
+	assert.Empty(t, causeOf(t, store), "the cause is gone with the state")
 
 	_, err = read(t.Context(), store, keyFlags, second.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified)

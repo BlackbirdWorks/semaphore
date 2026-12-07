@@ -34,6 +34,9 @@ func (s *Store) collectionAttrs(file string) []slog.Attr {
 func (s *Store) settleMode(ctx context.Context, state *fileState, file string, mode readMode) {
 	before := state.mode
 	state.mode, state.asked = mode, s.elapsed()
+	state.hadIndex = state.hadIndex || mode == modeReady
+
+	defer state.publish()
 
 	logger := logctx.From(ctx)
 
@@ -50,6 +53,8 @@ func (s *Store) settleMode(ctx context.Context, state *fileState, file string, m
 func (s *Store) settleReason(ctx context.Context, state *fileState, file string, now reason, count int) {
 	before := state.reason
 	state.reason = now
+
+	defer state.publish()
 
 	logger := logctx.From(ctx)
 
