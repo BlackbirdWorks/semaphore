@@ -27,7 +27,9 @@ const scheduleOperation = "schedule tick"
 // The pass is a root span of its own (never a child of a request).
 func (c *Core) runSchedule(ctx context.Context) {
 	log := logctx.Component(c.log, tracing.ComponentSchedule)
-	cfg := poller.Config{Interval: scheduleTick}
+	// the first tick runs at once: it records the time the loop starts, so that a step that falls before the first
+	// interval has passed is still news for the streams (the engine's first tick only records its time)
+	cfg := poller.Config{Interval: scheduleTick, Immediate: true}
 
 	if c.scheduleWait != nil {
 		cfg.Wait = c.scheduleWait

@@ -49,6 +49,12 @@ func TestCore_ScheduledStepIsBroadcast(t *testing.T) {
 		}
 	}
 
+	hourAt := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
+
+	// the clock at the start of the loop: its first tick runs at once and records this time
+	start := hourAt(11)
+	clockNow.Store(&start)
+
 	publication := twoSets(t, filePut(t, dir))
 	publication.flags[objA] = []byte(scheduledFlag)
 	publication.publish()
@@ -67,9 +73,7 @@ func TestCore_ScheduledStepIsBroadcast(t *testing.T) {
 		}
 	}
 
-	hourAt := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
-
-	// the first tick records its time; the next one waits for it to end
+	// a tick before the date; the next wait comes after it ended
 	times <- hourAt(11)
 
 	times <- hourAt(11)
@@ -105,4 +109,64 @@ func sortedNames[V any](m map[string]V) []string {
 	}
 
 	return names
+}
+
+// The first tick of the loop records the time at which the loop starts: a step that falls between that time and the
+// first interval is news at the first tick that follows, not lost because the first tick only recorded its time.
+func TestCore_ScheduledStepInTheFirstSecondIsBroadcast(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	opts := secretOptions(map[string]string{hookEnv: deadURL})
+	deps, harness := newDeps(t, opts)
+
+	changes := make(chan flagruntime.Change, 16)
+	times := make(chan time.Time)
+
+	var clockNow atomic.Pointer[time.Time]
+
+	deps.Broadcast = func(change flagruntime.Change) { changes <- change }
+	deps.Now = func() time.Time { return *clockNow.Load() }
+	deps.ScheduleWait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
+		select {
+		case next := <-times:
+			clockNow.Store(&next)
+
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	// half a second before the date of the step
+	start := time.Date(2030, time.January, 1, 11, 59, 59, int(500*time.Millisecond), time.UTC)
+	clockNow.Store(&start)
+
+	publication := twoSets(t, filePut(t, dir))
+	publication.flags[objA] = []byte(scheduledFlag)
+	publication.publish()
+
+	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	for range 2 {
+		select {
+		case change := <-changes:
+			assert.NotEmpty(t, change.Diff.Added)
+		case <-time.After(waitBound):
+			require.FailNow(t, "the change of the first generation did not arrive")
+		}
+	}
+
+	// the first interval ends half a second after the date
+	times <- time.Date(2030, time.January, 1, 12, 0, 0, int(500*time.Millisecond), time.UTC)
+
+	select {
+	case change := <-changes:
+		assert.Equal(t, "one", change.FlagSet)
+		assert.Equal(t, []string{flagName}, sortedNames(change.Diff.Updated))
+	case <-time.After(waitBound):
+		require.FailNow(t, "the step of the first second was not broadcast")
+	}
 }
