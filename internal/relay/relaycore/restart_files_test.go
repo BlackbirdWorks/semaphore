@@ -202,8 +202,10 @@ func TestCore_Restart_FileRemovedFromDefinitionIsNotServed(t *testing.T) {
 	for range 2 {
 		run := startFlags(t, doc, opts, &flagStore{})
 		run.poll(t)
+		// the engine applies the generation of the pass on its own goroutine
+		require.Eventually(t, func() bool { return evalByKey(run, "fb") == nil }, waitBound, time.Millisecond,
+			"the file left the definition: its flags are not served")
 		assert.EqualValues(t, 1, evalByKey(run, "fa"))
-		assert.Nil(t, evalByKey(run, "fb"), "the file left the definition: its flags are not served")
 		stop(t, run)
 	}
 }
