@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -88,7 +89,7 @@ func TestExporter_Export_SameKeysAsValkeyExporter(t *testing.T) {
 	t.Parallel()
 
 	// the flag sets of the events: a, "b b" and "}{"
-	const flagSets = 3
+	flagSets := []string{"a", "b b", "}{"}
 
 	recent := now().Add(-30 * time.Second)
 	events := []exporter.ExportableEvent{
@@ -137,10 +138,10 @@ func TestExporter_Export_SameKeysAsValkeyExporter(t *testing.T) {
 
 			assert.NotEmpty(t, valkeyFake.Snapshot())
 			// the Valkey exporter also writes an idempotency marker for each flag set (the Redis one does not)
-			assert.Equal(t, withoutMarkerKeys(t, valkeyFake.Snapshot(), flagSets), redisFake.Snapshot())
+			assert.Equal(t, withoutMarkerKeys(t, valkeyFake.Snapshot(), tt.prefix, flagSets), redisFake.Snapshot())
 			assert.Equal(
 				t,
-				upper(withoutMarkerCommands(t, valkeyFake.Commands(), flagSets)),
+				upper(withoutMarkerCommands(t, valkeyFake.Commands(), len(flagSets))),
 				upper(redisFake.Commands()),
 			)
 		})
@@ -452,20 +453,47 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 	}
 }
 
-// withoutMarkerKeys removes the delivery markers of the Valkey exporter, one for each flag set, and fails when their
-// number is not that.
-func withoutMarkerKeys(t *testing.T, snap map[string]valkeyfake.Entry, want int) map[string]valkeyfake.Entry {
-	t.Helper()
-
-	out := make(map[string]valkeyfake.Entry, len(snap))
-
-	for key, entry := range snap {
-		if !strings.Contains(key, "}:m:") {
-			out[key] = entry
-		}
+// hashTag is the part of a key up to the closing brace of its hash tag, empty for a key without one.
+func hashTag(key string) string {
+	end := strings.Index(key, "}")
+	if end < 0 {
+		return ""
 	}
 
-	assert.Len(t, snap, len(out)+want, "one marker for each flag set")
+	return key[:end+1]
+}
+
+// withoutMarkerKeys removes the delivery markers of the Valkey exporter, one for each flag set, and fails when their
+// hash tags are not exactly those of the flag sets (a marker of another tag would break a transaction on a cluster, and
+// "b b" and "bb" must not meet).
+func withoutMarkerKeys(
+	t *testing.T, snap map[string]valkeyfake.Entry, prefix string, flagSets []string,
+) map[string]valkeyfake.Entry {
+	t.Helper()
+
+	keys, err := layout.New(prefix)
+	require.NoError(t, err)
+
+	want := map[string]struct{}{}
+	for _, name := range flagSets {
+		want[hashTag(keys.MarkerKey(name, "i"))] = struct{}{}
+	}
+
+	out := make(map[string]valkeyfake.Entry, len(snap))
+	got := map[string]struct{}{}
+
+	for key, entry := range snap {
+		if strings.Contains(key, "}:m:") {
+			assert.NotContains(t, got, hashTag(key), "one marker for each flag set")
+			got[hashTag(key)] = struct{}{}
+
+			continue
+		}
+
+		out[key] = entry
+	}
+
+	assert.Equal(t, want, got, "each marker is in the hash tag of its own flag set")
 
 	return out
 }
