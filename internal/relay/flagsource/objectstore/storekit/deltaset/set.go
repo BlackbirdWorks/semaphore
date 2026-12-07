@@ -47,8 +47,9 @@ func New(cfg Config) (*Set, error) {
 }
 
 // Plan says what to read now. A full read is planned for the first pass, after a mismatch, every pass while a held
-// live item has no update time, at the backstop and (in [TombstoneMode]) at the reconcile; the other passes are deltas
-// from the sync mark less the overlap. A full read the adapter never completes is planned again at the next pass; its
+// live item has no update time, every pass of a [CountMode] set after a read without a count, at the backstop and (in
+// [TombstoneMode]) at the reconcile; the other passes are deltas from
+// the sync mark less the overlap. A full read the adapter never completes is planned again at the next pass; its
 // timer starts when it is planned.
 func (s *Set) Plan() Plan {
 	s.mu.Lock()
@@ -76,7 +77,7 @@ func (s *Set) Full(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	got := merge(nil, r.Items)
+	got := merge(nil, r.Items, bound{})
 	differs := 0
 
 	for key, item := range got.next {
@@ -89,6 +90,7 @@ func (s *Set) Full(r Read) Result {
 	top, future := s.scan(r)
 
 	before := s.state()
+	s.stats.StoreNowSupplied = r.HasStoreNow
 	s.items, s.mark = got.next, top
 	s.modified = max(s.modified, top)
 	s.synced, s.forceFull = true, false
@@ -133,10 +135,12 @@ func hasKey(items map[string]Item, key string) bool {
 
 // Delta applies the items read since [Plan.Since] and commits them when, in [CountMode], the count of the store less
 // the live items after the delta equals the offset of the last full read. A difference leaves the state as it was,
-// asks for a full read and returns [NeedFull]; so does a delta without a count in count mode, and a delta before the
-// first full read. While full reads are spaced out because the offset changes at every full read, a delta commits
+// asks for a full read and returns [NeedFull]; so does a delta before the first full read. A delta without a count in
+// count mode is [NeedFull] with the reason [ReasonNoCount], and every later plan is a full read until a read with a
+// count arrives. While full reads are spaced out because the offset changes at every full read, a delta commits
 // despite a difference. An item older than the held one is refused, a tombstone wins a tie, and a live item with
-// other bytes at the same version replaces the held one.
+// other bytes at the same version replaces the held one. A held item whose update time is in the future (past the
+// store time plus the overlap, when the store time is supplied) is replaced by any item that is not.
 func (s *Set) Delta(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -145,18 +149,32 @@ func (s *Set) Delta(r Read) Result {
 		return s.needFull(false, ReasonFirst)
 	}
 
+	before := s.state()
+
+	if s.cfg.Mode == CountMode && !r.HasCount {
+		s.stats.PassesWithoutCount++
+		s.stats.CountMissing = true
+
+		res := s.needFull(false, ReasonNoCount)
+		res.Transitions = s.transitions(before)
+
+		return res
+	}
+
+	limit := s.limit(r)
 	next, live, applied := s.items, s.live, merged{}
+
 	if len(r.Items) > 0 {
-		applied = merge(s.items, r.Items)
+		applied = merge(s.items, r.Items, limit)
 		next, live = applied.next, count(applied.next).live
 	}
 
-	if s.cfg.Mode == CountMode && !s.countAgrees(r, live) {
-		return s.needFull(r.HasCount, ReasonMismatch)
+	if s.cfg.Mode == CountMode && !s.countAgrees(r.Count, live) {
+		return s.needFull(true, ReasonMismatch)
 	}
 
-	before := s.state()
 	top, future := s.scan(r)
+	s.stats.StoreNowSupplied = r.HasStoreNow
 	s.items, s.mark = next, max(s.mark, top)
 	s.modified = max(s.modified, top)
 	s.stats.DeltaPasses++
@@ -216,6 +234,8 @@ func (s *Set) fullReason(age time.Duration) Reason {
 	switch {
 	case !s.synced:
 		return ReasonFirst
+	case s.cfg.Mode == CountMode && s.stats.CountMissing:
+		return ReasonNoCount
 	case s.forceFull:
 		return ReasonMismatch
 	case s.stats.ItemsWithoutUpdate > 0:
@@ -240,7 +260,15 @@ func (s *Set) plannedMark() time.Duration {
 
 // setOffset records the count offset of a full read and spaces the full reads out when it keeps changing.
 func (s *Set) setOffset(r Read) {
-	if s.cfg.Mode != CountMode || !r.HasCount {
+	if s.cfg.Mode != CountMode {
+		return
+	}
+
+	s.stats.CountMissing = !r.HasCount
+
+	if !r.HasCount {
+		s.stats.PassesWithoutCount++
+
 		return
 	}
 
@@ -266,11 +294,9 @@ func (s *Set) setOffset(r Read) {
 
 // countAgrees tells whether a delta may commit in count mode: the count agrees with the offset, or the full reads are
 // spaced out and the mismatch is one of those tolerated.
-func (s *Set) countAgrees(r Read, live int) bool {
+func (s *Set) countAgrees(counted, live int) bool {
 	switch {
-	case !r.HasCount:
-		return false
-	case r.Count-live == s.offset:
+	case counted-live == s.offset:
 		s.flaps, s.spacing = 0, 0
 
 		return true
@@ -309,10 +335,10 @@ func (s *Set) scan(r Read) (int64, int) {
 	var top int64
 
 	future := 0
-	limit := r.StoreNow + s.cfg.Overlap.Milliseconds()
+	limit := s.limit(r)
 
 	for _, seen := range r.Items {
-		if r.HasStoreNow && seen.Updated > limit {
+		if limit.future(seen.Updated) {
 			future++
 
 			continue
@@ -324,24 +350,42 @@ func (s *Set) scan(r Read) (int64, int) {
 	return top, future
 }
 
+// limit is the latest update time of a read that is not in the future.
+func (s *Set) limit(r Read) bound {
+	return bound{at: r.StoreNow + s.cfg.Overlap.Milliseconds(), known: r.HasStoreNow}
+}
+
 // finish fills the gauges that depend on the pass, builds the result and computes the transitions against before.
 func (s *Set) finish(before state, outcome Outcome, changed bool, future int) Result {
 	s.stats.HighWater = s.mark
 	s.stats.FutureItems += future
 	s.stats.FutureSeen = future > 0
+	s.stats.Spaced = s.flaps >= minFlaps
 
 	return Result{
 		Outcome:     outcome,
 		Changed:     changed,
 		FutureItems: future,
-		Transitions: Transitions{
-			EnteredUnreconciled:   !before.unreconciled && s.stats.Unreconciled,
-			LeftUnreconciled:      before.unreconciled && !s.stats.Unreconciled,
-			WithoutUpdateAppeared: before.withoutUpdate == 0 && s.stats.ItemsWithoutUpdate > 0,
-			WithoutUpdateCleared:  before.withoutUpdate > 0 && s.stats.ItemsWithoutUpdate == 0,
-			FutureAppeared:        !before.futureSeen && s.stats.FutureSeen,
-			FutureCleared:         before.futureSeen && !s.stats.FutureSeen,
-		},
+		Transitions: s.transitions(before),
+	}
+}
+
+// transitions are the changes of the gauges since before.
+func (s *Set) transitions(before state) Transitions {
+	now := s.state()
+
+	return Transitions{
+		EnteredUnreconciled:   !before.unreconciled && now.unreconciled,
+		LeftUnreconciled:      before.unreconciled && !now.unreconciled,
+		WithoutUpdateAppeared: before.withoutUpdate == 0 && now.withoutUpdate > 0,
+		WithoutUpdateCleared:  before.withoutUpdate > 0 && now.withoutUpdate == 0,
+		FutureAppeared:        !before.futureSeen && now.futureSeen,
+		FutureCleared:         before.futureSeen && !now.futureSeen,
+		NoCountEntered:        !before.countMissing && now.countMissing,
+		NoCountLeft:           before.countMissing && !now.countMissing,
+		SpacingStarted:        !before.spaced && now.spaced,
+		SpacingEnded:          before.spaced && !now.spaced,
+		StoreNowLost:          before.storeNow && !now.storeNow,
 	}
 }
 
@@ -350,10 +394,14 @@ type state struct {
 	withoutUpdate int
 	unreconciled  bool
 	futureSeen    bool
+	countMissing  bool
+	spaced        bool
+	storeNow      bool
 }
 
 func (s *Set) state() state {
 	return state{
 		withoutUpdate: s.stats.ItemsWithoutUpdate, unreconciled: s.stats.Unreconciled, futureSeen: s.stats.FutureSeen,
+		countMissing: s.stats.CountMissing, spaced: s.stats.Spaced, storeNow: s.stats.StoreNowSupplied,
 	}
 }

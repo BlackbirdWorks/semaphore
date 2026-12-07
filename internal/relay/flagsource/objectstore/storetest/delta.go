@@ -95,6 +95,26 @@ type DeltaAdapter interface {
 // DeltaFactory makes a fresh fixture over empty data.
 type DeltaFactory func(t *testing.T) DeltaFixture
 
+// DeltaOption changes how [RunDeltaContract] runs.
+type DeltaOption func(*deltaConfig)
+
+// deltaConfig is the configuration of a run: [RunDeltaContract] starts from the defaults.
+type deltaConfig struct {
+	noStoreNowReason string
+	requireStoreNow  bool
+}
+
+// WithoutStoreNow is the explicit opt-out of the rule that an adapter supplies the time of its store
+// ([deltaset.Read].StoreNow): for an adapter whose store has no clock at all. The reason is required and is what the
+// reader of the adapter's tests sees; an adapter that can read a store clock (PostgreSQL `clock_timestamp()`, MongoDB
+// `$$NOW`, Redis and Valkey `TIME`, DynamoDB the `Date` header) never uses it.
+func WithoutStoreNow(reason string) DeltaOption {
+	return func(c *deltaConfig) {
+		c.requireStoreNow = false
+		c.noStoreNowReason = reason
+	}
+}
+
 const (
 	deltaSecondRev = 2
 	deltaSkew      = 2
@@ -113,6 +133,7 @@ type deltaCase struct {
 	t       *testing.T
 	store   DeltaStore
 	adapter DeltaAdapter
+	config  deltaConfig
 }
 
 type deltaRow struct {
@@ -122,15 +143,22 @@ type deltaRow struct {
 
 // RunDeltaContract runs the rows every incremental adapter must pass, in the mode the adapter reports. A row that a
 // mode makes meaningless, or that needs an optional interface the fixture lacks, skips with the reason in the skip.
-func RunDeltaContract(t *testing.T, factory DeltaFactory) {
+// The store clock is not optional: a fixture whose store cannot set it (SetStoreNow) or whose adapter does not give it
+// to the set fails the "supplies the store clock" row, unless the run has [WithoutStoreNow] with a reason.
+func RunDeltaContract(t *testing.T, factory DeltaFactory, opts ...DeltaOption) {
 	t.Helper()
+
+	config := deltaConfig{requireStoreNow: true}
+	for _, opt := range opts {
+		opt(&config)
+	}
 
 	for _, row := range deltaRows() {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 
 			fixture := factory(t)
-			row.run(deltaCase{t: t, store: fixture.Store, adapter: fixture.Adapter})
+			row.run(deltaCase{t: t, store: fixture.Store, adapter: fixture.Adapter, config: config})
 		})
 	}
 }
@@ -341,30 +369,49 @@ func deltaAuthorityRows() []deltaRow {
 			assert.False(env.t, notModified)
 			assert.Equal(env.t, "a-restored", flags["a"])
 		}},
-		{name: "a far-future update time does not hide later updates", run: func(env deltaCase) {
-			env.seed()
+		{name: "the adapter supplies the store clock (required unless WithoutStoreNow gives a reason)",
+			run: func(env deltaCase) {
+				if !env.config.requireStoreNow {
+					require.NotEmpty(env.t, env.config.noStoreNowReason, "WithoutStoreNow needs the reason")
+					assert.False(env.t, env.store.SetStoreNow(deltaLater),
+						"the adapter opted out but its store has a clock: supply it")
 
-			hasClock := env.store.SetStoreNow(deltaLater)
+					return
+				}
 
-			env.store.Put("b", "b-poison", deltaLater+deltaYear, 0)
-			flags, _ := env.get()
-			require.Equal(env.t, "b-poison", flags["b"], "the item itself is applied")
+				require.True(env.t, env.store.SetStoreNow(deltaLater),
+					"the store must give its time (SetStoreNow): an adapter MUST supply StoreNow, "+
+						"or one far-future update time hides later updates at every cycle")
+				env.seed()
+				assert.True(env.t, env.adapter.Stats().StoreNowSupplied, "the adapter gave the store time to the set")
+			}},
+		{
+			name: "a far-future update time: later updates are seen at once with a store clock, at the next full read without",
+			run: func(env deltaCase) {
+				env.seed()
 
-			env.store.Put("a", "a2", deltaLater+deltaMinute, 0)
+				hasClock := env.store.SetStoreNow(deltaLater)
 
-			flags, _ = env.get()
-			if hasClock {
-				assert.Equal(env.t, "a2", flags["a"], "with the store time, the next pass sees it")
-				assert.Positive(env.t, env.adapter.Stats().FutureItems)
+				env.store.Put("b", "b-poison", deltaLater+deltaYear, 0)
+				flags, _ := env.get()
+				require.Equal(env.t, "b-poison", flags["b"], "the item itself is applied")
 
-				return
-			}
+				env.store.Put("a", "a2", deltaLater+deltaMinute, 0)
 
-			env.fullDue()
+				flags, _ = env.get()
+				if hasClock {
+					assert.Equal(env.t, "a2", flags["a"], "with the store time, the next pass sees it")
+					assert.Positive(env.t, env.adapter.Stats().FutureItems)
 
-			flags, _ = env.get()
-			assert.Equal(env.t, "a2", flags["a"], "without it, the next full read sees it")
-		}},
+					return
+				}
+
+				env.fullDue()
+
+				flags, _ = env.get()
+				assert.Equal(env.t, "a2", flags["a"], "without it, the next full read sees it")
+			},
+		},
 		{name: "an item without update time is picked up at every pass", run: func(env deltaCase) {
 			env.seed()
 			env.store.PutWithoutUpdate("x", "x1")
@@ -468,7 +515,7 @@ func deltaCountRows() []deltaRow {
 				env.t.Skip("the adapter serves one file (SecondFile)")
 			}
 
-			otherCase := deltaCase{t: env.t, store: other.Store, adapter: other.Adapter}
+			otherCase := deltaCase{t: env.t, store: other.Store, adapter: other.Adapter, config: env.config}
 
 			env.seed()
 			otherCase.seed()

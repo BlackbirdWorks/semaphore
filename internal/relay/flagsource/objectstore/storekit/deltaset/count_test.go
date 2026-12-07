@@ -46,7 +46,6 @@ func TestSet_Delta_Offset(t *testing.T) {
 			wantOutcome: deltaset.NeedFull, wantOffset: 1, wantMismatches: 1},
 		{name: "constant offset, the count fell back to truth", fullCount: 3, delta: counted(2),
 			wantOutcome: deltaset.NeedFull, wantOffset: 1, wantMismatches: 1},
-		{name: "no count in count mode", fullCount: 2, delta: read(), wantOutcome: deltaset.NeedFull},
 	}
 
 	for _, tt := range tests {
@@ -275,4 +274,146 @@ func TestSet_Delta_MismatchAppliesNothing(t *testing.T) {
 	assert.Equal(t, map[string]string{"a": "a1"}, defs(set), "the held state is as it was")
 	assert.Equal(t, minute, set.Stats().HighWater, "the mark did not move")
 	assert.Equal(t, 1, set.Stats().ItemsApplied)
+}
+
+func TestSet_NoCount(t *testing.T) {
+	t.Parallel()
+
+	set, _ := newSet(t, deltaset.CountMode)
+	held := item("a", minute, 0, "a")
+	set.Full(counted(1, held))
+
+	res := set.Delta(read())
+	require.Equal(t, deltaset.NeedFull, res.Outcome)
+	assert.True(t, res.Transitions.NoCountEntered, "the only transition a NeedFull carries")
+	assert.Equal(t, 1, set.Stats().PassesWithoutCount)
+	assert.True(t, set.Stats().CountMissing)
+	assert.Zero(t, set.Stats().CountMismatches, "not a mismatch")
+	assert.Equal(t, map[string]string{"a": "a"}, defs(set), "nothing applied")
+
+	plan := set.Plan()
+	assert.True(t, plan.Full)
+	assert.Equal(t, deltaset.ReasonNoCount, plan.Reason)
+
+	res = set.Full(read(held))
+	assert.False(t, res.Transitions.NoCountEntered, "a state, not an event per read")
+	assert.Equal(t, 2, set.Stats().PassesWithoutCount)
+	assert.Equal(t, deltaset.ReasonNoCount, set.Stats().LastFullReason)
+
+	for range 3 {
+		assert.Equal(t, deltaset.ReasonNoCount, set.Plan().Reason, "no delta is planned while the count is missing")
+	}
+
+	res = set.Full(counted(1, held))
+	assert.True(t, res.Transitions.NoCountLeft)
+	assert.False(t, set.Stats().CountMissing)
+	assert.Equal(t, 2, set.Stats().PassesWithoutCount, "cumulative")
+	assert.Equal(t, deltaset.ReasonNone, set.Plan().Reason)
+}
+
+func TestSet_NoCount_FullOnlyEntersTheState(t *testing.T) {
+	t.Parallel()
+
+	set, _ := newSet(t, deltaset.CountMode)
+
+	res := set.Full(read(item("a", minute, 0, "a")))
+	assert.True(t, res.Transitions.NoCountEntered)
+	assert.Equal(t, deltaset.ReasonNoCount, set.Plan().Reason)
+}
+
+func TestSet_NoCount_TombstoneModeNeverNeedsOne(t *testing.T) {
+	t.Parallel()
+
+	set, _ := newSet(t, deltaset.TombstoneMode)
+	set.Full(read(item("a", minute, 0, "a")))
+	set.Delta(read())
+
+	assert.Zero(t, set.Stats().PassesWithoutCount)
+	assert.False(t, set.Stats().CountMissing)
+	assert.Equal(t, deltaset.ReasonNone, set.Plan().Reason)
+}
+
+func TestSet_Spacing_Transitions(t *testing.T) {
+	t.Parallel()
+
+	set, _ := newSet(t, deltaset.CountMode)
+	held := item("a", minute, 0, "a")
+
+	assert.False(t, set.Full(counted(1, held)).Transitions.SpacingStarted)
+	assert.False(t, set.Full(counted(2, held)).Transitions.SpacingStarted, "one racy count costs nothing")
+
+	res := set.Full(counted(3, held))
+	assert.True(t, res.Transitions.SpacingStarted, "the offset changed twice in a row")
+	assert.True(t, set.Stats().Spaced)
+
+	res = set.Delta(counted(3))
+	assert.True(t, res.Transitions.SpacingEnded, "a delta that matches the offset ends it")
+	assert.False(t, set.Stats().Spaced)
+
+	set.Full(counted(4, held))
+	set.Full(counted(5, held))
+	assert.True(t, set.Stats().Spaced)
+	assert.True(t, set.Full(counted(5, held)).Transitions.SpacingEnded, "so does a full read with the same offset")
+}
+
+func TestSet_StoreNowSupplied(t *testing.T) {
+	t.Parallel()
+
+	set, _ := newSet(t, deltaset.CountMode)
+	held := item("a", minute, 0, "a")
+
+	res := set.Full(deltaset.Read{
+		Items: []deltaset.Item{held}, Count: 1, HasCount: true, StoreNow: minute, HasStoreNow: true,
+	})
+	assert.True(t, set.Stats().StoreNowSupplied)
+	assert.False(t, res.Transitions.StoreNowLost)
+
+	res = set.Delta(counted(1))
+	assert.True(t, res.Transitions.StoreNowLost, "a pass of a set that had the store time arrives without it")
+	assert.False(t, set.Stats().StoreNowSupplied)
+
+	res = set.Delta(counted(1))
+	assert.False(t, res.Transitions.StoreNowLost, "once")
+
+	fresh, _ := newSet(t, deltaset.CountMode)
+	assert.False(t, fresh.Full(counted(1, held)).Transitions.StoreNowLost, "a set that never had it loses nothing")
+	assert.False(t, fresh.Stats().StoreNowSupplied)
+}
+
+func TestSet_Delta_HeldFutureVersionIsReplaced(t *testing.T) {
+	t.Parallel()
+
+	const year = 365 * 24 * 60 * minute
+
+	tests := []struct {
+		name       string
+		wantDef    string
+		change     deltaset.Item
+		wantFuture int
+		storeNow   bool
+	}{
+		{name: "a writer's correction with a sane update time replaces it", storeNow: true,
+			change: item("a", 5*minute, 0, "fixed"), wantDef: "fixed"},
+		{name: "a correction within the overlap of the store time replaces it", storeNow: true,
+			change: item("a", 11*minute, 0, "fixed"), wantDef: "fixed"},
+		{name: "a lower but still future update time does not", storeNow: true,
+			change: item("a", 2*year, 0, "other"), wantDef: "poison", wantFuture: 1},
+		{name: "without the store time the older item is refused", change: item("a", 5*minute, 0, "fixed"),
+			wantDef: "poison"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set, _ := newSet(t, deltaset.CountMode)
+			set.Full(counted(1, item("a", 3*year, 0, "poison")))
+
+			res := set.Delta(deltaset.Read{Items: []deltaset.Item{tt.change}, Count: 1, HasCount: true,
+				StoreNow: 10 * minute, HasStoreNow: tt.storeNow})
+			require.Equal(t, deltaset.Committed, res.Outcome)
+			assert.Equal(t, map[string]string{"a": tt.wantDef}, defs(set))
+			assert.Equal(t, tt.wantFuture, res.FutureItems)
+		})
+	}
 }

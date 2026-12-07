@@ -44,6 +44,22 @@ func (i Item) beats(cur Item) bool {
 	}
 }
 
+// bound is the latest update time that is not in the future: the store time plus the overlap, when the adapter
+// supplied the store time.
+type bound struct {
+	at    int64
+	known bool
+}
+
+// future tells whether an update time is past the bound. Nothing is in the future while the store time is unknown.
+func (b bound) future(updated int64) bool { return b.known && updated > b.at }
+
+// replaces tells whether i replaces the held item cur in a delta: it beats it, or the held item has a future version
+// (a writer error) and i has none, so that a writer's correction is not refused by the bad time it corrects.
+func (i Item) replaces(cur Item, limit bound) bool {
+	return i.beats(cur) || limit.future(cur.Updated) && !limit.future(i.Updated)
+}
+
 // same tells whether two items are the same in every field that matters to the held state.
 func (i Item) same(o Item) bool {
 	return i.Updated == o.Updated && i.Rev == o.Rev && i.Deleted == o.Deleted && bytes.Equal(i.Definition, o.Definition)
@@ -71,7 +87,7 @@ type merged struct {
 }
 
 // merge applies items to a copy of held with the apply rule.
-func merge(held map[string]Item, items []Item) merged {
+func merge(held map[string]Item, items []Item, limit bound) merged {
 	out := merged{next: maps.Clone(held)}
 	if out.next == nil {
 		out.next = make(map[string]Item, len(items))
@@ -79,7 +95,7 @@ func merge(held map[string]Item, items []Item) merged {
 
 	for _, change := range items {
 		cur, ok := out.next[change.Key]
-		if ok && !change.beats(cur) {
+		if ok && !change.replaces(cur, limit) {
 			continue
 		}
 

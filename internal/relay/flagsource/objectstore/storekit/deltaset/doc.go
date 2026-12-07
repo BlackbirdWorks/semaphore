@@ -20,9 +20,17 @@
 // The sync mark is the largest update time of the last full read, raised by deltas; a delta reaches back from it by
 // the overlap. It is recomputed at every full read, so a bad update time cannot hold it for ever. When the adapter
 // supplies the time of the store ([Read.StoreNow]), an update time more than the overlap past it is applied but does
-// not raise the mark. Without it, one far-future update time hides later updates from deltas until it is rewritten.
-// The mark is never compared with the clock of the relay. Items without an update time are in no delta: while a held
-// live item has none, every pass is a full read.
+// not raise the mark, and a later item of that key with a sane update time replaces it.
+//
+// An adapter MUST supply the store time with every read when its store has a clock (PostgreSQL `clock_timestamp()`,
+// MongoDB `$$NOW`, Redis and Valkey `TIME`, DynamoDB the `Date` header of the response). Without it, one far-future
+// update time puts the mark far ahead: every later update, and in [TombstoneMode] every tombstone, is hidden from the
+// deltas until the next full read (the backstop, or the reconcile in [TombstoneMode]). It happens again at every
+// cycle for as long as that item stays in the store, because each full read computes the mark from it again.
+// [Stats].StoreNowSupplied and the transition [Transitions].StoreNowLost show that the time is missing. The mark is
+// never compared with the clock of the relay, and the elapsed time of the relay does not stand in for the store time.
+//
+// Items without an update time are in no delta: while a held live item has none, every pass is a full read.
 //
 // # Deletions
 //
@@ -31,9 +39,29 @@
 // commits only when the count less the live items after the delta equals that offset. Any other difference, such as
 // a hard delete, makes the next pass a full read. A store whose count is constantly off by k therefore costs one full
 // read and is visible as [Stats].CountOffset. If the offset changes at every full read the full reads are spaced out
-// exponentially (up to 64 passes). In [TombstoneMode] deletes arrive as tombstone items, which the set keeps only to
-// refuse an older late item; a full read every reconcile interval drops them and the keys a hard delete left behind.
-// Both modes also read fully every backstop interval.
+// exponentially (up to 64 passes): while they are spaced out ([Transitions].SpacingStarted and SpacingEnded) a count
+// mismatch does not force a full read for up to 64 passes, the deltas are still applied, and a real hard delete can
+// be served for that long. A read without a count in count mode makes every later plan a full read ([ReasonNoCount],
+// [Stats].PassesWithoutCount) until a read with a count arrives.
+//
+// In [TombstoneMode] deletes arrive as tombstone items, which the set keeps only to refuse an older late item; a full
+// read every reconcile interval drops them and the keys a hard delete left behind. Both modes
+// also read fully every backstop interval.
+//
+// # Limits
+//
+// A writer whose clock is behind that of the writer that deleted an item, by less than the overlap, can re-create the
+// item with an update time below the held tombstone's. The delta refuses it (an older item never replaces a newer
+// one, which is what keeps a late read from bringing a deleted item back) and the item is missing until the next
+// full read. A full read is authoritative, so this heals at the reconcile ([TombstoneMode]) or the backstop.
+//
+// # Passes
+//
+// [Group.Pass] runs one pass per file at a time and gives up waiting for a busy file when its context ends. The
+// store read inside it is the adapter's: it must carry its own deadline, because a read that never returns holds that
+// file (the other files go on). The engine recovers a panic of the read (`guardedRead` in the polling package): the
+// pass releases the file and leaves the set as it was. An adapter calls [Group.Retain] after every listing of files,
+// or the group keeps the state of every file it ever saw.
 //
 // # Time
 //

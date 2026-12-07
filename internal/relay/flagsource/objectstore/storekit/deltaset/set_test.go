@@ -140,7 +140,7 @@ func TestReason_String(t *testing.T) {
 	for r, want := range map[deltaset.Reason]string{
 		deltaset.ReasonNone: "none", deltaset.ReasonFirst: "first", deltaset.ReasonMismatch: "mismatch",
 		deltaset.ReasonNoUpdateTime: "noUpdateTime", deltaset.ReasonBackstop: "backstop",
-		deltaset.ReasonReconcile: "reconcile", deltaset.Reason(99): "invalid",
+		deltaset.ReasonReconcile: "reconcile", deltaset.ReasonNoCount: "noCount", deltaset.Reason(99): "invalid",
 	} {
 		assert.Equal(t, want, r.String())
 	}
@@ -261,6 +261,10 @@ func TestSet_Delta_ApplyRule(t *testing.T) {
 			wantDefs: map[string]string{}},
 		{name: "an older tombstone is refused", held: item("a", 200, 0, "one"), change: tomb("a", 100),
 			wantDefs: map[string]string{"a": "one"}},
+		// a writer whose clock is behind that of the deleter re-creates the item below the tombstone: the delta refuses
+		// it and a full read serves it (the limit in the package doc, and what the wild writers of the model hit)
+		{name: "a live item below a held tombstone is refused until a full read", held: tomb("a", 200),
+			change: item("a", 150, 0, "recreated"), wantDefs: map[string]string{}},
 		{name: "a newer item replaces a tombstone", held: tomb("a", 100), change: item("a", 200, 0, "two"),
 			wantDefs: map[string]string{"a": "two"}, wantChanged: true},
 	}

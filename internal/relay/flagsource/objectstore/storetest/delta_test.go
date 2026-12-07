@@ -36,6 +36,7 @@ type deltaStore struct {
 	skew     int
 	storeNow int64
 	hasNow   bool
+	noClock  bool
 }
 
 func (s *deltaStore) Put(key, definition string, updated, rev int64) {
@@ -50,17 +51,22 @@ func (s *deltaStore) HardDelete(key string) { delete(s.records, key) }
 
 func (s *deltaStore) Reads() int { return s.reads }
 
-// countStore is a store with a counter that can be skewed and a server clock.
-type countStore struct{ *deltaStore }
+// SetStoreNow sets the clock of the store, unless the fake is made without one.
+func (s *deltaStore) SetStoreNow(ms int64) bool {
+	if s.noClock {
+		return false
+	}
 
-func (s *countStore) SkewCount(n int) bool {
-	s.skew = n
+	s.storeNow, s.hasNow = ms, true
 
 	return true
 }
 
-func (s *countStore) SetStoreNow(ms int64) bool {
-	s.storeNow, s.hasNow = ms, true
+// countStore is a store with a counter that can be skewed.
+type countStore struct{ *deltaStore }
+
+func (s *countStore) SkewCount(n int) bool {
+	s.skew = n
 
 	return true
 }
@@ -101,14 +107,14 @@ func newDeltaAdapter(store *deltaStore, mode deltaset.Mode, clock *time.Duration
 
 func (a *deltaAdapter) Mode() deltaset.Mode { return a.mode }
 
-func (a *deltaAdapter) Get(context.Context) (map[string]string, bool, error) {
+func (a *deltaAdapter) Get(ctx context.Context) (map[string]string, bool, error) {
 	if a.fail {
 		a.fail = false
 
 		return maps.Clone(a.flags), false, errDeltaRead
 	}
 
-	err := a.group.Pass(deltaFile, func(set *deltaset.Set) error {
+	err := a.group.Pass(ctx, deltaFile, func(set *deltaset.Set) error {
 		if a.boom {
 			a.boom = false
 
@@ -161,7 +167,7 @@ func (a *deltaAdapter) Stats() deltaset.Stats { return a.group.Stats()[0].Stats 
 
 func (a *deltaAdapter) SecondFile() (storetest.DeltaFixture, bool) {
 	if a.other == nil {
-		store := &deltaStore{records: map[string]deltaRecord{}}
+		store := &deltaStore{records: map[string]deltaRecord{}, noClock: a.store.noClock}
 
 		other, err := newDeltaAdapter(store, a.mode, a.clock)
 		if err != nil {
@@ -186,10 +192,10 @@ func fixtureFor(mode deltaset.Mode, adapter *deltaAdapter) storetest.DeltaFixtur
 	return fixture
 }
 
-func newDeltaFake(t *testing.T, mode deltaset.Mode) storetest.DeltaFixture {
+func newDeltaFake(t *testing.T, mode deltaset.Mode, noClock bool) storetest.DeltaFixture {
 	t.Helper()
 
-	store := &deltaStore{records: map[string]deltaRecord{}}
+	store := &deltaStore{records: map[string]deltaRecord{}, noClock: noClock}
 
 	adapter, err := newDeltaAdapter(store, mode, new(time.Duration))
 	require.NoError(t, err)
@@ -207,8 +213,26 @@ func TestRunDeltaContract(t *testing.T) {
 			storetest.RunDeltaContract(t, func(t *testing.T) storetest.DeltaFixture {
 				t.Helper()
 
-				return newDeltaFake(t, mode)
+				return newDeltaFake(t, mode, false)
 			})
+		})
+	}
+}
+
+// TestRunDeltaContract_WithoutStoreNow runs the suite over a fake whose store has no clock, as an adapter would that
+// states so with a reason: the clock row and the weaker far-future branch both pass.
+func TestRunDeltaContract_WithoutStoreNow(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []deltaset.Mode{deltaset.CountMode, deltaset.TombstoneMode} {
+		t.Run(mode.String(), func(t *testing.T) {
+			t.Parallel()
+
+			storetest.RunDeltaContract(t, func(t *testing.T) storetest.DeltaFixture {
+				t.Helper()
+
+				return newDeltaFake(t, mode, true)
+			}, storetest.WithoutStoreNow("the fake store has no clock"))
 		})
 	}
 }

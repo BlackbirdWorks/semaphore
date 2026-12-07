@@ -103,6 +103,13 @@ func (m *model) write() {
 }
 
 // wildWrite breaks the writer rules: no update time, past, equal and far-future times, hard deletes in both modes.
+//
+// Root cause of the rare wild-writer runs in which a delta ends without a live key that the store holds, with an
+// update time inside the delta window: case 5 writes a tombstone at m.now, which a delta holds; the default case
+// (or case 1 or 2) then re-creates the key with a lower update time. The apply rule refuses an older item, so the key
+// is missing until the next full read, which is authoritative (checked at the end of run). A real adapter meets the
+// same when the re-creating writer's clock is behind the deleter's by less than the overlap; it is the limit named in
+// the package doc, not an artefact of this model or of a fake delta query. TestSet_Delta_ApplyRule pins the sequence.
 func (m *model) wildWrite() {
 	key := fmt.Sprintf("k%d", m.rng.IntN(modelKeys))
 	def := fmt.Sprintf("v%d", m.rng.IntN(1000))
