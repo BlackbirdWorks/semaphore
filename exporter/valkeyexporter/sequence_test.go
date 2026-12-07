@@ -69,17 +69,33 @@ func (c flakyReads) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyR
 
 // sequence is one run: the exporter, the queue of the manager and the model.
 type sequence struct {
-	t        *testing.T
-	exp      *valkeyexporter.Exporter
-	fake     *valkeyfake.Store
-	clk      *stepClock
-	reads    *atomic.Int32
-	logs     *slogutil.ObservedLogs
-	logger   *slog.Logger
-	rng      *rand.Rand
+	t      *testing.T
+	exp    *valkeyexporter.Exporter
+	fake   *valkeyfake.Store
+	clk    *stepClock
+	reads  *atomic.Int32
+	logs   *slogutil.ObservedLogs
+	logger *slog.Logger
+	rng    *rand.Rand
+	// acls draws the steps of the permissions apart from rng, so that the other steps of a seed do not depend on them.
+	acls     *rand.Rand
 	queue    []exporter.ExportableEvent
 	exported map[string]int64
 	steps    []string
+	// Invariants of markerDenied and unsettled, kept in step by flush: (1) a lost answer of an applied set is never drawn
+	// while markerDenied is set or the exporter reports the marker refused, and (2) the permissions are never taken
+	// away while unsettled is set or the fake holds a pending lost answer. unsettled is set when a lost-applied fault
+	// is armed and cleared by the first flush that returns with no pending answer; markerDenied is set by a permission
+	// step and cleared by the step that allows the commands again. The two never both allow the residual blind retry.
+	//
+	// markerDenied is set while the user may not run SET (refused when queued or when EXEC runs it) or GET: the exporter
+	// runs without markers, and a lost answer of an applied set is then repeated blind, a documented residual
+	// (TestExporter_Export_MarkerSetRefusedAtExecWithLostAnswer, TestExporter_Export_MarkerGetRefused). The generator
+	// never combines the two.
+	markerDenied bool
+	// unsettled is set while a lost answer has not been settled by a flush that returned: the permissions are not
+	// taken away then, or the exporter could not read the marker that proves the set applied.
+	unsettled bool
 	// unconfirmed is set once the exporter gave up counts that may be on the server (a set dropped at the cap with an
 	// unconfirmed attempt, or an attempt whose absent marker was too old to prove anything): the server may then hold
 	// more than the exact balance.
@@ -99,6 +115,7 @@ func newSequence(t *testing.T, seed uint64) *sequence {
 	seq := &sequence{
 		t: t, fake: fake, clk: clk, reads: reads, logs: logs, exported: map[string]int64{},
 		logger: logger, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b9)),
+		acls: rand.New(rand.NewPCG(seed^0x51ed270b, seed)),
 	}
 
 	seq.exp = hourOnly(env{dial: func() (valkey.Client, error) {
@@ -152,6 +169,40 @@ func (s *sequence) advance() {
 	s.step("advance " + span.String())
 }
 
+// acl changes the permissions of the user of the exporter: the marker SET refused when queued, refused when EXEC runs
+// it, GET refused, or everything allowed again.
+func (s *sequence) acl() {
+	choice := s.acls.IntN(4)
+	if choice < 3 && (s.unsettled || s.fake.Pending() > 0) {
+		// a lost answer is still to be settled or armed: taking the markers away now is the documented residual
+		return
+	}
+
+	switch choice {
+	case 0:
+		s.fake.Deny(denySet, "SET")
+		s.markerDenied = true
+
+		s.step("refuse the marker SET at queue time")
+	case 1:
+		s.fake.DenyAtExec(denySet, "SET")
+		s.markerDenied = true
+
+		s.step("refuse the marker SET at EXEC")
+	case 2:
+		s.fake.Deny(denyGet, "GET")
+		s.markerDenied = true
+
+		s.step("refuse GET")
+	default:
+		s.fake.Allow("SET", "GET")
+
+		s.markerDenied = false
+
+		s.step("allow SET and GET again")
+	}
+}
+
 func (s *sequence) evict() {
 	if len(s.queue) == 0 {
 		return
@@ -165,11 +216,8 @@ func (s *sequence) evict() {
 	s.step("evict the oldest record")
 }
 
-// flush runs one export with one fault for the next transaction and gives the queue back as the manager does: a nil
-// answer consumes it, an error keeps it.
-func (s *sequence) flush(kind fault) {
-	skip := s.rng.IntN(2)
-
+// arm sets up the fault of the next flush.
+func (s *sequence) arm(kind fault, skip int) {
 	switch kind {
 	case faultRefused:
 		s.fake.InjectQueueReply("LOADING the dataset is loading", 0)
@@ -185,8 +233,25 @@ func (s *sequence) flush(kind fault) {
 		s.reads.Store(2)
 	case faultNone:
 	}
+}
+
+// flush runs one export with one fault for the next transaction and gives the queue back as the manager does: a nil
+// answer consumes it, an error keeps it.
+func (s *sequence) flush(kind fault) {
+	skip := s.rng.IntN(2)
+
+	if kind == faultLostApplied && (s.markerDenied || s.exp.MarkerRefused()) {
+		// the documented residual: without a marker, an applied set whose answer was lost is sent again
+		kind = faultLostAbsent
+	}
+
+	s.arm(kind, skip)
 
 	s.step(fmt.Sprintf("flush %d records, fault %s skip %d", len(s.queue), kind, skip))
+
+	if kind == faultLostApplied || kind == faultLostAbsent {
+		s.unsettled = true
+	}
 
 	err := s.exp.Export(logctx.With(s.t.Context(), s.logger), s.queue)
 
@@ -199,6 +264,7 @@ func (s *sequence) flush(kind fault) {
 
 	if err == nil {
 		s.queue = nil
+		s.unsettled = s.fake.Pending() > 0
 	}
 
 	for _, entry := range s.logs.FilterMessageSnippet("drops the counts of").All() {
@@ -267,6 +333,8 @@ func (s *sequence) expectf(ok bool, format string, args ...any) {
 
 // drain runs fault-free flushes until the queue is empty.
 func (s *sequence) drain() {
+	s.fake.Allow("SET", "GET")
+
 	for range 20 {
 		if len(s.queue) == 0 {
 			break
@@ -293,6 +361,10 @@ func TestExporter_Export_RandomSequencesMatchTheModel(t *testing.T) {
 			}
 
 			for range sequenceSteps {
+				if seq.acls.IntN(8) == 0 {
+					seq.acl()
+				}
+
 				switch pick := seq.rng.IntN(12); {
 				case pick < 4:
 					seq.export()

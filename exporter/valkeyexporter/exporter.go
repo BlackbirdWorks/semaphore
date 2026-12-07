@@ -102,6 +102,8 @@ type Exporter struct {
 	capped bool
 	// noTx is true while the server refuses MULTI.
 	noTx bool
+	// droppedCounts is whether the last flush lost counts: a refusal of a command that carries none is another state.
+	droppedCounts bool
 	// markerRefused is true while the server refuses the marker commands (SET, GET): the exporter then runs without
 	// markers, and a lost answer is repeated blind, as before markers existed.
 	markerRefused atomic.Bool
@@ -1001,14 +1003,14 @@ func (e *Exporter) transmit(
 		state.sent[name] = struct{}{}
 	}
 
-	result := judge(client.DoMulti(ctx, held.cmds...), held.weights, marker.use)
+	result := judge(client.DoMulti(ctx, held.cmds...), &held, marker.use)
 
 	if result.markerRefused {
 		e.noteMarker(ctx, markerSet, true, now)
 
 		marker = marker.without()
 		held = e.transaction(client, keys, name, set, now, marker)
-		result = judge(client.DoMulti(ctx, held.cmds...), held.weights, false)
+		result = judge(client.DoMulti(ctx, held.cmds...), &held, false)
 	}
 
 	switch {
@@ -1114,13 +1116,21 @@ type group struct {
 	cmds []valkey.Completed
 	// weights holds, for each command between MULTI and EXEC, the increment of a HINCRBY and zero for any other.
 	weights []int64
+	// verbs holds the name of each of those commands, taken when the command was built: the client takes the buffer of
+	// a command back once it was sent.
+	verbs []string
 }
+
+// verbOf is the name of the i-th command between MULTI and EXEC, the verb only; there is one for each weight.
+func (g *group) verbOf(i int) string { return g.verbs[i] }
 
 // verdict is what the replies of one transaction say.
 type verdict struct {
 	err error
-	// code is the code of the refusal that dropped counts, empty for none.
-	code string
+	// code is the code of the refusal that dropped counts, empty for none; command is the name of the first command
+	// that was refused (the verb only, never a key or an argument).
+	code    string
+	command string
 	// lost is the sum of the increments that the server refused for good; refused is the number of commands.
 	lost    int64
 	refused int
@@ -1150,9 +1160,11 @@ type verdict struct {
 // an accepted MULTI. Everything else fails the flush and leaves the set to the next one: a failed login (NOAUTH,
 // WRONGPASS), a refusal of MULTI or EXEC themselves (an ACL that misses them is an outage of every set), a server that
 // cannot serve now (LOADING, OOM, READONLY, MOVED) and any code this table does not know.
-func judge(replies []valkey.ValkeyResult, weights []int64, marked bool) verdict {
+func judge(replies []valkey.ValkeyResult, held *group, marked bool) verdict {
+	weights := held.weights
+
 	if replies[0].Error() != nil {
-		return judgeMultiRefused(replies, weights)
+		return judgeMultiRefused(replies, held)
 	}
 
 	if marked && markerRefusedOnly(replies) {
@@ -1161,10 +1173,10 @@ func judge(replies []valkey.ValkeyResult, weights []int64, marked bool) verdict 
 
 	execErr := replies[len(replies)-1].Error()
 	if execErr == nil {
-		return judgeCommitted(replies[len(replies)-1], weights, marked)
+		return judgeCommitted(replies[len(replies)-1], held, marked)
 	}
 
-	for _, reply := range replies[1 : len(replies)-1] {
+	for i, reply := range replies[1 : len(replies)-1] {
 		code, replied := replyCodeOf(reply.Error())
 		if !replied || code == codeExecAbort {
 			continue
@@ -1177,7 +1189,7 @@ func judge(replies []valkey.ValkeyResult, weights []int64, marked bool) verdict 
 				total += weight
 			}
 
-			return verdict{code: code, lost: total, refused: len(weights)}
+			return verdict{code: code, command: held.verbOf(i), lost: total, refused: len(weights)}
 		}
 
 		return verdict{retry: true, err: replyOnly(reply.Error())}
@@ -1227,7 +1239,8 @@ func execCause(err error) error {
 // MULTI only): they were applied outside a transaction, so the set is not sent again, and the flush fails. The records
 // of a set are folded into commands, so a command that failed there cannot be sent alone without risking the commands
 // that applied: every command that answered an error counts as lost, whatever the code, and is logged.
-func judgeMultiRefused(replies []valkey.ValkeyResult, weights []int64) verdict {
+func judgeMultiRefused(replies []valkey.ValkeyResult, held *group) verdict {
+	weights := held.weights
 	out := verdict{err: replyOnly(replies[0].Error())}
 	commands := replies[1 : len(replies)-1]
 
@@ -1255,6 +1268,7 @@ func judgeMultiRefused(replies []valkey.ValkeyResult, weights []int64) verdict {
 
 		if out.refused == 0 {
 			out.code = failureCode(err)
+			out.command = held.verbOf(i)
 		}
 
 		out.lost += weights[i]
@@ -1277,7 +1291,9 @@ func failureCode(err error) string {
 // holds another type): the server applied the others, so the set is done and the failed counts are lost. A marker SET
 // that a server refused by permission when EXEC ran it (an ACL checked at that time) is no lost count: the set was
 // applied without its marker, and the verdict says so.
-func judgeCommitted(exec valkey.ValkeyResult, weights []int64, marked bool) verdict {
+func judgeCommitted(exec valkey.ValkeyResult, held *group, marked bool) verdict {
+	weights := held.weights
+
 	elems, err := exec.ToArray()
 	if err != nil || len(elems) != len(weights) {
 		// not an answer of a transaction: unknown what was applied
@@ -1300,6 +1316,7 @@ func judgeCommitted(exec valkey.ValkeyResult, weights []int64, marked bool) verd
 
 		if out.refused == 0 {
 			out.code = code
+			out.command = held.verbOf(i)
 		}
 
 		out.lost += weights[i]
@@ -1351,9 +1368,10 @@ func causeOf(code string) string {
 
 // lossTally is what a flush dropped for good.
 type lossTally struct {
-	code string
-	lost int64
-	cmds int
+	code    string
+	command string
+	lost    int64
+	cmds    int
 }
 
 func (t *lossTally) add(res verdict) {
@@ -1363,20 +1381,25 @@ func (t *lossTally) add(res verdict) {
 
 	if t.cmds == 0 {
 		t.code = res.code
+		t.command = res.command
 	}
 
 	t.lost += res.lost
 	t.cmds += res.refused
 }
 
-// noteDropped counts the lost increments and logs when a flush first drops some, when the code changes, and when a
-// flush drops none again. The record holds the code and the numbers, never a key or a flag set.
+// noteDropped counts the lost increments and logs when a flush first drops some, when the code changes, when counts
+// start to be lost after a refusal that lost none, and when a flush drops none again. The record holds the code and
+// the numbers, never a key or a flag set.
 func (e *Exporter) noteDropped(ctx context.Context, lost lossTally) {
 	e.dropped.Add(lost.lost)
 
 	e.mu.Lock()
-	changed := lost.code != e.droppedCode
+	counts := lost.lost > 0
+	changed := lost.code != e.droppedCode || counts != e.droppedCounts
+	hadLoss := e.droppedCounts
 	e.droppedCode = lost.code
+	e.droppedCounts = counts
 	e.mu.Unlock()
 
 	if !changed {
@@ -1384,6 +1407,21 @@ func (e *Exporter) noteDropped(ctx context.Context, lost lossTally) {
 	}
 
 	logger := logctx.Component(logctx.From(ctx), "exporter")
+
+	if lost.cmds > 0 && lost.lost == 0 {
+		// a command that carries no count was refused (an expiry, a last-used stamp): nothing was dropped
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"the usage exporter runs without a command that Valkey refuses for good: no count is lost",
+			slog.String("code", lost.code),
+			slog.String("cause", causeOf(lost.code)),
+			slog.String("command", lost.command),
+			slog.Int("commands", lost.cmds),
+		)
+
+		return
+	}
 
 	if lost.cmds > 0 {
 		logger.LogAttrs(
@@ -1396,6 +1434,13 @@ func (e *Exporter) noteDropped(ctx context.Context, lost lossTally) {
 			slog.Int64("counts", lost.lost),
 			slog.Int64("total", e.dropped.Load()),
 		)
+
+		return
+	}
+
+	if !hadLoss {
+		// the refusal before lost no count: nothing was dropped, the command is accepted again
+		logger.LogAttrs(ctx, slog.LevelInfo, "Valkey accepts the command that it refused for good again")
 
 		return
 	}
@@ -1451,6 +1496,9 @@ func (e *Exporter) transaction(
 	add := func(cmd valkey.Completed, weight int64) {
 		out.cmds = append(out.cmds, cmd)
 		out.weights = append(out.weights, weight)
+
+		// a built command always starts with its name
+		out.verbs = append(out.verbs, cmd.Commands()[0])
 	}
 
 	horizon := e.LastUsedRetention

@@ -307,7 +307,7 @@ func TestKafkaSettingsMapToTheSaramaConfig(t *testing.T) {
 
 				assert.Equal(t, "only-this", cfg.ClientID)
 				assert.Equal(t, def.Producer.MaxMessageBytes, cfg.Producer.MaxMessageBytes)
-				assert.Equal(t, def.Net.DialTimeout, cfg.Net.DialTimeout)
+				assert.Equal(t, def.Net.KeepAlive, cfg.Net.KeepAlive)
 				assert.Equal(t, def.Metadata.AllowAutoTopicCreation, cfg.Metadata.AllowAutoTopicCreation)
 				assert.Equal(t, def.Version, cfg.Version)
 			},
@@ -334,7 +334,16 @@ func TestKafkaWithoutProducerSettingsKeepsTheSaramaDefaults(t *testing.T) {
 
 	exp, _, err := buildKafka(t, "", nil)
 	require.NoError(t, err)
-	assert.Nil(t, exp.Settings.Config, "no sarama configuration: the exporter takes the defaults, as in version 1")
+	require.NotNil(t, exp.Settings.Config)
+
+	def := sarama.NewConfig()
+	cfg := exp.Settings.Config
+
+	assert.Equal(t, def.Producer.MaxMessageBytes, cfg.Producer.MaxMessageBytes)
+	assert.Equal(t, def.Producer.RequiredAcks, cfg.Producer.RequiredAcks)
+	assert.Equal(t, def.Version, cfg.Version)
+	assert.True(t, cfg.Producer.Return.Successes)
+	assert.True(t, cfg.Producer.Return.Errors)
 }
 
 const kafkaTLSFull = "      net: {tls: {enable: true, insecureSkipVerify: true, serverName: broker.example,\n" +
