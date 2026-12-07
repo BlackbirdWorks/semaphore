@@ -187,6 +187,11 @@ func TestBuilder_RedisExporter_UnreachableStore(t *testing.T) {
 	assert.NotContains(t, err.Error(), "s3cret-pass-value")
 }
 
+const (
+	secondPassword = "pass-B"
+	thirdPassword  = "pass-C"
+)
+
 // The build reads the password once, for the identity. Every connection of the exporter and of its reader logs in with
 // the secret as it reads when the connection is made: a password rotated before the first connection reaches the
 // server, as one rotated before a reconnect does.
@@ -239,20 +244,20 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	}
 
 	// the secret and the server change between the build and the first connection
-	current.Store("pass-B")
+	current.Store(secondPassword)
 	export()
-	assert.Equal(t, []string{"pass-B"}, srv.Passwords(), "the first connection logs in with the secret of its time")
+	assert.Equal(t, []string{secondPassword}, srv.Passwords(), "the first connection logs in with the current secret")
 
-	current.Store("pass-C")
+	current.Store(thirdPassword)
 	srv.DropConnections()
 	export()
-	assert.Equal(t, []string{"pass-B", "pass-C"}, srv.Passwords(), "a new connection reads the secret again")
+	assert.Equal(t, []string{secondPassword, thirdPassword}, srv.Passwords(), "a new connection reads the secret again")
 
 	store, closer, err := built[0].Usage.Open(t.Context())
 	require.NoError(t, err, "the reader logs in with the secret of its time, not the one of the build")
 	require.NotNil(t, store)
 	require.NoError(t, closer.Close())
-	assert.Equal(t, []string{"pass-B", "pass-C", "pass-C"}, srv.Passwords(), "the reader opens its own connection")
+	assert.Equal(t, []string{secondPassword, thirdPassword, thirdPassword}, srv.Passwords(), "the reader opens its own connection")
 }
 
 // A password that cannot be read stops the build with the unresolved-secret error and the name of the setting, and

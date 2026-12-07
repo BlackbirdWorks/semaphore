@@ -23,10 +23,10 @@ const (
 
 // secretSource is a password secret that a test rotates: a file with a current content that can be taken away.
 type secretSource struct {
-	mu      sync.Mutex
 	content string
-	gone    bool
+	mu      sync.Mutex
 	reads   atomic.Int64
+	gone    bool
 }
 
 func (s *secretSource) set(content string, gone bool) {
