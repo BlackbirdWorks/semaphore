@@ -402,25 +402,25 @@ func TestSSEServiceAnEventWithNoOrderIsTheOldest(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		connected uint64
 		events    []stream.ConfigIdentity
 		wantIDs   []string
+		connected uint64
 		wantStale uint64
 	}{
 		{
 			name: "after a newer event", connected: 0,
-			events:  []stream.ConfigIdentity{change("ccc3", 6), change("ddd4", 0)},
-			wantIDs: []string{"ccc3"}, wantStale: 1,
+			events:  []stream.ConfigIdentity{change("fff6", 6), change("ggg7", 0)},
+			wantIDs: []string{"fff6"}, wantStale: 1,
 		},
 		{
 			name: "after the state the client connected at", connected: 6,
-			events:  []stream.ConfigIdentity{change("ddd4", 0)},
+			events:  []stream.ConfigIdentity{change("ggg7", 0)},
 			wantIDs: nil, wantStale: 1,
 		},
 		{
 			name: "to a client that has nothing", connected: 0,
-			events:  []stream.ConfigIdentity{change("ddd4", 0)},
-			wantIDs: []string{"ddd4"},
+			events:  []stream.ConfigIdentity{change("ggg7", 0)},
+			wantIDs: []string{"ggg7"},
 		},
 	}
 	for _, tt := range tests {
