@@ -225,8 +225,8 @@ func (s *valueFlagSet) RawVariation(
 	}, nil
 }
 
-// The span attribute of the value is formatted only when the span records: a sampled out request does not pay for it.
-func TestEvaluate_SpanValueAttribute(t *testing.T) {
+// The value of the flag is flag content: it is never formatted for a span and never an attribute of it.
+func TestEvaluate_SpanHasNoValueAttribute(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -238,7 +238,7 @@ func TestEvaluate_SpanValueAttribute(t *testing.T) {
 	}{
 		{
 			name: "recording span", sampler: sdktrace.AlwaysSample(),
-			wantFormatted: 1, wantSpans: 1, wantValueAttr: "formatted-value",
+			wantFormatted: 0, wantSpans: 1, wantValueAttr: "",
 		},
 		{name: "sampled out span", sampler: sdktrace.NeverSample(), wantFormatted: 0, wantSpans: 0},
 	}
@@ -275,12 +275,15 @@ func TestEvaluate_SpanValueAttribute(t *testing.T) {
 
 		var got string
 
+		found := false
+
 		for _, attr := range spans[0].Attributes {
 			if attr.Key == attribute.Key("flagEvaluation.value") {
-				got = attr.Value.AsString()
+				got, found = attr.Value.AsString(), true
 			}
 		}
 
+		assert.False(t, found, tt.name)
 		assert.Equal(t, tt.wantValueAttr, got, tt.name)
 	}
 }

@@ -1,7 +1,7 @@
 # Valkey
 
-Counts the use of each flag in Valkey or Redis: a count for each flag and hour, a count for each flag and day, and
-the time of the last use. Use it to find flags that nobody asks for any more.
+Counts the use of each flag in Valkey or Redis: a count for each flag and hour, a count for each flag and day, and the
+time of the last use. Use it to find flags that nobody asks for any more.
 
 ## Example
 
@@ -37,8 +37,8 @@ semaphore:usage:{default}:d:2026-12-09        hash: flag key -> count of the day
 semaphore:usage:{default}:last                sorted set: flag key -> time of last use, in unix seconds
 ```
 
-Several relay replicas add to the same keys, so the counts are the sum over all replicas. The counts are read through
-the usage routes of the ops port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/reading-usage.md).
+Replicas add to the same keys, so the counts are the sum over all replicas. Read them through the usage routes of the ops port
+and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/reading-usage.md).
 
 ## Options
 
@@ -54,17 +54,47 @@ the usage routes of the ops port and the `sdk/v1/usage` Go package: see [reading
 | `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
 | `lastUsedRetention` | duration | `8760h` (365 days) | How long after its last use a flag stays in the last-use set; `0` never removes it |
 
-`hourlyBuckets` and `dailyBuckets` cannot both be `false`. The exporter also takes the
-[settings every exporter takes](README.md#settings-every-exporter-takes).
+`hourlyBuckets` and `dailyBuckets` cannot both be `false`. See also the [settings every exporter
+takes](README.md#settings-every-exporter-takes).
 
 ## Credentials and permissions
 
-The relay writes with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and `PERSIST`. Restrict the user to the keys of
-`keyPrefix`.
+The relay sends these commands: `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and
+`PERSIST`. Restrict the user to the keys of `keyPrefix`.
+
+- `MULTI` and `DISCARD` run once per flush first. If the server refuses that first check, nothing is sent.
+- Tested with Valkey 9 and Redis 8. `ZADD ... GT` needs Redis 6.2 or newer.
+
+## Password
+
+- The password file is read again at every new connection: a rotated password is picked up on reconnect.
+- With `sentinel` set the passwords are read once, at start: a rotation needs a restart.
+- An empty password file (or only spaces) is an error, not "no password".
 
 ## Limits
 
-- Counts are at least once: a batch that fails after the server applied it is sent again and counts twice.
-- All the keys of one flag set are in one cluster slot, so a very busy flag set loads one node.
+- Each flag set is one `MULTI`/`EXEC`; a committed set is not sent again. A set that may pass is sent once more in the
+  same flush.
+- A failed login (`WRONGPASS`, `NOAUTH`), a refused `MULTI` or `EXEC`, a full store and any unknown error fail the
+  flush. The relay keeps the counts and tries again, which can take longer than one flush. A password rotation loses
+  counts only if `retry.onExhausted` is `drop` or the outage fills the event store.
+- A command refused for good before the set runs (a missing permission, an unknown command) drops all counts of that
+  flag set in that flush. A key of another type is found when the set runs: only that command's count is lost. The loss
+  is counted and a warning gives the error code.
+- The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
+  runs without a transaction: applied commands count once, failed ones are lost and counted, the flush fails.
+- A flush that the server does not answer ends after `30s`. A set whose node is silent uses that time; the next flush
+  sends it last. Sets behind it wait. The keys of one flag set share one cluster slot: a busy set loads one node.
+
+## After a failed flush
+
+- A flush that fails after some sets were committed is sent again whole; written records are skipped: they count once.
+- It remembers up to 65,536 written records. Past that it holds a flag set back (the flush fails) until a clean
+  flush clears the memory; a held set can wait long while another set keeps failing. A warning logs it. If no set fits,
+  the first by name is written anyway, at each later failed flush too: the memory can pass the limit by several sets.
+- Two cases can count too high:
+  - A connection breaks while the server runs `EXEC` (the relay cannot know if it applied).
+  - The relay restarts, or a reload rebuilds the exporter, between a failed flush and its resend: the memory is gone
+    and the part that was written counts again.
 
 Next: [Notifiers](../notifiers/README.md).

@@ -38,6 +38,11 @@ const (
 	// MaxKeyBytes is the longest key a flag set file may name.
 	MaxKeyBytes = 1024
 
+	// minPassTimeout and passTimeoutPolls give the default bound of one pass: the larger of the two, so a pass has time
+	// for many objects over a slow link, and a store that hangs never holds a lane for longer than a few intervals.
+	minPassTimeout   = 5 * time.Minute
+	passTimeoutPolls = 5
+
 	maxStartPhase = 5 * time.Second
 	// listFactor bounds the keys a source may hold, in multiples of the largest number of objects.
 	listFactor = 2
@@ -161,6 +166,10 @@ type Config struct {
 	Concurrency int
 	// BackoffMax caps the wait after failed passes (default [DefaultBackoffMax]).
 	BackoffMax time.Duration
+	// PassTimeout bounds the reading of one pass, from the first listing to the last object. A pass that runs longer is
+	// abandoned: its requests are cancelled, the previous state stays and the next pass runs after the backoff. Zero
+	// means the larger of five minutes and five poll intervals.
+	PassTimeout time.Duration
 	// DisableJitter turns the spread of the interval and the start phase off.
 	DisableJitter bool
 }
@@ -171,6 +180,7 @@ func (c *Config) withDefaults() {
 
 	// a negative cap was no cap (the backoff has none for a value that is not above zero): zero says that
 	c.BackoffMax = max(c.BackoffMax, 0)
+	c.PassTimeout = cmp.Or(max(c.PassTimeout, 0), max(minPassTimeout, passTimeoutPolls*c.PollInterval))
 	c.MaxObjects = cmp.Or(c.MaxObjects, flagspec.DefaultMaxObjects)
 	c.MaxObjectBytes = cmp.Or(c.MaxObjectBytes, flagspec.DefaultMaxObjectBytes)
 	c.MaxTotalBytes = cmp.Or(c.MaxTotalBytes, flagspec.DefaultMaxTotalBytes)

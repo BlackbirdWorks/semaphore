@@ -352,7 +352,7 @@ func (r *namedResolver) FlagSetName(apiKey string) (string, error) {
 	return got, nil
 }
 
-// The span attributes of the evaluation, the value among them, are built only when the span records.
+// The span attributes of the evaluation are built only when the span records, and the value is never one of them.
 func TestFlagEval_SpanAttributes(t *testing.T) {
 	t.Parallel()
 
@@ -365,9 +365,8 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 		wantSpans     int
 	}{
 		{
-			name: "recording span", sampler: sdktrace.AlwaysSample(), wantFormatted: 1, wantLookups: 1, wantSpans: 1,
+			name: "recording span", sampler: sdktrace.AlwaysSample(), wantFormatted: 0, wantLookups: 1, wantSpans: 1,
 			wantAttrs: map[string]string{
-				"flagEvaluation.value":       "formatted-value",
 				"flagEvaluation.flagSetName": "default",
 			},
 		},

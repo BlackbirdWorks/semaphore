@@ -72,6 +72,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	limit := max(req.Limit, 0) // a negative limit is a zero one: see objectstore.GetRequest.Limit
 
+	// the bound covers the headers and the body: the context lives until the body is read, and ends with the call
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
 	out, err := client.GetObject(ctx, input)
 	if err != nil {
 		return objectstore.Object{}, classifyS3(err, req.VersionID != "")
@@ -121,16 +125,35 @@ func classifyS3(err error, withVersion bool) error {
 			Throttled: status == http.StatusTooManyRequests || isAPI && throttleCode(apiErr.ErrorCode()),
 		}
 	case status >= http.StatusBadRequest:
-		// 403 and the other client errors, unless the service names a throttle
-		if isAPI && throttleCode(apiErr.ErrorCode()) {
-			return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true}
-		}
-
-		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
+		return classifyClientError(err, apiErr, isAPI)
 	}
 
 	// no HTTP answer: transport error, timeout, cancellation
 	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+}
+
+// refreshCode is an answer that says the signature was not accepted for a reason that passes: the credentials were
+// renewed by the provider, or the clock of the host was set right.
+func refreshCode(code string) bool {
+	switch code {
+	case "ExpiredToken", "RequestTimeTooSkewed":
+		return true
+	}
+
+	return false
+}
+
+// classifyClientError maps a 4xx answer: 403 and the other client errors are a denial, unless the service names a
+// throttle, or says that the signature will be good again (renewed credentials, a clock set right).
+func classifyClientError(err error, apiErr smithy.APIError, isAPI bool) error {
+	switch {
+	case isAPI && throttleCode(apiErr.ErrorCode()):
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true}
+	case isAPI && refreshCode(apiErr.ErrorCode()):
+		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+	}
+
+	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
 }
 
 func throttleCode(code string) bool {

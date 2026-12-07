@@ -2,7 +2,7 @@
 // [exporter.UsageEvent]) to Valkey or Redis as counters in time buckets, so that the usage of a flag over a period, a
 // series over time, and the flags that were not used since an instant can be read from the store with plain commands.
 //
-// For each flag set and each flush it writes, in one pipelined batch (all times UTC):
+// For each flag set and each flush it writes, in one MULTI/EXEC transaction (all times UTC):
 //
 //	HINCRBY  <prefix>:{<flagSet>}:h:<YYYY-MM-DDTHH>  <flagKey> <count>   hourly bucket (when hourly retention is on)
 //	HINCRBY  <prefix>:{<flagSet>}:d:<YYYY-MM-DD>     <flagKey> <count>   daily bucket (when daily retention is on)
@@ -35,9 +35,36 @@
 // the members that are older than the old retention, and only until every replica runs the new setting. Roll a change
 // from finite to never (or to a longer retention) with that in mind; the change itself needs no data migration.
 //
-// Failure behaviour: a batch is sent as one pipeline and fails as a whole when any command fails; the exporter never
-// retries a command itself, the retry policy of the exporter framework applies (retry, then keep or drop). Counts are
-// AT LEAST ONCE: HINCRBY is not idempotent, so a batch that the server applied in whole or in part and that then
-// fails (a timeout after the server answered, a connection that broke in the middle of the pipeline) is sent again
-// and counts twice. The exporter does not try to make the counts exact with stored state.
+// Failure behaviour: the transaction of each flag set goes out in a pipeline of its own (a cluster call must stay in
+// one slot), and the exporter reads the answer of each transaction. A set that EXEC committed is done and is never sent
+// again, also when a command inside it failed as it ran (WRONGTYPE on a key of another type): the server applied the
+// others, and the counts of the failed commands are lost. A set that the server refuses for good (NOPERM, ERR) is
+// dropped; both are added to [Exporter.Dropped] and logged at WARN when a flush first drops some, and at INFO when a
+// flush drops none again, with the error code and the numbers, never a key. A set that was not committed and may pass
+// (a connection that broke, LOADING, BUSY, TRYAGAIN, CLUSTERDOWN, MOVED) is sent again once in the same flush, alone.
+// A flush that still has such sets fails with [ErrBatch]; its manager then sends the whole batch again. The flush is
+// bounded by Timeout (default [storekit.DefaultCloudRequestTimeout]). The sets are sent one after the other under that
+// one deadline: a set whose node does not answer uses it up, so the sets after it wait for the next flush, which sends
+// that set last; the flush that first meets such a node is the only one that holds healthy sets back.
+//
+// Before any count is sent, each flush proves that the server accepts transactions (MULTI and DISCARD, one round trip,
+// keyless: on a cluster the client picks one node). A refused MULTI fails the flush with [ErrTransactionsRefused] and
+// sends nothing, so a refused probe means this flush sends no counts. A successful probe does not promise more: a node
+// that refuses MULTI later (another node of a cluster, or the same node after its permissions changed) is met when its
+// set is sent: the commands run without a transaction, the ones that applied count once, the ones that failed are added
+// to [Exporter.Dropped] (the folded commands cannot be sent alone without risking the applied ones), and the flush
+// fails.
+//
+// The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend skips them
+// ([Exporter.Remembered]). The memory is capped ([Exporter.MaxRemembered]): a flag set whose records would not fit is
+// held back, not written ([Exporter.Held], [ErrHeldBack]), so a resend never counts a record twice. If no set fits, the
+// first one by name is written anyway, so that the exporter progresses; the memory then exceeds the cap by that set,
+// and by one more at each later failed flush that does the same. A set that does not fit therefore waits for a clean
+// flush, and can wait long while another set keeps failing or a set of an earlier name keeps bringing records: the cap
+// bounds memory before it bounds the delay of a set.
+//
+// Counts are AT LEAST ONCE in these cases only: a connection that breaks while EXEC runs (the answer is lost, and the
+// server may have applied the set), and a rebuild of the exporter (a restart or a configuration reload) between a
+// failed flush and its resend, which loses the memory. A refusal for good is never repeated. The exporter does not try
+// to make the counts exact with stored state.
 package valkeyexporter

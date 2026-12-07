@@ -404,12 +404,12 @@ func TestInternalFlag_Value_UnreadableContext(t *testing.T) {
 		{
 			name:       "context that does not encode",
 			value:      make(chan int),
-			wantLogged: "marshal from Go chan int",
+			wantLogged: "error while marshalling the context for the jsonlogic query",
 		},
 		{
 			name:       "context that encodes but does not decode",
 			value:      jsonkit.Number("1e1000"),
-			wantLogged: "unmarshal JSON number 1e1000",
+			wantLogged: "error while marshalling the context for the jsonlogic query",
 		},
 	}
 	for _, tt := range tests {

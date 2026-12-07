@@ -132,9 +132,9 @@ func TestE2E_Export(t *testing.T) {
 			check:        checkJSON,
 		},
 		{
-			name: "empty S3Path gives a key starting with a slash", format: formatJSON, s3Path: "", nbEvents: 1,
+			name: "empty S3Path gives a key with no directory", format: formatJSON, s3Path: "", nbEvents: 1,
 			wantKeys:     1,
-			wantKeyRegex: "^/flag-variation-" + regexp.QuoteMeta(hostname) + jsonFileSuffixPattern,
+			wantKeyRegex: "^flag-variation-" + regexp.QuoteMeta(hostname) + jsonFileSuffixPattern,
 			check:        checkJSON,
 		},
 		{

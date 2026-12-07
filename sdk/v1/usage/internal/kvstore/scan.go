@@ -39,6 +39,9 @@ func (c cursorPos) after(score int64, member string) bool { return !c.before(sco
 // rank before as a guard, so a page ships O(limit) members however many flags share one second. A page is exact or
 // the call fails with [store.ErrScanMoved].
 func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
+	ctx, cancel := r.bound(ctx)
+	defer cancel()
+
 	limit, err := page.Size()
 	if err != nil {
 		return store.KeyPage{}, r.wrap("scan", err)

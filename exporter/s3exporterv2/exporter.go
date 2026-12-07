@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -176,23 +177,30 @@ func (f *Exporter) uploadFile(
 
 	defer func() { _ = fileHandle.Close() }()
 
-	result, err := f.s3Uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{
+	_, err = f.s3Uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{
 		Bucket: aws.String(f.Bucket),
-		Key:    aws.String(f.S3Path + "/" + fileName),
+		Key:    aws.String(objectKey(f.S3Path, fileName)),
 		Body:   fileHandle,
 	})
 	if err != nil {
 		return fmt.Errorf("upload export file to S3: %w", err)
 	}
 
-	location := ""
-	if result.Location != nil {
-		location = *result.Location
-	}
-
-	logctx.From(ctx).InfoContext(ctx, "[S3Exporter] file uploaded.", slog.String("location", location))
+	// the address of the bucket is not logged: only the name of the file, which the exporter made
+	logctx.From(ctx).DebugContext(ctx, "[S3Exporter] file uploaded.", slog.String("file", fileName))
 
 	return nil
+}
+
+// objectKey is the key of an uploaded file: the configured directory without its leading and trailing slashes, one
+// slash, and the file name. No directory gives the file name alone, never a key that starts with a slash.
+func objectKey(dir, fileName string) string {
+	dir = strings.Trim(dir, "/")
+	if dir == "" {
+		return fileName
+	}
+
+	return dir + "/" + fileName
 }
 
 // defaultConfig loads the configuration of the default AWS chain; only an exporter used as a library, without an
