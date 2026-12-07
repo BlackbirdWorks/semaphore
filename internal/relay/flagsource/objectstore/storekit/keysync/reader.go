@@ -47,10 +47,12 @@ type Source interface {
 	Values(ctx context.Context, keys []string, limit int64, visit func(key string, value []byte) error) error
 }
 
-// assembled is the last flag file the reader built for a file.
+// assembled is the last flag file the reader built for a file, and the set it was built from: a body is reused only
+// for that set, so that a pass of a state that [Reader.Retain] dropped never answers for the state that replaced it.
 type assembled struct {
-	etag string
-	body []byte
+	owner *deltaset.Set
+	etag  string
+	body  []byte
 }
 
 // Reader reads the flag files of a store from a [Source], one flag for each key under a prefix, and only what changed
@@ -385,7 +387,7 @@ func (r *Reader) file(file string, set *deltaset.Set, changed bool, limit int64)
 	defer r.mu.Unlock()
 
 	held, ok := r.cache[file]
-	if ok && !changed {
+	if ok && !changed && held.owner == set {
 		return held.body, held.etag, nil
 	}
 
@@ -400,7 +402,7 @@ func (r *Reader) file(file string, set *deltaset.Set, changed bool, limit int64)
 		return nil, "", err
 	}
 
-	held = assembled{body: body, etag: storekit.ValueHash(body)}
+	held = assembled{owner: set, body: body, etag: storekit.ValueHash(body)}
 	r.cache[file] = held
 
 	return held.body, held.etag, nil

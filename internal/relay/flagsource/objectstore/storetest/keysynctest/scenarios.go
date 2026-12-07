@@ -103,6 +103,7 @@ func RunScenarios(t *testing.T, factory Factory) {
 		{scenarioDriftKeyWithoutMember, "drift: key without member"},
 		{scenarioDriftMemberWithoutKey, "drift: member without key"},
 		{scenarioWriteCrash, "crash of a writer between its two commands"},
+		{scenarioRetainDuringPass, "a file dropped while a pass of it runs"},
 		{scenarioSetRemovedWhileSpaced, "the set and its flags are removed while full reads are spaced out"},
 	}
 
@@ -725,4 +726,30 @@ func scenarioSetRemovedWhileSpaced(t *testing.T, factory Factory) {
 
 	body, _ := env.Get(t.Context(), etag)
 	assert.JSONEq(t, `{}`, body, "the flags are gone: a set that is absent is read in full, not tolerated as a delta")
+}
+
+// scenarioRetainDuringPass: the file leaves the configuration while a pass of it is between its read and its answer.
+// The state of the file is dropped, and what that pass built must not outlive it: when the file is read again with no
+// flags, the answer is the empty file, not the one of the dropped state.
+func scenarioRetainDuringPass(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env := NewEnv(t, factory)
+
+	env.Stub.Put(keyA, valA)
+	env.Stub.Put(keyB, valB)
+
+	env.Stub.Before("SCAN", func() {
+		env.Stub.Before("SCAN", nil)
+		env.Store.Retain([]string{OtherFile})
+	})
+
+	body, etag := env.Get(t.Context(), "")
+	require.JSONEq(t, bodyAB, body)
+
+	env.Stub.Delete(keyA)
+	env.Stub.Delete(keyB)
+
+	body, _ = env.Get(t.Context(), etag)
+	assert.JSONEq(t, `{}`, body, "the flags are gone: the new state of the file is read, not the dropped one")
 }
