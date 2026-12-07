@@ -99,7 +99,8 @@ func check(part, name string, limit int) error {
 
 // FilePK is the partition key of a file: the partition that a Query of the file names.
 func FilePK(file string) (string, error) {
-	if err := check("file", file, MaxFileBytes); err != nil {
+	err := check("file", file, MaxFileBytes)
+	if err != nil {
 		return "", err
 	}
 
@@ -113,7 +114,8 @@ func ParseFile(pk string) (string, error) {
 		return "", fmt.Errorf("partition key %q: %w", pk, ErrNotKey)
 	}
 
-	if err := check("file", file, MaxFileBytes); err != nil {
+	err := check("file", file, MaxFileBytes)
+	if err != nil {
 		return "", err
 	}
 
@@ -128,27 +130,29 @@ type Key struct {
 
 // NewKey is the key of a flag of a file, or the error for a name that makes no key.
 func NewKey(file, flag string) (Key, error) {
-	if err := check("file", file, MaxFileBytes); err != nil {
+	err := check("file", file, MaxFileBytes)
+	if err != nil {
 		return Key{}, err
 	}
 
-	if err := check("flag", flag, MaxFlagBytes); err != nil {
+	err = check("flag", flag, MaxFlagBytes)
+	if err != nil {
 		return Key{}, err
 	}
 
 	return Key{file: file, flag: flag}, nil
 }
 
-// ParseKey is the key of an item from its partition and sort keys.
-func ParseKey(pk, sk string) (Key, error) {
+// ParseKey is the key of an item from its partition key pk and its sort key.
+func ParseKey(pk, sortKey string) (Key, error) {
 	file, err := ParseFile(pk)
 	if err != nil {
 		return Key{}, err
 	}
 
-	flag, found := strings.CutPrefix(sk, skPrefix)
+	flag, found := strings.CutPrefix(sortKey, skPrefix)
 	if !found {
-		return Key{}, fmt.Errorf("sort key %q: %w", sk, ErrNotKey)
+		return Key{}, fmt.Errorf("sort key %q: %w", sortKey, ErrNotKey)
 	}
 
 	return NewKey(file, flag)

@@ -18,14 +18,23 @@ import (
 )
 
 const (
-	flagsTable = "flags"
-	changed    = "changed"
+	flagsTable      = "flags"
+	changed         = "changed"
+	valPK           = ":pk"
+	valLo           = ":lo"
+	flagA           = "flag#a"
+	attrUpd         = "upd"
+	flagB           = "flag#b"
+	condPK          = "pk = :pk"
+	flagC           = "flag#c"
+	errNotSupported = "Query key condition not supported"
+	errUnusedPrefix = "unused in expressions: keys: "
 )
 
 func schema() dynamofake.Schema {
 	return dynamofake.Schema{
 		HashKey: "pk", RangeKey: "sk",
-		Indexes: []dynamofake.Index{{Name: changed, HashKey: "pk", RangeKey: "upd", KeysOnly: true}},
+		Indexes: []dynamofake.Index{{Name: changed, HashKey: "pk", RangeKey: attrUpd, KeysOnly: true}},
 	}
 }
 
@@ -46,8 +55,8 @@ func seeded(t *testing.T) (*dynamofake.Server, *dynamodb.Client) {
 	srv.CreateTable(flagsTable, schema())
 
 	for _, it := range []string{
-		item("v1#a", "flag#a", "300"), item("v1#a", "flag#b", ""), item("v1#a", "flag#c", "100"),
-		item("v1#z", "flag#a", "50"),
+		item("v1#a", flagA, "300"), item("v1#a", flagB, ""), item("v1#a", flagC, "100"),
+		item("v1#z", flagA, "50"),
 	} {
 		require.NoError(t, srv.Put(flagsTable, it))
 	}
@@ -67,15 +76,21 @@ func clientOn(t *testing.T, srv *dynamofake.Server) *dynamodb.Client {
 	})
 }
 
-func str(v string) types.AttributeValue { return &types.AttributeValueMemberS{Value: v} }
+func str(v string) *types.AttributeValueMemberS { return &types.AttributeValueMemberS{Value: v} }
 
-func num(v string) types.AttributeValue { return &types.AttributeValueMemberN{Value: v} }
+func num(v string) *types.AttributeValueMemberN { return &types.AttributeValueMemberN{Value: v} }
 
 func sortKeys(items []map[string]types.AttributeValue) []string {
-	var out []string
+	out := make([]string, 0, len(items))
 
 	for _, it := range items {
-		out = append(out, it["sk"].(*types.AttributeValueMemberS).Value)
+		if text, ok := it["sk"].(*types.AttributeValueMemberS); ok {
+			out = append(out, text.Value)
+		}
+	}
+
+	if len(out) == 0 {
+		return nil
 	}
 
 	return out
@@ -84,91 +99,106 @@ func sortKeys(items []map[string]types.AttributeValue) []string {
 func TestServer_Query(t *testing.T) {
 	t.Parallel()
 
-	partition := map[string]types.AttributeValue{":pk": str("v1#a")}
+	partition := map[string]types.AttributeValue{valPK: str("v1#a")}
 
 	tests := []struct {
-		name       string
-		index      string
-		expr       string
 		values     map[string]types.AttributeValue
 		names      map[string]string
 		start      map[string]types.AttributeValue
+		name       string
+		index      string
+		expr       string
+		wantErr    string
+		wantKeys   []string
 		limit      int32
 		backwards  bool
 		consistent bool
-		wantKeys   []string
-		wantErr    string
 		wantMore   bool
 	}{
-		{name: "partition", expr: "pk = :pk", values: partition, wantKeys: []string{"flag#a", "flag#b", "flag#c"}},
-		{name: "partition reversed", expr: "pk = :pk", values: partition, backwards: true,
-			wantKeys: []string{"flag#c", "flag#b", "flag#a"}},
+		{name: "partition", expr: condPK, values: partition, wantKeys: []string{flagA, flagB, flagC}},
+		{name: "partition reversed", expr: condPK, values: partition, backwards: true,
+			wantKeys: []string{flagC, flagB, flagA}},
 		{name: "names", expr: "#p = :pk AND begins_with(#s, :b)", names: map[string]string{"#p": "pk", "#s": "sk"},
-			values:   map[string]types.AttributeValue{":pk": str("v1#a"), ":b": str("flag#b")},
-			wantKeys: []string{"flag#b"}},
+			values:   map[string]types.AttributeValue{valPK: str("v1#a"), ":b": str(flagB)},
+			wantKeys: []string{flagB}},
 		{name: "range order swapped", expr: "sk >= :lo AND pk = :pk",
-			values:   map[string]types.AttributeValue{":pk": str("v1#a"), ":lo": str("flag#b")},
-			wantKeys: []string{"flag#b", "flag#c"}},
+			values:   map[string]types.AttributeValue{valPK: str("v1#a"), valLo: str(flagB)},
+			wantKeys: []string{flagB, flagC}},
 		{name: "between", expr: "pk = :pk AND sk BETWEEN :lo AND :hi",
-			values:   map[string]types.AttributeValue{":pk": str("v1#a"), ":lo": str("flag#a"), ":hi": str("flag#b")},
-			wantKeys: []string{"flag#a", "flag#b"}},
+			values:   map[string]types.AttributeValue{valPK: str("v1#a"), valLo: str(flagA), ":hi": str(flagB)},
+			wantKeys: []string{flagA, flagB}},
 		{name: "greater", expr: "pk = :pk AND sk > :lo",
-			values:   map[string]types.AttributeValue{":pk": str("v1#a"), ":lo": str("flag#a")},
-			wantKeys: []string{"flag#b", "flag#c"}},
+			values:   map[string]types.AttributeValue{valPK: str("v1#a"), valLo: str(flagA)},
+			wantKeys: []string{flagB, flagC}},
 		{name: "less", expr: "pk = :pk AND sk < :lo",
-			values:   map[string]types.AttributeValue{":pk": str("v1#a"), ":lo": str("flag#c")},
-			wantKeys: []string{"flag#a", "flag#b"}},
+			values:   map[string]types.AttributeValue{valPK: str("v1#a"), valLo: str(flagC)},
+			wantKeys: []string{flagA, flagB}},
 		{name: "less or equal", expr: "pk = :pk AND sk <= :lo",
-			values:   map[string]types.AttributeValue{":pk": str("v1#a"), ":lo": str("flag#b")},
-			wantKeys: []string{"flag#a", "flag#b"}},
-		{name: "limit names the next key", expr: "pk = :pk", values: partition, limit: 2,
-			wantKeys: []string{"flag#a", "flag#b"}, wantMore: true},
-		{name: "start after b", expr: "pk = :pk", values: partition,
-			start:    map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str("flag#b")},
-			wantKeys: []string{"flag#c"}},
-		{name: "start of a reversed read", expr: "pk = :pk", values: partition, backwards: true,
-			start:    map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str("flag#b")},
-			wantKeys: []string{"flag#a"}},
-		{name: "index holds only items with upd, in upd order", index: changed, expr: "pk = :pk", values: partition,
-			wantKeys: []string{"flag#c", "flag#a"}},
+			values:   map[string]types.AttributeValue{valPK: str("v1#a"), valLo: str(flagB)},
+			wantKeys: []string{flagA, flagB}},
+		{name: "limit names the next key", expr: condPK, values: partition, limit: 2,
+			wantKeys: []string{flagA, flagB}, wantMore: true},
+		{name: "start after b", expr: condPK, values: partition,
+			start:    map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str(flagB)},
+			wantKeys: []string{flagC}},
+		{name: "start of a reversed read", expr: condPK, values: partition, backwards: true,
+			start:    map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str(flagB)},
+			wantKeys: []string{flagA}},
+		{name: "index holds only items with upd, in upd order", index: changed, expr: condPK, values: partition,
+			wantKeys: []string{flagC, flagA}},
 		{name: "index from a time", index: changed, expr: "pk = :pk AND upd >= :t",
-			values:   map[string]types.AttributeValue{":pk": str("v1#a"), ":t": num("101")},
-			wantKeys: []string{"flag#a"}},
+			values:   map[string]types.AttributeValue{valPK: str("v1#a"), ":t": num("101")},
+			wantKeys: []string{flagA}},
 		{name: "index number compares as a number", index: changed, expr: "pk = :pk AND upd > :t",
-			values:   map[string]types.AttributeValue{":pk": str("v1#a"), ":t": num("99.5e0")},
-			wantKeys: []string{"flag#c", "flag#a"}},
-		{name: "index start key", index: changed, expr: "pk = :pk", values: partition,
+			values:   map[string]types.AttributeValue{valPK: str("v1#a"), ":t": num("99.5e0")},
+			wantKeys: []string{flagC, flagA}},
+		{name: "index start key", index: changed, expr: condPK, values: partition,
 			start: map[string]types.AttributeValue{
-				"pk": str("v1#a"), "sk": str("flag#c"), "upd": num("100"),
-			}, wantKeys: []string{"flag#a"}},
-		{name: "index refuses a consistent read", index: changed, expr: "pk = :pk", values: partition,
+				"pk": str("v1#a"), "sk": str(flagC), attrUpd: num("100"),
+			}, wantKeys: []string{flagA}},
+		{name: "index refuses a consistent read", index: changed, expr: condPK, values: partition,
 			consistent: true, wantErr: "Consistent reads are not supported on global secondary indexes"},
-		{name: "no such index", index: "nope", expr: "pk = :pk", values: partition,
+		{name: "no such index", index: "nope", expr: condPK, values: partition,
 			wantErr: "The table does not have the specified index: nope"},
 		{name: "not equal refused", expr: "pk = :pk AND sk <> :pk", values: partition,
-			wantErr: "Query key condition not supported"},
-		{name: "or refused", expr: "pk = :pk OR sk = :pk", values: partition, wantErr: "Query key condition not supported"},
+			wantErr: errNotSupported},
+		{name: "or refused", expr: "pk = :pk OR sk = :pk", values: partition, wantErr: errNotSupported},
 		{name: "three conditions refused", expr: "pk = :pk AND sk = :pk AND sk = :pk", values: partition,
-			wantErr: "Query key condition not supported"},
-		{name: "hash must be equality", expr: "pk > :pk", values: partition, wantErr: "Query condition missed key schema element: pk"},
-		{name: "range alone", expr: "sk = :pk", values: partition, wantErr: "Query condition missed key schema element: pk"},
-		{name: "unused value", expr: "pk = :pk",
-			values:  map[string]types.AttributeValue{":pk": str("v1#a"), ":x": str("x")},
-			wantErr: "unused in expressions: keys: {:x}"},
-		{name: "unused name", expr: "pk = :pk", names: map[string]string{"#x": "pk"}, values: partition,
-			wantErr: "unused in expressions: keys: {#x}"},
+			wantErr: errNotSupported},
+		{
+			name:    "hash must be equality",
+			expr:    "pk > :pk",
+			values:  partition,
+			wantErr: "Query condition missed key schema element: pk",
+		},
+		{
+			name:    "range alone",
+			expr:    "sk = :pk",
+			values:  partition,
+			wantErr: "Query condition missed key schema element: pk",
+		},
+		{name: "unused value", expr: condPK,
+			values:  map[string]types.AttributeValue{valPK: str("v1#a"), ":x": str("x")},
+			wantErr: errUnusedPrefix + "{:x}"},
+		{name: "unused name", expr: condPK, names: map[string]string{"#x": "pk"}, values: partition,
+			wantErr: errUnusedPrefix + "{#x}"},
 		{name: "undefined value", expr: "pk = :nope", values: partition, wantErr: "attribute value: :nope"},
 		{name: "undefined name", expr: "#n = :pk", values: partition, wantErr: "attribute name: #n"},
 		{name: "begins_with of a number", expr: "pk = :pk AND begins_with(sk, :n)",
-			values:  map[string]types.AttributeValue{":pk": str("v1#a"), ":n": num("1")},
+			values:  map[string]types.AttributeValue{valPK: str("v1#a"), ":n": num("1")},
 			wantErr: "begins_with, operand type: N"},
 		{name: "syntax", expr: "pk = :pk AND sk = ?", values: partition, wantErr: "Syntax error"},
-		{name: "between without and", expr: "pk = :pk AND sk BETWEEN :pk :pk", values: partition, wantErr: "expected: AND"},
-		{name: "bad start key", expr: "pk = :pk", values: partition,
+		{
+			name:    "between without and",
+			expr:    "pk = :pk AND sk BETWEEN :pk :pk",
+			values:  partition,
+			wantErr: "expected: AND",
+		},
+		{name: "bad start key", expr: condPK, values: partition,
 			start:   map[string]types.AttributeValue{"pk": str("v1#a")},
 			wantErr: "The provided starting key is invalid"},
-		{name: "bool value", expr: "pk = :pk", values: map[string]types.AttributeValue{
-			":pk": &types.AttributeValueMemberBOOL{Value: true},
+		{name: "bool value", expr: condPK, values: map[string]types.AttributeValue{
+			valPK: &types.AttributeValueMemberBOOL{Value: true},
 		}, wantErr: "Condition parameter type does not match schema type"},
 	}
 
@@ -178,24 +208,24 @@ func TestServer_Query(t *testing.T) {
 
 			_, client := seeded(t)
 
-			in := &dynamodb.QueryInput{
+			query := &dynamodb.QueryInput{
 				TableName: aws.String(flagsTable), KeyConditionExpression: aws.String(tt.expr),
 				ExpressionAttributeValues: tt.values, ExpressionAttributeNames: tt.names,
 				ExclusiveStartKey: tt.start, ConsistentRead: aws.Bool(tt.consistent),
 			}
 			if tt.index != "" {
-				in.IndexName = aws.String(tt.index)
+				query.IndexName = aws.String(tt.index)
 			}
 
 			if tt.limit > 0 {
-				in.Limit = aws.Int32(tt.limit)
+				query.Limit = aws.Int32(tt.limit)
 			}
 
 			if tt.backwards {
-				in.ScanIndexForward = aws.Bool(false)
+				query.ScanIndexForward = aws.Bool(false)
 			}
 
-			out, err := client.Query(t.Context(), in)
+			out, err := client.Query(t.Context(), query)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 
@@ -216,12 +246,12 @@ func TestServer_Query_KeysOnlyIndex(t *testing.T) {
 
 	out, err := client.Query(t.Context(), &dynamodb.QueryInput{
 		TableName: aws.String(flagsTable), IndexName: aws.String(changed),
-		KeyConditionExpression:    aws.String("pk = :pk"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":pk": str("v1#z")},
+		KeyConditionExpression:    aws.String(condPK),
+		ExpressionAttributeValues: map[string]types.AttributeValue{valPK: str("v1#z")},
 	})
 	require.NoError(t, err)
 	require.Len(t, out.Items, 1)
-	assert.Equal(t, map[string]types.AttributeValue{"pk": str("v1#z"), "sk": str("flag#a"), "upd": num("50")},
+	assert.Equal(t, map[string]types.AttributeValue{"pk": str("v1#z"), "sk": str(flagA), attrUpd: num("50")},
 		out.Items[0])
 }
 
@@ -240,12 +270,12 @@ func TestServer_Query_Pages(t *testing.T) {
 				require.NoError(t, srv.Put(flagsTable, item("v1#a", "flag#"+strconv.Itoa(i), strconv.Itoa(10+i))))
 			}
 
-			in := &dynamodb.QueryInput{
-				TableName: aws.String(flagsTable), KeyConditionExpression: aws.String("pk = :pk"),
-				ExpressionAttributeValues: map[string]types.AttributeValue{":pk": str("v1#a")},
+			query := &dynamodb.QueryInput{
+				TableName: aws.String(flagsTable), KeyConditionExpression: aws.String(condPK),
+				ExpressionAttributeValues: map[string]types.AttributeValue{valPK: str("v1#a")},
 			}
 			if index != "" {
-				in.IndexName = aws.String(index)
+				query.IndexName = aws.String(index)
 			}
 
 			var got []string
@@ -253,7 +283,7 @@ func TestServer_Query_Pages(t *testing.T) {
 			pages := 0
 
 			for {
-				out, err := clientOn(t, srv).Query(t.Context(), in)
+				out, err := clientOn(t, srv).Query(t.Context(), query)
 				require.NoError(t, err)
 
 				got = append(got, sortKeys(out.Items)...)
@@ -263,7 +293,7 @@ func TestServer_Query_Pages(t *testing.T) {
 					break
 				}
 
-				in.ExclusiveStartKey = out.LastEvaluatedKey
+				query.ExclusiveStartKey = out.LastEvaluatedKey
 			}
 
 			assert.Equal(t, []string{"flag#0", "flag#1", "flag#2", "flag#3", "flag#4"}, got)
@@ -277,18 +307,18 @@ func TestServer_Query_Table(t *testing.T) {
 
 	srv := dynamofake.New(t)
 	client := clientOn(t, srv)
-	in := &dynamodb.QueryInput{
-		TableName: aws.String("nope"), KeyConditionExpression: aws.String("pk = :pk"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":pk": str("x")},
+	query := &dynamodb.QueryInput{
+		TableName: aws.String("nope"), KeyConditionExpression: aws.String(condPK),
+		ExpressionAttributeValues: map[string]types.AttributeValue{valPK: str("x")},
 	}
 
-	_, err := client.Query(t.Context(), in)
-	require.ErrorContains(t, err, "ResourceNotFoundException")
+	_, err := client.Query(t.Context(), query)
+	require.ErrorContains(t, err, codeNotFound)
 
 	srv.CreateTable("nope", schema())
 
-	in.FilterExpression = aws.String("a = :pk")
-	_, err = client.Query(t.Context(), in)
+	query.FilterExpression = aws.String("a = :pk")
+	_, err = client.Query(t.Context(), query)
 	require.ErrorContains(t, err, "no Select, ProjectionExpression or FilterExpression")
 
 	assert.Equal(t, []string{changed}, []string{requestIndex(t, srv, "", changed)})
@@ -301,8 +331,8 @@ func requestIndex(t *testing.T, srv *dynamofake.Server, table, index string) str
 	srv.CreateTable("rec", schema())
 
 	_, err := clientOn(t, srv).Query(t.Context(), &dynamodb.QueryInput{
-		TableName: aws.String("rec"), IndexName: aws.String(index), KeyConditionExpression: aws.String("pk = :pk"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":pk": str("x")},
+		TableName: aws.String("rec"), IndexName: aws.String(index), KeyConditionExpression: aws.String(condPK),
+		ExpressionAttributeValues: map[string]types.AttributeValue{valPK: str("x")},
 	})
 	require.NoError(t, err)
 
@@ -321,8 +351,8 @@ func TestServer_IndexLag(t *testing.T) {
 	indexed := func() []string {
 		out, err := client.Query(t.Context(), &dynamodb.QueryInput{
 			TableName: aws.String(flagsTable), IndexName: aws.String(changed),
-			KeyConditionExpression:    aws.String("pk = :pk"),
-			ExpressionAttributeValues: map[string]types.AttributeValue{":pk": str("v1#a")},
+			KeyConditionExpression:    aws.String(condPK),
+			ExpressionAttributeValues: map[string]types.AttributeValue{valPK: str("v1#a")},
 		})
 		require.NoError(t, err)
 
@@ -331,8 +361,8 @@ func TestServer_IndexLag(t *testing.T) {
 	based := func() []string {
 		out, err := client.Query(t.Context(), &dynamodb.QueryInput{
 			TableName: aws.String(flagsTable), ConsistentRead: aws.Bool(true),
-			KeyConditionExpression:    aws.String("pk = :pk"),
-			ExpressionAttributeValues: map[string]types.AttributeValue{":pk": str("v1#a")},
+			KeyConditionExpression:    aws.String(condPK),
+			ExpressionAttributeValues: map[string]types.AttributeValue{valPK: str("v1#a")},
 		})
 		require.NoError(t, err)
 
@@ -340,23 +370,23 @@ func TestServer_IndexLag(t *testing.T) {
 	}
 
 	srv.SetIndexLag(2)
-	require.NoError(t, srv.Put(flagsTable, item("v1#a", "flag#a", "1")))
+	require.NoError(t, srv.Put(flagsTable, item("v1#a", flagA, "1")))
 	srv.SetIndexLag(0)
-	require.NoError(t, srv.Put(flagsTable, item("v1#a", "flag#b", "2")))
+	require.NoError(t, srv.Put(flagsTable, item("v1#a", flagB, "2")))
 
-	assert.Equal(t, []string{"flag#a", "flag#b"}, based(), "the table has both at once")
+	assert.Equal(t, []string{flagA, flagB}, based(), "the table has both at once")
 	assert.Empty(t, indexed(), "b waits behind a, which waits for two reads")
 	assert.Empty(t, indexed())
-	assert.Equal(t, []string{"flag#a", "flag#b"}, indexed(), "the third read sees them")
+	assert.Equal(t, []string{flagA, flagB}, indexed(), "the third read sees them")
 
 	srv.SetIndexLag(5)
 	require.NoError(t, srv.Delete(flagsTable, `{"pk":{"S":"v1#a"},"sk":{"S":"flag#a"}}`))
-	assert.Equal(t, []string{"flag#b"}, based())
-	assert.Equal(t, []string{"flag#a", "flag#b"}, indexed(), "the delete is not in the index yet")
+	assert.Equal(t, []string{flagB}, based())
+	assert.Equal(t, []string{flagA, flagB}, indexed(), "the delete is not in the index yet")
 
 	srv.ReleaseIndex(flagsTable)
 	srv.ReleaseIndex("nope")
-	assert.Equal(t, []string{"flag#b"}, indexed())
+	assert.Equal(t, []string{flagB}, indexed())
 }
 
 func TestServer_GetItem(t *testing.T) {
@@ -366,10 +396,10 @@ func TestServer_GetItem(t *testing.T) {
 
 	got, err := client.GetItem(t.Context(), &dynamodb.GetItemInput{
 		TableName: aws.String(flagsTable), ConsistentRead: aws.Bool(true),
-		Key: map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str("flag#b")},
+		Key: map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str(flagB)},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, str("flag#b"), got.Item["sk"])
+	assert.Equal(t, str(flagB), got.Item["sk"])
 
 	got, err = client.GetItem(t.Context(), &dynamodb.GetItemInput{
 		TableName: aws.String(flagsTable), Key: map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str("none")},
@@ -385,11 +415,11 @@ func TestServer_GetItem(t *testing.T) {
 	_, err = client.GetItem(t.Context(), &dynamodb.GetItemInput{
 		TableName: aws.String("nope"), Key: map[string]types.AttributeValue{"pk": str("v1#a")},
 	})
-	require.ErrorContains(t, err, "ResourceNotFoundException")
+	require.ErrorContains(t, err, codeNotFound)
 
 	_, err = client.GetItem(t.Context(), &dynamodb.GetItemInput{
 		TableName: aws.String(flagsTable), ProjectionExpression: aws.String("pk"),
-		Key: map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str("flag#b")},
+		Key: map[string]types.AttributeValue{"pk": str("v1#a"), "sk": str(flagB)},
 	})
 	require.ErrorContains(t, err, "no ProjectionExpression")
 }
@@ -411,31 +441,31 @@ func TestServer_BatchGetItem(t *testing.T) {
 	}
 
 	tests := []struct {
-		name        string
 		keys        []map[string]types.AttributeValue
+		name        string
 		table       string
-		leaveKeys   int
-		leaveCalls  int
+		wantErr     string
 		wantFound   []string
 		wantLeft    []string
-		wantErr     string
+		leaveKeys   int
+		leaveCalls  int
 		wantReqKeys int
 	}{
-		{name: "found and missing keys", keys: []map[string]types.AttributeValue{keyOf("flag#a"), keyOf("gone")},
-			wantFound: []string{"flag#a"}, wantReqKeys: 2},
+		{name: "found and missing keys", keys: []map[string]types.AttributeValue{keyOf(flagA), keyOf("gone")},
+			wantFound: []string{flagA}, wantReqKeys: 2},
 		{name: "a hundred keys", keys: many(100), wantReqKeys: 100},
 		{name: "a hundred and one", keys: many(101), wantErr: "Too many items requested"},
 		{name: "duplicates", keys: []map[string]types.AttributeValue{keyOf("x"), keyOf("x")},
 			wantErr: "contains duplicates"},
 		{name: "a key off the schema", keys: []map[string]types.AttributeValue{{"pk": str("v1#a")}},
 			wantErr: "does not match the schema"},
-		{name: "no table", keys: many(1), table: "nope", wantErr: "ResourceNotFoundException"},
+		{name: "no table", keys: many(1), table: "nope", wantErr: codeNotFound},
 		{name: "the last keys come back", keys: []map[string]types.AttributeValue{
-			keyOf("flag#a"), keyOf("flag#b"), keyOf("flag#c"),
-		}, leaveKeys: 2, leaveCalls: 1, wantFound: []string{"flag#a"}, wantLeft: []string{"flag#b", "flag#c"},
+			keyOf(flagA), keyOf(flagB), keyOf(flagC),
+		}, leaveKeys: 2, leaveCalls: 1, wantFound: []string{flagA}, wantLeft: []string{flagB, flagC},
 			wantReqKeys: 3},
-		{name: "leave more than asked", keys: []map[string]types.AttributeValue{keyOf("flag#a")},
-			leaveKeys: 5, leaveCalls: 1, wantLeft: []string{"flag#a"}, wantReqKeys: 1},
+		{name: "leave more than asked", keys: []map[string]types.AttributeValue{keyOf(flagA)},
+			leaveKeys: 5, leaveCalls: 1, wantLeft: []string{flagA}, wantReqKeys: 1},
 	}
 
 	for _, tt := range tests {
@@ -485,7 +515,7 @@ func TestServer_BatchGetItem_UnprocessedForKCalls(t *testing.T) {
 	call := func() *dynamodb.BatchGetItemOutput {
 		out, err := client.BatchGetItem(t.Context(), &dynamodb.BatchGetItemInput{
 			RequestItems: map[string]types.KeysAndAttributes{
-				flagsTable: {Keys: []map[string]types.AttributeValue{keyOf("flag#a"), keyOf("flag#c")}},
+				flagsTable: {Keys: []map[string]types.AttributeValue{keyOf(flagA), keyOf(flagC)}},
 			},
 		})
 		require.NoError(t, err)
@@ -506,7 +536,7 @@ func TestServer_Date(t *testing.T) {
 
 	srv := dynamofake.New(t)
 	date := func(body string) string {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL(), nil)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL(), http.NoBody)
 		require.NoError(t, err)
 
 		req.Header.Set("X-Amz-Target", scanTarget)
@@ -557,15 +587,15 @@ func TestServer_ScanOfAKeyedTable(t *testing.T) {
 
 	out, err := client.Scan(t.Context(), &dynamodb.ScanInput{TableName: aws.String(flagsTable)})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"flag#a", "flag#b", "flag#c", "flag#a"}, sortKeys(out.Items))
+	assert.Equal(t, []string{flagA, flagB, flagC, flagA}, sortKeys(out.Items))
 
 	srv.SetTable(flagsTable, `{"a":{"S":"1"}}`)
 
 	_, err = client.Query(t.Context(), &dynamodb.QueryInput{
-		TableName: aws.String(flagsTable), KeyConditionExpression: aws.String("pk = :pk"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":pk": str("x")},
+		TableName: aws.String(flagsTable), KeyConditionExpression: aws.String(condPK),
+		ExpressionAttributeValues: map[string]types.AttributeValue{valPK: str("x")},
 	})
-	require.ErrorContains(t, err, "ResourceNotFoundException", "a plain table is not keyed")
+	require.ErrorContains(t, err, codeNotFound, "a plain table is not keyed")
 }
 
 func TestServer_Throttled(t *testing.T) {
@@ -577,7 +607,9 @@ func TestServer_Throttled(t *testing.T) {
 	})
 
 	_, err := client.BatchGetItem(t.Context(), &dynamodb.BatchGetItemInput{
-		RequestItems: map[string]types.KeysAndAttributes{flagsTable: {Keys: []map[string]types.AttributeValue{keyOf("a")}}},
+		RequestItems: map[string]types.KeysAndAttributes{
+			flagsTable: {Keys: []map[string]types.AttributeValue{keyOf("a")}},
+		},
 	})
 	require.ErrorContains(t, err, "ProvisionedThroughputExceededException")
 }

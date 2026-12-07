@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	tableBody  = `{"TableName":"t"}`
-	validation = "ValidationException"
-	scanTarget = "DynamoDB_20120810.Scan"
-	signed     = "AWS4-HMAC-SHA256 Credential=AKIATEST/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host"
+	tableBody    = `{"TableName":"t"}`
+	validation   = "ValidationException"
+	codeNotFound = "ResourceNotFoundException"
+	scanTarget   = "DynamoDB_20120810.Scan"
+	signed       = "AWS4-HMAC-SHA256 Credential=AKIATEST/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host"
 )
 
 // call posts a body to the fake and returns the status and the answer.
@@ -90,7 +91,7 @@ func TestServer_Scan(t *testing.T) {
 		},
 		{
 			name: "a missing table", body: `{"TableName":"gone"}`, setup: func(*dynamofake.Server) {},
-			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
+			wantStatus: http.StatusBadRequest, wantBody: codeNotFound,
 		},
 		{
 			name: "a deleted table", body: tableBody,
@@ -98,7 +99,7 @@ func TestServer_Scan(t *testing.T) {
 				srv.SetTable("t", `{"a":{"S":"1"}}`)
 				srv.DeleteTable("t")
 			},
-			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
+			wantStatus: http.StatusBadRequest, wantBody: codeNotFound,
 		},
 		{
 			name: "another operation", target: "DynamoDB_20120810.PutItem", body: tableBody,
@@ -258,7 +259,7 @@ func TestTransport_SendsTheBody(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "no such table: the body arrived and was read")
-	assert.Contains(t, string(out), "ResourceNotFoundException")
+	assert.Contains(t, string(out), codeNotFound)
 
 	bare, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL(), http.NoBody)
 	require.NoError(t, err)

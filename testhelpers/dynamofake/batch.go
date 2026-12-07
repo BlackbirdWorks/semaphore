@@ -9,9 +9,15 @@ const MaxBatchKeys = 100
 
 // batchTable is the part of a BatchGetItem request for one table.
 type batchTable struct {
-	Keys                 []map[string]jsontext.Value `json:"Keys"`
-	ProjectionExpression string                      `json:"ProjectionExpression"`
-	ConsistentRead       bool                        `json:"ConsistentRead"`
+	ProjectionExpression string
+	Keys                 []map[string]jsontext.Value
+	ConsistentRead       bool
+}
+
+// unprocessedTable is the part of a BatchGetItem answer for the keys that were not read.
+type unprocessedTable struct {
+	Keys           []map[string]jsontext.Value
+	ConsistentRead bool
 }
 
 // lookup finds the item of a key of the request.
@@ -25,17 +31,17 @@ func (t *keyedTable) lookup(key map[string]jsontext.Value) (*row, error) {
 }
 
 // getItem answers GetItem on a keyed table.
-func (s *Server) getItem(in *input) (any, error) {
-	table, found := s.keyed[in.TableName]
+func (s *Server) getItem(req *input) (any, error) {
+	table, found := s.keyed[req.TableName]
 	if !found {
-		return nil, s.notFound(in.TableName)
+		return nil, notFound(req.TableName)
 	}
 
-	if in.ProjectionExpression != "" {
+	if req.ProjectionExpression != "" {
 		return nil, invalid("The fake supports no ProjectionExpression")
 	}
 
-	item, err := table.lookup(in.Key)
+	item, err := table.lookup(req.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -49,8 +55,8 @@ func (s *Server) getItem(in *input) (any, error) {
 
 // batchKey is one key of a BatchGetItem, in the order of the request.
 type batchKey struct {
-	table string
 	key   map[string]jsontext.Value
+	table string
 }
 
 // LeaveUnprocessed scripts BatchGetItem: for each of the next calls, the last n keys of the request come back in
@@ -63,18 +69,18 @@ func (s *Server) LeaveUnprocessed(n, calls int) {
 }
 
 // batchGet answers BatchGetItem on keyed tables.
-func (s *Server) batchGet(in *input) (any, error) {
-	names := mapKeys(in.RequestItems)
+func (s *Server) batchGet(req *input) (any, error) {
+	names := mapKeys(req.RequestItems)
 
 	var keys []batchKey
 
 	for _, name := range names {
 		table, found := s.keyed[name]
 		if !found {
-			return nil, s.notFound(name)
+			return nil, notFound(name)
 		}
 
-		spec := in.RequestItems[name]
+		spec := req.RequestItems[name]
 		if spec.ProjectionExpression != "" {
 			return nil, invalid("The fake supports no ProjectionExpression")
 		}
@@ -106,11 +112,11 @@ func (s *Server) batchGet(in *input) (any, error) {
 		return nil, invalid("Too many items requested for the BatchGetItem call")
 	}
 
-	return s.readBatch(names, keys, in), nil
+	return s.readBatch(names, keys, req), nil
 }
 
 // readBatch reads the keys, minus the ones the script leaves unprocessed.
-func (s *Server) readBatch(names []string, keys []batchKey, in *input) any {
+func (s *Server) readBatch(names []string, keys []batchKey, req *input) any {
 	left := 0
 
 	if s.leaveCalls > 0 {
@@ -131,11 +137,11 @@ func (s *Server) readBatch(names []string, keys []batchKey, in *input) any {
 		}
 	}
 
-	unprocessed := map[string]batchTable{}
+	unprocessed := map[string]unprocessedTable{}
 
 	for _, key := range unread {
 		entry := unprocessed[key.table]
-		entry.ConsistentRead = in.RequestItems[key.table].ConsistentRead
+		entry.ConsistentRead = req.RequestItems[key.table].ConsistentRead
 		entry.Keys = append(entry.Keys, key.key)
 		unprocessed[key.table] = entry
 	}

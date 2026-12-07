@@ -11,6 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 )
 
+// filePK is the partition key of the file f.
+const filePK = "v1#f"
+
 func TestFilePK(t *testing.T) {
 	t.Parallel()
 
@@ -23,9 +26,13 @@ func TestFilePK(t *testing.T) {
 		{name: "plain", file: "checkout", wantPK: "v1#checkout"},
 		{name: "separator and percent stay as they are", file: "a#b%23c", wantPK: "v1#a#b%23c"},
 		{name: "unicode", file: "größe", wantPK: "v1#größe"},
-		{name: "the longest", file: strings.Repeat("a", dynamokey.MaxFileBytes), wantPK: "v1#" + strings.Repeat("a", dynamokey.MaxFileBytes)},
+		{
+			name:   "the longest",
+			file:   strings.Repeat("a", dynamokey.MaxFileBytes),
+			wantPK: "v1#" + strings.Repeat("a", dynamokey.MaxFileBytes),
+		},
 		{name: "one byte too long", file: strings.Repeat("a", dynamokey.MaxFileBytes+1), wantErr: dynamokey.ErrTooLong},
-		{name: "empty", file: "", wantErr: dynamokey.ErrEmpty},
+		{name: "an empty file", file: "", wantErr: dynamokey.ErrEmpty},
 		{name: "not UTF-8", file: "a\xffb", wantErr: dynamokey.ErrNotUTF8},
 	}
 
@@ -38,8 +45,8 @@ func TestFilePK(t *testing.T) {
 			assert.Equal(t, tt.wantPK, got)
 
 			if tt.wantErr == nil {
-				file, err := dynamokey.ParseFile(got)
-				require.NoError(t, err)
+				file, parseErr := dynamokey.ParseFile(got)
+				require.NoError(t, parseErr)
 				assert.Equal(t, tt.file, file)
 			}
 		})
@@ -94,7 +101,7 @@ func TestNewKey_RoundTrip(t *testing.T) {
 		{name: "flag one byte too long", file: "f", flag: strings.Repeat("a", dynamokey.MaxFlagBytes+1),
 			wantErr: dynamokey.ErrTooLong},
 		{name: "empty flag", file: "f", flag: "", wantErr: dynamokey.ErrEmpty},
-		{name: "empty file", file: "", flag: "x", wantErr: dynamokey.ErrEmpty},
+		{name: "no file", file: "", flag: "x", wantErr: dynamokey.ErrEmpty},
 		{name: "flag not UTF-8", file: "f", flag: "\xc3", wantErr: dynamokey.ErrNotUTF8},
 		{name: "file not UTF-8", file: "\xc3\x28", flag: "x", wantErr: dynamokey.ErrNotUTF8},
 		{name: "file too long", file: strings.Repeat("a", dynamokey.MaxFileBytes+1), flag: "x",
@@ -135,11 +142,11 @@ func TestParseKey(t *testing.T) {
 		pk      string
 		sk      string
 	}{
-		{name: "the counter item is no flag", pk: "v1#f", sk: dynamokey.CounterSK, wantErr: dynamokey.ErrNotKey},
-		{name: "another sort prefix", pk: "v1#f", sk: "other#x", wantErr: dynamokey.ErrNotKey},
+		{name: "the counter item is no flag", pk: filePK, sk: dynamokey.CounterSK, wantErr: dynamokey.ErrNotKey},
+		{name: "another sort prefix", pk: filePK, sk: "other#x", wantErr: dynamokey.ErrNotKey},
 		{name: "another partition prefix", pk: "u1#f", sk: "flag#x", wantErr: dynamokey.ErrNotKey},
-		{name: "empty flag", pk: "v1#f", sk: "flag#", wantErr: dynamokey.ErrEmpty},
-		{name: "empty", pk: "", sk: "", wantErr: dynamokey.ErrNotKey},
+		{name: "empty flag", pk: filePK, sk: "flag#", wantErr: dynamokey.ErrEmpty},
+		{name: "empty keys", pk: "", sk: "", wantErr: dynamokey.ErrNotKey},
 	}
 
 	for _, tt := range tests {
@@ -169,8 +176,8 @@ func TestFormatUpdate(t *testing.T) {
 		want    string
 	}{
 		{name: "epoch", at: time.UnixMilli(0), want: "0"},
-		{name: "milliseconds", at: time.Date(2026, 12, 6, 1, 2, 3, 456_000_000, time.UTC), want: "1796518923456"},
-		{name: "a zone does not matter", at: time.Date(2026, 12, 6, 3, 2, 3, 456_000_000, time.FixedZone("x", 7200)),
+		{name: "milliseconds", at: time.Date(2026, 12, 6, 1, 2, 3, 456000000, time.UTC), want: "1796518923456"},
+		{name: "a zone does not matter", at: time.Date(2026, 12, 6, 3, 2, 3, 456000000, time.FixedZone("x", 7200)),
 			want: "1796518923456"},
 		{name: "below a millisecond is cut", at: time.UnixMilli(5).Add(999 * time.Microsecond), want: "5"},
 		{name: "before the epoch", at: time.UnixMilli(-1), wantErr: dynamokey.ErrTime},
@@ -197,7 +204,7 @@ func TestParseUpdate(t *testing.T) {
 		value   string
 	}{
 		{name: "zero", value: "0", wantAt: time.UnixMilli(0).UTC()},
-		{name: "a time", value: "1796518923456", wantAt: time.Date(2026, 12, 6, 1, 2, 3, 456_000_000, time.UTC)},
+		{name: "a time", value: "1796518923456", wantAt: time.Date(2026, 12, 6, 1, 2, 3, 456000000, time.UTC)},
 		{name: "a fraction", value: "1.5", wantErr: dynamokey.ErrTime},
 		{name: "an exponent", value: "1e3", wantErr: dynamokey.ErrTime},
 		{name: "a sign", value: "+5", wantErr: dynamokey.ErrTime},
@@ -231,14 +238,14 @@ func TestUpdate_Order(t *testing.T) {
 	var previous time.Time
 
 	for i, step := range steps {
-		at := base.Add(step)
+		when := base.Add(step)
 
-		text, err := dynamokey.FormatUpdate(at)
+		text, err := dynamokey.FormatUpdate(when)
 		require.NoError(t, err)
 
 		back, err := dynamokey.ParseUpdate(text)
 		require.NoError(t, err)
-		assert.True(t, at.Equal(back))
+		assert.True(t, when.Equal(back))
 
 		if i > 0 {
 			assert.True(t, previous.Before(back), "step %d", i)
@@ -252,7 +259,7 @@ func TestUpdate_Order(t *testing.T) {
 func TestTombstoneTTL(t *testing.T) {
 	t.Parallel()
 
-	at := time.Date(2026, 12, 6, 0, 0, 0, 500_000_000, time.UTC)
+	at := time.Date(2026, 12, 6, 0, 0, 0, 500000000, time.UTC)
 
 	assert.Equal(t, "1797120000", dynamokey.TombstoneTTL(at), "seven days after, in whole seconds")
 	assert.Equal(t, 7*24*time.Hour, dynamokey.TombstoneRetention)

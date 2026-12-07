@@ -1,10 +1,11 @@
-// Package dynamofake is a fake of the DynamoDB service for the tests of the DynamoDB flag source: an HTTP server on a
-// loopback port that speaks the JSON protocol of the service and answers Scan from tables it keeps in memory, a page at
-// a time. A keyed table (see [Server.CreateTable]) also answers Query on the table and on its global secondary indexes,
-// GetItem and BatchGetItem, and can make its indexes trail its writes ([Server.SetIndexLag]). Every answer has a Date
-// header that a test sets ([Server.SetDate]). It can refuse a request by a script (a status and an error code), check
-// the access key of the signature, and it records the requests. What it models is from the documentation of the protocol and the behaviour of the Go client;
-// it is no DynamoDB: the docker tests of the flag source run an emulator.
+// Package dynamofake is a fake of the DynamoDB service for the tests of the DynamoDB flag source: an HTTP server on
+// a loopback port that speaks the JSON protocol of the service and answers Scan from tables it keeps in memory, a
+// page at a time. A keyed table (see [Server.CreateTable]) also answers Query on the table and on its global
+// secondary indexes, GetItem and BatchGetItem, and can make its indexes trail its writes ([Server.SetIndexLag]).
+// Every answer has a Date header that a test sets ([Server.SetDate]). It can refuse a request by a script (a status
+// and an error code), check the access key of the signature, and it records the requests. What it models is from the
+// documentation of the protocol and the behaviour of the Go client; it is no DynamoDB: the docker tests of the flag
+// source run an emulator.
 package dynamofake
 
 import (
@@ -44,6 +45,8 @@ const (
 	codeUnrecognized  = "UnrecognizedClientException"
 	codeValidation    = "ValidationException"
 	cursorField       = "fakeCursor"
+	fieldCount        = "Count"
+	fieldItems        = "Items"
 	maxRequestBytes   = 1 << 20
 	accessKeyPattern  = `Credential=([^/]+)/`
 	messageNotFound   = "Requested resource not found: Table: %s not found"
@@ -59,12 +62,12 @@ type Request struct {
 	Table string
 	// AccessKey is the access key id of the signature, empty for an unsigned request.
 	AccessKey string
-	// ConsistentRead is the setting of the request.
-	ConsistentRead bool
 	// Index is the index a Query reads, empty for the table.
 	Index string
 	// Keys is the number of keys of a BatchGetItem, over all its tables.
 	Keys int
+	// ConsistentRead is the setting of the request.
+	ConsistentRead bool
 	// Continued tells that the request asks for a page after the first.
 	Continued bool
 }
@@ -75,6 +78,12 @@ type Failure struct {
 	Message string
 	Status  int
 }
+
+// apiError is a [Failure] as an error, for the code that finds a refusal and returns it.
+type apiError struct{ Failure }
+
+// Error is the code and the message of the refusal.
+func (e apiError) Error() string { return e.Code + ": " + e.Message }
 
 // Server is a fake DynamoDB service. All its methods are safe for concurrent use.
 type Server struct {
@@ -211,6 +220,13 @@ func (s *Server) Requests() []Request {
 	return append([]Request(nil), s.requests...)
 }
 
+// SetDate sets the time of the Date header that every answer carries, from the next answer on. The start is 2026-01-01
+// 00:00:00 UTC. A client that reads the clock of the store reads it from this header.
+func (s *Server) SetDate(at time.Time) { s.date.Store(at.UnixNano()) }
+
+// AdvanceDate moves the time of the Date header on.
+func (s *Server) AdvanceDate(by time.Duration) { s.date.Add(int64(by)) }
+
 // release closes the channels of the waiters whose count of requests is reached. The caller holds the lock.
 func (s *Server) release() {
 	kept := s.waiting[:0]
@@ -230,33 +246,33 @@ func (s *Server) release() {
 
 // input is the part of a request that the fake reads, whatever the operation.
 type input struct {
-	ExclusiveStartKey         map[string]jsontext.Value `json:"ExclusiveStartKey"`
-	Key                       map[string]jsontext.Value `json:"Key"`
-	ExpressionAttributeNames  map[string]string         `json:"ExpressionAttributeNames"`
-	ExpressionAttributeValues map[string]jsontext.Value `json:"ExpressionAttributeValues"`
-	RequestItems              map[string]batchTable     `json:"RequestItems"`
-	ScanIndexForward          *bool                     `json:"ScanIndexForward"`
-	TableName                 string                    `json:"TableName"`
-	IndexName                 string                    `json:"IndexName"`
-	KeyConditionExpression    string                    `json:"KeyConditionExpression"`
-	ProjectionExpression      string                    `json:"ProjectionExpression"`
-	FilterExpression          string                    `json:"FilterExpression"`
-	Select                    string                    `json:"Select"`
-	Limit                     int                       `json:"Limit"`
-	ConsistentRead            bool                      `json:"ConsistentRead"`
+	ExclusiveStartKey         map[string]jsontext.Value
+	Key                       map[string]jsontext.Value
+	ExpressionAttributeNames  map[string]string
+	ExpressionAttributeValues map[string]jsontext.Value
+	RequestItems              map[string]batchTable
+	ScanIndexForward          *bool
+	TableName                 string
+	IndexName                 string
+	KeyConditionExpression    string
+	ProjectionExpression      string
+	FilterExpression          string
+	Select                    string
+	Limit                     int
+	ConsistentRead            bool
 }
 
 // parseInput reads the body of a request into the part of it that the fake uses.
 func parseInput(body io.Reader) (input, bool) {
-	var in input
+	var req input
 
-	return in, json.UnmarshalRead(body, &in, jsonkit.Lenient()) == nil
+	return req, json.UnmarshalRead(body, &req, jsonkit.Lenient()) == nil
 }
 
 // keyCount is the number of keys of a BatchGetItem.
-func (in *input) keyCount() int {
+func (req *input) keyCount() int {
 	count := 0
-	for _, spec := range in.RequestItems {
+	for _, spec := range req.RequestItems {
 		count += len(spec.Keys)
 	}
 
@@ -264,8 +280,8 @@ func (in *input) keyCount() int {
 }
 
 // batchConsistent tells that a table of a BatchGetItem asks for a consistent read.
-func (in *input) batchConsistent() bool {
-	for _, spec := range in.RequestItems {
+func (req *input) batchConsistent() bool {
+	for _, spec := range req.RequestItems {
 		if spec.ConsistentRead {
 			return true
 		}
@@ -273,13 +289,6 @@ func (in *input) batchConsistent() bool {
 
 	return false
 }
-
-// SetDate sets the time of the Date header that every answer carries, from the next answer on. The start is 2026-01-01
-// 00:00:00 UTC. A client that reads the clock of the store reads it from this header.
-func (s *Server) SetDate(at time.Time) { s.date.Store(at.UnixNano()) }
-
-// AdvanceDate moves the time of the Date header on.
-func (s *Server) AdvanceDate(by time.Duration) { s.date.Add(int64(by)) }
 
 // stamp sets the headers of every answer: the type and the Date of the fake.
 func (s *Server) stamp(w http.ResponseWriter) {
@@ -294,7 +303,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	target := r.Header.Get("X-Amz-Target")
 
-	in, valid := parseInput(r.Body)
+	req, valid := parseInput(r.Body)
 	if !valid || !slices.Contains([]string{scanTarget, queryTarget, getTarget, batchTarget}, target) {
 		s.writeError(w, Failure{Status: http.StatusBadRequest, Code: codeValidation, Message: messageValidation})
 
@@ -309,8 +318,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 
 	s.requests = append(s.requests, Request{
-		Target: target, Table: in.TableName, AccessKey: key, ConsistentRead: in.ConsistentRead || in.batchConsistent(),
-		Continued: len(in.ExclusiveStartKey) > 0, Index: in.IndexName, Keys: in.keyCount(),
+		Target:         target,
+		Table:          req.TableName,
+		AccessKey:      key,
+		ConsistentRead: req.ConsistentRead || req.batchConsistent(),
+		Continued:      len(req.ExclusiveStartKey) > 0,
+		Index:          req.IndexName,
+		Keys:           req.keyCount(),
 	})
 	s.release()
 
@@ -334,14 +348,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case s.accessKey != "" && key != s.accessKey:
 		s.writeError(w, Failure{Status: http.StatusBadRequest, Code: codeUnrecognized, Message: messageForbidden})
 	case target == scanTarget:
-		s.scan(w, &in)
+		s.scan(w, &req)
 	default:
-		s.operate(w, target, &in)
+		s.operate(w, target, &req)
 	}
 }
 
 // operate answers an operation on keyed tables.
-func (s *Server) operate(w http.ResponseWriter, target string, in *input) {
+func (s *Server) operate(w http.ResponseWriter, target string, req *input) {
 	var (
 		out any
 		err error
@@ -349,20 +363,21 @@ func (s *Server) operate(w http.ResponseWriter, target string, in *input) {
 
 	switch target {
 	case queryTarget:
-		out, err = s.query(in)
+		out, err = s.query(req)
 	case getTarget:
-		out, err = s.getItem(in)
+		out, err = s.getItem(req)
 	default:
-		out, err = s.batchGet(in)
+		out, err = s.batchGet(req)
 	}
 
 	if err != nil {
-		var failure Failure
-		if !errors.As(err, &failure) {
-			failure = Failure{Status: http.StatusInternalServerError, Code: "InternalServerError", Message: err.Error()}
+		var refusal apiError
+		if !errors.As(err, &refusal) {
+			refusal = apiError{Failure{Status: http.StatusInternalServerError, Code: "InternalServerError",
+				Message: err.Error()}}
 		}
 
-		s.writeError(w, failure)
+		s.writeError(w, refusal.Failure)
 
 		return
 	}
@@ -385,11 +400,11 @@ func (s *Server) stallAnswer(w http.ResponseWriter, r *http.Request) {
 }
 
 // notFound is the refusal for a table that does not exist.
-func (s *Server) notFound(table string) Failure {
-	return Failure{
+func notFound(table string) apiError {
+	return apiError{Failure{
 		Status: http.StatusBadRequest, Code: codeNotFound,
 		Message: strings.Replace(messageNotFound, "%s", table, 1),
-	}
+	}}
 }
 
 // scan answers one page of the table from the cursor of the request.
@@ -400,7 +415,7 @@ func (s *Server) scan(w http.ResponseWriter, input *input) {
 	}
 
 	if !found {
-		s.writeError(w, s.notFound(input.TableName))
+		s.writeError(w, notFound(input.TableName).Failure)
 
 		return
 	}
@@ -423,7 +438,7 @@ func (s *Server) scan(w http.ResponseWriter, input *input) {
 		s.stamp(w)
 
 		_ = json.MarshalWrite(w, map[string]any{
-			"Items": []string{}, "Count": 0,
+			fieldItems: []string{}, fieldCount: 0,
 			"LastEvaluatedKey": map[string]jsontext.Value{cursorField: jsontext.Value(`{"N":"1"}`)},
 		}, jsonkit.Wire())
 
@@ -432,7 +447,7 @@ func (s *Server) scan(w http.ResponseWriter, input *input) {
 
 	from = min(max(from, 0), len(items))
 	to := min(from+s.pageSize, len(items))
-	out := map[string]any{"Items": items[from:to], "Count": to - from}
+	out := map[string]any{fieldItems: items[from:to], fieldCount: to - from}
 
 	if to < len(items) {
 		out["LastEvaluatedKey"] = map[string]jsontext.Value{
