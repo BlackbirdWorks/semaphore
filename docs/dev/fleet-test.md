@@ -74,7 +74,6 @@ the test moves, and nothing sleeps.
 - The failing exporter keeps its events and tries once: the pause that follows a failed flush ends only when the test
   moves the clock. Below its limit it drops nothing. At the limit it drops exactly what is over it, and the count is the
   same in its status and in `/metrics` (`semaphore_exporter_dropped_events_total` with the reason `overflow`).
-- The heap of the process grows by no more than the room of the traffic and of the events that the exporter keeps.
 - Every evaluation request is answered during the outage.
 - After the recovery the next events flush what was kept. At the end handed is exported plus dropped, and the events
   missing at its endpoint are exactly the drops. A few events that arrive while the queue is still full, before the first

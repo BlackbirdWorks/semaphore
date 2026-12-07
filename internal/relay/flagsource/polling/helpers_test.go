@@ -34,6 +34,7 @@ type memStore struct {
 	objects       map[string][]byte
 	denied        map[string]bool
 	flaky         map[string]bool
+	loading       map[string]bool
 	ghost         map[string]bool
 	modified      map[string]time.Time
 	getsByKey     map[string]int
@@ -65,6 +66,7 @@ func newMemStore(files map[string]string) *memStore {
 		prefixes:   map[string]int{},
 		denied:     map[string]bool{},
 		flaky:      map[string]bool{},
+		loading:    map[string]bool{},
 		ghost:      map[string]bool{},
 		modified:   map[string]time.Time{},
 	}
@@ -103,6 +105,10 @@ func (m *memStore) Get(_ context.Context, req objectstore.GetRequest) (objectsto
 	case m.flaky[req.Key]:
 		return objectstore.Object{}, &objectstore.FetchError{
 			Err: errDown, Reason: objectstore.ReasonError, Retryable: true,
+		}
+	case m.loading[req.Key]:
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: errDown, Reason: objectstore.ReasonLoading, Retryable: true,
 		}
 	case m.denied[req.Key]:
 		return objectstore.Object{}, &objectstore.FetchError{

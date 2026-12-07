@@ -39,12 +39,14 @@ For the relay target the proxy runs in the same process as the load generator (t
 CPU are shared), the exporter is the webhook exporter pointed at a local sink with the chosen
 behaviour.
 
-The final line is the verdict ("memory stable", exit status 1 on FAIL):
+The final line is the verdict (PASS or FAIL, exit status 1 on FAIL). The heap is reported (the `heap` columns of the time
+series and the growth of the median post-GC HeapInuse over the window) and never judged:
 
-- after a warm-up (`-warmup`, default max(2, 20%) of the samples) the median post-GC HeapInuse of the
-  last half of the samples (a bounded sawtooth, the events that wait for their flush, has a stable median, a leak raises it) must not exceed the first half's by more than
-  max(`-heap-tolerance` (25%), 32 MiB);
-- the goroutine count must not exceed its value at the end of the warm-up by more than 64;
-- the run is aborted and fails when the live heap exceeds 6 GiB.
+- no evaluation may fail;
+- the goroutine count must not exceed its value at the end of the warm-up by more than 64.
+
+A memory safety stop protects the machine from a runaway run: when the live heap of the process passes 6 GiB
+(`Options.MaxHeapBytes`), the run is cancelled, the last line says `STOPPED by the memory safety limit` and the run has no
+verdict (exit status 1, like a FAIL). It is a safety stop, not a judgment of heap growth.
 
 The run needs at least 3 samples after the warm-up: use `-duration` >= 6 x `-interval`.

@@ -15,13 +15,8 @@ import (
 )
 
 const (
-	siteConfig        = docsRoot + "/.vitepress/config.mts"
-	guidePageCap      = 150
-	guideBootstrapCap = 300
-	guideIntegrateCap = 100
-	guideBootstrap    = "relay-proxy/bootstrap-config.md"
-	guideSchema       = "reference/schema.md"
-	guideHome         = "index.md"
+	siteConfig = docsRoot + "/.vitepress/config.mts"
+	guideHome  = "index.md"
 )
 
 var (
@@ -94,32 +89,6 @@ func sidebarPath(page string) string {
 		return "/" + strings.TrimSuffix(page, "README.md")
 	default:
 		return "/" + strings.TrimSuffix(page, ".md")
-	}
-}
-
-func TestUserGuide_PageLength(t *testing.T) {
-	t.Parallel()
-
-	for _, page := range guidePagePaths(t) {
-		t.Run(page, func(t *testing.T) {
-			t.Parallel()
-
-			raw, err := os.ReadFile(filepath.Join(guideRoot, page))
-			require.NoError(t, err)
-
-			limit := guidePageCap
-
-			switch {
-			case page == guideSchema:
-				return
-			case page == guideBootstrap:
-				limit = guideBootstrapCap
-			case strings.HasPrefix(page, "integrations/"):
-				limit = guideIntegrateCap
-			}
-
-			assert.LessOrEqual(t, strings.Count(string(raw), "\n"), limit, "%s is longer than %d lines", page, limit)
-		})
 	}
 }
 

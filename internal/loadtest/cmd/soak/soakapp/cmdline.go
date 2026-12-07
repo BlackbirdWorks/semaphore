@@ -23,20 +23,19 @@ var ErrUsage = errors.New("invalid command line")
 
 // Command is the command line of the soak command.
 type Command struct {
-	Target        string        `default:"library"               help:"library | relay"          name:"target"`
-	Endpoint      string        `default:"semaphore-eval"        help:"${helpEndpoint}"          name:"endpoint"`
-	Protocol      string        `default:"http1"                 help:"${helpProtocol}"          name:"protocol"`
-	Exporter      string        `default:"discard"               help:"discard | slow | failing" name:"exporter"`
-	FlagKey       string        `default:"rule-bool-track"       help:"${helpFlag}"              name:"flag"`
-	CPUProfile    string        `help:"${helpCPUProfile}"        name:"cpuprofile"`
-	Duration      time.Duration `default:"60s"                   help:"total run time"           name:"duration"`
-	Interval      time.Duration `default:"5s"                    help:"sampling interval"        name:"interval"`
-	FlushMs       int64         `default:"100"                   help:"${helpFlushMs}"           name:"flush-ms"`
-	MaxEvents     int64         `default:"10000"                 help:"${helpMaxEvents}"         name:"max-events"`
-	HeapTolerance float64       `default:"0.25"                  help:"${helpHeapTolerance}"     name:"heap-tolerance"`
-	Workers       int           `help:"${helpWorkers}"           name:"workers"`
-	Warmup        int           `default:"0"                     help:"${helpWarmup}"            name:"warmup"`
-	Help          bool          `help:"Print this help and exit" name:"help"                     short:"h"`
+	Target     string        `default:"library"               help:"library | relay"          name:"target"`
+	Endpoint   string        `default:"semaphore-eval"        help:"${helpEndpoint}"          name:"endpoint"`
+	Protocol   string        `default:"http1"                 help:"${helpProtocol}"          name:"protocol"`
+	Exporter   string        `default:"discard"               help:"discard | slow | failing" name:"exporter"`
+	FlagKey    string        `default:"rule-bool-track"       help:"${helpFlag}"              name:"flag"`
+	CPUProfile string        `help:"${helpCPUProfile}"        name:"cpuprofile"`
+	Duration   time.Duration `default:"60s"                   help:"total run time"           name:"duration"`
+	Interval   time.Duration `default:"5s"                    help:"sampling interval"        name:"interval"`
+	FlushMs    int64         `default:"100"                   help:"${helpFlushMs}"           name:"flush-ms"`
+	MaxEvents  int64         `default:"10000"                 help:"${helpMaxEvents}"         name:"max-events"`
+	Workers    int           `help:"${helpWorkers}"           name:"workers"`
+	Warmup     int           `default:"0"                     help:"${helpWarmup}"            name:"warmup"`
+	Help       bool          `help:"Print this help and exit" name:"help"                     short:"h"`
 }
 
 func helpVars() kong.Vars {
@@ -47,17 +46,16 @@ func helpVars() kong.Vars {
 		"helpCPUProfile": "write a CPU profile of the whole run to this file",
 		"helpFlushMs":    "exporter flush interval (ms)",
 		"helpMaxEvents": "exporter MaxEventInMemory " +
-			"(a small backlog keeps the heap measuring leaks, not the pending events)",
-		"helpHeapTolerance": "relative HeapInuse growth tolerated",
-		"helpWorkers":       "number of load goroutines (default GOMAXPROCS)",
-		"helpWarmup":        "warm-up samples ignored by the verdict (default max(2, 20%))",
+			"(a small backlog keeps the pending events from dominating the reported heap)",
+		"helpWorkers": "number of load goroutines (default GOMAXPROCS)",
+		"helpWarmup":  "warm-up samples ignored by the verdict (default max(2, 20%))",
 	}
 }
 
 func isValueFlag(name string) bool {
 	switch name {
 	case flagTarget, "endpoint", "protocol", "exporter", "flag", "cpuprofile",
-		"duration", "interval", "flush-ms", "max-events", "heap-tolerance", "workers", "warmup":
+		"duration", "interval", "flush-ms", "max-events", "workers", "warmup":
 		return true
 	default:
 		return false

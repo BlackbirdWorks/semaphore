@@ -13,7 +13,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
@@ -156,22 +155,27 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 
 	require.Eventually(t, func() bool { return statusOf().Ready }, waitBound*2, 10*time.Millisecond)
 
-	var slowProblem *flagdata.IncompleteSource
-
-	for _, problem := range statusOf().Incomplete {
-		if strings.Contains(problem.Source, "slow") {
-			slowProblem = &problem
+	// the flag set file of the hung source was never served: it is left out, its own problem in the status (the
+	// source is not incomplete, so nothing else of it is held). Ready and the problem are two facts: the cut request
+	// ends a moment after the relay is ready, so the test waits for the problem it asserts
+	slowProblemOf := func() *flagdata.Problem {
+		for _, problem := range statusOf().Invalid {
+			if strings.Contains(problem.File, "two.yaml") {
+				return &problem
+			}
 		}
+
+		return nil
 	}
 
-	require.NotNil(t, slowProblem, "the hung source is a problem")
-	assert.Equal(
-		t,
-		string(flagsource.ReasonUnavailable),
-		slowProblem.Reason,
-		"the cut request is an unavailable source",
-	)
-	assert.NotContains(t, slowProblem.Detail, httpToken)
+	require.Eventually(t, func() bool { return slowProblemOf() != nil }, waitBound*2, 10*time.Millisecond,
+		"the flag set file of the hung source is a problem")
+
+	slowProblem := slowProblemOf()
+	require.NotNil(t, slowProblem)
+	assert.Equal(t, flagdata.ProblemUnreadable, slowProblem.Kind, "the cut request is an unreadable file")
+	assert.NotContains(t, slowProblem.Reason, httpToken)
+	assert.Empty(t, statusOf().Incomplete, "the source is complete: only the file is a problem")
 	assert.True(t, statusOf().StartTimedOut, "the start deadline passed")
 
 	_, route := harness.value("key-two")

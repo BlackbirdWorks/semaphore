@@ -18,7 +18,7 @@ security problems privately, see [SECURITY.md](SECURITY.md).
 Rules enforced by CI and review:
 
 - The pull request **title** must follow [Conventional Commits](https://www.conventionalcommits.org/)
-  (for example `fix: handle empty targeting key`); the `Lint PR title` workflow checks it.
+  (for example `fix: handle empty targeting key`); no workflow checks it, so reviewers do.
 - Commits must be **signed**; see [AGENTS.md](AGENTS.md#commits-and-pull-requests) for the rest of the rules.
 - Do not remove the GO Feature Flag names that are still accepted, they are listed in [AGENTS.md](AGENTS.md#names-semaphore-first-go-feature-flag-still-accepted).
 
@@ -36,7 +36,7 @@ task test-integration # docker-only tests without E2E in the name (testcontainer
 task test-e2e         # docker-only tests with E2E in the name (gopherstack and others), needs Docker
 # "docker-only" is what Go says: a test file that `go list` compiles with -tags=docker and not without it, whatever its build line
 # says. The packages of both jobs come from those files and test function names, not from file names; `task test-shards-check` fails when a test would run in no job
-task lint             # golangci-lint on all modules
+task lint             # golangci-lint (pinned in tools/lint/go.mod, built into ./bin) on all modules
 task tidy-check       # go.mod / go.sum must be tidy
 task apidiff          # exported API of ./flagspec/... against the last release tag (BASE=<ref> for another); local only, not in CI
 UPDATE_FIXTURES=1 go test ./internal/relay/api   # refresh the fixtures (OpenAPI document, HTTP behaviour) after a deliberate change

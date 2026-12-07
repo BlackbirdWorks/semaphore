@@ -1,14 +1,17 @@
 package semaphore
 
 import (
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/dustin/go-humanize"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -93,6 +96,21 @@ func (h *ValidateFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	return err
 }
 
+// caseVariantErrors is what the relay refuses in a TOML file that the parser accepted: a flag with two keys of one
+// field that differ only in case. The text is the one of the relay.
+func caseVariantErrors(data []byte, format string) []FlagValidationError {
+	if !strings.EqualFold(format, "toml") {
+		return nil
+	}
+
+	keys, ok := errors.AsType[*flagcheck.CaseVariantKeyError](flagcheck.CheckTOMLKeys(data))
+	if !ok {
+		return nil
+	}
+
+	return []FlagValidationError{{Flag: keys.Flag, Message: keys.Error()}}
+}
+
 // validate runs the validation and returns the outcome used for the metric alongside the handler error.
 func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string, error) {
 	const outcomeError = metric.ValidateFlagsOutcomeError
@@ -160,6 +178,10 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 
 	if parseProblem != nil {
 		resp.Errors = append(resp.Errors, FlagValidationError{Message: parseProblem.Error()})
+	}
+
+	if err == nil {
+		resp.Errors = append(resp.Errors, caseVariantErrors(data, format)...)
 	}
 
 	span.SetAttributes(

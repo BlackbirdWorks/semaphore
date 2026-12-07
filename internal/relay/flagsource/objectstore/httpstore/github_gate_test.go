@@ -141,8 +141,8 @@ func TestGitHubStore_Get_WaitsForTheReset(t *testing.T) {
 
 // The wait the answer asks for: the Retry-After in seconds or as a date, the X-RateLimit-Reset time when no request
 // remains, the later of them when both come, no wait for a time that is past, and the bound of the store for a
-// Retry-After. The reset time is taken as the server gives it, up to one hour (a far reset time closes the store for
-// an hour only).
+// Retry-After.
+// The reset time is taken as the server gives it, with no cap (GO Feature Flag waits the full reset time).
 func TestGitHubStore_Get_Gate(t *testing.T) {
 	t.Parallel()
 
@@ -155,8 +155,6 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 		name     string
 		status   int
 		wantWait time.Duration
-		// wantCapped: the reset time was cut to one hour and decides the hold, so the error says so
-		wantCapped bool
 	}{
 		{
 			name: "a reset time", status: http.StatusForbidden,
@@ -172,22 +170,17 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			header: http.Header{headerRemaining: {"3"}, headerReset: {unix(time.Hour)}},
 		},
 		{
+			name: "a reset time 3 hours ahead", status: http.StatusForbidden,
+			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(3 * time.Hour)}},
+			wantWait: 3 * time.Hour,
+		},
+		{
 			name: "a reset time that is far away", status: http.StatusForbidden,
 			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(far)}},
-			wantWait: time.Hour, wantCapped: true, // held for one window only
+			wantWait: far,
 		},
 		{
-			name: "a reset time near the largest int64", status: http.StatusForbidden,
-			header:   http.Header{headerRemaining: {"0"}, headerReset: {strconv.FormatInt(math.MaxInt64, 10)}},
-			wantWait: time.Hour, wantCapped: true, // not read as a time that is past
-		},
-		{
-			name: "a reset time of 2 to the 62", status: http.StatusForbidden,
-			header:   http.Header{headerRemaining: {"0"}, headerReset: {strconv.FormatInt(1<<62, 10)}},
-			wantWait: time.Hour, wantCapped: true,
-		},
-		{
-			name: "a reset time of exactly one hour", status: http.StatusForbidden,
+			name: "a reset time one hour ahead", status: http.StatusForbidden,
 			header:   http.Header{headerRemaining: {"0"}, headerReset: {unix(time.Hour)}},
 			wantWait: time.Hour,
 		},
@@ -245,11 +238,11 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			wantWait: 2 * time.Minute,
 		},
 		{
-			name: "both, the capped reset time is the later", status: http.StatusForbidden,
+			name: "both, a far reset time is the later", status: http.StatusForbidden,
 			header: http.Header{
 				headerRetryAfter: {"120"}, headerRemaining: {"0"}, headerReset: {unix(far)},
 			},
-			wantWait: time.Hour, wantCapped: true,
+			wantWait: far,
 		},
 		{
 			name: "a refusal that is no limit", status: http.StatusForbidden,
@@ -295,12 +288,7 @@ func TestGitHubStore_Get_Gate(t *testing.T) {
 			until := now.Add(tt.wantWait).UTC().Format(time.RFC3339)
 			assert.Contains(t, first.Error(), until)
 
-			// the cap is named when, and only when, the reset time cut to one hour decides the hold
-			if tt.wantCapped {
-				assert.Contains(t, first.Error(), "capped at 1h0m0s")
-			} else {
-				assert.NotContains(t, first.Error(), "capped at")
-			}
+			assert.NotContains(t, first.Error(), "capped")
 
 			_, err = read(t, store, "")
 			assertThrottled(t, err, until)
@@ -452,8 +440,8 @@ func TestHTTPStore_Get_DirectoryMedia(t *testing.T) {
 	}
 }
 
-// The cap of one hour belongs to the reset time header only: a Retry-After wait keeps the bound of the store
-// (MaxRetryAfter, at most 10 minutes by validation), whatever the header asks for.
+// A Retry-After wait keeps the bound of the store (MaxRetryAfter, at most 10 minutes by validation), whatever the
+// header asks for; only the reset time is not bounded.
 func TestHTTPStore_Get_RetryAfterKeepsItsBound(t *testing.T) {
 	t.Parallel()
 
@@ -494,8 +482,8 @@ func TestHTTPStore_Get_RetryAfterKeepsItsBound(t *testing.T) {
 }
 
 // Two answers of requests that were in flight together propose two holds: the later one stays, and the error of the
-// second answer names the hold in force (its instant and its cap), not the candidate of that answer. A capped
-// proposal is always an hour, and no wait is longer, so a capped proposal never loses: the tie keeps the capped hold.
+// second answer names the hold in force (its instant), not the candidate of that answer. Nothing is capped, so the
+// later reset time always stays.
 func TestHTTPStore_Get_CrossingAnswersNameTheHoldInForce(t *testing.T) {
 	t.Parallel()
 
@@ -503,23 +491,16 @@ func TestHTTPStore_Get_CrossingAnswersNameTheHoldInForce(t *testing.T) {
 	far := 100 * 365 * 24 * time.Hour
 
 	tests := []struct {
-		name       string
-		first      time.Duration
-		second     time.Duration
-		wantWait   time.Duration
-		wantCapped bool
+		name     string
+		first    time.Duration
+		second   time.Duration
+		wantWait time.Duration
 	}{
 		{name: "50 then 10 minutes", first: 50 * time.Minute, second: 10 * time.Minute, wantWait: 50 * time.Minute},
 		{name: "10 then 50 minutes", first: 10 * time.Minute, second: 50 * time.Minute, wantWait: 50 * time.Minute},
-		{
-			name: "a capped hold then 10 minutes", first: far, second: 10 * time.Minute,
-			wantWait: time.Hour, wantCapped: true,
-		},
-		{
-			name: "50 minutes then a capped hold", first: 50 * time.Minute, second: far,
-			wantWait: time.Hour, wantCapped: true,
-		},
-		{name: "a capped hold twice", first: far, second: far, wantWait: time.Hour, wantCapped: true},
+		{name: "a far hold then 10 minutes", first: far, second: 10 * time.Minute, wantWait: far},
+		{name: "50 minutes then a far hold", first: 50 * time.Minute, second: far, wantWait: far},
+		{name: "a far hold twice", first: far, second: far, wantWait: far},
 	}
 
 	for _, tt := range tests {
@@ -573,15 +554,46 @@ func TestHTTPStore_Get_CrossingAnswersNameTheHoldInForce(t *testing.T) {
 			until := now.Add(tt.wantWait).UTC().Format(time.RFC3339)
 			assert.Contains(t, second.Error(), until)
 
-			if tt.wantCapped {
-				assert.Contains(t, second.Error(), "capped at 1h0m0s")
-			} else {
-				assert.NotContains(t, second.Error(), "capped at")
-			}
+			assert.NotContains(t, second.Error(), "capped")
 
 			_, later := getHTTP(t.Context(), store, "a.yaml", "")
 			assertThrottled(t, later, until)
 			assert.EqualValues(t, 2, arrived.Load(), "no request while the store waits")
+		})
+	}
+}
+
+// A reset time too far away to be a duration (the largest int64, 2 to the 62) is a hold with no end that is
+// reached, not a time that is past: the next read sends no request.
+func TestGitHubStore_Get_HugeResetTimeHolds(t *testing.T) {
+	t.Parallel()
+
+	for _, reset := range []int64{math.MaxInt64, 1 << 62} {
+		t.Run(strconv.FormatInt(reset, 10), func(t *testing.T) {
+			t.Parallel()
+
+			var requests atomic.Int64
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.Header().Set(headerRemaining, "0")
+				w.Header().Set(headerReset, strconv.FormatInt(reset, 10))
+				w.WriteHeader(http.StatusForbidden)
+			}))
+			t.Cleanup(srv.Close)
+
+			store, err := newGitHubStore(
+				&httpstore.GitHubConfig{RepositorySlug: ghSlug, Endpoint: srv.URL, Now: newGateClock().Now},
+			)
+			require.NoError(t, err)
+			t.Cleanup(store.CloseIdleConnections)
+
+			_, first := read(t, store, "")
+			require.ErrorIs(t, first, httpstore.ErrHTTPRateLimited)
+
+			_, second := read(t, store, "")
+			require.ErrorIs(t, second, httpstore.ErrHTTPRateLimited)
+			assert.EqualValues(t, 1, requests.Load(), "held: no second request")
 		})
 	}
 }

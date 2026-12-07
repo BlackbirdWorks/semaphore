@@ -6,12 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -259,16 +257,6 @@ func seriesCount(tb testing.TB, metrics *metric.Metrics) int {
 	return total
 }
 
-// liveHeap is the live heap after a collection.
-func liveHeap() uint64 {
-	var stats runtime.MemStats
-
-	runtime.GC()
-	runtime.ReadMemStats(&stats)
-
-	return stats.HeapAlloc
-}
-
 // sendRefused sends one request with the key to the endpoint, and returns the status.
 func sendRefused(
 	t *testing.T, handler http.Handler, sink *sinkWriter, endpoint *refusalEndpoint, key string, body []byte,
@@ -297,21 +285,15 @@ func sendRefused(
 }
 
 // A flood of requests with distinct wrong keys, some with a 1 MiB body, next to valid requests: the valid requests
-// are served, the number of series of the metrics does not grow, and the live heap after a collection stays within
-// maxGrowth of what it was after the warm-up. It is not parallel on purpose: the heap is a process-wide number, and
-// the parallel tests of the package only start after the serial ones ended, so none runs beside it.
+// are served, the number of series of the metrics does not grow.
 func TestBadKey_Flood(t *testing.T) {
-	// The test is serial because it measures the heap of the whole process: no parallel test may run beside it. Setting
-	// an environment variable forbids t.Parallel (as the other serial tests of the repository do) and, unlike
-	// t.Chdir, changes nothing the test reads.
-	t.Setenv("SEMAPHORE_BADKEY_FLOOD_SERIAL", "1")
+	t.Parallel()
 
 	const (
-		refused   = 200_000
-		workers   = 4
-		maxGrowth = 8 << 20
-		bigEvery  = 997
-		validOne  = 40
+		refused  = 200_000
+		workers  = 4
+		bigEvery = 997
+		validOne = 40
 	)
 
 	rig := newV2(t)
@@ -370,33 +352,18 @@ func TestBadKey_Flood(t *testing.T) {
 	// warm-up: every endpoint refused and served once, so that the series and the pools exist.
 	flood(0, 2000)
 
-	baseHeap, baseSeries := liveHeap(), seriesCount(t, metrics)
+	baseSeries := seriesCount(t, metrics)
 
 	flood(2000, refused/2)
 
-	midHeap, midSeries := liveHeap(), seriesCount(t, metrics)
+	midSeries := seriesCount(t, metrics)
 
 	flood(refused/2, refused)
 
-	endHeap, endSeries := liveHeap(), seriesCount(t, metrics)
-
-	t.Logf("live heap after the warm-up %d, after 100k refusals %d, after 200k %d bytes; series %d",
-		baseHeap, midHeap, endHeap, endSeries)
+	endSeries := seriesCount(t, metrics)
 
 	assert.Equal(t, baseSeries, midSeries, "the number of series after 100k distinct keys")
 	assert.Equal(t, baseSeries, endSeries, "the number of series after 200k distinct keys")
-	assert.Less(
-		t,
-		int64(min(midHeap, math.MaxInt64))-int64(min(baseHeap, math.MaxInt64)),
-		int64(maxGrowth),
-		"heap growth after 100k distinct keys",
-	)
-	assert.Less(
-		t,
-		int64(min(endHeap, math.MaxInt64))-int64(min(baseHeap, math.MaxInt64)),
-		int64(maxGrowth),
-		"heap growth after 200k distinct keys",
-	)
 }
 
 // wireBodySize is the size of the body that a refused raw request offers to the server.

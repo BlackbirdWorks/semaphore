@@ -382,12 +382,18 @@ var (
 var ErrInvalidDuration = "errors".New("expected a positive duration such as \"30s\"")
 
 ## flagspec/flagcheck
+func (*CaseVariantKeyError) Is(target error) bool
 func (*Error) Is(target error) bool
 func (d *Decoded) Check() error
+func (e *CaseVariantKeyError) Error() string
 func (e *Error) Error() string
 func (p FlagProblem) Message() string
 func Check(body []byte, format string) error
+func CheckTOMLKeys(body []byte) error
 func DecodeTree(tree *"github.com/blackbirdworks/semaphore/flagspec".FlagsTree, entries []"github.com/blackbirdworks/semaphore/flagspec".FlagEntry) (*Decoded, error)
+type CaseVariantKeyError struct {
+	Flag, First, Second string
+}
 type Decoded struct {
 	// contains filtered or unexported fields
 }
