@@ -385,6 +385,7 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 	unt := &unit{
 		ref: ref, origin: origin, label: flagsource.Label(origin), id: setObjectName(origin),
 	}
+	unt.good = restoredGood(c.lastGood[unt.id])
 	c.units[ref] = unt
 	delete(c.restored, unt.id)
 

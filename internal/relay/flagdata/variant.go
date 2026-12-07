@@ -388,7 +388,9 @@ func slotsOf(event *flagsource.Event) []slot {
 
 // variantOf builds what the content of a Set event would serve, and validates it as the relay always did. A file that
 // failed to read, or that is not valid, serves its last good content in its place; one that never loaded serves
-// nothing. The flag set file fails as a whole only when none of its files is readable and valid now. The error says why
+// nothing, except a segments file that never loaded, which refuses the flag set (flags that name its segments would
+// answer their default). A restored version seeds the last good content of each file (see [restoredGood]). The flag set
+// file fails as a whole only when none of its files is readable and valid now. The error says why
 // the flag set file is not usable, never a value.
 func (c *Consumer) variantOf(
 	unt *unit, event *flagsource.Event, file *flagsource.SetFile, name string,
@@ -402,6 +404,8 @@ func (c *Consumer) variantOf(
 		firstErr error
 		used     []*flagsource.File
 		fresh    int
+		// noSegments tells that a segments file never loaded
+		noSegments bool
 	)
 
 	for _, slt := range slotsOf(event) {
@@ -411,6 +415,12 @@ func (c *Consumer) variantOf(
 
 			if firstErr == nil {
 				firstErr = problemf("%s", firstReason(&slt, prob))
+			}
+
+			// a segments file that never loaded cannot be left out: flags that name its segments would evaluate to their
+			// default for real users, so the flag set is not served until the file loads
+			if item == nil && slt.file.Kind == flagsource.FileSegments {
+				noSegments = true
 			}
 		} else {
 			fresh++
@@ -424,6 +434,10 @@ func (c *Consumer) variantOf(
 
 		used = append(used, item)
 		good[goodKey(item.Kind, item.Ref)] = *item
+	}
+
+	if noSegments {
+		return nil, firstErr
 	}
 
 	// no file of the flag set file is readable and valid now: the flag set file is not usable, as a whole, and the

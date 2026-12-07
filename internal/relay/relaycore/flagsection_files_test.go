@@ -52,6 +52,15 @@ func newSection(t *testing.T, flagKeys, segmentKeys []string, files map[string][
 		put(key, body)
 	}
 
+	doc := sectionDoc(dir, "", flagKeys, segmentKeys)
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+
+	return &sectionRig{rig: startFlags(t, doc, opts, &flagStore{}), dir: dir, put: put}
+}
+
+// sectionDoc is a bootstrap file whose flags section lists the flag files and the segments files, in that order.
+func sectionDoc(dir, cacheDir string, flagKeys, segmentKeys []string) string {
 	var doc strings.Builder
 
 	doc.WriteString("version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\nflags:\n  sources:\n")
@@ -68,12 +77,15 @@ func newSection(t *testing.T, flagKeys, segmentKeys []string, files map[string][
 		}
 	}
 
-	doc.WriteString("flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n")
+	doc.WriteString("flagSets:\n  jitter: 0\n")
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	if cacheDir != "" {
+		doc.WriteString("cacheDir: " + cacheDir + "\n")
+	}
 
-	return &sectionRig{rig: startFlags(t, doc.String(), opts, &flagStore{}), dir: dir, put: put}
+	doc.WriteString("exporters:\n  tracked: {kind: log}\n")
+
+	return doc.String()
 }
 
 func (s *sectionRig) remove(t *testing.T, key string) {
@@ -242,19 +254,24 @@ func TestCore_FlagsSection_SegmentsFileFailureKeepsLastGood(t *testing.T) {
 
 	query := "f:\n  variations: {on: %d, off: 0}\n  targeting:\n" +
 		"    - {name: m, query: 'targetingKey in segment(\"beta\")', variation: on}\n  defaultRule: {variation: off}\n"
-	sect := newSection(t, []string{sectA}, []string{"s.yaml", "gone.yaml"},
+	sect := newSection(t, []string{sectA}, []string{"s.yaml"},
 		map[string][]byte{sectA: fmt.Appendf(nil, query, 1), "s.yaml": []byte(segmentsA)})
 
-	// the missing segments file does not hold the set back
 	sect.wantValue(t, "f", 1)
 
 	sect.put("s.yaml", []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments: [\n"))
 	sect.put(sectA, fmt.Appendf(nil, query, 2))
 	sect.wantValue(t, "f", 2)
 
-	// the segments of the failed file are the last good ones: the user is still a member
+	// the segments of the failed file are the last good ones: the user is still a member (the variation of the flag
+	// that names the segment, not its default 0)
 	sect.poll(t)
 	sect.wantValue(t, "f", 2)
+
+	// the file recovers
+	sect.put("s.yaml", []byte(strings.Replace(segmentsA, "user", "other", 1)))
+	sect.poll(t)
+	sect.wantValue(t, "f", 0)
 }
 
 // A file that leaves the section is dropped at once, with its last good flags.
