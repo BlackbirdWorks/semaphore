@@ -129,6 +129,7 @@ func TestSource_Poll_KeySourceKeepsWhatWasServed(t *testing.T) {
 			require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
 			assert.Equal(t, ref, events[0].Set)
 			assert.Equal(t, flagsource.ReasonUnavailable, events[0].Reason)
+			assert.Contains(t, events[0].Detail, "the last version is kept", "a version was served: it stays")
 			assert.Empty(t, events[0].Bytes, "the claims the consumer knows stay")
 			assert.Equal(t, []flagsource.Ref{ref}, events[1].Present, "the flag set file is still present")
 
@@ -168,6 +169,32 @@ func TestSource_Poll_KeySourceRefusedAtStart(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
 	assert.Equal(t, flagsource.ReasonRefused, events[0].Reason)
+	assert.NotContains(t, events[0].Detail, "the last version is kept", "nothing was ever served: nothing is kept")
+}
+
+// A key whose first read failed for a moment and that is refused afterwards was never served: the problem is the plain
+// one, not "the last version is kept" (there is none), while a served one that is refused keeps its version.
+func TestSource_Poll_KeySourceRefusedAfterAFailedFirstReadKeepsNothing(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{setKey: setA, fileA: flagFile(1)})
+	store.flaky[setKey] = true
+
+	src := keyedSource(t, store)
+
+	events, _ := pass(t, src)
+	require.Equal(t, flagsource.KindUnreadable, events[0].Kind)
+	require.Equal(t, flagsource.ReasonUnavailable, events[0].Reason)
+
+	store.mu.Lock()
+	store.flaky[setKey], store.denied[setKey] = false, true
+	store.mu.Unlock()
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, flagsource.KindUnreadable, events[0].Kind)
+	assert.Equal(t, flagsource.ReasonRefused, events[0].Reason, "the plain problem")
+	assert.NotContains(t, events[0].Detail, "the last version is kept", "nothing was ever served: nothing is kept")
 }
 
 // A key that is missing on the first pass is not an error: the source has nothing from it yet.

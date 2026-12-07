@@ -841,25 +841,27 @@ func TestSource_Poll_StoreErrorClass(t *testing.T) {
 	tests := []struct {
 		setup         func(*memStore)
 		name          string
+		wantDetail    string
 		wantReason    flagsource.Reason
 		wantTransient bool
 	}{
 		{
 			name: "a failure of the network, a 5xx", setup: func(s *memStore) { s.flaky[keyA] = true },
 			wantReason: flagsource.ReasonUnavailable, wantTransient: true,
+			wantDetail: "the store could not be read now (error)",
 		},
 		{
 			name: "access denied", setup: func(s *memStore) { s.denied[keyA] = true },
-			wantReason: flagsource.ReasonRefused,
+			wantReason: flagsource.ReasonRefused, wantDetail: "the store refuses the object (denied)",
 		},
 		{
 			name:       "the object is gone between the listing and the read",
 			setup:      func(s *memStore) { s.ghost[keyA] = true },
-			wantReason: flagsource.ReasonNotFound,
+			wantReason: flagsource.ReasonNotFound, wantDetail: "the object does not exist",
 		},
 		{
 			name: "the object is empty", setup: func(s *memStore) { s.put(keyA, "") },
-			wantReason: flagsource.ReasonEmpty,
+			wantReason: flagsource.ReasonEmpty, wantDetail: "the object is empty",
 		},
 	}
 
@@ -880,6 +882,9 @@ func TestSource_Poll_StoreErrorClass(t *testing.T) {
 			assert.Equal(t, tt.wantReason, events[0].Reason)
 			assert.Empty(t, events[0].Bytes, "no claims")
 			assert.Equal(t, tt.wantTransient, events[0].Reason.Transient())
+			assert.NotContains(t, events[0].Detail, errDown.Error(), "the text of the store error is not in the status")
+			assert.NotContains(t, events[0].Detail, "the last version is kept", "nothing was served: nothing is kept")
+			assert.Equal(t, tt.wantDetail, events[0].Detail)
 		})
 	}
 }
