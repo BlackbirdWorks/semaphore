@@ -65,6 +65,8 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 		{name: "swap 7 then the late swap 6", baseline: 0, swaps: []uint64{7, 6}, want: []string{"f7"}, stale: 1},
 		{name: "in order", baseline: 5, swaps: []uint64{6, 7, 8}, want: []string{"f6", "f7", "f8"}},
 		{name: "no order known", baseline: 0, swaps: []uint64{0, 0}, want: []string{"f0", "f0"}},
+		{name: "no order known after a swap", baseline: 0, swaps: []uint64{7, 0}, want: []string{"f7"}, stale: 1},
+		{name: "no order known after the baseline", baseline: 6, swaps: []uint64{0, 7}, want: []string{"f7"}, stale: 1},
 		{
 			name:     "late swap between newer ones",
 			baseline: 2,
@@ -130,6 +132,30 @@ func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 
 	// swap 1 was in flight, swap 2 is older than the state of the client, swaps 3 and 4 are written
 	assert.Equal(t, int64(3), client.writes.Load())
+	assert.Equal(t, uint64(1), svc.Stats().Stale)
+	assert.Zero(t, svc.Stats().Pending)
+}
+
+// A message with no order known that waits for a client that is not given its state yet is dropped when the baseline
+// comes after it: it is older than the state of the client, as any message of an older swap is.
+func TestWebsocketNoOrderKnownMessageQueuedBeforeTheBaselineIsDropped(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketBroker()
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+	client := dial(t)
+	svc.RegisterAnonymous(client, "set")
+
+	// nothing is written to the client before its baseline; the message with no order waits for it
+	svc.BroadcastChange("set", 0, swapDiff("f0"))
+	svc.Baseline(client, 6)
+	svc.BroadcastChange("set", 7, swapDiff("f7"))
+
+	assert.Equal(t, string(encoded(t, swapDiff("f7"))), string(client.next(t)))
+	waitIdle(t, svc)
+
 	assert.Equal(t, uint64(1), svc.Stats().Stale)
 	assert.Zero(t, svc.Stats().Pending)
 }

@@ -99,14 +99,16 @@ type KeyedWebsocketService interface {
 // It holds both broadcasts: [OrderedWebsocketService.BroadcastFlagChanges] (no order known) and
 // [OrderedWebsocketService.BroadcastChange] (with the snapshot of the swap).
 type OrderedWebsocketService interface {
-	// BroadcastFlagChanges is sending the diff cache struct to the clients of the flagset, with no order known: the
-	// message is queued for every client, see [OrderedWebsocketService.BroadcastChange].
+	// BroadcastFlagChanges is sending the diff cache struct to the clients of the flagset, with no order known. A
+	// message with no order is the oldest: a client that has a baseline, or a message of a swap queued, does not get
+	// it; a client with neither does. See [OrderedWebsocketService.BroadcastChange].
 	BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache)
 	// BroadcastChange is BroadcastFlagChanges for a change of the swap with the given snapshot (the number that only
 	// grows, see [ConfigIdentity.Snapshot]). A client never gets a message that is older than the newest it was
 	// queued, nor one that is older than its baseline: a late broadcast of an older swap is dropped. The diff of the
 	// baseline's own swap is sent: the client may not have it, and a repeat names the same flags with the same values.
-	// Zero is no order: the message is always queued.
+	// Zero is the lowest number, not a wildcard: with no order known a message is dropped for a client that has a
+	// baseline or a message of any swap.
 	BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache)
 	// Baseline tells the service the snapshot of the state that a connection was given, read after it was registered:
 	// the messages of older swaps are never written to it (it has their changes already); that of the swap itself is.
@@ -180,8 +182,9 @@ type wsClient struct {
 	closeRequested bool
 }
 
-// wsEntry is a broadcast: the message, prepared once for every client, and the snapshot of the swap it announces (zero
-// when unknown). The clients share it, so a queue holds a pointer for each message.
+// wsEntry is a broadcast: the message, prepared once for every client, and the snapshot of the swap it announces
+// (zero for a change with no order known, the lowest number). The clients share it, so a queue holds a pointer for
+// each message.
 type wsEntry struct {
 	msg      *websocket.PreparedMessage
 	snapshot uint64
@@ -270,8 +273,10 @@ func NewWebsocketBroker(opts ...Option) *WebsocketBroker {
 	return svc
 }
 
-// BroadcastFlagChanges sends the diff to all the open connections of the flag set and returns at once: the message is
-// encoded once, prepared once and queued for every client, and the writers send it. A client that has
+// BroadcastFlagChanges sends the diff to the open connections of the flag set and returns at once: the message is
+// encoded once, prepared once and queued, and the writers send it. It has no order known, so it is the oldest message
+// there is: a client that has a baseline, or a message of a swap in its queue, does not get it (see
+// [WebsocketBroker.BroadcastChange]); a client with neither does. A client that has
 // [WebsocketQueueDepth] messages waiting is removed at once and closed by a writer; the others still get the change.
 // It never does network I/O.
 //
@@ -411,7 +416,7 @@ func (w *WebsocketBroker) Baseline(conn WebsocketConnector, snapshot uint64) {
 	release := client.held && !client.dead
 	client.held = false
 
-	// what was queued while the client was held is written now, or dropped by the writer when the floor has it
+	// what was queued while the client was held, and is not older than the floor, is written now
 	schedule := release && client.size > 0 && !client.scheduled
 	if schedule {
 		client.scheduled = true
@@ -430,13 +435,15 @@ func (w *WebsocketBroker) Baseline(conn WebsocketConnector, snapshot uint64) {
 }
 
 // dropOlderLocked takes the messages that are older than the floor out of the ring, keeping the order of the others,
-// and returns how many it took. The caller holds client.mu.
+// and returns how many it took. The caller holds client.mu. The floor only rises in [WebsocketBroker.Baseline], which
+// calls this in the same hold of the lock, so a message in the ring is never older than the floor: the writer needs no
+// check of its own.
 func (c *wsClient) dropOlderLocked() int {
 	kept := 0
 
 	for i := range c.size {
 		entry := c.queue[(c.head+i)%WebsocketQueueDepth]
-		if entry.snapshot != 0 && entry.snapshot < c.floor {
+		if entry.snapshot < c.floor {
 			continue
 		}
 
@@ -733,16 +740,14 @@ func (w *WebsocketBroker) enqueue(client *wsClient, entry *wsEntry) bool {
 
 	// a message of a swap that is older than what the client has is never queued; a late broadcast of an older swap
 	// must not reach it after a newer one
-	if snapshot != 0 {
-		if snapshot < client.floor || snapshot < client.newest {
-			client.mu.Unlock()
-			w.countStale(1)
+	if snapshot < client.floor || snapshot < client.newest {
+		client.mu.Unlock()
+		w.countStale(1)
 
-			return true
-		}
-
-		client.newest = snapshot
+		return true
 	}
+
+	client.newest = snapshot
 
 	if client.size == WebsocketQueueDepth {
 		client.mu.Unlock()
@@ -952,22 +957,6 @@ func (w *WebsocketBroker) serve(client *wsClient) bool {
 	client.queue[client.head] = nil
 	client.head = (client.head + 1) % WebsocketQueueDepth
 	client.size--
-
-	// the baseline came after the message was queued: the client has the change already
-	if entry.snapshot != 0 && entry.snapshot < client.floor {
-		again := (client.size > 0 || client.closeRequested) && !client.dead
-
-		if !again {
-			client.scheduled = false
-		}
-
-		client.mu.Unlock()
-
-		w.countStale(1)
-		w.done(1)
-
-		return again
-	}
 
 	client.writing = true
 
