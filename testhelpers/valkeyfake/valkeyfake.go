@@ -77,7 +77,7 @@ type Store struct {
 	// rejectAll answers every command but PING with this error reply text, empty for none.
 	rejectAll string
 	// multiFaults are the refusals of MULTI itself, the first one due first.
-	multiFaults []string
+	multiFaults []queueFault
 	// queueFaults are the refusals of commands at the time they are queued in MULTI, the first one due first.
 	queueFaults []queueFault
 	wg          sync.WaitGroup
@@ -191,14 +191,15 @@ func (s *Store) InjectQueueReply(text string, skip int) {
 	s.queueFaults = append(s.queueFaults, queueFault{text: text, skip: skip})
 }
 
-// InjectMultiReply makes the next MULTI answer the error reply text (for example "NOPERM no permissions to run the
-// 'multi' command"): no transaction opens, so the commands that follow run at once and EXEC answers "ERR EXEC without
-// MULTI", as a server does when an ACL refuses MULTI only. Each call adds one refusal, due in the order of the calls.
-func (s *Store) InjectMultiReply(text string) {
+// InjectMultiReply makes the MULTI after skip others answer the error reply text (for example "NOPERM no permissions to
+// run the 'multi' command"): no transaction opens, so the commands that follow run at once and EXEC answers "ERR EXEC
+// without MULTI", as a server does when an ACL refuses MULTI only. Each call adds one refusal, due in the order of the
+// calls.
+func (s *Store) InjectMultiReply(text string, skip int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.multiFaults = append(s.multiFaults, text)
+	s.multiFaults = append(s.multiFaults, queueFault{text: text, skip: skip})
 }
 
 // RejectAll makes every command except the ones that set a connection up (HELLO, CLIENT, SELECT, AUTH, PING) answer the
@@ -485,7 +486,14 @@ func (s *Store) refuseMulti() (string, bool) {
 		return "", false
 	}
 
-	text := s.multiFaults[0]
+	due := &s.multiFaults[0]
+	if due.skip > 0 {
+		due.skip--
+
+		return "", false
+	}
+
+	text := due.text
 	s.multiFaults = s.multiFaults[1:]
 
 	return text, true

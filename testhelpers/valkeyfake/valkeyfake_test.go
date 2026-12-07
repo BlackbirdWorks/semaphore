@@ -82,7 +82,7 @@ func TestStore_RefusalsOfTheTransactionFrame(t *testing.T) {
 		},
 		{
 			name:       "MULTI refused only",
-			inject:     func(f *valkeyfake.Store) { f.InjectMultiReply("NOPERM no multi") },
+			inject:     func(f *valkeyfake.Store) { f.InjectMultiReply("NOPERM no multi", 0) },
 			wantFirst:  "NOPERM no multi",
 			wantSecond: "EXEC without MULTI",
 		},

@@ -228,3 +228,74 @@ func TestExporter_Export_StoreMemory(t *testing.T) {
 		})
 	}
 }
+
+// TestExporter_Export_ACLWithoutTransactions: on a real server a user that may not run MULTI (or EXEC) has no count
+// applied outside a transaction. Several flushes with new records leave the store empty; once the permission is given
+// back the next flush delivers every record once.
+func TestExporter_Export_ACLWithoutTransactions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		deny      string
+		wantClass error
+		wantText  string
+	}{
+		{
+			name:      "no MULTI",
+			deny:      "-multi",
+			wantClass: valkeyexporter.ErrTransactionsRefused,
+			wantText:  "store replied NOPERM",
+		},
+		{name: "no EXEC", deny: "-exec", wantText: "store replied NOPERM"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := segmenttest.StartServer(t, segmenttest.ValkeyImage)
+
+			admin, err := valkey.NewClient(srv.ValkeyOption())
+			require.NoError(t, err)
+			t.Cleanup(admin.Close)
+
+			acl := func(rules ...string) {
+				cmd := admin.B().Arbitrary("ACL", "SETUSER", "tester", "on", ">pw", "~*", "+@all").Args(rules...)
+				require.NoError(t, admin.Do(t.Context(), cmd.Build()).Error())
+			}
+
+			acl(tt.deny)
+
+			option := srv.ValkeyOption()
+			option.Username, option.Password = "tester", "pw"
+
+			exp := hourOnly(env{dial: func() (valkey.Client, error) { return valkey.NewClient(option) }})
+
+			t.Cleanup(func() { _ = exp.Close() })
+
+			used := now().Add(-time.Minute)
+
+			all := make([]exporter.ExportableEvent, 0, 3)
+
+			for i := range 3 {
+				all = append(all, usage("s", "a", int64(i+1), used))
+
+				err = exp.Export(t.Context(), all)
+				require.ErrorIs(t, err, valkeyexporter.ErrBatch)
+				assert.Contains(t, err.Error(), tt.wantText)
+
+				if tt.wantClass != nil {
+					require.ErrorIs(t, err, tt.wantClass)
+				}
+
+				assert.Empty(t, readAll(t, admin, "p"), "flush %d: nothing is applied", i)
+			}
+
+			acl("+multi", "+exec")
+
+			require.NoError(t, exp.Export(t.Context(), all))
+			assert.Equal(t, int64(6), readAll(t, admin, "p")[hourKey("p", "s", hourOf(used))].Hash["a"], "once")
+		})
+	}
+}

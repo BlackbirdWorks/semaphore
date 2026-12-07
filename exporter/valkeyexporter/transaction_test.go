@@ -242,7 +242,7 @@ func TestExporter_Export_MultiRefusedOnly(t *testing.T) {
 	used := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{usage("s", "a", 5, used)}
 
-	fake.InjectMultiReply("NOPERM this user has no permissions to run the 'multi' command")
+	fake.InjectMultiReply("NOPERM this user has no permissions to run the 'multi' command", 1)
 
 	err := exp.Export(t.Context(), events)
 	require.ErrorIs(t, err, valkeyexporter.ErrBatch)

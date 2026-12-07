@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,6 +33,12 @@ var (
 	ErrUnavailable = errors.New("valkeyexporter: store unavailable")
 	// ErrBatch is wrapped around the first failed command of a batch.
 	ErrBatch = errors.New("valkeyexporter: write failed")
+	// ErrTransactionsRefused is the class of a flush that the server stopped before any count was sent: the user may not
+	// run MULTI (a missing permission class, "transaction" commands). Nothing was sent, dropped or remembered.
+	ErrTransactionsRefused = errors.New("valkeyexporter: transactions refused (the user needs MULTI, EXEC and DISCARD)")
+	// ErrHeldBack is wrapped around the failure of a flush that kept flag sets back, because remembering the records
+	// of more sets than [MaxRemembered] would let a resend count them twice.
+	ErrHeldBack = errors.New("valkeyexporter: flag sets held back")
 )
 
 // DefaultKeyPrefix is the key prefix of an entry that sets none.
@@ -47,7 +54,7 @@ type Exporter struct {
 	Now    func() time.Time
 	client valkey.Client
 	// written holds the records of the flag sets that a failed flush left behind written: the event store sends the
-	// same records again, and a set that was written is not counted twice. Guarded by mu; see [maxWritten].
+	// same records again, and a set that was written is not counted twice. Guarded by mu; see [Exporter.MaxRemembered].
 	written map[*exporter.UsageEvent]struct{}
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
@@ -62,16 +69,27 @@ type Exporter struct {
 	LastUsedRetention time.Duration
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
+	// MaxRemembered caps the records that the exporter remembers as written; zero takes [DefaultMaxRemembered]. A flag
+	// set whose records would not fit is held back for a later flush.
+	MaxRemembered int
 
 	// dropped is the number of counts (the sum of the increments) lost to a refusal for good.
 	dropped atomic.Int64
-	mu      sync.Mutex
-	closed  bool
+	// held is the number of flag sets held back by the cap, summed over all flushes.
+	held atomic.Int64
+	// remembered mirrors len(written) for [Exporter.Remembered].
+	remembered atomic.Int64
+	mu         sync.Mutex
+	closed     bool
+	// capped is true while the cap holds sets back.
+	capped bool
+	// noTx is true while the server refuses MULTI.
+	noTx bool
 }
 
-// maxWritten caps the memory of the written records of a failed flush. Past it a failed flush stops remembering, and a
-// resend counts the records it did not remember twice (the documented residual case).
-const maxWritten = 1 << 16
+// DefaultMaxRemembered caps the memory of the written records of a failed flush. A flag set that would not fit is held
+// back (not written) until the memory clears, so a resend never counts a record twice.
+const DefaultMaxRemembered = 1 << 16
 
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
 const rounds = 2
@@ -80,6 +98,12 @@ const rounds = 2
 // server refused with an error that a repeat cannot cure (WRONGTYPE, NOPERM, a command that is not allowed). They are
 // never sent again, so that one bad key cannot make every later flush fail.
 func (e *Exporter) Dropped() int64 { return e.dropped.Load() }
+
+// Remembered is the number of records that the exporter now remembers as written by a flush that failed.
+func (e *Exporter) Remembered() int { return int(e.remembered.Load()) }
+
+// Held is the number of flag sets that the cap held back, summed over all flushes.
+func (e *Exporter) Held() int64 { return e.held.Load() }
 
 // IsBulk reports true: the records are written once for each flush.
 func (*Exporter) IsBulk() bool { return true }
@@ -102,6 +126,9 @@ func (e *Exporter) Close() error {
 // Export writes the records in one pipelined batch.
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	if len(events) == 0 {
+		// nothing is queued, so nothing is pending a resend
+		e.forget(ctx)
+
 		return nil
 	}
 
@@ -113,7 +140,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	events = e.unwritten(events)
 	if len(events) == 0 {
 		// a resend of which every record was written by the flush that failed
-		e.forget()
+		e.forget(ctx)
 
 		return nil
 	}
@@ -129,8 +156,13 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	}
 
 	if len(batch.Sets) == 0 {
+		// the batch has nothing to write: the manager consumes it
+		e.forget(ctx)
+
 		return nil
 	}
+
+	batch, held := e.admit(ctx, events, batch)
 
 	done, err := e.flush(ctx, keys, batch, now)
 	if err != nil {
@@ -139,9 +171,92 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return err
 	}
 
-	e.forget()
+	if held > 0 {
+		e.remember(events, done)
+
+		return fmt.Errorf(
+			"%w: %w: %d flag sets wait for the memory of written records to clear",
+			ErrBatch,
+			ErrHeldBack,
+			held,
+		)
+	}
+
+	e.forget(ctx)
 
 	return nil
+}
+
+// admit leaves out of the batch the flag sets whose records the exporter could not remember if this flush failed: a
+// record is written only if it can be remembered. Sets are taken in name order while they fit under the cap. When
+// none fits, the first one goes anyway, so that the exporter always progresses (the memory then exceeds the cap by the
+// records of that set, which the event store holds anyway). It returns the batch to write and the number of sets held.
+func (e *Exporter) admit(
+	ctx context.Context,
+	events []exporter.ExportableEvent,
+	batch usagefold.Batch,
+) (usagefold.Batch, int) {
+	sizes := map[string]int{}
+
+	for _, event := range events {
+		if rec, ok := event.(*exporter.UsageEvent); ok {
+			sizes[rec.FlagSet]++
+		}
+	}
+
+	e.mu.Lock()
+	room := e.maxRemembered() - len(e.written)
+	e.mu.Unlock()
+
+	var (
+		keep = make(map[string]*usagefold.Set, len(batch.Sets))
+		held []string
+	)
+
+	for _, name := range batch.SetNames() {
+		if sizes[name] <= room {
+			room -= sizes[name]
+			keep[name] = batch.Sets[name]
+
+			continue
+		}
+
+		held = append(held, name)
+	}
+
+	if len(keep) == 0 {
+		keep[held[0]] = batch.Sets[held[0]]
+		held = held[1:]
+	}
+
+	e.held.Add(int64(len(held)))
+	e.noteCap(ctx, len(held) > 0)
+
+	batch.Sets = keep
+
+	return batch, len(held)
+}
+
+// noteCap logs when the cap starts to hold sets back (WARN) and when it stops (INFO, from forget).
+func (e *Exporter) noteCap(ctx context.Context, capped bool) {
+	e.mu.Lock()
+	changed := capped && !e.capped
+	e.capped = e.capped || capped
+	e.mu.Unlock()
+
+	if changed {
+		logctx.Component(logctx.From(ctx), "exporter").LogAttrs(ctx, slog.LevelWarn,
+			"the usage exporter holds flag sets back: the memory of written records is full",
+			slog.Int("limit", e.maxRemembered()))
+	}
+}
+
+func (e *Exporter) maxRemembered() int {
+	if e.MaxRemembered <= 0 {
+		return DefaultMaxRemembered
+	}
+
+	return e.MaxRemembered
 }
 
 // unwritten leaves out the records that an earlier failed flush wrote. The event store hands the same record values
@@ -184,7 +299,7 @@ func (e *Exporter) remember(events []exporter.ExportableEvent, done map[string]s
 
 	for _, event := range events {
 		rec, ok := event.(*exporter.UsageEvent)
-		if !ok || len(e.written) >= maxWritten {
+		if !ok {
 			continue
 		}
 
@@ -192,13 +307,24 @@ func (e *Exporter) remember(events []exporter.ExportableEvent, done map[string]s
 			e.written[rec] = struct{}{}
 		}
 	}
+
+	e.remembered.Store(int64(len(e.written)))
 }
 
-// forget clears the memory of written records, after a flush that left nothing behind.
-func (e *Exporter) forget() {
+// forget clears the memory of written records, after an export that the manager consumes (it returned nil).
+func (e *Exporter) forget(ctx context.Context) {
 	e.mu.Lock()
 	e.written = nil
+	was := e.capped
+	e.capped = false
 	e.mu.Unlock()
+
+	e.remembered.Store(0)
+
+	if was {
+		logctx.Component(logctx.From(ctx), "exporter").LogAttrs(ctx, slog.LevelInfo,
+			"the usage exporter holds no flag sets back again")
+	}
 }
 
 // flush writes each flag set as one transaction (MULTI, the commands, EXEC) each as one pipeline. A set that the server
@@ -219,6 +345,11 @@ func (e *Exporter) flush(
 
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
 	defer cancel()
+
+	err = e.probe(ctx, client)
+	if err != nil {
+		return nil, err
+	}
 
 	var (
 		state   flushState
@@ -253,6 +384,56 @@ func (e *Exporter) flush(
 	}
 
 	return done, nil
+}
+
+// probe proves that the connection accepts transactions before any count is sent: MULTI and DISCARD in one round trip.
+// Both are keyless, so the valkey-go cluster client sends them to one node of its choice (the primary of the first slot
+// it knows), not to the node of the first flag set; ACLs are per user and normally the same on every node, and a node
+// that refuses MULTI later is judged by [judgeMultiRefused] when its set is sent. A refused MULTI fails the flush with
+// nothing sent, dropped or remembered.
+func (e *Exporter) probe(ctx context.Context, client valkey.Client) error {
+	replies := client.DoMulti(ctx, client.B().Multi().Build(), client.B().Discard().Build())
+
+	err := replies[0].Error()
+	e.noteTransactions(ctx, err)
+
+	if err == nil {
+		return nil
+	}
+
+	cause := replyOnly(err)
+
+	if code, replied := replyCodeOf(err); replied && code == codeNoPerm {
+		return fmt.Errorf("%w: %w: %w", ErrBatch, ErrTransactionsRefused, cause)
+	}
+
+	return fmt.Errorf("%w: %w", ErrBatch, cause)
+}
+
+// noteTransactions logs when the server starts to refuse MULTI (WARN) and when it accepts it again (INFO).
+func (e *Exporter) noteTransactions(ctx context.Context, err error) {
+	refused := err != nil
+
+	e.mu.Lock()
+	changed := refused != e.noTx
+	e.noTx = refused
+	e.mu.Unlock()
+
+	if !changed {
+		return
+	}
+
+	logger := logctx.Component(logctx.From(ctx), "exporter")
+
+	if refused {
+		code, _ := replyCodeOf(err)
+		logger.LogAttrs(ctx, slog.LevelWarn, "the usage exporter cannot start a transaction: nothing is sent",
+			slog.String("code", code))
+
+		return
+	}
+
+	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter can start a transaction again")
 }
 
 // flushState is what the rounds of one flush collect.
@@ -372,7 +553,18 @@ func judge(replies []valkey.ValkeyResult, weights []int64) verdict {
 
 	// a connection that broke, a deadline, or EXEC itself refused: nothing is known to be applied for the first, and
 	// nothing is applied for the others
-	return verdict{retry: true, err: replyOnly(execErr)}
+	return verdict{retry: true, err: execCause(execErr)}
+}
+
+// execCause is [replyOnly] of the failure of EXEC. A server that refuses EXEC by ACL answers EXECABORT and names the
+// NOPERM in its text; the class that the operator needs is NOPERM.
+func execCause(err error) error {
+	code, replied := replyCodeOf(err)
+	if replied && code == codeExecAbort && strings.Contains(err.Error(), codeNoPerm) {
+		return &replyError{code: codeNoPerm}
+	}
+
+	return replyOnly(err)
 }
 
 // judgeMultiRefused reads the replies of a transaction whose MULTI the server refused: a failed login or a refusal of
@@ -441,6 +633,9 @@ func judgeCommitted(exec valkey.ValkeyResult, weights []int64) verdict {
 // codeExecAbort is the reply of EXEC for a transaction that a refused command discarded.
 const codeExecAbort = "EXECABORT"
 
+// codeNoPerm is the reply of a command that the ACL of the user refuses.
+const codeNoPerm = "NOPERM"
+
 func replyCodeOf(err error) (string, bool) {
 	if err == nil {
 		return "", false
@@ -456,7 +651,7 @@ func replyCodeOf(err error) (string, bool) {
 // refusedForGood says whether the reply of a queued command is a refusal that no later flush cures.
 func refusedForGood(code string) bool {
 	switch code {
-	case "NOPERM", "WRONGTYPE", "ERR":
+	case codeNoPerm, "WRONGTYPE", "ERR":
 		return true
 	}
 
@@ -466,7 +661,7 @@ func refusedForGood(code string) bool {
 // causeOf names the class of a refusal for the log: the code only.
 func causeOf(code string) string {
 	switch code {
-	case "NOPERM":
+	case codeNoPerm:
 		return "a missing permission"
 	case "WRONGTYPE":
 		return "a key of another type"

@@ -45,8 +45,17 @@
 // A flush that still has such sets fails with [ErrBatch]; its manager then sends the whole batch again. The flush is
 // bounded by Timeout (default [storekit.DefaultCloudRequestTimeout]).
 //
+// Before any count is sent, each flush proves that the server accepts transactions (MULTI and DISCARD, one round trip,
+// keyless: on a cluster the client picks one node). A refused MULTI fails the flush with [ErrTransactionsRefused] and
+// sends nothing, so counts are never applied outside a transaction.
+//
+// The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend skips them
+// ([Exporter.Remembered]). The memory is capped ([Exporter.MaxRemembered]): a flag set whose records would not fit is
+// held back, not written ([Exporter.Held], [ErrHeldBack]), so a resend never counts a record twice. If no set fits, the
+// first one is written anyway, so that the exporter progresses; the memory then exceeds the cap by that set.
+//
 // Counts are AT LEAST ONCE in these cases only: a connection that breaks while EXEC runs (the answer is lost, and the
-// server may have applied the set), and a flush that fails as a whole after some of its sets committed (the manager
-// sends those again). A refusal for good is never repeated. The exporter does not try to make the counts exact with
-// stored state.
+// server may have applied the set), and a rebuild of the exporter (a restart or a configuration reload) between a
+// failed flush and its resend, which loses the memory. A refusal for good is never repeated. The exporter does not try
+// to make the counts exact with stored state.
 package valkeyexporter
