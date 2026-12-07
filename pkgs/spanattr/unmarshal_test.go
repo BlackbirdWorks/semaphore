@@ -2,6 +2,7 @@ package spanattr_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -33,6 +34,7 @@ func TestAttributeLists_Unmarshal(t *testing.T) {
 			name: "a misspelled key", yaml: "requestHeader: [x-a]\n", json: `{"requestHeader":["x-a"]}`,
 			wantErr: "requestHeader", wantUnknown: true,
 		},
+		{name: "a wrong type", yaml: "requestHeaders: 5\n", json: `{"requestHeaders":5}`, wantErr: "unmarshal"},
 	}
 
 	for _, tt := range tests {
@@ -49,7 +51,7 @@ func TestAttributeLists_Unmarshal(t *testing.T) {
 				require.Error(t, errJSON)
 				assert.Contains(t, errYAML.Error(), tt.wantErr)
 				assert.Contains(t, errJSON.Error(), tt.wantErr)
-				assert.ErrorIs(t, errYAML, spanattr.ErrUnknownKey)
+				assert.Equal(t, tt.wantUnknown, errors.Is(errYAML, spanattr.ErrUnknownKey))
 
 				return
 			}

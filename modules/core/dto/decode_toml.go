@@ -263,18 +263,16 @@ func refuseUnknownSpanKeys(data []byte) error {
 		SpanAttributes map[string]any `toml:"spanAttributes"`
 	}
 
-	err := toml.Unmarshal(data, &flags)
-	if err != nil {
-		return fmt.Errorf("spanAttributes: %w", err)
-	}
+	// the file was decoded by the same library already, so a failure here is not expected; if it comes, it is the error
+	err := wrapTOML(toml.Unmarshal(data, &flags))
 
 	for _, name := range slices.Sorted(maps.Keys(flags)) {
 		for _, key := range slices.Sorted(maps.Keys(flags[name].SpanAttributes)) {
 			if !strings.EqualFold(key, "requestHeaders") && !strings.EqualFold(key, "flagMetadata") {
-				return fmt.Errorf("flag %q: spanAttributes: %w %q", name, spanattr.ErrUnknownKey, key)
+				return errors.Join(err, fmt.Errorf("flag %q: spanAttributes: %w %q", name, spanattr.ErrUnknownKey, key))
 			}
 		}
 	}
 
-	return nil
+	return err
 }
