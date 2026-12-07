@@ -805,3 +805,61 @@ func TestStore_Retain(t *testing.T) {
 		})
 	}
 }
+
+// A page of a Query that carries a LastEvaluatedKey although no item follows (a page boundary on the end of the data)
+// is followed by an empty page: the read ends with the right content, in a full read and in a delta read.
+func TestStore_Get_EmptyLastPage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		kind string
+	}{
+		{name: "full read", kind: callFull},
+		{name: "delta read", kind: callIndex},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newDeltaEnv(t)
+			env.put(t, flagItem(deltaFileKey, "a", "one", at(updBase), 0))
+			env.put(t, flagItem(deltaFileKey, "b", "two", at(updBase), 0))
+
+			store := env.storeOn(t)
+
+			want := map[string]string{"a": "one", "b": "two"}
+
+			if tt.kind == callFull {
+				env.spy.setCursor(callFull)
+			}
+
+			first := getFile(t, store, "")
+			require.NoError(t, first.err)
+			assert.Equal(t, want, first.flags)
+
+			if tt.kind == callIndex {
+				env.put(t, flagItem(deltaFileKey, "c", "three", at(updLater), 0))
+				env.spy.setCursor(callIndex)
+
+				want["c"] = "three"
+			}
+
+			second := getFile(t, store, first.etag)
+			require.NoError(t, second.err)
+			assert.Equal(t, 1, env.spy.cursorsAdded())
+
+			if tt.kind == callIndex {
+				assert.Equal(t, want, second.flags)
+			} else {
+				assert.True(t, second.notModified)
+			}
+
+			stats := store.Stats()
+			require.Len(t, stats, 1)
+			assert.Equal(t, 1, stats[0].Stats.FullPasses)
+			assert.Equal(t, 1, stats[0].Stats.DeltaPasses)
+		})
+	}
+}

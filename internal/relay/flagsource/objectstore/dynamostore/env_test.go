@@ -61,6 +61,8 @@ type spyTransport struct {
 	next      http.RoundTripper
 	fault     *fault
 	reads     int
+	cursor    string
+	rewrites  int
 	mu        sync.Mutex
 	boom      bool
 	stripDate bool
@@ -136,6 +138,22 @@ func (s *spyTransport) setStripDate(strip bool) {
 	s.stripDate = strip
 }
 
+// setCursor makes the next answer of a Query of the kind carry a LastEvaluatedKey (the key of its last item) although
+// no item follows: the service does this when a page boundary falls on the end of the data.
+func (s *spyTransport) setCursor(kind string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.cursor = kind
+}
+
+func (s *spyTransport) cursorsAdded() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.rewrites
+}
+
 func (s *spyTransport) itemReads() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -162,6 +180,12 @@ func (s *spyTransport) take(kind string) (bool, *fault) {
 func (s *spyTransport) observe(resp *http.Response, kind string) *http.Response {
 	payload, err := boundedio.Read(resp.Body, maxBody)
 	_ = resp.Body.Close()
+
+	if err == nil {
+		payload = s.withCursor(payload, kind)
+		resp.ContentLength = int64(len(payload))
+		resp.Header.Del("Content-Length")
+	}
 
 	resp.Body = io.NopCloser(bytes.NewReader(payload))
 
@@ -192,6 +216,53 @@ func (s *spyTransport) observe(resp *http.Response, kind string) *http.Response 
 	}
 
 	return resp
+}
+
+// withCursor adds the LastEvaluatedKey that setCursor asked for to the answer, once. The key holds the attributes of the
+// key of the table, and the update time for the index.
+func (s *spyTransport) withCursor(payload []byte, kind string) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.cursor == "" || s.cursor != kind {
+		return payload
+	}
+
+	var answer map[string]jsontext.Value
+
+	var items []map[string]jsontext.Value
+
+	if json.Unmarshal(payload, &answer, jsonkit.Lenient()) != nil ||
+		json.Unmarshal(answer["Items"], &items, jsonkit.Lenient()) != nil || len(items) == 0 {
+		return payload
+	}
+
+	attrs := []string{dynamokey.AttrPK, dynamokey.AttrSK}
+	if kind == callIndex {
+		attrs = append(attrs, dynamokey.AttrUpd)
+	}
+
+	last := map[string]jsontext.Value{}
+	for _, attr := range attrs {
+		last[attr] = items[len(items)-1][attr]
+	}
+
+	var err error
+
+	answer["LastEvaluatedKey"], err = json.Marshal(last)
+	if err != nil {
+		return payload
+	}
+
+	out, err := json.Marshal(answer)
+	if err != nil {
+		return payload
+	}
+
+	s.cursor = ""
+	s.rewrites++
+
+	return out
 }
 
 // direct gives a client that is already built.
