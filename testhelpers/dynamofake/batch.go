@@ -1,0 +1,144 @@
+package dynamofake
+
+import (
+	"encoding/json/jsontext"
+)
+
+// MaxBatchKeys is the most keys one BatchGetItem may ask for.
+const MaxBatchKeys = 100
+
+// batchTable is the part of a BatchGetItem request for one table.
+type batchTable struct {
+	Keys                 []map[string]jsontext.Value `json:"Keys"`
+	ProjectionExpression string                      `json:"ProjectionExpression"`
+	ConsistentRead       bool                        `json:"ConsistentRead"`
+}
+
+// lookup finds the item of a key of the request.
+func (t *keyedTable) lookup(key map[string]jsontext.Value) (*row, error) {
+	probe, ok := keyOf(t, key)
+	if !ok {
+		return nil, invalid("The provided key element does not match the schema")
+	}
+
+	return t.rows[probe.id()], nil
+}
+
+// getItem answers GetItem on a keyed table.
+func (s *Server) getItem(in *input) (any, error) {
+	table, found := s.keyed[in.TableName]
+	if !found {
+		return nil, s.notFound(in.TableName)
+	}
+
+	if in.ProjectionExpression != "" {
+		return nil, invalid("The fake supports no ProjectionExpression")
+	}
+
+	item, err := table.lookup(in.Key)
+	if err != nil {
+		return nil, err
+	}
+
+	if item == nil {
+		return map[string]any{}, nil
+	}
+
+	return map[string]any{"Item": item.raw}, nil
+}
+
+// batchKey is one key of a BatchGetItem, in the order of the request.
+type batchKey struct {
+	table string
+	key   map[string]jsontext.Value
+}
+
+// LeaveUnprocessed scripts BatchGetItem: for each of the next calls, the last n keys of the request come back in
+// UnprocessedKeys instead of being read.
+func (s *Server) LeaveUnprocessed(n, calls int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.leaveKeys, s.leaveCalls = n, calls
+}
+
+// batchGet answers BatchGetItem on keyed tables.
+func (s *Server) batchGet(in *input) (any, error) {
+	names := mapKeys(in.RequestItems)
+
+	var keys []batchKey
+
+	for _, name := range names {
+		table, found := s.keyed[name]
+		if !found {
+			return nil, s.notFound(name)
+		}
+
+		spec := in.RequestItems[name]
+		if spec.ProjectionExpression != "" {
+			return nil, invalid("The fake supports no ProjectionExpression")
+		}
+
+		if len(spec.Keys) == 0 {
+			return nil, invalid("1 validation error detected: Value '[]' at 'requestItems.%s.member.keys' failed to "+
+				"satisfy constraint: Member must have length greater than or equal to 1", name)
+		}
+
+		seen := map[string]bool{}
+
+		for _, key := range spec.Keys {
+			probe, ok := keyOf(table, key)
+			if !ok {
+				return nil, invalid("The provided key element does not match the schema")
+			}
+
+			if seen[probe.id()] {
+				return nil, invalid("Provided list of item keys contains duplicates")
+			}
+
+			seen[probe.id()] = true
+
+			keys = append(keys, batchKey{table: name, key: key})
+		}
+	}
+
+	if len(keys) > MaxBatchKeys {
+		return nil, invalid("Too many items requested for the BatchGetItem call")
+	}
+
+	return s.readBatch(names, keys, in), nil
+}
+
+// readBatch reads the keys, minus the ones the script leaves unprocessed.
+func (s *Server) readBatch(names []string, keys []batchKey, in *input) any {
+	left := 0
+
+	if s.leaveCalls > 0 {
+		s.leaveCalls--
+		left = min(s.leaveKeys, len(keys))
+	}
+
+	read, unread := keys[:len(keys)-left], keys[len(keys)-left:]
+	responses := map[string][]jsontext.Value{}
+
+	for _, name := range names {
+		responses[name] = []jsontext.Value{}
+	}
+
+	for _, key := range read {
+		if item, _ := s.keyed[key.table].lookup(key.key); item != nil {
+			responses[key.table] = append(responses[key.table], item.raw)
+		}
+	}
+
+	unprocessed := map[string]batchTable{}
+
+	for _, key := range unread {
+		entry := unprocessed[key.table]
+		entry.ConsistentRead = in.RequestItems[key.table].ConsistentRead
+		entry.Keys = append(entry.Keys, key.key)
+		unprocessed[key.table] = entry
+	}
+
+	return map[string]any{"Responses": responses, "UnprocessedKeys": unprocessed}
+}

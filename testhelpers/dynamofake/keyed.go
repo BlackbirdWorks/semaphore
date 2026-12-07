@@ -1,0 +1,302 @@
+package dynamofake
+
+import (
+	"cmp"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"math/big"
+	"slices"
+	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+)
+
+// The errors of the Go side of the fake (seeding data).
+var (
+	// ErrNoTable is the error for a table that [Server.CreateTable] did not create.
+	ErrNoTable = errors.New("dynamofake: no such keyed table")
+	// ErrBadItem is the error for an item or key that does not fit the key schema of the table.
+	ErrBadItem = errors.New("dynamofake: item does not fit the key schema")
+)
+
+// Index is a global secondary index of a keyed table. Both keys are required. An item without both attributes is not
+// in the index (a sparse index).
+type Index struct {
+	Name     string
+	HashKey  string
+	RangeKey string
+	// KeysOnly makes the index project the keys of the table and of the index and nothing else (KEYS_ONLY).
+	KeysOnly bool
+}
+
+// Schema is the key schema of a keyed table: a hash key and a range key, both of type S or N, and its indexes.
+type Schema struct {
+	HashKey  string
+	RangeKey string
+	Indexes  []Index
+}
+
+// scalar is a key value of type S or N.
+type scalar struct {
+	num  *big.Rat
+	text string
+	raw  jsontext.Value
+	kind byte
+}
+
+// parseScalar reads an attribute value of type S or N.
+func parseScalar(value jsontext.Value) (scalar, bool) {
+	var typed map[string]jsontext.Value
+
+	if json.Unmarshal(value, &typed, jsonkit.Lenient()) != nil || len(typed) != 1 {
+		return scalar{}, false
+	}
+
+	for name, inner := range typed {
+		var text string
+
+		if (name != "S" && name != "N") || json.Unmarshal(inner, &text, jsonkit.Lenient()) != nil {
+			return scalar{}, false
+		}
+
+		out := scalar{kind: name[0], text: text, raw: value}
+
+		if name == "N" {
+			num, ok := new(big.Rat).SetString(text)
+			if !ok {
+				return scalar{}, false
+			}
+
+			out.num = num
+		}
+
+		return out, true
+	}
+
+	return scalar{}, false
+}
+
+// canon is the text that makes two equal values the same: numbers are normalised.
+func (v scalar) canon() string {
+	if v.num != nil {
+		return "N" + v.num.RatString()
+	}
+
+	return "S" + v.text
+}
+
+// compare orders values: of one kind by their order in DynamoDB (bytes of a string, value of a number), a number
+// before a string.
+func (v scalar) compare(other scalar) int {
+	if v.kind != other.kind {
+		return cmp.Compare(v.kind, other.kind)
+	}
+
+	if v.num != nil {
+		return v.num.Cmp(other.num)
+	}
+
+	return strings.Compare(v.text, other.text)
+}
+
+// row is one item. A row is never changed once made.
+type row struct {
+	attrs map[string]jsontext.Value
+	raw   jsontext.Value
+	hash  scalar
+	rng   scalar
+}
+
+func (r *row) id() string { return r.hash.canon() + "\x00" + r.rng.canon() }
+
+// pending is a write that the indexes have not seen yet.
+type pending struct {
+	row  *row
+	id   string
+	left int
+}
+
+// keyedTable is a table with a key schema.
+type keyedTable struct {
+	rows    map[string]*row
+	indexed map[string]*row
+	schema  Schema
+	queue   []pending
+}
+
+// sortRows orders rows by their table key.
+func sortRows(rows []*row) []*row {
+	slices.SortFunc(rows, func(a, b *row) int {
+		return cmp.Or(a.hash.compare(b.hash), a.rng.compare(b.rng))
+	})
+
+	return rows
+}
+
+func (t *keyedTable) sorted() []*row {
+	rows := make([]*row, 0, len(t.rows))
+	for _, r := range t.rows {
+		rows = append(rows, r)
+	}
+
+	return sortRows(rows)
+}
+
+// raws are the items in the order of their key, for Scan.
+func (t *keyedTable) raws() []jsontext.Value {
+	rows := t.sorted()
+	out := make([]jsontext.Value, 0, len(rows))
+
+	for _, r := range rows {
+		out = append(out, r.raw)
+	}
+
+	return out
+}
+
+// drain applies the writes at the head of the queue whose wait is over, in order.
+func (t *keyedTable) drain() {
+	for len(t.queue) > 0 && t.queue[0].left <= 0 {
+		head := t.queue[0]
+		t.queue = t.queue[1:]
+
+		if head.row == nil {
+			delete(t.indexed, head.id)
+		} else {
+			t.indexed[head.id] = head.row
+		}
+	}
+}
+
+// CreateTable creates the table with the key schema, or replaces the table of the name with an empty one.
+func (s *Server) CreateTable(name string, schema Schema) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.tables, name)
+
+	s.keyed[name] = &keyedTable{schema: schema, rows: map[string]*row{}, indexed: map[string]*row{}}
+}
+
+// Put writes an item (the JSON of its attributes in the typed form of the service) to a keyed table, and replaces the
+// item with the same key. The write reaches the indexes as [Server.SetIndexLag] says.
+func (s *Server) Put(name, item string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	table, found := s.keyed[name]
+	if !found {
+		return fmt.Errorf("%w: %s", ErrNoTable, name)
+	}
+
+	var attrs map[string]jsontext.Value
+
+	if json.Unmarshal([]byte(item), &attrs, jsonkit.Lenient()) != nil {
+		return fmt.Errorf("%w: not an item", ErrBadItem)
+	}
+
+	hash, hashOK := parseScalar(attrs[table.schema.HashKey])
+	rng, rngOK := parseScalar(attrs[table.schema.RangeKey])
+
+	if !hashOK || !rngOK {
+		return fmt.Errorf("%w: key attributes of %s", ErrBadItem, name)
+	}
+
+	for _, index := range table.schema.Indexes {
+		for _, attr := range []string{index.HashKey, index.RangeKey} {
+			if _, has := attrs[attr]; !has {
+				continue
+			}
+
+			if _, ok := parseScalar(attrs[attr]); !ok {
+				return fmt.Errorf("%w: index key %s is not of type S or N", ErrBadItem, attr)
+			}
+		}
+	}
+
+	entry := &row{attrs: attrs, raw: jsontext.Value(item), hash: hash, rng: rng}
+	table.rows[entry.id()] = entry
+	s.enqueue(table, entry.id(), entry)
+
+	return nil
+}
+
+// Delete removes the item with the key (the JSON of the two key attributes) from a keyed table, as DynamoDB does when
+// its TTL expires an item. An absent item is no error.
+func (s *Server) Delete(name, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	table, found := s.keyed[name]
+	if !found {
+		return fmt.Errorf("%w: %s", ErrNoTable, name)
+	}
+
+	var attrs map[string]jsontext.Value
+
+	if json.Unmarshal([]byte(key), &attrs, jsonkit.Lenient()) != nil {
+		return fmt.Errorf("%w: not a key", ErrBadItem)
+	}
+
+	entry, ok := keyOf(table, attrs)
+	if !ok {
+		return fmt.Errorf("%w: key attributes of %s", ErrBadItem, name)
+	}
+
+	delete(table.rows, entry.id())
+	s.enqueue(table, entry.id(), nil)
+
+	return nil
+}
+
+// keyOf reads a key (exactly the two key attributes) into a row that carries only the key.
+func keyOf(table *keyedTable, attrs map[string]jsontext.Value) (*row, bool) {
+	hash, hashOK := parseScalar(attrs[table.schema.HashKey])
+	rng, rngOK := parseScalar(attrs[table.schema.RangeKey])
+
+	return &row{hash: hash, rng: rng}, hashOK && rngOK && len(attrs) == 2
+}
+
+// enqueue sends a write to the indexes after the lag. The caller holds the lock.
+func (s *Server) enqueue(table *keyedTable, id string, entry *row) {
+	table.queue = append(table.queue, pending{id: id, row: entry, left: s.indexLag})
+	table.drain()
+}
+
+// SetIndexLag makes the indexes trail the table: a write made after this call reaches the indexes once reads of an
+// index of the table have answered n times (a Query on an index counts, one on the table does not). Zero, the default,
+// is no lag. Writes reach the indexes in the order they were made.
+func (s *Server) SetIndexLag(reads int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.indexLag = reads
+}
+
+// ReleaseIndex brings the indexes of the table up to date at once, whatever the lag of the writes that wait.
+func (s *Server) ReleaseIndex(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	table, found := s.keyed[name]
+	if !found {
+		return
+	}
+
+	for i := range table.queue {
+		table.queue[i].left = 0
+	}
+
+	table.drain()
+}
+
+// ageIndex counts one answered read of an index against the waiting writes. The caller holds the lock.
+func (t *keyedTable) ageIndex() {
+	for i := range t.queue {
+		t.queue[i].left--
+	}
+
+	t.drain()
+}

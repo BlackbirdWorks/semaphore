@@ -101,7 +101,7 @@ func TestServer_Scan(t *testing.T) {
 			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
 		},
 		{
-			name: "another operation", target: "DynamoDB_20120810.GetItem", body: tableBody,
+			name: "another operation", target: "DynamoDB_20120810.PutItem", body: tableBody,
 			setup:      func(*dynamofake.Server) {},
 			wantStatus: http.StatusBadRequest, wantBody: validation,
 		},
