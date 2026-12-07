@@ -1,6 +1,8 @@
 // Command soak runs a max-rate load against the library or a real relay proxy (loopback HTTP),
 // with event tracking on and a selectable exporter behaviour, and prints a time series and a
-// "memory stable" verdict. It exits with status 1 when the verdict is FAIL.
+// PASS or FAIL verdict (failed evaluations, too few samples, goroutine growth; the heap is reported, never judged).
+// A memory safety stop cancels a run whose live heap passes a limit (6 GiB by default): the run ends as stopped,
+// with no verdict. The command exits with status 1 when the verdict is FAIL and when the run was stopped.
 //
 //	go run ./internal/loadtest/cmd/soak --target library --exporter slow --duration 60s
 //	go run ./internal/loadtest/cmd/soak --target relay --endpoint ofrep-eval --exporter failing

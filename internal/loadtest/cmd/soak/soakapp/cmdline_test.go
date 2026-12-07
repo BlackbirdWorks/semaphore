@@ -21,16 +21,15 @@ const (
 
 func defaultCLI() soakapp.Command {
 	return soakapp.Command{
-		Target:        library,
-		Endpoint:      "semaphore-eval",
-		Protocol:      "http1",
-		Exporter:      "discard",
-		FlagKey:       "rule-bool-track",
-		Duration:      60 * time.Second,
-		Interval:      5 * time.Second,
-		FlushMs:       100,
-		MaxEvents:     10000,
-		HeapTolerance: 0.25,
+		Target:    library,
+		Endpoint:  "semaphore-eval",
+		Protocol:  "http1",
+		Exporter:  "discard",
+		FlagKey:   "rule-bool-track",
+		Duration:  60 * time.Second,
+		Interval:  5 * time.Second,
+		FlushMs:   100,
+		MaxEvents: 10000,
 	}
 }
 
@@ -67,24 +66,22 @@ func TestParseCommandLine(t *testing.T) {
 				"--interval=2s",
 				"--flush-ms=50",
 				"--max-events=500",
-				"--heap-tolerance=0.5",
 				"--workers=4",
 				"--warmup=3",
 			},
 			want: soakapp.Command{
-				Target:        relayName,
-				Endpoint:      ofrepBulkEndpoint,
-				Protocol:      "h2c",
-				Exporter:      slowExporter,
-				FlagKey:       "custom-flag",
-				CPUProfile:    "/tmp/cpu.pprof",
-				Duration:      30 * time.Second,
-				Interval:      2 * time.Second,
-				FlushMs:       50,
-				MaxEvents:     500,
-				HeapTolerance: 0.5,
-				Workers:       4,
-				Warmup:        3,
+				Target:     relayName,
+				Endpoint:   ofrepBulkEndpoint,
+				Protocol:   "h2c",
+				Exporter:   slowExporter,
+				FlagKey:    "custom-flag",
+				CPUProfile: "/tmp/cpu.pprof",
+				Duration:   30 * time.Second,
+				Interval:   2 * time.Second,
+				FlushMs:    50,
+				MaxEvents:  500,
+				Workers:    4,
+				Warmup:     3,
 			},
 		},
 		{
@@ -93,14 +90,14 @@ func TestParseCommandLine(t *testing.T) {
 				singleTarget, relayName,
 				"-endpoint=ofrep-eval",
 				"-duration", "10s",
-				"-heap-tolerance=0.1",
+				"-max-events=77",
 				"-workers", "2",
 			},
 			want: withCLIFields(func(c *soakapp.Command) {
 				c.Target = relayName
 				c.Endpoint = "ofrep-eval"
 				c.Duration = 10 * time.Second
-				c.HeapTolerance = 0.1
+				c.MaxEvents = 77
 				c.Workers = 2
 			}),
 		},

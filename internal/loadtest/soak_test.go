@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,7 +54,6 @@ func TestJudge(t *testing.T) {
 		heap       []uint64
 		gor        []int
 		warmup     int
-		minGrowth  uint64
 		wantPass   bool
 	}{
 		{
@@ -65,11 +63,11 @@ func TestJudge(t *testing.T) {
 			wantPass: true,
 		},
 		{
-			name:       "heap leak",
-			heap:       []uint64{50 * mib, 50 * mib, 100 * mib, 150 * mib, 200 * mib, 300 * mib, 400 * mib, 500 * mib},
-			gor:        flatG,
-			minGrowth:  1,
-			wantReason: "median HeapInuse grows",
+			// the heap is reported, never judged: a run whose heap grows tenfold still passes
+			name:     "heap growth is not a failure",
+			heap:     []uint64{50 * mib, 50 * mib, 100 * mib, 150 * mib, 200 * mib, 300 * mib, 400 * mib, 500 * mib},
+			gor:      flatG,
+			wantPass: true,
 		},
 		{
 			// the events wait for their flush: the heap of a healthy exporter oscillates, its median does not move
@@ -77,12 +75,6 @@ func TestJudge(t *testing.T) {
 			heap:     sawtooth(2, 12),
 			gor:      slices.Repeat([]int{10}, 14),
 			warmup:   2,
-			wantPass: true,
-		},
-		{
-			name:     "small heap growth under the absolute allowance",
-			heap:     []uint64{1 * mib, 1 * mib, 1 * mib, 1 * mib, 1 * mib, 5 * mib, 5 * mib, 5 * mib},
-			gor:      flatG,
 			wantPass: true,
 		},
 		{
@@ -116,12 +108,7 @@ func TestJudge(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			opts := loadtest.Options{
-				WarmupIntervals: tt.warmup, HeapTolerance: 0.25, HeapMinGrowthBytes: 32 << 20, GoroutineSlack: 64,
-			}
-			if tt.minGrowth != 0 {
-				opts.HeapMinGrowthBytes = tt.minGrowth
-			}
+			opts := loadtest.Options{WarmupIntervals: tt.warmup, GoroutineSlack: 64}
 
 			r := &loadtest.Report{Samples: samples(tt.heap, tt.gor)}
 			loadtest.Judge(r, &opts)
@@ -141,7 +128,7 @@ func TestJudge_EvaluationErrorsFail(t *testing.T) {
 	r := &loadtest.Report{
 		Samples: samples([]uint64{1, 1, 1, 1, 1, 1}, []int{10, 10, 10, 10, 10, 10}), TotalEval: 100, TotalErr: 7,
 	}
-	loadtest.Judge(r, &loadtest.Options{HeapTolerance: 0.25, HeapMinGrowthBytes: 1 << 30, GoroutineSlack: 64})
+	loadtest.Judge(r, &loadtest.Options{GoroutineSlack: 64})
 	assert.False(t, r.Pass)
 	require.Len(t, r.Reasons, 1)
 	assert.Contains(t, r.Reasons[0], "7 of 100 evaluations failed")
@@ -300,7 +287,6 @@ func TestRun_CountsEvaluationsAndErrors(t *testing.T) {
 
 	rep := runSampled(t, target, target.milestone, &loadtest.Options{
 		Name: "fake", Interval: 50 * time.Millisecond, Workers: 2, WarmupIntervals: warmup,
-		HeapMinGrowthBytes: 1 << 30,
 	}, 5, &out)
 
 	assert.Equal(t, target.evals.Load(), rep.TotalEval)
@@ -380,9 +366,9 @@ func TestRun_SamplesOnItsOwnTimer(t *testing.T) {
 	assert.Positive(t, rep.TotalEval)
 }
 
-// TestRun_AbortsOnHeapCap: the watchdog reads the heap at each of its ticks; the cap is below any heap, so the
-// first tick ends the run.
-func TestRun_AbortsOnHeapCap(t *testing.T) {
+// TestRun_StopsOnMemorySafetyLimit: the safety stop reads the heap at each of its ticks; the limit is below any
+// heap, so the first tick ends the run as stopped, with no verdict.
+func TestRun_StopsOnMemorySafetyLimit(t *testing.T) {
 	t.Parallel()
 
 	heapTicks := make(chan time.Time, 1)
@@ -391,14 +377,17 @@ func TestRun_AbortsOnHeapCap(t *testing.T) {
 	rep := loadtest.Run(t.Context(), newFakeTarget(0), &loadtest.Options{
 		Duration: time.Hour, Ticks: make(chan time.Time), HeapTicks: heapTicks, Workers: 1, MaxHeapBytes: 1,
 	}, nil)
+	assert.True(t, rep.Stopped)
 	assert.False(t, rep.Pass)
+	assert.Empty(t, rep.Reasons, "a stopped run has no verdict")
+	assert.Equal(t, uint64(1), rep.MaxHeapBytes)
 
-	var found bool
-	for _, r := range rep.Reasons {
-		found = found || strings.Contains(r, "safety cap")
-	}
+	var buf bytes.Buffer
 
-	assert.True(t, found, "reasons: %v", rep.Reasons)
+	rep.Summary(&buf)
+	assert.Contains(t, buf.String(), "STOPPED by the memory safety limit")
+	assert.NotContains(t, buf.String(), "FAIL")
+	assert.NotContains(t, buf.String(), "PASS")
 }
 
 func TestFlagKeyAndYAML(t *testing.T) {
@@ -471,7 +460,7 @@ func TestRun_Window(t *testing.T) {
 			}
 
 			rep := runSampled(t, target, base.milestone,
-				&loadtest.Options{WarmupIntervals: tt.warmup, HeapMinGrowthBytes: 1 << 30}, tt.samples, nil)
+				&loadtest.Options{WarmupIntervals: tt.warmup}, tt.samples, nil)
 
 			assert.Len(t, rep.Samples, tt.samples)
 			assert.Equal(t, tt.wantWindow, rep.Window.Samples)

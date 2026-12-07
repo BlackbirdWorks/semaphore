@@ -112,11 +112,11 @@ bootstrap file: its configuration file, folder and environment aliases are gone.
 - Evaluation-context key `semaphore` (and its sub-keys), legacy `gofeatureflag`; OFREP metadata `semaphore_cacheable` and `gofeatureflag_cacheable`; headers `X-SEMAPHORE-VERSION` and `X-GOFEATUREFLAG-VERSION`.
 - Prometheus prefix `semaphore_`, legacy `gofeatureflag_` behind `observability.metrics.legacyNames`. OpenTelemetry service name and scope default to `semaphore`.
 - Wire paths, JSON field names and the flag file format are not renamed; the provider tests in `openfeature/provider_tests` run the upstream providers and must keep passing.
-- Go module path `github.com/blackbirdworks/semaphore` (the root module; `openfeature/provider_tests/go-integration-tests` and `examples/full/client` are the only other `go.mod` files, the second one a user-style program that imports nothing of this repository).
+- Go module path `github.com/blackbirdworks/semaphore` (the root module; `openfeature/provider_tests/go-integration-tests` and `examples/full/client` are the only other modules of Go code, the second one a user-style program that imports nothing of this repository; `tools/lint` is a `go.mod` with no code of its own, it only pins golangci-lint).
 
 ## Lint
 
-- `task lint` must be clean (golangci-lint plus `mulint` through `go vet -vettool`, version pinned in `Taskfile.yml`; see `.golangci.yml`, every linter is enabled
+- `task lint` must be clean (golangci-lint plus `mulint` through `go vet -vettool`, the linter is built from `tools/lint/go.mod`, the one place that pins its version, and runs on every module; see `.golangci.yml`, every linter is enabled
   or listed there with a reason). Run `task tidy-check` (tree stays clean) too.
 - No blanket or path-wide exclusions, with one exception decided by the owner: test files (`_test\.go` in `.golangci.yml`) are not checked by `funlen` and `gosec` (findings there have no honest fix, table tests are long by nature). `gocognit`, `dupl` and every other linter run on tests. A suppression is one line, `//nolint:<linter> // <specific reason>`, and unused ones
   are removed (`nolintlint`). Generated files are excluded by their `Code generated` header only.

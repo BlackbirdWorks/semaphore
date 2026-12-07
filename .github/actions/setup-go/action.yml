@@ -38,7 +38,10 @@ runs:
         go-version-file: go.mod
         check-latest: true
         cache: ${{ inputs.cache }}
-        cache-dependency-path: go.sum
+        # tools/lint/go.sum pins golangci-lint, which `task lint` builds: its packages join the same cache key.
+        cache-dependency-path: |
+          go.sum
+          tools/lint/go.sum
 
     - name: Install go-task
       shell: bash
