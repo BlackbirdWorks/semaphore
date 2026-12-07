@@ -160,3 +160,23 @@ func TestExporter_Export_MarkerSetRefusedAtExec(t *testing.T) {
 	assert.Equal(t, 1, logs.FilterMessageSnippet("runs without delivery markers").Len(), "still one WARN")
 	assert.Zero(t, logs.FilterMessageSnippet("writes its delivery markers again").Len())
 }
+
+// TestExporter_Export_MarkerSetRefusedAtExecWithLostAnswer: the known limit. A user whose marker SET is refused only
+// when EXEC runs, with the EXEC answer lost, applied the counts and left no marker: the read finds none and the set
+// is sent again, so the count arrives twice (at least once). The exporter then runs without markers.
+func TestExporter_Export_MarkerSetRefusedAtExecWithLostAnswer(t *testing.T) {
+	t.Parallel()
+
+	rig := lostEnv(t)
+	exp, fake := rig.exp, rig.fake
+	used := now().Add(-time.Minute)
+
+	fake.DenyAtExec(denySet, "SET")
+	fake.InjectLostExec(true, 0)
+
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 5, used)}))
+	assert.EqualValues(t, 10, held(fake, "s"), "applied, lost, and sent again: the documented limit")
+	assert.Empty(t, markers(fake))
+	assert.True(t, exp.MarkerRefused())
+	assert.Zero(t, exp.Dropped())
+}

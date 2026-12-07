@@ -81,8 +81,8 @@ ACL SETUSER relay on >change-me ~semaphore:usage:* -@all +multi +exec +discard +
   flag set in that flush; a key of another type loses only that command's count. A warning gives the error code.
 - The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
   runs without a transaction: applied commands count once, failed ones are lost and counted.
-- A flush the server does not answer ends after `30s` (never earlier); that set goes last in the next flush. One flag
-  set is one cluster slot: a busy set loads one node.
+- A flush the server does not answer ends at its deadline: `30s`, or the flush interval or retry budget if longer. A stop of
+  the relay can end it sooner. That set goes last in the next flush. One flag set is one cluster slot: a busy set loads one node.
 
 ## After a failed flush
 
@@ -92,9 +92,9 @@ ACL SETUSER relay on >change-me ~semaphore:usage:* -@all +multi +exec +discard +
   such a set is dropped: its counts go to `Dropped` and a warning logs it. Healthy sets are never held back. The memory
   may pass the limit, but not the batch (`MaxQueuedEvents`); a record that left the queue is forgotten.
 - If `MULTI` is refused after the first check, the commands run without it; the third flush over the limit ends the batch.
-- Two cases can count too high: a transaction the server runs late, after its marker was read as absent and the set was
-  sent again, and a restart or reload between a failed flush and its resend (the written part counts again).
-- A lost `EXEC` answer whose marker stays unread over an hour, or a set dropped at the limit, may be on the server: it
-  is not sent again, goes to `Dropped` and the warning counts it as unconfirmed.
+- Counts can be too high after a transaction the server runs late (its marker was read as absent), a restart or reload
+  between a failed flush and its resend, or a server that evicts markers early: use `noeviction`.
+- A lost `EXEC` answer whose marker is read as absent more than 110 minutes after the send (the marker lives 2 hours), or a
+  set dropped at the limit, may be on the server: it is not sent again, goes to `Dropped`, and the warning counts it.
 
 Next: [Notifiers](../notifiers/README.md).

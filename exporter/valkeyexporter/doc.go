@@ -106,11 +106,21 @@
 //
 // Age of an attempt. The marker lives two hours on the server, and a frozen attempt can stay queued longer than that (a
 // server that is down for hours, a kept batch). An absent marker proves "not delivered" only while the marker could
-// still be there, so the exporter notes when each attempt was sent and trusts an absent marker for one hour at most
-// (half the TTL, read from [Exporter.Now]). For an older attempt an absent marker is unknown: the transaction may have
-// been applied and its marker expired. Its records are not sent again; their counts are added to [Exporter.Dropped]
-// and one WARN logs them (unconfirmed_sets). A marker that holds the id of the attempt means delivered at any age.
-// The price is a count that may be missing, never a count that is added twice.
+// still be there, so the exporter notes when each attempt was sent and trusts an absent marker for the TTL less ten
+// minutes of slack (110 minutes, read from [Exporter.Now] after the read). The age starts at the send, which is the
+// conservative end: the TTL of the marker starts when the server runs EXEC, never before the send, so the age that the
+// exporter reads is never smaller than the age of the marker. The slack covers the steps of the clock of the relay and
+// the scheduling of the flush. For an older attempt an absent marker is unknown: the transaction may have been applied
+// and its marker expired. Its records are not sent again; their counts are added to [Exporter.Dropped] and one WARN
+// for the flush logs them (unconfirmed_sets). A marker that holds the id of the attempt means delivered at any age.
+// The price is a count that may be missing, never a count that is added twice. An attempt keeps only the records that
+// the queue of the manager still holds: a record that the queue evicted is counted by the manager and is neither sent
+// again nor added to Dropped.
+//
+// A server that evicts keys before their TTL (maxmemory with a volatile-* or allkeys-* policy) can evict a marker
+// early, and then an absent marker of a young attempt means "not delivered" wrongly. The exporter cannot see an
+// eviction, and does not try to: such a server evicts the usage keys, which are volatile too, so its usage data is
+// already lossy. Use noeviction, or a policy that spares these keys.
 //
 // What a flag set still owes. One function ([Exporter.owed]) answers it for every transaction of a flush: the records
 // of the set in this flush that no marker proved and no earlier round wrote. Each round of a flush, the repeat without
@@ -126,21 +136,32 @@
 // behaviour of versions before them: a lost answer is repeated, so a count can be counted twice. It logs one WARN that
 // names the commands to grant (SET and GET), shows the state through [Exporter.MarkerRefused], asks the server for a
 // marker again once every ten minutes, and logs one INFO when the server accepts it. A refused GET is the same: the
-// outcome of the lost answer cannot be known, so the set is repeated. A server that checks the permission only when
+// outcome of the lost answer cannot be known, so the set is repeated; that refusal stays until a GET is answered, an
+// accepted marker SET does not clear it. A server that checks the permission only when
 // EXEC runs the marker SET answers NOPERM for that command inside the EXEC answer, after the other commands were
 // applied: the set is counted as delivered and not sent again, the exporter runs without markers as above, and nothing
 // is logged as dropped.
 //
-// What counts can still be wrong. Dropped is the sum of the counts that the server refused, and of the sets that
-// the cap dropped. A set dropped at the cap can be on the server only when its outcome was never read: the WARN
+// What counts can still be wrong. Dropped is the sum of the counts that the server refused, of the sets that
+// the cap dropped, and of the attempts that the safe age gave up. A set dropped at the cap can be on the server only when its outcome was never read: the WARN
 // names the number of such sets (unconfirmed_sets), the sets whose last attempt had a lost answer and whose marker
 // the exporter could not read in three flushes over a minute. The cap drops a frozen part without one last read of its
 // marker (the read would need the client in the failure path); a delivered part that was never read is therefore
-// counted in Dropped, and only that case. A dropped set with no unconfirmed mark was refused or never applied.
-// Three cases remain at least once: a transaction that the server runs after the exporter read its
+// counted in Dropped, and only that case. The same holds for an attempt whose absent marker is older than the safe age
+// (see above): its counts are in Dropped and the WARN counts it in unconfirmed_sets, and it can be on the server, below
+// the cap too. A dropped set with no unconfirmed mark was refused or never applied.
+//
+// A matching marker proves that EXEC ran, not that every command in it succeeded. When the answer was lost and one
+// command failed for good inside the transaction (a HINCRBY on a key of another type), that refusal is not read and not
+// counted; with the answer the exporter counts it.
+//
+// Five cases remain at least once or unreported: a transaction that the server runs after the exporter read its
 // marker as absent (a command still in flight on a connection that the exporter had given up and replaced: on one
 // connection the probe of the next flush queues behind the stale EXEC, so a slow server is covered, but a dropped and
 // re-dialled connection is not), a rebuild of the exporter (a restart or a configuration reload) between a failed
 // flush and its resend, which loses the memory and the markers it held, and a server that refuses the marker
-// commands (see above). A refusal for good is never repeated. Counts are not exact in these cases only.
+// commands (see above). Two more: a user whose SET is refused only when EXEC runs (an ACL change between the queueing
+// and EXEC) with the answer lost: the counts are applied, the marker is absent, and the set is sent again; and a server
+// that evicts the marker early (see above). A refusal for good is never repeated. Counts are not exact in these cases
+// only.
 package valkeyexporter
