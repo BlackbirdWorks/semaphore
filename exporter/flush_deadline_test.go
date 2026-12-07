@@ -280,15 +280,16 @@ func TestDataExporter_FlushQueue_NoDispatchAfterDeadline(t *testing.T) {
 		defer store.Stop()
 
 		logger, _ := slogutil.NewObserver(-8)
-		sized, ok := store.(interface{ SetSizer(func(*exporter.FeatureEvent) int) })
+		sized, ok := store.(interface {
+			SetSizer(func(*exporter.FeatureEvent) int)
+		})
 		require.True(t, ok)
 		sized.SetSizer(func(*exporter.FeatureEvent) int { return 1 })
 
 		consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
 			exporter.Config{
-				Exporter: exp, FlushInterval: time.Minute, Now: nil, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 1,
-				MaxFlushBackoff: 0,
-				RetryMaxElapsed: 0,
+				Exporter: exp, FlushInterval: time.Minute, Now: nil, MaxEventInMemory: 0, MaxQueuedEvents: 0,
+				MaxBytes: 1, MaxFlushBackoff: 0, RetryMaxElapsed: 0,
 			}, "c", store, logger)
 
 		for range 3 {

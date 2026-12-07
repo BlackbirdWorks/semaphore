@@ -1570,7 +1570,7 @@ func (e *Exporter) attemptOf(name string) (attempt, bool) {
 }
 
 // openMarker remembers that the outcome of the transaction with this marker, which carried these records, is unknown.
-func (e *Exporter) openMarker(name, id string, carried []exporter.ExportableEvent, at time.Time) {
+func (e *Exporter) openMarker(name, id string, carried []exporter.ExportableEvent, sent time.Time) {
 	records := make(map[*exporter.UsageEvent]struct{}, len(carried))
 
 	for _, event := range carried {
@@ -1586,7 +1586,7 @@ func (e *Exporter) openMarker(name, id string, carried []exporter.ExportableEven
 		e.markers = map[string]attempt{}
 	}
 
-	e.markers[name] = attempt{id: id, records: records, at: at}
+	e.markers[name] = attempt{id: id, records: records, at: sent}
 }
 
 // settleMarkers forgets the markers of the flag sets that this flush delivered.
@@ -1606,7 +1606,7 @@ func (e *Exporter) settleMarkers(done map[string]struct{}) {
 // [markerSafeAge]: the marker may have expired after the server applied the transaction, so nothing may be sent again.
 func (e *Exporter) resolve(
 	ctx context.Context, client valkey.Client, keys layout.Layout, name string, now time.Time,
-) (delivered, unknown bool, err error) {
+) (bool, bool, error) {
 	e.mu.Lock()
 	prior, open := e.markers[name]
 	instance := e.instance
