@@ -940,9 +940,9 @@ func TestProbes_ColdStartWithoutAdminKeys(t *testing.T) {
 	rig.wantProbe(t, "/readyz", http.StatusOK, bodyEmpty)
 }
 
-// An invalid flag refuses the whole flag file it is in: nothing of the file is served, the flag set that names it
-// keeps its last good version, the flag set file is counted as not usable, and the counters of rejected flags (which
-// count a flag that a running engine refuses) stay at zero.
+// An invalid flag refuses the whole flag file it is in: nothing of the file is served, the other files of the flag set
+// are, the file is told as a problem of its own, and the counters of rejected flags (which count a flag that a running
+// engine refuses) stay at zero.
 func TestNewConfigCollector_InvalidFlagRefusesItsFile(t *testing.T) {
 	t.Parallel()
 
@@ -978,7 +978,8 @@ semaphore_flags_rejected{reason="kept"} 0
 
 	status := rig.core.Status().FlagSources.Data
 	require.Len(t, status.Invalid, 1)
-	assert.Contains(t, status.Invalid[0].Reason, "flag")
+	assert.Contains(t, status.Invalid[0].File, "flags")
+	assert.Contains(t, status.Invalid[0].Reason, "not valid")
 
 	for _, secret := range []string{tenantKey, adminKey} {
 		assert.NotContains(t, logs.all(), secret)

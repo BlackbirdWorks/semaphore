@@ -1,21 +1,16 @@
 == sse wrong key: 401
-log DEBUG "Request info" request_body= method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile>
 log DEBUG "Client error" remote_ip=127.0.0.1 latency=<volatile> host=<address> request=GET /stream/v1/sse/flag/change?apiKey=REDACTED status=401 size=27 user_agent=identity-test request_id=req-identity-1
 == sse missing key: 401
-log DEBUG "Request info" request_body= method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile>
 log DEBUG "Client error" remote_ip=127.0.0.1 latency=<volatile> host=<address> request=GET /stream/v1/sse/flag/change status=401 size=27 user_agent=identity-test request_id=req-identity-1
 == sse open: 200
 log DEBUG "SSE client connecting" method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile> flagset=tenant
-log DEBUG "Request info" request_body= method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile> flagset=tenant
 log DEBUG "Success" remote_ip=127.0.0.1 latency=<volatile> host=<address> request=GET /stream/v1/sse/flag/change?apiKey=REDACTED status=200 size=13 user_agent=identity-test request_id=req-identity-1 flagset=tenant
 == ws wrong key: 401
-log DEBUG "Request info" request_body= method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile>
 log DEBUG "Client error" remote_ip=127.0.0.1 latency=<volatile> host=<address> request=GET /stream/v1/ws/flag/change?apiKey=REDACTED status=401 size=27 user_agent=identity-test request_id=req-identity-1
 == ws open: 101
 log DEBUG "registering new websocket connection" connection=<volatile> method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile> flagset=tenant
 log DEBUG "closing websocket connection" error=error(websocket: close 1000 (normal)) connection=<volatile> method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile> flagset=tenant
 log DEBUG "stopping ping pong loop" method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile> flagset=tenant
-log DEBUG "Request info" request_body= method=GET request_id=req-identity-1 trace_id=4bf92f3577b34da6a3ce929d0e0e4736 span_id=<volatile> flagset=tenant
 log DEBUG "Success" remote_ip=127.0.0.1 latency=<volatile> host=<address> request=GET /stream/v1/ws/flag/change?apiKey=REDACTED status=200 size=0 user_agent=identity-test request_id=req-identity-1 flagset=tenant
 == spans
 span "flagsource poll" kind=internal parent=- trace=false semaphore.work=background semaphore.component=flagsource semaphore.flagsource.connections=["control"] semaphore.flagsource.prefixes=["flagsets/"] semaphore.flagsource.result=ok semaphore.flagsource.listed=1 semaphore.flagsource.changed=1 semaphore.flagsource.incomplete=0 status=Unset()
