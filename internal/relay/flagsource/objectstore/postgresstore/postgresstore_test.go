@@ -83,7 +83,7 @@ func TestPostgresStore_Get(t *testing.T) {
 				pgfake.JSON("broken", `{"a":`),
 				pgfake.JSON("dup-member", `{"a":1,"a":2}`),
 			},
-			wantBody: wantOneFlag, wantLog: `"rows":7`,
+			wantBody: wantOneFlag, wantLog: `"rows":6`,
 		},
 		{
 			name: "a flag name in two rows takes the definition that sorts last, in any order",
@@ -136,7 +136,9 @@ func TestPostgresStore_Get(t *testing.T) {
 				logger.Info("service line")
 				assert.NotContains(t, lastLine(logs.String()), `"component"`)
 			} else {
-				assert.Empty(t, logs.String())
+				assert.NotContains(t, logs.String(), `"level":"WARN"`)
+				assert.NotContains(t, logs.String(), `"level":"ERROR"`)
+				assert.Equal(t, 1, strings.Count(logs.String(), "\n"), "the one line about the missing update column")
 			}
 		})
 	}
@@ -535,6 +537,10 @@ func TestPostgresStore_Close_IsBoundedByItsContext(t *testing.T) {
 	srv, store := fakeStore(t, nil)
 	srv.Set("", table, goffRows()...)
 
+	// the first read asks the catalog; the read that is held then is a single statement
+	_, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+
 	entered := make(chan struct{})
 	release := make(chan struct{})
 
@@ -554,8 +560,8 @@ func TestPostgresStore_Close_IsBoundedByItsContext(t *testing.T) {
 	got := make(chan error, 1)
 
 	go func() {
-		_, err := read(t.Context(), store, keyFlags, "")
-		got <- err
+		_, readErr := read(t.Context(), store, keyFlags, "")
+		got <- readErr
 	}()
 
 	<-entered
@@ -604,7 +610,8 @@ func TestPostgresStore_Get_Limit(t *testing.T) {
 }
 
 // The line of the rows that are left out comes when they appear and when their number changes: a poll of the same
-// state logs nothing, and it comes again after the condition cleared and came back.
+// state logs nothing, and it comes again after the condition cleared and came back. The first line is the one about the
+// table having no update column.
 func TestPostgresStore_Get_LeftOutIsLoggedOnChange(t *testing.T) {
 	t.Parallel()
 
@@ -617,20 +624,20 @@ func TestPostgresStore_Get_LeftOutIsLoggedOnChange(t *testing.T) {
 		wantLines int
 	}{
 		{
-			name: "one row left out", wantLines: 1,
+			name: "one row left out", wantLines: 2,
 			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
 		},
 		{
-			name: "the same state", wantLines: 1,
+			name: "the same state", wantLines: 2,
 			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
 		},
 		{
-			name: "two rows left out", wantLines: 2,
+			name: "two rows left out", wantLines: 3,
 			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]"), pgfake.JSON("string", `"x"`)},
 		},
-		{name: "clean again", rows: []pgfake.Row{pgfake.JSON(flagA, "{}")}, wantLines: 3},
+		{name: "clean again", rows: []pgfake.Row{pgfake.JSON(flagA, "{}")}, wantLines: 4},
 		{
-			name: "one row left out again", wantLines: 4,
+			name: "one row left out again", wantLines: 5,
 			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
 		},
 	}

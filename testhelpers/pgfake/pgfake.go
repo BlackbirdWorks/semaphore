@@ -48,11 +48,44 @@ func DefaultColumns() Columns {
 
 // Row is one row of a table. A nil Config is NULL, and so is the name of a row with NullName.
 type Row struct {
-	Config   *string
-	Name     string
-	Flagset  string
-	NullName bool
+	Config *string
+	Name   string
+	// Flagset is the flag set of the row.
+	Flagset string
+	// UpdatedMs is the update time of the row in UTC milliseconds, for a table with the column updated_at; HasUpdated
+	// says that it is not NULL.
+	UpdatedMs  int64
+	NullName   bool
+	HasUpdated bool
 }
+
+// At is the row with the update time in UTC milliseconds.
+func (r Row) At(ms int64) Row {
+	r.UpdatedMs, r.HasUpdated = ms, true
+
+	return r
+}
+
+// Stamping is what the table has of the update column: nothing, the column only, or the column and its trigger.
+type Stamping int
+
+// The stampings.
+const (
+	// StampNone is a table without the column updated_at (the table of GO Feature Flag).
+	StampNone Stamping = iota
+	// StampColumn is a table with the timestamptz column and no trigger.
+	StampColumn
+	// StampTrigger is a table with the column and the BEFORE INSERT OR UPDATE row trigger.
+	StampTrigger
+	// StampReplicaTrigger is a table whose trigger is enabled for the replica role only (ENABLE REPLICA TRIGGER): it
+	// does not fire in normal operation.
+	StampReplicaTrigger
+	// StampColumnListTrigger is a table whose trigger is BEFORE UPDATE OF some columns: it does not fire for every
+	// update.
+	StampColumnListTrigger
+	// StampWhenTrigger is a table whose trigger has a WHEN condition: it does not fire for every update.
+	StampWhenTrigger
+)
 
 // JSON is a row with the JSON text as its config.
 func JSON(name, config string) Row { return Row{Name: name, Config: &config} }
@@ -65,8 +98,9 @@ func (r Row) InFlagset(flagset string) Row {
 }
 
 type table struct {
-	columns Columns
-	rows    []Row
+	columns  Columns
+	rows     []Row
+	stamping Stamping
 }
 
 // Server is a PostgreSQL fake on a loopback port. Its listener is open from New on.
@@ -82,6 +116,7 @@ type Server struct {
 	password    string
 	conns       []net.Conn
 	statements  []string
+	probes      []string
 	arguments   [][]string
 	startups    []map[string]string
 	wg          sync.WaitGroup
@@ -90,6 +125,10 @@ type Server struct {
 	configBytes int
 	open        int
 	fault       Fault
+	probeFault  Fault
+	clockMs     int64
+	hasClock    bool
+	standby     bool
 	mu          sync.Mutex
 }
 
@@ -182,6 +221,15 @@ func (s *Server) Inject(fault Fault) {
 	defer s.mu.Unlock()
 
 	s.fault = fault
+}
+
+// InjectProbe makes the statements that ask the catalog (and only those) fail the way the fault says until it is
+// called again with [FaultNone]. A fault of [Server.Inject] applies to them too.
+func (s *Server) InjectProbe(fault Fault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.probeFault = fault
 }
 
 // Hold makes the statements wait for hook before they are answered; a hook that returns an error closes the

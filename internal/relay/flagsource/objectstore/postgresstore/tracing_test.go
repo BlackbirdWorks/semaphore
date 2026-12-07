@@ -99,11 +99,13 @@ func TestPostgresStore_Tracing(t *testing.T) {
 		wantStatus string
 		wantState  string
 		fault      pgfake.Fault
+		wantSpans  int
 	}{
-		{name: "a statement that works"},
+		// the probe of the catalog and the read
+		{name: "a statement that works", wantSpans: 2},
 		{
 			name: "a statement the server refuses", fault: pgfake.FaultPermission,
-			wantStatus: "ERROR: command failed (SQLSTATE 42501)", wantState: "42501",
+			wantStatus: "ERROR: command failed (SQLSTATE 42501)", wantState: "42501", wantSpans: 1,
 		},
 	}
 
@@ -132,25 +134,41 @@ func TestPostgresStore_Tracing(t *testing.T) {
 
 			found := spansNamed(exporter, spanSelect)
 
-			require.Len(t, found, 1, "one client span for the statement")
+			require.Len(t, found, tcase.wantSpans, "one client span for each statement")
 
-			span := found[0]
-			assert.Equal(t, trace.SpanKindClient, span.SpanKind)
-			assert.Equal(t, parent.SpanContext().SpanID(), span.Parent.SpanID(), "the span is a child of the caller")
-			assert.Equal(t, tcase.wantStatus, span.Status.Description)
+			for _, span := range found {
+				assert.Equal(t, trace.SpanKindClient, span.SpanKind)
+				assert.Equal(
+					t,
+					parent.SpanContext().SpanID(),
+					span.Parent.SpanID(),
+					"the span is a child of the caller",
+				)
 
-			attrs := map[string]string{}
-			for _, attr := range span.Attributes {
-				attrs[string(attr.Key)] = attr.Value.String()
+				attrs := map[string]string{}
+				for _, attr := range span.Attributes {
+					attrs[string(attr.Key)] = attr.Value.String()
+				}
+
+				assert.Equal(t, "flags", attrs["db.namespace"])
+				assert.Equal(t, "127.0.0.1", attrs["server.address"])
+
+				for _, key := range []string{
+					"db.query.text", "db.statement", "pgx.query.parameters", "user.name", "db.user",
+				} {
+					assert.NotContains(t, attrs, key, "the statement, its parameters and the user are not recorded")
+				}
 			}
 
-			assert.Equal(t, "flags", attrs["db.namespace"])
-			assert.Equal(t, "127.0.0.1", attrs["server.address"])
-			assert.Equal(t, tcase.wantState, attrs["pgx.sql_state"])
+			last := found[len(found)-1]
+			assert.Equal(t, tcase.wantStatus, last.Status.Description)
 
-			for _, key := range []string{"db.query.text", "db.statement", "pgx.query.parameters", "user.name", "db.user"} {
-				assert.NotContains(t, attrs, key, "the statement, its parameters and the user are not recorded")
+			wantState := map[string]string{}
+			for _, attr := range last.Attributes {
+				wantState[string(attr.Key)] = attr.Value.String()
 			}
+
+			assert.Equal(t, tcase.wantState, wantState["pgx.sql_state"])
 
 			assertNoSpanText(
 				t,
@@ -180,12 +198,13 @@ func TestPostgresStore_Tracing(t *testing.T) {
 		parent.End()
 		require.NoError(t, err)
 
-		names := make([]string, 0, 3)
+		names := make([]string, 0, 4)
 		for _, span := range spansOf(exporter) {
 			names = append(names, span.Name)
 		}
 
-		assert.ElementsMatch(t, []string{"connect", spanSelect, "poll"}, names)
+		assert.ElementsMatch(t, []string{"connect", spanSelect, spanSelect, "poll"}, names,
+			"the statement of the catalog and the read")
 	})
 }
 

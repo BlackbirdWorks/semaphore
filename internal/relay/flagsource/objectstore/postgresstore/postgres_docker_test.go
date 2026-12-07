@@ -160,7 +160,8 @@ func scenarioBadRows(t *testing.T, server *realPostgres, reader string) {
 		string(obj.Bytes),
 		"the definition that sorts last wins, whatever the row order",
 	)
-	assert.Contains(t, logs.String(), `"rows":5`)
+	assert.Contains(t, logs.String(), `"rows":1`, "the row without a flag name")
+	assert.Contains(t, logs.String(), `"rows":4`, "the rows whose config is no JSON object")
 	assert.Contains(t, logs.String(), `"replaced":1`)
 }
 
