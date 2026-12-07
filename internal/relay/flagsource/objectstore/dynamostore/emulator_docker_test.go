@@ -54,9 +54,13 @@ func newEmulatorEnv(t *testing.T) *emulatorEnv {
 		spy:   spy,
 		table: gopherstack.UniqueName(t, "flags"),
 		client: dynamodb.New(dynamodb.Options{
-			Region:           gopherstack.Region,
-			BaseEndpoint:     aws.String(srv.Endpoint),
-			Credentials:      credentials.NewStaticCredentialsProvider(gopherstack.AccessKey, gopherstack.SecretKey, ""),
+			Region:       gopherstack.Region,
+			BaseEndpoint: aws.String(srv.Endpoint),
+			Credentials: credentials.NewStaticCredentialsProvider(
+				gopherstack.AccessKey,
+				gopherstack.SecretKey,
+				"",
+			),
 			HTTPClient:       &http.Client{Transport: spy},
 			RetryMaxAttempts: emulatorAttempts,
 		}),
@@ -255,9 +259,10 @@ func (a *emulatorAdapter) PanicNextRead() bool {
 }
 
 func (a *emulatorAdapter) Stats() deltaset.Stats {
-	for _, one := range a.store.Stats() {
-		if one.Key == a.file {
-			return one.Stats
+	all := a.store.Stats()
+	for i := range all {
+		if all[i].Key == a.file {
+			return all[i].Stats
 		}
 	}
 
@@ -299,12 +304,12 @@ func TestEmulator_SuppliesStoreClock(t *testing.T) {
 	t.Parallel()
 
 	env := newEmulatorEnv(t)
-	env.put(t, emulatorFlag(deltaFileKey, "a", "one", "1700000000000", 0))
+	env.put(t, emulatorFlag(deltaFileKey, "a", "uno", "1700000000000", 0))
 
 	adapter := &emulatorAdapter{env: env, t: t, store: env.storeOn(t), file: deltaFileKey}
 
 	flags, _, err := adapter.Get(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"a": "one"}, flags)
+	assert.Equal(t, map[string]string{"a": "uno"}, flags)
 	assert.True(t, adapter.Stats().StoreNowSupplied)
 }

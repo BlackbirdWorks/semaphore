@@ -153,6 +153,11 @@ func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
 	assert.Contains(t, logs.String(), `"component":"dynamostore"`)
 }
 
+const (
+	retainFileA = "retain-a"
+	retainFileB = "retain-b"
+)
+
 // A reload that drops a flag file of the flags section removes the state of that file from the status; a file that is
 // added again starts with a full read.
 func TestCore_Reload_DynamoDBRetainsTheFilesOfTheFile(t *testing.T) {
@@ -160,8 +165,8 @@ func TestCore_Reload_DynamoDBRetainsTheFilesOfTheFile(t *testing.T) {
 
 	srv := dynamofake.New(t)
 	srv.CreateFlagTable(dynamoTable)
-	require.NoError(t, srv.PutFlag(dynamoTable, "one", flagName, sevenDefinition, 1000))
-	require.NoError(t, srv.PutFlag(dynamoTable, "two", "other", sevenDefinition, 1000))
+	require.NoError(t, srv.PutFlag(dynamoTable, retainFileA, flagName, sevenDefinition, 1000))
+	require.NoError(t, srv.PutFlag(dynamoTable, retainFileB, "other", sevenDefinition, 1000))
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
@@ -171,8 +176,8 @@ func TestCore_Reload_DynamoDBRetainsTheFilesOfTheFile(t *testing.T) {
 			"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
 			"flags:\n  sources:\n" + sources + "flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
 	}
-	one := "    - {connection: ddb, key: one.json}\n"
-	two := "    - {connection: ddb, key: two.json}\n"
+	one := "    - {connection: ddb, key: " + retainFileA + ".json}\n"
+	two := "    - {connection: ddb, key: " + retainFileB + ".json}\n"
 
 	harness := startFlags(t, doc(one+two), opts, &flagStore{})
 	harness.awaitGeneration(t, 1)
@@ -190,22 +195,22 @@ func TestCore_Reload_DynamoDBRetainsTheFilesOfTheFile(t *testing.T) {
 		return out
 	}
 
-	assert.Equal(t, map[string]int{"one": 1, "two": 1}, files())
+	assert.Equal(t, map[string]int{retainFileA: 1, retainFileB: 1}, files())
 
 	// the reload drops a file: it leaves the status at once
 	require.NoError(t, harness.core.Reload(parse(t, doc(one), opts)))
-	assert.Equal(t, map[string]int{"one": 1}, files())
+	assert.Equal(t, map[string]int{retainFileA: 1}, files())
 
 	// and the next pass does not read it again
 	harness.poll(t)
 	harness.awaitGeneration(t, 2)
 
-	assert.Equal(t, map[string]int{"one": 1}, files())
+	assert.Equal(t, map[string]int{retainFileA: 1}, files())
 
 	// the file comes back: its first read is a full read of a new state, the other file is not read in full again
 	require.NoError(t, harness.core.Reload(parse(t, doc(one+two), opts)))
 	harness.poll(t)
 	harness.awaitGeneration(t, 3)
 
-	assert.Equal(t, map[string]int{"one": 1, "two": 1}, files())
+	assert.Equal(t, map[string]int{retainFileA: 1, retainFileB: 1}, files())
 }

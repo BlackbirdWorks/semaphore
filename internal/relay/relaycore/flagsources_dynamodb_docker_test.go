@@ -12,7 +12,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -89,7 +88,8 @@ func (r *rig) served(flag string) (any, bool) {
 		return nil, false
 	}
 
-	res, err := r.core.Evaluator().RawVariation(context.Background(), set, flag, ffcontext.NewEvaluationContext("user"), nil)
+	res, err := r.core.Evaluator().
+		RawVariation(context.Background(), set, flag, ffcontext.NewEvaluationContext("user"), nil)
 
 	return res.Value, err == nil
 }
@@ -133,7 +133,7 @@ func TestE2E_FlagSourcesDynamoDBEmulator(t *testing.T) {
 	assert.True(t, found)
 	assert.EqualValues(t, 8, got)
 
-	fileStats := func() (full, delta int) {
+	fileStats := func() (int, int) {
 		incremental := harness.core.Status().Incremental
 		require.Len(t, incremental, 1)
 		require.Len(t, incremental[0].Files, 1)

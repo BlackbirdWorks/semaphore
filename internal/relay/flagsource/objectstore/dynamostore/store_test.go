@@ -750,6 +750,13 @@ func (failingProvider) DynamoDB(context.Context, string) (*dynamodb.Client, erro
 	return nil, errNoClient
 }
 
+const (
+	retainA    = "retain-a"
+	retainB    = "retain-b"
+	retainKeyA = retainA + ".json"
+	retainKeyB = retainB + ".json"
+)
+
 // Retain drops the state of the files that are not named: they are no longer shown by Stats, and a file that comes back
 // starts with a full read. Keys that are no file are ignored.
 func TestStore_Retain(t *testing.T) {
@@ -761,9 +768,18 @@ func TestStore_Retain(t *testing.T) {
 		wantFiles []string
 		wantDelta int
 	}{
-		{name: "one file kept", keep: []string{"one.json"}, wantFiles: []string{"one"}},
-		{name: "both kept", keep: []string{"one.json", "two.json"}, wantFiles: []string{"one", "two"}, wantDelta: 1},
-		{name: "keys that are no file are ignored", keep: []string{"one.json", "two.yaml", ""}, wantFiles: []string{"one"}},
+		{name: "one file kept", keep: []string{retainKeyA}, wantFiles: []string{retainA}},
+		{
+			name:      "both kept",
+			keep:      []string{retainKeyA, retainKeyB},
+			wantFiles: []string{retainA, retainB},
+			wantDelta: 1,
+		},
+		{
+			name:      "keys that are no file are ignored",
+			keep:      []string{retainKeyA, retainB + ".yaml", ""},
+			wantFiles: []string{retainA},
+		},
 		{name: "nothing kept", keep: nil, wantFiles: nil},
 	}
 
@@ -772,32 +788,32 @@ func TestStore_Retain(t *testing.T) {
 			t.Parallel()
 
 			env := newDeltaEnv(t)
-			env.put(t, flagItem("one", "a", "1", at(updBase), 0))
-			env.put(t, flagItem("two", "b", "2", at(updBase), 0))
+			env.put(t, flagItem(retainA, "a", "1", at(updBase), 0))
+			env.put(t, flagItem(retainB, "b", "2", at(updBase), 0))
 
 			store := env.storeOn(t)
 
-			for _, key := range []string{"one.json", "two.json"} {
+			for _, key := range []string{retainKeyA, retainKeyB} {
 				_, err := store.Get(t.Context(), objectstore.GetRequest{Key: key, Limit: bodyLimit})
 				require.NoError(t, err)
 			}
 
 			store.Retain(tt.keep)
 
-			var files []string
+			files := make([]string, 0, len(store.Stats()))
 			for _, one := range store.Stats() {
 				files = append(files, one.Key)
 			}
 
-			assert.Equal(t, tt.wantFiles, files)
+			assert.ElementsMatch(t, tt.wantFiles, files)
 
 			// a dropped file is read in full again, with no ETag the store remembers
-			got, err := store.Get(t.Context(), objectstore.GetRequest{Key: "two.json", Limit: bodyLimit})
+			got, err := store.Get(t.Context(), objectstore.GetRequest{Key: retainKeyB, Limit: bodyLimit})
 			require.NoError(t, err)
 			assert.Equal(t, map[string]string{"b": "2"}, decode(t, got.Bytes))
 
 			for _, one := range store.Stats() {
-				if one.Key == "two" {
+				if one.Key == retainB {
 					assert.Equal(t, 1, one.Stats.FullPasses)
 					assert.Equal(t, tt.wantDelta, one.Stats.DeltaPasses)
 				}

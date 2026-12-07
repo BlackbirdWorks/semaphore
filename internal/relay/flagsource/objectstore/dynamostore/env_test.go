@@ -60,8 +60,8 @@ type fault struct {
 type spyTransport struct {
 	next      http.RoundTripper
 	fault     *fault
-	reads     int
 	cursor    string
+	reads     int
 	rewrites  int
 	mu        sync.Mutex
 	boom      bool
@@ -218,8 +218,8 @@ func (s *spyTransport) observe(resp *http.Response, kind string) *http.Response 
 	return resp
 }
 
-// withCursor adds the LastEvaluatedKey that setCursor asked for to the answer, once. The key holds the attributes of the
-// key of the table, and the update time for the index.
+// withCursor adds the LastEvaluatedKey that setCursor asked for to the answer, once. The key holds the attributes of
+// the key of the table, and the update time for the index.
 func (s *spyTransport) withCursor(payload []byte, kind string) []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -249,12 +249,12 @@ func (s *spyTransport) withCursor(payload []byte, kind string) []byte {
 
 	var err error
 
-	answer["LastEvaluatedKey"], err = json.Marshal(last)
+	answer["LastEvaluatedKey"], err = json.Marshal(last, jsonkit.Wire())
 	if err != nil {
 		return payload
 	}
 
-	out, err := json.Marshal(answer)
+	out, err := json.Marshal(answer, jsonkit.Wire())
 	if err != nil {
 		return payload
 	}
