@@ -21,8 +21,6 @@ func invalid(format string, args ...any) error {
 const (
 	opEquals     = "="
 	opBeginsWith = "begins_with"
-	tableKeys    = 2
-	indexKeys    = 4
 	// defaultPageItems is the number of items of a page of Query unless [Server.SetPageItems] says otherwise: far more
 	// than a test of a few items fills, as the 1 MB page of the service is for small items.
 	defaultPageItems = 1000
@@ -267,10 +265,9 @@ func (t *keyedTable) project(tgt view, r *row) (jsontext.Value, error) {
 // startKey reads ExclusiveStartKey as a position in the view: the keys of the table and of the index, of their types,
 // and in the partition of the query.
 func (t *keyedTable) startKey(tgt view, start map[string]jsontext.Value, partition scalar) (*entry, error) {
-	known := len(start) == tableKeys
-	if tgt.index {
-		known = len(start) == indexKeys || (len(start) == indexKeys-1 && tgt.hashKey == t.schema.HashKey)
-	}
+	names := []string{t.schema.HashKey, t.schema.RangeKey, tgt.hashKey, tgt.rangeKey}
+	slices.Sort(names)
+	known := len(start) == len(slices.Compact(names))
 
 	pos := &entry{row: &row{}}
 	oks := [4]bool{}

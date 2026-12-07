@@ -16,8 +16,11 @@
 //   - [AttrUpd]: the update time in Unix MILLISECONDS, UTC, as a DynamoDB number. It is the sort key of [IndexChanged].
 //     A writer that gives seconds is not refused: the value reads as a time in January 1970, so the item looks very
 //     old to the relay. An item without it is not in the index.
-//   - [AttrRev]: optional, a non-negative whole number. When two versions of an item carry the same [AttrUpd], the
-//     higher one wins; absent counts as 0.
+//   - [AttrRev]: optional, a whole number from 0 to 9223372036854775807 (inclusive; a larger value is refused when
+//     read). Absent counts as 0. Versions are compared by [AttrUpd], then by [AttrRev]: the greater version
+//     replaces the held item. Two versions with the same [AttrUpd] and [AttrRev] are a tie: a tombstone wins over a
+//     live item, and of two live items with other content the later read replaces the earlier one. Advance [AttrUpd]
+//     or [AttrRev] on every write so that no tie arises (the rule is that of the delta set of the store adapters).
 //   - [AttrDel]: true on a tombstone, the item of a deleted flag. A tombstone keeps its key and its [AttrUpd] so that a
 //     delta read through the index sees the delete.
 //   - [AttrTTL]: the time to live of the item in Unix SECONDS (not milliseconds), the TTL attribute of the table. A
@@ -29,6 +32,7 @@ package dynamokey
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -185,14 +189,17 @@ func (k Key) PK() string { return pkPrefix + k.file }
 func (k Key) SK() string { return skPrefix + k.flag }
 
 // FormatUpdate is the value of [AttrUpd] for a time: Unix milliseconds, a plain decimal number. DynamoDB orders a
-// number by value, so the index orders the items by time. A time before the epoch has no value here.
-func FormatUpdate(at time.Time) (string, error) {
-	millis := at.UnixMilli()
-	if millis < 0 {
-		return "", fmt.Errorf("%s: %w", at.UTC().Format(time.RFC3339Nano), ErrTime)
+// number by value, so the index orders the items by time. A time before the epoch, or after the largest instant in
+// whole int64 milliseconds, has no value here.
+func FormatUpdate(moment time.Time) (string, error) {
+	// UnixMilli wraps for a time beyond the int64 milliseconds, so the bounds are checked on the instant first.
+	if moment.Before(time.UnixMilli(0)) || moment.After(time.UnixMilli(math.MaxInt64)) {
+		return "", fmt.Errorf("%s: %w", moment.UTC().Format(time.RFC3339Nano), ErrTime)
 	}
 
-	return strconv.FormatInt(millis, timeBase), nil
+	updateMs := moment.UnixMilli()
+
+	return strconv.FormatInt(updateMs, timeBase), nil
 }
 
 // whole reads the number text of the table: a non-negative whole number in plain decimal form, with or without a zero

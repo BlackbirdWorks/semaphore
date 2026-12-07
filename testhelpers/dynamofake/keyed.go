@@ -55,6 +55,20 @@ func validNumber(text string) bool {
 	return len(digits) <= maxDigits
 }
 
+// inRange tells whether a number is zero or has a magnitude DynamoDB accepts: from 1E-130 to
+// 9.9999999999999999999999999999999999999E+125.
+func inRange(num *big.Rat) bool {
+	if num.Sign() == 0 {
+		return true
+	}
+
+	low, _ := new(big.Rat).SetString("1e-130")
+	high, _ := new(big.Rat).SetString("9.9999999999999999999999999999999999999e125")
+	mag := new(big.Rat).Abs(num)
+
+	return mag.Cmp(low) >= 0 && mag.Cmp(high) <= 0
+}
+
 // Index is a global secondary index of a keyed table. Both keys are required. An item without both attributes is not
 // in the index (a sparse index). The types of the keys are [TypeS] or [TypeN]; an empty one is [TypeS].
 type Index struct {
@@ -105,7 +119,7 @@ func parseScalar(value jsontext.Value) (scalar, bool) {
 
 		if name == "N" {
 			num, ok := new(big.Rat).SetString(text)
-			if !ok || !validNumber(text) {
+			if !ok || !validNumber(text) || !inRange(num) {
 				return scalar{}, false
 			}
 
@@ -156,19 +170,22 @@ type row struct {
 	rng   scalar
 }
 
-func (r *row) id() string { return r.hash.canon() + "\x00" + r.rng.canon() }
+// rowID is the identity of a row: its two canonical key values, kept apart so that no pair of keys can run together.
+type rowID struct{ hash, rng string }
+
+func (r *row) id() rowID { return rowID{hash: r.hash.canon(), rng: r.rng.canon()} }
 
 // pending is a write that the indexes have not seen yet.
 type pending struct {
 	row  *row
-	id   string
+	id   rowID
 	left int
 }
 
 // keyedTable is a table with a key schema.
 type keyedTable struct {
-	rows    map[string]*row
-	indexed map[string]*row
+	rows    map[rowID]*row
+	indexed map[rowID]*row
 	schema  Schema
 	queue   []pending
 }
@@ -224,7 +241,10 @@ func (s *Server) CreateTable(name string, schema *Schema) {
 
 	delete(s.tables, name)
 
-	s.keyed[name] = &keyedTable{schema: *schema, rows: map[string]*row{}, indexed: map[string]*row{}}
+	own := *schema
+	own.Indexes = slices.Clone(schema.Indexes)
+
+	s.keyed[name] = &keyedTable{schema: own, rows: map[rowID]*row{}, indexed: map[rowID]*row{}}
 }
 
 // Put writes an item (the JSON of its attributes in the typed form of the service) to a keyed table, and replaces the
@@ -310,7 +330,7 @@ func keyOf(table *keyedTable, attrs map[string]jsontext.Value) (*row, bool) {
 }
 
 // enqueue sends a write to the indexes after the lag. The caller holds the lock.
-func (s *Server) enqueue(table *keyedTable, id string, entry *row) {
+func (s *Server) enqueue(table *keyedTable, id rowID, entry *row) {
 	table.queue = append(table.queue, pending{id: id, row: entry, left: s.indexLag})
 	table.drain()
 }

@@ -402,7 +402,9 @@ func TestServer_Query_Ties(t *testing.T) {
 				query.ScanIndexForward = aws.Bool(false)
 			}
 
-			pages, _ := pager(t, clientOn(t, srv), query)
+			pages, endless := pager(t, clientOn(t, srv), query)
+
+			assert.False(t, endless, "the last page names no key")
 
 			var got []string
 			for _, page := range pages {
@@ -609,6 +611,8 @@ func TestServer_Seeding(t *testing.T) {
 		`{"pk":{"N":"1"},"sk":{"S":"b"}}`, `{"pk":{"S":"a"},"sk":{"S":"b"},"upd":{"S":"1"}}`,
 		`{"pk":{"S":"a"},"sk":{"S":"b"},"upd":{"N":"1/2"}}`, `{"pk":{"S":"a"},"sk":{"S":"b"},"upd":{"N":"0x10"}}`,
 		`{"pk":{"S":"a"},"sk":{"S":"b"},"upd":{"N":"` + strings.Repeat("1", 39) + `"}}`,
+		`{"pk":{"S":"a"},"sk":{"S":"b"},"upd":{"N":"1e126"}}`, `{"pk":{"S":"a"},"sk":{"S":"b"},"upd":{"N":"-1e126"}}`,
+		`{"pk":{"S":"a"},"sk":{"S":"b"},"upd":{"N":"1e-131"}}`,
 	} {
 		require.ErrorContains(t, srv.Put(flagsTable, bad), "key schema", bad)
 	}
@@ -618,13 +622,17 @@ func TestServer_Seeding(t *testing.T) {
 		`{"pk":{"S":"a"},"sk":{"S":"c"},"upd":{"N":"1.70E+12"}}`,
 		`{"pk":{"S":"a"},"sk":{"S":"d"},"upd":{"N":"` + strings.Repeat("1", 38) + `000000"}}`,
 		`{"pk":{"S":"a"},"sk":{"S":"e"},"upd":{"N":"-0.5"}}`,
+		`{"pk":{"S":"a"},"sk":{"S":"f"},"upd":{"N":"9.9999999999999999999999999999999999999E+125"}}`,
+		`{"pk":{"S":"a"},"sk":{"S":"g"},"upd":{"N":"1E-130"}}`, `{"pk":{"S":"a"},"sk":{"S":"h"},"upd":{"N":"0"}}`,
 	} {
 		require.NoError(t, srv.Put(flagsTable, good), good)
 	}
 
 	require.ErrorContains(t, srv.Delete(flagsTable, `{`), "key schema")
 	require.ErrorContains(t, srv.Delete(flagsTable, `{"pk":{"S":"a"}}`), "key schema")
-	require.NoError(t, srv.Delete(flagsTable, `{"pk":{"S":"a"},"sk":{"S":"b"}}`), "an absent item is no error")
+	require.NoError(t, srv.Delete(flagsTable, `{"pk":{"S":"a"},"sk":{"S":"never"}}`), "an absent item is no error")
+	require.NoError(t, srv.Delete(flagsTable, `{"pk":{"S":"a"},"sk":{"S":"b"}}`))
+	require.NoError(t, srv.Delete(flagsTable, `{"pk":{"S":"a"},"sk":{"S":"b"}}`), "the second delete finds nothing")
 }
 
 func TestServer_ScanOfAKeyedTable(t *testing.T) {
@@ -654,4 +662,161 @@ func TestServer_BatchGetItem_NoKeys(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Contains(t, body, "Member must have length greater than or equal to 1")
+}
+
+func TestServer_BatchGetItem_EmptyRequest(t *testing.T) {
+	t.Parallel()
+
+	srv, client := seeded(t)
+	srv.LeaveUnprocessed(1, 1)
+
+	status, body := call(t, srv, "DynamoDB_20120810.BatchGetItem", signed, `{"RequestItems":{}}`)
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Contains(t, body, "ValidationException")
+
+	out, err := client.BatchGetItem(t.Context(), &dynamodb.BatchGetItemInput{
+		RequestItems: map[string]types.KeysAndAttributes{
+			flagsTable: {Keys: []map[string]types.AttributeValue{keyOf(flagA), keyOf(flagC)}},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{flagC}, sortKeys(unprocessed(out)), "the refused request left the scripted call pending")
+}
+
+func TestServer_DeleteTable_Keyed(t *testing.T) {
+	t.Parallel()
+
+	srv, client := seeded(t)
+	srv.DeleteTable(flagsTable)
+
+	_, err := client.Query(t.Context(), queryOf(""))
+	require.ErrorContains(t, err, codeNotFound)
+
+	_, err = client.BatchGetItem(t.Context(), &dynamodb.BatchGetItemInput{
+		RequestItems: map[string]types.KeysAndAttributes{
+			flagsTable: {Keys: []map[string]types.AttributeValue{keyOf(flagA)}},
+		},
+	})
+	require.ErrorContains(t, err, codeNotFound)
+	require.ErrorContains(t, srv.Put(flagsTable, item("v1#a", flagA, "1")), "no such keyed table")
+}
+
+func TestServer_Keys_DoNotRunTogether(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.CreateTable(flagsTable, schema())
+
+	require.NoError(t, srv.Put(flagsTable, `{"pk":{"S":"a"},"sk":{"S":"b\u0000Sc"}}`))
+	require.NoError(t, srv.Put(flagsTable, `{"pk":{"S":"a\u0000Sb"},"sk":{"S":"c"}}`))
+
+	out, err := clientOn(t, srv).Scan(t.Context(), &dynamodb.ScanInput{TableName: aws.String(flagsTable)})
+	require.NoError(t, err)
+	assert.Len(t, out.Items, 2, "two different keys are two items")
+}
+
+func TestServer_CreateTable_OwnsItsIndexes(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	shared := schema()
+	srv.CreateTable(flagsTable, shared)
+
+	shared.Indexes[0].Name = "renamed"
+	srv.CreateTable("other", shared)
+
+	_, err := clientOn(t, srv).Query(t.Context(), queryOf(changed))
+	require.NoError(t, err, "the first table keeps the name its index had")
+}
+
+// drain reads every page, feeding each LastEvaluatedKey back, and counts how often each table partition key came up.
+func drain(t *testing.T, client *dynamodb.Client, query *dynamodb.QueryInput) map[string]int {
+	t.Helper()
+
+	seen := map[string]int{}
+
+	for page := 0; ; page++ {
+		require.Less(t, page, 20, "the pages end")
+
+		out, err := client.Query(t.Context(), query)
+		require.NoError(t, err, "the key the fake returned is a key it accepts")
+
+		for _, it := range out.Items {
+			if text, ok := it["pk"].(*types.AttributeValueMemberS); ok {
+				seen[text.Value]++
+			}
+		}
+
+		if len(out.LastEvaluatedKey) == 0 {
+			return seen
+		}
+
+		query.ExclusiveStartKey = out.LastEvaluatedKey
+	}
+}
+
+// TestServer_Query_ResumesFromItsOwnKey feeds the LastEvaluatedKey of every page back as ExclusiveStartKey for the
+// index shapes the adapter can use: the partition key of the table, another one, and number keys.
+func TestServer_Query_ResumesFromItsOwnKey(t *testing.T) {
+	t.Parallel()
+
+	byGroup := dynamofake.Index{Name: "bygroup", HashKey: "grp", HashType: dynamofake.TypeS, RangeKey: "sk",
+		RangeType: dynamofake.TypeS}
+	byTime := dynamofake.Index{Name: "bytime", HashKey: "tgrp", HashType: dynamofake.TypeN, RangeKey: attrUpd,
+		RangeType: dynamofake.TypeN}
+	items := []string{
+		`{"pk":{"S":"x1"},"sk":{"S":"s1"},"grp":{"S":"g"},"upd":{"N":"2.0"}}`,
+		`{"pk":{"S":"x2"},"sk":{"S":"s1"},"grp":{"S":"g"},"upd":{"N":"2"}}`,
+		`{"pk":{"S":"x3"},"sk":{"S":"s2"},"grp":{"S":"g"},"upd":{"N":"1.50"}}`,
+		`{"pk":{"S":"x4"},"sk":{"S":"s3"},"grp":{"S":"g"},"upd":{"N":"1.5"}}`,
+		`{"pk":{"S":"x5"},"sk":{"S":"s4"},"tgrp":{"N":"7.0"},"upd":{"N":"2"}}`,
+		`{"pk":{"S":"x6"},"sk":{"S":"s5"},"tgrp":{"N":"7"},"upd":{"N":"2.00"}}`,
+		`{"pk":{"S":"x7"},"sk":{"S":"s6"},"tgrp":{"N":"7"},"upd":{"N":"3"}}`,
+	}
+	tests := []struct {
+		partition types.AttributeValue
+		name      string
+		index     string
+		hashAttr  string
+		wantCount int
+	}{
+		{name: "an index with another partition key", index: "bygroup", hashAttr: "grp", partition: str("g"),
+			wantCount: 4},
+		{name: "a number partition and a number range with ties", index: "bytime", hashAttr: "tgrp",
+			partition: num("7.0"), wantCount: 3},
+	}
+
+	for _, tt := range tests {
+		for _, limit := range []int32{1, 2} {
+			for _, forward := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s limit=%d forward=%v", tt.name, limit, forward), func(t *testing.T) {
+					t.Parallel()
+
+					srv := dynamofake.New(t)
+					srv.CreateTable(flagsTable, &dynamofake.Schema{
+						HashKey: "pk", HashType: dynamofake.TypeS, RangeKey: "sk", RangeType: dynamofake.TypeS,
+						Indexes: []dynamofake.Index{byGroup, byTime},
+					})
+
+					for _, it := range items {
+						require.NoError(t, srv.Put(flagsTable, it))
+					}
+
+					query := &dynamodb.QueryInput{
+						TableName: aws.String(flagsTable), IndexName: aws.String(tt.index),
+						KeyConditionExpression:    aws.String(tt.hashAttr + " = :g"),
+						ExpressionAttributeValues: map[string]types.AttributeValue{":g": tt.partition},
+						Limit:                     aws.Int32(limit), ScanIndexForward: aws.Bool(forward),
+					}
+					seen := drain(t, clientOn(t, srv), query)
+
+					assert.Len(t, seen, tt.wantCount)
+
+					for key, count := range seen {
+						assert.Equal(t, 1, count, "%s is read once", key)
+					}
+				})
+			}
+		}
+	}
 }

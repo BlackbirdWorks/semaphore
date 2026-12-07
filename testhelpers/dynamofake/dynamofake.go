@@ -144,12 +144,13 @@ func (s *Server) SetTable(name string, items ...string) {
 	s.tables[name] = values
 }
 
-// DeleteTable removes the table.
+// DeleteTable removes the table, plain or keyed, with the writes that wait for its indexes.
 func (s *Server) DeleteTable(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	delete(s.tables, name)
+	delete(s.keyed, name)
 }
 
 // SetPageSize sets the number of items of a page of Scan (Query has [Server.SetPageItems]).

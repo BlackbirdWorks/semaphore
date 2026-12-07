@@ -48,6 +48,12 @@ func (s *Server) LeaveUnprocessed(n, calls int) {
 
 // batchGet answers BatchGetItem on keyed tables.
 func (s *Server) batchGet(req *input) (any, error) {
+	if len(req.RequestItems) == 0 {
+		return nil, invalid("1 validation error detected: Value '{}' at 'requestItems' failed to satisfy constraint: " +
+			"Map value must satisfy constraint: [Member must have length less than or equal to 100, Member must have " +
+			"length greater than or equal to 1]")
+	}
+
 	names := mapKeys(req.RequestItems)
 
 	var keys []batchKey
@@ -68,7 +74,7 @@ func (s *Server) batchGet(req *input) (any, error) {
 				"satisfy constraint: Member must have length greater than or equal to 1", name)
 		}
 
-		seen := map[string]bool{}
+		seen := map[rowID]bool{}
 
 		for _, key := range spec.Keys {
 			probe, ok := keyOf(table, key)

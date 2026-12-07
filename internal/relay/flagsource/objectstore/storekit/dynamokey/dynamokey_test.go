@@ -167,6 +167,11 @@ func TestFormatUpdate(t *testing.T) {
 			want: "1796518923456"},
 		{name: "below a millisecond is cut", at: time.UnixMilli(5).Add(999 * time.Microsecond), want: "5"},
 		{name: "before the epoch", at: time.UnixMilli(-1), wantErr: dynamokey.ErrTime},
+		{name: "the largest millisecond", at: time.UnixMilli(math.MaxInt64), want: "9223372036854775807"},
+		{name: "past the largest millisecond that wraps to a small one", at: time.Unix(18446744073709552, 0),
+			wantErr: dynamokey.ErrTime},
+		{name: "before the epoch that wraps to a large one", at: time.Unix(-9223372036854776, 0),
+			wantErr: dynamokey.ErrTime},
 	}
 
 	for _, tt := range tests {
@@ -218,6 +223,10 @@ func TestParseUpdate(t *testing.T) {
 			got, err := dynamokey.ParseUpdate(tt.value)
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.True(t, tt.wantAt.Equal(got), "got %v want %v", got, tt.wantAt)
+
+			if tt.wantErr == nil {
+				assert.Equal(t, time.UTC, got.Location(), "a parsed time is in UTC")
+			}
 		})
 	}
 }
