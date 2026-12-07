@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -48,10 +49,8 @@ type Store struct {
 	client  valkey.Client
 	dialing *dialCall
 	virtual map[string]string
-	group   *deltaset.Group
-	cache   map[string]assembled
+	reader  *keysync.Reader
 	timeout time.Duration
-	overlap time.Duration
 	mu      sync.Mutex
 	closed  bool
 }
@@ -81,18 +80,14 @@ func New(cfg *Config) (*Store, error) {
 		timeout = storekit.DefaultCloudRequestTimeout
 	}
 
-	timing := cfg.Timing
-	timing.Mode = deltaset.CountMode
+	store := &Store{dial: cfg.Dial, virtual: virtual, timeout: timeout}
 
-	group, err := deltaset.NewGroup(timing)
+	store.reader, err = keysync.NewReader("valkey", source{store: store}, cfg.Timing)
 	if err != nil {
-		return nil, fmt.Errorf("valkey store: %w", err)
+		return nil, fmt.Errorf("%w", err)
 	}
 
-	return &Store{
-		dial: cfg.Dial, virtual: virtual, timeout: timeout, group: group, cache: map[string]assembled{},
-		overlap: timing.WithDefaults().Overlap,
-	}, nil
+	return store, nil
 }
 
 // Format implements [fmt.Formatter]: every verb prints the kind of the store and nothing of the setting.
@@ -154,13 +149,8 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	return objectstore.Object{Bytes: value, ETag: etag, Marker: etag}, nil
 }
 
-// object is the content of a key: the value of a real key, or the assembled flag file of a virtual one. limit bounds
-// the value and the assembled document.
+// object is the content of a real key; limit bounds the value.
 func (s *Store) object(ctx context.Context, key string, limit int64) ([]byte, error) {
-	if prefix, virtual := s.virtual[key]; virtual {
-		return s.assemble(ctx, prefix, limit)
-	}
-
 	var (
 		content []byte
 		found   bool

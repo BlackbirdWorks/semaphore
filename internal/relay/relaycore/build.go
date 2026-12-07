@@ -112,6 +112,7 @@ func objectStores(
 			}
 
 			built.stores[name], built.listers[name] = store, store
+			built.addIncremental(name, store, len(conn.Redis.FlagFiles))
 		case conn.Valkey != nil:
 			store, err := storebuild.Valkey(conn.Valkey, opts, providers)
 			if err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/redisstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest/keysynctest"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -124,8 +125,8 @@ func TestRedisStore_FlagFile_SameAsGOFF(t *testing.T) {
 	assert.JSONEq(t, string(want), string(obj.Bytes))
 }
 
-// A value that is not JSON fails the whole document, as for GO Feature Flag: the flags of the other keys are not served
-// without it. The error holds no text of the value.
+// A value that is not JSON is an unreadable item, not a failed pass: the other flags are served, the broken one is
+// absent at a cold start and keeps its held definition afterwards. The log holds no text of the value.
 func TestRedisStore_FlagFile_NotJSON(t *testing.T) {
 	t.Parallel()
 
@@ -134,23 +135,29 @@ func TestRedisStore_FlagFile_NotJSON(t *testing.T) {
 	stub.Put("goff:broken", "{PLANTED-FLAG-CONTENT")
 
 	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
+	ctx, out := keysynctest.Logged(t)
 
-	obj, err := read(t.Context(), store, goffKey, "")
+	obj, err := read(ctx, store, goffKey, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"alpha":`+flagOne+`}`, string(obj.Bytes), "a cold start serves the rest")
+	assert.Equal(t, 1, out.Count("are not read"), "one warning for the state")
+	assert.NotContains(t, out.Text(), "PLANTED")
 
-	fetch, ok := errorAs(err)
-	require.True(t, ok)
-	require.ErrorIs(t, err, redisstore.ErrNotJSON)
-	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
-	assert.True(t, fetch.Retryable)
-	assert.Zero(t, obj)
-	assert.NotContains(t, err.Error(), "PLANTED")
-
-	// the next poll serves it again once the value is repaired
+	// repaired: served, and the line that says so is logged once
 	stub.Put("goff:broken", flagTwo)
 
-	obj, err = read(t.Context(), store, goffKey, "")
+	obj, err = read(ctx, store, goffKey, "")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"alpha":`+flagOne+`,"broken":`+flagTwo+`}`, string(obj.Bytes))
+	assert.Equal(t, 1, out.Count("JSON again"))
+
+	// broken again: the definition held stays served
+	stub.Put("goff:broken", "{")
+
+	obj, err = read(ctx, store, goffKey, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"alpha":`+flagOne+`,"broken":`+flagTwo+`}`, string(obj.Bytes))
+	assert.Equal(t, 2, out.Count("are not read"))
 }
 
 // No key under the prefix is the empty flag file (the newest state: no flag, as for GO Feature Flag), with an ETag of

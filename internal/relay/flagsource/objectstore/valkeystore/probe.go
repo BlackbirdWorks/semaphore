@@ -11,9 +11,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
 )
 
-// allScores asks [Store.probe] for every member of the set.
-const allScores = -1
-
 // msPerSecond and usPerMilli turn the answer of TIME into milliseconds.
 const (
 	msPerSecond = 1000
@@ -23,13 +20,9 @@ const (
 // probeReplies is the number of answers of one probe: the cardinality, the members and the time.
 const probeReplies = 3
 
-// errProbeRefused is the cause of a probe that the server refused (the ACL of the user lacks one of its commands): the
-// file is then read in full at every pass, as before the sorted set.
-var errProbeRefused = errors.New("valkey: the sorted set cannot be read")
-
 // probe is the atomic read of the sorted set of a prefix: one MULTI with ZCARD, ZRANGEBYSCORE from since (every member
-// for [allScores]) and TIME, then EXEC, so that no write lands between the count and the members. On a cluster all of
-// it is one key, so one slot. A refused command is [errProbeRefused].
+// for [keysync.AllScores]) and TIME, then EXEC, so that no write lands between the count and the members. On a cluster all of
+// it is one key, so one slot. A refused command is [keysync.ErrRefused].
 func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.Snapshot, error) {
 	client, err := s.conn(ctx)
 	if err != nil {
@@ -37,7 +30,7 @@ func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.
 	}
 
 	low := "-inf"
-	if since != allScores {
+	if since != keysync.AllScores {
 		low = strconv.FormatInt(since, 10)
 	}
 
@@ -58,7 +51,7 @@ func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.
 
 		reply, replied := replyOf(resErr)
 		if replied && refused(reply.Error()) {
-			return keysync.Snapshot{}, fmt.Errorf("%w", errProbeRefused)
+			return keysync.Snapshot{}, fmt.Errorf("%w", keysync.ErrRefused)
 		}
 
 		return keysync.Snapshot{}, classify(ctx, resErr)
