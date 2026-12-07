@@ -419,6 +419,10 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 // readPass runs the reading of a pass under the pass timeout. A store that stalls (a body that never ends) is cut
 // when the bound is reached: the requests return, the pass fails with [ErrPass] and the lane is free for the next one.
 // The bound ends the reading only: delivering to the consumer runs under the context of the lane.
+//
+// The lane waits for every reader to return: a late result must not land in the next pass. So the bound relies on the
+// stores honouring their context (the contract of [objectstore.ObjectStore]: Get and List return when it ends); a
+// reader that ignores it would hold the lane. There is no abandonment of a reader on purpose.
 func (s *lane) readPass(ctx context.Context) (*passResult, error) {
 	readCtx, cancel := context.WithTimeout(ctx, s.cfg.PassTimeout)
 	defer cancel()
