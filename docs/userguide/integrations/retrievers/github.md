@@ -57,7 +57,7 @@ The relay asks again at every `flagSets.pollInterval`. A file that did not chang
 ## Limits
 
 - Every file is named with `key`; a `prefix` is refused.
-- When the rate limit is used up, the source waits until the reset time the host sends, at most one hour, then tries once.
+- When the rate limit is used up, the source waits until the reset time the host sends, however far away it is, then tries once.
 - A file that GitHub stops serving keeps its last flags until you remove its `key` line and send `SIGHUP`.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).
