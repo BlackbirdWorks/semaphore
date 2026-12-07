@@ -2,6 +2,7 @@ package keysynctest
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,19 +23,26 @@ const (
 	logNoMember      = "have no member"
 	logNoKey         = "sorted set and the keys differ"
 	logRefused       = "refuses the commands"
-	logWorks         = "the sorted set works"
-	logNotJSON       = "are not read"
-	logJSONAgain     = "JSON again"
-	keyA             = Prefix + "a"
-	keyB             = Prefix + "b"
-	keyC             = Prefix + "c"
-	valA             = `{"v":1}`
-	valB             = `{"v":2}`
-	valC             = `{"v":3}`
-	valA2            = `{"v":11}`
-	bodyAB           = `{"a":{"v":1},"b":{"v":2}}`
-	bodyA            = `{"a":{"v":1}}`
-	bodyA2B          = `{"a":{"v":11},"b":{"v":2}}`
+	logWrongType     = "holds a value that is no sorted set"
+	levelError       = "ERROR"
+	levelWarn        = "WARN"
+	// backstop is the interval of the full read that the stores use when the config gives none.
+	backstop = 10 * time.Minute
+	// refusedPasses is the number of passes that the refusal scenario runs.
+	refusedPasses = 5
+	logWorks      = "the sorted set works"
+	logNotJSON    = "are not read"
+	logJSONAgain  = "JSON again"
+	keyA          = Prefix + "a"
+	keyB          = Prefix + "b"
+	keyC          = Prefix + "c"
+	valA          = `{"v":1}`
+	valB          = `{"v":2}`
+	valC          = `{"v":3}`
+	valA2         = `{"v":11}`
+	bodyAB        = `{"a":{"v":1},"b":{"v":2}}`
+	bodyA         = `{"a":{"v":1}}`
+	bodyA2B       = `{"a":{"v":11},"b":{"v":2}}`
 	// memberAt is the update time of the members of the first scenarios, serverAt the time of the server.
 	memberAt = 1000
 	serverAt = 1_000_000
@@ -80,6 +88,10 @@ func RunScenarios(t *testing.T, factory Factory) {
 	}{
 		{scenarioNoSet, "no set"},
 		{scenarioRefused, "commands refused"},
+		{scenarioWrongType, "the key of the set holds a string"},
+		{scenarioRace, "a writer between the probe and the keys"},
+		{scenarioBackstop, "a key gone with its member left is healed at the backstop"},
+		{scenarioBound, "a member at the score of the bound"},
 		{scenarioFailures, "failures"},
 		{scenarioProbe, "the probe is one transaction"},
 		{scenarioRetain, "retain"},
@@ -124,6 +136,8 @@ func scenarioNoSet(t *testing.T, factory Factory) {
 	assert.Equal(t, 0, stats.Delta)
 	assert.Equal(t, passesWhile+1, Commands(env.Stub, "scan"), "a scan at every pass, as before")
 	assert.Equal(t, 1, out.Count(logNoSet), "one line for the state, not one for each pass")
+	assert.Zero(t, out.Count(logNoMember), "a deployment with no set did nothing wrong: no warning about members")
+	assert.NotContains(t, out.Text(), levelWarn)
 
 	// the writer starts to keep the set: the next pass reads in full and finds it, the one after reads a delta
 	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
@@ -148,7 +162,7 @@ func scenarioRefused(t *testing.T, factory Factory) {
 	env.Stub.PutMember(keysync.SetKey(Prefix), keyA, memberAt)
 	env.Stub.FailCommand("ZCARD", replyNoPermZCard)
 
-	for range 3 {
+	for range refusedPasses {
 		body, _ := env.Get(ctx, "")
 		assert.JSONEq(t, bodyA, body, "the keys are read whatever the sorted set")
 	}
@@ -156,6 +170,151 @@ func scenarioRefused(t *testing.T, factory Factory) {
 	stats, _ := env.Stats()
 	assert.True(t, stats.Unavailable)
 	assert.Equal(t, 1, out.Count(logRefused))
+	assert.Contains(t, out.Text(), levelError)
+	assert.Equal(t, 1, Commands(env.Stub, "multi"),
+		"the refused probe is not sent again at every pass: the access log of the server would fill")
+
+	// the backstop interval is not over: still no probe
+	env.Advance(backstop - time.Second)
+	env.Get(ctx, "")
+	assert.Equal(t, 1, Commands(env.Stub, "multi"))
+
+	// the user may run the commands now; the next probe is at the backstop interval
+	env.Stub.FailCommand("ZCARD", "")
+	env.Advance(time.Second)
+	env.Get(ctx, "")
+	assert.Equal(t, 3, Commands(env.Stub, "multi"), "asked again once the interval is over (a full read asks twice)")
+
+	env.Get(ctx, "")
+
+	stats, _ = env.Stats()
+	assert.False(t, stats.Unavailable)
+	assert.Positive(t, stats.Delta)
+	assert.Equal(t, 1, out.Count(logWorks))
+	assert.Equal(t, 1, out.Count(logRefused))
+}
+
+// scenarioWrongType: a string where the set belongs (an old flag called ":updated"): the file is read by keys at every
+// pass as before the set, the string is no flag, one ERROR says why, one INFO when it is fixed.
+func scenarioWrongType(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env := NewEnv(t, factory)
+	ctx, out := Logged(t)
+	set := keysync.SetKey(Prefix)
+
+	env.Stub.Put(keyA, valA)
+	env.Stub.Put(set, valB)
+
+	for range refusedPasses {
+		body, _ := env.Get(ctx, "")
+		assert.JSONEq(t, bodyA, body, "a cold start serves the flags; the string at the key of the set is no flag")
+	}
+
+	stats, _ := env.Stats()
+	assert.True(t, stats.Unavailable)
+	assert.Equal(t, refusedPasses, Commands(env.Stub, "scan"), "a scan at every pass, as before the set")
+	assert.Equal(t, 1, out.Count(logWrongType), "one line for the state")
+	assert.Contains(t, out.Text(), levelError)
+	assert.NotContains(t, out.Text(), levelWarn)
+	assert.NotContains(t, out.Text(), valB)
+
+	env.Stub.Delete(set)
+	env.Stub.PutMember(set, keyA, memberAt)
+	env.Stub.SetTime(serverAt)
+	env.Get(ctx, "")
+	env.Get(ctx, "")
+
+	stats, _ = env.Stats()
+	assert.False(t, stats.Unavailable)
+	assert.Equal(t, 1, out.Count(logWorks))
+}
+
+// scenarioRace: a writer lands between the probe of a full read and the keys it reads. The count of that read is not
+// trusted: no offset is recorded, no difference is reported, and the next read is the one that counts.
+func scenarioRace(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env := NewEnv(t, factory)
+	ctx, out := Logged(t)
+	set := keysync.SetKey(Prefix)
+
+	env.Stub.Put(keyA, valA)
+	env.Stub.Put(keyB, valB)
+	env.Stub.PutMember(set, keyA, old)
+	env.Stub.PutMember(set, keyB, old)
+	env.Stub.SetTime(now)
+
+	env.Stub.Before("SCAN", func() {
+		env.Stub.Before("SCAN", nil)
+		env.Stub.Put(keyC, valC)
+		env.Stub.PutMember(set, keyC, now)
+	})
+
+	body, etag := env.Get(ctx, "")
+	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":2},"c":{"v":3}}`, body, "the keys are the truth")
+
+	stats, _ := env.Stats()
+	assert.False(t, stats.Unreconciled, "a count that a writer moved is no difference of the store")
+	assert.Zero(t, stats.Offset)
+
+	env.Get(ctx, etag)
+	env.Get(ctx, etag)
+
+	stats, _ = env.Stats()
+	assert.Equal(t, 2, stats.Full, "the read after the race takes the count")
+	assert.Equal(t, 1, stats.Delta)
+	assert.Zero(t, stats.Suppressed)
+	assert.False(t, stats.Unreconciled)
+	assert.Zero(t, out.Count(logNoKey), "the race is no state of the store: nothing is logged")
+	assert.Zero(t, out.Count(logNoMember))
+}
+
+// scenarioBackstop: a key that is gone while its member is left (an eviction, an expiry, a manual DEL) is no change that
+// a count of members can see: the file heals at the backstop interval of 10 minutes, not before.
+func scenarioBackstop(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env, etag := seeded(t, factory)
+
+	env.Stub.Delete(keyB)
+
+	body, _ := env.Get(t.Context(), etag)
+	assert.Empty(t, body, "the member is still counted: a delta sees nothing")
+
+	env.Advance(backstop - time.Second)
+
+	body, _ = env.Get(t.Context(), etag)
+	assert.Empty(t, body, "not before the interval is over")
+
+	env.Advance(time.Second)
+
+	body, _ = env.Get(t.Context(), etag)
+	assert.JSONEq(t, bodyA, body, "the full read at the backstop finds the key gone")
+}
+
+// scenarioBound: a rewrite whose score is exactly the lower bound of the delta (the held mark less the overlap) is read.
+func scenarioBound(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env := NewEnv(t, factory)
+	set := keysync.SetKey(Prefix)
+
+	env.Stub.Put(keyA, valA)
+	env.Stub.Put(keyB, valB)
+	env.Stub.PutMember(set, keyA, old-int64(3*time.Minute/time.Millisecond))
+	env.Stub.PutMember(set, keyB, old)
+	env.Stub.SetTime(now)
+
+	_, etag := env.Get(t.Context(), "")
+	body, _ := env.Get(t.Context(), etag)
+	require.Empty(t, body)
+
+	env.Stub.Put(keyA, valA2)
+	env.Stub.PutMember(set, keyA, old-int64(deltaset.DefaultOverlap/time.Millisecond))
+
+	body, _ = env.Get(t.Context(), etag)
+	assert.JSONEq(t, bodyA2B, body, "the bound is inclusive")
 }
 
 func scenarioFailures(t *testing.T, factory Factory) {
@@ -202,8 +361,10 @@ func scenarioProbe(t *testing.T, factory Factory) {
 		}
 	}
 
-	assert.Equal(t, []string{"multi", "zcard", "zrangebyscore", "time", "exec"}, got,
-		"the count, the members and the time of the server are one transaction")
+	one := []string{"multi", "zcard", "zrangebyscore", "time", "exec"}
+	assert.Equal(t, slices.Concat(one, one), got,
+		"the count, the members and the time of the server are one transaction; a full read takes it before the keys "+
+			"and after them")
 }
 
 func scenarioRetain(t *testing.T, factory Factory) {
@@ -449,7 +610,7 @@ func scenarioWriteCrash(t *testing.T, factory Factory) {
 			if tt.wantStale {
 				assert.Empty(t, body, "the write is not seen by a delta")
 
-				env.Advance(deltaset.DefaultBackstopEvery)
+				env.Advance(backstop)
 
 				body, _ = env.Get(t.Context(), etag)
 			}

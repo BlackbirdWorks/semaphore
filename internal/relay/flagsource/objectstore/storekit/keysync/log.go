@@ -19,6 +19,8 @@ const (
 	setMissing
 	// setRefused is a prefix whose set the server does not let the user read.
 	setRefused
+	// setWrongType is a prefix whose set key holds a value that is no sorted set.
+	setWrongType
 )
 
 // The lines of the log. They name the store and the flag file (configuration) and counts; nothing of a key, a value or
@@ -28,6 +30,8 @@ const (
 		"zcard, zrangebyscore, time); every pass reads the whole file until the user may run them"
 	msgMissing = "flag file: the prefix has no sorted set <prefix>:updated, so every pass reads the whole file; " +
 		"a writer that keeps the set makes the passes read only what changed"
+	msgWrongType = "flag file: the key <prefix>:updated holds a value that is no sorted set (an old flag called " +
+		":updated?), so every pass reads the whole file; that key is no flag and is left out"
 	msgWorks    = "flag file: the sorted set works, passes read only what changed"
 	msgNoMember = "flag file: keys under the prefix have no member in the sorted set, so they have no update time; " +
 		"every pass reads the whole file until the writer adds them"
@@ -43,38 +47,44 @@ const (
 	msgJSONAgain = "flag file: every flag value is JSON again"
 )
 
-// logState logs the changes of state of one pass, once each. state tells why a delta is not available when it just
-// became so.
-func (r *Reader) logState(ctx context.Context, file string, trans deltaset.Transitions, state setState) {
+// unavailable marks the file as one that is read in full at every pass and says why, once for each reason: the lines
+// name the store and the file, and nothing of a key or of the server.
+func (r *Reader) unavailable(ctx context.Context, set *deltaset.Set, file string, state setState) {
+	set.MarkDeltaUnavailable()
+
+	r.mu.Lock()
+	prev, had := r.why[file]
+	r.why[file] = state
+	r.mu.Unlock()
+
+	if had && prev == state {
+		return
+	}
+
 	logger := logctx.From(ctx)
 	where := []slog.Attr{slog.String("store", r.name), slog.String("file", file)}
 
-	if trans.DeltaUnavailableEntered {
-		switch state {
-		case setRefused:
-			logger.LogAttrs(ctx, slog.LevelError, msgRefused, where...)
-		case setMissing, setFound:
-			logger.LogAttrs(ctx, slog.LevelInfo, msgMissing, where...)
-		}
+	switch state {
+	case setRefused:
+		logger.LogAttrs(ctx, slog.LevelError, msgRefused, where...)
+	case setWrongType:
+		logger.LogAttrs(ctx, slog.LevelError, msgWrongType, where...)
+	case setMissing, setFound:
+		logger.LogAttrs(ctx, slog.LevelInfo, msgMissing, where...)
 	}
-
-	logTransitions(ctx, trans, where)
 }
 
-// logTransitions logs the changes of state that need no reason.
-func logTransitions(ctx context.Context, trans deltaset.Transitions, where []slog.Attr) {
+// logState logs the changes of state of one pass, once each.
+func (r *Reader) logState(ctx context.Context, file string, trans deltaset.Transitions) {
 	logger := logctx.From(ctx)
+	where := []slog.Attr{slog.String("store", r.name), slog.String("file", file)}
 
 	if trans.DeltaUnavailableCleared {
+		r.mu.Lock()
+		delete(r.why, file)
+		r.mu.Unlock()
+
 		logger.LogAttrs(ctx, slog.LevelInfo, msgWorks, where...)
-	}
-
-	if trans.WithoutUpdateAppeared {
-		logger.LogAttrs(ctx, slog.LevelWarn, msgNoMember, where...)
-	}
-
-	if trans.WithoutUpdateCleared {
-		logger.LogAttrs(ctx, slog.LevelInfo, msgMembers, where...)
 	}
 
 	if trans.EnteredUnreconciled {
@@ -91,6 +101,27 @@ func logTransitions(ctx context.Context, trans deltaset.Transitions, where []slo
 
 	if trans.FutureCleared {
 		logger.LogAttrs(ctx, slog.LevelInfo, msgPast, where...)
+	}
+}
+
+// reportMembers warns once when keys have no member in the sorted set, and says when they all have one again. A file
+// with no usable set says nothing: its state is already told by the line about the set (every key lacks a member then).
+func (r *Reader) reportMembers(ctx context.Context, file string, set *deltaset.Set, usable bool) {
+	without := usable && set.Stats().ItemsWithoutUpdate > 0
+
+	r.mu.Lock()
+	was := r.noMember[file]
+	r.noMember[file] = without
+	r.mu.Unlock()
+
+	logger := logctx.From(ctx)
+	where := []slog.Attr{slog.String("store", r.name), slog.String("file", file)}
+
+	switch {
+	case without && !was:
+		logger.LogAttrs(ctx, slog.LevelWarn, msgNoMember, where...)
+	case !without && was && usable:
+		logger.LogAttrs(ctx, slog.LevelInfo, msgMembers, where...)
 	}
 }
 

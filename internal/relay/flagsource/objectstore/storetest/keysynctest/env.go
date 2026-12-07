@@ -102,8 +102,8 @@ func (e *Env) Get(ctx context.Context, etag string) (string, string) {
 
 // FileStats is what the suites read of the stats of a flag file.
 type FileStats struct {
-	Full, Delta, WithoutUpdate, Mismatches, Offset int
-	Unavailable, Unreconciled                      bool
+	Full, Delta, WithoutUpdate, Mismatches, Suppressed, Offset int
+	Unavailable, Unreconciled                                  bool
 }
 
 // Stats are the stats of the first flag file.
@@ -121,7 +121,7 @@ func statsOf(store Store, file string) (FileStats, bool) {
 
 		return FileStats{
 			Full: st.FullPasses, Delta: st.DeltaPasses, WithoutUpdate: st.ItemsWithoutUpdate,
-			Mismatches: st.CountMismatches, Offset: st.CountOffset,
+			Mismatches: st.CountMismatches, Suppressed: st.SuppressedMismatches, Offset: st.CountOffset,
 			Unavailable: st.DeltaUnavailable, Unreconciled: st.Unreconciled,
 		}, true
 	}

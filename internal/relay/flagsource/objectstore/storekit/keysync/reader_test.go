@@ -6,7 +6,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,6 +28,15 @@ var errSource = errors.New("the source failed")
 
 // fakeSource is a store of keys with a sorted set.
 type fakeSource struct {
+	// probeErrs fails the probe with the number given (from 1), whatever probeErr says.
+	probeErrs map[int]error
+	// outside are members of the set that are no flags of the prefix.
+	outside map[string]int64
+	// onScan runs just before the keys are listed (a writer between the probe and the keys).
+	onScan    func(f *fakeSource)
+	asked     []string
+	probes    int
+	storeNow  int64
 	probeErr  error
 	scanErr   error
 	valuesErr error
@@ -38,11 +49,21 @@ func (f *fakeSource) Probe(_ context.Context, _ string, since int64) (keysync.Sn
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	f.probes++
+
+	if err := f.probeErrs[f.probes]; err != nil {
+		return keysync.Snapshot{}, err
+	}
+
 	if f.probeErr != nil {
 		return keysync.Snapshot{}, f.probeErr
 	}
 
-	snap := keysync.Snapshot{Count: len(f.scores), StoreNow: 1_000_000}
+	snap := keysync.Snapshot{Count: len(f.scores) + len(f.outside), StoreNow: f.storeNow}
+
+	for key, score := range f.outside {
+		snap.Members = append(snap.Members, keysync.Member{Key: key, Score: score})
+	}
 
 	for key, score := range f.scores {
 		if since == keysync.AllScores || score >= since {
@@ -56,6 +77,10 @@ func (f *fakeSource) Probe(_ context.Context, _ string, since int64) (keysync.Sn
 func (f *fakeSource) Scan(context.Context, string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.onScan != nil {
+		f.onScan(f)
+	}
 
 	keys := make([]string, 0, len(f.values)+1)
 	for key := range f.values {
@@ -77,6 +102,8 @@ func (f *fakeSource) Values(
 		return f.valuesErr
 	}
 
+	f.asked = append(f.asked, keys...)
+
 	for _, key := range keys {
 		value, ok := f.values[key]
 		if !ok {
@@ -95,7 +122,7 @@ func (f *fakeSource) Values(
 func newFake() *fakeSource {
 	return &fakeSource{
 		values: map[string]string{keyA: `{"v":1}`, keyB: `{"v":2}`},
-		scores: map[string]int64{keyA: 1000, keyB: 1000},
+		scores: map[string]int64{keyA: 1000, keyB: 1000}, storeNow: 1_000_000,
 	}
 }
 
@@ -146,6 +173,20 @@ func TestReader_Get(t *testing.T) {
 		{
 			name:    "values that fail",
 			arrange: func(f *fakeSource) { f.valuesErr = errSource },
+			limit:   1 << 20,
+			wantErr: errSource,
+		},
+		{
+			name:     "a key of the set that holds a string",
+			arrange:  func(f *fakeSource) { f.probeErr = keysync.ErrWrongType },
+			limit:    1 << 20,
+			wantBody: bodyAB,
+		},
+		{name: "a value is compacted", arrange: func(f *fakeSource) { f.values[keyB] = "{ \"v\": 2 }" },
+			limit: 1 << 20, wantBody: bodyAB, wantDelta: 1},
+		{
+			name:    "the second probe of a full read fails",
+			arrange: func(f *fakeSource) { f.probeErrs = map[int]error{2: errSource} },
 			limit:   1 << 20,
 			wantErr: errSource,
 		},
@@ -209,4 +250,125 @@ func TestNewReader(t *testing.T) {
 
 	_, err := keysync.NewReader("test", newFake(), deltaset.Config{Overlap: -1})
 	require.Error(t, err)
+}
+
+func TestReader_Delta(t *testing.T) {
+	t.Parallel()
+
+	src := newFake()
+	src.outside = map[string]int64{"q:other": 500}
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{})
+	require.NoError(t, err)
+
+	_, err = get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+
+	src.asked = nil
+
+	_, err = get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.Empty(t, src.asked, "an old member that the reader holds is not read again")
+
+	src.values["p:new"], src.scores["p:new"] = `{"v":3}`, 200
+	src.values[keyB], src.scores[keyB] = `{"v":22}`, 2000
+	src.values["p:recent"], src.scores["p:recent"] = `{"v":4}`, src.storeNow-1000
+
+	got, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":22},"new":{"v":3},"recent":{"v":4}}`, string(got.Bytes))
+	assert.ElementsMatch(t, []string{"p:new", keyB, "p:recent"}, src.asked,
+		"a new member, a moved one and a recent one; not the old one, not a member outside the prefix")
+
+	src.asked = nil
+
+	_, err = get(t, reader, got.ETag, 1<<20)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, []string{"p:recent"}, src.asked, "a member within the overlap is read at every pass")
+}
+
+func TestReader_Race(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		arrange func(f *fakeSource)
+		name    string
+	}{
+		{name: "a member added", arrange: func(f *fakeSource) {
+			f.values["p:c"], f.scores["p:c"] = `{"v":3}`, 2000
+		}},
+		{name: "a score moved", arrange: func(f *fakeSource) { f.scores[keyA] = 3000 }},
+		{name: "the set is gone", arrange: func(f *fakeSource) { f.scores = nil }},
+		{name: "the set is refused", arrange: func(f *fakeSource) { f.probeErrs = map[int]error{2: keysync.ErrRefused} }},
+		{name: "the set is of another kind", arrange: func(f *fakeSource) {
+			f.probeErrs = map[int]error{2: keysync.ErrWrongType}
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newFake()
+			reader, err := keysync.NewReader("test", src, deltaset.Config{})
+			require.NoError(t, err)
+
+			src.onScan = func(f *fakeSource) {
+				f.onScan = nil
+				tt.arrange(f)
+			}
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+
+			stats := reader.Stats()[0].Stats
+			assert.False(t, stats.Unreconciled, "the count of a read that a writer raced is not recorded")
+			assert.Zero(t, stats.CountOffset)
+			assert.True(t, stats.CountMissing)
+		})
+	}
+}
+
+func TestReader_Backstop(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		timing    deltaset.Config
+		wantEvery time.Duration
+	}{
+		{name: "the default", wantEvery: 10 * time.Minute},
+		{name: "the one of the config", timing: deltaset.Config{BackstopEvery: time.Hour}, wantEvery: time.Hour},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var elapsed atomic.Int64
+
+			tt.timing.Elapsed = func() time.Duration { return time.Duration(elapsed.Load()) }
+
+			reader, err := keysync.NewReader("test", newFake(), tt.timing)
+			require.NoError(t, err)
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+
+			elapsed.Store(int64(tt.wantEvery - time.Second))
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+			assert.Equal(t, 1, reader.Stats()[0].Stats.FullPasses, "not before the interval")
+
+			elapsed.Store(int64(tt.wantEvery))
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+			assert.Equal(t, 2, reader.Stats()[0].Stats.FullPasses, "the full read at the interval")
+		})
+	}
 }

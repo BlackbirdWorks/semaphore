@@ -39,6 +39,7 @@ type extras struct {
 	// until it is cleared.
 	faultLeft map[string]int
 	held      map[string]func(context.Context)
+	before    map[string]func()
 	stalled   map[string]func(context.Context)
 	topology  *topology
 	user      string
@@ -159,6 +160,25 @@ func (s *Stub) spend(name string) {
 	}
 
 	s.extra.faultLeft[name] = left - 1
+}
+
+// Before makes the stub call do just before it answers a command of that name (a writer that lands between two
+// commands of a client). It runs outside the locks of the stub, so it may write to it. A nil do clears it.
+func (s *Stub) Before(name string, do func()) {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.before == nil {
+		s.extra.before = map[string]func(){}
+	}
+
+	if do == nil {
+		delete(s.extra.before, strings.ToUpper(name))
+
+		return
+	}
+
+	s.extra.before[strings.ToUpper(name)] = do
 }
 
 // HoldKey makes a GET of the key call hold before it is answered, with a context that ends when the client closes the
@@ -353,6 +373,7 @@ func (s *Stub) Commands() [][]string {
 // intake is what the stub decides about a command while it holds the lock of the arrangements: the faults that apply,
 // whether a login is due, and the hold or stall of the key.
 type intake struct {
+	before   func()
 	hold     func(context.Context)
 	stall    func(context.Context)
 	fault    string
@@ -366,7 +387,7 @@ func (s *Stub) take(name string, args []string) intake {
 
 	s.extra.log = append(s.extra.log, slices.Clone(args))
 
-	plan := intake{needAuth: s.extra.needAuth, fault: s.extra.faultCmd[name]}
+	plan := intake{needAuth: s.extra.needAuth, fault: s.extra.faultCmd[name], before: s.extra.before[name]}
 
 	switch {
 	case plan.fault != "":
@@ -411,6 +432,10 @@ func (s *Stub) dispatch(sess *session, args []string) (string, bool) {
 		sess.failed(name)
 
 		return plan.fault, true
+	}
+
+	if plan.before != nil {
+		plan.before()
 	}
 
 	if plan.hold != nil {

@@ -22,7 +22,8 @@ const probeReplies = 3
 
 // probe is the atomic read of the sorted set of a prefix: one MULTI with ZCARD, ZRANGEBYSCORE from since (every member
 // for [keysync.AllScores]) and TIME, then EXEC, so that no write lands between the count and the members. On a
-// cluster all of it is one key, so one slot. A refused command is [keysync.ErrRefused].
+// cluster all of it is one key, so one slot. A refused command is [keysync.ErrRefused]; a key of the set that holds
+// another kind of value is [keysync.ErrWrongType].
 func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.Snapshot, error) {
 	client, err := s.conn(ctx)
 	if err != nil {
@@ -58,6 +59,10 @@ func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.
 	}
 
 	snap, err := snapshotOf(results[len(results)-1])
+	if errors.Is(err, keysync.ErrWrongType) {
+		return keysync.Snapshot{}, err
+	}
+
 	if err != nil {
 		return keysync.Snapshot{}, classify(ctx, err)
 	}
@@ -70,6 +75,12 @@ func snapshotOf(exec valkey.ValkeyResult) (keysync.Snapshot, error) {
 	replies, err := exec.ToArray()
 	if err != nil || len(replies) != probeReplies {
 		return keysync.Snapshot{}, errors.Join(errBadProbe, err)
+	}
+
+	for _, reply := range replies {
+		if isWrongType(reply.Error()) {
+			return keysync.Snapshot{}, fmt.Errorf("%w", keysync.ErrWrongType)
+		}
 	}
 
 	count, err := replies[0].AsInt64()

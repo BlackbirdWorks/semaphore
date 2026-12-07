@@ -13,7 +13,8 @@ import (
 
 // probe is the atomic read of the sorted set of a prefix: one MULTI with ZCARD, ZRANGEBYSCORE from since (every member
 // for [keysync.AllScores]) and TIME, then EXEC, so that no write lands between the count and the members. On a cluster
-// the one key is one slot (TIME has no key). A refused command is [keysync.ErrRefused].
+// the one key is one slot (TIME has no key). A refused command is [keysync.ErrRefused]; a key of the set that holds
+// another kind of value is [keysync.ErrWrongType].
 func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.Snapshot, error) {
 	low := "-inf"
 	if since != keysync.AllScores {
@@ -32,6 +33,10 @@ func (s *Store) probe(ctx context.Context, prefix string, since int64) (keysync.
 			reply, replied := errors.AsType[redis.Error](err)
 			if replied && refused(reply.Error()) {
 				return keysync.Snapshot{}, fmt.Errorf("%w", keysync.ErrRefused)
+			}
+
+			if replied && isWrongType(err) {
+				return keysync.Snapshot{}, fmt.Errorf("%w", keysync.ErrWrongType)
 			}
 		}
 

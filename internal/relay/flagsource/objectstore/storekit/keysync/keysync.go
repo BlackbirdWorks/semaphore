@@ -4,7 +4,7 @@
 // Beside the flag keys of a prefix there is a sorted set [SetKey]. Its members are exactly the live flag keys, and the
 // score of a member is the time the writer changed it, in milliseconds of the server clock (TIME). A store reads the
 // set, its cardinality and the time of the server in one atomic read ([Snapshot]), then only the keys whose score
-// differs from the one it holds ([Snapshot.Wanted]); [deltaset] in count mode applies them and finds deletions by the
+// differs from the one it holds (the members it wants); [deltaset] in count mode applies them and finds deletions by the
 // count. Writers keep the set: the relay never writes.
 //
 // # The writer rule
@@ -32,7 +32,7 @@
 //     count shows an offset of one (WARN once) and deltas go on; the SET is read as soon as it lands.
 //   - rewrite, ZADD done: the score moved, the value is the old one, served. A SET that lands within the overlap (2
 //     minutes of the server clock) is read again by every delta; one that lands later is seen at the next full read,
-//     at most the backstop (1 hour) after the last one.
+//     at most the backstop (10 minutes) after the last one.
 //   - delete, ZREM done: a key with no member. The count differs, the pass reads in full, and the key is still there,
 //     so it is served (the delete did not happen); every pass is a full read, with a WARN, until the DEL lands.
 //
@@ -40,7 +40,23 @@
 // members only) and a rewrite that no delta sees, both until the backstop; DEL then ZREM leaves a deleted flag served
 // until the ZREM lands or the backstop reads the keys.
 //
-// A prefix without the set is read in full at every pass, as before: the set is the opt-in.
+// # What the set cannot show, and for how long
+//
+// The count is the count of members, and a delta reads only members whose score moved. A change that does not move
+// them is seen at the next full read, which is due every 10 minutes (the stores read the whole file at every pass
+// before the set, so this is still a large saving). The bound is 10 minutes for: a flag key evicted by a maxmemory
+// policy, expired by a TTL or deleted by hand while its member is left; a writer that crashed or used the wrong order;
+// a writer clock, or a failover to a node whose clock is behind, by more than the overlap (2 minutes): a rewrite
+// scored older than that is outside the delta. Writers must not give the flag keys a TTL, and the server should not
+// evict them (noeviction, or a volatile policy with no TTL on them).
+//
+// A prefix without the set is read in full at every pass, as before: the set is the opt-in. It costs five more
+// commands at each pass (the probe); a prefix whose probe the server refuses (an old ACL) is not probed again before
+// the next full read of 10 minutes, so its access log does not fill. A string at the key of the set is not a flag and
+// is no set: the file is read in full at every pass, and an error is logged once.
+//
+// A full read takes the probe before the keys and after them: when they differ a writer was at work, the count of that
+// read is not trusted, and the next full read takes it.
 package keysync
 
 import (
@@ -54,11 +70,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
-// SetSuffix follows the prefix in the key of the sorted set.
-const SetSuffix = ":updated"
+// setSuffix follows the prefix in the key of the sorted set.
+const setSuffix = ":updated"
 
 // SetKey is the key of the sorted set of the flag keys under a prefix.
-func SetKey(prefix string) string { return prefix + SetSuffix }
+func SetKey(prefix string) string { return prefix + setSuffix }
 
 // Member is one member of the sorted set: a flag key and its update time in milliseconds.
 type Member struct {
@@ -76,11 +92,11 @@ type Snapshot struct {
 	StoreNow int64
 }
 
-// Present tells whether the set exists: an absent set (and one that was emptied) is no opt-in.
-func (s Snapshot) Present() bool { return s.Count > 0 }
+// present tells whether the set exists: an absent set (and one that was emptied) is no opt-in.
+func (s Snapshot) present() bool { return s.Count > 0 }
 
-// Scores are the update times by flag name (the key less the prefix) of the members under the prefix.
-func (s Snapshot) Scores(prefix string) map[string]int64 {
+// scores are the update times by flag name (the key less the prefix) of the members under the prefix.
+func (s Snapshot) scores(prefix string) map[string]int64 {
 	out := make(map[string]int64, len(s.Members))
 
 	for _, member := range s.Members {
@@ -93,10 +109,10 @@ func (s Snapshot) Scores(prefix string) map[string]int64 {
 	return out
 }
 
-// Wanted are the members whose key a delta must read: one the set does not hold, or whose score differs from the held
+// wanted are the members whose key a delta must read: one the set does not hold, or whose score differs from the held
 // one, or that is newer than the overlap before the time of the server (a rewrite at one score is seen while it is
 // recent). The members outside the prefix are no flags. held gives the update time held for a flag name.
-func (s Snapshot) Wanted(prefix string, overlap time.Duration, held func(name string) (int64, bool)) []Member {
+func (s Snapshot) wanted(prefix string, overlap time.Duration, held func(name string) (int64, bool)) []Member {
 	var out []Member
 
 	for _, member := range s.Members {
@@ -114,16 +130,16 @@ func (s Snapshot) Wanted(prefix string, overlap time.Duration, held func(name st
 	return out
 }
 
-// Read is the read a [deltaset.Set] takes: the items, the count of the set and the time of the server.
-func (s Snapshot) Read(items []deltaset.Item, hasCount bool) deltaset.Read {
+// read is the read a [deltaset.Set] takes: the items, the count of the set and the time of the server.
+func (s Snapshot) read(items []deltaset.Item, hasCount bool) deltaset.Read {
 	return deltaset.Read{
 		Items: items, Count: s.Count, HasCount: hasCount, StoreNow: s.StoreNow, HasStoreNow: s.StoreNow > 0,
 	}
 }
 
-// Definition is the definition of an item from a value: the value compacted. A value that is no JSON is
-// [storekit.ErrFlagNotJSON], so that the pass fails before the set applies it.
-func Definition(value []byte) (jsontext.Value, error) {
+// definition is the definition of an item from a value: the value compacted. A value that is no JSON is
+// [storekit.ErrFlagNotJSON]; the reader then marks the item unreadable and the pass goes on.
+func definition(value []byte) (jsontext.Value, error) {
 	def := jsontext.Value(bytes.Clone(value))
 
 	err := def.Compact(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
@@ -134,9 +150,9 @@ func Definition(value []byte) (jsontext.Value, error) {
 	return def, nil
 }
 
-// Document is the flag file of the live items, sorted as [deltaset.Set.Live] gives them. A document over limit bytes is
+// document is the flag file of the live items, sorted as [deltaset.Set.Live] gives them. A document over limit bytes is
 // the error of [storekit.FlagDocument.Add].
-func Document(live []deltaset.Item, limit int64) ([]byte, error) {
+func document(live []deltaset.Item, limit int64) ([]byte, error) {
 	doc := storekit.NewFlagDocument("", limit)
 
 	for _, item := range live {

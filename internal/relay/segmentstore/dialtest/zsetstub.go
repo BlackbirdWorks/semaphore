@@ -24,6 +24,7 @@ const (
 	cmdExec        = "EXEC"
 	replyWrongArgs = "-ERR wrong number of arguments\r\n"
 	replySyntax    = "-ERR syntax error\r\n"
+	replyWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
 )
 
 // PutMember sets the score of a member of the sorted set at key, as ZADD does, and makes the key a sorted set.
@@ -144,6 +145,10 @@ func (s *Stub) zsetLocked(name string, args []string) (string, bool) {
 			return replyWrongArgs, true
 		}
 
+		if _, isString := s.values[args[1]]; isString {
+			return replyWrongType, true
+		}
+
 		return ":" + strconv.Itoa(len(s.zsets[args[1]])) + "\r\n", true
 	case "ZRANGEBYSCORE":
 		return s.zrangebyscore(args), true
@@ -254,6 +259,10 @@ type scored struct {
 func (s *Stub) zrangebyscore(args []string) string {
 	if len(args) < argsOfZRange {
 		return replyWrongArgs
+	}
+
+	if _, isString := s.values[args[1]]; isString {
+		return replyWrongType
 	}
 
 	want, bad := rangeOfArgs(args)
