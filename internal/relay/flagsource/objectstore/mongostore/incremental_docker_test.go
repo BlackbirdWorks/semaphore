@@ -78,14 +78,16 @@ func mongooseDocuments() []any {
 	}
 }
 
-// optIn creates the index that opts the collection in to incremental reads.
+// optIn creates the index that opts the collection in to incremental reads: updatedAt and flag, under the name the
+// store hints.
 func (m *realMongo) optIn(t *testing.T, coll string) {
 	t.Helper()
 
 	m.run(t, bson.D{
 		{Key: "createIndexes", Value: coll},
 		{Key: "indexes", Value: bson.A{bson.D{
-			{Key: "key", Value: bson.D{{Key: fieldUpdatedAt, Value: 1}}}, {Key: "name", Value: indexName},
+			{Key: "key", Value: bson.D{{Key: fieldUpdatedAt, Value: 1}, {Key: fieldFlag, Value: 1}}},
+			{Key: fieldName, Value: indexName},
 		}}},
 	})
 }
@@ -137,6 +139,7 @@ func TestMongoStore_RealServer_Incremental(t *testing.T) {
 		{name: "a collection without the index is read as before, byte for byte", run: realNoIndex},
 		{name: "the index created while running turns deltas on, dropped it turns them off", run: realIndexLifecycle},
 		{name: "a role that can only find reads and opts in", run: realFindOnly},
+		{name: "an index of that name on updatedAt alone is slower, not wrong", run: realSingleKey},
 		{name: "$currentDate and a pipeline update with $$NOW are both seen by the next delta", run: realStampers},
 	}
 
@@ -265,6 +268,31 @@ func realIndexLifecycle(t *testing.T, server *realMongo, reader string) {
 	assert.Empty(t, store.Stats())
 }
 
+func realSingleKey(t *testing.T, server *realMongo, reader string) {
+	t.Helper()
+
+	server.run(t, bson.D{
+		{Key: "createIndexes", Value: "single"},
+		{Key: "indexes", Value: bson.A{bson.D{
+			{Key: "key", Value: bson.D{{Key: fieldUpdatedAt, Value: 1}}}, {Key: fieldName, Value: indexName},
+		}}},
+	})
+	server.stamp(t, "single", "a")
+
+	store := storeOn(t, reader, nil)
+
+	first, err := getKey(t, store, "single.json", "")
+	require.NoError(t, err)
+
+	server.stamp(t, "single", "b")
+	server.remove(t, "single", "a")
+
+	second, err := getKey(t, store, "single.json", first.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"b":{}}`, string(second.Bytes))
+	assert.Len(t, store.Stats(), 1)
+}
+
 func realFindOnly(t *testing.T, server *realMongo, _ string) {
 	t.Helper()
 
@@ -330,7 +358,11 @@ func TestMongoStore_RealReplicaSet_Incremental(t *testing.T) {
 	coll := srv.Admin.Database(database).Collection("rs")
 
 	_, err := coll.Indexes().CreateOne(t.Context(), mongo.IndexModel{
-		Keys: bson.D{{Key: fieldUpdatedAt, Value: 1}}, Options: options.Index().SetName(indexName),
+		Keys: bson.D{
+			{Key: fieldUpdatedAt, Value: 1},
+			{Key: fieldFlag, Value: 1},
+		},
+		Options: options.Index().SetName(indexName),
 	})
 	require.NoError(t, err)
 

@@ -67,8 +67,12 @@ func TestMongoFakeServer_ChangeStream_Events(t *testing.T) {
 			emit:   func(s *mongofake.Server) { s.Emit(database, collection, opInsert) },
 			wantOp: opInsert,
 		},
-		{name: "an invalidation ends the stream", emit: func(s *mongofake.Server) { s.Emit(database, "", opInvalid) },
-			wantOp: opInvalid, wantAfter: true},
+		{
+			name:      "an invalidation ends the stream",
+			emit:      func(s *mongofake.Server) { s.Emit(database, "", opInvalid) },
+			wantOp:    opInvalid,
+			wantAfter: true,
+		},
 	}
 
 	for _, tt := range tests {

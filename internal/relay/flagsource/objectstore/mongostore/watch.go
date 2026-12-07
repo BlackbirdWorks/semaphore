@@ -408,7 +408,7 @@ func pipelineOf(collections []string) mongo.Pipeline {
 				},
 			},
 		}}}}},
-		{{Key: "$project", Value: bson.D{
+		{{Key: stageProject, Value: bson.D{
 			{Key: "_id", Value: 1}, {Key: "operationType", Value: 1}, {Key: "ns", Value: 1}, {Key: "to", Value: 1},
 		}}},
 	}

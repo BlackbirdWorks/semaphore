@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -27,8 +28,9 @@ const defaultBackstop = 10 * time.Minute
 const updatedIndex = "semaphore_updated_at"
 
 const (
-	stageMatch = "$match"
-	stageGroup = "$group"
+	stageMatch   = "$match"
+	stageGroup   = "$group"
+	stageProject = "$project"
 )
 
 // The error codes the delta statement is refused with.
@@ -46,6 +48,13 @@ const (
 
 // answerMarker is the field that tells the count document from the documents that changed.
 const answerMarker = "semaphoreCount"
+
+// The two fields the count sub-pipeline computes from flag and updatedAt before anything else, so that an index that
+// holds both keys answers it without reading a document.
+const (
+	markName    = "isName"
+	markStamped = "isStamped"
+)
 
 // readMode is what the store knows of the opt-in of a collection.
 type readMode int
@@ -87,32 +96,46 @@ func farFuture() time.Time { return time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) 
 // the hint: the documents changed since the time. $unionWith adds one document, made over the whole collection by
 // the sub-pipeline: the distinct string flag names, the documents that have a string flag, those of them without a
 // Date updatedAt, and the clock of the server. The type of the field is tested with an expression, so an array that
-// holds a string is no name (a plain $type match would take it).
+// holds a string is no name (a plain $type match would take it). The sub-pipeline reads only flag and updatedAt: with
+// a compound index on both, the server answers it from the index keys alone.
 func deltaPipeline(collection string, since time.Time) mongo.Pipeline {
 	isString := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: "$type", Value: "$" + flagField}}, "string"}}}
 	isDate := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: "$type", Value: "$" + updatedField}}, "date"}}}
 
 	counts := mongo.Pipeline{
-		{{Key: stageMatch, Value: bson.D{{Key: "$expr", Value: isString}}}},
+		{{Key: stageProject, Value: bson.D{
+			{Key: idField, Value: 0},
+			{Key: flagField, Value: 1},
+			{Key: markName, Value: isString},
+			{Key: markStamped, Value: isDate},
+		}}},
+		{{Key: stageMatch, Value: bson.D{{Key: markName, Value: true}}}},
 		{{Key: stageGroup, Value: bson.D{
 			{Key: idField, Value: nil},
 			{Key: "names", Value: bson.D{{Key: "$addToSet", Value: "$" + flagField}}},
 			{Key: "docs", Value: bson.D{{Key: "$sum", Value: 1}}},
 			{Key: "unstamped", Value: bson.D{{Key: "$sum", Value: bson.D{
-				{Key: "$cond", Value: bson.A{isDate, 0, 1}},
+				{Key: "$cond", Value: bson.A{"$" + markStamped, 0, 1}},
 			}}}},
 		}}},
-		{{Key: "$project", Value: bson.D{
-			{Key: idField, Value: 0}, {Key: "docs", Value: 1}, {Key: "unstamped", Value: 1},
+		{{Key: stageProject, Value: bson.D{
+			{Key: idField, Value: 0},
+			{Key: "docs", Value: 1},
+			{Key: "unstamped", Value: 1},
 			{Key: "names", Value: bson.D{{Key: "$size", Value: "$names"}}},
 		}}},
 		{{Key: "$addFields", Value: bson.D{{Key: "now", Value: "$$NOW"}, {Key: answerMarker, Value: true}}}},
 	}
 
-	return mongo.Pipeline{
+	changed := mongo.Pipeline{
 		{{Key: stageMatch, Value: bson.D{{Key: updatedField, Value: bson.D{{Key: "$gte", Value: since}}}}}},
-		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: collection}, {Key: "pipeline", Value: counts}}}},
 	}
+
+	union := bson.D{
+		{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: collection}, {Key: "pipeline", Value: changed}}},
+	}
+
+	return slices.Concat(counts, mongo.Pipeline{union})
 }
 
 // indexRefused tells the error of a statement whose hint names no index.

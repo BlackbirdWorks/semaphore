@@ -34,6 +34,7 @@ const (
 	wantOneFlag     = `{"a":{}}`
 	rolesField      = "roles"
 	fieldRole       = "role"
+	fieldName       = "name"
 	fieldOff        = "off"
 	fieldDefault    = "defaultRule"
 	fieldPercentage = "percentage"

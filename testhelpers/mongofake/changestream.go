@@ -261,7 +261,9 @@ func (s *Server) aggregate(database string, command bson.Raw) bson.D {
 	}
 
 	return ok(bson.E{Key: fieldCursor, Value: bson.D{
-		{Key: "firstBatch", Value: bson.A{}}, {Key: "id", Value: id}, {Key: "ns", Value: database + ".$cmd.aggregate"},
+		{Key: "firstBatch", Value: bson.A{}},
+		{Key: "id", Value: id},
+		{Key: "ns", Value: database + ".$cmd.aggregate"},
 		{Key: "postBatchResumeToken", Value: token(start - 1)},
 	}})
 }
@@ -486,7 +488,8 @@ func (s *Server) pendingLocked(str *stream) ([]any, bool) {
 		}
 
 		doc := bson.D{
-			{Key: fieldID, Value: token(event.seq)}, {Key: "operationType", Value: event.operation},
+			{Key: fieldID, Value: token(event.seq)},
+			{Key: "operationType", Value: event.operation},
 			{Key: "ns", Value: bson.D{{Key: "db", Value: event.database}, {Key: "coll", Value: event.collection}}},
 		}
 		if event.target != "" {
@@ -517,7 +520,8 @@ func streamReply(id int64, str *stream, batch []any, ended bool) bson.D {
 	}
 
 	return ok(bson.E{Key: fieldCursor, Value: bson.D{
-		{Key: "nextBatch", Value: bson.A(batch)}, {Key: "id", Value: cursorID},
+		{Key: "nextBatch", Value: bson.A(batch)},
+		{Key: "id", Value: cursorID},
 		{Key: "ns", Value: str.database + ".$cmd.aggregate"},
 		{Key: "postBatchResumeToken", Value: token(str.next - 1)},
 	}})

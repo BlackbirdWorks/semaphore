@@ -44,30 +44,36 @@ func statementOn(coll string, since int64) mongo.Pipeline {
 	isDate := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldUpdated}}, "date"}}}
 
 	return mongo.Pipeline{
-		{
+		{{Key: projectStage, Value: bson.D{
+			{Key: fieldID, Value: 0},
+			{Key: fieldFlag, Value: 1},
+			{Key: "isName", Value: isString},
+			{Key: "isStamped", Value: isDate},
+		}}},
+		{{Key: matchStage, Value: bson.D{{Key: "isName", Value: true}}}},
+		{{Key: "$group", Value: bson.D{
+			{Key: fieldID, Value: nil},
+			{Key: "names", Value: bson.D{{Key: "$addToSet", Value: "$" + fieldFlag}}},
+			{Key: "docs", Value: bson.D{{Key: "$sum", Value: 1}}},
 			{
-				Key:   matchStage,
-				Value: bson.D{{Key: fieldUpdated, Value: bson.D{{Key: "$gte", Value: bson.DateTime(since)}}}},
+				Key:   "unstamped",
+				Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{"$isStamped", 0, 1}}}}},
 			},
-		},
+		}}},
+		{{Key: projectStage, Value: bson.D{
+			{Key: fieldID, Value: 0},
+			{Key: "docs", Value: 1},
+			{Key: "unstamped", Value: 1},
+			{Key: "names", Value: bson.D{{Key: "$size", Value: "$names"}}},
+		}}},
+		{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}, {Key: marker, Value: true}}}},
 		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: coll}, {Key: "pipeline", Value: mongo.Pipeline{
-			{{Key: matchStage, Value: bson.D{{Key: "$expr", Value: isString}}}},
-			{{Key: "$group", Value: bson.D{
-				{Key: fieldID, Value: nil},
-				{Key: "names", Value: bson.D{{Key: "$addToSet", Value: "$" + fieldFlag}}},
-				{Key: "docs", Value: bson.D{{Key: "$sum", Value: 1}}},
+			{
 				{
-					Key:   "unstamped",
-					Value: bson.D{{Key: "$sum", Value: bson.D{{Key: "$cond", Value: bson.A{isDate, 0, 1}}}}},
+					Key:   matchStage,
+					Value: bson.D{{Key: fieldUpdated, Value: bson.D{{Key: "$gte", Value: bson.DateTime(since)}}}},
 				},
-			}}},
-			{{Key: projectStage, Value: bson.D{
-				{Key: fieldID, Value: 0},
-				{Key: "docs", Value: 1},
-				{Key: "unstamped", Value: 1},
-				{Key: "names", Value: bson.D{{Key: "$size", Value: "$names"}}},
-			}}},
-			{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}, {Key: marker, Value: true}}}},
+			},
 		}}}}},
 	}
 }
