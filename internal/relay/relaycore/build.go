@@ -252,7 +252,7 @@ func addDatabaseStore(
 			return true, fmt.Errorf("%w", err)
 		}
 
-		set.built.stores[name] = store
+		set.built.stores[name], set.built.incremental[name] = store, store
 	case conn.DynamoDB() != nil:
 		store, err := storebuild.DynamoDB(set.factory, name, conn.Dynamo, logctx.From(ctx))
 		if err != nil {

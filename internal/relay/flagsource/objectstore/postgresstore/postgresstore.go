@@ -3,13 +3,12 @@ package postgresstore
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -103,6 +103,11 @@ type Config struct {
 	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on
 	// and verifies the name of the server.
 	CABundlePEM []byte
+	// Timing sets the overlap, the backstop interval and the elapsed source of the sets; zero values keep the defaults of
+	// [deltaset], except the backstop, which is ten minutes here. The mode is not the caller's: the store always runs
+	// its sets in [deltaset.CountMode]. It is exported so that black-box tests can set short intervals and an elapsed
+	// source of their own; the relay sets none, as with the option of the DynamoDB store.
+	Timing deltaset.Config
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
 	// RequestTimeout bounds one Get from the request to the last row. Zero means [storekit.DefaultCloudRequestTimeout].
@@ -112,13 +117,44 @@ type Config struct {
 // Store is an [objectstore.ObjectStore] on the tables of one PostgreSQL database. A key is the name of a table and
 // ".json" (flags.json reads the table flags, app.flags.json the table flags of the schema app), and the store answers
 // with one JSON document, the flag file, built from every row of the table. See [Store.Get] for the rules.
+//
+// The store reads a table in full on the first pass and then only the rows changed since (see [Store.Get]) when the
+// table has the column [UpdatedColumn] and its trigger; it keeps the state in memory and starts no goroutine.
 type Store struct {
 	pool    *pgxpool.Pool
 	logger  *slog.Logger
-	leftOut storekit.LeftOut
-	columns Columns
-	closing ctxwait.Group
-	timeout time.Duration
+	group   *deltaset.Group
+	elapsed func() time.Duration
+	caps    map[string]entry
+	// clocks is the clock of the server at the last read of each file, in milliseconds.
+	clocks map[string]int64
+	// cache is the last flag file built for each file; unreadable are the flag names of each file whose config cannot be
+	// read, with the update time they were found at.
+	cache      map[string]assembled
+	unreadable map[string]map[string]int64
+	// suspect are the files whose update times were found not to be kept current, with the elapsed mark of the last
+	// full read that showed it; wasReady tells whether the last pass of a file read with the update column.
+	suspect  map[string]time.Duration
+	wasReady map[string]bool
+	// duplicates are the files in which a flag name has several rows: they are read in full at every pass.
+	duplicates map[string]bool
+	leftOut    storekit.LeftOut
+	broken     storekit.LeftOut
+	columns    Columns
+	closing    ctxwait.Group
+	timeout    time.Duration
+	backstop   time.Duration
+	// overlap is the overlap of the deltas in milliseconds.
+	overlap int64
+	mu      sync.Mutex
+}
+
+// assembled is the last flag file the store built for a file, and the set it was built from: a body is reused only for
+// that set, so that a pass of a state that [Store.Retain] dropped never answers for the state that replaced it.
+type assembled struct {
+	owner *deltaset.Set
+	etag  string
+	body  []byte
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -140,16 +176,38 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		timeout = storekit.DefaultCloudRequestTimeout
 	}
 
+	timing := cfg.Timing
+	timing.Mode = deltaset.CountMode
+	timing.BackstopEvery = cmp.Or(timing.BackstopEvery, defaultBackstop)
+
+	group, err := deltaset.NewGroup(timing)
+	if err != nil {
+		return nil, fmt.Errorf("postgresstore: %w", err)
+	}
+
 	pool, err := NewPool(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 
+	timing = timing.WithDefaults()
+
 	return &Store{
-		pool:    pool,
-		columns: columns,
-		timeout: timeout,
-		logger:  logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentPostgres),
+		pool:       pool,
+		group:      group,
+		elapsed:    timing.Elapsed,
+		backstop:   timing.BackstopEvery,
+		caps:       map[string]entry{},
+		suspect:    map[string]time.Duration{},
+		wasReady:   map[string]bool{},
+		clocks:     map[string]int64{},
+		overlap:    timing.Overlap.Milliseconds(),
+		cache:      map[string]assembled{},
+		duplicates: map[string]bool{},
+		unreadable: map[string]map[string]int64{},
+		columns:    columns,
+		timeout:    timeout,
+		logger:     logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentPostgres),
 	}, nil
 }
 
@@ -287,51 +345,6 @@ func (s *Store) Close(ctx context.Context) error {
 // CloseIdleConnections does nothing: the pool owns its connections and closes the idle ones by itself.
 func (*Store) CloseIdleConnections() {}
 
-// Get implements [objectstore.ObjectStore]. The answer is the flag file of the table.
-//
-//   - The ETag is the SHA-256 of that document, so an unchanged table is [objectstore.ErrNotModified]. The document is
-//     rebuilt with its names in order and its definitions in canonical form: rows that differ only in the order they
-//     are read in, or in the order of the members of their JSON, give the same ETag.
-//   - PostgreSQL keeps no modification time for a table, and the time of a replica would differ between readers:
-//     Modified is the zero time, the same for every reader.
-//   - A table that does not exist is [objectstore.ErrNotFound]; one that exists and holds no row is the empty flag set.
-//   - The table is read with one SELECT. A statement sees one snapshot of the table, so the answer is the table as it
-//     was at one moment, never a mix of two transactions.
-func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
-	key, ok := storekit.ParsePostgresKey(req.Key)
-	if !ok {
-		return objectstore.Object{}, &objectstore.FetchError{Err: ErrKeyRefused, Reason: objectstore.ReasonDenied}
-	}
-
-	if req.VersionID != "" {
-		return objectstore.Object{}, objectstore.ErrNotFound // a table keeps no versions
-	}
-
-	limit := max(req.Limit, 0)
-
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-
-	set, err := s.read(ctx, key, limit)
-	if err != nil {
-		return objectstore.Object{}, err
-	}
-
-	sum := sha256.Sum256(set.body)
-	etag := hex.EncodeToString(sum[:])
-
-	switch {
-	case req.ETag == etag:
-		return objectstore.Object{}, objectstore.ErrNotModified
-	case int64(len(set.body)) > limit:
-		return objectstore.Object{}, objectstore.ErrTooLarge
-	}
-
-	set.report(logctx.With(ctx, s.logger), &s.leftOut, key.Table)
-
-	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
-}
-
 // query is the one statement of a read. Every name is a name that passed [storekit.ValidPostgresIdentifier] and is
 // quoted as an identifier. The values are bind parameters: the limit ($1) and the flag set ($2).
 //
@@ -355,64 +368,6 @@ func (s *Store) query(key storekit.PostgresKey, limit int64) (string, []any) {
 	}
 
 	return sql + " WHERE " + pgx.Identifier{s.columns.Flagset}.Sanitize() + " = $2", []any{limit, key.Flagset}
-}
-
-// read reads the rows of the table and assembles the flag set file. When the file is over the limit the query is
-// cancelled and its connection is dropped, so that the rest of the answer is not read.
-func (s *Store) read(ctx context.Context, key storekit.PostgresKey, limit int64) (*flagSet, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	sql, args := s.query(key, limit)
-
-	rows, err := s.pool.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, s.failure(ctx, key, err)
-	}
-
-	defer rows.Close()
-
-	builder := newBuilder(limit)
-
-	for rows.Next() {
-		var (
-			name   *string
-			config []byte
-			over   *bool
-		)
-
-		// a NULL name is a row that is no flag; a column of a type that cannot be read as text fails the read
-		err = rows.Scan(&name, &config, &over)
-		if err != nil {
-			return nil, s.failure(ctx, key, err)
-		}
-
-		if name == nil {
-			builder.skip()
-
-			continue
-		}
-
-		if over != nil && *over {
-			cancel() // before the deferred close, which would read the rest of the answer
-
-			return nil, objectstore.ErrTooLarge
-		}
-
-		err = builder.add(*name, config)
-		if err != nil {
-			cancel()
-
-			return nil, err
-		}
-	}
-
-	err = rows.Err()
-	if err != nil {
-		return nil, s.failure(ctx, key, err)
-	}
-
-	return builder.finish()
 }
 
 // failure maps the error of a query. A column of the setting that the table does not have is logged, with the names of
