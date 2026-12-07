@@ -303,3 +303,27 @@ func TestSource_SetSources_KeySources(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, changed)
 }
+
+// A key whose flag set file is larger than the limit is read with that limit: the file is unreadable for a reason that
+// no retry fixes, it claims nothing, and the status text says only that it is too large.
+func TestSource_Poll_KeySourceTooLargeAtStart(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{setKey: setA, fileA: flagFile(1)})
+
+	src, err := polling.New(&polling.Config{
+		Backends:        map[string]polling.Backend{connSrc: {Store: store}},
+		Sources:         []polling.SourceSpec{{Connection: connSrc, Key: setKey}},
+		Concurrency:     2,
+		MaxSetFileBytes: 4,
+	})
+	require.NoError(t, err)
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
+	assert.Empty(t, events[0].Bytes)
+	assert.False(t, events[0].Reason.Transient())
+	assert.Equal(t, flagsource.ReasonTooLarge, events[0].Reason)
+	assert.Equal(t, "the object is over 4 bytes", events[0].Detail)
+}
