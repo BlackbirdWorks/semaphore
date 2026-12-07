@@ -27,15 +27,17 @@ import (
 )
 
 const (
+	testRegion   = "us-east-1"
 	deltaTable   = dynamokey.DefaultTable
 	deltaKey     = "flags.json"
-	deltaFileKey = "flags"
+	deltaFileKey = table
 	bodyLimit    = 1 << 24
 	maxBody      = 1 << 24
 	targetQuery  = "DynamoDB_20120810.Query"
 	targetBatch  = "DynamoDB_20120810.BatchGetItem"
 	codeThrottle = "ThrottlingException"
 	codeInternal = "InternalServerError"
+	codeDenied   = "AccessDeniedException"
 )
 
 // The kinds of call a test breaks.
@@ -61,6 +63,55 @@ type spyTransport struct {
 	mu        sync.Mutex
 	boom      bool
 	stripDate bool
+}
+
+func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	target := req.Header.Get("X-Amz-Target")
+
+	var body []byte
+
+	if req.Body != nil {
+		var err error
+
+		body, err = boundedio.Read(req.Body, maxBody)
+		if err != nil {
+			return nil, fmt.Errorf("read request: %w", err)
+		}
+
+		req.Body = io.NopCloser(bytes.NewReader(body))
+	}
+
+	kind := callFull
+
+	switch {
+	case target == targetBatch:
+		kind = callBatch
+	case strings.Contains(string(body), `"IndexName"`):
+		kind = callIndex
+	}
+
+	boom, refuse := s.take(kind)
+	if boom {
+		panic("the spy transport was told to panic")
+	}
+
+	if refuse != nil {
+		return &http.Response{
+			StatusCode: refuse.status,
+			Header:     http.Header{"Content-Type": {"application/x-amz-json-1.0"}},
+			Body: io.NopCloser(
+				strings.NewReader(`{"__type":"com.amazonaws.dynamodb.v20120810#` + refuse.code + `","message":"x"}`),
+			),
+			Request: req,
+		}, nil
+	}
+
+	resp, err := s.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("round trip: %w", err)
+	}
+
+	return s.observe(resp, kind), nil
 }
 
 func (s *spyTransport) arm(f *fault) {
@@ -104,52 +155,6 @@ func (s *spyTransport) take(kind string) (bool, *fault) {
 	}
 
 	return boom, nil
-}
-
-func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	target := req.Header.Get("X-Amz-Target")
-
-	var body []byte
-
-	if req.Body != nil {
-		var err error
-
-		body, err = boundedio.Read(req.Body, maxBody)
-		if err != nil {
-			return nil, fmt.Errorf("read request: %w", err)
-		}
-
-		req.Body = io.NopCloser(bytes.NewReader(body))
-	}
-
-	kind := callFull
-
-	switch {
-	case target == targetBatch:
-		kind = callBatch
-	case strings.Contains(string(body), `"IndexName"`):
-		kind = callIndex
-	}
-
-	boom, refuse := s.take(kind)
-	if boom {
-		panic("the spy transport was told to panic")
-	}
-
-	if refuse != nil {
-		return &http.Response{
-			StatusCode: refuse.status, Header: http.Header{"Content-Type": {"application/x-amz-json-1.0"}},
-			Body:    io.NopCloser(strings.NewReader(`{"__type":"com.amazonaws.dynamodb.v20120810#` + refuse.code + `","message":"x"}`)),
-			Request: req,
-		}, nil
-	}
-
-	resp, err := s.next.RoundTrip(req)
-	if err != nil {
-		return nil, fmt.Errorf("round trip: %w", err)
-	}
-
-	return s.observe(resp, kind), nil
 }
 
 // observe counts the items of an answer that come from the table and strips the Date header when asked.
@@ -222,7 +227,7 @@ func newBareEnv(t *testing.T, attempts int) *deltaEnv {
 		srv: srv,
 		spy: spy,
 		client: dynamodb.New(dynamodb.Options{
-			Region:           "us-east-1",
+			Region:           testRegion,
 			BaseEndpoint:     aws.String(srv.URL()),
 			Credentials:      credentials.NewStaticCredentialsProvider("AKIATEST", "secret", ""),
 			HTTPClient:       &http.Client{Transport: spy},

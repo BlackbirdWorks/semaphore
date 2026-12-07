@@ -64,7 +64,7 @@ type contractAdapter struct {
 	etag  string
 }
 
-func (a *contractAdapter) Mode() deltaset.Mode { return deltaset.TombstoneMode }
+func (*contractAdapter) Mode() deltaset.Mode { return deltaset.TombstoneMode }
 
 func (a *contractAdapter) Get(ctx context.Context) (map[string]string, bool, error) {
 	got, err := a.store.Get(ctx, objectstore.GetRequest{Key: a.file + ".json", ETag: a.etag, Limit: bodyLimit})
@@ -99,9 +99,10 @@ func (a *contractAdapter) PanicNextRead() bool {
 }
 
 func (a *contractAdapter) Stats() deltaset.Stats {
-	for _, one := range a.store.Stats() {
-		if one.Key == a.file {
-			return one.Stats
+	all := a.store.Stats()
+	for i := range all {
+		if all[i].Key == a.file {
+			return all[i].Stats
 		}
 	}
 
@@ -127,6 +128,8 @@ func TestStore_DeltaContract(t *testing.T) {
 	t.Parallel()
 
 	storetest.RunDeltaContract(t, func(t *testing.T) storetest.DeltaFixture {
+		t.Helper()
+
 		env := newDeltaEnv(t)
 
 		return fixtureOf(&contractAdapter{env: env, t: t, store: env.storeOn(t), file: deltaFileKey})

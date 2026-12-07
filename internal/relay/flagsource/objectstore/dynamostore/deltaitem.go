@@ -39,7 +39,11 @@ func itemOf(attrs map[string]types.AttributeValue) (deltaset.Item, itemState) {
 		return deltaset.Item{}, itemNoKey
 	}
 
-	item := deltaset.Item{Key: key.Flag(), Updated: updateOf(attrs[dynamokey.AttrUpd]), Rev: revOf(attrs[dynamokey.AttrRev])}
+	item := deltaset.Item{
+		Key:     key.Flag(),
+		Updated: updateOf(attrs[dynamokey.AttrUpd]),
+		Rev:     revOf(attrs[dynamokey.AttrRev]),
+	}
 
 	if flag, isBool := attrs[dynamokey.AttrDel].(*types.AttributeValueMemberBOOL); isBool && flag.Value {
 		item.Deleted = true

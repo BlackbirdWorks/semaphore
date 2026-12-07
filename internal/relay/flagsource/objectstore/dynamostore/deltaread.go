@@ -109,9 +109,11 @@ func (r *reader) full(ctx context.Context) (harvest, error) {
 	var got harvest
 
 	input := &dynamodb.QueryInput{
-		TableName:                aws.String(r.store.table),
-		ConsistentRead:           aws.Bool(true),
-		KeyConditionExpression:   aws.String(namePK + " = " + valuePK + " AND begins_with(" + nameSK + ", " + valuePrefx + ")"),
+		TableName:      aws.String(r.store.table),
+		ConsistentRead: aws.Bool(true),
+		KeyConditionExpression: aws.String(
+			namePK + " = " + valuePK + " AND begins_with(" + nameSK + ", " + valuePrefx + ")",
+		),
 		ExpressionAttributeNames: map[string]string{namePK: dynamokey.AttrPK, nameSK: dynamokey.AttrSK},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			valuePK:    &types.AttributeValueMemberS{Value: r.pk},
@@ -152,9 +154,9 @@ func (r *reader) delta(ctx context.Context, since int64) (harvest, error) {
 	var got harvest
 
 	for chunk := range slices.Chunk(keys, maxBatchKeys) {
-		attrs, err := r.fetch(ctx, chunk)
-		if err != nil {
-			return harvest{}, err
+		attrs, fetchErr := r.fetch(ctx, chunk)
+		if fetchErr != nil {
+			return harvest{}, fetchErr
 		}
 
 		err = got.add(attrs, r.limit)
@@ -214,7 +216,10 @@ func (r *reader) changedKeys(ctx context.Context, since int64) ([]map[string]typ
 
 // fetch reads the items of up to [maxBatchKeys] keys from the table, consistently. What the service leaves
 // unprocessed is asked again after a wait, up to [maxBatchRounds] calls; the order of the answer is not relied on.
-func (r *reader) fetch(ctx context.Context, keys []map[string]types.AttributeValue) ([]map[string]types.AttributeValue, error) {
+func (r *reader) fetch(
+	ctx context.Context,
+	keys []map[string]types.AttributeValue,
+) ([]map[string]types.AttributeValue, error) {
 	var items []map[string]types.AttributeValue
 
 	pending := keys
@@ -243,7 +248,12 @@ func (r *reader) fetch(ctx context.Context, keys []map[string]types.AttributeVal
 	}
 
 	return nil, &objectstore.FetchError{
-		Err: fmt.Errorf("%w: keys were left unprocessed", ErrUnavailable), Reason: objectstore.ReasonError, Retryable: true,
+		Err: fmt.Errorf(
+			"%w: keys were left unprocessed",
+			ErrUnavailable,
+		),
+		Reason:    objectstore.ReasonError,
+		Retryable: true,
 	}
 }
 
@@ -258,7 +268,10 @@ func (r *reader) query(ctx context.Context, input *dynamodb.QueryInput) (*dynamo
 }
 
 // batch sends one BatchGetItem bounded by the request timeout of a page.
-func (r *reader) batch(ctx context.Context, keys []map[string]types.AttributeValue) (*dynamodb.BatchGetItemOutput, error) {
+func (r *reader) batch(
+	ctx context.Context,
+	keys []map[string]types.AttributeValue,
+) (*dynamodb.BatchGetItemOutput, error) {
 	pageCtx, cancel := context.WithTimeout(ctx, r.store.timeout)
 	defer cancel()
 

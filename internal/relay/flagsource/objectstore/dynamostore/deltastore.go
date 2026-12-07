@@ -85,8 +85,9 @@ func WithDeltaRequestTimeout(timeout time.Duration) DeltaOption {
 	}
 }
 
-// WithTiming sets the overlap, the backstop and reconcile intervals and the elapsed source of the sets (zero values keep
-// the defaults of [deltaset]). The mode is not the caller's: the store always runs its sets in [deltaset.TombstoneMode].
+// WithTiming sets the overlap, the backstop and reconcile intervals and the elapsed source of the sets (zero values
+// keep the defaults of [deltaset]). The mode is not the caller's: the store always runs its sets in
+// [deltaset.TombstoneMode].
 func WithTiming(cfg deltaset.Config) DeltaOption {
 	return func(c *deltaConfig) { c.timing = cfg }
 }
@@ -104,10 +105,14 @@ func WithBackoff(backoff func(round int) time.Duration) DeltaOption {
 var _ objectstore.ObjectStore = (*DeltaStore)(nil)
 
 // NewDelta returns the store of the single table of the connection named connectionName. The logger receives the lines
-// about the state of a file; nil discards it. It fails with [ErrTableRefused] for a table name DynamoDB refuses and with
-// [deltaset.ErrInvalidConfig] for a timing it refuses.
+// about the state of a file; nil discards it. It fails with [ErrTableRefused] for a table name DynamoDB refuses and
+// with [deltaset.ErrInvalidConfig] for a timing it refuses.
 func NewDelta(provider Provider, connectionName string, logger *slog.Logger, opts ...DeltaOption) (*DeltaStore, error) {
-	cfg := deltaConfig{table: dynamokey.DefaultTable, timeout: storekit.DefaultCloudRequestTimeout, backoff: defaultBackoff}
+	cfg := deltaConfig{
+		table:   dynamokey.DefaultTable,
+		timeout: storekit.DefaultCloudRequestTimeout,
+		backoff: defaultBackoff,
+	}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
@@ -205,7 +210,7 @@ func (s *DeltaStore) Get(ctx context.Context, req objectstore.GetRequest) (objec
 			return objectstore.Object{}, fmt.Errorf("%w", storekit.EndedFailure(ctx))
 		}
 
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("%w", err)
 	}
 
 	return obj, nil
@@ -220,41 +225,41 @@ func pkOf(file string) string {
 
 // pass is one pass of one file: the read the plan asks for, then the answer.
 func (s *DeltaStore) pass(
-	ctx context.Context, set *deltaset.Set, file string, rd *reader, req objectstore.GetRequest,
+	ctx context.Context, set *deltaset.Set, file string, rdr *reader, req objectstore.GetRequest,
 ) (objectstore.Object, error) {
-	res, err := s.read(ctx, set, file, rd)
+	res, err := s.read(ctx, set, file, rdr)
 	if err != nil {
 		return objectstore.Object{}, err
 	}
 
 	s.logTransitions(ctx, file, res)
 
-	return s.answer(file, set, res, req, rd.limit)
+	return s.answer(file, set, res, req, rdr.limit)
 }
 
 // read does the read the plan says and commits it. A delta that the set refuses (it wants a full read) is followed by
 // the full read in the same pass.
-func (s *DeltaStore) read(ctx context.Context, set *deltaset.Set, file string, rd *reader) (deltaset.Result, error) {
+func (s *DeltaStore) read(ctx context.Context, set *deltaset.Set, file string, rdr *reader) (deltaset.Result, error) {
 	plan := set.Plan()
 
 	if !plan.Full {
-		got, err := rd.delta(ctx, plan.Since)
+		got, err := rdr.delta(ctx, plan.Since)
 		if err != nil {
 			return deltaset.Result{}, err
 		}
 
-		res := set.Delta(readOf(got, rd.clock))
+		res := set.Delta(readOf(got, rdr.clock))
 		if res.Outcome == deltaset.Committed {
 			return res, nil
 		}
 	}
 
-	got, err := rd.full(ctx)
+	got, err := rdr.full(ctx)
 	if err != nil {
 		return deltaset.Result{}, err
 	}
 
-	res := set.Full(readOf(got, rd.clock))
+	res := set.Full(readOf(got, rdr.clock))
 	s.reportLeftOut(ctx, file, got.notFlag)
 
 	return res, nil

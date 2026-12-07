@@ -2,6 +2,7 @@ package dynamostore
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -37,14 +38,18 @@ func (c *storeClock) option(opts *dynamodb.Options) {
 					c.observe(resp.Header.Get("Date"))
 				}
 
-				return out, meta, err
+				if err != nil {
+					return out, meta, fmt.Errorf("store clock: %w", err)
+				}
+
+				return out, meta, nil
 			}), middleware.Before)
 	})
 }
 
 // observe takes the Date header of one answer; a missing or unreadable one is ignored.
 func (c *storeClock) observe(header string) {
-	at, err := http.ParseTime(header)
+	moment, err := http.ParseTime(header)
 	if err != nil {
 		return
 	}
@@ -52,8 +57,8 @@ func (c *storeClock) observe(header string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if !c.has || at.Before(c.earliest) {
-		c.earliest, c.has = at, true
+	if !c.has || moment.Before(c.earliest) {
+		c.earliest, c.has = moment, true
 	}
 }
 

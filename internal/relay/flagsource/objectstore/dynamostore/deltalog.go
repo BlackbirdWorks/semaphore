@@ -13,40 +13,57 @@ import (
 // file (configuration), and count; nothing of an item.
 func (s *DeltaStore) logTransitions(ctx context.Context, file string, res deltaset.Result) {
 	logger := logctx.From(ctx)
-	tr := res.Transitions
-	where := []slog.Attr{slog.String("connection", s.connection), slog.String("table", s.table), slog.String("file", file)}
+	trans := res.Transitions
+	where := s.where(file)
 
-	emit := func(level slog.Level, msg string, extra ...slog.Attr) {
-		logger.LogAttrs(ctx, level, msg, append(where, extra...)...)
+	if trans.WithoutUpdateAppeared {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"dynamodb file: items without an update time are served; every pass reads the whole file until they have one",
+			where...)
 	}
 
-	if tr.WithoutUpdateAppeared {
-		emit(slog.LevelWarn, "dynamodb file: items without an update time are served; every pass reads the whole file "+
-			"until they have one")
+	if trans.WithoutUpdateCleared {
+		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: no item is without an update time any more", where...)
 	}
 
-	if tr.WithoutUpdateCleared {
-		emit(slog.LevelInfo, "dynamodb file: no item is without an update time any more")
+	if trans.FutureAppeared {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"dynamodb file: items have an update time in the future of the store clock; they are served "+
+				"but do not move the sync mark",
+			append(where, slog.Int("items", res.FutureItems))...)
 	}
 
-	if tr.FutureAppeared {
-		emit(slog.LevelWarn, "dynamodb file: items have an update time in the future of the store clock; they are served "+
-			"but do not move the sync mark", slog.Int("items", res.FutureItems))
+	if trans.FutureCleared {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"dynamodb file: no item has an update time in the future any more",
+			where...)
 	}
 
-	if tr.FutureCleared {
-		emit(slog.LevelInfo, "dynamodb file: no item has an update time in the future any more")
+	if trans.StoreNowLost {
+		logger.LogAttrs(ctx, slog.LevelWarn,
+			"dynamodb file: the answers carry no usable Date header; a far-future update time cannot be told", where...)
 	}
+}
 
-	if tr.StoreNowLost {
-		emit(slog.LevelWarn, "dynamodb file: the answers carry no usable Date header; a far-future update time cannot be told")
+// where are the attributes that name the place of a line: configuration only.
+func (s *DeltaStore) where(file string) []slog.Attr {
+	return []slog.Attr{
+		slog.String("connection", s.connection),
+		slog.String("table", s.table),
+		slog.String("file", file),
 	}
 }
 
 // reportLeftOut logs what a full read left out of the file, once when it appears or when the count changes.
 func (s *DeltaStore) reportLeftOut(ctx context.Context, file string, notFlag int) {
 	logger := logctx.From(ctx)
-	where := []slog.Attr{slog.String("connection", s.connection), slog.String("table", s.table), slog.String("file", file)}
+	where := s.where(file)
 
 	switch s.leftOut.Observe(file, notFlag, 0) {
 	case storekit.LeftOutSame:

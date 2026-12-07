@@ -54,7 +54,7 @@ func getFile(t *testing.T, store *dynamostore.DeltaStore, etag string) pass {
 }
 
 // seeded is an env with three items at updBase and a store that has read them.
-func seeded(t *testing.T, opts ...dynamostore.DeltaOption) (*deltaEnv, *dynamostore.DeltaStore, pass) {
+func seeded(t *testing.T) (*deltaEnv, *dynamostore.DeltaStore, pass) {
 	t.Helper()
 
 	env := newDeltaEnv(t)
@@ -62,7 +62,7 @@ func seeded(t *testing.T, opts ...dynamostore.DeltaOption) (*deltaEnv, *dynamost
 		env.put(t, flagItem(deltaFileKey, name, name+"-def", at(updBase), 0))
 	}
 
-	store := env.storeOn(t, opts...)
+	store := env.storeOn(t)
 	first := getFile(t, store, "")
 	require.NoError(t, first.err)
 	require.Len(t, first.flags, 3)
@@ -133,7 +133,15 @@ func TestDeltaStore_Get_Paging(t *testing.T) {
 	}{
 		{name: "pages of two", items: 7, changed: 5, page: 2, wantFull: 3, wantIndex: 3, wantFlagCount: 7},
 		{name: "one page", items: 3, changed: 2, page: 100, wantFull: 0, wantIndex: 0, wantFlagCount: 3},
-		{name: "a page that ends with the last item", items: 4, changed: 4, page: 4, wantFull: 0, wantIndex: 0, wantFlagCount: 4},
+		{
+			name:          "a page that ends with the last item",
+			items:         4,
+			changed:       4,
+			page:          4,
+			wantFull:      0,
+			wantIndex:     0,
+			wantFlagCount: 4,
+		},
 	}
 
 	for _, tt := range tests {
@@ -203,7 +211,7 @@ func TestDeltaStore_Get_BatchChunks(t *testing.T) {
 	require.NoError(t, second.err)
 	assert.Equal(t, "new", second.flags["f249"])
 
-	var chunks []int
+	chunks := make([]int, 0, 3)
 	for _, req := range requestsOf(env, targetBatch) {
 		chunks = append(chunks, req.Keys)
 	}
@@ -355,13 +363,19 @@ func TestDeltaStore_Get_Faults(t *testing.T) {
 			wantReason: objectstore.ReasonError, wantRetryable: true},
 		{name: "index query throttled", kind: callIndex, status: http.StatusBadRequest, code: codeThrottle,
 			wantReason: objectstore.ReasonError, wantThrottled: true, wantRetryable: true},
-		{name: "index query server error", kind: callIndex, status: http.StatusServiceUnavailable, code: "ServiceUnavailable",
-			wantReason: objectstore.ReasonError, wantRetryable: true},
+		{
+			name:          "index query server error",
+			kind:          callIndex,
+			status:        http.StatusServiceUnavailable,
+			code:          "ServiceUnavailable",
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+		},
 		{name: "batch throttled", kind: callBatch, status: http.StatusBadRequest, code: codeThrottle,
 			wantReason: objectstore.ReasonError, wantThrottled: true, wantRetryable: true},
 		{name: "batch server error", kind: callBatch, status: http.StatusInternalServerError, code: codeInternal,
 			wantReason: objectstore.ReasonError, wantRetryable: true},
-		{name: "batch access refused", kind: callBatch, status: http.StatusBadRequest, code: "AccessDeniedException",
+		{name: "batch access refused", kind: callBatch, status: http.StatusBadRequest, code: codeDenied,
 			wantReason: objectstore.ReasonDenied},
 	}
 
@@ -512,9 +526,9 @@ func TestDeltaStore_Get_Logs(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantLines map[string]int
 		setup     func(t *testing.T, env *deltaEnv)
 		name      string
-		wantLines map[string]int
 	}{
 		{
 			name: "an item without update time is warned about once",
@@ -623,17 +637,19 @@ func TestDeltaStore_Get_Request(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr    error
 		name       string
 		key        string
 		version    string
-		limit      int64
-		wantErr    error
 		wantReason string
+		limit      int64
 		wantFlags  int
 	}{
 		{name: "the file", key: deltaKey, limit: bodyLimit, wantFlags: 3},
-		{name: "no suffix", key: "flags", limit: bodyLimit, wantErr: dynamostore.ErrFileRefused, wantReason: objectstore.ReasonDenied},
-		{name: "no file name", key: ".json", limit: bodyLimit, wantErr: dynamostore.ErrFileRefused, wantReason: objectstore.ReasonDenied},
+		{name: "no file suffix", key: deltaFileKey, limit: bodyLimit, wantErr: dynamostore.ErrFileRefused,
+			wantReason: objectstore.ReasonDenied},
+		{name: "no file name", key: ".json", limit: bodyLimit, wantErr: dynamostore.ErrFileRefused,
+			wantReason: objectstore.ReasonDenied},
 		{name: "a version", key: deltaKey, version: "v1", limit: bodyLimit, wantErr: objectstore.ErrNotFound},
 		{name: "over the limit", key: deltaKey, limit: 5, wantErr: objectstore.ErrTooLarge},
 		{name: "a file that is not there is empty", key: "other.json", limit: bodyLimit},
@@ -645,7 +661,10 @@ func TestDeltaStore_Get_Request(t *testing.T) {
 
 			_, store, _ := seeded(t)
 
-			got, err := store.Get(t.Context(), objectstore.GetRequest{Key: tt.key, VersionID: tt.version, Limit: tt.limit})
+			got, err := store.Get(
+				t.Context(),
+				objectstore.GetRequest{Key: tt.key, VersionID: tt.version, Limit: tt.limit},
+			)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 
@@ -698,8 +717,11 @@ func TestNewDelta(t *testing.T) {
 		}},
 		{name: "a table DynamoDB refuses", opts: []dynamostore.DeltaOption{dynamostore.WithTable("a b")},
 			wantErr: dynamostore.ErrTableRefused},
-		{name: "a negative overlap", opts: []dynamostore.DeltaOption{dynamostore.WithTiming(deltaset.Config{Overlap: -1})},
-			wantErr: deltaset.ErrInvalidConfig},
+		{
+			name:    "a negative overlap",
+			opts:    []dynamostore.DeltaOption{dynamostore.WithTiming(deltaset.Config{Overlap: -1})},
+			wantErr: deltaset.ErrInvalidConfig,
+		},
 	}
 
 	for _, tt := range tests {
