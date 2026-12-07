@@ -141,11 +141,11 @@ func (f *fakeSSE) Close(context.Context) error {
 
 func (f *fakeSSE) open() { f.once.Do(func() { close(f.gate) }) }
 
-func newStreams(t *testing.T, label string, socket *fakeWebsocket, sse *fakeSSE, limit int) *corehttp.Streams {
+func newStreams(t *testing.T, label string, socket *fakeWebsocket, sse *fakeSSE) *corehttp.Streams {
 	t.Helper()
 
 	return corehttp.NewStreamsWith(&corehttp.StreamsConfig{
-		Websocket: socket, SSE: sse, Label: label, MaxPending: limit,
+		Websocket: socket, SSE: sse, Label: label,
 	})
 }
 
@@ -223,7 +223,7 @@ func TestStreams_SlowWebsocketDoesNotBlock(t *testing.T) {
 	const label = "slow-websocket"
 
 	socket, sse := newFakeWebsocket(t, true), newFakeSSE(t, false)
-	streams := newStreams(t, label, socket, sse, 0)
+	streams := newStreams(t, label, socket, sse)
 
 	flag := &flagdef.InternalFlag{}
 
@@ -260,7 +260,7 @@ func TestStreams_CloseWhenIdle(t *testing.T) {
 	const label = "idle"
 
 	socket, sse := newFakeWebsocket(t, false), newFakeSSE(t, false)
-	streams := newStreams(t, label, socket, sse, 0)
+	streams := newStreams(t, label, socket, sse)
 
 	streams.Broadcast(added("a", "f", &flagdef.InternalFlag{}))
 	assert.Equal(t, "a", recv(t, socket.got, "the websocket delivery").name)
@@ -284,34 +284,34 @@ func TestStreams_CloseWhenIdle(t *testing.T) {
 	require.NoError(t, empty.Close(t.Context()))
 }
 
-func TestStreams_OverflowKeepsTheNewest(t *testing.T) {
+func TestStreams_ManyFlagSetsWaitWithoutLoss(t *testing.T) {
 	t.Parallel()
 
 	const label = "overflow"
 
 	socket, sse := newFakeWebsocket(t, true), newFakeSSE(t, false)
-	streams := newStreams(t, label, socket, sse, 2)
+	streams := newStreams(t, label, socket, sse)
 
 	flag := &flagdef.InternalFlag{}
 
 	streams.Broadcast(added("a", "f", flag))
 	recv(t, socket.entered, "the websocket delivery")
 
-	// two flag sets may wait: b and c are the oldest, d and e are kept
-	for _, name := range []string{"b", "c", "d", "e"} {
+	// every flag set waits for the busy worker; none is dropped, and the waiting changes of one set merge
+	for _, name := range []string{"b", "c", "d", "e", "d"} {
 		streams.Broadcast(added(name, "f", flag))
 	}
 
-	assert.EqualValues(t, 2, streams.Dropped().Websocket)
+	assert.Zero(t, streams.Dropped())
 
 	socket.open()
 
-	order := make([]string, 0, 3)
-	for range 3 {
+	order := make([]string, 0, 5)
+	for range 5 {
 		order = append(order, recv(t, socket.got, "a websocket delivery").name)
 	}
 
-	assert.Equal(t, []string{"a", "d", "e"}, order)
+	assert.Equal(t, []string{"a", "b", "c", "d", "e"}, order)
 
 	require.NoError(t, streams.Close(t.Context()))
 	assert.Empty(t, labelled(label))
@@ -355,7 +355,7 @@ func TestStreams_MergeKeepsTheNetEffect(t *testing.T) {
 			t.Parallel()
 
 			socket, sse := newFakeWebsocket(t, true), newFakeSSE(t, false)
-			streams := newStreams(t, "merge-"+tt.name, socket, sse, 0)
+			streams := newStreams(t, "merge-"+tt.name, socket, sse)
 
 			t.Cleanup(func() { closeStreams(t, streams) })
 
@@ -456,7 +456,7 @@ func TestStreams_UndoneChangeStillTellsSSE(t *testing.T) {
 	t.Parallel()
 
 	socket, sse := newFakeWebsocket(t, true), newFakeSSE(t, true)
-	streams := newStreams(t, "undone", socket, sse, 0)
+	streams := newStreams(t, "undone", socket, sse)
 
 	t.Cleanup(func() { closeStreams(t, streams) })
 
@@ -1203,7 +1203,7 @@ func TestStreams_ServicesGetTheSnapshotOfTheChange(t *testing.T) {
 	t.Parallel()
 
 	socket, sse := newFakeWebsocket(t, false), newFakeSSE(t, false)
-	streams := newStreams(t, "snapshot", socket, sse, 0)
+	streams := newStreams(t, "snapshot", socket, sse)
 	t.Cleanup(func() { closeStreams(t, streams) })
 
 	change := added("set", "flag", &flagdef.InternalFlag{})
@@ -1228,7 +1228,7 @@ func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
 	t.Parallel()
 
 	socket, sse := newFakeWebsocket(t, false), newFakeSSE(t, false)
-	streams := newStreams(t, "relayonly", socket, sse, 0)
+	streams := newStreams(t, "relayonly", socket, sse)
 
 	t.Cleanup(func() { closeStreams(t, streams) })
 

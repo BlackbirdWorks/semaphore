@@ -18,10 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
-// DefaultMaxPending is the number of flag sets whose change can wait for a stream service before the oldest one is
-// dropped.
-const DefaultMaxPending = 1024
-
 // ErrNotStarted is returned by [Streams.AwaitStarted] when ctx ended before the workers started.
 var ErrNotStarted = errors.New("corehttp: the stream workers did not start")
 
@@ -40,8 +36,6 @@ type StreamsConfig struct {
 	Limiter *stream.Limiter
 	// Label is the value of the pprof label of the workers; it tells the goroutines of one Streams apart.
 	Label string
-	// MaxPending bounds the flag sets that wait for a service; 0 means [DefaultMaxPending].
-	MaxPending int
 }
 
 // Streams are the SSE and websocket services of the streams of flag changes. A core calls [Streams.Broadcast] for
@@ -78,18 +72,13 @@ func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
 
 // NewStreamsWith returns the streams on the given services and starts the workers. Call [Streams.Close] to stop them.
 func NewStreamsWith(cfg *StreamsConfig) *Streams {
-	limit := cfg.MaxPending
-	if limit <= 0 {
-		limit = DefaultMaxPending
-	}
-
 	out := &Streams{ws: cfg.Websocket, sse: cfg.SSE, limiter: cfg.Limiter}
 	if out.limiter == nil {
 		out.limiter = stream.NewLimiter()
 	}
 
 	out.reaper = startReaper(cfg.Labels, cfg.Label+"/reaper")
-	out.lane[0] = startLane(cfg.Labels, cfg.Label+"/websocket", limit, func(change *flagruntime.Change) {
+	out.lane[0] = startLane(cfg.Labels, cfg.Label+"/websocket", func(change *flagruntime.Change) {
 		// a change of a setting of the relay that no client reads (the span attributes of a flag) is not told
 		seen, _ := clientVisible(change)
 
@@ -100,7 +89,7 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 
 		out.ws.BroadcastChange(seen.FlagSet, seen.Snapshot, seen.Diff)
 	})
-	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", limit, func(change *flagruntime.Change) {
+	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", func(change *flagruntime.Change) {
 		if _, relayOnly := clientVisible(change); relayOnly {
 			return
 		}
@@ -206,12 +195,13 @@ func (s *Streams) Broadcast(change flagruntime.Change) {
 // WebsocketStats returns the counters of the broadcast to the websocket clients: writes, timeouts, slow clients closed.
 func (s *Streams) WebsocketStats() stream.WebsocketStats { return s.ws.Stats() }
 
-// Dropped returns the number of flag set changes that were dropped because a service did not keep up.
+// Dropped returns the number of flag set changes that a service lost because its send panicked. The queues never drop
+// a change for being full: a flag set waits as one merged entry.
 func (s *Streams) Dropped() DropCounts {
 	return DropCounts{Websocket: s.lane[0].dropped.Load(), SSE: s.lane[1].dropped.Load()}
 }
 
-// DropCounts are the flag set changes that a stream service did not keep up with, by service.
+// DropCounts are the flag set changes that a stream service lost to a panic in its send, by service.
 type DropCounts struct {
 	Websocket, SSE uint64
 }
@@ -269,7 +259,9 @@ func (s *Streams) AwaitStarted(ctx context.Context) error {
 	return nil
 }
 
-// lane is the bounded queue and the worker of one stream service.
+// lane is the queue and the worker of one stream service. The queue holds one entry per flag set: a new change of a
+// set is merged into the entry that waits, so the queue is bounded by the number of flag sets and a set never loses
+// its newest state.
 type lane struct {
 	pending map[string]*flagruntime.Change
 	wake    chan struct{}
@@ -279,16 +271,15 @@ type lane struct {
 	started chan struct{}
 	send    func(*flagruntime.Change)
 	order   []string
-	limit   int
 	dropped atomic.Uint64
 	mu      sync.Mutex
 	closed  bool
 }
 
-func startLane(labels context.Context, label string, limit int, send func(*flagruntime.Change)) *lane {
+func startLane(labels context.Context, label string, send func(*flagruntime.Change)) *lane {
 	queue := &lane{
 		pending: make(map[string]*flagruntime.Change), wake: make(chan struct{}, 1), stop: make(chan struct{}),
-		done: make(chan struct{}), started: make(chan struct{}), send: send, limit: limit,
+		done: make(chan struct{}), started: make(chan struct{}), send: send,
 	}
 
 	go func() {
@@ -316,12 +307,6 @@ func (l *lane) offer(change *flagruntime.Change) {
 	if queued, ok := l.pending[change.FlagSet]; ok {
 		l.pending[change.FlagSet] = mergeChanges(queued, change)
 	} else {
-		if len(l.order) >= l.limit {
-			delete(l.pending, l.order[0])
-			l.order = l.order[1:]
-			l.dropped.Add(1)
-		}
-
 		queued := *change
 		l.pending[change.FlagSet] = &queued
 		l.order = append(l.order, change.FlagSet)
@@ -397,7 +382,7 @@ func (l *lane) run(ctx context.Context) {
 			}
 
 			// a send that panics loses this change for that client set only; the lane keeps running, and the change is
-			// counted with the changes that the bounded queue dropped
+			// counted
 			if panicguard.Call(ctx, "corehttp stream send", func() { l.send(change) }) != nil {
 				l.dropped.Add(1)
 			}
