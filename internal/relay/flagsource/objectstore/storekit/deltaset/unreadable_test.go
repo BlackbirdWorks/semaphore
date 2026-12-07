@@ -153,31 +153,44 @@ func TestSet_UnreadableItems(t *testing.T) {
 	}
 
 	steps := []step{
-		{name: "a clean full read", full: true, items: []deltaset.Item{item("a", minute, 0, "{}"), item("b", minute, 0, "{}")}},
+		{
+			name: "a clean full read", full: true,
+			items: []deltaset.Item{item("a", minute, 0, "{}"), item("b", minute, 0, "{}")},
+		},
 		{name: "a delta finds one", items: []deltaset.Item{badAt("a", 2*minute)}, want: 1},
 		{name: "a delta finds a second", items: []deltaset.Item{badAt("b", 3*minute)}, want: 2},
 		{name: "the same one again is still one key", items: []deltaset.Item{badAt("b", 4*minute)}, want: 2},
 		{name: "a delta that reads nothing keeps both", want: 2},
-		{name: "a full read that finds both", full: true, want: 2, items: []deltaset.Item{badAt("a", 2*minute), badAt("b", 4*minute)}},
+		{
+			name:  "a full read that finds both",
+			full:  true,
+			want:  2,
+			items: []deltaset.Item{badAt("a", 2*minute), badAt("b", 4*minute)},
+		},
 		{name: "a repair by a delta", items: []deltaset.Item{item("a", 5*minute, 0, "{}")}, want: 1},
 		{name: "a delete by a delta", items: []deltaset.Item{tomb("b", 6*minute)}, want: 0},
 		{name: "a delta finds one again", items: []deltaset.Item{badAt("a", 7*minute)}, want: 1},
-		{name: "a full read that finds it repaired", full: true, want: 0, items: []deltaset.Item{item("a", 8*minute, 0, "{}")}},
+		{
+			name:  "a full read that finds it repaired",
+			full:  true,
+			want:  0,
+			items: []deltaset.Item{item("a", 8*minute, 0, "{}")},
+		},
 		{name: "a full read that finds one", full: true, want: 1, items: []deltaset.Item{badAt("a", 9*minute)}},
 		{name: "a full read without the key", full: true, want: 0},
 	}
 
 	set, _ := newSet(t, deltaset.TombstoneMode)
 
-	for _, st := range steps {
+	for _, stage := range steps {
 		var res deltaset.Result
-		if st.full {
-			res = set.Full(read(st.items...))
+		if stage.full {
+			res = set.Full(read(stage.items...))
 		} else {
-			res = set.Delta(read(st.items...))
+			res = set.Delta(read(stage.items...))
 		}
 
-		require.Equal(t, deltaset.Committed, res.Outcome, st.name)
-		assert.Equal(t, st.want, set.Stats().UnreadableItems, st.name)
+		require.Equal(t, deltaset.Committed, res.Outcome, stage.name)
+		assert.Equal(t, stage.want, set.Stats().UnreadableItems, stage.name)
 	}
 }
