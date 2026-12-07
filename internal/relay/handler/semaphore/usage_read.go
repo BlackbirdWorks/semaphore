@@ -233,10 +233,6 @@ func (h *UsageRead) readerOf(ctx context.Context, name string) (*usage.Client, s
 	return reader, resolved, nil
 }
 
-// statusClientClosed is the status of a request that its client cancelled (the convention of the proxies): the client
-// is gone and reads nothing, and the store did not fail.
-const statusClientClosed = 499
-
 // answered notes that the store of the entry answered a read: the first answer after a failure is logged.
 func (h *UsageRead) answered(ctx context.Context, name string) {
 	h.mu.Lock()
@@ -265,7 +261,7 @@ func (h *UsageRead) usageFailure(ctx context.Context, name string, err error) er
 	}
 
 	if errors.Is(ctx.Err(), context.Canceled) {
-		return httpFailure(statusClientClosed, "the request was cancelled")
+		return httpFailure(requestlog.StatusClientClosed, "the request was cancelled")
 	}
 
 	h.mu.Lock()
