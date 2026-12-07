@@ -34,14 +34,14 @@ type fakeSource struct {
 	outside map[string]int64
 	// onScan runs just before the keys are listed (a writer between the probe and the keys).
 	onScan    func(f *fakeSource)
-	asked     []string
-	probes    int
-	storeNow  int64
 	probeErr  error
 	scanErr   error
 	valuesErr error
 	values    map[string]string
 	scores    map[string]int64
+	asked     []string
+	probes    int
+	storeNow  int64
 	mu        sync.Mutex
 }
 
@@ -51,8 +51,9 @@ func (f *fakeSource) Probe(_ context.Context, _ string, since int64) (keysync.Sn
 
 	f.probes++
 
-	if err := f.probeErrs[f.probes]; err != nil {
-		return keysync.Snapshot{}, err
+	failure := f.probeErrs[f.probes]
+	if failure != nil {
+		return keysync.Snapshot{}, failure
 	}
 
 	if f.probeErr != nil {
@@ -299,7 +300,9 @@ func TestReader_Race(t *testing.T) {
 		}},
 		{name: "a score moved", arrange: func(f *fakeSource) { f.scores[keyA] = 3000 }},
 		{name: "the set is gone", arrange: func(f *fakeSource) { f.scores = nil }},
-		{name: "the set is refused", arrange: func(f *fakeSource) { f.probeErrs = map[int]error{2: keysync.ErrRefused} }},
+		{name: "the set is refused", arrange: func(f *fakeSource) {
+			f.probeErrs = map[int]error{2: keysync.ErrRefused}
+		}},
 		{name: "the set is of another kind", arrange: func(f *fakeSource) {
 			f.probeErrs = map[int]error{2: keysync.ErrWrongType}
 		}},

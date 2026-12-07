@@ -4,7 +4,8 @@
 // Beside the flag keys of a prefix there is a sorted set [SetKey]. Its members are exactly the live flag keys, and the
 // score of a member is the time the writer changed it, in milliseconds of the server clock (TIME). A store reads the
 // set, its cardinality and the time of the server in one atomic read ([Snapshot]), then only the keys whose score
-// differs from the one it holds (the members it wants); [deltaset] in count mode applies them and finds deletions by the
+// differs from the one it holds (the members it wants); [deltaset] in count mode applies them and finds deletions by
+// the
 // count. Writers keep the set: the relay never writes.
 //
 // # The writer rule

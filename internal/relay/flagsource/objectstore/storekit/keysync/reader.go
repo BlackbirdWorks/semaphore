@@ -30,7 +30,8 @@ var ErrWrongType = errors.New("the key of the sorted set holds another kind of v
 // backstopEvery is how often a full read is due when the config gives no interval. These stores read the whole file at
 // every pass before the sorted set, so the 10 minutes still save nearly every read; and a change that the set cannot
 // show (a key evicted, expired or deleted with its member left, a writer that stopped between its two commands, a
-// writer clock more than the overlap behind) is seen at the next full read, so this is also the bound of that staleness.
+// writer clock more than the overlap behind) is seen at the next full read, so this is also the bound of that
+// staleness.
 const backstopEvery = 10 * time.Minute
 
 // Source is what a [Reader] needs of the client of a store. Every error it returns is the final result of the store

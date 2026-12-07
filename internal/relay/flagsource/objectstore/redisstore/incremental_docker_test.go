@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -162,99 +163,106 @@ func TestDocker_RedisStore_IncrementalWriterRace(t *testing.T) {
 	eachServer(t, func(t *testing.T, address string) {
 		t.Helper()
 
-		admin := adminOn(t, address)
-		store := storeOn(t, address, nil, goffFile(prefixGOFF))
-
-		// the writer owns the map until it is stopped and joined
-		held := map[string]string{}
-
-		for i := range raceFlags / 2 {
-			name := "f" + strconv.Itoa(i)
-			held[name] = fmt.Sprintf(`{"v":%d}`, i)
-
-			require.NoError(t, scriptWrite(t.Context(), admin, prefixGOFF, name, held[name]))
-		}
-
-		stop := make(chan struct{})
-
-		var (
-			wg       sync.WaitGroup
-			writeErr error
-		)
-
-		wg.Go(func() {
-			rng := rand.New(rand.NewPCG(1, 2))
-
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-
-				name := "f" + strconv.Itoa(rng.IntN(raceFlags))
-				value := fmt.Sprintf(`{"v":%d}`, rng.IntN(raceValues))
-
-				if _, ok := held[name]; ok && rng.IntN(3) == 0 {
-					value = ""
-				}
-
-				writeErr = scriptWrite(context.Background(), admin, prefixGOFF, name, value)
-				if writeErr != nil {
-					return
-				}
-
-				if value == "" {
-					delete(held, name)
-				} else {
-					held[name] = value
-				}
-			}
-		})
-
-		for range racePasses {
-			_, err := read(t.Context(), store, goffKey, "")
-			require.NoError(t, err)
-		}
-
-		close(stop)
-		wg.Wait()
-		require.NoError(t, writeErr)
-
-		var got objectstore.Object
-
-		for range 2 {
-			var err error
-
-			got, err = read(t.Context(), store, goffKey, "")
-			require.NoError(t, err)
-		}
-
-		assert.JSONEq(t, flagsJSON(held), string(got.Bytes), "the keys, within two passes of the writer stopping")
-
-		stats := store.Stats()
-		require.Len(t, stats, 1)
-		assert.Zero(t, stats[0].Stats.SuppressedMismatches, "no race may space the full reads out")
-		assert.False(t, stats[0].Stats.Unreconciled)
-		assert.Zero(t, stats[0].Stats.CountOffset)
+		runWriterRace(t, adminOn(t, address), storeOn(t, address, nil, goffFile(prefixGOFF)))
 	})
+}
+
+// writer changes random flags with the script until it is stopped; stop returns the flags it left. The writer owns its
+// map until stop has joined it.
+func startWriter(admin redis.UniversalClient) func() (map[string]string, error) {
+	held := map[string]string{}
+	quit := make(chan struct{})
+
+	var (
+		wg       sync.WaitGroup
+		writeErr error
+	)
+
+	wg.Go(func() {
+		rng := rand.New(rand.NewPCG(1, 2))
+
+		for {
+			select {
+			case <-quit:
+				return
+			default:
+			}
+
+			name := "f" + strconv.Itoa(rng.IntN(raceFlags))
+			value := fmt.Sprintf(`{"v":%d}`, rng.IntN(raceValues))
+
+			if _, ok := held[name]; ok && rng.IntN(3) == 0 {
+				value = ""
+			}
+
+			writeErr = scriptWrite(context.Background(), admin, prefixGOFF, name, value)
+			if writeErr != nil {
+				return
+			}
+
+			if value == "" {
+				delete(held, name)
+			} else {
+				held[name] = value
+			}
+		}
+	})
+
+	return func() (map[string]string, error) {
+		close(quit)
+		wg.Wait()
+
+		return held, writeErr
+	}
+}
+
+// runWriterRace reads while the writer works, then checks the file against the keys the writer left.
+func runWriterRace(t *testing.T, admin redis.UniversalClient, store *redisstore.Store) {
+	t.Helper()
+
+	stop := startWriter(admin)
+
+	for range racePasses {
+		_, err := read(t.Context(), store, goffKey, "")
+		require.NoError(t, err)
+	}
+
+	held, err := stop()
+	require.NoError(t, err)
+
+	var got objectstore.Object
+
+	for range 2 {
+		got, err = read(t.Context(), store, goffKey, "")
+		require.NoError(t, err)
+	}
+
+	assert.JSONEq(t, flagsJSON(held), string(got.Bytes), "the keys, within two passes of the writer stopping")
+
+	stats := store.Stats()
+	require.Len(t, stats, 1)
+	assert.Zero(t, stats[0].Stats.SuppressedMismatches, "no race may space the full reads out")
+	assert.False(t, stats[0].Stats.Unreconciled)
+	assert.Zero(t, stats[0].Stats.CountOffset)
 }
 
 // flagsJSON is the flag file of the flags, name to value.
 func flagsJSON(flags map[string]string) string {
-	out := "{"
-	first := true
+	var out strings.Builder
+
+	out.WriteString("{")
 
 	for name, value := range flags {
-		if !first {
-			out += ","
+		if out.Len() > 1 {
+			out.WriteString(",")
 		}
 
-		first = false
-		out += strconv.Quote(name) + ":" + value
+		out.WriteString(strconv.Quote(name) + ":" + value)
 	}
 
-	return out + "}"
+	out.WriteString("}")
+
+	return out.String()
 }
 
 // A string at the key of the set (a flag once called ":updated") on a real server, from a cold start: the flags are

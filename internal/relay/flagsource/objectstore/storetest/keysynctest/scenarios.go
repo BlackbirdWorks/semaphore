@@ -30,19 +30,21 @@ const (
 	backstop = 10 * time.Minute
 	// refusedPasses is the number of passes that the refusal scenario runs.
 	refusedPasses = 5
-	logWorks      = "the sorted set works"
-	logNotJSON    = "are not read"
-	logJSONAgain  = "JSON again"
-	keyA          = Prefix + "a"
-	keyB          = Prefix + "b"
-	keyC          = Prefix + "c"
-	valA          = `{"v":1}`
-	valB          = `{"v":2}`
-	valC          = `{"v":3}`
-	valA2         = `{"v":11}`
-	bodyAB        = `{"a":{"v":1},"b":{"v":2}}`
-	bodyA         = `{"a":{"v":1}}`
-	bodyA2B       = `{"a":{"v":11},"b":{"v":2}}`
+	// fullReadProbes is the number of probes of a full read: before the keys and after them.
+	fullReadProbes = 2
+	logWorks       = "the sorted set works"
+	logNotJSON     = "are not read"
+	logJSONAgain   = "JSON again"
+	keyA           = Prefix + "a"
+	keyB           = Prefix + "b"
+	keyC           = Prefix + "c"
+	valA           = `{"v":1}`
+	valB           = `{"v":2}`
+	valC           = `{"v":3}`
+	valA2          = `{"v":11}`
+	bodyAB         = `{"a":{"v":1},"b":{"v":2}}`
+	bodyA          = `{"a":{"v":1}}`
+	bodyA2B        = `{"a":{"v":11},"b":{"v":2}}`
 	// memberAt is the update time of the members of the first scenarios, serverAt the time of the server.
 	memberAt = 1000
 	serverAt = 1_000_000
@@ -183,7 +185,7 @@ func scenarioRefused(t *testing.T, factory Factory) {
 	env.Stub.FailCommand("ZCARD", "")
 	env.Advance(time.Second)
 	env.Get(ctx, "")
-	assert.Equal(t, 3, Commands(env.Stub, "multi"), "asked again once the interval is over (a full read asks twice)")
+	assert.Equal(t, 1+fullReadProbes, Commands(env.Stub, "multi"), "asked again once the interval is over")
 
 	env.Get(ctx, "")
 
@@ -262,7 +264,7 @@ func scenarioRace(t *testing.T, factory Factory) {
 	env.Get(ctx, etag)
 
 	stats, _ = env.Stats()
-	assert.Equal(t, 2, stats.Full, "the read after the race takes the count")
+	assert.Equal(t, passesWhile, stats.Full, "the read after the race takes the count")
 	assert.Equal(t, 1, stats.Delta)
 	assert.Zero(t, stats.Suppressed)
 	assert.False(t, stats.Unreconciled)
@@ -270,8 +272,8 @@ func scenarioRace(t *testing.T, factory Factory) {
 	assert.Zero(t, out.Count(logNoMember))
 }
 
-// scenarioBackstop: a key that is gone while its member is left (an eviction, an expiry, a manual DEL) is no change that
-// a count of members can see: the file heals at the backstop interval of 10 minutes, not before.
+// scenarioBackstop: a key that is gone while its member is left (an eviction, an expiry, a manual DEL) is no change
+// that a count of members can see: the file heals at the backstop interval of 10 minutes, not before.
 func scenarioBackstop(t *testing.T, factory Factory) {
 	t.Helper()
 
@@ -293,7 +295,8 @@ func scenarioBackstop(t *testing.T, factory Factory) {
 	assert.JSONEq(t, bodyA, body, "the full read at the backstop finds the key gone")
 }
 
-// scenarioBound: a rewrite whose score is exactly the lower bound of the delta (the held mark less the overlap) is read.
+// scenarioBound: a rewrite whose score is exactly the lower bound of the delta (the held mark less the overlap) is
+// read.
 func scenarioBound(t *testing.T, factory Factory) {
 	t.Helper()
 

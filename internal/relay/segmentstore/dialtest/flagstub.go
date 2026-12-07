@@ -162,9 +162,9 @@ func (s *Stub) spend(name string) {
 	s.extra.faultLeft[name] = left - 1
 }
 
-// Before makes the stub call do just before it answers a command of that name (a writer that lands between two
-// commands of a client). It runs outside the locks of the stub, so it may write to it. A nil do clears it.
-func (s *Stub) Before(name string, do func()) {
+// Before makes the stub call hook just before it answers a command of that name (a writer that lands between two
+// commands of a client). It runs outside the locks of the stub, so it may write to it. A nil hook clears it.
+func (s *Stub) Before(name string, hook func()) {
 	s.extra.mu.Lock()
 	defer s.extra.mu.Unlock()
 
@@ -172,13 +172,13 @@ func (s *Stub) Before(name string, do func()) {
 		s.extra.before = map[string]func(){}
 	}
 
-	if do == nil {
+	if hook == nil {
 		delete(s.extra.before, strings.ToUpper(name))
 
 		return
 	}
 
-	s.extra.before[strings.ToUpper(name)] = do
+	s.extra.before[strings.ToUpper(name)] = hook
 }
 
 // HoldKey makes a GET of the key call hold before it is answered, with a context that ends when the client closes the
