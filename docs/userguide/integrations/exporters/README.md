@@ -42,6 +42,7 @@ exporters:
 | `redis` | Per-flag usage counts in Redis (a usage exporter) | [Redis](redis.md) |
 | `postgresql` | Per-flag usage counts in PostgreSQL (a usage exporter) | [PostgreSQL](postgresql.md) |
 | `mongodb` | Per-flag usage counts in MongoDB (a usage exporter) | [MongoDB](mongodb.md) |
+| `dynamodb` | Per-flag usage counts in DynamoDB (a usage exporter, write only for now) | [DynamoDB](dynamodb.md) |
 
 ## Event types
 
@@ -53,7 +54,7 @@ exporters:
 | `tracking` | The events of the OpenFeature Tracking API |
 | `usage` | One record for each flag used in a time window: flag set, flag key, count, last use, window start and end |
 
-`opentelemetry` takes `feature` events only (`tracking` makes no spans) and refuses `usage`. A usage exporter (`valkey`, `redis`, `postgresql`, `mongodb`) takes only `usage`; [reading usage](../../tracking/reading-usage.md) says how to read the counts back. Any other value of `eventType` is refused.
+`opentelemetry` takes `feature` events only (`tracking` makes no spans) and refuses `usage`. A usage exporter (`valkey`, `redis`, `postgresql`, `mongodb`, `dynamodb`) takes only `usage`; [reading usage](../../tracking/reading-usage.md) says how to read the counts back. Any other value of `eventType` is refused.
 
 ## Settings every exporter takes
 
