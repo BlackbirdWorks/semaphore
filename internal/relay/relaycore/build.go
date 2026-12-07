@@ -266,7 +266,7 @@ func addDatabaseStore(
 			return true, fmt.Errorf("%w", err)
 		}
 
-		set.built.stores[name], set.built.mongos[name] = store, store
+		set.built.stores[name], set.built.mongos[name], set.built.incremental[name] = store, store, store
 
 		if conn.Mongo.WatchEnabled() {
 			set.built.mongoWatched[name] = store

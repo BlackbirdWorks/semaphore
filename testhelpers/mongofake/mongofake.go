@@ -104,7 +104,12 @@ type Server struct {
 	mu       sync.Mutex
 	// secondary is the role that hello reports: a secondary has secondary true and is no writable primary.
 	secondary atomic.Bool
-	secure    bool
+	// clockMs is the clock of the server for $$NOW (zero: the clock of the process); reads counts the documents sent.
+	clockMs atomic.Int64
+	reads   atomic.Int64
+	// maxDocument is the size over which $facet answers an error (zero: the limit of a real server).
+	maxDocument atomic.Int64
+	secure      bool
 }
 
 type cursor struct {
@@ -559,6 +564,10 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 
 	switch name {
 	case commandAggregate:
+		if !isChangeStream(command) {
+			return s.pipeline(database, command), true
+		}
+
 		return s.aggregate(database, command), true
 	case commandFind:
 		return s.find(database, collection, command), true
@@ -624,6 +633,7 @@ func (s *Server) find(database, collection string, command bson.Raw) bson.D {
 	namespace := database + "." + collection
 
 	docs := matching(s.data[namespace], command)
+	s.reads.Add(int64(len(docs)))
 
 	if direction, isInt := intValue(command.Lookup("sort", "_id")); isInt && direction != 0 {
 		slices.SortStableFunc(docs, func(a, b bson.D) int { return compareID(a, b) * direction })

@@ -1,9 +1,8 @@
 package mongostore
 
 import (
+	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -92,6 +91,11 @@ type Config struct {
 	// RequestTimeout bounds one Get from the request to the last document. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
+	// Timing sets the overlap, the backstop interval and the elapsed source of the sets; zero values keep the defaults
+	// of [deltaset], except the backstop, which is ten minutes here. The mode is not the caller's: the store always runs
+	// its sets in [deltaset.CountMode]. It is exported so that black-box tests can set short intervals and an elapsed
+	// source of their own; the relay sets none.
+	Timing deltaset.Config
 }
 
 // Store is an [objectstore.ObjectStore] on the collections of one MongoDB database. A key is the name of a collection
@@ -106,9 +110,23 @@ type Store struct {
 	jitter   func() float64
 	grown    chan struct{}
 	// watches are the cancel functions of the running watches, served the collections the store has read.
-	watches   map[int]context.CancelFunc
-	served    map[string]struct{}
-	tracing   tracing.Providers
+	watches map[int]context.CancelFunc
+	served  map[string]struct{}
+	group   *deltaset.Group
+	elapsed func() time.Duration
+	tracing tracing.Providers
+	// cache is the last flag file built for each file. unreadable are the flag names of each file whose document cannot
+	// be read, with the update time they were found at; clocks is the clock of the server at the last read of each
+	// file, in milliseconds; modes is what the last full read showed of the update times; suspect are the files whose
+	// update times were found not to be kept current, with the elapsed mark of the last full read that showed it.
+	cache      map[string]assembled
+	unreadable map[string]map[string]int64
+	clocks     map[string]int64
+	modes      map[string]readMode
+	suspect    map[string]time.Duration
+	// overlap is the overlap of the deltas in milliseconds; backstop is the interval of the full read.
+	overlap   int64
+	backstop  time.Duration
 	name      string
 	hosts     string
 	timeout   time.Duration
@@ -136,7 +154,21 @@ func New(cfg *Config) (*Store, error) {
 
 	client, opts, timeout := dialed.client, dialed.opts, dialed.timeout
 
+	timing := cfg.Timing
+	timing.Mode = deltaset.CountMode
+	timing.BackstopEvery = cmp.Or(timing.BackstopEvery, defaultBackstop)
+
+	group, err := deltaset.NewGroup(timing)
+	if err != nil {
+		return nil, fmt.Errorf("mongostore: %w", err)
+	}
+
+	timing = timing.WithDefaults()
+
 	return &Store{
+		group: group, elapsed: timing.Elapsed, backstop: timing.BackstopEvery, overlap: timing.Overlap.Milliseconds(),
+		cache: map[string]assembled{}, unreadable: map[string]map[string]int64{}, clocks: map[string]int64{},
+		modes: map[string]readMode{}, suspect: map[string]time.Duration{},
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
 		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
 		served: map[string]struct{}{}, state: &watchState{}, grown: make(chan struct{}, 1),
@@ -260,111 +292,4 @@ func (s *Store) CollectionOf(key string) (string, bool) {
 	name, found := strings.CutSuffix(key, KeySuffix)
 
 	return name, found && storekit.ValidMongoCollection(s.name, name)
-}
-
-// Get implements [objectstore.ObjectStore]. The answer is the flag file of the collection.
-//
-//   - The ETag is the SHA-256 of that document, so an unchanged collection is [objectstore.ErrNotModified]. The
-//     document is rebuilt with its names in order: documents that differ only in the order of their fields, or in
-//     the order they are read, give the same ETag.
-//   - MongoDB keeps no modification time for a collection, and the time of a replica would differ between readers:
-//     Modified is the zero time, the same for every reader.
-//   - A collection that does not exist is [objectstore.ErrNotFound]; one that exists and holds no document is the
-//     empty flag set.
-//   - The collection is read with one find, sorted by _id, in the one consistent view the server gives that command. A
-//     change while the batches are read can tear the answer; the next poll reads the new state.
-func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
-	collection, ok := s.CollectionOf(req.Key)
-	if !ok {
-		return objectstore.Object{}, &objectstore.FetchError{Err: ErrKeyRefused, Reason: objectstore.ReasonDenied}
-	}
-
-	if req.VersionID != "" {
-		return objectstore.Object{}, objectstore.ErrNotFound // a collection keeps no versions
-	}
-
-	limit := max(req.Limit, 0)
-
-	s.serve(collection)
-
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-
-	if s.direct {
-		// a direct connection reads the one server it names, whatever its role: a secondary can lag
-		err := mongoclient.RequirePrimary(ctx, s.database)
-		if err != nil {
-			return objectstore.Object{}, classify(ctx, err)
-		}
-	}
-
-	set, err := s.read(ctx, collection, limit)
-	if err != nil {
-		return objectstore.Object{}, err
-	}
-
-	sum := sha256.Sum256(set.body)
-	etag := hex.EncodeToString(sum[:])
-
-	switch {
-	case req.ETag == etag:
-		return objectstore.Object{}, objectstore.ErrNotModified
-	case int64(len(set.body)) > limit:
-		return objectstore.Object{}, objectstore.ErrTooLarge
-	}
-
-	set.report(logctx.With(ctx, s.logger), s.name, collection)
-
-	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
-}
-
-// read reads the documents of the collection and assembles the flag set file.
-func (s *Store) read(ctx context.Context, collection string, limit int64) (*flagSet, error) {
-	cursor, err := s.database.Collection(collection).Find(ctx, bson.D{},
-		options.Find().SetSort(bson.D{{Key: idField, Value: 1}}))
-	if err != nil {
-		return nil, classify(ctx, err)
-	}
-
-	defer func() { _ = cursor.Close(ctx) }()
-
-	builder := newBuilder(limit)
-
-	for cursor.Next(ctx) {
-		err = builder.add(cursor.Current)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	err = cursor.Err()
-	if err != nil {
-		return nil, classify(ctx, err)
-	}
-
-	if builder.documents == 0 {
-		exists, existsErr := s.exists(ctx, collection)
-		if existsErr != nil {
-			return nil, existsErr
-		}
-
-		if !exists {
-			return nil, objectstore.ErrNotFound
-		}
-	}
-
-	return builder.finish()
-}
-
-// exists tells whether the collection exists. It is asked for an empty answer only: the find answers the same for an
-// empty collection and for one that is not there. With authorizedCollections the answer needs no privilege other than
-// the one on the collection.
-func (s *Store) exists(ctx context.Context, collection string) (bool, error) {
-	names, err := s.database.ListCollectionNames(ctx, bson.D{{Key: "name", Value: collection}},
-		options.ListCollections().SetAuthorizedCollections(true))
-	if err != nil {
-		return false, classify(ctx, err)
-	}
-
-	return len(names) > 0, nil
 }
