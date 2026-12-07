@@ -26,8 +26,9 @@ import (
 const (
 	sequenceSeeds = 500
 	sequenceSteps = 40
-	// clockBudget keeps the clock inside the hourly retention of the records.
-	clockBudget = 50 * time.Minute
+	// clockBudget keeps the clock inside the hourly retention of the records; it is longer than the age after which an
+	// absent marker no longer settles an attempt, so that a sequence can cross it.
+	clockBudget = 3 * time.Hour
 )
 
 type fault string
@@ -88,11 +89,12 @@ type sequence struct {
 func newSequence(t *testing.T, seed uint64) *sequence {
 	t.Helper()
 
-	store, fake := fakeEnv(t)
+	clk := &stepClock{}
+	store, fake := fakeEnvAt(t, clk.now)
 	reads := &atomic.Int32{}
 	logger, logs := slogutil.NewObserver(-8)
 	seq := &sequence{
-		t: t, fake: fake, clk: &stepClock{}, reads: reads, logs: logs, exported: map[string]int64{},
+		t: t, fake: fake, clk: clk, reads: reads, logs: logs, exported: map[string]int64{},
 		logger: logger, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b9)),
 	}
 
@@ -105,6 +107,8 @@ func newSequence(t *testing.T, seed uint64) *sequence {
 		return flakyReads{Client: client, mode: reads}, nil
 	}})
 	seq.exp.Now = seq.clk.now
+	// the buckets outlive the pauses of the clock, so that the model can read what the server holds
+	seq.exp.HourlyRetention = 24 * time.Hour
 
 	if seed%3 == 0 {
 		seq.exp.MaxRemembered = 6
@@ -132,6 +136,11 @@ func (s *sequence) export() {
 
 func (s *sequence) advance() {
 	span := time.Duration(1+s.rng.IntN(150)) * time.Second
+	if s.rng.IntN(8) == 0 {
+		// a long pause (an outage): longer than the age after which an absent marker settles nothing, and than its TTL
+		span = time.Duration(60+s.rng.IntN(80)) * time.Minute
+	}
+
 	if time.Duration(s.clk.moved.Load())+span > clockBudget {
 		return
 	}
@@ -182,7 +191,7 @@ func (s *sequence) flush(kind fault) {
 		s.queue = nil
 	}
 
-	for _, entry := range s.logs.FilterMessageSnippet("drops the counts of flag sets").All() {
+	for _, entry := range s.logs.FilterMessageSnippet("drops the counts of").All() {
 		if n, _ := entry.ContextMap()["unconfirmed_sets"].(int64); n > 0 {
 			s.relaxed = true
 		}

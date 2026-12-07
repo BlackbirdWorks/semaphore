@@ -104,6 +104,14 @@
 // (LOADING, a failed login) is not a lost answer and costs no read. If the read fails, the set stays for the next flush
 // and is not sent blindly; the records that arrive meanwhile wait with it; the cap rule above still ends it.
 //
+// Age of an attempt. The marker lives two hours on the server, and a frozen attempt can stay queued longer than that (a
+// server that is down for hours, a kept batch). An absent marker proves "not delivered" only while the marker could
+// still be there, so the exporter notes when each attempt was sent and trusts an absent marker for one hour at most
+// (half the TTL, read from [Exporter.Now]). For an older attempt an absent marker is unknown: the transaction may have
+// been applied and its marker expired. Its records are not sent again; their counts are added to [Exporter.Dropped]
+// and one WARN logs them (unconfirmed_sets). A marker that holds the id of the attempt means delivered at any age.
+// The price is a count that may be missing, never a count that is added twice.
+//
 // What a flag set still owes. One function ([Exporter.owed]) answers it for every transaction of a flush: the records
 // of the set in this flush that no marker proved and no earlier round wrote. Each round of a flush, the repeat without
 // a marker and the frozen part of an attempt ask it again, so a record that a marker proved delivered is never sent a

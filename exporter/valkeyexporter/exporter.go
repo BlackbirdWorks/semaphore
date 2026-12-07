@@ -132,6 +132,12 @@ const dropAfterAge = time.Minute
 // instance that is gone expires by itself.
 const markerTTL = 2 * time.Hour
 
+// markerSafeAge is the age from which an absent marker no longer proves that its transaction was not applied: a
+// transaction that waited longer than this for its read (the server was down, the set stayed queued) may have had its
+// marker expire, with the counts applied. Half the TTL leaves room for the slack between the clock of the relay and
+// the one of the server.
+const markerSafeAge = markerTTL / 2
+
 // markerRetryAfter is how long the exporter runs without markers after the server refused the marker commands before it
 // asks again, so that a fixed ACL heals without a restart.
 const markerRetryAfter = 10 * time.Minute
@@ -563,6 +569,30 @@ func (e *Exporter) noteCap(ctx context.Context, records int, counts int64, uncon
 	)
 }
 
+// noteUnconfirmed logs, once for each run of drops, the frozen records that were not sent again because their marker
+// is older than [markerSafeAge] and absent: they may be on the server.
+func (e *Exporter) noteUnconfirmed(ctx context.Context, records int, counts int64) {
+	e.mu.Lock()
+	changed := !e.capped
+	e.capped = true
+	e.mu.Unlock()
+
+	if !changed {
+		return
+	}
+
+	logctx.Component(logctx.From(ctx), "exporter").LogAttrs(
+		ctx,
+		slog.LevelWarn,
+		"the usage exporter drops the counts of a lost answer whose marker may have expired: "+
+			"they may or may not be on the server",
+		slog.Int("records", records),
+		slog.Int64("counts", counts),
+		slog.Int("unconfirmed_sets", 1),
+		slog.Int64("total", e.dropped.Load()),
+	)
+}
+
 // forgetWritten clears the memory of written records, keeping the state of the cap for the log of the next clean flush.
 func (e *Exporter) forgetWritten() {
 	e.mu.Lock()
@@ -917,7 +947,7 @@ func (e *Exporter) sendSet(
 	}
 
 	if verdict.ambiguous && live && marker.use {
-		e.openMarker(name, marker.id, carried)
+		e.openMarker(name, marker.id, carried, now)
 	}
 
 	state.lost.add(verdict)
@@ -973,7 +1003,7 @@ func (e *Exporter) settleEarlier(
 	live := ctx.Err() == nil
 	prior, _ := e.attemptOf(name)
 
-	delivered, err := e.resolve(ctx, client, keys, name, now)
+	delivered, unknown, err := e.resolve(ctx, client, keys, name, now)
 	if err != nil {
 		if live {
 			state.sent[name] = struct{}{}
@@ -986,8 +1016,14 @@ func (e *Exporter) settleEarlier(
 		return true, err
 	}
 
-	if delivered {
+	switch {
+	case delivered:
 		e.settleDelivered(prior)
+	case unknown:
+		// not sent again: a double count is worse than an honest, counted loss
+		e.settleDelivered(prior)
+		e.dropped.Add(prior.counts())
+		e.noteUnconfirmed(ctx, len(prior.records), prior.counts())
 	}
 
 	return false, nil
@@ -1507,7 +1543,20 @@ func (e *Exporter) noteMarker(ctx context.Context, refused bool, now time.Time) 
 // attempt is a transaction whose outcome is unknown: the id of its marker and the records it carried.
 type attempt struct {
 	records map[*exporter.UsageEvent]struct{}
-	id      string
+	// at is when the transaction, and with it its marker, was sent (the clock of the exporter).
+	at time.Time
+	id string
+}
+
+// counts is the sum of the counts of the records of the attempt.
+func (a attempt) counts() int64 {
+	var sum int64
+
+	for rec := range a.records {
+		sum += rec.Count
+	}
+
+	return sum
 }
 
 // attemptOf returns the open attempt of the flag set, if there is one.
@@ -1521,7 +1570,7 @@ func (e *Exporter) attemptOf(name string) (attempt, bool) {
 }
 
 // openMarker remembers that the outcome of the transaction with this marker, which carried these records, is unknown.
-func (e *Exporter) openMarker(name, id string, carried []exporter.ExportableEvent) {
+func (e *Exporter) openMarker(name, id string, carried []exporter.ExportableEvent, at time.Time) {
 	records := make(map[*exporter.UsageEvent]struct{}, len(carried))
 
 	for _, event := range carried {
@@ -1537,7 +1586,7 @@ func (e *Exporter) openMarker(name, id string, carried []exporter.ExportableEven
 		e.markers = map[string]attempt{}
 	}
 
-	e.markers[name] = attempt{id: id, records: records}
+	e.markers[name] = attempt{id: id, records: records, at: at}
 }
 
 // settleMarkers forgets the markers of the flag sets that this flush delivered.
@@ -1553,17 +1602,18 @@ func (e *Exporter) settleMarkers(done map[string]struct{}) {
 // resolve settles the unknown outcome of an earlier transaction of the flag set, if there is one: one read of its
 // marker with one GET. delivered is true when the marker holds the id of that transaction (the server applied it: its
 // records are not sent again). Any other value, or none, means it did not: the records are sent as a new transaction.
-// An error means the outcome is still unknown.
+// An error means the outcome is still unknown. unknown is true when the marker is absent but the attempt is older than
+// [markerSafeAge]: the marker may have expired after the server applied the transaction, so nothing may be sent again.
 func (e *Exporter) resolve(
 	ctx context.Context, client valkey.Client, keys layout.Layout, name string, now time.Time,
-) (bool, error) {
+) (delivered, unknown bool, err error) {
 	e.mu.Lock()
 	prior, open := e.markers[name]
 	instance := e.instance
 	e.mu.Unlock()
 
 	if !open {
-		return false, nil
+		return false, false, nil
 	}
 
 	held, err := client.Do(ctx, client.B().Get().Key(keys.MarkerKey(name, instance)).Build()).ToString()
@@ -1581,17 +1631,21 @@ func (e *Exporter) resolve(
 			delete(e.markers, name)
 			e.mu.Unlock()
 
-			return false, nil
+			return false, false, nil
 		}
 
-		return false, fmt.Errorf("%w: the outcome of the last attempt is unknown: %w", ErrBatch, replyOnly(err))
+		return false, false, fmt.Errorf("%w: the outcome of the last attempt is unknown: %w", ErrBatch, replyOnly(err))
 	}
 
 	e.mu.Lock()
 	delete(e.markers, name)
 	e.mu.Unlock()
 
-	return held == prior.id, nil
+	if held == prior.id {
+		return true, false, nil
+	}
+
+	return false, now.Sub(prior.at) > markerSafeAge, nil
 }
 
 // replyError is the error of a command that the server answered. It keeps the code word of the reply only: the text of

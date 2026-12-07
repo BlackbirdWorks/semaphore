@@ -28,7 +28,14 @@ var errDial = errors.New("dial refused")
 func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
 	t.Helper()
 
-	fake := valkeyfake.Start(t, now)
+	return fakeEnvAt(t, now)
+}
+
+// fakeEnvAt is fakeEnv with the clock of the server (the expiry of its keys).
+func fakeEnvAt(t *testing.T, serverNow func() time.Time) (env, *valkeyfake.Store) {
+	t.Helper()
+
+	fake := valkeyfake.Start(t, serverNow)
 
 	return env{
 		dial: func() (valkey.Client, error) {
