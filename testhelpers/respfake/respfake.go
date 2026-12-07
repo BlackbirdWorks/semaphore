@@ -27,9 +27,9 @@ type Server struct {
 	// Addr is the address that the server listens on.
 	Addr string
 
-	mu        sync.Mutex
 	passwords []string
 	conns     []net.Conn
+	mu        sync.Mutex
 }
 
 // Serve runs a server until the end of the test and returns its address. A command HELLO gets hello, CLIENT, SELECT

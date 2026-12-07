@@ -70,13 +70,13 @@ type redisHandle struct {
 
 // Passwords are the resolved passwords of a connection.
 type Passwords struct {
+	// firstUsed is set by the first connection that logs in with Password. The copies of one result share it.
+	firstUsed *atomic.Bool
+
 	// Password is the password of the server: empty when the connection names none.
 	Password bootstrap.ResolvedSecret
 	// Sentinel is the password of the sentinels: empty when the connection names none.
 	Sentinel bootstrap.ResolvedSecret
-
-	// firstUsed is set by the first connection that logs in with Password. The copies of one result share it.
-	firstUsed *atomic.Bool
 }
 
 // ResolvePasswords reads the passwords that the connection names (an unset one is empty). A caller that needs the

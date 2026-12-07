@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
 
+const firstPassword = "pass-1"
+
 // The first connection of a client logs in with the password that was read at build time, and a connection made after
 // the server dropped the first one reads the secret again, so a rotated password is picked up on reconnect.
 func TestNewClientWith_RereadsOnReconnect(t *testing.T) {
@@ -49,12 +51,12 @@ func TestNewClientWith_RereadsOnReconnect(t *testing.T) {
 
 	require.NoError(t, client.Ping(t.Context()).Err())
 	assert.EqualValues(t, 1, reads.Load(), "the first connection uses the password of the build")
-	assert.Equal(t, []string{"pass-1"}, srv.Passwords())
+	assert.Equal(t, []string{firstPassword}, srv.Passwords())
 
 	srv.DropConnections()
 
 	require.NoError(t, client.Ping(t.Context()).Err())
-	assert.Equal(t, []string{"pass-1", "pass-2"}, srv.Passwords(), "the next connection reads the secret again")
+	assert.Equal(t, []string{firstPassword, "pass-2"}, srv.Passwords(), "the next connection reads the secret again")
 }
 
 // A secret that cannot be read when the client reconnects fails the login with the setting name and nothing of the
@@ -69,7 +71,7 @@ func TestNewClientWith_RereadFails(t *testing.T) {
 			return "", false
 		}
 
-		return "pass-1", true
+		return firstPassword, true
 	}}
 
 	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
@@ -94,6 +96,6 @@ func TestNewClientWith_RereadFails(t *testing.T) {
 
 	err = client.Ping(t.Context()).Err()
 	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "pass-1")
-	assert.Equal(t, []string{"pass-1"}, srv.Passwords())
+	assert.NotContains(t, err.Error(), firstPassword)
+	assert.Equal(t, []string{firstPassword}, srv.Passwords())
 }
