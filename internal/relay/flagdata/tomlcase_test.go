@@ -39,7 +39,7 @@ func TestConsumer_Handle_ATOMLFlagFileWithACaseVariantKeyIsRefused(t *testing.T)
 	assert.True(t, prob.KeptPrevious)
 	assert.Contains(
 		t, prob.Reason,
-		`flag f: the keys "variation" and "Variation" name the same field and differ only in case`,
+		`flag "f": the keys "variation" and "Variation" name the same field and differ only in case`,
 	)
 	assert.NotContains(t, prob.Reason, `"v"`, "no value")
 

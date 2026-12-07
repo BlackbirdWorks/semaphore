@@ -1,6 +1,7 @@
 package flagcheck_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,13 +12,19 @@ import (
 
 const tomlHead = "[f1]\n[f1.variations]\nA = true\nB = false\n"
 
+const (
+	keyDisable       = "disable"
+	keyDefaultRule   = "defaultRule"
+	keyDisableUp     = "Disable"
+	keyDefaultRuleUp = "DefaultRule"
+)
+
 func TestCheckTOMLKeys(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name      string
 		body      string
-		wantErr   string
 		wantFlag  string
 		wantFirst string
 		wantNext  string
@@ -29,38 +36,32 @@ func TestCheckTOMLKeys(t *testing.T) {
 		{
 			name:     "a repeated known key in a table: the second spelling is refused",
 			body:     tomlHead + "[f1.defaultRule]\npercentage = {A = 100}\nvariation = \"A\"\nPercentage = {A = 50}\n",
-			wantErr:  `flag f1: the keys "percentage" and "Percentage" name the same field and differ only in case`,
 			wantFlag: "f1", wantFirst: "percentage", wantNext: "Percentage",
 		},
 		{
 			name:     "the same field in the top table of a flag",
 			body:     "[f1]\ndisable = true\nDisable = false\n",
-			wantErr:  `flag f1: the keys "disable" and "Disable" name the same field and differ only in case`,
-			wantFlag: "f1", wantFirst: "disable", wantNext: "Disable",
+			wantFlag: "f1", wantFirst: keyDisable, wantNext: keyDisableUp,
 		},
 		{
 			name:     "the same table written twice with two spellings",
 			body:     "[f1]\n[f1.defaultRule]\nvariation = \"A\"\n[f1.DefaultRule]\nname = \"x\"\n",
-			wantErr:  `flag f1: the keys "defaultRule" and "DefaultRule" name the same field and differ only in case`,
-			wantFlag: "f1", wantFirst: "defaultRule", wantNext: "DefaultRule",
+			wantFlag: "f1", wantFirst: keyDefaultRule, wantNext: keyDefaultRuleUp,
 		},
 		{
 			name:     "in an element of an array of tables",
 			body:     "[f1]\n[[f1.targeting]]\nquery = \"a\"\nQuery = \"b\"\n",
-			wantErr:  `flag f1: the keys "query" and "Query" name the same field and differ only in case`,
 			wantFlag: "f1", wantFirst: "query", wantNext: "Query",
 		},
 		{
 			name:     "in an inline table",
 			body:     "[f1]\ndefaultRule = {variation = \"A\", Variation = \"B\"}\n",
-			wantErr:  `flag f1: the keys "variation" and "Variation" name the same field and differ only in case`,
 			wantFlag: "f1", wantFirst: "variation", wantNext: "Variation",
 		},
 		{
 			name:     "dotted keys",
 			body:     "[f1]\ndefaultRule.variation = \"A\"\nDefaultRule.name = \"B\"\n",
-			wantErr:  `flag f1: the keys "defaultRule" and "DefaultRule" name the same field and differ only in case`,
-			wantFlag: "f1", wantFirst: "defaultRule", wantNext: "DefaultRule",
+			wantFlag: "f1", wantFirst: keyDefaultRule, wantNext: keyDefaultRuleUp,
 		},
 		{
 			name: "flags that differ only in case are two flags",
@@ -78,12 +79,48 @@ func TestCheckTOMLKeys(t *testing.T) {
 		{
 			name:     "in an inline table inside an array",
 			body:     "[f1]\ntargeting = [{query = \"a\", Query = \"b\"}]\n",
-			wantErr:  `flag f1: the keys "query" and "Query" name the same field and differ only in case`,
 			wantFlag: "f1", wantFirst: "query", wantNext: "Query",
 		},
 		{
 			name: "a key that is no field, and keys under a value that is no table, are not this check's",
 			body: "[f1]\nbogus = 1\nBogus = 2\ndisable = true\n[f1.variations.A.b]\nx = 1\n[f1.variations.A.B]\nx = 1\n",
+		},
+		{
+			name:     "dotted keys of a flag in the root table",
+			body:     "f1.disable = true\nf1.Disable = false\n",
+			wantFlag: "f1", wantFirst: keyDisable, wantNext: keyDisableUp,
+		},
+		{
+			name:     "deeper dotted keys of a flag in the root table",
+			body:     "f1.defaultRule.variation = \"a\"\nf1.DefaultRule.variation = \"b\"\n",
+			wantFlag: "f1", wantFirst: keyDefaultRule, wantNext: keyDefaultRuleUp,
+		},
+		{
+			name:     "an inline table of a flag in the root table",
+			body:     "f1 = {disable = true, Disable = false}\n",
+			wantFlag: "f1", wantFirst: keyDisable, wantNext: keyDisableUp,
+		},
+		{
+			name: "root keys of two flags that differ in case are two flags",
+			body: "f1.disable = true\nF1.Disable = false\n",
+		},
+		{
+			name:     "quoted keys",
+			body:     "[\"f1\"]\n\"disable\" = true\n\"Disable\" = false\n",
+			wantFlag: "f1", wantFirst: keyDisable, wantNext: keyDisableUp,
+		},
+		{
+			name: "a table under an element of an array of tables",
+			body: "[f1]\n[[f1.targeting]]\nquery = \"a\"\n[f1.targeting.percentage]\nA = 1\n" +
+				"[f1.targeting.Percentage]\nA = 1\n",
+			wantFlag:  "f1",
+			wantFirst: "percentage",
+			wantNext:  "Percentage",
+		},
+		{
+			name:     "a flag key with a space and a line break is quoted",
+			body:     "[\"a b\\nc\"]\ndisable = true\nDisable = false\n",
+			wantFlag: "a b\nc", wantFirst: keyDisable, wantNext: keyDisableUp,
 		},
 		{
 			name: "a file that does not parse is the decoder's to report",
@@ -96,7 +133,7 @@ func TestCheckTOMLKeys(t *testing.T) {
 			t.Parallel()
 
 			err := flagcheck.CheckTOMLKeys([]byte(tt.body))
-			if tt.wantErr == "" {
+			if tt.wantFlag == "" {
 				require.NoError(t, err)
 
 				return
@@ -106,7 +143,9 @@ func TestCheckTOMLKeys(t *testing.T) {
 
 			require.ErrorAs(t, err, &got)
 			require.ErrorIs(t, err, flagcheck.ErrInvalid)
-			assert.Equal(t, tt.wantErr, err.Error())
+			assert.Equal(t, fmt.Sprintf(
+				`flag %q: the keys %q and %q name the same field and differ only in case`,
+				tt.wantFlag, tt.wantFirst, tt.wantNext), err.Error())
 			assert.Equal(t, tt.wantFlag, got.Flag)
 			assert.Equal(t, tt.wantFirst, got.First)
 			assert.Equal(t, tt.wantNext, got.Second)
@@ -120,13 +159,35 @@ func TestCheck_TOMLCaseVariantKeys(t *testing.T) {
 
 	const good = "[f1]\n[f1.variations]\nA = true\nB = false\n[f1.defaultRule]\nvariation = \"A\"\n"
 
-	require.NoError(t, flagcheck.Check([]byte(good), "toml"))
+	tests := []struct {
+		name    string
+		body    string
+		wantErr string
+	}{
+		{name: "one spelling of every key", body: good},
+		{
+			name: "a second spelling of a field", body: good + "Variation = \"B\"\n",
+			wantErr: `flag "f1": the keys "variation" and "Variation" name the same field and differ only in case`,
+		},
+		{
+			name: "a pair in the root table", body: "f2.disable = true\nf2.Disable = false\n" + good,
+			wantErr: `flag "f2": the keys "disable" and "Disable" name the same field and differ only in case`,
+		},
+	}
 
-	err := flagcheck.Check([]byte(good+"Variation = \"B\"\n"), "toml")
-	require.ErrorIs(t, err, flagcheck.ErrInvalid)
-	assert.Equal(
-		t,
-		`flag f1: the keys "variation" and "Variation" name the same field and differ only in case`,
-		err.Error(),
-	)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := flagcheck.Check([]byte(tt.body), "toml")
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, flagcheck.ErrInvalid)
+			assert.Equal(t, tt.wantErr, err.Error())
+		})
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/pelletier/go-toml/v2/unstable"
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
 
 // CaseVariantKeyError is the error of a TOML flag file that has, in one flag, two keys that the decoder reads into the
@@ -20,11 +21,15 @@ type CaseVariantKeyError struct {
 	Flag, First, Second string
 }
 
-// Error implements error: the flag and both spellings, made single-line and cut.
+// Error implements error: the flag and both spellings, each cut and quoted, so that a key with spaces or control
+// characters is unambiguous and the text is one line.
 func (e *CaseVariantKeyError) Error() string {
 	return fmt.Sprintf("flag %s: the keys %s and %s name the same field and differ only in case",
-		safeKey(e.Flag), strconv.Quote(safeKey(e.First)), strconv.Quote(safeKey(e.Second)))
+		quoted(e.Flag), quoted(e.First), quoted(e.Second))
 }
+
+// quoted is the key cut at [maxKey] characters and quoted: control characters are escaped.
+func quoted(key string) string { return strconv.Quote(stringsx.TruncateRunes(key, maxKey)) }
 
 // Is reports a match with ErrInvalid.
 func (*CaseVariantKeyError) Is(target error) bool { return target == ErrInvalid }
@@ -37,10 +42,10 @@ func (*CaseVariantKeyError) Is(target error) bool { return target == ErrInvalid 
 func CheckTOMLKeys(body []byte) error {
 	walk := &keyWalk{seen: map[string]string{}, arrays: map[string]int{}, fields: map[reflect.Type][]knownField{}}
 
-	var (
-		parser unstable.Parser
-		table  tablePath
-	)
+	// the keys before any header are in the root table: a map of flags
+	var parser unstable.Parser
+
+	table := tablePath{typ: reflect.TypeFor[map[string]dto.DTO]()}
 
 	parser.Reset(body)
 
