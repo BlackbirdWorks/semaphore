@@ -27,7 +27,7 @@ var (
 )
 
 // Main parses args and runs the soak harness until ctx is cancelled, returning the process exit code
-// (0 PASS, 1 FAIL, 2 usage or setup error, 130 interrupted).
+// (0 PASS, 1 FAIL or stopped by the memory safety limit, 2 usage or setup error, 130 interrupted).
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return Run(ctx, args, stdout, stderr, loadtest.Run)
 }
@@ -107,7 +107,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, execute R
 
 	rep.Summary(stdout)
 
-	if !rep.Pass {
+	if rep.Stopped || !rep.Pass {
 		return 1
 	}
 

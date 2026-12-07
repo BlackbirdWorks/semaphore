@@ -45,4 +45,8 @@ series and the growth of the median post-GC HeapInuse over the window) and never
 - no evaluation may fail;
 - the goroutine count must not exceed its value at the end of the warm-up by more than 64.
 
+A memory safety stop protects the machine from a runaway run: when the live heap of the process passes 6 GiB
+(`Options.MaxHeapBytes`), the run is cancelled, the last line says `STOPPED by the memory safety limit` and the run has no
+verdict (exit status 1, like a FAIL). It is a safety stop, not a judgment of heap growth.
+
 The run needs at least 3 samples after the warm-up: use `-duration` >= 6 x `-interval`.

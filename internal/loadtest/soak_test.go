@@ -366,6 +366,30 @@ func TestRun_SamplesOnItsOwnTimer(t *testing.T) {
 	assert.Positive(t, rep.TotalEval)
 }
 
+// TestRun_StopsOnMemorySafetyLimit: the safety stop reads the heap at each of its ticks; the limit is below any
+// heap, so the first tick ends the run as stopped, with no verdict.
+func TestRun_StopsOnMemorySafetyLimit(t *testing.T) {
+	t.Parallel()
+
+	heapTicks := make(chan time.Time, 1)
+	heapTicks <- time.Time{}
+
+	rep := loadtest.Run(t.Context(), newFakeTarget(0), &loadtest.Options{
+		Duration: time.Hour, Ticks: make(chan time.Time), HeapTicks: heapTicks, Workers: 1, MaxHeapBytes: 1,
+	}, nil)
+	assert.True(t, rep.Stopped)
+	assert.False(t, rep.Pass)
+	assert.Empty(t, rep.Reasons, "a stopped run has no verdict")
+	assert.Equal(t, uint64(1), rep.MaxHeapBytes)
+
+	var buf bytes.Buffer
+
+	rep.Summary(&buf)
+	assert.Contains(t, buf.String(), "STOPPED by the memory safety limit")
+	assert.NotContains(t, buf.String(), "FAIL")
+	assert.NotContains(t, buf.String(), "PASS")
+}
+
 func TestFlagKeyAndYAML(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "rule-bool-track", loadtest.FlagKey("rule", "bool", true))

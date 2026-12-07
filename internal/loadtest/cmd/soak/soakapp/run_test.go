@@ -296,6 +296,22 @@ func TestRun_Verdicts(t *testing.T) {
 	}
 }
 
+// TestRun_StoppedBySafetyLimit: a run stopped by the memory safety limit has no verdict and exits with status 1.
+func TestRun_StoppedBySafetyLimit(t *testing.T) {
+	t.Parallel()
+
+	var stdout, stderr bytes.Buffer
+
+	code := soakapp.Run(t.Context(), []string{singleTarget, library, "-duration", "1s"}, &stdout, &stderr,
+		func(_ context.Context, _ loadtest.Target, opts *loadtest.Options, _ io.Writer) loadtest.Report {
+			return loadtest.Report{Name: opts.Name, Stopped: true, MaxHeapBytes: 1 << 30}
+		})
+	assert.Equal(t, 1, code, "stderr:\n%s", stderr.String())
+	assert.Contains(t, stdout.String(), "STOPPED by the memory safety limit")
+	assert.NotContains(t, stdout.String(), ": FAIL")
+	assert.NotContains(t, stdout.String(), ": PASS")
+}
+
 // TestRun_CPUProfile is the only test that starts a CPU profile (there is one per process).
 func TestRun_CPUProfile(t *testing.T) {
 	t.Parallel()
