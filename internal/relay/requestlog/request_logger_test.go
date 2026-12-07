@@ -355,7 +355,10 @@ func TestAccessLog(t *testing.T) {
 		{name: "a refused key is debug", level: slog.LevelWarn, status: http.StatusUnauthorized, wantLines: 0},
 		{name: "a refused key at debug", level: slog.LevelDebug, status: http.StatusUnauthorized, wantLines: 1},
 		{name: "a cancelled client is not a warning", level: slog.LevelWarn, status: requestlog.StatusClientClosed},
-		{name: "a cancelled client at debug", level: slog.LevelDebug, status: requestlog.StatusClientClosed, wantLines: 1},
+		{
+			name: "a cancelled client at debug", level: slog.LevelDebug, status: requestlog.StatusClientClosed,
+			wantLines: 1,
+		},
 		{name: "a client error is a warning", level: slog.LevelWarn, status: http.StatusNotFound, wantLines: 1},
 		{name: "a client error below error", level: slog.LevelError, status: http.StatusNotFound, wantLines: 0},
 		{name: "a server error", level: slog.LevelError, status: http.StatusInternalServerError, wantLines: 1},

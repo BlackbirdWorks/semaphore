@@ -24,18 +24,6 @@ const (
 	queryName    = "query"
 )
 
-// queryAttr says which query failed, without its text (the text is flag content): the flag key, the name of the rule
-// when it has one, and the size of the query. A flag key and a rule name are configuration, not user data.
-func (q *queryContext) queryAttr(query string) slog.Attr {
-	attrs := []any{slog.String("flag", q.flagName)}
-
-	if q.ruleName != nil {
-		attrs = append(attrs, slog.String("rule", *q.ruleName))
-	}
-
-	return slog.Group(queryName, append(attrs, slog.Int("bytes", len(query)))...)
-}
-
 // errorClassAttr is the type of an error for a log line, never its text: the text of an evaluation error can hold
 // values of the evaluation context.
 func errorClassAttr(err error) slog.Attr {
@@ -181,6 +169,18 @@ type queryContext struct {
 	parsedEvalCtxAsBytes []byte
 	// segmentStatus is the health of the segment lookups of the evaluation.
 	segmentStatus segment.Status
+}
+
+// queryAttr says which query failed, without its text (the text is flag content): the flag key, the name of the rule
+// when it has one, and the size of the query. A flag key and a rule name are configuration, not user data.
+func (q *queryContext) queryAttr(query string) slog.Attr {
+	attrs := []any{slog.String("flag", q.flagName)}
+
+	if q.ruleName != nil {
+		attrs = append(attrs, slog.String("rule", *q.ruleName))
+	}
+
+	return slog.Group(queryName, append(attrs, slog.Int("bytes", len(query)))...)
 }
 
 func (q *queryContext) mapOnce() map[string]any {

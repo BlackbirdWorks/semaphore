@@ -3,6 +3,7 @@
 package valkeyexporter_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,13 +31,15 @@ const (
 func TestExporter_Export_RotatedPassword(t *testing.T) {
 	t.Parallel()
 
+	request := testcontainers.ContainerRequest{
+		Image:        segmenttest.ValkeyImage,
+		Cmd:          []string{"valkey-server", "--requirepass", oldPassword},
+		ExposedPorts: []string{"6379/tcp"},
+		WaitingFor:   wait.ForLog("Ready to accept connections"),
+	}
+
 	container, err := testcontainers.GenericContainer(t.Context(), testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        segmenttest.ValkeyImage,
-			Cmd:          []string{"valkey-server", "--requirepass", oldPassword},
-			ExposedPorts: []string{"6379/tcp"},
-			WaitingFor:   wait.ForLog("Ready to accept connections"),
-		}, Started: true,
+		ContainerRequest: request, Started: true,
 	})
 	testcontainers.CleanupContainer(t, container)
 	require.NoError(t, err)
@@ -47,21 +50,24 @@ func TestExporter_Export_RotatedPassword(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "valkey-password")
 	require.NoError(t, os.WriteFile(file, []byte(oldPassword+"\n"), 0o600))
 
-	option := func(password func() (valkey.AuthCredentials, error)) valkey.ClientOption {
-		return valkey.ClientOption{
-			InitAddress: []string{address}, ForceSingleClient: true, DisableCache: true, DisableRetry: true,
-			AuthCredentialsFn: func(valkey.AuthCredentialsContext) (valkey.AuthCredentials, error) { return password() },
+	fromFile := func(valkey.AuthCredentialsContext) (valkey.AuthCredentials, error) {
+		data, readErr := os.ReadFile(file)
+		if readErr != nil {
+			return valkey.AuthCredentials{}, fmt.Errorf("read the password file: %w", readErr)
 		}
+
+		return valkey.AuthCredentials{Password: strings.TrimSpace(string(data))}, nil
 	}
 
-	fromFile := func() (valkey.AuthCredentials, error) {
-		data, readErr := os.ReadFile(file)
-
-		return valkey.AuthCredentials{Password: strings.TrimSpace(string(data))}, readErr
+	dial := func() (valkey.Client, error) {
+		return valkey.NewClient(valkey.ClientOption{
+			InitAddress: []string{address}, ForceSingleClient: true, DisableCache: true, DisableRetry: true,
+			AuthCredentialsFn: fromFile,
+		})
 	}
 
 	exp := &valkeyexporter.Exporter{
-		Dial: func() (valkey.Client, error) { return valkey.NewClient(option(fromFile)) }, KeyPrefix: "p",
+		Dial: dial, KeyPrefix: "p",
 		HourlyRetention: time.Hour, Now: now,
 	}
 

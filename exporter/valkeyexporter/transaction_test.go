@@ -135,10 +135,10 @@ func TestExporter_Export_RefusalAtTheDoorIsNotLoss(t *testing.T) {
 		reply string
 		want  string
 	}{
-		{name: "wrong password", reply: "WRONGPASS invalid username-password pair or user is disabled.", want: "WRONGPASS"},
+		{name: "wrong password", reply: "WRONGPASS invalid username-password pair.", want: "WRONGPASS"},
 		{name: "no login", reply: "NOAUTH Authentication required.", want: "NOAUTH"},
 		{name: "too many clients", reply: "ERR max number of clients reached", want: "ERR"},
-		{name: "ACL without MULTI", reply: "NOPERM this user has no permissions to run the 'multi' command", want: "NOPERM"},
+		{name: "ACL without MULTI", reply: "NOPERM no permissions to run the 'multi' command", want: "NOPERM"},
 		{name: "store full", reply: "OOM command not allowed when used memory > 'maxmemory'", want: "OOM"},
 		{name: "a code nobody knows", reply: "FOOBAR something new", want: "FOOBAR"},
 	}
@@ -261,9 +261,9 @@ func TestExporter_Export_ResendCountsOnce(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
 		// again builds the second batch from the first one.
 		again func(first []exporter.ExportableEvent, used time.Time) []exporter.ExportableEvent
+		name  string
 		want1 int64
 		want2 int64
 	}{

@@ -39,7 +39,8 @@ func (l *lockedLog) String() string {
 }
 
 // A rule that cannot be evaluated is logged without its query text and without the evaluation context: both are
-// content of the operator or of the user. The line names the kind of the failure, the flag, the rule and the size of the query.
+// content of the operator or of the user. The line names the kind of the failure, the flag, the rule and the
+// size of the query.
 func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 	t.Parallel()
 

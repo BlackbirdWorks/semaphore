@@ -201,9 +201,9 @@ func (s *Store) InjectMultiReply(text string) {
 	s.multiFaults = append(s.multiFaults, text)
 }
 
-// RejectAll makes every command except PING answer the error reply text (for example "WRONGPASS invalid username-password
-// pair or user is disabled.") until RejectAll("") ends it: a server that refuses the login of the client. The commands that set
-// a connection up (HELLO, CLIENT, SELECT, AUTH, PING) are answered as usual. Nothing is applied while it lasts.
+// RejectAll makes every command except the ones that set a connection up (HELLO, CLIENT, SELECT, AUTH, PING) answer the
+// error reply text (for example "WRONGPASS invalid username-password pair or user is disabled.") until RejectAll("")
+// ends it: a server that refuses the login of the client. Nothing is applied while it lasts.
 func (s *Store) RejectAll(text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -219,13 +219,6 @@ func isHandshake(name string) bool {
 	}
 
 	return false
-}
-
-func (s *Store) rejection() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.rejectAll
 }
 
 // Before makes hook run before every execution of the command (an upper case name such as ZRANGE), outside the lock
@@ -341,6 +334,13 @@ func (s *Store) Hash(key string) (map[string]int64, int64) {
 	maps.Copy(out, held.hash)
 
 	return out, held.expireAt
+}
+
+func (s *Store) rejection() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.rejectAll
 }
 
 func (s *Store) stop() {

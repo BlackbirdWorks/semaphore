@@ -46,6 +46,9 @@ type Exporter struct {
 	// Now is the clock of the pruning and of the expiry of the "last" set; nil takes [clock.Now].
 	Now    func() time.Time
 	client valkey.Client
+	// written holds the records of the flag sets that a failed flush left behind written: the event store sends the
+	// same records again, and a set that was written is not counted twice. Guarded by mu; see [maxWritten].
+	written map[*exporter.UsageEvent]struct{}
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// droppedCode is the code of the refusal of the last flush, empty for none.
@@ -62,9 +65,6 @@ type Exporter struct {
 
 	// dropped is the number of counts (the sum of the increments) lost to a refusal for good.
 	dropped atomic.Int64
-	// written holds the records of the flag sets that a failed flush left behind written: the event store sends the
-	// same records again, and a set that was written is not counted twice. Guarded by mu; see [maxWritten].
-	written map[*exporter.UsageEvent]struct{}
 	mu      sync.Mutex
 	closed  bool
 }
@@ -246,7 +246,8 @@ func (e *Exporter) flush(
 
 	switch {
 	case len(pending) > 0:
-		return done, fmt.Errorf("%w: %d of %d flag sets not written: %w", ErrBatch, len(pending), len(batch.Sets), first)
+		return done, fmt.Errorf(
+			"%w: %d of %d flag sets not written: %w", ErrBatch, len(pending), len(batch.Sets), first)
 	case state.outage != nil:
 		return done, fmt.Errorf("%w: the server refused MULTI: %w", ErrBatch, state.outage)
 	}
@@ -383,7 +384,8 @@ func judgeMultiRefused(replies []valkey.ValkeyResult, weights []int64) verdict {
 	for i, reply := range replies[1 : len(replies)-1] {
 		err := reply.Error()
 		if err == nil {
-			if queued, qerr := reply.ToString(); qerr != nil || queued != "QUEUED" {
+			queued, qerr := reply.ToString()
+			if qerr != nil || queued != "QUEUED" {
 				out.applied = true
 			}
 
@@ -513,8 +515,9 @@ func (e *Exporter) noteDropped(ctx context.Context, lost lossTally) {
 		logger.LogAttrs(
 			ctx,
 			slog.LevelWarn,
-			"the usage exporter drops counts that Valkey refuses for good (a key of another type, or a missing permission)",
+			"the usage exporter drops counts that Valkey refuses for good",
 			slog.String("code", lost.code),
+			slog.String("cause", causeOf(lost.code)),
 			slog.Int("commands", lost.cmds),
 			slog.Int64("counts", lost.lost),
 			slog.Int64("total", e.dropped.Load()),

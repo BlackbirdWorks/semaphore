@@ -126,9 +126,9 @@ type Record struct {
 	Status    int
 }
 
-// StatusClientClosed is the status of a request that its client cancelled (the convention of the proxies): the client is
-// gone and reads nothing. The access log records it at the debug level, as it records a cancelled request that sent no
-// answer at all: nobody failed.
+// StatusClientClosed is the status of a request that its client cancelled (the convention of the proxies): the client
+// is gone and reads nothing. The access log records it at the debug level, as it records a cancelled request that sent
+// no answer at all: nobody failed.
 const StatusClientClosed = 499
 
 // requestLevel is the level of the line of a request with that status.
