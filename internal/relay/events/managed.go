@@ -232,6 +232,9 @@ const (
 	kindUsage
 )
 
+// kindCount is the number of kinds of events.
+const kindCount = int(kindUsage) + 1
+
 // kindOfType is the kind of the eventType of an entry: the feature kind when it names none.
 func kindOfType(eventType string) eventKind {
 	switch eventType {

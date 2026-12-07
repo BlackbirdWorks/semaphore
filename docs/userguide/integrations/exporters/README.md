@@ -71,7 +71,7 @@ exporters:
 | `retry.maxAttempts` | integer | `5` | Tries of one batch, the first included; 1 to 20 |
 | `retry.initialBackoff` | duration | `200ms` | Wait before the second try; it doubles |
 | `retry.maxBackoff` | duration | `5s` | Longest wait between two tries |
-| `retry.maxElapsed` | duration | `30s` | Longest time spent on the tries of one send. A regular flush cancels its send after the longest of `flushInterval`, `30s` and this value, never earlier; Kafka ignores the cancel and the last flush at stop follows the stop deadline |
+| `retry.maxElapsed` | duration | `30s` | Longest time spent on the tries of one send. A regular flush cancels its send after the longest of `flushInterval`, `30s` and this value, never earlier; the last flush at stop follows the stop deadline |
 | `retry.onExhausted` | string | `keep` | `keep` sends the batch again at the next flush; `drop` drops it and counts it |
 
 A batch that fails is tried again, so a destination can receive an event twice. Events that do not fit in a full queue
