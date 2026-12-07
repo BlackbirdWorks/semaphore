@@ -290,7 +290,12 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return unavailable("the source is over its budget"), nil
 	}
 
-	ent, err := s.boundedRead(ctx, w, s.readBound(), run.isBusy())
+	bound, busy := s.boundOf(w), run.isBusy()
+	if bound == 0 {
+		busy = false
+	}
+
+	ent, err := s.boundedRead(ctx, w, bound, busy)
 	if err == nil {
 		return ent, nil
 	}

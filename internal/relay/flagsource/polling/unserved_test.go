@@ -1,0 +1,239 @@
+package polling_test
+
+import (
+	"fmt"
+	"log/slog"
+	"strconv"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+)
+
+// apiKeyOf is the API key of flag set file i at version v: the key tells which version an event serves.
+func apiKeyOf(i, version int) string { return fmt.Sprintf("k%02d-%d", i, version) }
+
+// servedVersion is the version of the flag set file i that the event serves, or 0.
+func servedVersion(event *flagsource.Event, i int) int {
+	var version int
+
+	_, err := fmt.Sscanf(string(event.Bytes), "apiKeys: [k"+fmt.Sprintf("%02d", i)+"-%d]", &version)
+	if err != nil {
+		return 0
+	}
+
+	return version
+}
+
+// setsStore is a store with count flag set files, each naming one flag file, whose reads take delay.
+func setsStore(count int, delay time.Duration, version int) *delayStore {
+	bodies := map[string]string{}
+
+	for i := range count {
+		name := fmt.Sprintf("f%02d", i)
+		bodies[flagsDir+name+".yaml"] = flagFile(1)
+		bodies[setFileKey(i)] = setOfFiles(apiKeyOf(i, version), name)
+	}
+
+	return &delayStore{memStore: newMemStore(bodies), slowPrefix: setsPrefix, delay: delay}
+}
+
+// setsOutcome is what a run of flag set files that change faster than they are read shows.
+type setsOutcome struct {
+	// firstAll is the instant by which every flag set file was served; worst is the longest change-to-serve of any
+	// flag set file after that; behind is how many versions the oldest served file is behind at the end.
+	firstAll time.Duration
+	worst    time.Duration
+	behind   int
+	events   int
+}
+
+// runSetsOverload runs count flag set files (read by readers, each read takes 25 s) that all change every 20 s, for
+// 30 minutes of fake time, with the start deadline already past when the first pass starts. It reports the outcome.
+func runSetsOverload(t *testing.T, count, readers int) setsOutcome {
+	t.Helper()
+
+	store := setsStore(count, 25*time.Second, 1)
+	run := startOverload(t, store, readers, count, time.Now().Add(-time.Second))
+	first := make([]time.Duration, count)
+
+	var out setsOutcome
+
+	for time.Since(run.begin) < 30*time.Minute {
+		run.step(20*time.Second, 20*time.Second, func(version int) {
+			for i := range count {
+				store.put(setFileKey(i), setOfFiles(apiKeyOf(i, version), fmt.Sprintf("f%02d", i)))
+			}
+		})
+
+		events := run.drain()
+		out.events += countSets(events)
+
+		for idx := range events {
+			noteServed(run, &events[idx], first)
+		}
+	}
+
+	for i := range count {
+		out.firstAll = max(out.firstAll, first[i])
+		out.worst = max(out.worst, run.worst[i])
+		out.behind = max(out.behind, len(run.changed)-run.served[i])
+	}
+
+	run.finish(t)
+
+	return out
+}
+
+// setFileKey is the key of flag set file i.
+func setFileKey(i int) string { return fmt.Sprintf("%ss%02d.yaml", setsPrefix, i) }
+
+// noteServed records what a set event serves: the instant of the first one for each file, and then the versions.
+func noteServed(run *overloadRun, event *flagsource.Event, first []time.Duration) {
+	if event.Kind != flagsource.KindSet {
+		return
+	}
+
+	for i := range first {
+		version := servedVersion(event, i)
+
+		switch {
+		case version == 0:
+		case first[i] == 0:
+			first[i] = time.Since(run.begin)
+		default:
+			run.seen(i, version)
+		}
+	}
+}
+
+// Flag set files that are read slower than they change, more of them than readers, and a lane whose first pass starts
+// after the start deadline (a source added by a reload): every flag set is served, when main serves it (the read of a
+// set that was never served is waited for, as on main), and goes on being served at most one read behind. Main on the
+// same store: every set served at 75 s and 125 s, the longest change-to-serve 160 s and 260 s (here 165 s and 265 s:
+// within one poll interval, and no set is left unserved).
+func TestSource_Run_SetFilesNeverServedAreWaitedForAfterTheStartDeadline(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		count     int
+		readers   int
+		wantFirst time.Duration
+		wantWorst time.Duration
+		wantLate  int
+	}{
+		{name: "12 sets, 4 readers", count: 12, readers: 4, wantFirst: 75 * time.Second,
+			wantWorst: 165 * time.Second, wantLate: 6},
+		{name: "40 sets, 8 readers", count: 40, readers: 8, wantFirst: 125 * time.Second,
+			wantWorst: 265 * time.Second, wantLate: 9},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				got := runSetsOverload(t, tt.count, tt.readers)
+
+				assert.Equal(t, tt.wantFirst, got.firstAll, "every set is served by then")
+				assert.Equal(t, tt.wantWorst, got.worst, "the longest change-to-serve of any set")
+				assert.Equal(t, tt.wantLate, got.behind, "versions behind at the end")
+			})
+		})
+	}
+}
+
+// A source added by a reload after the start deadline gets a lane whose first pass starts late: its flag set files are
+// not served yet, so their reads are waited for, whatever the readers and the read time. Twelve sets, four readers,
+// reads of 25 s, and the sets change every 20 s; main serves them 75 s after the add.
+func TestSource_SetSources_ASourceAddedAfterTheStartDeadlineServesItsSets(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := setsStore(12, 25*time.Second, 1)
+		begin := time.Now()
+
+		src, err := polling.New(&polling.Config{
+			Backends:      map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
+			Sources:       []polling.SourceSpec{{Connection: connSrc, Prefix: "none/"}},
+			Concurrency:   4,
+			DisableJitter: true,
+			PollInterval:  fastPoll,
+			StartDeadline: begin.Add(time.Minute),
+			Logger:        slog.New(slog.DiscardHandler),
+		})
+		require.NoError(t, err)
+
+		run := newRun(src)
+
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		require.Zero(t, countSets(run.drain()), "nothing to serve before the add")
+
+		added := time.Now()
+		_, err = src.SetSources([]polling.SourceSpec{sourceSpec()})
+		require.NoError(t, err)
+
+		var served, version int
+
+		for served < 12 && time.Since(added) < 10*time.Minute {
+			time.Sleep(time.Second)
+			synctest.Wait()
+
+			// the sets change every 20 s, faster than they are read
+			if time.Since(added) >= time.Duration(version)*20*time.Second {
+				version++
+
+				for i := range 12 {
+					store.put(setFileKey(i), setOfFiles(apiKeyOf(i, version), fmt.Sprintf("f%02d", i)))
+				}
+			}
+
+			served += countSets(run.drain())
+		}
+
+		assert.Equal(t, 12, served, "every set is served")
+		assert.Equal(t, 75*time.Second, time.Since(added), "when main serves them")
+
+		run.stop(t)
+	})
+}
+
+// A flag file whose read is slower than it changes, in a set that was served: the answer of the slow read is applied
+// at the next pass although the listing shows a newer version already, so the served version is one read old at most
+// and keeps advancing. Main: the longest change-to-serve is 60 s, 3 versions behind at the end (50 s and 2 here).
+func TestSource_Run_AFlagFileThatChangesFasterThanItIsReadKeepsAdvancing(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store, names := flagFilesStore(1, 25*time.Second)
+		run := startOverload(t, store, 4, 1, time.Now().Add(-time.Second))
+
+		for time.Since(run.begin) < 30*time.Minute {
+			run.step(20*time.Second, 20*time.Second, func(version int) {
+				store.put(flagsDir+names[0]+".yaml", flagFile(version))
+			})
+
+			last := setOf(run.drain(), "x.yaml")
+			if last == nil || last.Kind != flagsource.KindSet {
+				continue
+			}
+
+			version, err := strconv.Atoi(versionOf(last, flagsDir+names[0]+".yaml"))
+			if err == nil {
+				run.seen(0, version)
+			}
+		}
+
+		assert.Equal(t, 50*time.Second, run.worst[0], "the longest change-to-serve")
+		assert.Equal(t, 2, len(run.changed)-run.served[0], "versions behind at the end")
+
+		run.finish(t)
+	})
+}

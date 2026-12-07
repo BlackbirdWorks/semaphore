@@ -13,9 +13,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
-// runWakeStore runs the source on a store with four flag files and one reader, the interval of an hour and the pass
+// runWakeStore runs the source on a store with four flag files and some readers, the interval of an hour and the pass
 // timeout of 100 s; the first flag file hangs until its read is cancelled (the store honours the cancellation).
-func runWakeStore(t *testing.T, hungFiles int) (*hangRun, []string) {
+func runWakeStore(t *testing.T, hungFiles, readers int) (*hangRun, []string) {
 	t.Helper()
 
 	store, names := bigStore(4)
@@ -27,7 +27,7 @@ func runWakeStore(t *testing.T, hungFiles int) (*hangRun, []string) {
 	src, err := polling.New(&polling.Config{
 		Backends:      map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
 		Sources:       []polling.SourceSpec{sourceSpec()},
-		Concurrency:   1,
+		Concurrency:   readers,
 		DisableJitter: true,
 		PollInterval:  time.Hour,
 		PassTimeout:   100 * time.Second,
@@ -46,7 +46,7 @@ func TestSource_Run_AReadThatEndsWithAnErrorWakesTheFilesNotStarted(t *testing.T
 
 	synctest.Test(t, func(t *testing.T) {
 		begin := time.Now()
-		run, names := runWakeStore(t, 1)
+		run, names := runWakeStore(t, 1, 1)
 
 		time.Sleep(99 * time.Second)
 		synctest.Wait()
@@ -72,12 +72,34 @@ func TestSource_Run_AHungStoreDoesNotSpinPasses(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		run, _ := runWakeStore(t, 4)
+		run, _ := runWakeStore(t, 4, 1)
 
 		time.Sleep(10 * time.Minute)
 		synctest.Wait()
 
 		assert.EqualValues(t, 6, run.src.Stats().Passes, "one pass for each freed reader, none in between")
+
+		run.stop(t)
+	})
+}
+
+// A read that the pass stopped waiting for ends with an error while every file was started: no reader is wanted by a
+// file that waits, and the answer is no good one, so the lane has nothing to read and is not woken. The next pass is
+// the one of the interval (an hour), not one at the end of the read.
+func TestSource_Run_AnAbandonedReadThatEndsWithAnErrorWakesNothingWhenEveryFileWasStarted(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		run, names := runWakeStore(t, 1, 4)
+
+		// the hung read is abandoned at the bound (30 s) and cancelled at the pass timeout (100 s)
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+
+		last := setOf(run.drain(), "x.yaml")
+		require.NotNil(t, last)
+		assert.Len(t, filesOf(last), len(names)-1, "the healthy files are served, the hung one is not")
+		assert.EqualValues(t, 1, run.src.Stats().Passes, "the end of the hung read starts no pass")
 
 		run.stop(t)
 	})

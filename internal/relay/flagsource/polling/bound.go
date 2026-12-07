@@ -43,6 +43,18 @@ func (s *lane) readBound() time.Duration {
 	return min(max(s.cfg.PollInterval, minReadBound), maxReadBound)
 }
 
+// boundOf is the wait bound of the read of one object. A flag set file that was never served has none, whenever it
+// appears (at the start, after a reload, a file added later): the consumer knows nothing of its claims, so a pass that
+// gives up on it leaves the whole source incomplete and no set of the source is served; the pass waits for its answer
+// as on main, under the limits of the requests. Everything else has the bound of [lane.readBound].
+func (s *lane) boundOf(w *want) time.Duration {
+	if w.kind == flagsource.KindSetFile && !s.claims(w.ref) {
+		return 0
+	}
+
+	return s.readBound()
+}
+
 // readResult is what a read hands over.
 type readResult struct {
 	ent *entry
@@ -144,7 +156,7 @@ func asks(w *want) bool {
 // answer of such a slow read is kept ([lane.settle]) and the lane is woken: the next pass applies it as an event of the
 // object, with no new request. While a read runs no other read of the object starts, so a read goroutine exists for
 // each object at most, and the answer of an older read can never be applied over a newer one. A wait of zero is no
-// bound (the first pass before the start deadline).
+// bound (the first pass before the start deadline, and a flag set file that was never served: see [lane.boundOf]).
 func (s *lane) boundedRead(ctx context.Context, w *want, wait time.Duration, busy bool) (*entry, error) {
 	if w.preset != nil {
 		return s.guardedRead(ctx, w)
