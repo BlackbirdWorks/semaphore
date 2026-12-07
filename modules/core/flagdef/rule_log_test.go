@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -22,7 +23,12 @@ func (l *lockedLog) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(p)
+	n, err := l.buf.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("log buffer: %w", err)
+	}
+
+	return n, nil
 }
 
 func (l *lockedLog) String() string {
@@ -53,7 +59,8 @@ func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 			attrValue: secretAttr, wantLog: "error while parsing the nikunjy query",
 		},
 		{
-			name: "a jsonlogic query over a context that cannot be encoded", query: `{"==": [{"var": "` + secretQuery + `"}, 1]}`,
+			name:      "a jsonlogic query over a context that cannot be encoded",
+			query:     `{"==": [{"var": "` + secretQuery + `"}, 1]}`,
 			attrValue: func() string { return secretAttr }, wantLog: "marshalling the context for the jsonlogic query",
 		},
 	}

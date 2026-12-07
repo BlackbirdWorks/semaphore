@@ -120,7 +120,7 @@ func s3Spec() *connection.S3Spec {
 }
 
 func okAnswer(body string) httpStep {
-	return httpStep{status: http.StatusOK, body: body, header: http.Header{"Etag": {s3ETag}}}
+	return httpStep{status: http.StatusOK, body: body, header: http.Header{etagHeader: {s3ETag}}}
 }
 
 func TestS3Store_Get(t *testing.T) {
@@ -652,7 +652,7 @@ type chunkedTransport struct{ body string }
 
 func (c chunkedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{
-		StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{"Etag": {s3ETag}},
+		StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{etagHeader: {s3ETag}},
 		Body: io.NopCloser(strings.NewReader(c.body)), ContentLength: -1, Request: req,
 	}, nil
 }

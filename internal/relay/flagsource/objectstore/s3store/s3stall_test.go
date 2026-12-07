@@ -39,7 +39,7 @@ func (*stallBody) Close() error { return nil }
 type stallTransport struct{}
 
 func (stallTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	header := http.Header{"Etag": {s3ETag}, "Content-Length": {strconv.Itoa(100)}}
+	header := http.Header{etagHeader: {s3ETag}, "Content-Length": {strconv.Itoa(100)}}
 
 	return &http.Response{
 		StatusCode: http.StatusOK, Status: "200 OK", Header: header, Request: req,
