@@ -99,3 +99,29 @@ func TestConsumer_Handle_RefusedGenerationIsNotLastGood(t *testing.T) {
 		})
 	}
 }
+
+const oneFileSetB = "apiKeys: [key-a]\nflags:\n  - {key: flags/b.yaml}\n"
+
+// A file that leaves the definition leaves at once, also when the flag set file cannot be built at that moment: its
+// old content never serves again when the file is named later and cannot be read.
+func TestConsumer_Handle_RemovedFileStaysGoneAfterFailedBuild(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	rig.feed(setEvent(setOne, twoFileSet, map[string]string{fileA: flagFile(5), fileB: flagFile(1)}), pass(setOne))
+	require.True(t, servesVariation(t, rig.rec, 5))
+
+	// the definition drops a and b is invalid: nothing of the flag set file is usable
+	rig.feed(setEvent(setOne, oneFileSetB, map[string]string{fileB: invalidFlagFile}), pass(setOne))
+
+	// a is named again but cannot be read; b loads with new content
+	failed := setEvent(setOne, twoFileSet, map[string]string{fileB: flagFile(2)})
+	failed.Failed = []flagsource.FileFailure{{
+		Ref: ref(fileA), Kind: flagsource.FileFlags, Reason: flagsource.ReasonUnavailable, Detail: "down", Position: 0,
+	}}
+	rig.feed(failed, pass(setOne))
+
+	assert.True(t, servesVariation(t, rig.rec, 2))
+	assert.False(t, servesVariation(t, rig.rec, 5), "the content of a removed file does not come back")
+}

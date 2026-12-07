@@ -408,7 +408,10 @@ func (c *Consumer) variantOf(
 		noSegments bool
 	)
 
-	for _, slt := range slotsOf(event) {
+	slots := slotsOf(event)
+	unt.forgetUnnamed(slots)
+
+	for _, slt := range slots {
 		item, prob := c.serve(unt, &slt)
 		if prob != nil {
 			problems = append(problems, *prob)
@@ -460,6 +463,22 @@ func (c *Consumer) variantOf(
 	unt.pending, unt.fileProblems = good, problems
 
 	return out, nil
+}
+
+// forgetUnnamed drops the last good content of the files that the flag set file does not name any more, whether or not
+// the flag set can be built now: a file that leaves the definition leaves at once, and its old content never serves
+// again.
+func (u *unit) forgetUnnamed(slots []slot) {
+	named := make(map[string]struct{}, len(slots))
+	for i := range slots {
+		named[goodKey(slots[i].file.Kind, slots[i].file.Ref)] = struct{}{}
+	}
+
+	for key := range u.good {
+		if _, ok := named[key]; !ok {
+			delete(u.good, key)
+		}
+	}
 }
 
 // firstReason words the problem of a file for the flag set file that fails as a whole: a problem that the source told
