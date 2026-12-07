@@ -77,9 +77,6 @@ func (NoAdapterCapabilities) PanicNextRead() bool { return false }
 // whether the adapter serves more than one file.
 func (NoAdapterCapabilities) SecondFile() (DeltaFixture, bool) { return DeltaFixture{}, false }
 
-// MissesSameVersionRewrite says the adapter's delta sees a write at an update time it holds already.
-func (NoAdapterCapabilities) MissesSameVersionRewrite() bool { return false }
-
 // DeltaAdapter is the adapter under test.
 type DeltaAdapter interface {
 	// Mode is the mode the adapter runs its sets in.
@@ -99,10 +96,6 @@ type DeltaAdapter interface {
 	// adapter lacks.
 	PanicNextRead() bool
 	SecondFile() (DeltaFixture, bool)
-	// MissesSameVersionRewrite is the optional capability of an adapter whose delta skips a key whose update time it
-	// holds already: a write at the same update time (another revision, or a reused version) is then seen at the next
-	// full read, not by a delta. Embed [NoAdapterCapabilities] for the default, false.
-	MissesSameVersionRewrite() bool
 }
 
 // DeltaFactory makes a fresh fixture over empty data.
@@ -243,41 +236,45 @@ func deltaReadRows() []deltaRow {
 		}},
 		{name: "equal version with different bytes is picked up", run: func(env deltaCase) {
 			env.seed()
+			env.recent()
 			env.store.Put("a", "a2", deltaLater, 0)
 			flags, _ := env.get()
 			require.Equal(env.t, "a2", flags["a"])
 
 			env.store.Put("a", "a3", deltaLater, 0)
 
-			env.expectRewrite("a", "a2", "a3")
+			flags, notModified := env.get()
+			assert.False(env.t, notModified)
+			assert.Equal(env.t, "a3", flags["a"])
 		}},
 	}
 }
 
-// expectRewrite checks a write of the key at an update time the adapter holds: a delta sees it, unless the adapter
-// says it misses such writes, in which case the next full read does.
-func (c deltaCase) expectRewrite(key, held, want string) {
-	c.t.Helper()
-
-	flags, notModified := c.get()
-
-	if c.adapter.MissesSameVersionRewrite() {
-		assert.Equal(c.t, held, flags[key], "a delta skips a key whose update time is held")
-
-		c.adapter.Advance(deltaset.DefaultReconcileEvery)
-
-		flags, _ = c.get()
-		assert.Equal(c.t, want, flags[key], "the full read sees it")
-
-		return
-	}
-
-	assert.False(c.t, notModified)
-	assert.Equal(c.t, want, flags[key])
-}
+// recent puts the clock of the store at the update time of the newest seed item (when the store has a clock): a write
+// at that update time is recent, inside the overlap, so that an adapter that skips items it holds already (older than
+// the overlap) still reads it.
+func (c deltaCase) recent() { c.store.SetStoreNow(deltaLater) }
 
 func deltaDeleteRows() []deltaRow {
 	return []deltaRow{
+		{name: "a live item written over a tombstone at the same update time with a higher revision is served",
+			run: func(env deltaCase) {
+				env.seed()
+				env.recent()
+
+				if !env.store.Tombstone("b", deltaLater) {
+					env.t.Skip("the store has no delete markers (Tombstone)")
+				}
+
+				flags, _ := env.get()
+				require.NotContains(env.t, flags, "b")
+
+				env.store.Put("b", "b-again", deltaLater, 1)
+
+				flags, notModified := env.get()
+				assert.False(env.t, notModified)
+				assert.Equal(env.t, "b-again", flags["b"])
+			}},
 		{name: "hard delete: count mode next pass, tombstone mode at the reconcile", run: func(env deltaCase) {
 			env.seed()
 			env.store.HardDelete("b")
@@ -312,6 +309,7 @@ func deltaDeleteRows() []deltaRow {
 		}},
 		{name: "same timestamp write after the high water mark is picked up", run: func(env deltaCase) {
 			env.seed()
+			env.recent()
 			env.store.Put("a", "a2", deltaLater, 1)
 			flags, _ := env.get()
 			require.Equal(env.t, "a2", flags["a"])
@@ -321,13 +319,6 @@ func deltaDeleteRows() []deltaRow {
 
 			flags, _ = env.get()
 			assert.Equal(env.t, "n-def", flags["n"])
-
-			if env.adapter.MissesSameVersionRewrite() {
-				env.adapter.Advance(deltaset.DefaultReconcileEvery)
-
-				flags, _ = env.get()
-			}
-
 			assert.Equal(env.t, "a3", flags["a"], "the greater revision of one update time wins")
 		}},
 		{name: "late item inside the overlap is picked up", run: func(env deltaCase) {
@@ -471,6 +462,53 @@ func deltaAuthorityRows() []deltaRow {
 	}
 }
 
+// deltaUnreadableRows are the rows of an item the adapter finds but cannot read.
+func deltaUnreadableRows() []deltaRow {
+	return []deltaRow{
+		{name: "an unreadable newer item keeps the held definition, a readable newer one replaces it",
+			run: func(env deltaCase) {
+				env.seed()
+
+				if !env.store.PutUnreadable("a", deltaLater+deltaMinute) {
+					env.t.Skip("the store cannot hold an unreadable item (PutUnreadable)")
+				}
+
+				flags, _ := env.get()
+				assert.Equal(env.t, "a-def", flags["a"], "the held definition stays")
+				assert.Contains(env.t, flags, "b")
+
+				env.store.Put("a", "a-fixed", deltaLater+2*deltaMinute, 0)
+
+				flags, _ = env.get()
+				assert.Equal(env.t, "a-fixed", flags["a"], "a readable newer item is served")
+			}},
+		{name: "an unreadable item on a cold start is absent and the rest is served", run: func(env deltaCase) {
+			env.store.Put("b", "b-def", deltaBase, 0)
+
+			if !env.store.PutUnreadable("a", deltaLater) {
+				env.t.Skip("the store cannot hold an unreadable item (PutUnreadable)")
+			}
+
+			flags, _ := env.get()
+			assert.Equal(env.t, map[string]string{"b": "b-def"}, flags)
+		}},
+		{name: "a full read keeps the held definition of an unreadable item", run: func(env deltaCase) {
+			env.seed()
+
+			if !env.store.PutUnreadable("a", deltaLater+deltaMinute) {
+				env.t.Skip("the store cannot hold an unreadable item (PutUnreadable)")
+			}
+
+			env.fullDue()
+
+			flags, _ := env.get()
+			assert.Equal(env.t, "a-def", flags["a"], "not counted as deleted")
+			assert.Len(env.t, flags, deltaSeedSize)
+			assert.Equal(env.t, 2, env.adapter.Stats().FullPasses)
+		}},
+	}
+}
+
 func deltaFaultRows() []deltaRow {
 	return []deltaRow{
 		{name: "restart does a full read and serves the same content", run: func(env deltaCase) {
@@ -610,5 +648,5 @@ func deltaCountRows() []deltaRow {
 }
 
 func deltaRows() []deltaRow {
-	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaAuthorityRows(), deltaFaultRows(), deltaCountRows())
+	return slices.Concat(deltaReadRows(), deltaDeleteRows(), deltaAuthorityRows(), deltaUnreadableRows(), deltaFaultRows(), deltaCountRows())
 }
