@@ -130,11 +130,27 @@ func classifyS3(err error, withVersion bool) error {
 			return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true}
 		}
 
+		// credentials that expired and a clock that is off are not a refusal: the next request signs again
+		if isAPI && refreshCode(apiErr.ErrorCode()) {
+			return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+		}
+
 		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied, Retryable: false}
 	}
 
 	// no HTTP answer: transport error, timeout, cancellation
 	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+}
+
+// refreshCode is an answer that says the signature was not accepted for a reason that passes: the credentials were
+// renewed by the provider, or the clock of the host was set right.
+func refreshCode(code string) bool {
+	switch code {
+	case "ExpiredToken", "RequestTimeTooSkewed":
+		return true
+	}
+
+	return false
 }
 
 func throttleCode(code string) bool {

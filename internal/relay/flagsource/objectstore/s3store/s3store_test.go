@@ -38,6 +38,8 @@ const (
 	noSuchBucketXML = xmlHead + `<Error><Code>NoSuchBucket</Code><Message>nope</Message></Error>`
 	deniedXML       = xmlHead + `<Error><Code>AccessDenied</Code><Message>no</Message></Error>`
 	internalXML     = xmlHead + `<Error><Code>InternalError</Code><Message>x</Message></Error>`
+	expiredTokenXML = xmlHead + `<Error><Code>ExpiredToken</Code><Message>x</Message></Error>`
+	skewedXML       = xmlHead + `<Error><Code>RequestTimeTooSkewed</Code><Message>x</Message></Error>`
 	slowDownXML     = xmlHead + `<Error><Code>SlowDown</Code><Message>x</Message></Error>`
 )
 
@@ -601,6 +603,16 @@ func TestS3Store_ClassificationOfFailures(t *testing.T) {
 		{
 			name: "500 InternalError is retryable and not throttled", wantReason: objectstore.ReasonError,
 			steps:         attempts3(httpStep{status: http.StatusInternalServerError, body: internalXML}),
+			wantRetryable: true,
+		},
+		{
+			name: "400 ExpiredToken is retryable, not denied", wantReason: objectstore.ReasonError,
+			steps:         attempts3(httpStep{status: http.StatusBadRequest, body: expiredTokenXML}),
+			wantRetryable: true,
+		},
+		{
+			name: "403 RequestTimeTooSkewed is retryable, not denied", wantReason: objectstore.ReasonError,
+			steps:         attempts3(httpStep{status: http.StatusForbidden, body: skewedXML}),
 			wantRetryable: true,
 		},
 		{
