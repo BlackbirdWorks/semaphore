@@ -79,7 +79,9 @@ func createLocaleTables(t *testing.T, pool *pgxpool.Pool) {
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
 	defer cancel()
 
-	_, err := pool.Exec(ctx, strings.ReplaceAll(fixture.ReadString(t, fixturesFS, "schema.sql"), `COLLATE "C"`, `COLLATE "und-x-icu"`))
+	schema := strings.ReplaceAll(fixture.ReadString(t, fixturesFS, "schema.sql"), `COLLATE "C"`, `COLLATE "und-x-icu"`)
+
+	_, err := pool.Exec(ctx, schema)
 	require.NoError(t, err)
 }
 

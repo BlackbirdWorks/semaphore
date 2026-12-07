@@ -174,6 +174,11 @@ func TestOptions_NoSentinel_NoLifetime(t *testing.T) {
 	assert.Zero(t, opts.ConnMaxLifetime)
 }
 
+const (
+	oneAddress      = `addresses: ["a:1"]`
+	passwordSetting = "password"
+)
+
 // The passwords are read once by ResolvePasswords: OptionsWith and NewClientWith log in with those values, whatever the
 // secret source says later, and read no password again.
 func TestResolvePasswords(t *testing.T) {
@@ -211,12 +216,12 @@ func TestResolvePasswords(t *testing.T) {
 	require.NoError(t, client.Close())
 	assert.Zero(t, reads, "no password is read again")
 
-	_, err = redisdial.OptionsWith(redisConn(t, `addresses: ["a:1"], tls: {enable: true, caBundleFile: /nowhere}`).Redis,
-		passwords, rotated)
+	unreadable := redisConn(t, oneAddress+`, tls: {enable: true, caBundleFile: /nowhere}`).Redis
+
+	_, err = redisdial.OptionsWith(unreadable, passwords, rotated)
 	require.Error(t, err)
 
-	_, err = redisdial.NewClientWith(redisConn(t, `addresses: ["a:1"], tls: {enable: true, caBundleFile: /nowhere}`).Redis,
-		passwords, rotated, tracing.Providers{})
+	_, err = redisdial.NewClientWith(unreadable, passwords, rotated, tracing.Providers{})
 	require.Error(t, err)
 }
 
@@ -229,11 +234,12 @@ func TestResolvePasswords_Unset(t *testing.T) {
 		body    string
 		wantErr string
 	}{
-		"password": {body: `addresses: ["a:1"], password: {fromEnv: NOPE}`, wantErr: "password"},
+		"server password": {body: oneAddress + `, password: {fromEnv: NOPE}`, wantErr: passwordSetting},
 		"sentinel password": {
-			body: `sentinel: {masterName: m, addresses: ["s:1"], password: {fromEnv: NOPE}}`, wantErr: "sentinel.password",
+			body:    `sentinel: {masterName: m, addresses: ["s:1"], password: {fromEnv: NOPE}}`,
+			wantErr: "sentinel.password",
 		},
-		"none named": {body: `addresses: ["a:1"]`},
+		"none named": {body: oneAddress},
 	}
 
 	for name, tt := range tests {

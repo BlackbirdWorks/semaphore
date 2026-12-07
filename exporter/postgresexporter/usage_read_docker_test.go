@@ -138,8 +138,8 @@ func TestStore_ContractRealServer(t *testing.T) {
 	}
 }
 
-// TestStore_ContractRealServer_LocaleColumns runs the contract on tables whose key columns carry a locale collation, not
-// the "C" of the guide: the reader orders and compares keys bytewise whatever the columns say.
+// TestStore_ContractRealServer_LocaleColumns runs the contract on tables whose key columns carry a locale collation,
+// not the "C" of the guide: the reader orders and compares keys bytewise whatever the columns say.
 func TestStore_ContractRealServer_LocaleColumns(t *testing.T) {
 	t.Parallel()
 

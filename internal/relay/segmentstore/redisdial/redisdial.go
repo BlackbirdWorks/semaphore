@@ -368,7 +368,7 @@ func NewClient(
 		return nil, err
 	}
 
-	return newClient(opts, providers)
+	return instrument(opts, providers)
 }
 
 // NewClientWith is [NewClient] with the passwords given, read earlier by [ResolvePasswords].
@@ -380,10 +380,10 @@ func NewClientWith(
 		return nil, err
 	}
 
-	return newClient(opts, providers)
+	return instrument(opts, providers)
 }
 
-func newClient(opts *redis.UniversalOptions, providers tracing.Providers) (*Client, error) {
+func instrument(opts *redis.UniversalOptions, providers tracing.Providers) (*Client, error) {
 	universal := redis.NewUniversalClient(opts)
 	cluster, _ := universal.(*redis.ClusterClient)
 	client := &Client{UniversalClient: universal, cluster: cluster}
