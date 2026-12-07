@@ -1,8 +1,10 @@
 package dto
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,6 +12,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
+
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // unmarshalTOML decodes a TOML flag file into out, a pointer. A date or a date-time with no offset (2030-01-01,
@@ -244,4 +248,33 @@ func tableKeys(table map[string]any, name string) []string {
 	slices.Sort(keys)
 
 	return keys
+}
+
+// refuseUnknownSpanKeys is the error of a TOML flag file whose spanAttributes table of a flag has a key that the
+// table does not have. JSON and YAML refuse such a key when they read the table; the TOML reader of the library has
+// no hook for one table, so the file is read again, only for the tables of spanAttributes, as free-form mappings. The
+// rest of the file stays open to keys of a later version. A file that does not mention the table is not read again.
+func refuseUnknownSpanKeys(data []byte) error {
+	if !bytes.Contains(bytes.ToLower(data), []byte("spanattributes")) {
+		return nil
+	}
+
+	var flags map[string]struct {
+		SpanAttributes map[string]any `toml:"spanAttributes"`
+	}
+
+	err := toml.Unmarshal(data, &flags)
+	if err != nil {
+		return fmt.Errorf("spanAttributes: %w", err)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(flags)) {
+		for _, key := range slices.Sorted(maps.Keys(flags[name].SpanAttributes)) {
+			if !strings.EqualFold(key, "requestHeaders") && !strings.EqualFold(key, "flagMetadata") {
+				return fmt.Errorf("flag %q: spanAttributes: %w %q", name, spanattr.ErrUnknownKey, key)
+			}
+		}
+	}
+
+	return nil
 }

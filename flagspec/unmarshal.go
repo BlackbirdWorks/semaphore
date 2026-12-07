@@ -622,11 +622,12 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, err
 	}
 }
 
-// strictKeys reports the types whose unknown key is an error and no warning: the mapping of lru is new, so that a
-// misspelled key (or the old cache key next to it) cannot silently lose a limit. The rest of the file stays forward
-// compatible.
+// strictKeys reports the types whose unknown key is an error and no warning: the mapping of lru and the spanAttributes
+// of a flag are new, so that a misspelled key (or the old cache key next to it) cannot silently lose a limit or a
+// header. The rest of the file stays forward compatible.
 func strictKeys(typ reflect.Type) bool {
-	return typ == reflect.TypeFor[SegmentLRU]() || typ == reflect.TypeFor[LRUSettings]()
+	return typ == reflect.TypeFor[SegmentLRU]() || typ == reflect.TypeFor[LRUSettings]() ||
+		typ == reflect.TypeFor[SpanAttributes]()
 }
 
 func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {

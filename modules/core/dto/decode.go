@@ -27,6 +27,9 @@ func ConvertToFlagStruct(
 	switch strings.ToLower(fileFormat) {
 	case "toml":
 		err = unmarshalTOML(loadedFlags, &newFlags)
+		if err == nil {
+			err = refuseUnknownSpanKeys(loadedFlags)
+		}
 	case "json":
 		newFlags, err = decodeJSONFlags(loadedFlags)
 	default:
