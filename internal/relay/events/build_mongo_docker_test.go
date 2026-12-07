@@ -218,7 +218,14 @@ func failPoint(ctx context.Context, admin *mongo.Client, block time.Duration) er
 func TestBuilder_MongoUsageReader_ReadTimeout(t *testing.T) {
 	t.Parallel()
 
-	const hold = 1500 * time.Millisecond
+	// The request timeout of a connection is the one setting that bounds every operation of the client, the open (connect
+	// and ping of a fresh client) included, so the short row needs a timeout that a cold open fits in on a slow runner:
+	// 3s is two orders above the tens of milliseconds of a local connect and ping, and still far below the hold of the
+	// row, which the read must not wait for. The default row holds the find for less than the default bound.
+	const (
+		shortHold    = 30 * time.Second
+		defaultHold  = 1500 * time.Millisecond
+	)
 
 	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
 	defer cancel()
@@ -237,10 +244,11 @@ func TestBuilder_MongoUsageReader_ReadTimeout(t *testing.T) {
 	tests := []struct {
 		name        string
 		timeouts    string
+		hold        time.Duration
 		wantTimeout bool
 	}{
-		{name: "a short request timeout", timeouts: ", timeouts: {request: 100ms}", wantTimeout: true},
-		{name: "the default request timeout"},
+		{name: "a short request timeout", timeouts: ", timeouts: {request: 3s}", hold: shortHold, wantTimeout: true},
+		{name: "the default request timeout", hold: defaultHold},
 	}
 
 	for _, tt := range tests {
@@ -258,11 +266,15 @@ exporters:
 		reader, closer, openErr := built[0].Usage.Open(ctx)
 		require.NoError(t, openErr, tt.name)
 
-		require.NoError(t, failPoint(ctx, admin, hold), tt.name)
+		require.NoError(t, failPoint(ctx, admin, tt.hold), tt.name)
 
+		began := time.Now()
 		_, readErr := reader.LastUsed(ctx, "s", nil)
+		elapsed := time.Since(began)
 
 		if tt.wantTimeout {
+			require.Less(t, elapsed, tt.hold/2, "%s: the read returned at its bound, not at the end of the hold", tt.name)
+
 			require.ErrorIs(
 				t,
 				readErr,
