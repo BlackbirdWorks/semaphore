@@ -93,3 +93,25 @@ func TestConsumer_Handle_FailedFileChangesCause(t *testing.T) {
 	require.Len(t, rig.cons.Status().Invalid, 1)
 	assert.Equal(t, "flags src/flags/a.yaml: the store said no", rig.cons.Status().Invalid[0].Reason)
 }
+
+// A flag set file that cannot be read at all clears the details of its failing files, but a file that was failing is not
+// well because of that: the recovery is told once, when the file reads again.
+func TestConsumer_Handle_FailingFileIsNotHealedByAnUnreadableSet(t *testing.T) {
+	t.Parallel()
+
+	rig, logs := newLoggedRig(t)
+
+	both := map[string]string{fileA: flagFile(1), fileB: flagFile(1)}
+	rig.feed(setEvent(setOne, twoFileSet, both), pass(setOne))
+	rig.feed(partialSet(flagsource.ReasonUnavailable, "flags src/flags/a.yaml: down", 2), pass(setOne))
+	assert.Len(t, logs.lines(failingLog), 1)
+
+	rig.feed(unreadable("the flag set file is gone for now"), pass(setOne))
+	assert.Empty(t, logs.lines(healedLog), "a is still failing: nothing says it reads again")
+
+	rig.feed(partialSet(flagsource.ReasonUnavailable, "flags src/flags/a.yaml: down", 3), pass(setOne))
+	assert.Empty(t, logs.lines(healedLog))
+
+	rig.feed(setEvent(setOne, twoFileSet, map[string]string{fileA: flagFile(4), fileB: flagFile(3)}), pass(setOne))
+	assert.Len(t, logs.lines(healedLog), 1)
+}

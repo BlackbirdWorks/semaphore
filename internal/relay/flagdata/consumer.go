@@ -120,8 +120,8 @@ type Consumer struct {
 	passed         map[string]map[flagID]int
 	trees          map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
 	loggedInval    map[string]struct{}
-	failingFiles   map[string]struct{} // the files of served flag sets that fall back to their last good content
-	held           map[string]struct{} // the labels of the flag set files in a place that is not complete
+	failingFiles   map[string]flagsource.Ref // by the flag set file that holds them: the files of served flag sets that fall back to their last good content
+	held           map[string]struct{}       // the labels of the flag set files in a place that is not complete
 	lastInvalid    []Problem
 	units          map[flagsource.Ref]*unit
 	lastPass       *flagsource.Event
@@ -942,18 +942,28 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 // noteRecoveredFiles tells, once, that a file of a flag set does not fall back to its last good content any more: it
 // loads again, or it left the flag set file. The failing ones are told, once, as problems of the flag set.
 func (c *Consumer) noteRecoveredFiles(ctx context.Context) {
-	now := map[string]struct{}{}
+	now := map[string]flagsource.Ref{}
 
-	for _, unt := range c.units {
+	for ref, unt := range c.units {
 		for i := range unt.fileProblems {
-			now[unt.fileProblems[i].File] = struct{}{}
+			now[unt.fileProblems[i].File] = ref
 		}
 	}
 
-	for file := range c.failingFiles {
-		if _, still := now[file]; !still {
-			c.log.LogAttrs(ctx, slog.LevelInfo, msgFileRecovered, slog.String("file", file))
+	for file, ref := range c.failingFiles {
+		if _, still := now[file]; still {
+			continue
 		}
+
+		// a flag set file that is not built now (it cannot be read as a whole) has no details of its files: a file that
+		// was failing is not well because of that, and stays failing until a version reads it or drops it
+		if unt, held := c.units[ref]; held && unt.cur == nil {
+			now[file] = ref
+
+			continue
+		}
+
+		c.log.LogAttrs(ctx, slog.LevelInfo, msgFileRecovered, slog.String("file", file))
 	}
 
 	c.failingFiles = now
