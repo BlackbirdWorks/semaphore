@@ -159,8 +159,11 @@ func TestCore_Restart_FlagSetFileKeepsFailingFile(t *testing.T) {
 		run := startFlags(t, doc, opts, &flagStore{})
 		run.poll(t)
 		wantKept(t, run, true)
-		assert.EqualValues(t, 1, evalOne(run, "fa"))
-		assert.EqualValues(t, 2, evalOne(run, "fb"))
+		// the engine applies the generation of the pass on its own goroutine
+		require.Eventually(t, func() bool {
+			return assert.ObjectsAreEqualValues(1, evalOne(run, "fa")) &&
+				assert.ObjectsAreEqualValues(2, evalOne(run, "fb"))
+		}, waitBound, time.Millisecond, "both flags are served: the file that is gone from its last good content")
 		stop(t, run)
 	}
 }
