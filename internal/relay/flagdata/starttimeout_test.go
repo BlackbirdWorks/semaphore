@@ -18,8 +18,9 @@ import (
 const laterPassBound = 5 * 24 * time.Hour
 
 // The start deadline reaches the requests of the FIRST pass of a source and no later one: a request of the first pass
-// carries the one deadline of the start (the same for every request), a request of a later pass carries its own pass bound instead. The
-// source reads what is listed (list and get) in the first row, and a named key (get only) in the second.
+// carries the one deadline of the start (the same for every request), a request of a later pass carries its own pass
+// bound instead. The source reads what is listed (list and get) in the first row, and a named key (get only) in the
+// second.
 func TestStartup_OnlyTheFirstPassCarriesTheDeadline(t *testing.T) {
 	t.Parallel()
 
@@ -54,6 +55,7 @@ func TestStartup_OnlyTheFirstPassCarriesTheDeadline(t *testing.T) {
 				store.putAt("flags/a.yaml", flagFile(2), changed)
 				time.Sleep(24 * time.Hour)
 				synctest.Wait()
+
 				over := time.Now()
 
 				later := store.deadlines()[len(first):]
