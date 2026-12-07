@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,7 +77,7 @@ func TestRuntime_UsageWindowEndsToTheValkeyExporterThatLeaves(t *testing.T) {
 		},
 	}
 
-	assert.Equal(t, want, store.Snapshot(), "the counts reached the Valkey exporter that left, once")
+	assert.Equal(t, want, withoutMarker(t, store.Snapshot()), "the counts reached the Valkey exporter that left, once")
 	assert.False(t, ledger.Enabled())
 
 	// answers served with no exporter of usage records are not counted, and the shutdown writes nothing again
@@ -86,5 +87,30 @@ func TestRuntime_UsageWindowEndsToTheValkeyExporterThatLeaves(t *testing.T) {
 	_, err = runtime.Shutdown(bounded(t))
 	require.NoError(t, err)
 
-	assert.Equal(t, want, store.Snapshot(), "nothing was written twice")
+	assert.Equal(t, want, withoutMarker(t, store.Snapshot()), "nothing was written twice")
+}
+
+// withoutMarker removes the idempotency marker that each transaction of the Valkey exporter writes, after it checked
+// that there is exactly one and that it expires.
+func withoutMarker(t *testing.T, snap map[string]valkeyfake.Entry) map[string]valkeyfake.Entry {
+	t.Helper()
+
+	out := make(map[string]valkeyfake.Entry, len(snap))
+	markers := 0
+
+	for key, entry := range snap {
+		if strings.Contains(key, "}:m:") {
+			markers++
+
+			assert.NotZero(t, entry.ExpireAt, "the marker expires")
+
+			continue
+		}
+
+		out[key] = entry
+	}
+
+	assert.Equal(t, 1, markers, "one marker for the one transaction")
+
+	return out
 }
