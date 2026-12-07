@@ -22,7 +22,7 @@ Every release is published by the workflow below; the Releases page of the repos
 | Build provenance | GitHub attestation for every file listed in `checksums.txt` | GitHub attestation store of this repository |
 | Relay proxy images | `ghcr.io/blackbirdworks/semaphore:v<version>` and, for stable releases only, `:v<major>.<minor>`, `:v<major>`, `:latest` (distroless, linux/amd64, arm64); suffix `-bookworm`, `-trixie` (Debian slim) and `-fips` (amd64, arm64) for the variants | GitHub Container Registry |
 | CLI image | `ghcr.io/blackbirdworks/semaphore-cli:v<version>` (+ `v<major>.<minor>`, `v<major>`, `latest` for stable releases only) | GitHub Container Registry |
-| Documentation site | Built from `docs/` with VitePress (stable releases only, deployed in parallel with `release`) | GitHub Pages (`https://semaphore.blackbirdworks.dev/`) |
+| Documentation site | Built from `docs/userguide/` with VitePress (stable releases only, deployed in parallel with `release`) | GitHub Pages (`https://semaphore.blackbirdworks.dev/`) |
 
 All images run as uid `65532` and use `/usr/local/bin/semaphore` as `ENTRYPOINT` (the CLI image uses `/semaphore-cli`).
 
