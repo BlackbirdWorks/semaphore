@@ -209,6 +209,7 @@ loop:
 	Judge(&rep, opts)
 
 	rep.Window = Summarize(rep.Samples, sampleHists, warmupCount(len(rep.Samples), opts), flagsPerCall(t))
+
 	return rep
 }
 
