@@ -417,6 +417,13 @@ func Dialer(
 		}
 
 		if err != nil {
+			// a secret that the connection could not read (a password file that is empty now) is a setting to fix,
+			// not an outage: it is named by its setting, never by its value
+			_, secretErr := ResolveCredentials(conn, secrets)
+			if secretErr != nil {
+				return nil, fmt.Errorf("valkey: %w", secretErr)
+			}
+
 			// the error holds an address: only its class is kept
 			reply, replied := errors.AsType[*valkey.ValkeyError](err)
 			if replied && refusedLogin(reply.Error()) {
