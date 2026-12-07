@@ -36,7 +36,10 @@ func stampedDoc(id int, flag string, ms int64) bson.D {
 }
 
 // statement is the delta statement of the flag source.
-func statement(since int64) mongo.Pipeline {
+func statement(since int64) mongo.Pipeline { return statementOn(collName, since) }
+
+// statementOn is the statement for the collection.
+func statementOn(coll string, since int64) mongo.Pipeline {
 	isString := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldFlag}}, "string"}}}
 	isDate := bson.D{{Key: "$eq", Value: bson.A{bson.D{{Key: typeOperator, Value: "$" + fieldUpdated}}, "date"}}}
 
@@ -47,7 +50,7 @@ func statement(since int64) mongo.Pipeline {
 				Value: bson.D{{Key: fieldUpdated, Value: bson.D{{Key: "$gte", Value: bson.DateTime(since)}}}},
 			},
 		},
-		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: collName}, {Key: "pipeline", Value: mongo.Pipeline{
+		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: coll}, {Key: "pipeline", Value: mongo.Pipeline{
 			{{Key: matchStage, Value: bson.D{{Key: "$expr", Value: isString}}}},
 			{{Key: "$group", Value: bson.D{
 				{Key: fieldID, Value: nil},
@@ -115,11 +118,21 @@ func aggregateOne(t *testing.T, coll *mongo.Collection, pipeline mongo.Pipeline)
 	return got, nil
 }
 
-// TestServer_Pipeline runs the statement over the shapes of document that a real server was measured on (the same
-// table is run against a real server by the docker test of the flag source).
-func TestServer_Pipeline(t *testing.T) {
-	t.Parallel()
+// shape is one collection content with what the statement answers over it.
+type shape struct {
+	name         string
+	docs         []bson.D
+	wantChanged  []any
+	wantNames    int32
+	wantDocs     int32
+	wantUnstamp  int32
+	wantNoCounts bool
+	since        int64
+}
 
+// shapes are the shapes of document that a real server was measured on. The docker test runs the same table against a
+// real server.
+func shapes() []shape {
 	plain := func(id int, fields ...bson.E) bson.D {
 		return append(bson.D{{Key: fieldID, Value: id}}, fields...)
 	}
@@ -127,16 +140,7 @@ func TestServer_Pipeline(t *testing.T) {
 	date := bson.E{Key: fieldUpdated, Value: bson.DateTime(500)}
 	named := bson.E{Key: fieldFlag, Value: "a"}
 
-	tests := []struct {
-		name         string
-		docs         []bson.D
-		wantChanged  []any
-		wantNames    int32
-		wantDocs     int32
-		wantUnstamp  int32
-		wantNoCounts bool
-		since        int64
-	}{
+	return []shape{
 		{name: "empty collection", wantNoCounts: true},
 		{
 			name:        "one stamped",
@@ -200,8 +204,31 @@ func TestServer_Pipeline(t *testing.T) {
 			wantChanged:  []any{int32(1)},
 		},
 	}
+}
 
-	for _, tt := range tests {
+// assertShape checks the answer of the statement against the shape: the changed documents and the three counts.
+func assertShape(t *testing.T, want shape, got answer) {
+	t.Helper()
+
+	assert.Equal(t, want.wantChanged, got.Changed)
+
+	if want.wantNoCounts {
+		assert.Nil(t, got.Counts)
+
+		return
+	}
+
+	require.NotNil(t, got.Counts)
+	assert.Equal(t, want.wantNames, got.Counts.Names)
+	assert.Equal(t, want.wantDocs, got.Counts.Docs)
+	assert.Equal(t, want.wantUnstamp, got.Counts.Unstamped)
+}
+
+// TestServer_Pipeline runs the statement over the shapes.
+func TestServer_Pipeline(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range shapes() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -214,20 +241,12 @@ func TestServer_Pipeline(t *testing.T) {
 			got, err := aggregateOne(t, coll, statement(tt.since))
 			require.NoError(t, err)
 
-			assert.Equal(t, tt.wantChanged, got.Changed)
 			assert.Equal(t, len(tt.wantChanged), srv.Reads(), "the changed documents are the reads")
+			assertShape(t, tt, got)
 
-			if tt.wantNoCounts {
-				assert.Nil(t, got.Counts)
-
-				return
+			if got.Counts != nil {
+				assert.Equal(t, bson.DateTime(clockMs), got.Counts.Now)
 			}
-
-			require.NotNil(t, got.Counts)
-			assert.Equal(t, tt.wantNames, got.Counts.Names)
-			assert.Equal(t, tt.wantDocs, got.Counts.Docs)
-			assert.Equal(t, tt.wantUnstamp, got.Counts.Unstamped)
-			assert.Equal(t, bson.DateTime(clockMs), got.Counts.Now)
 		})
 	}
 }
