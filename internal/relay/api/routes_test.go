@@ -946,21 +946,28 @@ const (
 )
 
 // No evaluation context, whatever the log level: a request that carries a planted marker in its evaluation context and
-// its targeting key leaves no log line that holds it.
+// its targeting key leaves no log line that holds it. Every route answers the request with success, so the marker went
+// through the real handler of the route.
 func TestServer_LogsNoEvaluationContext(t *testing.T) {
 	t.Parallel()
 
-	body := `{"context":{"targetingKey":"` + plantedMarker + `","email":"` + plantedMarker + `"}}`
+	ofrepBody := `{"context":{"targetingKey":"` + plantedMarker + `","email":"` + plantedMarker + `"}}`
+	v1Body := `{"evaluationContext":{"key":"` + plantedMarker + `","custom":{"email":"` + plantedMarker + `"}},` +
+		`"defaultValue":false}`
+	collectorBody := `{"meta":{"app":"` + plantedMarker + `"},"events":[{"kind":"feature","contextKind":"user",` +
+		`"userKey":"` + plantedMarker + `","creationDate":1,"key":"test-flag","variation":"True","value":true,` +
+		`"default":false}]}`
 
 	tests := []struct {
 		name string
 		path string
+		body string
 	}{
-		{name: "bulk evaluation", path: bulkPath},
-		{name: "single flag of OFREP", path: ofrepEvaluateTestFlag},
-		{name: "all flags", path: v1Allflags},
-		{name: "single evaluation", path: v1FeatureTest},
-		{name: "data collector", path: v1DataCollector},
+		{name: "bulk evaluation", path: bulkPath, body: ofrepBody},
+		{name: "single flag of OFREP", path: ofrepEvaluateTestFlag, body: ofrepBody},
+		{name: "all flags", path: v1Allflags, body: v1Body},
+		{name: "single evaluation", path: v1FeatureTest, body: v1Body},
+		{name: "data collector", path: v1DataCollector, body: collectorBody},
 	}
 
 	for _, tt := range tests {
@@ -975,11 +982,14 @@ func TestServer_LogsNoEvaluationContext(t *testing.T) {
 
 			t.Cleanup(conf.flags.Close)
 
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path, strings.NewReader(body))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path, strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("X-Api-Key", adminKey)
-			srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
 
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			assert.NotEmpty(t, logs.All(), "the request is logged")
 
 			for _, entry := range logs.All() {
