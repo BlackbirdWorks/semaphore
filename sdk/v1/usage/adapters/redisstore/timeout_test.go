@@ -51,3 +51,26 @@ func TestStore_ClientTimeoutIsUnavailable(t *testing.T) {
 		})
 	}
 }
+
+// A server that takes the connection and never answers ends every read at the read timeout, with the deadline error.
+func TestStore_ReadTimeout(t *testing.T) {
+	t.Parallel()
+
+	for name := range storeCalls(context.Background()) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			server := newFake(t)
+			server.store.Inject(valkeyfake.FaultHang, 0)
+
+			reader, err := redisstore.New(server.client, "", redisstore.WithReadTimeout(50*time.Millisecond))
+			require.NoError(t, err)
+
+			guard, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+
+			require.ErrorIs(t, storeCalls(guard)[name](reader), context.DeadlineExceeded)
+			require.NoError(t, guard.Err(), "the read ended at its own bound, not at the bound of the test")
+		})
+	}
+}

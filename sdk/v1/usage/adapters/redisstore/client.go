@@ -72,9 +72,24 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 var _ store.Store = (*Store)(nil)
 
+// Option changes how [New] builds the store.
+type Option func(*config)
+
+type config struct {
+	timeout time.Duration
+}
+
+// WithReadTimeout bounds each call of the store ([store.Store.Counts], [store.Store.LastUsed], [store.Store.Scan], all
+// its round trips together): a read that is not over by then fails with the deadline of the context, whatever the
+// server does (a server that accepts the connection and stops answering holds a read otherwise until the caller's
+// context ends). Zero or less sets no bound.
+func WithReadTimeout(timeout time.Duration) Option {
+	return func(c *config) { c.timeout = max(timeout, 0) }
+}
+
 // New returns the adapter on the client for a key prefix (empty takes [layout.DefaultPrefix]). A nil client is
 // [ErrNilClient]; a prefix with a brace is [layout.ErrBadPrefix].
-func New(client redis.UniversalClient, prefix string) (*Store, error) {
+func New(client redis.UniversalClient, prefix string, opts ...Option) (*Store, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
@@ -84,5 +99,10 @@ func New(client redis.UniversalClient, prefix string) (*Store, error) {
 		return nil, fmt.Errorf("usage redis adapter: %w", err)
 	}
 
-	return &Store{inner: kvstore.New(commands{client: client}, keys, "redis", 0)}, nil
+	var cfg config
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
+	return &Store{inner: kvstore.New(commands{client: client}, keys, "redis", cfg.timeout)}, nil
 }
