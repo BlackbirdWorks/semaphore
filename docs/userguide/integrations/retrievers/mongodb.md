@@ -69,32 +69,32 @@ collection at each `flagSets.pollInterval`, so a lost watch only delays a change
 A poll reads the whole collection, unless you opt in with one index of this exact name:
 
 ```js
-db.flags.createIndex({ updatedAt: 1 }, { name: "semaphore_updated_at" })
+db.flags.createIndex({ updatedAt: 1, flag: 1 }, { name: "semaphore_updated_at" })
 ```
 
-- A poll then reads only the documents changed since the last one.
-- No such index: nothing changes. Drop it to opt out; a change is picked up within 10 minutes.
+- A poll then reads only the documents changed since the last one. The server counts the flags from the keys of this
+  index, without reading a document (measured: 10 documents examined of 5,000, against 5,010 with `{ updatedAt: 1 }`).
+  An index of that name on other keys is accepted too: right answers, only slower.
+- No such index: the served flags and ETag do not change. The relay sends one `aggregate` that the server refuses, at
+  first use and every 10 minutes: that is how it notices a new index. Drop the index to opt out.
 
 Every write must set `updatedAt` from the server clock (`$currentDate` or `$$NOW`):
 
 ```js
-db.flags.updateOne(
-  { flag: "new-checkout" },
-  { $set: { flag: "new-checkout", variations: { on: true, off: false }, defaultRule: { variation: "on" } },
-    $currentDate: { updatedAt: true } },
+db.flags.updateOne({ flag: "new-checkout" },
+  { $set: { variations: { on: true, off: false }, defaultRule: { variation: "on" } }, $currentDate: { updatedAt: true } },
   { upsert: true })
 ```
 
-- A Date `updatedAt` is the update time and is not served (elsewhere it stays in the flag).
-- A stamp over 2 minutes older than the last seen (a slow writer clock), or a write that keeps its `updatedAt`, is found
-  at the full read every 10 minutes, with one warning.
+A Date `updatedAt` is the update time and is not served (elsewhere it stays in the flag). A stamp over 2 minutes older
+than the last seen (a slow writer clock, a late transaction), or a write that keeps its `updatedAt`, is found at the full
+read every 10 minutes, with one warning.
 
 ## Limits
 
-- The poll is one `aggregate` with the index as hint, and counts the flags to find a delete (then it reads it all). On a
-  replica set it reads at `snapshot`; a standalone server cannot, and the two scans agree within a poll.
-- A document without a Date `updatedAt`, or two with one `flag`: full reads, one warning.
-- `/info` `incremental`: `deltaUnavailable: true` means full reads; no index, not listed.
-- A transaction committed over 2 minutes after its stamp waits for the full read.
+- One `aggregate` with the index as hint; a count finds a delete (then a full read). A replica set reads at `snapshot`.
+- A document without a Date `updatedAt`, or two with one `flag`: full reads, one warning. `/info` `incremental` lists
+  a collection with the index; `reason` says why it is read in full (`documentsWithoutUpdateTime`, `duplicateNames`,
+  `staleUpdateTimes`, `indexDropped`); no reason means deltas.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).
