@@ -95,7 +95,8 @@ func TestExporter_Export_Operations(t *testing.T) {
 			}
 
 			require.NoError(t, exp.Export(t.Context(), tt.events))
-			assert.True(t, client.bounded.Load(), "the calls are bounded by the timeout")
+			assert.Positive(t, client.seen(), "the flush made calls")
+			assert.False(t, client.unbounded.Load(), "the calls are bounded by the timeout")
 			fixture.Assert(t, fixturesFS, tt.wantFile, client.render())
 		})
 	}
@@ -422,6 +423,9 @@ func TestExporter_Export_MissingTable(t *testing.T) {
 	}
 }
 
+// flushBound is the timeout of a flush that is meant to end by its deadline.
+const flushBound = 50 * time.Millisecond
+
 func TestExporter_Export_Context(t *testing.T) {
 	t.Parallel()
 
@@ -443,11 +447,14 @@ func TestExporter_Export_Context(t *testing.T) {
 
 		client := withBarrier(1000) // never reached: every call waits for the end of the flush
 		exp := newExporter(client)
-		exp.Timeout = time.Millisecond
+		exp.Timeout = flushBound
 
 		err := exp.Export(t.Context(), events)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		assert.True(t, client.bounded.Load())
+		// On a loaded runner the deadline may pass before any call starts (the exporter then sends none), so the
+		// relation is: no call that was made ran without the deadline. A flush that makes calls is shown to bound them
+		// in TestExporter_Export_Operations.
+		assert.False(t, client.unbounded.Load(), "every call that was made carries the deadline of the flush")
 	})
 }
 

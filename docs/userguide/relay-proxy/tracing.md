@@ -36,8 +36,8 @@ A key in the file wins over its variable. The tracing keys apply at start. A `SI
   `request` or `background`: filter on it.
 - Calls to S3, SQS, HTTP sources, Redis, Valkey and PostgreSQL are traced. Query arguments and flag content are not
   recorded on these spans.
-- Evaluation spans of a single flag (sampled like any span) record the flag name, variant, reason and the
-  evaluated value as `flagEvaluation.value`. Account for that before you send traces to a collector you do not run.
+- Evaluation spans of a single flag (sampled like any span) record the flag name, variant and reason. The evaluated
+  value is never recorded.
 
 ## Span attributes
 

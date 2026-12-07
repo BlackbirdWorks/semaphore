@@ -84,5 +84,5 @@ func New(client redis.UniversalClient, prefix string) (*Store, error) {
 		return nil, fmt.Errorf("usage redis adapter: %w", err)
 	}
 
-	return &Store{inner: kvstore.New(commands{client: client}, keys, "redis")}, nil
+	return &Store{inner: kvstore.New(commands{client: client}, keys, "redis", 0)}, nil
 }

@@ -61,22 +61,27 @@ type Commands interface {
 // Store implements [store.Store] on [Commands]. It is safe for concurrent use when the commands are.
 type Store struct {
 	cmds   Commands
-	layout layout.Layout
 	kind   string
+	layout layout.Layout
+	// timeout bounds each call of the store; zero or less sets no bound.
+	timeout time.Duration
 }
 
 var _ store.Store = (*Store)(nil)
 
 // New returns the store on the commands of an adapter of the given kind ("valkey", "redis"); the kind names the
-// adapter in the text of an error.
-func New(cmds Commands, keys layout.Layout, kind string) *Store {
-	return &Store{cmds: cmds, layout: keys, kind: kind}
+// adapter in the text of an error. A timeout above zero bounds each call of the store, all its round trips together.
+func New(cmds Commands, keys layout.Layout, kind string, timeout time.Duration) *Store {
+	return &Store{cmds: cmds, layout: keys, kind: kind, timeout: timeout}
 }
 
 // Counts implements [store.Store].
 func (r *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
 ) ([]store.KeySeries, error) {
+	ctx, cancel := r.bound(ctx)
+	defer cancel()
+
 	if !from.Before(until) {
 		return nil, r.wrap("counts", store.ErrInvalidPeriod)
 	}
@@ -155,6 +160,9 @@ func assemble(buckets []layout.BucketKey, perBucket []map[string]int64, keys []s
 
 // LastUsed implements [store.Store].
 func (r *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]store.KeyLastUsed, error) {
+	ctx, cancel := r.bound(ctx)
+	defer cancel()
+
 	lastKey := r.layout.LastKey(flagSet)
 	seen := map[string]time.Time{}
 	visit := func(key string, score int64) { seen[key] = time.Unix(score, 0).UTC() }
@@ -185,6 +193,15 @@ func (r *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 	}
 
 	return out, nil
+}
+
+// bound limits the context of one call to the read timeout of the store, if it has one.
+func (r *Store) bound(ctx context.Context) (context.Context, context.CancelFunc) {
+	if r.timeout <= 0 {
+		return ctx, func() {}
+	}
+
+	return context.WithTimeout(ctx, r.timeout)
 }
 
 func (r *Store) wrap(op string, err error) error {

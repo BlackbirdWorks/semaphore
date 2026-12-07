@@ -73,6 +73,20 @@ func (id *identity) add(label, value string) {
 	_, _ = id.sum.Write([]byte("\n" + label + "=" + strconv.Itoa(len(value)) + ":" + value))
 }
 
+// addSecret adds the value of a secret that the settings name (the reference s) to the identity and to the values that
+// the errors hide. A secret that is not set adds nothing.
+func (id *identity) addSecret(label string, s bootstrap.Secret, value string) {
+	if !s.IsSet() {
+		return
+	}
+
+	id.add(label, value)
+
+	if value != "" {
+		id.secrets = append(id.secrets, value)
+	}
+}
+
 // secret resolves s, adds its value to the identity and returns it. An unset secret is the empty string.
 func (b Builder) secret(id *identity, label string, s bootstrap.Secret) (string, error) {
 	if !s.IsSet() {

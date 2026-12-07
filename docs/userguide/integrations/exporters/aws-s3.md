@@ -32,6 +32,17 @@ Each flush writes one object, `flag-variation-<hostname>-<timestamp>.json` below
 each event, as on the [file exporter page](file.md#what-arrives). `format: csv` and `format: parquet` write those
 formats.
 
+The object key is `path` without a leading or trailing slash, one slash, and the file name:
+
+| `path` | Object key |
+|---|---|
+| none | `flag-variation-...json` (bucket root) |
+| `evaluations`, `evaluations/` or `/evaluations/` | `evaluations/flag-variation-...json` |
+
+Earlier versions wrote objects with no `path`, or a `path` that ended in a slash, under a key with a leading or doubled
+slash (`/flag-variation-...`, `evaluations//flag-variation-...`). New objects land under the key above, so check the
+prefixes of Athena or Glue tables and of lifecycle rules.
+
 ## MinIO and S3-compatible stores
 
 Give the connection an `endpoint`, `pathStyle: true` and static keys. The exporter is the same:

@@ -3,6 +3,7 @@ package valkeydial_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -238,4 +239,32 @@ func TestClientOption_LoadingWaitsAddUpToTheBound(t *testing.T) {
 			assert.Equal(t, tt.wantBound, total, "the waits add up to the bound")
 		})
 	}
+}
+
+// A password file that is empty when the client logs in (a rotation in progress) is a setting to fix, not an outage:
+// the error names the setting and the class of an unresolved secret, never the value and never "unavailable".
+func TestDialer_UnresolvedSecretAtLoginIsNotAnOutage(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+
+	var reads atomic.Int32
+
+	secrets := bootstrap.LoadOptions{ReadFile: func(string) ([]byte, error) {
+		if reads.Add(1) == 1 {
+			return []byte("pw-A"), nil // the first read builds the options
+		}
+
+		return []byte("  \n"), nil // the read of the login finds the file emptied
+	}}
+
+	conn := valkeyConn(t,
+		"addresses: [\""+stub.Address()+"\"], "+suiteSettings+", password: {fromFile: "+secretFile+"}")
+
+	_, err := valkeydial.Dialer(conn.Valkey, secrets, tracing.Providers{})()
+	require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
+	require.NotErrorIs(t, err, valkeysegment.ErrUnavailable)
+	assert.Contains(t, err.Error(), "password")
+	assert.NotContains(t, err.Error(), "pw-A")
+	assert.NotContains(t, err.Error(), stub.Address())
 }

@@ -57,14 +57,17 @@ type fake struct {
 	mu       sync.Mutex
 	inflight atomic.Int32
 	peak     atomic.Int32
-	bounded  atomic.Bool
+	// unbounded is set when a call arrives with a context that has no deadline.
+	unbounded atomic.Bool
 }
 
 func (f *fake) UpdateItem(
 	ctx context.Context, input *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
 	_, deadline := ctx.Deadline()
-	f.bounded.Store(deadline)
+	if !deadline {
+		f.unbounded.Store(true)
+	}
 
 	f.inflight.Add(1)
 	defer f.inflight.Add(-1)

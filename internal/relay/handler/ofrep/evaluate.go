@@ -150,7 +150,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, http.StatusBadRequest, NewEvaluateError(flagKey, flagValue.ErrorCode, details))
 	}
 
-	// a span that is not recording drops its attributes: the value is not formatted for it
+	// a span that is not recording drops its attributes. The value is never one: it is flag content
 	if span.IsRecording() {
 		span.SetAttributes(
 			attribute.String("flagEvaluation.flagName", flagKey),
@@ -161,8 +161,6 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 			attribute.String("flagEvaluation.reason", flagValue.Reason),
 			attribute.String("flagEvaluation.errorCode", flagValue.ErrorCode),
 			attribute.Bool("flagEvaluation.cacheable", flagValue.Cacheable),
-			// we convert to string because there is no attribute for any
-			attribute.String("flagEvaluation.value", fmt.Sprintf("%v", flagValue.Value)),
 		)
 	}
 

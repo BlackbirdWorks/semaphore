@@ -38,6 +38,8 @@ const (
 	noSuchBucketXML = xmlHead + `<Error><Code>NoSuchBucket</Code><Message>nope</Message></Error>`
 	deniedXML       = xmlHead + `<Error><Code>AccessDenied</Code><Message>no</Message></Error>`
 	internalXML     = xmlHead + `<Error><Code>InternalError</Code><Message>x</Message></Error>`
+	expiredTokenXML = xmlHead + `<Error><Code>ExpiredToken</Code><Message>x</Message></Error>`
+	skewedXML       = xmlHead + `<Error><Code>RequestTimeTooSkewed</Code><Message>x</Message></Error>`
 	slowDownXML     = xmlHead + `<Error><Code>SlowDown</Code><Message>x</Message></Error>`
 )
 
@@ -118,7 +120,7 @@ func s3Spec() *connection.S3Spec {
 }
 
 func okAnswer(body string) httpStep {
-	return httpStep{status: http.StatusOK, body: body, header: http.Header{"Etag": {s3ETag}}}
+	return httpStep{status: http.StatusOK, body: body, header: http.Header{etagHeader: {s3ETag}}}
 }
 
 func TestS3Store_Get(t *testing.T) {
@@ -604,6 +606,16 @@ func TestS3Store_ClassificationOfFailures(t *testing.T) {
 			wantRetryable: true,
 		},
 		{
+			name: "400 ExpiredToken is retryable, not denied", wantReason: objectstore.ReasonError,
+			steps:         attempts3(httpStep{status: http.StatusBadRequest, body: expiredTokenXML}),
+			wantRetryable: true,
+		},
+		{
+			name: "403 RequestTimeTooSkewed is retryable, not denied", wantReason: objectstore.ReasonError,
+			steps:         attempts3(httpStep{status: http.StatusForbidden, body: skewedXML}),
+			wantRetryable: true,
+		},
+		{
 			name: "403 AccessDenied is denied", wantReason: objectstore.ReasonDenied,
 			steps: []httpStep{{status: http.StatusForbidden, body: deniedXML}},
 		},
@@ -640,7 +652,7 @@ type chunkedTransport struct{ body string }
 
 func (c chunkedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{
-		StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{"Etag": {s3ETag}},
+		StatusCode: http.StatusOK, Status: "200 OK", Header: http.Header{etagHeader: {s3ETag}},
 		Body: io.NopCloser(strings.NewReader(c.body)), ContentLength: -1, Request: req,
 	}, nil
 }

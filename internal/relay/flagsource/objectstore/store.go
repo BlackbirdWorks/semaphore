@@ -60,6 +60,9 @@ type GetRequest struct {
 //   - The ETag of a result describes exactly the bytes returned with it, differs when the bytes differ, and a
 //     conditional Get that holds the current ETag is answered with [ErrNotModified] (and a zero [Object]). Equal
 //     bytes need not give an equal ETag: a row version, a commit SHA or a generation number is a valid ETag.
+//   - Get and List MUST return when their context ends, whatever the backend is doing: the polling lane waits for every
+//     read of a pass, so a call that ignores its context holds the lane (and its pass bound) for as long as it
+//     runs. A client that cannot be cancelled is given a deadline by the store itself, never left to run.
 //   - A failed Get returns a zero [Object]. A Get that ended with its context returns an error that wraps the error
 //     of the context: [context.Canceled] for a cancellation, [context.DeadlineExceeded] for a deadline. The store
 //     ends a read when Done closes: Done is authoritative. A store may also use Deadline() to set a deadline on the

@@ -41,19 +41,10 @@ connections:
 func TestBuilder_MongoExporter_Real(t *testing.T) {
 	t.Parallel()
 
+	uri, admin := startMongoWire(t)
+
 	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
 	defer cancel()
-
-	ctr, err := mongodb.Run(ctx, "mongo:9")
-	testcontainers.CleanupContainer(t, ctr)
-	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
-
-	uri, err := ctr.ConnectionString(ctx)
-	require.NoError(t, err)
-
-	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
 	cfg, opts := parseDoc(t, mongoWireConnections+`exporters:
   one: {kind: mongodb, connection: db, eventType: usage, keyPrefix: wired}
@@ -79,31 +70,15 @@ func TestBuilder_MongoExporter_Real(t *testing.T) {
 	}
 }
 
-// serverConnections is the number of connections the server holds, counted by the server itself.
-func serverConnections(ctx context.Context, admin *mongo.Client) (int32, error) {
-	var status struct {
-		Connections struct {
-			Current int32 `bson:"current"`
-		} `bson:"connections"`
-	}
-
-	err := admin.Database("admin").RunCommand(ctx, bson.D{{Key: "serverStatus", Value: 1}}).Decode(&status)
-	if err != nil {
-		return 0, fmt.Errorf("server status: %w", err)
-	}
-
-	return status.Connections.Current, nil
-}
-
-// The closer of a built mongodb exporter disconnects its client: the server holds fewer connections after the close
-// than while the exporter wrote, back to what it held before the first flush.
-func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
-	t.Parallel()
+// startMongoWire starts a mongo container and an admin client of the test, each under a bound of its own: the start of
+// a container on a loaded runner must not use up the time of the phases that follow it.
+func startMongoWire(t *testing.T, customize ...testcontainers.ContainerCustomizer) (string, *mongo.Client) {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
 	defer cancel()
 
-	ctr, err := mongodb.Run(ctx, "mongo:9")
+	ctr, err := mongodb.Run(ctx, "mongo:9", customize...)
 	testcontainers.CleanupContainer(t, ctr)
 	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
 
@@ -113,6 +88,66 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
+
+	return uri, admin
+}
+
+// relayAppName is the application name that the relay gives every client it makes to a mongodb server.
+const relayAppName = "semaphore"
+
+// clientConnections is the number of connections that the server holds for the clients that named themselves appName,
+// idle ones included. The relay names its clients; the admin client of the test does not, so its pool and the monitor
+// connections that the driver opens late (they moved a count of all connections) cannot move this one.
+func clientConnections(ctx context.Context, admin *mongo.Client, appName string) (int, error) {
+	cursor, err := admin.Database("admin").Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$currentOp", Value: bson.D{{Key: "allUsers", Value: true}, {Key: "idleConnections", Value: true}}}},
+		{{Key: "$match", Value: bson.D{{Key: "clientMetadata.application.name", Value: appName}}}},
+		{{Key: "$count", Value: "n"}},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("current op: %w", err)
+	}
+
+	var counted []struct {
+		N int `bson:"n"`
+	}
+
+	err = cursor.All(ctx, &counted)
+	if err != nil {
+		return 0, fmt.Errorf("current op cursor: %w", err)
+	}
+
+	if len(counted) == 0 {
+		return 0, nil
+	}
+
+	return counted[0].N, nil
+}
+
+// requireConnectionsGone waits for the server to notice the closed connections of the relay clients: the count only
+// goes down. A failure carries the last count and the last error.
+func requireConnectionsGone(t *testing.T, admin *mongo.Client, what string) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
+	defer cancel()
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		now, err := clientConnections(ctx, admin, relayAppName)
+		assert.NoError(c, err)
+		assert.Zero(c, now, what)
+	}, mongoWireBound, 100*time.Millisecond)
+}
+
+// The closer of a built mongodb exporter disconnects its client: the server holds no connection of the client
+// after the close, counted by the application name of the client.
+func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
+	t.Parallel()
+
+	uri, admin := startMongoWire(t)
+
+	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
+	defer cancel()
 
 	cfg, opts := parseDoc(t, mongoWireConnections+mongoWireEntry,
 		map[string]string{envMongoURI: uri})
@@ -121,46 +156,30 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, built[0].Closer, "the entry has something to close at shutdown")
 
-	before, err := serverConnections(ctx, admin)
-	require.NoError(t, err)
-
 	used := time.Now().UTC().Add(-time.Minute)
 	require.NoError(t, built[0].Config.Exporter.Export(ctx,
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)}))
 
-	during, err := serverConnections(ctx, admin)
+	during, err := clientConnections(ctx, admin, relayAppName)
 	require.NoError(t, err)
-	require.Greater(t, during, before, "the exporter holds connections while it is open")
+	require.Positive(t, during, "the exporter holds connections while it is open")
 
 	require.NoError(t, built[0].Closer.Close())
 
 	// the server notices a closed connection a moment later: the count only goes down
-	require.Eventually(t, func() bool {
-		now, countErr := serverConnections(ctx, admin)
-
-		return countErr == nil && now <= before
-	}, mongoWireBound, 100*time.Millisecond, "the server still holds the connections of a closed exporter")
+	requireConnectionsGone(t, admin, "the server still holds the connections of a closed exporter")
 }
 
 // The reader of a built mongodb exporter makes a client of its own when the first read comes, reads what the exporter
-// wrote, and its closer disconnects that client: the server holds as many connections after the close as before the
-// open.
+// wrote, and its closer disconnects that client: the server holds no connection of that client
+// after the close, counted by its application name.
 func TestBuilder_MongoUsageReader_CloseDisconnectsTheClient(t *testing.T) {
 	t.Parallel()
 
+	uri, admin := startMongoWire(t)
+
 	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
 	defer cancel()
-
-	ctr, err := mongodb.Run(ctx, "mongo:9")
-	testcontainers.CleanupContainer(t, ctr)
-	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
-
-	uri, err := ctr.ConnectionString(ctx)
-	require.NoError(t, err)
-
-	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
 	cfg, opts := parseDoc(t, mongoWireConnections+mongoWireEntry,
 		map[string]string{envMongoURI: uri})
@@ -169,8 +188,9 @@ func TestBuilder_MongoUsageReader_CloseDisconnectsTheClient(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, built[0].Usage)
 
-	before, err := serverConnections(ctx, admin)
-	require.NoError(t, err)
+	// the exporter of the entry is not under test: its client goes first, so that the reader's is the only one left
+	require.NoError(t, built[0].Closer.Close())
+	requireConnectionsGone(t, admin, "the server still holds the connections of the exporter")
 
 	reader, closer, err := built[0].Usage.Open(ctx)
 	require.NoError(t, err)
@@ -179,17 +199,13 @@ func TestBuilder_MongoUsageReader_CloseDisconnectsTheClient(t *testing.T) {
 	_, err = reader.LastUsed(ctx, "s", nil)
 	require.NoError(t, err, "a database with no collection reads as empty")
 
-	during, err := serverConnections(ctx, admin)
+	during, err := clientConnections(ctx, admin, relayAppName)
 	require.NoError(t, err)
-	require.Greater(t, during, before, "the reader holds connections while it is open")
+	require.Positive(t, during, "the reader holds connections while it is open")
 
 	require.NoError(t, closer.Close())
 
-	require.Eventually(t, func() bool {
-		now, countErr := serverConnections(ctx, admin)
-
-		return countErr == nil && now <= before
-	}, mongoWireBound, 100*time.Millisecond, "the server still holds the connections of a closed reader")
+	requireConnectionsGone(t, admin, "the server still holds the connections of a closed reader")
 }
 
 // failPoint blocks the next find on the server for the time given, so that a read has something to wait for that no
@@ -227,19 +243,10 @@ func TestBuilder_MongoUsageReader_ReadTimeout(t *testing.T) {
 		defaultHold = 1500 * time.Millisecond
 	)
 
+	uri, admin := startMongoWire(t, testcontainers.WithCmd("mongod", "--setParameter", "enableTestCommands=1"))
+
 	ctx, cancel := context.WithTimeout(t.Context(), mongoWireBound)
 	defer cancel()
-
-	ctr, err := mongodb.Run(ctx, "mongo:9", testcontainers.WithCmd("mongod", "--setParameter", "enableTestCommands=1"))
-	testcontainers.CleanupContainer(t, ctr)
-	require.NoError(t, err, "the container did not start within %s", mongoWireBound)
-
-	uri, err := ctr.ConnectionString(ctx)
-	require.NoError(t, err)
-
-	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 
 	tests := []struct {
 		name        string
