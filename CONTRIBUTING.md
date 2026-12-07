@@ -18,7 +18,7 @@ security problems privately, see [SECURITY.md](SECURITY.md).
 Rules enforced by CI and review:
 
 - The pull request **title** must follow [Conventional Commits](https://www.conventionalcommits.org/)
-  (for example `fix: handle empty targeting key`); the `Lint PR title` workflow checks it.
+  (for example `fix: handle empty targeting key`); no workflow checks it, so reviewers do.
 - Commits must be **signed**; see [AGENTS.md](AGENTS.md#commits-and-pull-requests) for the rest of the rules.
 - Do not remove the GO Feature Flag names that are still accepted, they are listed in [AGENTS.md](AGENTS.md#names-semaphore-first-go-feature-flag-still-accepted).
 

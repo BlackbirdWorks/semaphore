@@ -250,11 +250,11 @@ func TestGitHubStore_Get_RateLimit(t *testing.T) {
 			wantThrottled: true, wantText: "no request before " + reset.UTC().Format(time.RFC3339),
 		},
 		{
-			// the text names the instant the store waits for, once, and says that the wait was cut
+			// the text names the reset time of the server: the wait is not cut
 			name: "a reset time far away", setup: func(f *githubfake.Server) { f.Throttle(far) },
 			wantThrottled: true,
-			wantText:      "no request before " + clocktest.Instant().Add(time.Hour).UTC().Format(time.RFC3339),
-			wantAbsent:    far.UTC().Format(time.RFC3339),
+			wantText:      "no request before " + far.UTC().Format(time.RFC3339),
+			wantAbsent:    "capped",
 		},
 		{
 			name: "a secondary limit", setup: func(f *githubfake.Server) { f.Secondary(7) },
