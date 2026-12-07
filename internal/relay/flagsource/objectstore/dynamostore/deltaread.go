@@ -253,11 +253,8 @@ func (r *reader) query(ctx context.Context, input *dynamodb.QueryInput) (*dynamo
 	defer cancel()
 
 	out, err := r.client.Query(pageCtx, input, r.clock.option)
-	if err != nil {
-		return nil, classify(pageCtx, err)
-	}
 
-	return out, nil
+	return out, answered(pageCtx, err)
 }
 
 // batch sends one BatchGetItem bounded by the request timeout of a page.
@@ -270,11 +267,19 @@ func (r *reader) batch(ctx context.Context, keys []map[string]types.AttributeVal
 			r.store.table: {Keys: keys, ConsistentRead: aws.Bool(true)},
 		},
 	}, r.clock.option)
-	if err != nil {
-		return nil, classify(pageCtx, err)
+
+	return out, answered(pageCtx, err)
+}
+
+// answered is the error of a call, or nil for an answer that can be trusted. A call whose context ended is a failure
+// even when the SDK returned no error: the SDK has been seen to read a body that the cancellation cut short as an
+// empty answer, and an empty page that ends the read would be a file with no flag in it.
+func answered(ctx context.Context, err error) error {
+	if err != nil || ctx.Err() != nil {
+		return classify(ctx, err)
 	}
 
-	return out, nil
+	return nil
 }
 
 // defaultBackoff is the wait before the retry of unprocessed keys after the round (0 is the first): it doubles up to a
