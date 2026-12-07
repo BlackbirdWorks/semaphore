@@ -540,7 +540,12 @@ func TestManager_SetPaused(t *testing.T) {
 	assert.Equal(t, 1, r.Calls(), "a paused manager read its retriever")
 
 	manager.SetPaused(false)
-	poll(t, ticker, r)
+
+	// same argument as above: after the third send the poll has handled the first tick. It fails by this assertion,
+	// not by a hang, when the manager never resumes.
+	for range 3 {
+		ticker.ticks <- time.Time{}
+	}
 
 	assert.GreaterOrEqual(t, r.Calls(), 2, "a resumed manager did not poll")
 }
