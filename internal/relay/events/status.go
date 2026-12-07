@@ -6,7 +6,8 @@ const (
 	ReasonQueueFull = "queue_full"
 	// ReasonShutdown: the component was shutting down or shut down.
 	ReasonShutdown = "shutdown"
-	// ReasonNoExporter: a worker took the event while the set of exporters was empty (a reload to no exporter).
+	// ReasonNoExporter: a worker took the event while the set of exporters was empty, or had none of the type of the
+	// event (a reload that removed the last one).
 	ReasonNoExporter = "no_exporter"
 	// ReasonOverflow: the queue of an exporter overflowed (its manager dropped the event).
 	ReasonOverflow = "overflow"

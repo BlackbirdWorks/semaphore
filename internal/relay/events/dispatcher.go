@@ -462,7 +462,8 @@ func (d *Dispatcher) fill(batch []Event) []Event {
 }
 
 // deliver offers the batch to every exporter of the current set, without waiting for any of them. A batch taken
-// while the set is empty (a reload to no exporter) is counted as dropped, with the reason no_exporter. An exporter
+// while the set is empty (a reload to no exporter), and an event of a type that no exporter of the set takes, are
+// counted as dropped, with the reason no_exporter. An exporter
 // with the block policy that has no room parks its events in a waiting room of its own: no worker waits for it.
 func (d *Dispatcher) deliver(batch []Event) {
 	if d.aborted.Load() {
@@ -481,7 +482,28 @@ func (d *Dispatcher) deliver(batch []Event) {
 		return
 	}
 
+	var taken [kindCount]bool
+
 	for _, inst := range active {
+		taken[inst.eventType] = true
+
 		inst.offer(batch)
+	}
+
+	d.countUntaken(batch, &taken)
+}
+
+// countUntaken counts the events of the batch whose type no exporter of the current set takes (a reload that removed
+// the last exporter of the type while the event waited in the queue) as dropped, with the reason no_exporter: every
+// accepted event is exported or counted.
+func (d *Dispatcher) countUntaken(batch []Event, taken *[kindCount]bool) {
+	if !slices.Contains(taken[:], false) {
+		return
+	}
+
+	for _, event := range batch {
+		if !taken[kindOf(event)] {
+			d.dropNoExporter.Add(1)
+		}
 	}
 }
