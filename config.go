@@ -102,6 +102,7 @@ type Config struct {
 	StartWithRetrieverError bool
 	// Offline (optional) If true, the SDK will not try to retrieve the flag file and will not export any data.
 	// No notification will be sent neither.
+	// A client created offline has no retrievers and cannot get any: Client.SetOffline(false) does nothing for it.
 	// Default: false
 	Offline bool
 	// DisableNotifierOnInit (optional) set to true if you do not want to call any notifier

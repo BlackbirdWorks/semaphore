@@ -342,7 +342,7 @@ func getVariation[T model.JSONType](
 		}, errSemaphoreIsNotInitialised
 	}
 
-	if client.config.Offline {
+	if client.IsOffline() {
 		return model.VariationResult[T]{
 			MetadataOwned: false,
 			Value:         sdkDefaultValue,

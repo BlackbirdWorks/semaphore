@@ -1,7 +1,6 @@
 package semaphore_test
 
 import (
-	"bytes"
 	"log/slog"
 	"os"
 	"testing"
@@ -269,24 +268,25 @@ test-flag:
   defaultRule:
     variation: false_var`
 
-	flagFile, _ := os.CreateTemp(t.TempDir(), "")
-	_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
+	synctest.Test(t, func(t *testing.T) {
+		flagFile, _ := os.CreateTemp(t.TempDir(), "")
+		_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
 
-	gffClient1, _ := semaphore.New(&semaphore.Config{
-		PollingInterval: 1 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: flagFile.Name()},
-		LeveledLogger:   slog.Default(),
-	})
-	defer gffClient1.Close()
+		gffClient1, _ := semaphore.New(&semaphore.Config{
+			PollingInterval: 1 * time.Second,
+			Retriever:       &fileretriever.Retriever{Path: flagFile.Name()},
+			LeveledLogger:   slog.Default(),
+		})
+		defer gffClient1.Close()
 
-	flagValue, _ := gffClient1.BoolVariation(
-		fixtures.FlagKeyTest,
-		ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-		false,
-	)
-	assert.True(t, flagValue)
+		flagValue, _ := gffClient1.BoolVariation(
+			fixtures.FlagKeyTest,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			false,
+		)
+		assert.True(t, flagValue)
 
-	updatedFileContent := `
+		updatedFileContent := `
 test-flag:
   variations:
     true_var: true
@@ -299,25 +299,27 @@ test-flag:
   defaultRule:
     variation: false_var`
 
-	_ = os.WriteFile(flagFile.Name(), []byte(updatedFileContent), 0o600)
+		_ = os.WriteFile(flagFile.Name(), []byte(updatedFileContent), 0o600)
 
-	flagValue, _ = gffClient1.BoolVariation(
-		fixtures.FlagKeyTest,
-		ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-		false,
-	)
-	assert.True(t, flagValue)
+		flagValue, _ = gffClient1.BoolVariation(
+			fixtures.FlagKeyTest,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			false,
+		)
+		assert.True(t, flagValue)
 
-	// the poller (every second) picks the new content up
-	require.Eventually(t, func() bool {
+		// the poller (every second) picks the new content up at its first tick
+		time.Sleep(time.Second)
+		synctest.Wait()
+
 		got, evalErr := gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			false,
 		)
-
-		return evalErr == nil && !got
-	}, 30*time.Second, 20*time.Millisecond, "the updated file was never picked up")
+		require.NoError(t, evalErr)
+		assert.False(t, got, "the updated file was not picked up at the first tick")
+	})
 }
 
 func TestImpossibleToLoadfile(t *testing.T) {
@@ -402,40 +404,53 @@ test-flag:
   defaultRule:
     variation: false_var`
 
-	tempDir := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		tempDir := t.TempDir()
 
-	flagFilePath := tempDir + "_FlagFileUnreachable.yaml"
-	gff, err := semaphore.New(&semaphore.Config{
-		PollingInterval:         1 * time.Second,
-		Retriever:               &fileretriever.Retriever{Path: flagFilePath},
-		LeveledLogger:           slog.Default(),
-		StartWithRetrieverError: true,
-	})
-	require.NoError(t, err, "should not return any error even if we can't retrieve the file")
+		flagFilePath := tempDir + "_FlagFileUnreachable.yaml"
+		gff, err := semaphore.New(&semaphore.Config{
+			PollingInterval:         1 * time.Second,
+			Retriever:               &fileretriever.Retriever{Path: flagFilePath},
+			LeveledLogger:           slog.Default(),
+			StartWithRetrieverError: true,
+		})
+		require.NoError(t, err, "should not return any error even if we can't retrieve the file")
 
-	defer gff.Close()
+		defer gff.Close()
 
-	flagValue, _ := gff.StringVariation(
-		fixtures.FlagKeyTest,
-		ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-		sdkDefaultUpper,
-	)
-	assert.Equal(t, sdkDefaultUpper, flagValue, "should use the SDK default value")
+		flagValue, _ := gff.StringVariation(
+			fixtures.FlagKeyTest,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			sdkDefaultUpper,
+		)
+		assert.Equal(t, sdkDefaultUpper, flagValue, "should use the SDK default value")
 
-	err = os.WriteFile(flagFilePath, []byte(initialFileContent), 0o600)
-	require.NoError(t, err)
+		err = os.WriteFile(flagFilePath, []byte(initialFileContent), 0o600)
+		require.NoError(t, err)
 
-	// the poller picks the file up once it exists
-	require.Eventually(t, func() bool {
+		// the poller picks the file up at its first tick once it exists
+		time.Sleep(time.Second)
+		synctest.Wait()
+
 		flagValue, _ = gff.StringVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			sdkDefaultUpper,
 		)
+		assert.Equal(t, "true", flagValue, "should use the true value")
 
-		return flagValue == "true"
-	}, 30*time.Second, 20*time.Millisecond, "the file was never picked up")
-	assert.Equal(t, "true", flagValue, "should use the true value")
+		// the file becomes unreachable after a good read: the flags of the last good read stay
+		require.NoError(t, os.Remove(flagFilePath))
+		time.Sleep(3 * time.Second)
+		synctest.Wait()
+
+		flagValue, _ = gff.StringVariation(
+			fixtures.FlagKeyTest,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			sdkDefaultUpper,
+		)
+		assert.Equal(t, "true", flagValue, "a file that became unreachable must keep the last good flags")
+	})
 }
 
 func TestInvalidConf(t *testing.T) {
@@ -567,29 +582,6 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 	assert.False(t, hasTestFlag, "Should resolve to default value if retriever is not ready")
 }
 
-func TestClient_SetOffline(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		gffClient, err := semaphore.New(&semaphore.Config{
-			PollingInterval: 1 * time.Second,
-			Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-			LeveledLogger:   slog.Default(),
-			Offline:         false,
-		})
-		require.NoError(t, err)
-
-		defer gffClient.Close()
-
-		// SetOffline only sets the flag of the configuration: it is not the one that stops the polling
-		gffClient.SetOffline(true)
-		assert.True(t, gffClient.IsOffline())
-
-		gffClient.SetOffline(false)
-		assert.False(t, gffClient.IsOffline())
-	})
-}
-
 func Test_GetPollingInterval(t *testing.T) {
 	t.Parallel()
 
@@ -658,150 +650,126 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 
 	// Note: Config.Initialize() raises any polling interval below 1s to 1s (see
 	// adjustPollingInterval in config.go), so both clients below really poll once per second.
-	// Waiting exactly one polling interval with time.Sleep leaves no margin for the OS
-	// scheduler (the Windows timer granularity alone is ~15ms), which is why every "wait
-	// until something happened" below is a require.Eventually.
-	const (
-		pollingInterval   = 1 * time.Second
-		eventuallyTimeout = 10 * pollingInterval
-		eventuallyTick    = 20 * time.Millisecond
-	)
+	// The test runs on the time of a synctest bubble: a sleep of one interval followed by synctest.Wait lets the
+	// poll and the goroutine that writes the persistent file finish, so nothing is awaited by polling the disk.
+	const pollingInterval = 1 * time.Second
 
-	configFile1, err := os.CreateTemp(t.TempDir(), "")
-	require.NoError(t, err)
-	// close the handles before reusing/removing them: Windows cannot write to or
-	// delete a file that is still open by another handle
-	require.NoError(t, configFile1.Close())
+	synctest.Test(t, func(t *testing.T) {
+		configFile1, err := os.CreateTemp(t.TempDir(), "")
+		require.NoError(t, err)
+		// close the handles before reusing/removing them: Windows cannot write to or
+		// delete a file that is still open by another handle
+		require.NoError(t, configFile1.Close())
 
-	persistFile, err := os.CreateTemp(t.TempDir(), "")
-	require.NoError(t, err)
-	require.NoError(t, persistFile.Close())
-	// t.Cleanup runs after the deferred Close() calls below, so no handle is still open on
-	// these files when Windows deletes them.
-	t.Cleanup(func() {
-		_ = os.Remove(configFile1.Name())
-		_ = os.Remove(persistFile.Name())
-	})
+		persistFile, err := os.CreateTemp(t.TempDir(), "")
+		require.NoError(t, err)
+		require.NoError(t, persistFile.Close())
+		// t.Cleanup runs after the deferred Close() calls below, so no handle is still open on
+		// these files when Windows deletes them.
+		t.Cleanup(func() {
+			_ = os.Remove(configFile1.Name())
+			_ = os.Remove(persistFile.Name())
+		})
 
-	content, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(configFile1.Name(), content, 0o600))
+		content, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(configFile1.Name(), content, 0o600))
 
-	gffClient, err := semaphore.New(&semaphore.Config{
-		PollingInterval:                 pollingInterval,
-		Retriever:                       &fileretriever.Retriever{Path: configFile1.Name()},
-		LeveledLogger:                   slog.Default(),
-		Offline:                         false,
-		PersistentFlagConfigurationFile: persistFile.Name(),
-	})
-	require.NoError(t, err)
+		gffClient, err := semaphore.New(&semaphore.Config{
+			PollingInterval:                 pollingInterval,
+			Retriever:                       &fileretriever.Retriever{Path: configFile1.Name()},
+			LeveledLogger:                   slog.Default(),
+			Offline:                         false,
+			PersistentFlagConfigurationFile: persistFile.Name(),
+		})
+		require.NoError(t, err)
+		// Close is safe to repeat: step 4 closes the client on purpose, a failed assertion before it closes it here
+		t.Cleanup(gffClient.Close)
 
-	// 1. Checking that the persistence happened (the file is written by a goroutine).
-	var contentP []byte
+		// 1. Checking that the persistence happened (the file is written by a goroutine).
+		synctest.Wait()
 
-	require.Eventually(t, func() bool {
-		c, flags, ok := readPersistedFlags(persistFile.Name())
-		if !ok || len(flags) != 2 { // testdata/flag-config.yaml contains 2 flags
-			return false
-		}
+		contentP, flags, ok := readPersistedFlags(persistFile.Name())
+		require.True(t, ok, "the initial flag configuration was never persisted on disk")
+		require.Len(t, flags, 2) // testdata/flag-config.yaml contains 2 flags
 
-		contentP = c
+		// 2. Modifying the configuration file
+		content2, err := os.ReadFile(flagConfigSecondFile)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(configFile1.Name(), content2, 0o600))
 
-		return true
-	}, eventuallyTimeout, eventuallyTick,
-		"the initial flag configuration was never persisted on disk")
+		// 3. Checking that the persistence happened again at the first tick and that the content is different.
+		time.Sleep(pollingInterval)
+		synctest.Wait()
 
-	// 2. Modifying the configuration file
-	content2, err := os.ReadFile(flagConfigSecondFile)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(configFile1.Name(), content2, 0o600))
+		contentP2, flags2nd, ok := readPersistedFlags(persistFile.Name())
+		require.True(t, ok, "the updated flag configuration was never persisted on disk")
+		require.Len(t, flags2nd, 2)
+		require.Contains(t, flags2nd, fooFlag)
+		assert.NotEqual(t, contentP, contentP2)
 
-	// 3. Checking that the persistence happened again and that the content is different.
-	// We wait for a flag of the 2nd file instead of only comparing the raw bytes, so that a
-	// partially written file can never satisfy the condition.
-	var contentP2 []byte
+		// 4. Stopping Semaphore and restart with a retriever that will fail.
+		// Close() stops the polling: without it the background updater of gffClient would keep
+		// rewriting persistFile behind the back of gffClient2.
+		gffClient.Close()
 
-	require.Eventually(t, func() bool {
-		persistedBytes, flags, ok := readPersistedFlags(persistFile.Name())
-		if !ok || len(flags) != 2 {
-			return false
-		}
+		configFile2, err := os.CreateTemp(t.TempDir(), "")
+		require.NoError(t, err)
+		// close the handle before removing: Windows cannot delete a file that is still open
+		require.NoError(t, configFile2.Close())
+		require.NoError(t, os.Remove(configFile2.Name()))
+		t.Cleanup(func() { _ = os.Remove(configFile2.Name()) })
 
-		if _, hasFooFlag := flags[fooFlag]; !hasFooFlag {
-			return false
-		}
+		gffClient2, err := semaphore.New(&semaphore.Config{
+			PollingInterval:                 pollingInterval,
+			Retriever:                       &fileretriever.Retriever{Path: configFile2.Name()},
+			LeveledLogger:                   slog.Default(),
+			Offline:                         false,
+			PersistentFlagConfigurationFile: persistFile.Name(),
+		})
+		require.NoError(t, err)
 
-		contentP2 = persistedBytes
+		defer gffClient2.Close()
 
-		return true
-	}, eventuallyTimeout, eventuallyTick,
-		"the updated flag configuration was never persisted on disk")
-	assert.NotEqual(t, contentP, contentP2)
+		// 5. Checking that the flags have been loaded from the persistent file. The fallback is
+		// done synchronously by semaphore.New (retrievePersistentLocalDisk), nothing to wait for.
+		details, _ := gffClient2.BoolVariationDetails(
+			fooFlag,
+			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
+			false,
+		)
+		assert.NotEqual(t, "ERROR", details.Reason)
 
-	// 4. Stopping Semaphore and restart with a retriever that will fail.
-	// Close() stops the polling: without it the background updater of gffClient would keep
-	// rewriting persistFile behind the back of gffClient2.
-	gffClient.Close()
+		// 5b. The retriever keeps failing: checking that the flags coming from the persistent file
+		// survive the failing polls.
+		time.Sleep(2 * pollingInterval)
+		synctest.Wait()
 
-	configFile2, err := os.CreateTemp(t.TempDir(), "")
-	require.NoError(t, err)
-	// close the handle before removing: Windows cannot delete a file that is still open
-	require.NoError(t, configFile2.Close())
-	require.NoError(t, os.Remove(configFile2.Name()))
-	t.Cleanup(func() { _ = os.Remove(configFile2.Name()) })
+		kept, errKept := gffClient2.GetFlagsFromCache()
+		require.NoError(t, errKept, "the flags loaded from the persistent file were lost on a failing poll")
+		require.Len(t, kept, 2, "the flags loaded from the persistent file were lost on a failing poll")
 
-	gffClient2, err := semaphore.New(&semaphore.Config{
-		PollingInterval:                 pollingInterval,
-		Retriever:                       &fileretriever.Retriever{Path: configFile2.Name()},
-		LeveledLogger:                   slog.Default(),
-		Offline:                         false,
-		PersistentFlagConfigurationFile: persistFile.Name(),
-	})
-	require.NoError(t, err)
+		// 6. Making the configuration file of the failing retriever available
+		content3, err := os.ReadFile("testdata/flag-config-3rd-file.yaml")
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(configFile2.Name(), content3, 0o600))
 
-	defer gffClient2.Close()
+		// 7. Checking that the polling goes on after a retriever error, and that the flags of the
+		// 3rd file are now served (testdata/flag-config-3rd-file.yaml contains 7 flags).
+		time.Sleep(pollingInterval)
+		synctest.Wait()
 
-	// 5. Checking that the flags have been loaded from the persistent file. The fallback is
-	// done synchronously by semaphore.New (retrievePersistentLocalDisk), nothing to wait for.
-	details, _ := gffClient2.BoolVariationDetails(
-		fooFlag,
-		ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
-		false,
-	)
-	assert.NotEqual(t, "ERROR", details.Reason)
+		flags7, errCache7 := gffClient2.GetFlagsFromCache()
+		require.NoError(t, errCache7, "the retriever did not recover after the configuration file was restored")
+		require.Len(t, flags7, 7, "the retriever did not recover after the configuration file was restored")
 
-	// 5b. The retriever keeps failing: checking that the flags coming from the persistent file
-	// survive the failing polls. This is the only assertion that needs a fixed duration,
-	// because we assert that something does NOT happen.
-	require.Never(t, func() bool {
-		flags, errCache := gffClient2.GetFlagsFromCache()
-
-		return errCache != nil || len(flags) != 2
-	}, 2*pollingInterval, eventuallyTick,
-		"the flags loaded from the persistent file were lost on a failing poll")
-
-	// 6. Making the configuration file of the failing retriever available
-	content3, err := os.ReadFile("testdata/flag-config-3rd-file.yaml")
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(configFile2.Name(), content3, 0o600))
-
-	// 7. Checking that the polling goes on after a retriever error, and that the flags of the
-	// 3rd file are now served (testdata/flag-config-3rd-file.yaml contains 7 flags).
-	require.Eventually(t, func() bool {
-		flags2, errCache := gffClient2.GetFlagsFromCache()
-
-		return errCache == nil && len(flags2) == 7
-	}, eventuallyTimeout, eventuallyTick,
-		"the retriever did not recover after the configuration file was restored")
-
-	// 8. Checking that the persistence happened and that the file is different from the
-	// previous one.
-	require.Eventually(t, func() bool {
+		// 8. Checking that the persistence happened and that the file is different from the
+		// previous one.
 		c, flags3, ok := readPersistedFlags(persistFile.Name())
-
-		return ok && len(flags3) == 7 && !bytes.Equal(contentP2, c)
-	}, eventuallyTimeout, eventuallyTick,
-		"the new flag configuration was never persisted on disk")
+		require.True(t, ok)
+		assert.Len(t, flags3, 7)
+		assert.NotEqual(t, contentP2, c, "the new flag configuration was never persisted on disk")
+	})
 }
 
 func TestUseCustomBucketingKey(t *testing.T) {
@@ -973,7 +941,7 @@ func TestClient_GetEvaluationContextEnrichment(t *testing.T) {
 	}
 }
 
-func TestClient_SetOfflineWithContext(t *testing.T) {
+func TestClient_SetOffline(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -997,7 +965,7 @@ func TestClient_SetOfflineWithContext(t *testing.T) {
 
 			defer client.Close()
 
-			client.SetOfflineWithContext(t.Context(), tt.offline)
+			client.SetOffline(tt.offline)
 
 			assert.Equal(t, tt.wantOffline, client.IsOffline())
 			assert.Equal(t, tt.wantForceResult, client.ForceRefresh(), "an offline client does not refresh")

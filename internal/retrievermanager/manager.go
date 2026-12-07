@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
@@ -61,8 +62,11 @@ type Manager struct {
 	// pollingWg is done when the polling goroutine started by Init has returned.
 	pollingWg sync.WaitGroup
 	// stopPollingOnce guarantees that we close the background updater only once,
-	// StopPolling is reachable both from SetOffline() and from Shutdown().
+	// StopPolling is called by Shutdown() and may be called directly by a caller of the manager.
 	stopPollingOnce sync.Once
+	// paused is true while the client is offline: a tick of the poll then reads no retriever. The ticker keeps
+	// running, so the polling goes on at the next tick once the manager is resumed.
+	paused atomic.Bool
 }
 
 // NewManager create a new Manager.
@@ -122,8 +126,8 @@ func (m *Manager) StartPolling(ctx context.Context) {
 		return
 	}
 
-	// the caller (a client that goes back online) gives a context with no logger: the retrievers get the child of this
-	// manager, as in Init
+	// the caller may give a context with no logger: the retrievers get the child of this manager (Init calls this
+	// method with its own context)
 	ctx = logctx.With(ctx, m.logger)
 
 	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
@@ -133,6 +137,10 @@ func (m *Manager) StartPolling(ctx context.Context) {
 	cfg := poller.Config{Ticks: m.bgUpdater.ticks}
 
 	err := poller.Run(loopCtx, &cfg, func(context.Context) error {
+		if m.paused.Load() {
+			return nil
+		}
+
 		err := m.retrieveFlagsAndUpdateCache(ctx, false)
 		if err != nil {
 			m.logger.ErrorContext(
@@ -149,9 +157,16 @@ func (m *Manager) StartPolling(ctx context.Context) {
 	}
 }
 
+// SetPaused pauses (true) or resumes (false) the background polling: while it is paused a tick reads no retriever and
+// changes no cache. A resumed manager polls again at the next tick. A poll that is already running finishes.
+// ForceRefresh is not affected: its caller decides.
+func (m *Manager) SetPaused(paused bool) {
+	m.paused.Store(paused)
+}
+
 // StopPolling stops the background updater and waits for the polling goroutine to return.
 // It is safe to call it several times: the underlying channel is closed only once, since
-// StopPolling is called both by SetOffline() and by Shutdown().
+// StopPolling is called by Shutdown() and may also be called directly.
 func (m *Manager) StopPolling() {
 	m.stopPollingOnce.Do(func() {
 		m.bgUpdater.close()
