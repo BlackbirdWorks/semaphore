@@ -8,7 +8,6 @@ import (
 	"io"
 	"reflect"
 	"slices"
-	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -140,12 +139,8 @@ func EncodeJSONEntries(entries []FlagEntry) []byte {
 			buf = append(buf, ',')
 		}
 
-		var qErr error
-
-		buf, qErr = jsontext.AppendQuote(buf, entries[i].Name)
-		if qErr != nil {
-			buf, _ = jsontext.AppendQuote(buf, strings.ToValidUTF8(entries[i].Name, "\ufffd"))
-		}
+		// AppendQuote writes U+FFFD for invalid UTF-8 bytes and returns an error only to flag that replacement occurred.
+		buf, _ = jsontext.AppendQuote(buf, entries[i].Name)
 
 		buf = append(buf, ':')
 		buf = append(buf, entries[i].raw...)

@@ -138,7 +138,7 @@ func TestFlagsTree_JSONOperations(t *testing.T) {
 	assert.Len(t, subset, 1)
 
 	badNameEntries := []flagspec.FlagEntry{{Name: "bad\xffname"}}
-	assert.NotEmpty(t, flagspec.EncodeJSONEntries(badNameEntries))
+	assert.Equal(t, "{\"bad\ufffdname\":}", string(flagspec.EncodeJSONEntries(badNameEntries)))
 
 	info, err := tree.UnknownFields()
 	require.NoError(t, err)
