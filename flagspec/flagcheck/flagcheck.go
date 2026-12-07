@@ -108,6 +108,19 @@ type Decoded struct{ flags map[string]dto.DTO }
 // [flagspec.FlagsTree.Entries] listed. The error is not meant to be shown: a caller that needs the text of the
 // refusal calls [Check]. Call it before any other read of the tree that rewrites its nodes.
 func DecodeTree(tree *flagspec.FlagsTree, entries []flagspec.FlagEntry) (*Decoded, error) {
+	if tree.IsJSON() {
+		if len(entries) == 0 {
+			return &Decoded{flags: map[string]dto.DTO{}}, nil
+		}
+
+		flags, err := dto.ConvertToFlagStruct(flagspec.EncodeJSONEntries(entries), flagspec.FormatJSON)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+
+		return &Decoded{flags: flags}, nil
+	}
+
 	flags := make(map[string]dto.DTO, len(entries))
 
 	err := tree.DecodeEntries(entries, &flags)

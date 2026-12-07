@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"slices"
+	"strconv"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -104,6 +106,136 @@ func (a AllFlags) MarshalJSONTo(enc *jsontext.Encoder) error {
 	}
 
 	return nil
+}
+
+const (
+	allFlagsOuterOverhead = 24
+	nilFlagStateOverhead  = 8
+	flagStateBaseBytes    = 105
+	errDetailsOverhead    = 18
+	decimalBase           = 10
+)
+
+// MarshalWireLine encodes the all-flags response into a single newline-terminated JSON buffer matching [jsonkit.Wire],
+// writing the sorted map entries directly into one pre-sized slice.
+func (a AllFlags) MarshalWireLine() ([]byte, error) {
+	flags := a.sent()
+	valid := a.IsValid()
+
+	if len(flags) == 0 {
+		if valid {
+			return []byte(`{"valid":true}` + "\n"), nil
+		}
+
+		return []byte(`{"valid":false}` + "\n"), nil
+	}
+
+	keys := make([]string, 0, len(flags))
+	size := allFlagsOuterOverhead + len(flags)
+
+	for key, state := range flags {
+		keys = append(keys, key)
+		size += estimateFlagStateBytes(key, state)
+	}
+
+	slices.Sort(keys)
+
+	dst := make([]byte, 0, size)
+	dst = append(dst, `{"flags":{`...)
+
+	var err error
+
+	for i, key := range keys {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+
+		dst = jsonkit.AppendString(dst, key)
+		dst = append(dst, ':')
+
+		dst, err = appendFlagState(dst, key, flags[key])
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	dst = append(dst, `},"valid":`...)
+	dst = strconv.AppendBool(dst, valid)
+
+	return append(dst, "}\n"...), nil
+}
+
+func appendFlagState(dst []byte, key string, state *FlagState) ([]byte, error) {
+	if state == nil {
+		return append(dst, "null"...), nil
+	}
+
+	var err error
+
+	dst = append(dst, `{"value":`...)
+
+	if enc, ok := state.Value.(EncodedValue); ok {
+		if !enc.Held() {
+			return nil, fmt.Errorf("encoding the state of %q: %w", key, ErrNoEncoding)
+		}
+
+		dst = append(dst, enc.Raw()...)
+	} else {
+		dst, err = jsonkit.AppendValue(dst, state.Value)
+		if err != nil {
+			return nil, fmt.Errorf("encoding the state of %q: %w", key, err)
+		}
+	}
+
+	dst = append(dst, `,"timestamp":`...)
+	dst = strconv.AppendInt(dst, state.Timestamp, decimalBase)
+	dst = append(dst, `,"variationType":`...)
+	dst = jsonkit.AppendString(dst, state.VariationType)
+	dst = append(dst, `,"trackEvents":`...)
+	dst = strconv.AppendBool(dst, state.TrackEvents)
+	dst = append(dst, `,"errorCode":`...)
+	dst = jsonkit.AppendString(dst, state.ErrorCode)
+
+	if state.ErrorDetails != "" {
+		dst = append(dst, `,"errorDetails":`...)
+		dst = jsonkit.AppendString(dst, state.ErrorDetails)
+	}
+
+	dst = append(dst, `,"reason":`...)
+	dst = jsonkit.AppendString(dst, state.Reason)
+
+	if len(state.Metadata) > 0 {
+		dst = append(dst, `,"metadata":`...)
+
+		dst, err = jsonkit.AppendMap(dst, state.Metadata)
+		if err != nil {
+			return nil, fmt.Errorf("encoding the state of %q: %w", key, err)
+		}
+	}
+
+	return append(dst, '}'), nil
+}
+
+func estimateFlagStateBytes(key string, state *FlagState) int {
+	if state == nil {
+		return len(key) + nilFlagStateOverhead
+	}
+
+	size := flagStateBaseBytes + len(key) + len(state.VariationType) + len(state.ErrorCode) + len(state.Reason)
+
+	if enc, ok := state.Value.(EncodedValue); ok {
+		size += enc.Len()
+	} else {
+		size += jsonkit.EstimateValueBytes(state.Value)
+	}
+
+	if state.ErrorDetails != "" {
+		size += errDetailsOverhead + len(state.ErrorDetails)
+	}
+
+	size += jsonkit.EstimateMapBytes(state.Metadata)
+
+	return size
 }
 
 // IsValid is a getter to know if the AllFlags object is valid.

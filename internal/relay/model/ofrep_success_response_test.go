@@ -283,3 +283,203 @@ func TestOFREPEvaluateSuccessResponse_WriteFails(t *testing.T) {
 	err = jsonv2.MarshalWrite(brokenWriter{}, resp, jsonkit.Wire())
 	require.ErrorIs(t, err, errBrokenWriter)
 }
+
+func TestOFREPResponses_MarshalWireLine(t *testing.T) {
+	t.Parallel()
+
+	const (
+		variantOff = "off"
+		streamSSE  = "sse"
+	)
+
+	type unexportedStruct struct {
+		x int //nolint:unused // non-exported field triggers marshal error
+	}
+
+	stored, err := flagstate.EncodeValue(map[string]any{"z": 1, "a": "<&>"})
+	require.NoError(t, err)
+
+	tests := []struct {
+		target  any
+		marshal func() ([]byte, error)
+		name    string
+		wantErr bool
+	}{
+		{
+			name: "single unexported struct pointer",
+			target: &model.OFREPEvaluateSuccessResponse{
+				Key: "k0", Value: &unexportedStruct{}, Reason: reasonStatic, Variant: "on", Metadata: nil,
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateSuccessResponse{
+					Key: "k0", Value: &unexportedStruct{}, Reason: reasonStatic, Variant: "on", Metadata: nil,
+				}).MarshalWireLine()
+			},
+			wantErr: true,
+		},
+		{
+			name: "single success plain",
+			target: &model.OFREPEvaluateSuccessResponse{
+				Key: "k1", Value: false, Reason: reasonStatic, Variant: variantOff,
+				Metadata: map[string]any{"b": 2, "a": "<x>"},
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateSuccessResponse{
+					Key: "k1", Value: false, Reason: reasonStatic, Variant: variantOff,
+					Metadata: map[string]any{"b": 2, "a": "<x>"},
+				}).MarshalWireLine()
+			},
+		},
+		{
+			name: "single success stored nil metadata",
+			target: &model.OFREPEvaluateSuccessResponse{
+				Key: "k2", Value: stored, Reason: reasonStatic, Variant: "on", Metadata: nil,
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateSuccessResponse{
+					Key: "k2", Value: stored, Reason: reasonStatic, Variant: "on", Metadata: nil,
+				}).MarshalWireLine()
+			},
+		},
+		{
+			name: "single relay metadata all fields",
+			target: &model.OFREPEvaluateRelayResponse{
+				Key: "k3", Value: stored, Reason: "TARGETING_MATCH", Variant: "on",
+				Metadata: &model.RelayMetadata{
+					EvaluatedRuleName: "rule-1",
+					LegacyCacheable:   true,
+					Cacheable:         true,
+					SegmentStatus:     model.SegmentStatusStale,
+				},
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateRelayResponse{
+					Key: "k3", Value: stored, Reason: "TARGETING_MATCH", Variant: "on",
+					Metadata: &model.RelayMetadata{
+						EvaluatedRuleName: "rule-1",
+						LegacyCacheable:   true,
+						Cacheable:         true,
+						SegmentStatus:     model.SegmentStatusStale,
+					},
+				}).MarshalWireLine()
+			},
+		},
+		{
+			name: "single relay empty metadata",
+			target: &model.OFREPEvaluateRelayResponse{
+				Key: "k4", Value: nil, Reason: flagdef.ReasonDisabled, Variant: flagdef.VariationSDKDefault,
+				Metadata: &model.RelayMetadata{},
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateRelayResponse{
+					Key: "k4", Value: nil, Reason: flagdef.ReasonDisabled, Variant: flagdef.VariationSDKDefault,
+					Metadata: &model.RelayMetadata{},
+				}).MarshalWireLine()
+			},
+		},
+		{
+			name: "bulk nil flags with eventStreams",
+			target: &model.OFREPBulkEvaluateSuccessResponse{
+				Flags: nil,
+				EventStreams: []model.OFREPEventStream{
+					{Type: streamSSE, URL: "https://relay.example/sse?k=1&b=2", InactivityDelaySec: 30},
+					{Type: streamSSE, URL: "https://relay.example/sse2", InactivityDelaySec: 0},
+				},
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPBulkEvaluateSuccessResponse{
+					Flags: nil,
+					EventStreams: []model.OFREPEventStream{
+						{Type: streamSSE, URL: "https://relay.example/sse?k=1&b=2", InactivityDelaySec: 30},
+						{Type: streamSSE, URL: "https://relay.example/sse2", InactivityDelaySec: 0},
+					},
+				}).MarshalWireLine()
+			},
+		},
+		{
+			name: "bulk mixed items",
+			target: &model.OFREPBulkEvaluateSuccessResponse{
+				Flags: []model.OFREPFlagBulkEvaluateSuccessResponse{
+					{
+						Key: "a", Value: stored, Reason: reasonStatic, Variant: "A",
+						Metadata: map[string]any{"x": 1}, ErrorCode: "", ErrorDetails: "",
+					},
+					{
+						Key: "b", Value: nil, Reason: flagdef.ReasonError, Variant: "",
+						Metadata: nil, ErrorCode: "GENERAL", ErrorDetails: "oops",
+					},
+					{
+						Key: "c", Value: 0, Reason: reasonStatic, Variant: "Z",
+						Metadata: nil, ErrorCode: "", ErrorDetails: "",
+					},
+				},
+				EventStreams: nil,
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPBulkEvaluateSuccessResponse{
+					Flags: []model.OFREPFlagBulkEvaluateSuccessResponse{
+						{
+							Key: "a", Value: stored, Reason: reasonStatic, Variant: "A",
+							Metadata: map[string]any{"x": 1}, ErrorCode: "", ErrorDetails: "",
+						},
+						{
+							Key: "b", Value: nil, Reason: flagdef.ReasonError, Variant: "",
+							Metadata: nil, ErrorCode: "GENERAL", ErrorDetails: "oops",
+						},
+						{
+							Key: "c", Value: 0, Reason: reasonStatic, Variant: "Z",
+							Metadata: nil, ErrorCode: "", ErrorDetails: "",
+						},
+					},
+					EventStreams: nil,
+				}).MarshalWireLine()
+			},
+		},
+		{
+			name: "invalid segment status errors",
+			target: &model.OFREPEvaluateRelayResponse{
+				Key: "bad", Value: true, Reason: reasonStatic, Variant: "A",
+				Metadata: &model.RelayMetadata{SegmentStatus: model.SegmentStatus(99)},
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateRelayResponse{
+					Key: "bad", Value: true, Reason: reasonStatic, Variant: "A",
+					Metadata: &model.RelayMetadata{SegmentStatus: model.SegmentStatus(99)},
+				}).MarshalWireLine()
+			},
+			wantErr: true,
+		},
+		{
+			name: "unheld encoded value errors",
+			target: &model.OFREPEvaluateSuccessResponse{
+				Key: "unheld", Value: flagstate.EncodedValue{}, Reason: reasonStatic, Variant: "A", Metadata: nil,
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateSuccessResponse{
+					Key: "unheld", Value: flagstate.EncodedValue{}, Reason: reasonStatic, Variant: "A", Metadata: nil,
+				}).MarshalWireLine()
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want, wantErr := jsonkit.MarshalWireLine(tt.target)
+			got, gotErr := tt.marshal()
+
+			if tt.wantErr {
+				require.Error(t, wantErr)
+				require.Error(t, gotErr)
+
+				return
+			}
+
+			require.NoError(t, wantErr)
+			require.NoError(t, gotErr)
+			assert.Equal(t, string(want), string(got))
+		})
+	}
+}

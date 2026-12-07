@@ -1073,3 +1073,107 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 		})
 	}
 }
+
+// TestPrometheus_SeriesCache verifies repeated routed requests reuse cached series and invalid UTF-8 labels
+// are handled safely.
+func TestPrometheus_SeriesCache(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		pattern    string
+		host       string
+		path       string
+		repeat     int
+		wantCount  int
+		wantSeries int
+	}{
+		{
+			name:       "routed cache hit",
+			pattern:    "POST /ofrep/v1/evaluate/flags/{flagKey}",
+			host:       "relay.example",
+			path:       "/ofrep/v1/evaluate/flags/f1",
+			repeat:     4,
+			wantCount:  4,
+			wantSeries: 1,
+		},
+		{
+			name:       "invalid utf8 path sanitized",
+			pattern:    "/",
+			host:       "relay.example",
+			path:       "/bad\xffpath",
+			repeat:     2,
+			wantCount:  2,
+			wantSeries: 1,
+		},
+		{
+			name:       "invalid utf8 host dropped safely",
+			pattern:    "GET /health",
+			host:       "bad\xffhost",
+			path:       "/health",
+			repeat:     2,
+			wantCount:  0,
+			wantSeries: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			reg := prometheus.NewRegistry()
+			prom, err := middleware.Prometheus(middleware.PrometheusConfig{
+				Registerer:        reg,
+				Subsystem:         subsystem,
+				HistogramOptsFunc: nil,
+			})
+			require.NoError(t, err)
+
+			handler := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				r.Pattern = tt.pattern
+
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(tea))
+			}))
+
+			for range tt.repeat {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+				req.Host = tt.host
+				req.URL.Path = tt.path
+				serve(handler, req)
+			}
+
+			families, err := reg.Gather()
+			require.NoError(t, err)
+
+			wantFamilies := []string{
+				subRequests,
+				"sub_request_duration_seconds",
+				"sub_request_size_bytes",
+				"sub_response_size_bytes",
+			}
+
+			countsByFamily := make(map[string]int, len(wantFamilies))
+			seriesByFamily := make(map[string]int, len(wantFamilies))
+
+			for _, family := range families {
+				name := family.GetName()
+				seriesByFamily[name] = len(family.GetMetric())
+
+				for _, metric := range family.GetMetric() {
+					switch {
+					case metric.GetCounter() != nil:
+						countsByFamily[name] += int(metric.GetCounter().GetValue())
+					case metric.GetHistogram() != nil:
+						countsByFamily[name] += int(metric.GetHistogram().GetSampleCount())
+					}
+				}
+			}
+
+			for _, name := range wantFamilies {
+				assert.Equal(t, tt.wantSeries, seriesByFamily[name], name)
+				assert.Equal(t, tt.wantCount, countsByFamily[name], name)
+			}
+		})
+	}
+}

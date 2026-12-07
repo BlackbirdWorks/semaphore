@@ -3,6 +3,8 @@ package model
 import (
 	"errors"
 	"fmt"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var errUnknownSegmentStatus = errors.New("unknown segment status")
@@ -45,16 +47,71 @@ const (
 
 // MarshalText gives the name of the status, as the map of an answer holds it.
 func (s SegmentStatus) MarshalText() ([]byte, error) {
-	switch s {
-	case SegmentStatusStale:
-		return []byte("STALE"), nil
-	case SegmentStatusNotConfigured:
-		return []byte("NOT_CONFIGURED"), nil
-	case SegmentStatusStoreError:
-		return []byte("STORE_ERROR"), nil
-	case SegmentStatusNone:
-		return []byte{}, nil
+	name, err := s.wireName()
+	if err != nil {
+		return nil, err
 	}
 
-	return nil, fmt.Errorf("%w: %d", errUnknownSegmentStatus, uint8(s))
+	return []byte(name), nil
+}
+
+func (s SegmentStatus) wireName() (string, error) {
+	switch s {
+	case SegmentStatusStale:
+		return "STALE", nil
+	case SegmentStatusNotConfigured:
+		return "NOT_CONFIGURED", nil
+	case SegmentStatusStoreError:
+		return "STORE_ERROR", nil
+	case SegmentStatusNone:
+		return "", nil
+	}
+
+	return "", fmt.Errorf("%w: %d", errUnknownSegmentStatus, uint8(s))
+}
+
+func appendRelayMetadata(dst []byte, meta *RelayMetadata) ([]byte, error) {
+	dst = append(dst, '{')
+	first := true
+
+	if meta.EvaluatedRuleName != "" {
+		dst = append(dst, `"evaluatedRuleName":`...)
+		dst = jsonkit.AppendString(dst, meta.EvaluatedRuleName)
+		first = false
+	}
+
+	if meta.LegacyCacheable {
+		if !first {
+			dst = append(dst, ',')
+		}
+
+		dst = append(dst, `"gofeatureflag_cacheable":true`...)
+		first = false
+	}
+
+	if meta.Cacheable {
+		if !first {
+			dst = append(dst, ',')
+		}
+
+		dst = append(dst, `"semaphore_cacheable":true`...)
+		first = false
+	}
+
+	if meta.SegmentStatus != SegmentStatusNone {
+		name, err := meta.SegmentStatus.wireName()
+		if err != nil {
+			return nil, err
+		}
+
+		if !first {
+			dst = append(dst, ',')
+		}
+
+		dst = append(dst, `"semaphore_segmentStatus":"`...)
+		dst = append(dst, name...)
+		dst = append(dst, '"')
+	}
+
+	return append(dst, '}'), nil
 }
