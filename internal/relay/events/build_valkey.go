@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
@@ -83,7 +84,7 @@ func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
 
 		client := dial.Client
 
-		store, err := valkeystore.New(client, built.KeyPrefix)
+		store, err := valkeystore.New(client, built.KeyPrefix, valkeystore.WithReadTimeout(storekit.DefaultCloudRequestTimeout))
 		if err != nil {
 			client.Close()
 

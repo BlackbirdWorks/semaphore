@@ -158,7 +158,7 @@ func newStore(t *testing.T, mem *memory) *kvstore.Store {
 	keys, err := layout.New("")
 	require.NoError(t, err)
 
-	return kvstore.New(mem, keys, "test")
+	return kvstore.New(mem, keys, "test", 0)
 }
 
 func TestStore_CountsAndLastUsed(t *testing.T) {
