@@ -3,6 +3,7 @@ package valkeyexporter_test
 import (
 	"context"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -122,7 +123,7 @@ func TestExporter_Export_CapCountResetsWhenSetPasses(t *testing.T) {
 	out.sets["c"].Store(true)
 	out.sets["e"].Store(false)
 
-	next := append(batch, tenOf("c")...)
+	next := slices.Concat(batch, tenOf("c"))
 
 	require.Error(t, out.exp.Export(t.Context(), next), "c fails once")
 	assert.Zero(t, out.exp.Dropped(), "the failure of c is its first of a new run: nothing is dropped")
@@ -274,6 +275,19 @@ func TestExporter_Export_DroppedRecordsAreSkippedOnResend(t *testing.T) {
 func TestExporter_Export_Invariants(t *testing.T) {
 	t.Parallel()
 
+	for seed := uint64(1); seed <= 5; seed++ {
+		t.Run("seed"+strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+
+			runInvariants(t, seed)
+		})
+	}
+}
+
+// runInvariants is one seeded run of 300 flushes.
+func runInvariants(t *testing.T, seed uint64) {
+	t.Helper()
+
 	const (
 		flushes    = 300
 		limit      = 6
@@ -282,66 +296,53 @@ func TestExporter_Export_Invariants(t *testing.T) {
 	)
 
 	names := []string{"a", "b", "c", "d"}
+	rng := rand.New(rand.NewPCG(seed, seed*7919))
+	out := newOutageEnv(t, limit, names...)
+	recorded := map[string]int64{}
+	left := map[string]int{}
+	queue := []exporter.ExportableEvent{}
+	used := now().Add(-1)
 
-	for seed := uint64(1); seed <= 5; seed++ {
-		t.Run("seed"+strconv.FormatUint(seed, 10), func(t *testing.T) {
-			t.Parallel()
+	for flush := range flushes {
+		out.clk.advance(step)
 
-			rng := rand.New(rand.NewPCG(seed, seed*7919))
-			out := newOutageEnv(t, limit, names...)
-			recorded := map[string]int64{}
-			left := map[string]int{}
-			queue := []exporter.ExportableEvent{}
-			used := now().Add(-1)
-
-			for flush := range flushes {
-				out.clk.advance(step)
-
-				for _, name := range names {
-					for range rng.IntN(3) {
-						queue = append(queue, usage(name, "f", 1, used))
-						recorded[name]++
-					}
-
-					if left[name] == 0 && rng.IntN(4) == 0 {
-						left[name] = 1 + rng.IntN(longestRun)
-					}
-
-					out.sets[name].Store(left[name] > 0)
-
-					if left[name] > 0 {
-						left[name]--
-					}
-				}
-
-				if err := out.exp.Export(t.Context(), queue); err == nil {
-					queue = queue[:0]
-				}
-
-				for _, name := range names {
-					require.LessOrEqual(t, out.read(name), recorded[name], "seed %d flush %d set %s", seed, flush, name)
-				}
+		for _, name := range names {
+			for range rng.IntN(3) {
+				queue = append(queue, usage(name, "f", 1, used))
+				recorded[name]++
 			}
 
-			for _, name := range names {
-				out.sets[name].Store(false)
+			if left[name] == 0 && rng.IntN(4) == 0 {
+				left[name] = 1 + rng.IntN(longestRun)
 			}
 
-			require.NoError(t, out.exp.Export(t.Context(), queue))
+			out.sets[name].Store(left[name] > 0)
+			left[name] = max(left[name]-1, 0)
+		}
 
-			var server int64
+		err := out.exp.Export(t.Context(), queue)
+		if err == nil {
+			queue = queue[:0]
+		}
 
-			for _, name := range names {
-				server += out.read(name)
-			}
-
-			var want int64
-			for _, n := range recorded {
-				want += n
-			}
-
-			assert.Equal(t, want, server+out.exp.Dropped(), "seed %d: server plus dropped is what was recorded", seed)
-			assert.Zero(t, out.exp.Remembered())
-		})
+		for _, name := range names {
+			require.LessOrEqual(t, out.read(name), recorded[name], "seed %d flush %d set %s", seed, flush, name)
+		}
 	}
+
+	for _, name := range names {
+		out.sets[name].Store(false)
+	}
+
+	require.NoError(t, out.exp.Export(t.Context(), queue))
+
+	var server, want int64
+
+	for _, name := range names {
+		server += out.read(name)
+		want += recorded[name]
+	}
+
+	assert.Equal(t, want, server+out.exp.Dropped(), "seed %d: server plus dropped is what was recorded", seed)
+	assert.Zero(t, out.exp.Remembered())
 }

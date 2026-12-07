@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
@@ -24,40 +23,6 @@ func (c *stepClock) advance(by time.Duration) { c.moved.Add(int64(by)) }
 
 // minute is the age a failing set needs before the cap may drop it (see [valkeyexporter]: one minute).
 const minute = time.Minute
-
-// capEnv is an exporter with the cap of the test, a clock that the test moves and a switch that takes the flag set c
-// down.
-func capEnv(t *testing.T, limit int) (*valkeyexporter.Exporter, *atomic.Bool, func(set string) int64, *stepClock) {
-	t.Helper()
-
-	store, fake := fakeEnv(t)
-
-	var down atomic.Bool
-
-	exp := hourOnly(env{dial: func() (valkey.Client, error) {
-		client, err := store.dial()
-		if err != nil {
-			return nil, err
-		}
-
-		return failingSet{Client: client, set: "c", down: &down}, nil
-	}})
-	exp.MaxRemembered = limit
-
-	clk := &stepClock{}
-	exp.Now = clk.now
-
-	t.Cleanup(func() { _ = exp.Close() })
-
-	used := now().Add(-1)
-	read := func(set string) int64 {
-		hash, _ := fake.Hash(hourKey("p", set, hourOf(used)))
-
-		return total(hash)
-	}
-
-	return exp, &down, read, clk
-}
 
 func tenOf(sets ...string) []exporter.ExportableEvent {
 	used := now().Add(-1)
@@ -96,7 +61,8 @@ func TestExporter_Export_CapNeedsThreeFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			exp, down, read, clk := capEnv(t, 3)
+			out := newOutageEnv(t, 3, "c")
+			exp, down, read, clk := out.exp, out.sets["c"], out.read, out.clk
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)
 			batch := tenOf("a", "b", "c")
@@ -157,7 +123,8 @@ func TestExporter_Export_MemoryBound(t *testing.T) {
 		flushes = 40
 	)
 
-	exp, down, read, clk := capEnv(t, limit)
+	out := newOutageEnv(t, limit, "c")
+	exp, down, read, clk := out.exp, out.sets["c"], out.read, out.clk
 
 	down.Store(true)
 

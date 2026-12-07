@@ -70,9 +70,9 @@ func wantKept(t *testing.T, harness *rig, wantKept bool) {
 	}
 }
 
-// evalByKey evaluates a flag for a user through the flag set of an API key; nil when the key or the flag is not served.
-func evalByKey(harness *rig, apiKey, name string) any {
-	set, _ := harness.core.Holder().Load().Route(apiKey)
+// evalByKey evaluates a flag for a user through the flag set of the API key key-one; nil when it is not served.
+func evalByKey(harness *rig, name string) any {
+	set, _ := harness.core.Holder().Load().Route("key-one")
 	if set == nil {
 		return nil
 	}
@@ -138,7 +138,7 @@ func TestCore_Restart_FlagSetFileKeepsFailingFile(t *testing.T) {
 	opts := secretOptions(map[string]string{hookEnv: hookURL})
 	doc := fileDoc(dir, cacheDir)
 
-	evalOne := func(harness *rig, name string) any { return evalByKey(harness, "key-one", name) }
+	evalOne := evalByKey
 
 	first := startFlags(t, doc, opts, &flagStore{})
 
@@ -185,14 +185,14 @@ func TestCore_Restart_FileRemovedFromDefinitionIsNotServed(t *testing.T) {
 	first := startFlags(t, doc, opts, &flagStore{})
 
 	for range sectionPolls {
-		if evalByKey(first, "key-one", "fb") != nil {
+		if evalByKey(first, "fb") != nil {
 			break
 		}
 
 		first.poll(t)
 	}
 
-	require.EqualValues(t, 2, evalByKey(first, "key-one", "fb"))
+	require.EqualValues(t, 2, evalByKey(first, "fb"))
 	stop(t, first)
 
 	put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"))
@@ -202,8 +202,8 @@ func TestCore_Restart_FileRemovedFromDefinitionIsNotServed(t *testing.T) {
 	for range 2 {
 		run := startFlags(t, doc, opts, &flagStore{})
 		run.poll(t)
-		assert.EqualValues(t, 1, evalByKey(run, "key-one", "fa"))
-		assert.Nil(t, evalByKey(run, "key-one", "fb"), "the file left the definition: its flags are not served")
+		assert.EqualValues(t, 1, evalByKey(run, "fa"))
+		assert.Nil(t, evalByKey(run, "fb"), "the file left the definition: its flags are not served")
 		stop(t, run)
 	}
 }

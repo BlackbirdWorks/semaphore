@@ -2,6 +2,7 @@ package valkeyexporter_test
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,12 +32,16 @@ func (r *recovering) Export(ctx context.Context, batch []exporter.ExportableEven
 		r.down.Store(false)
 	}
 
-	return err
+	if err != nil {
+		return fmt.Errorf("recovering: %w", err)
+	}
+
+	return nil
 }
 
-// TestExporter_Export_ShortOutageThroughTheManager: the retry of the manager (the defaults of a relay: 5 attempts, 200 ms
-// first wait) calls Export for each attempt, so three failed attempts are less than a second. A flag set that is down
-// for three attempts and then healthy, over the cap of the memory, must not lose its counts.
+// TestExporter_Export_ShortOutageThroughTheManager: the retry of the manager (the defaults of a relay: 5 attempts,
+// 200 ms first wait) calls Export for each attempt, so three failed attempts are less than a second. A flag set that
+// is down for three attempts and then healthy, over the cap of the memory, must not lose its counts.
 func TestExporter_Export_ShortOutageThroughTheManager(t *testing.T) {
 	t.Parallel()
 
@@ -47,7 +52,8 @@ func TestExporter_Export_ShortOutageThroughTheManager(t *testing.T) {
 
 	// the clock of the exporter stays where it is: the attempts are all within the same instant, as in a real retry
 	def := events.NewExporterDef("usage", "valkey", "id", wrapped, nil, exporter.Config{
-		FlushInterval: time.Hour, MaxEventInMemory: 1 << 20, MaxQueuedEvents: 1 << 20,
+		Exporter: nil, Now: nil, FlushInterval: time.Hour, MaxEventInMemory: 1 << 20, MaxQueuedEvents: 1 << 20,
+		MaxBytes: 0, MaxFlushBackoff: 0,
 	})
 	def.EventType = events.EventTypeUsage
 	def.Pipeline = events.Pipeline{Retry: events.RetryPolicy{
