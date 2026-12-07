@@ -305,3 +305,32 @@ func TestStore_DenyAtExec(t *testing.T) {
 
 	require.NoError(t, client.Do(t.Context(), client.B().Set().Key("a").Value("1").Build()).Error())
 }
+
+// TestStore_LostExecFiresOnTheNextExec: a lost-answer fault fires on the next EXEC and always loses its answer, also
+// for a transaction that the server discards (a refused command), and Pending tells that it was used.
+func TestStore_LostExecFiresOnTheNextExec(t *testing.T) {
+	t.Parallel()
+
+	fake := valkeyfake.Start(t, time.Now)
+
+	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	fake.Deny("NOPERM no permissions to run the 'set' command", "set")
+	fake.InjectLostExec(true, 0)
+	require.Equal(t, 1, fake.Pending())
+
+	replies := client.DoMulti(t.Context(),
+		client.B().Multi().Build(),
+		client.B().Set().Key("k").Value("1").Build(),
+		client.B().Exec().Build(),
+	)
+
+	last := replies[len(replies)-1]
+	require.Error(t, last.Error())
+	assert.NotContains(t, last.Error().Error(), "EXECABORT", "the answer was lost, not given")
+	assert.Zero(t, fake.Pending(), "the fault is used up by that EXEC")
+}

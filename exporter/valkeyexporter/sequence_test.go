@@ -187,6 +187,11 @@ func (s *sequence) flush(kind fault) {
 
 	s.reads.Store(0)
 
+	if s.fake.Pending() > 0 {
+		// a flush that sent no transaction (a read that failed, a set held back) leaves the fault for the next one
+		s.step("the fault stays armed for the next transaction")
+	}
+
 	if err == nil {
 		s.queue = nil
 	}

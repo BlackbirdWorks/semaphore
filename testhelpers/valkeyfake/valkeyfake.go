@@ -220,7 +220,18 @@ func (s *Store) InjectMultiReply(text string, skip int) {
 	s.multiFaults = append(s.multiFaults, queueFault{text: text, skip: skip})
 }
 
-// InjectLostExec makes the EXEC after skip others lose its answer: the connection closes without a reply. With apply
+// Pending is the number of injected faults (queue replies, MULTI refusals, lost answers) that no command has used yet:
+// a test that injects a fault asserts it is zero, so that a fault that never fired cannot pass for one that did.
+func (s *Store) Pending() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.queueFaults) + len(s.multiFaults) + len(s.execFaults)
+}
+
+// InjectLostExec makes the EXEC after skip others lose its answer: the connection closes without a reply. The fault
+// fires on exactly that EXEC and always loses its answer, also for a transaction that the server discards (then
+// nothing is applied). With apply
 // the server ran the queued commands first (the transaction was applied and the client cannot know); without it the
 // server never ran them. Each call adds one fault, due in the order of the calls.
 func (s *Store) InjectLostExec(apply bool, skip int) {
@@ -628,8 +639,9 @@ func (s *Store) exec(block *transaction) (string, bool) {
 	queued, aborted := block.queue, block.aborted
 	*block = transaction{}
 
-	if lost, due := s.lostExec(); due && !aborted {
-		if lost.apply {
+	if lost, due := s.lostExec(); due {
+		// the answer is lost, also for a transaction that the server discards: nothing is applied then
+		if lost.apply && !aborted {
 			for _, args := range queued {
 				s.run(strings.ToUpper(args[0]), args)
 			}

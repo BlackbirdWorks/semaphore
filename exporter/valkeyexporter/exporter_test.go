@@ -28,7 +28,13 @@ var errDial = errors.New("dial refused")
 func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
 	t.Helper()
 
-	return fakeEnvAt(t, now)
+	store, fake := fakeEnvAt(t, now)
+
+	// a fault that a test injects is used by the end of it: one that never fired would let the test pass without the
+	// failure it means to cause
+	t.Cleanup(func() { assert.Zero(t, fake.Pending(), "an injected fault was never used") })
+
+	return store, fake
 }
 
 // fakeEnvAt is fakeEnv with the clock of the server (the expiry of its keys).

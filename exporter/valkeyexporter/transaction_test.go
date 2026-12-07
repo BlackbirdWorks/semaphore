@@ -212,9 +212,12 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 
 			t.Cleanup(func() { _ = exp.Close() })
 
-			// a refusal for each of the rounds of the flush
+			// a refusal for good is sent once; one that may pass is sent again in the second round of the flush
 			fake.InjectQueueReply(tt.code, 0)
-			fake.InjectQueueReply(tt.code, 0)
+
+			if tt.wantErr {
+				fake.InjectQueueReply(tt.code, 0)
+			}
 
 			err := exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 5, now().Add(-time.Minute))})
 
