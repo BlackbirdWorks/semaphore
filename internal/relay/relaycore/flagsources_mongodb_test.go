@@ -9,8 +9,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -130,4 +132,43 @@ func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
 		assert.NotContains(t, fmt.Sprint(one.ContextMap()), "PLANTED")
 		assert.NotContains(t, fmt.Sprint(one.ContextMap()), "127.0.0.1")
 	}
+}
+
+// A mongodb connection whose collection opted in (the index of the update time) is listed by /info with its file; a
+// collection without the index is read as before and is not listed. Without the registration of the store as an
+// incremental one, the status would list neither.
+func TestFlagSourcesMongoDB_IncrementalStatus(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.SetClock(1_800_000_000_000)
+	srv.AddIndex("flags", "sets", "semaphore_updated_at", bson.D{{Key: "updatedAt", Value: 1}})
+
+	definition := func(collection string) bson.D {
+		return bson.D{
+			{Key: "_id", Value: 1}, {Key: "flag", Value: flagName},
+			{Key: "variations", Value: bson.D{{Key: "v", Value: 7}}},
+			{Key: "defaultRule", Value: bson.D{{Key: "variation", Value: "v"}}},
+			{Key: "updatedAt", Value: bson.DateTime(1_799_999_000_000)},
+		}
+	}
+
+	srv.Set("flags", "sets", definition("sets"))
+	srv.Set("flags", "plain", definition("plain"))
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: srv.URI()})
+	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
+		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n    - {connection: repo, key: plain.json}\n" +
+		"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
+
+	harness := startFlags(t, doc, opts, &flagStore{})
+	harness.awaitGeneration(t, 1)
+
+	incremental := harness.core.Status().Incremental
+	require.Len(t, incremental, 1)
+	assert.Equal(t, "repo", incremental[0].Connection)
+	require.Len(t, incremental[0].Files, 1, "the collection without the index is not an incremental file")
+	assert.Equal(t, "sets", incremental[0].Files[0].File)
+	assert.True(t, incremental[0].Files[0].StoreClockSupplied)
 }
