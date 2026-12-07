@@ -1,0 +1,289 @@
+package mongostore_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/v2/bson"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
+)
+
+const (
+	serverNow   = int64(1_800_000_000_000)
+	findCommand = "find flags.flags"
+	aggregate   = "aggregate flags.flags"
+	msgLegacyAt = "no document has an updatedAt date"
+	msgPartial  = "some documents have no updatedAt date"
+	msgStale    = "did not change with its content"
+	msgReadyAt  = "reads only the documents changed since the last pass"
+)
+
+// stamped is a flag document with its update time, in UTC milliseconds.
+func stamped(id int, name string, ms int64) bson.D {
+	return flagDoc(id, name, bson.E{Key: "updatedAt", Value: bson.DateTime(ms)})
+}
+
+func (e *deltaEnv) loggedStore(t *testing.T) (*mongostore.Store, *lockedBuffer) {
+	t.Helper()
+
+	logger, out := capturedLogger()
+
+	return storeOn(t, e.srv.URI(), func(cfg *mongostore.Config) {
+		cfg.Timing = deltaset.Config{Elapsed: e.now}
+		cfg.Logger = logger
+	}), out
+}
+
+func statsOf(t *testing.T, store *mongostore.Store) deltaset.Stats {
+	t.Helper()
+
+	all := store.Stats()
+	require.Len(t, all, 1)
+
+	return all[0].Stats
+}
+
+func TestMongoStore_Get_NoUpdatedAt(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store, out := env.loggedStore(t)
+	env.srv.Set(database, collection, flagDoc(1, "a"), flagDoc(2, "b", bson.E{Key: "note", Value: "x"}))
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{},"b":{"note":"x"}}`, string(first.Bytes))
+	assert.Equal(t, sha256Hex(string(first.Bytes)), first.ETag)
+	assert.True(t, first.Modified.IsZero())
+
+	for range 19 {
+		_, err = read(t.Context(), store, keyFlags, first.ETag)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
+	}
+
+	commands := env.srv.Commands()
+	require.Len(t, commands, 20, "one command per pass")
+
+	for _, command := range commands {
+		assert.Equal(t, findCommand, command)
+	}
+
+	assert.Equal(t, 1, strings.Count(out.String(), msgLegacyAt), "one INFO at first use")
+	assert.Equal(t, 1, strings.Count(out.String(), `"level":"INFO"`))
+	assert.True(t, statsOf(t, store).DeltaUnavailable)
+}
+
+func TestMongoStore_Get_UpdatedAt(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store, out := env.loggedStore(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000), stamped(2, "b", serverNow-2000))
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, wantTwoFlags, string(first.Bytes), "updatedAt is no part of the definition")
+	assert.Equal(t, time.UnixMilli(serverNow-1000).UTC(), first.Modified)
+	assert.Equal(t, []string{findCommand, aggregate}, env.srv.Commands(), "the full read asks the clock once")
+
+	for range 9 {
+		_, err = read(t.Context(), store, keyFlags, first.ETag)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
+	}
+
+	commands := env.srv.Commands()
+	require.Len(t, commands, 11, "an idle delta pass is one command")
+
+	for _, command := range commands[2:] {
+		assert.Equal(t, aggregate, command)
+	}
+
+	stats := statsOf(t, store)
+	assert.Equal(t, 1, stats.FullPasses)
+	assert.Equal(t, 9, stats.DeltaPasses)
+	assert.True(t, stats.StoreNowSupplied)
+	assert.Equal(t, 1, strings.Count(out.String(), msgReadyAt))
+	assert.NotContains(t, out.String(), msgLegacyAt)
+}
+
+const wantTwoFlags = `{"a":{},"b":{}}`
+
+func TestMongoStore_Get_Changes(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store := env.storeOn(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000), stamped(2, "b", serverNow-2000))
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+
+	// a delete and an insert in one interval: the count of the server says a flag is gone
+	env.srv.Remove(database, collection, 1)
+	env.srv.Upsert(database, collection, stamped(3, "c", serverNow-500))
+
+	second, err := read(t.Context(), store, keyFlags, first.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"b":{},"c":{}}`, string(second.Bytes))
+	assert.Equal(t, 2, statsOf(t, store).FullPasses, "a count that disagrees reads in full in the same pass")
+
+	// an update is read by the delta alone
+	env.srv.Upsert(database, collection,
+		flagDoc(3, "c", bson.E{Key: "updatedAt", Value: bson.DateTime(serverNow - 100)}, bson.E{Key: "note", Value: 1}))
+
+	third, err := read(t.Context(), store, keyFlags, second.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"b":{},"c":{"note":1}}`, string(third.Bytes))
+	assert.Equal(t, 2, statsOf(t, store).FullPasses)
+	assert.Equal(t, 1, statsOf(t, store).DeltaPasses)
+}
+
+func TestMongoStore_Get_UpdateWithoutStamp(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store, out := env.loggedStore(t)
+	env.srv.SetClock(serverNow)
+	old := serverNow - int64(time.Hour/time.Millisecond)
+	env.srv.Set(database, collection, stamped(1, "a", old), stamped(2, "b", serverNow-1000))
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+
+	// the content changes and the stamp does not: no delta can see it
+	env.srv.Upsert(database, collection,
+		flagDoc(1, "a", bson.E{Key: "updatedAt", Value: bson.DateTime(old)}, bson.E{Key: "note", Value: 1}))
+
+	_, err = read(t.Context(), store, keyFlags, first.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+	// the backstop full read finds it, and says so once
+	env.advance(11 * time.Minute)
+
+	second, err := read(t.Context(), store, keyFlags, first.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"note":1},"b":{}}`, string(second.Bytes))
+	assert.Equal(t, 1, strings.Count(out.String(), msgStale))
+
+	// until a quiet interval has passed every pass is a full read
+	_, err = read(t.Context(), store, keyFlags, second.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, 3, statsOf(t, store).FullPasses)
+	assert.True(t, statsOf(t, store).DeltaUnavailable)
+
+	env.advance(11 * time.Minute)
+
+	_, err = read(t.Context(), store, keyFlags, second.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Contains(t, out.String(), "update times are kept current again")
+
+	_, err = read(t.Context(), store, keyFlags, second.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, 2, statsOf(t, store).DeltaPasses, "deltas are read again")
+}
+
+func TestMongoStore_Get_OptIn(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store, out := env.loggedStore(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, flagDoc(1, "a"), stamped(2, "b", serverNow-1000))
+
+	obj, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(out.String(), msgPartial), "a document without updatedAt is one WARN")
+
+	_, err = read(t.Context(), store, keyFlags, obj.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, 1, strings.Count(out.String(), msgPartial), "and says it once")
+	assert.Zero(t, statsOf(t, store).DeltaPasses)
+
+	// the writer stamps the last document: the next pass reads in full and finds the collection ready
+	env.srv.Upsert(database, collection, stamped(1, "a", serverNow-500))
+
+	_, err = read(t.Context(), store, keyFlags, obj.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, 1, strings.Count(out.String(), msgReadyAt))
+
+	before := len(env.srv.Commands())
+
+	_, err = read(t.Context(), store, keyFlags, obj.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	assert.Equal(t, before+1, len(env.srv.Commands()))
+	assert.Equal(t, 1, statsOf(t, store).DeltaPasses)
+
+	// a document without updatedAt is written to the opted-in collection: the count disagrees, the full read shows it
+	env.srv.Upsert(database, collection, flagDoc(3, "c"))
+
+	got, err := read(t.Context(), store, keyFlags, obj.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{},"b":{},"c":{}}`, string(got.Bytes))
+	assert.Equal(t, 2, strings.Count(out.String(), msgPartial))
+}
+
+func TestMongoStore_Get_FacetTooLarge(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store := env.storeOn(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000))
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+
+	env.srv.SetMaxDocument(10)
+	env.srv.Upsert(database, collection, stamped(2, "b", serverNow-500))
+
+	got, err := read(t.Context(), store, keyFlags, first.ETag)
+	require.NoError(t, err, "a delta the server cannot answer is a full read, not a failed pass")
+	assert.JSONEq(t, `{"a":{},"b":{}}`, string(got.Bytes))
+	assert.Equal(t, 2, statsOf(t, store).FullPasses)
+}
+
+func TestMongoStore_Get_FailedCommandKeepsServing(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store := env.storeOn(t)
+	env.srv.SetClock(serverNow)
+	env.srv.Set(database, collection, stamped(1, "a", serverNow-1000))
+
+	first, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+
+	env.srv.Inject(mongofake.FaultError)
+
+	_, err = read(t.Context(), store, keyFlags, first.ETag)
+	require.Error(t, err)
+
+	env.srv.Inject(mongofake.FaultNone)
+
+	_, err = read(t.Context(), store, keyFlags, first.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the last good state is kept")
+}
+
+func TestMongoStore_Retain(t *testing.T) {
+	t.Parallel()
+
+	env := newDeltaEnv(t)
+	store := env.storeOn(t)
+	env.srv.Set(database, collection, flagDoc(1, "a"))
+
+	_, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	require.Len(t, store.Stats(), 1)
+
+	store.Retain([]string{"nonsense", "other.json"})
+	assert.Empty(t, store.Stats())
+}
