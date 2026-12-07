@@ -251,3 +251,55 @@ func TestDataExporter_FlushQueue_DeadlineRule(t *testing.T) {
 		})
 	}
 }
+
+// ignoringExporter is an exporter that ends the first call only when its context ends and then reports success (a
+// retry policy that drops a batch it could not send), and counts its calls.
+type ignoringExporter struct{ calls atomic.Int64 }
+
+func (*ignoringExporter) IsBulk() bool { return true }
+
+func (g *ignoringExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
+	if g.calls.Add(1) == 1 {
+		<-ctx.Done()
+	}
+
+	return nil
+}
+
+// TestDataExporter_FlushQueue_NoDispatchAfterDeadline: once the deadline of a flush has passed, no further batch of
+// that flush is handed to the exporter, even when the exporter answers success for the one that timed out; the batches
+// not yet sent stay queued.
+func TestDataExporter_FlushQueue_NoDispatchAfterDeadline(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		exp := &ignoringExporter{}
+		store := exporter.NewEventStore[*exporter.FeatureEvent](time.Hour)
+		store.AddConsumer("c")
+
+		defer store.Stop()
+
+		logger, _ := slogutil.NewObserver(-8)
+		sized, ok := store.(interface{ SetSizer(func(*exporter.FeatureEvent) int) })
+		require.True(t, ok)
+		sized.SetSizer(func(*exporter.FeatureEvent) int { return 1 })
+
+		consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
+			exporter.Config{
+				Exporter: exp, FlushInterval: time.Minute, Now: nil, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 1,
+				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
+			}, "c", store, logger)
+
+		for range 3 {
+			store.Add(bytesEvent(firstFlagKey))
+		}
+
+		require.Error(t, consumer.FlushQueue(t.Context()))
+		assert.EqualValues(t, 1, exp.calls.Load(), "nothing is sent after the deadline")
+
+		pending, err := store.GetPendingEventCount("c")
+		require.NoError(t, err)
+		assert.EqualValues(t, 2, pending, "the batches after the one that timed out stay queued")
+	})
+}

@@ -262,6 +262,12 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	}
 
 	send := func(storeCtx context.Context, events []T) error {
+		// after the end of the flush (its deadline, or the abort of Stop) nothing more is handed to the exporter, whatever
+		// the batch before it answered: the batches not sent stay queued, in order
+		if ctx.Err() != nil {
+			return fmt.Errorf("the flush ended before the batch was sent: %w", context.Cause(ctx))
+		}
+
 		// the values of the store (the number of the flush) with the end of ctx
 		sendCtx, cancel := context.WithCancelCause(storeCtx)
 		defer cancel(nil)
