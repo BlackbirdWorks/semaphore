@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -66,6 +67,19 @@ func createTables(t *testing.T, pool *pgxpool.Pool) {
 	defer cancel()
 
 	_, err := pool.Exec(ctx, fixture.ReadString(t, fixturesFS, "schema.sql"))
+	require.NoError(t, err)
+}
+
+// createLocaleTables is [createTables] with a locale collation on the columns (the ICU root locale, which the alpine
+// image has, unlike the libc locales: its default collation is bytewise): the statements of the guide with their
+// COLLATE "C" replaced.
+func createLocaleTables(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	_, err := pool.Exec(ctx, strings.ReplaceAll(fixture.ReadString(t, fixturesFS, "schema.sql"), `COLLATE "C"`, `COLLATE "und-x-icu"`))
 	require.NoError(t, err)
 }
 

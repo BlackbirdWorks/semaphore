@@ -15,7 +15,7 @@ const firstCursorAt = int64(-1)
 
 // Scan implements [store.Store]. The cursor names the last entry of the previous page by (last use, flag), and the
 // next page is the keyset (last use, flag) > cursor, so a write between two pages moves no other entry; every page is
-// one statement on the index of (flag set, last use, flag).
+// one statement on the index of (flag set, last use, flag) when the column is `COLLATE "C"`, as the guide creates it.
 func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
 	ctx, cancel := s.bound(ctx)
 	defer cancel()
@@ -44,7 +44,10 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 	var entries []store.KeyLastUsed
 
-	sql := s.lastRows() + " AND last_used < $3 AND (last_used, flag) > ($4, $5) ORDER BY last_used, flag LIMIT $6"
+	// the key is compared and ordered bytewise whatever collation its column has, as the other stores do: a page is
+	// the same list on every store, and the cursor and the order agree
+	sql := s.lastRows() + " AND last_used < $3 AND (last_used, flag COLLATE \"C\") > ($4, $5 COLLATE \"C\")" +
+		" ORDER BY last_used, flag COLLATE \"C\" LIMIT $6"
 	args := []any{flagSet, s.instant(), before.UTC().Unix(), afterAt, afterKey, int64(limit) + 1}
 
 	err = s.run(ctx, sql, args, func(rows pgx.Rows) error {

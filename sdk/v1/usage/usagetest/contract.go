@@ -87,6 +87,7 @@ func RunStoreContractWith(t *testing.T, cfg Config, newStore func(t *testing.T) 
 		"nil and empty keys mean every key":             contractEmptyKeys,
 		"more than 1,000 keys and 32 buckets":           contractManyKeys,
 		"flag set names with odd characters stay apart": contractOddNames,
+		"keys come back in bytewise order":              contractByteOrder,
 		"last use never moves back":                     contractLastMonotone,
 		"a cancelled context is an error":               contractCancelled,
 	}
@@ -622,4 +623,55 @@ func contractCancelled(t *testing.T, store usage.Store, _ Seeder) {
 
 	_, err = store.Scan(ctx, "s", base(), usage.Page{})
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// contractByteOrder: keys come back in the order of their bytes (UTF-8), never in that of a locale: the capitals before
+// the underscore before the lower case letters, and a name with a non-ASCII letter last. A locale collation puts "a"
+// before "B" and "_x" first, so a store that sorts in the database with the collation of a column fails here. The
+// keys share one second, so the order of a page is the tie break by key, and the cursor must compare the same way.
+func contractByteOrder(t *testing.T, store usage.Store, seed Seeder) {
+	t.Helper()
+
+	want := []string{"B", "Z", "_x", "a", "\u00e9"}
+
+	for _, key := range []string{"a", "\u00e9", "Z", "_x", "B"} {
+		seed.Add(usage.Flag{FlagSet: "s", Key: key}, base().Add(hour), 1)
+	}
+
+	whole, err := store.LastUsed(t.Context(), "s", nil)
+	require.NoError(t, err)
+
+	last := make([]string, len(whole))
+	for i, entry := range whole {
+		last[i] = entry.Key
+	}
+
+	assert.Equal(t, want, last, "last use of a whole set")
+
+	counts, err := store.Counts(t.Context(), "s", usage.Hour, base().Add(hour), base().Add(two*hour), nil)
+	require.NoError(t, err)
+
+	counted := make([]string, len(counts))
+	for i, series := range counts {
+		counted[i] = series.Key
+	}
+
+	assert.Equal(t, want, counted, "counts of a whole set")
+
+	var scanned []string
+
+	page := usage.Page{Limit: two}
+	for range want {
+		res, scanErr := store.Scan(t.Context(), "s", base().Add(day), page)
+		require.NoError(t, scanErr)
+
+		scanned = append(scanned, keysOf(res)...)
+		if res.Next == "" {
+			break
+		}
+
+		page.Cursor = res.Next
+	}
+
+	assert.Equal(t, want, scanned, "scan, in pages of two")
 }

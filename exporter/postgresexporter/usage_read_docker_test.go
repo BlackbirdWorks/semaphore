@@ -49,6 +49,8 @@ type databases struct {
 	admin *pgxpool.Pool
 	uri   string
 	next  atomic.Int32
+	// locale gives the key columns of the tables a locale collation instead of the "C" of the guide.
+	locale bool
 }
 
 func (d *databases) fresh(t *testing.T) *pgxpool.Pool {
@@ -62,7 +64,12 @@ func (d *databases) fresh(t *testing.T) *pgxpool.Pool {
 	require.NoError(t, err)
 
 	pool := openPool(t, strings.Replace(d.uri, "/usage?", "/"+name+"?", 1))
-	createTables(t, pool)
+
+	if d.locale {
+		createLocaleTables(t, pool)
+	} else {
+		createTables(t, pool)
+	}
 
 	return pool
 }
@@ -98,6 +105,16 @@ func newDatabases(t *testing.T) *databases {
 	return &databases{admin: openPool(t, uri), uri: uri}
 }
 
+// newLocaleDatabases is [newDatabases] with key columns of a locale collation.
+func newLocaleDatabases(t *testing.T) *databases {
+	t.Helper()
+
+	dbs := newDatabases(t)
+	dbs.locale = true
+
+	return dbs
+}
+
 // TestStore_ContractRealServer runs the contract that every store passes on a real server, with rows written by the
 // real exporter: the reader and the writer agree on the resolution, the seconds, the expiry and the NULL that means
 // "never".
@@ -119,6 +136,20 @@ func TestStore_ContractRealServer(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestStore_ContractRealServer_LocaleColumns runs the contract on tables whose key columns carry a locale collation, not
+// the "C" of the guide: the reader orders and compares keys bytewise whatever the columns say.
+func TestStore_ContractRealServer_LocaleColumns(t *testing.T) {
+	t.Parallel()
+
+	dbs := newLocaleDatabases(t)
+
+	usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+		t.Helper()
+
+		return dbs.storeOn(t, 0)
+	})
 }
 
 // TestStore_RealServer_Expiry: rows past their expiry are left out whether or not the exporter deleted them yet.
