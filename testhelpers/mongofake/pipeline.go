@@ -70,6 +70,10 @@ func (s *Server) SetMaxDocument(n int) { s.maxDocument.Store(int64(n)) }
 // at 100 MiB without allowDiskUse), in bytes; zero (the default) is no limit.
 func (s *Server) SetGroupMemory(n int) { s.groupMemory.Store(int64(n)) }
 
+// SetGroupMemoryCode sets the code of the failure of a $group over its memory: 292 (the default) as a $group without
+// allowDiskUse fails, or 146 as an $addToSet accumulator does, which does not spill. Zero is the default.
+func (s *Server) SetGroupMemoryCode(code int32) { s.groupCode.Store(code) }
+
 // AllowSnapshot makes the server accept the read concern snapshot, as a replica set member does; a standalone server
 // (the default) refuses it with code 123.
 func (s *Server) AllowSnapshot(allowed bool) { s.snapshot.Store(allowed) }
@@ -410,6 +414,7 @@ func (g *grouping) bucketOf(id bson.RawValue) *groupBucket {
 			&groupBucket{id: id, sets: map[string][]bson.RawValue{}, sums: map[string]int64{}},
 		)
 		found = len(g.buckets) - 1
+		g.held += int64(len(id.Value))
 	}
 
 	return g.buckets[found]
@@ -479,7 +484,7 @@ func (s *Server) group(docs []bson.Raw, spec bson.RawValue) ([]bson.Raw, *stageE
 
 	if limit := s.groupMemory.Load(); limit != 0 && groups.held > limit {
 		return nil, &stageError{
-			code: codeGroupMemory,
+			code: s.memoryCode(),
 			name: "QueryExceededMemoryLimitNoDiskUseAllowed",
 			text: "memory limit",
 		}
@@ -501,6 +506,15 @@ func (s *Server) group(docs []bson.Raw, spec bson.RawValue) ([]bson.Raw, *stageE
 	}
 
 	return out, nil
+}
+
+// memoryCode is the code of the failure of a $group over its memory.
+func (s *Server) memoryCode() int32 {
+	if code := s.groupCode.Load(); code != 0 {
+		return code
+	}
+
+	return codeGroupMemory
 }
 
 // int32Of is the 32 bit integer a real server answers a count with; a count over the range stays at its edge.

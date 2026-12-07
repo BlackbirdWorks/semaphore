@@ -41,6 +41,8 @@ const (
 	codeNotReplicaSet = 123
 	// codeGroupMemory: the $group of the count is over its memory limit.
 	codeGroupMemory = 292
+	// codeMemoryLimit: an accumulator of the count is over its memory limit and does not spill.
+	codeMemoryLimit = 146
 	// codeBSONObjectTooLarge and codeFacetTooLarge: a document of the answer is over the limit of 16 MiB.
 	codeBSONObjectTooLarge = 10334
 	codeFacetTooLarge      = 4031700
@@ -95,7 +97,9 @@ func farFuture() time.Time { return time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) 
 // deltaPipeline is the statement of an incremental read: ONE aggregate. The first stage is served by the index of
 // the hint: the documents changed since the time. $unionWith adds one document, made over the whole collection by
 // the sub-pipeline: the distinct string flag names, the documents that have a string flag, those of them without a
-// Date updatedAt, and the clock of the server. The type of the field is tested with an expression, so an array that
+// Date updatedAt, and the clock of the server. The names are counted by two $group stages (one group for each name,
+// then the groups are counted and their documents summed), not by one $addToSet: that accumulator holds every name
+// in memory, does not spill, and fails with code 146 at about a million flags. The type of the field is tested with an expression, so an array that
 // holds a string is no name (a plain $type match would take it). The sub-pipeline reads only flag and updatedAt: with
 // a compound index on both, the server answers it from the index keys alone.
 func deltaPipeline(collection string, since time.Time) mongo.Pipeline {
@@ -111,18 +115,23 @@ func deltaPipeline(collection string, since time.Time) mongo.Pipeline {
 		}}},
 		{{Key: stageMatch, Value: bson.D{{Key: markName, Value: true}}}},
 		{{Key: stageGroup, Value: bson.D{
-			{Key: idField, Value: nil},
-			{Key: "names", Value: bson.D{{Key: "$addToSet", Value: "$" + flagField}}},
+			{Key: idField, Value: "$" + flagField},
 			{Key: "docs", Value: bson.D{{Key: "$sum", Value: 1}}},
 			{Key: "unstamped", Value: bson.D{{Key: "$sum", Value: bson.D{
 				{Key: "$cond", Value: bson.A{"$" + markStamped, 0, 1}},
 			}}}},
 		}}},
+		{{Key: stageGroup, Value: bson.D{
+			{Key: idField, Value: nil},
+			{Key: "names", Value: bson.D{{Key: "$sum", Value: 1}}},
+			{Key: "docs", Value: bson.D{{Key: "$sum", Value: "$docs"}}},
+			{Key: "unstamped", Value: bson.D{{Key: "$sum", Value: "$unstamped"}}},
+		}}},
 		{{Key: stageProject, Value: bson.D{
 			{Key: idField, Value: 0},
 			{Key: "docs", Value: 1},
 			{Key: "unstamped", Value: 1},
-			{Key: "names", Value: bson.D{{Key: "$size", Value: "$names"}}},
+			{Key: "names", Value: 1},
 		}}},
 		{{Key: "$addFields", Value: bson.D{{Key: "now", Value: "$$NOW"}, {Key: answerMarker, Value: true}}}},
 	}
@@ -153,7 +162,7 @@ func facetTooLarge(err error) bool {
 	}
 
 	switch command.Code {
-	case codeBSONObjectTooLarge, codeFacetTooLarge, codeGroupMemory:
+	case codeBSONObjectTooLarge, codeFacetTooLarge, codeGroupMemory, codeMemoryLimit:
 		return true
 	}
 

@@ -106,6 +106,7 @@ type Server struct {
 	reads       atomic.Int64
 	maxDocument atomic.Int64
 	groupMemory atomic.Int64
+	groupCode   atomic.Int32
 	snapshots   atomic.Int64
 	nextID      int64
 	mu          sync.Mutex

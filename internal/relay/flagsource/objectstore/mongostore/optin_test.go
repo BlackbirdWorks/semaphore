@@ -187,6 +187,10 @@ func TestMongoStore_Get_TooLarge(t *testing.T) {
 	}{
 		{name: "a document over 16 MiB (10334)", limit: func(env *deltaEnv) { env.srv.SetMaxDocument(10) }},
 		{name: "a group over its memory (292)", limit: func(env *deltaEnv) { env.srv.SetGroupMemory(1) }},
+		{name: "an accumulator over its memory (146)", limit: func(env *deltaEnv) {
+			env.srv.SetGroupMemoryCode(146)
+			env.srv.SetGroupMemory(1)
+		}},
 	}
 
 	for _, tt := range tests {

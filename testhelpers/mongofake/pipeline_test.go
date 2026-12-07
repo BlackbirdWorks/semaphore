@@ -61,19 +61,24 @@ func statementOn(coll string, since int64) mongo.Pipeline {
 		}}},
 		{{Key: matchStage, Value: bson.D{{Key: "isName", Value: true}}}},
 		{{Key: "$group", Value: bson.D{
-			{Key: fieldID, Value: nil},
-			{Key: "names", Value: bson.D{{Key: "$addToSet", Value: "$" + fieldFlag}}},
+			{Key: fieldID, Value: "$" + fieldFlag},
 			{Key: "docs", Value: bson.D{{Key: opSum, Value: 1}}},
 			{
 				Key:   "unstamped",
 				Value: bson.D{{Key: opSum, Value: bson.D{{Key: "$cond", Value: bson.A{"$isStamped", 0, 1}}}}},
 			},
 		}}},
+		{{Key: "$group", Value: bson.D{
+			{Key: fieldID, Value: nil},
+			{Key: "names", Value: bson.D{{Key: opSum, Value: 1}}},
+			{Key: "docs", Value: bson.D{{Key: opSum, Value: "$docs"}}},
+			{Key: "unstamped", Value: bson.D{{Key: opSum, Value: "$unstamped"}}},
+		}}},
 		{{Key: projectStage, Value: bson.D{
 			{Key: fieldID, Value: 0},
 			{Key: "docs", Value: 1},
 			{Key: "unstamped", Value: 1},
-			{Key: "names", Value: bson.D{{Key: "$size", Value: "$names"}}},
+			{Key: "names", Value: 1},
 		}}},
 		{{Key: "$addFields", Value: bson.D{{Key: nowField, Value: nowVariable}, {Key: marker, Value: true}}}},
 		{{Key: "$unionWith", Value: bson.D{{Key: "coll", Value: coll}, {Key: "pipeline", Value: mongo.Pipeline{
@@ -386,6 +391,12 @@ func TestServer_Pipeline_Refusals(t *testing.T) {
 	_, err = coll.Aggregate(t.Context(), statement(0))
 	require.ErrorAs(t, err, &command)
 	assert.Equal(t, int32(292), command.Code, "a group over its memory")
+
+	srv.SetGroupMemoryCode(146)
+
+	_, err = coll.Aggregate(t.Context(), statement(0))
+	require.ErrorAs(t, err, &command)
+	assert.Equal(t, int32(146), command.Code, "an accumulator over its memory")
 }
 
 func TestServer_UpsertRemove(t *testing.T) {

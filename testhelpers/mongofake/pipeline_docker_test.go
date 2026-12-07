@@ -64,21 +64,24 @@ func safe(name string) string {
 }
 
 // docsExamined adds up every totalDocsExamined of an explain output (the union has a stage tree of its own).
-func docsExamined(value any) int64 {
+func docsExamined(value any) int64 { return examinedSum(value, "totalDocsExamined") }
+
+// examinedSum adds up every field of the name in an explain output.
+func examinedSum(value any, field string) int64 {
 	var total int64
 
 	switch typed := value.(type) {
 	case bson.M:
 		for key, inner := range typed {
-			total += examinedOf(key, inner)
+			total += examinedOf(key, inner, field)
 		}
 	case bson.D:
 		for _, element := range typed {
-			total += examinedOf(element.Key, element.Value)
+			total += examinedOf(element.Key, element.Value, field)
 		}
 	case bson.A:
 		for _, inner := range typed {
-			total += docsExamined(inner)
+			total += examinedSum(inner, field)
 		}
 	}
 
@@ -86,9 +89,9 @@ func docsExamined(value any) int64 {
 }
 
 // examinedOf is the count of one field of the explain output, or what its children hold.
-func examinedOf(key string, value any) int64 {
-	if key != "totalDocsExamined" {
-		return docsExamined(value)
+func examinedOf(key string, value any, field string) int64 {
+	if key != field {
+		return examinedSum(value, field)
 	}
 
 	switch count := value.(type) {
@@ -158,7 +161,8 @@ func TestServer_Pipeline_RealServer_Examined(t *testing.T) {
 			}).Decode(&out))
 
 			examined := docsExamined(out)
-			t.Logf("documents examined with %s: %d of %d", tt.name, examined, total)
+			keys := examinedSum(out, "totalKeysExamined")
+			t.Logf("with %s: keys examined %d, documents examined %d, of %d documents", tt.name, keys, examined, total)
 
 			if tt.more {
 				assert.GreaterOrEqual(t, examined, int64(total))
@@ -167,6 +171,7 @@ func TestServer_Pipeline_RealServer_Examined(t *testing.T) {
 			}
 
 			assert.Equal(t, int64(changed), examined, "only the changed documents are read")
+			assert.GreaterOrEqual(t, keys, int64(total), "the counts read the keys of the index")
 		})
 	}
 }
