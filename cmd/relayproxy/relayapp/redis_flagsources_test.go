@@ -3,13 +3,13 @@ package relayapp_test
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -308,23 +308,39 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Contains(t, body, `"value":5`)
 
-	// a value that is not JSON fails the whole document: the flags stay as they were, the status says so
+	// a value that is not JSON is one unreadable flag, not a failed file: the flag keeps the definition held, a flag
+	// with none held is absent, the other flags are served, the status of the file stays healthy and the log says so
+	// once. The status route has no field for it: the log line is the only signal.
 	remote.stub.Put("goff:g", "{broken")
+	remote.stub.Put("goff:n", "{broken")
 
-	invalid := rig.tickUntilInfo(
-		t,
-		func(invalid map[string]model.FlagSourceInvalidInfo) bool { return len(invalid) > 0 },
-	)
-	for _, problem := range invalid {
-		assert.True(t, problem.KeptPrevious)
+	const notJSONLine = "values that are no JSON are not read"
+
+	rig.tickRound()
+	require.True(t, rig.stderr.awaitContains(notJSONLine), rig.stderr.String())
+
+	for range 3 {
+		rig.tickRound()
 	}
 
+	assert.Equal(t, 1, strings.Count(rig.stderr.String(), notJSONLine), "one log line for the unreadable flags")
+	assert.Empty(t, rig.infoInvalid(t), "the file is not failed")
+
 	_, value = rig.evaluate(tenantKey)
-	assert.InDelta(t, 2, value, 0)
+	assert.InDelta(t, 2, value, 0, "the readable flag is served")
+
+	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody,
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
+	assert.Contains(t, body, `"value":5`, "the broken flag keeps its last good definition")
+
+	status, _ = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/n", ofrepBody,
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
+	assert.Equal(t, http.StatusNotFound, status, "a flag that was never held is absent")
 
 	// repaired, and a new flag key: both served after the next poll
 	remote.stub.Put("goff:g", goffFlag(6))
 	remote.stub.Put("goff:h", goffFlag(7))
+	remote.stub.Delete("goff:n")
 
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
@@ -332,6 +348,10 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/h", ofrepBody,
 		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Contains(t, body, `"value":7`)
+
+	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody,
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
+	assert.Contains(t, body, `"value":6`, "the repaired flag is served")
 
 	// a flag key that is deleted is a flag that is gone
 	remote.stub.Delete("goff:h")
