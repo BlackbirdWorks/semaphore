@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 var (
@@ -197,7 +198,7 @@ func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]fla
 	data, err := yaml.Marshal(newCache)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "Error while marshalling flags to persist",
-			slog.String("error", err.Error()))
+			slogkit.Err(err))
 
 		return
 	}
@@ -205,7 +206,7 @@ func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]fla
 	err = os.WriteFile(c.persistentFlagConfigurationFile, data, 0o600)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "Error while writing flags to file",
-			slog.String("error", err.Error()))
+			slogkit.Err(err))
 
 		return
 	}

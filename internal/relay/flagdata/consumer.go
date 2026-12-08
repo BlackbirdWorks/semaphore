@@ -875,21 +875,22 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 }
 
 func (c *Consumer) dispatchApply(res *result, changed, redated bool, rollback func()) {
-	published := false
-	defer func() {
-		if !published {
-			rollback()
-		}
-	}()
+	if changed || redated {
+		submitted := false
+		defer func() {
+			if !submitted {
+				rollback()
+			}
+		}()
 
-	switch {
-	case changed:
-		c.publish(res)
-	case redated:
 		c.submit(res)
+
+		submitted = true
 	}
 
-	published = true
+	if changed {
+		c.persist(res)
+	}
 }
 
 // problemKey is what tells a problem of a flag set file apart for the log: the file and the kind of the problem, never
@@ -1060,12 +1061,6 @@ func (c *Consumer) submit(res *result) {
 	}
 }
 
-// publish hands the new content to the applier and to the cache directory.
-func (c *Consumer) publish(res *result) {
-	c.submit(res)
-	c.persist(res)
-}
-
 // persist hands the content to the cache directory once the first pull is complete (every source reported, or the bound
 // passed): a first generation that a source has not reported would be a partial state. What was held back goes when the
 // first pull completes, also when that changes nothing. After it every generation goes, with the restored flag sets
@@ -1081,7 +1076,7 @@ func (c *Consumer) persist(res *result) {
 		return
 	}
 
-	c.unsaved = false
+	c.unsaved = true
 
 	doc := &flagspec.Document{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel,
@@ -1109,6 +1104,8 @@ func (c *Consumer) persist(res *result) {
 	c.cfg.OnGeneration(&Generation{
 		ETag: `"` + res.sum + `"`, Document: encoded, Objects: objects, Number: c.gen, Revision: c.revision,
 	})
+
+	c.unsaved = false
 }
 
 // versionOf is what tells two events of one flag set file apart: its marker, and the marker and size of every file that

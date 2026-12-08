@@ -2,6 +2,7 @@ package flagdata_test
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -95,6 +96,114 @@ func TestConsumer_Run_AnEventThatPanicsIsDropped(t *testing.T) {
 
 			assert.Equal(t, tt.wantCalls, applier.calls.Load())
 			assert.Len(t, applier.all(), tt.wantApplied)
+
+			cancel()
+			require.NoError(t, <-done)
+		})
+	}
+}
+
+// A panic inside OnGeneration after Submit has succeeded keeps the submitted generation committed so the next
+// update advances to generation 2 rather than colliding on generation 1, while leaving the generation unsaved
+// so the next pass retries persistence.
+func TestConsumer_Run_OnGenerationPanicKeepsGeneration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name             string
+		wantGenerations  []uint64
+		wantSavedNumbers []uint64
+		wantOnGenCalls   int64
+		sendSecondUpdate bool
+	}{
+		{
+			name:             "plain retry pass persists unsaved generation 1",
+			wantOnGenCalls:   2,
+			wantGenerations:  []uint64{1},
+			wantSavedNumbers: []uint64{1},
+		},
+		{
+			name:             "subsequent update advances generation to 2 instead of rolling back",
+			sendSecondUpdate: true,
+			wantOnGenCalls:   2,
+			wantGenerations:  []uint64{1, 2},
+			wantSavedNumbers: []uint64{2},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			applier := &recorder{}
+
+			var (
+				onGenCalls   atomic.Int64
+				savedMu      sync.Mutex
+				savedNumbers []uint64
+			)
+
+			cons := flagdata.New(&flagdata.Config{
+				Applier: applier,
+				Now:     newFakeClock().Now,
+				OnGeneration: func(gen *flagdata.Generation) {
+					if onGenCalls.Add(1) == 1 {
+						panic("persist panicked")
+					}
+
+					savedMu.Lock()
+					defer savedMu.Unlock()
+
+					savedNumbers = append(savedNumbers, gen.Number)
+				},
+			})
+
+			events := make(chan flagsource.Event)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			done := make(chan error, 1)
+
+			go func() { done <- cons.Run(ctx, events) }()
+
+			wait, stopWait := context.WithTimeout(t.Context(), 10*time.Second)
+			defer stopWait()
+
+			send := func(event flagsource.Event) {
+				select {
+				case events <- event:
+				case <-wait.Done():
+					require.Fail(t, "the consumer did not take the event")
+				}
+			}
+
+			send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}))
+			send(pass(setOne))
+			require.NoError(t, cons.Await(wait, 1))
+
+			if tt.sendSecondUpdate {
+				send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}))
+			}
+
+			send(pass(setOne))
+			require.NoError(t, cons.Await(wait, 2))
+
+			submitted := applier.all()
+
+			gotGenerations := make([]uint64, len(submitted))
+			for i, c := range submitted {
+				gotGenerations[i] = c.Generation
+			}
+
+			savedMu.Lock()
+
+			gotSaved := append([]uint64(nil), savedNumbers...)
+			savedMu.Unlock()
+
+			assert.Equal(t, tt.wantOnGenCalls, onGenCalls.Load())
+			assert.Equal(t, tt.wantGenerations, gotGenerations)
+			assert.Equal(t, tt.wantSavedNumbers, gotSaved)
 
 			cancel()
 			require.NoError(t, <-done)

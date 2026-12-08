@@ -76,7 +76,7 @@ func equivalenceFiles(t *testing.T) []string {
 
 	var files []string
 
-	for _, pattern := range []string{"flag-config*.*", "multiple_files/*", "benchmark/*", "ffclient/*/*"} {
+	for _, pattern := range []string{"flag-config*.*", "multiple_files/*", "benchmark/*", "client/*/*"} {
 		matches, err := filepath.Glob(filepath.Join(root, pattern))
 		require.NoError(t, err)
 

@@ -36,7 +36,7 @@ func (s *Server) recovery(listener string) middleware.Func {
 
 			var out http.ResponseWriter = tracker
 			if _, ok := w.(http.Hijacker); ok {
-				out = &hijackTrackWriter{tracker}
+				out = hijackTrackWriter{tracker}
 			}
 
 			defer func() {
@@ -132,8 +132,8 @@ type hijackTrackWriter struct {
 	*panicTrackWriter
 }
 
-func (w *hijackTrackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	w.wrote = true
+func (w hijackTrackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.panicTrackWriter.wrote = true
 
 	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // DefaultExporterCleanQueueInterval is the interval at which the exporter queues are cleaned.
@@ -474,7 +475,7 @@ func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
 				context.Background(),
 				slog.LevelError,
 				"error while fetching pending events",
-				slog.String("error", err.Error()),
+				slogkit.Err(err),
 			)
 
 			continue

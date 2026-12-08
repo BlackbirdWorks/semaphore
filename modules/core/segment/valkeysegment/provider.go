@@ -2,6 +2,7 @@ package valkeysegment
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -44,6 +45,7 @@ type Provider struct {
 	stopStore context.CancelFunc
 	client    Client
 	observer  Observer
+	closeErr  error
 	closer    func()
 	segs      map[string]*segmentConfig
 	closeDone chan struct{} // closed when the owned client has closed, see startClose
@@ -703,6 +705,7 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	// background and Shutdown returns at the deadline. The close happens once and ends by itself.
 	select {
 	case <-p.startClose(context.WithoutCancel(ctx)):
+		return errors.Join(waitErr, p.closeErr)
 	case <-ctx.Done():
 		if waitErr == nil {
 			waitErr = fmt.Errorf("valkey segment: shutdown: close: %w", ctx.Err())
@@ -727,7 +730,7 @@ func (p *Provider) startClose(ctx context.Context) <-chan struct{} {
 		go func() {
 			defer close(p.closeDone)
 
-			_ = panicguard.Call(ctx, "valkey segment close", p.closer)
+			p.closeErr = panicguard.Call(ctx, "valkey segment close", p.closer)
 		}()
 	})
 

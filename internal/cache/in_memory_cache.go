@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 var (
@@ -69,7 +70,7 @@ func (fc *InMemoryCache) Init(flags map[string]dto.DTO) {
 			cache[key] = &flagToAdd
 		} else {
 			fc.Logger.LogAttrs(context.Background(), slog.LevelError, "[cache] invalid configuration for flag",
-				slog.String("key", key), slog.String("error", err.Error()))
+				slog.String("key", key), slogkit.Err(err))
 		}
 	}
 
@@ -82,7 +83,7 @@ func (fc *InMemoryCache) addFlag(key string, value *flagdef.InternalFlag) {
 		fc.Flags[key] = value
 	} else {
 		fc.Logger.LogAttrs(context.Background(), slog.LevelError, "[cache] invalid configuration for flag",
-			slog.String("key", key), slog.String("error", err.Error()))
+			slog.String("key", key), slogkit.Err(err))
 	}
 }
 

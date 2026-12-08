@@ -823,6 +823,9 @@ func TestWebsocketBroker_DisconnectFlagSet(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketBroker()
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
 			keyedOne := &closableConn{}
 			anonOne := &closableConn{}
 			unkeyedOne := &closableConn{}

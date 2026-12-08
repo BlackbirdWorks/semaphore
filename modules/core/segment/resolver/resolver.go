@@ -936,13 +936,13 @@ func (r *Resolver) run(shared *call, leaders []leader) {
 
 			lead.sst.mu.Unlock()
 
-			if lead.flt.err == nil {
-				lead.flt.err = ErrProviderPanic
-			}
-
 			select {
 			case <-lead.flt.done:
 			default:
+				if lead.flt.err == nil {
+					lead.flt.err = ErrProviderPanic
+				}
+
 				close(lead.flt.done)
 			}
 		}

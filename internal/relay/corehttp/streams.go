@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"runtime/pprof"
 	"slices"
@@ -12,9 +13,12 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -50,6 +54,7 @@ type Streams struct {
 	reaper *reaper
 	// limiter caps the open streams of the replica; the server asks it for a slot, the shutdown drains it.
 	limiter *stream.Limiter
+	log     *slog.Logger
 	// publicClosed is set by [Streams.Revalidate] while the runtime has no public flags: the changes of the public flag
 	// set that are still queued then are not sent, so that no client without a key gets one after its access ended.
 	publicClosed atomic.Bool
@@ -72,7 +77,17 @@ func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
 
 // NewStreamsWith returns the streams on the given services and starts the workers. Call [Streams.Close] to stop them.
 func NewStreamsWith(cfg *StreamsConfig) *Streams {
-	out := &Streams{ws: cfg.Websocket, sse: cfg.SSE, limiter: cfg.Limiter}
+	var baseLog *slog.Logger
+	if cfg.Labels != nil {
+		baseLog = requestlog.From(cfg.Labels)
+	}
+
+	out := &Streams{
+		ws:      cfg.Websocket,
+		sse:     cfg.SSE,
+		limiter: cfg.Limiter,
+		log:     logctx.Component(nilguard.LoggerOrDiscard(baseLog), "streams"),
+	}
 	if out.limiter == nil {
 		out.limiter = stream.NewLimiter()
 	}
@@ -157,7 +172,7 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 		}
 	}
 
-	ctx := context.Background()
+	ctx := logctx.With(context.Background(), s.log)
 
 	_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
 		s.ws.DisconnectAnonymous(keep)

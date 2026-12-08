@@ -966,16 +966,16 @@ func TestEngineFlagFilesRoundTrip(t *testing.T) {
 
 	// The files that the engine's own loader rejects (flag state dumps, files that are invalid on purpose).
 	assert.Equal(t, map[string]bool{
-		"/ffclient/all_flags/marshal_json/error_in_flag_0.json":        true,
-		"/ffclient/all_flags/marshal_json/module_not_init.json":        true,
-		"/ffclient/all_flags/marshal_json/offline.json":                true,
-		"/ffclient/all_flags/marshal_json/valid_multiple_types.json":   true,
-		"/ffclient/get_flagstates/marshal_json/all_flags.json":         true,
-		"/ffclient/get_flagstates/marshal_json/valid_flag1_flag4.json": true,
-		"/internal/dto/rollout.json":                                   true,
-		"/internal/dto/rollout.toml":                                   true,
-		"/internal/dto/rollout.yaml":                                   true,
-		"/invalid-flag-config.json":                                    true,
+		"/client/all_flags/marshal_json/error_in_flag_0.json":        true,
+		"/client/all_flags/marshal_json/module_not_init.json":        true,
+		"/client/all_flags/marshal_json/offline.json":                true,
+		"/client/all_flags/marshal_json/valid_multiple_types.json":   true,
+		"/client/get_flagstates/marshal_json/all_flags.json":         true,
+		"/client/get_flagstates/marshal_json/valid_flag1_flag4.json": true,
+		"/internal/dto/rollout.json":                                 true,
+		"/internal/dto/rollout.toml":                                 true,
+		"/internal/dto/rollout.yaml":                                 true,
+		"/invalid-flag-config.json":                                  true,
 	}, rejected)
 }
 

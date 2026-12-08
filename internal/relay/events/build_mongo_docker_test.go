@@ -304,6 +304,10 @@ exporters:
 			require.NoError(t, readErr, "%s: the default bound is far above the hold", tt.name)
 		}
 
+		// Second read before Close: Close disconnects the reader's client.
+		_, again := reader.LastUsed(ctx, "s", nil)
+		require.NoError(t, again, "%s: the read after the hold works", tt.name)
+
 		// Close returns quickly (~bgRead timeout); container teardown later still waits on mongod's blockTimeMS hold.
 		closeStart := time.Now()
 
@@ -312,9 +316,6 @@ exporters:
 		if tt.wantTimeout {
 			require.Less(t, time.Since(closeStart), tt.hold/2, "%s: closer.Close waited on the server hold", tt.name)
 		}
-
-		_, again := reader.LastUsed(ctx, "s", nil)
-		require.NoError(t, again, "%s: the read after the hold works", tt.name)
 	}
 }
 
