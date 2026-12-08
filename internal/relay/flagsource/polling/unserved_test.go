@@ -265,11 +265,12 @@ func TestSource_Run_TimeoutUnreadableEmitsOncePerStateChange(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		setup        func(t *testing.T) (*hangRun, func())
-		name         string
-		targetSet    string
-		wantTimeouts int
-		wantSets     int
+		setup          func(t *testing.T) (*hangRun, func())
+		name           string
+		targetSet      string
+		wantLastDetail string
+		wantTimeouts   int
+		wantSets       int
 	}{
 		{
 			name:         "set file changing while waiting then timing out",
@@ -349,6 +350,41 @@ func TestSource_Run_TimeoutUnreadableEmitsOncePerStateChange(t *testing.T) {
 				}
 			},
 		},
+		{
+			name:           "prefix replacement updates named failing file",
+			targetSet:      setsPrefix + "p.yaml",
+			wantLastDetail: fileB,
+			wantTimeouts:   2,
+			wantSets:       1,
+			setup: func(t *testing.T) (*hangRun, func()) {
+				t.Helper()
+
+				store := newHangStore(map[string]string{
+					setsPrefix + "p.yaml": "apiKeys: [key-p]\nflags:\n  - {prefix: flags/}\n",
+					fileA:                 flagFile(1),
+				})
+				store.hang(fileA, hangIgnore, flagFile(1))
+
+				run := runHangWith(t, store, time.Time{}, fastPoll, 1)
+
+				return run, func() {
+					// fileA hangs until the bound, then leaves the prefix and fileB hangs until the bound
+					time.Sleep(fastBound + time.Second)
+					synctest.Wait()
+
+					store.remove(fileA)
+					store.put(fileB, flagFile(1))
+					store.hang(fileB, hangIgnore, flagFile(1))
+
+					time.Sleep(2 * fastBound)
+					synctest.Wait()
+					close(store.release)
+
+					time.Sleep(2 * fastPoll)
+					synctest.Wait()
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -359,7 +395,10 @@ func TestSource_Run_TimeoutUnreadableEmitsOncePerStateChange(t *testing.T) {
 				run, drive := tt.setup(t)
 				drive()
 
-				var timeouts, sets int
+				var (
+					timeouts, sets int
+					lastDetail     string
+				)
 
 				for _, event := range run.drain() {
 					if event.Set.Key != tt.targetSet {
@@ -369,6 +408,7 @@ func TestSource_Run_TimeoutUnreadableEmitsOncePerStateChange(t *testing.T) {
 					switch event.Kind {
 					case flagsource.KindUnreadable:
 						assert.Equal(t, flagsource.ReasonTimeout, event.Reason)
+						lastDetail = event.Detail
 
 						timeouts++
 					case flagsource.KindSet:
@@ -379,6 +419,10 @@ func TestSource_Run_TimeoutUnreadableEmitsOncePerStateChange(t *testing.T) {
 
 				assert.Equal(t, tt.wantTimeouts, timeouts)
 				assert.Equal(t, tt.wantSets, sets)
+
+				if tt.wantLastDetail != "" {
+					assert.Contains(t, lastDetail, tt.wantLastDetail)
+				}
 
 				run.stop(t)
 			})
