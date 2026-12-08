@@ -1,6 +1,7 @@
 package flagruntime_test
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
@@ -199,4 +201,83 @@ func TestSegmentsObjectAtTheSamePlaceTakesOverTheHeldSet(t *testing.T) {
 			assert.Equal(t, tt.wantState, state)
 		})
 	}
+}
+
+// The builder commits segment bindings before the new runtime is published (to Holder and AfterSwap), and does not
+// commit when BeforeSwap rejects the candidate.
+func TestEngineCommitsBeforeSwapStoreAndAfterSwap(t *testing.T) {
+	t.Parallel()
+
+	const secondLookup = "audience-two"
+
+	source := segmenttest.NewMemorySource(map[string][]string{
+		audienceSegmentName: {memberAlice},
+		secondLookup:        {memberAlice},
+	})
+	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	env := &segmentruntime.Env{Binder: &memBinder{source: source}}
+
+	type seen struct {
+		status map[string]resolver.SegmentStatus
+		state  segment.State
+	}
+
+	var (
+		veto      = true
+		afterSeen []seen
+	)
+
+	harness := newRigLogger(t, nil, flagruntime.Hooks{
+		BeforeSwap: func(candidate *flagruntime.Runtime) error {
+			if veto && candidate.Generation >= 2 {
+				return assert.AnError
+			}
+
+			return nil
+		},
+		AfterSwap: func(candidate *flagruntime.Runtime) {
+			view := candidate.FlagSets["a"].Segments.View
+
+			target := audienceSegmentName
+			if candidate.Generation >= 3 {
+				target = secondLookup
+			}
+
+			lookups := []segment.Lookup{{Segment: target, ID: memberAlice}}
+			_ = view.Contains(context.Background(), lookups)
+			afterSeen = append(afterSeen, seen{
+				status: view.LookupStatus(),
+				state:  lookups[0].State,
+			})
+		},
+	}, flagruntime.WithSegmentStores(stores), flagruntime.WithSegments(env))
+	harness.start()
+
+	gen1 := viewContent(t, audienceDoc(connAudiences, "lookup"))
+	res := harness.feed(gen1)
+	require.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
+	require.Len(t, afterSeen, 1)
+	require.Contains(t, afterSeen[0].status, audienceSegmentName, "AfterSwap sees the committed lookup segment")
+	assert.Equal(t, segment.Member, afterSeen[0].state, "AfterSwap lookup resolves against committed resolver")
+
+	// Gen 2 removes the dynamic audience segment, but is vetoed by BeforeSwap: the committed gen 1 binding stays live.
+	gen2Doc := segHeader + "  - name: beta\n    members: [alice]\n"
+	gen2 := content(2, objs(gen1.Objects).with(objs{segObject: segObj(gen2Doc)}))
+	vetoRes := harness.feed(gen2)
+	require.Equal(t, flagruntime.OutcomeRejected, vetoRes.Outcome)
+
+	liveStatus := harness.holder.Load().FlagSets["a"].Segments.View.LookupStatus()
+	assert.Contains(t, liveStatus, audienceSegmentName, "vetoed swap did not commit")
+
+	// Allow gen 3 with a replaced lookup segment definition: AfterSwap immediately sees the committed replacement.
+	veto = false
+	gen3Doc := segHeader + "  - name: beta\n    members: [alice]\n" +
+		"  - name: " + secondLookup + "\n    connection: " + connAudiences + "\n    mode: lookup\n"
+	gen3 := content(3, objs(gen1.Objects).with(objs{segObject: segObj(gen3Doc)}))
+	res3 := harness.feed(gen3)
+	require.Equal(t, flagruntime.OutcomeApplied, res3.Outcome)
+	require.Len(t, afterSeen, 2)
+	assert.NotContains(t, afterSeen[1].status, audienceSegmentName)
+	assert.Contains(t, afterSeen[1].status, secondLookup)
+	assert.Equal(t, segment.Member, afterSeen[1].state)
 }

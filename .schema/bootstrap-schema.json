@@ -2631,6 +2631,9 @@
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
+                "client": {
+                    "type": "object"
+                },
                 "watch": {
                     "type": "boolean",
                     "default": true

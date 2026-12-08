@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
+	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 )
 
 // clientRoot is the first element of the path in the messages of the sections.
@@ -81,6 +82,8 @@ func checkCloudClient(conn bootstrap.Connection) error {
 		err = httpsettings.Check(conn.Cloud.AzureBlobStorage().Client, nil, clientRoot)
 	case conn.Cloud.PostgreSQL() != nil:
 		err = checkPostgresClient(conn.Cloud.PostgreSQL().Client)
+	case conn.Cloud.MongoDB() != nil:
+		err = mongoclient.CheckSettings(conn.Cloud.MongoDB().Client)
 	}
 
 	if err != nil {

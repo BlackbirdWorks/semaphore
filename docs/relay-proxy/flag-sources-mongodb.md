@@ -232,6 +232,11 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
   state and the server address, and holds no URI. Client spans for the commands come back when the instrumentation
   exists.
 
+## Client settings
+
+The connection takes a `client` section for the options of the MongoDB driver that it has no key of its own for: see
+[client settings of a connection](connection-client-settings.md).
+
 ## If it does not work
 
 Read the log of the relay, in this order:

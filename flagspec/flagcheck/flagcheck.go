@@ -226,8 +226,11 @@ func (d *decodeError) dateFacts() string {
 		return stringsx.TruncateRunes(safeText(decode.Path), maxPath) + ": " + decode.Reason + where
 	}
 
-	return decodeFacts(d.format, d.err)
+	return decodeFacts(d.format, d.err) + ": " + jsonDateExpectation
 }
+
+const jsonDateExpectation = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
+	"2030-01-01T12:00:00+02:00"
 
 // dateForms are the dates that the loader reads in TOML: an unquoted offset date-time, a local date-time (read as
 // UTC) or a local date (read as UTC); a quoted string is not read.

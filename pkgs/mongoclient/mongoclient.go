@@ -164,10 +164,36 @@ type retryablePoolError interface {
 // refusedBehindPool tells a failed login that the driver reports as a pool that was cleared. The first attempt of a
 // read can meet the pool of a server that is not ready yet, which is a retryable error of the pool; the retry fails the
 // login, and the driver then returns the error of the first attempt instead of the new one. That error keeps the failed
-// login only in its text: the cause of the pool error is private and does not unwrap. The text of the driver is
-// the only trace of the refusal, so it is read here and nowhere else.
+// login only in its text: the cause of the pool error is private and does not unwrap. The driver wraps BOTH server
+// auth rejections and network faults during the SCRAM handshake with authFailureText, so we require both
+// authFailureText and a server auth-refusal marker in the message before treating it as a permanent refusal.
 func refusedBehindPool(err error) bool {
 	pool, isPool := errors.AsType[retryablePoolError](err)
+	if !isPool || !pool.Retryable() {
+		return false
+	}
 
-	return isPool && pool.Retryable() && strings.Contains(err.Error(), authFailureText)
+	msg := err.Error()
+
+	return strings.Contains(msg, authFailureText) && hasAuthRefusalMarker(msg)
+}
+
+func hasAuthRefusalMarker(msg string) bool {
+	markers := [...]string{
+		"(UserNotFound)",
+		"(Unauthorized)",
+		"(AuthenticationFailed)",
+		"(RoleNotFound)",
+		"(AtlasError)",
+		"Authentication failed",
+		"bad auth",
+	}
+
+	for _, marker := range markers {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+
+	return false
 }

@@ -52,6 +52,7 @@ type Cache struct {
 	shards  []*shard
 	// gen is the generation: bumped on every change of the token, so a token that comes back is new
 	gen         atomic.Uint64
+	entries     atomic.Int64 // exact entry count across shards, maintained under each shard lock
 	seed        maphash.Seed
 	ttl         time.Duration
 	negativeTTL time.Duration
@@ -134,6 +135,7 @@ func (c *Cache) Get(key string, now time.Time) (segment.State, bool) {
 	if !now.Before(ent.expires) {
 		ent.unlink()
 		delete(shd.m, key)
+		c.entries.Add(-1)
 
 		return segment.Unknown, false
 	}
@@ -169,7 +171,8 @@ func (c *Cache) Put(key string, state segment.State, now time.Time) {
 		return
 	}
 
-	if len(shd.m) >= shd.max {
+	evicted := len(shd.m) >= shd.max
+	if evicted {
 		oldest := shd.tail.prev
 		oldest.unlink()
 		delete(shd.m, oldest.key)
@@ -178,29 +181,31 @@ func (c *Cache) Put(key string, state segment.State, now time.Time) {
 	ent := &entry{key: key, state: state, expires: now.Add(ttl), gen: cur}
 	shd.m[key] = ent
 	shd.pushFront(ent)
+
+	if !evicted {
+		c.entries.Add(1)
+	}
 }
 
 // Clear drops every entry.
 func (c *Cache) Clear() {
 	for _, shd := range c.shards {
 		shd.mu.Lock()
+		removed := len(shd.m)
 		clear(shd.m)
 		shd.head.next, shd.tail.prev = &shd.tail, &shd.head
+
+		if removed > 0 {
+			c.entries.Add(-int64(removed))
+		}
+
 		shd.mu.Unlock()
 	}
 }
 
 // Len is the number of entries held, expired ones included until they are read.
 func (c *Cache) Len() int {
-	total := 0
-
-	for _, shd := range c.shards {
-		shd.mu.Lock()
-		total += len(shd.m)
-		shd.mu.Unlock()
-	}
-
-	return total
+	return int(c.entries.Load())
 }
 
 // Generation is the generation of the version token: it grows on every change of the token.

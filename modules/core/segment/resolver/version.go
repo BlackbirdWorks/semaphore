@@ -106,16 +106,25 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 
 	var errs []error
 
-	for _, name := range names {
+	for i, name := range names {
 		ctxErr := ctx.Err()
 		if ctxErr != nil {
-			return errors.Join(append(errs, fmt.Errorf("segment %q: %w", name, ctxErr))...)
+			for _, skipped := range names[i:] {
+				errs = append(errs, fmt.Errorf("segment %q: %w", skipped, ctxErr))
+			}
+
+			break
+		}
+
+		// Skip any segment that was removed or replaced earlier in this pass: a replacement belongs to the new binding
+		// (which carries its own matching versioner), so reading it with this pass's versioner could read the old key
+		// and stamp the new cache.
+		sst := states[name]
+		if cur := (*r.states.Load())[name]; cur != sst || !cur.opts.Versioned {
+			continue
 		}
 
 		r.versionCursor.Store(&name)
-
-		// the object that the read is for: a reload that replaces it meanwhile gets no token of the old definition
-		sst := states[name]
 
 		var gen uint64
 		if sst.cache != nil {

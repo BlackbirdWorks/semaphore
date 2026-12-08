@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
@@ -36,7 +37,8 @@ func TestMongoDB_Store(t *testing.T) {
 	opts := options(envMap{mongoURIEnv: srv.URI()}, nil)
 
 	cfg, err := bootstrap.Parse(
-		[]byte(mongoDoc("    timeouts: {request: 9s}\n    tls: {minVersion: \"1.3\"}\n")),
+		[]byte(mongoDoc("    timeouts: {request: 9s}\n    tls: {minVersion: \"1.3\"}\n"+
+			"    client: {maxPoolSize: 8, minPoolSize: 1, connectTimeout: 4s}\n")),
 		nil,
 		opts,
 	)
@@ -79,6 +81,12 @@ func TestMongoDB_StoreFailures(t *testing.T) {
 			name: "a bundle that holds no certificate", env: envMap{mongoURIEnv: bareURI},
 			extra: "    tls: {caBundleFile: /etc/ca.pem}\n", files: fileMap{caPath: pemText},
 			wantErr: mongostore.ErrTLS, wantContain: "mongodb store",
+		},
+		{
+			name:    "a bad client section",
+			env:     envMap{mongoURIEnv: bareURI},
+			extra:   "    client: {maxPoolSize: 9999}\n",
+			wantErr: optyaml.ErrSetting, wantContain: "client.maxPoolSize",
 		},
 	}
 

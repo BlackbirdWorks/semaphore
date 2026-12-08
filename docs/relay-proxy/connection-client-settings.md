@@ -12,6 +12,7 @@ Which kinds take it:
 | `http`, `github`, `gitlab`, `bitbucket` | the plain options of the HTTP transport | [HTTP](flag-sources-http.md) |
 | `s3`, `kinesis`, `sqs`, `redshift`, `dynamodb` | a few AWS client options, and `http` for the transport | [DynamoDB](flag-sources-dynamodb.md) |
 | `postgresql` | the pool and four session parameters | [PostgreSQL](flag-sources-postgresql.md) |
+| `mongodb` | the pool, timeouts, heartbeat and compressors | [MongoDB](flag-sources-mongodb.md) |
 | `googleStorage`, `azureBlobStorage` | the plain options of the HTTP transport | [Google Cloud Storage](flag-sources-gcs.md), [Azure](flag-sources-azure.md) |
 
 ## The rule
@@ -140,6 +141,35 @@ connections:
 - The section is applied after the `uri`: a value here replaces the same parameter of the `uri`.
 - A connection pooler that does not pass startup parameters (PgBouncer) needs `ignore_startup_parameters` for them.
 
+## MongoDB
+
+```yaml
+version: 2
+connections:
+  flags-mongo:
+    type: mongodb
+    database: flags
+    uri: {fromEnv: MONGODB_URI}
+    client:
+      maxPoolSize: 16
+      minPoolSize: 2
+      connectTimeout: 5s
+      compressors: [zstd]
+```
+
+| Key | Range | Meaning |
+|---|---|---|
+| `maxPoolSize` | 1 to 256 (driver default 100) | maximum connections in one pool |
+| `minPoolSize` | 0 to 256, at most `maxPoolSize` | minimum connections in one pool |
+| `maxConnecting` | 1 to 64 (driver default 2) | connections opened at once |
+| `maxConnIdleTime` | 0 to 24h | idle lifetime before closing a connection |
+| `connectTimeout` | 1s to 1m (driver default 30s) | dial and handshake timeout |
+| `heartbeatInterval` | 1s to 1h (driver default 10s) | pause between server checks |
+| `compressors` | `snappy`, `zlib`, `zstd` (no duplicates) | wire compressors to negotiate |
+
+- Not keys, so refused: hosts, credentials, TLS, `readPreference` and hooks. They belong to `uri` and `tls`.
+- The section is applied after the `uri`: a value here replaces the same parameter of the `uri`.
+
 ## Google Cloud Storage and Azure
 
 ```yaml
@@ -166,7 +196,8 @@ The keys of a kind are the fields of the version that the relay is built with:
 - valkey-go v1.0.80 and go-redis v9.24.1 (the options structs);
 - the `Transport` of the Go standard library;
 - AWS SDK for Go v2 v1.49.0 (S3 v1.117.1);
-- pgx v5.13.0.
+- pgx v5.13.0;
+- mongo-driver v2.10.1.
 
 ## What was verified
 

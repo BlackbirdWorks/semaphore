@@ -19,9 +19,9 @@ const (
 )
 
 // reasonOf is the reason that the status gives for the flag set file, or "" when it is not invalid.
-func reasonOf(status *flagdata.Status, key string) (string, bool) {
+func reasonOf(status *flagdata.Status) (string, bool) {
 	for _, p := range status.Invalid {
-		if p.File == connSrc+"/"+key {
+		if p.File == connSrc+"/"+setOne {
 			return p.Reason, p.KeptPrevious
 		}
 	}
@@ -99,7 +99,7 @@ func TestConsumer_RefusalsAreTheSameWarmAndCold(t *testing.T) {
 			cold := newRig(t)
 			cold.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body}), pass(setOne))
 
-			first, kept := reasonOf(statusOf(cold.cons), setOne)
+			first, kept := reasonOf(statusOf(cold.cons))
 			require.NotEmpty(t, first, "the file is refused")
 			assert.Equal(t, tt.reason, first)
 			assert.False(t, kept, "there is no earlier version")
@@ -112,7 +112,7 @@ func TestConsumer_RefusalsAreTheSameWarmAndCold(t *testing.T) {
 			for round := range 3 {
 				warm.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body}), pass(setOne))
 
-				got, keptWarm := reasonOf(statusOf(warm.cons), setOne)
+				got, keptWarm := reasonOf(statusOf(warm.cons))
 				assert.Equal(t, first, got, "round %d: the reason after a good version", round)
 				assert.True(t, keptWarm, "round %d: the last good version keeps serving", round)
 				assert.Equal(t, good, warm.cons.Status().Generation, "round %d: no new generation", round)
@@ -130,7 +130,7 @@ func TestConsumer_RefusalsAreTheSameWarmAndCold(t *testing.T) {
 
 			warm.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body}), pass(setOne))
 
-			got, _ := reasonOf(statusOf(warm.cons), setOne)
+			got, _ := reasonOf(statusOf(warm.cons))
 			assert.Equal(t, first, got)
 		})
 	}
@@ -323,6 +323,86 @@ func TestConsumer_Acceptances(t *testing.T) {
 			warm.feed(setEvent(setOne, setNoName, map[string]string{fileA: tt.body + "# edited\n"}), pass(setOne))
 			assert.Empty(t, warm.cons.Status().Invalid)
 			assert.Equal(t, tt.flags, warm.cons.Status().Flags)
+		})
+	}
+}
+
+func TestConsumer_DateErrorPreservesPathAndRedactsValue(t *testing.T) {
+	t.Parallel()
+
+	const badSecret = "BAD-SECRET-DATE"
+
+	tests := []struct {
+		name      string
+		fileKey   string
+		body      string
+		wantPath  string
+		wantLine  string
+		wantExact string
+	}{
+		{
+			name:    "yaml unquoted scheduled rollout date",
+			fileKey: fileA,
+			body: "flagA:\n  variations: {v: 1}\n  defaultRule: {variation: v}\n" +
+				"  scheduledRollout:\n    - date: " + badSecret + "\n      variation: v\n",
+			wantPath: "flagA.scheduledRollout[0].date",
+			wantLine: "at line 5",
+		},
+		{
+			name:    "yaml quoted experimentation start",
+			fileKey: fileA,
+			body: "flagB:\n  variations: {v: 1}\n  defaultRule: {variation: v}\n" +
+				"  experimentation:\n    start: \"" + badSecret + "\"\n    end: 2030-01-02T00:00:00Z\n",
+			wantPath: "flagB.experimentation.start",
+			wantLine: "at line 5",
+		},
+		{
+			name:    "json scheduled rollout date",
+			fileKey: treeJSONFile,
+			body: `{"flagC":{"variations":{"v":1},"defaultRule":{"variation":"v"},` +
+				`"scheduledRollout":[{"date":"` + badSecret + `","variation":"v"}]}}`,
+			wantPath: "flagC.scheduledRollout[0].date",
+		},
+		{
+			name:    "json mixed-case Date field",
+			fileKey: treeJSONFile,
+			body: `{"flagD":{"variations":{"v":1},"defaultRule":{"variation":"v"},` +
+				`"scheduledRollout":[{"Date":"` + badSecret + `","variation":"v"}]}}`,
+			wantPath: "scheduledRollout",
+		},
+		{
+			name:    "flag named like timestamp expectation keeps non-date error generic",
+			fileKey: treeJSONFile,
+			body: `{"expected a timestamp:":{"variations":{"v":1},"defaultRule":{"variation":"v"},` +
+				`"Disable":"` + badSecret + `"}}`,
+			wantExact: "flags src/flags/a.json: the object is not valid",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			rig.feed(setEvent(setOne, setNoName, map[string]string{tt.fileKey: tt.body}), pass(setOne))
+
+			got, kept := reasonOf(statusOf(rig.cons))
+			require.NotEmpty(t, got)
+			assert.False(t, kept)
+			assert.NotContains(t, got, badSecret)
+
+			if tt.wantExact != "" {
+				assert.Equal(t, tt.wantExact, got)
+
+				return
+			}
+
+			assert.Contains(t, got, tt.wantPath)
+			assert.Contains(t, got, "expected a timestamp:")
+
+			if tt.wantLine != "" {
+				assert.Contains(t, got, tt.wantLine)
+			}
 		})
 	}
 }

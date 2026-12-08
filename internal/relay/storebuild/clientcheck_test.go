@@ -45,6 +45,12 @@ func TestCheckClients(t *testing.T) {
 		{name: "postgresql", line: `type: postgresql, uri: {fromEnv: U}, client: {maxConns: 2}`},
 		{name: "postgresql, no section", line: `type: postgresql, uri: {fromEnv: U}`},
 		{name: "postgresql, bad", line: `type: postgresql, uri: {fromEnv: U}, client: {maxConns: 9999}`, bad: true},
+		{name: "mongodb", line: `type: mongodb, database: flags, uri: {fromEnv: U}, client: {maxPoolSize: 8}`},
+		{name: "mongodb, no section", line: `type: mongodb, database: flags, uri: {fromEnv: U}`},
+		{
+			name: "mongodb, bad", bad: true,
+			line: `type: mongodb, database: flags, uri: {fromEnv: U}, client: {maxPoolSize: 9999}`,
+		},
 		{name: "redis", line: `type: redis, addresses: ["h:1"], client: {minIdleConns: 2}`},
 		{name: "redis, bad", line: `type: redis, addresses: ["h:1"], client: {readOnly: true}`, bad: true},
 		{name: "valkey", line: `type: valkey, addresses: ["h:1"], client: {maxFlushDelay: 20us}`},

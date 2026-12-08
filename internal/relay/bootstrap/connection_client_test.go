@@ -123,6 +123,11 @@ func TestConnectionClientSection_HTTPAndAWSKinds(t *testing.T) {
 			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.PostgreSQL().Client },
 		},
 		{
+			name: bootstrap.TypeMongoDB,
+			doc:  "  v: {type: mongodb, database: flags, uri: {fromEnv: MONGO_URI}" + section,
+			got:  func(c bootstrap.Connection) map[string]any { return c.Cloud.MongoDB().Client },
+		},
+		{
 			name: bootstrap.TypeGoogleStorage, doc: "  v: {type: googleStorage, bucket: b" + section,
 			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.GoogleStorage().Client },
 		},

@@ -78,6 +78,8 @@ type Config struct {
 	Logger *slog.Logger
 	// Jitter returns a value in [0, 1) that spreads the pauses of the watch; nil is the random source of the system.
 	Jitter func() float64
+	// Client holds optional MongoDB client settings decoded strictly by [mongoclient.ApplyClient].
+	Client map[string]any
 	// URI is the connection string. It holds the user and the password, and is never printed.
 	URI storekit.Secret
 	// Database is the database that holds the collections.
@@ -234,6 +236,11 @@ func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, e
 		return nil, ErrReadPreference
 	case err != nil:
 		return nil, ErrTLS
+	}
+
+	err = mongoclient.ApplyClient(opts, c.Client)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	}
 
 	// Seam of the command spans: when the stock OpenTelemetry instrumentation of driver v2 is released, attach its
