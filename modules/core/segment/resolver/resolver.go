@@ -936,6 +936,10 @@ func (r *Resolver) run(shared *call, leaders []leader) {
 
 			lead.sst.mu.Unlock()
 
+			if lead.sst.brk != nil {
+				lead.sst.brk.Record(lead.gen, breaker.Neutral, time.Time{})
+			}
+
 			select {
 			case <-lead.flt.done:
 			default:

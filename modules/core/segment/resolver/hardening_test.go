@@ -1290,3 +1290,99 @@ func TestACallTheStoreEndedAsCanceledIsNotAStoreFailure(t *testing.T) {
 		})
 	}
 }
+
+type panicBreakerObserver struct {
+	resolver.Observer
+
+	panicOnSegment string
+	panicOnState   resolver.BreakerState
+}
+
+func (o *panicBreakerObserver) ObserveBreaker(ev resolver.BreakerEvent) {
+	o.Observer.ObserveBreaker(ev)
+
+	if ev.Segment == o.panicOnSegment && ev.To == o.panicOnState {
+		panic("observer panicked on breaker transition")
+	}
+}
+
+// A panic during settle (for example, from ObserveBreaker on the first segment in a batch) still releases
+// half-open breaker probes on the remaining segments so they do not stay stuck returning ErrCircuitOpen.
+func TestResolver_Contains_PanicInSettleReleasesOtherHalfOpenProbes(t *testing.T) {
+	t.Parallel()
+
+	const segAlpha = "alpha"
+
+	tests := []struct {
+		wantBatchErr    error
+		wantFollowErr   error
+		name            string
+		panicOnSeg      string
+		wantBatchStates []segment.State
+		wantFollowState []segment.State
+		wantBetaBreaker resolver.BreakerState
+	}{
+		{
+			name:            "observer panic on alpha releases beta half-open probe",
+			panicOnSeg:      segAlpha,
+			wantBatchErr:    resolver.ErrProviderPanic,
+			wantBatchStates: []segment.State{segment.Unknown, segment.Unknown},
+			wantFollowState: []segment.State{segment.Member},
+			wantBetaBreaker: resolver.BreakerClosed,
+		},
+		{
+			name:            "healthy batch closes both half-open probes",
+			wantBatchStates: []segment.State{segment.Member, segment.Member},
+			wantFollowState: []segment.State{segment.Member},
+			wantBetaBreaker: resolver.BreakerClosed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clk := newStepClock()
+			store := &fakeStore{
+				data: members(map[string][]string{
+					segAlpha: {idAlice},
+					segBeta:  {idAlice},
+				}),
+			}
+			store.Fail()
+
+			obs := &panicBreakerObserver{
+				Observer:       &resolver.Counters{},
+				panicOnSegment: tt.panicOnSeg,
+				panicOnState:   resolver.BreakerClosed,
+			}
+
+			res := newResolver(t, store, &resolver.Options{
+				Now:      clk.Now,
+				Observer: obs,
+				Default: resolver.SegmentOptions{
+					BreakerFailures: 1,
+					BreakerCooldown: time.Minute,
+					NoCache:         true,
+				},
+			})
+
+			openLookups := []segment.Lookup{lk(segAlpha, idAlice), lk(segBeta, idAlice)}
+			require.ErrorIs(t, res.Contains(t.Context(), openLookups), errStore)
+
+			clk.Advance(time.Minute)
+			store.Heal()
+
+			batchLookups := []segment.Lookup{lk(segAlpha, idAlice), lk(segBeta, idAlice)}
+			batchErr := res.Contains(t.Context(), batchLookups)
+			require.ErrorIs(t, batchErr, tt.wantBatchErr)
+			assert.Equal(t, tt.wantBatchStates, states(batchLookups))
+
+			followLookups := []segment.Lookup{lk(segBeta, idAlice)}
+			followErr := res.Contains(t.Context(), followLookups)
+			require.ErrorIs(t, followErr, tt.wantFollowErr)
+			assert.Equal(t, tt.wantFollowState, states(followLookups))
+			assert.Equal(t, tt.wantBetaBreaker, res.Status().Segments[segBeta].Breaker)
+		})
+	}
+}
