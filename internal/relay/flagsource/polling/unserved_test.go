@@ -47,10 +47,12 @@ func setsStore(count int, delay time.Duration, version int) *delayStore {
 type setsOutcome struct {
 	// firstAll is the instant by which every flag set file was served; worst is the longest change-to-serve of any
 	// flag set file after that; behind is how many versions the oldest served file is behind at the end.
-	firstAll time.Duration
-	worst    time.Duration
-	behind   int
-	events   int
+	firstAll         time.Duration
+	worst            time.Duration
+	behind           int
+	events           int
+	unreadable       int
+	repeatedTimeouts int
 }
 
 // runSetsOverload runs count flag set files (read by readers, each read takes 25 s) that all change every 20 s, for
@@ -61,6 +63,7 @@ func runSetsOverload(t *testing.T, count, readers int) setsOutcome {
 	store := setsStore(count, 25*time.Second, 1)
 	run := startOverload(t, store, readers, count, time.Now().Add(-time.Second))
 	first := make([]time.Duration, count)
+	prevKind := make(map[flagsource.Ref]flagsource.Kind, count)
 
 	var out setsOutcome
 
@@ -73,9 +76,20 @@ func runSetsOverload(t *testing.T, count, readers int) setsOutcome {
 
 		events := run.drain()
 		out.events += countSets(events)
+		out.unreadable += len(unreadableSets(events))
 
 		for idx := range events {
-			noteServed(run, &events[idx], first)
+			event := &events[idx]
+			if event.Kind == flagsource.KindUnreadable && event.Reason == flagsource.ReasonTimeout &&
+				prevKind[event.Set] == flagsource.KindUnreadable {
+				out.repeatedTimeouts++
+			}
+
+			if event.Kind != flagsource.KindPass {
+				prevKind[event.Set] = event.Kind
+			}
+
+			noteServed(run, event, first)
 		}
 	}
 
@@ -122,17 +136,19 @@ func TestSource_Run_SetFilesNeverServedAreWaitedForAfterTheStartDeadline(t *test
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		count     int
-		readers   int
-		wantFirst time.Duration
-		wantWorst time.Duration
-		wantLate  int
+		name           string
+		count          int
+		readers        int
+		wantFirst      time.Duration
+		wantWorst      time.Duration
+		wantLate       int
+		wantUnreadable int
+		wantRepeated   int
 	}{
 		{name: "12 sets, 4 readers", count: 12, readers: 4, wantFirst: 100 * time.Second,
-			wantWorst: 155 * time.Second, wantLate: 6},
+			wantWorst: 155 * time.Second, wantLate: 6, wantUnreadable: 292, wantRepeated: 0},
 		{name: "40 sets, 8 readers", count: 40, readers: 8, wantFirst: 150 * time.Second,
-			wantWorst: 255 * time.Second, wantLate: 8},
+			wantWorst: 255 * time.Second, wantLate: 8, wantUnreadable: 600, wantRepeated: 0},
 	}
 
 	for _, tt := range tests {
@@ -145,6 +161,9 @@ func TestSource_Run_SetFilesNeverServedAreWaitedForAfterTheStartDeadline(t *test
 				assert.Equal(t, tt.wantFirst, got.firstAll, "every set is served by then")
 				assert.Equal(t, tt.wantWorst, got.worst, "the longest change-to-serve of any set")
 				assert.Equal(t, tt.wantLate, got.behind, "versions behind at the end")
+				assert.Equal(t, tt.wantUnreadable, got.unreadable, "unreadable timeout events during overload")
+				assert.Equal(t, tt.wantRepeated, got.repeatedTimeouts, "timeout events emit on state change only")
+				assert.LessOrEqual(t, got.unreadable, got.events+tt.count)
 			})
 		})
 	}
@@ -238,4 +257,175 @@ func TestSource_Run_AFlagFileThatChangesFasterThanItIsReadKeepsAdvancing(t *test
 
 		run.finish(t)
 	})
+}
+
+// A file that times out emits one KindUnreadable(timeout) event per state change: neither changing listing markers
+// while blocked behind a busy reader nor transitioning between "not started" and "still runs" emits a duplicate event.
+func TestSource_Run_TimeoutUnreadableEmitsOncePerStateChange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		setup          func(t *testing.T) (*hangRun, func())
+		name           string
+		targetSet      string
+		wantLastDetail string
+		wantTimeouts   int
+		wantSets       int
+	}{
+		{
+			name:         "set file changing while waiting then timing out",
+			targetSet:    setsPrefix + "b.yaml",
+			wantTimeouts: 1,
+			wantSets:     1,
+			setup: func(t *testing.T) (*hangRun, func()) {
+				t.Helper()
+
+				setBKey := setsPrefix + "b.yaml"
+				store := newHangStore(map[string]string{
+					setsPrefix + "a.yaml": setA,
+					setBKey:               "apiKeys: [key-b-1]\nflags:\n  - {key: flags/b.yaml}\n",
+					fileA:                 flagFile(1),
+					fileB:                 flagFile(1),
+				})
+				store.hang(setsPrefix+"a.yaml", hangIgnore, setA)
+				store.hang(setBKey, hangSlow, "")
+				store.delays[setBKey] = 25 * time.Second
+
+				run := runHangWith(t, store, time.Time{}, fastPoll, 1)
+
+				return run, func() {
+					// b changes while waiting for a reader, then a finishes so b starts running and hits its bound
+					time.Sleep(3*fastBound + fastPoll)
+					synctest.Wait()
+					store.put(setBKey, "apiKeys: [key-b-2]\nflags:\n  - {key: flags/b.yaml}\n")
+
+					time.Sleep(2 * fastPoll)
+					synctest.Wait()
+					close(store.release)
+
+					time.Sleep(4 * fastBound)
+					synctest.Wait()
+				}
+			},
+		},
+		{
+			name:         "flag files of a set moving from not started to timed out",
+			targetSet:    setsPrefix + "x.yaml",
+			wantTimeouts: 1,
+			wantSets:     2,
+			setup: func(t *testing.T) (*hangRun, func()) {
+				t.Helper()
+
+				const (
+					hangFile = "flags/a_hang.yaml"
+					slowFile = "flags/b_slow.yaml"
+				)
+
+				store := newHangStore(map[string]string{
+					setsPrefix + "h.yaml": "apiKeys: [key-h]\nflags:\n  - {key: " + hangFile + "}\n",
+					setsPrefix + "x.yaml": "apiKeys: [key-x]\nflags:\n  - {key: " + slowFile + "}\n",
+					hangFile:              flagFile(1),
+					slowFile:              flagFile(1),
+				})
+
+				run := runHangWith(t, store, time.Time{}, fastPoll, 1)
+
+				return run, func() {
+					time.Sleep(fastBound + time.Second)
+					synctest.Wait()
+
+					store.hang(hangFile, hangIgnore, flagFile(1))
+					store.put(hangFile, flagFile(2))
+					store.modes[slowFile] = hangSlow
+					store.delays[slowFile] = 25 * time.Second
+					store.put(slowFile, flagFile(2))
+
+					// x.yaml waits behind hangFile (notStarted), then hangFile releases so slowFile starts and times out
+					time.Sleep(4 * fastBound)
+					synctest.Wait()
+					close(store.release)
+
+					time.Sleep(4 * fastBound)
+					synctest.Wait()
+				}
+			},
+		},
+		{
+			name:           "prefix replacement updates named failing file",
+			targetSet:      setsPrefix + "p.yaml",
+			wantLastDetail: fileB,
+			wantTimeouts:   2,
+			wantSets:       1,
+			setup: func(t *testing.T) (*hangRun, func()) {
+				t.Helper()
+
+				store := newHangStore(map[string]string{
+					setsPrefix + "p.yaml": "apiKeys: [key-p]\nflags:\n  - {prefix: flags/}\n",
+					fileA:                 flagFile(1),
+				})
+				store.hang(fileA, hangIgnore, flagFile(1))
+
+				run := runHangWith(t, store, time.Time{}, fastPoll, 1)
+
+				return run, func() {
+					// fileA hangs until the bound, then leaves the prefix and fileB hangs until the bound
+					time.Sleep(fastBound + time.Second)
+					synctest.Wait()
+
+					store.remove(fileA)
+					store.put(fileB, flagFile(1))
+					store.hang(fileB, hangIgnore, flagFile(1))
+
+					time.Sleep(2 * fastBound)
+					synctest.Wait()
+					close(store.release)
+
+					time.Sleep(2 * fastPoll)
+					synctest.Wait()
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				run, drive := tt.setup(t)
+				drive()
+
+				var (
+					timeouts, sets int
+					lastDetail     string
+				)
+
+				for _, event := range run.drain() {
+					if event.Set.Key != tt.targetSet {
+						continue
+					}
+
+					switch event.Kind {
+					case flagsource.KindUnreadable:
+						assert.Equal(t, flagsource.ReasonTimeout, event.Reason)
+						lastDetail = event.Detail
+
+						timeouts++
+					case flagsource.KindSet:
+						sets++
+					case flagsource.KindGone, flagsource.KindPass:
+					}
+				}
+
+				assert.Equal(t, tt.wantTimeouts, timeouts)
+				assert.Equal(t, tt.wantSets, sets)
+
+				if tt.wantLastDetail != "" {
+					assert.Contains(t, lastDetail, tt.wantLastDetail)
+				}
+
+				run.stop(t)
+			})
+		})
+	}
 }

@@ -240,6 +240,12 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			event.Bytes = unt.ent.body
 		}
 
+		if event.Reason == flagsource.ReasonTimeout && len(event.Bytes) == 0 {
+			// a timeout keeps the last good version and carries no bytes: neither a new listing marker while the read
+			// waits or runs nor the shift between waiting for a reader and running past the bound is a new state
+			return event, signature("u", string(event.Reason), rankText(unt.rank))
+		}
+
 		return event, signature(
 			"u",
 			identOf(unt.ent.body, unt.marker),
@@ -259,7 +265,10 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 	}
 	parts := []string{"s", identOf(unt.ent.body, unt.marker), rankText(unt.rank), timeText(unt.modified)}
 
-	var firstProblem *flagsource.Event
+	var (
+		firstProblem *flagsource.Event
+		firstFile    string
+	)
 
 	for pos, loc := range unt.files {
 		w := want{kind: string(loc.kind), ref: loc.ref}
@@ -273,6 +282,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			parts = append(parts, "f", loc.ref.String(), string(ent.problem.reason), detail)
 
 			if firstProblem == nil {
+				firstFile = string(loc.kind) + " " + loc.ref.String()
 				firstProblem = &flagsource.Event{
 					Kind: flagsource.KindUnreadable, Set: unt.ref, Marker: unt.marker, Reason: ent.problem.reason,
 					Detail: detail, Bytes: unt.ent.body,
@@ -297,6 +307,12 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 
 	if firstProblem != nil && len(event.Files) == 0 {
 		// none of the files could be read: nothing of the flag set file is new
+		if firstProblem.Reason == flagsource.ReasonTimeout {
+			return *firstProblem, signature(
+				"u", identOf(unt.ent.body, unt.marker), string(firstProblem.Reason), firstFile,
+			)
+		}
+
 		return *firstProblem, signature(
 			"u", identOf(unt.ent.body, unt.marker), string(firstProblem.Reason), firstProblem.Detail,
 		)

@@ -164,12 +164,18 @@ func TestSource_Poll_KeySourceRefusedAtStart(t *testing.T) {
 
 	store := newMemStore(map[string]string{setKey: setA, fileA: flagFile(1)})
 	store.denied[setKey] = true
+	src := keyedSource(t, store)
 
-	events, err := pass(t, keyedSource(t, store))
+	events, err := pass(t, src)
 	require.NoError(t, err)
 	require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
 	assert.Equal(t, flagsource.ReasonRefused, events[0].Reason)
 	assert.NotContains(t, events[0].Detail, "the last version is kept", "nothing was ever served: nothing is kept")
+
+	// the same refusal on the next pass emits nothing and never flips to "the last version is kept"
+	events, err = pass(t, src)
+	require.NoError(t, err)
+	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
 }
 
 // A key whose first read failed for a moment and that is refused afterwards was never served: the problem is the plain
@@ -326,4 +332,80 @@ func TestSource_Poll_KeySourceTooLargeAtStart(t *testing.T) {
 	assert.False(t, events[0].Reason.Transient())
 	assert.Equal(t, flagsource.ReasonTooLarge, events[0].Reason)
 	assert.Equal(t, "the object is over 4 bytes", events[0].Detail)
+}
+
+// A key source that was never served stays unserved after any non-transient KindUnreadable (401/403 refusal or
+// oversized): a repeated refusal stays silent, a transition to refusal reports plain ReasonRefused without
+// "the last version is kept", and removing the file emits KindGone rather than keeping a non-existent version.
+func TestSource_Poll_KeySourceNeverServedStaysRefusedWithoutKeptText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		mutate     func(*memStore)
+		name       string
+		wantReason flagsource.Reason
+		wantDetail string
+		wantKinds  []flagsource.Kind
+		maxBytes   int64
+		startDeny  bool
+	}{
+		{
+			name:      "refused at start stays refused silently",
+			startDeny: true,
+			mutate:    func(*memStore) {},
+			wantKinds: []flagsource.Kind{flagsource.KindPass},
+		},
+		{
+			name:       "oversized at start then refused",
+			maxBytes:   4,
+			mutate:     func(m *memStore) { m.denied[setKey] = true },
+			wantKinds:  []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass},
+			wantReason: flagsource.ReasonRefused,
+			wantDetail: "the store refuses the object (denied)",
+		},
+		{
+			name:      "refused at start then missing",
+			startDeny: true,
+			mutate: func(m *memStore) {
+				delete(m.denied, setKey)
+				m.remove(setKey)
+			},
+			wantKinds: []flagsource.Kind{flagsource.KindGone, flagsource.KindPass},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{setKey: setA, fileA: flagFile(1)})
+			if tt.startDeny {
+				store.denied[setKey] = true
+			}
+
+			src, err := polling.New(&polling.Config{
+				Backends:        map[string]polling.Backend{connSrc: {Store: store}},
+				Sources:         []polling.SourceSpec{{Connection: connSrc, Key: setKey}},
+				Concurrency:     2,
+				MaxSetFileBytes: tt.maxBytes,
+			})
+			require.NoError(t, err)
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+			require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
+
+			tt.mutate(store)
+
+			events, err = pass(t, src)
+			require.NoError(t, err)
+			require.Equal(t, tt.wantKinds, kinds(events))
+
+			if tt.wantReason != "" {
+				assert.Equal(t, tt.wantReason, events[0].Reason)
+				assert.Equal(t, tt.wantDetail, events[0].Detail)
+				assert.NotContains(t, events[0].Detail, "the last version is kept")
+			}
+		})
+	}
 }
