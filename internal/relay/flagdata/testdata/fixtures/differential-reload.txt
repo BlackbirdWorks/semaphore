@@ -247,7 +247,7 @@ flagset diff flags=1
   flag "f" fe9c9dffe41b3f19
 == json-date-bad
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00"
 object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -869,14 +869,14 @@ flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-date-anchored
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-date-bad
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -889,7 +889,7 @@ flagset diff flags=1
   flag "f" b5273b86c4242760
 == yaml-date-empty
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -903,7 +903,7 @@ flagset diff flags=2
   flag "g" 6b0fd2a9e67f6476
 == yaml-date-int
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -916,14 +916,14 @@ flagset diff flags=1
   flag "f" 7cb18eb249c5f71e
 == yaml-date-lower
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-date-month-13
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -936,14 +936,14 @@ flagset diff flags=1
   flag "f" dcc136e61af2a581
 == yaml-date-no-zone
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-date-not-leap-day
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -980,7 +980,7 @@ flagset diff flags=1
   flag "f" fe9c9dffe41b3f19
 == yaml-date-quoted-no-zone
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -993,7 +993,7 @@ flagset diff flags=1
   flag "f" befeeecc8604b970
 == yaml-date-rfc1123
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1012,7 +1012,7 @@ flagset diff flags=1
   flag "f" fe9c9dffe41b3f19
 == yaml-date-space-offset
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1031,7 +1031,7 @@ flagset diff flags=1
   flag "f" fe9c9dffe41b3f19
 == yaml-date-unix
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1

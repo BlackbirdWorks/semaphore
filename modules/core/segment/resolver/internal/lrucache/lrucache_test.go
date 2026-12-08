@@ -2,6 +2,7 @@ package lrucache_test
 
 import (
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -245,4 +246,41 @@ func TestCache_SetVersion(t *testing.T) {
 			assert.Equal(t, tt.wantHit, hit)
 		})
 	}
+}
+
+func TestCache_Len_ExactAcrossExpiryAndConcurrentOps(t *testing.T) {
+	t.Parallel()
+
+	cch := lrucache.New(lrucache.Config{MaxEntries: 16, Shards: 4, TTL: time.Second, NegativeTTL: time.Second})
+	now := base()
+
+	cch.Put("a", segment.Member, now)
+	cch.Put("b", segment.NotMember, now)
+	require.Equal(t, 2, cch.Len())
+
+	// An expired read drops the entry and decrements Len.
+	_, hit := cch.Get("a", now.Add(time.Second))
+	assert.False(t, hit)
+	assert.Equal(t, 1, cch.Len())
+
+	cch.Clear()
+	assert.Equal(t, 0, cch.Len())
+
+	var wg sync.WaitGroup
+	for g := range 4 {
+		wg.Go(func() {
+			for i := range 100 {
+				k := "g" + strconv.Itoa(g) + "-k" + strconv.Itoa(i%12)
+				cch.Put(k, segment.Member, now)
+				_, _ = cch.Get(k, now.Add(time.Duration(i)*200*time.Millisecond))
+				got := cch.Len()
+				assert.GreaterOrEqual(t, got, 0)
+				assert.LessOrEqual(t, got, 16)
+			}
+		})
+	}
+
+	wg.Wait()
+	cch.Clear()
+	assert.Equal(t, 0, cch.Len())
 }

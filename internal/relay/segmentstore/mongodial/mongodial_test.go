@@ -374,8 +374,27 @@ func TestSource_Version(t *testing.T) {
 			wantVersion: segment.AbsentVersion,
 		},
 		{
-			name: "a collection of versions that is not there", arrange: func(*mongofake.Server) {},
-			segment: segBeta, wantVersion: segment.AbsentVersion,
+			name:        "a collection of versions that is not there",
+			arrange:     func(*mongofake.Server) {},
+			segment:     segBeta,
+			wantVersion: segment.AbsentVersion,
+		},
+		{
+			name: "a version document without a version field",
+			arrange: func(srv *mongofake.Server) {
+				srv.Set(database, versionsCollection, bson.D{{Key: fieldID, Value: segBeta}})
+			},
+			segment:     segBeta,
+			wantVersion: segment.AbsentVersion,
+		},
+		{
+			name: "a version document with a null version field",
+			arrange: func(srv *mongofake.Server) {
+				srv.Set(database, versionsCollection,
+					bson.D{{Key: fieldID, Value: segBeta}, {Key: fieldVersion, Value: nil}})
+			},
+			segment:     segBeta,
+			wantVersion: segment.AbsentVersion,
 		},
 		{name: "a segment that is not configured", arrange: func(*mongofake.Server) {}, segment: "ghost",
 			wantErr: segment.ErrSegmentMissing},

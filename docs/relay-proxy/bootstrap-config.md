@@ -641,7 +641,7 @@ Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs
 | `retry.maxBackoff` | duration | `20s` | positive |
 | `client` | map | none | more options of the AWS client (`retryMode`, `useDualStackEndpoint`, `useFIPSEndpoint`, `http`, ...); strict and bounded, see [client settings](connection-client-settings.md) |
 
-The `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage` and `postgresql` types take a `client` map too, for the options of their HTTP transport or connection pool that they have no key of their own for: see [client settings](connection-client-settings.md).
+The `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `postgresql` and `mongodb` types take a `client` map too, for the options of their HTTP transport or connection pool that they have no key of their own for: see [client settings](connection-client-settings.md).
 
 Extra keys per type:
 

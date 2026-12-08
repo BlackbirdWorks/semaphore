@@ -106,16 +106,24 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 
 	var errs []error
 
-	for _, name := range names {
+	for i, name := range names {
 		ctxErr := ctx.Err()
 		if ctxErr != nil {
-			return errors.Join(append(errs, fmt.Errorf("segment %q: %w", name, ctxErr))...)
+			for _, skipped := range names[i:] {
+				errs = append(errs, fmt.Errorf("segment %q: %w", skipped, ctxErr))
+			}
+
+			break
+		}
+
+		// Re-read the current state before reading this segment: a reload that happened earlier in this pass may have
+		// replaced or removed it. Skip if removed or no longer versioned; otherwise bind the read to this state.
+		sst := (*r.states.Load())[name]
+		if sst == nil || !sst.opts.Versioned {
+			continue
 		}
 
 		r.versionCursor.Store(&name)
-
-		// the object that the read is for: a reload that replaces it meanwhile gets no token of the old definition
-		sst := states[name]
 
 		var gen uint64
 		if sst.cache != nil {

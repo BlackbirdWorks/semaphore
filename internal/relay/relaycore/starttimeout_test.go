@@ -72,7 +72,7 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 		},
 		{
 			name:       "mongodb",
-			uri:        "mongodb://127.0.0.1:1",
+			uri:        closedMongoURI,
 			sources:    inFlags,
 			connection: "{type: mongodb, database: flags, uri: {fromEnv: STORE_URI}}",
 		},

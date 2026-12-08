@@ -34,7 +34,10 @@ type flagStore struct {
 	doc string
 }
 
-const setFileOne = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
+const (
+	setFileOne     = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
+	closedMongoURI = "mongodb://127.0.0.1:1"
+)
 
 // flagTail is the part of a bootstrap file the flag sources shares: no jitter, an exporter and a notifier.
 func flagTail(sources, cacheDir string) string {
@@ -330,7 +333,7 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 		map[string]string{
 			hookEnv:     hookURL,
 			"AZ_KEY":    base64Key,
-			mongoURIEnv: "mongodb://127.0.0.1:1",
+			mongoURIEnv: closedMongoURI,
 			"PG_URI":    "postgres://u:p@127.0.0.1:1/db",
 		},
 	)

@@ -437,8 +437,8 @@ func MongoDB(
 	}
 
 	store, err := mongostore.New(&mongostore.Config{
-		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Database: conn.Database, CABundlePEM: caBundle,
-		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		Tracing: providers, Logger: logctx.From(ctx), Client: conn.Client, URI: uri, Database: conn.Database,
+		CABundlePEM: caBundle, MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mongodb store: %w", err)
@@ -474,8 +474,9 @@ func newMongoDBClient(
 	}
 
 	client, err := mongostore.NewClient(&mongostore.Config{
-		URI: storekit.NewSecret(uri), Database: conn.Database, CABundlePEM: caBundle, MinTLSVersion: minTLS,
-		RequestTimeout: cloudRequestTimeout(conn.Timeouts), RequireAcknowledged: requireAcknowledged,
+		Client: conn.Client, URI: storekit.NewSecret(uri), Database: conn.Database, CABundlePEM: caBundle,
+		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		RequireAcknowledged: requireAcknowledged,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mongodb client: %w", err)

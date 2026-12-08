@@ -502,3 +502,62 @@ func TestRefreshVersions_Order(t *testing.T) {
 		})
 	}
 }
+
+func TestRefreshVersions_ReportsAllSkippedOnCancel(t *testing.T) {
+	t.Parallel()
+
+	src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"1"}, segBeta: {"1"}, segGamma: {"1"}})
+	res := versioned(t, src, segAlphaName, segBeta, segGamma)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	vers := &recordingVersioner{cancel: cancel, limit: 1}
+
+	err := res.RefreshVersions(ctx, vers)
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorContains(t, err, `segment "beta":`)
+	require.ErrorContains(t, err, `segment "gamma":`)
+}
+
+type hookVersioner struct {
+	onVersion func(name string)
+	token     string
+}
+
+func (v *hookVersioner) Version(_ context.Context, name string) (string, error) {
+	if v.onVersion != nil {
+		v.onVersion(name)
+	}
+
+	return v.token, nil
+}
+
+func TestRefreshVersions_ReReadsReplacedStateBeforeNextSegment(t *testing.T) {
+	t.Parallel()
+
+	src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"1"}, segBeta: {"1"}})
+	res := versioned(t, src, segAlphaName, segBeta)
+
+	var replaced sync.Once
+
+	vers := &hookVersioner{
+		token: "v-new",
+		onVersion: func(name string) {
+			if name != segAlphaName {
+				return
+			}
+
+			replaced.Do(func() {
+				apply, err := res.PrepareReconfigure(nil, map[string]resolver.SegmentOptions{
+					segAlphaName: {Versioned: true},
+					segBeta:      {Versioned: true},
+				})
+				require.NoError(t, err)
+				apply()
+			})
+		},
+	}
+
+	require.NoError(t, res.RefreshVersions(t.Context(), vers))
+	assert.Equal(t, "v-new", res.Status().Segments[segBeta].Version,
+		"the segment replaced before its turn in the pass gets the version read afterwards")
+}

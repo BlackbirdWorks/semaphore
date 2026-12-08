@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
 
 // builtObj is a document object with its bytes.
@@ -304,18 +305,15 @@ func validateFlagsFully(body []byte, format string) *checked {
 }
 
 // redact turns the error of a decoder or of a validation into text that holds no value of the object: its class, the
-// counts and codes of the problems, and the line when the decoder gives one. One name from the object may appear: for a
-// TOML flag file with two keys of one field that differ only in case, the key of the flag and the two spellings of the
-// field name, each quoted and cut (see [flagcheck.CaseVariantKeyError]). The operator must know which flag to fix, and
-// the key of a flag and the name of a field of the flag definition are what the author wrote, never a value, an API key
-// or content. Nothing else from the object is named.
+// counts and codes of the problems, and the line when the decoder gives one. Two narrow exceptions carry no value:
+//   - a TOML flag file with two keys of one field that differ only in case repeats the flag key and the spellings of
+//     the field name (see [flagcheck.CaseVariantKeyError]);
+//   - a date that the decoder could not read repeats the field path, line number and expected timestamp format.
+//
+// Nothing else from the object (no scalar value, targeting query, or API key) is named.
 func redact(err error) error {
 	if decode, ok := errors.AsType[*flagspec.DecodeError](err); ok {
-		if decode.Line > 0 {
-			return problemf("the object is not a valid document: decode error at line %d", decode.Line)
-		}
-
-		return problemf("the object is not a valid document: decode error")
+		return redactDecode(decode)
 	}
 
 	if valid, ok := errors.AsType[*flagspec.ValidationError](err); ok {
@@ -339,7 +337,43 @@ func redact(err error) error {
 		)
 	}
 
+	if errors.Is(err, flagcheck.ErrInvalid) {
+		msg := err.Error()
+		if strings.Contains(msg, timestampExpectation) || strings.Contains(msg, tomlDateExpectation) {
+			return problemf("the object is not valid: %s", strings.TrimPrefix(msg, flagcheck.ErrInvalid.Error()+": "))
+		}
+	}
+
 	return problemf("the object is not valid")
+}
+
+const (
+	maxRedactPath        = 200
+	timestampExpectation = "expected a timestamp:"
+	tomlDateExpectation  = "a date is not read in "
+)
+
+func safePath(pathText string) string {
+	return stringsx.TruncateRunes(stringsx.SingleLine(pathText), maxRedactPath)
+}
+
+func redactDecode(decode *flagspec.DecodeError) error {
+	if pathText := safePath(decode.Path); pathText != "" && strings.HasPrefix(decode.Reason, timestampExpectation) {
+		if decode.Line > 0 {
+			return problemf(
+				"the object is not a valid document: %s: %s at line %d",
+				pathText, decode.Reason, decode.Line,
+			)
+		}
+
+		return problemf("the object is not a valid document: %s: %s", pathText, decode.Reason)
+	}
+
+	if decode.Line > 0 {
+		return problemf("the object is not a valid document: decode error at line %d", decode.Line)
+	}
+
+	return problemf("the object is not a valid document: decode error")
 }
 
 // claimsOf reads what a flag set file claims from its own bytes: the name, the API keys. A file that does not decode,

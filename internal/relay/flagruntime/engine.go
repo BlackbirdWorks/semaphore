@@ -35,7 +35,7 @@ type Hooks struct {
 	BeforeSwap func(candidate *Runtime) error
 	// OnEmit is called after a change was handed to the channel of [Engine.Changes].
 	OnEmit func(Change)
-	// AfterSwap is called with the new runtime right after it is stored, before the changes of the swap are queued.
+	// AfterSwap is called with the new runtime right after the builder commit and store, before the changes are queued.
 	AfterSwap func(*Runtime)
 	// AfterRound is called at the end of every round, after the store and the change notifications.
 	AfterRound func(RoundResult)
@@ -492,6 +492,12 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 
 	prior := e.disabledAdminKeys()
 
+	if plan.built != nil {
+		_ = panicguard.Call(ctx, "commit the changes of the swap", func() {
+			e.builder.Commit(plan.built)
+		})
+	}
+
 	// the one store: a reader sees the old Runtime or the new one, never a mix. From here on the round is applied: the
 	// bookkeeping that says so comes first and cannot panic, and each step that can (the log, the hook, the queue) runs
 	// under its own guard, so that a panic never leaves the new runtime serving under a round reported as rejected.
@@ -516,7 +522,6 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 
 	if plan.built != nil {
 		_ = panicguard.Call(ctx, "queue the changes of the swap", func() {
-			e.builder.Commit(plan.built)
 			events, e.roundStats = e.enqueue(plan.built, candidate)
 		})
 	}

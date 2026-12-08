@@ -129,9 +129,16 @@ func TestRefused(t *testing.T) {
 		{
 			name: "a failed login behind a cleared pool, wrapped",
 			err: fmt.Errorf("find: %w", driver.Error{Message: "pool", Wrapped: poolClearedError{
-				cause: `unable to authenticate using mechanism "SCRAM-SHA-256"`,
+				cause: `unable to authenticate using mechanism "SCRAM-SHA-256": (AuthenticationFailed) Authentication failed.`,
 			}}),
 			want: true,
+		},
+		{
+			name: "a cleared pool of a network fault during login",
+			err: poolClearedError{
+				cause: `unable to authenticate using mechanism "SCRAM-SHA-256": connection reset by peer`,
+			},
+			want: false,
 		},
 		{name: "a cleared pool of a network failure", err: poolClearedError{cause: "connection refused"}},
 		{

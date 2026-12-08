@@ -125,6 +125,11 @@ func dial(cfg *bootstrap.MongoDBConnection, secrets bootstrap.LoadOptions, timeo
 			return nil, fmt.Errorf("mongodb segment store: %w", err)
 		}
 
+		err = mongoclient.ApplyClient(opts, cfg.Client)
+		if err != nil {
+			return nil, fmt.Errorf("mongodb segment store: %w", err)
+		}
+
 		client, err := mongo.Connect(opts)
 		if err != nil {
 			return nil, ErrUnavailable
@@ -319,7 +324,17 @@ func (s *Source) Version(ctx context.Context, name string) (string, error) {
 		return "", classify(ctx, err)
 	}
 
-	sum := sha256.Sum256(raw.Lookup(versionField).Value)
+	val := raw.Lookup(versionField)
+	if val.Type == 0 || val.Type == bson.TypeNull {
+		return segment.AbsentVersion, nil
+	}
+
+	h := sha256.New()
+	_, _ = h.Write([]byte{byte(val.Type)})
+	_, _ = h.Write(val.Value)
+
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
 
 	return "v:" + hex.EncodeToString(sum[:]), nil
 }
