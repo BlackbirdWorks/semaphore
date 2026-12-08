@@ -2,6 +2,7 @@ package schemagen
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -119,7 +120,12 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 	}
 
 	logger := slogkit.NewTextLogger(stderr, slog.LevelInfo)
-	logger.Info("Writing bootstrap jsonschema", slog.String("path", cfg.BootstrapSchemaLocation))
+	logger.LogAttrs(
+		context.Background(),
+		slog.LevelInfo,
+		"Writing bootstrap jsonschema",
+		slog.String("path", cfg.BootstrapSchemaLocation),
+	)
 
 	err = os.WriteFile(cfg.BootstrapSchemaLocation, bootstrapSchema, 0o600)
 	if err != nil {
@@ -176,7 +182,12 @@ func writeFlagspec(logger *slog.Logger, cfg *Config, bootstrapSchema []byte) err
 
 	for name, schema := range userSchemas {
 		path := filepath.Join(cfg.FlagspecSchemaDir, name)
-		logger.Info("Writing jsonschema of a file of the user", slog.String("path", path))
+		logger.LogAttrs(
+			context.Background(),
+			slog.LevelInfo,
+			"Writing jsonschema of a file of the user",
+			slog.String("path", path),
+		)
 
 		err = os.WriteFile(path, schema, 0o600)
 		if err != nil {
@@ -193,7 +204,12 @@ func writeFlagspec(logger *slog.Logger, cfg *Config, bootstrapSchema []byte) err
 		return fmt.Errorf("render the schema reference: %w", err)
 	}
 
-	logger.Info("Writing schema reference", slog.String("path", cfg.ReferenceLocation))
+	logger.LogAttrs(
+		context.Background(),
+		slog.LevelInfo,
+		"Writing schema reference",
+		slog.String("path", cfg.ReferenceLocation),
+	)
 
 	err = os.WriteFile(cfg.ReferenceLocation, reference, 0o600)
 	if err != nil {

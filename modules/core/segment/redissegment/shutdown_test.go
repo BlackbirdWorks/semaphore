@@ -412,7 +412,7 @@ func TestShutdownCallsShareOneWaiter(t *testing.T) {
 		}
 	})
 
-	assert.Equal(t, 1, goroutinesLabeled(t, t.Name(), "(*Provider).Shutdown"), "one waiter, not one per Shutdown call")
+	assert.Zero(t, goroutinesLabeled(t, t.Name(), "(*Provider).Shutdown"), "no waiter goroutine is started by Shutdown")
 
 	hold.release()
 

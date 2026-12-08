@@ -59,12 +59,16 @@ func TestConsumer_Run_AnEventThatPanicsIsDropped(t *testing.T) {
 	send(pass(setOne))
 	require.NoError(t, cons.Await(wait, 1), "the waiter of the pass that panicked is released")
 
-	send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}))
+	// A plain pass without another KindSet event retries submitting the unapplied content from the rolled-back pass.
 	send(pass(setOne))
 	require.NoError(t, cons.Await(wait, 2))
 
-	assert.Equal(t, int64(2), applier.calls.Load())
-	assert.Len(t, applier.all(), 1, "the pass after the panic was applied")
+	send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}))
+	send(pass(setOne))
+	require.NoError(t, cons.Await(wait, 3))
+
+	assert.Equal(t, int64(3), applier.calls.Load())
+	assert.Len(t, applier.all(), 2, "both the retried pass and the next update were applied")
 
 	cancel()
 	require.NoError(t, <-done)

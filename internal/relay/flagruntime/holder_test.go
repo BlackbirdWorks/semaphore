@@ -208,7 +208,8 @@ func TestHolder_OnStore_Panic(t *testing.T) {
 				if strings.Contains(line, panicLog) {
 					panics++
 
-					assert.Contains(t, line, "panic=the function of")
+					assert.Contains(t, line, "panicType=string")
+					assert.NotContains(t, line, "the function of")
 					assert.Contains(t, line, "component=engine", "the line of the engine carries its component")
 				}
 			}

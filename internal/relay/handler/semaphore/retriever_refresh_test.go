@@ -47,7 +47,7 @@ func Test_retriever_refresh_Handler_valid(t *testing.T) {
 
 		// Get the default flagset to check refresh date
 		defaultFlagset := flagsetManager.Client("default")
-		previousRefresh := defaultFlagset.GetCacheRefreshDate()
+		previousRefresh := defaultFlagset.CacheRefreshDate()
 
 		ctl.StepWall(time.Second)
 
@@ -55,7 +55,7 @@ func Test_retriever_refresh_Handler_valid(t *testing.T) {
 		_, handlerErr := ctrl.Handle(t.Context(), &controller.RetrieverRefreshInput{})
 		require.NoError(t, handlerErr)
 
-		assert.Equal(t, previousRefresh.Add(time.Second), defaultFlagset.GetCacheRefreshDate())
+		assert.Equal(t, previousRefresh.Add(time.Second), defaultFlagset.CacheRefreshDate())
 	})
 }
 

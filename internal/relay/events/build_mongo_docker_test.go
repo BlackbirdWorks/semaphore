@@ -269,6 +269,11 @@ exporters:
 		built, buildErr := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
 		require.NoError(t, buildErr, tt.name)
 		require.NotNil(t, built[0].Usage, tt.name)
+		t.Cleanup(func() {
+			if built[0].Closer != nil {
+				_ = built[0].Closer.Close()
+			}
+		})
 
 		reader, closer, openErr := built[0].Usage.Open(ctx)
 		require.NoError(t, openErr, tt.name)
@@ -299,9 +304,17 @@ exporters:
 			require.NoError(t, readErr, "%s: the default bound is far above the hold", tt.name)
 		}
 
+		// Close returns quickly (~bgRead timeout); container teardown later still waits on mongod's blockTimeMS hold.
+		closeStart := time.Now()
+
+		require.NoError(t, closer.Close(), tt.name)
+
+		if tt.wantTimeout {
+			require.Less(t, time.Since(closeStart), tt.hold/2, "%s: closer.Close waited on the server hold", tt.name)
+		}
+
 		_, again := reader.LastUsed(ctx, "s", nil)
 		require.NoError(t, again, "%s: the read after the hold works", tt.name)
-		require.NoError(t, closer.Close(), tt.name)
 	}
 }
 

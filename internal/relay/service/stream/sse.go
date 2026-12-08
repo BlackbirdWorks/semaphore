@@ -46,6 +46,8 @@ type SSEService interface {
 	// DisconnectAnonymous closes the streams of the clients without a key whose flag set is not keep; an empty keep
 	// closes all of them. A client with a key is never touched.
 	DisconnectAnonymous(keep string)
+	// DisconnectFlagSet ends every open stream of flagSet so clients reconnect and fetch fresh state.
+	DisconnectFlagSet(flagSet string)
 	// Connections is the number of connected clients.
 	Connections() int
 	// SetOnSubscribe registers a callback invoked when a client subscribes to
@@ -339,6 +341,42 @@ func (s *SSEBroker) DisconnectRevoked(routes KeyRoutes) {
 
 	s.muActiveStreams.Unlock()
 
+	cancelKeyedStreams(revoked)
+}
+
+// DisconnectFlagSet ends every open stream (anonymous or keyed) of flagSet so clients reconnect and fetch fresh state.
+func (s *SSEBroker) DisconnectFlagSet(flagSet string) {
+	s.muActiveStreams.Lock()
+
+	var (
+		anonymous []context.CancelFunc
+		revoked   []*keyedClient
+	)
+
+	for client := range s.anonymous {
+		if strings.TrimPrefix(client.streamID, AnonymousStreamPrefix) == flagSet {
+			anonymous = append(anonymous, client.cancel)
+		}
+	}
+
+	for client := range s.keyed {
+		if client.streamID == flagSet {
+			client.revoked.Store(true)
+			revoked = append(revoked, client)
+			delete(s.keyed, client)
+		}
+	}
+
+	s.muActiveStreams.Unlock()
+
+	for _, cancel := range anonymous {
+		cancel()
+	}
+
+	cancelKeyedStreams(revoked)
+}
+
+func cancelKeyedStreams(revoked []*keyedClient) {
 	for _, client := range revoked {
 		// a write that is blocked on the network ends now, and the request is cancelled; the response of a request that
 		// has returned is not touched

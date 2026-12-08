@@ -546,6 +546,8 @@ func TestEvaluateCtrl_BulkEvaluate_MemoSize(t *testing.T) {
 		got, evaluations := subject.evaluationsOf(t, req)
 		assert.Equal(t, http.StatusNotModified, got.status, tt.name)
 		assert.Equal(t, tt.wantEvaluations, evaluations, tt.name)
+		assert.Empty(t, got.header.Get("Content-Type"), tt.name)
+		assert.Equal(t, tags[tt.user], got.header.Get("ETag"), tt.name)
 	}
 }
 

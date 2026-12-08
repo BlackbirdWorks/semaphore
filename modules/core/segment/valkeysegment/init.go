@@ -34,14 +34,17 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		}
 	}()
 
+	builder := p.client.B()
+	pingCmd := builder.Ping().Build()
+	cmds, names := p.probeCommands(&builder)
+
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	builder := p.client.B()
 	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
 
 	// PING has no key: a cluster client refuses it in the same DoMulti as commands of keys
-	pings := p.client.DoMulti(callCtx, builder.Ping().Build())
+	pings := p.client.DoMulti(callCtx, pingCmd)
 	if len(pings) != 1 {
 		return p.initFailed(ctx, ClassProtocol, "")
 	}
@@ -54,8 +57,6 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	if pong != "PONG" {
 		return p.initFailed(ctx, ClassProtocol, "")
 	}
-
-	cmds, names := p.probeCommands(&builder)
 
 	if len(cmds) > 0 {
 		results := p.client.DoMulti(callCtx, cmds...)

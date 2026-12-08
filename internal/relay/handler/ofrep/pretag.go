@@ -126,7 +126,6 @@ func (h *EvaluateCtrl) writeTagged(
 	}
 
 	header := w.Header()
-	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	header.Set("ETag", tag)
 
 	if middleware.ETagMatchesAny(r.Header.Values("If-None-Match"), tag) {
@@ -135,6 +134,7 @@ func (h *EvaluateCtrl) writeTagged(
 		return nil
 	}
 
+	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(http.StatusOK)
 
 	_, err = w.Write(body)

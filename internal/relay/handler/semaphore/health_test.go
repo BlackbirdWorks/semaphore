@@ -25,23 +25,35 @@ func Test_health_Handler(t *testing.T) {
 	}
 
 	tests := []struct {
-		name string
-		want want
+		srv      *mock.MockMonitoringService
+		name     string
+		want     want
+		wantInit bool
 	}{
 		{
 			name: "valid health",
+			srv:  &mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
 			want: want{
 				httpCode: http.StatusOK,
 				bodyFile: testdataDir + "/health/valid.json",
 			},
+			wantInit: true,
+		},
+		{
+			name: "nil monitoring service does not panic",
+			want: want{httpCode: http.StatusOK},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := &mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}}
-			healthCtrl := controller.NewHealth(srv)
+			var healthCtrl *controller.Health
+			if tt.srv != nil {
+				healthCtrl = controller.NewHealth(tt.srv)
+			} else {
+				healthCtrl = controller.NewHealth(nil)
+			}
 
 			out, res := healthCtrl.Handle(t.Context(), &struct{}{})
 
@@ -52,6 +64,11 @@ func Test_health_Handler(t *testing.T) {
 			}
 
 			require.NoError(t, res)
+			assert.Equal(t, tt.wantInit, out.Body.Initialized)
+
+			if tt.want.bodyFile == "" {
+				return
+			}
 
 			body, err := os.ReadFile(tt.want.bodyFile)
 			require.NoError(t, err, "Impossible the expected body file %s", tt.want.bodyFile)

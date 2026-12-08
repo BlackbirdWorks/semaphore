@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // gateNotifier tells when a call started, waits for the gate or for its context, and tells how the call ended.
@@ -66,7 +67,7 @@ func TestDispatcher_Close(t *testing.T) {
 				hook := newGateNotifier()
 				svc := notification.NewDispatcher([]notifier.Notifier{hook})
 
-				svc.Notify(oldCache, newCache, slog.New(slog.DiscardHandler))
+				svc.Notify(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), oldCache, newCache)
 				<-hook.entered
 
 				closed := make(chan struct{})
@@ -114,7 +115,11 @@ func TestDispatcher_Close_RacingNotify(t *testing.T) {
 	for range 4 {
 		group.Go(func() {
 			for range 50 {
-				svc.Notify(map[string]flagdef.Flag{}, newCache, slog.New(slog.DiscardHandler))
+				svc.Notify(
+					logctx.With(t.Context(), slog.New(slog.DiscardHandler)),
+					map[string]flagdef.Flag{},
+					newCache,
+				)
 			}
 		})
 	}
@@ -125,7 +130,7 @@ func TestDispatcher_Close_RacingNotify(t *testing.T) {
 
 	calls := hook.calls.Load()
 
-	svc.Notify(map[string]flagdef.Flag{}, newCache, slog.New(slog.DiscardHandler))
+	svc.Notify(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), map[string]flagdef.Flag{}, newCache)
 	svc.Close()
 
 	assert.Equal(t, calls, hook.calls.Load(), "a Notify after Close sends nothing")

@@ -442,9 +442,6 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 		return
 	}
 
-	unt.version = version
-	unt.content = contentOf(event)
-
 	// the trees of what this version replaces are not needed: nothing is built from it
 	superseded := unt.cur
 
@@ -452,6 +449,8 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	unt.claims = claims
 
 	if err != nil {
+		unt.version = version
+		unt.content = contentOf(event)
 		unt.cur, unt.err, unt.kind = nil, err, ProblemInvalid
 		unt.fileProblems = nil
 
@@ -463,6 +462,9 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	unt.pending = nil
 
 	unt.cur, unt.err = c.variantOf(unt, event, file, claims.name)
+	unt.version = version
+	unt.content = contentOf(event)
+
 	if unt.err != nil {
 		unt.fileProblems = nil
 	}
@@ -785,6 +787,12 @@ func (c *Consumer) noteIgnored(ctx context.Context, event *flagsource.Event) {
 
 // apply hands the result of a pass to the applier when its content is new, and records the status.
 func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, now time.Time) {
+	prevGen := c.gen
+	prevSum := c.sum
+	prevRevision := c.revision
+	prevCreated := c.created
+	prevDates := c.dates
+
 	changed := res.sum != c.sum
 	if changed {
 		c.gen++
@@ -826,16 +834,24 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	}
 
 	c.mu.Lock()
-	status.PassesSeen = c.stats.PassesSeen
+	prevStats := c.stats
+	status.PassesSeen = prevStats.PassesSeen
 	c.stats = status
 	c.mu.Unlock()
 
-	switch {
-	case changed:
-		c.publish(res)
-	case redated:
-		c.submit(res)
-	}
+	c.dispatchApply(res, changed, redated, func() {
+		// Roll back state on panic so a plain retry pass sees the unapplied content and submits it again.
+		c.gen = prevGen
+		c.sum = prevSum
+		c.revision = prevRevision
+		c.created = prevCreated
+		c.dates = prevDates
+
+		c.mu.Lock()
+		prevStats.PassesSeen = c.stats.PassesSeen
+		c.stats = prevStats
+		c.mu.Unlock()
+	})
 
 	c.lastRes = res
 
@@ -856,6 +872,24 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data recovered",
 			slog.Uint64("generation", c.gen), slog.String("contentChecksum", res.sum))
 	}
+}
+
+func (c *Consumer) dispatchApply(res *result, changed, redated bool, rollback func()) {
+	published := false
+	defer func() {
+		if !published {
+			rollback()
+		}
+	}()
+
+	switch {
+	case changed:
+		c.publish(res)
+	case redated:
+		c.submit(res)
+	}
+
+	published = true
 }
 
 // problemKey is what tells a problem of a flag set file apart for the log: the file and the kind of the problem, never

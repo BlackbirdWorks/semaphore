@@ -45,8 +45,8 @@ func equivalenceFiles() []equivalenceFile {
 		{path: "testdata/invalid-flag-config.yaml", minFlags: 0}, // every flag of it is rejected, as in version 1
 		{path: "testdata/benchmark/flag-config.yaml", minFlags: 42},
 		{path: "openfeature/provider_tests/flags.yaml", minFlags: 13},
-		{path: "testdata/ffclient/all_flags/config_flag/flag-config-all-flags.yaml", minFlags: 7},
-		{path: "testdata/ffclient/all_flags/config_flag/flag-config-with-error.yaml", minFlags: 6},
+		{path: "testdata/client/all_flags/config_flag/flag-config-all-flags.yaml", minFlags: 7},
+		{path: "testdata/client/all_flags/config_flag/flag-config-with-error.yaml", minFlags: 6},
 		{path: "flagspec/flagfile/testdata/flag.goff.yaml", minFlags: 2},
 	}
 
@@ -208,7 +208,7 @@ func TestEquivalence_FlagStates(t *testing.T) {
 				assert.Equal(t, want.GetFlags(), got.GetFlags(), "the states of %s, Failed included", keyOf(ctx))
 				assert.Equal(t, want.IsValid(), got.IsValid(), "validity of %s", keyOf(ctx))
 
-				wantSubset := legacy.GetFlagStates(ctx, subset)
+				wantSubset := legacy.FlagStates(ctx, subset)
 				gotSubset := eval.GetFlagStates(t.Context(), set, ctx, subset)
 				assert.Equal(t, mustJSON(t, wantSubset), mustJSON(t, gotSubset), "listed flags of %s", keyOf(ctx))
 				assert.Equal(t, wantSubset.GetFlags(), gotSubset.GetFlags(), "listed states of %s", keyOf(ctx))
@@ -232,7 +232,7 @@ func TestEquivalence_ConfigurationAndChange(t *testing.T) {
 			set := runtimeOf(t, data, formatOf(path))
 			names := flagNamesOf(t, data, formatOf(path))
 
-			wantFlags, err := legacy.GetFlagsFromCache()
+			wantFlags, err := legacy.FlagsFromCache()
 			require.NoError(t, err)
 
 			assert.JSONEq(t, mustJSON(t, wantFlags), mustJSON(t, set.Configuration(nil)))
@@ -308,7 +308,7 @@ func TestEquivalence_EnrichmentAndEnvironment(t *testing.T) {
 			assert.InDelta(t, tt.wantPlanFlag, planFlag.Value, 0, "the enrichment is applied")
 			assert.Equal(t, tt.wantEnvFlag, envFlag.Value, "the environment is applied only when it is set")
 
-			assert.Equal(t, legacy.GetEvaluationContextEnrichment(), eval.EvaluationContextEnrichment(set))
+			assert.Equal(t, legacy.EvaluationContextEnrichment(), eval.EvaluationContextEnrichment(set))
 			assert.Equal(t,
 				mustJSON(t, legacy.AllFlagsState(ffcontext.NewEvaluationContext("u"))),
 				mustJSON(t, eval.AllFlagsState(t.Context(), set, ffcontext.NewEvaluationContext("u"))))

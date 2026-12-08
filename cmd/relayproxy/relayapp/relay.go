@@ -368,6 +368,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	// OpenTelemetry starts before the core: the clients of the core are built with its providers
 	otelService := startTelemetry(ctx, &settings.Telemetry)
 
+	//nolint:contextcheck // coreDeps builds AfterSwap hooks (Revalidate) without an operation context
 	deps := coreDeps(opts, logger, streams, metrics)
 	deps.Tracing = otelService.Providers()
 

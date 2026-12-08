@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -67,8 +68,8 @@ func (fc *InMemoryCache) Init(flags map[string]dto.DTO) {
 		if err == nil {
 			cache[key] = &flagToAdd
 		} else {
-			fc.Logger.Error("[cache] invalid configuration for flag",
-				slog.String("key", key), slog.Any("error", err))
+			fc.Logger.LogAttrs(context.Background(), slog.LevelError, "[cache] invalid configuration for flag",
+				slog.String("key", key), slog.String("error", err.Error()))
 		}
 	}
 
@@ -80,8 +81,8 @@ func (fc *InMemoryCache) addFlag(key string, value *flagdef.InternalFlag) {
 	if err == nil {
 		fc.Flags[key] = value
 	} else {
-		fc.Logger.Error("[cache] invalid configuration for flag",
-			slog.String("key", key), slog.Any("error", err))
+		fc.Logger.LogAttrs(context.Background(), slog.LevelError, "[cache] invalid configuration for flag",
+			slog.String("key", key), slog.String("error", err.Error()))
 	}
 }
 

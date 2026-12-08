@@ -47,11 +47,13 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	stopWatching := context.AfterFunc(s.stopCtx, cancel) //nolint:contextcheck // the stop request is the server's own
 	defer stopWatching()
 
-	// The flag source checks that requests ask for run on the run context of the caller, not on one of a request and
-	// not on the one that Stop ends: a bulk evaluation that is still in flight while the servers drain gets its check.
-	// They end when the servers have stopped (this function returns) or when the caller ends its run context, which
-	// the relay does after the servers and the exporters; the start waits for them.
-	gateCtx, endGate := context.WithCancel(runCtx)
+	// Initialize OpenTelemetry before starting configGate and listeners so providers exist when routes build.
+	s.initTelemetry(ctx)
+
+	// The flag source checks that requests ask for run on a non-cancellable base of the caller context: a bulk
+	// evaluation still in flight while the servers drain gets its check even if StartWithContext's ctx is cancelled.
+	// Checks end deterministically via endGate once serve returns.
+	gateCtx, endGate := context.WithCancel(context.WithoutCancel(runCtx))
 	gateDone := make(chan struct{})
 
 	go func() {
@@ -68,22 +70,6 @@ func (s *Server) StartWithContext(ctx context.Context) {
 		endGate()
 		<-gateDone
 	}()
-
-	// start the OpenTelemetry tracing service, unless its owner did
-	if !s.otelHandedIn {
-		err := s.otelService.Init(ctx, &s.settings.Telemetry)
-		if err != nil {
-			s.logger.LogAttrs(ctx, slog.LevelError,
-				"error while initializing OTel, continuing without tracing enabled",
-				slogkit.Err(err),
-			)
-			// we can continue because otel is not mandatory to start the server
-		}
-
-		if err == nil && s.installGlobalTelemetry {
-			s.otelService.Install(logctx.With(ctx, s.logger))
-		}
-	}
 
 	// one line at the start, always: whether OpenTelemetry is on, and how
 	described := s.otelService.Describe(&s.settings.Telemetry)
@@ -630,4 +616,29 @@ func (s *Server) logOpsListener(ctx context.Context) {
 // isMonitoringPortConfigured checks if the monitoring port is configured.
 func (s *Server) isMonitoringPortConfigured() bool {
 	return s.monitoringHandler != nil && s.settings.MonitoringPort > 0
+}
+
+func (s *Server) initTelemetry(ctx context.Context) {
+	if s.otelHandedIn {
+		return
+	}
+
+	err := s.otelService.Init(ctx, &s.settings.Telemetry)
+	if err != nil {
+		s.logger.LogAttrs(ctx, slog.LevelError,
+			"error while initializing OTel, continuing without tracing enabled",
+			slogkit.Err(err),
+		)
+
+		return
+	}
+
+	if s.otelService.TracerProvider() != nil || s.otelService.MeterProvider() != nil {
+		//nolint:contextcheck // initRoutes builds static mux/huma handlers not bound to startup ctx
+		s.initRoutes()
+	}
+
+	if s.installGlobalTelemetry {
+		s.otelService.Install(logctx.With(ctx, s.logger))
+	}
 }

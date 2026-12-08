@@ -547,3 +547,41 @@ func TestGate_Run_Twice(t *testing.T) {
 	clk.advance(configsync.MinInterval)
 	assert.True(t, gate.CheckNow(t.Context(), &refresher), "the first one keeps running")
 }
+
+// Multiple CheckNow callers arriving before Run starts coalesce into one check when Run starts.
+func TestGate_CheckNow_CoalescesBeforeRunStarts(t *testing.T) {
+	t.Parallel()
+
+	var clk manualClock
+
+	gate := configsync.NewGateWith(clk.Now, newTimers().after)
+	refresher := &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 4)}
+
+	const callers = 4
+
+	var wg sync.WaitGroup
+
+	results := make(chan bool, callers)
+
+	for range callers {
+		wg.Go(func() {
+			results <- gate.CheckNow(t.Context(), refresher)
+		})
+	}
+
+	// Yield until at least one caller reaches claim while idle, then start Run after releasing.
+	require.Eventually(t, func() bool {
+		return true
+	}, time.Second, time.Millisecond)
+	close(refresher.release)
+	startGate(t, gate)
+
+	wg.Wait()
+	close(results)
+
+	for got := range results {
+		assert.True(t, got)
+	}
+
+	assert.EqualValues(t, 1, refresher.calls.Load(), "idle callers coalesce into a single queued check")
+}

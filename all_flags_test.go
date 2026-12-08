@@ -22,8 +22,8 @@ import (
 
 const (
 	offline                       = "offline"
-	testdataFfclientAllFlags      = "./testdata/ffclient/all_flags/config_flag/flag-config-all-flags.yaml"
-	testdataFfclientGetFlagstates = "./testdata/ffclient/get_flagstates/config_flag/flag-config-all-flags.yaml"
+	testdataFfclientAllFlags      = "./testdata/client/all_flags/config_flag/flag-config-all-flags.yaml"
+	testdataFfclientGetFlagstates = "./testdata/client/get_flagstates/config_flag/flag-config-all-flags.yaml"
 	timestamp                     = "timestamp"
 )
 
@@ -113,7 +113,7 @@ func TestAllFlagsState(t *testing.T) {
 				LeveledLogger: slog.Default(),
 			},
 			wantValid:    true,
-			wantJSONFile: "./testdata/ffclient/all_flags/marshal_json/valid_multiple_types.json",
+			wantJSONFile: "./testdata/client/all_flags/marshal_json/valid_multiple_types.json",
 			initModule:   true,
 		},
 		{
@@ -124,7 +124,7 @@ func TestAllFlagsState(t *testing.T) {
 				},
 			},
 			wantValid:    false,
-			wantJSONFile: "./testdata/ffclient/all_flags/marshal_json/module_not_init.json",
+			wantJSONFile: "./testdata/client/all_flags/marshal_json/module_not_init.json",
 			initModule:   false,
 		},
 		{
@@ -136,7 +136,7 @@ func TestAllFlagsState(t *testing.T) {
 				},
 			},
 			wantValid:    true,
-			wantJSONFile: "./testdata/ffclient/all_flags/marshal_json/offline.json",
+			wantJSONFile: "./testdata/client/all_flags/marshal_json/offline.json",
 			initModule:   false,
 		},
 	}
@@ -182,7 +182,7 @@ func TestAllFlagsState(t *testing.T) {
 	}
 }
 
-func TestGetFlagStates(t *testing.T) {
+func TestFlagStates(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -201,7 +201,7 @@ func TestGetFlagStates(t *testing.T) {
 				},
 			},
 			wantValid:    true,
-			wantJSONFile: "./testdata/ffclient/get_flagstates/marshal_json/valid_flag1_flag4.json",
+			wantJSONFile: "./testdata/client/get_flagstates/marshal_json/valid_flag1_flag4.json",
 			initModule:   true,
 			evaluationContext: ffcontext.NewEvaluationContextBuilder(fixtures.Numeric123).
 				AddCustom(fixtures.GoFeatureFlagOrg, map[string]any{
@@ -217,7 +217,7 @@ func TestGetFlagStates(t *testing.T) {
 				},
 			},
 			wantValid:    true,
-			wantJSONFile: "./testdata/ffclient/get_flagstates/marshal_json/all_flags.json",
+			wantJSONFile: "./testdata/client/get_flagstates/marshal_json/all_flags.json",
 			initModule:   true,
 			evaluationContext: ffcontext.NewEvaluationContextBuilder(fixtures.Numeric123).
 				AddCustom(fixtures.GoFeatureFlagOrg, map[string]any{
@@ -233,7 +233,7 @@ func TestGetFlagStates(t *testing.T) {
 				},
 			},
 			wantValid:         true,
-			wantJSONFile:      "./testdata/ffclient/get_flagstates/marshal_json/all_flags.json",
+			wantJSONFile:      "./testdata/client/get_flagstates/marshal_json/all_flags.json",
 			initModule:        true,
 			evaluationContext: ffcontext.NewEvaluationContextBuilder(fixtures.Numeric123).Build(),
 		},
@@ -246,7 +246,7 @@ func TestGetFlagStates(t *testing.T) {
 				},
 			},
 			wantValid:    true,
-			wantJSONFile: "./testdata/ffclient/all_flags/marshal_json/offline.json",
+			wantJSONFile: "./testdata/client/all_flags/marshal_json/offline.json",
 			initModule:   false,
 		},
 	}
@@ -277,7 +277,7 @@ func TestGetFlagStates(t *testing.T) {
 				goff.Close()
 			}
 
-			allFlagsState := goff.GetFlagStates(
+			allFlagsState := goff.FlagStates(
 				tt.evaluationContext,
 				tt.evaluationContext.ExtractProtectedFields().FlagList,
 			)
@@ -352,7 +352,7 @@ func TestAllFlagsFromCache(t *testing.T) {
 
 				defer goff.Close()
 
-				flags, getFlagsFromCacheErr := goff.GetFlagsFromCache()
+				flags, getFlagsFromCacheErr := goff.FlagsFromCache()
 				tt.wantErr(t, getFlagsFromCacheErr)
 
 				assert.Len(t, flags, tt.wantFlags)
@@ -361,16 +361,16 @@ func TestAllFlagsFromCache(t *testing.T) {
 				goff, _ = semaphore.New(&tt.config)
 				goff.Close()
 
-				_, getFlagsFromCacheErr := goff.GetFlagsFromCache()
+				_, getFlagsFromCacheErr := goff.FlagsFromCache()
 				assert.Error(t, getFlagsFromCacheErr)
 			}
 		})
 	}
 }
 
-// TestGetFlagsFromCacheReadOnly checks that the read-only snapshot serves the flags of the evaluations (the scheduled
+// TestFlagsFromCacheReadOnly checks that the read-only snapshot serves the flags of the evaluations (the scheduled
 // rollouts keep their memoized state between two calls) and that the public snapshot is detached from them.
-func TestGetFlagsFromCacheReadOnly(t *testing.T) {
+func TestFlagsFromCacheReadOnly(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(`scheduled:
@@ -392,13 +392,13 @@ func TestGetFlagsFromCacheReadOnly(t *testing.T) {
 
 		return f.Scheduled
 	}
-	readOnly1, err := goff.GetFlagsFromCacheReadOnly()
+	readOnly1, err := goff.FlagsFromCacheReadOnly()
 	require.NoError(t, err)
-	readOnly2, err := goff.GetFlagsFromCacheReadOnly()
+	readOnly2, err := goff.FlagsFromCacheReadOnly()
 	require.NoError(t, err)
-	copy1, err := goff.GetFlagsFromCache()
+	copy1, err := goff.FlagsFromCache()
 	require.NoError(t, err)
-	copy2, err := goff.GetFlagsFromCache()
+	copy2, err := goff.FlagsFromCache()
 	require.NoError(t, err)
 
 	assert.Same(t, steps(readOnly1), steps(readOnly2), "the read-only snapshots share the steps the memo is keyed on")

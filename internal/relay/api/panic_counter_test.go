@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -89,4 +90,45 @@ func TestServer_PanicCounterSharedMetrics(t *testing.T) {
 	assert.InDelta(t, 2, series["ops"], 0)
 	assert.InDelta(t, 0, series["api"], 0)
 	assert.Len(t, series, 2)
+}
+
+type panicAfterWriteStream struct{ emptySSE }
+
+func (panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("partial"))
+
+	panic(strings.Repeat("X", 2048))
+}
+
+// A handler panic after the response started is still counted, and huge panic values are capped in logs.
+func TestServer_PanicAfterWriteCountedAndCapped(t *testing.T) {
+	t.Parallel()
+
+	metrics, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	conf := testConfig(t)
+	conf.flags = newDefaultFlags(t, nil)
+	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, SSEService: panicAfterWriteStream{}}, logger)
+
+	rec := httptest.NewRecorder()
+	srv.Handler().
+		ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream/v1/sse/flag/change", nil))
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "partial", rec.Body.String())
+	assert.InDelta(t, 1, panicSeries(t, metrics.Registry)[metric.ListenerAPI], 0)
+
+	var panicAttr string
+
+	for _, entry := range logs.All() {
+		if entry.Message == "panic recovered" {
+			panicAttr, _ = entry.ContextMap()["panic"].(string)
+		}
+	}
+
+	require.NotEmpty(t, panicAttr)
+	assert.Less(t, len(panicAttr), 1024)
 }

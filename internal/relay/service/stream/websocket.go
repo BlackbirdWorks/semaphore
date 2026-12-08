@@ -127,13 +127,8 @@ type WebsocketMonitor interface {
 	WaitIdle(ctx context.Context) error
 }
 
-// WebsocketService is the service interface that handle the websocket connections
-// This service is able to broadcast a notification to all the open websockets.
-type WebsocketService interface {
-	KeyedWebsocketService
-	WebsocketMonitor
-	OrderedWebsocketService
-
+// WebsocketConnections is the registration and disconnect surface of a websocket service.
+type WebsocketConnections interface {
 	// Register is adding the connection to the list of open connection of the flagset.
 	Register(c WebsocketConnector, flagsetName string)
 	// RegisterAnonymous is Register for a connection that has no API key: the flag set is the public flag set of
@@ -142,10 +137,22 @@ type WebsocketService interface {
 	// DisconnectAnonymous closes the connections without a key whose flag set is not keep; an empty keep closes all
 	// of them. A connection with a key is never touched.
 	DisconnectAnonymous(keep string)
+	// DisconnectFlagSet removes every open connection of flagSet and returns their closers so clients reconnect and
+	// fetch fresh state.
+	DisconnectFlagSet(flagSet string) []func()
 	// Deregister is removing the connection from the list of open connection.
 	Deregister(c WebsocketConnector)
 	// Connections is the number of open connections.
 	Connections() int
+}
+
+// WebsocketService is the service interface that handle the websocket connections
+// This service is able to broadcast a notification to all the open websockets.
+type WebsocketService interface {
+	KeyedWebsocketService
+	WebsocketMonitor
+	OrderedWebsocketService
+	WebsocketConnections
 
 	// Close stops the writers and closes all open connections. It returns when the writers and the closes ended, or
 	// when ctx ends first: the error then wraps the cause of ctx and says how many goroutines it did not wait for.
@@ -589,6 +596,39 @@ func (w *WebsocketBroker) DisconnectAnonymous(keep string) {
 
 		_ = client.conn.Close()
 	}
+}
+
+// DisconnectFlagSet removes every connection of flagSet and returns their closers so clients reconnect and fetch fresh
+// state.
+func (w *WebsocketBroker) DisconnectFlagSet(flagSet string) []func() {
+	w.mutex.Lock()
+
+	var (
+		closers []func()
+		retired []*wsClient
+	)
+
+	for conn, client := range w.clients {
+		if client.flagset != flagSet {
+			continue
+		}
+
+		retired = append(retired, client)
+
+		w.removeLocked(client)
+		delete(w.anonymous, conn)
+		delete(w.keyed, conn)
+
+		closers = append(closers, func() { closeConn(conn) })
+	}
+
+	w.mutex.Unlock()
+
+	for _, client := range retired {
+		w.retire(client)
+	}
+
+	return closers
 }
 
 // Deregister is removing the connection from the list of open connection.

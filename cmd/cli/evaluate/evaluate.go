@@ -92,7 +92,7 @@ func (e evaluate) getFlagList(ctx context.Context, goff *semaphore.Client) ([]st
 		return []string{e.flag}, nil
 	}
 
-	flags, err := goff.GetFlagsFromCacheWithContext(ctx)
+	flags, err := goff.FlagsFromCacheWithContext(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("getting the flags of the configuration: %w", err)
 	}

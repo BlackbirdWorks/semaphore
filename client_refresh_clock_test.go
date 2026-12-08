@@ -42,7 +42,7 @@ func (r *countingRetriever) Retrieve(ctx context.Context) ([]byte, error) {
 	return body, nil
 }
 
-func TestClient_GetCacheRefreshDate_PollRefreshes(t *testing.T) {
+func TestClient_CacheRefreshDate_PollRefreshes(t *testing.T) {
 	t.Parallel()
 
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
@@ -57,20 +57,20 @@ func TestClient_GetCacheRefreshDate_PollRefreshes(t *testing.T) {
 
 			defer gff.Close()
 
-			first := gff.GetCacheRefreshDate()
+			first := gff.CacheRefreshDate()
 			assert.Equal(t, clocktest.Instant(), first)
 
 			control.StepWall(time.Minute)
 			time.Sleep(time.Second)
 			synctest.Wait()
 
-			assert.Equal(t, first.Add(time.Minute), gff.GetCacheRefreshDate(),
+			assert.Equal(t, first.Add(time.Minute), gff.CacheRefreshDate(),
 				"the cache was not refreshed by the background updater at the first tick")
 		})
 	})
 }
 
-func TestClient_GetCacheRefreshDate_NotBeforeTheInterval(t *testing.T) {
+func TestClient_CacheRefreshDate_NotBeforeTheInterval(t *testing.T) {
 	t.Parallel()
 
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
@@ -85,26 +85,26 @@ func TestClient_GetCacheRefreshDate_NotBeforeTheInterval(t *testing.T) {
 
 			defer gff.Close()
 
-			first := gff.GetCacheRefreshDate()
+			first := gff.CacheRefreshDate()
 
 			control.StepWall(time.Minute)
 			// no fake time passed inside New, so the ticker is 30s from now
 			time.Sleep(30*time.Second - time.Nanosecond)
 			synctest.Wait()
 
-			assert.Equal(t, first, gff.GetCacheRefreshDate(),
+			assert.Equal(t, first, gff.CacheRefreshDate(),
 				"the cache was refreshed even though the polling interval had not elapsed")
 
 			time.Sleep(time.Nanosecond)
 			synctest.Wait()
 
-			assert.Equal(t, first.Add(time.Minute), gff.GetCacheRefreshDate(),
+			assert.Equal(t, first.Add(time.Minute), gff.CacheRefreshDate(),
 				"the cache was not refreshed when the polling interval elapsed")
 		})
 	})
 }
 
-func TestClient_GetCacheRefreshDate_Offline(t *testing.T) {
+func TestClient_CacheRefreshDate_Offline(t *testing.T) {
 	t.Parallel()
 
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
@@ -122,7 +122,7 @@ func TestClient_GetCacheRefreshDate_Offline(t *testing.T) {
 
 			defer gff.Close()
 
-			first := gff.GetCacheRefreshDate()
+			first := gff.CacheRefreshDate()
 
 			control.StepWall(time.Minute)
 			time.Sleep(5 * time.Minute)
@@ -131,7 +131,7 @@ func TestClient_GetCacheRefreshDate_Offline(t *testing.T) {
 			// the date of an offline client is always the zero time, so only the reads tell that it does not poll
 			assert.Zero(t, retriever.calls.Load(), "an offline client read its retriever")
 
-			assert.Equal(t, first, gff.GetCacheRefreshDate(), "an offline client refreshed its cache")
+			assert.Equal(t, first, gff.CacheRefreshDate(), "an offline client refreshed its cache")
 		})
 	})
 }
@@ -162,7 +162,7 @@ func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
 
 			defer goff.Close()
 
-			cacheRefresh := goff.GetCacheRefreshDate()
+			cacheRefresh := goff.CacheRefreshDate()
 
 			// the file changes and the clock moves: nothing polls, so nothing refreshes
 			newContent, readErr := os.ReadFile(flagConfigSecondFile)
@@ -173,11 +173,11 @@ func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
 			time.Sleep(5 * time.Minute)
 			synctest.Wait()
 
-			assert.Equal(t, cacheRefresh, goff.GetCacheRefreshDate(), "polling is disabled and the cache was refreshed")
+			assert.Equal(t, cacheRefresh, goff.CacheRefreshDate(), "polling is disabled and the cache was refreshed")
 
 			// a forced refresh does refresh it, at the date of the clock
 			goff.ForceRefresh()
-			assert.Equal(t, cacheRefresh.Add(time.Minute), goff.GetCacheRefreshDate())
+			assert.Equal(t, cacheRefresh.Add(time.Minute), goff.CacheRefreshDate())
 		})
 	})
 }
@@ -207,21 +207,21 @@ func Test_ForceRefreshCache(t *testing.T) {
 
 		defer gffClient.Close()
 
-		refreshTime := gffClient.GetCacheRefreshDate()
+		refreshTime := gffClient.CacheRefreshDate()
 
 		// modify the file: the cache is not refreshed by it
 		newContent, err := os.ReadFile(flagConfigSecondFile)
 		require.NoError(t, err)
 		require.NoError(t, os.WriteFile(tempFile.Name(), newContent, 0o600))
-		assert.Equal(t, refreshTime, gffClient.GetCacheRefreshDate())
+		assert.Equal(t, refreshTime, gffClient.CacheRefreshDate())
 
 		// the forced refresh lands on the date of the clock
 		control.StepWall(time.Minute)
 		gffClient.ForceRefresh()
-		assert.Equal(t, refreshTime.Add(time.Minute), gffClient.GetCacheRefreshDate())
+		assert.Equal(t, refreshTime.Add(time.Minute), gffClient.CacheRefreshDate())
 
 		gffClient.SetOffline(true)
 		gffClient.ForceRefresh()
-		assert.Equal(t, time.Time{}, gffClient.GetCacheRefreshDate())
+		assert.Equal(t, time.Time{}, gffClient.CacheRefreshDate())
 	})
 }

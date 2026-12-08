@@ -11,7 +11,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -20,7 +19,7 @@ var _ Service = (*Dispatcher)(nil)
 // Service dispatches flag change notifications to the notifiers.
 type Service interface {
 	Close()
-	Notify(oldCache, newCache map[string]flagdef.Flag, log *slog.Logger)
+	Notify(ctx context.Context, oldCache, newCache map[string]flagdef.Flag)
 }
 
 // DefaultCloseTimeout is how long [Dispatcher.Close] lets the sends in flight finish before it cancels them. It is the
@@ -70,14 +69,14 @@ func NewDispatcher(notifiers []notifier.Notifier, opts ...DispatcherOption) *Dis
 // log is the logger to use.
 // Once [Dispatcher.Close] has begun, Notify sends nothing: the caller gets no notification for that change. The sends
 // that were admitted before Close are the ones it drains.
-func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slog.Logger) {
+func (c *Dispatcher) Notify(ctx context.Context, oldCache, newCache map[string]flagdef.Flag) {
 	diff := c.getDifferences(oldCache, newCache)
 	if !diff.HasDiff() {
 		return
 	}
 
 	// the sends are background work: the logger of the call is their logger, with the component
-	base := logctx.With(context.Background(), logctx.Component(nilguard.LoggerOrDiscard(log), "notification"))
+	base := logctx.With(context.WithoutCancel(ctx), logctx.Component(logctx.From(ctx), "notification"))
 
 	// the check and the admission of the sends are one step under the lock, and Close sets the flag under the same
 	// lock: no send is admitted after the pass that cancels them

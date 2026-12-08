@@ -148,3 +148,98 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 	require.NotNil(t, cause)
 	assert.NoError(t, *cause, "the check was not cut by the drain")
 }
+
+// Cancelling StartWithContext's ctx still lets an in-flight configGate check complete during drain,
+// and /health does not panic when MonitoringService is nil.
+func TestServer_CancelledStartCtxKeepsGateCheckAndNilHealthDoesNotPanic(t *testing.T) {
+	t.Parallel()
+
+	set, err := newDefaultFlags(t, nil).FlagSet("")
+	require.NoError(t, err)
+
+	resolver := &heldCheckResolver{
+		Resolver: &mock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
+		entered:  make(chan struct{}, 1), release: make(chan struct{}),
+	}
+	conf := testConfig(t)
+
+	listener, port := testhelpers.ListenLocal(t)
+	conf.settings.Port = port
+
+	metrics, metricsErr := metric.NewMetrics()
+	require.NoError(t, metricsErr)
+
+	srv := newTestServer(t, conf, &service.Services{Metrics: metrics}, newTestLogger(t).Slog,
+		api.WithListener(listener), api.WithFlagSetResolver(resolver))
+
+	startCtx, cancelStart := context.WithCancel(t.Context())
+	startDone := make(chan struct{})
+
+	go func() {
+		defer close(startDone)
+
+		srv.StartWithContext(startCtx)
+	}()
+
+	baseURL := fmt.Sprintf(httpLocalhostD, port)
+	waitForServer(t, baseURL)
+
+	// /health returns 200 even without a MonitoringService (no recovered panic).
+	healthReq, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+"/health", http.NoBody)
+	require.NoError(t, reqErr)
+
+	healthResp, doErr := testclient.New(t).Do(healthReq)
+	require.NoError(t, doErr)
+
+	_ = healthResp.Body.Close()
+	assert.Equal(t, http.StatusOK, healthResp.StatusCode)
+	assert.Empty(t, panicSeries(t, metrics.Registry)["api"])
+
+	status := make(chan int, 1)
+
+	go func() {
+		req, postErr := http.NewRequestWithContext(t.Context(), http.MethodPost,
+			baseURL+bulkPath+"?flagConfigEtag=newer", strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+		if !assert.NoError(t, postErr) {
+			status <- 0
+
+			return
+		}
+
+		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+		resp, errDo := testclient.New(t).Do(req)
+		if !assert.NoError(t, errDo) {
+			status <- 0
+
+			return
+		}
+
+		_ = resp.Body.Close()
+
+		status <- resp.StatusCode
+	}()
+
+	<-resolver.entered
+	cancelStart()
+
+	require.Eventually(t, func() bool {
+		conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), "tcp", listener.Addr().String())
+		if dialErr != nil {
+			return true
+		}
+
+		_ = conn.Close()
+
+		return false
+	}, 10*time.Second, 5*time.Millisecond, "the server never began to drain")
+
+	close(resolver.release)
+
+	assert.Equal(t, http.StatusOK, <-status)
+	<-startDone
+
+	cause := resolver.ctxAfter.Load()
+	require.NotNil(t, cause)
+	assert.NoError(t, *cause)
+}

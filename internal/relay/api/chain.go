@@ -10,13 +10,11 @@ import (
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/cleanpath"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
-	"github.com/blackbirdworks/huma-middleware/middleware/recovery"
 	"github.com/blackbirdworks/huma-middleware/middleware/tracing"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
-	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -84,6 +82,8 @@ func (s *Server) tracingOptions() []tracing.Option {
 
 	if s.tracerProvider != nil {
 		opts = append(opts, tracing.WithTracerProvider(s.tracerProvider))
+	} else if provider := s.otelService.TracerProvider(); provider != nil {
+		opts = append(opts, tracing.WithTracerProvider(provider))
 	}
 
 	if s.propagator != nil {
@@ -251,25 +251,4 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 	}
 
 	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(metric.ListenerOps))...)
-}
-
-// recovery turns a panic of a handler into a 500 with the error body of the relay proxy; the library logs it with
-// the error level through the request logger and marks the span. A panic that is recovered before the response had
-// started is counted for the listener (the library calls the handler below only then; a panic after the response
-// started is logged and not counted, because counting it needs a log handler of our own, whose Handle method takes a
-// large [slog.Record] by value and so trips the hugeParam linter). The recovery is inside the access log, the span and
-// the HTTP metrics, which see the 500 like any other.
-func (s *Server) recovery(listener string) middleware.Func {
-	debug := s.settings.Debug
-	metrics := s.services.Metrics
-
-	return recovery.Handler(
-		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
-			err := &recovery.PanicError{Value: recovered}
-			requestlog.RecordError(r.Context(), err)
-			metrics.IncHTTPPanic(listener)
-
-			helper.WriteError(w, r, err, debug)
-		}),
-	)
 }

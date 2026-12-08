@@ -15,6 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // Client is the part of a valkey-go client that the provider uses. A [valkey.Client] (a single node, a sentinel
@@ -44,17 +46,15 @@ type Provider struct {
 	observer  Observer
 	closer    func()
 	segs      map[string]*segmentConfig
-	drained   chan struct{}
 	closeDone chan struct{} // closed when the owned client has closed, see startClose
 	missing   MissingKey
 	probeSets []string // keys of the set segments that Init probes: one per namespace
 	probeKeys []string // member keys that Init probes for the keys layout: one per namespace
+	inflight  ctxwait.Group
 	timeout   time.Duration
 	maxID     int
-	inflight  sync.WaitGroup
 	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
 	closeOnce sync.Once
-	drainOnce sync.Once
 	lastFail  atomic.Uint32
 	ready     atomic.Bool
 	closed    atomic.Bool
@@ -259,7 +259,7 @@ func ClientOption(clientOpt *valkey.ClientOption, opts *Options) valkey.ClientOp
 // Close closes the client when the provider owns it (see Dial) and does nothing otherwise. It waits for the close.
 // It is safe to call more than once. Use Shutdown for a close that is bound by a deadline.
 func (p *Provider) Close() {
-	<-p.startClose()
+	<-p.startClose(context.Background())
 }
 
 // placements returns where the members of each segment are, for the probes of Init.
@@ -691,21 +691,9 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	p.closed.Store(true)
 	p.admitMu.Unlock()
 
-	// one waiter for every Shutdown call, however many of them time out
-	p.drainOnce.Do(func() {
-		p.drained = make(chan struct{})
-
-		go func() {
-			p.inflight.Wait()
-			close(p.drained)
-		}()
-	})
-
 	var waitErr error
 
-	select {
-	case <-p.drained:
-	case <-ctx.Done():
+	if p.inflight.Wait(ctx) != nil {
 		waitErr = fmt.Errorf("valkey segment: shutdown: %w", ctx.Err())
 	}
 
@@ -714,7 +702,7 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	// valkey-go can wait for its own timer when it closes a connection of a silent peer: the close runs in the
 	// background and Shutdown returns at the deadline. The close happens once and ends by itself.
 	select {
-	case <-p.startClose():
+	case <-p.startClose(context.WithoutCancel(ctx)):
 	case <-ctx.Done():
 		if waitErr == nil {
 			waitErr = fmt.Errorf("valkey segment: shutdown: close: %w", ctx.Err())
@@ -726,7 +714,7 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 
 // startClose starts the close of the owned client, once, in the background, and returns the channel that is closed
 // when it has ended. A client with no owner is closed already.
-func (p *Provider) startClose() <-chan struct{} {
+func (p *Provider) startClose(ctx context.Context) <-chan struct{} {
 	p.closeOnce.Do(func() {
 		p.closeDone = make(chan struct{})
 
@@ -739,7 +727,7 @@ func (p *Provider) startClose() <-chan struct{} {
 		go func() {
 			defer close(p.closeDone)
 
-			p.closer()
+			_ = panicguard.Call(ctx, "valkey segment close", p.closer)
 		}()
 	})
 
@@ -980,10 +968,12 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 			Failed: len(lookups), Total: len(lookups)}
 	}
 
+	cmds := p.commands(lookups, steps)
+
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	results := p.do(callCtx, steps, p.commands(lookups, steps))
+	results := p.do(callCtx, steps, cmds)
 	obs.RoundTrips = 1
 
 	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
@@ -1012,7 +1002,7 @@ func (p *Provider) admit() bool {
 		return false
 	}
 
-	p.inflight.Add(1)
+	p.inflight.Add()
 
 	return true
 }

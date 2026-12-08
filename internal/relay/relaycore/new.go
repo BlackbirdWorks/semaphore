@@ -137,6 +137,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
+	//nolint:contextcheck // flagdef.NewService warns on legacy settings without an operation context
 	c.svc = flagdef.NewService(
 		flagdef.WithLogger(c.log),
 		flagdef.WithSpanRefusals(cfg.Observability.Tracing.SpanAttributes.Refusals()),

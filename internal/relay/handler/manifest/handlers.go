@@ -81,6 +81,7 @@ func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
 		)
 	}
 
+	//nolint:contextcheck // flagmanifest builds manifest definitions without an operation context
 	manifest, err := flagmanifest.GenerateDefinitionFromFlags(flags, flagmanifest.WithLogger(logger))
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "error while generating manifest", slogkit.Err(err))

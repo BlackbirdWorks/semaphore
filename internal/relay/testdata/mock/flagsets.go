@@ -94,7 +94,35 @@ func (e Engine) RawVariation(
 
 // GetFlagStates evaluates the listed flags.
 func (e Engine) GetFlagStates(_ context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
-	return e.Client.GetFlagStates(evalCtx, flags)
+	return e.Client.FlagStates(evalCtx, flags)
+}
+
+// GetFlagsFromCache forwards to [semaphore.Client.FlagsFromCache].
+func (e Engine) GetFlagsFromCache() (map[string]flagdef.Flag, error) {
+	res, err := e.Client.FlagsFromCache()
+	if err != nil {
+		return res, fmt.Errorf("flags from cache: %w", err)
+	}
+
+	return res, nil
+}
+
+// GetFlagsFromCacheWithContext forwards to [semaphore.Client.FlagsFromCacheWithContext].
+func (e Engine) GetFlagsFromCacheWithContext(ctx context.Context) (map[string]flagdef.Flag, error) {
+	res, err := e.Client.FlagsFromCacheWithContext(ctx)
+	if err != nil {
+		return res, fmt.Errorf("flags from cache: %w", err)
+	}
+
+	return res, nil
+}
+
+// GetCacheRefreshDate forwards to [semaphore.Client.CacheRefreshDate].
+func (e Engine) GetCacheRefreshDate() time.Time { return e.Client.CacheRefreshDate() }
+
+// GetEvaluationContextEnrichment forwards to [semaphore.Client.EvaluationContextEnrichment].
+func (e Engine) GetEvaluationContextEnrichment() map[string]any {
+	return e.Client.EvaluationContextEnrichment()
 }
 
 // AllFlagsState evaluates every flag.
@@ -105,7 +133,7 @@ func (e Engine) AllFlagsState(_ context.Context, evalCtx ffcontext.Context) flag
 // FlagChange hashes the JSON encoding of every flag and of the whole table, as the version 1 endpoint did: the test
 // double stands for the flag change memo of the flag set of the runtime.
 func (e Engine) FlagChange() (map[string]uint32, uint32, error) {
-	flags, err := e.Client.GetFlagsFromCache()
+	flags, err := e.Client.FlagsFromCache()
 	if err != nil {
 		return nil, 0, fmt.Errorf("reading the flags: %w", err)
 	}
@@ -150,7 +178,7 @@ func (e Engine) FlagChangeTag() (string, error) {
 // ConfigTag is a tag of the encoding of the listed flags: the test double stands for the hash that the flag set of the
 // runtime makes of what the configuration answer holds.
 func (e Engine) ConfigTag(flagsToList []string) (string, bool) {
-	flags, err := e.Client.GetFlagsFromCache()
+	flags, err := e.Client.FlagsFromCache()
 	if err != nil {
 		return "", false
 	}
@@ -420,7 +448,7 @@ func (monitoring) Health() model.HealthResponse { return model.HealthResponse{In
 
 func (m monitoring) Info() (model.InfoResponse, error) {
 	if m.flags.IsDefaultFlagSet() {
-		date := m.flags.def.GetCacheRefreshDate()
+		date := m.flags.def.CacheRefreshDate()
 
 		return model.InfoResponse{LatestCacheRefresh: &date}, nil
 	}
@@ -429,7 +457,7 @@ func (m monitoring) Info() (model.InfoResponse, error) {
 	latest := time.Time{}
 
 	for name, client := range m.flags.sets {
-		dates[name] = client.GetCacheRefreshDate()
+		dates[name] = client.CacheRefreshDate()
 		if dates[name].After(latest) {
 			latest = dates[name]
 		}
