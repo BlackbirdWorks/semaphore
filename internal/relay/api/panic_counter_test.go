@@ -92,43 +92,93 @@ func TestServer_PanicCounterSharedMetrics(t *testing.T) {
 	assert.Len(t, series, 2)
 }
 
-type panicAfterWriteStream struct{ emptySSE }
+type panicAfterWriteStream struct {
+	emptySSE
 
-func (panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("partial"))
-
-	panic(strings.Repeat("X", 2048))
+	panicVal         string
+	writeBeforePanic bool
 }
 
-// A handler panic after the response started is still counted, and huge panic values are capped in logs.
-func TestServer_PanicAfterWriteCountedAndCapped(t *testing.T) {
-	t.Parallel()
-
-	metrics, err := metric.NewMetrics()
-	require.NoError(t, err)
-
-	logger, logs := slogutil.NewObserver(slog.LevelDebug)
-	conf := testConfig(t)
-	conf.flags = newDefaultFlags(t, nil)
-	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, SSEService: panicAfterWriteStream{}}, logger)
-
-	rec := httptest.NewRecorder()
-	srv.Handler().
-		ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream/v1/sse/flag/change", nil))
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "partial", rec.Body.String())
-	assert.InDelta(t, 1, panicSeries(t, metrics.Registry)[metric.ListenerAPI], 0)
-
-	var panicAttr string
-
-	for _, entry := range logs.All() {
-		if entry.Message == "panic recovered" {
-			panicAttr, _ = entry.ContextMap()["panic"].(string)
-		}
+func (s panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	if s.writeBeforePanic {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial"))
 	}
 
-	require.NotEmpty(t, panicAttr)
-	assert.Less(t, len(panicAttr), 1024)
+	panic(s.panicVal)
+}
+
+// A handler panic is counted whether it happens before or after headers are sent, and logged panic values are capped.
+func TestServer_Handler_PanicRecovery(t *testing.T) {
+	t.Parallel()
+
+	huge := strings.Repeat("X", 2048)
+
+	tests := []struct {
+		name             string
+		panicVal         string
+		wantBodySubstr   string
+		wantStatus       int
+		wantPanics       float64
+		wantMaxLogLen    int
+		writeBeforePanic bool
+	}{
+		{
+			name:             "panic after writing response is still counted and capped",
+			panicVal:         huge,
+			writeBeforePanic: true,
+			wantStatus:       http.StatusOK,
+			wantBodySubstr:   "partial",
+			wantPanics:       1,
+			wantMaxLogLen:    1024,
+		},
+		{
+			name:           "panic before writing returns 500 and is counted and capped",
+			panicVal:       huge,
+			wantStatus:     http.StatusInternalServerError,
+			wantBodySubstr: "Internal Server Error",
+			wantPanics:     1,
+			wantMaxLogLen:  1024,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			conf := testConfig(t)
+			conf.flags = newDefaultFlags(t, nil)
+			services := &service.Services{
+				Metrics: metrics,
+				SSEService: panicAfterWriteStream{
+					panicVal:         tt.panicVal,
+					writeBeforePanic: tt.writeBeforePanic,
+				},
+			}
+			srv := newTestServer(t, conf, services, logger)
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream/v1/sse/flag/change", nil)
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Contains(t, rec.Body.String(), tt.wantBodySubstr)
+			assert.InDelta(t, tt.wantPanics, panicSeries(t, metrics.Registry)[metric.ListenerAPI], 0)
+
+			var panicAttr string
+
+			for _, entry := range logs.All() {
+				if entry.Message == "panic recovered" {
+					panicAttr, _ = entry.ContextMap()["panic"].(string)
+				}
+			}
+
+			require.NotEmpty(t, panicAttr)
+			assert.Less(t, len(panicAttr), tt.wantMaxLogLen)
+		})
+	}
 }

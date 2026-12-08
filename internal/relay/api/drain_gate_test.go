@@ -149,82 +149,39 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 	assert.NoError(t, *cause, "the check was not cut by the drain")
 }
 
-// Cancelling StartWithContext's ctx still lets an in-flight configGate check complete during drain,
-// and /health does not panic when MonitoringService is nil.
-func TestServer_CancelledStartCtxKeepsGateCheckAndNilHealthDoesNotPanic(t *testing.T) {
-	t.Parallel()
+type gateCheckResult struct {
+	err    error
+	status int
+}
 
-	set, err := newDefaultFlags(t, nil).FlagSet("")
-	require.NoError(t, err)
+func postGateCheck(ctx context.Context, client *http.Client, baseURL string, results chan<- gateCheckResult) {
+	req, postErr := http.NewRequestWithContext(ctx, http.MethodPost,
+		baseURL+bulkPath+"?flagConfigEtag=newer", strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+	if postErr != nil {
+		results <- gateCheckResult{err: postErr}
 
-	resolver := &heldCheckResolver{
-		Resolver: &mock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
-		entered:  make(chan struct{}, 1), release: make(chan struct{}),
+		return
 	}
-	conf := testConfig(t)
 
-	listener, port := testhelpers.ListenLocal(t)
-	conf.settings.Port = port
+	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 
-	metrics, metricsErr := metric.NewMetrics()
-	require.NoError(t, metricsErr)
+	resp, errDo := client.Do(req)
+	if errDo != nil {
+		results <- gateCheckResult{err: errDo}
 
-	srv := newTestServer(t, conf, &service.Services{Metrics: metrics}, newTestLogger(t).Slog,
-		api.WithListener(listener), api.WithFlagSetResolver(resolver))
+		return
+	}
 
-	startCtx, cancelStart := context.WithCancel(t.Context())
-	startDone := make(chan struct{})
+	_ = resp.Body.Close()
 
-	go func() {
-		defer close(startDone)
+	results <- gateCheckResult{status: resp.StatusCode}
+}
 
-		srv.StartWithContext(startCtx)
-	}()
-
-	baseURL := fmt.Sprintf(httpLocalhostD, port)
-	waitForServer(t, baseURL)
-
-	// /health returns 200 even without a MonitoringService (no recovered panic).
-	healthReq, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+"/health", http.NoBody)
-	require.NoError(t, reqErr)
-
-	healthResp, doErr := testclient.New(t).Do(healthReq)
-	require.NoError(t, doErr)
-
-	_ = healthResp.Body.Close()
-	assert.Equal(t, http.StatusOK, healthResp.StatusCode)
-	assert.Empty(t, panicSeries(t, metrics.Registry)["api"])
-
-	status := make(chan int, 1)
-
-	go func() {
-		req, postErr := http.NewRequestWithContext(t.Context(), http.MethodPost,
-			baseURL+bulkPath+"?flagConfigEtag=newer", strings.NewReader(`{"context":{"targetingKey":"u"}}`))
-		if !assert.NoError(t, postErr) {
-			status <- 0
-
-			return
-		}
-
-		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-
-		resp, errDo := testclient.New(t).Do(req)
-		if !assert.NoError(t, errDo) {
-			status <- 0
-
-			return
-		}
-
-		_ = resp.Body.Close()
-
-		status <- resp.StatusCode
-	}()
-
-	<-resolver.entered
-	cancelStart()
+func awaitListenerClosed(t *testing.T, addr string) {
+	t.Helper()
 
 	require.Eventually(t, func() bool {
-		conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), "tcp", listener.Addr().String())
+		conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
 		if dialErr != nil {
 			return true
 		}
@@ -233,13 +190,112 @@ func TestServer_CancelledStartCtxKeepsGateCheckAndNilHealthDoesNotPanic(t *testi
 
 		return false
 	}, 10*time.Second, 5*time.Millisecond, "the server never began to drain")
+}
 
-	close(resolver.release)
+// StartWithContext decouples the configGate check lifecycle from StartWithContext cancellation,
+// and /health handles nil MonitoringService without panicking.
+func TestServer_StartWithContext_DrainGate(t *testing.T) {
+	t.Parallel()
 
-	assert.Equal(t, http.StatusOK, <-status)
-	<-startDone
+	tests := []struct {
+		name             string
+		cancelStartCtx   bool
+		nilMonitoring    bool
+		wantHealthStatus int
+		wantCheckStatus  int
+		wantPanics       float64
+	}{
+		{
+			name:             "cancelled start context with nil monitoring service",
+			cancelStartCtx:   true,
+			nilMonitoring:    true,
+			wantHealthStatus: http.StatusOK,
+			wantCheckStatus:  http.StatusOK,
+			wantPanics:       0,
+		},
+		{
+			name:             "active start context with monitoring service",
+			cancelStartCtx:   false,
+			nilMonitoring:    false,
+			wantHealthStatus: http.StatusOK,
+			wantCheckStatus:  http.StatusOK,
+			wantPanics:       0,
+		},
+	}
 
-	cause := resolver.ctxAfter.Load()
-	require.NotNil(t, cause)
-	assert.NoError(t, *cause)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set, err := newDefaultFlags(t, nil).FlagSet("")
+			require.NoError(t, err)
+
+			resolver := &heldCheckResolver{
+				Resolver: &mock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
+				entered:  make(chan struct{}, 1),
+				release:  make(chan struct{}),
+			}
+			conf := testConfig(t)
+
+			listener, port := testhelpers.ListenLocal(t)
+			conf.settings.Port = port
+
+			metrics, metricsErr := metric.NewMetrics()
+			require.NoError(t, metricsErr)
+
+			services := &service.Services{Metrics: metrics}
+			if !tt.nilMonitoring {
+				services.MonitoringService = okMonitoring{}
+			}
+
+			srv := newTestServer(t, conf, services, newTestLogger(t).Slog,
+				api.WithListener(listener), api.WithFlagSetResolver(resolver))
+
+			startCtx, cancelStart := context.WithCancel(t.Context())
+			defer cancelStart()
+
+			startDone := make(chan struct{})
+
+			go func() {
+				defer close(startDone)
+
+				srv.StartWithContext(startCtx)
+			}()
+
+			baseURL := fmt.Sprintf(httpLocalhostD, port)
+			waitForServer(t, baseURL)
+
+			healthReq, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+"/health", http.NoBody)
+			require.NoError(t, reqErr)
+
+			healthResp, doErr := testclient.New(t).Do(healthReq)
+			require.NoError(t, doErr)
+
+			_ = healthResp.Body.Close()
+			assert.Equal(t, tt.wantHealthStatus, healthResp.StatusCode)
+			assert.InDelta(t, tt.wantPanics, panicSeries(t, metrics.Registry)["api"], 0)
+
+			results := make(chan gateCheckResult, 1)
+			go postGateCheck(t.Context(), testclient.New(t), baseURL, results)
+
+			<-resolver.entered
+
+			if tt.cancelStartCtx {
+				cancelStart()
+				awaitListenerClosed(t, listener.Addr().String())
+			}
+
+			close(resolver.release)
+
+			got := <-results
+			require.NoError(t, got.err)
+			assert.Equal(t, tt.wantCheckStatus, got.status)
+			cancelStart()
+			<-startDone
+
+			cause := resolver.ctxAfter.Load()
+			require.NotNil(t, cause)
+			assert.NoError(t, *cause)
+		})
+	}
 }

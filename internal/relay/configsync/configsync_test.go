@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -548,40 +549,60 @@ func TestGate_Run_Twice(t *testing.T) {
 	assert.True(t, gate.CheckNow(t.Context(), &refresher), "the first one keeps running")
 }
 
-// Multiple CheckNow callers arriving before Run starts coalesce into one check when Run starts.
-func TestGate_CheckNow_CoalescesBeforeRunStarts(t *testing.T) {
+// CheckNow callers arriving before Run starts coalesce into a single queued check when Run begins.
+func TestGate_CheckNow_IdleCoalescing(t *testing.T) {
 	t.Parallel()
 
-	var clk manualClock
+	tests := []struct {
+		name          string
+		callers       int
+		wantRefreshes int64
+		wantAllOK     bool
+	}{
+		{name: "single idle caller", callers: 1, wantRefreshes: 1, wantAllOK: true},
+		{name: "multiple idle callers coalesce", callers: 4, wantRefreshes: 1, wantAllOK: true},
+	}
 
-	gate := configsync.NewGateWith(clk.Now, newTimers().after)
-	refresher := &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 4)}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	const callers = 4
+			synctest.Test(t, func(t *testing.T) {
+				var clk manualClock
 
-	var wg sync.WaitGroup
+				gate := configsync.NewGateWith(clk.Now, newTimers().after)
+				refresher := &blockingRefresher{
+					release: make(chan struct{}),
+					entered: make(chan struct{}, tt.callers),
+				}
 
-	results := make(chan bool, callers)
+				results := make(chan bool, tt.callers)
 
-	for range callers {
-		wg.Go(func() {
-			results <- gate.CheckNow(t.Context(), refresher)
+				for range tt.callers {
+					go func() {
+						results <- gate.CheckNow(t.Context(), refresher)
+					}()
+				}
+
+				synctest.Wait()
+				close(refresher.release)
+
+				runCtx, stopRun := context.WithCancel(t.Context())
+				runDone := make(chan error, 1)
+
+				go func() {
+					runDone <- gate.Run(runCtx)
+				}()
+
+				for range tt.callers {
+					assert.Equal(t, tt.wantAllOK, <-results)
+				}
+
+				assert.Equal(t, tt.wantRefreshes, refresher.calls.Load())
+
+				stopRun()
+				require.NoError(t, <-runDone)
+			})
 		})
 	}
-
-	// Yield until at least one caller reaches claim while idle, then start Run after releasing.
-	require.Eventually(t, func() bool {
-		return true
-	}, time.Second, time.Millisecond)
-	close(refresher.release)
-	startGate(t, gate)
-
-	wg.Wait()
-	close(results)
-
-	for got := range results {
-		assert.True(t, got)
-	}
-
-	assert.EqualValues(t, 1, refresher.calls.Load(), "idle callers coalesce into a single queued check")
 }

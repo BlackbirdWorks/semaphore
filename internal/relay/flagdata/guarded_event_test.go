@@ -29,47 +29,75 @@ func (a *panicFirstApplier) Submit(content *flagruntime.Content) {
 	a.recorder.Submit(content)
 }
 
-// A panic while one source event is handled (here the applier that the pass hands its content to) drops that event
-// only: Run goes on with the next one, the caller that waits for the pass is released, and the next pass is applied.
+// A panic while one source event is handled rolls back that pass so a plain pass retries applying the
+// unapplied content, and subsequent updates continue applying normally.
 func TestConsumer_Run_AnEventThatPanicsIsDropped(t *testing.T) {
 	t.Parallel()
 
-	applier := &panicFirstApplier{recorder: &recorder{}}
-	cons := flagdata.New(&flagdata.Config{Applier: applier, Now: newFakeClock().Now})
-	events := make(chan flagsource.Event)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-
-	done := make(chan error, 1)
-	go func() { done <- cons.Run(ctx, events) }()
-
-	wait, stopWait := context.WithTimeout(t.Context(), 10*time.Second)
-	defer stopWait()
-
-	send := func(event flagsource.Event) {
-		select {
-		case events <- event:
-		case <-wait.Done():
-			require.Fail(t, "the consumer did not take the event")
-		}
+	tests := []struct {
+		name                 string
+		wantCalls            int64
+		wantApplied          int
+		sendUpdateAfterRetry bool
+	}{
+		{
+			name:        "plain retry pass applies rolled-back content",
+			wantCalls:   2,
+			wantApplied: 1,
+		},
+		{
+			name:                 "retry pass plus follow-up update both apply",
+			sendUpdateAfterRetry: true,
+			wantCalls:            3,
+			wantApplied:          2,
+		},
 	}
 
-	send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}))
-	send(pass(setOne))
-	require.NoError(t, cons.Await(wait, 1), "the waiter of the pass that panicked is released")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	// A plain pass without another KindSet event retries submitting the unapplied content from the rolled-back pass.
-	send(pass(setOne))
-	require.NoError(t, cons.Await(wait, 2))
+			applier := &panicFirstApplier{recorder: &recorder{}}
+			cons := flagdata.New(&flagdata.Config{Applier: applier, Now: newFakeClock().Now})
+			events := make(chan flagsource.Event)
 
-	send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}))
-	send(pass(setOne))
-	require.NoError(t, cons.Await(wait, 3))
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 
-	assert.Equal(t, int64(3), applier.calls.Load())
-	assert.Len(t, applier.all(), 2, "both the retried pass and the next update were applied")
+			done := make(chan error, 1)
 
-	cancel()
-	require.NoError(t, <-done)
+			go func() { done <- cons.Run(ctx, events) }()
+
+			wait, stopWait := context.WithTimeout(t.Context(), 10*time.Second)
+			defer stopWait()
+
+			send := func(event flagsource.Event) {
+				select {
+				case events <- event:
+				case <-wait.Done():
+					require.Fail(t, "the consumer did not take the event")
+				}
+			}
+
+			send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}))
+			send(pass(setOne))
+			require.NoError(t, cons.Await(wait, 1), "the waiter of the pass that panicked is released")
+
+			// A plain pass without another KindSet event retries submitting the unapplied content.
+			send(pass(setOne))
+			require.NoError(t, cons.Await(wait, 2))
+
+			if tt.sendUpdateAfterRetry {
+				send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}))
+				send(pass(setOne))
+				require.NoError(t, cons.Await(wait, 3))
+			}
+
+			assert.Equal(t, tt.wantCalls, applier.calls.Load())
+			assert.Len(t, applier.all(), tt.wantApplied)
+
+			cancel()
+			require.NoError(t, <-done)
+		})
+	}
 }
