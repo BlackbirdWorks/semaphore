@@ -88,6 +88,8 @@ func (s *Server) tracingOptions() []tracing.Option {
 
 	if s.propagator != nil {
 		opts = append(opts, tracing.WithPropagators(s.propagator))
+	} else if propagator := s.otelService.Providers().Propagator; propagator != nil {
+		opts = append(opts, tracing.WithPropagators(propagator))
 	}
 
 	return opts

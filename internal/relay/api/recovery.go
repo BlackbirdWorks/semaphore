@@ -74,16 +74,19 @@ func recoverRequest(
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
 		span.RecordError(panicErr, trace.WithStackTrace(true))
 		span.SetStatus(codes.Error, panicErr.Error())
-		span.SetAttributes(attribute.Int("http.response.status_code", http.StatusInternalServerError))
+
+		if !tracker.wrote {
+			span.SetAttributes(attribute.Int("http.response.status_code", http.StatusInternalServerError))
+		}
 	}
 
 	metrics.IncHTTPPanic(listener)
+	requestlog.RecordError(ctx, panicErr)
 
 	if tracker.wrote {
 		return
 	}
 
-	requestlog.RecordError(ctx, panicErr)
 	helper.WriteError(tracker, r, panicErr, debug)
 }
 

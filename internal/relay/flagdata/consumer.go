@@ -358,7 +358,7 @@ func (c *Consumer) expire(ctx context.Context) {
 	c.mu.Unlock()
 
 	if c.unsaved && c.lastRes != nil {
-		c.persist(c.lastRes)
+		c.persist(ctx, c.lastRes)
 	}
 
 	c.markReady(ctx)
@@ -839,7 +839,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	c.stats = status
 	c.mu.Unlock()
 
-	c.dispatchApply(res, changed, redated, func() {
+	c.dispatchApply(ctx, res, changed, redated, func() {
 		// Roll back state on panic so a plain retry pass sees the unapplied content and submits it again.
 		c.gen = prevGen
 		c.sum = prevSum
@@ -857,7 +857,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 
 	if !changed && c.unsaved && c.pulled {
 		// the first pull completed and changed nothing: the state that was served is the one to save
-		c.persist(res)
+		c.persist(ctx, res)
 	}
 
 	if c.pulled {
@@ -874,7 +874,9 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	}
 }
 
-func (c *Consumer) dispatchApply(res *result, changed, redated bool, rollback func()) {
+func (c *Consumer) dispatchApply(
+	ctx context.Context, res *result, changed, redated bool, rollback func(),
+) {
 	if changed || redated {
 		submitted := false
 		defer func() {
@@ -889,7 +891,7 @@ func (c *Consumer) dispatchApply(res *result, changed, redated bool, rollback fu
 	}
 
 	if changed {
-		c.persist(res)
+		c.persist(ctx, res)
 	}
 }
 
@@ -1065,7 +1067,7 @@ func (c *Consumer) submit(res *result) {
 // passed): a first generation that a source has not reported would be a partial state. What was held back goes when the
 // first pull completes, also when that changes nothing. After it every generation goes, with the restored flag sets
 // that no source has confirmed, so a source that stays silent does not lose its cached part.
-func (c *Consumer) persist(res *result) {
+func (c *Consumer) persist(ctx context.Context, res *result) {
 	if c.cfg.OnGeneration == nil {
 		return
 	}
@@ -1101,9 +1103,14 @@ func (c *Consumer) persist(res *result) {
 		}
 	}
 
-	c.cfg.OnGeneration(&Generation{
-		ETag: `"` + res.sum + `"`, Document: encoded, Objects: objects, Number: c.gen, Revision: c.revision,
+	err = panicguard.Call(ctx, "flag data persist generation", func() {
+		c.cfg.OnGeneration(&Generation{
+			ETag: `"` + res.sum + `"`, Document: encoded, Objects: objects, Number: c.gen, Revision: c.revision,
+		})
 	})
+	if err != nil {
+		return
+	}
 
 	c.unsaved = false
 }

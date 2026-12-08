@@ -182,6 +182,12 @@ func TestConsumer_Run_OnGenerationPanicKeepsGeneration(t *testing.T) {
 			send(pass(setOne))
 			require.NoError(t, cons.Await(wait, 1))
 
+			select {
+			case <-cons.Ready():
+			default:
+				assert.Fail(t, "consumer should be ready even when OnGeneration panics")
+			}
+
 			if tt.sendSecondUpdate {
 				send(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}))
 			}
