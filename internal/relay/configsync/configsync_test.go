@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -546,4 +547,62 @@ func TestGate_Run_Twice(t *testing.T) {
 	require.ErrorIs(t, gate.Run(t.Context()), configsync.ErrRunTwice)
 	clk.advance(configsync.MinInterval)
 	assert.True(t, gate.CheckNow(t.Context(), &refresher), "the first one keeps running")
+}
+
+// CheckNow callers arriving before Run starts coalesce into a single queued check when Run begins.
+func TestGate_CheckNow_IdleCoalescing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		callers       int
+		wantRefreshes int64
+		wantAllOK     bool
+	}{
+		{name: "single idle caller", callers: 1, wantRefreshes: 1, wantAllOK: true},
+		{name: "multiple idle callers coalesce", callers: 4, wantRefreshes: 1, wantAllOK: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				var clk manualClock
+
+				gate := configsync.NewGateWith(clk.Now, newTimers().after)
+				refresher := &blockingRefresher{
+					release: make(chan struct{}),
+					entered: make(chan struct{}, tt.callers),
+				}
+
+				results := make(chan bool, tt.callers)
+
+				for range tt.callers {
+					go func() {
+						results <- gate.CheckNow(t.Context(), refresher)
+					}()
+				}
+
+				synctest.Wait()
+				close(refresher.release)
+
+				runCtx, stopRun := context.WithCancel(t.Context())
+				runDone := make(chan error, 1)
+
+				go func() {
+					runDone <- gate.Run(runCtx)
+				}()
+
+				for range tt.callers {
+					assert.Equal(t, tt.wantAllOK, <-results)
+				}
+
+				assert.Equal(t, tt.wantRefreshes, refresher.calls.Load())
+
+				stopRun()
+				require.NoError(t, <-runDone)
+			})
+		})
+	}
 }

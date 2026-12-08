@@ -1,6 +1,7 @@
 package flagmanifest
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 
@@ -44,13 +45,23 @@ func GenerateDefinitionFromFlags(flags map[string]flagdef.Flag, opts ...Option) 
 	for flagName, rawFlag := range flags {
 		internalFlag, ok := rawFlag.(*flagdef.InternalFlag)
 		if !ok || internalFlag == nil {
-			logger.Error("unexpected flag type, expected InternalFlag", slog.String("flag", flagName))
+			logger.LogAttrs(
+				context.Background(),
+				slog.LevelError,
+				"unexpected flag type, expected InternalFlag",
+				slog.String("flag", flagName),
+			)
 
 			continue
 		}
 
 		if internalFlag.Variations == nil {
-			logger.Error("flag ignored: no variations provided", slog.String("flag", flagName))
+			logger.LogAttrs(
+				context.Background(),
+				slog.LevelError,
+				"flag ignored: no variations provided",
+				slog.String("flag", flagName),
+			)
 
 			continue
 		}
@@ -68,7 +79,12 @@ func GenerateDefinitionFromFlags(flags map[string]flagdef.Flag, opts ...Option) 
 
 		defaultValue, ok := (*metadata)["defaultValue"]
 		if !ok {
-			logger.Warn("flag ignored: no default value provided", slog.String("flag", flagName))
+			logger.LogAttrs(
+				context.Background(),
+				slog.LevelWarn,
+				"flag ignored: no default value provided",
+				slog.String("flag", flagName),
+			)
 
 			continue
 		}

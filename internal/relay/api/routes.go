@@ -191,7 +191,12 @@ func (s *Server) initRoutes() {
 	s.addClientRoutes(client)
 	s.addHealthRoutes(client)
 
-	httpMetrics := s.httpMetrics()
+	if !s.httpMetricsSet {
+		s.httpMetricsMw = s.httpMetrics()
+		s.httpMetricsSet = true
+	}
+
+	httpMetrics := s.httpMetricsMw
 
 	s.apiHandler = s.apiChain(client, httpMetrics)
 	s.listenerRoutes.Main = client.routes()

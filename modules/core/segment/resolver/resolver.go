@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/calldecision"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/lrucache"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/shutdownbound"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -124,24 +125,21 @@ type Resolver struct {
 	observer      Observer
 	stopErr       error
 	inner         atomic.Pointer[providerRef]
-	drained       chan struct{}
 	states        atomic.Pointer[map[string]*segState]
 	versionCursor atomic.Pointer[string]
 	stopDone      chan struct{}
+	wg            ctxwait.Group
 	firstStop     *shutdownbound.Bound
 	now           func() time.Time
 	opts          Options
-	wg            sync.WaitGroup
 	maxID         int
 	maxOver       int
 	timeout       time.Duration
 	shutdownGrace time.Duration
-	inflight      atomic.Int64
 	overdue       atomic.Int64
 	rawLimit      int
 	admit         sync.RWMutex
 	stopOnce      sync.Once
-	drainOnce     sync.Once
 	mu            sync.Mutex
 	panicking     atomic.Bool
 	closed        bool
@@ -573,7 +571,7 @@ func (r *Resolver) Status() Status {
 	states := *r.states.Load()
 	status := Status{
 		Segments: make(map[string]SegmentStatus, len(states)),
-		Running:  int(r.inflight.Load()),
+		Running:  r.wg.Running(),
 		Overdue:  int(r.overdue.Load()),
 	}
 
@@ -690,36 +688,9 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 	first := *r.firstStop
 	r.admit.Unlock()
 
-	// one wait for the calls in flight, shared by every Shutdown: a caller that gives up leaves no goroutine behind
-	r.drainOnce.Do(func() {
-		r.drained = make(chan struct{})
-
-		// no call can enter any more: with none in flight there is nothing to wait for, and no goroutine is started
-		if r.inflight.Load() == 0 {
-			close(r.drained)
-
-			return
-		}
-
-		go func() {
-			r.wg.Wait()
-			close(r.drained)
-		}()
-	})
-
-	// no call can enter any more, so a count of zero means the calls are done: do not let a context that ended while
-	// the goroutine above had not run yet (a heavily loaded machine) turn into "calls still running" and skip the
-	// Shutdown of the store
-	if r.inflight.Load() > 0 {
-		select {
-		case <-r.drained: // drained already: that wins over a context that ended too
-		default:
-			select {
-			case <-r.drained:
-			case <-ctx.Done():
-				return fmt.Errorf("%w: %d calls still running: %w", ErrShutdown, r.inflight.Load(), ctx.Err())
-			}
-		}
+	err := r.wg.Wait(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %d calls still running: %w", ErrShutdown, r.wg.Running(), ctx.Err())
 	}
 
 	stopper := r.store().Capabilities().Shutdowner
@@ -949,9 +920,40 @@ func (r *Resolver) emit(sst *segState, tr breaker.Transition) {
 // run is the shared call to the store.
 func (r *Resolver) run(shared *call, leaders []leader) {
 	defer r.wg.Done()
-	defer r.inflight.Add(-1)
 	defer shared.cancel()
 
+	if panicguard.Call(shared.ctx, "segment resolver run", func() {
+		r.runGuarded(shared, leaders)
+	}) != nil {
+		// Ensure every flight's done channel closes if internal settle/deliver panics so waiters never hang.
+		for i := range leaders {
+			lead := &leaders[i]
+
+			lead.sst.mu.Lock()
+			if lead.sst.flights[lead.key] == lead.flt {
+				delete(lead.sst.flights, lead.key)
+			}
+
+			lead.sst.mu.Unlock()
+
+			if lead.sst.brk != nil {
+				lead.sst.brk.Record(lead.gen, breaker.Neutral, time.Time{})
+			}
+
+			select {
+			case <-lead.flt.done:
+			default:
+				if lead.flt.err == nil {
+					lead.flt.err = ErrProviderPanic
+				}
+
+				close(lead.flt.done)
+			}
+		}
+	}
+}
+
+func (r *Resolver) runGuarded(shared *call, leaders []leader) {
 	// A store that ignores its context keeps running after the deadline: it is a failure of the store from the moment
 	// it is overdue, not when (if ever) it returns, so that the breaker stops the new calls while the stuck ones are
 	// still out. The breaker is told before the counter moves, so a reader that sees the counter sees the failure
@@ -1434,8 +1436,7 @@ func (r *Resolver) start(shared *call, pend []pending) {
 		}
 	}
 
-	r.wg.Add(1)
-	r.inflight.Add(1)
+	r.wg.Add()
 
 	go r.run(shared, leaders)
 }
@@ -1451,11 +1452,7 @@ func (r *Resolver) enter() (func(), error) {
 		return nil, ErrClosed
 	}
 
-	r.wg.Add(1)
-	r.inflight.Add(1)
+	r.wg.Add()
 
-	return func() {
-		r.inflight.Add(-1)
-		r.wg.Done()
-	}, nil
+	return r.wg.Done, nil
 }

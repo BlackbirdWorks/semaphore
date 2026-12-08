@@ -680,6 +680,7 @@ func (g *gatedWebsocket) BroadcastChange(flagset string, _ uint64, diff notifier
 func (*gatedWebsocket) DisconnectAnonymous(string) {}
 
 func (*gatedWebsocket) DisconnectRevoked(stream.KeyRoutes) []func() { return nil }
+func (*gatedWebsocket) DisconnectFlagSet(string) []func()           { return nil }
 func (*gatedWebsocket) Close(context.Context) error                 { return nil }
 
 func (*gatedWebsocket) WaitIdle(context.Context) error { return nil }
@@ -1274,4 +1275,275 @@ func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
 	require.Equal(t, []string{relayMixedSet}, names(told), "websocket: nothing for the change of the relay only")
 	left := slices.Collect(maps.Keys(told[0].diff.Updated))
 	assert.Equal(t, []string{relaySecondKey}, left, "the flag of the relay only is left out")
+}
+
+type panicStreamState struct {
+	wsCloserRan         chan struct{}
+	sseDisconnectedCh   chan struct{}
+	wsDisconnectedSet   string
+	sseDisconnectedSet  string
+	wsDeliveredFlagSet  []string
+	sseDeliveredFlagSet []string
+	wsAnonCalled        int
+	sseAnonCalled       int
+	sseRevokedCalled    int
+	wsRevokedCalled     int
+	mu                  sync.Mutex
+	panicOnWSAnon       bool
+	panicOnSSEAnon      bool
+	panicOnSSERevoked   bool
+	panicOnWSSend       bool
+	panicOnSSESend      bool
+}
+
+type panicWSBroker struct {
+	stream.WebsocketService
+
+	state *panicStreamState
+}
+
+func (p *panicWSBroker) BroadcastChange(flagsetName string, _ uint64, _ notifier.DiffCache) {
+	if p.state.panicOnWSSend && flagsetName == "a" {
+		panic("send boom")
+	}
+
+	p.state.mu.Lock()
+	p.state.wsDeliveredFlagSet = append(p.state.wsDeliveredFlagSet, flagsetName)
+	p.state.mu.Unlock()
+}
+
+func (p *panicWSBroker) DisconnectAnonymous(string) {
+	p.state.mu.Lock()
+	p.state.wsAnonCalled++
+	panicNow := p.state.panicOnWSAnon
+	p.state.mu.Unlock()
+
+	if panicNow {
+		panic("ws anon boom")
+	}
+}
+
+func (p *panicWSBroker) DisconnectRevoked(stream.KeyRoutes) []func() {
+	p.state.mu.Lock()
+	p.state.wsRevokedCalled++
+	p.state.mu.Unlock()
+
+	return nil
+}
+
+func (p *panicWSBroker) DisconnectFlagSet(flagSet string) []func() {
+	p.state.mu.Lock()
+	p.state.wsDisconnectedSet = flagSet
+	p.state.mu.Unlock()
+
+	ch := p.state.wsCloserRan
+
+	return []func(){func() { close(ch) }}
+}
+
+func (*panicWSBroker) Close(context.Context) error    { return nil }
+func (*panicWSBroker) WaitIdle(context.Context) error { return nil }
+
+type panicSSEBroker struct {
+	stream.SSEService
+
+	state *panicStreamState
+}
+
+func (s *panicSSEBroker) BroadcastConfigChange(flagsetName string, _ stream.ConfigIdentity) error {
+	if s.state.panicOnSSESend && flagsetName == "a" {
+		panic("sse send boom")
+	}
+
+	s.state.mu.Lock()
+	s.state.sseDeliveredFlagSet = append(s.state.sseDeliveredFlagSet, flagsetName)
+	s.state.mu.Unlock()
+
+	return nil
+}
+
+func (s *panicSSEBroker) DisconnectAnonymous(string) {
+	s.state.mu.Lock()
+	s.state.sseAnonCalled++
+	panicNow := s.state.panicOnSSEAnon
+	s.state.mu.Unlock()
+
+	if panicNow {
+		panic("sse anon boom")
+	}
+}
+
+func (s *panicSSEBroker) DisconnectRevoked(stream.KeyRoutes) {
+	s.state.mu.Lock()
+	s.state.sseRevokedCalled++
+	panicNow := s.state.panicOnSSERevoked
+	s.state.mu.Unlock()
+
+	if panicNow {
+		panic("sse revoked boom")
+	}
+}
+
+func (s *panicSSEBroker) DisconnectFlagSet(flagSet string) {
+	s.state.mu.Lock()
+	s.state.sseDisconnectedSet = flagSet
+	s.state.mu.Unlock()
+	close(s.state.sseDisconnectedCh)
+}
+
+func (*panicSSEBroker) Close(context.Context) error { return nil }
+
+// Revalidate runs every broker disconnect call in isolation so a panic in one does not skip the others.
+func TestStreams_Revalidate_IsolatesPanics(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		panicOnWSAnon     bool
+		panicOnSSEAnon    bool
+		panicOnSSERevoked bool
+		wantWSAnon        int
+		wantSSEAnon       int
+		wantSSERevoked    int
+		wantWSRevoked     int
+	}{
+		{
+			name:           "websocket anonymous panic keeps running others",
+			panicOnWSAnon:  true,
+			wantWSAnon:     1,
+			wantSSEAnon:    1,
+			wantSSERevoked: 1,
+			wantWSRevoked:  1,
+		},
+		{
+			name:           "sse anonymous panic keeps running revoked",
+			panicOnSSEAnon: true,
+			wantWSAnon:     1,
+			wantSSEAnon:    1,
+			wantSSERevoked: 1,
+			wantWSRevoked:  1,
+		},
+		{
+			name:              "sse revoked panic keeps running websocket revoked",
+			panicOnSSERevoked: true,
+			wantWSAnon:        1,
+			wantSSEAnon:       1,
+			wantSSERevoked:    1,
+			wantWSRevoked:     1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			state := &panicStreamState{
+				panicOnWSAnon:     tt.panicOnWSAnon,
+				panicOnSSEAnon:    tt.panicOnSSEAnon,
+				panicOnSSERevoked: tt.panicOnSSERevoked,
+			}
+			streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
+				Websocket: &panicWSBroker{state: state},
+				SSE:       &panicSSEBroker{state: state},
+				Label:     tt.name,
+			})
+
+			t.Cleanup(func() { closeStreams(t, streams) })
+
+			streams.Revalidate(&flagruntime.Runtime{
+				ByKey: map[string]*flagruntime.FlagSet{"k1": {Name: "a"}},
+			})
+
+			state.mu.Lock()
+			assert.Equal(t, tt.wantWSAnon, state.wsAnonCalled)
+			assert.Equal(t, tt.wantSSEAnon, state.sseAnonCalled)
+			assert.Equal(t, tt.wantSSERevoked, state.sseRevokedCalled)
+			assert.Equal(t, tt.wantWSRevoked, state.wsRevokedCalled)
+			state.mu.Unlock()
+		})
+	}
+}
+
+// A lane send panic drops only that change, disconnects clients of the affected flag set, and keeps serving others.
+func TestStreams_Broadcast_PanicDisconnectsFlagSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		wantWSDisconnect  string
+		wantSSEDisconnect string
+		wantDelivered     string
+		wantDropped       corehttp.DropCounts
+		panicOnWSSend     bool
+		panicOnSSESend    bool
+	}{
+		{
+			name:             "websocket send panic",
+			panicOnWSSend:    true,
+			wantWSDisconnect: "a",
+			wantDelivered:    "b",
+			wantDropped:      corehttp.DropCounts{Websocket: 1},
+		},
+		{
+			name:              "sse send panic",
+			panicOnSSESend:    true,
+			wantSSEDisconnect: "a",
+			wantDelivered:     "b",
+			wantDropped:       corehttp.DropCounts{SSE: 1},
+		},
+		{
+			name:              "both lanes panic on send",
+			panicOnWSSend:     true,
+			panicOnSSESend:    true,
+			wantWSDisconnect:  "a",
+			wantSSEDisconnect: "a",
+			wantDelivered:     "b",
+			wantDropped:       corehttp.DropCounts{Websocket: 1, SSE: 1},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			state := &panicStreamState{
+				panicOnWSSend:     tt.panicOnWSSend,
+				panicOnSSESend:    tt.panicOnSSESend,
+				wsCloserRan:       make(chan struct{}),
+				sseDisconnectedCh: make(chan struct{}),
+			}
+			streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
+				Websocket: &panicWSBroker{state: state},
+				SSE:       &panicSSEBroker{state: state},
+				Label:     tt.name,
+			})
+
+			t.Cleanup(func() { closeStreams(t, streams) })
+
+			streams.Broadcast(added("a", "f1", &flagdef.InternalFlag{}))
+			streams.Broadcast(added(tt.wantDelivered, "f2", &flagdef.InternalFlag{}))
+
+			if tt.panicOnWSSend {
+				recv(t, state.wsCloserRan, "websocket DisconnectFlagSet closer")
+			}
+
+			if tt.panicOnSSESend {
+				recv(t, state.sseDisconnectedCh, "SSE DisconnectFlagSet")
+			}
+
+			require.Eventually(t, func() bool {
+				state.mu.Lock()
+				defer state.mu.Unlock()
+
+				return slices.Contains(state.wsDeliveredFlagSet, tt.wantDelivered) &&
+					slices.Contains(state.sseDeliveredFlagSet, tt.wantDelivered)
+			}, 2*time.Second, 5*time.Millisecond)
+
+			state.mu.Lock()
+			assert.Equal(t, tt.wantWSDisconnect, state.wsDisconnectedSet)
+			assert.Equal(t, tt.wantSSEDisconnect, state.sseDisconnectedSet)
+			state.mu.Unlock()
+			assert.Equal(t, tt.wantDropped, streams.Dropped())
+		})
+	}
 }

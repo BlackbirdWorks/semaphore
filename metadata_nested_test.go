@@ -76,8 +76,8 @@ func readers() map[string]metadataReader {
 
 			return all.GetFlags()[flag].Metadata
 		},
-		"GetFlagStates": func(c *semaphore.Client, flag, key string) map[string]any {
-			all := c.GetFlagStates(ffcontext.NewEvaluationContext(key), []string{flag})
+		"FlagStates": func(c *semaphore.Client, flag, key string) map[string]any {
+			all := c.FlagStates(ffcontext.NewEvaluationContext(key), []string{flag})
 
 			return all.GetFlags()[flag].Metadata
 		},

@@ -804,6 +804,7 @@ func (s rawSource) Evaluator() *flagruntime.Evaluator { return s.eval }
 func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Config) rawSource {
 	tb.Helper()
 
+	//nolint:contextcheck // flagdef.NewService warns on legacy settings without an operation context
 	svc := flagdef.NewService()
 	tb.Cleanup(svc.Close)
 

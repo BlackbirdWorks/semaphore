@@ -340,6 +340,11 @@ func (g *Gate) join() (*round, time.Duration) {
 
 	now := g.now()
 
+	if g.state == stateIdle && len(g.queue) > 0 {
+		// Coalesce concurrent callers arriving before Run starts onto the single queued check.
+		return g.queue[0].rnd, 0
+	}
+
 	if g.next != nil {
 		return g.next, max(g.next.at.Sub(now), 0)
 	}
@@ -379,6 +384,10 @@ func (g *Gate) claim(rnd *round, refresher service.Refresher) {
 
 		fallthrough
 	case stateIdle:
+		if g.state == stateIdle && len(g.queue) > 0 {
+			return
+		}
+
 		g.queue = append(g.queue, job{refresher: refresher, rnd: rnd, causes: slices.Clone(rnd.causes)})
 
 		select {

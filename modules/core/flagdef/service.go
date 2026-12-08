@@ -1,6 +1,7 @@
 package flagdef
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"sync"
@@ -85,7 +86,9 @@ func NewService(opts ...ServiceOption) *Service {
 	}
 
 	svc.legacy = legacy.NewWarner(func(kind, message string) {
-		svc.logger.Warn(
+		svc.logger.LogAttrs(
+			context.Background(),
+			slog.LevelWarn,
 			"legacy configuration setting used",
 			slog.String("legacyName", kind),
 			slog.String("warning", message),

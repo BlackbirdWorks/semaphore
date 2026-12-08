@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 var (
@@ -89,6 +90,7 @@ func (c *Manager) UpdateCache(
 	notifyChanges bool,
 ) {
 	newCache := NewInMemoryCache(c.service, c.logger)
+	//nolint:contextcheck // InMemoryCache.Init validates flags via flagdef without an operation context
 	newCache.Init(newFlags)
 	newCacheFlags := newCache.All()
 	oldCacheFlags := map[string]flagdef.Flag{}
@@ -104,7 +106,7 @@ func (c *Manager) UpdateCache(
 
 	if notifyChanges {
 		// notify the changes
-		c.notificationService.Notify(oldCacheFlags, newCacheFlags, logctx.From(ctx))
+		c.notificationService.Notify(ctx, oldCacheFlags, newCacheFlags)
 	}
 	// persist the cache on disk
 	if c.persistentFlagConfigurationFile != "" {
@@ -178,34 +180,40 @@ func (c *Manager) PersistCache(ctx context.Context, oldCache, newCache map[strin
 		// record of it carries the trace of the poll that caused it
 		detached := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
 		guarded := logctx.With(detached, c.logger)
-		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(oldCache, newCache) })
+		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(guarded, oldCache, newCache) })
 	})
 }
 
 // persist writes the flags to the file of the manager when they changed.
-func (c *Manager) persist(oldCache, newCache map[string]flagdef.Flag) {
+func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]flagdef.Flag) {
+	logger := logctx.From(ctx)
+
 	_, statErr := os.Stat(c.persistentFlagConfigurationFile)
 	if !os.IsNotExist(statErr) && cmp.Equal(oldCache, newCache) {
-		c.logger.Debug("No change in the cache, skipping the persist")
+		logger.LogAttrs(ctx, slog.LevelDebug, "No change in the cache, skipping the persist")
 
 		return
 	}
 
 	data, err := yaml.Marshal(newCache)
 	if err != nil {
-		c.logger.Error("Error while marshalling flags to persist", slog.Any("error", err))
+		logger.LogAttrs(ctx, slog.LevelError, "Error while marshalling flags to persist",
+			slogkit.Err(err))
 
 		return
 	}
 
 	err = os.WriteFile(c.persistentFlagConfigurationFile, data, 0o600)
 	if err != nil {
-		c.logger.Error("Error while writing flags to file", slog.Any("error", err))
+		logger.LogAttrs(ctx, slog.LevelError, "Error while writing flags to file",
+			slogkit.Err(err))
 
 		return
 	}
 
-	c.logger.Info(
+	logger.LogAttrs(
+		ctx,
+		slog.LevelInfo,
 		"Flags cache persisted to file",
 		slog.String("file", c.persistentFlagConfigurationFile),
 	)

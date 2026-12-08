@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"runtime/pprof"
 	"slices"
@@ -12,9 +13,12 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -50,6 +54,7 @@ type Streams struct {
 	reaper *reaper
 	// limiter caps the open streams of the replica; the server asks it for a slot, the shutdown drains it.
 	limiter *stream.Limiter
+	log     *slog.Logger
 	// publicClosed is set by [Streams.Revalidate] while the runtime has no public flags: the changes of the public flag
 	// set that are still queued then are not sent, so that no client without a key gets one after its access ended.
 	publicClosed atomic.Bool
@@ -72,7 +77,17 @@ func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
 
 // NewStreamsWith returns the streams on the given services and starts the workers. Call [Streams.Close] to stop them.
 func NewStreamsWith(cfg *StreamsConfig) *Streams {
-	out := &Streams{ws: cfg.Websocket, sse: cfg.SSE, limiter: cfg.Limiter}
+	var baseLog *slog.Logger
+	if cfg.Labels != nil {
+		baseLog = requestlog.From(cfg.Labels)
+	}
+
+	out := &Streams{
+		ws:      cfg.Websocket,
+		sse:     cfg.SSE,
+		limiter: cfg.Limiter,
+		log:     logctx.Component(nilguard.LoggerOrDiscard(baseLog), "streams"),
+	}
 	if out.limiter == nil {
 		out.limiter = stream.NewLimiter()
 	}
@@ -88,6 +103,8 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		}
 
 		out.ws.BroadcastChange(seen.FlagSet, seen.Snapshot, seen.Diff)
+	}, func(flagSet string) {
+		out.reaper.offer(out.ws.DisconnectFlagSet(flagSet))
 	})
 	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", func(change *flagruntime.Change) {
 		if _, relayOnly := clientVisible(change); relayOnly {
@@ -106,6 +123,8 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		config.Snapshot = change.Snapshot
 
 		_ = out.sse.BroadcastConfigChange(change.FlagSet, config)
+	}, func(flagSet string) {
+		out.sse.DisconnectFlagSet(flagSet)
 	})
 
 	return out
@@ -153,8 +172,14 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 		}
 	}
 
-	s.ws.DisconnectAnonymous(keep)
-	s.sse.DisconnectAnonymous(keep)
+	ctx := logctx.With(context.Background(), s.log)
+
+	_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
+		s.ws.DisconnectAnonymous(keep)
+	})
+	_ = panicguard.Call(ctx, "corehttp revalidate sse anonymous", func() {
+		s.sse.DisconnectAnonymous(keep)
+	})
 
 	routes := func(yield func(string, string) bool) {
 		for key, set := range current.ByKey {
@@ -164,8 +189,12 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 		}
 	}
 
-	s.sse.DisconnectRevoked(routes)
-	s.reaper.offer(s.ws.DisconnectRevoked(routes))
+	_ = panicguard.Call(ctx, "corehttp revalidate sse revoked", func() {
+		s.sse.DisconnectRevoked(routes)
+	})
+	_ = panicguard.Call(ctx, "corehttp revalidate websocket revoked", func() {
+		s.reaper.offer(s.ws.DisconnectRevoked(routes))
+	})
 }
 
 // ClientCounts are the clients connected to each stream service.
@@ -270,16 +299,17 @@ type lane struct {
 	// started is closed when the worker entered its run loop.
 	started chan struct{}
 	send    func(*flagruntime.Change)
+	onPanic func(string)
 	order   []string
 	dropped atomic.Uint64
 	mu      sync.Mutex
 	closed  bool
 }
 
-func startLane(labels context.Context, label string, send func(*flagruntime.Change)) *lane {
+func startLane(labels context.Context, label string, send func(*flagruntime.Change), onPanic func(string)) *lane {
 	queue := &lane{
 		pending: make(map[string]*flagruntime.Change), wake: make(chan struct{}, 1), stop: make(chan struct{}),
-		done: make(chan struct{}), started: make(chan struct{}), send: send,
+		done: make(chan struct{}), started: make(chan struct{}), send: send, onPanic: onPanic,
 	}
 
 	go func() {
@@ -381,10 +411,16 @@ func (l *lane) run(ctx context.Context) {
 				break
 			}
 
-			// a send that panics loses this change for that client set only; the lane keeps running, and the change is
-			// counted
+			// a send that panics loses this change for that client set only; the lane keeps running, the change is
+			// counted, and clients of that flag set are disconnected so they reconnect and fetch fresh state
 			if panicguard.Call(ctx, "corehttp stream send", func() { l.send(change) }) != nil {
 				l.dropped.Add(1)
+
+				if l.onPanic != nil {
+					_ = panicguard.Call(ctx, "corehttp stream disconnect after panic", func() {
+						l.onPanic(change.FlagSet)
+					})
+				}
 			}
 		}
 	}

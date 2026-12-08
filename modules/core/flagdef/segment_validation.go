@@ -2,6 +2,7 @@ package flagdef
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -180,8 +181,13 @@ func (s *Service) warnUndefinedSegments(rule *Rule, index int, ev *parser.Evalua
 
 	for _, term := range s.queryTerms(rule, ev) {
 		if !s.segments.Has(term.Name) {
-			s.logger.Warn("the rule uses a segment that is not defined: it matches nobody",
-				slog.String("rule", ruleLabel(index, rule)), slog.String("segment", term.Name))
+			s.logger.LogAttrs(
+				context.Background(),
+				slog.LevelWarn,
+				"the rule uses a segment that is not defined: it matches nobody",
+				slog.String("rule", ruleLabel(index, rule)),
+				slog.String("segment", term.Name),
+			)
 		}
 	}
 }

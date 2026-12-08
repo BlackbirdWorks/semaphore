@@ -11,7 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
 
-const clientFlags = "../../../../testdata/ffclient/all_flags/config_flag/flag-config-all-flags.yaml"
+const clientFlags = "../../../../testdata/client/all_flags/config_flag/flag-config-all-flags.yaml"
 
 // The library client stamps one answer with one timestamp too: the clock of this package moves one second at every
 // read, so a read for each flag would show as different seconds.
@@ -38,7 +38,7 @@ func TestClient_OneTimestampPerAnswer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			states := client.GetFlagStates(tt.ctx, tt.names)
+			states := client.FlagStates(tt.ctx, tt.names)
 			flags := states.GetFlags()
 			require.GreaterOrEqual(t, len(flags), 2)
 

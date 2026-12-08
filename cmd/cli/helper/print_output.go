@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -101,6 +102,12 @@ func LegacyWarner() *legacy.Warner {
 // default logger replaced after the warner was built is still honoured.
 func LegacyWarnerTo(logger func() *slog.Logger) *legacy.Warner {
 	return legacy.NewWarner(func(kind, message string) {
-		logger().Warn("legacy name used", slog.String("legacyName", kind), slog.String("detail", message))
+		logger().LogAttrs(
+			context.Background(),
+			slog.LevelWarn,
+			"legacy name used",
+			slog.String("legacyName", kind),
+			slog.String("detail", message),
+		)
 	})
 }

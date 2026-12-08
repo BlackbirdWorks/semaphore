@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // Client is the part of a go-redis client that the provider uses. A [redis.UniversalClient] (a single node, a
@@ -37,17 +39,17 @@ type Provider struct {
 	client    Client
 	observer  Observer
 	segs      map[string]*segmentConfig
-	drained   chan struct{}
+	closeDone chan struct{}
+	closeErr  error
 	closer    func() error
 	stopStore context.CancelFunc
 	missing   MissingKey
 	probeSets []string // keys of the set segments that Init probes: one per namespace, see probeKeys
 	probeKeys []string // member keys that Init probes for the keys layout, one per namespace
-	inflight  sync.WaitGroup
+	inflight  ctxwait.Group
 	maxID     int
 	timeout   time.Duration
 	closeOnce sync.Once
-	drainOnce sync.Once
 	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
 	lastFail  atomic.Uint32
 	ready     atomic.Bool
@@ -241,15 +243,9 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 // Close closes the client when the provider owns it (see Dial) and does nothing otherwise. It is safe to call more
 // than once: the first call returns the error of the client, the next ones return nil.
 func (p *Provider) Close() error {
-	var err error
+	<-p.startClose(context.Background())
 
-	p.closeOnce.Do(func() {
-		if p.closer != nil {
-			err = p.closer()
-		}
-	})
-
-	return err
+	return p.closeErr
 }
 
 // group is the lookups of one set segment in one call.
@@ -738,27 +734,24 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	p.closed.Store(true)
 	p.admitMu.Unlock()
 
-	// one waiter for every Shutdown call, however many of them time out
-	p.drainOnce.Do(func() {
-		p.drained = make(chan struct{})
-
-		go func() {
-			p.inflight.Wait()
-			close(p.drained)
-		}()
-	})
-
 	var waitErr error
 
-	select {
-	case <-p.drained:
-	case <-ctx.Done():
+	if p.inflight.Wait(ctx) != nil {
 		waitErr = fmt.Errorf("redis segment: shutdown: %w", ctx.Err())
 	}
 
 	p.stopStore()
 
-	return errors.Join(waitErr, p.Close())
+	select {
+	case <-p.startClose(context.WithoutCancel(ctx)):
+		return errors.Join(waitErr, p.closeErr)
+	case <-ctx.Done():
+		if waitErr == nil {
+			waitErr = fmt.Errorf("redis segment: shutdown: close: %w", ctx.Err())
+		}
+
+		return waitErr
+	}
 }
 
 // Exists tells whether the segments are loaded: Member when the key of a set exists, NotMember when it does not,
@@ -809,6 +802,31 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 // is false when the check is turned off (Options.Atomic false), when missingKey is notMember (no existence check is
 // sent), and when the client has no transactions and Options.Script is not set.
 func (p *Provider) AtomicExistence() bool { return p.tx != nil || p.script }
+
+func (p *Provider) startClose(ctx context.Context) <-chan struct{} {
+	p.closeOnce.Do(func() {
+		p.closeDone = make(chan struct{})
+
+		if p.closer == nil {
+			close(p.closeDone)
+
+			return
+		}
+
+		go func() {
+			defer close(p.closeDone)
+
+			err := panicguard.Call(ctx, "redis segment close", func() {
+				p.closeErr = p.closer()
+			})
+			if err != nil {
+				p.closeErr = err
+			}
+		}()
+	})
+
+	return p.closeDone
+}
 
 // askExists sends the EXISTS of the set segments of names in one pipeline and fills out. A panic of the client is
 // recovered: out is left all Unknown.
@@ -1127,7 +1145,7 @@ func (p *Provider) admit() bool {
 		return false
 	}
 
-	p.inflight.Add(1)
+	p.inflight.Add()
 
 	return true
 }

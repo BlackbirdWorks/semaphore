@@ -339,7 +339,7 @@ func Test_EvaluationContextEnrichment_ConcurrentEvaluations(t *testing.T) {
 			wg.Wait()
 			assert.Equal(t, tt.wantCustom, shared.GetCustom(),
 				"the evaluation context of the caller must not be modified")
-			assert.Len(t, client.GetEvaluationContextEnrichment(), len(tt.wantEnrichment),
+			assert.Len(t, client.EvaluationContextEnrichment(), len(tt.wantEnrichment),
 				"the configured enrichment must not be modified")
 		})
 	}
@@ -835,7 +835,7 @@ func TestVariation_ReturnedMetadataBelongsToTheCaller(t *testing.T) {
 				delete(metadata, "owner")
 			}
 
-			flags, err := client.GetFlagsFromCache()
+			flags, err := client.FlagsFromCache()
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantMetadata, flags[tt.flagKey].GetMetadata())
 		})

@@ -24,6 +24,10 @@ func NewHealth(monitoring service.Monitoring) *Health {
 
 // Handle tells if the relay proxy is ready to serve traffic.
 func (h *Health) Handle(_ context.Context, _ *struct{}) (*HealthOutput, error) {
+	if h.monitoringService == nil {
+		return &HealthOutput{Body: model.HealthResponse{Initialized: false}}, nil
+	}
+
 	return &HealthOutput{Body: h.monitoringService.Health()}, nil
 }
 

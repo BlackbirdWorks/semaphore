@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -89,4 +90,95 @@ func TestServer_PanicCounterSharedMetrics(t *testing.T) {
 	assert.InDelta(t, 2, series["ops"], 0)
 	assert.InDelta(t, 0, series["api"], 0)
 	assert.Len(t, series, 2)
+}
+
+type panicAfterWriteStream struct {
+	emptySSE
+
+	panicVal         string
+	writeBeforePanic bool
+}
+
+func (s panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	if s.writeBeforePanic {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("partial"))
+	}
+
+	panic(s.panicVal)
+}
+
+// A handler panic is counted whether it happens before or after headers are sent, and logged panic values are capped.
+func TestServer_Handler_PanicRecovery(t *testing.T) {
+	t.Parallel()
+
+	huge := strings.Repeat("X", 2048)
+
+	tests := []struct {
+		name             string
+		panicVal         string
+		wantBodySubstr   string
+		wantStatus       int
+		wantPanics       float64
+		wantMaxLogLen    int
+		writeBeforePanic bool
+	}{
+		{
+			name:             "panic after writing response is still counted and capped",
+			panicVal:         huge,
+			writeBeforePanic: true,
+			wantStatus:       http.StatusOK,
+			wantBodySubstr:   "partial",
+			wantPanics:       1,
+			wantMaxLogLen:    1024,
+		},
+		{
+			name:           "panic before writing returns 500 and is counted and capped",
+			panicVal:       huge,
+			wantStatus:     http.StatusInternalServerError,
+			wantBodySubstr: "Internal Server Error",
+			wantPanics:     1,
+			wantMaxLogLen:  1024,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			conf := testConfig(t)
+			conf.flags = newDefaultFlags(t, nil)
+			services := &service.Services{
+				Metrics: metrics,
+				SSEService: panicAfterWriteStream{
+					panicVal:         tt.panicVal,
+					writeBeforePanic: tt.writeBeforePanic,
+				},
+			}
+			srv := newTestServer(t, conf, services, logger)
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream/v1/sse/flag/change", nil)
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Contains(t, rec.Body.String(), tt.wantBodySubstr)
+			assert.InDelta(t, tt.wantPanics, panicSeries(t, metrics.Registry)[metric.ListenerAPI], 0)
+
+			var panicAttr string
+
+			for _, entry := range logs.All() {
+				if entry.Message == "panic recovered" {
+					panicAttr, _ = entry.ContextMap()["panic"].(string)
+				}
+			}
+
+			require.NotEmpty(t, panicAttr)
+			assert.Less(t, len(panicAttr), tt.wantMaxLogLen)
+		})
+	}
 }

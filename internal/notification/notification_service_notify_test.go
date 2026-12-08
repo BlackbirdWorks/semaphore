@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 var (
@@ -47,7 +48,7 @@ func TestNotificationServiceNotify(t *testing.T) {
 			mockNotifier := &notifierMock{err: tt.notifierErr}
 			c := notification.NewDispatcher([]notifier.Notifier{mockNotifier})
 
-			c.Notify(tt.oldCache, tt.newCache, slog.New(handler))
+			c.Notify(logctx.With(t.Context(), slog.New(handler)), tt.oldCache, tt.newCache)
 			c.Close() // waits for the notifier goroutines
 
 			assert.Equal(t, tt.wantCalls, mockNotifier.calls.Load())
@@ -87,8 +88,8 @@ func TestNotificationServiceNotify_NotifierPanic(t *testing.T) {
 	c := notification.NewDispatcher([]notifier.Notifier{panicNotifier{}, good})
 	logger := slog.New(slog.DiscardHandler)
 
-	c.Notify(oldCache, newCache, logger)
-	c.Notify(newCache, oldCache, logger)
+	c.Notify(logctx.With(t.Context(), logger), oldCache, newCache)
+	c.Notify(logctx.With(t.Context(), logger), newCache, oldCache)
 	c.Close()
 
 	assert.Equal(t, int32(2), good.calls.Load())

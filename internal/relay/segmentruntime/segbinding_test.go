@@ -358,6 +358,7 @@ func startLoggedRig(
 	}
 
 	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	//nolint:contextcheck // flagdef.NewService warns on legacy settings without an operation context
 	eng := flagruntime.NewEngine(nil, newService(t), rig.holder, flagruntime.WithSegmentStores(stores),
 		flagruntime.WithSegments(&segmentruntime.Env{Binder: binder, Tracing: providers}))
 
@@ -386,6 +387,7 @@ func startLoggedRig(
 		})
 	})
 
+	//nolint:contextcheck // flagdef.NewService warns on legacy settings without an operation context
 	rig.eval = flagruntime.NewEvaluator(newService(t), nil)
 
 	return rig

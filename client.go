@@ -74,6 +74,7 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	client := &Client{
 		config:         config,
 		evalExporterWg: sync.WaitGroup{},
+		//nolint:contextcheck // flagdef.NewService warns on legacy settings without an operation context
 		evaluationService: flagdef.NewService(
 			flagdef.WithLogger(config.serviceLogger()),
 			flagdef.WithSegments(config.Segments),
@@ -134,6 +135,7 @@ func initializeRetrieverManager(
 
 	notificationService := initializeNotificationService(config)
 	// init internal cache
+	//nolint:contextcheck // cache.New initializes InMemoryCache/flagdef without an operation context
 	cacheMngr := cache.New(
 		notificationService,
 		config.PersistentFlagConfigurationFile,
@@ -241,8 +243,8 @@ func (g *Client) CloseWithContext(ctx context.Context) {
 	g.evaluationService.Close()
 }
 
-// GetCacheRefreshDate gives the last refresh date of the cache.
-func (g *Client) GetCacheRefreshDate() time.Time {
+// CacheRefreshDate gives the last refresh date of the cache.
+func (g *Client) CacheRefreshDate() time.Time {
 	if g.IsOffline() || g.retrieverManager == nil {
 		return time.Time{}
 	}
@@ -252,13 +254,13 @@ func (g *Client) GetCacheRefreshDate() time.Time {
 
 // EvaluationService returns the evaluation service of the client: the owner of the caches that
 // evaluating (and validating) its flags uses. Pass it in flag.Context.Service when you evaluate the
-// flags that GetFlagsFromCache returns. It is never nil.
+// flags that FlagsFromCache returns. It is never nil.
 func (g *Client) EvaluationService() *flagdef.Service {
 	return g.evaluationService
 }
 
-// GetEvaluationContextEnrichment returns the evaluation context enrichment.
-func (g *Client) GetEvaluationContextEnrichment() map[string]any {
+// EvaluationContextEnrichment returns the evaluation context enrichment.
+func (g *Client) EvaluationContextEnrichment() map[string]any {
 	return g.config.EvaluationContextEnrichment
 }
 
@@ -304,8 +306,8 @@ func (g *Client) IsOffline() bool {
 	return g.retrieverManager == nil || g.config.IsOffline()
 }
 
-// GetPollingInterval is the polling interval between two refreshes of the cache.
-func (g *Client) GetPollingInterval() int64 {
+// PollingInterval is the polling interval between two refreshes of the cache.
+func (g *Client) PollingInterval() int64 {
 	return g.config.PollingInterval.Milliseconds()
 }
 

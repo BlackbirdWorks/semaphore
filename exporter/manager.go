@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // DefaultExporterCleanQueueInterval is the interval at which the exporter queues are cleaned.
@@ -279,8 +280,12 @@ func (m *exportManager[T]) reportDrops() {
 			return
 		}
 
-		m.logger.Error("the exporter is not keeping up, events are dropped",
-			slog.Int64("totalDroppedEvents", m.DroppedEvents()))
+		m.logger.LogAttrs(
+			context.Background(),
+			slog.LevelError,
+			"the exporter is not keeping up, events are dropped",
+			slog.Int64("totalDroppedEvents", m.DroppedEvents()),
+		)
 
 		timer := time.NewTimer(dropLogInterval)
 		select {
@@ -466,7 +471,12 @@ func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
 
 		count, err := store.GetPendingEventCount(consumer.GetConsumerID())
 		if err != nil {
-			m.logger.Error("error while fetching pending events", slog.Any("error", err))
+			m.logger.LogAttrs(
+				context.Background(),
+				slog.LevelError,
+				"error while fetching pending events",
+				slogkit.Err(err),
+			)
 
 			continue
 		}

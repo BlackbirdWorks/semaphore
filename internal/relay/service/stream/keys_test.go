@@ -781,3 +781,157 @@ func assertDeadlinesAlternate(t *testing.T, deadlines []time.Time) {
 		assert.False(t, deadline.IsZero(), "deadline %d is armed", i)
 	}
 }
+
+// DisconnectFlagSet removes every open websocket connection (keyed, anonymous, or unkeyed) of the named flag set.
+func TestWebsocketBroker_DisconnectFlagSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		targetSet       string
+		wantClosers     int
+		wantRemaining   int
+		wantClosedSet1  int
+		wantWritesSet1  int
+		wantClosedOther int
+		wantWritesOther int
+	}{
+		{
+			name:            "matching flag set disconnects all clients of that set",
+			targetSet:       setOne,
+			wantClosers:     3,
+			wantRemaining:   1,
+			wantClosedSet1:  1,
+			wantWritesSet1:  0,
+			wantClosedOther: 0,
+			wantWritesOther: 1,
+		},
+		{
+			name:            "unknown flag set leaves every client connected",
+			targetSet:       "absent",
+			wantClosers:     0,
+			wantRemaining:   4,
+			wantClosedSet1:  0,
+			wantWritesSet1:  1,
+			wantClosedOther: 0,
+			wantWritesOther: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := stream.NewWebsocketBroker()
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+			keyedOne := &closableConn{}
+			anonOne := &closableConn{}
+			unkeyedOne := &closableConn{}
+			otherSet := &closableConn{}
+
+			registerActive(t, svc, keyedOne, setOne, keyOne)
+			svc.RegisterAnonymous(anonOne, setOne)
+			svc.Baseline(anonOne, 0)
+			svc.Register(unkeyedOne, setOne)
+			registerActive(t, svc, otherSet, setTwo, keyThree)
+
+			closers := svc.DisconnectFlagSet(tt.targetSet)
+			assert.Len(t, closers, tt.wantClosers)
+			assert.Equal(t, tt.wantRemaining, svc.Connections())
+
+			for _, closeOne := range closers {
+				closeOne()
+			}
+
+			svc.BroadcastFlagChanges(setOne, notifier.DiffCache{})
+			svc.BroadcastFlagChanges(setTwo, notifier.DiffCache{})
+			waitIdle(t, svc)
+
+			for _, conn := range []*closableConn{keyedOne, anonOne, unkeyedOne} {
+				writes, closed := conn.counts()
+				assert.Equal(t, tt.wantWritesSet1, writes)
+				assert.Equal(t, tt.wantClosedSet1, closed)
+			}
+
+			writes, closed := otherSet.counts()
+			assert.Equal(t, tt.wantWritesOther, writes)
+			assert.Equal(t, tt.wantClosedOther, closed)
+		})
+	}
+}
+
+// DisconnectFlagSet ends every open SSE stream (anonymous and keyed) of the named flag set and leaves others untouched.
+func TestSSEBroker_DisconnectFlagSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		targetSet     string
+		wantEnded     []string
+		wantRemaining int
+	}{
+		{
+			name:          "matching flag set ends anonymous and keyed streams",
+			targetSet:     setOne,
+			wantEnded:     []string{"keyedClient", "anon"},
+			wantRemaining: 1,
+		},
+		{
+			name:          "unknown flag set leaves all streams open",
+			targetSet:     "absent",
+			wantEnded:     nil,
+			wantRemaining: 3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := stream.NewSSEBroker()
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+			subscribed := make(chan string, 4)
+
+			svc.SetOnSubscribe(func(id string) { subscribed <- id })
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if k := r.URL.Query().Get("key"); k != "" {
+					svc.ServeKeyed(w, r, k, func() bool { return true })
+
+					return
+				}
+
+				svc.ServeHTTP(w, r)
+			}))
+			t.Cleanup(srv.Close)
+
+			clients := map[string]*sseClient{
+				"keyedClient": connectSSE(t, srv.URL, keyOne, setOne),
+				"anon":        connectSSE(t, srv.URL, "", stream.AnonymousStreamPrefix+setOne),
+				"other":       connectSSE(t, srv.URL, keyThree, setTwo),
+			}
+
+			for range 3 {
+				select {
+				case <-subscribed:
+				case <-budget(t).Done():
+					require.FailNow(t, "a client did not subscribe")
+				}
+			}
+
+			svc.DisconnectFlagSet(tt.targetSet)
+			awaitEnded(t, clients, tt.wantEnded)
+
+			require.Eventually(t, func() bool {
+				return svc.Connections() == tt.wantRemaining
+			}, anonBound, 5*time.Millisecond)
+			require.NoError(t, svc.BroadcastFlagChanges(setOne, notifier.DiffCache{}))
+			require.NoError(t, svc.BroadcastFlagChanges(setTwo, notifier.DiffCache{}))
+			awaitChange(t, clients, tt.wantEnded)
+		})
+	}
+}

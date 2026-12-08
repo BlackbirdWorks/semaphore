@@ -358,7 +358,7 @@ func (c *Consumer) expire(ctx context.Context) {
 	c.mu.Unlock()
 
 	if c.unsaved && c.lastRes != nil {
-		c.persist(c.lastRes)
+		c.persist(ctx, c.lastRes)
 	}
 
 	c.markReady(ctx)
@@ -442,9 +442,6 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 		return
 	}
 
-	unt.version = version
-	unt.content = contentOf(event)
-
 	// the trees of what this version replaces are not needed: nothing is built from it
 	superseded := unt.cur
 
@@ -452,6 +449,8 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	unt.claims = claims
 
 	if err != nil {
+		unt.version = version
+		unt.content = contentOf(event)
 		unt.cur, unt.err, unt.kind = nil, err, ProblemInvalid
 		unt.fileProblems = nil
 
@@ -463,6 +462,9 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 	unt.pending = nil
 
 	unt.cur, unt.err = c.variantOf(unt, event, file, claims.name)
+	unt.version = version
+	unt.content = contentOf(event)
+
 	if unt.err != nil {
 		unt.fileProblems = nil
 	}
@@ -785,6 +787,12 @@ func (c *Consumer) noteIgnored(ctx context.Context, event *flagsource.Event) {
 
 // apply hands the result of a pass to the applier when its content is new, and records the status.
 func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, now time.Time) {
+	prevGen := c.gen
+	prevSum := c.sum
+	prevRevision := c.revision
+	prevCreated := c.created
+	prevDates := c.dates
+
 	changed := res.sum != c.sum
 	if changed {
 		c.gen++
@@ -826,22 +834,30 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	}
 
 	c.mu.Lock()
-	status.PassesSeen = c.stats.PassesSeen
+	prevStats := c.stats
+	status.PassesSeen = prevStats.PassesSeen
 	c.stats = status
 	c.mu.Unlock()
 
-	switch {
-	case changed:
-		c.publish(res)
-	case redated:
-		c.submit(res)
-	}
+	c.dispatchApply(ctx, res, changed, redated, func() {
+		// Roll back state on panic so a plain retry pass sees the unapplied content and submits it again.
+		c.gen = prevGen
+		c.sum = prevSum
+		c.revision = prevRevision
+		c.created = prevCreated
+		c.dates = prevDates
+
+		c.mu.Lock()
+		prevStats.PassesSeen = c.stats.PassesSeen
+		c.stats = prevStats
+		c.mu.Unlock()
+	})
 
 	c.lastRes = res
 
 	if !changed && c.unsaved && c.pulled {
 		// the first pull completed and changed nothing: the state that was served is the one to save
-		c.persist(res)
+		c.persist(ctx, res)
 	}
 
 	if c.pulled {
@@ -855,6 +871,27 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 	if recovered {
 		c.log.LogAttrs(ctx, slog.LevelInfo, "flag data recovered",
 			slog.Uint64("generation", c.gen), slog.String("contentChecksum", res.sum))
+	}
+}
+
+func (c *Consumer) dispatchApply(
+	ctx context.Context, res *result, changed, redated bool, rollback func(),
+) {
+	if changed || redated {
+		submitted := false
+		defer func() {
+			if !submitted {
+				rollback()
+			}
+		}()
+
+		c.submit(res)
+
+		submitted = true
+	}
+
+	if changed {
+		c.persist(ctx, res)
 	}
 }
 
@@ -1026,17 +1063,11 @@ func (c *Consumer) submit(res *result) {
 	}
 }
 
-// publish hands the new content to the applier and to the cache directory.
-func (c *Consumer) publish(res *result) {
-	c.submit(res)
-	c.persist(res)
-}
-
 // persist hands the content to the cache directory once the first pull is complete (every source reported, or the bound
 // passed): a first generation that a source has not reported would be a partial state. What was held back goes when the
 // first pull completes, also when that changes nothing. After it every generation goes, with the restored flag sets
 // that no source has confirmed, so a source that stays silent does not lose its cached part.
-func (c *Consumer) persist(res *result) {
+func (c *Consumer) persist(ctx context.Context, res *result) {
 	if c.cfg.OnGeneration == nil {
 		return
 	}
@@ -1047,7 +1078,7 @@ func (c *Consumer) persist(res *result) {
 		return
 	}
 
-	c.unsaved = false
+	c.unsaved = true
 
 	doc := &flagspec.Document{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel,
@@ -1072,9 +1103,16 @@ func (c *Consumer) persist(res *result) {
 		}
 	}
 
-	c.cfg.OnGeneration(&Generation{
-		ETag: `"` + res.sum + `"`, Document: encoded, Objects: objects, Number: c.gen, Revision: c.revision,
+	err = panicguard.Call(ctx, "flag data persist generation", func() {
+		c.cfg.OnGeneration(&Generation{
+			ETag: `"` + res.sum + `"`, Document: encoded, Objects: objects, Number: c.gen, Revision: c.revision,
+		})
 	})
+	if err != nil {
+		return
+	}
+
+	c.unsaved = false
 }
 
 // versionOf is what tells two events of one flag set file apart: its marker, and the marker and size of every file that

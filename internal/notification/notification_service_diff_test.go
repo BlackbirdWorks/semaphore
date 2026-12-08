@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -94,7 +95,7 @@ func TestDispatcher_Notify_Difference(t *testing.T) {
 			rec := &recordingNotifier{}
 			svc := notification.NewDispatcher([]notifier.Notifier{rec})
 
-			svc.Notify(tt.args.oldCache, tt.args.newCache, slog.New(slog.DiscardHandler))
+			svc.Notify(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.args.oldCache, tt.args.newCache)
 			svc.Close()
 
 			assert.Equal(t, []notifier.DiffCache{tt.want}, rec.diffs())

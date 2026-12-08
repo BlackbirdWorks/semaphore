@@ -88,7 +88,7 @@ func TestClient_CreatedOffline(t *testing.T) {
 		// it has no retriever to give back: going online and offline again changes nothing
 		client.SetOffline(false)
 		assert.False(t, client.ForceRefresh())
-		assert.True(t, client.GetCacheRefreshDate().IsZero())
+		assert.True(t, client.CacheRefreshDate().IsZero())
 		client.SetOffline(true)
 
 		time.Sleep(5 * offlineTestInterval)

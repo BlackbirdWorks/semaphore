@@ -46,10 +46,12 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 	}
 	defer p.inflight.Done()
 
+	cmd := build(p.client.B())
+
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	results := p.client.DoMulti(callCtx, build(p.client.B()))
+	results := p.client.DoMulti(callCtx, cmd)
 	if len(results) != 1 {
 		p.record(ClassProtocol)
 

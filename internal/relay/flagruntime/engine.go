@@ -493,9 +493,18 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 	prior := e.disabledAdminKeys()
 
 	if plan.built != nil {
-		_ = panicguard.Call(ctx, "commit the changes of the swap", func() {
+		err := panicguard.Call(ctx, "commit the changes of the swap", func() {
 			e.builder.Commit(plan.built)
 		})
+		if err != nil {
+			rej := Reload{
+				Outcome: OutcomeRejected, Code: CodeBuildFailed, Generation: candidate.Generation,
+				Detail: err.Error(),
+			}
+			e.noteRejected(rej)
+
+			return &rej, 0
+		}
 	}
 
 	// the one store: a reader sees the old Runtime or the new one, never a mix. From here on the round is applied: the
@@ -521,9 +530,7 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 	events := 0
 
 	if plan.built != nil {
-		_ = panicguard.Call(ctx, "queue the changes of the swap", func() {
-			events, e.roundStats = e.enqueue(plan.built, candidate)
-		})
+		events, e.roundStats = e.enqueue(ctx, plan.built, candidate)
 	}
 
 	return nil, events
@@ -883,55 +890,60 @@ func validateObject(name string, obj *Object) error {
 //
 // Every step is O(1) besides the diff of the flag set. It returns the number of flag sets whose change is left
 // waiting (see [RoundResult.Events]).
-func (e *Engine) enqueue(built *Built, next *Runtime) (int, reloadStats) {
+func (e *Engine) enqueue(ctx context.Context, built *Built, next *Runtime) (int, reloadStats) {
 	// the steps that fell in the window of this round go first: the change of the swap merges into them
-	e.takeScheduled()
+	_ = panicguard.Call(ctx, "take scheduled changes", e.takeScheduled)
 
 	queuedEvents := 0
 
 	var stats reloadStats
 
 	for idx := range built.Rebuilt {
-		item := &built.Rebuilt[idx]
-
-		change := Change{
-			FlagSet: item.Name, Diff: diffFlagSets(item.Old, item.New), Removed: item.New.State == StateWithdrawn,
-			Generation: next.Generation, Snapshot: next.Snapshot,
-			Config: &ConfigIdentity{
-				ModifiedAt: item.New.ModifiedAt, ETag: item.New.ConfigETag(), Stamp: item.New.Stamp(clock.Now()),
-			},
-		}
-
-		stats.tally(item, &change.Diff)
-
-		_, known := e.announced[item.Name]
-		queued := e.queue.byName[item.Name]
-
-		switch {
-		case change.Removed && !known:
-			continue
-		case !change.Removed && !change.Diff.HasDiff() && queued == nil:
-			continue
-		}
-
-		if queued == nil {
-			e.queue.push(&pendingChange{change: change, fromNothing: !known})
-			e.announced[item.Name] = struct{}{}
-			queuedEvents++
-
-			continue
-		}
-
-		compose(&queued.change, &change)
-
-		e.settle(queued)
-
-		if e.queue.byName[item.Name] != nil {
-			queuedEvents++ // a merge into a waiting change leaves it queued; a change that cancelled out does not
-		}
+		_ = panicguard.Call(ctx, "queue the flag set change", func() {
+			queuedEvents += e.enqueueRebuilt(next, &built.Rebuilt[idx], &stats)
+		})
 	}
 
 	return queuedEvents, stats
+}
+
+func (e *Engine) enqueueRebuilt(next *Runtime, item *Rebuilt, stats *reloadStats) int {
+	change := Change{
+		FlagSet: item.Name, Diff: diffFlagSets(item.Old, item.New), Removed: item.New.State == StateWithdrawn,
+		Generation: next.Generation, Snapshot: next.Snapshot,
+		Config: &ConfigIdentity{
+			ModifiedAt: item.New.ModifiedAt, ETag: item.New.ConfigETag(), Stamp: item.New.Stamp(clock.Now()),
+		},
+	}
+
+	stats.tally(item, &change.Diff)
+
+	_, known := e.announced[item.Name]
+	queued := e.queue.byName[item.Name]
+
+	switch {
+	case change.Removed && !known:
+		return 0
+	case !change.Removed && !change.Diff.HasDiff() && queued == nil:
+		return 0
+	}
+
+	if queued == nil {
+		e.queue.push(&pendingChange{change: change, fromNothing: !known})
+		e.announced[item.Name] = struct{}{}
+
+		return 1
+	}
+
+	compose(&queued.change, &change)
+
+	e.settle(queued)
+
+	if e.queue.byName[item.Name] != nil {
+		return 1 // a merge into a waiting change leaves it queued; a change that cancelled out does not
+	}
+
+	return 0
 }
 
 // settle drops a pending change that cancels out: for a flag set that the consumer never heard of (created and

@@ -17,8 +17,8 @@ const (
 func newHTTPPanics() *prom.CounterVec {
 	vec := prom.NewCounterVec(prom.CounterOpts{
 		Name: "http_panics_recovered_total",
-		Help: "Panics of a request that the relay recovered and kept serving, by listener (api, ops). A handler panic " +
-			"after the response had started is logged and not counted.",
+		Help: "Panics of a request that the relay recovered and kept serving, by listener (api, ops), including " +
+			"handler panics after the response started.",
 		Subsystem: SubSystem,
 	}, []string{labelListener})
 

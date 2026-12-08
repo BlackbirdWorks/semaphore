@@ -135,7 +135,7 @@ func TestValidUseCase(t *testing.T) {
 
 	hasUnknownFlag, _ := client.BoolVariation(unknownFlag, user, false)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
-	assert.NotEqual(t, time.Time{}, client.GetCacheRefreshDate())
+	assert.NotEqual(t, time.Time{}, client.CacheRefreshDate())
 
 	allFlags := client.AllFlagsState(user)
 	assert.Len(t, allFlags.GetFlags(), 2)
@@ -192,7 +192,7 @@ func TestValidUseCaseJson(t *testing.T) {
 
 	hasUnknownFlag, _ := gffClient.BoolVariation(unknownFlag, user, false)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
-	assert.NotEqual(t, time.Time{}, gffClient.GetCacheRefreshDate())
+	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
 }
 
 func TestValidUseCaseMultilineQueryJson(t *testing.T) {
@@ -217,7 +217,7 @@ func TestValidUseCaseMultilineQueryJson(t *testing.T) {
 
 	hasUnknownFlag, _ := gffClient.BoolVariation(unknownFlag, user, false)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
-	assert.NotEqual(t, time.Time{}, gffClient.GetCacheRefreshDate())
+	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
 }
 
 func Test2ClientInstance(t *testing.T) {
@@ -582,7 +582,7 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 	assert.False(t, hasTestFlag, "Should resolve to default value if retriever is not ready")
 }
 
-func Test_GetPollingInterval(t *testing.T) {
+func Test_PollingInterval(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -621,7 +621,7 @@ func Test_GetPollingInterval(t *testing.T) {
 				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
 			})
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantMillis, goff.GetPollingInterval())
+			assert.Equal(t, tt.wantMillis, goff.PollingInterval())
 		})
 	}
 }
@@ -745,7 +745,7 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 		time.Sleep(2 * pollingInterval)
 		synctest.Wait()
 
-		kept, errKept := gffClient2.GetFlagsFromCache()
+		kept, errKept := gffClient2.FlagsFromCache()
 		require.NoError(t, errKept, "the flags loaded from the persistent file were lost on a failing poll")
 		require.Len(t, kept, 2, "the flags loaded from the persistent file were lost on a failing poll")
 
@@ -759,7 +759,7 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 		time.Sleep(pollingInterval)
 		synctest.Wait()
 
-		flags7, errCache7 := gffClient2.GetFlagsFromCache()
+		flags7, errCache7 := gffClient2.FlagsFromCache()
 		require.NoError(t, errCache7, "the retriever did not recover after the configuration file was restored")
 		require.Len(t, flags7, 7, "the retriever did not recover after the configuration file was restored")
 
@@ -899,7 +899,7 @@ func Test_DisableNotifierOnInit(t *testing.T) {
 	}
 }
 
-func TestClient_GetEvaluationContextEnrichment(t *testing.T) {
+func TestClient_EvaluationContextEnrichment(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -935,7 +935,7 @@ func TestClient_GetEvaluationContextEnrichment(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			got := gff.GetEvaluationContextEnrichment()
+			got := gff.EvaluationContextEnrichment()
 			assert.Equal(t, tt.wantEnrichment, got)
 		})
 	}
