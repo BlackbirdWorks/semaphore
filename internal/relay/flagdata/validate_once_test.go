@@ -333,11 +333,12 @@ func TestConsumer_DateErrorPreservesPathAndRedactsValue(t *testing.T) {
 	const badSecret = "BAD-SECRET-DATE"
 
 	tests := []struct {
-		name     string
-		fileKey  string
-		body     string
-		wantPath string
-		wantLine string
+		name      string
+		fileKey   string
+		body      string
+		wantPath  string
+		wantLine  string
+		wantExact string
 	}{
 		{
 			name:    "yaml unquoted scheduled rollout date",
@@ -357,10 +358,24 @@ func TestConsumer_DateErrorPreservesPathAndRedactsValue(t *testing.T) {
 		},
 		{
 			name:    "json scheduled rollout date",
-			fileKey: "flags/a.json",
+			fileKey: treeJSONFile,
 			body: `{"flagC":{"variations":{"v":1},"defaultRule":{"variation":"v"},` +
 				`"scheduledRollout":[{"date":"` + badSecret + `","variation":"v"}]}}`,
 			wantPath: "flagC.scheduledRollout[0].date",
+		},
+		{
+			name:    "json mixed-case Date field",
+			fileKey: treeJSONFile,
+			body: `{"flagD":{"variations":{"v":1},"defaultRule":{"variation":"v"},` +
+				`"scheduledRollout":[{"Date":"` + badSecret + `","variation":"v"}]}}`,
+			wantPath: "scheduledRollout",
+		},
+		{
+			name:    "flag named like timestamp expectation keeps non-date error generic",
+			fileKey: treeJSONFile,
+			body: `{"expected a timestamp:":{"variations":{"v":1},"defaultRule":{"variation":"v"},` +
+				`"Disable":"` + badSecret + `"}}`,
+			wantExact: "flags src/flags/a.json: the object is not valid",
 		},
 	}
 
@@ -374,9 +389,16 @@ func TestConsumer_DateErrorPreservesPathAndRedactsValue(t *testing.T) {
 			got, kept := reasonOf(statusOf(rig.cons))
 			require.NotEmpty(t, got)
 			assert.False(t, kept)
+			assert.NotContains(t, got, badSecret)
+
+			if tt.wantExact != "" {
+				assert.Equal(t, tt.wantExact, got)
+
+				return
+			}
+
 			assert.Contains(t, got, tt.wantPath)
 			assert.Contains(t, got, "expected a timestamp:")
-			assert.NotContains(t, got, badSecret)
 
 			if tt.wantLine != "" {
 				assert.Contains(t, got, tt.wantLine)

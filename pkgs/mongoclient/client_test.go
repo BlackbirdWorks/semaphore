@@ -16,18 +16,22 @@ import (
 )
 
 const (
-	keyMaxPoolSize    = "maxPoolSize"
-	keyMinPoolSize    = "minPoolSize"
-	keyConnectTimeout = "connectTimeout"
-	keyCompressors    = "compressors"
-	compZstd          = "zstd"
-	wantUnknownKey    = "unknown key"
+	keyMaxPoolSize      = "maxPoolSize"
+	keyMinPoolSize      = "minPoolSize"
+	keyConnectTimeout   = "connectTimeout"
+	keyCompressors      = "compressors"
+	compZstd            = "zstd"
+	wantUnknownKey      = "unknown key"
+	wantMinAboveMaxErr  = "client.minPoolSize: invalid client setting: expected at most maxPoolSize"
+	uriMaxPoolUnlimited = "mongodb://127.0.0.1:27017/?maxPoolSize=0&minPoolSize=2"
+	uriMaxPool200       = "mongodb://127.0.0.1:27017/?maxPoolSize=200"
 )
 
 func TestApplyClient(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		uri     string
 		raw     map[string]any
 		check   func(t *testing.T, opts *options.ClientOptions)
 		name    string
@@ -104,7 +108,37 @@ func TestApplyClient(t *testing.T) {
 		{
 			name:    "min above max",
 			raw:     map[string]any{keyMaxPoolSize: 2, keyMinPoolSize: 3},
-			wantErr: "client.minPoolSize: invalid client setting: expected at most maxPoolSize",
+			wantErr: wantMinAboveMaxErr,
+		},
+		{
+			name: "uri unlimited maxPoolSize preserved",
+			uri:  uriMaxPoolUnlimited,
+			raw:  map[string]any{keyConnectTimeout: "5s"},
+			check: func(t *testing.T, opts *options.ClientOptions) {
+				t.Helper()
+				require.NotNil(t, opts.MaxPoolSize)
+				assert.Equal(t, uint64(0), *opts.MaxPoolSize)
+				require.NotNil(t, opts.MinPoolSize)
+				assert.Equal(t, uint64(2), *opts.MinPoolSize)
+				assert.Equal(t, 5*time.Second, *opts.ConnectTimeout)
+			},
+		},
+		{
+			name: "uri higher maxPoolSize permits larger minPoolSize",
+			uri:  uriMaxPool200,
+			raw:  map[string]any{keyMinPoolSize: 150},
+			check: func(t *testing.T, opts *options.ClientOptions) {
+				t.Helper()
+				require.NotNil(t, opts.MaxPoolSize)
+				assert.Equal(t, uint64(200), *opts.MaxPoolSize)
+				require.NotNil(t, opts.MinPoolSize)
+				assert.Equal(t, uint64(150), *opts.MinPoolSize)
+			},
+		},
+		{
+			name:    "min exceeds driver default maxPoolSize",
+			raw:     map[string]any{keyMinPoolSize: 150},
+			wantErr: wantMinAboveMaxErr,
 		},
 		{
 			name:    "bad connectTimeout",
@@ -132,7 +166,12 @@ func TestApplyClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			opts := options.Client().ApplyURI(plainURI).SetConnectTimeout(7 * time.Second)
+			uri := plainURI
+			if tt.uri != "" {
+				uri = tt.uri
+			}
+
+			opts := options.Client().ApplyURI(uri).SetConnectTimeout(7 * time.Second)
 			err := mongoclient.ApplyClient(opts, tt.raw)
 
 			if tt.wantErr != "" {
@@ -163,12 +202,17 @@ func TestCheckSettings(t *testing.T) {
 	}{
 		{name: "empty"},
 		{name: "valid", raw: map[string]any{keyMaxPoolSize: 10, keyConnectTimeout: "5s"}},
+		{name: "minPoolSize alone allowed without URI", raw: map[string]any{keyMinPoolSize: 150}},
 		{
 			name:    "invalid key",
 			raw:     map[string]any{"bogus": 1},
 			wantErr: "client.bogus: invalid client setting: unknown key",
 		},
-		{name: "min exceeds default max", raw: map[string]any{keyMinPoolSize: 150}, wantErr: "client.minPoolSize"},
+		{
+			name:    "min exceeds explicit max",
+			raw:     map[string]any{keyMinPoolSize: 150, keyMaxPoolSize: 100},
+			wantErr: wantMinAboveMaxErr,
+		},
 	}
 
 	for _, tt := range tests {

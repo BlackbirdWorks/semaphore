@@ -116,10 +116,11 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 			break
 		}
 
-		// Re-read the current state before reading this segment: a reload that happened earlier in this pass may have
-		// replaced or removed it. Skip if removed or no longer versioned; otherwise bind the read to this state.
-		sst := (*r.states.Load())[name]
-		if sst == nil || !sst.opts.Versioned {
+		// Skip any segment that was removed or replaced earlier in this pass: a replacement belongs to the new binding
+		// (which carries its own matching versioner), so reading it with this pass's versioner could read the old key
+		// and stamp the new cache.
+		sst := states[name]
+		if cur := (*r.states.Load())[name]; cur != sst || !cur.opts.Versioned {
 			continue
 		}
 

@@ -64,6 +64,10 @@ func ClientPolicy() optyaml.Policy {
 // section does not name keep what the URI or driver default gave them. Errors name the path of the key and never a
 // value.
 func ApplyClient(opts *options.ClientOptions, raw map[string]any) error {
+	return applySettings(opts, raw, true)
+}
+
+func applySettings(opts *options.ClientOptions, raw map[string]any, hasURI bool) error {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -83,12 +87,14 @@ func ApplyClient(opts *options.ClientOptions, raw map[string]any) error {
 		return fmt.Errorf("%w", err)
 	}
 
-	err = checkClient(&settings)
+	hasMax := hasAnyKey(raw, "MaxPoolSize", "maxPoolSize")
+
+	err = checkClient(&settings, hasURI || hasMax)
 	if err != nil {
 		return err
 	}
 
-	if hasAnyKey(raw, "MaxPoolSize", "maxPoolSize") {
+	if hasMax {
 		opts.SetMaxPoolSize(settings.MaxPoolSize)
 	}
 
@@ -121,11 +127,13 @@ func ApplyClient(opts *options.ClientOptions, raw map[string]any) error {
 
 // CheckSettings checks a client section with no URI, secret or connection, for pre-flight validation.
 func CheckSettings(raw map[string]any) error {
-	return ApplyClient(options.Client(), raw)
+	return applySettings(options.Client(), raw, false)
 }
 
-func checkClient(settings *ClientSettings) error {
-	if settings.MinPoolSize > settings.MaxPoolSize {
+func checkClient(settings *ClientSettings, checkPoolBounds bool) error {
+	// maxPoolSize=0 in a URI means unlimited connections in driver v2.10.1 (explicit client.maxPoolSize: 0 is
+	// already refused by ClientPolicy). Without a URI, only enforce minPoolSize <= maxPoolSize when maxPoolSize is set.
+	if checkPoolBounds && settings.MaxPoolSize > 0 && settings.MinPoolSize > settings.MaxPoolSize {
 		return fmt.Errorf("client.minPoolSize: %w: expected at most maxPoolSize", optyaml.ErrSetting)
 	}
 

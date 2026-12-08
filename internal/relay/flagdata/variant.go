@@ -338,9 +338,11 @@ func redact(err error) error {
 	}
 
 	if errors.Is(err, flagcheck.ErrInvalid) {
-		msg := err.Error()
-		if strings.Contains(msg, timestampExpectation) || strings.Contains(msg, tomlDateExpectation) {
-			return problemf("the object is not valid: %s", strings.TrimPrefix(msg, flagcheck.ErrInvalid.Error()+": "))
+		if _, isTime := errors.AsType[*time.ParseError](err); isTime {
+			return problemf(
+				"the object is not valid: %s",
+				strings.TrimPrefix(err.Error(), flagcheck.ErrInvalid.Error()+": "),
+			)
 		}
 	}
 
@@ -350,7 +352,6 @@ func redact(err error) error {
 const (
 	maxRedactPath        = 200
 	timestampExpectation = "expected a timestamp:"
-	tomlDateExpectation  = "a date is not read in "
 )
 
 func safePath(pathText string) string {
