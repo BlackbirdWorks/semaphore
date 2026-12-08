@@ -240,6 +240,12 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			event.Bytes = unt.ent.body
 		}
 
+		if event.Reason == flagsource.ReasonTimeout && len(event.Bytes) == 0 {
+			// a timeout keeps the last good version and carries no bytes: neither a new listing marker while the read
+			// waits or runs nor the shift between waiting for a reader and running past the bound is a new state
+			return event, signature("u", string(event.Reason), rankText(unt.rank))
+		}
+
 		return event, signature(
 			"u",
 			identOf(unt.ent.body, unt.marker),
@@ -297,6 +303,10 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 
 	if firstProblem != nil && len(event.Files) == 0 {
 		// none of the files could be read: nothing of the flag set file is new
+		if firstProblem.Reason == flagsource.ReasonTimeout {
+			return *firstProblem, signature("u", identOf(unt.ent.body, unt.marker), string(firstProblem.Reason))
+		}
+
 		return *firstProblem, signature(
 			"u", identOf(unt.ent.body, unt.marker), string(firstProblem.Reason), firstProblem.Detail,
 		)

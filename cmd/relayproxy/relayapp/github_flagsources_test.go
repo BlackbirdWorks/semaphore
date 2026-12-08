@@ -80,19 +80,22 @@ func TestE2E_RelayGitHubSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 	const file = "flagsets/" + tenantSet + ".yaml"
 
 	tests := []struct {
-		away func(fake *githubfake.Server)
-		back func(fake *githubfake.Server)
-		name string
+		away       func(fake *githubfake.Server)
+		back       func(fake *githubfake.Server)
+		name       string
+		wantReason string
 	}{
 		{
-			name: "not found",
-			away: func(fake *githubfake.Server) { fake.Delete(file) },
-			back: func(fake *githubfake.Server) { fake.Put(file, []byte(httpTenantSet)) },
+			name:       "not found",
+			away:       func(fake *githubfake.Server) { fake.Delete(file) },
+			back:       func(fake *githubfake.Server) { fake.Put(file, []byte(httpTenantSet)) },
+			wantReason: "the object does not exist; the last version is kept",
 		},
 		{
-			name: "refused",
-			away: func(fake *githubfake.Server) { fake.RequireToken("another") },
-			back: func(fake *githubfake.Server) { fake.RequireToken(githubToken) },
+			name:       "refused",
+			away:       func(fake *githubfake.Server) { fake.RequireToken("another") },
+			back:       func(fake *githubfake.Server) { fake.RequireToken(githubToken) },
+			wantReason: "the store refuses the object (denied); the last version is kept",
 		},
 	}
 
@@ -103,7 +106,7 @@ func TestE2E_RelayGitHubSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 			fake := githubfake.New("/api/v3", githubSlug, "main")
 
 			runKeptWhileAway(t, githubRemote(t, fake, "main"), githubEnv(),
-				func() { tt.away(fake) }, func() { tt.back(fake) })
+				func() { tt.away(fake) }, func() { tt.back(fake) }, tt.wantReason)
 		})
 	}
 }

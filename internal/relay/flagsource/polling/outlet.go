@@ -18,8 +18,8 @@ type outlet interface {
 }
 
 // sentFile is what the outlet knows of a flag set file: the lane that sent its last state, the signature of that state
-// (the version it stands for), the value of the counter after the send, and whether the consumer holds a version of it
-// that it may keep serving (a state other than a failed read of a file that was never served was sent).
+// (the version it stands for), the value of the counter after the send, and whether a [flagsource.KindSet] version was
+// sent to the consumer and has not gone since.
 type sentFile struct {
 	from   *lane
 	sig    string
@@ -269,8 +269,7 @@ func (s *Source) note(from *lane, one *offer) {
 
 	rec.from, rec.sig, rec.seq = from, one.sig, s.seq.Add(1)
 
-	if event.Kind == flagsource.KindSet || len(event.Bytes) > 0 ||
-		event.Kind == flagsource.KindUnreadable && !event.Reason.Transient() {
+	if event.Kind == flagsource.KindSet {
 		rec.served = true
 	}
 }
@@ -283,8 +282,8 @@ func (s *Source) forgetFiles() {
 	s.files = map[flagsource.Ref]*sentFile{}
 }
 
-// sentBefore tells whether a state of the flag set file that the consumer may keep serving was sent and the file is not
-// gone since: a failed read of a file that was never served is not one.
+// sentBefore tells whether a [flagsource.KindSet] version of the flag set file was sent and the file has not gone
+// since: any [flagsource.KindUnreadable] of a file that was never served is not one.
 func (s *Source) sentBefore(ref flagsource.Ref) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
