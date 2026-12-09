@@ -355,7 +355,13 @@ func dial(
 
 			_, secretErr := ResolvePasswords(conn, secrets)
 			if secretErr != nil {
-				return nil, fmt.Errorf("probe the redis store: %w", secretErr)
+				setting := "password"
+				if strings.HasPrefix(secretErr.Error(), "sentinel.password:") {
+					setting = "sentinel.password"
+				}
+
+				// Keep only the setting name so file paths or resolver text never reach logs.
+				return nil, fmt.Errorf("probe the redis store: %s: %w", setting, bootstrap.ErrSecretUnresolved)
 			}
 
 			return nil, fmt.Errorf("probe the redis store: %w", dialkit.DialClass(err, redissegment.ErrUnavailable))

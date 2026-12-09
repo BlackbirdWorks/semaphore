@@ -34,9 +34,9 @@ var (
 // DefaultKeyPrefix is the key prefix of an entry that sets none.
 const DefaultKeyPrefix = layout.DefaultPrefix
 
-// DefaultMaxRemembered caps the memory of the written records of a failed flush. Over it, a flag set that failed
-// 3 flushes in a row is dropped (counted in [Exporter.Dropped]); the batch ends when no set is left to resend,
-// so the memory clears and no resend counts a record twice.
+// DefaultMaxRemembered is the drop threshold for written records retained across failed flushes. While failing flag
+// sets accumulate 3 failures spanning at least one minute before being dropped (counted in [Exporter.Dropped]),
+// [Exporter.Remembered] may exceed this threshold; the memory clears when a flush leaves no set to resend.
 const DefaultMaxRemembered = kvusage.DefaultMaxRemembered
 
 // Exporter writes usage records to Valkey. See the package documentation. Build it as a literal; it must not be
@@ -60,9 +60,9 @@ type Exporter struct {
 	LastUsedRetention time.Duration
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
-	// MaxRemembered caps the records that the exporter remembers as written; zero takes [DefaultMaxRemembered]. When a
-	// failed flush would leave more than that, the flag sets that failed three flushes in a row over a minute are
-	// dropped (see [Exporter.Dropped]).
+	// MaxRemembered sets the drop threshold for records remembered as written; zero takes [DefaultMaxRemembered]. When a
+	// failed flush leaves more than that, flag sets that failed three flushes in a row over at least a minute are dropped
+	// (see [Exporter.Dropped]); until then [Exporter.Remembered] may exceed the threshold.
 	MaxRemembered int
 }
 

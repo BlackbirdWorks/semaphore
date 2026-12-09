@@ -63,6 +63,10 @@ func (b Builder) redisExporter(
 				return nil, fmt.Errorf("redis: %w", dialErr)
 			}
 
+			if cluster := client.Cluster(); cluster != nil {
+				return cluster, nil
+			}
+
 			return client, nil
 		},
 		KeyPrefix:         cmp.Or(exp.KeyPrefix, redisexporter.DefaultKeyPrefix),

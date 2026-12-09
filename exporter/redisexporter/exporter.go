@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,16 +35,17 @@ var (
 // DefaultKeyPrefix is the key prefix of an entry that sets none.
 const DefaultKeyPrefix = layout.DefaultPrefix
 
-// DefaultMaxRemembered caps the memory of written records of a failed flush. Over it, a flag set that failed 3 flushes
-// in a row is dropped (counted in [Exporter.Dropped]); the batch ends when no set is left to resend, so the memory
-// clears and no resend counts a record twice.
+// DefaultMaxRemembered is the drop threshold for written records retained across failed flushes. While failing flag
+// sets accumulate 3 failures spanning at least one minute before being dropped (counted in [Exporter.Dropped]),
+// [Exporter.Remembered] may exceed this threshold; the memory clears when a flush leaves no set to resend.
 const DefaultMaxRemembered = kvusage.DefaultMaxRemembered
 
 // Exporter writes usage records to Redis. See the package documentation. Build it as a literal; it must not be copied
 // after its first use.
 type Exporter struct {
 	// Dial makes the client. It runs at the first export (and again after a failed dial), never when the exporter is
-	// built, so a store that is down at start does not stop the relay.
+	// built, so a store that is down at start does not stop the relay. To honor [Exporter.Timeout] on stalled socket
+	// calls, the returned client must enable ContextTimeoutEnabled in its go-redis options (as redisdial does).
 	Dial func() (redis.UniversalClient, error)
 	// Now is the clock of the pruning and of the expiry of the "last" set; nil takes [clock.Now].
 	Now func() time.Time
@@ -57,11 +59,12 @@ type Exporter struct {
 	DailyRetention time.Duration
 	// LastUsedRetention is how long after its last use a flag stays in the "last use" set; zero never prunes it.
 	LastUsedRetention time.Duration
-	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
+	// Timeout bounds the calls of one flush, all of them together, provided the client returned by [Exporter.Dial] has
+	// ContextTimeoutEnabled set. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
-	// MaxRemembered caps the records that the exporter remembers as written; zero takes [DefaultMaxRemembered]. When a
-	// failed flush would leave more than that, the flag sets that failed three flushes in a row over a minute are
-	// dropped (see [Exporter.Dropped]).
+	// MaxRemembered sets the drop threshold for records remembered as written; zero takes [DefaultMaxRemembered]. When a
+	// failed flush leaves more than that, flag sets that failed three flushes in a row over at least a minute are dropped
+	// (see [Exporter.Dropped]); until then [Exporter.Remembered] may exceed the threshold.
 	MaxRemembered int
 }
 
@@ -198,39 +201,68 @@ func (c redisClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResul
 		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
 	}
 
-	if redis.IsExecAbortError(err) {
-		qErrs := make([]error, len(cmds))
-		for i, cmd := range cmds {
-			ce := cmd.Err()
-			if ce != nil && !redis.IsExecAbortError(ce) {
-				qErrs[i] = classifyErr(ce)
-			}
-		}
-
-		return kvusage.TxResult{QueueErrs: qErrs, ExecErr: classifyErr(err)}
+	if redis.IsExecAbortError(err) || hasExecAbortCmd(cmds) {
+		return execQueueErrors(cmds, err)
 	}
 
-	if _, ok := errors.AsType[redis.Error](err); ok {
-		elemErrs := make([]error, len(cmds))
-		hasNil := false
-
-		for i, cmd := range cmds {
-			ce := cmd.Err()
-			if ce != nil {
-				elemErrs[i] = classifyErr(ce)
-			} else {
-				hasNil = true
-			}
-		}
-
-		if hasNil {
-			return kvusage.TxResult{ExecElems: elemErrs}
-		}
-
-		return kvusage.TxResult{ExecErr: classifyErr(err)}
+	if reply, ok := errors.AsType[redis.Error](err); ok {
+		return execReplyResult(cmds, reply, err)
 	}
 
 	return kvusage.TxResult{ExecErr: classifyErr(err)}
+}
+
+func execQueueErrors(cmds []redis.Cmder, err error) kvusage.TxResult {
+	qErrs := make([]error, len(cmds))
+	for i, cmd := range cmds {
+		ce := cmd.Err()
+		if ce != nil && !redis.IsExecAbortError(ce) {
+			qErrs[i] = classifyErr(ce)
+		}
+	}
+
+	return kvusage.TxResult{QueueErrs: qErrs, ExecErr: classifyErr(err)}
+}
+
+func execReplyResult(cmds []redis.Cmder, reply redis.Error, err error) kvusage.TxResult {
+	elemErrs := make([]error, len(cmds))
+	hasNil := false
+
+	for i, cmd := range cmds {
+		ce := cmd.Err()
+		if ce != nil {
+			elemErrs[i] = classifyErr(ce)
+		} else {
+			hasNil = true
+		}
+	}
+
+	if hasNil {
+		return kvusage.TxResult{ExecElems: elemErrs}
+	}
+
+	// go-redis aborts reading TxPipeline replies when MULTI itself is refused and stamps MULTI's error onto every
+	// command, even though Redis still executed the standalone commands. Mark QueueReplies empty (!= "QUEUED")
+	// so the engine never retries and double-counts them.
+	if strings.Contains(strings.ToLower(reply.Error()), "'multi'") {
+		return kvusage.TxResult{
+			MultiErr:     classifyErr(err),
+			QueueReplies: make([]string, len(cmds)),
+		}
+	}
+
+	return kvusage.TxResult{ExecErr: classifyErr(err)}
+}
+
+func hasExecAbortCmd(cmds []redis.Cmder) bool {
+	for _, cmd := range cmds {
+		ce := cmd.Err()
+		if ce != nil && redis.IsExecAbortError(ce) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func queueOp(ctx context.Context, pipe redis.Pipeliner, item *kvusage.Op) {

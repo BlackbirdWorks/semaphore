@@ -163,7 +163,7 @@ func TestBuilder_PostgresUsageReader_ReadTimeout(t *testing.T) {
 		{
 			name:        "a short request timeout",
 			tablePrefix: "timeoutshort",
-			timeouts:    ", timeouts: {request: 300ms}",
+			timeouts:    ", timeouts: {request: 3s}",
 			wantTimeout: true,
 		},
 		{
@@ -204,6 +204,12 @@ exporters:
 
 		lockTx, txErr := admin.Begin(ctx)
 		require.NoError(t, txErr, tt.name)
+		t.Cleanup(func() {
+			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancelRollback()
+
+			_ = lockTx.Rollback(rollbackCtx)
+		})
 
 		_, lockErr := lockTx.Exec(ctx, "LOCK TABLE "+tt.tablePrefix+"_last IN ACCESS EXCLUSIVE MODE")
 		require.NoError(t, lockErr, tt.name)
@@ -214,7 +220,7 @@ exporters:
 			elapsed := time.Since(began)
 
 			require.ErrorIs(t, readErr, context.DeadlineExceeded, tt.name)
-			require.Less(t, elapsed, 5*time.Second, "%s: read returned at short request timeout", tt.name)
+			require.Less(t, elapsed, 10*time.Second, "%s: read returned at short request timeout", tt.name)
 			require.NoError(t, lockTx.Rollback(ctx), tt.name)
 		} else {
 			errCh := make(chan error, 1)

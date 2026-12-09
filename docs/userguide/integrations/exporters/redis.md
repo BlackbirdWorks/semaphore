@@ -98,7 +98,7 @@ func newReader(client redis.UniversalClient) (*usage.Client, error) {
   - When some flag sets fail transiently, committed sets are remembered so resends do not double-count them.
   - Up to 65,536 written records are remembered across retries; over that cap, persistently failing sets are dropped and counted in `Dropped`.
 - Permanent per-command refusals (`NOPERM`, `WRONGTYPE`, `ERR`) drop only the refused command or flag set and increment `Dropped`.
-- A flush the server does not answer ends at its deadline: `30s`, or the flush interval or retry budget if longer.
+- A flush attempt the server does not answer ends at the attempt timeout (`30s` by default); the manager's retry budget and flush interval do not extend an individual attempt timeout.
 - A connection of type `valkey` needs `kind: valkey`, and a connection of type `redis` needs `kind: redis`.
 
 Next: [Notifiers](../notifiers/README.md).

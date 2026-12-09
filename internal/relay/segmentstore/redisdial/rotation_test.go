@@ -246,6 +246,8 @@ func TestDial_BlankPassword(t *testing.T) {
 
 			require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 			require.NotErrorIs(t, err, redissegment.ErrUnavailable)
+			assert.NotContains(t, err.Error(), secretFile)
+			assert.NotContains(t, err.Error(), os.ErrNotExist.Error())
 			assert.Empty(t, srv.Passwords(), "no connection logs in with an empty or missing secret")
 		})
 	}

@@ -21,5 +21,7 @@
 // Failure behaviour: each flag set runs in its own MULTI/EXEC transaction, so a partial batch failure retries only the
 // flag sets that did not commit (already-written sets are remembered and skipped on resend). Permanent per-command
 // refusals (NOPERM, WRONGTYPE, ERR) are dropped and counted in [Exporter.Dropped] rather than poisoning future flushes.
-// An ambiguous lost EXEC answer is settled by reading the delivery marker on the next attempt.
+// An ambiguous lost EXEC answer is settled by reading the delivery marker on the next attempt; if the server refuses
+// marker GET (for example with NOPERM), resolution clears the pending attempt and permits replay, so counts can be
+// counted twice until markers succeed again.
 package redisexporter

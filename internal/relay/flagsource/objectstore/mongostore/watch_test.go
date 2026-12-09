@@ -639,26 +639,26 @@ func TestMongoStore_Watch_PausePanicRecovered(t *testing.T) {
 	require.NoError(t, err)
 
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	ctx, stop := context.WithCancel(logctx.With(t.Context(), logger))
 	done := make(chan struct{})
 
 	go func() {
 		defer close(done)
 
-		store.Watch(logctx.With(t.Context(), logger), func() {})
+		store.Watch(ctx, func() {})
 	}()
 
-	waitFor(t, done, "watch exits cleanly after wait panic is recovered")
-	assert.Equal(t, mongostore.WatchStopped, store.WatchStatus().State)
-
-	found := false
-
-	for _, entry := range logs.All() {
-		if entry.Level == slog.LevelError {
-			found = true
-
-			break
+	require.Eventually(t, func() bool {
+		for _, entry := range logs.All() {
+			if entry.Level == slog.LevelError {
+				return true
+			}
 		}
-	}
 
-	assert.True(t, found, "recovered panic is logged at error level")
+		return false
+	}, 5*time.Second, 20*time.Millisecond, "recovered panic is logged at error level")
+
+	stop()
+	waitFor(t, done, "watch exits cleanly when cancelled after recovered panic")
+	assert.Equal(t, mongostore.WatchStopped, store.WatchStatus().State)
 }

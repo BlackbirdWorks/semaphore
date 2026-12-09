@@ -124,6 +124,19 @@ func TestExporter_Export_PartialFailureIsolation(t *testing.T) {
 			wantErr: redisexporter.ErrTransactionsRefused,
 		},
 		{
+			name: "MULTI refused after probe does not retry or double-count",
+			events: func() []exporter.ExportableEvent {
+				return []exporter.ExportableEvent{usage("s", "a", 5, used)}
+			},
+			setup: func(fake *valkeyfake.Store, _ *redisexporter.Exporter) {
+				fake.InjectMultiReply("NOPERM User u has no permissions to run the 'multi' command", 1)
+			},
+			wantErr:        redisexporter.ErrBatch,
+			wantCountsA:    5,
+			wantRemembered: 1,
+			retryClean:     true,
+		},
+		{
 			name: "hung server hits exporter Timeout instead of waiting forever",
 			events: func() []exporter.ExportableEvent {
 				return []exporter.ExportableEvent{usage("s", "a", 5, used)}
