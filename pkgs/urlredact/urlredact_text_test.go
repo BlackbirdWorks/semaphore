@@ -177,15 +177,15 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 		var text strings.Builder
 
 		for piece := range 1 + rng.IntN(6) {
-			text.WriteString(delimiters[rng.IntN(len(delimiters))])
-			text.WriteString(words[rng.IntN(len(words))])
-			text.WriteString(delimiters[rng.IntN(len(delimiters))])
+			_, _ = text.WriteString(delimiters[rng.IntN(len(delimiters))])
+			_, _ = text.WriteString(words[rng.IntN(len(words))])
+			_, _ = text.WriteString(delimiters[rng.IntN(len(delimiters))])
 
 			secret := fmt.Sprintf("SECRET%d", piece)
 			scheme := schemes[rng.IntN(len(schemes))]
 
 			fmt.Fprintf(&text, shapeList[rng.IntN(len(shapeList))], scheme, secret)
-			text.WriteString(delimiters[rng.IntN(len(delimiters))])
+			_, _ = text.WriteString(delimiters[rng.IntN(len(delimiters))])
 		}
 
 		return message(text.String())

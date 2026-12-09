@@ -95,10 +95,10 @@ func TestConsumer_Submit_Trees(t *testing.T) {
 func treeSetOf(files map[string]string) string {
 	var text strings.Builder
 
-	text.WriteString("apiKeys: [key-a]\nflags:\n")
+	_, _ = text.WriteString("apiKeys: [key-a]\nflags:\n")
 
 	for key := range files {
-		text.WriteString("  - {key: " + key + "}\n")
+		_, _ = text.WriteString("  - {key: " + key + "}\n")
 	}
 
 	return text.String()

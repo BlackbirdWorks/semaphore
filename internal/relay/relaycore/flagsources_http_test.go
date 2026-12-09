@@ -39,7 +39,7 @@ func httpSources(conn string, keys ...string) string {
 	var out strings.Builder
 
 	for _, key := range keys {
-		out.WriteString("    - {connection: " + conn + ", key: " + key + "}\n")
+		_, _ = out.WriteString("    - {connection: " + conn + ", key: " + key + "}\n")
 	}
 
 	return out.String()

@@ -571,8 +571,8 @@ func newStreams(
 func streamOptions(cfg *bootstrap.Config, logger *slog.Logger) []stream.Option {
 	streams := &cfg.Server.Streams
 
-	maxStreams, reconnectMin, reconnectMax := bootstrap.DefaultMaxStreams, bootstrap.DefaultReconnectMin,
-		bootstrap.DefaultReconnectMax
+	maxStreams, reconnectMin, reconnectMax := bootstrap.DefaultMaxStreams,
+		bootstrap.DefaultReconnectMinimum, bootstrap.DefaultReconnectMax
 
 	if streams.MaxConnections != nil {
 		maxStreams = *streams.MaxConnections

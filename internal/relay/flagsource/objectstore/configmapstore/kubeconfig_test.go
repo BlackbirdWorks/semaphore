@@ -57,10 +57,10 @@ func kubeconfigOf(t *testing.T, current, clusters, users string, contexts ...[3]
 
 	var text bytes.Buffer
 
-	text.WriteString(
+	_, _ = text.WriteString(
 		"apiVersion: v1\nkind: Config\ncurrent-context: " + current + "\nclusters:\n" + clusters + "users:\n" + users,
 	)
-	text.WriteString("contexts:\n")
+	_, _ = text.WriteString("contexts:\n")
 
 	for _, c := range contexts {
 		fmt.Fprintf(&text, "- name: %s\n  context:\n    cluster: %s\n    user: %s\n", c[0], c[1], c[2])

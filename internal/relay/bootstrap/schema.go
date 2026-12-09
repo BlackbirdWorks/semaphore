@@ -183,7 +183,7 @@ func setDurationDefaults(root *jsonschema.Schema) {
 		{"Retry", "maxBackoff"}: DefaultMaxBackoff, {"Exporter", "flushInterval"}: DefaultFlushInterval,
 		{"Shutdown", "timeout"}: DefaultShutdownTimeout, {"Shutdown", "drainDelay"}: 0,
 		{"EventAccelerator", "minInterval"}: DefaultAcceleratorInterval,
-		{"Streams", "reconnectMin"}:         DefaultReconnectMin, {"Streams", "reconnectMax"}: DefaultReconnectMax,
+		{"Streams", "reconnectMin"}:         DefaultReconnectMinimum, {"Streams", "reconnectMax"}: DefaultReconnectMax,
 	}
 
 	if prop, ok := root.Definitions["FlagSets"].Properties.Get("pollInterval"); ok {

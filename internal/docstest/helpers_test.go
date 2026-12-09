@@ -184,7 +184,7 @@ func runPage(t *testing.T, page string, slot int, cleanup func(ctx context.Conte
 
 	var script strings.Builder
 
-	script.WriteString("set -euo pipefail\n")
+	_, _ = script.WriteString("set -euo pipefail\n")
 
 	var wantOutputs []string // the expected output of each run block, empty when the page shows none
 
@@ -194,7 +194,7 @@ func runPage(t *testing.T, page string, slot int, cleanup func(ctx context.Conte
 			continue
 		}
 
-		script.WriteString(block.body + "\necho " + sentinel + "\n")
+		_, _ = script.WriteString(block.body + "\necho " + sentinel + "\n")
 
 		want := ""
 		if i+1 < len(blocks) && blocks[i+1].marker == markerOutput {
@@ -289,7 +289,7 @@ func logsOf(dir string) string {
 			continue
 		}
 
-		out.WriteString("== " + entry.Name() + "\n" + string(data) + "\n")
+		_, _ = out.WriteString("== " + entry.Name() + "\n" + string(data) + "\n")
 	}
 
 	return out.String()

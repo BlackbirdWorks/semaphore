@@ -73,7 +73,7 @@ func loadSources(t *testing.T) *sourceIndex {
 			return fmt.Errorf("read file: %w", readErr)
 		}
 
-		text.Write(raw)
+		_, _ = text.Write(raw)
 
 		for _, match := range jsonTag.FindAllSubmatch(raw, -1) {
 			index.tags[string(match[1])] = true

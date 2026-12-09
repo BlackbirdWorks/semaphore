@@ -865,17 +865,17 @@ const pathSingleQuery = "/ofrep/v1/evaluate/flags/flag-1"
 func valueKinds() map[string]string {
 	var large strings.Builder
 
-	large.WriteString("{")
+	_, _ = large.WriteString("{")
 
 	for i := range 40 {
 		if i > 0 {
-			large.WriteString(", ")
+			_, _ = large.WriteString(", ")
 		}
 
 		fmt.Fprintf(&large, "key-%02d: \"value %02d of the large object, long enough to take space\"", i, i)
 	}
 
-	large.WriteString("}")
+	_, _ = large.WriteString("}")
 
 	return map[string]string{
 		"boolean":      "true",

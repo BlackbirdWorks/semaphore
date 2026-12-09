@@ -454,17 +454,17 @@ func largeInQuery() string {
 func largeInQueryVariant(n int, prefix string) string {
 	var builder strings.Builder
 	builder.Grow(n*16 + 16)
-	builder.WriteString(`key in [`)
+	_, _ = builder.WriteString(`key in [`)
 
 	for i := range n {
 		if i > 0 {
-			builder.WriteString(", ")
+			_, _ = builder.WriteString(", ")
 		}
 
 		fmt.Fprintf(&builder, `"%suser-%07d"`, prefix, i)
 	}
 
-	builder.WriteString(`]`)
+	_, _ = builder.WriteString(`]`)
 
 	return builder.String()
 }

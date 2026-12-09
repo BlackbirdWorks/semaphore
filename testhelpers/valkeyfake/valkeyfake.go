@@ -964,23 +964,23 @@ func (s *Store) hmget(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(len(args)-argsHeader) + "\r\n")
+	_, _ = out.WriteString("*" + strconv.Itoa(len(args)-argsHeader) + "\r\n")
 
 	for _, field := range args[2:] {
 		if held == nil {
-			out.WriteString("_\r\n")
+			_, _ = out.WriteString("_\r\n")
 
 			continue
 		}
 
 		count, ok := held.hash[field]
 		if !ok {
-			out.WriteString("_\r\n")
+			_, _ = out.WriteString("_\r\n")
 
 			continue
 		}
 
-		out.WriteString(bulk(strconv.FormatInt(count, 10)))
+		_, _ = out.WriteString(bulk(strconv.FormatInt(count, 10)))
 	}
 
 	return out.String()
@@ -998,10 +998,10 @@ func scanReply(args, members []string, value func(string) string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(pairSize*(end-cursor)) + "\r\n")
+	_, _ = out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(pairSize*(end-cursor)) + "\r\n")
 
 	for _, member := range members[min(cursor, len(members)):end] {
-		out.WriteString(bulk(member) + bulk(value(member)))
+		_, _ = out.WriteString(bulk(member) + bulk(value(member)))
 	}
 
 	return out.String()
@@ -1044,23 +1044,23 @@ func (s *Store) zmscore(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(len(args)-argsHeader) + "\r\n")
+	_, _ = out.WriteString("*" + strconv.Itoa(len(args)-argsHeader) + "\r\n")
 
 	for _, member := range args[2:] {
 		if held == nil {
-			out.WriteString("_\r\n")
+			_, _ = out.WriteString("_\r\n")
 
 			continue
 		}
 
 		score, ok := held.zset[member]
 		if !ok {
-			out.WriteString("_\r\n")
+			_, _ = out.WriteString("_\r\n")
 
 			continue
 		}
 
-		out.WriteString(bulk(strconv.FormatInt(score, 10)))
+		_, _ = out.WriteString(bulk(strconv.FormatInt(score, 10)))
 	}
 
 	return out.String()
@@ -1164,10 +1164,10 @@ func (s *Store) withScores(members []string, held *entry) string {
 
 	s.served += len(members)
 
-	out.WriteString("*" + strconv.Itoa(pairSize*len(members)) + "\r\n")
+	_, _ = out.WriteString("*" + strconv.Itoa(pairSize*len(members)) + "\r\n")
 
 	for _, member := range members {
-		out.WriteString(bulk(member) + bulk(strconv.FormatInt(held.zset[member], 10)))
+		_, _ = out.WriteString(bulk(member) + bulk(strconv.FormatInt(held.zset[member], 10)))
 	}
 
 	return out.String()

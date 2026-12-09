@@ -154,13 +154,13 @@ func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 
 		var b strings.Builder
 
-		b.WriteString(flag("f0000", each, "  bogus: 1\n"))
+		_, _ = b.WriteString(flag("f0000", each, "  bogus: 1\n"))
 
 		for i := 1; i < count; i++ {
-			b.WriteString(flag(fmt.Sprintf("f%04d", i), each, ""))
+			_, _ = b.WriteString(flag(fmt.Sprintf("f%04d", i), each, ""))
 		}
 
-		b.WriteString(flag("g", last, ""))
+		_, _ = b.WriteString(flag("g", last, ""))
 
 		return b.String(), count + 1
 	}

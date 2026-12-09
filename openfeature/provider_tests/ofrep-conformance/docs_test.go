@@ -273,13 +273,15 @@ func compatibilityTable(t *testing.T) string {
 
 	var table strings.Builder
 
-	table.WriteString("| Client | Package and version | SDK | Evaluation, errors, metadata | Bulk and `ETag` | " +
-		"Change notification | Tracking |\n")
-	table.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
+	_, _ = table.WriteString(
+		"| Client | Package and version | SDK | Evaluation, errors, metadata | Bulk and `ETag` | " +
+			"Change notification | Tracking |\n",
+	)
+	_, _ = table.WriteString("| --- | --- | --- | --- | --- | --- | --- |\n")
 
 	for _, rows := range [][]clientRow{ofrepRows(t), goffRows(t)} {
 		for idx := range rows {
-			table.WriteString(rows[idx].String())
+			_, _ = table.WriteString(rows[idx].String())
 		}
 	}
 

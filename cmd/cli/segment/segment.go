@@ -187,7 +187,7 @@ func (s *session) report(ctx context.Context, name, verb string, rep *segmentadm
 
 	switch {
 	case rep.DryRun:
-		lines.WriteString("dry run: nothing written\n")
+		_, _ = lines.WriteString("dry run: nothing written\n")
 	case verb == "remove":
 		fmt.Fprintf(&lines, "removed: %d\n", rep.Removed)
 	default:
@@ -195,7 +195,7 @@ func (s *session) report(ctx context.Context, name, verb string, rep *segmentadm
 
 		if verb == "import" {
 			if rep.DuplicatesUnknown {
-				lines.WriteString("duplicates: unknown (a batch was sent again after a lost reply)\n")
+				_, _ = lines.WriteString("duplicates: unknown (a batch was sent again after a lost reply)\n")
 			} else {
 				fmt.Fprintf(&lines, "duplicates: %d\n", rep.Duplicates)
 			}
@@ -222,17 +222,17 @@ func (s *session) report(ctx context.Context, name, verb string, rep *segmentadm
 	}
 
 	if rep.FellBackToDel {
-		lines.WriteString("note: the server has no UNLINK, DEL was used\n")
+		_, _ = lines.WriteString("note: the server has no UNLINK, DEL was used\n")
 	}
 
 	if rep.FallbackLarge {
-		lines.WriteString(
+		_, _ = lines.WriteString(
 			"warning: DEL removed a large set and may have blocked the server; upgrade to a server with UNLINK\n",
 		)
 	}
 
 	if rep.CleanupFailed {
-		lines.WriteString("note: the temporary key was not removed, it expires\n")
+		_, _ = lines.WriteString("note: the temporary key was not removed, it expires\n")
 	}
 
 	_, err := io.WriteString(s.out, lines.String())

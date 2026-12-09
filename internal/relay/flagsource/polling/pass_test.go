@@ -427,7 +427,7 @@ func TestSource_Poll_Caps(t *testing.T) {
 
 	var manyEntries strings.Builder
 
-	manyEntries.WriteString("flags:\n")
+	_, _ = manyEntries.WriteString("flags:\n")
 
 	for i := range polling.MaxEntries + 1 {
 		fmt.Fprintf(&manyEntries, "  - {key: flags/f-%d.yaml}\n", i)
@@ -435,7 +435,7 @@ func TestSource_Poll_Caps(t *testing.T) {
 
 	var manyPrefixes strings.Builder
 
-	manyPrefixes.WriteString("flags:\n")
+	_, _ = manyPrefixes.WriteString("flags:\n")
 
 	for i := range polling.MaxPrefixEntries + 1 {
 		fmt.Fprintf(&manyPrefixes, "  - {prefix: flags/p%d/}\n", i)
@@ -733,7 +733,7 @@ func TestSource_Poll_AProblemStaysInItsFlagSet(t *testing.T) {
 
 	var manyEntries strings.Builder
 
-	manyEntries.WriteString("apiKeys: [key-a]\nflags:\n")
+	_, _ = manyEntries.WriteString("apiKeys: [key-a]\nflags:\n")
 
 	for i := range polling.MaxEntries + 1 {
 		fmt.Fprintf(&manyEntries, "  - {key: flags/f-%d.yaml}\n", i)

@@ -98,11 +98,11 @@ func Connection(t *testing.T, suite Suite, address, extra string) *bootstrap.Con
 
 	var body strings.Builder
 
-	body.WriteString("type: " + suite.Kind.Type() + ", addresses: [\"" + address + "\"]")
+	_, _ = body.WriteString("type: " + suite.Kind.Type() + ", addresses: [\"" + address + "\"]")
 
 	for _, part := range []string{suite.Settings, extra} {
 		if part != "" {
-			body.WriteString(", " + part)
+			_, _ = body.WriteString(", " + part)
 		}
 	}
 

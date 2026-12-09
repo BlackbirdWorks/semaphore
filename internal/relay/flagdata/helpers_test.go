@@ -34,10 +34,10 @@ func ref(key string) flagsource.Ref { return flagsource.Ref{Connection: connSrc,
 // setEvent is the event of a flag set file that names the given flag files (key to content).
 func setEvent(key, body string, files map[string]string) flagsource.Event {
 	sum := sha256.New()
-	sum.Write([]byte(body))
+	_, _ = sum.Write([]byte(body))
 
 	for _, content := range files {
-		sum.Write([]byte(content))
+		_, _ = sum.Write([]byte(content))
 	}
 
 	event := flagsource.Event{

@@ -427,14 +427,14 @@ func normalizeRoute(route string) string {
 	for rest := strings.ReplaceAll(route, "/{$}", "/"); rest != ""; {
 		start := strings.IndexByte(rest, '{')
 		if start < 0 {
-			out.WriteString(rest)
+			_, _ = out.WriteString(rest)
 
 			break
 		}
 
 		end := strings.IndexByte(rest, '}')
-		out.WriteString(rest[:start])
-		out.WriteString("{}")
+		_, _ = out.WriteString(rest[:start])
+		_, _ = out.WriteString("{}")
 
 		rest = rest[end+1:]
 	}

@@ -183,20 +183,20 @@ func (f *fakeS3) list(req *http.Request) *http.Response {
 
 	var out strings.Builder
 
-	out.WriteString(xmlHead + `<ListBucketResult><Name>` + s3Bucket + `</Name>`)
-	out.WriteString(`<IsTruncated>` + strconv.FormatBool(truncated) + `</IsTruncated>`)
+	_, _ = out.WriteString(xmlHead + `<ListBucketResult><Name>` + s3Bucket + `</Name>`)
+	_, _ = out.WriteString(`<IsTruncated>` + strconv.FormatBool(truncated) + `</IsTruncated>`)
 
 	if truncated {
-		out.WriteString(`<NextContinuationToken>` + keys[len(keys)-1] + `</NextContinuationToken>`)
+		_, _ = out.WriteString(`<NextContinuationToken>` + keys[len(keys)-1] + `</NextContinuationToken>`)
 	}
 
 	for _, key := range keys {
 		obj := f.objects[key]
-		out.WriteString(`<Contents><Key>` + key + `</Key><ETag>` + obj.etag + `</ETag><Size>` +
+		_, _ = out.WriteString(`<Contents><Key>` + key + `</Key><ETag>` + obj.etag + `</ETag><Size>` +
 			strconv.Itoa(len(obj.body)) + `</Size><LastModified>` + fakeModified + `</LastModified></Contents>`)
 	}
 
-	out.WriteString(`</ListBucketResult>`)
+	_, _ = out.WriteString(`</ListBucketResult>`)
 
 	return answer(req, http.StatusOK, http.Header{"Content-Type": {"application/xml"}}, out.String())
 }

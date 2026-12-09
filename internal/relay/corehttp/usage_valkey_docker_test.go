@@ -133,8 +133,8 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 		gotLast[member.Member] = int64(member.Score)
 	}
 
-	used := usageEpoch().Add(5 * time.Second).Unix()
-	assert.Equal(t, map[string]int64{firstFlag: used, "flag-2": used, "flag-4": used}, gotLast)
+	usedSec := usageEpoch().Add(5 * time.Second).Unix()
+	assert.Equal(t, map[string]int64{firstFlag: usedSec, "flag-2": usedSec, "flag-4": usedSec}, gotLast)
 
 	expire := func(key string) int64 {
 		at, expErr := client.Do(t.Context(), client.B().Expiretime().Key(key).Build()).AsInt64()

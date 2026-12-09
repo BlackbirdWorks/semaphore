@@ -104,13 +104,13 @@ func (s *Stub) transaction(sess *session, name string, args []string) (string, b
 
 		var out strings.Builder
 
-		out.WriteString("*" + strconv.Itoa(len(queue)) + "\r\n")
+		_, _ = out.WriteString("*" + strconv.Itoa(len(queue)) + "\r\n")
 
 		for _, one := range queue {
 			queued := strings.ToUpper(one[0])
 
 			if fault := s.execFault(queued); fault != "" {
-				out.WriteString(fault)
+				_, _ = out.WriteString(fault)
 
 				continue
 			}
@@ -120,7 +120,7 @@ func (s *Stub) transaction(sess *session, name string, args []string) (string, b
 				reply = "-ERR unknown command\r\n"
 			}
 
-			out.WriteString(reply)
+			_, _ = out.WriteString(reply)
 		}
 
 		return out.String(), true
@@ -305,13 +305,13 @@ func (s *Stub) zrangebyscore(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(len(found)) + "\r\n")
+	_, _ = out.WriteString("*" + strconv.Itoa(len(found)) + "\r\n")
 
 	for _, one := range found {
 		if want.withScores {
-			out.WriteString("*2\r\n" + bulk(one.member) + "," + strconv.FormatInt(one.score, 10) + "\r\n")
+			_, _ = out.WriteString("*2\r\n" + bulk(one.member) + "," + strconv.FormatInt(one.score, 10) + "\r\n")
 		} else {
-			out.WriteString(bulk(one.member))
+			_, _ = out.WriteString(bulk(one.member))
 		}
 	}
 

@@ -39,7 +39,7 @@ const (
 func ruleLines(rules ...string) string {
 	var out strings.Builder
 
-	out.WriteString("  targeting:\n")
+	_, _ = out.WriteString("  targeting:\n")
 
 	for _, rule := range rules {
 		for i, line := range strings.Split(rule, "\n") {
@@ -48,7 +48,7 @@ func ruleLines(rules ...string) string {
 				prefix = "    - "
 			}
 
-			out.WriteString(prefix + line + "\n")
+			_, _ = out.WriteString(prefix + line + "\n")
 		}
 	}
 
@@ -63,7 +63,7 @@ func queryRule(name, query, variation string) string {
 func stepLines(steps ...string) string {
 	var out strings.Builder
 
-	out.WriteString("  scheduledRollout:\n")
+	_, _ = out.WriteString("  scheduledRollout:\n")
 
 	for _, step := range steps {
 		for i, line := range strings.Split(step, "\n") {
@@ -72,7 +72,7 @@ func stepLines(steps ...string) string {
 				prefix = "    - "
 			}
 
-			out.WriteString(prefix + line + "\n")
+			_, _ = out.WriteString(prefix + line + "\n")
 		}
 	}
 

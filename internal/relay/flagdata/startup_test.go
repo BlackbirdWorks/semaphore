@@ -770,7 +770,7 @@ func TestStartup_SilentSourceKeepsItsCachedPart(t *testing.T) {
 		var all strings.Builder
 
 		for _, obj := range last.Objects {
-			all.Write(obj.Bytes)
+			_, _ = all.Write(obj.Bytes)
 		}
 
 		joined := all.String()

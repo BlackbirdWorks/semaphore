@@ -209,13 +209,13 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 		return usage.KeyPage{}, fmt.Errorf("usagetest: scan: %w", err)
 	}
 
-	end := before.UTC().Unix()
+	endSec := before.UTC().Unix()
 
 	var all []usage.KeyLastUsed
 
 	for key, held := range s.sets[flagSet] {
-		at := held.last.Unix()
-		if at < end && (!paged || at > afterAt || (at == afterAt && key > afterKey)) {
+		atSec := held.last.Unix()
+		if atSec < endSec && (!paged || atSec > afterAt || (atSec == afterAt && key > afterKey)) {
 			all = append(all, usage.KeyLastUsed{Key: key, At: held.last, Seen: true})
 		}
 	}

@@ -169,14 +169,14 @@ func reduceText(text string, hostOnly bool) string {
 		found := text[start:end]
 		trimmed := strings.TrimRight(found, trailingPunctuation)
 
-		out.WriteString(text[pos:start])
-		out.WriteString(reduceRaw(trimmed, hostOnly))
-		out.WriteString(found[len(trimmed):])
+		_, _ = out.WriteString(text[pos:start])
+		_, _ = out.WriteString(reduceRaw(trimmed, hostOnly))
+		_, _ = out.WriteString(found[len(trimmed):])
 
 		pos = end
 	}
 
-	out.WriteString(text[pos:])
+	_, _ = out.WriteString(text[pos:])
 
 	return out.String()
 }

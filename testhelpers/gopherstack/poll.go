@@ -42,12 +42,12 @@ func (r *PollReport) String() string {
 	fmt.Fprintf(&b, "after %d polls (%d answered without finishing)", r.Polls, r.Incomplete)
 
 	if len(r.Errors) == 0 {
-		b.WriteString(", no error")
+		_, _ = b.WriteString(", no error")
 
 		return b.String()
 	}
 
-	b.WriteString(", errors:")
+	_, _ = b.WriteString(", errors:")
 
 	for i := range r.Errors {
 		fmt.Fprintf(&b, " [%s x%d: %v]", r.Errors[i].Op, r.Errors[i].Count, r.Errors[i].Err)

@@ -424,7 +424,7 @@ func TestEmulator_Pages(t *testing.T) {
 
 	var want strings.Builder
 
-	want.WriteString("{")
+	_, _ = want.WriteString("{")
 
 	const items = 25 // 2.5 MB of items: three pages at least
 
@@ -433,13 +433,13 @@ func TestEmulator_Pages(t *testing.T) {
 		env.put(t, emulatorFlag(deltaFileKey, name, filler, "1700000000000", 0))
 
 		if i > 0 {
-			want.WriteString(",")
+			_, _ = want.WriteString(",")
 		}
 
-		want.WriteString(`"` + name + `":{"v":"` + filler + `"}`)
+		_, _ = want.WriteString(`"` + name + `":{"v":"` + filler + `"}`)
 	}
 
-	want.WriteString("}")
+	_, _ = want.WriteString("}")
 
 	const big = 16 << 20
 

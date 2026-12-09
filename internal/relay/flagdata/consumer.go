@@ -716,7 +716,7 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 	})
 
 	for _, inc := range reported {
-		sig.WriteString(inc.Source + ":" + inc.Reason + ";")
+		_, _ = sig.WriteString(inc.Source + ":" + inc.Reason + ";")
 	}
 
 	if sig.String() == c.lastIncomplete {
@@ -1120,18 +1120,20 @@ func (c *Consumer) persist(ctx context.Context, res *result) {
 func versionOf(event *flagsource.Event) string {
 	var out strings.Builder
 
-	out.WriteString(event.Marker + "\x00" + strconv.Itoa(rankOf(event)) + "\x00" + stamp(event.Modified))
+	_, _ = out.WriteString(event.Marker + "\x00" + strconv.Itoa(rankOf(event)) + "\x00" + stamp(event.Modified))
 
 	for i := range event.Files {
-		out.WriteString(
+		_, _ = out.WriteString(
 			"\x00" + event.Files[i].Ref.String() + "\x00" + event.Files[i].Marker + "\x00" +
 				strconv.Itoa(len(event.Files[i].Bytes)) + "\x00" + stamp(event.Files[i].Modified),
 		)
 	}
 
 	for i := range event.Failed {
-		out.WriteString("\x00!" + event.Failed[i].Ref.String() + "\x00" + string(event.Failed[i].Reason) + "\x00" +
-			event.Failed[i].Detail)
+		_, _ = out.WriteString(
+			"\x00!" + event.Failed[i].Ref.String() + "\x00" + string(event.Failed[i].Reason) + "\x00" +
+				event.Failed[i].Detail,
+		)
 	}
 
 	return out.String()
@@ -1146,17 +1148,17 @@ func contentOf(event *flagsource.Event) string {
 
 	var out strings.Builder
 
-	out.WriteString(event.Marker)
+	_, _ = out.WriteString(event.Marker)
 
 	for i := range event.Files {
-		out.WriteString(
+		_, _ = out.WriteString(
 			"\x00" + event.Files[i].Ref.String() + "\x00" + event.Files[i].Marker + "\x00" +
 				strconv.Itoa(len(event.Files[i].Bytes)),
 		)
 	}
 
 	for i := range event.Failed {
-		out.WriteString("\x00!" + event.Failed[i].Ref.String() + "\x00" + string(event.Failed[i].Reason))
+		_, _ = out.WriteString("\x00!" + event.Failed[i].Ref.String() + "\x00" + string(event.Failed[i].Reason))
 	}
 
 	return out.String()

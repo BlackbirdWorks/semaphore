@@ -23,10 +23,10 @@ import (
 func setOfFiles(apiKey string, names ...string) string {
 	var set strings.Builder
 
-	set.WriteString("apiKeys: [" + apiKey + "]\nflags:\n")
+	_, _ = set.WriteString("apiKeys: [" + apiKey + "]\nflags:\n")
 
 	for _, name := range names {
-		set.WriteString("  - {key: flags/" + name + ".yaml}\n")
+		_, _ = set.WriteString("  - {key: flags/" + name + ".yaml}\n")
 	}
 
 	return set.String()

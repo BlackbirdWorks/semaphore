@@ -241,13 +241,19 @@ func TestExporter_Real_Indexes(t *testing.T) {
 	assert.Contains(t, indexSpecs(t, client, "p_buckets"), "read")
 	assert.Contains(t, indexSpecs(t, client, "p_last"), "scan")
 
-	hour := now().Truncate(time.Hour).Unix()
+	hourSec := now().Truncate(time.Hour).Unix()
 
 	// a range of buckets of one flag set and resolution, with and without a list of flags, in the order of the read
 	for _, filter := range []bson.D{
-		{{Key: pathSet, Value: "s"}, {Key: pathRes, Value: "h"}, {Key: pathStart, Value: bson.D{{Key: "$gte", Value: hour}}}},
 		{
-			{Key: pathSet, Value: "s"}, {Key: pathRes, Value: "h"}, {Key: pathStart, Value: bson.D{{Key: "$gte", Value: hour}}},
+			{Key: pathSet, Value: "s"},
+			{Key: pathRes, Value: "h"},
+			{Key: pathStart, Value: bson.D{{Key: "$gte", Value: hourSec}}},
+		},
+		{
+			{Key: pathSet, Value: "s"},
+			{Key: pathRes, Value: "h"},
+			{Key: pathStart, Value: bson.D{{Key: "$gte", Value: hourSec}}},
 			{Key: pathFlag, Value: bson.D{{Key: "$in", Value: bson.A{"f01", "f07"}}}},
 		},
 	} {

@@ -28,8 +28,8 @@ const reloadEvery = 3
 const valueRange = 1000
 
 const (
-	hour     = time.Hour
-	twoHours = 2 * time.Hour
+	hour          = time.Hour
+	twoHourWindow = 2 * time.Hour
 	// rampWindow is the length of the progressive window inside which the instant is; rampLead is how far into it.
 	rampWindow = 10000 * time.Second
 	rampLead   = 2500 * time.Second
@@ -152,10 +152,10 @@ func (b *builder) rules(def *Def) {
 func (b *builder) ramp(def *Def) {
 	ramp := &Ramp{Initial: def.Default, End: b.other(def.Default), InitialPct: 0, EndPct: fullShare}
 
-	ramp.InitialAt, ramp.EndAt = b.now.Add(-twoHours), b.now.Add(-hour)
+	ramp.InitialAt, ramp.EndAt = b.now.Add(-twoHourWindow), b.now.Add(-hour)
 
 	if def.Shape == ShapeRampBefore {
-		ramp.InitialAt, ramp.EndAt = b.now.Add(hour), b.now.Add(twoHours)
+		ramp.InitialAt, ramp.EndAt = b.now.Add(hour), b.now.Add(twoHourWindow)
 	}
 
 	if def.Shape == ShapeRampInside {

@@ -91,7 +91,7 @@ func readLine(reader *bufio.Reader, maxLine int) (string, bool, error) {
 			cut = true
 		}
 
-		line.Write(part)
+		_, _ = line.Write(part)
 
 		if err != nil {
 			return line.String(), cut, err

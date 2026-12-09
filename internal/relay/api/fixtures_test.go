@@ -997,24 +997,24 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 		}
 	}
 
-	buf.WriteString("---\n")
+	_, _ = buf.WriteString("---\n")
 
 	switch {
 	case tt.headersOnly:
-		buf.WriteString("(stream, body not recorded)\n")
+		_, _ = buf.WriteString("(stream, body not recorded)\n")
 	case tt.noBody:
 		_, _ = io.Copy(io.Discard, resp.Body)
 
-		buf.WriteString(bodyNotRecordedN)
+		_, _ = buf.WriteString(bodyNotRecordedN)
 	case strings.HasPrefix(tt.fixture, "swagger_"):
 		// the document changes with the swagger library, status and content type are what is pinned.
 		_, _ = io.Copy(io.Discard, resp.Body)
 
-		buf.WriteString(bodyNotRecordedN)
+		_, _ = buf.WriteString(bodyNotRecordedN)
 	case strings.HasPrefix(tt.path, debugPprof) && resp.StatusCode == http.StatusOK:
 		_, _ = io.Copy(io.Discard, resp.Body)
 
-		buf.WriteString(bodyNotRecordedN)
+		_, _ = buf.WriteString(bodyNotRecordedN)
 	default:
 		b, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)

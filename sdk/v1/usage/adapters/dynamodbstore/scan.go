@@ -48,7 +48,7 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 	var start item
 
-	endSecs := before.UTC().Unix()
+	endSec := before.UTC().Unix()
 
 	if page.Cursor != "" {
 		start, err = position(flagSet, page.Cursor)
@@ -57,7 +57,7 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 		}
 	}
 
-	end, ok := dynamoschema.LastGSK(endSecs, "")
+	end, ok := dynamoschema.LastGSK(endSec, "")
 	if !ok || !dynamoschema.HoldableSet(flagSet) {
 		return store.KeyPage{}, nil
 	}

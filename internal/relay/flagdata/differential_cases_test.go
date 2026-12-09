@@ -92,7 +92,7 @@ func shapedFlags(changed int) string {
 
 		switch i % 3 {
 		case 0:
-			text.WriteString("  defaultRule: {variation: A}\n")
+			_, _ = text.WriteString("  defaultRule: {variation: A}\n")
 		case 1:
 			fmt.Fprintf(
 				&text,
@@ -100,7 +100,7 @@ func shapedFlags(changed int) string {
 				i,
 			)
 		default:
-			text.WriteString("  defaultRule: {percentage: {A: 50, B: 50}}\n")
+			_, _ = text.WriteString("  defaultRule: {percentage: {A: 50, B: 50}}\n")
 		}
 	}
 
@@ -110,13 +110,13 @@ func shapedFlags(changed int) string {
 func deepBlock(depth int) string {
 	var text strings.Builder
 
-	text.WriteString("f:\n  variations:\n    a:\n")
+	_, _ = text.WriteString("f:\n  variations:\n    a:\n")
 
 	for i := range depth {
-		text.WriteString(strings.Repeat(" ", 6+2*i) + "k:\n")
+		_, _ = text.WriteString(strings.Repeat(" ", 6+2*i) + "k:\n")
 	}
 
-	text.WriteString(strings.Repeat(" ", 6+2*depth) + "1\n  defaultRule: {variation: a}\n")
+	_, _ = text.WriteString(strings.Repeat(" ", 6+2*depth) + "1\n  defaultRule: {variation: a}\n")
 
 	return text.String()
 }

@@ -923,7 +923,7 @@ func TestHasSegmentCallAgreesWithLexerOnGeneratedRules(t *testing.T) {
 		var rule strings.Builder
 
 		for range 1 + rng.IntN(14) {
-			rule.WriteString(alphabet[rng.IntN(len(alphabet))])
+			_, _ = rule.WriteString(alphabet[rng.IntN(len(alphabet))])
 		}
 
 		checkScannerAgreesWithLexer(t, rule.String())

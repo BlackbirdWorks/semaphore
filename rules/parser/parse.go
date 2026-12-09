@@ -134,7 +134,7 @@ func normalizeRuleInput(rule string) string {
 	for i := range len(rule) {
 		cur := rule[i]
 		if inString {
-			b.WriteByte(cur)
+			_ = b.WriteByte(cur)
 
 			if escape { //nolint:gocritic // the if chain is measurably faster than a switch in this per character loop
 				escape = false
@@ -152,7 +152,7 @@ func normalizeRuleInput(rule string) string {
 		if cur == '"' {
 			inString = true
 
-			b.WriteByte(cur)
+			_ = b.WriteByte(cur)
 
 			lastWasSpace = false
 
@@ -161,7 +161,7 @@ func normalizeRuleInput(rule string) string {
 
 		if cur == ' ' || cur == '\t' {
 			if !lastWasSpace {
-				b.WriteByte(' ')
+				_ = b.WriteByte(' ')
 
 				lastWasSpace = true
 			}
@@ -171,7 +171,7 @@ func normalizeRuleInput(rule string) string {
 
 		lastWasSpace = false
 
-		b.WriteByte(cur)
+		_ = b.WriteByte(cur)
 	}
 
 	return strings.TrimSpace(b.String())

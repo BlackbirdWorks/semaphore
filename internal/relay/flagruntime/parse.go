@@ -52,7 +52,7 @@ func sanitizeUnknownFieldPath(path string, maxBytes int) string {
 			break
 		}
 
-		builder.WriteRune(r)
+		_, _ = builder.WriteRune(r)
 	}
 
 	return builder.String()

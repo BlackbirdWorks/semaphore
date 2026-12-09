@@ -118,7 +118,7 @@ func ManyFlagsYAMLChanged(n, changed int) string {
 
 		switch i % 3 {
 		case 0:
-			builder.WriteString("  defaultRule:\n    variation: A\n")
+			_, _ = builder.WriteString("  defaultRule:\n    variation: A\n")
 		case 1:
 			fmt.Fprintf(
 				&builder,
@@ -126,7 +126,7 @@ func ManyFlagsYAMLChanged(n, changed int) string {
 				i,
 			)
 		default:
-			builder.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
+			_, _ = builder.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
 		}
 	}
 

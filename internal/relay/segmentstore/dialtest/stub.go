@@ -206,10 +206,10 @@ func (s *Stub) reply(args []string) (string, bool) {
 	case "SMISMEMBER":
 		var out strings.Builder
 
-		out.WriteString("*" + strconv.Itoa(len(args)-beforeMembers) + "\r\n")
+		_, _ = out.WriteString("*" + strconv.Itoa(len(args)-beforeMembers) + "\r\n")
 
 		for _, member := range args[beforeMembers:] {
-			out.WriteString(":" + strconv.Itoa(boolInt(s.sets[args[1]][member])) + "\r\n")
+			_, _ = out.WriteString(":" + strconv.Itoa(boolInt(s.sets[args[1]][member])) + "\r\n")
 		}
 
 		return out.String(), true

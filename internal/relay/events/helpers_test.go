@@ -468,7 +468,7 @@ func (*logRecorder) Enabled(context.Context, slog.Level) bool { return true }
 func (l *logRecorder) Handle(_ context.Context, record slog.Record) error { //nolint:gocritic // slog.Handler signature
 	var line strings.Builder
 
-	line.WriteString(record.Level.String() + " " + record.Message)
+	_, _ = line.WriteString(record.Level.String() + " " + record.Message)
 
 	write := func(a slog.Attr) bool {
 		fmt.Fprintf(&line, " %s=%v", a.Key, a.Value.Resolve())
@@ -844,7 +844,7 @@ func exitAfterLeakCheck(code int) int {
 
 		select {
 		case <-deadline:
-			fmt.Fprintf(
+			_, _ = fmt.Fprintf(
 				os.Stderr,
 				"goroutines of the package still running after the tests:\n%s\n",
 				strings.Join(leaked, "\n\n"),

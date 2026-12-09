@@ -271,7 +271,7 @@ func renderMap(values map[string]types.AttributeValue) string {
 func renderQuery(params *dynamodb.QueryInput) string {
 	var out strings.Builder
 
-	fmt.Fprint(&out, "query\n")
+	_, _ = fmt.Fprint(&out, "query\n")
 
 	if params.IndexName != nil {
 		fmt.Fprintf(&out, "index: %s\n", *params.IndexName)

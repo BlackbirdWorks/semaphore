@@ -307,10 +307,10 @@ func (s *stubServer) serve(conn net.Conn) {
 func bulkInts(vals []int) string {
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(len(vals)) + "\r\n")
+	_, _ = out.WriteString("*" + strconv.Itoa(len(vals)) + "\r\n")
 
 	for _, val := range vals {
-		out.WriteString(":" + strconv.Itoa(val) + "\r\n")
+		_, _ = out.WriteString(":" + strconv.Itoa(val) + "\r\n")
 	}
 
 	return out.String()
@@ -596,10 +596,12 @@ func (s *stubServer) sscan(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*2\r\n$" + strconv.Itoa(len(next)) + "\r\n" + next + "\r\n*" + strconv.Itoa(end-start) + "\r\n")
+	_, _ = out.WriteString(
+		"*2\r\n$" + strconv.Itoa(len(next)) + "\r\n" + next + "\r\n*" + strconv.Itoa(end-start) + "\r\n",
+	)
 
 	for _, member := range members[start:end] {
-		out.WriteString("$" + strconv.Itoa(len(member)) + "\r\n" + member + "\r\n")
+		_, _ = out.WriteString("$" + strconv.Itoa(len(member)) + "\r\n" + member + "\r\n")
 	}
 
 	return out.String()
@@ -655,10 +657,10 @@ func (s *stubServer) removeSet(key string) {
 func (s *stubServer) transact(queued [][]string, garbage, only string) string {
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(len(queued)) + "\r\n")
+	_, _ = out.WriteString("*" + strconv.Itoa(len(queued)) + "\r\n")
 
 	for _, args := range queued {
-		out.WriteString(s.readData(strings.ToUpper(args[0]), args, garbage, only))
+		_, _ = out.WriteString(s.readData(strings.ToUpper(args[0]), args, garbage, only))
 	}
 
 	return out.String()

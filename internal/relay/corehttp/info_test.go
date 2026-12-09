@@ -468,7 +468,7 @@ func TestInfo_Incremental(t *testing.T) {
 func unknownFlagFile(flag, prefix string, count int) []byte {
 	var doc strings.Builder
 
-	doc.WriteString(
+	_, _ = doc.WriteString(
 		flag + ":\n  variations: {enabled: true, disabled: false}\n  defaultRule: {name: default, variation: enabled}\n",
 	)
 

@@ -134,7 +134,7 @@ func identityRender(logs []slogutil.Entry, spans []sdktrace.ReadOnlySpan) string
 			identityAttr(&out, "", attr)
 		}
 
-		out.WriteString("\n")
+		_, _ = out.WriteString("\n")
 	}
 
 	names := map[string]string{}
@@ -169,7 +169,7 @@ func identitySpan(out *strings.Builder, span sdktrace.ReadOnlySpan, names map[st
 		identityKeyValues(out, event.Attributes, "%.80s")
 	}
 
-	out.WriteString("\n")
+	_, _ = out.WriteString("\n")
 }
 
 // identityKeyValues prints the attributes of a span or of an event, the volatile ones replaced.
@@ -288,7 +288,7 @@ func TestRequestIdentity(t *testing.T) {
 		rec := send(&req)
 
 		fmt.Fprintf(&got, "== %s: %d\n", req.name, rec.Code)
-		got.WriteString(identityRender(logs.All()[before:], sink.Ended()[spansBefore:]))
+		_, _ = got.WriteString(identityRender(logs.All()[before:], sink.Ended()[spansBefore:]))
 	}
 
 	fixture.Assert(t, fixturesFS, "request_identity.txt", got.String())

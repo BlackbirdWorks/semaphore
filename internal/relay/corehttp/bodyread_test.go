@@ -33,16 +33,18 @@ func bodyReadStatus(tb testing.TB, base, path, length, sent string) (int, string
 
 	var head strings.Builder
 
-	head.WriteString("POST " + path + " HTTP/1.1\r\nHost: " + target.Host + "\r\nX-API-Key: " + tenantKey + "\r\n")
-	head.WriteString("Content-Type: application/json\r\nConnection: close\r\n")
+	_, _ = head.WriteString(
+		"POST " + path + " HTTP/1.1\r\nHost: " + target.Host + "\r\nX-API-Key: " + tenantKey + "\r\n",
+	)
+	_, _ = head.WriteString("Content-Type: application/json\r\nConnection: close\r\n")
 
 	if length == lengthChunked {
-		head.WriteString("Transfer-Encoding: chunked\r\n")
+		_, _ = head.WriteString("Transfer-Encoding: chunked\r\n")
 	} else if length != "" {
-		head.WriteString("Content-Length: " + length + "\r\n")
+		_, _ = head.WriteString("Content-Length: " + length + "\r\n")
 	}
 
-	head.WriteString("\r\n")
+	_, _ = head.WriteString("\r\n")
 
 	_, err = io.WriteString(conn, head.String()+sent)
 	require.NoError(tb, err)

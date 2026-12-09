@@ -137,18 +137,18 @@ func TestSource_Poll_S3FlagFilesOutsideTheSource_RequestsPerPass(t *testing.T) {
 
 	var setFile strings.Builder
 
-	setFile.WriteString("apiKeys: [key-s]\nflags:\n")
+	_, _ = setFile.WriteString("apiKeys: [key-s]\nflags:\n")
 
 	for i := range 10 {
 		key := fmt.Sprintf("flags/f-%02d.yaml", i)
 		srv.PutObject(t, bucket, key, []byte(flagFile(i+1)))
 
-		setFile.WriteString("  - {key: " + key + "}\n")
+		_, _ = setFile.WriteString("  - {key: " + key + "}\n")
 	}
 
 	srv.PutObject(t, bucket, "elsewhere/one.yaml", []byte(flagFile(99)))
 
-	setFile.WriteString("  - {key: elsewhere/one.yaml}\n")
+	_, _ = setFile.WriteString("  - {key: elsewhere/one.yaml}\n")
 
 	srv.PutObject(t, bucket, setsPrefix+"s.yaml", []byte(setFile.String()))
 

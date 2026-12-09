@@ -120,7 +120,7 @@ type forwardWriter struct {
 func (w *forwardWriter) Write(data []byte) (int, error) {
 	w.rec.mu.Lock()
 	before := w.rec.buf.Len()
-	w.rec.buf.Write(data)
+	_, _ = w.rec.buf.Write(data)
 	w.rec.mu.Unlock()
 
 	sent, err := w.server.Write(data)

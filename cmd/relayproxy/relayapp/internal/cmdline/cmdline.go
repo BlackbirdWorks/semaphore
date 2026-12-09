@@ -87,10 +87,10 @@ func printHelp(_ kong.HelpOptions, ctx *kong.Context) error {
 
 	var out strings.Builder
 
-	out.WriteString("Usage: semaphore [flags]\n\n" + ctx.Model.Help + "\n\nFlags:\n")
+	_, _ = out.WriteString("Usage: semaphore [flags]\n\n" + ctx.Model.Help + "\n\nFlags:\n")
 
 	for i, flag := range ctx.Model.Flags {
-		out.WriteString(left[i] + strings.Repeat(" ", widest-len(left[i])+helpGap) + flag.Help + "\n")
+		_, _ = out.WriteString(left[i] + strings.Repeat(" ", widest-len(left[i])+helpGap) + flag.Help + "\n")
 	}
 
 	_, err := fmt.Fprint(ctx.Stdout, out.String())

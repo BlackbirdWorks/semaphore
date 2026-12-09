@@ -589,7 +589,7 @@ func TestBuilder_ObjectUnknownFields(t *testing.T) {
 	twelveExtras := func() []byte {
 		var buf strings.Builder
 
-		buf.WriteString("f:\n  variations: {v: 1}\n  defaultRule: {variation: v}\n")
+		_, _ = buf.WriteString("f:\n  variations: {v: 1}\n  defaultRule: {variation: v}\n")
 
 		for i := range 12 {
 			fmt.Fprintf(&buf, "  future%02d: true\n", i)

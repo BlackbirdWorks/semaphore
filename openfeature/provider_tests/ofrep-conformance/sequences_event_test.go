@@ -22,14 +22,18 @@ func TestSequenceEventSkipsTheNotificationOfAnOlderConfiguration(t *testing.T) {
 	store.generation = 2
 	store.published = clock.Now()
 
-	stale := store.createdAt().Add(-time.Minute).Unix()
-	fresh := store.createdAt().Unix()
+	staleSec := store.createdAt().Add(-time.Minute).Unix()
+	freshSec := store.createdAt().Unix()
 
 	client := &sseClient{events: make(chan sseEvent, 3)}
 
-	client.events <- sseEvent{Type: eventRefetch, ETag: "old", LastModified: jsonkit.Number(strconv.FormatInt(stale, 10))}
+	client.events <- sseEvent{
+		Type: eventRefetch, ETag: "old", LastModified: jsonkit.Number(strconv.FormatInt(staleSec, 10)),
+	}
 
-	client.events <- sseEvent{Type: eventRefetch, ETag: "new", LastModified: jsonkit.Number(strconv.FormatInt(fresh, 10))}
+	client.events <- sseEvent{
+		Type: eventRefetch, ETag: "new", LastModified: jsonkit.Number(strconv.FormatInt(freshSec, 10)),
+	}
 
 	run := &sequenceRun{
 		store: store, streams: map[string]*sseClient{"s1": client}, vars: map[string]map[string]string{},
@@ -38,5 +42,5 @@ func TestSequenceEventSkipsTheNotificationOfAnOlderConfiguration(t *testing.T) {
 	run.event(t, &step{Stream: "s1", Save: "ev"})
 
 	assert.Equal(t, "new", run.vars["ev"][varETag])
-	require.Equal(t, strconv.FormatInt(fresh, 10), run.vars["ev"]["lastModified"])
+	require.Equal(t, strconv.FormatInt(freshSec, 10), run.vars["ev"]["lastModified"])
 }

@@ -524,11 +524,11 @@ func describeCollect(tb testing.TB, body []byte) string {
 		fmt.Fprintf(&out, "ingested=%d dropped=%d\n", got.Body.IngestedContentCount, dropped())
 
 		for _, ev := range features() {
-			out.WriteString("  " + dumpFeatureEvent(ev) + "\n")
+			_, _ = out.WriteString("  " + dumpFeatureEvent(ev) + "\n")
 		}
 
 		for _, ev := range tracking() {
-			out.WriteString("  " + dumpTrackingEvent(ev) + "\n")
+			_, _ = out.WriteString("  " + dumpTrackingEvent(ev) + "\n")
 		}
 	}
 
@@ -605,7 +605,7 @@ func dumpFeatureEvent(event *exporter.FeatureEvent) string {
 	dumpValue(&out, event.Value)
 	fmt.Fprintf(&out, " default=%t version=%q source=%q metadata=", event.Default, event.Version, event.Source)
 	dumpMap(&out, event.Metadata)
-	out.WriteString("}")
+	_, _ = out.WriteString("}")
 
 	return out.String()
 }
@@ -616,9 +616,9 @@ func dumpTrackingEvent(event *exporter.TrackingEvent) string {
 	fmt.Fprintf(&out, "tracking{kind=%q contextKind=%q userKey=%q creationDate=%d key=%q context=",
 		event.Kind, event.ContextKind, event.UserKey, event.CreationDate, event.Key)
 	dumpMap(&out, event.EvaluationContext)
-	out.WriteString(" details=")
+	_, _ = out.WriteString(" details=")
 	dumpMap(&out, event.TrackingDetails)
-	out.WriteString("}")
+	_, _ = out.WriteString("}")
 
 	return out.String()
 }
@@ -626,7 +626,7 @@ func dumpTrackingEvent(event *exporter.TrackingEvent) string {
 // dumpMap writes a map with its keys in order, nil apart from empty.
 func dumpMap(out *strings.Builder, entries map[string]any) {
 	if entries == nil {
-		out.WriteString("nilmap")
+		_, _ = out.WriteString("nilmap")
 
 		return
 	}
@@ -638,49 +638,49 @@ func dumpMap(out *strings.Builder, entries map[string]any) {
 
 	slices.Sort(keys)
 
-	out.WriteString("map{")
+	_, _ = out.WriteString("map{")
 
 	for i, key := range keys {
 		if i > 0 {
-			out.WriteString(" ")
+			_, _ = out.WriteString(" ")
 		}
 
 		fmt.Fprintf(out, "%q:", key)
 		dumpValue(out, entries[key])
 	}
 
-	out.WriteString("}")
+	_, _ = out.WriteString("}")
 }
 
 // dumpValue writes a decoded JSON value with its Go type.
 func dumpValue(out *strings.Builder, value any) {
 	switch typed := value.(type) {
 	case nil:
-		out.WriteString("nil")
+		_, _ = out.WriteString("nil")
 	case string:
 		fmt.Fprintf(out, "string(%q)", typed)
 	case float64:
-		out.WriteString("float64(" + strconv.FormatFloat(typed, 'g', -1, 64) + ")")
+		_, _ = out.WriteString("float64(" + strconv.FormatFloat(typed, 'g', -1, 64) + ")")
 
 		if math.Signbit(typed) && typed == 0 {
-			out.WriteString("negzero")
+			_, _ = out.WriteString("negzero")
 		}
 	case bool:
 		fmt.Fprintf(out, "bool(%t)", typed)
 	case map[string]any:
 		dumpMap(out, typed)
 	case []any:
-		out.WriteString("slice[")
+		_, _ = out.WriteString("slice[")
 
 		for i, item := range typed {
 			if i > 0 {
-				out.WriteString(" ")
+				_, _ = out.WriteString(" ")
 			}
 
 			dumpValue(out, item)
 		}
 
-		out.WriteString("]")
+		_, _ = out.WriteString("]")
 	default:
 		fmt.Fprintf(out, "%T(%v)", typed, typed)
 	}
@@ -869,13 +869,13 @@ func caseVariant(name string, number int) string {
 func repeated(kind string, size int, member func(i int) string) []byte {
 	var body bytes.Buffer
 
-	body.WriteString(eventsOpen + kind + `"`)
+	_, _ = body.WriteString(eventsOpen + kind + `"`)
 
 	for i := 0; body.Len() < size; i++ {
-		body.WriteString(`,` + member(i))
+		_, _ = body.WriteString(`,` + member(i))
 	}
 
-	body.WriteString(eventsClose)
+	_, _ = body.WriteString(eventsClose)
 
 	return body.Bytes()
 }
@@ -961,26 +961,26 @@ func hostileShapes() []hostileShape {
 		{name: "huge metadata", build: func(size int) []byte {
 			var body bytes.Buffer
 
-			body.WriteString(eventsOpen + `feature","key":"pub","metadata":{"k":0`)
+			_, _ = body.WriteString(eventsOpen + `feature","key":"pub","metadata":{"k":0`)
 
 			for i := 1; body.Len() < size; i++ {
 				fmt.Fprintf(&body, `,"k%d":%d`, i, i)
 			}
 
-			body.WriteString(`}` + eventsClose)
+			_, _ = body.WriteString(`}` + eventsClose)
 
 			return body.Bytes()
 		}},
 		{name: "huge evaluationContext", build: func(size int) []byte {
 			var body bytes.Buffer
 
-			body.WriteString(eventsOpen + `tracking","evaluationContext":{"k":0`)
+			_, _ = body.WriteString(eventsOpen + `tracking","evaluationContext":{"k":0`)
 
 			for i := 1; body.Len() < size; i++ {
 				fmt.Fprintf(&body, `,"k%d":%d`, i, i)
 			}
 
-			body.WriteString(`}` + eventsClose)
+			_, _ = body.WriteString(`}` + eventsClose)
 
 			return body.Bytes()
 		}},

@@ -77,21 +77,21 @@ func routeLabel(pattern string) string {
 			break
 		}
 
-		b.WriteString(pattern[:start])
+		_, _ = b.WriteString(pattern[:start])
 
 		name := pattern[start+1 : start+end]
 		switch {
 		case name == "$":
 		case strings.HasSuffix(name, "..."):
-			b.WriteString("*")
+			_, _ = b.WriteString("*")
 		default:
-			b.WriteString(":" + name)
+			_, _ = b.WriteString(":" + name)
 		}
 
 		pattern = pattern[start+end+1:]
 	}
 
-	b.WriteString(pattern)
+	_, _ = b.WriteString(pattern)
 
 	return b.String()
 }

@@ -78,7 +78,7 @@ func (c *wireClient) readUntil(t *testing.T, suffix string) {
 
 	for c.body.Len() == c.mark || !strings.HasSuffix(c.body.String(), suffix) {
 		n, err := c.resp.Body.Read(buf)
-		c.body.Write(buf[:n])
+		_, _ = c.body.Write(buf[:n])
 
 		if err != nil {
 			require.ErrorIs(t, err, io.EOF)

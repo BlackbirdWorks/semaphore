@@ -955,11 +955,11 @@ func idList(count, replaced int, replacement string) string {
 	var builder strings.Builder
 
 	builder.Grow(count*16 + 16)
-	builder.WriteString(`key in [`)
+	_, _ = builder.WriteString(`key in [`)
 
 	for i := range count {
 		if i > 0 {
-			builder.WriteString(", ")
+			_, _ = builder.WriteString(", ")
 		}
 
 		if i == replaced {
@@ -971,7 +971,7 @@ func idList(count, replaced int, replacement string) string {
 		fmt.Fprintf(&builder, `"user-%07d"`, i)
 	}
 
-	builder.WriteString(`]`)
+	_, _ = builder.WriteString(`]`)
 
 	return builder.String()
 }

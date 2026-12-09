@@ -230,7 +230,7 @@ func configText(page string) string {
 		}
 
 		if inFence && !curlKeyValue.MatchString(line) {
-			out.WriteString(line + "\n")
+			_, _ = out.WriteString(line + "\n")
 		}
 	}
 

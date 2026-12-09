@@ -296,16 +296,16 @@ func (s *store) publishDocs(sets []flagspec.FlagSet, flags map[string]string) {
 
 		var doc strings.Builder
 
-		doc.WriteString("name: " + set.Name + "\n")
+		_, _ = doc.WriteString("name: " + set.Name + "\n")
 
 		if len(set.APIKeys) > 0 {
-			doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+			_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
 		}
 
-		doc.WriteString("flags:\n")
+		_, _ = doc.WriteString("flags:\n")
 
 		for _, source := range set.Sources {
-			doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
+			_, _ = doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
 		}
 
 		s.put("flagsets/"+set.Name+".yaml", []byte(doc.String()))

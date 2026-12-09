@@ -45,16 +45,16 @@ type DecodeError struct {
 func (e *DecodeError) Error() string {
 	var out strings.Builder
 
-	out.WriteString("flagspec: decode: ")
+	_, _ = out.WriteString("flagspec: decode: ")
 
 	if e.Path != "" {
-		out.WriteString(e.Path + ": ")
+		_, _ = out.WriteString(e.Path + ": ")
 	}
 
-	out.WriteString(e.Reason)
+	_, _ = out.WriteString(e.Reason)
 
 	if e.Line > 0 {
-		out.WriteString(" (line " + strconv.Itoa(e.Line) + ")")
+		_, _ = out.WriteString(" (line " + strconv.Itoa(e.Line) + ")")
 	}
 
 	return out.String()

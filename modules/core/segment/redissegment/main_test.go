@@ -19,10 +19,10 @@ func TestMain(m *testing.M) {
 	owned := func(stack string) bool { return ownedFrame(stack) != "" }
 
 	if left := leakwait.Wait(leakwait.Bound, owned); len(left) > 0 {
-		fmt.Fprintln(os.Stderr, "goroutine leak: code of the provider is still running after", leakwait.Bound)
+		_, _ = fmt.Fprintln(os.Stderr, "goroutine leak: code of the provider is still running after", leakwait.Bound)
 
 		for _, stack := range left {
-			fmt.Fprintln(os.Stderr, stack+"\n")
+			_, _ = fmt.Fprintln(os.Stderr, stack+"\n")
 		}
 
 		code = 1

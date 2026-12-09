@@ -277,7 +277,7 @@ func evalStatsFlags(flags ...[2]string) string {
 	var out strings.Builder
 
 	for _, flag := range flags {
-		out.WriteString(strings.Replace(strings.Replace(evalStatsFlag, "%s", flag[0], 1), "%s", flag[1], 1))
+		_, _ = out.WriteString(strings.Replace(strings.Replace(evalStatsFlag, "%s", flag[0], 1), "%s", flag[1], 1))
 	}
 
 	return out.String()

@@ -63,27 +63,27 @@ func newSection(t *testing.T, flagKeys, segmentKeys []string, files map[string][
 func sectionDoc(dir, cacheDir string, flagKeys, segmentKeys []string) string {
 	var doc strings.Builder
 
-	doc.WriteString("version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\nflags:\n  sources:\n")
+	_, _ = doc.WriteString("version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\nflags:\n  sources:\n")
 
 	for _, key := range flagKeys {
-		doc.WriteString("    - {connection: src, key: " + key + "}\n")
+		_, _ = doc.WriteString("    - {connection: src, key: " + key + "}\n")
 	}
 
 	if len(segmentKeys) > 0 {
-		doc.WriteString("  segments:\n")
+		_, _ = doc.WriteString("  segments:\n")
 
 		for _, key := range segmentKeys {
-			doc.WriteString("    - {connection: src, key: " + key + "}\n")
+			_, _ = doc.WriteString("    - {connection: src, key: " + key + "}\n")
 		}
 	}
 
-	doc.WriteString("flagSets:\n  jitter: 0\n")
+	_, _ = doc.WriteString("flagSets:\n  jitter: 0\n")
 
 	if cacheDir != "" {
-		doc.WriteString("cacheDir: " + cacheDir + "\n")
+		_, _ = doc.WriteString("cacheDir: " + cacheDir + "\n")
 	}
 
-	doc.WriteString("exporters:\n  tracked: {kind: log}\n")
+	_, _ = doc.WriteString("exporters:\n  tracked: {kind: log}\n")
 
 	return doc.String()
 }

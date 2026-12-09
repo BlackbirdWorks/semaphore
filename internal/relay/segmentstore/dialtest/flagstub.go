@@ -683,10 +683,10 @@ func (s *Stub) scan(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(len(matched)) + "\r\n")
+	_, _ = out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(len(matched)) + "\r\n")
 
 	for _, key := range matched {
-		out.WriteString(bulk(key))
+		_, _ = out.WriteString(bulk(key))
 	}
 
 	return out.String()
@@ -699,31 +699,31 @@ func bulk(value string) string { return "$" + strconv.Itoa(len(value)) + "\r\n" 
 func globRegexp(pattern string) *regexp.Regexp {
 	var out strings.Builder
 
-	out.WriteString("(?s)^")
+	_, _ = out.WriteString("(?s)^")
 
 	runes := []rune(pattern)
 
 	for i := 0; i < len(runes); i++ {
 		switch char := runes[i]; char {
 		case '*':
-			out.WriteString(".*")
+			_, _ = out.WriteString(".*")
 		case '?':
-			out.WriteString(".")
+			_, _ = out.WriteString(".")
 		case '[':
 			class, end := globClass(runes, i+1)
-			out.WriteString(class)
+			_, _ = out.WriteString(class)
 
 			i = end
 		case '\\':
 			i = min(i+1, len(runes)-1)
 
-			out.WriteString(regexp.QuoteMeta(string(runes[i])))
+			_, _ = out.WriteString(regexp.QuoteMeta(string(runes[i])))
 		default:
-			out.WriteString(regexp.QuoteMeta(string(char)))
+			_, _ = out.WriteString(regexp.QuoteMeta(string(char)))
 		}
 	}
 
-	out.WriteString("$")
+	_, _ = out.WriteString("$")
 
 	matcher, err := regexp.Compile(out.String())
 	if err != nil {
@@ -737,11 +737,11 @@ func globRegexp(pattern string) *regexp.Regexp {
 func globClass(pattern []rune, from int) (string, int) {
 	var out strings.Builder
 
-	out.WriteString("[")
+	_, _ = out.WriteString("[")
 
 	i := from
 	if i < len(pattern) && pattern[i] == '^' {
-		out.WriteString("^")
+		_, _ = out.WriteString("^")
 
 		i++
 	}
@@ -750,13 +750,13 @@ func globClass(pattern []rune, from int) (string, int) {
 		if pattern[i] == '\\' && i+1 < len(pattern) {
 			i++
 
-			out.WriteString(`\`)
+			_, _ = out.WriteString(`\`)
 		}
 
-		out.WriteRune(pattern[i])
+		_, _ = out.WriteRune(pattern[i])
 	}
 
-	out.WriteString("]")
+	_, _ = out.WriteString("]")
 
 	return out.String(), i
 }

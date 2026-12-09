@@ -238,7 +238,7 @@ func (s *Set) CountList(flags []string) {
 		return
 	}
 
-	now := s.ledger.date().UnixNano()
+	nowNano := s.ledger.date().UnixNano()
 
 	// one bit for each flag of the set marks the flags of the list that were counted: no allocation for a flag set of up
 	// to 4096 flags, whatever the length of the list
@@ -262,7 +262,7 @@ func (s *Set) CountList(flags []string) {
 
 		seen[word] |= bit
 
-		s.hit(s.list[pos], now)
+		s.hit(s.list[pos], nowNano)
 	}
 }
 

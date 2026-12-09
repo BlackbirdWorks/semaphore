@@ -159,10 +159,10 @@ func (s *respServer) fire() {
 func (s *respServer) execReply(queued [][]string) string {
 	var out strings.Builder
 
-	out.WriteString("*" + strconv.Itoa(len(queued)) + "\r\n")
+	_, _ = out.WriteString("*" + strconv.Itoa(len(queued)) + "\r\n")
 
 	for _, args := range queued {
-		out.WriteString(s.dataReply(args))
+		_, _ = out.WriteString(s.dataReply(args))
 	}
 
 	return out.String()
@@ -184,13 +184,13 @@ func (s *respServer) dataReply(args []string) string {
 	case "smismember":
 		var out strings.Builder
 
-		out.WriteString("*" + strconv.Itoa(len(args)-2) + "\r\n")
+		_, _ = out.WriteString("*" + strconv.Itoa(len(args)-2) + "\r\n")
 
 		for _, id := range args[2:] {
 			if s.sets[args[1]][id] {
-				out.WriteString(replyOne)
+				_, _ = out.WriteString(replyOne)
 			} else {
-				out.WriteString(":0\r\n")
+				_, _ = out.WriteString(":0\r\n")
 			}
 		}
 

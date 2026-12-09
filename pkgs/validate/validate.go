@@ -347,7 +347,7 @@ func withoutLeadingZeros(path string) string {
 	var out strings.Builder
 
 	for pos := 0; pos < len(path); {
-		out.WriteByte(path[pos])
+		_ = out.WriteByte(path[pos])
 		pos++
 
 		if path[pos-1] != '[' || pos >= len(path) || !isDigit(path[pos]) {
@@ -361,7 +361,7 @@ func withoutLeadingZeros(path string) string {
 			digits = "0"
 		}
 
-		out.WriteString(digits)
+		_, _ = out.WriteString(digits)
 
 		pos = end
 	}

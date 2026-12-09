@@ -50,7 +50,7 @@ func setText(tcase *corpusCase) string {
 	var text strings.Builder
 
 	if !tcase.public {
-		text.WriteString("apiKeys: [key-a]\n")
+		_, _ = text.WriteString("apiKeys: [key-a]\n")
 	}
 
 	for _, kind := range []flagsource.FileKind{flagsource.FileFlags, flagsource.FileSegments} {
@@ -62,12 +62,12 @@ func setText(tcase *corpusCase) string {
 			}
 
 			if heading {
-				text.WriteString(string(kind) + ":\n")
+				_, _ = text.WriteString(string(kind) + ":\n")
 
 				heading = false
 			}
 
-			text.WriteString("  - {key: " + tcase.files[i].key + "}\n")
+			_, _ = text.WriteString("  - {key: " + tcase.files[i].key + "}\n")
 		}
 	}
 
@@ -78,13 +78,13 @@ func setText(tcase *corpusCase) string {
 func eventOf(tcase *corpusCase, bodyOf func(*corpusFile) string) flagsource.Event {
 	text := setText(tcase)
 	sum := sha256.New()
-	sum.Write([]byte(text))
+	_, _ = sum.Write([]byte(text))
 
 	event := flagsource.Event{Kind: flagsource.KindSet, Set: ref(diffSetKey), Bytes: []byte(text)}
 
 	for i := range tcase.files {
 		body := bodyOf(&tcase.files[i])
-		sum.Write([]byte(body))
+		_, _ = sum.Write([]byte(body))
 
 		fsum := sha256.Sum256([]byte(body))
 		event.Files = append(event.Files, flagsource.File{
@@ -207,7 +207,7 @@ func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) outcome {
 	}
 
 	if runtime == nil {
-		out.WriteString("no runtime\n")
+		_, _ = out.WriteString("no runtime\n")
 
 		return outcome{text: out.String(), trees: trees}
 	}
@@ -238,7 +238,7 @@ func describe(t *testing.T, out, detail *strings.Builder, runtime *flagruntime.R
 		encoded, err := jsonv2.Marshal(&obj, jsonkit.Wire(), jsonv2.Deterministic(true))
 		require.NoError(t, err)
 
-		out.WriteString("object " + string(encoded) + "\n")
+		_, _ = out.WriteString("object " + string(encoded) + "\n")
 	}
 
 	sets := make([]string, 0, len(runtime.FlagSets))
@@ -281,8 +281,8 @@ func describeSet(t *testing.T, out, detail *strings.Builder, name string, set *f
 		// the canonical text of the flag, for the report of a failure: the golden files hold its digest only
 		fmt.Fprintf(detail, "  flag %q %s\n", flag, encoded)
 
-		all.Write([]byte(flag))
-		all.Write(sum[:])
+		_, _ = all.Write([]byte(flag))
+		_, _ = all.Write(sum[:])
 
 		if len(flags) <= listedFlags {
 			fmt.Fprintf(out, "  flag %q %s\n", flag, hex.EncodeToString(sum[:8]))
@@ -461,7 +461,7 @@ func TestZoneHelper(t *testing.T) {
 	t.Parallel()
 
 	_, offset := time.Unix(noonUnix, 0).Zone()
-	fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
+	_, _ = fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
 
 	cases := corpusCases(t)
 
@@ -469,7 +469,7 @@ func TestZoneHelper(t *testing.T) {
 		index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == name })
 		require.GreaterOrEqual(t, index, 0)
 
-		fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, strings.Join(datesOf(t, &cases[index]), " "))
+		_, _ = fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, strings.Join(datesOf(t, &cases[index]), " "))
 	}
 }
 

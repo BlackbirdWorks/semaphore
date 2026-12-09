@@ -67,11 +67,11 @@ func ExampleNewValkey() {
 	totals, _ := reader.FlagsFrom(ctx, since, checkout, usage.FlagSet{Name: "other"})
 
 	for _, total := range totals {
-		fmt.Println(total.Flag.FlagSet, total.Flag.Key, total.Count)
+		_, _ = fmt.Println(total.Flag.FlagSet, total.Flag.Key, total.Count)
 	}
 
 	hourly, _ := reader.FlagsHourly(ctx, usage.Flag{FlagSet: setDefault, Key: keyCheckout})
-	fmt.Println(len(hourly[0].Buckets), "hourly buckets")
+	_, _ = fmt.Println(len(hourly[0].Buckets), "hourly buckets")
 	// Output:
 	// default checkout 25
 	// other beta 100
@@ -89,12 +89,12 @@ func ExampleClient_UnusedSince() {
 	page, _ := reader.UnusedSince(context.Background(), usage.FlagSet{Name: setDefault},
 		at(nowDay, 0, 0), usage.Page{Limit: 10})
 	for _, entry := range page.Flags {
-		fmt.Println(entry.Flag.Key, now().Sub(entry.At))
+		_, _ = fmt.Println(entry.Flag.Key, now().Sub(entry.At))
 	}
 
 	never, _ := reader.NeverUsed(context.Background(), usage.Flag{FlagSet: setDefault, Key: keyCheckout},
 		usage.Flag{FlagSet: "default", Key: "brand-new"})
-	fmt.Println(never)
+	_, _ = fmt.Println(never)
 	// Output:
 	// legacy 27h0m0s
 	// [{default brand-new}]
@@ -124,7 +124,7 @@ func ExampleNew() {
 	reader := usage.New(store, usage.WithClock(now))
 	keys, _ := quietFlags(context.Background(), reader, setDefault, at(nowDay-1, 0, 0))
 
-	fmt.Println(keys)
+	_, _ = fmt.Println(keys)
 	// Output: [old]
 }
 
@@ -138,7 +138,7 @@ func ExampleFlagSet() {
 	totals, _ := reader.FlagsFrom(context.Background(), at(nowDay, 0, 0), usage.FlagSet{Name: setDefault})
 
 	for _, total := range totals {
-		fmt.Println(total.Flag.Key, total.Count)
+		_, _ = fmt.Println(total.Flag.Key, total.Count)
 	}
 	// Output:
 	// a 1

@@ -502,26 +502,26 @@ func TestStore_RealServer_WholeDoubles(t *testing.T) {
 	require.Len(t, series, 1)
 	assert.Equal(t, int64(6), series[0].Buckets[0].Count)
 
-	usedAt := used.Unix()
+	usedAtSec := used.Unix()
 	_, err = rig.base.Collection("semaphore_usage_last").InsertMany(ctx, []any{
 		bson.D{
 			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: "early"}}},
-			{Key: "at", Value: usedAt - 10},
+			{Key: "at", Value: usedAtSec - 10},
 		},
 		bson.D{
 			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: midFlag}}},
-			{Key: "at", Value: float64(usedAt)},
+			{Key: "at", Value: float64(usedAtSec)},
 		},
 		bson.D{
 			{Key: idField, Value: bson.D{{Key: "s", Value: "s"}, {Key: "f", Value: "late"}}},
-			{Key: "at", Value: usedAt + 10},
+			{Key: "at", Value: usedAtSec + 10},
 		},
 	})
 	require.NoError(t, err)
 
 	last, err := rig.reader.LastUsed(ctx, "s", []string{midFlag})
 	require.NoError(t, err)
-	assert.Equal(t, []store.KeyLastUsed{{Key: midFlag, At: time.Unix(usedAt, 0).UTC(), Seen: true}}, last)
+	assert.Equal(t, []store.KeyLastUsed{{Key: midFlag, At: time.Unix(usedAtSec, 0).UTC(), Seen: true}}, last)
 
 	var scanned []string
 

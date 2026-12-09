@@ -171,7 +171,7 @@ func TestBuilder_Build_Encodings(t *testing.T) {
 	var manyNew strings.Builder
 
 	for i := range 300 {
-		manyNew.WriteString(bigFlag(fmt.Sprintf("f-%03d", i), ""))
+		_, _ = manyNew.WriteString(bigFlag(fmt.Sprintf("f-%03d", i), ""))
 	}
 
 	tests := []struct {

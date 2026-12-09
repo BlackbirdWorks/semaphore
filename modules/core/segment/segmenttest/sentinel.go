@@ -389,7 +389,7 @@ func (s *Sentinel) script(ports []string) string {
 			strings.Join(lines, "' '"), conf, s.opts.Server, conf)
 	}
 
-	out.WriteString("wait")
+	_, _ = out.WriteString("wait")
 
 	return out.String()
 }

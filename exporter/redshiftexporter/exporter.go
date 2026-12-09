@@ -837,15 +837,16 @@ func buildBatches(table string, columns []column, rows []row) []batch {
 		}
 
 		var sql strings.Builder
-		sql.WriteString(prefix)
+
+		_, _ = sql.WriteString(prefix)
 
 		for i, r := range rowChunk.rows {
 			if i > 0 {
-				sql.WriteString(", ")
+				_, _ = sql.WriteString(", ")
 			}
 
 			values, params, _ := buildRowValues(columns, r.values, len(b.params))
-			sql.WriteString(values)
+			_, _ = sql.WriteString(values)
 
 			b.params = append(b.params, params...)
 		}

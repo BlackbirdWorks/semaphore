@@ -219,7 +219,7 @@ func (w *walker) bracket(pos cursor, path *strings.Builder, tag *string) (cursor
 		}
 	}
 
-	path.WriteString("[" + index + "]")
+	_, _ = path.WriteString("[" + index + "]")
 
 	return next, true
 }
@@ -230,7 +230,7 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 	if !w.strict || !pos.val.IsValid() {
 		end := keyEnd(pos.rest)
 
-		path.WriteString("." + pos.rest[1:end])
+		_, _ = path.WriteString("." + pos.rest[1:end])
 
 		return cursor{typ: pos.typ.Elem(), rest: pos.rest[end+1:]}, true
 	}
@@ -254,13 +254,13 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 			continue
 		}
 
-		path.WriteString("." + spelled)
+		_, _ = path.WriteString("." + spelled)
 
 		if below != "" && below[0] != '[' && below[0] != '.' {
-			path.WriteByte('.')
+			_ = path.WriteByte('.')
 		}
 
-		path.WriteString(below)
+		_, _ = path.WriteString(below)
 
 		if after != "" {
 			*tag = belowTag
@@ -384,10 +384,10 @@ func (w *walker) field(pos cursor, path *strings.Builder, tag *string) (cursor, 
 
 func writeKey(path *strings.Builder, name string) {
 	if path.Len() > 0 {
-		path.WriteByte('.')
+		_ = path.WriteByte('.')
 	}
 
-	path.WriteString(name)
+	_, _ = path.WriteString(name)
 }
 
 func deref(typ reflect.Type) reflect.Type {

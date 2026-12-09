@@ -699,12 +699,12 @@ func TestSource_Run_HungObjectsDoNotStarveTheHealthyOnes(t *testing.T) {
 
 		var set strings.Builder
 
-		set.WriteString("apiKeys: [key-x]\nflags:\n")
+		_, _ = set.WriteString("apiKeys: [key-x]\nflags:\n")
 
 		for _, name := range []string{"h1", "h2", "h3", "g1", "g2", "g3", "g4", "g5"} {
 			key := "flags/" + name + ".yaml"
 			files[key] = flagFile(1)
-			set.WriteString("  - {key: " + key + "}\n")
+			_, _ = set.WriteString("  - {key: " + key + "}\n")
 		}
 
 		files[setsPrefix+"x.yaml"] = set.String()
@@ -862,12 +862,12 @@ func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 
 		var set strings.Builder
 
-		set.WriteString("apiKeys: [key-h]\nflags:\n")
+		_, _ = set.WriteString("apiKeys: [key-h]\nflags:\n")
 
 		for i := range hungFiles {
 			key := fmt.Sprintf("flags/h%02d.yaml", i)
 			files[key] = flagFile(1)
-			set.WriteString("  - {key: " + key + "}\n")
+			_, _ = set.WriteString("  - {key: " + key + "}\n")
 		}
 
 		files[setsPrefix+"many.yaml"] = set.String()
