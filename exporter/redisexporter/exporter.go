@@ -244,7 +244,7 @@ func execReplyResult(cmds []redis.Cmder, reply redis.Error, err error) kvusage.T
 	// go-redis aborts reading TxPipeline replies when MULTI itself is refused and stamps MULTI's error onto every
 	// command, even though Redis still executed the standalone commands. Mark QueueReplies empty (!= "QUEUED")
 	// so the engine never retries and double-counts them.
-	if strings.Contains(strings.ToLower(reply.Error()), "'multi'") {
+	if strings.Contains(strings.ToLower(reply.Error()), "multi") {
 		return kvusage.TxResult{
 			MultiErr:     classifyErr(err),
 			QueueReplies: make([]string, len(cmds)),

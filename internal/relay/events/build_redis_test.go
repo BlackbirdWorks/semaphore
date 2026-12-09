@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -341,4 +342,31 @@ func TestBuilder_RedisExporter_UnresolvedPassword(t *testing.T) {
 				`exporters[0] "e": `+events.ErrUnresolvedSecret.Error()+": "+tt.wantSetting+want.Error())
 		})
 	}
+}
+
+func TestBuilder_RedisExporter_ClusterUnwrapsClient(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := parseDoc(t, `version: 2
+connections:
+  store: {type: redis, addresses: ["127.0.0.1:1"], cluster: true}
+exporters:
+  e: {kind: redis, connection: store, eventType: usage}
+`, nil)
+
+	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.Len(t, built, 1)
+
+	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+	exp, ok := built[0].Inner.Unseal().(*redisexporter.Exporter)
+	require.True(t, ok)
+
+	client, err := exp.Dial()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+	_, isCluster := client.(*redis.ClusterClient)
+	assert.True(t, isCluster, "cluster-mode relay exporter returns *redis.ClusterClient so Probe pins one primary")
 }

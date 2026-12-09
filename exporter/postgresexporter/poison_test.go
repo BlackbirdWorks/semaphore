@@ -319,13 +319,13 @@ func TestExporter_Export_PruneTimeout(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name           string
-		wantSetting    string
-		timeout        time.Duration
-		pruneTimeout   time.Duration
-		wantMaxWindow  time.Duration
-		hangDelete     bool
-		wantWarnLogged bool
+		name          string
+		wantSetting   string
+		timeout       time.Duration
+		pruneTimeout  time.Duration
+		wantMaxWindow time.Duration
+		wantWarnCount int
+		hangDelete    bool
 	}{
 		{
 			name:          "explicit PruneTimeout overrides Timeout and sets statement_timeout",
@@ -347,13 +347,13 @@ func TestExporter_Export_PruneTimeout(t *testing.T) {
 			wantMaxWindow: 5 * time.Second,
 		},
 		{
-			name:           "hanging DELETE stops at PruneTimeout, warns once, and retries next flush",
-			timeout:        5 * time.Second,
-			pruneTimeout:   40 * time.Millisecond,
-			wantSetting:    "40",
-			wantMaxWindow:  time.Second,
-			hangDelete:     true,
-			wantWarnLogged: true,
+			name:          "hanging DELETE stops at PruneTimeout, warns once, and retries next flush",
+			timeout:       5 * time.Second,
+			pruneTimeout:  40 * time.Millisecond,
+			wantSetting:   "40",
+			wantMaxWindow: time.Second,
+			hangDelete:    true,
+			wantWarnCount: 1,
 		},
 	}
 
@@ -403,12 +403,11 @@ func TestExporter_Export_PruneTimeout(t *testing.T) {
 			pruneTx := pruneBegins[len(pruneBegins)-1]
 			assert.True(t, pruneTx.bounded)
 			assert.LessOrEqual(t, pruneTx.deadline.Sub(before), tt.wantMaxWindow)
+			assert.Equal(t, tt.wantWarnCount, logs.FilterMessageSnippet("could not delete").Len())
 
 			if !tt.hangDelete {
 				return
 			}
-
-			assert.Equal(t, 1, logs.FilterMessageSnippet("could not delete").Len())
 
 			conn.mu.Lock()
 			conn.execWait = nil
