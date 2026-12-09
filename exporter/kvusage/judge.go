@@ -1,0 +1,242 @@
+package kvusage
+
+import (
+	"context"
+	"errors"
+)
+
+const (
+	codeExecAbort = "EXECABORT"
+	codeNoPerm    = "NOPERM"
+)
+
+// verdict is what the replies of one transaction say.
+type verdict struct {
+	err           error
+	code          string
+	command       string
+	lost          int64
+	refused       int
+	retry         bool
+	ambiguous     bool
+	committed     bool
+	markerRefused bool
+	markerDenied  bool
+	applied       bool
+}
+
+type replyError struct {
+	prefix string
+	code   string
+}
+
+func (e *replyError) Error() string { return e.prefix + e.code }
+
+func judge(cfg *Config, res *TxResult, ops []Op, marked bool) verdict {
+	if res.MultiErr != nil {
+		return judgeMultiRefused(cfg, res, ops)
+	}
+
+	if marked && markerRefusedOnly(res.QueueErrs, len(ops)) {
+		return verdict{retry: true, markerRefused: true, err: &replyError{prefix: cfg.ReplyPrefix, code: codeNoPerm}}
+	}
+
+	if res.ExecErr == nil {
+		return judgeCommitted(cfg, res.ExecElems, ops, marked)
+	}
+
+	for i, err := range res.QueueErrs {
+		if i >= len(ops) {
+			break
+		}
+
+		code, replied := replyCodeOf(err)
+		if !replied || code == codeExecAbort {
+			continue
+		}
+
+		if refusedForGood(code) {
+			var total int64
+			for idx := range ops {
+				total += ops[idx].Weight
+			}
+
+			return verdict{code: code, command: ops[i].Verb(), lost: total, refused: len(ops)}
+		}
+
+		return verdict{retry: true, err: replyOnly(cfg, err)}
+	}
+
+	return verdict{retry: true, err: execCause(cfg, res.ExecErr), ambiguous: !replied(res.ExecErr)}
+}
+
+func markerRefusedOnly(queueErrs []error, opCount int) bool {
+	if opCount == 0 || len(queueErrs) < opCount {
+		return false
+	}
+
+	for _, err := range queueErrs[:opCount-1] {
+		if err != nil {
+			return false
+		}
+	}
+
+	code, ok := replyCodeOf(queueErrs[opCount-1])
+
+	return ok && code == codeNoPerm
+}
+
+func replied(err error) bool {
+	_, ok := errors.AsType[*serverError](err)
+
+	return ok
+}
+
+func execCause(cfg *Config, err error) error {
+	srv, ok := errors.AsType[*serverError](err)
+	if ok && srv.execAbortACL() {
+		return &replyError{prefix: cfg.ReplyPrefix, code: codeNoPerm}
+	}
+
+	return replyOnly(cfg, err)
+}
+
+func judgeMultiRefused(cfg *Config, res *TxResult, ops []Op) verdict {
+	out := verdict{err: replyOnly(cfg, res.MultiErr)}
+
+	for i := range ops {
+		if i < len(res.QueueErrs) && res.QueueErrs[i] != nil {
+			continue
+		}
+
+		if i < len(res.QueueReplies) && res.QueueReplies[i] != "QUEUED" {
+			out.applied = true
+		}
+	}
+
+	if !out.applied {
+		return verdict{retry: true, err: out.err, ambiguous: !replied(res.MultiErr)}
+	}
+
+	for i := range ops {
+		if i >= len(res.QueueErrs) || res.QueueErrs[i] == nil {
+			continue
+		}
+
+		err := res.QueueErrs[i]
+		if out.refused == 0 {
+			out.code = failureCode(err)
+			out.command = ops[i].Verb()
+		}
+
+		out.lost += ops[i].Weight
+		out.refused++
+	}
+
+	return out
+}
+
+func failureCode(err error) string {
+	if code, ok := replyCodeOf(err); ok {
+		return code
+	}
+
+	return "UNAVAILABLE"
+}
+
+func judgeCommitted(cfg *Config, elems []error, ops []Op, marked bool) verdict {
+	if len(elems) != len(ops) {
+		return verdict{retry: true, err: cfg.ErrUnavailable, ambiguous: true}
+	}
+
+	out := verdict{committed: true}
+
+	for i, err := range elems {
+		code, ok := replyCodeOf(err)
+		if !ok {
+			continue
+		}
+
+		if marked && i == len(elems)-1 && code == codeNoPerm {
+			out.markerDenied = true
+
+			continue
+		}
+
+		if out.refused == 0 {
+			out.code = code
+			out.command = ops[i].Verb()
+		}
+
+		out.lost += ops[i].Weight
+		out.refused++
+	}
+
+	return out
+}
+
+func replyCodeOf(err error) (string, bool) {
+	if srv, ok := errors.AsType[*serverError](err); ok {
+		return srv.code, true
+	}
+
+	return "", false
+}
+
+func replyOnly(cfg *Config, err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, context.DeadlineExceeded):
+		return context.DeadlineExceeded
+	}
+
+	if srv, ok := errors.AsType[*serverError](err); ok {
+		return &replyError{prefix: cfg.ReplyPrefix, code: srv.code}
+	}
+
+	return cfg.ErrUnavailable
+}
+
+func refusedForGood(code string) bool {
+	switch code {
+	case codeNoPerm, "WRONGTYPE", "ERR":
+		return true
+	}
+
+	return false
+}
+
+func causeOf(code string) string {
+	switch code {
+	case codeNoPerm:
+		return "a missing permission"
+	case "WRONGTYPE":
+		return "a key of another type"
+	}
+
+	return "a command the server refuses"
+}
+
+type lossTally struct {
+	code    string
+	command string
+	lost    int64
+	cmds    int
+}
+
+func (t *lossTally) add(res verdict) {
+	if res.refused == 0 {
+		return
+	}
+
+	if t.cmds == 0 {
+		t.code = res.code
+		t.command = res.command
+	}
+
+	t.lost += res.lost
+	t.cmds += res.refused
+}

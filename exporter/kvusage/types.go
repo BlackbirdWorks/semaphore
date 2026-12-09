@@ -1,0 +1,124 @@
+package kvusage
+
+import (
+	"context"
+	"strings"
+	"time"
+)
+
+// DefaultMaxRemembered caps the memory of written records of a failed flush. Over it, a flag set that failed
+// dropAfter flushes in a row is dropped (counted in [Engine.Dropped]); the batch ends when no set is left to resend,
+// so the memory clears and no resend counts a record twice.
+const DefaultMaxRemembered = 1 << 16
+
+// OpKind identifies a single command emitted for a flag set transaction.
+type OpKind uint8
+
+const (
+	// OpHIncrBy increments a field counter in a bucket hash.
+	OpHIncrBy OpKind = iota
+	// OpExpireAt sets the Unix expiration timestamp on a key.
+	OpExpireAt
+	// OpZAddGT updates sorted-set member scores with GT.
+	OpZAddGT
+	// OpPersist clears any expiration on the last-used sorted set.
+	OpPersist
+	// OpZRemRangeByScore prunes sorted-set entries older than the retention cutoff.
+	OpZRemRangeByScore
+	// OpSetEX writes a delivery marker key with an EX TTL in seconds.
+	OpSetEX
+)
+
+// ZMember pairs a flag key and score for OpZAddGT.
+type ZMember struct {
+	Member string
+	Score  float64
+}
+
+// Op describes one Redis/Valkey command queued inside a per-flag-set transaction.
+type Op struct {
+	Key        string
+	Field      string
+	Value      string
+	Min        string
+	Max        string
+	Members    []ZMember
+	Increment  int64
+	Timestamp  int64
+	TTLSeconds int64
+	Weight     int64
+	Kind       OpKind
+}
+
+// Verb returns the Redis/Valkey command name for logging without keys or arguments.
+func (o *Op) Verb() string {
+	switch o.Kind {
+	case OpHIncrBy:
+		return "HINCRBY"
+	case OpExpireAt:
+		return "EXPIREAT"
+	case OpZAddGT:
+		return "ZADD"
+	case OpPersist:
+		return "PERSIST"
+	case OpZRemRangeByScore:
+		return "ZREMRANGEBYSCORE"
+	case OpSetEX:
+		return "SET"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+// serverError is a reduced error reply from the store carrying only its closed code word in Error().
+type serverError struct {
+	code string
+	raw  string
+}
+
+// NewServerError returns an error wrapping a reduced server reply code while preserving the raw message internally
+// to classify EXECABORT causes without exposing keys or addresses.
+func NewServerError(code, raw string) error {
+	return &serverError{code: code, raw: raw}
+}
+
+func (e *serverError) Error() string { return e.code }
+
+func (e *serverError) execAbortACL() bool {
+	return e.code == codeExecAbort && strings.Contains(e.raw, codeNoPerm)
+}
+
+// TxResult holds the outcome of executing one flag set's MULTI/EXEC transaction.
+type TxResult struct {
+	MultiErr     error
+	ExecErr      error
+	QueueErrs    []error
+	QueueReplies []string
+	ExecElems    []error
+}
+
+// Client is the store-specific driver interface used by [Engine].
+type Client interface {
+	Close() error
+	Probe(ctx context.Context) error
+	Get(ctx context.Context, key string) (value string, found bool, err error)
+	Exec(ctx context.Context, ops []Op) TxResult
+}
+
+// Config configures one flush call on [Engine].
+type Config struct {
+	Dial                   func() (Client, error)
+	Now                    func() time.Time
+	ErrClosed              error
+	ErrUnavailable         error
+	ErrBatch               error
+	ErrTransactionsRefused error
+	ErrorPrefix            string
+	ReplyPrefix            string
+	KeyPrefix              string
+	HourlyRetention        time.Duration
+	DailyRetention         time.Duration
+	LastUsedRetention      time.Duration
+	Timeout                time.Duration
+	MaxRemembered          int
+}

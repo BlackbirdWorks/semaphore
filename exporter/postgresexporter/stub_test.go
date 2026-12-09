@@ -44,11 +44,12 @@ const (
 
 // call is one thing the stub saw: a transaction step, the close, or a statement with its arguments.
 type call struct {
-	ctxErr  error
-	kind    string
-	sql     string
-	args    []any
-	bounded bool
+	deadline time.Time
+	ctxErr   error
+	kind     string
+	sql      string
+	args     []any
+	bounded  bool
 }
 
 // stub is a [postgresexporter.Querier] that records what it is asked and answers from a script.
@@ -56,6 +57,7 @@ type stub struct {
 	// beginErr fails Begin; execErr fails the statement whose text contains the key; commitErr fails Commit.
 	beginErr  error
 	execErr   map[string]error
+	execWait  map[string]bool
 	commitErr error
 	// panicOn makes the statement whose text contains it panic; afterCommit runs after the first commit.
 	panicOn     string
@@ -66,8 +68,8 @@ type stub struct {
 }
 
 func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
-	_, bounded := ctx.Deadline()
-	s.record(&call{kind: kindBegin, ctxErr: ctx.Err(), bounded: bounded})
+	deadline, bounded := ctx.Deadline()
+	s.record(&call{kind: kindBegin, ctxErr: ctx.Err(), deadline: deadline, bounded: bounded})
 
 	if s.beginErr != nil {
 		return postgresexporter.Tx{}, s.beginErr
@@ -79,7 +81,7 @@ func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 	}
 
 	return postgresexporter.Tx{
-		Exec: func(_ context.Context, sql string, args ...any) error {
+		Exec: func(execCtx context.Context, sql string, args ...any) error {
 			s.record(&call{kind: kindExec, sql: sql, args: args})
 
 			if s.beforeExec != nil {
@@ -88,6 +90,12 @@ func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 
 			if s.panicOn != "" && strings.Contains(sql, s.panicOn) {
 				panic("stub statement panic")
+			}
+
+			if s.waits(sql) {
+				<-execCtx.Done()
+
+				return fmt.Errorf("exec wait: %w", execCtx.Err())
 			}
 
 			return s.scripted(sql)
@@ -114,6 +122,9 @@ func (s *stub) Close() { s.record(&call{kind: kindClose}) }
 
 // scripted is the error the script has for the statement.
 func (s *stub) scripted(sql string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	for part, err := range s.execErr {
 		if strings.Contains(sql, part) {
 			return err
@@ -121,6 +132,19 @@ func (s *stub) scripted(sql string) error {
 	}
 
 	return nil
+}
+
+func (s *stub) waits(sql string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for part := range s.execWait {
+		if strings.Contains(sql, part) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (s *stub) record(c *call) {

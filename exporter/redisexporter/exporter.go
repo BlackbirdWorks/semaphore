@@ -4,15 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
@@ -28,200 +27,274 @@ var (
 	ErrUnavailable = errors.New("redisexporter: store unavailable")
 	// ErrBatch is wrapped around the first failed command of a batch.
 	ErrBatch = errors.New("redisexporter: write failed")
+	// ErrTransactionsRefused is the class of a flush that the server stopped before any count was sent: the user may not
+	// run MULTI (a missing permission class, "transaction" commands). Nothing was sent, dropped or remembered.
+	ErrTransactionsRefused = errors.New("redisexporter: transactions refused (the user needs MULTI, EXEC and DISCARD)")
 )
 
 // DefaultKeyPrefix is the key prefix of an entry that sets none.
 const DefaultKeyPrefix = layout.DefaultPrefix
 
+// DefaultMaxRemembered is the drop threshold for written records retained across failed flushes. While failing flag
+// sets accumulate 3 failures spanning at least one minute before being dropped (counted in [Exporter.Dropped]),
+// [Exporter.Remembered] may exceed this threshold; the memory clears when a flush leaves no set to resend.
+const DefaultMaxRemembered = kvusage.DefaultMaxRemembered
+
 // Exporter writes usage records to Redis. See the package documentation. Build it as a literal; it must not be copied
 // after its first use.
 type Exporter struct {
 	// Dial makes the client. It runs at the first export (and again after a failed dial), never when the exporter is
-	// built, so a store that is down at start does not stop the relay.
+	// built, so a store that is down at start does not stop the relay. To honor [Exporter.Timeout] on stalled socket
+	// calls, the returned client must enable ContextTimeoutEnabled in its go-redis options (as redisdial does).
 	Dial func() (redis.UniversalClient, error)
 	// Now is the clock of the pruning and of the expiry of the "last" set; nil takes [clock.Now].
-	Now    func() time.Time
-	client redis.UniversalClient
+	Now func() time.Time
+	eng *kvusage.Engine
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
+	initOnce  sync.Once
 	// HourlyRetention is how long after its end an hourly bucket lives; zero turns hourly buckets off.
 	HourlyRetention time.Duration
 	// DailyRetention is how long after its end a daily bucket lives; zero turns daily buckets off.
 	DailyRetention time.Duration
 	// LastUsedRetention is how long after its last use a flag stays in the "last use" set; zero never prunes it.
 	LastUsedRetention time.Duration
-
-	mu     sync.Mutex
-	closed bool
+	// Timeout bounds the calls of one flush, all of them together, provided the client returned by [Exporter.Dial] has
+	// ContextTimeoutEnabled set. Zero means [storekit.DefaultCloudRequestTimeout].
+	Timeout time.Duration
+	// MaxRemembered sets the drop threshold for records remembered as written; zero takes [DefaultMaxRemembered]. When a
+	// failed flush leaves more than that, flag sets that failed three flushes in a row over at least a minute are dropped
+	// (see [Exporter.Dropped]); until then [Exporter.Remembered] may exceed the threshold.
+	MaxRemembered int
 }
+
+// Dropped is the sum of the counts that this exporter lost for good since it was built: the increments that the
+// server refused with an error that a repeat cannot cure (WRONGTYPE, NOPERM, ERR). They are never sent again, so that
+// one bad key cannot make every later flush fail.
+func (e *Exporter) Dropped() int64 { return e.engine().Dropped() }
+
+// MarkerRefused is true while the server refuses the commands of the delivery marker (SET, GET): the exporter then
+// sends without markers, and counts can be counted twice after a lost answer. It asks the server again every ten
+// minutes and turns false when the server accepts the marker.
+func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
+
+// Remembered is the number of records that the exporter now remembers as written by a flush that failed.
+func (e *Exporter) Remembered() int { return e.engine().Remembered() }
 
 // IsBulk reports true: the records are written once for each flush.
 func (*Exporter) IsBulk() bool { return true }
 
 // Close closes the client, if one was made. Exports after it fail with [ErrClosed].
 func (e *Exporter) Close() error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	e.closed = true
-
-	client := e.client
-	e.client = nil
-
-	if client == nil {
-		return nil
-	}
-
-	err := client.Close()
+	err := e.engine().Close()
 	if err != nil {
-		return fmt.Errorf("redisexporter: close: %w", err)
+		return fmt.Errorf("%w", err)
 	}
 
 	return nil
 }
 
-// Export writes the records in one pipeline.
+// Export writes the records in one transaction per flag set.
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
-	if len(events) == 0 {
-		return nil
-	}
-
-	keys, err := layout.New(e.KeyPrefix)
+	err := e.engine().Export(ctx, e.config(), events)
 	if err != nil {
-		return fmt.Errorf("redisexporter: %w", err)
+		return fmt.Errorf("%w", err)
 	}
 
-	now := e.clockNow()
+	return nil
+}
 
-	batch, err := usagefold.Fold(events, usagefold.Options{
-		HourlyRetention: e.HourlyRetention, DailyRetention: e.DailyRetention,
-		LastUsedRetention: e.LastUsedRetention, Now: func() time.Time { return now },
+func (e *Exporter) engine() *kvusage.Engine {
+	e.initOnce.Do(func() {
+		e.eng = kvusage.New()
 	})
+
+	return e.eng
+}
+
+func (e *Exporter) config() *kvusage.Config {
+	dial := e.Dial
+
+	return &kvusage.Config{
+		Dial: func() (kvusage.Client, error) {
+			client, err := dial()
+			if err != nil {
+				return nil, err
+			}
+
+			return redisClient{client: client}, nil
+		},
+		Now:                    e.Now,
+		ErrClosed:              ErrClosed,
+		ErrUnavailable:         ErrUnavailable,
+		ErrBatch:               ErrBatch,
+		ErrTransactionsRefused: ErrTransactionsRefused,
+		ErrorPrefix:            "redisexporter",
+		ReplyPrefix:            "redisexporter: store replied ",
+		KeyPrefix:              e.KeyPrefix,
+		HourlyRetention:        e.HourlyRetention,
+		DailyRetention:         e.DailyRetention,
+		LastUsedRetention:      e.LastUsedRetention,
+		Timeout:                e.Timeout,
+		MaxRemembered:          e.MaxRemembered,
+	}
+}
+
+type redisClient struct{ client redis.UniversalClient }
+
+func (c redisClient) Close() error {
+	err := c.client.Close()
 	if err != nil {
-		return fmt.Errorf("redisexporter: %w", err)
+		return fmt.Errorf("close: %w", err)
 	}
 
-	if len(batch.Sets) == 0 {
-		return nil
+	return nil
+}
+
+func (c redisClient) Probe(ctx context.Context) error {
+	if cluster, ok := c.client.(*redis.ClusterClient); ok {
+		primary, err := cluster.MasterForKey(ctx, "")
+		if err != nil {
+			return classifyErr(err)
+		}
+
+		return probePipeline(ctx, primary)
 	}
 
-	e.mu.Lock()
-	err = e.open()
-	client := e.client
-	e.mu.Unlock()
+	return probePipeline(ctx, c.client)
+}
 
-	if err != nil {
-		return err
+func probePipeline(ctx context.Context, cmdable redis.Cmdable) error {
+	pipe := cmdable.Pipeline()
+	multi := pipe.Do(ctx, "MULTI")
+	pipe.Do(ctx, "DISCARD")
+
+	_, err := pipe.Exec(ctx)
+	if err != nil && multi.Err() != nil {
+		return classifyErr(multi.Err())
 	}
 
-	pipe := client.Pipeline()
-	e.queue(ctx, pipe, keys, batch, now)
+	return classifyErr(err)
+}
+
+func (c redisClient) Get(ctx context.Context, key string) (string, bool, error) {
+	held, err := c.client.Get(ctx, key).Result()
+	if err == nil {
+		return held, true, nil
+	}
+
+	if errors.Is(err, redis.Nil) {
+		return "", false, nil
+	}
+
+	return "", false, classifyErr(err)
+}
+
+func (c redisClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResult {
+	pipe := c.client.TxPipeline()
+	for i := range ops {
+		queueOp(ctx, pipe, &ops[i])
+	}
 
 	cmds, err := pipe.Exec(ctx)
+	if err == nil {
+		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	}
+
+	if redis.IsExecAbortError(err) || hasExecAbortCmd(cmds) {
+		return execQueueErrors(cmds, err)
+	}
+
+	if reply, ok := errors.AsType[redis.Error](err); ok {
+		return execReplyResult(cmds, reply, err)
+	}
+
+	return kvusage.TxResult{ExecErr: classifyErr(err)}
+}
+
+func execQueueErrors(cmds []redis.Cmder, err error) kvusage.TxResult {
+	qErrs := make([]error, len(cmds))
+	for i, cmd := range cmds {
+		ce := cmd.Err()
+		if ce != nil && !redis.IsExecAbortError(ce) {
+			qErrs[i] = classifyErr(ce)
+		}
+	}
+
+	return kvusage.TxResult{QueueErrs: qErrs, ExecErr: classifyErr(err)}
+}
+
+func execReplyResult(cmds []redis.Cmder, reply redis.Error, err error) kvusage.TxResult {
+	elemErrs := make([]error, len(cmds))
+	hasNil := false
+
+	for i, cmd := range cmds {
+		ce := cmd.Err()
+		if ce != nil {
+			elemErrs[i] = classifyErr(ce)
+		} else {
+			hasNil = true
+		}
+	}
+
+	if hasNil {
+		return kvusage.TxResult{ExecElems: elemErrs}
+	}
+
+	// go-redis aborts reading TxPipeline replies when MULTI itself is refused and stamps MULTI's error onto every
+	// command, even though Redis still executed the standalone commands. Mark QueueReplies empty (!= "QUEUED")
+	// so the engine never retries and double-counts them.
+	if strings.Contains(strings.ToLower(reply.Error()), "multi") {
+		return kvusage.TxResult{
+			MultiErr:     classifyErr(err),
+			QueueReplies: make([]string, len(cmds)),
+		}
+	}
+
+	return kvusage.TxResult{ExecErr: classifyErr(err)}
+}
+
+func hasExecAbortCmd(cmds []redis.Cmder) bool {
+	for _, cmd := range cmds {
+		ce := cmd.Err()
+		if ce != nil && redis.IsExecAbortError(ce) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func queueOp(ctx context.Context, pipe redis.Pipeliner, item *kvusage.Op) {
+	switch item.Kind {
+	case kvusage.OpHIncrBy:
+		pipe.HIncrBy(ctx, item.Key, item.Field, item.Increment)
+	case kvusage.OpExpireAt:
+		pipe.ExpireAt(ctx, item.Key, time.Unix(item.Timestamp, 0))
+	case kvusage.OpZAddGT:
+		members := make([]redis.Z, len(item.Members))
+		for i, m := range item.Members {
+			members[i] = redis.Z{Score: m.Score, Member: m.Member}
+		}
+
+		pipe.ZAddArgs(ctx, item.Key, redis.ZAddArgs{GT: true, Members: members})
+	case kvusage.OpPersist:
+		pipe.Persist(ctx, item.Key)
+	case kvusage.OpZRemRangeByScore:
+		pipe.ZRemRangeByScore(ctx, item.Key, item.Min, item.Max)
+	case kvusage.OpSetEX:
+		pipe.Set(ctx, item.Key, item.Value, time.Duration(item.TTLSeconds)*time.Second)
+	}
+}
+
+func classifyErr(err error) error {
 	if err == nil {
 		return nil
 	}
 
-	failed := 0
-
-	for _, cmd := range cmds {
-		if cmd.Err() != nil {
-			failed++
-		}
+	if reply, ok := errors.AsType[redis.Error](err); ok {
+		return fmt.Errorf("%w", kvusage.NewServerError(replycode.Of(reply.Error()), reply.Error()))
 	}
 
-	return fmt.Errorf("%w: %d of %d commands failed: %w", ErrBatch, failed, len(cmds), errorClass(err))
-}
-
-// replyError is the error of a command that the server answered. It keeps the code word of the reply only: the text of
-// a reply can hold a key name (an ACL refusal names the key, and so the flag set) or an address (MOVED).
-type replyError struct{ code string }
-
-func (e *replyError) Error() string { return "redisexporter: store replied " + e.code }
-
-// errorClass reduces the error of a command that the server answered to its code word, keeps the end of the context,
-// and reduces any other failure (the error of the client holds the address) to [ErrUnavailable].
-func errorClass(err error) error {
-	switch {
-	case errors.Is(err, context.Canceled):
-		return context.Canceled
-	case errors.Is(err, context.DeadlineExceeded):
-		return context.DeadlineExceeded
-	}
-
-	if reply, replied := errors.AsType[redis.Error](err); replied {
-		return &replyError{code: replycode.Of(reply.Error())}
-	}
-
-	return ErrUnavailable
-}
-
-// open makes the client when there is none; the caller holds the lock.
-func (e *Exporter) open() error {
-	if e.closed {
-		return ErrClosed
-	}
-
-	if e.client != nil {
-		return nil
-	}
-
-	client, err := e.Dial()
-	if err != nil {
-		return fmt.Errorf("redisexporter: connect: %w", err)
-	}
-
-	e.client = client
-
-	return nil
-}
-
-func (e *Exporter) clockNow() time.Time {
-	if e.Now != nil {
-		return e.Now()
-	}
-
-	return clock.Now()
-}
-
-// queue puts the commands of the batch in the pipeline, in the order of the Valkey exporter.
-func (e *Exporter) queue(
-	ctx context.Context,
-	pipe redis.Pipeliner,
-	keys layout.Layout,
-	folded usagefold.Batch,
-	now time.Time,
-) {
-	horizon := e.LastUsedRetention
-
-	for _, name := range folded.SetNames() {
-		batch := folded.Sets[name]
-
-		for _, held := range batch.KeyedBuckets(keys, name) {
-			for _, flag := range held.FlagKeys() {
-				pipe.HIncrBy(ctx, held.Key, flag, held.Counts[flag])
-			}
-
-			pipe.ExpireAt(ctx, held.Key, held.ExpireAt)
-		}
-
-		lastKey := keys.LastKey(name)
-		members := make([]redis.Z, 0, len(batch.Last))
-
-		for _, flag := range batch.FlagKeys() {
-			members = append(members, redis.Z{Score: float64(batch.Last[flag]), Member: flag})
-		}
-
-		pipe.ZAddArgs(ctx, lastKey, redis.ZAddArgs{GT: true, Members: members})
-
-		if horizon <= 0 {
-			// never prune: a ttl that a replica of an older setting put back goes with every flush
-			pipe.Persist(ctx, lastKey)
-
-			continue
-		}
-
-		pipe.ZRemRangeByScore(ctx, lastKey, "-inf", "("+strconv.FormatInt(usagefold.Cutoff(now, horizon), 10))
-		pipe.ExpireAt(ctx, lastKey, batch.LastExpireAt)
-	}
+	return fmt.Errorf("%w", err)
 }

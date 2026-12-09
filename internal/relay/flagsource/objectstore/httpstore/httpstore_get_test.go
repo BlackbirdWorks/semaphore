@@ -3,6 +3,7 @@ package httpstore_test
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"maps"
 	"net/http"
 	"strings"
@@ -974,4 +975,73 @@ func TestHTTPStore_Get_MadeUpValidatorIsNeverNotModified(t *testing.T) {
 	_, err = getHTTP(t.Context(), store, "a", tagETagABC+"x")
 	require.NotErrorIs(t, err, objectstore.ErrNotModified, "a made-up validator is never unchanged")
 	require.Error(t, err)
+}
+
+// RequestTimeout bounds the entire Store.Get operation (Authorize plus fetch), not each HTTP call individually.
+func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		authDelay  time.Duration
+		fetchDelay time.Duration
+		wantErr    bool
+	}{
+		{
+			name:       "authorize and fetch fit inside combined timeout",
+			authDelay:  20 * time.Millisecond,
+			fetchDelay: 20 * time.Millisecond,
+		},
+		{
+			name:       "authorize plus fetch exceed combined timeout even when each fits individually",
+			authDelay:  90 * time.Millisecond,
+			fetchDelay: 90 * time.Millisecond,
+			wantErr:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				timer := time.NewTimer(tt.fetchDelay)
+				defer timer.Stop()
+
+				select {
+				case <-timer.C:
+				case <-r.Context().Done():
+					return
+				}
+
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"flag":"v1"}`))
+			}))
+
+			store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+				cfg.RequestTimeout = 130 * time.Millisecond
+				cfg.Authorize = func(ctx context.Context, _ *http.Client) (string, error) {
+					timer := time.NewTimer(tt.authDelay)
+					defer timer.Stop()
+
+					select {
+					case <-timer.C:
+						return "Bearer token", nil
+					case <-ctx.Done():
+						return "", ctx.Err()
+					}
+				}
+			})
+
+			obj, err := getHTTP(t.Context(), store, "flags.json", "")
+			if tt.wantErr {
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"flag":"v1"}`, string(obj.Bytes))
+		})
+	}
 }

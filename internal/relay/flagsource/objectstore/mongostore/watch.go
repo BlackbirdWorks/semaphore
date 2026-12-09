@@ -196,7 +196,24 @@ func (s *Store) Watch(ctx context.Context, changed func()) {
 			continue
 		}
 
-		if s.wait(ctx, w.pause(ctx, out)) != nil {
+		var waitErr error
+
+		perr := panicguard.Call(ctx, "watch pause", func() {
+			waitErr = s.wait(ctx, w.pause(ctx, out))
+		})
+		if perr != nil {
+			if ctx.Err() != nil {
+				break
+			}
+
+			if poller.Wait(ctx, min(s.timeout, watchCloseBound), nil) != nil {
+				break
+			}
+
+			continue
+		}
+
+		if waitErr != nil {
 			break
 		}
 	}

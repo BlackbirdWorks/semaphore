@@ -19,7 +19,9 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -51,6 +53,7 @@ func dialTo(fake *valkeyfake.Store) func() (redis.UniversalClient, error) {
 	return func() (redis.UniversalClient, error) {
 		return redis.NewUniversalClient(&redis.UniversalOptions{
 			Addrs: []string{fake.Addr()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
+			ContextTimeoutEnabled: true,
 		}), nil
 	}
 }
@@ -80,7 +83,7 @@ func TestExporter_Export_Commands(t *testing.T) {
 		"ZADD p:v1:{s}:last GT " + itoa(last.Unix()) + " f",
 		"ZREMRANGEBYSCORE p:v1:{s}:last -inf (" + itoa(now().Add(-2*time.Hour).Unix()),
 		"EXPIREAT p:v1:{s}:last " + itoa(now().Add(2*time.Hour).Unix()),
-	}, upper(fake.Commands()))
+	}, upper(withoutMarkerCommands(t, fake.Commands(), 1)))
 }
 
 // A Redis exporter and a Valkey exporter write the same keys and values, whatever the settings: a reader of one
@@ -137,12 +140,15 @@ func TestExporter_Export_SameKeysAsValkeyExporter(t *testing.T) {
 			require.NoError(t, viaValkey.Export(t.Context(), events))
 
 			assert.NotEmpty(t, valkeyFake.Snapshot())
-			// the Valkey exporter also writes an idempotency marker for each flag set (the Redis one does not)
-			assert.Equal(t, withoutMarkerKeys(t, valkeyFake.Snapshot(), tt.prefix, flagSets), redisFake.Snapshot())
+			assert.Equal(
+				t,
+				withoutMarkerKeys(t, valkeyFake.Snapshot(), tt.prefix, flagSets),
+				withoutMarkerKeys(t, redisFake.Snapshot(), tt.prefix, flagSets),
+			)
 			assert.Equal(
 				t,
 				upper(withoutMarkerCommands(t, valkeyFake.Commands(), len(flagSets))),
-				upper(redisFake.Commands()),
+				upper(withoutMarkerCommands(t, redisFake.Commands(), len(flagSets))),
 			)
 		})
 	}
@@ -284,17 +290,24 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantErr      error
-		name         string
-		fault        valkeyfake.Fault
-		skip         int
-		wantCommands int
-		cancelled    bool
+		wantErr    error
+		name       string
+		queueCode  string
+		skip       int
+		closeStore bool
+		cancelled  bool
 	}{
-		{name: "an error answer of one command fails the batch", fault: valkeyfake.FaultError, skip: 2,
-			wantCommands: 7},
-		{name: "a connection that closes fails the batch", fault: valkeyfake.FaultClose, skip: 1,
-			wantErr: redisexporter.ErrUnavailable},
+		{
+			name:      "a transient error answer fails the batch after round retry",
+			queueCode: "LOADING dataset is loading",
+			skip:      1,
+			wantErr:   redisexporter.ErrBatch,
+		},
+		{
+			name:       "a connection that closes fails the batch",
+			closeStore: true,
+			wantErr:    redisexporter.ErrUnavailable,
+		},
 		{name: "a context that ended fails the batch", cancelled: true, wantErr: context.Canceled},
 	}
 
@@ -303,7 +316,11 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 			t.Parallel()
 
 			fake := valkeyfake.Start(t, now)
-			fake.Inject(tt.fault, tt.skip)
+
+			if tt.queueCode != "" {
+				fake.InjectQueueReply(tt.queueCode, tt.skip)
+				fake.InjectQueueReply(tt.queueCode, tt.skip)
+			}
 
 			exp := &redisexporter.Exporter{
 				Dial: dialTo(fake), KeyPrefix: "p", HourlyRetention: time.Hour, DailyRetention: time.Hour,
@@ -315,6 +332,11 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
+			if tt.closeStore {
+				require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usage("warm", "f", 1, now())}))
+				fake.Close()
+			}
+
 			if tt.cancelled {
 				cancel()
 			}
@@ -324,10 +346,6 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-			}
-
-			if tt.wantCommands > 0 {
-				assert.Len(t, fake.Commands(), tt.wantCommands, "no command is retried by the exporter")
 			}
 		})
 	}
@@ -387,18 +405,19 @@ func TestExporter_IsBulk(t *testing.T) {
 	assert.True(t, (&redisexporter.Exporter{}).IsBulk())
 }
 
-// A reply of the server reaches the error as its code word only: the text of a reply can hold a key name (the flag set
-// and the prefix) or an address.
+// A reply of the server reaches the error and log as its code word only: the text of a reply can hold a key name
+// (the flag set and the prefix) or an address.
 func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 	t.Parallel()
 
 	const prefix = "secretprefix"
 
 	tests := []struct {
-		name  string
-		reply string
-		code  string
-		leaks []string
+		name    string
+		reply   string
+		code    string
+		leaks   []string
+		retried bool
 	}{
 		{
 			name:  "an ACL refusal that names the key",
@@ -407,10 +426,11 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			leaks: []string{prefix, "flagset-x", "User u"},
 		},
 		{
-			name:  "a redirection that holds an address",
-			reply: "MOVED 3999 10.9.8.7:6381",
-			code:  "MOVED",
-			leaks: []string{"10.9.8.7", "6381", "3999"},
+			name:    "a redirection that holds an address",
+			reply:   "MOVED 3999 10.9.8.7:6381",
+			code:    "MOVED",
+			retried: true,
+			leaks:   []string{"10.9.8.7", "6381", "3999"},
 		},
 		{
 			name:  "a wrong type of key",
@@ -431,8 +451,14 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			t.Parallel()
 
 			fake := valkeyfake.Start(t, now)
+			logger, logs := slogutil.NewObserver(-8)
+			ctx := logctx.With(t.Context(), logger)
 
-			fake.InjectReply(tt.reply, 1)
+			fake.InjectQueueReply(tt.reply, 1)
+
+			if tt.retried {
+				fake.InjectQueueReply(tt.reply, 1)
+			}
 
 			exp := &redisexporter.Exporter{
 				Dial: dialTo(fake), KeyPrefix: prefix, HourlyRetention: time.Hour, DailyRetention: time.Hour,
@@ -442,12 +468,31 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 			record := usage("flagset-x", "f", 1, now().Add(-time.Minute))
-			err := exp.Export(t.Context(), []exporter.ExportableEvent{record})
-			require.ErrorIs(t, err, redisexporter.ErrBatch)
-			assert.Contains(t, err.Error(), "redisexporter: store replied "+tt.code)
+			err := exp.Export(ctx, []exporter.ExportableEvent{record})
+
+			var text strings.Builder
+
+			if tt.retried {
+				require.ErrorIs(t, err, redisexporter.ErrBatch)
+				text.WriteString(err.Error())
+				assert.Contains(t, text.String(), "redisexporter: store replied "+tt.code)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, int64(2), exp.Dropped())
+
+				for _, entry := range logs.All() {
+					text.WriteString(entry.Message)
+
+					for k, v := range entry.ContextMap() {
+						_, _ = fmt.Fprintf(&text, " %s=%v", k, v)
+					}
+				}
+
+				assert.Contains(t, text.String(), "code="+tt.code)
+			}
 
 			for _, leak := range append(tt.leaks, fake.Addr()) {
-				assert.NotContains(t, err.Error(), leak)
+				assert.NotContains(t, text.String(), leak)
 			}
 		})
 	}
@@ -506,7 +551,7 @@ func withoutMarkerCommands(t *testing.T, cmds []string, want int) []string {
 	out := make([]string, 0, len(cmds))
 
 	for _, cmd := range cmds {
-		if !strings.HasPrefix(cmd, "SET ") {
+		if !strings.HasPrefix(strings.ToUpper(cmd), "SET ") {
 			out = append(out, cmd)
 		}
 	}

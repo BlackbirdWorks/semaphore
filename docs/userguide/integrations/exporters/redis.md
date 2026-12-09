@@ -85,14 +85,20 @@ func newReader(client redis.UniversalClient) (*usage.Client, error) {
 
 ## Credentials and permissions
 
-The relay writes with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE` and `PERSIST`. Restrict the user to the keys of
-`keyPrefix`.
+- Writes usage counters and expirations with `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE`, and `PERSIST`.
+- Wraps each flag set in a transaction and checks transaction support with `MULTI`, `EXEC`, and `DISCARD`.
+- Tracks lost transaction replies with short-lived delivery markers using `SET` and `GET` on `<keyPrefix>:v1:{<flagSet>}:m:*`.
+  - If `SET` or `GET` is denied, the exporter logs a warning once and continues without delivery markers.
+- Restrict the ACL user to the keys of `keyPrefix`.
 
 ## Limits
 
-- Redis 6.2 or later is needed: the `ZADD` command with `GT` fails with `ERR syntax error` on an older server.
-- Counts are at least once: a batch that fails after the server applied it is sent again and counts twice.
-- All the keys of one flag set are in one cluster slot, so a very busy flag set loads one node.
+- Redis 6.2 or later is needed: `ZADD` with `GT` fails with `ERR syntax error` on older servers.
+- Each flag set runs in its own transaction, sharing one cluster slot via `{flagSet}`.
+  - When some flag sets fail transiently, committed sets are remembered so resends do not double-count them.
+  - After 65,536 written records are remembered across retries, flag sets that fail three flushes in a row over at least a minute are dropped and counted in `Dropped`.
+- Permanent per-command refusals (`NOPERM`, `WRONGTYPE`, `ERR`) drop only the refused command or flag set and increment `Dropped`.
+- A flush attempt the server does not answer ends at the attempt timeout (`30s` by default); the manager's retry budget and flush interval do not extend an individual attempt timeout.
 - A connection of type `valkey` needs `kind: valkey`, and a connection of type `redis` needs `kind: redis`.
 
 Next: [Notifiers](../notifiers/README.md).

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -246,19 +247,32 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	// the secret and the server change between the build and the first connection
 	current.Store(secondPassword)
 	export()
-	assert.Equal(t, []string{secondPassword}, srv.Passwords(), "the first connection logs in with the current secret")
+
+	firstConns := srv.Passwords()
+	require.NotEmpty(t, firstConns, "the first connection logs in")
+
+	for _, got := range firstConns {
+		assert.Equal(t, secondPassword, got, "every initial connection logs in with the current secret")
+	}
 
 	current.Store(thirdPassword)
 	srv.DropConnections()
 	export()
-	assert.Equal(t, []string{secondPassword, thirdPassword}, srv.Passwords(), "a new connection reads the secret again")
+
+	afterDrop := srv.Passwords()[len(firstConns):]
+	require.NotEmpty(t, afterDrop, "reconnect dials with the rotated secret")
+
+	for _, got := range afterDrop {
+		assert.Equal(t, thirdPassword, got, "a new connection reads the secret again")
+	}
 
 	store, closer, err := built[0].Usage.Open(t.Context())
 	require.NoError(t, err, "the reader logs in with the secret of its time, not the one of the build")
 	require.NotNil(t, store)
 	require.NoError(t, closer.Close())
-	assert.Equal(t, []string{secondPassword, thirdPassword, thirdPassword}, srv.Passwords(),
-		"the reader opens its own connection")
+
+	readerConns := srv.Passwords()[len(firstConns)+len(afterDrop):]
+	assert.Equal(t, []string{thirdPassword}, readerConns, "the reader opens its own connection")
 }
 
 // A password that cannot be read stops the build with the unresolved-secret error and the name of the setting, and
@@ -328,4 +342,31 @@ func TestBuilder_RedisExporter_UnresolvedPassword(t *testing.T) {
 				`exporters[0] "e": `+events.ErrUnresolvedSecret.Error()+": "+tt.wantSetting+want.Error())
 		})
 	}
+}
+
+func TestBuilder_RedisExporter_ClusterUnwrapsClient(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := parseDoc(t, `version: 2
+connections:
+  store: {type: redis, addresses: ["127.0.0.1:1"], cluster: true}
+exporters:
+  e: {kind: redis, connection: store, eventType: usage}
+`, nil)
+
+	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.Len(t, built, 1)
+
+	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+	exp, ok := built[0].Inner.Unseal().(*redisexporter.Exporter)
+	require.True(t, ok)
+
+	client, err := exp.Dial()
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+	_, isCluster := client.(*redis.ClusterClient)
+	assert.True(t, isCluster, "cluster-mode relay exporter returns *redis.ClusterClient so Probe pins one primary")
 }

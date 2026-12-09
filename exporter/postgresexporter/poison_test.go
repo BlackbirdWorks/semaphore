@@ -312,3 +312,110 @@ func TestExporter_Export_DialErrorIsReduced(t *testing.T) {
 
 	assert.EqualValues(t, 1, dials.Load())
 }
+
+// PruneTimeout bounds each expiry delete transaction with its own context deadline and a local PostgreSQL
+// statement_timeout, defaulting to the smaller of 10 seconds and Timeout.
+func TestExporter_Export_PruneTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		wantSetting   string
+		timeout       time.Duration
+		pruneTimeout  time.Duration
+		wantMaxWindow time.Duration
+		wantWarnCount int
+		hangDelete    bool
+	}{
+		{
+			name:          "explicit PruneTimeout overrides Timeout and sets statement_timeout",
+			timeout:       time.Minute,
+			pruneTimeout:  250 * time.Millisecond,
+			wantSetting:   "250",
+			wantMaxWindow: time.Second,
+		},
+		{
+			name:          "zero PruneTimeout uses 10s cap when Timeout is larger",
+			timeout:       time.Minute,
+			wantSetting:   "10000",
+			wantMaxWindow: 15 * time.Second,
+		},
+		{
+			name:          "zero PruneTimeout inherits smaller Timeout",
+			timeout:       2 * time.Second,
+			wantSetting:   "2000",
+			wantMaxWindow: 5 * time.Second,
+		},
+		{
+			name:          "hanging DELETE stops at PruneTimeout, warns once, and retries next flush",
+			timeout:       5 * time.Second,
+			pruneTimeout:  40 * time.Millisecond,
+			wantSetting:   "40",
+			wantMaxWindow: time.Second,
+			hangDelete:    true,
+			wantWarnCount: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var dials atomic.Int32
+
+			conn := &stub{}
+			if tt.hangDelete {
+				conn.execWait = map[string]bool{"DELETE": true}
+			}
+
+			exp := newExporter(conn, &dials, newClock(now()))
+			exp.Timeout = tt.timeout
+			exp.PruneTimeout = tt.pruneTimeout
+
+			logger, logs := slogutil.NewObserver(-8)
+			ctx := logctx.With(t.Context(), logger)
+			events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}
+
+			before := time.Now()
+
+			require.NoError(t, exp.Export(ctx, events))
+
+			var (
+				setArgs     [][]any
+				pruneBegins []call
+			)
+
+			seen := conn.seen()
+			for idx, seenCall := range seen {
+				if seenCall.kind == kindExec && strings.Contains(seenCall.sql, "set_config('statement_timeout'") {
+					setArgs = append(setArgs, seenCall.args)
+				}
+
+				if seenCall.kind == kindBegin && idx > 0 {
+					pruneBegins = append(pruneBegins, seenCall)
+				}
+			}
+
+			require.NotEmpty(t, setArgs)
+			assert.Equal(t, []any{tt.wantSetting}, setArgs[0])
+			require.NotEmpty(t, pruneBegins)
+
+			pruneTx := pruneBegins[len(pruneBegins)-1]
+			assert.True(t, pruneTx.bounded)
+			assert.LessOrEqual(t, pruneTx.deadline.Sub(before), tt.wantMaxWindow)
+			assert.Equal(t, tt.wantWarnCount, logs.FilterMessageSnippet("could not delete").Len())
+
+			if !tt.hangDelete {
+				return
+			}
+
+			conn.mu.Lock()
+			conn.execWait = nil
+			conn.mu.Unlock()
+
+			// Because the previous prune failed, lastPrune stays unset and the next flush retries immediately.
+			require.NoError(t, exp.Export(ctx, events))
+			assert.Equal(t, 1, logs.FilterMessageSnippet("deletes the expired rows again").Len())
+		})
+	}
+}

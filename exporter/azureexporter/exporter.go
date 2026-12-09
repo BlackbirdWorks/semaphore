@@ -105,13 +105,13 @@ func (f *Exporter) Export(
 			logger.ErrorContext(
 				ctx,
 				"[Azure Exporter] impossible to open file",
-				slog.String("path", outputDir+"/"+fileName),
+				slog.String("file", fileName),
 			)
 
 			continue
 		}
 
-		uploadFileErr := f.uploadFile(ctx, client, fileHandle, outputDir, fileName)
+		uploadFileErr := f.uploadFile(ctx, client, fileHandle, fileName)
 		if uploadFileErr != nil {
 			return uploadFileErr
 		}
@@ -166,7 +166,7 @@ func (f *Exporter) uploadFile(
 	ctx context.Context,
 	client *azblob.Client,
 	fileHandle *os.File,
-	outputDir, fileName string,
+	fileName string,
 ) error {
 	defer func() { _ = fileHandle.Close() }()
 
@@ -183,16 +183,16 @@ func (f *Exporter) uploadFile(
 		logger.ErrorContext(
 			ctx,
 			"[Azure Exporter] failed to upload file",
-			slog.String("path", outputDir+"/"+fileName),
+			slog.String("file", fileName),
 		)
 
 		return fmt.Errorf("upload file to Azure blob: %w", err)
 	}
 
-	logger.InfoContext(
+	logger.DebugContext(
 		ctx,
 		"[Azure Exporter] file uploaded.",
-		slog.String("location", f.Container+"/"+fileName),
+		slog.String("file", fileName),
 	)
 
 	return nil
