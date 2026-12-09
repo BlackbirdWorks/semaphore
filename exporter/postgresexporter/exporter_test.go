@@ -543,6 +543,6 @@ func TestExporter_Export_ClockOfTheRepository(t *testing.T) {
 	)
 
 	statements := conn.statements()
-	require.Len(t, statements, 4, "two upserts and the two deletes of the first flush")
-	assert.Equal(t, []any{clocktest.Instant()}, statements[2].args)
+	require.Len(t, statements, 5, "two upserts, statement_timeout setting, and two deletes of the first flush")
+	assert.Equal(t, []any{clocktest.Instant()}, statements[3].args)
 }

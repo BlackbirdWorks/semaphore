@@ -237,26 +237,27 @@ func ClientTyped() map[string]string {
 type Store struct {
 	objectstore.NoLifecycle
 
-	closedUntil time.Time // elapsed time (see [Store.elapsed]), never a date
-	listing     func(body []byte) bool
-	transport   *http.Transport
-	headers     map[string]string
-	authorize   func(ctx context.Context, client *http.Client) (string, error)
-	now         func() time.Time
-	client      *http.Client
-	origin      string
-	accept      string
-	query       string
-	directory   string
-	suffix      string
-	remaining   string
-	reset       string
-	base        string
-	extra       []string
-	maxRetry    time.Duration
-	mu          sync.Mutex
-	rateLimit   bool
-	segment     bool
+	closedUntil    time.Time // elapsed time (see [Store.elapsed]), never a date
+	listing        func(body []byte) bool
+	transport      *http.Transport
+	headers        map[string]string
+	authorize      func(ctx context.Context, client *http.Client) (string, error)
+	now            func() time.Time
+	client         *http.Client
+	origin         string
+	accept         string
+	query          string
+	directory      string
+	suffix         string
+	remaining      string
+	reset          string
+	base           string
+	extra          []string
+	maxRetry       time.Duration
+	requestTimeout time.Duration
+	mu             sync.Mutex
+	rateLimit      bool
+	segment        bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -326,27 +327,30 @@ func New(cfg *Config) (*Store, error) {
 		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	}
 
+	requestTimeout := positiveOr(cfg.RequestTimeout, storekit.DefaultHTTPRequestTimeout)
+
 	return &Store{
 		transport: transport,
 		client: &http.Client{
 			Transport:     cfg.Tracing.Transport(transport),
-			Timeout:       positiveOr(cfg.RequestTimeout, storekit.DefaultHTTPRequestTimeout),
+			Timeout:       requestTimeout,
 			CheckRedirect: storekit.HTTPRedirectPolicy(redirects),
 		},
-		headers:   headers,
-		authorize: cfg.Authorize,
-		base:      strings.TrimRight(base.EscapedPath(), "/"),
-		origin:    base.Scheme + "://" + base.Host,
-		maxRetry:  positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
-		accept:    cfg.Accept,
-		query:     queryOf(cfg.Query),
-		rateLimit: cfg.RateLimitHeaders,
-		directory: cfg.DirectoryMedia,
-		listing:   cfg.ListingBody,
-		extra:     canonicalNames(cfg.RemainingHeaders),
-		now:       cfg.Now,
-		suffix:    cfg.KeySuffix,
-		segment:   cfg.KeyAsSegment,
+		headers:        headers,
+		authorize:      cfg.Authorize,
+		base:           strings.TrimRight(base.EscapedPath(), "/"),
+		origin:         base.Scheme + "://" + base.Host,
+		maxRetry:       positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
+		requestTimeout: requestTimeout,
+		accept:         cfg.Accept,
+		query:          queryOf(cfg.Query),
+		rateLimit:      cfg.RateLimitHeaders,
+		directory:      cfg.DirectoryMedia,
+		listing:        cfg.ListingBody,
+		extra:          canonicalNames(cfg.RemainingHeaders),
+		now:            cfg.Now,
+		suffix:         cfg.KeySuffix,
+		segment:        cfg.KeyAsSegment,
 		remaining: rateLimitHeader(
 			cfg.RateLimitPrefix,
 			"Remaining",
@@ -470,6 +474,9 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	if err != nil {
 		return objectstore.Object{}, err
 	}
+
+	ctx, cancel := context.WithTimeout(ctx, s.requestTimeout)
+	defer cancel()
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.keyURL(req.Key), http.NoBody)
 	if err != nil {

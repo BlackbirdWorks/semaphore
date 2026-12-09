@@ -2,14 +2,19 @@ package postgresqlretriever_test
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	rr "github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
@@ -178,4 +183,62 @@ func TestPoolRegistry_SharedPool_Fake(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotSame(t, first, third, "a released URI gets a new pool")
 	pools.ReleasePool(context.Background(), uri)
+}
+
+func TestRetriever_DebugLogsOmitSQLAndArgs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		secretFlagset = "sensitive-flagset-9"
+		secretCol     = "sensitive_config_col"
+		secretTable   = "sensitive_flags_tbl"
+	)
+
+	srv := pgfake.New(t)
+	srv.Define("", secretTable,
+		pgfake.Columns{FlagName: "name", Flagset: colFlagset, Config: secretCol},
+		pgfake.JSON("alpha", `{"count":1}`).InFlagset(secretFlagset),
+	)
+
+	r := rr.Retriever{
+		URI:     uriOf(srv),
+		Table:   secretTable,
+		Columns: map[string]string{"flag_name": "name", "config": secretCol, colFlagset: colFlagset},
+	}
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	ctx := logctx.With(t.Context(), logger)
+	flagset := secretFlagset
+
+	require.NoError(t, r.Init(ctx, &flagset))
+	t.Cleanup(func() { assert.NoError(t, r.Shutdown(context.Background())) })
+
+	body, err := r.Retrieve(ctx)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "alpha")
+
+	var queryLogged bool
+
+	for _, entry := range logs.All() {
+		if strings.Contains(entry.Message, "Executing PostgreSQL query") {
+			queryLogged = true
+		}
+
+		assert.NotContains(t, entry.Message, "SELECT")
+		assert.NotContains(t, entry.Message, secretTable)
+
+		for k, v := range entry.ContextMap() {
+			assert.NotEqual(t, "query", k)
+			assert.NotEqual(t, "args", k)
+			assert.NotEqual(t, "columns", k)
+
+			rendered := fmt.Sprint(v)
+			assert.NotContains(t, rendered, "SELECT")
+			assert.NotContains(t, rendered, secretTable)
+			assert.NotContains(t, rendered, secretCol)
+			assert.NotContains(t, rendered, secretFlagset)
+		}
+	}
+
+	assert.True(t, queryLogged)
 }

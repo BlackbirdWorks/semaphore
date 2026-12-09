@@ -40,6 +40,9 @@ const DefaultTablePrefix = "semaphore_usage"
 // pruneEvery is the least time between two deletes of expired rows.
 const pruneEvery = time.Hour
 
+// defaultPruneTimeout is the upper bound for one expired-row delete when PruneTimeout is zero.
+const defaultPruneTimeout = 10 * time.Second
+
 const componentExporter = "exporter"
 
 // Exporter writes usage records to PostgreSQL. See the package documentation. Build it as a literal; it must not be
@@ -50,9 +53,11 @@ type Exporter struct {
 	Dial        func() (Querier, error)
 	Now         func() time.Time
 	TablePrefix string
-	// Timeout bounds the database calls of one flush, and of one delete of expired rows. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
-	Timeout           time.Duration
+	// Timeout bounds the database calls of one flush. Zero means [storekit.DefaultCloudRequestTimeout].
+	Timeout time.Duration
+	// PruneTimeout bounds one delete of expired rows, both its context deadline and PostgreSQL's statement_timeout.
+	// Zero uses the smaller of 10 seconds and Timeout.
+	PruneTimeout      time.Duration
 	HourlyRetention   time.Duration
 	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
@@ -120,7 +125,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	e.noteSkipped(ctx, skipped)
 
 	if len(stmts) > 0 {
-		err = e.bounded(ctx, client, stmts)
+		err = boundedWith(ctx, client, e.flushTimeout(), stmts)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrWrite, errorClass(err))
 		}
@@ -152,13 +157,24 @@ func (e *Exporter) open() error {
 	return nil
 }
 
-// bounded runs the statements in one transaction, within the timeout of the exporter.
-func (e *Exporter) bounded(ctx context.Context, client Querier, stmts []statement) error {
-	timeout := e.Timeout
-	if timeout <= 0 {
-		timeout = storekit.DefaultCloudRequestTimeout
+func (e *Exporter) flushTimeout() time.Duration {
+	if e.Timeout > 0 {
+		return e.Timeout
 	}
 
+	return storekit.DefaultCloudRequestTimeout
+}
+
+func (e *Exporter) pruneTimeout() time.Duration {
+	if e.PruneTimeout > 0 {
+		return e.PruneTimeout
+	}
+
+	return min(defaultPruneTimeout, e.flushTimeout())
+}
+
+// boundedWith runs the statements in one transaction, within the given timeout.
+func boundedWith(ctx context.Context, client Querier, timeout time.Duration, stmts []statement) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -214,7 +230,9 @@ func (e *Exporter) prune(ctx context.Context, client Querier, names tables, now 
 		return
 	}
 
-	err := e.bounded(ctx, client, names.deletes(now))
+	pt := e.pruneTimeout()
+
+	err := boundedWith(ctx, client, pt, names.deletes(now, pt))
 	if err != nil && ctx.Err() != nil {
 		// the flush ended (a shutdown): the end of a context is no failure of the store
 		return

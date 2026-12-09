@@ -67,7 +67,6 @@ func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 
 	if r.pool == nil {
 		r.logger.InfoContext(ctx, "Initializing PostgreSQL retriever")
-		r.logger.DebugContext(ctx, "Using columns", slog.Any("columns", r.columnNames))
 
 		pool, err := r.Pools.GetPool(ctx, r.URI)
 		if err != nil {
@@ -120,7 +119,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		args = []any{r.getFlagset()}
 	}
 
-	r.logger.DebugContext(ctx, "Executing PostgreSQL query", slog.String("query", query), slog.Any("args", args))
+	r.logger.DebugContext(ctx, "Executing PostgreSQL query")
 
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {

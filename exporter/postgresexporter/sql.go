@@ -3,6 +3,7 @@ package postgresexporter
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -196,10 +197,13 @@ func (t tables) upsertLast() string {
 		"ELSE GREATEST(t.expires_at, EXCLUDED.expires_at) END"
 }
 
-// deletes are the statements that remove the rows that expired before now. The time is an argument, never now() of
-// the server.
-func (t tables) deletes(now time.Time) []statement {
+// deletes are the statements that remove the rows that expired before now, bounded by a transaction-local
+// statement_timeout. The time is an argument, never now() of the server.
+func (t tables) deletes(now time.Time, timeout time.Duration) []statement {
+	ms := strconv.FormatInt(max(timeout.Milliseconds(), 1), 10)
+
 	return []statement{
+		{sql: "SELECT set_config('statement_timeout', $1, true)", args: []any{ms}},
 		{sql: "DELETE FROM " + t.buckets + " WHERE expires_at < $1", args: []any{now.UTC()}},
 		{sql: "DELETE FROM " + t.last + " WHERE expires_at < $1", args: []any{now.UTC()}},
 	}

@@ -620,3 +620,45 @@ func TestMongoStore_Watch_CloseIsBounded(t *testing.T) {
 	r.stop()
 	waitFor(t, r.done, "the watch ends although the server holds the close")
 }
+
+// A panic inside the pause or jitter callback of a watch is recovered by panicguard, logged, and transitions the watch
+// cleanly to WatchStopped without crashing the goroutine.
+func TestMongoStore_Watch_PausePanicRecovered(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, collection, flagDoc(1, "a"))
+
+	store := storeOn(t, srv.URI(), func(cfg *mongostore.Config) {
+		cfg.Wait = func(context.Context, time.Duration, <-chan struct{}) error {
+			panic("wait callback panic")
+		}
+	})
+
+	_, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		store.Watch(logctx.With(t.Context(), logger), func() {})
+	}()
+
+	waitFor(t, done, "watch exits cleanly after wait panic is recovered")
+	assert.Equal(t, mongostore.WatchStopped, store.WatchStatus().State)
+
+	found := false
+
+	for _, entry := range logs.All() {
+		if entry.Level == slog.LevelError {
+			found = true
+
+			break
+		}
+	}
+
+	assert.True(t, found, "recovered panic is logged at error level")
+}

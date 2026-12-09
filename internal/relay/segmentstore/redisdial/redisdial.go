@@ -353,6 +353,11 @@ func dial(
 		if err != nil && (!serverReplied(err) || conn.Sentinel.IsSet() && joinedFailure(err)) {
 			_ = client.Close()
 
+			_, secretErr := ResolvePasswords(conn, secrets)
+			if secretErr != nil {
+				return nil, fmt.Errorf("probe the redis store: %w", secretErr)
+			}
+
 			return nil, fmt.Errorf("probe the redis store: %w", dialkit.DialClass(err, redissegment.ErrUnavailable))
 		}
 

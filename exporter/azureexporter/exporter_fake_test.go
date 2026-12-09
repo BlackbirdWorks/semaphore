@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // blobSink is the Put Blob endpoint of the Blob service, in memory: it keeps what was uploaded and can refuse.
@@ -227,4 +228,73 @@ func TestExporter_Export_Environment(t *testing.T) {
 
 	require.ErrorIs(t, err, os.ErrNotExist, "no temp dir, no export")
 	assert.Empty(t, sink.blobs, "nothing was uploaded")
+}
+
+func TestExporter_UploadLogsAreDebugAndMinimal(t *testing.T) {
+	t.Parallel()
+
+	const container = "sensitive-azure-container"
+
+	tests := []struct {
+		name      string
+		wantMsg   string
+		refuse    int
+		wantLevel slog.Level
+		wantErr   bool
+	}{
+		{
+			name:      "successful upload logs at debug with file only",
+			wantLevel: slog.LevelDebug,
+			wantMsg:   "[Azure Exporter] file uploaded.",
+		},
+		{
+			name:      "failed upload logs error with file only",
+			refuse:    http.StatusForbidden,
+			wantLevel: slog.LevelError,
+			wantMsg:   "[Azure Exporter] failed to upload file",
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := &blobSink{blobs: map[string]string{}, refuse: tt.refuse}
+			srv := httptest.NewServer(sink)
+			t.Cleanup(srv.Close)
+
+			exp := azureexporter.Exporter{
+				Container:     container,
+				AccountName:   cloudfake.AzureAccount,
+				AccountKey:    cloudfake.AzureKey(),
+				ServiceURL:    (&cloudfake.Azure{}).Endpoint(srv.URL),
+				ClientOptions: &azblob.ClientOptions{},
+			}
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			err := exp.Export(logctx.With(t.Context(), logger), oneEvent())
+
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			matched := logs.FilterMessage(tt.wantMsg)
+			require.Equal(t, 1, matched.Len())
+
+			entry := matched.All()[0]
+			assert.Equal(t, tt.wantLevel, entry.Level)
+
+			fields := entry.ContextMap()
+			fileVal, hasFile := fields["file"].(string)
+			assert.True(t, hasFile)
+			assert.NotEmpty(t, fileVal)
+			assert.NotContains(t, fileVal, "/")
+			assert.NotContains(t, fileVal, container)
+			assert.NotContains(t, fields, "location")
+			assert.NotContains(t, fields, "path")
+		})
+	}
 }

@@ -130,3 +130,118 @@ func TestBuilder_PostgresExporter_Tracing(t *testing.T) {
 		}
 	}
 }
+
+// The request timeout of the connection bounds every read of the PostgreSQL usage reader that the relay builds: a query
+// blocked on a table lock ends with [context.DeadlineExceeded] (and a read after the lock releases works), while a
+// connection with no request timeout uses the default bound and completes once a brief lock releases.
+func TestBuilder_PostgresUsageReader_ReadTimeout(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(t.Context(), pgTraceBound)
+	defer cancel()
+
+	ctr, err := postgres.Run(ctx, pgTraceImage, postgres.WithDatabase("usage"), postgres.WithUsername("root"),
+		postgres.WithPassword(pgTracePass), postgres.BasicWaitStrategies())
+	testcontainers.CleanupContainer(t, ctr)
+	require.NoError(t, err, "the container did not start within %s", pgTraceBound)
+
+	host, err := ctr.PortEndpoint(ctx, "5432/tcp", "")
+	require.NoError(t, err)
+
+	uri := "postgres://" + url.UserPassword("root", pgTracePass).String() + "@" + host + "/usage?sslmode=disable"
+
+	admin, err := pgxpool.New(ctx, uri)
+	require.NoError(t, err)
+	t.Cleanup(admin.Close)
+
+	tests := []struct {
+		name        string
+		tablePrefix string
+		timeouts    string
+		wantTimeout bool
+	}{
+		{
+			name:        "a short request timeout",
+			tablePrefix: "timeoutshort",
+			timeouts:    ", timeouts: {request: 300ms}",
+			wantTimeout: true,
+		},
+		{
+			name:        "the default request timeout",
+			tablePrefix: "timeoutdefault",
+		},
+	}
+
+	for _, tt := range tests {
+		_, schemaErr := admin.Exec(ctx, `
+CREATE TABLE `+tt.tablePrefix+`_buckets (
+  flag_set text COLLATE "C" NOT NULL, res smallint NOT NULL, bucket_start timestamptz NOT NULL,
+  flag text COLLATE "C" NOT NULL, n bigint NOT NULL, expires_at timestamptz NOT NULL,
+  PRIMARY KEY (flag_set, res, bucket_start, flag));
+CREATE TABLE `+tt.tablePrefix+`_last (
+  flag_set text COLLATE "C" NOT NULL, flag text COLLATE "C" NOT NULL, last_used bigint NOT NULL,
+  expires_at timestamptz, PRIMARY KEY (flag_set, flag));`)
+		require.NoError(t, schemaErr, tt.name)
+
+		cfg, opts := parseDoc(t, `version: 2
+connections:
+  db: {type: postgresql, uri: {fromEnv: `+envPGURI+`}`+tt.timeouts+`}
+exporters:
+  e: {kind: postgresql, connection: db, eventType: usage, tableName: `+tt.tablePrefix+`}
+`, map[string]string{envPGURI: uri})
+
+		built, buildErr := events.Builder{Secrets: opts}.Exporters(ctx, events.SpecsFrom(cfg))
+		require.NoError(t, buildErr, tt.name)
+		require.NotNil(t, built[0].Usage, tt.name)
+		t.Cleanup(func() {
+			if built[0].Closer != nil {
+				_ = built[0].Closer.Close()
+			}
+		})
+
+		reader, closer, openErr := built[0].Usage.Open(ctx)
+		require.NoError(t, openErr, tt.name)
+
+		lockTx, txErr := admin.Begin(ctx)
+		require.NoError(t, txErr, tt.name)
+
+		_, lockErr := lockTx.Exec(ctx, "LOCK TABLE "+tt.tablePrefix+"_last IN ACCESS EXCLUSIVE MODE")
+		require.NoError(t, lockErr, tt.name)
+
+		if tt.wantTimeout {
+			began := time.Now()
+			_, readErr := reader.LastUsed(ctx, "s", nil)
+			elapsed := time.Since(began)
+
+			require.ErrorIs(t, readErr, context.DeadlineExceeded, tt.name)
+			require.Less(t, elapsed, 5*time.Second, "%s: read returned at short request timeout", tt.name)
+			require.NoError(t, lockTx.Rollback(ctx), tt.name)
+		} else {
+			errCh := make(chan error, 1)
+
+			go func() {
+				_, readErr := reader.LastUsed(ctx, "s", nil)
+				errCh <- readErr
+			}()
+
+			require.Eventually(t, func() bool {
+				var waiting int
+
+				qErr := admin.QueryRow(
+					ctx,
+					"SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE $1",
+					"%"+tt.tablePrefix+"_last%",
+				).Scan(&waiting)
+
+				return qErr == nil && waiting > 0
+			}, 5*time.Second, 20*time.Millisecond, "%s: read waits on table lock under default bound", tt.name)
+
+			require.NoError(t, lockTx.Rollback(ctx), tt.name)
+			require.NoError(t, <-errCh, "%s: read finishes cleanly once lock releases", tt.name)
+		}
+
+		_, againErr := reader.LastUsed(ctx, "s", nil)
+		require.NoError(t, againErr, "%s: subsequent read succeeds after lock release", tt.name)
+		require.NoError(t, closer.Close(), tt.name)
+	}
+}

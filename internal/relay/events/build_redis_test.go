@@ -246,19 +246,32 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	// the secret and the server change between the build and the first connection
 	current.Store(secondPassword)
 	export()
-	assert.Equal(t, []string{secondPassword}, srv.Passwords(), "the first connection logs in with the current secret")
+
+	firstConns := srv.Passwords()
+	require.NotEmpty(t, firstConns, "the first connection logs in")
+
+	for _, got := range firstConns {
+		assert.Equal(t, secondPassword, got, "every initial connection logs in with the current secret")
+	}
 
 	current.Store(thirdPassword)
 	srv.DropConnections()
 	export()
-	assert.Equal(t, []string{secondPassword, thirdPassword}, srv.Passwords(), "a new connection reads the secret again")
+
+	afterDrop := srv.Passwords()[len(firstConns):]
+	require.NotEmpty(t, afterDrop, "reconnect dials with the rotated secret")
+
+	for _, got := range afterDrop {
+		assert.Equal(t, thirdPassword, got, "a new connection reads the secret again")
+	}
 
 	store, closer, err := built[0].Usage.Open(t.Context())
 	require.NoError(t, err, "the reader logs in with the secret of its time, not the one of the build")
 	require.NotNil(t, store)
 	require.NoError(t, closer.Close())
-	assert.Equal(t, []string{secondPassword, thirdPassword, thirdPassword}, srv.Passwords(),
-		"the reader opens its own connection")
+
+	readerConns := srv.Passwords()[len(firstConns)+len(afterDrop):]
+	assert.Equal(t, []string{thirdPassword}, readerConns, "the reader opens its own connection")
 }
 
 // A password that cannot be read stops the build with the unresolved-secret error and the name of the setting, and

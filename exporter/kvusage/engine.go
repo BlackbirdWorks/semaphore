@@ -1,0 +1,495 @@
+package kvusage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+)
+
+// rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
+const rounds = 2
+
+type clientConn struct {
+	Client
+}
+
+// Engine executes transactional KV usage flushes with partial-failure memory, bounded retry drops, and delivery
+// markers to resolve lost EXEC answers.
+type Engine struct {
+	client        *clientConn
+	written       map[*exporter.UsageEvent]struct{}
+	slow          map[string]struct{}
+	fails         map[string]failRun
+	openBatch     map[*exporter.UsageEvent]struct{}
+	markers       map[string]attempt
+	markerRetryAt time.Time
+	errPrefix     string
+	droppedCode   string
+	instance      string
+	dropped       atomic.Int64
+	remembered    atomic.Int64
+	mu            sync.Mutex
+	closed        bool
+	capped        bool
+	noTx          bool
+	droppedCounts bool
+	markerRefused atomic.Bool
+	setRefused    bool
+	getRefused    bool
+	overFlushes   int
+	markerSeq     uint64
+}
+
+// New creates a transactional KV usage flush engine.
+func New() *Engine {
+	return &Engine{}
+}
+
+// Dropped returns the sum of increments lost for good due to permanent refusals or retry limits.
+func (e *Engine) Dropped() int64 { return e.dropped.Load() }
+
+// MarkerRefused reports whether the store currently refuses delivery marker commands (SET/GET).
+func (e *Engine) MarkerRefused() bool { return e.markerRefused.Load() }
+
+// Remembered returns the number of usage records currently remembered as written after a failed flush.
+func (e *Engine) Remembered() int { return int(e.remembered.Load()) }
+
+// Close closes the underlying client if opened and marks the engine closed.
+func (e *Engine) Close() error {
+	e.mu.Lock()
+	client := e.client
+	prefix := e.errPrefix
+	e.client = nil
+	e.closed = true
+	e.mu.Unlock()
+
+	if client == nil {
+		return nil
+	}
+
+	err := client.Close()
+	if err != nil {
+		return fmt.Errorf("%s: close: %w", prefix, err)
+	}
+
+	return nil
+}
+
+// Export writes events in one transaction per flag set.
+func (e *Engine) Export(ctx context.Context, cfg *Config, events []exporter.ExportableEvent) error {
+	if len(events) == 0 {
+		// nothing is queued, so nothing is pending a resend
+		e.forget(ctx)
+
+		return nil
+	}
+
+	keys, err := layout.New(cfg.KeyPrefix)
+	if err != nil {
+		return fmt.Errorf("%s: %w", cfg.ErrorPrefix, err)
+	}
+
+	if e.newBatch(events) {
+		// the batch that the memory belongs to never came back (the manager ended it without a call): start clean
+		e.forget(ctx)
+	}
+
+	e.forgetEvicted(events)
+
+	events = e.unwritten(events)
+	if len(events) == 0 {
+		// a resend of which every record was written by the flush that failed
+		e.forget(ctx)
+
+		return nil
+	}
+
+	now := clockNow(cfg.Now)
+
+	batch, err := usagefold.Fold(events, foldOptions(cfg, now))
+	if err != nil {
+		return fmt.Errorf("%s: %w", cfg.ErrorPrefix, err)
+	}
+
+	if len(batch.Sets) == 0 {
+		// the batch has nothing to write: the manager consumes it
+		e.forget(ctx)
+
+		return nil
+	}
+
+	done, sent, err := e.flush(ctx, cfg, keys, events, batch, now)
+	if err != nil {
+		return e.failed(ctx, cfg, events, flushed{done: done, sent: sent}, now, err)
+	}
+
+	e.forget(ctx)
+
+	return nil
+}
+
+func foldOptions(cfg *Config, now time.Time) usagefold.Options {
+	return usagefold.Options{
+		HourlyRetention:   cfg.HourlyRetention,
+		DailyRetention:    cfg.DailyRetention,
+		LastUsedRetention: cfg.LastUsedRetention,
+		Now:               func() time.Time { return now },
+	}
+}
+
+func clockNow(now func() time.Time) time.Time {
+	if now != nil {
+		return now()
+	}
+
+	return clock.Now()
+}
+
+func flushTimeout(cfg *Config) time.Duration {
+	if cfg.Timeout <= 0 {
+		return storekit.DefaultCloudRequestTimeout
+	}
+
+	return cfg.Timeout
+}
+
+func maxRemembered(cfg *Config) int {
+	if cfg.MaxRemembered <= 0 {
+		return DefaultMaxRemembered
+	}
+
+	return cfg.MaxRemembered
+}
+
+func (e *Engine) open(cfg *Config) (*clientConn, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.closed {
+		return nil, cfg.ErrClosed
+	}
+
+	if e.client != nil {
+		return e.client, nil
+	}
+
+	client, err := cfg.Dial()
+	if err != nil {
+		return nil, fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, err)
+	}
+
+	wrapped := &clientConn{Client: client}
+	e.errPrefix = cfg.ErrorPrefix
+	e.client = wrapped
+
+	return wrapped, nil
+}
+
+func (e *Engine) flush(
+	ctx context.Context, cfg *Config, keys layout.Layout, events []exporter.ExportableEvent, batch usagefold.Batch,
+	now time.Time,
+) (map[string]struct{}, map[string]struct{}, error) {
+	client, err := e.open(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, flushTimeout(cfg))
+	defer cancel()
+
+	err = e.probe(ctx, cfg, client)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var (
+		state   = newFlushState(events, batch)
+		first   error
+		pending = e.sendOrder(batch.SetNames())
+	)
+
+	for round := 0; round < rounds && len(pending) > 0; round++ {
+		var failed error
+
+		pending, failed = e.round(ctx, cfg, client, keys, pending, now, &state)
+		first = cmpErr(first, failed)
+	}
+
+	e.noteDropped(ctx, state.lost)
+	e.noteUnconfirmed(ctx, state.unconfirmed)
+
+	done := make(map[string]struct{}, len(batch.Sets))
+	for name := range batch.Sets {
+		done[name] = struct{}{}
+	}
+
+	for _, name := range pending {
+		delete(done, name)
+	}
+
+	e.settleSlow(done)
+	e.settleMarkers(done)
+
+	switch {
+	case len(pending) > 0:
+		return done, state.sent, fmt.Errorf(
+			"%w: %d of %d flag sets not written: %w", cfg.ErrBatch, len(pending), len(batch.Sets), first)
+	case state.outage != nil:
+		return done, state.sent, fmt.Errorf("%w: the server refused MULTI: %w", cfg.ErrBatch, state.outage)
+	}
+
+	return done, state.sent, nil
+}
+
+func (e *Engine) probe(ctx context.Context, cfg *Config, client Client) error {
+	err := client.Probe(ctx)
+	e.noteTransactions(ctx, err)
+
+	if err == nil {
+		return nil
+	}
+
+	cause := replyOnly(cfg, err)
+
+	if code, ok := replyCodeOf(err); ok && code == codeNoPerm {
+		return fmt.Errorf("%w: %w: %w", cfg.ErrBatch, cfg.ErrTransactionsRefused, cause)
+	}
+
+	return fmt.Errorf("%w: %w", cfg.ErrBatch, cause)
+}
+
+func (e *Engine) noteTransactions(ctx context.Context, err error) {
+	refused := err != nil
+
+	e.mu.Lock()
+	changed := refused != e.noTx
+	e.noTx = refused
+	e.mu.Unlock()
+
+	if !changed {
+		return
+	}
+
+	logger := logctx.Component(logctx.From(ctx), "exporter")
+
+	if refused {
+		code, _ := replyCodeOf(err)
+		logger.LogAttrs(ctx, slog.LevelWarn, "the usage exporter cannot start a transaction: nothing is sent",
+			slog.String("code", code))
+
+		return
+	}
+
+	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter can start a transaction again")
+}
+
+func (e *Engine) round(
+	ctx context.Context, cfg *Config, client Client, keys layout.Layout, pending []string, now time.Time,
+	state *flushState,
+) ([]string, error) {
+	var (
+		retry []string
+		first error
+	)
+
+	// one pipeline for each flag set: on a cluster the commands of one call must share a slot, and a transaction's keys
+	// do (the hash tag of the flag set)
+	for _, name := range pending {
+		again, failure := e.sendSet(ctx, cfg, client, keys, name, now, state)
+		if again {
+			retry = append(retry, name)
+			first = cmpErr(first, failure)
+		}
+	}
+
+	return retry, first
+}
+
+func (e *Engine) sendSet(
+	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, now time.Time,
+	state *flushState,
+) (bool, error) {
+	stop, err := e.settleEarlier(ctx, cfg, client, keys, name, now, state)
+	if stop {
+		return err != nil, err
+	}
+
+	set, carried, err := e.owed(cfg, state, name, now)
+	if err != nil {
+		return true, err
+	}
+
+	if set == nil {
+		// every record of the set is written
+		return false, nil
+	}
+
+	mark, res, live := e.transmit(ctx, cfg, client, keys, name, set, now, state)
+
+	if live && res.retry && ctx.Err() != nil {
+		// this call used up the deadline: the sets after it never got their turn
+		e.markSlow(name)
+	}
+
+	if res.ambiguous && live && mark.use {
+		e.openMarker(name, mark.id, carried, now)
+	}
+
+	state.lost.add(res)
+
+	if res.applied {
+		state.outage = cmpErr(state.outage, res.err)
+	}
+
+	return res.retry, res.err
+}
+
+func (e *Engine) transmit(
+	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, set *usagefold.Set,
+	now time.Time, state *flushState,
+) (marker, verdict, bool) {
+	mark := e.newMarker(keys, name, now)
+	ops := buildOps(cfg.LastUsedRetention, keys, name, set, now, mark)
+	live := ctx.Err() == nil
+
+	if live {
+		state.sent[name] = struct{}{}
+	}
+
+	txRes := client.Exec(ctx, ops)
+	res := judge(cfg, &txRes, ops, mark.use)
+
+	if res.markerRefused {
+		e.noteMarker(ctx, markerSet, true, now)
+
+		mark = mark.without()
+		ops = buildOps(cfg.LastUsedRetention, keys, name, set, now, mark)
+		txRes = client.Exec(ctx, ops)
+		res = judge(cfg, &txRes, ops, false)
+	}
+
+	switch {
+	case res.markerDenied:
+		e.noteMarker(ctx, markerSet, true, now)
+	case res.committed && mark.use:
+		e.noteMarker(ctx, markerSet, false, now)
+	}
+
+	return mark, res, live
+}
+
+func (e *Engine) settleEarlier(
+	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, now time.Time,
+	state *flushState,
+) (bool, error) {
+	live := ctx.Err() == nil
+	prior, _ := e.attemptOf(name)
+
+	delivered, unknown, err := e.resolve(ctx, cfg, client, keys, name, now)
+	if err != nil {
+		if live {
+			state.sent[name] = struct{}{}
+
+			if ctx.Err() != nil {
+				e.markSlow(name)
+			}
+		}
+
+		return true, err
+	}
+
+	switch {
+	case delivered:
+		e.settleDelivered(prior)
+	case unknown:
+		// not sent again: a double count is worse than an honest, counted loss
+		e.settleDelivered(prior)
+		e.dropped.Add(prior.counts())
+
+		state.unconfirmed.sets++
+		state.unconfirmed.records += len(prior.records)
+		state.unconfirmed.counts += prior.counts()
+	}
+
+	return false, nil
+}
+
+func (e *Engine) owed(
+	cfg *Config, state *flushState, name string, now time.Time,
+) (*usagefold.Set, []exporter.ExportableEvent, error) {
+	all := state.bySet[name]
+	records := e.unwritten(all)
+
+	switch {
+	case len(records) == 0:
+		return nil, nil, nil
+	case len(records) == len(all):
+		return state.batch.Sets[name], records, nil
+	}
+
+	set, err := refold(cfg, name, records, now)
+
+	return set, records, err
+}
+
+func refold(
+	cfg *Config, name string, records []exporter.ExportableEvent, now time.Time,
+) (*usagefold.Set, error) {
+	batch, err := usagefold.Fold(records, foldOptions(cfg, now))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", cfg.ErrorPrefix, err)
+	}
+
+	return batch.Sets[name], nil
+}
+
+type flushState struct {
+	sent        map[string]struct{}
+	outage      error
+	bySet       map[string][]exporter.ExportableEvent
+	batch       usagefold.Batch
+	lost        lossTally
+	unconfirmed unconfirmedTally
+}
+
+type unconfirmedTally struct {
+	sets    int
+	records int
+	counts  int64
+}
+
+func newFlushState(events []exporter.ExportableEvent, batch usagefold.Batch) flushState {
+	state := flushState{sent: map[string]struct{}{}, batch: batch, bySet: map[string][]exporter.ExportableEvent{}}
+
+	for _, event := range events {
+		if rec, ok := event.(*exporter.UsageEvent); ok {
+			state.bySet[rec.FlagSet] = append(state.bySet[rec.FlagSet], event)
+		}
+	}
+
+	return state
+}
+
+func cmpErr(first, next error) error {
+	if first != nil {
+		return first
+	}
+
+	return next
+}
+
+// IsContextErr reports whether err is cancellation or deadline exceeded, useful for tests or adapters.
+func IsContextErr(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}

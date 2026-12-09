@@ -10,7 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
@@ -200,4 +202,51 @@ func TestNewClient_BlankPassword(t *testing.T) {
 
 	_, err = redisdial.NewClient(conn, src.options(), tracing.Providers{})
 	require.EqualError(t, err, "password: secret cannot be resolved: the value is empty")
+}
+
+// Dial preserves bootstrap.ErrSecretUnresolved when Ping fails because a rotated password secret became blank or
+// unreadable between client creation and the initial Ping.
+func TestDial_BlankPassword(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		readTwo        string
+		readTwoMissing bool
+	}{
+		{name: "blanked during Ping", readTwo: "   "},
+		{name: "removed during Ping", readTwoMissing: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
+			src := &secretSource{content: oldPassword}
+			conn := newConnection(t, srv, src, passwordFromFile)
+
+			var dialReads atomic.Int32
+
+			opts := bootstrap.LoadOptions{ReadFile: func(string) ([]byte, error) {
+				n := dialReads.Add(1)
+				if n == 1 {
+					return []byte(oldPassword + "\n"), nil
+				}
+
+				if tt.readTwoMissing {
+					return nil, os.ErrNotExist
+				}
+
+				return []byte(tt.readTwo + "\n"), nil
+			}}
+
+			plan := redisdial.New().Plan(&bootstrap.Connection{Redis: conn}, segmentstore.Env{Secrets: opts})
+			_, err := plan.Dial(t.Context())
+
+			require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
+			require.NotErrorIs(t, err, redissegment.ErrUnavailable)
+			assert.Empty(t, srv.Passwords(), "no connection logs in with an empty or missing secret")
+		})
+	}
 }
