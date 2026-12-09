@@ -204,7 +204,7 @@ func encoded(tb testing.TB, payload any) []byte {
 	var buf bytes.Buffer
 
 	require.NoError(tb, jsonv2.MarshalWrite(&buf, payload, jsonkit.Wire()))
-	buf.WriteByte('\n')
+	_ = buf.WriteByte('\n')
 
 	return buf.Bytes()
 }

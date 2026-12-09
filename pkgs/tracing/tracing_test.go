@@ -153,7 +153,7 @@ func TestProviders_Transport(t *testing.T) {
 			require.GreaterOrEqual(t, clientIdx, 0)
 
 			span := ended[clientIdx]
-			assert.Equal(t, "HTTP GET", span.Name())
+			assert.Equal(t, "GET", span.Name())
 			assert.Equal(t, trace.SpanKindClient, span.SpanKind())
 			assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
 			assert.Equal(t, tt.wantStatus, span.Status().Code)

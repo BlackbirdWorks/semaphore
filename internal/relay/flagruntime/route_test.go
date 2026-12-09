@@ -45,14 +45,14 @@ func (h recordingHandler) Handle(
 ) error {
 	var line bytes.Buffer
 
-	line.WriteString(rec.Message)
+	_, _ = line.WriteString(rec.Message)
 
 	for _, attr := range h.bound {
-		line.WriteString(" " + attr)
+		_, _ = line.WriteString(" " + attr)
 	}
 
 	rec.Attrs(func(attr slog.Attr) bool {
-		line.WriteString(" " + h.groups + attr.Key + "=" + attr.Value.String())
+		_, _ = line.WriteString(" " + h.groups + attr.Key + "=" + attr.Value.String())
 
 		return true
 	})
@@ -89,7 +89,7 @@ func (h recordingHandler) text() string {
 
 	var all bytes.Buffer
 	for _, rec := range *h.records {
-		all.WriteString(rec + "\n")
+		_, _ = all.WriteString(rec + "\n")
 	}
 
 	return all.String()
@@ -333,7 +333,7 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 
 	for _, key := range []string{secretCanary, canaryDup, "unknown-" + secretCanary} {
 		_, route := run.Route(key)
-		routeErrors.WriteString(errText(route.Err()))
+		_, _ = routeErrors.WriteString(errText(route.Err()))
 	}
 
 	_, err = run.FlagSets["good"].Change()
@@ -619,7 +619,7 @@ func yamlList(items []string) string {
 	var out strings.Builder
 
 	for _, item := range items {
-		out.WriteString("    - " + item + "\n")
+		_, _ = out.WriteString("    - " + item + "\n")
 	}
 
 	return out.String()

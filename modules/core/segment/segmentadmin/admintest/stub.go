@@ -315,7 +315,7 @@ func unknownCommand(name string, args []string) string {
 	var list strings.Builder
 
 	for _, arg := range args {
-		list.WriteString("'" + arg + "' ")
+		_, _ = list.WriteString("'" + arg + "' ")
 	}
 
 	return "-ERR unknown command '" + name + "', with args beginning with: " + list.String() + "\r\n"
@@ -441,7 +441,7 @@ func (s *Stub) scan(args []string) string {
 
 	var outSb331 strings.Builder
 	for _, key := range keys {
-		outSb331.WriteString(bulk(key))
+		_, _ = outSb331.WriteString(bulk(key))
 	}
 
 	out += outSb331.String()

@@ -21,7 +21,7 @@ func chunkFlags(count int, value func(i int) int) string {
 	var text strings.Builder
 
 	for i := range count {
-		text.WriteString(treeFlag(fmt.Sprintf("f%05d", i), value(i), ""))
+		_, _ = text.WriteString(treeFlag(fmt.Sprintf("f%05d", i), value(i), ""))
 	}
 
 	return text.String()

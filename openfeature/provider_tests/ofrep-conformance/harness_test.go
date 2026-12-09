@@ -249,8 +249,8 @@ func (h *harness) postRaw(
 		fmt.Fprintf(&reqBuf, "Content-Type: %s\r\nContent-Length: %d\r\n", contentTypeJSON, len(body))
 	}
 
-	reqBuf.WriteString("\r\n")
-	reqBuf.WriteString(body)
+	_, _ = reqBuf.WriteString("\r\n")
+	_, _ = reqBuf.WriteString(body)
 
 	_, err = conn.Write(reqBuf.Bytes())
 	require.NoError(t, err)

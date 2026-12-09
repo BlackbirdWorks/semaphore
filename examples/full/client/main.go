@@ -34,7 +34,8 @@ func main() {
 	stop()
 
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "client:", err)
+		_, _ = fmt.Fprintln(os.Stderr, "client:", err)
+
 		os.Exit(1)
 	}
 }

@@ -214,8 +214,8 @@ func TestDecoders_Inputs(t *testing.T) {
 	var results, errTexts strings.Builder
 
 	for _, tg := range targets() {
-		results.WriteString("######## " + tg.name + "\n")
-		errTexts.WriteString("######## " + tg.name + "\n")
+		_, _ = results.WriteString("######## " + tg.name + "\n")
+		_, _ = errTexts.WriteString("######## " + tg.name + "\n")
 
 		for _, variant := range variants(&tg) {
 			got := tg.decode(variant.doc)

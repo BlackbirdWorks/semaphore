@@ -75,22 +75,22 @@ func (e *Error) Error() string {
 	var out strings.Builder
 
 	if e.Path != "" {
-		out.WriteString(e.Path)
+		_, _ = out.WriteString(e.Path)
 
 		if e.Line > 0 {
 			fmt.Fprintf(&out, " (line %d)", e.Line)
 		}
 
-		out.WriteString(": ")
+		_, _ = out.WriteString(": ")
 	} else if e.Line > 0 {
 		fmt.Fprintf(&out, "line %d: ", e.Line)
 	}
 
-	out.WriteString(e.Err.Error())
+	_, _ = out.WriteString(e.Err.Error())
 
 	if e.Detail != "" {
-		out.WriteString(": ")
-		out.WriteString(e.Detail)
+		_, _ = out.WriteString(": ")
+		_, _ = out.WriteString(e.Detail)
 	}
 
 	return out.String()

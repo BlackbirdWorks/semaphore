@@ -89,13 +89,13 @@ func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 	for _, set := range sets {
 		var doc strings.Builder
 
-		doc.WriteString("name: " + set.Name + "\n")
+		_, _ = doc.WriteString("name: " + set.Name + "\n")
 
 		if len(set.Keys) > 0 {
-			doc.WriteString("apiKeys: [" + strings.Join(set.Keys, ", ") + "]\n")
+			_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.Keys, ", ") + "]\n")
 		}
 
-		doc.WriteString("flags:\n  - {key: flags/" + set.Name + ".yaml}\n")
+		_, _ = doc.WriteString("flags:\n  - {key: flags/" + set.Name + ".yaml}\n")
 
 		s.put(t, "flagsets/"+set.Name+".yaml", doc.String())
 	}

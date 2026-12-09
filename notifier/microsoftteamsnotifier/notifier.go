@@ -111,7 +111,7 @@ func convertToMicrosoftTeamsMessage(diffCache notifier.DiffCache) string {
 		}
 
 		if len(changes) > 0 {
-			msgText.WriteString("\n" + notifier.ChangeList(changes, "   * ", 0))
+			_, _ = msgText.WriteString("\n" + notifier.ChangeList(changes, "   * ", 0))
 		}
 	}
 

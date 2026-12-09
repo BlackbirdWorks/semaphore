@@ -87,7 +87,7 @@ func loadSegments(mode string) string {
 			fmt.Fprintf(&builder, ", version: {key: set%d-version, interval: 1s}", j)
 		}
 
-		builder.WriteString("}\n")
+		_, _ = builder.WriteString("}\n")
 	}
 
 	return builder.String()

@@ -4,8 +4,10 @@ repos:
     hooks:
       - id: gofumpt
 
-  - repo: https://github.com/golangci/golangci-lint
-    rev: v1.64.6
+  - repo: local
     hooks:
-      - id: golangci-lint
-        entry: golangci-lint run --enable-only=gci --fix
+      - id: lint
+        name: lint
+        entry: task lint
+        language: system
+        pass_filenames: false

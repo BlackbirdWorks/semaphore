@@ -1081,28 +1081,28 @@ type manyDoc struct {
 func (d manyDoc) String() string {
 	var doc strings.Builder
 
-	doc.WriteString(segHeader + "  - name: beta\n    members: [" + d.beta + "]\n")
-	doc.WriteString("  - name: audience\n    connection: audiences\n    mode: lookup\n")
-	doc.WriteString("    lru: {ttl: " + d.lookupTTL + "}\n")
+	_, _ = doc.WriteString(segHeader + "  - name: beta\n    members: [" + d.beta + "]\n")
+	_, _ = doc.WriteString("  - name: audience\n    connection: audiences\n    mode: lookup\n")
+	_, _ = doc.WriteString("    lru: {ttl: " + d.lookupTTL + "}\n")
 
 	for i := range manyNames {
 		fmt.Fprintf(&doc, "  - name: seg%d\n    connection: audiences\n", i)
 
 		if i == d.changedKey {
-			doc.WriteString("    key: moved\n")
+			_, _ = doc.WriteString("    key: moved\n")
 		}
 
 		if i == 5 && d.layout {
-			doc.WriteString("    layout: set\n")
+			_, _ = doc.WriteString("    layout: set\n")
 		}
 
 		if i == 3 && d.interval != "" {
-			doc.WriteString("    version: {key: v3, interval: " + d.interval + "}\n")
+			_, _ = doc.WriteString("    version: {key: v3, interval: " + d.interval + "}\n")
 		}
 	}
 
 	if d.extra {
-		doc.WriteString("  - name: fresh\n    connection: audiences\n")
+		_, _ = doc.WriteString("  - name: fresh\n    connection: audiences\n")
 	}
 
 	return doc.String()

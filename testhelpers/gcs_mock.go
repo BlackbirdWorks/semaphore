@@ -51,7 +51,7 @@ func (m MockedStorage) WithFiles(t *testing.T, bucketName string, files map[stri
 // EncodedMd5Hash returns the base64-encoded MD5 hash of content.
 func EncodedMd5Hash(content []byte) string {
 	h := md5.New() //nolint:gosec // md5 is the checksum the GCS API reports, not a security use
-	h.Write(content)
+	_, _ = h.Write(content)
 
 	return base64.StdEncoding.EncodeToString(h.Sum(nil))
 }

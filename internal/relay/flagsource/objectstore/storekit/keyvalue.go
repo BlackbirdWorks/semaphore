@@ -70,13 +70,13 @@ func KeyPattern(prefix string) string {
 
 	for i := range len(prefix) {
 		if strings.IndexByte(globMeta, prefix[i]) >= 0 {
-			out.WriteByte('\\')
+			_ = out.WriteByte('\\')
 		}
 
-		out.WriteByte(prefix[i])
+		_ = out.WriteByte(prefix[i])
 	}
 
-	out.WriteByte('*')
+	_ = out.WriteByte('*')
 
 	return out.String()
 }
@@ -129,7 +129,7 @@ type FlagDocument struct {
 // NewFlagDocument starts the document of the keys under prefix, of at most limit bytes.
 func NewFlagDocument(prefix string, limit int64) *FlagDocument {
 	d := &FlagDocument{prefix: prefix, limit: max(limit, 0)}
-	d.doc.WriteByte('{')
+	_ = d.doc.WriteByte('{')
 
 	return d
 }
@@ -150,12 +150,12 @@ func (d *FlagDocument) Add(key string, value []byte) error {
 	}
 
 	if d.flags > 0 {
-		d.doc.WriteByte(',')
+		_ = d.doc.WriteByte(',')
 	}
 
-	d.doc.Write(name)
-	d.doc.WriteByte(':')
-	d.doc.Write(flag)
+	_, _ = d.doc.Write(name)
+	_ = d.doc.WriteByte(':')
+	_, _ = d.doc.Write(flag)
 
 	d.flags++
 
@@ -168,7 +168,7 @@ func (d *FlagDocument) Add(key string, value []byte) error {
 
 // Bytes closes the document and returns it.
 func (d *FlagDocument) Bytes() []byte {
-	d.doc.WriteByte('}')
+	_ = d.doc.WriteByte('}')
 
 	return d.doc.Bytes()
 }

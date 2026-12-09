@@ -242,17 +242,17 @@ func runWriterRace(t *testing.T, admin *admin, store *valkeystore.Store) {
 func flagsJSON(flags map[string]string) string {
 	var out strings.Builder
 
-	out.WriteString("{")
+	_, _ = out.WriteString("{")
 
 	for name, value := range flags {
 		if out.Len() > 1 {
-			out.WriteString(",")
+			_, _ = out.WriteString(",")
 		}
 
-		out.WriteString(strconv.Quote(name) + ":" + value)
+		_, _ = out.WriteString(strconv.Quote(name) + ":" + value)
 	}
 
-	out.WriteString("}")
+	_, _ = out.WriteString("}")
 
 	return out.String()
 }

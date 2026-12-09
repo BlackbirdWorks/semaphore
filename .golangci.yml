@@ -1,5 +1,5 @@
 # Mirrors BlackbirdWorks/gopherstack .golangci.yml (golangci-lint v2.15.0, the
-# version pinned in Taskfile.yml as GOLANGCI_LINT_VERSION): same linters, same settings, same
+# version pinned in tools/lint/go.mod): same linters, same settings, same
 # thresholds, same formatters (goimports + golines, 120 columns).
 #
 # Deliberate differences from gopherstack:

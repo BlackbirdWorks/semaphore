@@ -201,10 +201,10 @@ func globEscape(prefix string) string {
 
 	for _, char := range prefix {
 		if strings.ContainsRune(`*?[]\`, char) {
-			out.WriteByte('\\')
+			_ = out.WriteByte('\\')
 		}
 
-		out.WriteRune(char)
+		_, _ = out.WriteRune(char)
 	}
 
 	return out.String()

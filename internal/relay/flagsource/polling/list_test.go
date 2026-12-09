@@ -30,10 +30,10 @@ func (c counts) since(before counts) counts {
 func setNaming(apiKey string, keys ...string) string {
 	var text strings.Builder
 
-	text.WriteString("apiKeys: [" + apiKey + "]\nflags:\n")
+	_, _ = text.WriteString("apiKeys: [" + apiKey + "]\nflags:\n")
 
 	for _, key := range keys {
-		text.WriteString("  - {key: " + key + "}\n")
+		_, _ = text.WriteString("  - {key: " + key + "}\n")
 	}
 
 	return text.String()
@@ -275,7 +275,7 @@ func TestSource_Poll_FlagFilesOutsideTheSources_Connections(t *testing.T) {
 
 	var text strings.Builder
 
-	text.WriteString("apiKeys: [key-s]\nflags:\n")
+	_, _ = text.WriteString("apiKeys: [key-s]\nflags:\n")
 
 	for i := range 5 {
 		fmt.Fprintf(
@@ -631,7 +631,7 @@ func TestSource_Poll_FlagFilesOutsideTheSources_MissingBucket(t *testing.T) {
 
 	var text strings.Builder
 
-	text.WriteString("apiKeys: [key-s]\nflags:\n")
+	_, _ = text.WriteString("apiKeys: [key-s]\nflags:\n")
 
 	for i := range 4 {
 		fmt.Fprintf(&text, "  - {connection: %s, key: dir%d/f.yaml}\n", connOther, i)

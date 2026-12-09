@@ -190,7 +190,7 @@ func TestMetadataParity_SameBodiesAsMain(t *testing.T) {
 			fmt.Fprintf(&out, "error: %v", err)
 		}
 
-		out.WriteString("\n")
+		_, _ = out.WriteString("\n")
 	}
 
 	contexts := append(metaContexts(), metaContext{name: "no key", tier: "vip"})

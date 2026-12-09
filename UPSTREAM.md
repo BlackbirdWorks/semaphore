@@ -61,7 +61,7 @@ Done in this tree:
 
 - Helm chart (`cmd/relayproxy/helm-charts`) removed: not needed by this project; changes to it upstream are N/A-BY-DESIGN.
 - WASM/WASI build of the evaluation engine removed (`cmd/wasm`, TinyGo-specific code paths, wasm release workflows/scripts).
-- Go toolchain pinned to the latest release (`go 1.27.4`).
+- Go toolchain pinned to the latest release (`go 1.27.5`).
 - `rules/` is a plain directory of the root module (import path `github.com/blackbirdworks/semaphore/rules`; upstream and the original: a separate module `github.com/nikunjy/rules` wired by a `replace`). `modules/core` is a plain directory of the root module here (upstream: a separate module).
 - Docs website, bundled OpenFeature provider SDKs (`openfeature/providers`, including the python provider's WASM submodule), `examples/` and the upstream release/community tooling removed; plain Markdown docs live in `docs/`.
 - gopherstack-based end-to-end tests (`testhelpers/gopherstack`, `*_e2e_test.go`, build tag `docker`).

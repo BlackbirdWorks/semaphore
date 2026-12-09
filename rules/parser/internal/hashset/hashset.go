@@ -85,7 +85,7 @@ func (builder *StrBuilder) Init(count, total int) bool {
 // Add appends the next element. The elements must not be more than the count, nor longer in all than the total, that
 // the builder was started with.
 func (builder *StrBuilder) Add(s string) {
-	builder.b.WriteString(s)
+	_, _ = builder.b.WriteString(s)
 	// Len() <= total < MaxUint32, checked in Init
 	end := uint32(builder.b.Len()) //nolint:gosec // G115
 	builder.ends = append(builder.ends, end)

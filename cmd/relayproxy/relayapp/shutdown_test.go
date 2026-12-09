@@ -653,7 +653,7 @@ func labelled(label string) string {
 		// the goroutine that called it, whichever test that was, and it never ends
 		if strings.Contains(block, fmt.Sprintf("%q:%q", rigLabel, label)) &&
 			!strings.Contains(block, "os/signal.loop") {
-			out.WriteString(block + "\n\n")
+			_, _ = out.WriteString(block + "\n\n")
 		}
 	}
 

@@ -48,14 +48,14 @@ func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	}
 
 	lastKey := r.layout.LastKey(flagSet)
-	end := before.UTC().Unix() // exclusive: a use at whole second S is listed when S < end
+	endSec := before.UTC().Unix() // exclusive: a use at whole second S is listed when S < endSec
 
 	var entries []store.KeyLastUsed
 
 	if page.Cursor == "" {
-		entries, err = r.firstEntries(ctx, lastKey, end, limit+1)
+		entries, err = r.firstEntries(ctx, lastKey, endSec, limit+1)
 	} else {
-		entries, err = r.entriesAfter(ctx, flagSet, lastKey, page.Cursor, end, limit+1)
+		entries, err = r.entriesAfter(ctx, flagSet, lastKey, page.Cursor, endSec, limit+1)
 	}
 
 	if err != nil {

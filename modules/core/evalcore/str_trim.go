@@ -31,15 +31,15 @@ func StrTrim(query string) string {
 			// the spaces around a line break inside a quoted value (and any blank lines) collapse to one space,
 			// whatever the neighbouring punctuation: an ending space of the previous line is reused
 			if joined.String()[joined.Len()-1] != ' ' {
-				joined.WriteByte(' ')
+				_ = joined.WriteByte(' ')
 			}
 		case line == "":
 			continue
 		case joined.Len() > 0 && needsSeparator(joined.String()[joined.Len()-1], line[0]):
-			joined.WriteByte(' ')
+			_ = joined.WriteByte(' ')
 		}
 
-		joined.WriteString(line)
+		_, _ = joined.WriteString(line)
 
 		inQuote = endsInQuote(line, inQuote)
 	}

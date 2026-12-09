@@ -124,7 +124,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		plain  = make(map[string]uint64, len(keys))
 	)
 
-	table.WriteByte('{')
+	_ = table.WriteByte('{')
 
 	for idx, key := range keys {
 		flagJSON, err := jsonv2.Marshal(flags[key], jsonkit.Wire())
@@ -138,12 +138,12 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		}
 
 		if idx > 0 {
-			table.WriteByte(',')
+			_ = table.WriteByte(',')
 		}
 
-		table.Write(keyJSON)
-		table.WriteByte(':')
-		table.Write(flagJSON)
+		_, _ = table.Write(keyJSON)
+		_ = table.WriteByte(':')
+		_, _ = table.Write(flagJSON)
 
 		hashes[key] = evalcore.Hash(string(flagJSON))
 		sums[key] = hashBytes(flagJSON)
@@ -156,7 +156,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		}
 	}
 
-	table.WriteByte('}')
+	_ = table.WriteByte('}')
 
 	whole := table.String()
 	if len(sigs) > 0 {

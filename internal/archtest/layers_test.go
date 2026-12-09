@@ -56,10 +56,10 @@ func writeTree(t *testing.T, files map[string]string) string {
 func pkgSource(name string, imports ...string) string {
 	var src strings.Builder
 
-	src.WriteString("package " + name + "\n")
+	_, _ = src.WriteString("package " + name + "\n")
 
 	for _, path := range imports {
-		src.WriteString("\nimport _ \"fixture/" + path + "\"\n")
+		_, _ = src.WriteString("\nimport _ \"fixture/" + path + "\"\n")
 	}
 
 	return src.String()
@@ -328,10 +328,10 @@ func sdkTree(extra map[string]string) map[string]string {
 func sdkSource(name string, imports ...string) string {
 	var src strings.Builder
 
-	src.WriteString("package " + name + "\n")
+	_, _ = src.WriteString("package " + name + "\n")
 
 	for _, path := range imports {
-		src.WriteString("\nimport _ \"" + path + "\"\n")
+		_, _ = src.WriteString("\nimport _ \"" + path + "\"\n")
 	}
 
 	return src.String()

@@ -77,14 +77,14 @@ func (t *topology) route(self *Stub, name string, args []string) (string, bool) 
 	case name == "CLUSTER" && len(args) == argsOfMoved && strings.EqualFold(args[1], "SLOTS"):
 		var out strings.Builder
 
-		out.WriteString("*" + strconv.Itoa(len(t.nodes)) + "\r\n")
+		_, _ = out.WriteString("*" + strconv.Itoa(len(t.nodes)) + "\r\n")
 
 		for i, node := range t.nodes {
 			host, port, _ := net.SplitHostPort(node.Address())
 			start, end := t.firstSlot(i), t.firstSlot(i+1)-1
 
-			out.WriteString("*3\r\n:" + strconv.Itoa(start) + "\r\n:" + strconv.Itoa(end) + "\r\n")
-			out.WriteString("*3\r\n" + bulk(host) + ":" + port + "\r\n" + bulk("node"+strconv.Itoa(i)))
+			_, _ = out.WriteString("*3\r\n:" + strconv.Itoa(start) + "\r\n:" + strconv.Itoa(end) + "\r\n")
+			_, _ = out.WriteString("*3\r\n" + bulk(host) + ":" + port + "\r\n" + bulk("node"+strconv.Itoa(i)))
 		}
 
 		return out.String(), true

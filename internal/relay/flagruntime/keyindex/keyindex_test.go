@@ -103,7 +103,7 @@ func TestIndex_GeneratedConfigurations(t *testing.T) {
 		var out strings.Builder
 
 		for range rng.IntN(12) {
-			out.WriteString(alphabet[rng.IntN(len(alphabet))])
+			_, _ = out.WriteString(alphabet[rng.IntN(len(alphabet))])
 		}
 
 		return out.String()

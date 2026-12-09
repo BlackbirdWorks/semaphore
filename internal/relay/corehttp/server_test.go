@@ -228,8 +228,8 @@ func render(status int, header http.Header, body []byte) string {
 		}
 	}
 
-	out.WriteString("\n")
-	out.Write(body)
+	_, _ = out.WriteString("\n")
+	_, _ = out.Write(body)
 
 	return out.String()
 }
@@ -698,7 +698,7 @@ func renderRead(status int, header http.Header, body []byte) string {
 		return out.String()
 	}
 
-	out.Write(body)
+	_, _ = out.Write(body)
 
 	return out.String()
 }

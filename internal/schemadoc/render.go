@@ -32,7 +32,7 @@ the [bootstrap file](../relay-proxy/bootstrap-config.md). The meaning of each bo
 func Render(documents []Document) ([]byte, error) {
 	var out bytes.Buffer
 
-	out.WriteString(Header)
+	_, _ = out.WriteString(Header)
 
 	for _, doc := range documents {
 		keys, err := Keys(doc.Schema)
@@ -43,7 +43,7 @@ func Render(documents []Document) ([]byte, error) {
 		fmt.Fprintf(&out, "\n## %s\n\n", doc.Title)
 
 		if doc.Intro != "" {
-			out.WriteString(doc.Intro + "\n\n")
+			_, _ = out.WriteString(doc.Intro + "\n\n")
 		}
 
 		reloadHead, reloadRule := "", ""
@@ -51,7 +51,7 @@ func Render(documents []Document) ([]byte, error) {
 			reloadHead, reloadRule = " Reload |", "---|"
 		}
 
-		out.WriteString(
+		_, _ = out.WriteString(
 			"| Key | Type | Required | Default |" + reloadHead + " Allowed | Description |\n|---|---|---|---|" +
 				reloadRule + "---|---|\n",
 		)

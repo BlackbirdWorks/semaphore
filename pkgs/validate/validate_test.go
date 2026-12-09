@@ -717,7 +717,7 @@ func TestValidator_Validate_OrderIsTotal(t *testing.T) {
 		for len(keys) < 40 {
 			var key strings.Builder
 			for range 1 + rng.IntN(6) {
-				key.WriteString(pieces[rng.IntN(len(pieces))])
+				_, _ = key.WriteString(pieces[rng.IntN(len(pieces))])
 			}
 
 			keys[key.String()] = entry{}

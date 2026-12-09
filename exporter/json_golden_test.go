@@ -73,8 +73,8 @@ func TestEvents_FormatInJSON_Golden(t *testing.T) {
 		got, err := tt.format()
 		require.NoError(t, err)
 
-		all.WriteString("== " + tt.name + "\n")
-		all.Write(got)
+		_, _ = all.WriteString("== " + tt.name + "\n")
+		_, _ = all.Write(got)
 	}
 
 	fixture.Assert(t, goldenFS, "json_golden/events.txt", all.String())

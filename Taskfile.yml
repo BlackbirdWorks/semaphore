@@ -397,12 +397,7 @@ tasks:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - mkdir -p ./bin
-      # The linter is built with the Go release named by the `go` line of tools/lint/go.mod (1.27.0, the one of the official
-      # golangci-lint binary of the pinned version): built with a newer Go it reports findings (revive unhandled-error,
-      # 442 in this repository) that the official binary does not. That line moves only with issue #459.
-      - |
-        cd "{{.LINT_TOOLS_DIR}}"
-        GOTOOLCHAIN="go$({{.GOCMD}} list -m -f '{{"{{.GoVersion}}"}}')" GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o "{{.ROOT_DIR}}/bin/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint
+      - 'cd "{{.LINT_TOOLS_DIR}}" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o "{{.ROOT_DIR}}/bin/golangci-lint" github.com/golangci/golangci-lint/v2/cmd/golangci-lint'
 
   lint-run:
     internal: true

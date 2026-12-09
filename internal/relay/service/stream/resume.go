@@ -67,13 +67,13 @@ func eventFrame(config ConfigIdentity) (frame, error) {
 	}
 
 	// a configuration with no date has no lastModified: a provider then sends the etag only
-	var modified int64
+	var modifiedSec int64
 	if !config.ModifiedAt.IsZero() {
-		modified = config.ModifiedAt.Unix()
+		modifiedSec = config.ModifiedAt.Unix()
 	}
 
 	data, err := jsonkit.Marshal(model.OFREPSSEEvent{
-		Type: model.OFREPSSEEventTypeRefetchEvaluation, ETag: config.ETag, LastModified: modified,
+		Type: model.OFREPSSEEventTypeRefetchEvaluation, ETag: config.ETag, LastModified: modifiedSec,
 	})
 	if err != nil {
 		return frame{}, fmt.Errorf("encoding the event: %w", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"strings"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // This file is the one place where the middleware that wrap a whole listener are assembled. They are plain
@@ -120,9 +122,62 @@ func (s *Server) tracingEnabled() bool {
 	return s.tracerProvider != nil || opentelemetry.Enabled(&s.settings.Telemetry)
 }
 
+type origURLKey struct{}
+
 func (s *Server) tracing(extra ...tracing.Option) middleware.Func {
+	opts := append(s.tracingOptions(), extra...)
+
 	return func(next http.Handler) http.Handler {
-		return tracing.Handler(next, append(s.tracingOptions(), extra...)...)
+		return redactTracingURL(tracing.Handler(restoreTracingURL(next), opts...))
+	}
+}
+
+func restoreTracingURL(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		orig, ok := r.Context().Value(origURLKey{}).(*url.URL)
+		if !ok {
+			next.ServeHTTP(w, r)
+
+			return
+		}
+
+		restored := *r
+		restored.URL = orig
+
+		defer func() {
+			copyRequestState(r, &restored)
+		}()
+
+		next.ServeHTTP(w, &restored)
+	})
+}
+
+func redactTracingURL(traced http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL == nil || (r.URL.RawQuery == "" && r.URL.User == nil && r.URL.Fragment == "") {
+			traced.ServeHTTP(w, r)
+
+			return
+		}
+
+		shown := r.WithContext(context.WithValue(r.Context(), origURLKey{}, r.URL))
+		shown.URL = urlredact.WithoutSecrets(r.URL)
+
+		defer func() {
+			copyRequestState(r, shown)
+		}()
+
+		traced.ServeHTTP(w, shown)
+	})
+}
+
+func copyRequestState(dst, src *http.Request) {
+	if src.MultipartForm != nil {
+		dst.MultipartForm = src.MultipartForm
+	}
+
+	if src.Pattern != "" {
+		dst.Pattern = src.Pattern
 	}
 }
 

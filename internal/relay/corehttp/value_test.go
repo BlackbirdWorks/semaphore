@@ -275,7 +275,7 @@ func generated(tb testing.TB, seed uint64) (string, []string) {
 			}
 		}
 
-		builder.WriteString(
+		_, _ = builder.WriteString(
 			"  targeting:\n    - {query: 'tier eq \"vip\"', variation: B}\n  defaultRule: {variation: A}\n",
 		)
 	}

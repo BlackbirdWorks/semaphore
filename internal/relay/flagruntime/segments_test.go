@@ -684,10 +684,10 @@ func TestManyRejectedDefinitionsAreAllCounted(t *testing.T) {
 
 	var doc strings.Builder
 
-	doc.WriteString(segHeader)
+	_, _ = doc.WriteString(segHeader)
 
 	for i := range total {
-		doc.WriteString("  - name: seg-" + strconv.Itoa(i) + "\n    connection: nowhere\n")
+		_, _ = doc.WriteString("  - name: seg-" + strconv.Itoa(i) + "\n    connection: nowhere\n")
 	}
 
 	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
@@ -715,10 +715,10 @@ func BenchmarkBuildRejectedDefinitions(b *testing.B) {
 	for _, total := range []int{1_000, 10_000} {
 		var doc strings.Builder
 
-		doc.WriteString(segHeader)
+		_, _ = doc.WriteString(segHeader)
 
 		for i := range total {
-			doc.WriteString("  - name: seg-" + strconv.Itoa(i) + "\n    connection: nowhere\n")
+			_, _ = doc.WriteString("  - name: seg-" + strconv.Itoa(i) + "\n    connection: nowhere\n")
 		}
 
 		stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}

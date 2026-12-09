@@ -242,7 +242,7 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 		var list strings.Builder
 
 		for _, prefix := range prefixes {
-			list.WriteString("    - {connection: src, prefix: " + prefix + "}\n")
+			_, _ = list.WriteString("    - {connection: src, prefix: " + prefix + "}\n")
 		}
 
 		return conns + flagTail(list.String(), "")

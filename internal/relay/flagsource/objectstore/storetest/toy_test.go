@@ -693,7 +693,7 @@ func TestFailureIdentifiersAreUnique(t *testing.T) {
 		data, err := os.ReadFile(name)
 		require.NoError(t, err)
 
-		builder.Write(data)
+		_, _ = builder.Write(data)
 	}
 
 	source := builder.String()

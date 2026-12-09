@@ -176,23 +176,23 @@ func (p *publication) publish() {
 
 		var doc strings.Builder
 
-		doc.WriteString("name: " + set.Name + "\n")
+		_, _ = doc.WriteString("name: " + set.Name + "\n")
 
 		if len(set.APIKeys) > 0 {
-			doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+			_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
 		}
 
-		doc.WriteString("flags:\n")
+		_, _ = doc.WriteString("flags:\n")
 
 		for _, source := range set.Sources {
-			doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
+			_, _ = doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
 		}
 
 		if len(set.SegmentSources) > 0 {
-			doc.WriteString("segments:\n")
+			_, _ = doc.WriteString("segments:\n")
 
 			for _, source := range set.SegmentSources {
-				doc.WriteString("  - {key: segments/" + source + ".yaml}\n")
+				_, _ = doc.WriteString("  - {key: segments/" + source + ".yaml}\n")
 			}
 		}
 

@@ -17,11 +17,11 @@ import (
 func benchFlagFile(count int) []byte {
 	var out strings.Builder
 
-	out.WriteString("{")
+	_, _ = out.WriteString("{")
 
 	for i := range count {
 		if i > 0 {
-			out.WriteString(",")
+			_, _ = out.WriteString(",")
 		}
 
 		fmt.Fprintf(&out, `"flag-%d":{"variations":{"on":true,"off":false,"cfg":{"a":1.5,"b":[1,2,3],"s":"hello"}},`+
@@ -30,7 +30,7 @@ func benchFlagFile(count int) []byte {
 			`"defaultRule":{"variation":"off"},"metadata":{"owner":"team-%d","n":42}}`, i, i)
 	}
 
-	out.WriteString("}")
+	_, _ = out.WriteString("}")
 
 	return []byte(out.String())
 }

@@ -303,8 +303,8 @@ func wireSend(t *testing.T, rig *relayRig, req *wireRequest, etags map[string]st
 		fmt.Fprintf(&out, "%s: %s\n", name, resp.Header.Get(name))
 	}
 
-	out.WriteString("\n")
-	out.Write(data)
+	_, _ = out.WriteString("\n")
+	_, _ = out.Write(data)
 
 	text := wireTime().ReplaceAllString(out.String(), "<time>")
 	if req.path == "/info" {
@@ -388,9 +388,9 @@ func TestWireGolden_Relay(t *testing.T) {
 	var all strings.Builder
 
 	for _, req := range wireRequests() {
-		all.WriteString("==== " + req.name + "\n")
-		all.WriteString(wireSend(t, rig, &req, etags))
-		all.WriteString("\n")
+		_, _ = all.WriteString("==== " + req.name + "\n")
+		_, _ = all.WriteString(wireSend(t, rig, &req, etags))
+		_, _ = all.WriteString("\n")
 	}
 
 	fixture.Assert(t, fixturesFS, "json_wire/relay.txt", all.String())
@@ -540,9 +540,9 @@ func numberFile(ext string) string {
 			)
 		case extJSON:
 			if out.Len() == 0 {
-				out.WriteString("{")
+				_, _ = out.WriteString("{")
 			} else {
-				out.WriteString(",")
+				_, _ = out.WriteString(",")
 			}
 
 			fmt.Fprintf(
@@ -570,7 +570,7 @@ func numberFile(ext string) string {
 	}
 
 	if ext == extJSON {
-		out.WriteString("}")
+		_, _ = out.WriteString("}")
 	}
 
 	return out.String()
@@ -648,8 +648,8 @@ func TestWireGolden_Numbers(t *testing.T) {
 	var all strings.Builder
 
 	for _, req := range reqs {
-		all.WriteString(wireSend(t, rig, &req, etags))
-		all.WriteString("\n----\n")
+		_, _ = all.WriteString(wireSend(t, rig, &req, etags))
+		_, _ = all.WriteString("\n----\n")
 	}
 
 	fixture.Assert(t, fixturesFS, "json_wire/numbers.txt", all.String())

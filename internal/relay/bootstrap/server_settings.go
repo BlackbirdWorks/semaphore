@@ -40,9 +40,9 @@ type OFREPEventStream struct {
 const (
 	// DefaultMaxStreams is the cap of open change streams of a replica.
 	DefaultMaxStreams = 10000
-	// DefaultReconnectMin and DefaultReconnectMax are the window of the reconnect delay that a stream tells its client.
-	DefaultReconnectMin = time.Second
-	DefaultReconnectMax = 15 * time.Second
+	// DefaultReconnectMinimum and DefaultReconnectMax bound the reconnect delay that a stream tells its client.
+	DefaultReconnectMinimum = time.Second
+	DefaultReconnectMax     = 15 * time.Second
 	// MaxReconnectDelay is the upper bound of the reconnect window.
 	MaxReconnectDelay = 10 * time.Minute
 )

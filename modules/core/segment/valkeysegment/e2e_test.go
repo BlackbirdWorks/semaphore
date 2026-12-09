@@ -328,13 +328,13 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 		ports[i] = strconv.Itoa(clusterBasePort + i)
 		exposed[i] = ports[i] + "/tcp"
 
-		script.WriteString(
+		_, _ = script.WriteString(
 			"valkey-server --port " + ports[i] + " --cluster-enabled yes --cluster-config-file /tmp/nodes-" +
 				ports[i] + ".conf --cluster-node-timeout 5000 --appendonly no --save '' & ",
 		)
 	}
 
-	script.WriteString("wait")
+	_, _ = script.WriteString("wait")
 
 	node, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		Image:        valkeyImage,
@@ -373,7 +373,7 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 	if out != nil {
 		buf := make([]byte, 4096)
 		n, _ := out.Read(buf)
-		body.Write(buf[:n])
+		_, _ = body.Write(buf[:n])
 	}
 
 	require.Zero(t, code, body.String())
@@ -1069,7 +1069,7 @@ func goroutinesBack(t *testing.T, baseline int) {
 			if prof := pprof.Lookup("goroutine"); prof != nil {
 				err := prof.WriteTo(&stacks, goroutineDumpMode)
 				if err != nil {
-					stacks.WriteString(err.Error())
+					_, _ = stacks.WriteString(err.Error())
 				}
 			}
 

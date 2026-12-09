@@ -20,7 +20,7 @@ func reloadFlagsText(format string, count, changed int) string {
 	var text strings.Builder
 
 	if format == formatJSON {
-		text.WriteString("{")
+		_, _ = text.WriteString("{")
 	}
 
 	for i := range count {
@@ -37,7 +37,7 @@ func reloadFlagsText(format string, count, changed int) string {
 	}
 
 	if format == formatJSON {
-		text.WriteString("}")
+		_, _ = text.WriteString("}")
 	}
 
 	return text.String()
@@ -48,7 +48,7 @@ func writeFlagYAML(text *strings.Builder, i int, track bool) {
 
 	switch i % 3 {
 	case 0:
-		text.WriteString("  defaultRule:\n    variation: A\n")
+		_, _ = text.WriteString("  defaultRule:\n    variation: A\n")
 	case 1:
 		fmt.Fprintf(
 			text,
@@ -56,20 +56,20 @@ func writeFlagYAML(text *strings.Builder, i int, track bool) {
 			i,
 		)
 	default:
-		text.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
+		_, _ = text.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
 	}
 }
 
 func writeFlagJSON(text *strings.Builder, i int, track bool) {
 	if i > 0 {
-		text.WriteString(",")
+		_, _ = text.WriteString(",")
 	}
 
 	fmt.Fprintf(text, `"flag-%d":{"trackEvents":%t,"variations":{"A":true,"B":false},`, i, track)
 
 	switch i % 3 {
 	case 0:
-		text.WriteString(`"defaultRule":{"variation":"A"}}`)
+		_, _ = text.WriteString(`"defaultRule":{"variation":"A"}}`)
 	case 1:
 		fmt.Fprintf(
 			text,
@@ -77,7 +77,7 @@ func writeFlagJSON(text *strings.Builder, i int, track bool) {
 			i,
 		)
 	default:
-		text.WriteString(`"defaultRule":{"percentage":{"A":50,"B":50}}}`)
+		_, _ = text.WriteString(`"defaultRule":{"percentage":{"A":50,"B":50}}}`)
 	}
 }
 

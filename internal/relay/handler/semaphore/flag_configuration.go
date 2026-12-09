@@ -135,13 +135,13 @@ func (f flagWithSegments) MarshalJSON() ([]byte, error) {
 
 	var out bytes.Buffer
 
-	out.Write(data[:len(data)-1])
+	_, _ = out.Write(data[:len(data)-1])
 
 	if len(data) > len(emptyObject) {
-		out.WriteByte(',')
+		_ = out.WriteByte(',')
 	}
 
-	out.Write(extra[1:])
+	_, _ = out.Write(extra[1:])
 
 	return out.Bytes(), nil
 }

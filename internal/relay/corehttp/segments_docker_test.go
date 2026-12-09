@@ -178,7 +178,7 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 	var scraped bytes.Buffer
 
 	for _, fam := range families {
-		scraped.WriteString(fam.String())
+		_, _ = scraped.WriteString(fam.String())
 	}
 
 	bodies["metrics"] = scraped.String()

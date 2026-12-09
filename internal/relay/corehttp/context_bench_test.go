@@ -76,7 +76,7 @@ func evalCtxBenchMetadataFlags() string {
 
 		for i := range n {
 			if i > 0 {
-				pairs.WriteString(", ")
+				_, _ = pairs.WriteString(", ")
 			}
 
 			fmt.Fprintf(&pairs, "k%d: value-%d", i, i)
@@ -116,7 +116,7 @@ const evalCtxBenchAttributes = `"tier":"vip","n":5,"team":"eu"`
 func evalCtxBenchFifty() string {
 	var out strings.Builder
 
-	out.WriteString(evalCtxBenchAttributes)
+	_, _ = out.WriteString(evalCtxBenchAttributes)
 
 	for i := 1; i < 50; i++ {
 		if i%2 == 1 {

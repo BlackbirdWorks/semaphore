@@ -37,13 +37,13 @@ func TestPublicAPISnapshot(t *testing.T) {
 	var out strings.Builder
 
 	for _, dir := range []string{".", "flagcheck"} {
-		out.WriteString("## " + filepath.ToSlash(filepath.Join("flagspec", dir)) + "\n")
+		_, _ = out.WriteString("## " + filepath.ToSlash(filepath.Join("flagspec", dir)) + "\n")
 
 		for _, decl := range exportedDeclarations(t, dir) {
-			out.WriteString(decl + "\n")
+			_, _ = out.WriteString(decl + "\n")
 		}
 
-		out.WriteString("\n")
+		_, _ = out.WriteString("\n")
 	}
 
 	fixture.Assert(t, fixturesFS, "api.txt", out.String())

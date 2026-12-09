@@ -45,7 +45,7 @@ func Label(text string) string {
 
 	for _, r := range text {
 		if count == MaxLabel {
-			out.WriteString("...")
+			_, _ = out.WriteString("...")
 
 			break
 		}
@@ -54,12 +54,12 @@ func Label(text string) string {
 
 		if unicode.IsControl(r) || !unicode.IsPrint(r) {
 			quoted := strconv.QuoteRune(r)
-			out.WriteString(quoted[1 : len(quoted)-1])
+			_, _ = out.WriteString(quoted[1 : len(quoted)-1])
 
 			continue
 		}
 
-		out.WriteRune(r)
+		_, _ = out.WriteRune(r)
 	}
 
 	return out.String()

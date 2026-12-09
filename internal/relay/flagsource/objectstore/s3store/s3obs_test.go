@@ -39,18 +39,18 @@ const (
 func spanText(span sdktrace.ReadOnlySpan) string {
 	var out strings.Builder
 
-	out.WriteString(span.Name() + " " + span.Status().Description)
+	_, _ = out.WriteString(span.Name() + " " + span.Status().Description)
 
 	add := func(attrs []attribute.KeyValue) {
 		for _, kv := range attrs {
-			out.WriteString(" " + string(kv.Key) + "=" + kv.Value.String())
+			_, _ = out.WriteString(" " + string(kv.Key) + "=" + kv.Value.String())
 		}
 	}
 
 	add(span.Attributes())
 
 	for _, event := range span.Events() {
-		out.WriteString(" " + event.Name)
+		_, _ = out.WriteString(" " + event.Name)
 		add(event.Attributes)
 	}
 

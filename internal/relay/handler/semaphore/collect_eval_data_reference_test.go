@@ -378,8 +378,8 @@ func referenceAnswer(body []byte) (string, string) {
 
 		text, counted := referenceOne(body, told)
 
-		out.WriteString(text)
-		counts.WriteString(counted)
+		_, _ = out.WriteString(text)
+		_, _ = counts.WriteString(counted)
 	}
 
 	return strings.ReplaceAll(out.String(), "json: unable to ", "json: cannot "), counts.String()
@@ -448,11 +448,11 @@ func referenceOne(body []byte, told bool) (string, string) {
 	fmt.Fprintf(&out, "ingested=%d dropped=%d\n", len(request.Events.items)-notIngested, dropped)
 
 	for _, ev := range features {
-		out.WriteString("  " + dumpFeatureEvent(ev) + "\n")
+		_, _ = out.WriteString("  " + dumpFeatureEvent(ev) + "\n")
 	}
 
 	for _, ev := range tracking {
-		out.WriteString("  " + dumpTrackingEvent(ev) + "\n")
+		_, _ = out.WriteString("  " + dumpTrackingEvent(ev) + "\n")
 	}
 
 	return out.String(), fmt.Sprintf("invalid=%d millis=%d\n", invalid, millis)

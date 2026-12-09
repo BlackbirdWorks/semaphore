@@ -25,17 +25,17 @@ const marker = "planted-flag-content-9c1d"
 func everyText(span *tracetest.SpanStub) string {
 	var out strings.Builder
 
-	out.WriteString(span.Name + "\n" + span.Status.Description + "\n")
+	_, _ = out.WriteString(span.Name + "\n" + span.Status.Description + "\n")
 
 	for _, attr := range span.Attributes {
-		out.WriteString(string(attr.Key) + "=" + attr.Value.String() + "\n")
+		_, _ = out.WriteString(string(attr.Key) + "=" + attr.Value.String() + "\n")
 	}
 
 	for _, event := range span.Events {
-		out.WriteString(event.Name + "\n")
+		_, _ = out.WriteString(event.Name + "\n")
 
 		for _, attr := range event.Attributes {
-			out.WriteString(string(attr.Key) + "=" + attr.Value.String() + "\n")
+			_, _ = out.WriteString(string(attr.Key) + "=" + attr.Value.String() + "\n")
 		}
 	}
 

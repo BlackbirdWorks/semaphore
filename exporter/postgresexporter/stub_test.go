@@ -192,7 +192,7 @@ func render(calls []call) string {
 	var out strings.Builder
 
 	for _, c := range calls {
-		out.WriteString(c.sql + "\n")
+		_, _ = out.WriteString(c.sql + "\n")
 
 		for i, arg := range c.args {
 			fmt.Fprintf(&out, "  $%d = %s\n", i+1, renderArg(arg))

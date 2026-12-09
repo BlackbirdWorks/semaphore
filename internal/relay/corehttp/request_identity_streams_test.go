@@ -106,7 +106,7 @@ func TestRequestIdentity_Streams(t *testing.T) {
 		<-done
 
 		fmt.Fprintf(&got, "== %s: %d\n", tt.name, status)
-		got.WriteString(identityRender(logs.All()[before:], nil))
+		_, _ = got.WriteString(identityRender(logs.All()[before:], nil))
 	}
 
 	// the span of a stream ends after its access line: the server waits for every request, then the spans are read,
@@ -116,8 +116,8 @@ func TestRequestIdentity_Streams(t *testing.T) {
 	spans := sink.Ended()
 	slices.SortFunc(spans, func(a, b sdktrace.ReadOnlySpan) int { return a.StartTime().Compare(b.StartTime()) })
 
-	got.WriteString("== spans\n")
-	got.WriteString(identityRender(nil, spans))
+	_, _ = got.WriteString("== spans\n")
+	_, _ = got.WriteString(identityRender(nil, spans))
 
 	out := strings.ReplaceAll(got.String(), address, "<address>")
 	out = strings.ReplaceAll(out, url.QueryEscape(address), "<address>")

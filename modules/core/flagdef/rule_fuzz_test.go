@@ -106,15 +106,15 @@ func FuzzPercentageRollout(f *testing.F) {
 // who received the end variation keeps it as time goes on.
 func FuzzProgressiveRollout(f *testing.F) {
 	// Only the offsets from the initial date matter, so the initial date is fixed.
-	startUnix := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
+	startUnixSec := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
 
 	f.Add(fixtures.UserKeyOne, 0.0, 100.0, int64(3600), int64(-10), int64(1800))
 	f.Add(userTwo, 10.0, 50.0, int64(60), int64(30), int64(30))
 	f.Add(userThree, 0.0, 0.0, int64(86400), int64(0), int64(90000))
 	f.Fuzz(func(t *testing.T, key string, initialPct, endPct float64, duration, offset1, offset2 int64) {
 		svc := flagdef.NewService()
-		initialDate := time.Unix(startUnix, 0)
-		endDate := time.Unix(startUnix+duration, 0)
+		initialDate := time.Unix(startUnixSec, 0)
+		endDate := time.Unix(startUnixSec+duration, 0)
 		r := flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{
 			Initial: &flagdef.ProgressiveRolloutStep{
 				Variation: new("A"), Percentage: &initialPct, Date: &initialDate,
@@ -138,8 +138,8 @@ func FuzzProgressiveRollout(f *testing.F) {
 		if hasKnownValidationGap(r) || r.IsValid(svc, true, fuzzVariations("A", "B")) != nil {
 			return
 		}
-		// sort the dates, not the offsets: startUnix+offset can overflow and wrap.
-		firstDate, laterDate := time.Unix(startUnix+offset1, 0), time.Unix(startUnix+offset2, 0)
+		// sort the dates, not the offsets: startUnixSec+offset can overflow and wrap.
+		firstDate, laterDate := time.Unix(startUnixSec+offset1, 0), time.Unix(startUnixSec+offset2, 0)
 		if laterDate.Before(firstDate) {
 			firstDate, laterDate = laterDate, firstDate
 		}
@@ -199,7 +199,7 @@ func fuzzVariations(names ...string) map[string]*any {
 func FuzzInternalFlagValue(f *testing.F) {
 	ctx := `{"targetingKey": "user-1", "email": "john@doe.com", "company": {"id": "goff"}, "age": 42}`
 
-	evalDate := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC).Unix()
+	evalDateSec := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC).Unix()
 	for _, flag := range []string{
 		`{"variations": {"enable": true, "disable": false},
 		  "targeting": [{"name": "rule1", "query": "email ew \"@doe.com\"", "percentage": {"enable": 90, "disable": 10}}],
@@ -216,7 +216,7 @@ func FuzzInternalFlagValue(f *testing.F) {
 		`{"variations": {"on": {"a": 1}, "off": {}}, "defaultRule": {"variation": "on"},
 		  "experimentation": {"start": "2026-01-01T00:00:00Z", "end": "2026-07-01T00:00:00Z"}}`,
 	} {
-		f.Add(flag, ctx, evalDate)
+		f.Add(flag, ctx, evalDateSec)
 	}
 
 	f.Fuzz(func(t *testing.T, flagJSON, ctxJSON string, evalUnix int64) {

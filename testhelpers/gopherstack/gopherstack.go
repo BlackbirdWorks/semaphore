@@ -225,7 +225,7 @@ func Main(m *testing.M) int {
 
 		srv, err := Start(ctx)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "gopherstack:", err)
+			_, _ = fmt.Fprintln(os.Stderr, "gopherstack:", err)
 
 			return 1
 		}
@@ -234,7 +234,7 @@ func Main(m *testing.M) int {
 
 		setenvErr := os.Setenv(EnvEndpoint, srv.Endpoint)
 		if setenvErr != nil {
-			fmt.Fprintln(os.Stderr, "gopherstack:", setenvErr)
+			_, _ = fmt.Fprintln(os.Stderr, "gopherstack:", setenvErr)
 
 			return 1
 		}
@@ -270,14 +270,14 @@ func printLog(ctx context.Context, srv *Server) {
 
 	logs, err := srv.container.Logs(ctx)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "gopherstack: cannot read the log of the emulator:", err)
+		_, _ = fmt.Fprintln(os.Stderr, "gopherstack: cannot read the log of the emulator:", err)
 
 		return
 	}
 
 	defer func() { _ = logs.Close() }()
 
-	fmt.Fprintln(os.Stderr, "gopherstack:", TailLog(logs, logLines, logMaxLine))
+	_, _ = fmt.Fprintln(os.Stderr, "gopherstack:", TailLog(logs, logLines, logMaxLine))
 }
 
 var nonDNS = regexp.MustCompile(`[^a-z0-9]+`)

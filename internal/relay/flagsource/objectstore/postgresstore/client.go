@@ -45,7 +45,7 @@ const (
 	jitterMax      = time.Hour
 	healthMax      = time.Hour
 	connectMax     = time.Minute
-	secondMin      = time.Second
+	secondFloor    = time.Second
 	applicationMax = 63
 )
 
@@ -71,11 +71,11 @@ func ClientPolicy() optyaml.Policy {
 			"MaxConns":              {Min: 1, Max: poolMax},
 			"MinConns":              {Min: 0, Max: poolMax},
 			"MinIdleConns":          {Min: 0, Max: poolMax},
-			"MaxConnLifetime":       {Min: int64(secondMin), Max: int64(lifetimeMax)},
+			"MaxConnLifetime":       {Min: int64(secondFloor), Max: int64(lifetimeMax)},
 			"MaxConnLifetimeJitter": {Min: 0, Max: int64(jitterMax)},
-			"MaxConnIdleTime":       {Min: int64(secondMin), Max: int64(lifetimeMax)},
-			"HealthCheckPeriod":     {Min: int64(secondMin), Max: int64(healthMax)},
-			"ConnectTimeout":        {Min: int64(secondMin), Max: int64(connectMax)},
+			"MaxConnIdleTime":       {Min: int64(secondFloor), Max: int64(lifetimeMax)},
+			"HealthCheckPeriod":     {Min: int64(secondFloor), Max: int64(healthMax)},
+			"ConnectTimeout":        {Min: int64(secondFloor), Max: int64(connectMax)},
 		},
 	}
 }
