@@ -695,7 +695,7 @@ func assertExchangeSpanUnderPass(t *testing.T, sink *tracetest.SpanRecorder) {
 
 		assert.Equal(t, passID, span.Parent().SpanID().String(), "every request is below the span of the pass")
 
-		if span.SpanKind() == trace.SpanKindClient && span.Name() == "HTTP POST" {
+		if span.SpanKind() == trace.SpanKindClient && span.Name() == "POST" {
 			posts++
 		}
 	}

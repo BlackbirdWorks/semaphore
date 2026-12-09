@@ -471,7 +471,7 @@ func TestHTTPStore_Get_Tracing(t *testing.T) {
 	var span sdktrace.ReadOnlySpan
 
 	for _, ended := range sink.Ended() {
-		if ended.Name() == "HTTP GET" {
+		if ended.Name() == "GET" {
 			span = ended
 		}
 	}
