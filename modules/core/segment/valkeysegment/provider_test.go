@@ -1118,6 +1118,7 @@ func TestClientOption(t *testing.T) {
 	get := builder.Get().Key("k").Build()
 	smismember := builder.Smismember().Key("k").Member("a").Build()
 	exists := builder.Exists().Key("k").Build()
+	scard := builder.Scard().Key("k").Build()
 	toReplicas := func(valkey.Completed) bool { return true }
 
 	tests := []struct {
@@ -1168,8 +1169,8 @@ func TestClientOption(t *testing.T) {
 			name: "a snapshot read never goes to a replica, the other commands keep the choice of the caller",
 			base: valkey.ClientOption{SendToReplicas: toReplicas}, wantAlways: true, wantDisableRetry: true,
 			wantBlockingPipeline: math.MaxInt, wantReplicaChoice: true,
-			replicaCommands: []valkey.Completed{sscan, get, smismember, exists},
-			wantRouted:      []bool{false, false, true, true},
+			replicaCommands: []valkey.Completed{sscan, get, scard, smismember, exists},
+			wantRouted:      []bool{false, false, false, true, true},
 		},
 	}
 

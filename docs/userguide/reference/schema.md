@@ -371,6 +371,7 @@ A segments file, named by a flag set file. File: `.schema/segments-schema.json`.
 | `segments[].layout` | string |  |  |  | Layout is "set" (default) or "keys". The keys layout is lookup only. |
 | `segments[].lru` | object |  |  |  | LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no value (null) is the same as leaving it out. |
 | `segments[].lru.enabled` | boolean |  |  |  | Enabled turns the cache of the segment on or off. Default true. |
+| `segments[].lru.hold` | boolean |  |  |  | Hold turns on holding the whole set in memory for a segment of the set layout whose members fit in maxEntries: every lookup is then answered from memory, and the set is read again every ttl (or negativeTtl, when shorter). Default true. `hold: false` keeps one lookup per id in the cache. The keys layout is never held. |
 | `segments[].lru.maxEntries` | integer |  |  | at least 1 | MaxEntries bounds the cached answers of the segment, 1 or more. |
 | `segments[].lru.negativeTtl` | string |  |  |  | NegativeTTL is how long a non-member is cached, a duration such as "5s". |
 | `segments[].lru.shards` | integer |  |  | at least 1 | Shards is the number of locks of the cache, 1 or more; more shards than entries have no effect. |

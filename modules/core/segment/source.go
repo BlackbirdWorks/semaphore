@@ -65,6 +65,19 @@ type StoreCapabilities struct {
 	Source SnapshotSource
 	// Versioner is set for a kind that can tell versions (a segment with a version key needs one).
 	Versioner Versioner
+	// Sizer is set for a kind that can tell how many members a set segment has, which lets the resolver of a lookup
+	// segment hold a small set whole (it needs Source too, to read the members). A kind that has no cheap count leaves
+	// it nil and its segments are looked up one id at a time.
+	Sizer Sizer
+}
+
+// Sizer tells the number of members of a set segment with one cheap read of the store. It is the size check of the
+// resolver that holds a small lookup set in memory: the check runs off the request path.
+type Sizer interface {
+	// Size returns the number of members of the segment, and 0 for a segment that does not exist (an empty set does
+	// not exist in the store). It returns an error for a store failure and for a key that holds another kind of value
+	// (see [IsStoreAnswered]). It must honour ctx and be safe for concurrent use.
+	Size(ctx context.Context, segment string) (int, error)
 }
 
 // Serves reports whether the kind serves any segment at all.

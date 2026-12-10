@@ -220,7 +220,12 @@ func (c *Connections) Bind(
 
 	lazy := &lazyBinding{conn: conn, missing: missing, defs: defs}
 
-	return &segmentruntime.Binding{Provider: lazy, Versioner: lazy, Source: lazy}, nil
+	binding := &segmentruntime.Binding{Provider: lazy, Versioner: lazy, Source: lazy}
+	if c.StoreTable[connection].Capabilities.Sizer != nil {
+		binding.Sizer = lazy // only a kind that can count a set: the others are looked up one id at a time
+	}
+
+	return binding, nil
 }
 
 // Run dials the connections that are needed and not connected, now and every retry interval, until ctx ends. It is
@@ -334,6 +339,7 @@ var (
 	_ segment.Provider       = (*lazyBinding)(nil)
 	_ segment.SnapshotSource = (*lazyBinding)(nil)
 	_ segment.Versioner      = (*lazyBinding)(nil)
+	_ segment.Sizer          = (*lazyBinding)(nil)
 )
 
 // Contains implements [segment.Provider].
@@ -368,6 +374,25 @@ func (l *lazyBinding) Version(ctx context.Context, name string) (string, error) 
 	}
 
 	return version, nil
+}
+
+// Size implements [segment.Sizer]: a connection that is not connected, or whose store has no count, returns an error.
+func (l *lazyBinding) Size(ctx context.Context, name string) (int, error) {
+	b, err := l.get(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	if b.Sizer == nil {
+		return 0, ErrCannotServe
+	}
+
+	size, err := b.Sizer.Size(ctx, name)
+	if err != nil {
+		return 0, fmt.Errorf("the segment size: %w", err)
+	}
+
+	return size, nil
 }
 
 // Members implements [segment.SnapshotSource]: a connection that is not connected yields the error once and ends.

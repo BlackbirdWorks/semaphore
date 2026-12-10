@@ -33,6 +33,8 @@ type memBinder struct {
 	mu      sync.Mutex
 	binds   atomic.Int32
 	failed  bool
+	// sized gives the binding the size check of a store that can count a set.
+	sized bool
 }
 
 func (b *memBinder) Bind(
@@ -48,7 +50,12 @@ func (b *memBinder) Bind(
 		return nil, errNoConnection
 	}
 
-	return &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}, nil
+	binding := &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}
+	if b.sized {
+		binding.Sizer = b.source
+	}
+
+	return binding, nil
 }
 
 const (
