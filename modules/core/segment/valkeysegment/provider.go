@@ -59,11 +59,13 @@ type Provider struct {
 	lastFail  atomic.Uint32
 	ready     atomic.Bool
 	closed    atomic.Bool
-	cluster   bool // the client is a cluster: a transaction is one slot, so one DoMulti for each slot, see do
 	// tx is true while the commands of a call run in MULTI/EXEC (for each slot of a cluster), see Options.Atomic.
 	// Init turns it off when the store denies the transaction commands and Atomic was not set.
-	tx         atomic.Bool
-	txExplicit bool // Atomic was set in the options: Init fails instead of turning tx off
+	tx atomic.Bool
+	// cluster is true when the client is a cluster: a transaction is one slot, so one DoMulti for each slot, see do.
+	cluster bool
+	// txExplicit is true when Atomic was set in the options: Init fails instead of turning tx off.
+	txExplicit bool
 }
 
 var (

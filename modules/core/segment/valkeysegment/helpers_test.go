@@ -20,6 +20,7 @@ import (
 
 const (
 	replyOK    = "+OK\r\n"
+	cmdMULTI   = "MULTI"
 	protoMax   = 1 << 20
 	maxEntered = 1024
 )
@@ -43,13 +44,13 @@ type stubServer struct {
 	garbage  string   // the reply to SMISMEMBER and EXISTS when set: bytes written as they are
 	pong     string   // the reply to PING when set
 	noCmd    string   // the name of a command that the server refuses with an error reply
+	slots    string   // the reply to CLUSTER SLOTS when set: the stub is then a node of a cluster, see serveCluster
 	seq      []string // replies to the next data commands, in order, before anything else
 	wg       sync.WaitGroup
 	mu       sync.Mutex
 	writes   atomic.Int64 // writes of the client side connections, see clientOption
 	pageSize int          // the most members of an SSCAN page, zero means the COUNT of the command
 	allow    int          // data commands still answered before the connection is cut, when cutting
-	slots    string // the reply to CLUSTER SLOTS when set: the stub is then a node of a cluster, see serveCluster
 	stopOnce sync.Once
 	failed   bool
 	cutting  bool // see CutAfter
@@ -439,7 +440,7 @@ func (s *stubServer) transactionReply(
 	block *txState, name string, args []string, garbage, only string, between func(string),
 ) (string, bool) {
 	switch {
-	case name == "MULTI":
+	case name == cmdMULTI:
 		block.active, block.queued = true, nil
 
 		return replyOK, true
@@ -742,21 +743,23 @@ func (s *stubServer) removeKey(key string) {
 func serveCluster(tb testing.TB, primary *stubServer, replicas ...*stubServer) {
 	tb.Helper()
 
-	var reply strings.Builder
+	nodes := append([]*stubServer{primary}, replicas...)
+	parts := make([]string, 0, 1+len(nodes))
+	parts = append(parts, "*1\r\n*"+strconv.Itoa(2+len(nodes))+"\r\n:0\r\n:16383\r\n")
 
-	reply.WriteString("*1\r\n*" + strconv.Itoa(2+1+len(replicas)) + "\r\n:0\r\n:16383\r\n")
-
-	for _, node := range append([]*stubServer{primary}, replicas...) {
+	for _, node := range nodes {
 		host, port, err := net.SplitHostPort(node.addr())
 		require.NoError(tb, err)
 
-		reply.WriteString("*4\r\n$" + strconv.Itoa(len(host)) + "\r\n" + host + "\r\n:" + port +
-			"\r\n$2\r\nid\r\n*0\r\n")
+		parts = append(parts,
+			"*4\r\n$"+strconv.Itoa(len(host))+"\r\n"+host+"\r\n:"+port+"\r\n$2\r\nid\r\n*0\r\n")
 	}
 
-	for _, node := range append([]*stubServer{primary}, replicas...) {
+	reply := strings.Join(parts, "")
+
+	for _, node := range nodes {
 		node.mu.Lock()
-		node.slots = reply.String()
+		node.slots = reply
 		node.mu.Unlock()
 	}
 }

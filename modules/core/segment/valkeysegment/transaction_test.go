@@ -56,7 +56,8 @@ func TestTransactionGoesToThePrimaryAsAWhole(t *testing.T) {
 			wantReplica: nodeCounts{exists: 1},
 		},
 		{
-			name: "atomic and replica reads: the set stays on the primary, the key goes to the replica", atomic: new(true),
+			name:        "atomic and replica reads: the set stays on the primary, the key goes to the replica",
+			atomic:      new(true),
 			lookups:     []segment.Lookup{lk(segBeta, idAlice), lk(segFlags, idAlice)},
 			wantStates:  []segment.State{segment.Member, segment.Member},
 			wantPrimary: nodeCounts{multi: 1, exec: 1, exists: 1, smismember: 1},
@@ -109,10 +110,12 @@ func TestInitProbesTheTransaction(t *testing.T) {
 	}{
 		{name: "all commands allowed, default", wantTransaction: true},
 		{name: "all commands allowed, explicit", atomic: new(true), wantTransaction: true},
-		{name: "MULTI denied, default: falls back with one warning", denied: "MULTI", wantWarnings: 1},
+		{name: "MULTI denied, default: falls back with one warning", denied: cmdMULTI, wantWarnings: 1},
 		{name: "EXEC denied, default: falls back with one warning", denied: "EXEC", wantWarnings: 1},
 		{
-			name: "MULTI denied, explicit: Init fails", atomic: new(true), denied: "MULTI",
+			name:            "MULTI denied, explicit: Init fails",
+			atomic:          new(true),
+			denied:          cmdMULTI,
 			wantErrContains: "MULTI and EXEC are not available (grant +multi +exec to the user, or set atomic to false)",
 			wantTransaction: true,
 		},
@@ -124,7 +127,7 @@ func TestInitProbesTheTransaction(t *testing.T) {
 			name: "SMISMEMBER denied, explicit: Init fails naming the command", atomic: new(true), denied: "SMISMEMBER",
 			wantErrContains: "the command SMISMEMBER is not available", wantTransaction: true,
 		},
-		{name: "MULTI denied, atomic false: nothing to probe", atomic: new(false), denied: "MULTI"},
+		{name: "MULTI denied, atomic false: nothing to probe", atomic: new(false), denied: cmdMULTI},
 	}
 
 	for _, tt := range tests {
@@ -172,7 +175,7 @@ func TestLookupsAfterTheFallbackNeverFail(t *testing.T) {
 	t.Parallel()
 
 	srv := loaded(t)
-	srv.refuse("MULTI")
+	srv.refuse(cmdMULTI)
 
 	prov := newProvider(t, srv, atomicOptions(nil))
 	require.NoError(t, prov.Init(context.Background()))
