@@ -88,7 +88,7 @@ func (t *topology) route(self *Stub, name string, args []string) (string, bool) 
 		}
 
 		return out.String(), true
-	case (name == cmdGet || name == cmdGetRange || name == "EXISTS" || name == "STRLEN") && len(args) >= argsOfGet:
+	case (name == cmdGet || name == cmdGetRange || name == cmdExists || name == "STRLEN") && len(args) >= argsOfGet:
 		if owner := t.owner(args[1]); owner != self {
 			return "-MOVED " + strconv.Itoa(int(slotOf(args[1]))) + " " + owner.Address() + "\r\n", true
 		}

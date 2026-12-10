@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -60,8 +61,13 @@ type Provider struct {
 	lastFail  atomic.Uint32
 	ready     atomic.Bool
 	closed    atomic.Bool
-	cluster   bool // the client is a cluster: a transaction goes in a DoMulti of its own, see do
-	atomic    bool // the existence check and SMISMEMBER of a set run in one MULTI/EXEC, see Options.Atomic
+	// tx is true while the commands of a call run in MULTI/EXEC (for each slot of a cluster), see Options.Atomic.
+	// Init turns it off when the store denies the transaction commands and Atomic was not set.
+	tx atomic.Bool
+	// cluster is true when the client is a cluster: a transaction is one slot, so one DoMulti for each slot, see do.
+	cluster bool
+	// txExplicit is true when Atomic was set in the options: Init fails instead of turning tx off.
+	txExplicit bool
 }
 
 var (
@@ -97,8 +103,10 @@ func New(client Client, opts *Options) (*Provider, error) {
 		timeout:  opts.Timeout,
 		missing:  opts.MissingKey,
 		maxID:    opts.MaxIDBytes,
-		atomic:   opts.Atomic == nil || *opts.Atomic,
 	}
+
+	prov.tx.Store(opts.Atomic == nil || *opts.Atomic)
+	prov.txExplicit = opts.Atomic != nil
 
 	if prov.maxID == 0 {
 		prov.maxID = DefaultMaxIDBytes
@@ -285,7 +293,6 @@ const (
 	kindMembers   stepKind = iota // SMISMEMBER of the ids of one set segment
 	kindSetExists                 // EXISTS of the key of a set, the command after its kindMembers
 	kindKey                       // EXISTS of one member key
-	kindTx                        // MULTI, EXISTS, SMISMEMBER, EXEC of one set segment: one atomic step
 )
 
 // step is one command of a call and the lookups it answers.
@@ -386,60 +393,46 @@ func (r *result) fail(n int, class Class) {
 // fail only that command), or the values.
 type decoded struct {
 	err     error
-	members []int64 // kindMembers and kindTx
-	flag    bool    // kindSetExists, kindKey and kindTx: the key exists
+	members []int64 // kindMembers
+	flag    bool    // kindSetExists and kindKey: the key exists
 }
 
-const (
-	// txWidth is the commands of a kindTx step: MULTI, EXISTS, SMISMEMBER and EXEC. The reply that holds the answers
-	// is the last.
-	txWidth = 4
-	// txReplies is the replies in the EXEC array of a kindTx step: the EXISTS integer and the SMISMEMBER array.
-	txReplies = 2
-)
-
-// width is the number of commands, and so of results, of a step.
-func (each *step) width() int {
-	if each.kind == kindTx {
-		return txWidth
-	}
-
-	return 1
+// reply is what the store answered to one step: the message, and the error of the command (an error reply or a
+// transport error).
+type reply struct {
+	err error
+	msg valkey.ValkeyMessage
 }
 
-// decodeAll reads the result of every step once. It reports false when a reply has a shape that its command does
+// replyOf reads the result of one command.
+func replyOf(res valkey.ValkeyResult) reply {
+	msg, err := res.ToMessage()
+
+	return reply{msg: msg, err: err}
+}
+
+// decodeAll reads the reply of every step once. It reports false when a reply has a shape that its command does
 // not return: that means the stream of the connection cannot be trusted. An error reply or a transport error is not
 // a shape problem: it fails its own command only.
-func decodeAll(steps []step, results []valkey.ValkeyResult) ([]decoded, bool) {
+func decodeAll(steps []step, replies []reply) ([]decoded, bool) {
 	decs := make([]decoded, len(steps))
-	pos := 0
 
 	for i := range steps {
-		pos += steps[i].width()
-
-		res := results[pos-1] // the EXEC of a transaction, the only reply of the others
-
-		decs[i].err = res.Error()
+		decs[i].err = replies[i].err
 		if decs[i].err != nil {
 			continue
 		}
 
 		var err error
 
-		valid := true
-
 		switch steps[i].kind {
 		case kindMembers:
-			decs[i].members, err = parseMembers(res, len(steps[i].idx))
-			valid = err == nil
-		case kindTx:
-			valid = decodeTx(res, len(steps[i].idx), &decs[i])
+			decs[i].members, err = membersOf(replies[i].msg, len(steps[i].idx))
 		case kindSetExists, kindKey:
-			decs[i].flag, err = flag(res)
-			valid = err == nil
+			decs[i].flag, err = flagOf(replies[i].msg)
 		}
 
-		if !valid {
+		if err != nil {
 			return nil, false
 		}
 	}
@@ -447,54 +440,18 @@ func decodeAll(steps []step, results []valkey.ValkeyResult) ([]decoded, bool) {
 	return decs, true
 }
 
-// decodeTx reads the EXEC reply of an atomic set lookup: an array of the EXISTS integer and the SMISMEMBER array. It
-// reports false for a reply of the wrong shape. An error reply of one command inside the transaction fails the step
-// only (dec.err).
-func decodeTx(res valkey.ValkeyResult, want int, dec *decoded) bool {
-	msg, err := res.ToMessage()
-	if err != nil {
-		return false
-	}
-
-	items, err := msg.ToArray() // a RESP set is read as an array: valkey-go cannot tell them apart
-	if err != nil || len(items) != txReplies {
-		return false
-	}
-
-	for i := range items {
-		dec.err = items[i].Error()
-		if dec.err != nil {
-			return true // an error reply of one command fails the step only
-		}
-	}
-
-	dec.flag, err = flagOf(items[0])
-	if err != nil {
-		return false
-	}
-
-	dec.members, err = membersOf(items[1], want)
-
-	return err == nil
-}
-
-// read sets the states from the results, in the order of the steps. A malformed reply anywhere in the call means
+// read sets the states from the replies, in the order of the steps. A malformed reply anywhere in the call means
 // the stream of the connection cannot be trusted: no answer of the call is kept. A transport error fails only the
 // commands that got no reply (the ones before it were read whole, and so were the ones of a healthy cluster node).
-func (r *result) read(lookups []segment.Lookup, steps []step, results []valkey.ValkeyResult) {
-	total := 0
-	for i := range steps {
-		total += steps[i].width()
-	}
-
-	if len(results) != total {
+func (r *result) read(lookups []segment.Lookup, steps []step, replies []reply) {
+	if len(replies) != len(steps) {
 		r.fail(sent(steps), ClassProtocol)
 
 		return
 	}
 
-	for i := range results {
-		if isMalformed(results[i].Error()) {
+	for i := range replies {
+		if isMalformed(replies[i].err) {
 			r.fail(sent(steps), ClassProtocol)
 
 			return
@@ -502,7 +459,7 @@ func (r *result) read(lookups []segment.Lookup, steps []step, results []valkey.V
 	}
 
 	// a reply of the wrong shape anywhere means that nothing of the call is trusted, as a malformed one does
-	decs, ok := decodeAll(steps, results)
+	decs, ok := decodeAll(steps, replies)
 	if !ok {
 		r.fail(sent(steps), ClassProtocol)
 
@@ -520,8 +477,6 @@ func (r *result) read(lookups []segment.Lookup, steps []step, results []valkey.V
 			}
 
 			r.readMembers(&each, lookups, &decs[i], exists)
-		case kindTx:
-			r.readMembers(&each, lookups, &decs[i], &decs[i])
 		case kindSetExists:
 		}
 	}
@@ -549,6 +504,16 @@ func flag(res valkey.ValkeyResult) (bool, error) {
 	return flagValue(val)
 }
 
+// parseMembers reads the reply of an SMISMEMBER of want ids: an array of that many integers, each 0 or 1.
+func parseMembers(res valkey.ValkeyResult, want int) ([]int64, error) {
+	msg, err := res.ToMessage()
+	if err != nil {
+		return nil, err //nolint:wrapcheck // valkey.IsValkeyErr type-asserts the error: it must stay unwrapped
+	}
+
+	return membersOf(msg, want)
+}
+
 func flagOf(msg valkey.ValkeyMessage) (bool, error) {
 	val, err := msg.ToInt64()
 	if err != nil {
@@ -564,16 +529,6 @@ func flagValue(val int64) (bool, error) {
 	}
 
 	return val == 1, nil
-}
-
-// parseMembers reads the reply of an SMISMEMBER of want ids: an array of that many integers, each 0 or 1.
-func parseMembers(res valkey.ValkeyResult, want int) ([]int64, error) {
-	msg, err := res.ToMessage()
-	if err != nil {
-		return nil, err //nolint:wrapcheck // valkey.IsValkeyErr type-asserts the error: it must stay unwrapped
-	}
-
-	return membersOf(msg, want)
 }
 
 // membersOf reads an array message of want integers, each 0 or 1. valkey-go has no public way to tell a RESP array
@@ -650,6 +605,9 @@ type Status struct {
 	Ready bool
 	// Closed is true after Shutdown.
 	Closed bool
+	// Transaction is true while the commands of a call run in MULTI/EXEC (Options.Atomic). Init turns it off, with
+	// one warning, when Atomic was not set and the store denies MULTI or EXEC.
+	Transaction bool
 }
 
 // Status returns a snapshot of the health of the provider.
@@ -658,6 +616,7 @@ func (p *Provider) Status() Status {
 		LastFailure: Class(p.lastFail.Load()), //nolint:gosec // G115: only record stores a Class
 		Ready:       p.ready.Load(),
 		Closed:      p.closed.Load(),
+		Transaction: p.tx.Load(),
 	}
 }
 
@@ -681,7 +640,7 @@ func (p *Provider) Health() segment.Health {
 // AtomicExistence implements [segment.AtomicExistencer]: true when missingKey is unknown and the check is on
 // (Options.Atomic), so the EXISTS and the SMISMEMBER of a set are one MULTI/EXEC. With missingKey notMember no
 // existence check is sent and it is false.
-func (p *Provider) AtomicExistence() bool { return p.atomic && p.missing == MissingUnknown }
+func (p *Provider) AtomicExistence() bool { return p.tx.Load() && p.missing == MissingUnknown }
 
 // Shutdown marks the provider closed, so no new call starts, waits for the calls in flight until ctx ends, and then
 // closes the client when the provider owns it (see Dial). The close runs in the background: Shutdown returns the error
@@ -778,14 +737,11 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 		return steps
 	}
 
-	if p.atomic {
-		return atomicSteps(steps)
-	}
-
 	withKeys := make([]step, 0, len(steps)*stepsPerSet)
 
 	// the key check comes first: a set that is created between the two commands is then Unknown or answered by
-	// SMISMEMBER, never a NotMember that matches no state of the set
+	// SMISMEMBER, never a NotMember that matches no state of the set (the two are in one MULTI/EXEC when the check
+	// is atomic, see Options.Atomic)
 	for _, each := range steps {
 		if each.kind == kindMembers {
 			withKeys = append(withKeys, step{cfg: each.cfg, kind: kindSetExists, idx: each.idx})
@@ -797,18 +753,17 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 	return withKeys
 }
 
-// atomicSteps makes each members step one transaction of the key check and the ids.
-func atomicSteps(steps []step) []step {
-	for i := range steps {
-		if steps[i].kind == kindMembers {
-			steps[i].kind = kindTx
-		}
+// loneOf marks the steps whose command needs no transaction, see [Provider.do].
+func (p *Provider) loneOf(steps []step) []bool {
+	lone := make([]bool, len(steps))
+	for i, each := range steps {
+		lone[i] = each.kind == kindKey || (each.kind == kindMembers && p.missing != MissingUnknown)
 	}
 
-	return steps
+	return lone
 }
 
-// commands builds the commands of the steps.
+// commands builds the command of each step.
 func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Completed {
 	builder := p.client.B()
 	cmds := make([]valkey.Completed, 0, len(steps))
@@ -821,51 +776,35 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 			cmds = append(cmds, builder.Exists().Key(each.cfg.key).Build())
 		case kindKey:
 			cmds = append(cmds, builder.Exists().Key(each.cfg.key+lookups[each.idx[0]].ID).Build())
-		case kindTx:
-			// both commands name the same key (one slot of a cluster), and the server runs them with nothing in
-			// between: a set that is removed is missing for both, never a member list of a set that is gone
-			cmds = append(cmds,
-				builder.Multi().Build(),
-				builder.Exists().Key(each.cfg.key).Build(),
-				builder.Smismember().Key(each.cfg.key).Member(idsOf(lookups, each.idx)...).Build(),
-				builder.Exec().Build(),
-			)
 		}
 	}
 
 	return cmds
 }
 
-// do sends the commands of the steps. It is one DoMulti, except on a cluster client that has transactions: valkey-go
-// panics when one DoMulti mixes the commands of a transaction (MULTI and EXEC have no slot) with commands of other
-// slots, so the commands of each transaction go in a DoMulti of their own, and the others in one, all at once. A
-// transaction is one key, so one node.
-func (p *Provider) do(ctx context.Context, steps []step, cmds []valkey.Completed) []valkey.ValkeyResult {
-	if !p.cluster || !slices.ContainsFunc(steps, func(each step) bool { return each.kind == kindTx }) {
-		return p.client.DoMulti(ctx, cmds...)
-	}
-
-	groups := splitTx(steps)
-
-	out := make([]valkey.ValkeyResult, len(cmds))
+// do sends the commands and returns the reply of each and the number of round trips (one for each DoMulti). lone[i]
+// is true for a command that needs no transaction because it is atomic by itself and no other command of the call
+// must see the same instant: the EXISTS of one member key, and the SMISMEMBER of a set when no EXISTS of its key is
+// sent. With Options.Atomic off the commands go in one DoMulti. With it on (the default) they go in MULTI ... EXEC in
+// one DoMulti: one flush and one round trip, and the server runs them with nothing in between. A cluster client
+// cannot do that: MULTI cannot span slots, and valkey-go panics when one DoMulti mixes a transaction with commands of
+// other slots. There the commands of the lone kind go in one plain DoMulti (valkey-go sends it to each node as it
+// did before the transaction), and the other commands go in a transaction for each slot, a DoMulti each. The groups
+// run at once, at most MaxClusterConcurrency at a time.
+func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool) ([]reply, int) {
+	groups := p.groupsOf(cmds, lone)
+	out := make([]reply, len(cmds))
 	panics := make([]any, len(groups))
 
-	// at most MaxClusterConcurrency workers take the groups in turn: a call with many sets never opens one
+	// at most MaxClusterConcurrency workers take the groups in turn: a call with many slots never opens one
 	// DoMulti for each at once
 	forEachBounded(MaxClusterConcurrency, len(groups), func(grp int) {
-		if len(groups[grp]) == 0 {
-			return
-		}
-
 		defer func() { panics[grp] = recover() }()
 
-		group := make([]valkey.Completed, len(groups[grp]))
-		for k, idx := range groups[grp] {
-			group[k] = cmds[idx]
-		}
-
-		for k, res := range p.client.DoMulti(ctx, group...) {
-			out[groups[grp][k]] = res
+		if groups[grp].tx {
+			p.transaction(ctx, cmds, groups[grp].idx, out)
+		} else {
+			p.plain(ctx, cmds, groups[grp].idx, out)
 		}
 	})
 
@@ -875,7 +814,212 @@ func (p *Provider) do(ctx context.Context, steps []step, cmds []valkey.Completed
 		}
 	}
 
-	return out
+	return out, len(groups)
+}
+
+// group is the commands of one DoMulti, by index, and whether they run in a transaction.
+type group struct {
+	idx []int
+	tx  bool
+}
+
+// groupsOf splits the commands into the DoMulti calls of do. A group with a transaction goes to the primary as a
+// whole, also with replica reads: valkey-go (v1.0.80, cluster.go _pickMulti) sends a batch with MULTI, which has no
+// key slot, to one node and leaves the replica choice to the batches without it.
+// TestTransactionGoesToThePrimaryAsAWhole fails if an upgrade changes that.
+func (p *Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
+	if !p.tx.Load() {
+		return []group{{idx: allOf(len(cmds))}}
+	}
+
+	if !p.cluster {
+		return []group{{idx: allOf(len(cmds)), tx: true}}
+	}
+
+	var plain, inTx []int
+
+	for i := range cmds {
+		if lone[i] {
+			plain = append(plain, i)
+		} else {
+			inTx = append(inTx, i)
+		}
+	}
+
+	var groups []group
+
+	for _, idx := range bySlot(cmds, inTx) {
+		groups = append(groups, group{idx: idx, tx: true})
+	}
+
+	if len(plain) > 0 {
+		groups = append(groups, group{idx: plain})
+	}
+
+	return groups
+}
+
+// plain sends the commands at idx in one DoMulti, with no transaction, and sets their replies in out.
+func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) {
+	batch := make([]valkey.Completed, len(idx))
+	for n, i := range idx {
+		batch[n] = cmds[i]
+	}
+
+	results := p.client.DoMulti(ctx, batch...)
+	if len(results) != len(batch) {
+		p.fillAll(out, idx, ErrProtocol)
+
+		return
+	}
+
+	for n, i := range idx {
+		out[i] = replyOf(results[n])
+	}
+}
+
+// transaction sends the commands at idx as MULTI, the commands, EXEC, in one DoMulti, and sets their replies in out.
+// A transport error, or an error reply of EXEC itself, is the error of each command of the transaction. An EXEC reply
+// that is not an array of one item for each command is an [ErrProtocol] for each command.
+func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) {
+	builder := p.client.B()
+
+	batch := make([]valkey.Completed, 0, len(idx)+txOverhead)
+	batch = append(batch, builder.Multi().Build())
+
+	for _, i := range idx {
+		batch = append(batch, cmds[i])
+	}
+
+	batch = append(batch, builder.Exec().Build())
+	results := p.client.DoMulti(ctx, batch...)
+
+	if len(results) != len(batch) {
+		p.fillAll(out, idx, ErrProtocol)
+
+		return
+	}
+
+	for i := range results {
+		if isMalformed(results[i].Error()) {
+			p.fillAll(out, idx, results[i].Error())
+
+			return
+		}
+	}
+
+	// a user without MULTI: the commands ran at once and EXEC says nothing of it, so the denial is read at its own reply
+	if isDenied(results[0].Error()) {
+		p.fillAll(out, idx, results[0].Error())
+
+		return
+	}
+
+	exec, err := results[len(results)-1].ToMessage()
+	if err != nil {
+		p.fillAll(out, idx, err) // the transport, or EXECABORT: nothing of the transaction ran
+
+		return
+	}
+
+	items, err := exec.ToArray() // a RESP set is read as an array: valkey-go cannot tell them apart
+	if err != nil || len(items) != len(idx) {
+		p.fillAll(out, idx, ErrProtocol)
+
+		return
+	}
+
+	for n, i := range idx {
+		out[i] = reply{msg: items[n], err: items[n].Error()}
+	}
+}
+
+// isDenied tells whether err is the reply of a store that refuses a command to this user: a permission error (NOPERM)
+// or a command that the server does not know. No other error says anything of the permissions of the user.
+func isDenied(err error) bool {
+	reply, ok := valkey.IsValkeyErr(err)
+	if !ok {
+		return false
+	}
+
+	// valkey-go gives the text of an ERR reply without the ERR code
+	msg := strings.TrimPrefix(reply.Error(), "ERR ")
+
+	// EXEC refused by the ACL discards the transaction: the reply is an EXECABORT that names the NOPERM. An EXECABORT of
+	// "previous errors" is a command that failed at queue time: it says nothing of EXEC.
+	return strings.HasPrefix(msg, "NOPERM") || strings.HasPrefix(msg, "unknown command") ||
+		strings.HasPrefix(
+			msg,
+			"unknown subcommand",
+		) || strings.HasPrefix(msg, "EXECABORT Transaction discarded because of: NOPERM")
+}
+
+// deniedIn tells whether a reply is a refusal of a command, see [isDenied].
+func deniedIn(replies []reply) bool {
+	for i := range replies {
+		if isDenied(replies[i].err) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// disableTx turns the transaction off for the provider and logs one warning for the provider, the first time. The
+// warning has no key, id or secret.
+func (p *Provider) disableTx(ctx context.Context) {
+	if !p.tx.CompareAndSwap(true, false) {
+		return
+	}
+
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+		"valkey segments: the user has no MULTI or EXEC permission (+multi +exec), so the segment lookups run "+
+			"without a transaction: the existence of a set and the membership of an id are not read at one instant; "+
+			"grant the permissions or set atomic to false")
+}
+
+// txOverhead is the commands of a transaction that are not the commands of the lookups: MULTI and EXEC.
+const txOverhead = 2
+
+// fillAll sets err as the reply of each command at idx.
+func (*Provider) fillAll(out []reply, idx []int, err error) {
+	for _, i := range idx {
+		out[i] = reply{err: err}
+	}
+}
+
+// allOf returns 0 to n-1.
+func allOf(n int) []int {
+	idx := make([]int, n)
+	for i := range idx {
+		idx[i] = i
+	}
+
+	return idx
+}
+
+// bySlot groups the indexes idx of the commands by the hash slot of their key, in the order of the first command of
+// each slot. The commands of a slot keep their order.
+func bySlot(cmds []valkey.Completed, idx []int) [][]int {
+	var groups [][]int
+
+	slotAt := map[uint16]int{}
+
+	for _, i := range idx {
+		slot := cmds[i].Slot()
+
+		pos, ok := slotAt[slot]
+		if !ok {
+			pos = len(groups)
+			slotAt[slot] = pos
+
+			groups = append(groups, nil)
+		}
+
+		groups[pos] = append(groups[pos], i)
+	}
+
+	return groups
 }
 
 // forEachBounded calls visit for each index below count, from at most limit goroutines, and waits for them.
@@ -899,35 +1043,6 @@ func forEachBounded(limit, count int, visit func(int)) {
 	}
 
 	wg.Wait()
-}
-
-// splitTx returns the indexes of the commands in groups: the first group is the commands that are not in a
-// transaction, the others are one transaction each.
-func splitTx(steps []step) [][]int {
-	var plain []int
-
-	groups := [][]int{nil}
-	pos := 0
-
-	for i := range steps {
-		idx := make([]int, steps[i].width())
-
-		for j := range idx {
-			idx[j] = pos + j
-		}
-
-		pos += len(idx)
-
-		if steps[i].kind == kindTx {
-			groups = append(groups, idx)
-		} else {
-			plain = append(plain, idx...)
-		}
-	}
-
-	groups[0] = plain
-
-	return groups
 }
 
 // idsOf returns the ids of the lookups at idx.
@@ -976,11 +1091,24 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	results := p.do(callCtx, steps, cmds)
-	obs.RoundTrips = 1
+	wasTx := p.tx.Load()
+	replies, trips := p.do(callCtx, cmds, p.loneOf(steps))
+
+	// a user that may not run MULTI or EXEC, when Atomic was not set: the call runs again without a transaction, so
+	// that no evaluation fails for it (a command is sent once: the commands are built again)
+	if wasTx && !p.txExplicit && deniedIn(replies) {
+		p.disableTx(ctx)
+
+		var again int
+
+		replies, again = p.do(callCtx, p.commands(lookups, steps), p.loneOf(steps))
+		trips += again
+	}
+
+	obs.RoundTrips = trips
 
 	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
-	res.read(lookups, steps, results)
+	res.read(lookups, steps, replies)
 
 	obs.Answered = res.answered
 	obs.Unknown = len(lookups) - res.answered
