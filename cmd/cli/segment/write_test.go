@@ -70,7 +70,7 @@ func envs() []env {
 		{name: "memory", start: func(*testing.T) connectFunc {
 			mem, fake := segmentstest.NewMemory(), admintest.New()
 
-			return func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			return func() *segment.Backend { return backendOf(fake, mem) }
 		}},
 		{name: "valkey stub", start: func(t *testing.T) connectFunc {
 			t.Helper()

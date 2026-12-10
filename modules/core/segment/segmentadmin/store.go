@@ -45,6 +45,9 @@ var (
 	ErrBadOptions = errors.New("invalid options")
 	// ErrSwapped is returned when the swap worked and a later step did not: the segment is the new one.
 	ErrSwapped = errors.New("the change is in the store, but a later step failed")
+	// ErrWrongType is wrapped by the error of a store command that the server refused because the key holds a value of
+	// another type (WRONGTYPE). The command is not repaired by a repeat: the key must be fixed by hand.
+	ErrWrongType = errors.New("the key holds a value of another type")
 	// ErrStore is the root of the errors of a store command. The command is named, never its arguments.
 	ErrStore = errors.New("segment store")
 )
@@ -88,6 +91,12 @@ type Mutator interface {
 	Unlink(ctx context.Context, keys ...string) (removed int64, fellBack bool, err error)
 	// SetValue sets a string key.
 	SetValue(ctx context.Context, key, value string) error
+	// SetValueAtVersion sets a string key if, and only if, the version of the metadata hash at metaKey is the given one,
+	// in one step on the server, and tells whether it wrote. The version of a hash that has none, or that does not
+	// exist, is zero; but zero matches only a metadata key that does not exist at all (a hash with only a pending mark
+	// is a change under way, not a segment that nothing wrote), and a version that is not a number matches nothing.
+	// The two keys are given in the same cluster slot or the server refuses the step.
+	SetValueAtVersion(ctx context.Context, metaKey, key, value string, version int64) (written bool, err error)
 	// WriteMeta records a change in the metadata hash of a segment, in one step on the server: the version grows by
 	// one and the other fields are set (see [MetaWrite]). It returns the new version.
 	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)

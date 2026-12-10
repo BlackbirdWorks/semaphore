@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,6 +26,15 @@ import (
 
 const segBare = "bare"
 
+// backendOf is the backend of the two doubles. On a server the metadata of the segment and the fingerprint of its
+// source are keys of one keyspace; here the metadata lives in the double of the writer, so the admin double is told
+// where to read it, and its conditional write compares with the version that the writer recorded.
+func backendOf(admin *admintest.Fake, mem *segmentstest.Memory) *segment.Backend {
+	admin.LinkMeta(mem.Hash)
+
+	return &segment.Backend{Admin: admin, Segments: mem}
+}
+
 // runShared runs a command against the given stores (the same state for every call).
 func runShared(
 	t *testing.T, admin *admintest.Fake, mem *segmentstest.Memory, client segment.S3Client, args ...string,
@@ -43,7 +53,7 @@ func runShared(
 			return nil, io.ErrUnexpectedEOF
 		},
 		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
-			return &segment.Backend{Admin: admin, Segments: mem}, nil
+			return backendOf(admin, mem), nil
 		},
 		NewS3: func(context.Context, *connection.S3Spec, string) (segment.S3Client, error) { return client, nil },
 	}
@@ -177,7 +187,7 @@ func TestRun_hintsQuoteTheFlags(t *testing.T) {
 
 			err := runWith(t.Context(),
 				func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
-					return &segment.Backend{Admin: admin, Segments: mem}, nil
+					return backendOf(admin, mem), nil
 				}, strings.NewReader(""), all, &helper.Streams{Stdout: &out, Stderr: &errOut},
 				[]string{cmdAdd, "a", flagConfig, tt.config, flagSegments, segmentsFile, flagSegment, segFlags})
 
@@ -204,7 +214,7 @@ func TestRun_syncSwapFingerprintFails(t *testing.T) {
 	assert.Contains(t, failed.err.Error(), "record the fingerprint")
 	assert.Contains(t, failed.err.Error(),
 		"state: the members, the version key and the metadata are written, the fingerprint of the source is not\n"+
-			"next: run the same command again, it does the round once more")
+			"next: run the same command again, it replaces the members once more and signals the relays once more")
 	assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
 
 	_, found, err := admin.Value(t.Context(), sourceKey)
@@ -273,7 +283,7 @@ func TestRun_swapRecordFailureHint(t *testing.T) {
 			t.Parallel()
 
 			mem, fake := segmentstest.NewMemory(), admintest.New()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 			metaKey := "semaphore:segment:{" + tt.segment + "}:meta"
 			imp := cmdArgs(cmdImport, tt.segment, flagFrom, "-")
 
@@ -417,7 +427,7 @@ func TestRun_swapMark(t *testing.T) {
 				tt.prepare(admin, mem)
 			}
 
-			connect := func() *segment.Backend { return &segment.Backend{Admin: admin, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(admin, mem) }
 			imp := cmdArgs(cmdImport, seg, flagFrom, "-")
 
 			got := runOn(t, connect, tt.stdin, imp...)
@@ -453,7 +463,8 @@ func TestRun_swapMark(t *testing.T) {
 
 // TestRun_syncFingerprintFenced: another writer that changes the segment after the import recorded its change and
 // before the fingerprint is written leaves the fingerprint unwritten (it would describe members that are no longer
-// there): the error is the typed one, with the exit code of a conflict, and the same command does the round again.
+// there): the import is done, so the command exits 0 and says on stderr that the fingerprint was not recorded, and the
+// same command does the round again.
 func TestRun_syncFingerprintFenced(t *testing.T) {
 	t.Parallel()
 
@@ -490,8 +501,10 @@ func TestRun_syncFingerprintFenced(t *testing.T) {
 			args := append([]string{cmdSync, flagFrom, urlIDs, flagOnce}, tt.extra...)
 
 			got := runShared(t, admin, mem, client, append(args, s3Common(fileS3)...)...)
-			require.ErrorIs(t, got.err, segment.ErrFingerprintSuperseded)
-			assert.Equal(t, helper.ExitConflict, helper.ExitCodeOf(got.err))
+			require.NoError(t, got.err)
+			assert.Contains(t, got.stderr, "warning: the import is done")
+			assert.Contains(t, got.stderr, "state: no fingerprint of this source is stored")
+			assert.Contains(t, got.stderr, "next: nothing to repair")
 			assert.Equal(t, tt.wantVersion, mem.Hash(vipMeta)["version"])
 
 			_, found, err := admin.Value(t.Context(), sourceKey)
@@ -499,4 +512,56 @@ func TestRun_syncFingerprintFenced(t *testing.T) {
 			assert.False(t, found, "the fingerprint of the superseded run is not written")
 		})
 	}
+}
+
+// TestRun_syncNoChangeDiffFingerprintFenced: a diff that found nothing to change still records the fingerprint of its
+// source, and records it only for the state that it looked at. A full import of another source that runs between the
+// look and the write changes the segment, so the late fingerprint would claim input X for the members of input Y and a
+// later sync of X would be skipped for ever: the write is refused, and the next sync of X does its work.
+func TestRun_syncNoChangeDiffFingerprintFenced(t *testing.T) {
+	t.Parallel()
+
+	const (
+		keyOther = "ids/other.txt"
+		urlOther = "s3://bkt/" + keyOther
+	)
+
+	admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+	ref := refOfSegment(segVIP)
+
+	sync := func(from string) *outcome {
+		args := slices.Concat([]string{cmdSync, flagFrom, from, flagOnce, flagDiff}, s3Common(fileS3))
+
+		return runShared(t, admin, mem, client, args...)
+	}
+
+	client.put(keyList, "a\nb\n")
+	require.NoError(t, sync(urlIDs).err)
+	require.Equal(t, "1", mem.Hash(vipMeta)["version"])
+
+	// the same ids in another order: the source changed, the members did not
+	client.put(keyList, "b\na\n")
+	client.put(keyOther, "a\nc\n")
+
+	done := false
+
+	// the no-change diff has released its lock: a full import of another source runs before the fingerprint is written
+	mem.AfterCall("UNLOCK", func() {
+		if done {
+			return
+		}
+
+		done = true
+
+		assert.NoError(t, sync(urlOther).err)
+	})
+
+	got := sync(urlIDs)
+	require.NoError(t, got.err)
+	assert.ElementsMatch(t, []string{"a", "c"}, mem.Members(ref))
+	assert.Equal(t, "2", mem.Hash(vipMeta)["version"])
+
+	// the fingerprint is the one of the other source: the next sync of the first source is not skipped
+	require.NoError(t, sync(urlIDs).err)
+	assert.ElementsMatch(t, []string{"a", "b"}, mem.Members(ref))
 }

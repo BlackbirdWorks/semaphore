@@ -179,7 +179,8 @@ func TestWriter_Set_markFails(t *testing.T) {
 	mem.FailFrom("SETPENDING", 1)
 
 	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"a", "b"})
-	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+	require.ErrorIs(t, err, segments.ErrNotMarked)
+	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Equal(t, []string{"a"}, mem.Members(ref)) // nothing was written without the mark
 }
 
@@ -782,7 +783,8 @@ func TestWriter_Add_pendingMarkUnreadable(t *testing.T) {
 	mem.FailFrom("META", 1)
 
 	_, err := newWriter(t, mem).Add(t.Context(), segVIP, []string{"a"})
-	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+	require.ErrorIs(t, err, segments.ErrMetaUnreadable)
+	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Empty(t, mem.Members(refOf(segVIP)))
 }
 
@@ -795,7 +797,8 @@ func TestWriter_Bump_pendingMarkUnreadable(t *testing.T) {
 	mem.FailFrom("META", 1)
 
 	rep, err := newWriter(t, mem).Bump(t.Context(), segVIP)
-	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+	require.ErrorIs(t, err, segments.ErrMetaUnreadable)
+	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Empty(t, rep.Version)
 	assert.Equal(t, 0, countCalls(mem, 0, announceVIP))
 	assert.Equal(t, 0, countCalls(mem, 0, metaVIP))

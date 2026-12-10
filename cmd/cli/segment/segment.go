@@ -28,13 +28,6 @@ const (
 // ErrNoInput is the failure of add or remove without an id and without --from.
 var ErrNoInput = errors.New("give at least one id, or --from <file|->")
 
-// ErrFingerprintSuperseded is the failure of an import that wrote its members and its metadata, and then found that
-// another writer changed the segment before it could record the fingerprint of its source: the fingerprint is not
-// written (it would describe members that are no longer there), and the next round does its work again. It exits with
-// the code of a lock conflict.
-var ErrFingerprintSuperseded = errors.New(
-	"another writer changed the segment: the fingerprint of the source was not recorded")
-
 // HelpVars returns the kong interpolation variables used by [Cmd] help tags.
 func HelpVars() kong.Vars {
 	return kong.Vars{
@@ -103,6 +96,7 @@ type session struct {
 	com    *Common
 	log    *slog.Logger
 	out    io.Writer
+	warn   io.Writer
 }
 
 func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams, deps *Deps) (*session, error) {
@@ -139,6 +133,7 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 		com:    com,
 		log:    logger,
 		out:    streams.Stdout,
+		warn:   streams.Stderr,
 	}, nil
 }
 
@@ -200,12 +195,13 @@ func wrapErr(err error) error {
 		errors.Is(err, segmentadmin.ErrTempGone), errors.Is(err, segmentadmin.ErrIncomplete),
 		errors.Is(err, segmentadmin.ErrSourceChanged), errors.Is(err, segmentadmin.ErrObjectChanged),
 		errors.Is(err, segments.ErrWriterRunning), errors.Is(err, segments.ErrLockLost),
-		errors.Is(err, segments.ErrLockNotReleased), errors.Is(err, ErrFingerprintSuperseded):
+		errors.Is(err, segments.ErrLockNotReleased):
 		code = helper.ExitConflict
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown
 	case errors.Is(err, segmentadmin.ErrStore), errors.Is(err, segments.ErrNotAnnounced),
-		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrNotMarked),
+		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrMetaUnreadable),
+		errors.Is(err, segments.ErrNotMarked),
 		errors.Is(err, segments.ErrPartial):
 		code = helper.ExitTransport
 	default:

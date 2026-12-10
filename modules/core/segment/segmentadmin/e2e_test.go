@@ -914,7 +914,7 @@ func notNeeded(maker string, srv *segmenttest.Server) []string {
 	var none []string
 
 	if srv.Cluster {
-		none = append(none, "+hset", "+hget", "+hdel", "+hincrby", "+hgetall", "+sscan", "+smismember")
+		none = append(none, "+hset", "+hget", "+hdel", "+hgetall", "+sscan", "+smismember")
 	}
 
 	if srv.Cluster || strings.HasPrefix(maker, "go-redis") {

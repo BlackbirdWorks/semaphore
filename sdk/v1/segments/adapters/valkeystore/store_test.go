@@ -76,6 +76,23 @@ func TestStore_writerNoChange(t *testing.T) {
 	})
 }
 
+func TestStore_writerDamagedMeta(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+
+	segmenttest.RunDamagedMeta(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+		t.Helper()
+
+		client := clientOf(t, srv.Addr())
+
+		backend, err := valkeystore.New(client)
+		require.NoError(t, err)
+
+		return backend, segmenttest.NewValkeyRaw(client)
+	})
+}
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 

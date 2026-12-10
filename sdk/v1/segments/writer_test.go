@@ -57,7 +57,7 @@ func setCases1() []setCase {
 		{
 			name: "the same list writes nothing", segment: segVIP, seed: []string{"a", "b"}, input: []string{"b", "a"},
 			opts: inPlace(), wantMembers: []string{"a", "b"}, seedMeta: true,
-			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2},
+			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, ObservedVersion: 1},
 		},
 		{
 			name:        "the same list with no record of it is announced and recorded once",
@@ -92,7 +92,7 @@ func setCases1() []setCase {
 				versionID: "2", "members": "2", "layout": layoutSet, "mode": modeSnapshot,
 				"updatedAt": clock.Now().UTC().Format(time.RFC3339Nano),
 			},
-			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaVersion: 2},
+			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaVersion: 2, ObservedVersion: 1},
 		},
 		{
 			name: "adds only", segment: segVIP, seed: []string{"a"}, input: []string{"a", "b", "c"}, opts: inPlace(),
@@ -220,7 +220,8 @@ func setCases2() []setCase {
 			wantMembers: []string{"a", "b"},
 			seedMeta:    true,
 			want: segments.Report{
-				Read: 4, Accepted: 2, Unchanged: 2, Rejected: segmentadmin.Rejections{TooLong: 1, Invalid: 1},
+				Read: 4, Accepted: 2, Unchanged: 2, ObservedVersion: 1,
+				Rejected: segmentadmin.Rejections{TooLong: 1, Invalid: 1},
 			},
 		},
 		{
@@ -455,7 +456,7 @@ func TestWriter_Set_twice(t *testing.T) {
 	second, err := writer.Set(t.Context(), segVIP, []string{"b", "a"})
 	require.NoError(t, err)
 
-	assert.Equal(t, segments.Report{Read: 2, Accepted: 2, Unchanged: 2}, *second)
+	assert.Equal(t, segments.Report{Read: 2, Accepted: 2, Unchanged: 2, ObservedVersion: 1}, *second)
 	assert.Empty(t, writesSince(mem, calls))
 	assert.Equal(t, version, mem.Version(vipVersion))
 	assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])

@@ -194,7 +194,8 @@ Writes a new version to the version key of the definition and counts the metadat
 - Counts only: no id is printed, logged (`--debug` logs the steps to stderr) or put in an error.
 - Exit codes:
   - `0` done.
-  - `1` failure (also: the set was replaced and the version could not be bumped).
+  - `1` failure (also: the set was replaced and the version could not be bumped; the metadata key holds a value that
+    is not a hash: nothing was written, remove the key by hand).
   - `2` invalid input: empty input, bad options such as `--max-line-bytes` under 16, a prefix over
     `--max-objects`, a source URL or connection that cannot be resolved.
   - `3` conflict: another import holds the lock, the source changed while it was read, or the swap condition did not
@@ -220,13 +221,13 @@ ACL of the relay (read only) and of the writer, side by side. The writer line li
 
 ```text
 ACL SETUSER relay on >change-me ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan
-ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hincrby +hgetall +sscan +smismember
+ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
 ```
 
 - The ACL does not change for the S3 source and for sync. `+eval` and `+evalsha` run the scripts; the commands inside
   them are checked against the user too (`+script|load` is sent by the Valkey client only). `+cluster|...` and `+role`
   are for a cluster client. Adapt the key patterns to your keys.
-- `+hset +hget +hdel +hincrby +hgetall` keep the metadata record and the pending mark of the writer; `+sscan` and
+- `+hset +hget +hdel +hgetall` keep the metadata record and the pending mark of the writer; `+sscan` and
   `+smismember` read the members for a diff import, a dry run, `add` and `remove`; `+del` releases a lock.
 - `~{semaphore:segment:*` covers the lock and import keys of a `keys` layout segment, which sit in a hash tag.
 - A test runs every path of the tool as a user made from this line, on a single Valkey and a single Redis node, and

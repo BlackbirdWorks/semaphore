@@ -119,10 +119,14 @@ return changed
 	// MetaScript: KEYS meta, and optionally set (a set in the slot of the metadata). ARGV updatedAt, layout, mode,
 	// members, known ("1" when members is the count; else the field is removed), clear (a pending id, or empty). Grows
 	// the version by one, sets the fields, removes the pending field when it holds the clear id, and returns the
-	// version. With a set key the members are counted (SCARD) in the same step and the given count is not used.
+	// version. A version field that is not an integer (a damaged record) counts as zero and is overwritten, so one
+	// write leaves a valid record. A key of another type than a hash is an error of the server, and nothing is written.
+	// With a set key the members are counted (SCARD) in the same step and the given count is not used.
 	MetaScript = `-- meta
-local version = redis.call('HINCRBY', KEYS[1], 'version', 1)
-redis.call('HSET', KEYS[1], 'updatedAt', ARGV[1], 'layout', ARGV[2], 'mode', ARGV[3])
+local raw = redis.call('HGET', KEYS[1], 'version')
+local version = 1
+if raw and string.match(raw, '^%d+$') then version = tonumber(raw) + 1 end
+redis.call('HSET', KEYS[1], 'version', version, 'updatedAt', ARGV[1], 'layout', ARGV[2], 'mode', ARGV[3])
 if KEYS[2] then
   redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
 elseif ARGV[5] == '1' then
@@ -134,6 +138,18 @@ if ARGV[6] ~= '' and redis.call('HGET', KEYS[1], 'pending') == ARGV[6] then
   redis.call('HDEL', KEYS[1], 'pending')
 end
 return version
+`
+
+	// SourceScript: KEYS meta, key. ARGV value, version. Sets the string key and returns 1 when the version of the
+	// metadata hash is the given one, else sets nothing and returns 0, in one step. A metadata key that does not exist
+	// has version zero and matches only zero; a hash that exists matches only its own version, so a hash with only a
+	// pending mark, or a version that is not an integer, matches no version. Both keys must lie in one cluster slot.
+	SourceScript = `-- source
+local missing = redis.call('EXISTS', KEYS[1]) == 0
+if missing and ARGV[2] ~= '0' then return 0 end
+if not missing and (ARGV[2] == '0' or redis.call('HGET', KEYS[1], 'version') ~= ARGV[2]) then return 0 end
+redis.call('SET', KEYS[2], ARGV[1])
+return 1
 `
 
 	// SetPendingScript: KEYS meta. ARGV id. Sets the pending field and returns the value that it replaced (empty when

@@ -36,6 +36,7 @@ type Fake struct {
 	seen     map[string]int
 	sets     map[string]map[string]struct{}
 	after    map[string]func()
+	metaOf   func(key string) map[string]string
 	calls    []string
 	pageSize int
 	mu       sync.Mutex
@@ -492,6 +493,45 @@ func (f *Fake) SetValue(ctx context.Context, key, value string) error {
 	f.strs[key] = value
 
 	return nil
+}
+
+// LinkMeta makes the store read the metadata hash of a segment from elsewhere (the in-memory store of the segment
+// writer keeps the metadata in a double of its own, where a real server has one keyspace): read returns the fields of
+// the hash at the key, none for a key that does not exist. [Fake.SetValueAtVersion] then compares with that hash.
+func (f *Fake) LinkMeta(read func(key string) map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.metaOf = read
+}
+
+// SetValueAtVersion implements [segmentadmin.Store]. A call is recorded as "SET <key>", so that a failure injected
+// for SET reaches it.
+func (f *Fake) SetValueAtVersion(ctx context.Context, metaKey, key, value string, version int64) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "SET", key)
+	if err != nil {
+		return false, err
+	}
+
+	hash := f.hashes[metaKey]
+	if f.metaOf != nil {
+		hash = f.metaOf(metaKey)
+	}
+
+	if len(hash) == 0 {
+		if version != 0 {
+			return false, nil
+		}
+	} else if version == 0 || hash["version"] != strconv.FormatInt(version, 10) {
+		return false, nil
+	}
+
+	f.strs[key] = value
+
+	return true, nil
 }
 
 // Value implements [segmentadmin.Store].

@@ -333,3 +333,59 @@ func TestFake_scans(t *testing.T) {
 
 // errStopScan is what a page callback returns to end a scan.
 var errStopScan = errors.New("stop")
+
+// TestFake_setValueAtVersion: the conditional write compares with the metadata hash of the store, or of the double that
+// LinkMeta names, and a failure injected for SET reaches it.
+func TestFake_setValueAtVersion(t *testing.T) {
+	t.Parallel()
+
+	const (
+		metaKey = "p:{s}:meta"
+		target  = "p:{s}:import:source"
+	)
+
+	const field = "version"
+
+	tests := []struct {
+		link    map[string]string
+		name    string
+		version int64
+		want    bool
+	}{
+		{name: "no record, version zero", want: true},
+		{name: "no record, a version", version: 1},
+		{name: "a linked record of that version", link: map[string]string{field: "3"}, version: 3, want: true},
+		{name: "a linked record of another version", link: map[string]string{field: "3"}, version: 2},
+		{name: "a linked record never matches zero", link: map[string]string{field: "3"}},
+		{name: "a linked record with a version that is no number", link: map[string]string{field: "x"}, version: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := admintest.New()
+			if tt.link != nil {
+				fake.LinkMeta(func(string) map[string]string { return tt.link })
+			}
+
+			wrote, err := fake.SetValueAtVersion(t.Context(), metaKey, target, "fp", tt.version)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, wrote)
+
+			_, found, err := fake.Value(t.Context(), target)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, found)
+		})
+	}
+
+	t.Run("an injected failure", func(t *testing.T) {
+		t.Parallel()
+
+		fake := admintest.New()
+		fake.Fail("SET", 1)
+
+		_, err := fake.SetValueAtVersion(t.Context(), metaKey, target, "fp", 0)
+		require.ErrorIs(t, err, admintest.ErrInjected)
+	})
+}
