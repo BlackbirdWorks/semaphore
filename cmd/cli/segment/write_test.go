@@ -47,6 +47,7 @@ const (
 	wantNotSwapped = "swapped: false"
 	wantRemoved1   = "removed: 1"
 	wantNotExists  = "exists: false"
+	wantMetaV2     = "meta version: 2"
 )
 
 // connectFunc gives a new connection to the store of a test. A command closes the one it was given, so each call is a
@@ -297,7 +298,7 @@ func writeEditCases() []writeCase {
 				{args: cmdArgs(cmdBump, segSnap)},
 			},
 			wantMembers: []string{"a"}, wantAnnounced: true, wantMetaKnown: true,
-			wantOut:  []string{wantVersionLine, "meta version: 2"},
+			wantOut:  []string{wantVersionLine, wantMetaV2},
 			wantMeta: store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeSnapshot, Members: 1, HasMembers: true},
 		},
 		{
@@ -307,7 +308,7 @@ func writeEditCases() []writeCase {
 				{args: cmdArgs(cmdBump, segNover)},
 			},
 			wantMembers: []string{"a"}, wantMetaKnown: true,
-			wantOut:  []string{"meta version: 2", "metadata version was raised"},
+			wantOut:  []string{wantMetaV2, "metadata version was raised"},
 			wantMeta: store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeSnapshot, Members: 1, HasMembers: true},
 		},
 		{
@@ -318,7 +319,7 @@ func writeEditCases() []writeCase {
 				{args: cmdArgs(cmdBump, segVIP)},
 			},
 			wantMembers: []string{"a"}, wantAnnounced: true, wantMetaKnown: true,
-			wantOut:  []string{wantVersionLine, "meta version: 2"},
+			wantOut:  []string{wantVersionLine, wantMetaV2},
 			wantMeta: store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeLookup, Members: 1, HasMembers: true},
 		},
 		{

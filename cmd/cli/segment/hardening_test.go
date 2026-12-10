@@ -512,8 +512,8 @@ func TestRun_hints(t *testing.T) {
 	}
 }
 
-// TestRun_bumpOfASnapshotSegmentWithoutAVersionKey: relays that follow the metadata version of such a segment pull again
-// when it grows, so bump raises it (and creates the record when there is none), prints the note and exits 0.
+// TestRun_bumpOfASnapshotSegmentWithoutAVersionKey: relays that follow the metadata version of such a segment pull
+// again when it grows, so bump raises it (and creates the record when there is none), prints the note and exits 0.
 func TestRun_bumpOfASnapshotSegmentWithoutAVersionKey(t *testing.T) {
 	t.Parallel()
 
@@ -522,9 +522,9 @@ func TestRun_bumpOfASnapshotSegmentWithoutAVersionKey(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		steps       []step
 		wantOut     string
 		wantVersion string
+		steps       []step
 	}{
 		{
 			name:        "a record is counted up",
