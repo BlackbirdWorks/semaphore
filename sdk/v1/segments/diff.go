@@ -229,7 +229,12 @@ func (w *Writer) accept(seg *segment, rec *segmentadmin.Record) (string, segment
 }
 
 func (r *run) diff(ctx context.Context, src Source) error {
-	err := r.readStore(ctx)
+	err := r.observe(ctx)
+	if err != nil {
+		return err
+	}
+
+	err = r.readStore(ctx)
 	if err != nil {
 		return err
 	}
@@ -273,6 +278,24 @@ func (r *run) diff(ctx context.Context, src Source) error {
 	return r.complete(ctx)
 }
 
+// observe reads the version of the metadata under the lock, before the first read of the store, and keeps it in the
+// report: the state that this call looked at. A call that writes nothing has no version of its own, and the caller
+// that records something about what it saw needs one. A dry run holds no lock and writes nothing: it observes nothing.
+func (r *run) observe(ctx context.Context) error {
+	if r.call.dryRun {
+		return nil
+	}
+
+	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err != nil {
+		return r.seg.unreadable("look at the version", err)
+	}
+
+	r.rep.ObservedVersion = meta.Version
+
+	return nil
+}
+
 // beforeWrite runs the step of the caller, if any: after the whole input was read, before the first write, and only
 // when the call has a member to write (an input equal to the members changes nothing that the step would guard).
 func (r *run) beforeWrite(ctx context.Context, changes int64) error {
@@ -311,7 +334,7 @@ func (r *run) tally() (int64, int64) {
 func (r *run) reconcile(ctx context.Context) error {
 	meta, found, err := r.writer.store.Meta(ctx, r.seg.metaKey)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+		return r.seg.unreadable("check the record", err)
 	}
 
 	if meta.Pending == "" && found && meta.HasMembers && meta.Members == r.rep.Unchanged {
@@ -616,7 +639,7 @@ func (r *run) markPending(ctx context.Context) error {
 
 	replaced, err := r.writer.setPending(ctx, r.seg.metaKey, id)
 	if err != nil {
-		return fmt.Errorf("%w: mark the change pending: %w", ErrMetaNotWritten, err)
+		return fmt.Errorf("%w: mark the change pending: %w", ErrNotMarked, r.seg.markFailure(err))
 	}
 
 	// the store reports what the write replaced, in the same step: a mark that came after the read above is noted too
@@ -632,7 +655,7 @@ func (r *run) markPending(ctx context.Context) error {
 func (r *run) inheritMark(ctx context.Context) error {
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
 	if err != nil {
-		return fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
+		return r.seg.unreadable("read the pending mark", err)
 	}
 
 	if meta.Pending == "" {
@@ -658,16 +681,27 @@ func (r *run) dropPending(ctx context.Context) {
 }
 
 // seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
-// one that it saw, so a newer one that a change sets meanwhile stays.
-func (r *run) seePending(ctx context.Context) {
+// one that it saw, so a newer one that a change sets meanwhile stays. A read that fails is an error and nothing is
+// written: it does not say that there is no mark, and a signal that went on would leave an older mark behind. A record
+// that cannot be decoded ([ErrBadMeta]) is the exception: the store answered, the record is what the signal rewrites,
+// and no mark can be read from it, so none is cleared (a mark stays for the next call to announce).
+func (r *run) seePending(ctx context.Context) error {
 	if r.pending != "" {
-		return
+		return nil
 	}
 
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
-	if err == nil {
-		r.pending = meta.Pending
+	if errors.Is(err, ErrBadMeta) {
+		return nil
 	}
+
+	if err != nil {
+		return r.seg.unreadable("read the pending mark", err)
+	}
+
+	r.pending = meta.Pending
+
+	return nil
 }
 
 // settleRecord decides what a record ends. The mark of the call is cleared when it is still the one in the store. A
@@ -684,13 +718,14 @@ func (r *run) settleRecord(ctx context.Context) (bool, error) {
 
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
 	if err != nil {
-		return false, fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
+		return false, r.seg.unreadable("read the pending mark", err)
 	}
 
 	switch {
 	case meta.Pending == "":
 		return true, nil
 	case meta.Pending != own:
+		r.rep.Adopted = true
 		r.pending = meta.Pending
 		r.record, r.keyDone = false, false
 	case r.replaced:
@@ -715,7 +750,10 @@ func (r *run) signal(ctx context.Context) error {
 			return err
 		}
 	} else {
-		r.seePending(fctx)
+		err := r.seePending(fctx)
+		if err != nil {
+			return err
+		}
 	}
 
 	announceErr := r.announce(fctx)
@@ -963,7 +1001,7 @@ func (w *Writer) MarkPending(ctx context.Context, name string) (PendingMark, err
 
 	replaced, err := w.setPending(ctx, r.seg.metaKey, id)
 	if err != nil {
-		return PendingMark{}, fmt.Errorf("%w: %w", ErrNotMarked, err)
+		return PendingMark{}, fmt.Errorf("%w: %w", ErrNotMarked, r.seg.markFailure(err))
 	}
 
 	return PendingMark{id: id, replaced: replaced}, nil

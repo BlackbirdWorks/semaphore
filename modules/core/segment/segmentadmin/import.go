@@ -50,6 +50,10 @@ type Target struct {
 	Key string
 	// Layout is redisproto.LayoutSet (or empty) or redisproto.LayoutKeys.
 	Layout redisproto.Layout
+	// MetaKey is the key of the metadata hash of the segment (see [redisproto.MetaKey]). The fingerprint of a source
+	// counts only for the version that the hash had when it was recorded (see [FingerprintStamp]); empty means that the
+	// segment has no metadata (the version is then zero for ever).
+	MetaKey string
 	// VersionKey is the key that the relay polls for a change, empty for none.
 	VersionKey string
 	// Normalize is the normalization of the ids that the relay applies before a lookup.

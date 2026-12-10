@@ -295,7 +295,7 @@ segments:
   `valkey` (replace `<password>`; the relay reads it from a `fromEnv` or `fromFile` reference):
 
   ```
-  ACL SETUSER relay on ><password> ~* -@all +hello +smismember +exists +sscan +get +hmget +multi +exec
+  ACL SETUSER relay on ><password> ~* -@all +hello +smismember +exists +sscan +get +scard +hmget +multi +exec
   ```
 
   `redis`:
@@ -310,6 +310,7 @@ segments:
   | `smismember` | the `set` layout (every lookup of a set) |
   | `exists` | the `keys` layout, and `missingKey: unknown` |
   | `sscan`, `get` | the `snapshot` mode: the members, and the version key |
+  | `scard` | `valkey` only: the member count that decides whether the relay can hold a set (`lru` with `hold`). Without it the relay logs the failure and looks ids up one at a time (one log line per change of the error, so two held segments of one connection with different refresh periods can log it again when their errors alternate) |
   | `hmget` | `valkey` only: the SDK metadata that a `snapshot` segment with no `version` follows. Without it the segment is loaded at every refresh (one warning) |
   | `multi`, `exec` | the existence check of `missingKey: unknown` is one transaction (`atomic`, on by default, `redis` and `valkey`) |
 

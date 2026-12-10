@@ -283,7 +283,7 @@ func TestWriter_Record(t *testing.T) {
 
 		before := len(mem.Calls())
 		_, err = writer.Record(t.Context(), segVIP, mark)
-		require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+		require.ErrorIs(t, err, segments.ErrMetaUnreadable)
 		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.Zero(t, countCalls(mem, before, announceVIP))
 		assert.NotEmpty(t, mem.Hash(vipMeta)["pending"], "the mark stays in the store")

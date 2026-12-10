@@ -882,3 +882,158 @@ func TestSyncRound_apply(t *testing.T) {
 		})
 	}
 }
+
+// TestSyncRound_stamp: a stored fingerprint skips the round only when it carries the version that the metadata has now
+// and the metadata holds no pending mark; a metadata key of another type never skips (the import reports it).
+func TestSyncRound_stamp(t *testing.T) {
+	t.Parallel()
+
+	const (
+		metaKey  = "semaphore:segment:{vip}:meta"
+		layoutOf = "set"
+	)
+
+	tests := []struct {
+		prepare     func(t *testing.T, store *admintest.Fake, fingerprint string)
+		name        string
+		wantOutcome segmentadmin.Outcome
+	}{
+		{
+			name: "the stamp of the current version",
+			prepare: func(t *testing.T, store *admintest.Fake, source string) {
+				t.Helper()
+
+				version, err := store.WriteMeta(
+					t.Context(),
+					metaKey,
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
+				)
+				require.NoError(t, err)
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(version, source))
+			},
+			wantOutcome: segmentadmin.OutcomeUnchanged,
+		},
+		{
+			name: "the stamp of an older version",
+			prepare: func(t *testing.T, store *admintest.Fake, source string) {
+				t.Helper()
+
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(1, source))
+
+				_, err := store.WriteMeta(
+					t.Context(),
+					metaKey,
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
+				)
+				require.NoError(t, err)
+				_, err = store.WriteMeta(
+					t.Context(),
+					metaKey,
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
+				)
+				require.NoError(t, err)
+			},
+			wantOutcome: segmentadmin.OutcomeChanged,
+		},
+		{
+			name: "the stamp of the current version with a pending mark",
+			prepare: func(t *testing.T, store *admintest.Fake, source string) {
+				t.Helper()
+
+				version, err := store.WriteMeta(
+					t.Context(),
+					metaKey,
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
+				)
+				require.NoError(t, err)
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(version, source))
+
+				_, err = store.SetPending(t.Context(), metaKey, "dead")
+				require.NoError(t, err)
+			},
+			wantOutcome: segmentadmin.OutcomeChanged,
+		},
+		{
+			name: "a hash that has only a pending mark has no version",
+			prepare: func(t *testing.T, store *admintest.Fake, source string) {
+				t.Helper()
+
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(0, source))
+
+				_, err := store.SetPending(t.Context(), metaKey, "dead")
+				require.NoError(t, err)
+			},
+			wantOutcome: segmentadmin.OutcomeChanged,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, objs := admintest.New(), admintest.NewObjects(1)
+			objs.Put(keyA, []byte("a1\n"), false)
+
+			fingerprint, err := syncSource(objs).Fingerprint(t.Context())
+			require.NoError(t, err)
+
+			tt.prepare(t, store, fingerprint)
+
+			target := vipTarget()
+			target.MetaKey = metaKey
+
+			opts := &segmentadmin.SyncOptions{
+				Apply: func(context.Context, segmentadmin.Source, string) (*segmentadmin.Report, error) {
+					return &segmentadmin.Report{}, nil
+				},
+			}
+
+			round := segmentadmin.SyncRound(t.Context(), store, target, syncSource(objs), opts)
+			require.NoError(t, round.Err)
+			assert.Equal(t, tt.wantOutcome, round.Outcome)
+		})
+	}
+}
+
+// TestSyncRound_metaKeyOfAnotherType: a metadata key that holds a string stops the default round (no import runs, the
+// error is the round's) and leaves the round of a callback to the callback, which reports it with its own text.
+func TestSyncRound_metaKeyOfAnotherType(t *testing.T) {
+	t.Parallel()
+
+	const metaKey = "semaphore:segment:{vip}:meta"
+
+	tests := []struct {
+		name        string
+		wantOutcome segmentadmin.Outcome
+		withApply   bool
+		wantWrong   bool
+	}{
+		{name: "the default import", wantOutcome: segmentadmin.OutcomeFailed, wantWrong: true},
+		{name: "a callback", withApply: true, wantOutcome: segmentadmin.OutcomeChanged},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, objs := admintest.New(), admintest.NewObjects(1)
+			objs.Put(keyA, []byte("a1\n"), false)
+			store.Put(metaKey, "not a hash")
+
+			target := vipTarget()
+			target.MetaKey = metaKey
+
+			opts := &segmentadmin.SyncOptions{}
+			if tt.withApply {
+				opts.Apply = func(context.Context, segmentadmin.Source, string) (*segmentadmin.Report, error) {
+					return &segmentadmin.Report{}, nil
+				}
+			}
+
+			round := segmentadmin.SyncRound(t.Context(), store, target, syncSource(objs), opts)
+			assert.Equal(t, tt.wantOutcome, round.Outcome)
+			assert.Equal(t, tt.wantWrong, errors.Is(round.Err, segmentadmin.ErrWrongType))
+			assert.Empty(t, store.Members(liveKey), "no import ran")
+		})
+	}
+}

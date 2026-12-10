@@ -38,10 +38,23 @@ var (
 	// ErrNotAnnounced is returned when the members were changed and the version key could not be written: call
 	// [Writer.Bump].
 	ErrNotAnnounced = errors.New("the members were changed, but the version key was not written: call Bump")
-	// ErrMetaNotWritten is returned when the metadata was not written, before the members were changed or after: the
-	// same call again applies what is missing and records it; [Writer.Bump] records a change that was applied.
+	// ErrMetaNotWritten is returned when the members were changed (or may be) and the metadata, which is the signal,
+	// was not written: the same call again applies what is missing and records it; [Writer.Bump] records a change that
+	// was applied. A failed read of the metadata is [ErrMetaUnreadable], not this.
 	ErrMetaNotWritten = errors.New(
 		"the metadata was not written: repeat the call, or call Bump to record a change that was applied")
+	// ErrMetaUnreadable is returned when a read of the metadata record failed, so that the call could not tell what
+	// the record says (the pending mark, the version). The call writes nothing after a failed read, neither the
+	// metadata nor the version key; the members were changed only when the error also matches [ErrPartial], or when
+	// the call is [Writer.Record] (the change was made by the caller). A failure of the store is usually transient:
+	// repeat the call. A wrapped [ErrBadMeta] is not cured by repeating (the record is damaged): call [Writer.Bump],
+	// which rewrites the record in one step and sends one signal.
+	ErrMetaUnreadable = errors.New("the metadata could not be read: nothing was written after the failed read")
+	// ErrMetaKeyType is returned when the key of the metadata of a segment holds a value that is not a hash. The writer
+	// cannot repair it without destroying that value, so it writes nothing (not the metadata, not the version key) and
+	// every call returns this error until an operator removes the key by hand. It does not match [ErrMetaNotWritten]:
+	// a retry loop must not repeat it.
+	ErrMetaKeyType = errors.New("the key of the segment metadata holds a value that is not a hash")
 	// ErrNotMarked is returned by [Writer.MarkPending] when the mark could not be set: nothing was written.
 	ErrNotMarked = errors.New("the pending mark was not set: nothing was written")
 	// ErrNoPendingMark is returned by [Writer.Record] and [Writer.Unmark] for the zero [PendingMark]: the mark must be
@@ -88,8 +101,17 @@ type Report struct {
 	Duplicates  int64
 	Writes      int64
 	MetaVersion int64
-	Swapped     bool
-	DryRun      bool
+	// ObservedVersion is the version of the metadata that [Writer.Set] and [Writer.SetFrom] read under the lock before
+	// they read the store: zero when the segment has no record. A call that wrote nothing has no MetaVersion of its own;
+	// a caller that records something about the state it looked at (a fingerprint of its input) conditions the write on
+	// this version, so that a change by another writer since the look refuses the record.
+	ObservedVersion int64
+	Swapped         bool
+	DryRun          bool
+	// Adopted tells that a record ([Writer.Record]) found the pending mark of another writer in place of its own, and
+	// ended it: the members that the record covers may then include that writer's change, so a caller that stamps a
+	// source fingerprint on the record must not.
+	Adopted bool
 }
 
 // config is what the options of [New] set.
@@ -173,6 +195,31 @@ type segment struct {
 	runKeys    segmentadmin.RunKeys
 	used       []usedKey
 	ref        store.Ref
+}
+
+// unreadable is the error of a read of the metadata that failed: [ErrMetaKeyType] when the key holds a value that is
+// not a hash (it names the key, which is configuration and no secret), else [ErrMetaUnreadable] with the cause kept.
+func (seg *segment) unreadable(what string, err error) error {
+	if errors.Is(err, segmentadmin.ErrWrongType) {
+		return fmt.Errorf(
+			"%w: %s: nothing was written: remove the key by hand (check what it holds first), then call Bump: %w",
+			ErrMetaKeyType,
+			seg.metaKey,
+			err,
+		)
+	}
+
+	return fmt.Errorf("%w: %s: %w", ErrMetaUnreadable, what, err)
+}
+
+// markFailure is the cause of a pending mark that could not be set: [ErrMetaKeyType] when the key holds a value that is
+// not a hash, else the error itself with what failed.
+func (seg *segment) markFailure(err error) error {
+	if errors.Is(err, segmentadmin.ErrWrongType) {
+		return seg.unreadable("set the pending mark", err)
+	}
+
+	return err
 }
 
 // kindImport names the import keys of a segment in an error.

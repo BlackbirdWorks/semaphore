@@ -24,6 +24,7 @@ import (
 const (
 	idsXY       = "x\ny\n"
 	opWriteMeta = "WRITEMETA"
+	opApply     = "APPLY"
 )
 
 // cutInput is the ids that a stream gives before it fails.
@@ -154,7 +155,7 @@ func TestRun_syncMidInputFailure(t *testing.T) {
 			t.Parallel()
 
 			mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 			ref := refOfSegment(tt.segment)
 			args := syncArgs(tt.segment, flagDiff)
 
@@ -239,7 +240,7 @@ func TestRun_bumpOfALookupSegmentWithoutAVersionKey(t *testing.T) {
 			t.Parallel()
 
 			mem, fake := segmentstest.NewMemory(), admintest.New()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 
 			for _, one := range tt.steps {
 				require.NoError(t, runOn(t, connect, one.stdin, one.args...).err)
@@ -283,7 +284,7 @@ func TestRun_lookupMetadataRecovery(t *testing.T) {
 	t.Parallel()
 
 	mem, fake := segmentstest.NewMemory(), admintest.New()
-	connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+	connect := func() *segment.Backend { return backendOf(fake, mem) }
 	ref := refOfSegment(segFlags)
 
 	mem.FailFrom(opWriteMeta, 1)
@@ -387,7 +388,7 @@ func TestRun_dryRunWritesNothing(t *testing.T) {
 			t.Parallel()
 
 			mem, fake := segmentstest.NewMemory(), admintest.New()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 
 			got := runOn(t, connect, idsXY, tt.args...)
 			require.NoError(t, got.err)
@@ -450,7 +451,7 @@ func TestRun_hints(t *testing.T) {
 			},
 		},
 		{
-			name: "a change that was applied in part", inject: map[string]int{"APPLY": 1},
+			name: "a change that was applied in part", inject: map[string]int{opApply: 1},
 			args:     cmdArgs(cmdAdd, segFlags, "a"),
 			wantCode: helper.ExitTransport,
 			wantLines: []string{
@@ -489,7 +490,7 @@ func TestRun_hints(t *testing.T) {
 			t.Parallel()
 
 			mem, fake := segmentstest.NewMemory(), admintest.New()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 
 			mem.Seed(refOfSegment(segSnap), tt.seed...)
 
@@ -544,7 +545,7 @@ func TestRun_bumpOfASnapshotSegmentWithoutAVersionKey(t *testing.T) {
 			t.Parallel()
 
 			mem, fake := segmentstest.NewMemory(), admintest.New()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 
 			for _, one := range tt.steps {
 				require.NoError(t, runOn(t, connect, one.stdin, one.args...).err)

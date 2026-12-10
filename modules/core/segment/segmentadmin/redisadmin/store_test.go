@@ -61,6 +61,12 @@ func TestStore_serverDown(t *testing.T) {
 	})
 }
 
+func TestStore_wrongType(t *testing.T) {
+	t.Parallel()
+
+	admintest.RunWrongType(t, maker())
+}
+
 func TestStore_pageErrors(t *testing.T) {
 	t.Parallel()
 

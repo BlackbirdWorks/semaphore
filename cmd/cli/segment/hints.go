@@ -8,6 +8,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
+// nextAgain is the next step of a failure that a repeat of the command cures.
+const nextAgain = "next: run the same command again"
+
 // hinted is an error that also tells the operator what state the segment is in and what to run next. The message of the
 // writer errors is shaped for a library ("call Bump"): the command line names its own commands.
 type hinted struct {
@@ -52,6 +55,22 @@ func needsQuote(char rune) bool {
 	return !strings.ContainsRune("_./:=@-", char)
 }
 
+// unreadableLines are the state and the next step of a read of the metadata that failed. The call wrote nothing after
+// the failed read. A damaged record is not cured by repeating: bump rewrites it.
+func (s *session) unreadableLines(ctx context.Context, err error) []string {
+	if errors.Is(err, segments.ErrBadMeta) && s.bumpAllowed(ctx) == nil {
+		return []string{
+			"state: the metadata record of the segment is damaged: this call wrote nothing after reading it",
+			"next: run: " + s.command("bump") + " (it rewrites the record and signals the relays once)",
+		}
+	}
+
+	return []string{
+		"state: the metadata record of the segment could not be read: this call wrote nothing after the failed read",
+		nextAgain,
+	}
+}
+
 // hint adds to err the state and the next command of each failure of the writer that it holds (also when they are
 // joined): a change that was applied in part, a version key or a metadata record that was not written, a lock that was
 // not released. Any other error is returned as it is.
@@ -62,7 +81,7 @@ func (s *session) hint(ctx context.Context, err error) error {
 
 	bump := s.command("bump")
 	stat := s.command("stat")
-	again := "next: run the same command again"
+	again := nextAgain
 
 	var lines []string
 
@@ -76,6 +95,16 @@ func (s *session) hint(ctx context.Context, err error) error {
 		lines = append(lines,
 			"state: the members were changed, but the version key was not written: relays have not been told",
 			"next: "+bump)
+	}
+
+	if errors.Is(err, segments.ErrMetaKeyType) {
+		lines = append(lines,
+			"state: the metadata key of the segment holds a value that is not a hash: nothing was written",
+			"next: check what the key holds, remove it by hand (DEL), then run: "+bump)
+	}
+
+	if errors.Is(err, segments.ErrMetaUnreadable) {
+		lines = append(lines, s.unreadableLines(ctx, err)...)
 	}
 
 	if errors.Is(err, segments.ErrMetaNotWritten) {

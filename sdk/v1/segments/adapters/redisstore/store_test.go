@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -52,6 +53,38 @@ func TestStore_contract(t *testing.T) {
 			require.NoError(t, keysErr)
 			require.NoError(t, client.Del(ctx, keys.Lock).Err())
 		}
+	})
+}
+
+func TestStore_writerNoChange(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+
+	segmenttest.RunNoChange(t, func(t *testing.T) store.Store {
+		t.Helper()
+
+		backend, err := redisstore.New(clientOf(t, srv.Addr()))
+		require.NoError(t, err)
+
+		return backend
+	})
+}
+
+func TestStore_writerDamagedMeta(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+
+	segmenttest.RunDamagedMeta(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+		t.Helper()
+
+		client := clientOf(t, srv.Addr())
+
+		backend, err := redisstore.New(client)
+		require.NoError(t, err)
+
+		return backend, segmenttest.NewRedisRaw(client)
 	})
 }
 

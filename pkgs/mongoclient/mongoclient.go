@@ -9,9 +9,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"os"
 	"strings"
 	"time"
 
@@ -19,6 +16,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/auth"
 )
 
@@ -137,9 +135,9 @@ const authFailureText = "unable to authenticate using mechanism"
 // Refused tells an error of authentication or authorisation: a retry does not pass it.
 func Refused(err error) bool {
 	if authErr, isAuth := errors.AsType[*auth.Error](err); isAuth {
-		// a login that ended on the network (a connection that closed, a timer) tells nothing of the credential, the
-		// same as behind a cleared pool (see refusedBehindPool): one event, one answer
-		return !networkFault(authErr)
+		// only an answer of the server refuses the credential: a login that ended on the network tells nothing of it,
+		// the same as behind a cleared pool (see refusedBehindPool): one event, one answer
+		return serverReplied(authErr)
 	}
 
 	if refusedBehindPool(err) {
@@ -159,15 +157,18 @@ func Refused(err error) bool {
 	return false
 }
 
-// networkFault tells an error whose cause is a connection that closed, reset or timed out.
-func networkFault(err error) bool {
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, os.ErrDeadlineExceeded) {
+// serverReplied tells an error that carries the answer of a server (a failed command with a code). A login that ends
+// with the network (a connection that closed or reset, a timer, a context that the driver cancels while it dials) has
+// none, whatever its text or its wrapped cause: the driver reports one lost connection in more than one shape.
+func serverReplied(err error) bool {
+	reply, isDriver := errors.AsType[driver.Error](err)
+	if isDriver && reply.Code != 0 {
 		return true
 	}
 
-	_, isNet := errors.AsType[net.Error](err)
+	command, isCommand := errors.AsType[mongo.CommandError](err)
 
-	return isNet
+	return isCommand && command.Code != 0
 }
 
 // retryablePoolError is the error of a connection pool that a retry can pass (the driver's RetryablePoolError, which

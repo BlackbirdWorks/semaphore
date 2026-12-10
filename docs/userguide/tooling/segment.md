@@ -83,8 +83,11 @@ dry run: nothing written
   failed leaves no fingerprint, so the same command again does the round.
 - `sync --diff` imports a changed S3 source with the difference. The fingerprint of the source is recorded after the
   members are written.
-- The fingerprint is outside the lock of the members: run one importer for each segment (two importers of one segment at
-  the same time are refused by the lock for the members, but could leave the fingerprint of the other one).
+- The fingerprint is stored with the version that the metadata had when the run finished (the one its own record
+  produced, or, for a difference import that changed nothing, the one it read under its lock). `sync` skips a source only
+  when the stored version is still the current one and the metadata holds no pending mark. Any later change by any writer
+  (the SDK, `add`, `remove`, another import, `bump`) moves the version, and a writer that began a change and died leaves
+  its pending mark: either way the next `sync` of the source does its work again. The only cost is one unneeded import.
 - A difference import reads the whole input before its first write. An input that reports a read error (a connection
   that breaks, an S3 object that changes) changes no member and keeps the fingerprint. A file that is cut cleanly at a
   line end looks like a short file: the tool cannot tell. The atomic swap writes a temporary key while it reads and
@@ -117,13 +120,17 @@ and exits with a non-zero code (`4` when the store failed, `3` for a lock).
 | The version key was not written | The members were changed, relays were not told | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment` |
 | The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again: it records the change. The hint adds `semaphore-cli segment bump` only where `bump` runs (a swap import sets a pending mark before it swaps, so `bump` can repair it) |
 | The lock was not released | The members were changed | Nothing: the lock ends by its ttl (`stat` shows it) |
+| The store failed while the fingerprint was recorded (exit `4`) | The members, the version key and the metadata are written, the fingerprint is not | Run the same command again. A difference import writes nothing and records the fingerprint; a swap import replaces the members and signals the relays once more |
+| The metadata record could not be read (exit `4`) | The command wrote nothing after the failed read (a swap import that was done says that its members and version key are written, and names `bump`) | Run the same command again; for a damaged record (for example a `version` that is not a number) run `semaphore-cli segment bump`: it rewrites the record and signals once |
+| The metadata key holds a value that is not a hash (exit `1`) | Nothing was written: not the members, not the version key, not the record | Check what the key holds, remove it by hand (`DEL`), then run `semaphore-cli segment bump`. The tool never overwrites it |
+| An empty `import` could not take its pending mark away | A mark is left on the segment | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment`: the same command is refused as empty again |
 
 ## Writer user ACL
 
 The line that gives a Valkey or Redis user exactly what the commands send (placeholders; adapt the key patterns):
 
 ```text
-ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hincrby +hgetall +sscan +smismember
+ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
 ```
 
 - A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,

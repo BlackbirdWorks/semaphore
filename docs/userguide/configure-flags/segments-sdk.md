@@ -163,6 +163,8 @@ metadata is in the slot of the default key of a set.
 
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
   uses, and it expires after one hour (`segments.WithLockTTL`) if a writer dies.
+  - A writer that crashed holds every other writer of that segment off for up to that hour (they get `ErrWriterRunning`). Pass a shorter
+    `segments.WithLockTTL` (one second or more; every batch renews it) to bound that. The `semaphore-cli segment` commands use the one-hour default and have no flag for it.
   - A `set` segment checks the lock with every batch. A `keys` segment checks it before every round trip of batches,
     so a lock lost in between is noticed by the next one.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
@@ -178,6 +180,16 @@ metadata is in the slot of the default key of a set.
   pending mark that the failed call left, records the change and announces it, even when it finds no member to write.
   `Bump` records a change without the list (on a `lookup` segment without a version key it writes the metadata only).
   `Bump` does not apply a list.
+- A read of the metadata that fails is `ErrMetaUnreadable`, not `ErrMetaNotWritten`: the call wrote nothing after the
+  failed read (not the record, not the version key). A store that failed is usually transient, so call again. A record
+  that is damaged (a field that cannot be read, a `version` that is not a number) also matches `ErrBadMeta`: calling
+  again does not help, call `Bump`, which rewrites the record in one step and sends one signal. A metadata key that
+  holds a value that is not a hash (a string, for example) is `ErrMetaKeyType`: the writer never overwrites it, writes
+  nothing, and every call returns the error until you remove the key by hand. It does not match `ErrMetaNotWritten`,
+  so a loop that repeats on `ErrMetaNotWritten` does not repeat it.
+- `Set` and `SetFrom` put the version of the metadata that they read under their lock in `Report.ObservedVersion`
+  (zero when the segment has no record). A call that wrote nothing has no `MetaVersion` of its own; a caller that stores
+  something about the state it looked at conditions its write on this version.
 - A lock that stays after a swap that worked comes back as `ErrLockNotReleased` (the change was made and announced;
   the lock ends by its ttl).
 - `Bump` and `Record` take the lock of the segment like every write. If another writer holds it, they write nothing and

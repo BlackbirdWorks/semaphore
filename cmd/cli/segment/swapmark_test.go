@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -25,7 +26,8 @@ const (
 const unmarkWant = "segment: the input holds no valid id: an empty import would wipe the segment " +
 	"(use --allow-empty)\n" +
 	"state: a pending mark is left on the segment, because clearing it failed: the next call announces it\n" +
-	"next: run the same command again, it announces the mark"
+	"next: run: semaphore-cli segment bump --config s3.yaml --segments segments.yaml --segment vip " +
+	"(it announces the mark; the same command again is refused as before)"
 
 func swapArgs() []string {
 	return append([]string{cmdImport, flagFrom, urlIDs}, s3Common(fileS3)...)
@@ -107,6 +109,45 @@ func TestRun_swapImportUnmarkFails(t *testing.T) {
 	require.Error(t, got.err)
 	assert.Equal(t, helper.ExitInvalid, helper.ExitCodeOf(got.err))
 	assert.Equal(t, unmarkWant, got.err.Error())
+	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"])
+}
+
+// TestRun_swapImportUnmarkFailsStoreDown: an empty input is refused as before when the same command runs again, so the
+// hint names bump even when bump cannot say now whether it has work (the store does not answer): "run the same command
+// again" would be refused again.
+func TestRun_swapImportUnmarkFailsStoreDown(t *testing.T) {
+	t.Parallel()
+
+	admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+	client.put(keyList, "")
+	mem.Fail(opClearMark, 1)
+	mem.FailFrom("META", 1) // the check of bump reads the record of a lookup segment without a version key
+
+	args := []string{cmdImport, flagFrom, urlIDs, flagConfig, fileS3, flagSegments, segmentsFile, flagSegment, "bare"}
+	got := runShared(t, admin, mem, client, args...)
+	require.ErrorIs(t, got.err, segmentadmin.ErrEmptyInput)
+	assert.Contains(t, got.err.Error(), "next: when the store answers again, run: semaphore-cli segment bump")
+	assert.Contains(t, got.err.Error(), "--segment bare")
+	assert.NotContains(t, got.err.Error(), "next: run the same command again")
+}
+
+// TestRun_swapImportRecordUnreadable: a swap that is done and whose record could not read the metadata says so, with
+// the state of the members, and names bump (which records the change); the mark stays for the repair.
+func TestRun_swapImportRecordUnreadable(t *testing.T) {
+	t.Parallel()
+
+	admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+	client.put(keyList, "a\nb\n")
+	mem.Fail("META", 1)
+
+	got := runShared(t, admin, mem, client, swapArgs()...)
+	require.ErrorIs(t, got.err, segments.ErrMetaUnreadable)
+	assert.Equal(t, helper.ExitTransport, helper.ExitCodeOf(got.err))
+	assert.Contains(t, got.err.Error(),
+		"state: the members and the version key are written, the metadata record is not: it could not be read")
+	assert.Contains(t, got.err.Error(), "next: run: semaphore-cli segment bump")
+	assert.NotContains(t, got.err.Error(), "run the same command again", "the swap is done: a repeat would swap again")
+	assert.NotContains(t, got.err.Error(), "this call wrote nothing after the failed read")
 	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"])
 }
 

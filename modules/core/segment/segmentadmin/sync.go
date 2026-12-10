@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -52,7 +53,9 @@ type SyncOptions struct {
 	// Wait pauses between rounds. Nil means a timer; a test injects one that returns at once.
 	Wait func(ctx context.Context, delay time.Duration) error
 	// Apply, when set, takes the place of [Import] for a changed source: it makes the segment the ids of src and
-	// records the fingerprint with it, and its report and error are the round's. Nil runs [Import] with Import.
+	// records the fingerprint with it (with a [Target.MetaKey], as [FingerprintStamp] of the version of its own
+	// record; a callback that forwards the fingerprint to [ImportOptions.Fingerprint] has no metadata key and stores
+	// it as it is), and its report and error are the round's. Nil runs [Import] with Import.
 	Apply func(ctx context.Context, src Source, fingerprint string) (*Report, error)
 	// Reader sets how the objects are read.
 	Reader ReaderOptions
@@ -118,7 +121,18 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
 
-	if stored == fingerprint {
+	// The stamp is read before the import: a change after it moves the version, so the record that follows is stale
+	// and the next round does its work again.
+	stamp, trusted, err := currentStamp(ctx, store, target, fingerprint)
+	if errors.Is(err, ErrWrongType) && opts.Apply != nil {
+		stamp, trusted, err = "", false, nil // not a hash: the callback's import reports it, with its own text
+	}
+
+	if err != nil {
+		return Round{Outcome: OutcomeFailed, Err: err}
+	}
+
+	if trusted && stored == stamp {
 		return Round{Outcome: OutcomeUnchanged}
 	}
 
@@ -130,7 +144,7 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 	defer stream.Close()
 
 	importOpts := opts.Import
-	importOpts.Fingerprint = fingerprint
+	importOpts.Fingerprint = stamp
 
 	var rep *Report
 	if opts.Apply != nil {
@@ -247,4 +261,46 @@ func logRound(ctx context.Context, round *Round, took time.Duration) {
 	}
 
 	logctx.From(ctx).LogAttrs(ctx, level, "segment sync round", attrs...)
+}
+
+// FingerprintStamp is the value that is stored for the fingerprint of a source: the fingerprint with the version that
+// the metadata of the segment has once the members are the source's. A fingerprint is valid only for that version: any
+// later change by any writer moves the version, so a stamp that was written late, or that another writer's change
+// left behind, never matches.
+func FingerprintStamp(version int64, fingerprint string) string {
+	return strconv.FormatInt(version, 10) + "|" + fingerprint
+}
+
+// currentStamp is the stamp that a stored fingerprint of the source must equal for the round to skip its work. It is
+// not trusted (trusted is false) while the metadata holds a pending mark: a writer began a change that it has not
+// announced, or died in it, and the members may be half changed whatever the version says.
+func currentStamp(
+	ctx context.Context, store Store, target *Target, fingerprint string,
+) (string, bool, error) {
+	if target.MetaKey == "" {
+		return fingerprint, true, nil // no metadata, no version: the fingerprint stands alone, as the library stores it
+	}
+
+	fields, found, err := store.Fields(ctx, target.MetaKey)
+	if err != nil {
+		return "", false, fmt.Errorf("read the metadata: %w", err)
+	}
+
+	version := "0"
+	pending := false
+
+	if found {
+		version = ""
+
+		for _, field := range fields {
+			switch field.Name {
+			case "version":
+				version = field.Value
+			case "pending":
+				pending = field.Value != ""
+			}
+		}
+	}
+
+	return version + "|" + fingerprint, !pending && version != "", nil
 }

@@ -93,7 +93,9 @@ semaphore-cli segment sync --config relay.yaml --segment vip --from s3://ids-buc
 Keeps the segment in step with an object or a prefix: it checks the source and runs an import when the source is not the one that the live set came from.
 
 - A fingerprint (SHA-256 over key, ETag and size of each object) of the source is stored with the set. A round compares
-  it with the source: equal is `unchanged` with no write, different or none is imported.
+  it with the source: equal is `unchanged` with no write, different or none is imported. The stored value carries the version of the metadata
+  at the end of the import (`<version>|<fingerprint>`): it counts only while that version is the current one and no pending mark
+  is set, so a change by any other writer, finished or dead half way, makes the next round import again.
 - An import without a source fingerprint (a file, standard input) removes the record, so the next sync imports again.
 - Another import holds the lock: `skipped`, logged as a warning, and the next round tries again. `segment stat` shows the
   lock and its ttl.
@@ -194,7 +196,8 @@ Writes a new version to the version key of the definition and counts the metadat
 - Counts only: no id is printed, logged (`--debug` logs the steps to stderr) or put in an error.
 - Exit codes:
   - `0` done.
-  - `1` failure (also: the set was replaced and the version could not be bumped).
+  - `1` failure (also: the set was replaced and the version could not be bumped; the metadata key holds a value that
+    is not a hash: nothing was written, remove the key by hand).
   - `2` invalid input: empty input, bad options such as `--max-line-bytes` under 16, a prefix over
     `--max-objects`, a source URL or connection that cannot be resolved.
   - `3` conflict: another import holds the lock, the source changed while it was read, or the swap condition did not
@@ -219,14 +222,14 @@ Key layouts (see [Redis](../configure-flags/segments-redis.md) and [Valkey](../c
 ACL of the relay (read only) and of the writer, side by side. The writer line lists every command the tool sends:
 
 ```text
-ACL SETUSER relay on >change-me ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan
-ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hincrby +hgetall +sscan +smismember
+ACL SETUSER relay on >change-me ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan +scard +hmget +multi +exec
+ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
 ```
 
 - The ACL does not change for the S3 source and for sync. `+eval` and `+evalsha` run the scripts; the commands inside
   them are checked against the user too (`+script|load` is sent by the Valkey client only). `+cluster|...` and `+role`
   are for a cluster client. Adapt the key patterns to your keys.
-- `+hset +hget +hdel +hincrby +hgetall` keep the metadata record and the pending mark of the writer; `+sscan` and
+- `+hset +hget +hdel +hgetall` keep the metadata record and the pending mark of the writer; `+sscan` and
   `+smismember` read the members for a diff import, a dry run, `add` and `remove`; `+del` releases a lock.
 - `~{semaphore:segment:*` covers the lock and import keys of a `keys` layout segment, which sit in a hash tag.
 - A test runs every path of the tool as a user made from this line, on a single Valkey and a single Redis node, and

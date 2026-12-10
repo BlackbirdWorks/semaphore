@@ -692,6 +692,7 @@ func writerPassword(t *testing.T) string {
 const (
 	sdkEdit  = "edit"
 	sdkFlags = "flags"
+	sdkSwap  = "lookup"
 )
 
 // sdkDefinitions are the segments of the SDK paths: a snapshot set with a version key, a lookup set with one, and a
@@ -699,7 +700,7 @@ const (
 func sdkDefinitions() []segments.Definition {
 	return []segments.Definition{
 		{Name: sdkEdit, Key: segEdit, Mode: segments.ModeSnapshot, VersionKey: versionKeyOf(segEdit)},
-		{Name: "lookup", Key: segSwap, Mode: segments.ModeLookup, VersionKey: versionKeyOf(segSwap)},
+		{Name: sdkSwap, Key: segSwap, Mode: segments.ModeLookup, VersionKey: versionKeyOf(segSwap)},
 		{Name: sdkFlags, Key: segFlags, Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
 	}
 }
@@ -744,9 +745,15 @@ func writerPaths(ctx context.Context, back *backend) error {
 		})
 	}
 
-	steps = append(steps, func() error { return back.store.Ping(ctx) })
+	steps = append(
+		steps,
+		func() error { return back.store.Ping(ctx) },
+		func() error { return fingerprintPath(ctx, back, set) },
+	)
 
 	if back.sdk != nil {
+		// the damage is written through a command on one node: a single node only, like the SDK paths
+		steps = append(steps, func() error { return damagedVersionPath(ctx, back, set) })
 		steps = append(steps, sdkPaths(ctx, back.sdk)...)
 	}
 
@@ -759,6 +766,76 @@ func writerPaths(ctx context.Context, back *backend) error {
 
 	return nil
 }
+
+// fingerprintPath is what a sync round of the CLI sends for the fingerprint of a source: it reads the metadata hash
+// (the version and the pending mark), writes the fingerprint with that version, and reads it back.
+func fingerprintPath(ctx context.Context, back *backend, target *segmentadmin.Target) error {
+	keys, err := segmentadmin.ImportKeys(target.Key, "")
+	if err != nil {
+		return wrapStep("fingerprint", err)
+	}
+
+	meta := target.Key + ":fp-meta"
+
+	_, err = back.store.WriteMeta(
+		ctx,
+		meta,
+		&segmentadmin.MetaWrite{
+			UpdatedAt: "2026-01-01T00:00:00Z",
+			Layout:    string(redissegment.LayoutSet),
+			Mode:      sdkSwap,
+		},
+	)
+	if err != nil {
+		return wrapStep("fingerprint meta", err)
+	}
+
+	_, _, err = back.store.Fields(ctx, meta)
+	if err != nil {
+		return wrapStep("fingerprint read", err)
+	}
+
+	err = back.store.SetValue(ctx, keys.Source, segmentadmin.FingerprintStamp(1, "fp"))
+	if err != nil {
+		return wrapStep("fingerprint write", err)
+	}
+
+	_, _, err = back.store.Value(ctx, keys.Source)
+
+	return wrapStep("fingerprint value", err)
+}
+
+// damagedVersionPath is the repair of a metadata record whose version is not a number: the next write of the record
+// counts from one again, with the commands of the writer line only.
+func damagedVersionPath(ctx context.Context, back *backend, target *segmentadmin.Target) error {
+	meta := target.Key + ":dmg-meta"
+
+	err := back.admin(ctx, "HSET", meta, "version", "damaged")
+	if err != nil {
+		return wrapStep("damage", err)
+	}
+
+	version, err := back.store.WriteMeta(
+		ctx,
+		meta,
+		&segmentadmin.MetaWrite{
+			UpdatedAt: "2026-01-01T00:00:00Z",
+			Layout:    string(redissegment.LayoutSet),
+			Mode:      sdkSwap,
+		},
+	)
+	if err != nil {
+		return wrapStep("repair", err)
+	}
+
+	if version != 1 {
+		return fmt.Errorf("repair: version %d, want 1: %w", version, errBadRepair)
+	}
+
+	return nil
+}
+
+var errBadRepair = errors.New("the damaged version was not repaired")
 
 // sdkPaths are the calls of the SDK writer.
 func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
@@ -914,7 +991,7 @@ func notNeeded(maker string, srv *segmenttest.Server) []string {
 	var none []string
 
 	if srv.Cluster {
-		none = append(none, "+hset", "+hget", "+hdel", "+hincrby", "+hgetall", "+sscan", "+smismember")
+		none = append(none, "+hset", "+hget", "+hdel", "+hgetall", "+sscan", "+smismember")
 	}
 
 	if srv.Cluster || strings.HasPrefix(maker, "go-redis") {

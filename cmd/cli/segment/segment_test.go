@@ -107,7 +107,7 @@ func runCmd(t *testing.T, store *admintest.Fake, stdin string, files map[string]
 
 	var backend *segment.Backend
 	if store != nil {
-		backend = &segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}
+		backend = backendOf(store, segmentstest.NewMemory())
 	}
 
 	err := runWith(
@@ -618,7 +618,7 @@ func TestRun_inputThatNeverEnds(t *testing.T) {
 	go func() {
 		var out, errOut bytes.Buffer
 
-		result <- runWith(ctx, connectTo(&segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}), input, files(),
+		result <- runWith(ctx, connectTo(backendOf(store, segmentstest.NewMemory())), input, files(),
 			&helper.Streams{Stdout: &out, Stderr: &errOut}, append([]string{cmdImport, flagFrom, "-"}, common(segVIP)...))
 	}()
 

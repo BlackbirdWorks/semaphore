@@ -49,3 +49,51 @@ func TestDocker_contract(t *testing.T) {
 		})
 	}
 }
+
+// TestDocker_writerSuites runs the suites of the writer (a call that changes nothing, a damaged metadata record)
+// against a real Redis node and a real Valkey node through go-redis. A cluster is not covered.
+func TestDocker_writerSuites(t *testing.T) {
+	t.Parallel()
+
+	for name, image := range map[string]string{
+		"a Redis node":  segmenttest.RedisImage,
+		"a Valkey node": segmenttest.ValkeyImage,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := segmenttest.StartServer(t, image)
+			client := redis.NewUniversalClient(srv.RedisOptions())
+
+			t.Cleanup(func() { _ = client.Close() })
+
+			segmenttest.RunNoChange(t, func(t *testing.T) store.Store {
+				t.Helper()
+
+				backend, err := redisstore.New(client)
+				require.NoError(t, err)
+
+				return backend
+			})
+
+			segmenttest.RunDamagedMeta(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+				t.Helper()
+
+				backend, err := redisstore.New(client)
+				require.NoError(t, err)
+
+				return backend, segmenttest.NewRedisRaw(client)
+			})
+
+			// the lock always expires, on the clock of a real server (one row waits about a second)
+			segmenttest.RunLockExpiry(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+				t.Helper()
+
+				backend, err := redisstore.New(client)
+				require.NoError(t, err)
+
+				return backend, segmenttest.NewRedisRaw(client)
+			}, true)
+		})
+	}
+}

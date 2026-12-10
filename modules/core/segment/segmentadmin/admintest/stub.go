@@ -394,6 +394,16 @@ func unknownCommand(name string, args []string) string {
 	return "-ERR unknown command '" + name + "', with args beginning with: " + list.String() + "\r\n"
 }
 
+// errWrongType is the reply of a server to a hash command on a key that holds a string.
+const errWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+
+// isString tells whether the key holds a string.
+func (s *Stub) isString(key string) bool {
+	_, str := s.strs[key]
+
+	return str
+}
+
 func (s *Stub) exists(key string) bool {
 	_, set := s.sets[key]
 	_, str := s.strs[key]
@@ -482,6 +492,10 @@ func (s *Stub) sscan(key, cursor string) string {
 
 // hgetall answers a hash as a RESP3 map.
 func (s *Stub) hgetall(key string) string {
+	if s.isString(key) {
+		return errWrongType
+	}
+
 	names := make([]string, 0, len(s.hashes[key]))
 	for name := range s.hashes[key] {
 		names = append(names, name)
@@ -653,12 +667,9 @@ func (s *Stub) eval(args []string) string {
 		reply = s.evalClaim(keys, argv)
 	case strings.HasPrefix(args[1], "-- apply"):
 		reply = s.evalApply(keys, argv)
-	case strings.HasPrefix(args[1], "-- set pending"):
-		reply = s.evalSetPending(keys, argv)
-	case strings.HasPrefix(args[1], "-- clear pending"):
-		reply = s.evalClearPending(keys, argv)
-	case strings.HasPrefix(args[1], "-- meta"):
-		reply = s.evalMeta(keys, argv)
+	case strings.HasPrefix(args[1], "-- set pending"), strings.HasPrefix(args[1], "-- clear pending"),
+		strings.HasPrefix(args[1], "-- meta"), strings.HasPrefix(args[1], "-- source"):
+		reply = s.evalRecord(args[1], keys, argv)
 	case strings.Contains(args[1], opSREM):
 		reply = s.evalEdit(keys, argv)
 	case strings.Contains(args[1], "UNLINK"):
@@ -735,14 +746,17 @@ func (s *Stub) scriptLoad(args []string) string {
 }
 
 func (s *Stub) evalMeta(keys, argv []string) string {
+	if s.isString(keys[0]) {
+		return errWrongType
+	}
+
 	hash := s.hashes[keys[0]]
 	if hash == nil {
 		hash = map[string]string{}
 		s.hashes[keys[0]] = hash
 	}
 
-	version, _ := strconv.Atoi(hash["version"])
-	version++
+	version := int(nextVersion(hash["version"])) // a damaged version counts as zero, as in the script
 	hash["version"] = strconv.Itoa(version)
 	hash["updatedAt"], hash["layout"], hash["mode"] = argv[0], argv[1], argv[2]
 
@@ -762,6 +776,18 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	return integer(version)
 }
 
+// evalRecord runs the scripts of the metadata record and of the pending mark, told apart by their first line.
+func (s *Stub) evalRecord(script string, keys, argv []string) string {
+	switch {
+	case strings.HasPrefix(script, "-- set pending"):
+		return s.evalSetPending(keys, argv)
+	case strings.HasPrefix(script, "-- clear pending"):
+		return s.evalClearPending(keys, argv)
+	}
+
+	return s.evalMeta(keys, argv)
+}
+
 // hset sets one field of a hash: HSET key field value.
 func (s *Stub) hset(args []string) string {
 	if s.hashes[args[1]] == nil {
@@ -776,6 +802,10 @@ func (s *Stub) hset(args []string) string {
 
 // evalSetPending sets the pending field of a hash and answers with the id that it replaced.
 func (s *Stub) evalSetPending(keys, argv []string) string {
+	if s.isString(keys[0]) {
+		return errWrongType
+	}
+
 	if s.hashes[keys[0]] == nil {
 		s.hashes[keys[0]] = map[string]string{}
 	}
