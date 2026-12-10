@@ -87,6 +87,16 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		}
 	}
 
+	return p.finishInit(ctx, callCtx, &res)
+}
+
+// finishInit probes the read of the metadata, and records that the store works when Init found nothing wrong.
+func (p *Provider) finishInit(ctx, callCtx context.Context, res *result) error {
+	err := p.probeMeta(ctx, callCtx, res)
+	if err != nil {
+		return err
+	}
+
 	p.record(ClassNone)
 
 	return nil

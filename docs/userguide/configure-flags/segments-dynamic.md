@@ -91,6 +91,31 @@ redis-cli SET semaphore:segment:beta:version "$(date +%s)"
 
 - A `snapshot` segment reads the version and pulls the set again only when it changed. With no version it pulls the
   whole set at every refresh.
+- On a `valkey` connection, a `snapshot` segment that declares no `version` follows the metadata that the
+  [segments SDK](segments-sdk.md) writes. The relay reads it every `5s` by default (the metadata read has no setting of its own: `version.interval` applies to a
+  declared `version.key` only; the read runs at the shortest interval of the snapshot segments of the same segments file
+  on the connection, so a keyed snapshot with `version.interval: 1s` makes it run every second too), in one round trip for all such segments of a
+  segments file on one connection (the flag sets that share a segments file share the read; each other segments file
+  that uses the connection costs one more), and pulls the set again only when the SDK changed it. A set written by
+  hand has no metadata and is pulled at every refresh, as before. A `version.key` in the definition wins and the
+  metadata is not read. A snapshot segment does not use `version.value`: with only that, it is pulled at every refresh.
+  - A segment that is written through the SDK is changed through the SDK (or `semaphore-cli segment`). The relay
+    pulls it only when the metadata version moved, so a hand edit (`SADD`, `SREM`) of such a segment is not seen until
+    the next SDK write. After a hand edit call `Writer.Bump` of the SDK (it counts the metadata up), or import the
+    segment again with `semaphore-cli segment import`. To manage a segment by hand, do not write it with the SDK, or delete its metadata key, `<keyPrefix>{<name>}:meta` (`semaphore:segment:{vip}:meta` for
+    the segment `vip` with the default prefix).
+  - The relay takes the version and the time of the change as the token, so a segment that is deleted and imported
+    again, even with the same counter, is pulled. It is tested against a single Valkey node, not against Valkey
+    Cluster.
+  - If the store fails while the relay reads the metadata, the segment counts as failed in that poll, like a failed
+    read of a `version.key`: it answers `STALE` and the relay reports it, until a poll works.
+  - The user of the connection needs `+hmget` too. Without it the relay logs one warning and follows no metadata.
+  - `/info` shows it for each flag set under `config.flagSets[].segments.dynamicStates.snapshots`: `versionSource`
+    (`sdk` or `key`; left out when nothing versions the segment and it is pulled at every refresh), and for `sdk` the
+    `version`, `updatedAt` (UTC), `members` and `pending` that the relay read. While the last read of the metadata
+    failed, `stale` is `true` and these are the last good read, not the state of the store. A segment that the SDK writes for the
+    first time shows `pending` and no version until the first change is announced.
+  - A `lookup` segment does not follow it: its cache entries expire, and an SDK change drops nothing.
 - To replace a segment, build the new set under another key and rename it over the old one. Do not delete it and add
   members again. Redis and Valkey remove an empty set, so an emptied segment looks missing.
 - `semaphore-cli segment import` writes a set for you, see [segment](../tooling/segment.md).

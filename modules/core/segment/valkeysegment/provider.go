@@ -37,7 +37,10 @@ type segmentConfig struct {
 	key        string
 	versionKey string
 	layout     Layout
-	snapshot   bool
+	// metaKey is the key of the metadata of the segment when the version of the segment is the one of the metadata
+	// (see SegmentOptions.MetaVersion), empty for a segment with a version key or none.
+	metaKey  string
+	snapshot bool
 }
 
 // Provider is a [segment.Provider] over Valkey (or Redis) through valkey-go. It is safe for concurrent use.
@@ -51,12 +54,16 @@ type Provider struct {
 	segs      map[string]*segmentConfig
 	closeDone chan struct{} // closed when the owned client has closed, see startClose
 	missing   MissingKey
+	// metaSegs are the names of the segments that follow the metadata of the writer, sorted; meta is what was read.
+	metaSegs  []string
+	meta      metaState
 	probeSets []string // keys of the set segments that Init probes: one per namespace
 	probeKeys []string // member keys that Init probes for the keys layout: one per namespace
 	inflight  ctxwait.Group
 	timeout   time.Duration
 	maxID     int
 	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
+	metaMu    sync.Mutex
 	closeOnce sync.Once
 	lastFail  atomic.Uint32
 	ready     atomic.Bool
@@ -68,6 +75,8 @@ type Provider struct {
 	cluster bool
 	// txExplicit is true when Atomic was set in the options: Init fails instead of turning tx off.
 	txExplicit bool
+	// metaOff is true once the store denied the read of the metadata, see disableMeta.
+	metaOff atomic.Bool
 }
 
 var (
@@ -122,8 +131,11 @@ func New(client Client, opts *Options) (*Provider, error) {
 
 	prov.stopCtx, prov.stopStore = context.WithCancel(context.Background())
 
-	for name, so := range opts.Segments {
-		cfg := &segmentConfig{layout: so.Layout, key: so.Key, versionKey: so.VersionKey, snapshot: so.Snapshot}
+	for name, segOpt := range opts.Segments {
+		cfg := &segmentConfig{
+			layout: segOpt.Layout, key: segOpt.Key, versionKey: segOpt.VersionKey, snapshot: segOpt.Snapshot,
+			metaKey: metaKeyOf(prefix, name, &segOpt),
+		}
 		if cfg.layout == "" {
 			cfg.layout = LayoutSet
 		}
@@ -135,6 +147,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 		prov.segs[name] = cfg
 	}
 
+	prov.metaSegs = metaNames(prov.segs)
 	prov.probeSets, prov.probeKeys = redisproto.ProbeKeys(placements(prov.segs))
 
 	if moded, ok := client.(interface{ Mode() valkey.ClientMode }); ok {

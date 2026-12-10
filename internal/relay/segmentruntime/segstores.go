@@ -74,7 +74,7 @@ func CheckDynamic(doc *flagspec.SegmentsDocument, stores Stores) DynamicCheck {
 			out.Reasons = append(out.Reasons, fmt.Sprintf(
 				"%s.connection: %q is a %q connection, which cannot serve segments", path, def.Connection, facts.Kind))
 		default:
-			err := segment.RequireMode(def.Name, segment.Mode(def.Mode), facts.Kind, facts.Capabilities)
+			err := segment.RequireMode(def.Name, segment.Mode(def.Mode), facts.Kind, &facts.Capabilities)
 			if err != nil {
 				out.Reasons = append(out.Reasons, path+".mode: "+err.Error())
 			}

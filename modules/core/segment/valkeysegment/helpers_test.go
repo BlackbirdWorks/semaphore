@@ -31,11 +31,13 @@ const (
 type stubServer struct {
 	ln       net.Listener
 	sets     map[string]map[string]bool
-	values   map[string]string   // string keys: the version keys
-	sorted   map[string][]string // the sorted members of a set, cached for SSCAN, dropped when the set is written
+	values   map[string]string            // string keys: the version keys
+	hashes   map[string]map[string]string // hash keys: the metadata of the segments
+	sorted   map[string][]string          // the sorted members of a set, cached for SSCAN, dropped when the set is written
 	keys     map[string]bool
 	counts   map[string]int
 	failSeg  map[string]bool
+	hmgetErr map[string]string // raw error reply of HMGET for the keys that contain the text
 	conns    map[net.Conn]struct{}
 	gate     chan struct{}
 	between  func(name string) // see OnCommand
@@ -126,6 +128,26 @@ func (s *stubServer) Heal() {
 
 	s.failed = false
 	s.failSeg = map[string]bool{}
+}
+
+// failHMGet makes HMGET answer the raw error reply for the keys that contain the text, and works for the others.
+func (s *stubServer) failHMGet(text, raw string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.hmgetErr == nil {
+		s.hmgetErr = map[string]string{}
+	}
+
+	s.hmgetErr[text] = raw
+}
+
+// healHMGet removes the per-key HMGET errors.
+func (s *stubServer) healHMGet() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hmgetErr = nil
 }
 
 // refuse makes the server answer an error reply to the command.
@@ -441,7 +463,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 		}
 
 		return "+PONG\r\n", true
-	case cmdSMISMEMBER, cmdEXISTS, "SSCAN", "GET", cmdSCARD:
+	case cmdSMISMEMBER, cmdEXISTS, "SSCAN", "GET", cmdSCARD, "HMGET":
 		data := s.readData(name, args, garbage, only)
 
 		if between != nil {
@@ -674,6 +696,8 @@ func (s *stubServer) readData(name string, args []string, garbage, only string) 
 		return s.sscan(args[1:])
 	case name == cmdSCARD:
 		return s.scard(args[1])
+	case name == "HMGET":
+		return s.hmget(args[1:])
 	default:
 		return s.read(name, args[1:])
 	}
@@ -724,6 +748,7 @@ func newStubServer(tb testing.TB) *stubServer {
 		ln:      ln,
 		sets:    map[string]map[string]bool{},
 		values:  map[string]string{},
+		hashes:  map[string]map[string]string{},
 		sorted:  map[string][]string{},
 		keys:    map[string]bool{},
 		counts:  map[string]int{},
@@ -795,4 +820,58 @@ func serveCluster(tb testing.TB, primary *stubServer, replicas ...*stubServer) {
 		node.slots = reply
 		node.mu.Unlock()
 	}
+}
+
+// hmget answers HMGET key field...: one bulk string for each field the hash has, nil for the others.
+func (s *stubServer) hmget(args []string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.wrongType(args[0]) {
+		return replyWrongType
+	}
+
+	for text, raw := range s.hmgetErr {
+		if strings.Contains(args[0], text) {
+			return raw
+		}
+	}
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(len(args)-1) + "\r\n")
+
+	for _, field := range args[1:] {
+		val, ok := s.hashes[args[0]][field]
+		if !ok {
+			_, _ = out.WriteString("$-1\r\n")
+
+			continue
+		}
+
+		_, _ = out.WriteString("$" + strconv.Itoa(len(val)) + "\r\n" + val + "\r\n")
+	}
+
+	return out.String()
+}
+
+// setHash replaces a hash with the given names and values.
+func (s *stubServer) setHash(key string, pairs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	hash := map[string]string{}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		hash[pairs[i]] = pairs[i+1]
+	}
+
+	s.hashes[key] = hash
+}
+
+// removeHash deletes a hash.
+func (s *stubServer) removeHash(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.hashes, key)
 }

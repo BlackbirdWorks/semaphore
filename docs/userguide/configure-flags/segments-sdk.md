@@ -88,8 +88,11 @@ The mode of the segment decides, not the caller.
 | `lookup` | Changes the members in place. Writes no version key | When its cache entry for the id expires (`lru.ttl` of the segment; at once when its cache is off) |
 | `snapshot` | Changes the members, then writes the version key once | At its next version poll, when it pulls the whole segment again |
 
-- A `snapshot` segment with `version.key` in its definition is pulled by the relay when the value changes. Without it,
-  the relay pulls the whole segment at every scheduled refresh and sees the change then.
+- A `snapshot` segment with no `version` in its definition follows the metadata of the SDK on a `valkey` connection:
+  the relay reads it every `5s` by default and pulls the whole segment when the writer changed it. The read has no setting
+  of its own: it runs at the shortest `version.interval` of the snapshot segments of the same segments file on the
+  connection (one read for all of them). A `version.key` wins.
+  Elsewhere, the relay pulls the whole segment at every scheduled refresh.
 - A `snapshot` set that changes a lot is replaced in one atomic step in the store, so the store never holds a
   half-written set. A small change goes in place. The first load of an empty `snapshot` set counts as a large change.
   - A relay pulls a large set in pages. If a swap happens while it is between pages, it can read old and new members
@@ -153,7 +156,8 @@ metadata is in the slot of the default key of a set.
 
 - A call that changes nothing does not touch it, unless the record is missing or says another count than the store
   holds (for example after a writer died): then the call records it and announces it once.
-- The relay does not read the metadata yet. Today it reacts to the version key.
+- The relay reads it for a `snapshot` segment with no `version` on a Valkey connection (see
+  [dynamic segments](segments-dynamic.md)). That path is tested on a single node, not on Valkey Cluster.
 
 ## Safety
 

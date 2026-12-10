@@ -1,8 +1,12 @@
 package corehttp
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 )
 
 // addSegmentInfo adds the live state of the dynamic segments to the info of the configuration: the state of each
@@ -35,5 +39,28 @@ func addSegmentInfo(info *model.ConfigInfo, segments *relaycore.SegmentsStatus) 
 		}
 
 		set.Segments.DynamicStates.Healthy, set.Segments.DynamicStates.StoreError = health.Healthy, health.StoreError
+		set.Segments.DynamicStates.Snapshots = snapshotVersions(health.Snapshots)
 	}
+}
+
+// snapshotVersions is where the version of each snapshot segment comes from, sorted by name.
+func snapshotVersions(snapshots map[string]segmentruntime.SnapshotStatus) []model.SegmentVersionInfo {
+	if len(snapshots) == 0 {
+		return nil
+	}
+
+	out := make([]model.SegmentVersionInfo, 0, len(snapshots))
+
+	for _, name := range slices.Sorted(maps.Keys(snapshots)) {
+		status := snapshots[name]
+		out = append(out, model.SegmentVersionInfo{
+			Name: name, VersionSource: string(status.VersionSource),
+			SDK: model.SegmentSDKMetaInfo{
+				UpdatedAt: status.SDK.UpdatedAt, Members: status.SDK.Members, Version: status.SDK.Version,
+				Pending: status.SDK.Pending, Stale: status.SDK.Stale,
+			},
+		})
+	}
+
+	return out
 }
