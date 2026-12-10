@@ -2,8 +2,8 @@ package dynamoproto
 
 import (
 	"errors"
-	"hash/fnv"
 	"fmt"
+	"hash/fnv"
 	"strconv"
 	"strings"
 	"time"
