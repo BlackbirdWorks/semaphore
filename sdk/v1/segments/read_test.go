@@ -38,26 +38,26 @@ func TestWriter_Contains(t *testing.T) {
 		},
 		{
 			name: "ids are normalised as the relay does", segment: segVIP, seed: []string{"a"},
-			ids: []string{spacedA, "toolong", "\xff", "", "a\nb"}, opts: []segments.Option{
+			ids: []string{spacedA, tooLong, "\xff", "", newlineID}, opts: []segments.Option{
 				segments.WithNormalize(resolver.NormalizeTrimLower), segments.WithMaxIDBytes(4),
 			},
 			want: []bool{true, false, false, false, false}, wantLookup: []string{containsVIP},
 		},
 		{name: "no id asks nothing", segment: segVIP, want: []bool{}},
 		{
-			name: "only ids that cannot be members asks nothing", segment: segVIP, ids: []string{"\xff", "toolong"},
+			name: "only ids that cannot be members asks nothing", segment: segVIP, ids: []string{"\xff", tooLong},
 			opts: []segments.Option{segments.WithNormalize(resolver.NormalizeTrimLower), segments.WithMaxIDBytes(4)},
 			want: []bool{false, false},
 		},
 		{
 			name: "an id that the relay looks up is found even when a write would reject it", segment: segVIP,
-			seed: []string{"a\nb", ""}, ids: []string{"a\nb", "", " A\nB "}, want: []bool{true, true, true},
+			seed: []string{newlineID, ""}, ids: []string{newlineID, "", " A\nB "}, want: []bool{true, true, true},
 			opts:       []segments.Option{segments.WithNormalize(resolver.NormalizeTrimLower)},
 			wantLookup: []string{containsVIP},
 		},
 		{
 			name: "member keys: an id with a newline is looked up, the bare prefix is not", segment: segCats,
-			seed: []string{"a\nb"}, ids: []string{"a\nb", ""}, want: []bool{true, false},
+			seed: []string{newlineID}, ids: []string{newlineID, ""}, want: []bool{true, false},
 			wantLookup: []string{"CONTAINS cats"},
 		},
 		{

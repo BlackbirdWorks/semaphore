@@ -533,43 +533,6 @@ func (f *Fake) KeyTTL(ctx context.Context, key string) (bool, time.Duration, err
 	return f.exists(key), f.ttls[key], nil
 }
 
-// exists tells whether a key of any type is there; the caller holds the lock.
-func (f *Fake) exists(key string) bool {
-	_, set := f.sets[key]
-	_, str := f.strs[key]
-	_, hash := f.hashes[key]
-
-	return set || str || hash
-}
-
-// keysWith lists the keys of every type that start with the prefix, each once, as a scan of a server does; the
-// caller holds the lock.
-func (f *Fake) keysWith(prefix string) []string {
-	seen := map[string]bool{}
-
-	for key := range f.strs {
-		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
-	}
-
-	for key := range f.sets {
-		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
-	}
-
-	for key := range f.hashes {
-		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
-	}
-
-	var out []string
-
-	for key, match := range seen {
-		if match {
-			out = append(out, key)
-		}
-	}
-
-	return out
-}
-
 // CountKeys implements [segmentadmin.Store].
 func (f *Fake) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
 	f.mu.Lock()
@@ -792,6 +755,43 @@ func (f *Fake) ClearPending(ctx context.Context, key, id string) error {
 	}
 
 	return nil
+}
+
+// exists tells whether a key of any type is there; the caller holds the lock.
+func (f *Fake) exists(key string) bool {
+	_, set := f.sets[key]
+	_, str := f.strs[key]
+	_, hash := f.hashes[key]
+
+	return set || str || hash
+}
+
+// keysWith lists the keys of every type that start with the prefix, each once, as a scan of a server does; the
+// caller holds the lock.
+func (f *Fake) keysWith(prefix string) []string {
+	seen := map[string]bool{}
+
+	for key := range f.strs {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	for key := range f.sets {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	for key := range f.hashes {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	var out []string
+
+	for key, match := range seen {
+		if match {
+			out = append(out, key)
+		}
+	}
+
+	return out
 }
 
 // pages cuts a sorted list into the pages that a scan answers.

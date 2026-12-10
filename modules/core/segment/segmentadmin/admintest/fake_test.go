@@ -300,7 +300,11 @@ func TestFake_scans(t *testing.T) {
 	}))
 
 	assert.Equal(t, [][]string{{"a", "b"}, {"a", "b"}, {"c"}, {"c"}}, members)
-	assert.Equal(t, [][]string{{memberKey1, memberKey2}, {memberKey1, memberKey2}, {memberKey3, live}, {memberKey3, live}}, keys)
+	assert.Equal(
+		t,
+		[][]string{{memberKey1, memberKey2}, {memberKey1, memberKey2}, {memberKey3, live}, {memberKey3, live}},
+		keys,
+	)
 
 	stop := errStopScan
 

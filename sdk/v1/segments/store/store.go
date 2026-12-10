@@ -17,8 +17,8 @@ import (
 var ErrMaybeChanged = errors.New("the store may have changed")
 
 // ErrNotReleased is wrapped by an error of [Writer.Replace] that swapped the members and then could not release the
-// lock: the change happened, and the lock ends by its ttl. The writer tries to release it again and reports it when that
-// fails too.
+// lock: the change happened, and the lock ends by its ttl. The writer tries to release it again and reports it when
+// that fails too.
 var ErrNotReleased = errors.New("the swap happened, but the lock was not released")
 
 // Layout is how the members of a segment are stored.
@@ -79,13 +79,13 @@ type MetaWrite struct {
 	Layout Layout
 	// Mode is "snapshot" or "lookup".
 	Mode string
-	// ClearPending is the pending id (see [Writer.SetPending]) that this write ends: the store removes the pending mark
-	// in the same step when it still holds this id, and leaves a newer one. Empty removes nothing.
-	ClearPending string
 	// CountSet is the set that the store counts in the same step as the record, for the count (Members and HasMembers
 	// are then not used): the count is true at the moment of the write, whoever wrote last. The set must lie in the slot
 	// of the metadata key. Nil counts nothing.
 	CountSet *Ref
+	// ClearPending is the pending id (see [Writer.SetPending]) that this write ends: the store removes the pending mark
+	// in the same step when it still holds this id, and leaves a newer one. Empty removes nothing.
+	ClearPending string
 	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
 	// HasMembers says that Members is known. When it is false the store forgets the old count: a stale count is worse
@@ -150,7 +150,8 @@ type Writer interface {
 	Apply(ctx context.Context, ref *Ref, change *Change) (changed int64, held bool, err error)
 	// Replace makes the members exactly the ids, so that a reader sees the old list or the new one and never a part.
 	// It runs under the lock of the token: a lock that another token holds is an error and nothing changes; a free
-	// lock (the writer's has lived its ttl) is taken for the token, as Lock does. It releases the lock when it is done; a swap that happened and whose release failed is an error that wraps [ErrNotReleased].
+	// lock (the writer's has lived its ttl) is taken for the token, as Lock does. It releases the lock when it is done;
+	// a swap that happened and whose release failed is an error that wraps [ErrNotReleased].
 	// A layout that cannot be swapped is an error. writes counts the commands it sent. Another writer may take the lock
 	// once it is released and before the first writer records its change: the count that [Writer.WriteMeta] records is
 	// taken at the write, so it stays true, but the order of the two records is not guaranteed.

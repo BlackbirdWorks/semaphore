@@ -80,9 +80,9 @@ func TestWriter_Set_diesBeforeSignal(t *testing.T) {
 	assert.Equal(t, 1, countCalls(mem, before, announceVIP))
 }
 
-// TestWriter_Bump_keepsMarkOfRunningWriter pins the lock rule of Bump: it runs between the pending mark of a Set and its
-// first batch, announces, and must not clear the mark of that running Set: when the Set then dies, the next call still
-// finds the mark and announces.
+// TestWriter_Bump_keepsMarkOfRunningWriter pins the lock rule of Bump: it runs between the pending mark of a Set and
+// its first batch, announces, and must not clear the mark of that running Set: when the Set then dies, the next call
+// still finds the mark and announces.
 func TestWriter_Bump_keepsMarkOfRunningWriter(t *testing.T) {
 	t.Parallel()
 
@@ -130,8 +130,8 @@ func TestWriter_Bump_keepsMarkOfRunningWriter(t *testing.T) {
 	assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
 }
 
-// TestWriter_Bump_recoversOlderMark pins that a Bump that finds the segment free clears the mark that a writer that died
-// left, and releases its lock.
+// TestWriter_Bump_recoversOlderMark pins that a Bump that finds the segment free clears the mark that a writer that
+// died left, and releases its lock.
 func TestWriter_Bump_recoversOlderMark(t *testing.T) {
 	t.Parallel()
 
@@ -373,8 +373,8 @@ func TestWriter_Set_swapCountIsTrueAtWrite(t *testing.T) {
 	assert.Equal(t, "3", mem.Hash(vipMeta)["members"])
 }
 
-// TestWriter_Set_swapReleaseFails pins that a swap that happened and whose lock could not be released is reported, and that
-// a release that works on the second try is not.
+// TestWriter_Set_swapReleaseFails pins that a swap that happened and whose lock could not be released is reported, and
+// that a release that works on the second try is not.
 func TestWriter_Set_swapReleaseFails(t *testing.T) {
 	t.Parallel()
 
@@ -434,8 +434,8 @@ type panicSource struct{}
 
 func (panicSource) Next() (segments.Record, error) { panic("source failed") }
 
-// TestWriter_Set_keysLostReply pins that after a keys layout update whose reply was lost the metadata keeps no count: the
-// confirmed changes are not the members that the store holds.
+// TestWriter_Set_keysLostReply pins that after a keys layout update whose reply was lost the metadata keeps no count:
+// the confirmed changes are not the members that the store holds.
 func TestWriter_Set_keysLostReply(t *testing.T) {
 	t.Parallel()
 

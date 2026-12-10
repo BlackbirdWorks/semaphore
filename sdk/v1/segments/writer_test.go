@@ -175,7 +175,7 @@ func setCases1() []setCase {
 		},
 		{
 			name: "a list of rejected lines is refused too", segment: segVIP, seed: []string{"a"},
-			input: []string{"", "a\nb"}, wantErr: segments.ErrEmptyInput, wantMembers: []string{"a"},
+			input: []string{"", newlineID}, wantErr: segments.ErrEmptyInput, wantMembers: []string{"a"},
 			want: segments.Report{Read: 2, Rejected: segmentadmin.Rejections{Empty: 1, Invalid: 1}},
 		},
 	}
@@ -211,7 +211,7 @@ func setCases2() []setCase {
 			name:    "ids are normalised as the relay does",
 			segment: segVIP,
 			seed:    []string{"a", "b"},
-			input:   []string{spacedA, "B", "toolong", "\xff"},
+			input:   []string{spacedA, "B", tooLong, "\xff"},
 			opts: append(
 				inPlace(),
 				segments.WithNormalize(resolver.NormalizeTrimLower),

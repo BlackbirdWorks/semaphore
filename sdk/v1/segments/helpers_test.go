@@ -32,6 +32,8 @@ const (
 	catsMeta     = "semaphore:segment:{cats}:meta"
 	otherToken   = "other"
 	spacedA      = " A "
+	newlineID    = "a\nb"
+	tooLong      = "toolong"
 	applyVIP     = "APPLY vip"
 	announceVIP  = "ANNOUNCE " + vipVersion
 	metaVIP      = "WRITEMETA " + vipMeta

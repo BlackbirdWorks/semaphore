@@ -97,11 +97,11 @@ func validName(name string) bool {
 	return true
 }
 
-// DefinitionsOf reads the dynamic segments of a segments document of the relay that live on a connection: a segment with
-// a connection; the static ones have no store and are skipped. A document may define segments on several connections,
-// each with its own store, so the connection of the store that the writer will use is given and only its segments are
-// kept. An empty connection is accepted for a document whose dynamic segments are all on one connection; when they are
-// on several, the error names them. The document is validated first.
+// DefinitionsOf reads the dynamic segments of a segments document of the relay that live on a connection (a segment
+// with a connection; the static ones have no store and are skipped). A document may define segments on several
+// connections, each with its own store, so the connection of the store that the writer will use is given and only its
+// segments are kept. An empty connection is accepted for a document whose dynamic segments are all on one
+// connection; when they are on several, the error names them. The document is validated first.
 func DefinitionsOf(doc *flagspec.SegmentsDocument, connection string) ([]Definition, error) {
 	err := flagspec.ValidateSegments(doc)
 	if err != nil {

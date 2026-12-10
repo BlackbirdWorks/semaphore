@@ -305,33 +305,6 @@ func (s *Store) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bo
 	return card, false, nil
 }
 
-// countKeys counts the member keys with SCAN, up to limit, leaving the control keys out before they count toward the
-// limit, as a scan does.
-func (s *Store) countKeys(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
-	keys, err := keysOf(ref, "")
-	if err != nil {
-		return 0, false, err
-	}
-
-	counter := segmentadmin.NewKeyCounter(limit)
-
-	err = s.admin.EachKey(ctx, ref.Key, func(found []string) error {
-		if counter.Add(memberIDs(ref, &keys, found)) {
-			return errCounted
-		}
-
-		return nil
-	})
-	if err != nil && !errors.Is(err, errCounted) {
-		return int64(counter.Count()), counter.More(), fmt.Errorf("count: %w", err)
-	}
-
-	return int64(counter.Count()), counter.More(), nil
-}
-
-// errCounted stops the scan of countKeys when its counter is full.
-var errCounted = errors.New("counted")
-
 // Announce implements [store.Store].
 func (s *Store) Announce(ctx context.Context, key, value string) error {
 	err := s.admin.SetValue(ctx, key, value)
@@ -430,6 +403,33 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 		Pending: pending,
 	}, true, nil
 }
+
+// countKeys counts the member keys with SCAN, up to limit, leaving the control keys out before they count toward the
+// limit, as a scan does.
+func (s *Store) countKeys(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
+	keys, err := keysOf(ref, "")
+	if err != nil {
+		return 0, false, err
+	}
+
+	counter := segmentadmin.NewKeyCounter(limit)
+
+	err = s.admin.EachKey(ctx, ref.Key, func(found []string) error {
+		if counter.Add(memberIDs(ref, &keys, found)) {
+			return errCounted
+		}
+
+		return nil
+	})
+	if err != nil && !errors.Is(err, errCounted) {
+		return int64(counter.Count()), counter.More(), fmt.Errorf("count: %w", err)
+	}
+
+	return int64(counter.Count()), counter.More(), nil
+}
+
+// errCounted stops the scan of countKeys when its counter is full.
+var errCounted = errors.New("counted")
 
 // applyKeys checks the lock with its own command and then writes the member keys in one pipeline (the keys are in other
 // slots than the lock, so no step covers both: see [store.Writer]).

@@ -34,14 +34,14 @@ type run struct {
 	writer  *Writer
 	seg     *segment
 	rep     *Report
-	token   string
-	pending string // the pending id that the signal of this call clears
 	members map[string]uint8
 	planned map[string]struct{} // the ids of a dry run that were looked up
+	lockErr error               // the lock that a swap left, when it could not be released
+	token   string
+	pending string // the pending id that the signal of this call clears
 	chunk   []string
 	stale   int64
 	call    callConfig
-	lockErr error // the lock that a swap left, when it could not be released
 	locked  bool
 	unsure  bool // a call failed after it was sent: what it confirmed is not all it did
 	keep    bool // a mark that was set by a call that may still run is not this call's to clear
@@ -437,8 +437,8 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 	return nil
 }
 
-// plan is the apply of a dry run: it asks the store which of the ids are members, in one round trip (a read, no lock, no
-// write), and counts what the call would add or remove. An id counts once, however often the list names it.
+// plan is the apply of a dry run: it asks the store which of the ids are members, in one round trip (a read: no lock,
+// no write), and counts what the call would add or remove. An id counts once, however often the list names it.
 func (r *run) plan(ctx context.Context, ids []string, remove bool) error {
 	fresh := make([]string, 0, len(ids))
 
@@ -773,8 +773,8 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 //
 // A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
 // Bump clears a mark only while it holds the lock of the segment, which no running writer does; when another writer
-// holds the lock, Bump still announces, leaves the mark, and that writer (or the next call after its lock ended) signals
-// and clears it.
+// holds the lock, Bump still announces and leaves the mark: that writer (or the next call after its lock ended)
+// signals and clears it.
 func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 	r, err := w.begin(name, nil)
 	if err != nil {

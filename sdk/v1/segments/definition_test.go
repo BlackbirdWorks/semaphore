@@ -149,24 +149,26 @@ func TestNewFromDocument(t *testing.T) {
 	require.Error(t, err)
 }
 
+const connWest = "west"
+
 func TestDefinitionsOf_connections(t *testing.T) {
 	t.Parallel()
 
 	doc := &flagspec.SegmentsDocument{Segments: []flagspec.SegmentDefinition{
 		{Name: "east-one", Connection: "east"},
-		{Name: "west-one", Connection: "west"},
-		{Name: "west-two", Connection: "west", Mode: "lookup"},
+		{Name: "west-one", Connection: connWest},
+		{Name: "west-two", Connection: connWest, Mode: "lookup"},
 		{Name: "static-one", Members: flagspec.MemberList{"a"}},
 	}}
 
 	tests := []struct {
 		name       string
 		connection string
-		wantNames  []string
 		wantErr    string
+		wantNames  []string
 	}{
 		{name: "the segments of the east store", connection: "east", wantNames: []string{"east-one"}},
-		{name: "the segments of the west store", connection: "west", wantNames: []string{"west-one", "west-two"}},
+		{name: "the segments of the west store", connection: connWest, wantNames: []string{"west-one", "west-two"}},
 		{name: "a connection without segments", connection: "north"},
 		{
 			name:    "no connection for a document with two",

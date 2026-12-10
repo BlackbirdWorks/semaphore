@@ -36,6 +36,10 @@ const (
 	unlinkKeys     = 2500
 	unlinkCommands = 3
 	unlinkBatch    = 1000
+	unlinkRefused  = 2
+	metaStamp      = "2026-12-09T10:00:00Z"
+	modeLookup     = "lookup"
+	layoutSet      = "set"
 	metaAdded      = 3
 )
 
@@ -551,7 +555,12 @@ func caseHashKey(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 	_, found, err := store.Fields(ctx, hashKey)
 	require.NoError(tb, err)
 
-	return fmt.Sprintf("keys=%s ttl=%t,%d removed=%d left=%s gone=%t", before, exists, ttl, removed, scan(), found)
+	left := scan()
+
+	_, _, err = store.Unlink(ctx, memberPrefix+"s") // the cases share a server: leave nothing behind
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("keys=%s ttl=%t,%d removed=%d left=%s gone=%t", before, exists, ttl, removed, left, found)
 }
 
 func caseMetaCount(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
@@ -563,7 +572,7 @@ func caseMetaCount(ctx context.Context, tb testing.TB, store segmentadmin.Store)
 	metaKey := liveKey + ":meta"
 
 	_, err = store.WriteMeta(ctx, metaKey, &segmentadmin.MetaWrite{
-		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", CountKey: liveKey, Members: 99,
+		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, CountKey: liveKey, Members: metaFirst,
 	})
 	require.NoError(tb, err)
 
@@ -676,7 +685,7 @@ func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) stri
 	const key = liveKey + ":meta"
 
 	write := &segmentadmin.MetaWrite{
-		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", Members: metaFirst, HasMembers: true,
+		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, Members: metaFirst, HasMembers: true,
 	}
 
 	one, err := store.WriteMeta(ctx, key, write)
@@ -752,7 +761,7 @@ func casePending(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 
 	other := pendingOf(ctx, tb, store)
 	write := &segmentadmin.MetaWrite{
-		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", ClearPending: "two",
+		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, ClearPending: "two",
 	}
 
 	_, err := store.WriteMeta(ctx, key, write)
@@ -868,7 +877,7 @@ func RunUnlinkPartial(t *testing.T, newStore func(t *testing.T, addr string) seg
 	_, err := store.SetKeys(t.Context(), keys)
 	require.NoError(t, err)
 
-	srv.RefuseUnlinkAt(2)
+	srv.RefuseUnlinkAt(unlinkRefused)
 
 	removed, fell, err := store.Unlink(t.Context(), keys...)
 	require.ErrorIs(t, err, segmentadmin.ErrStore)

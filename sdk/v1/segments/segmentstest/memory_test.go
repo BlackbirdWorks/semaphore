@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+const segName = "vip"
+
 func TestMemory_contract(t *testing.T) {
 	t.Parallel()
 
@@ -29,7 +31,7 @@ func TestMemory_helpers(t *testing.T) {
 
 	ctx := t.Context()
 	mem := segmentstest.NewMemory()
-	ref := &store.Ref{Name: "vip", Key: "k", Layout: store.LayoutSet}
+	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
 	stamp := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
 
 	mem.Seed(ref, "b", "a")
@@ -62,7 +64,7 @@ func TestMemory_helpers(t *testing.T) {
 func TestMemory_injection(t *testing.T) {
 	t.Parallel()
 
-	ref := &store.Ref{Name: "vip", Key: "k", Layout: store.LayoutSet}
+	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
 	ops := map[string]func(ctx context.Context, mem *segmentstest.Memory) error{
 		"LOCK": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, err := mem.Lock(ctx, ref, "t", time.Minute)
@@ -160,7 +162,7 @@ func TestMemory_Replace_releaseFails(t *testing.T) {
 
 	ctx := t.Context()
 	mem := segmentstest.NewMemory()
-	ref := &store.Ref{Name: "vip", Key: "k", Layout: store.LayoutSet}
+	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
 
 	mem.Fail("RELEASE", 1)
 
@@ -171,7 +173,9 @@ func TestMemory_Replace_releaseFails(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, mem.Members(ref)) // the swap happened
 	assert.True(t, mem.Held(ref))                         // and the lock stayed
 
-	_, err = mem.WriteMeta(ctx, "m", &store.MetaWrite{UpdatedAt: time.Unix(0, 0), Layout: store.LayoutSet, CountSet: ref})
+	_, err = mem.WriteMeta(
+		ctx, "m", &store.MetaWrite{UpdatedAt: time.Unix(0, 0), Layout: store.LayoutSet, CountSet: ref},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "2", mem.Hash("m")["members"]) // counted at the write
 }

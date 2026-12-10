@@ -19,6 +19,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+const keyN = "k:{n}"
+
 // box holds a client, so that a helper returns a type and not an interface.
 type box struct{ valkey.Client }
 
@@ -81,7 +83,7 @@ func TestStore_stopped(t *testing.T) {
 	change := &store.Change{Token: "t", Batches: [][]string{{"a"}}}
 
 	for _, layout := range []store.Layout{store.LayoutSet, store.LayoutKeys} {
-		ref := &store.Ref{Name: "n", Key: "k:{n}", Layout: layout}
+		ref := &store.Ref{Name: "n", Key: keyN, Layout: layout}
 
 		_, err = backend.Lock(ctx, ref, "t", time.Minute)
 		require.ErrorIs(t, err, context.Canceled)
@@ -105,7 +107,7 @@ func TestStore_stopped(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 	}
 
-	set := &store.Ref{Name: "n", Key: "k:{n}", Layout: store.LayoutSet}
+	set := &store.Ref{Name: "n", Key: keyN, Layout: store.LayoutSet}
 	rep := &store.Replacement{IDs: slices.Values([]string{"a"}), Token: "t"}
 
 	_, err = backend.Replace(ctx, set, rep)
@@ -222,7 +224,7 @@ func TestStore_Replace_releaseFails(t *testing.T) {
 	backend, err := valkeystore.New(clientOf(t, srv.Addr()))
 	require.NoError(t, err)
 
-	ref := &store.Ref{Name: "n", Key: "k:{n}", Layout: store.LayoutSet}
+	ref := &store.Ref{Name: "n", Key: keyN, Layout: store.LayoutSet}
 
 	held, err := backend.Lock(t.Context(), ref, "t", time.Minute)
 	require.NoError(t, err)

@@ -40,7 +40,8 @@ var (
 	ErrNotAnnounced = errors.New("the members were changed, but the version key was not written: call Bump")
 	// ErrMetaNotWritten is returned when the metadata was not written, before the members were changed or after: the
 	// same call again applies what is missing and records it; [Writer.Bump] records a change that was applied.
-	ErrMetaNotWritten = errors.New("the metadata was not written: repeat the call, or call Bump if the change was applied")
+	ErrMetaNotWritten = errors.New(
+		"the metadata was not written: repeat the call, or call Bump if the change was applied")
 	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
