@@ -10,8 +10,9 @@ import (
 // maxSpacingShift caps the spacing of full reads at 1<<6 = 64 passes.
 const maxSpacingShift = 6
 
-// minFlaps is the number of consecutive full reads with a changed count offset before full reads are spaced out: one
-// racy count costs nothing.
+// minFlaps is the number of consecutive full reads with a changed count offset before full reads are spaced out. A
+// racy count costs one change of the offset and a change back, so it is the adapter that keeps it from being a flap:
+// a read that says [Read.Inconsistent] is recorded but never compared with, or taken as, the offset that flaps count.
 const minFlaps = 2
 
 // Set is the held state of one flag file. Its methods are safe for concurrent use; a pass (Plan, the read, Full or
@@ -25,6 +26,7 @@ type Set struct {
 	mark          int64
 	modified      int64
 	offset        int
+	trusted       int
 	flaps         int
 	spacing       int
 	live          int
@@ -32,6 +34,7 @@ type Set struct {
 	lastFull      time.Duration
 	pendingReason Reason
 	hasOffset     bool
+	hasTrusted    bool
 	synced        bool
 	forceFull     bool
 	planned       bool
@@ -101,6 +104,7 @@ func (s *Set) Full(r Read) Result {
 	s.modified = max(s.modified, top)
 	s.synced, s.forceFull = true, false
 	s.stats.FullPasses++
+	s.stats.FullRereads += max(r.Attempts-1, 0)
 	s.stats.ItemsApplied += differs
 	s.stats.TombstonesApplied += got.tombstones
 	s.lastFull = s.plannedMark()
@@ -350,8 +354,19 @@ func (s *Set) setOffset(r Read) {
 
 	offset := r.Count - s.live
 
+	if r.Inconsistent {
+		// the keys and the members of this read disagree: the offset is what the deltas must keep while the
+		// disagreement lasts, but it is no change of the store that the flaps count, and the offset of the last
+		// consistent read stays the one that the next read is compared with
+		s.offset, s.hasOffset = offset, true
+		s.stats.CountOffset = offset
+		s.stats.Unreconciled = offset != 0
+
+		return
+	}
+
 	switch {
-	case s.hasOffset && offset != s.offset:
+	case s.hasTrusted && offset != s.trusted:
 		s.flaps++
 		s.stats.PersistentMismatches++
 
@@ -364,6 +379,7 @@ func (s *Set) setOffset(r Read) {
 	}
 
 	s.offset, s.hasOffset = offset, true
+	s.trusted, s.hasTrusted = offset, true
 	s.stats.CountOffset = offset
 	s.stats.Unreconciled = offset != 0
 }

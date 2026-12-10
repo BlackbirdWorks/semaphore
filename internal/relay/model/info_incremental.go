@@ -23,6 +23,9 @@ type IncrementalFileInfo struct {
 	// FullReads and DeltaReads count the reads that were applied: the whole file, and only what changed.
 	FullReads  int `json:"fullReads"`
 	DeltaReads int `json:"deltaReads"`
+	// FullRereads counts the times a full read went over the whole file again because its keys and its sorted set
+	// disagreed (a writer between the reads, say): a count that keeps rising is a store whose keys and members differ.
+	FullRereads int `json:"fullRereads"`
 	// ItemsApplied counts the items that changed the state held in memory, TombstonesApplied the tombstones among them.
 	ItemsApplied      int `json:"itemsApplied"`
 	TombstonesApplied int `json:"tombstonesApplied"`

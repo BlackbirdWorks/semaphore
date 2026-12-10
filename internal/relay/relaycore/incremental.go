@@ -46,6 +46,7 @@ func incrementalFiles(all []deltaset.KeyStats) []model.IncrementalFileInfo {
 			LastFullReason:     stats.LastFullReason.String(),
 			FullReads:          stats.FullPasses,
 			DeltaReads:         stats.DeltaPasses,
+			FullRereads:        stats.FullRereads,
 			ItemsApplied:       stats.ItemsApplied,
 			TombstonesApplied:  stats.TombstonesApplied,
 			TombstonesHeld:     stats.HeldTombstones,

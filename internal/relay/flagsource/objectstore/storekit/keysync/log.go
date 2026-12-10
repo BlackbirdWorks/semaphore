@@ -44,6 +44,7 @@ const (
 	msgPast    = "flag file: no member has an update time in the future any more"
 	msgNotJSON = "flag file: values that are no JSON are not read; " +
 		"the flags keep the definition held (a flag with none held is absent)"
+	msgReread    = "flag file: a full read went over the file again, as its keys and its sorted set differed"
 	msgJSONAgain = "flag file: every flag value is JSON again"
 )
 
