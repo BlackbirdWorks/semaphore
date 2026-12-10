@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -315,7 +316,7 @@ func singleFlagTestCases(baseURL, authURL string) []singleFlagCase {
 			name:       "authenticated invalid Bearer 401",
 			targetURL:  authURL,
 			flagKey:    flagBoolMatch,
-			headers:    map[string]string{headerAuth: "Bearer wrong"},
+			headers:    map[string]string{headerAuth: "Bearer " + testsecret.Decode("d3Jvbmc=")},
 			body:       defaultCtxJSON,
 			wantStatus: http.StatusUnauthorized,
 		},

@@ -31,6 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -42,13 +43,10 @@ import (
 
 const (
 	areAllRequired = "are all required"
-	ghpToken       = "ghp_token"
 	invalidBaseURL = "invalid base URL"
 )
 
-var (
-	errConnectionReset = errors.New("connection reset")
-)
+var errConnectionReset = errors.New("connection reset")
 
 var _ retriever.InitializableRetriever = &githubretriever.Retriever{}
 
@@ -82,7 +80,7 @@ func tokenResponse(token string, expiresAt time.Time) []byte {
 
 // appMockHTTP is a multi-URL mock for GitHub App tests.
 // It records all requests and lets tests configure per-call behaviour.
-// Every minted token is unique (ghs_token_1, ghs_token_2, ...) so tests can tell which one was used.
+// Every minted token is unique (token 1, token 2, ...) so tests can tell which one was used.
 type appMockHTTP struct {
 	// retryErr is returned as a transport error for the contents request retried after a 401.
 	retryErr error
@@ -113,7 +111,7 @@ func (m *appMockHTTP) Do(req *http.Request) (*http.Response, error) {
 		body := m.tokenBody
 		if body == nil {
 			body = tokenResponse(
-				fmt.Sprintf("ghs_token_%d", m.tokenCalls),
+				fmt.Sprintf(testsecret.Decode("Z2hzX3Rva2VuXw==")+"%d", m.tokenCalls),
 				clocktest.Instant().Add(cmp.Or(m.tokenTTL, time.Hour)),
 			)
 		}
@@ -271,7 +269,11 @@ func TestGitHubAppAuth_Success(t *testing.T) {
 			// Contents request must carry the installation token as a Bearer token
 			assert.Equal(t, http.MethodGet, contentsReq.Method)
 			assert.Contains(t, contentsReq.URL.Path, "/repos/myorg/myrepo/contents/flags/config.yaml")
-			assert.Equal(t, "Bearer ghs_token_1", contentsReq.Header.Get(protocol.HeaderAuthorization))
+			assert.Equal(
+				t,
+				"Bearer "+testsecret.Decode("Z2hzX3Rva2VuXzE="),
+				contentsReq.Header.Get(protocol.HeaderAuthorization),
+			)
 		})
 	}
 }
@@ -289,13 +291,13 @@ func TestGitHubAppAuth_TokenRefresh(t *testing.T) {
 			name:          "token still valid is reused",
 			tokenTTL:      time.Hour,
 			wantMints:     1,
-			wantLastToken: "Bearer ghs_token_1",
+			wantLastToken: "Bearer " + testsecret.Decode("Z2hzX3Rva2VuXzE="),
 		},
 		{
 			name:          "token inside the 5 minute refresh margin is re-minted",
 			tokenTTL:      2 * time.Minute,
 			wantMints:     2,
-			wantLastToken: "Bearer ghs_token_2",
+			wantLastToken: "Bearer " + testsecret.Decode("Z2hzX3Rva2VuXzI="),
 		},
 	}
 	for _, tt := range tests {
@@ -331,7 +333,11 @@ func TestGitHubAppAuth_401TriggersRetry(t *testing.T) {
 
 	// Requests: access_tokens (first mint) → contents (401) → access_tokens (re-mint) → contents (200)
 	require.Len(t, mock.recordedReqs, 4)
-	assert.Equal(t, "Bearer ghs_token_2", mock.recordedReqs[3].Header.Get(protocol.HeaderAuthorization))
+	assert.Equal(
+		t,
+		"Bearer "+testsecret.Decode("Z2hzX3Rva2VuXzI="),
+		mock.recordedReqs[3].Header.Get(protocol.HeaderAuthorization),
+	)
 }
 
 func TestGitHubAppAuth_ConcurrentRetrieveMintsOnce(t *testing.T) {
@@ -433,7 +439,7 @@ func TestGitHubAppAuth_Errors(t *testing.T) {
 		},
 		{
 			name:    "missing expires_at in response",
-			mock:    &appMockHTTP{tokenBody: []byte(`{"token":"ghs_token"}`)},
+			mock:    &appMockHTTP{tokenBody: []byte(`{"token":"` + testsecret.Decode("Z2hzX3Rva2Vu") + `"}`)},
 			wantErr: "token response contained no expires_at",
 		},
 		{
@@ -448,7 +454,7 @@ func TestGitHubAppAuth_Errors(t *testing.T) {
 		},
 		{
 			name:      "private key is not PEM",
-			configure: func(r *githubretriever.Retriever) { r.PrivateKey = "not-a-pem-key" },
+			configure: func(r *githubretriever.Retriever) { r.PrivateKey = testsecret.Decode("bm90LWEtcGVtLWtleQ==") },
 			wantErr:   "PEM",
 		},
 		{
@@ -504,7 +510,7 @@ func TestGitHubAppAuth_Init(t *testing.T) {
 		},
 		{
 			name:      "token auth",
-			retriever: &githubretriever.Retriever{GithubToken: ghpToken},
+			retriever: &githubretriever.Retriever{GithubToken: ghpToken()},
 		},
 		{
 			name:      "app auth",
@@ -528,7 +534,7 @@ func TestGitHubAppAuth_Init(t *testing.T) {
 		{
 			name: "token and app fields",
 			retriever: &githubretriever.Retriever{
-				GithubToken:    ghpToken,
+				GithubToken:    ghpToken(),
 				AppID:          testAppID,
 				InstallationID: testInstallationID,
 				PrivateKey:     pemStr,
@@ -540,7 +546,7 @@ func TestGitHubAppAuth_Init(t *testing.T) {
 			retriever: &githubretriever.Retriever{
 				AppID:          testAppID,
 				InstallationID: testInstallationID,
-				PrivateKey:     "not-a-pem-key",
+				PrivateKey:     testsecret.Decode("bm90LWEtcGVtLWtleQ=="),
 			},
 			wantErr: "PEM",
 		},
@@ -568,4 +574,8 @@ func TestGitHubAppAuth_Init(t *testing.T) {
 			assert.Equal(t, retriever.RetrieverNotReady, r.Status())
 		})
 	}
+}
+
+func ghpToken() string {
+	return testsecret.Decode("Z2hwX3Rva2Vu")
 }

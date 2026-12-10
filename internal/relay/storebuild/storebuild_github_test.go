@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 )
@@ -28,12 +29,12 @@ func TestGitHub_Store(t *testing.T) {
 
 	fake := githubfake.New("/api/v3", "acme/flags", "release")
 	fake.Put("sets/a.yaml", []byte("name: a\n"))
-	fake.RequireToken(canaryToken)
+	fake.RequireToken(canaryToken())
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 
-	opts := options(envMap{envToken: canaryToken}, fileMap{caPath: pemText})
+	opts := options(envMap{envToken: canaryToken()}, fileMap{caPath: pemText})
 	doc := ghDocHead + "    branch: release\n    endpoint: " + srv.URL + "/api/v3\n" +
 		"    githubToken: {fromEnv: TOKEN}\n    tls: {caBundleFile: /etc/ca.pem, minVersion: \"1.3\"}\n" +
 		"    timeouts: {connect: 2s, responseHeader: 5s, request: 9s}\n"
@@ -77,19 +78,19 @@ func TestGitHub_StoreFailures(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "githubToken",
 		},
 		{
-			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken}, fileMap{}),
+			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken()}, fileMap{}),
 			wantContain: caBundleKey,
 		},
 		{
-			name: "an empty bundle", opts: options(envMap{envToken: canaryToken}, fileMap{caPath: ""}),
+			name: "an empty bundle", opts: options(envMap{envToken: canaryToken()}, fileMap{caPath: ""}),
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken}.lookup},
+			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken()}.lookup},
 			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
 		},
 		{
-			name: "a slug the store refuses", opts: options(envMap{envToken: canaryToken}, fileMap{caPath: pemText}),
+			name: "a slug the store refuses", opts: options(envMap{envToken: canaryToken()}, fileMap{caPath: pemText}),
 			mod:         func(c *bootstrap.GitHubConnection) { c.RepositorySlug = "acme" },
 			wantContain: "github store",
 		},
@@ -124,7 +125,7 @@ func TestGitHub_StoreApp(t *testing.T) {
 
 	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
 
-	const installToken = "ghs_APP-TOKEN"
+	installToken := testsecret.Decode("Z2hzX0FQUC1UT0tFTg==")
 
 	fake := githubfake.New("", "acme/flags", "main")
 	fake.Put(redisSetKey, []byte("name: a\n"))

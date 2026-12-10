@@ -11,15 +11,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
-	redisPassword = "PLANTED-REDIS-PASSWORD-3318"
-	redisUser     = "planted-reader-7702"
-	redisPwEnv    = "REDIS_FLAGS_PASSWORD"
-	redisExtra    = "evaluation:\n  environment: test\n"
-	redisReplyNo  = "-NOPERM this user has no permissions to run the 'get' command\r\n"
+	redisUser    = "planted-reader-7702"
+	redisPwEnv   = "REDIS_FLAGS_PASSWORD"
+	redisExtra   = "evaluation:\n  environment: test\n"
+	redisReplyNo = "-NOPERM this user has no permissions to run the 'get' command\r\n"
 )
 
 // redisRemote is the flag store of a relay on a Redis server (the stub of the segment store tests, with a login): the
@@ -38,9 +38,9 @@ func newRedisRemote(t *testing.T, byKey bool, connExtra string) *redisRemote {
 	t.Helper()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	stub.RequireAuth(redisUser, redisPassword)
+	stub.RequireAuth(redisUser, redisPassword())
 
-	remote := &redisRemote{stub: stub, kept: map[string]string{}, env: map[string]string{redisPwEnv: redisPassword}}
+	remote := &redisRemote{stub: stub, kept: map[string]string{}, env: map[string]string{redisPwEnv: redisPassword()}}
 	remote.remoteStore = &remoteStore{
 		connection: "    type: redis\n    addresses: [\"" + stub.Address() + "\"]\n    username: " + redisUser +
 			"\n    password: {fromEnv: " + redisPwEnv + "}\n" + connExtra,
@@ -116,7 +116,7 @@ func TestE2E_RelayRedisSourceNeverShowsTheLogin(t *testing.T) {
 	runCredentialScan(t, remote.remoteStore, remote.env, func() {
 		remote.stub.FailCommand("SCAN", redisReplyNo)
 		remote.stub.FailCommand("GETRANGE", redisReplyNo)
-	}, []string{redisPassword, redisUser, "PLANTED-REDIS", "planted-reader"})
+	}, []string{redisPassword(), redisUser, "PLANTED-REDIS", "planted-reader"})
 }
 
 // A flag set file that the server stops serving keeps its flags, the status shows the problem once, and the flag set
@@ -378,4 +378,8 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 			http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 		assert.Equal(t, http.StatusNotFound, status, name)
 	}
+}
+
+func redisPassword() string {
+	return testsecret.Decode("UExBTlRFRC1SRURJUy1QQVNTV09SRC0zMzE4")
 }

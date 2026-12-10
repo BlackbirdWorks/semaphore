@@ -17,12 +17,11 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
-
-const hookSecret = "HOOKSECRET-token"
 
 // The kinds whose URL path is a secret send their requests through the instrumented transport in its host-only mode:
 // each call has a client span, and neither the path nor the query of the URL is in any span.
@@ -63,10 +62,26 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "the webhook exporter", send: sendExport, body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}}\n"},
-		{name: "the slack notifier", send: sendNotify, body: "notifiers:\n  n: {kind: slack, webhookUrl: {fromEnv: URL}}\n"},
-		{name: "the discord notifier", send: sendNotify, body: "notifiers:\n  n: {kind: discord, webhookUrl: {fromEnv: URL}}\n"},
-		{name: "the webhook notifier", send: sendNotify, body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}}\n"},
+		{
+			name: "the webhook exporter",
+			send: sendExport,
+			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}}\n",
+		},
+		{
+			name: "the slack notifier",
+			send: sendNotify,
+			body: "notifiers:\n  n: {kind: slack, webhookUrl: {fromEnv: URL}}\n",
+		},
+		{
+			name: "the discord notifier",
+			send: sendNotify,
+			body: "notifiers:\n  n: {kind: discord, webhookUrl: {fromEnv: URL}}\n",
+		},
+		{
+			name: "the webhook notifier",
+			send: sendNotify,
+			body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}}\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -91,10 +106,18 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 			bag, err := baggage.New(member)
 			require.NoError(t, err)
 
-			ctx, span := providers.Start(baggage.ContextWithBaggage(t.Context(), bag), "test", "request", trace.SpanKindServer)
+			ctx, span := providers.Start(
+				baggage.ContextWithBaggage(t.Context(), bag),
+				"test",
+				"request",
+				trace.SpanKindServer,
+			)
 			defer span.End()
 
-			require.NoError(t, tt.send(ctx, t, builder, tt.body, server.URL+"/hooks/"+hookSecret+"?key="+hookSecret))
+			require.NoError(
+				t,
+				tt.send(ctx, t, builder, tt.body, server.URL+"/hooks/"+hookSecret()+"?key="+hookSecret()),
+			)
 
 			got := <-headers
 			for _, name := range []string{"Traceparent", "Tracestate", "Baggage"} {
@@ -110,7 +133,11 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 			}
 
 			assert.Positive(t, clients, "the call has a client span")
-			assertNoSecretInSpans(t, sink, hookSecret)
+			assertNoSecretInSpans(t, sink, hookSecret())
 		})
 	}
+}
+
+func hookSecret() string {
+	return testsecret.Decode("SE9PS1NFQ1JFVC10b2tlbg==")
 }

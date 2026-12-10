@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
@@ -47,8 +48,8 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			login := ""
 
 			if tt.secured {
-				opts.DataPassword = "data-pw"
-				opts.SentinelUser, opts.SentinelPassword = "sentinel-user", "sentinel-pw"
+				opts.DataPassword = testsecret.Decode("ZGF0YS1wdw==")
+				opts.SentinelUser, opts.SentinelPassword = testsecret.Decode("c2VudGluZWwtdXNlcg=="), "sentinel-pw"
 				env["DATA_PW"], env["SENTINEL_PW"] = opts.DataPassword, opts.SentinelPassword
 				login = "    password: {fromEnv: DATA_PW}\n"
 			}

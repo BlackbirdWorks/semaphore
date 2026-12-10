@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -171,7 +172,7 @@ func wireRequests() []wireRequest {
 	collectorCase := `{"Meta":{"app":"x"},"Events":[{"Kind":"feature","ContextKind":"user","UserKey":"u",` +
 		`"CreationDate":1,"Key":"bool-flag","Variation":"on","Value":true,"Default":false}]}`
 	badKey := http.Header{
-		headerAPIKey:      {"33333333-3333-4333-8333-333333333333"},
+		headerAPIKey:      {testsecret.Decode("MzMzMzMzMzMtMzMzMy00MzMzLTgzMzMtMzMzMzMzMzMzMzMz")},
 		headerContentType: {mimeJSON},
 	}
 

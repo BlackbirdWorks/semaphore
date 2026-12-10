@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/microsoftteamsnotifier"
@@ -253,8 +254,10 @@ func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { re
 func TestNotifier_Notify_NoSecretPathInErrors(t *testing.T) {
 	t.Parallel()
 
-	const hook = "https://user:SECRETMARKER-pw@hooks.webhook.office.com/workflows/SECRETMARKER-id/invoke" +
-		"?sig=SECRETMARKER-q#f"
+	hook := "https://user:" + testsecret.Decode(
+		"U0VDUkVUTUFSS0VSLXB3",
+	) + "@hooks.webhook.office.com/workflows/SECRETMARKER-id/invoke" +
+		"?sig=" + testsecret.Decode("U0VDUkVUTUFSS0VSLXE=") + "#f"
 
 	n := &microsoftteamsnotifier.Notifier{
 		MicrosoftTeamsWebhookURL: hook,

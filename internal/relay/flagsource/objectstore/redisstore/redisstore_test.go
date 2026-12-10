@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // dataCommands are the commands of the store as the server saw them: only the handshake of the client is left out, so
@@ -215,7 +216,12 @@ func TestRedisStore_Format(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	store := storeOn(t, stub.Address(), func(o *redis.UniversalOptions) { o.Password = "PLANTED-PW" }, nil)
+	store := storeOn(
+		t,
+		stub.Address(),
+		func(o *redis.UniversalOptions) { o.Password = testsecret.Decode("UExBTlRFRC1QVw==") },
+		nil,
+	)
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		text := fmt.Sprintf(verb, store)

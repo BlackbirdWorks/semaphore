@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -115,7 +116,6 @@ const (
 	tcBucket      = "bucket"
 	tcMeta        = "meta"
 	tcPath        = "path"
-	tcSecret      = "secret"
 	tcExternalid  = "externalId"
 	tcTablename   = "tableName"
 	tcKind        = "kind"
@@ -124,13 +124,10 @@ const (
 
 const (
 	tcAuth              = "auth"
-	tcSecretaccesskey   = "secretAccessKey"
 	tcCredentials       = "credentials"
 	tcNotifiers         = "notifiers"
 	tcGooglecredentials = "googleCredentials"
 )
-
-const tcSessiontoken = "sessionToken"
 
 const (
 	tcConnectionsABucket               = "connections.a.bucket"
@@ -151,4 +148,16 @@ func isOverrideName(name string) bool {
 		bootstrap.EnvConfig, bootstrap.EnvLogLevel, bootstrap.EnvLogFormat, bootstrap.EnvListen, bootstrap.EnvOpsListen,
 		bootstrap.EnvCacheDir, bootstrap.EnvShutdownDrainDelay, bootstrap.EnvShutdownTimeout,
 	}, name)
+}
+
+func tcSecret() string {
+	return testsecret.Decode("c2VjcmV0")
+}
+
+func tcSecretaccesskey() string {
+	return "secretAccessKey"
+}
+
+func tcSessiontoken() string {
+	return "sessionToken"
 }

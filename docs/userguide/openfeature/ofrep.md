@@ -6,7 +6,7 @@ setup with a client first, see the [full example](../relay-proxy/full-example.md
 | Setting | Value |
 |---|---|
 | Base URL | the address of the relay's client API, for example `http://localhost:1031` (the `api` listener, see [endpoints](../relay-proxy/endpoints.md)) |
-| API key | the API key of the flag set, sent in the `X-API-Key` header (`Authorization: Bearer example-api-key-change-me` also works) |
+| API key | the API key of the flag set, sent in the `X-API-Key` header (`Authorization: Bearer <your-api-key>` also works) |
 
 A flag set without API keys is public and needs no key: see [public flag sets](../relay-proxy/public-flag-sets.md).
 
@@ -21,7 +21,7 @@ import { OFREPProvider } from '@openfeature/ofrep-provider';
 await OpenFeature.setProviderAndWait(
   new OFREPProvider({
     baseUrl: 'http://localhost:1031',
-    headers: [['X-API-Key', 'example-api-key-change-me']], // only when the flag set has API keys
+    headers: [['X-API-Key', '<your-api-key>']], // only when the flag set has API keys
   }),
 );
 const enabled = await OpenFeature.getClient().getBooleanValue('new-checkout', false, { targetingKey: 'user-123' });
@@ -34,7 +34,7 @@ from openfeature import api
 from openfeature.contrib.provider.ofrep import OFREPProvider
 from openfeature.evaluation_context import EvaluationContext
 
-api.set_provider(OFREPProvider("http://localhost:1031", headers_factory=lambda: {"X-API-Key": "example-api-key-change-me"}))
+api.set_provider(OFREPProvider("http://localhost:1031", headers_factory=lambda: {"X-API-Key": "<your-api-key>"}))
 client = api.get_client()
 enabled = client.get_boolean_value("new-checkout", False, EvaluationContext(targeting_key="user-123"))
 ```
@@ -45,14 +45,14 @@ The browser provider (`@openfeature/ofrep-web-provider`) uses the bulk call belo
 
 ## With curl
 
-The examples use a relay whose flag set `shop` has the key `example-api-key-change-me` and two flags, `new-checkout` (`true`) and
+The examples use a relay whose flag set `shop` has the key `<your-api-key>` and two flags, `new-checkout` (`true`) and
 `banner-text` (`"Sale"`). The relay listens on `127.0.0.1:1031`.
 
 One flag. The body is the evaluation context; `targetingKey` identifies the user.
 
 ```shell
 curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/new-checkout \
-  -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
+  -H 'X-API-Key: <your-api-key>' -H 'Content-Type: application/json' \
   -d '{"context":{"targetingKey":"user-123"}}'
 ```
 
@@ -64,7 +64,7 @@ Every flag of the flag set in one call (bulk evaluation):
 
 ```shell
 curl -si -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags \
-  -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
+  -H 'X-API-Key: <your-api-key>' -H 'Content-Type: application/json' \
   -d '{"context":{"targetingKey":"user-123"}}'
 ```
 
@@ -72,7 +72,7 @@ curl -si -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags \
 HTTP/1.1 200 OK
 Etag: "266-44a9224b2be19d48459c617726c385b89e97c0f9"
 
-{"flags":[{"key":"banner-text","value":"Sale","reason":"STATIC","variant":"short"},{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled"}],"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1031/stream/v1/sse/flag/change?apiKey=example-api-key-change-me"}]}
+{"flags":[{"key":"banner-text","value":"Sale","reason":"STATIC","variant":"short"},{"key":"new-checkout","value":true,"reason":"STATIC","variant":"enabled"}],"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1031/stream/v1/sse/flag/change?apiKey=<your-api-key>"}]}
 ```
 
 The `eventStreams` entry appears only when `server.ofrepEventStream.baseUrl` is set in the bootstrap file, see

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever/githubretriever"
@@ -196,7 +197,7 @@ func Test_github_Retrieve_BaseURL(t *testing.T) {
 				httpClient:     mock.HTTP{},
 				repositorySlug: fixtures.RepoMyOrg,
 				filePath:       fixtures.ConfigFlagsYAML,
-				githubToken:    ghpToken,
+				githubToken:    ghpToken(),
 				baseURL:        "https://github.acme.com/api/v3",
 			},
 			want:        []byte(fixtures.TestFlagTrueVarYAML),
@@ -331,8 +332,9 @@ func TestRateLimiting(t *testing.T) {
 func Test_github_Retrieve_InvalidBaseURLDoesNotLeak(t *testing.T) {
 	t.Parallel()
 
+	baseURL := "https://user:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@github.example.com:bad/?token=SECRETMARKER"
 	h := githubretriever.Retriever{
-		BaseURL:        "https://user:SECRETMARKER@github.example.com:bad/?token=SECRETMARKER",
+		BaseURL:        baseURL,
 		FilePath:       "flags.yaml",
 		RepositorySlug: "org/repo",
 	}

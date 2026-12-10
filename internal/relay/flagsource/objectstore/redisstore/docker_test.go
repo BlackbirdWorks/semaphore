@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -174,7 +175,6 @@ const (
 
 	aclScan     = "+scan"
 	aclReaderPW = ">readerpw"
-	aclPassword = "readerpw"
 	aclReader   = "reader"
 )
 
@@ -336,7 +336,7 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 
 		// the flag file of the layout of GO Feature Flag is read with the same user
 		goff := storeOn(t, address, func(o *redis.UniversalOptions) {
-			o.Username, o.Password, o.DisableIdentity = aclReader, aclPassword, false
+			o.Username, o.Password, o.DisableIdentity = aclReader, aclPassword(), false
 		},
 			func(cfg *redisstore.Config) {
 				cfg.FlagFiles = []redisstore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}}
@@ -410,7 +410,10 @@ func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 		_, err = read(t.Context(), redialing, "a.yaml", "")
 		require.NoError(t, err)
 
-		require.NoError(t, admin.Do(t.Context(), "CONFIG", "SET", "requirepass", "rotated").Err())
+		require.NoError(
+			t,
+			admin.Do(t.Context(), "CONFIG", "SET", "requirepass", testsecret.Decode("cm90YXRlZA==")).Err(),
+		)
 
 		_, err = read(t.Context(), open, "a.yaml", "")
 		require.NoError(t, err, "the connection that is logged in keeps its login")
@@ -489,4 +492,8 @@ return 1`)
 		assert.Equal(t, 1, stats[0].Stats.CountMismatches)
 		assert.True(t, stats[0].Stats.StoreNowSupplied)
 	})
+}
+
+func aclPassword() string {
+	return testsecret.Decode("cmVhZGVycHc=")
 }

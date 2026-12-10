@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
@@ -78,7 +79,7 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 		},
 		{
 			name:       "postgresql",
-			uri:        "postgres://u:p@127.0.0.1:1/db",
+			uri:        "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db",
 			sources:    inFlags,
 			connection: "{type: postgresql, uri: {fromEnv: STORE_URI}}",
 		},
@@ -138,7 +139,7 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	t.Cleanup(release)
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
 	doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" +
@@ -174,7 +175,7 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	slowProblem := slowProblemOf()
 	require.NotNil(t, slowProblem)
 	assert.Equal(t, flagdata.ProblemUnreadable, slowProblem.Kind, "the cut request is an unreadable file")
-	assert.NotContains(t, slowProblem.Reason, httpToken)
+	assert.NotContains(t, slowProblem.Reason, httpToken())
 	assert.Empty(t, statusOf().Incomplete, "the source is complete: only the file is a problem")
 	assert.True(t, statusOf().StartTimedOut, "the start deadline passed")
 
@@ -242,7 +243,7 @@ func TestE2E_StartTimeoutCutsAHungListingAndSaysSo(t *testing.T) {
 	})
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
 	doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") +

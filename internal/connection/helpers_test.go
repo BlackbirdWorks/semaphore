@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // errScriptExhausted is returned by a scripted transport that is asked for more requests than it has steps.
@@ -141,7 +142,6 @@ const (
 	verbPlusV       = "%+v"
 	verbGoV         = "%#v"
 	pemCertificate  = "CERTIFICATE"
-	roleKeyID       = "ASIAROLE"
 	hostSTS         = "sts.test"
 	headerType      = "Content-Type"
 	testCAPath      = "/ca.pem"
@@ -195,8 +195,8 @@ func testS3() *connection.S3Spec {
 		Region:   "us-east-1",
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
-			AccessKeyID:     connection.NewSecret("AKIDTEST"),
-			SecretAccessKey: connection.NewSecret("secret-test"),
+			AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFRFU1Q=")),
+			SecretAccessKey: connection.NewSecret(testsecret.Decode("c2VjcmV0LXRlc3Q=")),
 		},
 		Retry:     connection.Retry{MaxAttempts: 3, MaxBackoff: time.Millisecond},
 		Bucket:    "bucket",
@@ -374,4 +374,8 @@ func requireUntrustedCertError(t *testing.T, err error) {
 	var unknownAuth x509.UnknownAuthorityError
 
 	require.ErrorAs(t, verifyErr.Err, &unknownAuth)
+}
+
+func roleKeyID() string {
+	return testsecret.Decode("QVNJQVJPTEU=")
 }

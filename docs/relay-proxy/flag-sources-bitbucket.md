@@ -38,7 +38,7 @@ A flag set file in the repository is written as in [flag sets from your buckets]
 Its flag files are `key` entries, read from the same repository and branch:
 
 ```yaml
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+apiKeys: [<your-api-key>]
 flags:
   - key: flags/checkout.yaml                     # the file flags/checkout.yaml of the branch
 ```

@@ -35,7 +35,7 @@ version: 2
 connections:
   mongo:
     type: mongodb
-    uri: {fromEnv: MONGODB_URI}        # mongodb://user:password@host:27017/?authSource=flags
+    uri: {fromEnv: MONGODB_URI}        # mongodb://user:<password>@host:27017/?authSource=flags
     database: flags
     maxRequestsPerSecond: 5            # optional
 flags:
@@ -53,7 +53,7 @@ curl -s http://127.0.0.1:1031/ofrep/v1/evaluate/flags/new-checkout -X POST \
 A flag set file can use the collection as one of its flag files, with its own API keys:
 
 ```yaml
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+apiKeys: [<your-api-key>]
 flags:
   - connection: mongo
     key: checkout.json

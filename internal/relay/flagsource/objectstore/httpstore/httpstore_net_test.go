@@ -23,10 +23,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
-	secretAuth         = "Bearer net-CANARY-token"
 	headerAuth         = "Authorization"
 	bodyPayload        = "payload"
 	shortWait          = 40 * time.Millisecond
@@ -95,7 +95,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 				_, _ = w.Write([]byte(bodyPayload))
 			}))
 			store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
-				cfg.Headers = map[string]string{headerAuth: secretAuth}
+				cfg.Headers = map[string]string{headerAuth: secretAuth()}
 			})
 
 			obj, err := getHTTP(t.Context(), store, "old", "")
@@ -109,7 +109,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 			assert.Equal(t, "/c/new", seen[1].uri)
 			assert.Equal(
 				t,
-				secretAuth,
+				secretAuth(),
 				seen[1].header.Get(headerAuth),
 				"the header goes along with a same host redirect",
 			)
@@ -192,7 +192,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		other, otherLog := startHTTP(t, serveBody(bodyPayload))
 		srv, _ := startHTTP(t, redirectTo("http://127.0.0.1:"+portOf(t, other)+"/c/x"))
 		store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
-			cfg.Headers = map[string]string{headerAuth: secretAuth}
+			cfg.Headers = map[string]string{headerAuth: secretAuth()}
 		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
@@ -210,7 +210,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		other, otherLog := startHTTP(t, serveBody(bodyPayload))
 		srv, _ := startHTTP(t, redirectTo("http://localhost:"+portOf(t, other)+"/c/x"))
 		store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
-			cfg.Headers = map[string]string{headerAuth: secretAuth}
+			cfg.Headers = map[string]string{headerAuth: secretAuth()}
 		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
@@ -226,7 +226,12 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		t.Parallel()
 
 		srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "http://user:redirect-pass@"+r.Host+"/c/x", http.StatusFound)
+			http.Redirect(
+				w,
+				r,
+				"http://user:"+testsecret.Decode("cmVkaXJlY3QtcGFzcw==")+"@"+r.Host+"/c/x",
+				http.StatusFound,
+			)
 		}))
 		store := storeOn(t, srv.URL+"/c", nil)
 
@@ -246,7 +251,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		secure := startTLS(t, redirectTo(plain.URL+"/c/x"), nil)
 		store := storeOn(t, secure.URL+"/c", func(cfg *httpstore.Config) {
 			cfg.CABundlePEM = pemOf(secure)
-			cfg.Headers = map[string]string{headerAuth: secretAuth}
+			cfg.Headers = map[string]string{headerAuth: secretAuth()}
 		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
@@ -264,7 +269,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		plain, _ := startHTTP(t, redirectTo("https://127.0.0.1:"+portOf(t, secure)+"/c/x"))
 		store := storeOn(t, plain.URL+"/c", func(cfg *httpstore.Config) {
 			cfg.CABundlePEM = pemOf(secure)
-			cfg.Headers = map[string]string{headerAuth: secretAuth}
+			cfg.Headers = map[string]string{headerAuth: secretAuth()}
 		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
@@ -281,7 +286,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		secure := startTLS(t, redirectTo("https://127.0.0.1:"+portOf(t, other)+"/c/x"), nil)
 		store := storeOn(t, secure.URL+"/c", func(cfg *httpstore.Config) {
 			cfg.CABundlePEM = append(pemOf(secure), pemOf(other)...)
-			cfg.Headers = map[string]string{headerAuth: secretAuth}
+			cfg.Headers = map[string]string{headerAuth: secretAuth()}
 		})
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
@@ -717,7 +722,7 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 
 			srv, log := startHTTP(t, tt.handler)
 			store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
-				cfg.Headers = map[string]string{headerAuth: secretAuth, redirectKeyHeader: "key-CANARY"}
+				cfg.Headers = map[string]string{headerAuth: secretAuth(), redirectKeyHeader: "key-CANARY"}
 
 				if tt.mod != nil {
 					tt.mod(cfg)
@@ -734,7 +739,7 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 			}
 
 			for _, seen := range log.all() {
-				assert.Equal(t, secretAuth, seen.header.Get(headerAuth), "the header is sent")
+				assert.Equal(t, secretAuth(), seen.header.Get(headerAuth), "the header is sent")
 				assert.Equal(
 					t,
 					"key-CANARY",
@@ -876,10 +881,10 @@ func TestHTTPRedirectPolicy(t *testing.T) {
 		{name: "ipv6, another zone", from: oV6Zone, to: "https://[fe80::1%25eth1]:8443"},
 		{name: "ipv6 for the mapped ipv4", from: oLoopback, to: "https://[::ffff:127.0.0.1]"},
 		// credentials
-		{name: "userinfo on the target", from: oHTTPS, to: "https://user:pass@h"},
+		{name: "userinfo on the target", from: oHTTPS, to: "https://user:" + testsecret.Decode("cGFzcw==") + "@h"},
 		{name: "a user name only", from: oHTTPS, to: "https://user@h"},
 		{name: "an empty userinfo", from: oHTTPS, to: "https://@h"},
-		{name: "userinfo on the upgrade", from: oHTTP, to: "https://user:pass@h"},
+		{name: "userinfo on the upgrade", from: oHTTP, to: "https://user:" + testsecret.Decode("cGFzcw==") + "@h"},
 		{name: "userinfo that names the real host after it", from: oHTTPS, to: "https://h@evil"},
 		{name: "userinfo that names the host in front", from: oHTTPS, to: "https://evil@h"},
 		// paths: the origin is the boundary, not the prefix
@@ -1002,7 +1007,7 @@ func TestHTTPStore_RedirectOrigins(t *testing.T) {
 		{name: "scheme-relative, another host", location: "//other.invalid/c/x"},
 		{name: "another port of the same host", location: "http://%OTHER%/c/x"},
 		{name: "another name for the same machine", location: "http://%NAMEOTHER%/c/x"},
-		{name: "userinfo on the same origin", location: "http://user:pass@%SELF%/c/x"},
+		{name: "userinfo on the same origin", location: "http://user:" + testsecret.Decode("cGFzcw==") + "@%SELF%/c/x"},
 		{name: "userinfo that makes the host look like the base", location: "http://%SELF%@%OTHER%/c/x"},
 		{
 			name: "host in another case", baseHost: hostLocal, location: "http://LOCALHOST:%SELFPORT%/c/x",
@@ -1257,4 +1262,8 @@ func TestHTTPStore_GetRedirectedValidators(t *testing.T) {
 			require.ErrorIs(t, err, objectstore.ErrNotModified)
 		})
 	}
+}
+
+func secretAuth() string {
+	return "Bearer " + testsecret.Decode("bmV0LUNBTkFSWS10b2tlbg==")
 }

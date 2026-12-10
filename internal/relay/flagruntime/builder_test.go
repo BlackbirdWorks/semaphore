@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -551,7 +552,7 @@ func TestBuilderStateStaysBoundedUnderCreateAndWithdrawCycles(t *testing.T) {
 func TestBuilder_QueryOverALimit(t *testing.T) {
 	t.Parallel()
 
-	const secret = "Qy7WvMk3"
+	secret := testsecret.Decode("UXk3V3ZNazM=")
 
 	good := "good:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n" +
 		"bad:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n" +

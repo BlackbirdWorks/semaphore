@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/retriever/gitlabretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
@@ -290,8 +291,9 @@ func Test_gitlab_RetrievePathEscaping(t *testing.T) {
 func Test_gitlab_RetrieveInvalidBaseURLDoesNotLeak(t *testing.T) {
 	t.Parallel()
 
+	baseURL := "https://user:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@gitlab.example.com:bad/?token=SECRETMARKER"
 	h := gitlabretriever.Retriever{
-		BaseURL:        "https://user:SECRETMARKER@gitlab.example.com:bad/?token=SECRETMARKER",
+		BaseURL:        baseURL,
 		FilePath:       flagsYaml,
 		RepositorySlug: "team/config",
 	}

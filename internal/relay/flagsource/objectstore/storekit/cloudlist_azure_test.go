@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/azurestore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const azListOK = `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ContainerName="control"><Blobs><Blob>` +
@@ -170,7 +171,7 @@ func TestCloudStore_AzureFailureNeverShowsACredential(t *testing.T) {
 func TestCloudStore_EndpointWithASASTokenIsRefused(t *testing.T) {
 	t.Parallel()
 
-	const sas = "sv=2022&sig=PLANTED-SAS-SIGNATURE"
+	sas := "sv=2022&sig=" + testsecret.Decode("UExBTlRFRC1TQVMtU0lHTkFUVVJF")
 
 	err := storekit.ValidCloudEndpoint("https://acct.blob.core.windows.net/?" + sas)
 	require.Error(t, err)

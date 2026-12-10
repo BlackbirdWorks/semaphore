@@ -54,7 +54,7 @@ func TestUnresolvedSegments_AreToldOnceAfterTheFirstPull(t *testing.T) {
 	t.Cleanup(release)
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
 	var logs syncBuffer
@@ -147,7 +147,7 @@ func TestLogs_TheEndOfTheFirstPullTellsWhatTheLastRoundHeld(t *testing.T) {
 	t.Cleanup(release)
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
 	var logs syncBuffer

@@ -118,7 +118,7 @@ func runRefused(t *testing.T, suite Suite) {
 			}
 
 			assert.Contains(t, err.Error(), tt.wantInErr)
-			assert.NotContains(t, err.Error(), Password)
+			assert.NotContains(t, err.Error(), Password())
 			assert.NotContains(t, err.Error(), unreachable, "the address of the store is not in the error")
 		})
 	}
@@ -211,7 +211,7 @@ func runTraced(t *testing.T, suite Suite) {
 
 	require.NoError(t, got.handle.Close())
 
-	AssertClientSpans(t, sink, parent.SpanContext(), Password, memberAlice)
+	AssertClientSpans(t, sink, parent.SpanContext(), Password(), memberAlice)
 }
 
 // AssertClientSpans checks the spans that the sink recorded: the spans that are children of parent exist, are client
@@ -312,7 +312,7 @@ func runTLS(t *testing.T, suite Suite) {
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, handle)
-				assert.NotContains(t, err.Error(), Password)
+				assert.NotContains(t, err.Error(), Password())
 
 				return
 			}

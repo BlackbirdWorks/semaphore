@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -249,7 +250,7 @@ func TestSource_Poll_TracingStatus(t *testing.T) {
 func TestSource_Poll_TracingPlaceHasNoQuery(t *testing.T) {
 	t.Parallel()
 
-	const secret = "SECRETSIG"
+	secret := testsecret.Decode("U0VDUkVUU0lH")
 
 	src, _, sink := tracedSourceWith(t, nil, func(cfg *polling.Config) {
 		cfg.Sources = []polling.SourceSpec{{Connection: connSrc, Prefix: "sets?X-Signature=" + secret + "#frag/"}}

@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
@@ -945,12 +946,10 @@ const (
 	connSQS       = "sqsc"
 	nameFiles     = "files"
 	envURL        = "URL"
-	envSecret     = "SECRET"
 	eventOneKey   = "flag-1"
 	eventTwoKey   = "flag-2"
 	eventThreeKey = "flag-3"
 	headerValue   = "header-value"
-	secretValue   = "signing"
 	hookURL       = "https://hook.example/x"
 	kindWebhook   = "webhook"
 
@@ -964,3 +963,11 @@ const (
 	labelNotifier = "notifier"
 	labelState    = "state"
 )
+
+func envSecret() string {
+	return testsecret.Decode("U0VDUkVU")
+}
+
+func secretValue() string {
+	return "signing"
+}

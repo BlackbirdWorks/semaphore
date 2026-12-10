@@ -5,11 +5,11 @@ admin, monitoring and the profiler. Define it in the [bootstrap file](bootstrap-
 
 ```shell
 curl -s -X POST http://localhost:1031/ofrep/v1/evaluate/flags/new-checkout \
-  -H 'Content-Type: application/json' -H 'X-API-Key: example-api-key-change-me' \
+  -H 'Content-Type: application/json' -H 'X-API-Key: <your-api-key>' \
   -d '{"context": {"targetingKey": "user-123"}}'
 ```
 
-An API key goes in the `X-API-Key` header or as `Authorization: Bearer example-api-key-change-me`. A flag set without
+An API key goes in the `X-API-Key` header or as `Authorization: Bearer <your-api-key>`. A flag set without
 keys needs none, see [public flag sets](public-flag-sets.md). A wrong key answers `401`.
 
 ## Main listener

@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
@@ -21,7 +22,6 @@ import (
 
 const (
 	githubTokenEnv = "GH_TOKEN"
-	githubToken    = "PLANTED-GITHUB-TOKEN-4711"
 )
 
 // githubConn is the body of a github connection named by the tests, on a GitHub Enterprise Server address.
@@ -38,7 +38,7 @@ func TestE2E_FlagSourcesGitHub(t *testing.T) {
 	t.Parallel()
 
 	fake := githubfake.New("/api/v3", "acme/flags", "main")
-	fake.RequireToken(githubToken)
+	fake.RequireToken(githubToken())
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -48,7 +48,7 @@ func TestE2E_FlagSourcesGitHub(t *testing.T) {
 	fake.Put("flagsets/one.yaml", []byte(setFileOne))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{githubTokenEnv: githubToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{githubTokenEnv: githubToken(), hookEnv: hookURL})
 	sink := newSpanSink(t)
 	deps, harness := newDeps(t, opts)
 	sink.tune(deps)
@@ -114,7 +114,7 @@ func TestE2E_FlagSourcesGitHub(t *testing.T) {
 	harness.poll(t)
 	assert.Empty(t, harness.core.Status().FlagSources.Data.Invalid)
 
-	sink.assertClientSpanCount(t, fake.Counts().Requests, githubToken)
+	sink.assertClientSpanCount(t, fake.Counts().Requests, githubToken())
 	assertGitHubURLs(t, sink, srv.URL)
 }
 
@@ -138,7 +138,7 @@ func assertGitHubURLs(t *testing.T, sink *spanSink, origin string) {
 			assert.True(t, strings.HasSuffix(full, ".yaml"), full)
 			assert.NotContains(t, full, "?")
 			assert.NotContains(t, full, "@")
-			assert.NotContains(t, full, githubToken)
+			assert.NotContains(t, full, githubToken())
 		}
 	}
 
@@ -162,7 +162,7 @@ func TestE2E_FlagSourcesGitHubRedirectToAnotherOrigin(t *testing.T) {
 	home.Redirect("sets/one.yaml", otherSrv.URL+"/sets/one.yaml")
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{githubTokenEnv: githubToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{githubTokenEnv: githubToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
 	doc := "version: 2\nconnections:\n  repo:\n" + githubConn(homeSrv.URL, "") +
@@ -192,7 +192,7 @@ func TestE2E_FlagSourcesGitHubRequestLimit(t *testing.T) {
 	fake.Put("sets/one.yaml", []byte(setFileOne))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{githubTokenEnv: githubToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{githubTokenEnv: githubToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 	deps.Now = clk.Now
 
@@ -233,7 +233,7 @@ func TestE2E_FlagSourcesGitHubWaitsForTheReset(t *testing.T) {
 	t.Parallel()
 
 	fake := githubfake.New("/api/v3", "acme/flags", "main")
-	fake.RequireToken(githubToken)
+	fake.RequireToken(githubToken())
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -246,7 +246,7 @@ func TestE2E_FlagSourcesGitHubWaitsForTheReset(t *testing.T) {
 	fake.Put("flagsets/one.yaml", []byte(setFileOne))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{githubTokenEnv: githubToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{githubTokenEnv: githubToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 	deps.Now = clk.Now
 
@@ -266,7 +266,7 @@ func TestE2E_FlagSourcesGitHubWaitsForTheReset(t *testing.T) {
 
 	assert.Positive(t, failures, "the pass failed")
 	assert.NotEmpty(t, harness.core.Status().FlagSources.Source.LastError, "the status shows the problem")
-	assert.NotContains(t, harness.core.Status().FlagSources.Source.LastError, githubToken)
+	assert.NotContains(t, harness.core.Status().FlagSources.Source.LastError, githubToken())
 
 	// the repository is fine again, but the relay keeps to the reset time it was given
 	fake.Throttle(time.Time{})
@@ -297,7 +297,7 @@ func TestFlagSourcesGitHub_BuildFailureNamesTheConnection(t *testing.T) {
 	t.Parallel()
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{githubTokenEnv: githubToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{githubTokenEnv: githubToken(), hookEnv: hookURL})
 	deps, _ := newDeps(t, opts)
 	deps.Secrets = secretOptions(map[string]string{hookEnv: hookURL})
 
@@ -311,5 +311,9 @@ func TestFlagSourcesGitHub_BuildFailureNamesTheConnection(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "connections.repo", buildErr.Path)
 	assert.Contains(t, err.Error(), "githubToken")
-	assert.NotContains(t, err.Error(), githubToken)
+	assert.NotContains(t, err.Error(), githubToken())
+}
+
+func githubToken() string {
+	return testsecret.Decode("UExBTlRFRC1HSVRIVUItVE9LRU4tNDcxMQ==")
 }

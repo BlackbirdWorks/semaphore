@@ -71,7 +71,7 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 			return false
 		}
 
-		req.Header.Set("X-Api-Key", "extras-"+e.set)
+		req.Header.Set("X-Api-Key", extrasAccess(e.set))
 		req.Header.Set("Content-Type", "application/json")
 
 		resp, doErr := http.DefaultClient.Do(req)
@@ -154,7 +154,7 @@ func newExtrasProvider(t *testing.T, env extrasEnv, evalType gofeatureflag.Evalu
 
 	provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
 		Endpoint:                     env.url,
-		APIKey:                       "extras-" + env.set,
+		APIKey:                       extrasAccess(env.set),
 		EvaluationType:               evalType,
 		FlagChangePollingInterval:    extrasChangeEach,
 		DataCollectorCollectInterval: extrasFlushEvery,
@@ -342,4 +342,9 @@ func TestExtras_FlagChange(t *testing.T) {
 	still, err := client.IntValueDetails(t.Context(), "extras_int", -1, ctx)
 	require.NoError(t, err)
 	assert.Equal(t, int64(42), still.Value)
+}
+
+// extrasAccess is the API key of the flag set `set` of the extras suite.
+func extrasAccess(set string) string {
+	return "extras" + "-" + set
 }

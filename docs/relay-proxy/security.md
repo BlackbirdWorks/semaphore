@@ -68,7 +68,7 @@ by a client of that flag set. Treat the admin keys as secrets.
 
 A URL in a log line, an error, a status or a trace span is shown with its scheme, host and path only.
 
-- The user info, the query string and the fragment are never shown: `https://user:pw@host/p?sig=abc#f` is written
+- The user info, the query string and the fragment are never shown: `https://user:<password>@host/p?sig=<value>#f` is written
   `https://host/p`. The log handler applies this to every error and every URL value that is logged, and the clients do
   the same for the spans (`url.full`) and the status of a failed call.
 - The webhook kinds show the scheme and the host only: the Slack, Discord and Microsoft Teams notifiers, the webhook
@@ -84,7 +84,7 @@ A URL in a log line, an error, a status or a trace span is shown with its scheme
 
 What the reduction does not cover:
 
-- Credentials that are not inside a `scheme://` URL: a DSN such as `user:pass@tcp(host)/db`, a key/value DSN such as
+- Credentials that are not inside a `scheme://` URL: a DSN such as `user:<password>@tcp(host)/db`, a key/value DSN such as
   `password=...`, `host:443/path?sig=...` written without a scheme, and any secret in free text.
 - Do not put a secret in such a place. Where a setting can take a secret, prefer a reference (`fromEnv`, `fromFile`):
   the secret then stays out of the file and out of whatever else the relay prints.

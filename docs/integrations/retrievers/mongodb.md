@@ -44,7 +44,7 @@ client, err := semaphore.New(&semaphore.Config{
     Retriever: &mongodbretriever.Retriever{
         Collection: "featureFlags",
         Database:   "appConfig",
-        URI:        "mongodb://root:example@127.0.0.1:27017/",
+        URI:        "mongodb://root:<password>@127.0.0.1:27017/",
     },
 })
 defer client.Close()

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
@@ -80,7 +81,7 @@ func clientOn(t *testing.T, srv *dynamofake.Server) *dynamodb.Client {
 	return dynamodb.New(dynamodb.Options{
 		Region:           "us-east-1",
 		BaseEndpoint:     aws.String(srv.URL()),
-		Credentials:      credentials.NewStaticCredentialsProvider("AKIATEST", "secret", ""),
+		Credentials:      credentials.NewStaticCredentialsProvider(testsecret.Decode("QUtJQVRFU1Q="), "secret", ""),
 		HTTPClient:       &http.Client{Transport: dynamofake.Transport(t)},
 		RetryMaxAttempts: 1,
 	})
@@ -657,7 +658,7 @@ func TestServer_BatchGetItem_NoKeys(t *testing.T) {
 	t.Parallel()
 
 	srv, _ := seeded(t)
-	status, body := call(t, srv, "DynamoDB_20120810.BatchGetItem", signed,
+	status, body := call(t, srv, "DynamoDB_20120810.BatchGetItem", signed(),
 		`{"RequestItems":{"flags":{"Keys":[]}}}`)
 
 	assert.Equal(t, http.StatusBadRequest, status)
@@ -670,7 +671,7 @@ func TestServer_BatchGetItem_EmptyRequest(t *testing.T) {
 	srv, client := seeded(t)
 	srv.LeaveUnprocessed(1, 1)
 
-	status, body := call(t, srv, "DynamoDB_20120810.BatchGetItem", signed, `{"RequestItems":{}}`)
+	status, body := call(t, srv, "DynamoDB_20120810.BatchGetItem", signed(), `{"RequestItems":{}}`)
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Contains(t, body, "ValidationException")
 

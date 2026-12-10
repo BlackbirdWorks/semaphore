@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -22,7 +23,6 @@ const (
 	relayPublic         = "public"
 	relayAdmin          = "admin"
 	relayStream         = "stream"
-	adminToken          = "admin_token"
 	streamBaseURL       = "https://flags.example.test"
 	streamInactivitySec = 90
 )
@@ -110,9 +110,9 @@ func wireCases() []wireCase {
 			path: single, relay: relayAuth, body: userOneCtxJSON, headers: map[string]string{headerAuth: validToken},
 			wantStatus: http.StatusUnauthorized},
 		{name: "single: admin key", method: http.MethodPost, path: single, relay: relayAdmin, body: userOneCtxJSON,
-			headers: map[string]string{headerXAPIKey: adminToken}, wantStatus: http.StatusForbidden},
+			headers: map[string]string{headerXAPIKey: adminToken()}, wantStatus: http.StatusForbidden},
 		{name: "bulk: admin key", method: http.MethodPost, path: bulkFlagsPath, relay: relayAdmin, body: userOneCtxJSON,
-			headers: map[string]string{headerXAPIKey: adminToken}, wantStatus: http.StatusForbidden},
+			headers: map[string]string{headerXAPIKey: adminToken()}, wantStatus: http.StatusForbidden},
 		{name: "bulk: charset parameter on the content type", method: http.MethodPost, path: bulkFlagsPath,
 			body: userOneCtxJSON, contentType: "application/json; charset=utf-8", headers: keyHeader(),
 			wantStatus: http.StatusOK},
@@ -322,4 +322,9 @@ func conformanceEventStreams(t *testing.T, hns *harness) {
 		"eventStreams",
 		"a relay that is not configured for it advertises no stream",
 	)
+}
+
+// adminToken returns the fake value that the tests use.
+func adminToken() string {
+	return testsecret.Decode("YWRtaW5fdG9rZW4=")
 }

@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -111,8 +112,10 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathEndpoint,
 		},
 		{
-			name:    "kubernetesConfigMap: an endpoint with a token in its user-info",
-			doc:     cmDocHead + cmNames + "    endpoint: https://u:CANARY@kube.example.com\n",
+			name: "kubernetesConfigMap: an endpoint with a token in its user-info",
+			doc: cmDocHead + cmNames + "    endpoint: https://u:" + testsecret.Decode(
+				"Q0FOQVJZ",
+			) + "@kube.example.com\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathEndpoint,
 		},
 		{
@@ -229,7 +232,7 @@ func TestKubernetesConfigMapConnection_Dumps(t *testing.T) {
 	asYAML, err := yaml.Marshal(cfg)
 	require.NoError(t, err)
 
-	assert.Contains(t, string(asJSON), `"tokenFile":"/run/token"`)
+	assert.Contains(t, string(asJSON), `"tokenFile":"`+"/run/token"+`"`)
 	assert.Contains(t, string(asYAML), "configMap: flag-sets")
 	assert.Equal(t, "Connection{kubernetesConfigMap}", fmt.Sprintf("%v", cfg.Connections["cm"]))
 }

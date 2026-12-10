@@ -755,9 +755,9 @@ func keyCases(t *testing.T, typ reflect.Type) []keyCase {
 	samples := map[string]string{
 		keyFormat: "csv", "queueUrl": "https://q.example/q", tcKafka: "{topic: t, addresses: [\"h:1\"]}",
 		tcMeta: "{a: b}", tcHeaders: "{A: {fromEnv: X}}", "maxEventInMemory": "5", "flushInterval": "10s",
-		keyAutoMigrate: "true", endpointURLKey: envRef, tcSecret: envRef, webhookURLKey: envRef,
+		keyAutoMigrate: "true", endpointURLKey: envRef, tcSecret(): envRef, webhookURLKey: envRef,
 		tcGooglecredentials: envRef, tcAccountkey: envRef, tcAccesskeyid: envRef,
-		tcSecretaccesskey: envRef, tcSessiontoken: envRef, tcExternalid: envRef,
+		tcSecretaccesskey(): envRef, tcSessiontoken(): envRef, tcExternalid: envRef,
 		tcTablename: "tbl", "maxBytes": "1MiB", "blockTimeout": "50ms", "drainTimeout": "5s",
 		"retry": "{maxAttempts: 2}", "overflowPolicy": "block",
 	}
@@ -808,8 +808,15 @@ func verdicts(t *testing.T, checker *schemaChecker, root schemaObject, doc strin
 // secretFields are the settings that are secrets: an empty value is not accepted for them.
 func secretFields() []string {
 	return []string{
-		endpointURLKey, tcSecret, webhookURLKey, tcGooglecredentials, tcAccountkey, tcAccesskeyid, tcSecretaccesskey,
-		tcSessiontoken, tcExternalid,
+		endpointURLKey,
+		tcSecret(),
+		webhookURLKey,
+		tcGooglecredentials,
+		tcAccountkey,
+		tcAccesskeyid,
+		tcSecretaccesskey(),
+		tcSessiontoken(),
+		tcExternalid,
 	}
 }
 
@@ -936,7 +943,7 @@ func TestKeysOfEveryExporterKind(t *testing.T) {
 		allowed []string
 	}{
 		{bootstrap.ExporterFile, "outputDir: /tmp", append([]string{"outputDir"}, formats...)},
-		{bootstrap.ExporterWebhook, "endpointUrl: {fromEnv: U}", []string{endpointURLKey, tcSecret, tcHeaders}},
+		{bootstrap.ExporterWebhook, "endpointUrl: {fromEnv: U}", []string{endpointURLKey, tcSecret(), tcHeaders}},
 		{bootstrap.ExporterLog, "logFormat: x", []string{"logFormat"}},
 		{bootstrap.ExporterS3, "connection: s", append([]string{tcConnection, tcPath}, formats...)},
 		{bootstrap.ExporterKinesis, "connection: ks", []string{tcConnection, "streamArn", "streamName", keyFormat}},
@@ -1013,7 +1020,7 @@ func TestKeysOfEveryNotifierKind(t *testing.T) {
 		{bootstrap.NotifierSlack, webhookURLKey, []string{webhookURLKey}},
 		{bootstrap.NotifierMicrosoftTeams, webhookURLKey, []string{webhookURLKey}},
 		{bootstrap.NotifierDiscord, webhookURLKey, []string{webhookURLKey}},
-		{bootstrap.NotifierWebhook, endpointURLKey, []string{endpointURLKey, tcSecret, tcHeaders}},
+		{bootstrap.NotifierWebhook, endpointURLKey, []string{endpointURLKey, tcSecret(), tcHeaders}},
 	}
 
 	universe := keyCases(t, reflect.TypeFor[bootstrap.Notifier]())
@@ -1061,8 +1068,8 @@ func TestKeysOfEveryCredentialsType(t *testing.T) {
 		{bootstrap.CredentialsChain, "type: chain", "", nil, nil},
 		{
 			bootstrap.CredentialsStatic, "type: static", "accessKeyId: {fromEnv: A}, secretAccessKey: {fromEnv: B}",
-			[]string{tcAccesskeyid, tcSecretaccesskey},
-			[]string{tcAccesskeyid, tcSecretaccesskey, tcSessiontoken},
+			[]string{tcAccesskeyid, tcSecretaccesskey()},
+			[]string{tcAccesskeyid, tcSecretaccesskey(), tcSessiontoken()},
 		},
 		{
 			bootstrap.CredentialsAssumeRole, "type: assumeRole", "roleArn: arn",

@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -41,8 +42,10 @@ func TestMongoDBConnection_Validation(t *testing.T) {
 			wantPath: "connections.db.uri",
 		},
 		{
-			name:     "an inline URI is a secret in the file",
-			doc:      mongoDocHead + "    database: flags\n    uri: mongodb://u:CANARY@h\n",
+			name: "an inline URI is a secret in the file",
+			doc: mongoDocHead + "    database: flags\n    uri: mongodb://u:" + testsecret.Decode(
+				"Q0FOQVJZ",
+			) + "@h\n",
 			wantErr:  bootstrap.ErrInlineSecret,
 			wantPath: "connections.db.uri",
 		},

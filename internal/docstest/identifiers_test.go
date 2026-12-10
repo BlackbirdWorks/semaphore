@@ -206,20 +206,20 @@ func TestIdentifierConventions(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		token string
-		want  bool
+		word string
+		want bool
 	}{
-		{token: "checksum-mismatch", want: true},
-		{token: "semaphore-cli", want: true},
-		{token: "Plain", want: false},
-		{token: "two words", want: false},
+		{word: "checksum-mismatch", want: true},
+		{word: "semaphore-cli", want: true},
+		{word: "Plain", want: false},
+		{word: "two words", want: false},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.token, func(t *testing.T) {
+		t.Run(tt.word, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, closedCode.MatchString(tt.token))
+			assert.Equal(t, tt.want, closedCode.MatchString(tt.word))
 		})
 	}
 }

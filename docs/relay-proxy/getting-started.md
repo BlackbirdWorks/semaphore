@@ -23,11 +23,11 @@ until curl -sf http://127.0.0.1:9100/_gopherstack/health > /dev/null; do sleep 1
 curl -sf -X PUT http://127.0.0.1:9100/getting-started
 ```
 
-The emulator accepts any credentials. The next steps use `test` for both.
+The emulator accepts any credentials. The next steps use `local` for both, unless you have already set them.
 
 <!-- docs-test: run -->
 ```shell
-export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+export AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-local}" AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-local}"
 ```
 
 ## 2. Write the bootstrap file
@@ -170,7 +170,7 @@ flagSets:
     - {connection: files, prefix: flagsets/}
 YAML
 cat > web.yaml <<'YAML'
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+apiKeys: [<your-api-key>]
 flags:
   - key: flags/checkout.yaml
 YAML
@@ -178,7 +178,7 @@ curl -sf -X PUT --data-binary @web.yaml http://127.0.0.1:9100/getting-started/fl
 kill -HUP "$(cat relay.pid)"
 for i in $(seq 30); do
   curl -s http://127.0.0.1:1031/ofrep/v1/evaluate/flags/new-checkout -X POST \
-    -H 'Content-Type: application/json' -H 'X-API-Key: 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10' \
+    -H 'Content-Type: application/json' -H 'X-API-Key: <your-api-key>' \
     -d '{"context": {"targetingKey": "user-123"}}' | grep -o '"value":[a-z]*' > value.txt || true
   grep -q value value.txt && break
   sleep 1
@@ -203,7 +203,7 @@ Delete the object. The flag set and its key are gone at the next look: the key a
 curl -sf -X DELETE http://127.0.0.1:9100/getting-started/flagsets/web.yaml
 for i in $(seq 30); do
   code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:1031/ofrep/v1/evaluate/flags/new-checkout -X POST \
-    -H 'Content-Type: application/json' -H 'X-API-Key: 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10' \
+    -H 'Content-Type: application/json' -H 'X-API-Key: <your-api-key>' \
     -d '{"context": {"targetingKey": "user-123"}}')
   [ "$code" = 401 ] && break
   sleep 1

@@ -343,7 +343,7 @@ func TestValidateFlagSet(t *testing.T) {
 			assert.Equal(t, tt.want, problemsOf(t, err))
 
 			if err != nil {
-				assert.NotContains(t, err.Error(), "6f1f1b7e", "an API key is never printed")
+				assert.NotContains(t, err.Error(), "key-checkout-one", "an API key is never printed")
 			}
 		})
 	}

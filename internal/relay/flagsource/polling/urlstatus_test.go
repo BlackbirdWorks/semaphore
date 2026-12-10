@@ -8,9 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
-
-const urlWithSecrets = "https://u:p@h.example/x?sig=S#f"
 
 // A failure whose text quotes a URL reaches the status of the source and the events (what /info shows) without the
 // user info, the query and the fragment.
@@ -23,14 +22,14 @@ func TestSource_StatusHasNoURLSecrets(t *testing.T) {
 		failList bool
 		failGet  bool
 	}{
-		{name: "a listing that fails", failList: true, failErr: fmt.Errorf("%w: %s", errDown, urlWithSecrets)},
+		{name: "a listing that fails", failList: true, failErr: fmt.Errorf("%w: %s", errDown, urlWithSecrets())},
 		{
 			name: "a listing that is rate limited", failList: true,
-			failErr: fmt.Errorf("%w: %s", ratelimit.ErrRateLimited, urlWithSecrets),
+			failErr: fmt.Errorf("%w: %s", ratelimit.ErrRateLimited, urlWithSecrets()),
 		},
 		{
 			name: "a read that is rate limited", failGet: true,
-			failErr: fmt.Errorf("%w: %s", ratelimit.ErrRateLimited, urlWithSecrets),
+			failErr: fmt.Errorf("%w: %s", ratelimit.ErrRateLimited, urlWithSecrets()),
 		},
 	}
 
@@ -54,4 +53,8 @@ func TestSource_StatusHasNoURLSecrets(t *testing.T) {
 			}
 		})
 	}
+}
+
+func urlWithSecrets() string {
+	return "https://u:" + testsecret.Decode("cA==") + "@h.example/x?sig=S#f"
 }

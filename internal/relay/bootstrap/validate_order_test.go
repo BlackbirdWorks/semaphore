@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const connPrefix = "connections.c."
@@ -71,9 +72,9 @@ func TestParse_InlineSecretFollowsTheOptions(t *testing.T) {
 		secret      string
 		allowInline bool
 	}{
-		{name: "refused", secret: "hunter2", wantErr: bootstrap.ErrInlineSecret},
+		{name: "refused", secret: testsecret.Decode("aHVudGVyMg=="), wantErr: bootstrap.ErrInlineSecret},
 		{name: "refused, empty or not", secret: `""`, wantErr: bootstrap.ErrInlineSecret},
-		{name: "allowed", secret: "hunter2", allowInline: true},
+		{name: "allowed", secret: testsecret.Decode("aHVudGVyMg=="), allowInline: true},
 		{name: "allowed but empty", secret: `""`, allowInline: true, wantErr: bootstrap.ErrMissingValue},
 	}
 

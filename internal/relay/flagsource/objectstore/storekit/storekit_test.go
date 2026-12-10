@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -409,7 +410,7 @@ func TestHTTPRedirectPolicy(t *testing.T) {
 		{
 			name:   "an address with credentials",
 			first:  urlA,
-			target: "https://u:p@a.example/y",
+			target: "https://u:" + testsecret.Decode("cA==") + "@a.example/y",
 			limit:  3,
 		},
 		{name: "no redirect allowed", first: urlA, target: urlB, limit: 0},

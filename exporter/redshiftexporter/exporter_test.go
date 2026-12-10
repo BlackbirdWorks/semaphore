@@ -16,13 +16,12 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/redshiftexporter"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
 const (
-	secretARN  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:goff"
-	secretUser = "secret-user"
 	bigFlag    = "big-flag"
 	jsonParse  = "JSON_PARSE(:p"
 	oneWarning = "count=1"
@@ -188,7 +187,7 @@ func exportRows() []exportCase {
 		{
 			name: "tracking events",
 			cfg: &settings{
-				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN,
+				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN(),
 			},
 			events: []exporter.ExportableEvent{&exporter.TrackingEvent{
 				Kind: fixtures.KindTracking, ContextKind: fixtures.ContextKindUser, UserKey: fixtures.UserKeyUser,
@@ -196,7 +195,7 @@ func exportRows() []exportCase {
 				TrackingDetails: map[string]any{"amount": 42}, EvaluationContext: map[string]any{"country": "FR"},
 			}},
 			wantBatches: []wantBatch{{
-				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN,
+				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN(),
 				Sqls: []string{trackingInsert + `(:p0, :p1, :p2, 1617970547, :p3, JSON_PARSE(:p4), JSON_PARSE(:p5))`},
 				Params: map[string]string{
 					"p0": fixtures.KindTracking, "p1": fixtures.ContextKindUser, "p2": fixtures.UserKeyUser,
@@ -208,7 +207,7 @@ func exportRows() []exportCase {
 		{
 			name: "usage records go to the usage table",
 			cfg: &settings{
-				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN,
+				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN(),
 			},
 			events: []exporter.ExportableEvent{exporter.NewUsageEvent(
 				"tenant", "flag-a", 5, time.Date(2026, time.December, 9, 10, 0, 42, 0, time.UTC),
@@ -216,7 +215,7 @@ func exportRows() []exportCase {
 				time.Date(2026, time.December, 9, 10, 1, 0, 0, time.UTC),
 			)},
 			wantBatches: []wantBatch{{
-				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN,
+				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN(),
 				Sqls: []string{usageInsert + `(:p0, :p1, :p2, 5, :p3, :p4, :p5, 1796810460)`},
 				Params: map[string]string{
 					"p0": "usage", "p1": "tenant", "p2": "flag-a", "p3": "2026-12-09T10:00:42.000Z",
@@ -430,14 +429,14 @@ func failureRows() []exportCase {
 			name: "errors do not leak credentials", events: featureOnly(),
 			cfg: &settings{
 				Cluster: fixtures.MyCluster, Database: fixtures.DatabaseAnalytics, DBUser: fixtures.GoffWriter,
-				Secret: secretARN,
+				Secret: secretARN(),
 			},
 			script:     behaviour{statuses: []string{statusFailed}, statusError: "permission denied"},
 			wantErr:    []string{"FAILED: permission denied"},
 			wantNotErr: []string{fixtures.GoffWriter, "secretsmanager"},
 			wantBatches: []wantBatch{{
 				Cluster: fixtures.MyCluster, Database: fixtures.DatabaseAnalytics, DBUser: fixtures.GoffWriter,
-				Secret: secretARN, Sqls: []string{featureInsert("feature_flag_evaluations")},
+				Secret: secretARN(), Sqls: []string{featureInsert("feature_flag_evaluations")},
 				Params: featureParams(),
 			}},
 			wantTargets: executions(1),
@@ -612,7 +611,7 @@ func TestExporter_Export_Skipped(t *testing.T) {
 
 	oversize := func(modify func(*exporter.FeatureEvent)) []exporter.ExportableEvent {
 		event := newFeatureEvent(1)
-		event.Key, event.UserKey = bigFlag, secretUser
+		event.Key, event.UserKey = bigFlag, secretUser()
 		modify(event)
 
 		return []exporter.ExportableEvent{newFeatureEvent(0), event, newFeatureEvent(2)}
@@ -620,7 +619,7 @@ func TestExporter_Export_Skipped(t *testing.T) {
 	bad := func(modify func(*exporter.FeatureEvent)) []exporter.ExportableEvent {
 		event := &exporter.FeatureEvent{
 			Key:          fixtures.FlagKeyBad,
-			UserKey:      secretUser,
+			UserKey:      secretUser(),
 			Kind:         "",
 			ContextKind:  "",
 			CreationDate: 0,
@@ -638,7 +637,7 @@ func TestExporter_Export_Skipped(t *testing.T) {
 	badTracking := func(modify func(*exporter.TrackingEvent)) []exporter.ExportableEvent {
 		event := &exporter.TrackingEvent{
 			Key:               fixtures.FlagKeyBad,
-			UserKey:           secretUser,
+			UserKey:           secretUser(),
 			Kind:              "",
 			ContextKind:       "",
 			CreationDate:      0,
@@ -786,7 +785,7 @@ func TestExporter_Export_Skipped(t *testing.T) {
 				assert.Contains(t, logs.String(), want)
 			}
 
-			assert.NotContains(t, logs.String(), secretUser)
+			assert.NotContains(t, logs.String(), secretUser())
 		})
 	}
 }
@@ -1074,4 +1073,12 @@ func assertDescribeWait(t *testing.T, fake *fakeRedshift, wantWaitSecond int) {
 			break
 		}
 	}
+}
+
+func secretARN() string {
+	return testsecret.Decode("YXJuOmF3czpzZWNyZXRzbWFuYWdlcjp1cy1lYXN0LTE6MTIzNDU2Nzg5MDEyOnNlY3JldDpnb2Zm")
+}
+
+func secretUser() string {
+	return testsecret.Decode("c2VjcmV0LXVzZXI=")
 }

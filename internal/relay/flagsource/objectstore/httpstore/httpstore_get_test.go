@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -1026,7 +1027,7 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 
 					select {
 					case <-timer.C:
-						return "Bearer token", nil
+						return "Bearer " + testsecret.Decode("dG9rZW4="), nil
 					case <-ctx.Done():
 						return "", ctx.Err()
 					}

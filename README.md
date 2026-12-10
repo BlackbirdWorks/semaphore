@@ -34,11 +34,11 @@ cd internal/relay/testdata/dockerhub-example   # a bootstrap file and a file sto
 ../../../../out/bin/semaphore --config bootstrap.yaml
 ```
 
-Evaluate a flag through OFREP from another terminal (the example flag set has the API key `example-api-key`):
+Evaluate a flag through OFREP from another terminal (the example flag set has the API key `<your-api-key>`):
 
 ```shell
 curl -s http://localhost:1031/ofrep/v1/evaluate/flags/flag-only-for-admin -X POST \
-  -H 'Content-Type: application/json' -H 'X-API-Key: example-api-key' \
+  -H 'Content-Type: application/json' -H 'X-API-Key: <your-api-key>' \
   --data-raw '{"context": {"targetingKey": "user-123", "admin": true}}'
 ```
 

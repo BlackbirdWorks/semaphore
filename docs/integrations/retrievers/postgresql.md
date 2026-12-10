@@ -66,7 +66,7 @@ Add the retriever to `semaphore.Config{}`:
 client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &postgresqlretriever.Retriever{
-        URI:   "postgres://user:password@localhost:5432/dbname",
+        URI:   "postgres://user:<password>@localhost:5432/dbname",
         Table: "go_feature_flag",
         Columns: map[string]string{
             "flag_name": "name",

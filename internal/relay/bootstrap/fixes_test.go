@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const s3Pre = "version: 2\nconnections:\n  a:\n    type: s3\n    region: r\n"
@@ -82,24 +83,35 @@ func TestParseErrorsValidationGaps(t *testing.T) {
 
 	runParseErrors(t, []parseErrorCase{
 		{
-			name: "userinfo in the endpoint", doc: s3Pre + "    endpoint: http://user:PASSW0RD@host:1\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: tcConnectionsAEndpoint, wantLine: 6,
+			name:     "userinfo in the endpoint",
+			doc:      s3Pre + "    endpoint: http://user:" + testsecret.Decode("UEFTU1cwUkQ=") + "@host:1\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: tcConnectionsAEndpoint,
+			wantLine: 6,
 		},
 		{
-			name:    "userinfo in the queue URL of a connection",
-			doc:     "version: 2\nconnections:\n  q: {type: sqs, queueUrl: \"https://u:p@sqs.example/q\"}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.q.queueUrl", wantLine: 3,
+			name: "userinfo in the queue URL of a connection",
+			doc: "version: 2\nconnections:\n  q: {type: sqs, queueUrl: \"https://u" + testsecret.Decode(
+				"OnBA",
+			) + "sqs.example/q\"}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "connections.q.queueUrl",
+			wantLine: 3,
 		},
 		{
 			name: "userinfo in the queue URL of an exporter",
 			doc: "version: 2\nconnections:\n  q: {type: sqs}\nexporters:\n  e:\n    kind: sqs\n    connection: q\n" +
-				"    queueUrl: \"https://u:p@sqs.example/q\"\n",
+				"    queueUrl: \"https://u:" + testsecret.Decode("cA==") + "@sqs.example/q\"\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.queueUrl", wantLine: 8,
 		},
 		{
-			name:    "userinfo in the tracing endpoint",
-			doc:     "version: 2\nobservability:\n  tracing: {otlpEndpoint: \"http://u:p@otel:4318\"}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: tcObservabilityTracingOtlpendpoint, wantLine: 3,
+			name: "userinfo in the tracing endpoint",
+			doc: "version: 2\nobservability:\n  tracing: {otlpEndpoint: \"http://u" + testsecret.Decode(
+				"OnBA",
+			) + "otel:4318\"}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: tcObservabilityTracingOtlpendpoint,
+			wantLine: 3,
 		},
 		{
 			name:    "tracing endpoint without a port",

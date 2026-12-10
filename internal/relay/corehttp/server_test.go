@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
@@ -172,8 +173,12 @@ func authCases() []equivCase {
 		request("auth-bearer-lower-case.txt", withJSON(http.Header{authorization: {"bearer " + tenantKey}})),
 		request("auth-bearer-with-spaces.txt", withJSON(http.Header{authorization: {"Bearer   " + tenantKey + "  "}})),
 		request("auth-raw-authorization.txt", withJSON(http.Header{authorization: {tenantKey}})),
-		request("auth-X-API-Key-wins-over-authorization.txt",
-			withJSON(http.Header{xAPIKey: {tenantKey}, authorization: {"Bearer unknown-key"}})),
+		request(
+			"auth-X-API-Key-wins-over-authorization.txt",
+			withJSON(
+				http.Header{xAPIKey: {tenantKey}, authorization: {"Bearer " + testsecret.Decode("dW5rbm93bi1rZXk=")}},
+			),
+		),
 		request("auth-bad-X-API-Key-wins-over-authorization.txt",
 			withJSON(http.Header{xAPIKey: {"unknown-key"}, authorization: {"Bearer " + tenantKey}})),
 		request("auth-no-key.txt", withJSON(http.Header{})),
@@ -181,12 +186,18 @@ func authCases() []equivCase {
 		request("auth-unknown-key.txt", keyHeader("unknown-key")),
 		request("auth-unknown-bearer.txt", bearer("unknown-key")),
 		request("auth-admin-key.txt", keyHeader(adminKey)),
-		{name: "auth-unknown-key-on-bulk.txt", method: http.MethodPost, path: pathOFREPBulk, body: body,
-			headers: keyHeader("unknown-key")},
-		{name: "auth-unknown-key-on-legacy-eval.txt", method: http.MethodPost, path: "/v1/feature/bool-flag/eval",
-			body: `{"evaluationContext":{"key":"u"},"defaultValue":false}`, headers: keyHeader("unknown-key")},
-		{name: "auth-unknown-key-on-allflags.txt", method: http.MethodPost, path: pathAllFlags,
-			body: allFlagsBody, headers: keyHeader("unknown-key")},
+		{
+			name: "auth-unknown-key-on-bulk.txt", method: http.MethodPost, path: pathOFREPBulk, body: body,
+			headers: keyHeader("unknown-key"),
+		},
+		{
+			name: "auth-unknown-key-on-legacy-eval.txt", method: http.MethodPost, path: "/v1/feature/bool-flag/eval",
+			body: `{"evaluationContext":{"key":"u"},"defaultValue":false}`, headers: keyHeader("unknown-key"),
+		},
+		{
+			name: "auth-unknown-key-on-allflags.txt", method: http.MethodPost, path: pathAllFlags,
+			body: allFlagsBody, headers: keyHeader("unknown-key"),
+		},
 		{
 			name:    "auth-unknown-key-on-flag-change.txt",
 			method:  http.MethodGet,

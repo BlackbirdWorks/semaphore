@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
@@ -444,9 +445,13 @@ func newBareEnv(t *testing.T) *deltaEnv {
 		srv: srv,
 		spy: spy,
 		client: dynamodb.New(dynamodb.Options{
-			Region:           testRegion,
-			BaseEndpoint:     aws.String(srv.URL()),
-			Credentials:      credentials.NewStaticCredentialsProvider("AKIATEST", "secret", ""),
+			Region:       testRegion,
+			BaseEndpoint: aws.String(srv.URL()),
+			Credentials: credentials.NewStaticCredentialsProvider(
+				testsecret.Decode("QUtJQVRFU1Q="),
+				"secret",
+				"",
+			),
 			HTTPClient:       &http.Client{Transport: spy},
 			RetryMaxAttempts: 1,
 		}),

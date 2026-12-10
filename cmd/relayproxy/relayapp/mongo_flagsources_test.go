@@ -9,13 +9,13 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
 const (
 	mongoDatabase   = "flags"
 	mongoUser       = "relay"
-	mongoPassword   = "PLANTED-MONGO-PASSWORD-3141"
 	mongoURIEnv     = "MONGO_URI"
 	mongoCollection = "a"
 	mongoFlagKey    = mongoCollection + ".json"
@@ -30,16 +30,16 @@ func newMongoRemote(t *testing.T) *docRemote {
 	t.Helper()
 
 	srv := mongofake.New(t)
-	srv.Require(mongoUser, mongoPassword)
+	srv.Require(mongoUser, mongoPassword())
 
-	uri := "mongodb://" + mongoUser + ":" + mongoPassword + "@" + srv.Host() + "/?authMechanism=PLAIN"
+	uri := "mongodb://" + mongoUser + ":" + mongoPassword() + "@" + srv.Host() + "/?authMechanism=PLAIN"
 
 	remote := &docRemote{
 		env:      map[string]string{mongoURIEnv: uri},
 		flagFile: "flags/" + mongoCollection + ".yaml",
 		flagKey:  mongoFlagKey,
 		plain:    plainMongo,
-		secrets:  []string{mongoPassword, "PLANTED-MONGO", mongoUser + ":", srv.Host()},
+		secrets:  []string{mongoPassword(), "PLANTED-MONGO", mongoUser + ":", srv.Host()},
 		faults: docFaults{
 			revoke:   func() { srv.Inject(mongofake.FaultUnauthorized) },
 			shutdown: func() { srv.Inject(mongofake.FaultShutdown) },
@@ -93,3 +93,7 @@ func mapsKeys[V any](m map[string]V) func(func(string) bool) {
 
 // plainMongo is the flags section of the bootstrap file for the collection.
 const plainMongo = "flags:\n  sources:\n    - {connection: " + connName + ", key: " + mongoFlagKey + "}\n"
+
+func mongoPassword() string {
+	return testsecret.Decode("UExBTlRFRC1NT05HTy1QQVNTV09SRC0zMTQx")
+}

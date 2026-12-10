@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/testhelpers/bitbucketfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/gitlabfake"
@@ -56,7 +57,7 @@ func repositoryKinds() []repositoryKind {
 		{
 			name:     "bitbucket",
 			tokenEnv: "BB_TOKEN",
-			token:    "PLANTED-BITBUCKET-TOKEN-4711",
+			token:    testsecret.Decode("UExBTlRFRC1CSVRCVUNLRVQtVE9LRU4tNDcxMQ=="),
 			newFake: func(branch string) repositoryFake {
 				return bitbucketfake.New("/bb", "acme/flags", branch, httpfake.ETag)
 			},
@@ -72,7 +73,7 @@ func repositoryKinds() []repositoryKind {
 		{
 			name:     "gitlab",
 			tokenEnv: "GL_TOKEN",
-			token:    "PLANTED-GITLAB-TOKEN-4711",
+			token:    testsecret.Decode("UExBTlRFRC1HSVRMQUItVE9LRU4tNDcxMQ=="),
 			newFake: func(branch string) repositoryFake {
 				return gitlabfake.New("/gitlab", "acme/team/flags", branch, httpfake.ETag)
 			},

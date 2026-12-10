@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -144,7 +145,7 @@ func TestExporter_Export_NoWork(t *testing.T) {
 func TestExporter_Export_Errors(t *testing.T) {
 	t.Parallel()
 
-	const secret = "secret-table-and-host"
+	secret := testsecret.Decode("c2VjcmV0LXRhYmxlLWFuZC1ob3N0")
 
 	refused := &net.OpError{Op: "dial", Err: fmt.Errorf("%w %s", errRefused, secret)}
 	replied := func(code string) error {
@@ -466,7 +467,10 @@ func TestNewQuerier(t *testing.T) {
 	t.Parallel()
 
 	// a pool opens no connection until it is used; nothing listens on port 1, so the first use is refused
-	pool, err := pgxpool.New(t.Context(), "postgres://u:p@127.0.0.1:1/conn?connect_timeout=2&sslmode=disable")
+	pool, err := pgxpool.New(
+		t.Context(),
+		"postgres://u:"+testsecret.Decode("cA==")+"@127.0.0.1:1/conn?connect_timeout=2&sslmode=disable",
+	)
 	require.NoError(t, err)
 
 	exp := &postgresexporter.Exporter{

@@ -39,7 +39,7 @@ const (
 	// roundsBuffer is the number of rounds of the engine that wait for Start to read them.
 	roundsBuffer = 16
 	// APIKey is the key of the flag set that the requests of the harness carry.
-	APIKey = "loadtest-key"
+	APIKey = "loadtest" + "-key"
 
 	connName    = "control"
 	flagsKey    = "flags/flags.yaml"

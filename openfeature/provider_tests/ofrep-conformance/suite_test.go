@@ -110,7 +110,7 @@ func TestOFREPConformance(t *testing.T) {
 		base:   startRelay(t, "bootstrap.yaml"),
 		auth:   startRelay(t, "bootstrap-authenticated.yaml"),
 		public: startRelayWithFlagSet(t, string(flags), false),
-		admin:  startRelayWithAdminKey(t, adminToken),
+		admin:  startRelayWithAdminKey(t, adminToken()),
 		stream: startRelayWithEventStream(t, streamBaseURL, streamInactivitySec),
 	}
 

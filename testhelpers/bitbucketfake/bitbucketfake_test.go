@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/bitbucketfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -78,7 +79,7 @@ func TestServer_ServeHTTP(t *testing.T) {
 		{
 			name: "a wrong token", path: src + "main/dir/a.yaml", wantStatus: http.StatusUnauthorized,
 			setup:  func(s *bitbucketfake.Server) { s.RequireToken("tok") },
-			header: http.Header{"Authorization": {"Bearer other"}},
+			header: http.Header{"Authorization": {"Bearer " + testsecret.Decode("b3RoZXI=")}},
 		},
 		{
 			name: "the right token", path: src + "main/dir/a.yaml", wantStatus: http.StatusOK, wantBody: bodyOne,

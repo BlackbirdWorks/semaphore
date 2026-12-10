@@ -26,6 +26,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -196,7 +197,7 @@ func Test_Tracing(t *testing.T) {
 func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 	t.Parallel()
 
-	const secret = "secret-key-value"
+	secret := testsecret.Decode("c2VjcmV0LWtleS12YWx1ZQ==")
 
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))

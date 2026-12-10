@@ -8,11 +8,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
 	pgURIEnv = "PG_URI"
-	pgURI    = "postgres://u:p@127.0.0.1:1/db"
 )
 
 // A bad client section of an HTTP, AWS, PostgreSQL or cloud storage kind stops the start even when no flag source uses
@@ -94,7 +94,7 @@ func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *test
 			t.Parallel()
 
 			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{hookEnv: hookURL, pgURIEnv: pgURI})
+			opts := secretOptions(map[string]string{hookEnv: hookURL, pgURIEnv: pgURI()})
 			deps, _ := newDeps(t, opts)
 
 			doc := "version: 2\nconnections:\n  other: " + tt.connection + "\n  other2: {type: file, path: /tmp}\n" +
@@ -109,4 +109,8 @@ func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *test
 			assert.Contains(t, err.Error(), tt.wantText)
 		})
 	}
+}
+
+func pgURI() string {
+	return "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db"
 }

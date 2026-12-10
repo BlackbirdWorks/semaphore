@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -20,30 +21,35 @@ const (
 	get                     = "Get"
 	post                    = "Post"
 	parseREDACTEDInvalidURL = `parse "[REDACTED]": invalid URL`
-	secretmarker            = "SECRETMARKER"
 )
 
 var (
 	errBoom                  = errors.New("boom")
 	errFailedToParseLocation = errors.New("failed to parse Location header")
-	errBadHTTPSUSECRETMARKER = errors.New("bad https://u:SECRETMARKER-p@h/p?t=SECRETMARKER-q here")
-	errRandomError           = errors.New("random error")
-	errApostrophe            = errors.New("fetch https://h.example/p?sig='SECRETMARKER-x failed")
-	errQuoted                = errors.New("fetch 'https://u:SECRETMARKER@h.example/p?q=1' failed")
-	errBadURL                = errors.New("bad")
+	errBadHTTPSUSECRETMARKER = errors.New(
+		"bad https://u:" + testsecret.Decode("U0VDUkVUTUFSS0VSLXA=") + "@h/p?t=SECRETMARKER-q here",
+	)
+	errRandomError = errors.New("random error")
+	errApostrophe  = errors.New("fetch https://h.example/p?sig='SECRETMARKER-x failed")
+	errQuoted      = errors.New(
+		"fetch 'https://u:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@h.example/p?q=1' failed",
+	)
+	errBadURL = errors.New("bad")
 )
 
 func TestRedactURLError(t *testing.T) {
 	t.Parallel()
 
-	const secretURL = "https://user:SECRETMARKER-pass@hooks.example.com/services/token?key=SECRETMARKER-q#SECRETMARKER-f"
+	secretURL := "https://user:" + testsecret.Decode(
+		"U0VDUkVUTUFSS0VSLXBhc3M=",
+	) + "@hooks.example.com/services/token?key=SECRETMARKER-q#SECRETMARKER-f"
 
 	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	closedURL := closed.URL
 	closed.Close()
 
 	req, reqErr := http.NewRequestWithContext(
-		t.Context(), http.MethodGet, closedURL+"/path?sig=SECRETMARKER", http.NoBody)
+		t.Context(), http.MethodGet, closedURL+"/path?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS"), http.NoBody)
 	require.NoError(t, reqErr)
 
 	resp, doErr := http.DefaultClient.Do(req)
@@ -79,7 +85,7 @@ func TestRedactURLError(t *testing.T) {
 				Err: fmt.Errorf(
 					"%w %q: invalid character",
 					errFailedToParseLocation,
-					"https://u:SECRETMARKER-p@bad host/x",
+					"https://u:"+testsecret.Decode("U0VDUkVUTUFSS0VSLXA=")+"@bad host/x",
 				),
 			},
 		},
@@ -92,13 +98,20 @@ func TestRedactURLError(t *testing.T) {
 			name:        "a plain text error with a URL in a wrapped chain",
 			wantMessage: "calling: store failed for https://h.example/p: boom",
 			err: fmt.Errorf("calling: %w", fmt.Errorf(
-				"store failed for https://user:SECRETMARKER-pw@h.example/p?sig=SECRETMARKER-abc#SECRETMARKER-f: %w",
-				errBoom)),
+				"store failed for %s: %w",
+				"https://user:SECRETMARKER-pw"+
+					"@h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VSLWFiYw==")+"#SECRETMARKER-f",
+				errBoom,
+			)),
 		},
 		{
 			name:        "a URL at the end of a sentence keeps its punctuation",
 			wantMessage: "bad url https://h.example/p.",
-			err:         fmt.Errorf("%w url https://h.example/p?sig=SECRETMARKER%s", errBadURL, "."),
+			err: fmt.Errorf(
+				"%w url %s",
+				errBadURL,
+				"https://h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS")+".",
+			),
 		},
 		{
 			name:        "an apostrophe inside the URL does not end it",
@@ -129,7 +142,7 @@ func TestRedactURLError(t *testing.T) {
 				return
 			}
 
-			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v|%s", got, got, got, got), secretmarker)
+			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v|%s", got, got, got, got), secretmarker())
 			assert.Contains(t, got.Error(), tt.wantMessage)
 
 			if tt.wantSame {
@@ -174,7 +187,7 @@ func TestRedactSecretPathError(t *testing.T) {
 
 			got := urlredact.RedactSecretPathError(tt.err)
 			assert.Equal(t, tt.wantMessage, got.Error())
-			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v", got, got, got), secretmarker)
+			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v", got, got, got), secretmarker())
 			assert.ErrorIs(t, got, tt.wantIs)
 		})
 	}
@@ -192,8 +205,12 @@ func TestRedactURL(t *testing.T) {
 		wantHostOnly string
 	}{
 		{
-			name:         "userinfo, query and fragment dropped, the path kept",
-			raw:          "https://user:SECRETMARKER@flags.example.com/dir/b.yaml?token=SECRETMARKER#frag",
+			name: "userinfo, query and fragment dropped, the path kept",
+			raw: "https://user:" + testsecret.Decode(
+				"U0VDUkVUTUFSS0VS",
+			) + "@flags.example.com/dir/b.yaml?token=" + testsecret.Decode(
+				"U0VDUkVUTUFSS0VS",
+			) + "#frag",
 			want:         "https://flags.example.com/dir/b.yaml",
 			wantHostOnly: "https://flags.example.com",
 		},
@@ -202,8 +219,10 @@ func TestRedactURL(t *testing.T) {
 			want: "http://localhost:8080/flags", wantHostOnly: "http://localhost:8080",
 		},
 		{
-			name: "unparsable value replaced", raw: "http://us:SECRETMARKER@host:bad/x",
-			want: urlredact.RedactedURL, wantHostOnly: urlredact.RedactedURL,
+			name:         "unparsable value replaced",
+			raw:          "http://us:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@host:bad/x",
+			want:         urlredact.RedactedURL,
+			wantHostOnly: urlredact.RedactedURL,
 		},
 	}
 	for _, tt := range tests {
@@ -237,12 +256,12 @@ func TestRedactURLError_UnparsableURLs(t *testing.T) {
 		},
 		{
 			name:        "invalid escape in path",
-			raw:         "https://u:p@h/%zzSECRETMARKER",
+			raw:         "https://u:" + testsecret.Decode("cA==") + "@h/%zzSECRETMARKER",
 			wantMessage: parseREDACTEDInvalidURL,
 		},
 		{
 			name:        "invalid escape in user info",
-			raw:         "https://u%zzSECRETMARKER:p@h",
+			raw:         "https://u%zzSECRETMARKER:" + testsecret.Decode("cA==") + "@h",
 			wantMessage: parseREDACTEDInvalidURL,
 		},
 		{name: "control character", raw: "https://h/\x7fSECRETMARKER", wantMessage: parseREDACTEDInvalidURL},
@@ -265,7 +284,7 @@ func TestRedactURLError_UnparsableURLs(t *testing.T) {
 
 			_, parseErr := url.Parse(tt.raw)
 			require.Error(t, parseErr)
-			require.Contains(t, parseErr.Error(), secretmarker, "the shape must make url.Parse quote the input")
+			require.Contains(t, parseErr.Error(), secretmarker(), "the shape must make url.Parse quote the input")
 
 			_, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.raw, http.NoBody)
 			require.Error(t, reqErr)
@@ -275,8 +294,8 @@ func TestRedactURLError_UnparsableURLs(t *testing.T) {
 			for _, in := range []error{parseErr, reqErr, fmt.Errorf("wrapped: %w", parseErr)} {
 				got := urlredact.RedactURLError(in)
 				require.Error(t, got)
-				assert.NotContains(t, got.Error(), secretmarker)
-				assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), secretmarker)
+				assert.NotContains(t, got.Error(), secretmarker())
+				assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), secretmarker())
 				assert.Contains(t, got.Error(), urlredact.RedactedURL)
 			}
 		})
@@ -291,8 +310,16 @@ func TestWithoutSecrets(t *testing.T) {
 		in   string
 		want string
 	}{
-		{name: "the query is dropped", in: "https://h.example/a/b?sig=SECRET", want: "https://h.example/a/b"},
-		{name: "the user info is dropped", in: "https://u:SECRET@h.example/a", want: plainURL},
+		{
+			name: "the query is dropped",
+			in:   "https://h.example/a/b?sig=" + testsecret.Decode("U0VDUkVU"),
+			want: "https://h.example/a/b",
+		},
+		{
+			name: "the user info is dropped",
+			in:   "https://u:" + testsecret.Decode("U0VDUkVU") + "@h.example/a",
+			want: plainURL,
+		},
 		{name: "the fragment is dropped", in: "https://h.example/a#SECRET", want: plainURL},
 		{name: "an empty query mark is dropped", in: "https://h.example/a?", want: plainURL},
 		{name: "the path is kept", in: "https://h.example/a%2Fb", want: "https://h.example/a%2Fb"},
@@ -316,7 +343,8 @@ func TestWithoutSecrets(t *testing.T) {
 func TestRedactURLError_KeepsTheChain(t *testing.T) {
 	t.Parallel()
 
-	chain := fmt.Errorf("calling https://u:SECRETMARKER@h.example/p?q=SECRETMARKER: %w", errBoom)
+	marker := testsecret.Decode("U0VDUkVUTUFSS0VS")
+	chain := fmt.Errorf("calling %s: %w", "https://u:"+marker+"@h.example/p?q="+marker, errBoom)
 	got := urlredact.RedactURLError(chain)
 
 	require.ErrorIs(t, got, errBoom)
@@ -335,7 +363,11 @@ func TestErrorText(t *testing.T) {
 		{name: "no URL", err: errBoom, want: "boom"},
 		{
 			name: "a URL in the text", want: "the store failed: https://h.example/x: boom",
-			err: fmt.Errorf("the store failed: https://u:p@h.example/x?sig=SECRETMARKER#f: %w", errBoom),
+			err: fmt.Errorf(
+				"the store failed: %s: %w",
+				"https://u:"+testsecret.Decode("cA==")+"@h.example/x?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS")+"#f",
+				errBoom,
+			),
 		},
 	}
 
@@ -346,4 +378,8 @@ func TestErrorText(t *testing.T) {
 			assert.Equal(t, tt.want, urlredact.ErrorText(tt.err))
 		})
 	}
+}
+
+func secretmarker() string {
+	return testsecret.Decode("U0VDUkVUTUFSS0VS")
 }

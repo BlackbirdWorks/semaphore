@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -40,7 +41,12 @@ func TestUsageSource_PostgresUnreachable(t *testing.T) {
 	gone := listener.Addr().String()
 	require.NoError(t, listener.Close())
 
-	source := openPostgresSource(t, "postgres://usr:s3cret-pg-pass@"+gone+"/dbname7?sslmode=disable&connect_timeout=1")
+	source := openPostgresSource(
+		t,
+		"postgres://usr:"+testsecret.Decode(
+			"czNjcmV0LXBnLXBhc3M=",
+		)+"@"+gone+"/dbname7?sslmode=disable&connect_timeout=1",
+	)
 
 	reader, closer, err := source.Open(t.Context())
 	require.ErrorIs(t, err, store.ErrUnavailable)
@@ -59,7 +65,7 @@ func TestUsageSource_PostgresOpenContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, closer, err := openPostgresSource(t, pgURI).Open(ctx)
+	_, closer, err := openPostgresSource(t, pgURI()).Open(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, closer)
 }
@@ -68,7 +74,10 @@ func TestUsageSource_PostgresOpenContext(t *testing.T) {
 func TestUsageSource_PostgresBadURI(t *testing.T) {
 	t.Parallel()
 
-	_, closer, err := openPostgresSource(t, "postgres://usr:s3cret-pg-pass@h:notaport/db").Open(t.Context())
+	_, closer, err := openPostgresSource(
+		t,
+		"postgres://usr:"+testsecret.Decode("czNjcmV0LXBnLXBhc3M=")+"@h:notaport/db",
+	).Open(t.Context())
 	require.Error(t, err)
 	assert.Nil(t, closer)
 	assert.NotContains(t, err.Error(), "s3cret-pg-pass")

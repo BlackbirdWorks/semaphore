@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -73,7 +74,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 	}{
 		{
 			name:   "valid manifest for flagset1",
-			apiKey: "flagset1-api-key",
+			apiKey: testsecret.Decode("ZmxhZ3NldDEtYXBpLWtleQ=="),
 			want: want{
 				httpCode: http.StatusOK,
 				bodyFile: manifestSuccessResponse,
@@ -81,7 +82,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 		},
 		{
 			name:   "valid manifest for flagset2",
-			apiKey: "flagset2-api-key",
+			apiKey: testsecret.Decode("ZmxhZ3NldDItYXBpLWtleQ=="),
 			want: want{
 				httpCode: http.StatusOK,
 				bodyFile: manifestSuccessResponseV2,

@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -180,7 +181,7 @@ func (c *chain) pass(t *testing.T) error {
 func TestChain_NoSecretIsShown(t *testing.T) {
 	t.Parallel()
 
-	const secret = "hunter2-SECRET-VALUE"
+	secret := testsecret.Decode("aHVudGVyMi1TRUNSRVQtVkFMVUU=")
 
 	store := newChainStore(map[string]string{
 		"flagsets/one.yaml":   "apiKeys: [k]\nflags:\n  - {key: private/other.yaml}\n",

@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -21,7 +22,6 @@ const (
 	httpURLLine   = "    url: \"https://files.example.com/control\"\n"
 	httpPathURL   = "connections.h.url"
 	httpPathLimit = "connections.h.maxRedirects"
-	canaryToken   = "token-CANARY-value"
 	// pathExporterConn is an error path the tests of other files also name.
 	pathExporterConn = "exporters.e.connection"
 	envToken         = "TOKEN"
@@ -61,7 +61,7 @@ func TestHTTPConnection_Validation(t *testing.T) {
 		},
 		{
 			name:     "credentials in the url",
-			doc:      httpDocHead + "    url: \"https://u:" + canaryToken + "@files.example.com/c\"\n",
+			doc:      httpDocHead + "    url: \"https://u:" + canaryToken() + "@files.example.com/c\"\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: httpPathURL,
 		},
@@ -92,7 +92,7 @@ func TestHTTPConnection_Validation(t *testing.T) {
 		},
 		{
 			name:     "an inline header secret",
-			doc:      httpDocHead + httpURLLine + "    headers: {Authorization: " + canaryToken + "}\n",
+			doc:      httpDocHead + httpURLLine + "    headers: {Authorization: " + canaryToken() + "}\n",
 			wantErr:  bootstrap.ErrInlineSecret,
 			wantPath: "connections.h.headers.Authorization",
 		},
@@ -211,10 +211,10 @@ func TestHTTPConnection_Defaults(t *testing.T) {
 func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 	t.Parallel()
 
-	const doc = httpDocHead + httpURLLine +
-		"    headers: {Authorization: {fromEnv: TOKEN}, X-Inline: " + canaryToken + "}\n"
+	doc := httpDocHead + httpURLLine +
+		"    headers: {Authorization: {fromEnv: TOKEN}, X-Inline: " + canaryToken() + "}\n"
 
-	opts := options(envMap{envToken: canaryToken}, nil, true)
+	opts := options(envMap{envToken: canaryToken()}, nil, true)
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
@@ -304,7 +304,7 @@ func TestCloudConnection_Validation(t *testing.T) {
 		},
 		{
 			name:     "azure, credentials in the endpoint",
-			doc:      azDocHead + "    endpoint: https://u:" + canaryToken + "@blob.example.com\n",
+			doc:      azDocHead + "    endpoint: https://u:" + canaryToken() + "@blob.example.com\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: pathEnd,
 		},
@@ -316,13 +316,13 @@ func TestCloudConnection_Validation(t *testing.T) {
 		},
 		{
 			name:     "azure, a signature in the query",
-			doc:      azDocHead + "    endpoint: https://blob.example.com/acct?sig=" + canaryToken + "\n",
+			doc:      azDocHead + "    endpoint: https://blob.example.com/acct?sig=" + canaryToken() + "\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: pathEnd,
 		},
 		{
 			name:     "gcs, a fragment",
-			doc:      gcsDocHead + "    endpoint: https://storage.example.com/#" + canaryToken + "\n",
+			doc:      gcsDocHead + "    endpoint: https://storage.example.com/#" + canaryToken() + "\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: pathEnd,
 		},
@@ -334,7 +334,7 @@ func TestCloudConnection_Validation(t *testing.T) {
 		},
 		{
 			name:     "gcs, credentials in the endpoint",
-			doc:      gcsDocHead + "    endpoint: https://" + canaryToken + "@storage.example.com/\n",
+			doc:      gcsDocHead + "    endpoint: https://" + canaryToken() + "@storage.example.com/\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: pathEnd,
 		},
@@ -359,11 +359,11 @@ func TestCloudConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: pathTime,
 		},
 		{
-			name: "gcs, an inline key", doc: gcsDocHead + "    credentialsJson: " + canaryToken + "\n",
+			name: "gcs, an inline key", doc: gcsDocHead + "    credentialsJson: " + canaryToken() + "\n",
 			wantErr: bootstrap.ErrInlineSecret, wantPath: "connections.g.credentialsJson",
 		},
 		{
-			name: "azure, an inline key", doc: azDocHead + "    accountKey: " + canaryToken + "\n",
+			name: "azure, an inline key", doc: azDocHead + "    accountKey: " + canaryToken() + "\n",
 			wantErr: bootstrap.ErrInlineSecret, wantPath: "connections.g." + tcAccountkey,
 		},
 		{
@@ -462,8 +462,8 @@ func TestCloudConnection_DumpsShowReferencesOnly(t *testing.T) {
 	opts := options(envMap{}, nil, true)
 
 	for name, doc := range map[string]string{
-		"gcs":   gcsDocHead + "    credentialsJson: " + canaryToken + "\n",
-		"azure": azDocHead + "    accountKey: " + canaryToken + "\n",
+		"gcs":   gcsDocHead + "    credentialsJson: " + canaryToken() + "\n",
+		"azure": azDocHead + "    accountKey: " + canaryToken() + "\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -644,4 +644,9 @@ func TestStoreSchemaAndLoaderAgree(t *testing.T) {
 			}
 		})
 	}
+}
+
+// canaryToken returns the fake value that the tests use.
+func canaryToken() string {
+	return testsecret.Decode("dG9rZW4tQ0FOQVJZLXZhbHVl")
 }

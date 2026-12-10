@@ -60,7 +60,7 @@ BEGIN NEW.updated_at := clock_timestamp(); RETURN NEW; END $$`,
 func incrementalStore(t *testing.T, server *realPostgres, clk *deltaEnv) *postgresstore.Store {
 	t.Helper()
 
-	return storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+	return storeOn(t, userURI(server.host, rootUser, rootPassword()), func(cfg *postgresstore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: clk.now, Overlap: time.Millisecond}
 	})
 }
@@ -131,7 +131,7 @@ func scenarioIncrementalOldTable(t *testing.T, server *realPostgres, _ string) {
 
 	logger, logs := capturedLogger()
 	clk := &deltaEnv{}
-	store := storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+	store := storeOn(t, userURI(server.host, rootUser, rootPassword()), func(cfg *postgresstore.Config) {
 		cfg.Logger = logger
 		cfg.Timing = deltaset.Config{Elapsed: clk.now}
 	})
@@ -282,7 +282,7 @@ func stampedTable(t *testing.T, server *realPostgres, name string) (*postgressto
 
 	logger, logs := capturedLogger()
 	clk := &deltaEnv{}
-	store := storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+	store := storeOn(t, userURI(server.host, rootUser, rootPassword()), func(cfg *postgresstore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: clk.now, Overlap: time.Millisecond}
 		cfg.Logger = logger
 	})
@@ -537,7 +537,7 @@ func scenarioRowAtTheBound(t *testing.T, server *realPostgres, _ string) {
 		`ALTER TABLE `+name+` ENABLE TRIGGER USER`)
 
 	clk := &deltaEnv{}
-	store := storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+	store := storeOn(t, userURI(server.host, rootUser, rootPassword()), func(cfg *postgresstore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: clk.now}
 	})
 	key := name + "/one.json"

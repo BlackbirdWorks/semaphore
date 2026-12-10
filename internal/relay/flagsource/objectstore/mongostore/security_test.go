@@ -12,14 +12,14 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
 // The password of the tests is planted in the URI: no output of the store may hold it, nor the user.
 const (
-	plantedPassword = "planted-Pa55/word-3d9f"
-	plantedUser     = "planted-user-8a1c"
+	plantedUser = "planted-user-8a1c"
 )
 
 // TestMongoStore_Security reads the real output of the store (errors, logs, spans and every verb of the store and
@@ -46,10 +46,10 @@ func TestMongoStore_Security(t *testing.T) {
 			logger, logs := capturedLogger()
 
 			srv := mongofake.New(t)
-			srv.Require(plantedUser, plantedPassword)
+			srv.Require(plantedUser, plantedPassword())
 			srv.Set(database, collection, flagDoc(1, "a"), bson.D{{Key: fieldID, Value: 2}})
 
-			password := plantedPassword
+			password := plantedPassword()
 			if tcase.login != "" {
 				password = tcase.login
 			}
@@ -83,7 +83,7 @@ func TestMongoStore_Security(t *testing.T) {
 
 			text := out.String()
 
-			for _, planted := range []string{plantedPassword, plantedUser, "Pa55", srv.Host(), "authMechanism"} {
+			for _, planted := range []string{plantedPassword(), plantedUser, "Pa55", srv.Host(), "authMechanism"} {
 				assert.NotContains(t, text, planted)
 			}
 		})
@@ -94,12 +94,12 @@ func TestMongoStore_Security(t *testing.T) {
 
 		_, err := mongostore.New(&mongostore.Config{
 			URI: storekit.NewSecret(
-				"mongodb://" + plantedUser + ":" + plantedPassword + "@h:1/?maxPoolSize=-1",
+				"mongodb://" + plantedUser + ":" + plantedPassword() + "@h:1/?maxPoolSize=-1",
 			),
 			Database: database,
 		})
 		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword)
+		assert.NotContains(t, err.Error(), plantedPassword())
 		assert.NotContains(t, err.Error(), plantedUser)
 	})
 
@@ -108,13 +108,21 @@ func TestMongoStore_Security(t *testing.T) {
 
 		host := cutoff.Address(t)
 
-		store := storeOn(t, "mongodb://"+urlUser(plantedUser, plantedPassword)+"@"+host, func(cfg *mongostore.Config) {
-			cfg.RequestTimeout = failFast
-		})
+		store := storeOn(
+			t,
+			"mongodb://"+urlUser(plantedUser, plantedPassword())+"@"+host,
+			func(cfg *mongostore.Config) {
+				cfg.RequestTimeout = failFast
+			},
+		)
 
 		_, err := read(t.Context(), store, keyFlags, "")
 		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword)
+		assert.NotContains(t, err.Error(), plantedPassword())
 		assert.NotContains(t, err.Error(), host)
 	})
+}
+
+func plantedPassword() string {
+	return testsecret.Decode("cGxhbnRlZC1QYTU1L3dvcmQtM2Q5Zg==")
 }

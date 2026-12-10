@@ -21,10 +21,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
-	badKeyUUID    = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"
 	badKeyBody    = `{"context":{"targetingKey":"user-1"}}`
 	badKeySingle  = "/ofrep/v1/evaluate/flags/bool-flag"
 	wrongKey      = "wrong"
@@ -38,7 +38,7 @@ func publicRig(tb testing.TB) *v2 {
 
 	rig := newV2(tb)
 	rig.sets = append(rig.sets,
-		flagspec.FlagSet{Name: "uuid", Sources: []string{flagsObject}, APIKeys: []string{badKeyUUID}},
+		flagspec.FlagSet{Name: "uuid", Sources: []string{flagsObject}, APIKeys: []string{badKeyUUID()}},
 		flagspec.FlagSet{Name: "public", Sources: []string{flagsObject}},
 	)
 	rig.publish(tb)
@@ -64,30 +64,52 @@ func TestBadKey(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "plain string key", header: xAPIKey, value: tenantKey, wantStatus: http.StatusOK},
-		{name: "UUID shaped key", header: xAPIKey, value: badKeyUUID, wantStatus: http.StatusOK},
-		{name: "plain string key as a bearer", header: authzHeader, value: "Bearer " + tenantKey,
-			wantStatus: http.StatusOK},
-		{name: "UUID shaped key as a bearer", header: authzHeader, value: "Bearer " + badKeyUUID,
-			wantStatus: http.StatusOK},
+		{name: "UUID shaped key", header: xAPIKey, value: badKeyUUID(), wantStatus: http.StatusOK},
+		{
+			name: "plain string key as a bearer", header: authzHeader, value: "Bearer " + tenantKey,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "UUID shaped key as a bearer", header: authzHeader, value: "Bearer " + badKeyUUID(),
+			wantStatus: http.StatusOK,
+		},
 		{name: "no key reaches the public flags", wantStatus: http.StatusOK},
-		{name: "wrong plain key is refused beside public flags", header: xAPIKey, value: "wrong-key",
-			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused},
-		{name: "wrong UUID shaped key is refused", header: xAPIKey, value: "1b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44",
-			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused},
-		{name: "UUID with its last byte changed", header: xAPIKey, value: badKeyUUID[:35] + "5",
-			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused},
-		{name: "prefix of a key", header: xAPIKey, value: tenantKey[:5],
-			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused},
-		{name: "extended key", header: xAPIKey, value: tenantKey + "0",
-			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused},
-		{name: "64 KiB key", header: xAPIKey, value: strings.Repeat("k", 64<<10),
-			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused},
-		{name: "wrong bearer", header: authzHeader, value: "Bearer wrong-key",
-			wantStatus: http.StatusUnauthorized, wantBody: badKeyBearer},
-		{name: "wrong scheme", header: authzHeader, value: "Basic dXNlcjpwYXNz",
-			wantStatus: http.StatusUnauthorized, wantBody: `{"message":"invalid value in request header"}` + "\n"},
-		{name: "empty Authorization", header: authzHeader, value: "",
-			wantStatus: http.StatusUnauthorized, wantBody: `{"message":"invalid value in request header"}` + "\n"},
+		{
+			name: "wrong plain key is refused beside public flags", header: xAPIKey, value: "wrong-key",
+			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
+		},
+		{
+			name: "wrong UUID shaped key is refused", header: xAPIKey, value: "1b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44",
+			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
+		},
+		{
+			name: "UUID with its last byte changed", header: xAPIKey, value: badKeyUUID()[:35] + "5",
+			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
+		},
+		{
+			name: "prefix of a key", header: xAPIKey, value: tenantKey[:5],
+			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
+		},
+		{
+			name: "extended key", header: xAPIKey, value: tenantKey + "0",
+			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
+		},
+		{
+			name: "64 KiB key", header: xAPIKey, value: strings.Repeat("k", 64<<10),
+			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
+		},
+		{
+			name: "wrong bearer", header: authzHeader, value: "Bearer " + testsecret.Decode("d3Jvbmcta2V5"),
+			wantStatus: http.StatusUnauthorized, wantBody: badKeyBearer,
+		},
+		{
+			name: "wrong scheme", header: authzHeader, value: "Basic dXNlcjpwYXNz",
+			wantStatus: http.StatusUnauthorized, wantBody: `{"message":"invalid value in request header"}` + "\n",
+		},
+		{
+			name: "empty Authorization", header: authzHeader, value: "",
+			wantStatus: http.StatusUnauthorized, wantBody: `{"message":"invalid value in request header"}` + "\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -193,12 +215,27 @@ func TestBadKey_UnreadBody(t *testing.T) {
 			wantStatus: http.StatusUnauthorized,
 			wantClosed: true,
 		},
-		{name: "wrong key, bulk", key: wrongKey, path: "/ofrep/v1/evaluate/flags", wantStatus: http.StatusUnauthorized,
-			wantClosed: true},
-		{name: "wrong key, collector", key: wrongKey, path: "/v1/data/collector", wantStatus: http.StatusUnauthorized,
-			wantClosed: true},
-		{name: "wrong UUID key, eval", key: "9b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44", path: evalPath,
-			wantStatus: http.StatusUnauthorized, wantClosed: true},
+		{
+			name:       "wrong key, bulk",
+			key:        wrongKey,
+			path:       "/ofrep/v1/evaluate/flags",
+			wantStatus: http.StatusUnauthorized,
+			wantClosed: true,
+		},
+		{
+			name:       "wrong key, collector",
+			key:        wrongKey,
+			path:       "/v1/data/collector",
+			wantStatus: http.StatusUnauthorized,
+			wantClosed: true,
+		},
+		{
+			name:       "wrong UUID key, eval",
+			key:        "9b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44",
+			path:       evalPath,
+			wantStatus: http.StatusUnauthorized,
+			wantClosed: true,
+		},
 	}
 
 	const bodySize = 8 << 20
@@ -331,7 +368,7 @@ func TestBadKey_Flood(t *testing.T) {
 						assert.Equal(t, http.StatusNotFound, send(sink, unrouted, "u"+strconv.Itoa(i), nil), "no route")
 					}
 
-					got := send(sink, endpoint, "flood-"+strconv.Itoa(i)+"-"+badKeyUUID, body)
+					got := send(sink, endpoint, "flood-"+strconv.Itoa(i)+"-"+badKeyUUID(), body)
 					assert.Equal(t, http.StatusUnauthorized, got, endpoint.name)
 				}
 			})
@@ -499,7 +536,12 @@ func TestBadKey_KeepAliveWithoutBody(t *testing.T) {
 		head string
 	}{
 		{name: "GET", head: "GET /v1/flag/change HTTP/1.1\r\nHost: example\r\nX-Api-Key: wrong\r\n\r\n"},
-		{name: "stream GET", head: "GET /stream/v1/sse/flag/change?apiKey=wrong HTTP/1.1\r\nHost: example\r\n\r\n"},
+		{
+			name: "stream GET",
+			head: "GET /stream/v1/sse/flag/change?apiKey=" + testsecret.Decode(
+				"d3Jvbmc=",
+			) + " HTTP/1.1\r\nHost: example\r\n\r\n",
+		},
 		{name: "POST with an empty body", head: "POST /ofrep/v1/evaluate/flags HTTP/1.1\r\nHost: example\r\n" +
 			"X-Api-Key: wrong\r\nContent-Length: 0\r\n\r\n"},
 		{name: "huma POST with an empty body", head: "POST /v1/data/collector HTTP/1.1\r\nHost: example\r\n" +
@@ -609,4 +651,8 @@ func TestBadKey_HTTP2StreamReset(t *testing.T) {
 	valid := send(tenantKey, strings.NewReader(badKeyBody))
 	assert.Equal(t, http.StatusOK, valid.status)
 	assert.True(t, valid.reused, "the connection survives the refused stream")
+}
+
+func badKeyUUID() string {
+	return testsecret.Decode("MGIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0")
 }

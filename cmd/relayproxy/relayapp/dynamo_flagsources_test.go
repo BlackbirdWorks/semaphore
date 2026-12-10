@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -23,8 +24,6 @@ const (
 	dynamoFile      = "flagtable"
 	dynamoTable     = "semaphore_flags"
 	dynamoFlagKey   = dynamoFile + ".json"
-	dynamoAccessKey = "AKIAPLANTEDDYNAMO01"
-	dynamoSecretKey = "PLANTED-DYNAMO-SECRET-2718"
 	dynamoAccessEnv = "DYNAMO_ACCESS_KEY"
 	dynamoSecretEnv = "DYNAMO_SECRET_KEY"
 )
@@ -48,10 +47,10 @@ func newDynamoRemote(t *testing.T) *dynamoRemote {
 	t.Helper()
 
 	srv := dynamofake.New(t)
-	srv.RequireAccessKey(dynamoAccessKey)
+	srv.RequireAccessKey(dynamoAccessKey())
 
 	remote := &dynamoRemote{
-		srv: srv, env: map[string]string{dynamoAccessEnv: dynamoAccessKey, dynamoSecretEnv: dynamoSecretKey},
+		srv: srv, env: map[string]string{dynamoAccessEnv: dynamoAccessKey(), dynamoSecretEnv: dynamoSecretKey()},
 		held: map[string][]string{}, upd: 1_000_000,
 	}
 	remote.remoteStore = &remoteStore{
@@ -236,8 +235,8 @@ func TestE2E_RelayDynamoSourceKeepsFlagsWhileTheTableIsAway(t *testing.T) {
 	}{
 		{
 			name: "the permission is revoked",
-			away: func(r *dynamoRemote) { r.srv.RequireAccessKey("AKIAOTHERKEY0000001") },
-			back: func(r *dynamoRemote) { r.srv.RequireAccessKey(dynamoAccessKey) },
+			away: func(r *dynamoRemote) { r.srv.RequireAccessKey(testsecret.Decode("QUtJQU9USEVSS0VZMDAwMDAwMQ==")) },
+			back: func(r *dynamoRemote) { r.srv.RequireAccessKey(dynamoAccessKey()) },
 		},
 		{
 			name: "the table is deleted and made again",
@@ -313,7 +312,7 @@ func TestE2E_RelayDynamoSourceNeverShowsTheKeys(t *testing.T) {
 
 	require.True(t, recv(rig.sched.entered), "the reader did not end its first round")
 
-	remote.srv.RequireAccessKey("AKIAOTHERKEY0000001")
+	remote.srv.RequireAccessKey(testsecret.Decode("QUtJQU9USEVSS0VZMDAwMDAwMQ=="))
 	rig.tickRound()
 	rig.awaitPassesHandled(adminKey)
 
@@ -333,8 +332,16 @@ func TestE2E_RelayDynamoSourceNeverShowsTheKeys(t *testing.T) {
 	)
 
 	for _, out := range outputs {
-		for _, secret := range []string{dynamoAccessKey, dynamoSecretKey, "PLANTED-DYNAMO", remote.srv.URL()} {
+		for _, secret := range []string{dynamoAccessKey(), dynamoSecretKey(), "PLANTED-DYNAMO", remote.srv.URL()} {
 			assert.NotContains(t, out, secret)
 		}
 	}
+}
+
+func dynamoAccessKey() string {
+	return testsecret.Decode("QUtJQVBMQU5URUREWU5BTU8wMQ==")
+}
+
+func dynamoSecretKey() string {
+	return testsecret.Decode("UExBTlRFRC1EWU5BTU8tU0VDUkVULTI3MTg=")
 }

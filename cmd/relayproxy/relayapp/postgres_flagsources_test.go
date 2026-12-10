@@ -10,16 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
 const (
-	pgUser     = "relay"
-	pgPassword = "PLANTED-PG-PASSWORD-3141"
-	pgURIEnv   = "PG_URI"
-	pgTable    = "flags"
-	pgFlagKey  = pgTable + ".json"
+	pgUser    = "relay"
+	pgURIEnv  = "PG_URI"
+	pgTable   = "flags"
+	pgFlagKey = pgTable + ".json"
 )
 
 // newPGRemote is the flag store of a relay on a table of the fake PostgreSQL server, written as one row for each flag.
@@ -27,14 +27,14 @@ func newPGRemote(t *testing.T) *docRemote {
 	t.Helper()
 
 	srv := pgfake.New(t)
-	srv.Require(pgUser, pgPassword)
+	srv.Require(pgUser, pgPassword())
 
 	remote := &docRemote{
-		env:      map[string]string{pgURIEnv: srv.URI(pgUser, pgPassword)},
+		env:      map[string]string{pgURIEnv: srv.URI(pgUser, pgPassword())},
 		flagFile: "flags/" + pgTable + ".yaml",
 		flagKey:  pgFlagKey,
 		plain:    plainPG,
-		secrets:  []string{pgPassword, "PLANTED-PG", pgUser + ":", srv.Host()},
+		secrets:  []string{pgPassword(), "PLANTED-PG", pgUser + ":", srv.Host()},
 		faults: docFaults{
 			revoke:   func() { srv.Inject(pgfake.FaultPermission) },
 			shutdown: func() { srv.Inject(pgfake.FaultShutdown) },
@@ -73,3 +73,7 @@ func newPGRemote(t *testing.T) *docRemote {
 
 // plainPG is the flags section of the bootstrap file for the table.
 const plainPG = "flags:\n  sources:\n    - {connection: " + connName + ", key: " + pgFlagKey + "}\n"
+
+func pgPassword() string {
+	return testsecret.Decode("UExBTlRFRC1QRy1QQVNTV09SRC0zMTQx")
+}

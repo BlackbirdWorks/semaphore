@@ -18,10 +18,10 @@ import (
 )
 
 const (
-	userKeyUUID = "96ac59e6-7492-436b-b15a-ba1d797d2423"
-	keyEqAbc    = "key eq \"abc\""
-	userkey     = "userkey"
-	variationE  = "variation_E"
+	userUUID   = "96ac59e6-7492-436b-b15a-ba1d797d2423"
+	keyEqAbc   = "key eq \"abc\""
+	userkey    = "userkey"
+	variationE = "variation_E"
 )
 
 type ruleEvaluateArgs struct {
@@ -307,7 +307,7 @@ func TestRuleEvaluate(t *testing.T) {
 				},
 			},
 			args: ruleEvaluateArgs{
-				user: ffcontext.NewEvaluationContext(userKeyUUID),
+				user: ffcontext.NewEvaluationContext(userUUID),
 			},
 			wantErr: assert.NoError,
 			want:    variationB,
@@ -324,7 +324,7 @@ func TestRuleEvaluate(t *testing.T) {
 				Query: new("key eq \"96ac59e6-7492-436b-b15a-ba1d797d2423\""),
 			},
 			args: ruleEvaluateArgs{
-				user: ffcontext.NewEvaluationContext(userKeyUUID),
+				user: ffcontext.NewEvaluationContext(userUUID),
 			},
 			wantErr: assert.NoError,
 			want:    variationB,
@@ -672,7 +672,7 @@ func TestRuleEvaluate_JsonLogicAndSemver(t *testing.T) {
 				),
 			},
 			args: ruleEvaluateArgs{
-				user: ffcontext.NewEvaluationContext(userKeyUUID),
+				user: ffcontext.NewEvaluationContext(userUUID),
 			},
 			wantErr: assert.NoError,
 			want:    variationB,
@@ -691,7 +691,7 @@ func TestRuleEvaluate_JsonLogicAndSemver(t *testing.T) {
 				),
 			},
 			args: ruleEvaluateArgs{
-				user: ffcontext.NewEvaluationContext(userKeyUUID),
+				user: ffcontext.NewEvaluationContext(userUUID),
 			},
 			wantErr: assert.Error,
 		},

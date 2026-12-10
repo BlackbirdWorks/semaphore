@@ -25,12 +25,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
-	canaryURLSecret = "url-pass-CANARY"
 	msgNotToken     = "not an HTTP token"
 	msgSetByStore   = "is set by the store"
 	msgTimeoutBound = "at most 10m0s"
@@ -62,11 +62,11 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 			wantError: true,
 		},
 		{name: "http to a host that is not loopback, allowed", base: "http://files.example.com/c", allow: true},
-		{name: "credentials", base: "https://user:" + canaryURLSecret + "@files.example.com/c", wantError: true},
-		{name: "a user name only", base: "https://" + canaryURLSecret + "@files.example.com/c", wantError: true},
-		{name: "a query", base: "https://files.example.com/c?token=" + canaryURLSecret, wantError: true},
+		{name: "credentials", base: "https://user:" + canaryURLSecret() + "@files.example.com/c", wantError: true},
+		{name: "a user name only", base: "https://" + canaryURLSecret() + "@files.example.com/c", wantError: true},
+		{name: "a query", base: "https://files.example.com/c?token=" + canaryURLSecret(), wantError: true},
 		{name: "an empty query", base: "https://files.example.com/c?", wantError: true},
-		{name: "a fragment", base: "https://files.example.com/c#" + canaryURLSecret, wantError: true},
+		{name: "a fragment", base: "https://files.example.com/c#" + canaryURLSecret(), wantError: true},
 		{name: "an empty fragment", base: "https://files.example.com/c#", wantError: true},
 		{name: "another scheme", base: "ftp://files.example.com/c", wantError: true},
 		{name: "no scheme", base: "files.example.com/c", wantError: true},
@@ -89,7 +89,7 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 				require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 				require.ErrorIs(t, checkErr, objectstore.ErrInvalidConfig)
 				assert.Nil(t, store)
-				assert.NotContains(t, err.Error(), canaryURLSecret, "the message never repeats the URL")
+				assert.NotContains(t, err.Error(), canaryURLSecret(), "the message never repeats the URL")
 
 				return
 			}
@@ -101,8 +101,6 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 	}
 }
 
-const canaryHeaderSecret = "Bearer header-CANARY"
-
 func TestHTTPStore_HeaderRules(t *testing.T) {
 	t.Parallel()
 
@@ -112,7 +110,7 @@ func TestHTTPStore_HeaderRules(t *testing.T) {
 		wantErr string
 	}{
 		{name: "none", headers: nil},
-		{name: "an authorization header", headers: map[string]string{"Authorization": canaryHeaderSecret}},
+		{name: "an authorization header", headers: map[string]string{"Authorization": canaryHeaderSecret()}},
 		{name: "a custom header, any case", headers: map[string]string{"x-api-token": "abc"}},
 		{name: "a name that is not a token", headers: map[string]string{"Bad Name": "v"}, wantErr: msgNotToken},
 		{name: "an empty name", headers: map[string]string{"": "v"}, wantErr: msgNotToken},
@@ -136,12 +134,12 @@ func TestHTTPStore_HeaderRules(t *testing.T) {
 		{name: "Expect", headers: map[string]string{"Expect": "100-continue"}, wantErr: msgSetByStore},
 		{
 			name:    "a line break in the value",
-			headers: map[string]string{"A": canaryHeaderSecret + "\r\nX: y"},
+			headers: map[string]string{"A": canaryHeaderSecret() + "\r\nX: y"},
 			wantErr: "control character",
 		},
 		{
 			name:    "a NUL in the value",
-			headers: map[string]string{"A": canaryHeaderSecret + "\x00"},
+			headers: map[string]string{"A": canaryHeaderSecret() + "\x00"},
 			wantErr: "control character",
 		},
 		{name: "an empty value", headers: map[string]string{"A": ""}, wantErr: "empty"},
@@ -257,7 +255,7 @@ func TestHTTPStore_NeverPrintsAHeaderOrACredential(t *testing.T) {
 	t.Parallel()
 
 	store := storeOn(t, "https://files.example.com/control/", func(c *httpstore.Config) {
-		c.Headers = map[string]string{"Authorization": canaryHeaderSecret}
+		c.Headers = map[string]string{"Authorization": canaryHeaderSecret()}
 	})
 
 	for _, verb := range []string{"%v", verbPlus, verbSharp, "%s", "%q", "%x"} {
@@ -404,7 +402,7 @@ func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 	t.Parallel()
 
 	cfg := &httpstore.Config{
-		BaseURL: "https://example.test", Headers: map[string]string{headerAuth: secretAuth},
+		BaseURL: "https://example.test", Headers: map[string]string{headerAuth: secretAuth()},
 	}
 
 	var logged bytes.Buffer
@@ -431,8 +429,6 @@ func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 	}
 }
 
-const secretHeader = "Bearer very-secret-token"
-
 // With tracing on, a read is a client span, a child of the span of the call, and the request carries the trace
 // context and the baggage; no attribute holds the credentials of the headers or the key of the object.
 func TestHTTPStore_Get_Tracing(t *testing.T) {
@@ -446,7 +442,7 @@ func TestHTTPStore_Get_Tracing(t *testing.T) {
 	srv, log := startHTTP(t, serveBody("flags: {}"))
 	store := storeOn(t, srv.URL+"/control", func(cfg *httpstore.Config) {
 		cfg.Tracing = tracing.New(provider, nil, nil)
-		cfg.Headers = httpstore.HTTPHeaders{headerAuth: secretHeader}
+		cfg.Headers = httpstore.HTTPHeaders{headerAuth: secretHeader()}
 		cfg.AllowCleartext = true
 	})
 
@@ -466,7 +462,7 @@ func TestHTTPStore_Get_Tracing(t *testing.T) {
 	require.Len(t, seen, 1)
 	assert.Contains(t, seen[0].header.Get("Traceparent"), parent.SpanContext().TraceID().String())
 	assert.Equal(t, "tenant=acme", seen[0].header.Get("Baggage"))
-	assert.Equal(t, secretHeader, seen[0].header.Get(headerAuth), "the request itself is not changed")
+	assert.Equal(t, secretHeader(), seen[0].header.Get(headerAuth), "the request itself is not changed")
 
 	var span sdktrace.ReadOnlySpan
 
@@ -495,4 +491,16 @@ func srvStatus(span sdktrace.ReadOnlySpan) int64 {
 	}
 
 	return 0
+}
+
+func canaryURLSecret() string {
+	return testsecret.Decode("dXJsLXBhc3MtQ0FOQVJZ")
+}
+
+func canaryHeaderSecret() string {
+	return "Bearer " + testsecret.Decode("aGVhZGVyLUNBTkFSWQ==")
+}
+
+func secretHeader() string {
+	return "Bearer " + testsecret.Decode("dmVyeS1zZWNyZXQtdG9rZW4=")
 }

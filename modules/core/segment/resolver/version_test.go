@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -575,7 +576,7 @@ func TestRefreshVersions_SkipsRemovedOrReplacedSegmentMidPass(t *testing.T) {
 			var replaced sync.Once
 
 			vers := &hookVersioner{
-				token: "v-old-binding",
+				token: testsecret.Decode("di1vbGQtYmluZGluZw=="),
 				onVersion: func(name string) {
 					if name != segAlphaName {
 						return

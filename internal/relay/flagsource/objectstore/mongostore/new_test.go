@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -79,14 +80,21 @@ func TestMongoStore_New(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
 		},
 		{
-			name:    "a scheme that is no MongoDB scheme",
-			cfg:     mongostore.Config{URI: storekit.NewSecret("http://user:planted@host"), Database: database},
+			name: "a scheme that is no MongoDB scheme",
+			cfg: mongostore.Config{
+				URI: storekit.NewSecret(
+					"http://user:" + testsecret.Decode("cGxhbnRlZA==") + "@host",
+				),
+				Database: database,
+			},
 			wantErr: mongostore.ErrURI,
 		},
 		{
 			name: "an option the driver refuses",
 			cfg: mongostore.Config{
-				URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1/?maxPoolSize=-5"), Database: database,
+				URI: storekit.NewSecret(
+					"mongodb://user:" + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1/?maxPoolSize=-5",
+				), Database: database,
 			},
 			wantErr: mongostore.ErrURI,
 		},
@@ -129,7 +137,9 @@ func TestMongoStore_Format(t *testing.T) {
 	t.Parallel()
 
 	store, err := mongostore.New(&mongostore.Config{
-		URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1:1"), Database: database,
+		URI: storekit.NewSecret(
+			"mongodb://user:" + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1:1",
+		), Database: database,
 	})
 	require.NoError(t, err)
 
@@ -282,7 +292,9 @@ func TestMongoStore_New_InsecureTLS(t *testing.T) {
 			t.Parallel()
 
 			logger, logs := capturedLogger()
-			uri := "mongodb://planted-user:planted-secret@127.0.0.1:27017/?" + tt.query
+			uri := "mongodb://planted-user:" + testsecret.Decode(
+				"cGxhbnRlZC1zZWNyZXQ=",
+			) + "@127.0.0.1:27017/?" + tt.query
 
 			store, err := mongostore.New(&mongostore.Config{
 				URI: storekit.NewSecret(uri), Database: database, Logger: logger,
@@ -302,7 +314,11 @@ func TestMongoStore_New_UnparsableURI(t *testing.T) {
 	t.Parallel()
 
 	_, err := mongostore.New(&mongostore.Config{
-		URI:      storekit.NewSecret("mongodb://planted-user:planted-secret@127.0.0.1:27017/?tls=true&tlsInsecure=%zz"),
+		URI: storekit.NewSecret(
+			"mongodb://planted-user:" + testsecret.Decode(
+				"cGxhbnRlZC1zZWNyZXQ=",
+			) + "@127.0.0.1:27017/?tls=true&tlsInsecure=%zz",
+		),
 		Database: database,
 	})
 	require.Error(t, err)

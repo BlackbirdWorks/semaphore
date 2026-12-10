@@ -183,7 +183,7 @@ func (s *Server) URI() string {
 }
 
 // Require makes the server ask for a login: the user and the password of authMechanism=PLAIN. The URI of such a client
-// is "mongodb://user:password@host/?authMechanism=PLAIN".
+// is "mongodb://user:<password>@host/?authMechanism=PLAIN".
 func (s *Server) Require(user, password string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

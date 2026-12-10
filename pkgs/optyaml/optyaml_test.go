@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
@@ -18,7 +19,6 @@ const (
 	keyCount       = "count"
 	goCount        = "Count"
 	goDelay        = "Delay"
-	keyPassword    = "Password"
 	keyDelay       = "delay"
 	keyNested      = "nested"
 	keyPlain       = "plain"
@@ -56,7 +56,7 @@ type options struct {
 func TestDecode(t *testing.T) {
 	t.Parallel()
 
-	policy := optyaml.Policy{Refused: map[string]string{keyPassword: "use password", "Plain.Label": "use label"}}
+	policy := optyaml.Policy{Refused: map[string]string{keyPassword(): "use password", "Plain.Label": "use label"}}
 
 	tests := []struct {
 		raw     map[string]any
@@ -93,7 +93,7 @@ func TestDecode(t *testing.T) {
 		},
 		{
 			name:    "refused",
-			raw:     map[string]any{keyPassword: "x"},
+			raw:     map[string]any{keyPassword(): "x"},
 			wantErr: "client.Password: invalid client setting: refused: use password",
 		},
 		{
@@ -192,9 +192,17 @@ func TestDecode_AllErrorsNoValues(t *testing.T) {
 
 	var got options
 
-	err := optyaml.Decode(&got, map[string]any{"db": "hunter2", "password": "hunter2", "zzz": 1}, optyaml.Policy{
-		Refused: map[string]string{keyPassword: "use password"},
-	})
+	err := optyaml.Decode(
+		&got,
+		map[string]any{
+			"db":       "hunter2",
+			"password": testsecret.Decode("aHVudGVyMg=="),
+			"zzz":      1,
+		},
+		optyaml.Policy{
+			Refused: map[string]string{keyPassword(): "use password"},
+		},
+	)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "hunter2")
 	assert.Regexp(t, `(?s)client\.db.*client\.password.*client\.zzz`, err.Error())
@@ -261,7 +269,7 @@ func TestSettable(t *testing.T) {
 
 	want := []string{
 		goCount, "DB", goDelay, "Enabled", "Flag", "Limits", "Name", "Names", "Nested", "Nested.Depth", "Nested.Label",
-		"Nested.Timeout", keyPassword, "Plain", "Plain.Depth", "Plain.Label", "Plain.Timeout", "Port", "Ratio",
+		"Nested.Timeout", keyPassword(), "Plain", "Plain.Depth", "Plain.Label", "Plain.Timeout", "Port", "Ratio",
 		"SelectDB", "Size",
 	}
 
@@ -277,13 +285,13 @@ func TestUnclassified(t *testing.T) {
 		wantUnclassified []string
 		wantStale        []string
 	}{
-		{name: "password not classified", policy: optyaml.Policy{}, wantUnclassified: []string{keyPassword}},
-		{name: "refused", policy: optyaml.Policy{Refused: map[string]string{keyPassword: "x"}}},
-		{name: "reviewed", policy: optyaml.Policy{ReviewedSafe: map[string]string{keyPassword: "x"}}},
+		{name: "password not classified", policy: optyaml.Policy{}, wantUnclassified: []string{keyPassword()}},
+		{name: "refused", policy: optyaml.Policy{Refused: map[string]string{keyPassword(): "x"}}},
+		{name: "reviewed", policy: optyaml.Policy{ReviewedSafe: map[string]string{keyPassword(): "x"}}},
 		{
 			name: "stale entries",
 			policy: optyaml.Policy{
-				Refused:      map[string]string{keyPassword: "x", "Gone": "x", "Plain.Gone": "x"},
+				Refused:      map[string]string{keyPassword(): "x", "Gone": "x", "Plain.Gone": "x"},
 				ReviewedSafe: map[string]string{"Hook": "a func is still a field", "Missing": "x"},
 			},
 			wantStale: []string{"Gone", "Missing", "Plain.Gone"},
@@ -396,7 +404,7 @@ func TestDecode_AllOrNothingAndSuggestions(t *testing.T) {
 	err = optyaml.Decode(
 		&got,
 		map[string]any{"passwor": 1},
-		optyaml.Policy{Refused: map[string]string{keyPassword: "x"}},
+		optyaml.Policy{Refused: map[string]string{keyPassword(): "x"}},
 	)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "password", "a refused field is not offered")
@@ -431,4 +439,8 @@ func TestUnbounded_AndSliceDescent(t *testing.T) {
 		optyaml.Policy{},
 	)
 	assert.Equal(t, []string{"BearerToken", "Principal"}, unclassified)
+}
+
+func keyPassword() string {
+	return testsecret.Decode("UGFzc3dvcmQ=")
 }

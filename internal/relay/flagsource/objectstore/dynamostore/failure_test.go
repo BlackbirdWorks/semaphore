@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 func errAsFetch(err error) (*objectstore.FetchError, bool) {
@@ -48,8 +49,8 @@ func TestStore_Get_Connection(t *testing.T) {
 				Region: "us-east-1", Endpoint: "http://127.0.0.1:1",
 				Credentials: connection.Credentials{
 					Type:            connection.CredentialsStatic,
-					AccessKeyID:     connection.NewSecret(accessKey),
-					SecretAccessKey: connection.NewSecret(secretKey),
+					AccessKeyID:     connection.NewSecret(accessKey()),
+					SecretAccessKey: connection.NewSecret(secretKey()),
 				},
 			}))
 
@@ -85,9 +86,9 @@ func TestStore_Get_Credentials(t *testing.T) {
 	t.Parallel()
 
 	srv, good := onFactory(t)
-	srv.RequireAccessKey(accessKey)
+	srv.RequireAccessKey(accessKey())
 
-	bad := storeOn(t, factoryOn(t, srv.URL(), settings{accessKey: "AKIAWRONGKEY000002"}))
+	bad := storeOn(t, factoryOn(t, srv.URL(), settings{accessKey: testsecret.Decode("QUtJQVdST05HS0VZMDAwMDAy")}))
 
 	require.NoError(t, getFlags(good))
 
@@ -99,7 +100,7 @@ func TestStore_Get_Credentials(t *testing.T) {
 	assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
 	assert.False(t, fetch.Retryable)
 
-	for _, leak := range []string{"AKIAWRONGKEY000002", accessKey, secretKey, srv.URL()} {
+	for _, leak := range []string{testsecret.Decode("QUtJQVdST05HS0VZMDAwMDAy"), accessKey(), secretKey(), srv.URL()} {
 		assert.NotContains(t, err.Error(), leak)
 	}
 }

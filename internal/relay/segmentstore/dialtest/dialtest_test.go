@@ -181,7 +181,7 @@ func TestSecretEnv(t *testing.T) {
 
 	got, found := dialtest.SecretEnv("SEGPASS")
 	assert.True(t, found)
-	assert.Equal(t, dialtest.Password, got)
+	assert.Equal(t, dialtest.Password(), got)
 
 	_, found = dialtest.SecretEnv("OTHER")
 	assert.False(t, found)

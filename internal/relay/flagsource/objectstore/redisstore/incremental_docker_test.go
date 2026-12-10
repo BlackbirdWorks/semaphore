@@ -323,7 +323,7 @@ func TestDocker_RedisStore_IncrementalProbeRefused(t *testing.T) {
 				require.NoError(t, admin.Do(t.Context(), args...).Err())
 
 				store := storeOn(t, address, func(o *redis.UniversalOptions) {
-					o.Username, o.Password = "no"+refusedCmd, aclPassword
+					o.Username, o.Password = "no"+refusedCmd, aclPassword()
 				}, goffFile(prefixGOFF))
 
 				for range 3 {

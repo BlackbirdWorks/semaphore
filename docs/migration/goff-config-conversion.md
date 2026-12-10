@@ -639,7 +639,7 @@ retrievers:
 exporters:
   - kind: webhook
     endpointUrl: https://events.acme.example/goff
-    secret: events-signing-secret
+    secret: <signing-secret>
     flushInterval: 10000
     maxEventInMemory: 5000
     headers:
@@ -647,7 +647,7 @@ exporters:
         - flags
 notifiers:
   - kind: slack
-    webhookUrl: https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX
+    webhookUrl: https://hooks.slack.com/services/<webhook-path>
 authorizedKeys:
   evaluation:
     - web-key
@@ -921,7 +921,7 @@ retrievers:
     repositorySlug: acme/flag-config
     branch: main
     path: flags/flags.toml
-    githubToken: ghp_exampletoken
+    githubToken: <github-token>
 exporters:
   - kind: file
     outputDir: /goff/events
@@ -929,7 +929,7 @@ exporters:
     flushInterval: 10000
 notifiers:
   - kind: slack
-    slackWebhookUrl: https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX
+    slackWebhookUrl: https://hooks.slack.com/services/<webhook-path>
 authorizedKeys:
   evaluation:
     - web-key

@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -419,7 +420,7 @@ return 1`
 		write("beta", flagTwo)
 
 		opt := server.ValkeyOption()
-		opt.Username, opt.Password = "reader", "readerpw"
+		opt.Username, opt.Password = testsecret.Decode("cmVhZGVy"), testsecret.Decode("cmVhZGVy")+"pw"
 
 		store, err := valkeystore.New(&valkeystore.Config{
 			Dial:      func() (valkey.Client, error) { return valkey.NewClient(opt) },

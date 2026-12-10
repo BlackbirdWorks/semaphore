@@ -319,12 +319,12 @@ func scenarioWrongLogin(t *testing.T, server *realPostgres, _ string) {
 	server.exec(t, goffTable("login"))
 
 	for name, uri := range map[string]string{
-		"wrong password": userURI(server.host, "reader", "wrong-"+rootPassword),
-		"unknown user":   userURI(server.host, "nobody-"+rootPassword, "x"),
+		"wrong password": userURI(server.host, "reader", "wrong-"+rootPassword()),
+		"unknown user":   userURI(server.host, "nobody-"+rootPassword(), "x"),
 	} {
 		_, err := read(t.Context(), storeOn(t, uri, nil), "login.json", "")
 		assertDenied(t, err)
-		assert.NotContains(t, err.Error(), rootPassword, name)
+		assert.NotContains(t, err.Error(), rootPassword(), name)
 		assert.NotContains(t, err.Error(), server.host, name)
 	}
 }

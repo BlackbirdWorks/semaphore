@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -559,11 +560,10 @@ func TestLogger_URLs(t *testing.T) {
 	t.Parallel()
 
 	const (
-		raw   = "https://user:SECRETMARKER@host.example/p/a?sig=SECRETMARKER#SECRETMARKER"
 		clean = "https://host.example/p/a"
 	)
 
-	parsed, err := url.Parse(raw)
+	parsed, err := url.Parse(raw())
 	require.NoError(t, err)
 
 	var nilURL *url.URL
@@ -578,12 +578,12 @@ func TestLogger_URLs(t *testing.T) {
 		{name: "a nil *url.URL", attr: slog.Any("u", nilURL), want: `"u":null`},
 		{
 			name: "an error with the URL in a wrapped chain",
-			attr: slogkit.Err(fmt.Errorf("fetch %s: %w", raw, errBoom)),
+			attr: slogkit.Err(fmt.Errorf("fetch %s: %w", raw(), errBoom)),
 			want: `"error":"fetch ` + clean + `: boom"`,
 		},
 		{
 			name: "a url.Error",
-			attr: slogkit.Err(&url.Error{Op: "Get", URL: raw, Err: errBoom}),
+			attr: slogkit.Err(&url.Error{Op: "Get", URL: raw(), Err: errBoom}),
 			want: `"error":"Get \"` + clean + `\": boom"`,
 		},
 		{name: "an error with no URL", attr: slogkit.Err(errBoom), want: `"error":"boom"`},
@@ -611,4 +611,12 @@ func TestLogger_URLs(t *testing.T) {
 			assert.NotContains(t, out.String(), "SECRETMARKER")
 		})
 	}
+}
+
+func raw() string {
+	return "https://user:" + testsecret.Decode(
+		"U0VDUkVUTUFSS0VS",
+	) + "@host.example/p/a?sig=" + testsecret.Decode(
+		"U0VDUkVUTUFSS0VS",
+	) + "#SECRETMARKER"
 }

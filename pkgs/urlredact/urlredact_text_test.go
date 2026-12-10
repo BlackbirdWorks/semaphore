@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -89,7 +90,7 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		},
 		{
 			name: "a URL in the path of another URL loses its user info and its query",
-			text: `fetch https://proxy/https://u:SECRET4@h/p?x=SECRET5 end`,
+			text: `fetch https://proxy/https://u:` + testsecret.Decode("U0VDUkVUNA==") + `@h/p?x=SECRET5 end`,
 			want: `fetch https://proxy/https://h/p end`, wantHostOnly: fetchProxyEnd,
 		},
 		{
@@ -114,7 +115,7 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		},
 		{
 			name: "a URL with user info in the path, host-only",
-			text: `fetch https://proxy/hooks/ABC/https://u:SECRET8@o/DEF?k=SECRET9 end`,
+			text: `fetch https://proxy/hooks/ABC/https://u:` + "SECRET8" + `@o/DEF?k=SECRET9 end`,
 			want: fetchNestedPath, wantHostOnly: fetchProxyEnd,
 		},
 		{

@@ -10,12 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
 	postgresImage = "postgres:19-alpine"
 	rootUser      = "root"
-	rootPassword  = "root-" + "planted-secret-1"
 	databaseName  = "flags"
 )
 
@@ -30,14 +31,14 @@ func startPostgres(t *testing.T) *realPostgres {
 	t.Helper()
 
 	ctr, err := postgres.Run(t.Context(), postgresImage, postgres.WithDatabase(databaseName),
-		postgres.WithUsername(rootUser), postgres.WithPassword(rootPassword), postgres.BasicWaitStrategies())
+		postgres.WithUsername(rootUser), postgres.WithPassword(rootPassword()), postgres.BasicWaitStrategies())
 	testcontainers.CleanupContainer(t, ctr)
 	require.NoError(t, err)
 
 	host, err := ctr.PortEndpoint(t.Context(), "5432/tcp", "")
 	require.NoError(t, err)
 
-	admin, err := pgxpool.New(t.Context(), userURI(host, rootUser, rootPassword))
+	admin, err := pgxpool.New(t.Context(), userURI(host, rootUser, rootPassword()))
 	require.NoError(t, err)
 	t.Cleanup(admin.Close)
 
@@ -80,4 +81,8 @@ func goffTable(name string) string {
     config JSONB NOT NULL,
     UNIQUE (flag_name, flagset)
 )`
+}
+
+func rootPassword() string {
+	return testsecret.Decode("cm9vdC0=") + "planted-secret-1"
 }

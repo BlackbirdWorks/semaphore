@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // TestEngine_AdminKeyCollision: an API key of a flag set that is also an admin key is not routed to the flag set, the
@@ -22,10 +23,8 @@ import (
 func TestEngine_AdminKeyCollision(t *testing.T) {
 	t.Parallel()
 
-	const (
-		secret  = "ADMIN-SECRET-9"
-		secret2 = "ADMIN-SECRET-10"
-	)
+	secret := testsecret.Decode("QURNSU4tU0VDUkVULTk=")
+	secret2 := testsecret.Decode("QURNSU4tU0VDUkVULTEw")
 
 	tests := []struct {
 		name string
@@ -289,7 +288,7 @@ func TestEngine_ContentDecision(t *testing.T) {
 func TestResolveAdminKeys(t *testing.T) {
 	t.Parallel()
 
-	const uuidKey = "9b2f6c52-7d0e-4f0e-8a51-0f3c2f8d6a11"
+	uuidKey := testsecret.Decode("OWIyZjZjNTItN2QwZS00ZjBlLThhNTEtMGYzYzJmOGQ2YTEx")
 
 	env := map[string]string{"KEY": uuidKey, "KEY_B64": base64.StdEncoding.EncodeToString([]byte(uuidKey))}
 

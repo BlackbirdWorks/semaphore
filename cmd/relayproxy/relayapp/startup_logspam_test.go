@@ -61,7 +61,7 @@ func TestE2E_RelayStartDoesNotWarnAboutFlagSetsWhoseFlagFilesComeLater(t *testin
 		remote: remote,
 		lookupEnv: func(name string) (string, bool) {
 			if name == httpTokenEnv {
-				return httpToken, true
+				return httpToken(), true
 			}
 
 			return "", false

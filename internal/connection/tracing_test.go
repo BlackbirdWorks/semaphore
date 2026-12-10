@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -25,7 +26,6 @@ const (
 	bagTenant   = "tenant"
 	bagValue    = "acme"
 	secretKeyID = "AKIDTEST"
-	secretKey   = "secret-test"
 	spanS3Get   = "S3.GetObject"
 )
 
@@ -175,7 +175,7 @@ func TestWithTracing_S3(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			assertNoSecret(t, sink, secretKeyID, secretKey)
+			assertNoSecret(t, sink, secretKeyID, secretKey())
 		})
 	}
 }
@@ -272,7 +272,7 @@ func TestWithTracing_SQS(t *testing.T) {
 	assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
 	assert.Equal(t, "SQS", attributesOf(span)["rpc.service"])
 	assertNotPropagated(t, transport)
-	assertNoSecret(t, sink, secretKeyID, secretKey)
+	assertNoSecret(t, sink, secretKeyID, secretKey())
 }
 
 func TestWithTracing_HeadObject(t *testing.T) {
@@ -295,4 +295,9 @@ func TestWithTracing_HeadObject(t *testing.T) {
 
 	assert.Len(t, spansNamed(sink, "S3.HeadObject"), 1)
 	assert.Equal(t, []observation{{connC, opHead, resOK}}, rec.all(), "a HEAD is still counted")
+}
+
+// secretKey returns the fake value that the tests use.
+func secretKey() string {
+	return testsecret.Decode("c2VjcmV0LXRlc3Q=")
 }

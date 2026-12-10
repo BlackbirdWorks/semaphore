@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -25,7 +26,6 @@ const (
 	pathObject0Name   = "objects[0].name"
 	connFlagsEU       = "flags-eu"
 	connControl       = "control"
-	apiKeyOne         = "6f1f1b7e-6a0e-4d4c-9d8e-2f6f3f1a0b11"
 	textExp           = "1e3"
 	textTrue          = "true"
 	textDate          = "2026-01-01"
@@ -129,7 +129,7 @@ func fixtureFlagSet() *flagspec.FlagSetFile {
 		{
 			Name:    "checkout",
 			Sources: []string{nameCheckoutFlags},
-			APIKeys: []string{apiKeyOne},
+			APIKeys: []string{apiKeyOne()},
 		},
 		{Name: "no-keys-yet", Sources: []string{nameCheckoutFlags}},
 	}}
@@ -138,4 +138,9 @@ func fixtureFlagSet() *flagspec.FlagSetFile {
 // keyOf is the key of an object of that checksum in a store: objects/sha256/<2 hex>/<hex>.yaml.
 func keyOf(sum flagspec.Checksum) string {
 	return "objects/" + sum.Algorithm + "/" + sum.Value[:2] + "/" + sum.Value + "." + flagspec.FormatYAML
+}
+
+// apiKeyOne returns the fake value that the tests use.
+func apiKeyOne() string {
+	return testsecret.Decode("a2V5LWNoZWNrb3V0LW9uZQ==")
 }

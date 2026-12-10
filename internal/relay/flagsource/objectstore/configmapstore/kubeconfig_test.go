@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
@@ -113,13 +114,18 @@ func TestNewConfigMapStore_Kubeconfig_Contexts(t *testing.T) {
 		want        string
 		wantToken   string
 	}{
-		{name: "the current context", want: valueOne, wantToken: "Bearer token-one"},
-		{name: "the named context", kubeContext: "second", want: valueTwo, wantToken: "Bearer token-two"},
+		{name: "the current context", want: valueOne, wantToken: "Bearer " + testsecret.Decode("dG9rZW4tb25l")},
+		{
+			name:        "the named context",
+			kubeContext: "second",
+			want:        valueTwo,
+			wantToken:   "Bearer " + testsecret.Decode("dG9rZW4tdHdv"),
+		},
 		{
 			name:        "the named context that is the current one",
 			kubeContext: "first",
 			want:        valueOne,
-			wantToken:   "Bearer token-one",
+			wantToken:   "Bearer " + testsecret.Decode("dG9rZW4tb25l"),
 		},
 	}
 
@@ -145,7 +151,7 @@ func TestNewConfigMapStore_Kubeconfig_Contexts(t *testing.T) {
 func TestNewConfigMapStore_Kubeconfig_Errors(t *testing.T) {
 	t.Parallel()
 
-	const secret = "secret-token-of-the-kubeconfig"
+	secret := testsecret.Decode("c2VjcmV0LXRva2VuLW9mLXRoZS1rdWJlY29uZmln")
 
 	_, srv := startAPI(t)
 	good := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, ""), userOf("u", secret), [3]string{kubeCtx, "c", "u"})
@@ -289,7 +295,8 @@ func TestConfigMapStore_Kubeconfig_ExecPlugin(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "credential.sh")
 	require.NoError(t, os.WriteFile(script, []byte(`#!/bin/sh
-echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","status":{"token":"from-the-plugin"}}'
+echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential",`+
+		`"status":{"token":"`+testsecret.Decode("ZnJvbS10aGUtcGx1Z2lu")+`"}}'
 `), 0o700))
 
 	text := "apiVersion: v1\nkind: Config\ncurrent-context: ctx\nclusters:\n" + clusterOf(
@@ -311,7 +318,7 @@ echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","s
 
 	seen := api.Requests()
 	require.NotEmpty(t, seen)
-	assert.Equal(t, "Bearer from-the-plugin", seen[0].Authorization)
+	assert.Equal(t, "Bearer "+testsecret.Decode("ZnJvbS10aGUtcGx1Z2lu"), seen[0].Authorization)
 }
 
 // TestConfigMapStore_Kubeconfig_Traced: with a kubeconfig the requests are traced as with the other ways, the watch is

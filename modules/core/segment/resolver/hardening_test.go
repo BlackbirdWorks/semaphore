@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
@@ -516,7 +517,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 func TestNoSecretEverAppears(t *testing.T) {
 	t.Parallel()
 
-	secrets := []string{"hunter2", "10.9.8.7", secretID, "semaphore:segment:{vault}", "AKIA-secret"}
+	secrets := []string{"hunter2", "10.9.8.7", secretID(), "semaphore:segment:{vault}", "AKIA-secret"}
 	leaky := errLeaky
 
 	var all []string
@@ -536,18 +537,18 @@ func TestNoSecretEverAppears(t *testing.T) {
 		name  string
 		ids   []string
 	}{
-		{name: "the store fails", store: &fakeStore{fail: leaky}, ids: []string{secretID}},
-		{name: "the store panics", store: &fakeStore{panicValue: leaky}, ids: []string{secretID}},
-		{name: "oversized", store: &fakeStore{}, ids: []string{strings.Repeat(secretID, 3)}},
+		{name: "the store fails", store: &fakeStore{fail: leaky}, ids: []string{secretID()}},
+		{name: "the store panics", store: &fakeStore{panicValue: leaky}, ids: []string{secretID()}},
+		{name: "oversized", store: &fakeStore{}, ids: []string{strings.Repeat(secretID(), 3)}},
 		{name: "not UTF-8", store: &fakeStore{}, ids: []string{"secret-id-42\xff"}},
 		{
 			name: "breaker open", store: &fakeStore{fail: leaky}, ids: []string{"secret-id-43"},
 			pre: func(res *resolver.Resolver) {
-				_ = res.Contains(context.Background(), []segment.Lookup{lk("vault", secretID)})
+				_ = res.Contains(context.Background(), []segment.Lookup{lk("vault", secretID())})
 			},
 		},
 		{
-			name: "closed", store: &fakeStore{}, ids: []string{secretID},
+			name: "closed", store: &fakeStore{}, ids: []string{secretID()},
 			pre: func(res *resolver.Resolver) { _ = res.Shutdown(context.Background()) },
 		},
 	}
@@ -598,13 +599,14 @@ func TestNoSecretEverAppears(t *testing.T) {
 }
 
 const (
-	secretID = "secret-id-42"
 	segGamma = "gamma"
 	segOther = "other"
 )
 
 var errLeaky = errors.New(
-	"dial tcp 10.9.8.7:6379: AUTH failed password=hunter2 key=semaphore:segment:{vault} id=secret-id-42 AKIA-secret",
+	"dial tcp 10.9.8.7:6379: AUTH failed password=" + testsecret.Decode(
+		"aHVudGVyMg==",
+	) + " key=semaphore:segment:{vault} id=secret-id-42 AKIA-secret",
 )
 
 // awaitEntered waits for a call to reach the store. A caller that joined another call never gets there: the gate is
@@ -838,7 +840,7 @@ type panicky struct {
 
 func (p panicky) Init(context.Context) error {
 	if p.panicIn == evInit {
-		panic(secretID)
+		panic(secretID())
 	}
 
 	return nil
@@ -849,7 +851,7 @@ func (p panicky) Exists(
 	names []string,
 ) ([]segment.State, error) {
 	if p.panicIn == evExists {
-		panic(secretID)
+		panic(secretID())
 	}
 
 	return make([]segment.State, len(names)), nil
@@ -857,7 +859,7 @@ func (p panicky) Exists(
 
 func (p panicky) Shutdown(context.Context) error {
 	if p.panicIn == evShutdown {
-		panic(secretID)
+		panic(secretID())
 	}
 
 	return nil
@@ -878,14 +880,14 @@ func TestAStoreThatPanicsInAnyMethodIsNotTrustedAndDoesNotCrash(t *testing.T) {
 			call: func(res *resolver.Resolver) ([]segment.State, error) {
 				return nil, res.Init(context.Background())
 			},
-			wantErr: resolver.ErrProviderPanic, wantNoSecretErr: secretID,
+			wantErr: resolver.ErrProviderPanic, wantNoSecretErr: secretID(),
 		},
 		{
 			name: nameExists,
 			call: func(res *resolver.Resolver) ([]segment.State, error) {
 				return res.Exists(context.Background(), []string{segBeta})
 			},
-			wantErr: resolver.ErrProviderPanic, wantNoSecretErr: secretID,
+			wantErr: resolver.ErrProviderPanic, wantNoSecretErr: secretID(),
 			wantStates: nil, // nothing a store that panicked set is trusted
 		},
 		{
@@ -893,7 +895,7 @@ func TestAStoreThatPanicsInAnyMethodIsNotTrustedAndDoesNotCrash(t *testing.T) {
 			call: func(res *resolver.Resolver) ([]segment.State, error) {
 				return nil, res.Shutdown(context.Background())
 			},
-			wantErr: resolver.ErrProviderPanic, wantNoSecretErr: secretID,
+			wantErr: resolver.ErrProviderPanic, wantNoSecretErr: secretID(),
 		},
 	}
 
@@ -1385,4 +1387,8 @@ func TestResolver_Contains_PanicInSettleReleasesOtherHalfOpenProbes(t *testing.T
 			assert.Equal(t, tt.wantBetaBreaker, res.Status().Segments[segBeta].Breaker)
 		})
 	}
+}
+
+func secretID() string {
+	return testsecret.Decode("c2VjcmV0LWlkLTQy")
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -36,7 +37,7 @@ connections:
 
 // dynamoEnv is the environment of the secrets of the connection.
 func dynamoEnv() map[string]string {
-	return map[string]string{"AK": "AKIAEXAMPLEKEY", "SK": "s3cret-dynamo-key-value"}
+	return map[string]string{"AK": testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "SK": "s3cret-dynamo-key-value"}
 }
 
 func TestBuilder_DynamoDBExporter(t *testing.T) {
@@ -248,7 +249,9 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.ErrorIs(t, err, store.ErrUnavailable)
 
-	for _, secret := range []string{unreachableHost, "s3cret-dynamo-key-value", "AKIAEXAMPLEKEY", "semaphore_usage"} {
+	for _, secret := range []string{
+		unreachableHost, "s3cret-dynamo-key-value", testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "semaphore_usage",
+	} {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }

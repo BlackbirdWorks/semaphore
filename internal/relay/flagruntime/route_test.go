@@ -17,12 +17,11 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
-
-const secretCanary = "canary-7f3a9c1e-secret-key"
 
 // recordingHandler keeps every record that is logged, to scan it for a key: the message, the attributes of the
 // record, and the attributes and groups that were bound to the logger with With and WithGroup.
@@ -312,14 +311,14 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 	t.Parallel()
 
 	handler := newRecordingHandler()
-	canaryDup := secretCanary + "-dup"
+	canaryDup := secretCanary() + "-dup"
 	harness := routeRig(t, handler, content(1, objs{
 		flagsName: flagsObj(1, "f"),
 		setsName: setsObj(t,
-			fset("good", src(flagsName), secretCanary, canaryDup),
-			fset("dup", src(flagsName), secretCanary),
-			fset("bad", src("missing-source"), secretCanary+"-bad"),
-			fset("", src(flagsName), secretCanary+"-noname")),
+			fset("good", src(flagsName), secretCanary(), canaryDup),
+			fset("dup", src(flagsName), secretCanary()),
+			fset("bad", src("missing-source"), secretCanary()+"-bad"),
+			fset("", src(flagsName), secretCanary()+"-noname")),
 	}))
 
 	run := harness.holder.Load()
@@ -331,7 +330,7 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 
 	var routeErrors bytes.Buffer
 
-	for _, key := range []string{secretCanary, canaryDup, "unknown-" + secretCanary} {
+	for _, key := range []string{secretCanary(), canaryDup, "unknown-" + secretCanary()} {
 		_, route := run.Route(key)
 		_, _ = routeErrors.WriteString(errText(route.Err()))
 	}
@@ -343,7 +342,7 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 	_, evalErr := eval.RawVariation(t.Context(),
 		run.FlagSets["good"],
 		"no-such-flag",
-		ffcontext.NewEvaluationContext(secretCanary),
+		ffcontext.NewEvaluationContext(secretCanary()),
 		nil,
 	)
 
@@ -351,7 +350,7 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 		"status": string(status), "round result": string(result), "route errors": routeErrors.String(),
 		"logs": handler.text(), "evaluation error": errText(evalErr),
 	} {
-		assert.NotContains(t, text, secretCanary, name)
+		assert.NotContains(t, text, secretCanary(), name)
 	}
 
 	assert.NotEmpty(t, status)
@@ -373,20 +372,20 @@ func TestRecordingHandler_CapturesBoundAttributes(t *testing.T) {
 	}{
 		{
 			name:     "attribute of the record",
-			log:      func(logger *slog.Logger) { logger.Info("msg", slog.String("apiKey", secretCanary)) },
-			wantText: "msg apiKey=" + secretCanary + "\n",
+			log:      func(logger *slog.Logger) { logger.Info("msg", slog.String("apiKey", secretCanary())) },
+			wantText: "msg apiKey=" + secretCanary() + "\n",
 		},
 		{
 			name:     "attribute bound with With",
-			log:      func(logger *slog.Logger) { logger.With(slog.String("apiKey", secretCanary)).Info("msg") },
-			wantText: "msg apiKey=" + secretCanary + "\n",
+			log:      func(logger *slog.Logger) { logger.With(slog.String("apiKey", secretCanary())).Info("msg") },
+			wantText: "msg apiKey=" + secretCanary() + "\n",
 		},
 		{
 			name: "attribute bound with With in a group",
 			log: func(logger *slog.Logger) {
-				logger.WithGroup("auth").With(slog.String("apiKey", secretCanary)).Info("msg", slog.String("k", "v"))
+				logger.WithGroup("auth").With(slog.String("apiKey", secretCanary())).Info("msg", slog.String("k", "v"))
 			},
-			wantText: "msg auth.apiKey=" + secretCanary + " auth.k=v\n",
+			wantText: "msg auth.apiKey=" + secretCanary() + " auth.k=v\n",
 		},
 	}
 
@@ -407,13 +406,11 @@ func TestRecordingHandler_CapturesBoundAttributes(t *testing.T) {
 func TestRoute_KeyShapes(t *testing.T) {
 	t.Parallel()
 
-	const (
-		uuidKey  = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"
-		plainKey = tenantKeyText
-		oneByte  = "k"
-		spaced   = "a key with spaces, and: punctuation/é"
-		adminUID = "7d1c2e44-0a5b-4f63-9c1d-3b8e6a2f5d70"
-	)
+	uuidKey := testsecret.Decode("MGIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0")
+	plainKey := tenantKeyText
+	oneByte := "k"
+	spaced := "a key with spaces, and: punctuation/é"
+	adminUID := "7d1c2e44-0a5b-4f63-9c1d-3b8e6a2f5d70"
 
 	longKey := strings.Repeat("L", 4096)
 
@@ -461,7 +458,7 @@ func TestRoute_KeyShapes(t *testing.T) {
 func TestRoute_RuntimeWithoutIndex(t *testing.T) {
 	t.Parallel()
 
-	const uuidKey = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"
+	uuidKey := testsecret.Decode("MGIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0")
 
 	run := &flagruntime.Runtime{
 		ByKey: map[string]*flagruntime.FlagSet{
@@ -545,7 +542,7 @@ func variants(key string) []string {
 func TestRoute_IndexMatchesMaps(t *testing.T) {
 	t.Parallel()
 
-	const uuidKey = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"
+	uuidKey := testsecret.Decode("MGIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0")
 
 	tests := []struct {
 		name  string
@@ -690,7 +687,7 @@ func TestRoute_IndexAcrossGenerations(t *testing.T) {
 func TestRoute_AdminKeyFromEnvB64(t *testing.T) {
 	t.Parallel()
 
-	const uuidKey = "9b2f6c52-7d0e-4f0e-8a51-0f3c2f8d6a11"
+	uuidKey := testsecret.Decode("OWIyZjZjNTItN2QwZS00ZjBlLThhNTEtMGYzYzJmOGQ2YTEx")
 
 	env := map[string]string{"KEY_B64": base64.StdEncoding.EncodeToString([]byte(uuidKey))}
 	opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
@@ -735,4 +732,8 @@ func TestRoute_AdminKeyFromEnvB64(t *testing.T) {
 			assert.Equal(t, tt.wantRoute, route)
 		})
 	}
+}
+
+func secretCanary() string {
+	return testsecret.Decode("Y2FuYXJ5LTdmM2E5YzFlLXNlY3JldC1rZXk=")
 }

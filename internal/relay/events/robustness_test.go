@@ -118,7 +118,7 @@ func TestDefinitionsPrintNoSecret(t *testing.T) {
   hook: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET}}
 notifiers:
   chat: {kind: slack, webhookUrl: {fromEnv: URL}}
-`, map[string]string{envURL: "https://hook.example/CANARY-URL-0001", envSecret: "CANARY-SECRET-0002"})
+`, map[string]string{envURL: "https://hook.example/CANARY-URL-0001", envSecret(): "CANARY-SECRET-0002"})
 
 	exporters, err := events.Builder{Secrets: opts}.Exporters(context.Background(), events.SpecsFrom(cfg))
 	require.NoError(t, err)

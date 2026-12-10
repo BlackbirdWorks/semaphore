@@ -369,7 +369,7 @@ type embedsTime struct {
 
 type panicsOnMarshal struct{}
 
-func (panicsOnMarshal) MarshalJSON() ([]byte, error) { panic(secretID) }
+func (panicsOnMarshal) MarshalJSON() ([]byte, error) { panic(secretID()) }
 
 type withMarshaler struct {
 	Inner *marshaled `json:"inner"`

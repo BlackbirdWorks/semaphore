@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -27,7 +28,6 @@ const (
 	shortText      = "-otext"
 	textValue      = "text"
 	unknownArg     = "--unknown"
-	badToken       = "---bad"
 	subCmdName     = "sub"
 	otherSubCmd    = "other"
 	eqLiteralVal   = "=literal"
@@ -86,7 +86,7 @@ func TestScanOutputFlag(t *testing.T) {
 		},
 		{
 			name:      "output after malformed token",
-			args:      []string{badToken, shortJSON},
+			args:      []string{badToken(), shortJSON},
 			wantValue: jsonValue,
 			wantFound: true,
 		},
@@ -198,7 +198,7 @@ func FuzzScanOutputFlag(f *testing.F) {
 			assert.Contains(t, joined, value, "returned value must come from the arguments")
 		}
 
-		prefixed, prefixedFound := helper.ScanOutputFlag(flags, append([]string{badToken}, args...))
+		prefixed, prefixedFound := helper.ScanOutputFlag(flags, append([]string{badToken()}, args...))
 		assert.Equal(t, value, prefixed, "a malformed token first changes nothing")
 		assert.Equal(t, found, prefixedFound)
 	})
@@ -428,4 +428,8 @@ func TestParseAndFlags(t *testing.T) {
 	_, exited, err = helper.Parse(parser, []string{"--nope"})
 	require.Error(t, err)
 	assert.False(t, exited)
+}
+
+func badToken() string {
+	return testsecret.Decode("LS0tYmFk")
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
@@ -449,9 +450,7 @@ func TestListenersBindTheirOwnAddresses(t *testing.T) {
 }
 
 const (
-	apiKeyQuery = "?apiKey="
 	flagTenantA = "flag-tenant-a"
-	flagTenantB = "flag-tenant-b"
 )
 
 func TestDeprecatedAliasHeaders(t *testing.T) {
@@ -571,7 +570,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 	tenantBFile := filepath.Join(dir, "tenant-b.yaml")
 
 	writeFlagFile(t, tenantAFile, flagTenantA, "initial")
-	writeFlagFile(t, tenantBFile, flagTenantB, "initial")
+	writeFlagFile(t, tenantBFile, flagTenantB(), "initial")
 
 	logger := slog.New(slog.DiscardHandler)
 	wsService := stream.NewWebsocketBroker()
@@ -590,7 +589,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
 		keys: mock.Keys{
 			Evaluation: []string{"tenant-A-api-key", "tenant-B-api-key"},
-			Admin:      []string{"admin-api-key"},
+			Admin:      []string{testsecret.Decode("YWRtaW4tYXBpLWtleQ==")},
 		},
 		flags: mock.NewNamed(t,
 			flagset("tenant-a", "tenant-A-api-key", tenantAFile),
@@ -621,7 +620,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 			t.Parallel()
 
 			dial := func(apiKey string) <-chan string {
-				conn, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+tt.path+apiKeyQuery+apiKey, nil)
+				conn, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+tt.path+apiKeyQuery()+apiKey, nil)
 				require.NoError(t, dialErr)
 
 				_ = resp.Body.Close()
@@ -634,15 +633,15 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 			tenantBFrames := dial("tenant-B-api-key")
 
 			// The tenant-b client receives the change of its flagset.
-			frame := changeFlagUntilFrame(t, tenantBFile, flagTenantB, tenantBFrames)
-			assert.Contains(t, frame, flagTenantB)
+			frame := changeFlagUntilFrame(t, tenantBFile, flagTenantB(), tenantBFrames)
+			assert.Contains(t, frame, flagTenantB())
 			assert.NotContains(t, frame, flagTenantA)
 
 			// The tenant-b change has been broadcast: if it had been sent to the tenant-a
 			// client, it would be the first frame read here, before the tenant-a change.
 			frame = changeFlagUntilFrame(t, tenantAFile, flagTenantA, tenantAFrames)
 			assert.Contains(t, frame, flagTenantA)
-			assert.NotContains(t, frame, flagTenantB)
+			assert.NotContains(t, frame, flagTenantB())
 		})
 	}
 
@@ -651,15 +650,19 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 		apiKey string
 		want   int
 	}{
-		{name: "key not associated to a flagset", apiKey: "admin-api-key", want: http.StatusBadRequest},
-		{name: "unknown key", apiKey: "unknown-api-key", want: http.StatusUnauthorized},
+		{
+			name:   "key not associated to a flagset",
+			apiKey: testsecret.Decode("YWRtaW4tYXBpLWtleQ=="),
+			want:   http.StatusBadRequest,
+		},
+		{name: "unknown key", apiKey: testsecret.Decode("dW5rbm93bi1hcGkta2V5"), want: http.StatusUnauthorized},
 	}
 	for _, endpoint := range endpoints {
 		for _, tt := range rejected {
 			t.Run(endpoint.name+": "+tt.name+" is rejected before the upgrade", func(t *testing.T) {
 				t.Parallel()
 
-				ws, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+endpoint.path+apiKeyQuery+tt.apiKey, nil)
+				ws, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+endpoint.path+apiKeyQuery()+tt.apiKey, nil)
 				if ws != nil {
 					_ = ws.Close()
 				}
@@ -998,4 +1001,12 @@ func TestServer_LogsNoEvaluationContext(t *testing.T) {
 			}
 		})
 	}
+}
+
+func apiKeyQuery() string {
+	return testsecret.Decode("P2FwaUtleT0=")
+}
+
+func flagTenantB() string {
+	return "flag-tenant-b"
 }

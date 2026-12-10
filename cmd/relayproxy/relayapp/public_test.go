@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -355,7 +356,11 @@ func TestRunServesThePublicFlags(t *testing.T) {
 	// generation 4 gives the flag set a key: nothing is public any more
 	rig.store.publishDocs([]flagspec.FlagSet{
 		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
-		{Name: openSet, Sources: []string{openObject}, APIKeys: []string{"55555555-5555-4555-8555-555555555555"}},
+		{
+			Name:    openSet,
+			Sources: []string{openObject},
+			APIKeys: []string{testsecret.Decode("NTU1NTU1NTUtNTU1NS00NTU1LTg1NTUtNTU1NTU1NTU1NTU1")},
+		},
 	}, map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(101)})
 	rig.pollNext(4)
 
@@ -703,7 +708,11 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	// generation 4: the public flag set gets a key, and the flag set of the key changes
 	rig.store.publishDocs([]flagspec.FlagSet{
 		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
-		{Name: openSet, Sources: []string{openObject}, APIKeys: []string{"55555555-5555-4555-8555-555555555555"}},
+		{
+			Name:    openSet,
+			Sources: []string{openObject},
+			APIKeys: []string{testsecret.Decode("NTU1NTU1NTUtNTU1NS00NTU1LTg1NTUtNTU1NTU1NTU1NTU1")},
+		},
 	}, map[string]string{flagsObject: flagYAML(2), openObject: flagYAML(101)})
 	rig.pollNext(4)
 

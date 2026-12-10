@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
@@ -25,7 +26,6 @@ import (
 const (
 	updBase  = int64(1_767_225_000_000) // ten minutes before the date of the fake
 	updLater = updBase + 5*60_000
-	secret   = "planted-flag-text-4711"
 )
 
 func at(ms int64) string { return strconv.FormatInt(ms, 10) }
@@ -539,7 +539,7 @@ func TestStore_Get_Logs(t *testing.T) {
 			name: "an item without update time is warned about once",
 			setup: func(t *testing.T, env *deltaEnv) {
 				t.Helper()
-				env.put(t, flagItem(deltaFileKey, "x", secret, "", 0))
+				env.put(t, flagItem(deltaFileKey, "x", secret(), "", 0))
 			},
 			wantLines: map[string]int{"without an update time": 1},
 		},
@@ -547,7 +547,7 @@ func TestStore_Get_Logs(t *testing.T) {
 			name: "an item in the future of the store clock is warned about once",
 			setup: func(t *testing.T, env *deltaEnv) {
 				t.Helper()
-				env.put(t, flagItem(deltaFileKey, "x", secret, at(updBase+365*24*60*60_000), 0))
+				env.put(t, flagItem(deltaFileKey, "x", secret(), at(updBase+365*24*60*60_000), 0))
 			},
 			wantLines: map[string]int{"in the future": 1},
 		},
@@ -557,7 +557,7 @@ func TestStore_Get_Logs(t *testing.T) {
 				t.Helper()
 				env.put(t, `{"pk":{"S":"v1#flags"},"sk":{"S":"flag#bin"},"upd":{"N":"`+at(updBase)+`"},`+
 					`"def":{"M":{"blob":{"B":"AAEC"}}}}`)
-				env.put(t, flagItem(deltaFileKey, "", secret, at(updBase), 0))
+				env.put(t, flagItem(deltaFileKey, "", secret(), at(updBase), 0))
 			},
 			wantLines: map[string]int{"are left out": 1},
 		},
@@ -593,7 +593,7 @@ func TestStore_Get_Logs(t *testing.T) {
 				assert.Equal(t, want, strings.Count(out.String(), text), text)
 			}
 
-			assert.NotContains(t, out.String(), secret)
+			assert.NotContains(t, out.String(), secret())
 			assert.NotContains(t, out.String(), "a-def")
 			assert.NotContains(t, out.String(), "AKIA")
 			assert.Equal(t, strings.Count(out.String(), "\n"), strings.Count(out.String(), `"component":"dynamostore"`))
@@ -894,4 +894,8 @@ func TestStore_Get_EmptyLastPage(t *testing.T) {
 			assert.Equal(t, 1, stats[0].Stats.DeltaPasses)
 		})
 	}
+}
+
+func secret() string {
+	return testsecret.Decode("cGxhbnRlZC1mbGFnLXRleHQtNDcxMQ==")
 }

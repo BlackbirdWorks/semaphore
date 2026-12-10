@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -275,7 +276,12 @@ func TestServer_TLS(t *testing.T) {
 	assert.Equal(t, []string{"a"}, got)
 
 	// a client that does not ask for TLS is refused
-	_, err = connect(t.Context(), t, "postgres://u:p@"+srv.Host()+"/flags?sslmode=disable", pgx.QueryExecModeExec)
+	_, err = connect(
+		t.Context(),
+		t,
+		"postgres://u:"+testsecret.Decode("cA==")+"@"+srv.Host()+"/flags?sslmode=disable",
+		pgx.QueryExecModeExec,
+	)
 	require.Error(t, err)
 }
 

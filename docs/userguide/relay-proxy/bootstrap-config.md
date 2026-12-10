@@ -101,7 +101,7 @@ flags:
   sources:
     - {connection: team-a, prefix: flags/}
     - {connection: team-a, key: shared/flags.yaml}
-  apiKeys: [example-api-key-change-me]   # plain strings are fine here
+  apiKeys: [<your-api-key>]   # plain strings are fine here
 ```
 
 | Key | Type | Default | Meaning |

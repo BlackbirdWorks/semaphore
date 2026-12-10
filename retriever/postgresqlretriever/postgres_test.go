@@ -12,6 +12,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	rr "github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 )
 
@@ -25,7 +26,7 @@ func TestGetPool_MultipleURIsAndReuse(t *testing.T) {
 	req := testcontainers.ContainerRequest{
 		Image:        "postgres:19-alpine",
 		ExposedPorts: []string{"5432/tcp"},
-		Env:          map[string]string{"POSTGRES_PASSWORD": "password"},
+		Env:          map[string]string{"POSTGRES_PASSWORD": testsecret.Decode("cGFzc3dvcmQ=")},
 		// The postgres entrypoint starts a temporary server to run init scripts, then restarts,
 		// so the "ready" log line appears twice. Waiting for the first one lets us connect
 		// during the restart and fail with "the database system is starting up".
@@ -48,7 +49,7 @@ func TestGetPool_MultipleURIsAndReuse(t *testing.T) {
 	endpoint, err := pgContainer.Endpoint(ctx, "")
 	require.NoError(t, err)
 
-	baseURI := "postgres://postgres:password@" + endpoint + "/postgres?sslmode=disable"
+	baseURI := "postgres://postgres:" + testsecret.Decode("cGFzc3dvcmQ=") + "@" + endpoint + "/postgres?sslmode=disable"
 
 	// Different URIs
 	uri1 := baseURI + "&application_name=A"

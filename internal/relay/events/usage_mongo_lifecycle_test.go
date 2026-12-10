@@ -90,7 +90,7 @@ func TestUsageSource_MongoReaderDialsBuildTimeURI(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
 	// the secret now names another server, which nothing listens on
-	later := mongoURI
+	later := mongoURI()
 	current.Store(&later)
 
 	accepted := make(chan struct{})

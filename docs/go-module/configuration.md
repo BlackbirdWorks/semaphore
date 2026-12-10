@@ -34,7 +34,7 @@ client, err := semaphore.New(&semaphore.Config{
     Notifiers: []notifier.Notifier{
         &webhooknotifier.Notifier{
             EndpointURL: "https://example.com/hook",
-            Secret:      "Secret",
+            Secret:      "<signing-secret>",
             Meta: map[string]string{
                 "app.name": "my app",
             },

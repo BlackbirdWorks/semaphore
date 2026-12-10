@@ -669,6 +669,41 @@ jobs:
           npm --prefix docs ci
           npm --prefix docs run build
 
+  # Secret scan of the whole checked-out tree (not only the diff), so a clean main is proven on every run. The release
+  # binary is pinned by version and checksum; rules and allowlist are in .gitleaks.toml. Base64 is not decoded, as with
+  # GitHub secret scanning: tests keep fake values base64-encoded (internal/testsecret). Local equivalent:
+  # task secrets-check.
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan the tree
+        run: '"$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --max-decode-depth 0 --no-banner --redact'
+      # gitleaks skips go.sum by path for every rule: every line there must be a hash line.
+      - name: go.sum lines have the go.sum shape
+        run: bash .github/ci-scripts/gosum-shape.sh .
+      # Plants 50 shapes of secret in a generated directory and requires a finding for each, and none for the
+      # placeholder and innocent spellings, so a rule that stops matching cannot go unnoticed.
+      - name: Self-test of the rules
+        run: bash .github/ci-scripts/secrets-selftest.sh "$RUNNER_TEMP/gitleaks" .gitleaks.toml
+
   # Single required check for branch protection. `needs` lists every job above;
   # a job skipped by the path filter counts as success, a failed or cancelled
   # one (any matrix leg included) fails the gate. `if: always()` makes the gate
@@ -693,6 +728,7 @@ jobs:
       - provider-tests
       - release-check
       - docs-build
+      - gitleaks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

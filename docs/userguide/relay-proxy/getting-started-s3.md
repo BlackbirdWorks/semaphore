@@ -16,7 +16,7 @@ Gopherstack is a local AWS emulator, used here as an S3 server. With a real buck
 docker run -d --rm --name semaphore-guide-s3 -p 9100:8000 ghcr.io/blackbirdworks/gopherstack:1.10.1
 until curl -sf http://127.0.0.1:9100/_gopherstack/health > /dev/null; do sleep 1; done
 curl -sf -X PUT http://127.0.0.1:9100/getting-started
-export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test   # the emulator accepts any credentials
+export AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-local}" AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-local}"   # the emulator accepts any credentials
 ```
 
 ## 2. Write the bootstrap file

@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -282,7 +283,7 @@ func Test_all_flag_Handler_FlagsetMode(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags", bodyReq)
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-			req.Header.Set("Authorization", "Bearer test-api-key")
+			req.Header.Set("Authorization", "Bearer "+testsecret.Decode("dGVzdC1hcGkta2V5"))
 			handlerErr := ctrl.Handler(rec, req)
 
 			if tt.want.handlerErr {

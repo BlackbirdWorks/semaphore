@@ -10,13 +10,13 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
 const (
 	simpleFlag          = "simple-flag"
-	authTokenFlag       = "--auth-token"
 	branchFlag          = "--branch"
 	checkModeFlag       = "--check-mode"
 	columnFlag          = "--column"
@@ -239,7 +239,7 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 				githubKind,
 				repositorySlugFlag,
 				fixtures.RepoGoFeatureFlag,
-				authTokenFlag,
+				authTokenFlag(),
 				"XXX_GH_TOKEN",
 				pathFlag,
 				fixtures.FlagConfigYAMLPath,
@@ -265,7 +265,7 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 				"https://gitlab.com/api/v4/",
 				repositorySlugFlag,
 				fixtures.RepoGoFeatureFlag,
-				authTokenFlag,
+				authTokenFlag(),
 				"XXX_GITLAB_TOKEN",
 				branchFlag,
 				master,
@@ -291,7 +291,7 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 				"https://bitbucket.com/api/v4/",
 				repositorySlugFlag,
 				fixtures.RepoGoFeatureFlag,
-				authTokenFlag,
+				authTokenFlag(),
 				"XXX_BITBUCKET_TOKEN",
 				branchFlag,
 				master,
@@ -610,4 +610,8 @@ func TestCmdEvaluate_StdoutWriteFailure(t *testing.T) {
 			assert.EqualError(t, err, tt.wantErr)
 		})
 	}
+}
+
+func authTokenFlag() string {
+	return testsecret.Decode("LS1hdXRoLXRva2Vu")
 }

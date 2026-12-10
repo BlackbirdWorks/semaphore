@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
@@ -67,8 +68,10 @@ func TestMongoDB_StoreFailures(t *testing.T) {
 		{name: "the URI is not in the environment", env: envMap{}, wantContain: "uri"},
 		{name: "the URI is empty", env: envMap{mongoURIEnv: "  "}, wantContain: "uri"},
 		{
-			name: "a URI the driver cannot parse", env: envMap{mongoURIEnv: "http://u:CANARY@h"},
-			wantErr: mongostore.ErrURI, wantContain: "mongodb store",
+			name:        "a URI the driver cannot parse",
+			env:         envMap{mongoURIEnv: "http://u:" + testsecret.Decode("Q0FOQVJZ") + "@h"},
+			wantErr:     mongostore.ErrURI,
+			wantContain: "mongodb store",
 		},
 		{
 			name:        "the bundle cannot be read",

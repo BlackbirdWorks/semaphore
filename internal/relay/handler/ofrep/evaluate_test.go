@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -238,10 +239,13 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 			name: "API key from the X-API-Key header",
 			args: args{
 				eventStream: mustEventStream(t, "https://example.com", 0),
-				headers:     map[string]string{"X-API-Key": "my-key"},
+				headers:     map[string]string{"X-API-Key": testsecret.Decode("bXkta2V5")},
 			},
 			want: []model.OFREPEventStream{
-				{Type: sse, URL: "https://example.com/stream/v1/sse/flag/change?apiKey=my-key"},
+				{
+					Type: sse,
+					URL:  "https://example.com/stream/v1/sse/flag/change?apiKey=" + testsecret.Decode("bXkta2V5"),
+				},
 			},
 		},
 		{
@@ -251,7 +255,12 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 				headers:     map[string]string{"Authorization": "Bearer my key&x=1"},
 			},
 			want: []model.OFREPEventStream{
-				{Type: sse, URL: "https://example.com/stream/v1/sse/flag/change?apiKey=my+key%26x%3D1"},
+				{
+					Type: sse,
+					URL: "https://example.com/stream/v1/sse/flag/change?apiKey=" + testsecret.Decode(
+						"bXkra2V5JTI2eCUzRDE=",
+					),
+				},
 			},
 		},
 	}

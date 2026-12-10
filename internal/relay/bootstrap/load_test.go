@@ -377,7 +377,7 @@ func TestParseValid(t *testing.T) {
 		},
 		{
 			name:     "admin keys are plain strings without the development flag",
-			doc:      "version: 2\nauth:\n  adminKeys: [7d9f1e0c-6a43-4c2e-9d57-0f6b3f0f1a11, {fromEnv: K}]\n",
+			doc:      "version: 2\nauth:\n  adminKeys: [key-admin-one, {fromEnv: K}]\n",
 			wantKeys: 2, wantListener: defaultAPI,
 		},
 		{

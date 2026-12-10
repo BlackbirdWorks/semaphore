@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -330,7 +331,7 @@ func TestConsumer_Acceptances(t *testing.T) {
 func TestConsumer_DateErrorPreservesPathAndRedactsValue(t *testing.T) {
 	t.Parallel()
 
-	const badSecret = "BAD-SECRET-DATE"
+	badSecret := testsecret.Decode("QkFELVNFQ1JFVC1EQVRF")
 
 	tests := []struct {
 		name      string

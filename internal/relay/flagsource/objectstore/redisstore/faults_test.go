@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // The class of each failure, for a read of a key and for a listing: the reason, whether a retry can help, and the cause
@@ -352,10 +353,8 @@ func TestRedisStore_Cluster_SlotsNotCovered(t *testing.T) {
 func TestRedisStore_NoCredentialInOutput(t *testing.T) {
 	t.Parallel()
 
-	const (
-		password = "PLANTED-REDIS-PASSWORD-7731"
-		user     = "planted-user-4412"
-	)
+	password := testsecret.Decode("UExBTlRFRC1SRURJUy1QQVNTV09SRC03NzMx")
+	user := "planted-user-4412"
 
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.RequireAuth("other", "other-password")

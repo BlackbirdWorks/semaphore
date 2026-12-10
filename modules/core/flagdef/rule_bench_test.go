@@ -218,7 +218,7 @@ func BenchmarkRuleEvaluate_NikunjySimpleParallel(b *testing.B) {
 func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 	svc := flagdef.NewService()
 
-	const key = "3f1c1a52-8a5e-4c1e-9d0a-2b7f6c2e9a10"
+	const member = "3f1c1a52-8a5e-4c1e-9d0a-2b7f6c2e9a10"
 
 	tests := []struct {
 		percentages map[string]float64
@@ -235,7 +235,7 @@ func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 			},
 		},
 	}
-	ctx := ffcontext.NewEvaluationContext(key)
+	ctx := ffcontext.NewEvaluationContext(member)
 
 	for _, tt := range tests {
 		rule := flagdef.Rule{Percentages: &tt.percentages}
@@ -243,7 +243,7 @@ func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = rule.Evaluate(svc, key, ctx, fixtures.FlagKeyMy, true)
+				_, _ = rule.Evaluate(svc, member, ctx, fixtures.FlagKeyMy, true)
 			}
 		})
 	}

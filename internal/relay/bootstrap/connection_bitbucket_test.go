@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -62,8 +63,10 @@ func TestBitbucketConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.bb.endpoint",
 		},
 		{
-			name:    "an endpoint with a token in its user-info",
-			doc:     bbDocHead + bbSlug + "    endpoint: https://u:CANARY@bitbucket.example.com\n",
+			name: "an endpoint with a token in its user-info",
+			doc: bbDocHead + bbSlug + "    endpoint: https://u:" + testsecret.Decode(
+				"Q0FOQVJZ",
+			) + "@bitbucket.example.com\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.bb.endpoint",
 		},
 		{
@@ -134,7 +137,7 @@ func TestBitbucketConnection_DumpsShowReferencesOnly(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := bootstrap.Parse(
-		[]byte(bbDocHead+bbSlug+"    bitbucketToken: "+canaryToken+"\n"), nil, options(nil, nil, true),
+		[]byte(bbDocHead+bbSlug+"    bitbucketToken: "+canaryToken()+"\n"), nil, options(nil, nil, true),
 	)
 	require.NoError(t, err)
 

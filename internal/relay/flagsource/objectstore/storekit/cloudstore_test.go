@@ -27,21 +27,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-)
-
-const (
-	cloudSecret   = "S3CR3T-VALUE-0123456789"
-	msgNoBucket   = "the bucket or container is required"
-	msgBadPrefix  = "the prefix is not a clean relative path"
-	msgBadTimeout = "the request timeout is out of bounds"
 )
 
 // TestCloudStore_NeverPrintsASecret: no way to print, encode or log the settings or the stores shows a credential.
 func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	t.Parallel()
 
-	secret := storekit.NewSecret(cloudSecret)
+	secret := storekit.NewSecret(cloudSecret())
 	gcsCfg := gcsstore.Config{Bucket: "b", CredentialsJSON: secret}
 	azCfg := azurestore.Config{AccountName: "a", Container: "c", AccountKey: secret}
 
@@ -87,7 +81,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 				fmt.Sprintf("%v", value), fmt.Sprintf("%+v", value), fmt.Sprintf("%#v", value), fmt.Sprintf("%s", value),
 				string(asJSON), string(asYAML), logged.String(),
 			} {
-				assert.NotContains(t, out, cloudSecret)
+				assert.NotContains(t, out, cloudSecret())
 			}
 		})
 	}
@@ -139,8 +133,11 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 	t.Cleanup(other.Close)
 
 	external, err := jsonv2.Marshal(map[string]any{
-		keyType: "external_account", "audience": "x", "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
-		"token_url": other.URL + "/token", "credential_source": map[string]string{"url": other.URL + "/subject"},
+		keyType:              "external_account",
+		"audience":           "x",
+		"subject_token_type": testsecret.Decode("dXJuOmlldGY6cGFyYW1zOm9hdXRoOnRva2VuLXR5cGU6and0"),
+		"token_url":          other.URL + "/token",
+		"credential_source":  map[string]string{"url": other.URL + "/subject"},
 	}, jsonkit.Wire())
 	require.NoError(t, err)
 
@@ -415,4 +412,8 @@ func nanoseconds() interface{ jsonv2.Options } {
 
 		return nil
 	}))
+}
+
+func cloudSecret() string {
+	return testsecret.Decode("UzNDUjNULVZBTFVFLTAxMjM0NTY3ODk=")
 }

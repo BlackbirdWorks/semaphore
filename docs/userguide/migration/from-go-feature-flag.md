@@ -11,7 +11,7 @@ keep working. What changes is how the relay is configured and where it reads its
    Upload it to the same bucket:
 
    ```yaml
-   apiKeys: [example-api-key-change-me]
+   apiKeys: [<your-api-key>]
    flags:
      - key: flags/flags.yaml
    ```
@@ -45,8 +45,8 @@ notifiers:
   - kind: slack
     slackWebhookUrl: https://hooks.slack.com/services/XXX
 authorizedKeys:
-  admin: [example-admin-key-change-me]
-  evaluation: [example-api-key-change-me]
+  admin: [<your-admin-key>]
+  evaluation: [<your-api-key>]
 ```
 
 The same relay with Semaphore:

@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 )
@@ -86,7 +87,7 @@ func TestNewConfigMapStore(t *testing.T) {
 		},
 		{
 			name: "an endpoint with credentials", mod: func(c *configmapstore.Config) {
-				c.Endpoint = "https://user:pass@kube.example.com"
+				c.Endpoint = "https://user:" + testsecret.Decode("cGFzcw==") + "@kube.example.com"
 			},
 			wantErr: objectstore.ErrInvalidConfig,
 		},

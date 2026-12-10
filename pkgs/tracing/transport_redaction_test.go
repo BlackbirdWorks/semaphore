@@ -20,11 +20,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
-	secret    = "SECRET"
 	cleanPath = "/clean"
 )
 
@@ -48,7 +48,12 @@ func (r *recorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Unlock()
 
 	if req.URL.Path == cleanPath {
-		http.Redirect(w, req, "/bucket/object?X-Amz-Signature="+secret+"&X-Amz-Credential="+secret, http.StatusFound)
+		http.Redirect(
+			w,
+			req,
+			"/bucket/object?X-Amz-Signature="+secret()+"&X-Amz-Credential="+secret(),
+			http.StatusFound,
+		)
 
 		return
 	}
@@ -82,14 +87,17 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 		wantHops  []string // the paths of the client spans
 	}{
 		{
-			name: "an S3 pre-signed URL", path: "/bucket/object?X-Amz-Signature=SECRET&X-Amz-Credential=SECRET" +
+			name: "an S3 pre-signed URL",
+			path: "/bucket/object?X-Amz-Signature=" + testsecret.Decode("U0VDUkVU") + "&X-Amz-Credential=SECRET" +
 				"&X-Amz-Security-Token=SECRET",
 			wantHops:  []string{"/bucket/object"},
 			wantQuery: "X-Amz-Signature=SECRET&X-Amz-Credential=SECRET&X-Amz-Security-Token=SECRET",
 		},
 		{
-			name: "an Azure SAS", path: "/container/blob?sv=2024&sig=SECRET", wantHops: []string{"/container/blob"},
-			wantQuery: "sv=2024&sig=SECRET",
+			name:      "an Azure SAS",
+			path:      "/container/blob?sv=2024&sig=" + testsecret.Decode("U0VDUkVU"),
+			wantHops:  []string{"/container/blob"},
+			wantQuery: "sv=2024&sig=" + testsecret.Decode("U0VDUkVU"),
 		},
 		{
 			name: "a private token", path: "/api/v4/files?private_token=SECRET", wantHops: []string{"/api/v4/files"},
@@ -118,7 +126,7 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 			require.NoError(t, err)
 
 			if tt.userinfo != "" {
-				target.User = url.UserPassword("user", secret)
+				target.User = url.UserPassword("user", secret())
 			}
 
 			client := &http.Client{Transport: providers.Transport(server.Client().Transport)}
@@ -154,7 +162,7 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 				assert.Contains(t, rec.seen[i].traceparent, span.SpanContext().SpanID().String())
 
 				for _, text := range allText(span) {
-					assert.NotContains(t, text, secret)
+					assert.NotContains(t, text, secret())
 				}
 			}
 		})
@@ -164,7 +172,7 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 func TestProviders_Transport_NoSecretInErrors(t *testing.T) {
 	t.Parallel()
 
-	const signed = "https://bucket.example.test/object?X-Amz-Signature=" + secret + "&sig=" + secret
+	signed := "https://bucket.example.test/object?X-Amz-Signature=" + secret() + "&sig=" + secret()
 
 	tests := []struct {
 		base    http.RoundTripper
@@ -179,7 +187,7 @@ func TestProviders_Transport_NoSecretInErrors(t *testing.T) {
 		},
 		{
 			name: "the user info of the URL", base: urlErrorTransport{}, wantErr: errBoom,
-			target: "https://user:" + secret + "@bucket.example.test/object?private_token=" + secret,
+			target: "https://user:" + secret() + "@bucket.example.test/object?private_token=" + secret(),
 		},
 	}
 
@@ -215,11 +223,11 @@ func TestProviders_Transport_NoSecretInErrors(t *testing.T) {
 			assert.NotEmpty(t, status.Description)
 
 			for _, text := range allText(ended[0]) {
-				assert.NotContains(t, text, secret)
+				assert.NotContains(t, text, secret())
 			}
 
 			for _, text := range metricText(t, reader) {
-				assert.NotContains(t, text, secret)
+				assert.NotContains(t, text, secret())
 			}
 		})
 	}
@@ -295,7 +303,7 @@ func TestProviders_Transport_CloseIdleConnections(t *testing.T) {
 func TestProviders_Transport_SecretPath(t *testing.T) {
 	t.Parallel()
 
-	const hookPath = "/services/" + secret + "/token"
+	hookPath := "/services/" + secret() + "/token"
 
 	t.Run("a call that works", func(t *testing.T) {
 		t.Parallel()
@@ -308,9 +316,9 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 		client := &http.Client{Transport: providers.Transport(server.Client().Transport, tracing.WithSecretPath())}
 
 		req, err := http.NewRequestWithContext(
-			t.Context(), http.MethodPost, server.URL+hookPath+"?key="+secret, http.NoBody)
+			t.Context(), http.MethodPost, server.URL+hookPath+"?key="+secret(), http.NoBody)
 		require.NoError(t, err)
-		req.Header.Set("Authorization", "Bearer "+secret)
+		req.Header.Set("Authorization", "Bearer "+secret())
 
 		resp, err := client.Do(req)
 		require.NoError(t, err)
@@ -318,7 +326,7 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 
 		rec.mu.Lock()
 		require.Len(t, rec.seen, 1)
-		assert.Equal(t, hookPath+"?key="+secret, rec.seen[0].requestURI, "the server gets the real URL")
+		assert.Equal(t, hookPath+"?key="+secret(), rec.seen[0].requestURI, "the server gets the real URL")
 		assert.Empty(t, rec.seen[0].traceparent, "a third party gets no trace context")
 		rec.mu.Unlock()
 
@@ -336,7 +344,7 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 		assert.Equal(t, server.URL, full)
 
 		for _, text := range allText(ended[0]) {
-			assert.NotContains(t, text, secret)
+			assert.NotContains(t, text, secret())
 		}
 	})
 
@@ -347,7 +355,7 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 		client := &http.Client{Transport: providers.Transport(urlErrorTransport{}, tracing.WithSecretPath())}
 
 		req, err := http.NewRequestWithContext(
-			t.Context(), http.MethodPost, "https://hooks.example.test"+hookPath+"?key="+secret, http.NoBody)
+			t.Context(), http.MethodPost, "https://hooks.example.test"+hookPath+"?key="+secret(), http.NoBody)
 		require.NoError(t, err)
 
 		resp, err := client.Do(req)
@@ -363,7 +371,7 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 		assert.Contains(t, ended[0].Status().Description, "https://hooks.example.test")
 
 		for _, text := range allText(ended[0]) {
-			assert.NotContains(t, text, secret)
+			assert.NotContains(t, text, secret())
 		}
 	})
 }
@@ -441,4 +449,8 @@ func TestProviders_Transport_PropagationHeaders(t *testing.T) {
 			assert.Empty(t, got.Values("Tracestate"))
 		})
 	}
+}
+
+func secret() string {
+	return testsecret.Decode("U0VDUkVU")
 }

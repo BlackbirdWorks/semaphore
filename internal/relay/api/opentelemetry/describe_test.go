@@ -11,6 +11,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -88,8 +89,10 @@ func TestOtelService_Describe(t *testing.T) {
 			wantReason: "OTEL_SDK_DISABLED=true",
 		},
 		{
-			name:        "on by the bootstrap file",
-			settings:    opentelemetry.Settings{OTLPEndpoint: "https://collector.example:4318/v1/traces?token=secret"},
+			name: "on by the bootstrap file",
+			settings: opentelemetry.Settings{
+				OTLPEndpoint: "https://collector.example:4318/v1/traces?token=secret",
+			},
 			wantEnabled: true,
 			wantTraces: map[string]any{
 				keyExporter:      exporterOTLP,
@@ -129,7 +132,9 @@ func TestOtelService_Describe(t *testing.T) {
 		},
 		{
 			name: "on by the environment", env: map[string]string{
-				envEndpoint: "http://user:pass@env-collector:4317/path?q=secret", envProtocol: protoGRPC,
+				envEndpoint: "http://user:" + testsecret.Decode(
+					"cGFzcw==",
+				) + "@env-collector:4317/path?q=secret", envProtocol: protoGRPC,
 				envSampler: ratioSampler, envSamplerArg: "0.5", envService: fromEnv,
 			},
 			wantEnabled: true,

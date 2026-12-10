@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/bitbucketfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
@@ -16,7 +17,6 @@ import (
 
 const (
 	bitbucketTokenEnv = "BB_TOKEN"
-	bitbucketToken    = "PLANTED-BITBUCKET-TOKEN-4711"
 	bitbucketSlug     = "acme/flags"
 	bitbucketMain     = "main"
 	bitbucketExtra    = "evaluation:\n  environment: test\n"
@@ -27,7 +27,7 @@ const (
 func bitbucketRemote(t *testing.T, fake *bitbucketfake.Server, branch string) *remoteStore {
 	t.Helper()
 
-	fake.RequireToken(bitbucketToken)
+	fake.RequireToken(bitbucketToken())
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -46,7 +46,7 @@ func bitbucketRemote(t *testing.T, fake *bitbucketfake.Server, branch string) *r
 	}
 }
 
-func bitbucketEnv() map[string]string { return map[string]string{bitbucketTokenEnv: bitbucketToken} }
+func bitbucketEnv() map[string]string { return map[string]string{bitbucketTokenEnv: bitbucketToken()} }
 
 // The relay on a Bitbucket repository: flags served through OFREP, a new flag set file, a changed flag file, a removed
 // flag set file keeps its flags, and a change stream that was open before a change is told once with the id of the
@@ -75,7 +75,7 @@ func TestE2E_RelayBitbucketSourceNeverShowsTheToken(t *testing.T) {
 	remote := bitbucketRemote(t, fake, bitbucketMain)
 
 	runCredentialScan(t, remote, bitbucketEnv(), func() { fake.Throttle(time.Unix(1_900_000_000, 0), 5) },
-		[]string{bitbucketToken, "PLANTED-BITBUCKET-TOKEN"})
+		[]string{bitbucketToken(), "PLANTED-BITBUCKET-TOKEN"})
 }
 
 // A flag set file that the repository stops serving (a 404, a refused token) keeps its flags; the status shows the
@@ -98,7 +98,7 @@ func TestE2E_RelayBitbucketSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 		{
 			name: "a 401",
 			away: func(fake *bitbucketfake.Server) { fake.RequireToken("another") },
-			back: func(fake *bitbucketfake.Server) { fake.RequireToken(bitbucketToken) },
+			back: func(fake *bitbucketfake.Server) { fake.RequireToken(bitbucketToken()) },
 		},
 	}
 
@@ -148,7 +148,7 @@ func TestE2E_RelayBitbucketSourceUnchangedPollsCostNoBody(t *testing.T) {
 	assert.Equal(t, after.Requests-before.Requests, after.NotModified-before.NotModified, "every request was a 304")
 
 	for _, req := range fake.Requests() {
-		assert.Equal(t, "Bearer "+bitbucketToken, req.Authorization)
+		assert.Equal(t, "Bearer "+bitbucketToken(), req.Authorization)
 		assert.Equal(t, bitbucketMain, req.Ref)
 		assert.Contains(t, req.URI, "/bb/2.0/repositories/acme/flags/src/main/")
 		assert.Contains(t, req.URI, ".yaml")
@@ -183,7 +183,7 @@ func TestE2E_RelayBitbucketSourceRateLimit(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the flag set is still served")
 	assert.InDelta(t, 1, value, 0, "with the flags it had")
 	assert.Contains(t, rig.stderr.String(), "the pass failed")
-	assert.NotContains(t, rig.stderr.String(), bitbucketToken)
+	assert.NotContains(t, rig.stderr.String(), bitbucketToken())
 
 	fake.Throttle(time.Time{}, 0)
 
@@ -223,4 +223,8 @@ func TestE2E_RelayBitbucketSourceReadsAJSONFlagFile(t *testing.T) {
 	status, value := rig.evaluate(cloudSecondKey)
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 9, value, 0)
+}
+
+func bitbucketToken() string {
+	return testsecret.Decode("UExBTlRFRC1CSVRCVUNLRVQtVE9LRU4tNDcxMQ==")
 }

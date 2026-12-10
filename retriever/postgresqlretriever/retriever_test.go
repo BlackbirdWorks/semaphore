@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	testcontainerpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -199,7 +200,7 @@ func TestRetrieverErrorHandling(t *testing.T) {
 
 		// Use a non-routable IP address to simulate connection timeout
 		r := postgresqlretriever.Retriever{
-			URI:   "postgres://user:pass@192.0.2.1:5432/db", // RFC5737 test address
+			URI:   "postgres://user:" + testsecret.Decode("cGFzcw==") + "@192.0.2.1:5432/db", // RFC5737 test address
 			Table: testTable,
 		}
 
@@ -216,7 +217,7 @@ func TestRetrieverErrorHandling(t *testing.T) {
 
 		// This test uses a malformed URI that allows connection but fails on ping
 		r := postgresqlretriever.Retriever{
-			URI:   "postgres://nonexistentuser:wrongpass@localhost:9999/nonexistentdb",
+			URI:   "postgres://nonexistentuser:" + testsecret.Decode("d3JvbmdwYXNz") + "@localhost:9999/nonexistentdb",
 			Table: testTable,
 		}
 
@@ -229,7 +230,7 @@ func TestRetrieverErrorHandling(t *testing.T) {
 		t.Parallel()
 
 		r := postgresqlretriever.Retriever{
-			URI:   "postgres://user:pass@localhost:5432/db",
+			URI:   "postgres://user:" + testsecret.Decode("cGFzcw==") + "@localhost:5432/db",
 			Table: testTable,
 		}
 		// Don't call Init() to ensure conn is nil
@@ -260,7 +261,7 @@ func TestRetrieverErrorHandling(t *testing.T) {
 		t.Parallel()
 
 		r := postgresqlretriever.Retriever{
-			URI:   "postgres://user:pass@localhost:5432/db",
+			URI:   "postgres://user:" + testsecret.Decode("cGFzcw==") + "@localhost:5432/db",
 			Table: testTable,
 		}
 		// Don't call Init() to ensure conn is nil

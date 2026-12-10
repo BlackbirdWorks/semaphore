@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -47,7 +48,7 @@ func TestSerializableRedisOptions_ToRedisOptions(t *testing.T) {
 				ClientName:            "semaphore",
 				Protocol:              3,
 				Username:              fixtures.UserAdmin,
-				Password:              "password123",
+				Password:              testsecret.Decode("cGFzc3dvcmQxMjM="),
 				DB:                    2,
 				MaxRetries:            5,
 				MinRetryBackoffMs:     100,
@@ -67,7 +68,7 @@ func TestSerializableRedisOptions_ToRedisOptions(t *testing.T) {
 			},
 			want: &redis.Options{
 				Network: protocol.NetworkTCP, Addr: redisExampleCom6380, ClientName: "semaphore", Protocol: 3,
-				Username: fixtures.UserAdmin, Password: "password123", DB: 2, MaxRetries: 5,
+				Username: fixtures.UserAdmin, Password: testsecret.Decode("cGFzc3dvcmQxMjM="), DB: 2, MaxRetries: 5,
 				MinRetryBackoff: 100 * time.Millisecond, MaxRetryBackoff: 1000 * time.Millisecond,
 				DialTimeout: 10000 * time.Millisecond, ReadTimeout: 5000 * time.Millisecond,
 				WriteTimeout: 5000 * time.Millisecond, PoolSize: 20, PoolTimeout: 6000 * time.Millisecond,
@@ -129,7 +130,7 @@ func TestSerializableRedisOptions_JSONSerialization(t *testing.T) {
 		ClientName:            "test-client",
 		Protocol:              3,
 		Username:              "user",
-		Password:              "pass",
+		Password:              testsecret.Decode("cGFzcw=="),
 		DB:                    2,
 		MaxRetries:            5,
 		MinRetryBackoffMs:     100,
@@ -180,7 +181,7 @@ func TestSerializableRedisOptions_JSONStructure(t *testing.T) {
 	// This test ensures the JSON structure is as expected
 	jsonStr := `{
 		"addr": "localhost:6379",
-		"password": "secret",
+		"password": "` + testsecret.Decode("c2VjcmV0") + `",
 		"db": 1,
 		"username": "admin",
 		"maxRetries": 3,

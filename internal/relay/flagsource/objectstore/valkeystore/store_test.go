@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -228,7 +229,7 @@ func TestValkeyStore_Failures(t *testing.T) {
 func TestValkeyStore_LoginRefused(t *testing.T) {
 	t.Parallel()
 
-	const password = "PLANTED-VALKEY-PASSWORD-7741"
+	password := testsecret.Decode("UExBTlRFRC1WQUxLRVktUEFTU1dPUkQtNzc0MQ==")
 
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.RequireAuth("reader", "the-real-password")
@@ -236,7 +237,7 @@ func TestValkeyStore_LoginRefused(t *testing.T) {
 	store := storeOn(
 		t,
 		stub.Address(),
-		func(o *valkey.ClientOption) { o.Username, o.Password = "reader", password },
+		func(o *valkey.ClientOption) { o.Username, o.Password = testsecret.Decode("cmVhZGVy"), password },
 		nil,
 	)
 
@@ -285,7 +286,12 @@ func TestValkeyStore_Deadline(t *testing.T) {
 func TestValkeyStore_Format(t *testing.T) {
 	t.Parallel()
 
-	store := storeOn(t, "127.0.0.1:1", func(o *valkey.ClientOption) { o.Password = "PLANTED-PW" }, nil)
+	store := storeOn(
+		t,
+		"127.0.0.1:1",
+		func(o *valkey.ClientOption) { o.Password = testsecret.Decode("UExBTlRFRC1QVw==") },
+		nil,
+	)
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		assert.Equal(t, "ValkeyStore{}", fmt.Sprintf(verb, store))

@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // A panic while a content is built, or while the candidate is swapped in, drops that content: the runtime that serves
@@ -142,7 +143,7 @@ func (h tripOnce) WithGroup(name string) slog.Handler {
 func TestEngine_PanicInTheCollisionLogLeavesTheRoundApplied(t *testing.T) {
 	t.Parallel()
 
-	const secret = "ADMIN-SECRET-9"
+	secret := testsecret.Decode("QURNSU4tU0VDUkVULTk=")
 
 	armed := &atomic.Bool{}
 	handler := newRecordingHandler()

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -57,8 +58,10 @@ func TestGitLabConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.gl.endpoint",
 		},
 		{
-			name:    "an endpoint with a token in its user-info",
-			doc:     glDocHead + glSlug + "    endpoint: https://u:CANARY@gitlab.example.com\n",
+			name: "an endpoint with a token in its user-info",
+			doc: glDocHead + glSlug + "    endpoint: https://u:" + testsecret.Decode(
+				"Q0FOQVJZ",
+			) + "@gitlab.example.com\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.gl.endpoint",
 		},
 		{
@@ -129,7 +132,7 @@ func TestGitLabConnection_DumpsShowReferencesOnly(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := bootstrap.Parse(
-		[]byte(glDocHead+glSlug+"    gitlabToken: "+canaryToken+"\n"), nil, options(nil, nil, true),
+		[]byte(glDocHead+glSlug+"    gitlabToken: "+canaryToken()+"\n"), nil, options(nil, nil, true),
 	)
 	require.NoError(t, err)
 

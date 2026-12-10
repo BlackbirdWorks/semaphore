@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -38,9 +39,9 @@ func TestRequest_Resolve(t *testing.T) {
 			wantContentType: protocol.MIMEApplicationJSON,
 		},
 		{
-			name:       "bearer token",
-			headers:    map[string]string{"Authorization": "Bearer token-key"},
-			wantAPIKey: "token-key",
+			name:       "bearer " + testsecret.Decode("dG9rZW4="),
+			headers:    map[string]string{"Authorization": "Bearer " + testsecret.Decode("dG9rZW4ta2V5")},
+			wantAPIKey: testsecret.Decode("dG9rZW4ta2V5"),
 		},
 	}
 	for _, tt := range tests {

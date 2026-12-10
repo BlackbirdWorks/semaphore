@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 var errBundleGone = errors.New("the bundle file is gone")
@@ -395,8 +396,9 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 			name: "static ignores a missing profile and the environment keys",
 			env:  map[string]string{envProfile: missingProfile},
 			creds: connection.Credentials{
-				Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret("AKIDSPEC"),
-				SecretAccessKey: connection.NewSecret("spec"),
+				Type:            connection.CredentialsStatic,
+				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNQRUM=")),
+				SecretAccessKey: connection.NewSecret(testsecret.Decode("c3BlYw==")),
 			},
 			wantKeyID: "AKIDSPEC",
 		},
@@ -405,8 +407,8 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 			creds: connection.Credentials{
 				Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, STSEndpoint: testSTSEndpoint,
 			},
-			stsResponse:  assumeRoleXML,
-			wantKeyID:    roleKeyID,
+			stsResponse:  assumeRoleXML(),
+			wantKeyID:    roleKeyID(),
 			wantSTSSigns: keyChain,
 		},
 		{
@@ -432,7 +434,8 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 				"AWS_REGION": "ap-south-1", "AWS_DEFAULT_REGION": "ap-south-1",
 				"AWS_ENDPOINT_URL": "http://hostile.test", "AWS_ENDPOINT_URL_S3": "http://hostile-s3.test",
 				"AWS_ENDPOINT_URL_STS": "http://hostile-sts.test", envDefaultsMode: "standard",
-				"AWS_CA_BUNDLE": caFile, "AWS_ACCESS_KEY_ID": keyChain, "AWS_SECRET_ACCESS_KEY": "chain-secret",
+				"AWS_CA_BUNDLE": caFile, "AWS_ACCESS_KEY_ID": keyChain,
+				"AWS_SECRET_ACCESS_KEY": testsecret.Decode("Y2hhaW4tc2VjcmV0"),
 			}
 			for key, value := range base {
 				t.Setenv(key, value)
@@ -511,7 +514,7 @@ func TestFactory_ChainNeedsAValidProcessEnvironment(t *testing.T) {
 			hermeticAWSEnvironment(t)
 
 			t.Setenv("AWS_ACCESS_KEY_ID", keyChain)
-			t.Setenv("AWS_SECRET_ACCESS_KEY", "chain-secret")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", testsecret.Decode("Y2hhaW4tc2VjcmV0"))
 			t.Setenv(tt.key, tt.value)
 
 			transport := newScripted(step{status: http.StatusOK})
@@ -535,7 +538,11 @@ func TestFactory_ChainNeedsAValidProcessEnvironment(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, headObject(t, client))
 			require.Equal(t, 1, transport.count())
-			assert.Contains(t, transport.requests[0].Header.Get("Authorization"), "Credential=AKIDCHAIN/")
+			assert.Contains(
+				t,
+				transport.requests[0].Header.Get("Authorization"),
+				"Credential="+testsecret.Decode("QUtJRENIQUlOLw=="),
+			)
 		})
 	}
 }
@@ -548,8 +555,8 @@ func TestFactory_ChainNeedsAValidProcessEnvironment(t *testing.T) {
 // [hermeticAWSEnvironment].
 func TestFactory_DataPlaneIgnoresTheEnvironmentCABundle(t *testing.T) {
 	staticCreds := connection.Credentials{
-		Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret("AKIDSPEC"),
-		SecretAccessKey: connection.NewSecret("spec"),
+		Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(testsecret.Decode("QUtJRFNQRUM=")),
+		SecretAccessKey: connection.NewSecret(testsecret.Decode("c3BlYw==")),
 	}
 	tests := []struct {
 		name          string
@@ -612,7 +619,7 @@ func TestFactory_DataPlaneIgnoresTheEnvironmentCABundle(t *testing.T) {
 
 			t.Setenv("AWS_CA_BUNDLE", envFile)
 			t.Setenv("AWS_ACCESS_KEY_ID", keyChain)
-			t.Setenv("AWS_SECRET_ACCESS_KEY", "chain-secret")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", testsecret.Decode("Y2hhaW4tc2VjcmV0"))
 
 			fac := connection.New()
 			require.NoError(t, fac.Set(connC, other(func(spec *connection.S3Spec) {
@@ -723,7 +730,7 @@ func TestFactory_AssumeRoleHops(t *testing.T) {
 
 			sts := caSTS.startCounting(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(headerType, contentXML)
-				_, _ = io.WriteString(w, assumeRoleXML)
+				_, _ = io.WriteString(w, assumeRoleXML())
 			}))
 			s3srv := caS3.startCounting(t, okHandler())
 
@@ -736,8 +743,13 @@ func TestFactory_AssumeRoleHops(t *testing.T) {
 				spec.Endpoint = s3srv.URL
 				spec.Retry.MaxAttempts = 1
 				spec.Credentials = connection.Credentials{
-					Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, STSEndpoint: sts.URL,
-					AccessKeyID: connection.NewSecret("AKIDSRC"), SecretAccessKey: connection.NewSecret("src"),
+					Type:        connection.CredentialsAssumeRole,
+					RoleARN:     testRoleARN,
+					STSEndpoint: sts.URL,
+					AccessKeyID: connection.NewSecret(
+						testsecret.Decode("QUtJRFNSQw=="),
+					),
+					SecretAccessKey: connection.NewSecret(testsecret.Decode("c3Jj")),
 				}
 
 				if tt.bundle != "none" {

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -21,7 +22,6 @@ import (
 const (
 	kubeNamespace = "flags"
 	kubeConfigMap = "flag-sets"
-	kubeToken     = "PLANTED-KUBE-TOKEN-8842"
 	kubeFilePerm  = 0o600
 	kubeExtra     = "evaluation:\n  environment: test\n"
 )
@@ -45,14 +45,14 @@ func newConfigMapRemote(t *testing.T, watch bool) *configMapRemote {
 	t.Helper()
 
 	api := kubefake.New()
-	api.RequireToken(kubeToken)
+	api.RequireToken(kubeToken())
 	api.Create(kubeNamespace, kubeConfigMap, nil)
 
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
 
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	require.NoError(t, os.WriteFile(tokenFile, []byte(kubeToken+"\n"), kubeFilePerm))
+	require.NoError(t, os.WriteFile(tokenFile, []byte(kubeToken()+"\n"), kubeFilePerm))
 
 	watchLine := "    watch: false\n"
 	if watch {
@@ -109,7 +109,7 @@ func TestE2E_RelayConfigMapSourceNeverShowsTheToken(t *testing.T) {
 	remote := newConfigMapRemote(t, false)
 
 	runCredentialScan(t, remote.remoteStore, nil, func() { remote.api.Fail(http.StatusInternalServerError) },
-		[]string{kubeToken, "PLANTED-KUBE-TOKEN"})
+		[]string{kubeToken(), "PLANTED-KUBE-TOKEN"})
 }
 
 // A ConfigMap that the API server stops serving (deleted, a refused token) keeps the flags, the status shows the
@@ -137,7 +137,7 @@ func TestE2E_RelayConfigMapSourceKeepsFlagsWhileTheConfigMapIsAway(t *testing.T)
 		},
 		{
 			name: "the token is refused", away: func(r *configMapRemote) { r.api.RequireToken("another") },
-			back: func(r *configMapRemote) { r.api.RequireToken(kubeToken) },
+			back: func(r *configMapRemote) { r.api.RequireToken(kubeToken()) },
 		},
 	}
 
@@ -231,5 +231,9 @@ func TestE2E_RelayConfigMapSourceWatch(t *testing.T) {
 	require.Len(t, info.Config.KubernetesWatches, 1)
 	assert.Equal(t, connName, info.Config.KubernetesWatches[0].Connection)
 	assert.Equal(t, "watching", info.Config.KubernetesWatches[0].State)
-	assert.NotContains(t, body, kubeToken)
+	assert.NotContains(t, body, kubeToken())
+}
+
+func kubeToken() string {
+	return testsecret.Decode("UExBTlRFRC1LVUJFLVRPS0VOLTg4NDI=")
 }

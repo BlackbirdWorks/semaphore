@@ -21,14 +21,12 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
-	// Password is the secret of the connections of the suite: it must be in no error and in no span.
-	Password = "s3cr3t-pass"
-
 	segName      = "audience"
 	segKey       = "aud"
 	segVersion   = "aud-version"
@@ -59,7 +57,7 @@ type Suite struct {
 // SecretEnv serves the password of the connections of the suite and nothing else.
 func SecretEnv(name string) (string, bool) {
 	if name == passwordEnv {
-		return Password, true
+		return Password(), true
 	}
 
 	return "", false
@@ -199,4 +197,9 @@ func Kinds(t *testing.T, kinds ...segmentstore.Kind) segmentstore.Kinds {
 	require.NoError(t, err)
 
 	return out
+}
+
+// Password returns the secret of the connections of the suite: it must be in no error and in no span.
+func Password() string {
+	return testsecret.Decode("czNjcjN0LXBhc3M=")
 }

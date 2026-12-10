@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -148,7 +149,7 @@ func TestListNames_ListPage(t *testing.T) {
 	assert.Equal(t, names[2:], page)
 	assert.Empty(t, next)
 
-	page, _ = storekit.ListPage(names, &objectstore.ListRequest{Token: "sets/zz"})
+	page, _ = storekit.ListPage(names, &objectstore.ListRequest{Token: testsecret.Decode("c2V0cy96eg==")})
 	assert.Empty(t, page)
 }
 

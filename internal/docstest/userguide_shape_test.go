@@ -173,7 +173,7 @@ var (
 	curlKeyValue = regexp.MustCompile(
 		`(?i)(?:x-api-key|authorization)\s*:\s*(?:bearer\s+)?([A-Za-z0-9_.<>-]+)|apiKey=([A-Za-z0-9_.<>-]+)`)
 	curlHostPort = regexp.MustCompile(`(?:localhost|127\.0\.0\.1):(\d+)`)
-	standardKey  = regexp.MustCompile(`^example-[a-z-]*key-change-me$`)
+	standardKey  = regexp.MustCompile(`^<your-[a-z-]*key>$`)
 )
 
 // Every page of the guide uses the placeholders and ports that the guide settled on: no retired value is left, a curl

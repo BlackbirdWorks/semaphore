@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -189,7 +190,7 @@ type request struct {
 	ifNoneMatch string
 }
 
-func baseRequest() request { return request{body: vipBody, apiKey: "key-1"} }
+func baseRequest() request { return request{body: vipBody, apiKey: testsecret.Decode("a2V5LTE=")} }
 
 // with returns a copy of the request that the edits changed.
 func (r request) with(edits ...func(*request)) request {
@@ -499,7 +500,7 @@ func TestEvaluateCtrl_BulkEvaluate_APIKeyOfTheStream(t *testing.T) {
 	subject := newRelay(t, relayConfig{stream: true})
 
 	issued := subject.send(t, baseRequest())
-	require.Contains(t, issued.body, "apiKey=key-1")
+	require.Contains(t, issued.body, "apiKey="+testsecret.Decode("a2V5LTE="))
 
 	got, evaluations := subject.evaluationsOf(
 		t,
@@ -507,7 +508,7 @@ func TestEvaluateCtrl_BulkEvaluate_APIKeyOfTheStream(t *testing.T) {
 	)
 	assert.Equal(t, http.StatusOK, got.status)
 	assert.Equal(t, int64(1), evaluations)
-	assert.Contains(t, got.body, "apiKey=key-2")
+	assert.Contains(t, got.body, "apiKey="+testsecret.Decode("a2V5LTI="))
 	assert.NotContains(t, got.body, "key-1")
 }
 

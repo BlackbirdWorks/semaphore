@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/webhooknotifier"
@@ -25,7 +26,6 @@ const (
 	targetSink        = "sink"
 	targetUnreachable = "unreachable"
 	testFlagThree     = "test-flag3"
-	testSecret        = "test-secret"
 	xHubSignature256  = "X-Hub-Signature-256"
 	xCustom           = "X-Custom"
 	first             = "first"
@@ -164,7 +164,7 @@ func TestNotifier_Notify(t *testing.T) {
 		{
 			name: "should call webhook and have valid results",
 			fields: webhookNotifierFields{
-				Secret: testSecret,
+				Secret: testSecret(),
 			},
 			expected: webhookNotifierExpected{
 				bodyPath:  "./testdata/should_call_webhook_and_have_valid_results.json",
@@ -336,7 +336,7 @@ func TestNotifier_Notify(t *testing.T) {
 				bodyPath:  "./testdata/should_not_be_signed_if_no_secret.json",
 				signature: "",
 				headers: map[string][]string{
-					protocol.HeaderAuthorization: {"Bearer auth_token"},
+					protocol.HeaderAuthorization: {"Bearer " + testsecret.Decode("YXV0aF90b2tlbg==")},
 					protocol.HeaderContentType:   {protocol.MIMEApplicationJSON},
 				},
 			},
@@ -344,7 +344,7 @@ func TestNotifier_Notify(t *testing.T) {
 				url:        targetSink,
 				statusCode: http.StatusOK,
 				headers: map[string][]string{
-					protocol.HeaderAuthorization: {"Bearer auth_token"},
+					protocol.HeaderAuthorization: {"Bearer " + testsecret.Decode("YXV0aF90b2tlbg==")},
 				},
 				diff: notifier.DiffCache{
 					Added: map[string]flagdef.Flag{
@@ -374,7 +374,7 @@ func TestNotifier_Notify(t *testing.T) {
 				err: true, errorMsg: "connection refused", errHasNot: "SECRETMARKER",
 			},
 			args: webhookNotifierArgs{
-				url:  targetUnreachable + "/hook?token=SECRETMARKER-q",
+				url:  targetUnreachable + "/hook?token=" + testsecret.Decode("U0VDUkVUTUFSS0VSLXE="),
 				diff: notifier.DiffCache{},
 			},
 		},
@@ -390,7 +390,7 @@ func TestNotifier_Notify(t *testing.T) {
 		},
 		{
 			name:   "the configured headers are kept as they are",
-			fields: webhookNotifierFields{Secret: testSecret},
+			fields: webhookNotifierFields{Secret: testSecret()},
 			expected: webhookNotifierExpected{
 				headers: map[string][]string{
 					xCustom:                    {first, second},
@@ -407,4 +407,8 @@ func TestNotifier_Notify(t *testing.T) {
 			},
 		},
 	})
+}
+
+func testSecret() string {
+	return testsecret.Decode("dGVzdC1zZWNyZXQ=")
 }

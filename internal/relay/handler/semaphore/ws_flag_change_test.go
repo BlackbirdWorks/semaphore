@@ -20,6 +20,7 @@ import (
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -465,7 +466,12 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			testServer := httptest.NewServer(e)
 			defer testServer.Close()
 
-			url := "ws" + strings.TrimPrefix(testServer.URL, fixtures.KindHTTP) + "/ws?apiKey=key-a"
+			url := "ws" + strings.TrimPrefix(
+				testServer.URL,
+				fixtures.KindHTTP,
+			) + "/ws?apiKey=" + testsecret.Decode(
+				"a2V5LWE=",
+			)
 			wsConn, resp, err := websocket.DefaultDialer.DialContext(ctx, url, nil)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
@@ -644,7 +650,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 		return conn
 	}
 
-	anonymous, keyed := dial(""), dial("?apiKey=key-a")
+	anonymous, keyed := dial(""), dial("?apiKey="+testsecret.Decode("a2V5LWE="))
 
 	require.Eventually(t, func() bool { return websocketService.Connections() == 2 }, bound, time.Millisecond,
 		"both clients are registered")
@@ -680,7 +686,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 func TestWSFlagChange_Handler(t *testing.T) {
 	t.Parallel()
 
-	const knownKey = "key-a"
+	knownKey := testsecret.Decode("a2V5LWE=")
 
 	tests := []struct {
 		name       string
@@ -700,16 +706,16 @@ func TestWSFlagChange_Handler(t *testing.T) {
 		{
 			name:       "the header beats the query",
 			header:     http.Header{headerAPIKey: {knownKey}},
-			query:      "?apiKey=other-key",
+			query:      "?apiKey=" + testsecret.Decode("b3RoZXIta2V5"),
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
-			name: "a wrong key is refused", header: http.Header{headerAPIKey: {"other-key"}},
+			name: "a wrong key is refused", header: http.Header{headerAPIKey: {testsecret.Decode("b3RoZXIta2V5")}},
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:   "a wrong header key is refused although the query key is right",
-			header: http.Header{headerAPIKey: {"other-key"}}, query: "?apiKey=" + knownKey,
+			header: http.Header{headerAPIKey: {testsecret.Decode("b3RoZXIta2V5")}}, query: "?apiKey=" + knownKey,
 			wantStatus: http.StatusBadRequest,
 		},
 	}

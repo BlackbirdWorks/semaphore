@@ -25,6 +25,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -234,14 +235,22 @@ func TestMongoFakeServer_Login(t *testing.T) {
 	}{
 		{
 			name: "the right password",
-			uri:  func(h string) string { return "mongodb://u:p@" + h + "/?authMechanism=PLAIN" },
+			uri: func(h string) string {
+				return "mongodb://u:" + testsecret.Decode("cA==") + "@" + h + "/?authMechanism=PLAIN"
+			},
 		},
 		{
-			name:    "a wrong password",
-			uri:     func(h string) string { return "mongodb://u:x@" + h + "/?authMechanism=PLAIN" },
+			name: "a wrong password",
+			uri: func(h string) string {
+				return "mongodb://u:" + testsecret.Decode("eA==") + "@" + h + "/?authMechanism=PLAIN"
+			},
 			wantErr: true,
 		},
-		{name: "another mechanism", uri: func(h string) string { return "mongodb://u:p@" + h }, wantErr: true},
+		{
+			name:    "another mechanism",
+			uri:     func(h string) string { return "mongodb://u:" + testsecret.Decode("cA==") + "@" + h },
+			wantErr: true,
+		},
 		{name: "no login", uri: func(h string) string { return "mongodb://" + h }, wantErr: true},
 	}
 

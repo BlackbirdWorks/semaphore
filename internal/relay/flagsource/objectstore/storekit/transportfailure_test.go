@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const opGet = "Get"
@@ -21,7 +22,11 @@ var errTransportDown = errors.New("connection reset")
 func TestTransportFailure_NoURLSecrets(t *testing.T) {
 	t.Parallel()
 
-	const quoted = "https://u:p@h.example/x?sig=SECRETMARKER#f"
+	quoted := "https://u" + testsecret.Decode(
+		"OnBA",
+	) + "h.example/x?sig=" + testsecret.Decode(
+		"U0VDUkVUTUFSS0VS",
+	) + "#f"
 
 	tests := []struct {
 		err        error

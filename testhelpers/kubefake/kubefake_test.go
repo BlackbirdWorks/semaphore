@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
@@ -146,7 +147,7 @@ func TestKubeServer_Failures(t *testing.T) {
 		},
 		{
 			name: "a token that is the right one", arrange: func(a *kubefake.Server) { a.RequireToken("good") },
-			token: "Bearer good", wantStatus: 200,
+			token: "Bearer " + testsecret.Decode("Z29vZA=="), wantStatus: 200,
 		},
 		{
 			name: "throttled", arrange: func(a *kubefake.Server) { a.Throttle(9) }, wantStatus: 429,

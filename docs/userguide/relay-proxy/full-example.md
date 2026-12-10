@@ -46,7 +46,7 @@ Start it from the directory of the files. From another directory the relay behav
 The client is a Go module of its own that imports the OpenFeature Go SDK and its OFREP provider, and nothing of this
 repository. It evaluates `banner-text` for two users, one from the US and one from France, then `new-checkout` and
 `checkout-limits`. Its settings are `-url` (default `http://127.0.0.1:1031`) and `-key` (default
-`example-api-key-change-me`). It exits with a non-zero status when the relay is unreachable, refuses the key or does not
+`<your-api-key>`). It exits with a non-zero status when the relay is unreachable, refuses the key or does not
 know a flag. In a second shell:
 
 ```shell
@@ -77,7 +77,7 @@ refused key alike (`GENERAL`), so they share one hint; an unknown flag, often a 
 
 ```shell
 curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/banner-text \
-  -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
+  -H 'X-API-Key: <your-api-key>' -H 'Content-Type: application/json' \
   -d '{"context":{"targetingKey":"user-2","country":"FR"}}'
 ```
 

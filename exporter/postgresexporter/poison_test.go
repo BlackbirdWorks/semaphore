@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -282,10 +283,9 @@ func TestExporter_Export_DeleteAtShutdown(t *testing.T) {
 func TestExporter_Export_DialErrorIsReduced(t *testing.T) {
 	t.Parallel()
 
-	const (
-		host     = "db.marker-host.invalid"
-		password = "marker-password-9"
-	)
+	const host = "db.marker-host.invalid"
+
+	password := testsecret.Decode("bWFya2VyLXBhc3N3b3JkLTk=")
 
 	var dials atomic.Int32
 

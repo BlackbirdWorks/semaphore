@@ -1,3 +1,3 @@
-apiKeys: [example-api-key]
+apiKeys: [<your-api-key>]
 flags:
   - {key: flags/flags.yaml}

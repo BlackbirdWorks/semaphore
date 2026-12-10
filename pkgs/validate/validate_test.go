@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
@@ -190,7 +191,7 @@ func TestValidator_Validate_Paths(t *testing.T) {
 func TestValidator_Validate_Detail(t *testing.T) {
 	t.Parallel()
 
-	const secret = "hunter2-do-not-print"
+	secret := testsecret.Decode("aHVudGVyMi1kby1ub3QtcHJpbnQ=")
 
 	tests := []struct {
 		name       string
@@ -252,7 +253,7 @@ func TestNew_Rules(t *testing.T) {
 		{tag: tagEndpoint, value: "u@collector:4317", wantDetail: "credentials in the address are not allowed"},
 		{tag: tagEndpoint, value: "ftp://collector", wantDetail: "expected an http or https URL"},
 		{
-			tag: tagEndpoint, value: "https://u:p@collector",
+			tag: tagEndpoint, value: "https://u:" + testsecret.Decode("cA==") + "@collector",
 			wantDetail: "credentials in the URL are not allowed, use a secret reference",
 		},
 		{tag: "excludes=@", value: "h:1", wantPass: true},

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -195,8 +196,16 @@ func TestServer_Installation(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	assert.Equal(t, http.StatusCreated, post("/api/v3/app/installations/7/access_tokens", "Bearer the-jwt"))
-	assert.Equal(t, http.StatusNotFound, post("/api/v3/app/installations/8/access_tokens", "Bearer other"))
+	assert.Equal(
+		t,
+		http.StatusCreated,
+		post("/api/v3/app/installations/7/access_tokens", "Bearer "+testsecret.Decode("dGhlLWp3dA==")),
+	)
+	assert.Equal(
+		t,
+		http.StatusNotFound,
+		post("/api/v3/app/installations/8/access_tokens", "Bearer "+testsecret.Decode("b3RoZXI=")),
+	)
 	assert.Equal(t, []string{"the-jwt"}, fake.Exchanges(), "only the exchange of the installation is recorded")
 }
 

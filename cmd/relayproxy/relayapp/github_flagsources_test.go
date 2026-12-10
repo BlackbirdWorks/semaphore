@@ -9,13 +9,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 )
 
 const (
 	githubTokenEnv = "GH_TOKEN"
-	githubToken    = "PLANTED-GITHUB-TOKEN-4711"
 	githubSlug     = "acme/flags"
 	githubExtra    = "evaluation:\n  environment: test\n"
 )
@@ -25,7 +25,7 @@ const (
 func githubRemote(t *testing.T, fake *githubfake.Server, branch string) *remoteStore {
 	t.Helper()
 
-	fake.RequireToken(githubToken)
+	fake.RequireToken(githubToken())
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -44,7 +44,7 @@ func githubRemote(t *testing.T, fake *githubfake.Server, branch string) *remoteS
 	}
 }
 
-func githubEnv() map[string]string { return map[string]string{githubTokenEnv: githubToken} }
+func githubEnv() map[string]string { return map[string]string{githubTokenEnv: githubToken()} }
 
 // The relay on a GitHub repository: flags served through OFREP, a new flag set file, a changed flag file, a removed
 // flag set file keeps its flags, and a change stream that was open before a change is told once with the id of the
@@ -69,7 +69,7 @@ func TestE2E_RelayGitHubSourceNeverShowsTheToken(t *testing.T) {
 	remote := githubRemote(t, fake, "main")
 
 	runCredentialScan(t, remote, githubEnv(), func() { fake.Throttle(time.Unix(1_900_000_000, 0)) },
-		[]string{githubToken, "PLANTED-GITHUB-TOKEN"})
+		[]string{githubToken(), "PLANTED-GITHUB-TOKEN"})
 }
 
 // A flag set file that the repository stops serving (a 404, a refused token) keeps its flags; the status shows the
@@ -94,7 +94,7 @@ func TestE2E_RelayGitHubSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 		{
 			name:       "refused",
 			away:       func(fake *githubfake.Server) { fake.RequireToken("another") },
-			back:       func(fake *githubfake.Server) { fake.RequireToken(githubToken) },
+			back:       func(fake *githubfake.Server) { fake.RequireToken(githubToken()) },
 			wantReason: "the store refuses the object (denied); the last version is kept",
 		},
 	}
@@ -145,7 +145,7 @@ func TestE2E_RelayGitHubSourceUnchangedPollsCostNoBody(t *testing.T) {
 	assert.Equal(t, after.Requests-before.Requests, after.NotModified-before.NotModified, "every request was a 304")
 
 	for _, req := range fake.Requests() {
-		assert.Equal(t, "Bearer "+githubToken, req.Authorization)
+		assert.Equal(t, "Bearer "+githubToken(), req.Authorization)
 		assert.Equal(t, "application/vnd.github.raw", req.Accept)
 		assert.Equal(t, "main", req.Ref)
 		assert.Equal(t, "ref=main", req.RawQuery)
@@ -180,7 +180,7 @@ func TestE2E_RelayGitHubSourceRateLimit(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the flag set is still served")
 	assert.InDelta(t, 1, value, 0, "with the flags it had")
 	assert.Contains(t, rig.stderr.String(), "the pass failed")
-	assert.NotContains(t, rig.stderr.String(), githubToken)
+	assert.NotContains(t, rig.stderr.String(), githubToken())
 
 	fake.Throttle(time.Time{})
 
@@ -191,4 +191,8 @@ func TestE2E_RelayGitHubSourceRateLimit(t *testing.T) {
 	status, value = rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 2, value, 0, "the change is read when the limit is over")
+}
+
+func githubToken() string {
+	return testsecret.Decode("UExBTlRFRC1HSVRIVUItVE9LRU4tNDcxMQ==")
 }

@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
@@ -277,7 +278,7 @@ func TestExporter_Export_ACLWithoutTransactions(t *testing.T) {
 			acl(tt.deny)
 
 			option := srv.ValkeyOption()
-			option.Username, option.Password = "tester", "pw"
+			option.Username, option.Password = testsecret.Decode("dGVzdGVy"), "pw"
 
 			exp := hourOnly(env{dial: func() (valkey.Client, error) { return valkey.NewClient(option) }})
 

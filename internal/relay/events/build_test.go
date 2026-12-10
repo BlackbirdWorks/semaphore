@@ -48,7 +48,7 @@ connections:
 `
 
 var buildEnv = map[string]string{ //nolint:gochecknoglobals // a read-only fixture shared by the tests
-	"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret: secretValue,
+	"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret(): secretValue(),
 	"HDR": headerValue, "CREDS": `{"type":"service_account"}`, "KEY": "azure-key",
 }
 
@@ -126,7 +126,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},\n" +
 				"        headers: {X-A: {fromEnv: HDR}}, meta: {env: prod}}\n",
 			want: &webhookexporter.Exporter{
-				EndpointURL: hookURL, Secret: secretValue, Meta: map[string]string{"env": "prod"},
+				EndpointURL: hookURL, Secret: secretValue(), Meta: map[string]string{"env": "prod"},
 				Headers: map[string][]string{"X-A": {headerValue}},
 			},
 		},
@@ -600,7 +600,7 @@ func TestBuilder_NotifierKinds(t *testing.T) {
 			body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},\n" +
 				"        headers: {X-A: {fromEnv: HDR}}, meta: {env: prod}}\n",
 			want: &webhooknotifier.Notifier{
-				EndpointURL: hookURL, Secret: secretValue, Meta: map[string]string{"env": "prod"},
+				EndpointURL: hookURL, Secret: secretValue(), Meta: map[string]string{"env": "prod"},
 				Headers: map[string][]string{"X-A": {headerValue}},
 			},
 		},

@@ -55,7 +55,7 @@ Create a `Retriever` struct with the following fields:
 
 ```go
 retriever := &postgresqlretriever.Retriever{
-    URI:   "postgres://user:password@localhost:5432/dbname",
+    URI:   "postgres://user:<password>@localhost:5432/dbname",
     Table: "go_feature_flag",
 }
 ```
@@ -66,7 +66,7 @@ If your table uses different column names than the defaults (`flag_name`, `flags
 
 ```go
 retriever := &postgresqlretriever.Retriever{
-    URI:   "postgres://user:password@localhost:5432/dbname",
+    URI:   "postgres://user:<password>@localhost:5432/dbname",
     Table: "my_feature_flags",
     Columns: map[string]string{
         "flag_name": "name",      // Your column name for flag names

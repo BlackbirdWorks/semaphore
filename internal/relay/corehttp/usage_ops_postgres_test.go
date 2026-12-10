@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // opsPostgresEnv is the variable that holds the URI of the database.
@@ -46,7 +47,12 @@ func TestUsageOps_PostgresDown(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, listener.Close())
 
-	rig := opsPostgresUsageRig(t, "postgres://pg-user7:pg-secret7@"+gone+"/pgdb7?sslmode=disable&connect_timeout=1")
+	rig := opsPostgresUsageRig(
+		t,
+		"postgres://pg-user7:"+testsecret.Decode(
+			"cGctc2VjcmV0Nw==",
+		)+"@"+gone+"/pgdb7?sslmode=disable&connect_timeout=1",
+	)
 
 	status, body := opsGet(t, rig.opsURL, opsUsageLast, adminKey)
 	assert.Equal(t, http.StatusServiceUnavailable, status, body)

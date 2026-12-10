@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/gitlabfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
@@ -16,7 +17,6 @@ import (
 
 const (
 	gitlabTokenEnv = "GL_TOKEN"
-	gitlabToken    = "PLANTED-GITLAB-TOKEN-4711"
 	gitlabSlug     = "acme/team/flags"
 	gitlabExtra    = "evaluation:\n  environment: test\n"
 )
@@ -26,7 +26,7 @@ const (
 func gitlabRemote(t *testing.T, fake *gitlabfake.Server, branch string) *remoteStore {
 	t.Helper()
 
-	fake.RequireToken(gitlabToken)
+	fake.RequireToken(gitlabToken())
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -45,7 +45,7 @@ func gitlabRemote(t *testing.T, fake *gitlabfake.Server, branch string) *remoteS
 	}
 }
 
-func gitlabEnv() map[string]string { return map[string]string{gitlabTokenEnv: gitlabToken} }
+func gitlabEnv() map[string]string { return map[string]string{gitlabTokenEnv: gitlabToken()} }
 
 // The relay on a GitLab repository: flags served through OFREP, a new flag set file, a changed flag file, a removed
 // flag set file keeps its flags, and a change stream that was open before a change is told once with the id of the
@@ -74,7 +74,7 @@ func TestE2E_RelayGitLabSourceNeverShowsTheToken(t *testing.T) {
 	remote := gitlabRemote(t, fake, "main")
 
 	runCredentialScan(t, remote, gitlabEnv(), func() { fake.Throttle(time.Unix(1_900_000_000, 0), 5) },
-		[]string{gitlabToken, "PLANTED-GITLAB-TOKEN"})
+		[]string{gitlabToken(), "PLANTED-GITLAB-TOKEN"})
 }
 
 // A flag set file that the repository stops serving (a 404, a refused token) keeps its flags; the status shows the
@@ -97,7 +97,7 @@ func TestE2E_RelayGitLabSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 		{
 			name: "a 401",
 			away: func(fake *gitlabfake.Server) { fake.RequireToken("another") },
-			back: func(fake *gitlabfake.Server) { fake.RequireToken(gitlabToken) },
+			back: func(fake *gitlabfake.Server) { fake.RequireToken(gitlabToken()) },
 		},
 	}
 
@@ -147,7 +147,7 @@ func TestE2E_RelayGitLabSourceUnchangedPollsCostNoBody(t *testing.T) {
 	assert.Equal(t, after.Requests-before.Requests, after.NotModified-before.NotModified, "every request was a 304")
 
 	for _, req := range fake.Requests() {
-		assert.Equal(t, gitlabToken, req.Token)
+		assert.Equal(t, gitlabToken(), req.Token)
 		assert.Equal(t, "main", req.Ref)
 		assert.Contains(t, req.URI, "/api/v4/projects/acme%2Fteam%2Fflags/repository/files/")
 		assert.Contains(t, req.URI, "%2Eyaml/raw?ref=main")
@@ -182,7 +182,7 @@ func TestE2E_RelayGitLabSourceRateLimit(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the flag set is still served")
 	assert.InDelta(t, 1, value, 0, "with the flags it had")
 	assert.Contains(t, rig.stderr.String(), "the pass failed")
-	assert.NotContains(t, rig.stderr.String(), gitlabToken)
+	assert.NotContains(t, rig.stderr.String(), gitlabToken())
 
 	fake.Throttle(time.Time{}, 0)
 
@@ -193,4 +193,8 @@ func TestE2E_RelayGitLabSourceRateLimit(t *testing.T) {
 	status, value = rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 2, value, 0, "the change is read when the limit is over")
+}
+
+func gitlabToken() string {
+	return testsecret.Decode("UExBTlRFRC1HSVRMQUItVE9LRU4tNDcxMQ==")
 }

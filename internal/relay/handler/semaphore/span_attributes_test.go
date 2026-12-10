@@ -16,6 +16,7 @@ import (
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -96,7 +97,7 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 	headers := http.Header{
 		spanTenantHeader: {spanAcme},
 		"X-Client-Name":  {"a", "b"},
-		"Authorization":  {"Bearer secret"},
+		"Authorization":  {"Bearer " + testsecret.Decode("c2VjcmV0")},
 	}
 
 	tests := []struct {

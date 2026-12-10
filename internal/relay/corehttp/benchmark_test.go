@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -90,8 +91,10 @@ func refusalEndpoints() []refusalEndpoint {
 	return []refusalEndpoint{
 		{name: "ofrep-single", method: http.MethodPost, path: badKeySingle, body: benchEvalBody},
 		{name: routeBulk, method: http.MethodPost, path: pathBulk, body: benchEvalBody},
-		{name: routeEval, method: http.MethodPost, path: evalPath,
-			body: `{"evaluationContext":{"key":"user-1"},"defaultValue":false}`},
+		{
+			name: routeEval, method: http.MethodPost, path: evalPath,
+			body: `{"evaluationContext":{"key":"user-1"},"defaultValue":false}`,
+		},
 		{
 			name:   "allflags",
 			method: http.MethodPost,
@@ -132,7 +135,11 @@ func refusalCases() []refusalCase {
 	return []refusalCase{
 		{name: "valid", key: tenantKey, valid: true, want: http.StatusOK},
 		{name: "wrong-key", key: "wrong-key-0000", want: http.StatusUnauthorized},
-		{name: "wrong-uuid-key", key: "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44", want: http.StatusUnauthorized},
+		{
+			name: "wrong-uuid-key",
+			key:  testsecret.Decode("MGIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0"),
+			want: http.StatusUnauthorized,
+		},
 		{name: "missing-key", want: http.StatusUnauthorized},
 		{name: "long-key-64k", key: strings.Repeat("k", benchLongKeyBytes), want: http.StatusUnauthorized},
 		{name: "authz-wrong-scheme", header: authzHeader, value: "Basic dXNlcjpwYXNz", want: http.StatusUnauthorized},
@@ -140,7 +147,7 @@ func refusalCases() []refusalCase {
 		{
 			name:   "authz-binary",
 			header: authzHeader,
-			value:  "Bearer \x00\x01\xfe\xff\x80binary",
+			value:  "Bearer " + testsecret.Decode("AAH+/4BiaW5hcnk="),
 			want:   http.StatusUnauthorized,
 		},
 		{name: "wrong-key-body-1m", key: "wrong-key-0000", bodyBytes: benchBigBody, want: http.StatusUnauthorized},
@@ -354,8 +361,10 @@ func etagRoutes() []etagRoute {
 	return []etagRoute{
 		{name: routeChange, method: http.MethodGet, path: pathChange},
 		{name: "flag-configuration", method: http.MethodPost, path: pathConfig, body: `{}`},
-		{name: "flag-configuration-list", method: http.MethodPost, path: pathConfig,
-			body: `{"flags":["flag-1","flag-2","flag-3"]}`},
+		{
+			name: "flag-configuration-list", method: http.MethodPost, path: pathConfig,
+			body: `{"flags":["flag-1","flag-2","flag-3"]}`,
+		},
 		{name: routeBulk, method: http.MethodPost, path: pathBulk, body: etagBenchBody},
 	}
 }

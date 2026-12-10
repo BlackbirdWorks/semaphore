@@ -14,6 +14,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -62,7 +63,7 @@ func TestExporter_Export_RealServerOldACL(t *testing.T) {
 			acl(tt.acl)
 
 			option := srv.ValkeyOption()
-			option.Username, option.Password = "tester", "pw"
+			option.Username, option.Password = testsecret.Decode("dGVzdGVy"), "pw"
 
 			arm := &atomic.Bool{}
 			arm.Store(tt.lose)

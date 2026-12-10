@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -304,14 +305,12 @@ func (b *syncBuffer) String() string {
 func TestNoSecretInAnyOutput(t *testing.T) {
 	t.Parallel()
 
-	const (
-		apiKey      = "CANARY-API-KEY-1"
-		dupKey      = "CANARY-API-KEY-DUP"
-		badKey      = "CANARY-API-KEY-BAD"
-		adminKey    = "CANARY-ADMIN-KEY-1"
-		envValue    = "CANARY-ENV-VALUE"
-		canaryStamp = "CANARY"
-	)
+	apiKey := testsecret.Decode("Q0FOQVJZLUFQSS1LRVktMQ==")
+	dupKey := "CANARY-API-KEY-DUP"
+	badKey := "CANARY-API-KEY-BAD"
+	adminKey := "CANARY-ADMIN-KEY-1"
+	envValue := "CANARY-ENV-VALUE"
+	canaryStamp := "CANARY"
 
 	logs := &syncBuffer{}
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))

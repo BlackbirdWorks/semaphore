@@ -122,7 +122,7 @@ func TestClientOption(t *testing.T) {
 			body: `addresses: ["a:1"], username: u, password: {fromEnv: SEGPASS}, forceSingleClient: true, retry: true, ` +
 				`pipelining: auto, blockingPipeline: 7, lookupTimeout: 50ms, timeouts: {connect: 1s, io: 2s}`,
 			wantUser:     "u",
-			wantPassword: dialtest.Password,
+			wantPassword: dialtest.Password(),
 			wantSingle:   true,
 			wantBlocking: 7,
 			wantTimeout:  50 * time.Millisecond,
@@ -252,7 +252,7 @@ func TestConnectionsValkeyTracing(t *testing.T) {
 	cancel()
 	<-done
 	require.NoError(t, conns.Shutdown(t.Context()))
-	assert.NotContains(t, dialtest.StateOf(conns, "fast"), dialtest.Password)
+	assert.NotContains(t, dialtest.StateOf(conns, "fast"), dialtest.Password())
 }
 
 // The dial loop of the relay serves a valkey connection that answers: it is connected, and the lookups of a bound

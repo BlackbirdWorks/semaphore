@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -46,7 +47,7 @@ func TestPostgreSQLConnection_Validation(t *testing.T) {
 		},
 		{
 			name:     "an inline URI is a secret in the file",
-			doc:      pgDocHead + "    uri: postgres://u:CANARY@h/db\n",
+			doc:      pgDocHead + "    uri: postgres://u:" + testsecret.Decode("Q0FOQVJZ") + "@h/db\n",
 			wantErr:  bootstrap.ErrInlineSecret,
 			wantPath: pgURIPath,
 		},

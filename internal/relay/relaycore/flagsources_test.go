@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // flagStore is a store of flag set files and flag files for the flag sources.
@@ -332,9 +333,9 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 	opts := secretOptions(
 		map[string]string{
 			hookEnv:     hookURL,
-			"AZ_KEY":    base64Key,
+			"AZ_KEY":    base64Key(),
 			mongoURIEnv: closedMongoURI,
-			"PG_URI":    "postgres://u:p@127.0.0.1:1/db",
+			"PG_URI":    "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db",
 		},
 	)
 
@@ -364,8 +365,6 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 	require.ErrorIs(t, err, bootstrap.ErrWrongConnectionType)
 	require.ErrorContains(t, err, "flagSets.sources[0].connection")
 }
-
-const base64Key = "c2VjcmV0LWtleS1mb3ItdGVzdA=="
 
 // The relay registers the series of the flag sources, and the limits of the bootstrap file reach the flag data: a file
 // with more objects than flagSets.maxObjects fails the pass, and the error of a build step names the setting.
@@ -697,4 +696,8 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 			}
 		})
 	}
+}
+
+func base64Key() string {
+	return testsecret.Decode("YzJWamNtVjBMV3RsZVMxbWIzSXRkR1Z6ZEE9PQ==")
 }

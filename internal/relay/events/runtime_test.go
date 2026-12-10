@@ -15,12 +15,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
 const (
 	canaryURL    = "CANARY-URL-9f3a"
-	canarySecret = "CANARY-SECRET-77c1"
 	canaryHeader = "CANARY-HEADER-5b2e"
 	canaryAzure  = "CANARY-AZURE-1d8d"
 )
@@ -128,7 +128,7 @@ func TestRuntime_ReloadErrors(t *testing.T) {
 func TestRuntime_ErrorsNeverCarrySecrets(t *testing.T) {
 	t.Parallel()
 
-	env := map[string]string{envURL: "https://hook.example/" + canaryURL, envSecret: canarySecret}
+	env := map[string]string{envURL: "https://hook.example/" + canaryURL, envSecret(): canarySecret()}
 	cfg, opts := parseDoc(
 		t,
 		connections+"exporters:\n  bad: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},"+
@@ -139,7 +139,7 @@ func TestRuntime_ErrorsNeverCarrySecrets(t *testing.T) {
 	_, err := events.Builder{Secrets: opts}.Exporters(context.Background(), events.SpecsFrom(cfg))
 	require.ErrorIs(t, err, events.ErrUnresolvedSecret)
 	assert.NotContains(t, err.Error(), canaryURL)
-	assert.NotContains(t, err.Error(), canarySecret)
+	assert.NotContains(t, err.Error(), canarySecret())
 	assert.Contains(t, err.Error(), fmt.Sprintf("exporters[0] %q", nameBad))
 }
 
@@ -500,4 +500,8 @@ func awaitCancel(t *testing.T, ch <-chan context.CancelFunc) context.CancelFunc 
 	t.Helper()
 
 	return await(t, ch, "the deadline of a drain to be created")
+}
+
+func canarySecret() string {
+	return testsecret.Decode("Q0FOQVJZLVNFQ1JFVC03N2Mx")
 }

@@ -66,7 +66,7 @@ func TestValkey_StoreFailures(t *testing.T) {
 			require.Error(t, err)
 			assert.Nil(t, store)
 			assert.Contains(t, err.Error(), tt.wantContain)
-			assert.NotContains(t, err.Error(), redisPassword)
+			assert.NotContains(t, err.Error(), redisPassword())
 		})
 	}
 }
@@ -77,10 +77,10 @@ func TestValkey_Tracing(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	stub.RequireAuth(redisUser, redisPassword)
+	stub.RequireAuth(redisUser, redisPassword())
 	stub.Put(redisSetKey, "name: "+redisContent+"\n")
 
-	opts := options(envMap{redisEnv: redisPassword}, nil)
+	opts := options(envMap{redisEnv: redisPassword()}, nil)
 
 	cfg, err := bootstrap.Parse([]byte(valkeyDoc(stub.Address(), "")), nil, opts)
 	require.NoError(t, err)
@@ -98,7 +98,7 @@ func TestValkey_Tracing(t *testing.T) {
 	parent.End()
 	require.NoError(t, store.Close(context.Background()))
 
-	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), redisPassword, redisUser, redisContent, redisSetKey)
+	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), redisPassword(), redisUser, redisContent, redisSetKey)
 }
 
 // The flag store connects at its first read, not at the start: nothing reaches the server before it. That it makes one
@@ -110,7 +110,7 @@ func TestValkey_ConnectsAtTheFirstRead(t *testing.T) {
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.Put(redisSetKey, "name: a\n")
 
-	opts := options(envMap{redisEnv: redisPassword}, nil)
+	opts := options(envMap{redisEnv: redisPassword()}, nil)
 
 	cfg, err := bootstrap.Parse(
 		[]byte(valkeyDoc(stub.Address(), "    pipelining: auto\n    forceSingleClient: true\n")), nil, opts)

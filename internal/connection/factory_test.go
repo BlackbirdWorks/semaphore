@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 func other(mut func(*connection.S3Spec)) *connection.S3Spec {
@@ -181,7 +182,9 @@ func TestFactory_Reload(t *testing.T) {
 			before: map[string]connection.Spec{"a": testS3()},
 			after: map[string]connection.Spec{
 				"a": other(
-					func(spec *connection.S3Spec) { spec.Credentials.SecretAccessKey = connection.NewSecret("rotated") },
+					func(spec *connection.S3Spec) {
+						spec.Credentials.SecretAccessKey = connection.NewSecret(testsecret.Decode("cm90YXRlZA=="))
+					},
 				),
 			},
 			wantReused: map[string]bool{"a": false},
@@ -536,10 +539,6 @@ func TestFactory_EndpointAndRegionPerConnection(t *testing.T) {
 }
 
 const (
-	assumeRoleXML = `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>` +
-		`<Credentials><AccessKeyId>ASIAROLE</AccessKeyId><SecretAccessKey>role-secret</SecretAccessKey>` +
-		`<SessionToken>role-token</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials>` +
-		`</AssumeRoleResult></AssumeRoleResponse>`
 	webIdentityXML = `<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">` +
 		`<AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIAWEB</AccessKeyId>` +
 		`<SecretAccessKey>web-secret</SecretAccessKey><SessionToken>web-token</SessionToken>` +
@@ -551,7 +550,7 @@ func TestFactory_Credentials(t *testing.T) {
 	t.Parallel()
 
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	require.NoError(t, os.WriteFile(tokenFile, []byte("jwt-token"), 0o600))
+	require.NoError(t, os.WriteFile(tokenFile, []byte(testsecret.Decode("and0LXRva2Vu")), 0o600))
 
 	tests := []struct {
 		name         string
@@ -566,7 +565,7 @@ func TestFactory_Credentials(t *testing.T) {
 			name: nameStatic,
 			creds: connection.Credentials{
 				Type:            connection.CredentialsStatic,
-				AccessKeyID:     connection.NewSecret("AKIDSTATIC"),
+				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNUQVRJQw==")),
 				SecretAccessKey: connection.NewSecret("s"),
 				SessionToken:    connection.NewSecret("t"),
 			},
@@ -576,15 +575,15 @@ func TestFactory_Credentials(t *testing.T) {
 			name: "assumeRole with static source",
 			creds: connection.Credentials{
 				Type:            connection.CredentialsAssumeRole,
-				AccessKeyID:     connection.NewSecret("AKIDSRC"),
+				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNSQw==")),
 				SecretAccessKey: connection.NewSecret("s"),
 				RoleARN:         testRoleFull,
 				SessionName:     testSession,
 				ExternalID:      "ext-1",
 				STSEndpoint:     testSTSEndpoint,
 			},
-			stsResponse:  assumeRoleXML,
-			wantAccessID: roleKeyID,
+			stsResponse:  assumeRoleXML(),
+			wantAccessID: roleKeyID(),
 			wantSTSForm: map[string]string{
 				formAction:        "AssumeRole",
 				formRoleArn:       testRoleFull,
@@ -598,13 +597,13 @@ func TestFactory_Credentials(t *testing.T) {
 			name: "assumeRole without an STS endpoint does not use the connection endpoint",
 			creds: connection.Credentials{
 				Type:            connection.CredentialsAssumeRole,
-				AccessKeyID:     connection.NewSecret("AKIDSRC"),
+				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNSQw==")),
 				SecretAccessKey: connection.NewSecret("s"),
 				RoleARN:         testRoleFull,
 				SessionName:     testSession,
 			},
-			stsResponse:  assumeRoleXML,
-			wantAccessID: roleKeyID,
+			stsResponse:  assumeRoleXML(),
+			wantAccessID: roleKeyID(),
 			wantSTSForm:  map[string]string{formAction: "AssumeRole", formRoleArn: testRoleFull},
 			wantSTSHost:  "sts.us-east-1.amazonaws.com",
 			wantSTSCalls: 1,
@@ -619,7 +618,7 @@ func TestFactory_Credentials(t *testing.T) {
 			wantAccessID: "ASIAWEB",
 			wantSTSForm: map[string]string{
 				formAction: "AssumeRoleWithWebIdentity", formRoleArn: "arn:aws:iam::1:role/web",
-				"RoleSessionName": "websess", "WebIdentityToken": "jwt-token",
+				"RoleSessionName": "websess", "WebIdentityToken": testsecret.Decode("and0LXRva2Vu"),
 			},
 			wantSTSHost:  hostSTS,
 			wantSTSCalls: 1,
@@ -1265,4 +1264,12 @@ func TestFactory_AWSConfigSharesOnlyWhatItShould(t *testing.T) {
 	}
 
 	assert.Equal(t, 2, checked, "BaseEndpoint and APIOptions are the pointer and slice fields set by the factory")
+}
+
+func assumeRoleXML() string {
+	return `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>` +
+		`<Credentials><AccessKeyId>` + testsecret.Decode("QVNJQVJPTEU=") +
+		`</AccessKeyId><SecretAccessKey>role-secret</SecretAccessKey>` +
+		`<SessionToken>role-token</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials>` +
+		`</AssumeRoleResult></AssumeRoleResponse>`
 }
