@@ -336,3 +336,50 @@ func TestWriter_AddRemove_inheritedMark(t *testing.T) {
 		})
 	}
 }
+
+// TestWriter_AddRemove_inheritedMarkNoIds: a call that accepts no id (an empty list, or only ids that are refused)
+// still sends the signal that an earlier call left pending, and clears the mark; the call reports its rejections.
+func TestWriter_AddRemove_inheritedMarkNoIds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		ids         []string
+		remove      bool
+		wantInvalid int64
+	}{
+		{name: "an add of an empty list"},
+		{name: "an add of ids that are all refused", ids: []string{newlineID}, wantInvalid: 1},
+		{name: "a remove of an empty list", remove: true},
+		{name: "a remove of ids that are all refused", ids: []string{newlineID}, remove: true, wantInvalid: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(refOf(segVIP), "a")
+			require.NoError(t, mem.SetPending(t.Context(), vipMeta, "old"))
+
+			var (
+				rep *segments.Report
+				err error
+			)
+
+			if tt.remove {
+				rep, err = newWriter(t, mem).Remove(t.Context(), segVIP, tt.ids)
+			} else {
+				rep, err = newWriter(t, mem).Add(t.Context(), segVIP, tt.ids)
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantInvalid, rep.Rejected.Invalid)
+			assert.NotEmpty(t, rep.Version, "the earlier change is announced")
+			assert.NotEmpty(t, mem.Version(vipVersion))
+			assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
+			assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])
+			assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+		})
+	}
+}

@@ -175,8 +175,8 @@ metadata is in the slot of the default key of a set.
   `Bump` does not apply a list.
 - A lock that stays after a swap that worked comes back as `ErrLockNotReleased` (the change was made and announced;
   the lock ends by its ttl).
-- `Bump` takes the lock of the segment. If a writer holds it, `Bump` still announces but leaves that writer's
-  pending mark (below) alone.
+- `Bump` and `Record` take the lock of the segment like every write. If another writer holds it, they write nothing and
+  return `ErrWriterRunning`; call again when that writer has ended.
 - A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
   It then tries to tell the relays (version key of a snapshot segment) and to write the metadata. Those two steps can
   fail too: the error then also matches `ErrNotAnnounced` (the relays were not told) or `ErrMetaNotWritten`. Check

@@ -2,6 +2,7 @@ package segment
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -95,10 +96,17 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 // the members are the true count, the pending mark is cleared) through the code that the writer's own calls use, so
 // that stat and a later diff import never see a record that the swap made false. The swap has written the version key;
 // the record does not write it again. A dry run, a refused swap and a swap whose result is unknown record nothing.
+//
+// The fingerprint of the source is the last write of the round: the swap runs without it (and so removes the old one,
+// which no longer describes the set), and it is recorded once the metadata is. A failure on the way leaves no
+// fingerprint, so a repeat of the same sync round does the work again instead of skipping it.
 func (s *session) swap(
 	ctx context.Context, src segmentadmin.Source, opts *segmentadmin.ImportOptions,
 ) (*segmentadmin.Report, error) {
-	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, *opts)
+	swapOpts := *opts
+	swapOpts.Fingerprint = ""
+
+	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, swapOpts)
 	if err != nil {
 		return rep, fmt.Errorf("%w", err)
 	}
@@ -113,8 +121,43 @@ func (s *session) swap(
 	}
 
 	_, err = writer.Record(ctx, s.target.Name)
+	if errors.Is(err, segments.ErrWriterRunning) {
+		err = &hinted{err: err, lines: []string{
+			"state: the members and the version key are written, the metadata record is not: another writer holds the lock",
+			"next: run the same command again when the other writer has ended, it does the round once more",
+		}}
+	}
 
-	return rep, s.hint(err)
+	if err != nil {
+		return rep, s.hint(err)
+	}
+
+	return rep, s.recordFingerprint(ctx, opts.Fingerprint)
+}
+
+// recordFingerprint stores the fingerprint of the source next to the live set, where the next sync round reads it.
+func (s *session) recordFingerprint(ctx context.Context, fingerprint string) error {
+	if fingerprint == "" {
+		return nil
+	}
+
+	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
+	if err != nil {
+		return fmt.Errorf("fingerprint key: %w", err)
+	}
+
+	err = s.store.SetValue(ctx, keys.Source, fingerprint)
+	if err != nil {
+		return &hinted{
+			err: fmt.Errorf("record the fingerprint: %w", err),
+			lines: []string{
+				"state: the members, the version key and the metadata are written, the fingerprint of the source is not",
+				"next: run the same command again, it does the round once more",
+			},
+		}
+	}
+
+	return nil
 }
 
 // diffIn writes the difference between the store and src, as the writer decides.

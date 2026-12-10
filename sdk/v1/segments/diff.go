@@ -44,7 +44,6 @@ type run struct {
 	stale   int64
 	locked  bool
 	unsure  bool // a call failed after it was sent: what it confirmed is not all it did
-	keep    bool // a mark that was set by a call that may still run is not this call's to clear
 	force   bool // the call is an explicit announcement: the version key is written for a lookup segment too
 	record  bool // the call records a change that was made elsewhere: the version key is not written
 	sent    bool
@@ -597,17 +596,9 @@ func (r *run) markPending(ctx context.Context) error {
 		return nil
 	}
 
-	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
-	if err != nil {
-		return fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
-	}
-
-	// the call holds the lock, so no running writer owns a mark that is there: keep it, and send it even when this call
-	// changes nothing
-	if meta.Pending != "" {
-		r.pending, r.inherited = meta.Pending, true
-
-		return nil
+	inherited, err := r.inheritMark(ctx)
+	if err != nil || inherited {
+		return err
 	}
 
 	id, err := newToken(versionBytes)
@@ -627,6 +618,23 @@ func (r *run) markPending(ctx context.Context) error {
 	return nil
 }
 
+// inheritMark takes over the pending mark that an earlier call left, when there is one: the call holds the lock, so no
+// running writer owns a mark that is there. The call keeps it and sends it, even when it changes nothing.
+func (r *run) inheritMark(ctx context.Context) (bool, error) {
+	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err != nil {
+		return false, fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
+	}
+
+	if meta.Pending == "" {
+		return false, nil
+	}
+
+	r.pending, r.inherited = meta.Pending, true
+
+	return true, nil
+}
+
 // dropPending removes the mark of a call that wrote nothing new. A failure leaves it: the next call signals once more,
 // which is harmless.
 func (r *run) dropPending(ctx context.Context) {
@@ -643,7 +651,7 @@ func (r *run) dropPending(ctx context.Context) {
 // seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
 // one that it saw, so a newer one that a change sets meanwhile stays.
 func (r *run) seePending(ctx context.Context) {
-	if r.pending != "" || r.keep {
+	if r.pending != "" {
 		return
 	}
 
@@ -665,7 +673,7 @@ func (r *run) signal(ctx context.Context) error {
 	announceErr := r.announce(fctx)
 
 	ends := r.pending
-	if announceErr != nil || r.keep {
+	if announceErr != nil {
 		ends = ""
 	}
 
@@ -814,6 +822,13 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 		return r.partial(ctx, err)
 	}
 
+	if r.pending == "" && !r.call.dryRun {
+		_, err = r.inheritMark(ctx) // no id was sent: a mark that an earlier call left is still announced
+		if err != nil {
+			return err
+		}
+	}
+
 	r.rep.Unchanged = r.rep.Accepted - r.rep.Added - r.rep.Removed
 
 	return r.complete(ctx)
@@ -827,9 +842,8 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 // that could not write its metadata is best repeated with the same list, which also takes over its pending mark.
 //
 // A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
-// Bump clears a mark only while it holds the lock of the segment, which no running writer does; when another writer
-// holds the lock, Bump still announces and leaves the mark: that writer (or the next call after its lock ended)
-// signals and clears it.
+// Bump takes the lock of the segment like every other write: when another writer holds it, Bump writes nothing and
+// returns [ErrWriterRunning], so it never clears or races the mark of a writer that may still run.
 func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 	return w.announceOnly(ctx, name, func(r *run) { r.force = true })
 }
@@ -851,15 +865,11 @@ func (w *Writer) announceOnly(ctx context.Context, name string, mode func(*run))
 	mode(r)
 
 	err = r.start(ctx)
-
-	switch {
-	case err == nil:
-		defer func() { _ = r.unlock(ctx) }()
-	case errors.Is(err, ErrWriterRunning):
-		r.keep = true
-	default:
+	if err != nil {
 		return r.rep, err
 	}
+
+	defer func() { _ = r.unlock(ctx) }()
 
 	return r.rep, r.signal(ctx)
 }

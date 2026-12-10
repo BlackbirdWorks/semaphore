@@ -23,10 +23,32 @@ func (h *hinted) Unwrap() error { return h.err }
 func (s *session) command(verb string) string {
 	config := ""
 	if s.com.Config != "" {
-		config = " --config " + s.com.Config
+		config = " --config " + shellQuote(s.com.Config)
 	}
 
-	return "semaphore-cli segment " + verb + config + " --segments " + s.com.Segments + " --segment " + s.target.Name
+	return "semaphore-cli segment " + verb + config + " --segments " + shellQuote(s.com.Segments) +
+		" --segment " + shellQuote(s.target.Name)
+}
+
+// shellQuote writes a value so that a POSIX shell reads it back as one word: as it is when it holds only characters
+// that no shell reads specially, else in single quotes. A single quote of the value is written as: close the quotes,
+// a backslash and a quote, open the quotes again.
+func shellQuote(value string) string {
+	if value != "" && !strings.ContainsFunc(value, needsQuote) {
+		return value
+	}
+
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+}
+
+// needsQuote tells whether a shell reads the character specially (or may split a word at it).
+func needsQuote(char rune) bool {
+	switch {
+	case char >= 'a' && char <= 'z', char >= 'A' && char <= 'Z', char >= '0' && char <= '9':
+		return false
+	}
+
+	return !strings.ContainsRune("_./:=@-", char)
 }
 
 // hint adds to err the state and the next command of each failure of the writer that it holds (also when they are

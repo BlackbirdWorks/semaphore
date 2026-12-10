@@ -70,7 +70,8 @@ dry run: nothing written
   once, or send an announcement that an earlier call left pending.
 - The atomic swap of `import` without `--diff` records the metadata after the swap: the version counts up, the member
   count is the true one and a pending mark is cleared. A difference import after it, with the same input, writes
-  nothing.
+  nothing. The fingerprint of an S3 source is the last write of a swap round, after the metadata: a round whose record
+  failed leaves no fingerprint, so the same command again does the round.
 - `sync --diff` imports a changed S3 source with the difference. The fingerprint of the source is recorded after the
   members are written.
 - The fingerprint is outside the lock of the members: run one importer for each segment (two importers of one segment at

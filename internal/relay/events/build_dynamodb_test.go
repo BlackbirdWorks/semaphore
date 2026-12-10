@@ -231,7 +231,12 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 
 	// The endpoint is down by a transport that refuses at once, as a refused connection does: a real dial races the
 	// one second request timeout of the connection on a loaded machine, and the end of the context then wins.
-	refuse := refusingTransport{err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}
+	// The error has the shape of a real refused dial: the operation, the address of the endpoint, ECONNREFUSED. The
+	// address is what the assertions below look for, so a mapping that leaked it would fail them.
+	refuse := refusingTransport{err: &net.OpError{
+		Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, Err: syscall.ECONNREFUSED,
+	}}
+	require.Contains(t, refuse.err.Error(), unreachableHost, "the refused dial names the endpoint")
 	fac := connectionFactory(t, cfg, opts, connection.WithRoundTripper(refuse))
 
 	built, err := events.Builder{Factory: fac, Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
