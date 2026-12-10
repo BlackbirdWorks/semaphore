@@ -11,7 +11,6 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -20,16 +19,17 @@ const scriptArgs = 3
 
 // Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
 type Store struct {
-	client valkey.Client
-	stage  *valkey.Lua
-	commit *valkey.Lua
-	unlock *valkey.Lua
-	edit   *valkey.Lua
-	lock   *valkey.Lua
-	claim  *valkey.Lua
-	meta   *valkey.Lua
-	unpend *valkey.Lua
-	apply  *valkey.Lua
+	client  valkey.Client
+	stage   *valkey.Lua
+	commit  *valkey.Lua
+	unlock  *valkey.Lua
+	edit    *valkey.Lua
+	lock    *valkey.Lua
+	claim   *valkey.Lua
+	meta    *valkey.Lua
+	unpend  *valkey.Lua
+	setpend *valkey.Lua
+	apply   *valkey.Lua
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -37,16 +37,17 @@ var _ segmentadmin.Store = (*Store)(nil)
 // New returns a [segmentadmin.Store] over a valkey-go client. Close closes the client.
 func New(client valkey.Client) *Store {
 	return &Store{
-		client: client,
-		stage:  valkey.NewLuaScript(segmentadmin.StageScript),
-		commit: valkey.NewLuaScript(segmentadmin.CommitScript),
-		unlock: valkey.NewLuaScript(segmentadmin.UnlockScript),
-		edit:   valkey.NewLuaScript(segmentadmin.EditScript),
-		lock:   valkey.NewLuaScript(segmentadmin.LockScript),
-		claim:  valkey.NewLuaScript(segmentadmin.ClaimScript),
-		meta:   valkey.NewLuaScript(segmentadmin.MetaScript),
-		unpend: valkey.NewLuaScript(segmentadmin.ClearPendingScript),
-		apply:  valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
+		client:  client,
+		stage:   valkey.NewLuaScript(segmentadmin.StageScript),
+		commit:  valkey.NewLuaScript(segmentadmin.CommitScript),
+		unlock:  valkey.NewLuaScript(segmentadmin.UnlockScript),
+		edit:    valkey.NewLuaScript(segmentadmin.EditScript),
+		lock:    valkey.NewLuaScript(segmentadmin.LockScript),
+		claim:   valkey.NewLuaScript(segmentadmin.ClaimScript),
+		meta:    valkey.NewLuaScript(segmentadmin.MetaScript),
+		unpend:  valkey.NewLuaScript(segmentadmin.ClearPendingScript),
+		setpend: valkey.NewLuaScript(segmentadmin.SetPendingScript),
+		apply:   valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
 	}
 }
 
@@ -503,15 +504,13 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 }
 
 // SetPending implements [segmentadmin.Store].
-func (s *Store) SetPending(ctx context.Context, key, id string) error {
-	cmd := s.client.B().Hset().Key(key).FieldValue().FieldValue(redisproto.MetaFieldPending, id).Build()
-
-	err := s.client.Do(ctx, cmd).Error()
+func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) {
+	previous, err := s.setpend.Exec(ctx, s.client, []string{key}, []string{id}).ToString()
 	if err != nil {
-		return storeErr("HSET", err)
+		return "", storeErr("EVAL", err)
 	}
 
-	return nil
+	return previous, nil
 }
 
 // ClearPending implements [segmentadmin.Store].

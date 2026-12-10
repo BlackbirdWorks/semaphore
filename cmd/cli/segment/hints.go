@@ -1,6 +1,7 @@
 package segment
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -54,13 +55,14 @@ func needsQuote(char rune) bool {
 // hint adds to err the state and the next command of each failure of the writer that it holds (also when they are
 // joined): a change that was applied in part, a version key or a metadata record that was not written, a lock that was
 // not released. Any other error is returned as it is.
-func (s *session) hint(err error) error {
+func (s *session) hint(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
 
 	bump := s.command("bump")
 	stat := s.command("stat")
+	again := "next: run the same command again"
 
 	var lines []string
 
@@ -77,9 +79,13 @@ func (s *session) hint(err error) error {
 	}
 
 	if errors.Is(err, segments.ErrMetaNotWritten) {
+		next := again
+		if s.bumpAllowed(ctx) == nil { // bump is named only where it will run: it refuses some states
+			next += "; if the members were changed, run: " + bump
+		}
+
 		lines = append(lines,
-			"state: the metadata record of the segment is not up to date, and the members may be changed",
-			"next: run the same command again; if the members were changed, run: "+bump)
+			"state: the metadata record of the segment is not up to date, and the members may be changed", next)
 	}
 
 	if errors.Is(err, segments.ErrLockNotReleased) {

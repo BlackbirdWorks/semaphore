@@ -92,8 +92,9 @@ type Mutator interface {
 	// one and the other fields are set (see [MetaWrite]). It returns the new version.
 	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
 	// SetPending records in the metadata hash that a change is under way (field "pending", the id of the change),
-	// without touching the version.
-	SetPending(ctx context.Context, key, id string) error
+	// without touching the version. It returns the id that it replaced, empty when there was none, read and replaced
+	// in one step.
+	SetPending(ctx context.Context, key, id string) (previous string, err error)
 	// ClearPending removes the pending field if, and only if, it holds the id.
 	ClearPending(ctx context.Context, key, id string) error
 }

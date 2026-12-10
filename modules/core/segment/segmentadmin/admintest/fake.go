@@ -722,22 +722,23 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 }
 
 // SetPending implements [segmentadmin.Store].
-func (f *Fake) SetPending(ctx context.Context, key, id string) error {
+func (f *Fake) SetPending(ctx context.Context, key, id string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	err := f.enter(ctx, "HSET", key)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	if f.hashes[key] == nil {
 		f.hashes[key] = map[string]string{}
 	}
 
+	previous := f.hashes[key]["pending"]
 	f.hashes[key]["pending"] = id
 
-	return nil
+	return previous, nil
 }
 
 // ClearPending implements [segmentadmin.Store].

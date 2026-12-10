@@ -104,7 +104,7 @@ func (cmd *SyncCmd) applyDiff(
 			err = fmt.Errorf("%w: %w", segmentadmin.ErrImportRunning, err)
 		}
 
-		err = sess.hint(err)
+		err = sess.hint(ctx, err)
 
 		if rep == nil {
 			return nil, err

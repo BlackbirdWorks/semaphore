@@ -12,8 +12,6 @@ import (
 )
 
 var (
-	// ErrNoVersionKey is the failure of bump for a definition without a version key.
-	ErrNoVersionKey = errors.New("the definition has no version.key to bump")
 	// ErrLookupBump is the failure of bump for a lookup segment that has no version.key and nothing to repair: no key is
 	// watched by a relay for it, and its metadata is complete, so there is nothing to write.
 	ErrLookupBump = errors.New(
@@ -27,7 +25,8 @@ type BumpCmd struct {
 }
 
 // bumpAllowed decides whether bump has something to write. A segment with a version key is bumped, a lookup segment
-// too: bump is an explicit action of the operator, which the relay sees at once. A lookup segment with no version key
+// too: bump is an explicit action of the operator, which the relay sees at once. A snapshot segment without one is
+// bumped through the metadata version, which relays that follow it read. A lookup segment with no version key
 // has no key that a relay watches: bump only repairs its metadata, when a pending mark or a missing record says so.
 func (s *session) bumpAllowed(ctx context.Context) error {
 	if s.target.VersionKey != "" {
@@ -35,7 +34,7 @@ func (s *session) bumpAllowed(ctx context.Context) error {
 	}
 
 	if s.res.def.Mode != flagspec.SegmentModeLookup {
-		return fmt.Errorf("%w: %w", helper.ErrUsage, ErrNoVersionKey)
+		return nil // a snapshot segment without a version key: relays follow the version of the metadata
 	}
 
 	meta, found, err := segments.ReadMeta(ctx, s.seg, segments.MetaKey(s.res.prefix, s.target.Name))
@@ -72,7 +71,7 @@ func (cmd *BumpCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 
 	rep, err := writer.Bump(ctx, cmd.Segment)
 	if err != nil {
-		return wrapErr(sess.hint(err))
+		return wrapErr(sess.hint(ctx, err))
 	}
 
 	text := "segment: " + cmd.Segment + "\n"
@@ -81,6 +80,10 @@ func (cmd *BumpCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	}
 
 	text += fmt.Sprintf("meta version: %d\n", rep.MetaVersion)
+
+	if rep.Version == "" && sess.res.def.Mode != flagspec.SegmentModeLookup {
+		text += "note: the SDK metadata version was raised; relays that follow it pull again within their refresh interval\n"
+	}
 
 	_, err = io.WriteString(sess.out, text)
 	if err != nil {

@@ -246,7 +246,7 @@ func TestRun_bumpOfALookupSegmentWithoutAVersionKey(t *testing.T) {
 			}
 
 			if tt.pending != "" {
-				require.NoError(t, mem.SetPending(t.Context(), flagsMeta, tt.pending))
+				mem.Mark(flagsMeta, tt.pending)
 			}
 
 			got := runOn(t, connect, "", cmdArgs(cmdBump, segFlags)...)
@@ -508,6 +508,52 @@ func TestRun_hints(t *testing.T) {
 			require.Error(t, got.err)
 			assert.Equal(t, tt.wantCode, helper.ExitCodeOf(got.err))
 			assert.Equal(t, strings.Join(tt.wantLines, "\n"), got.err.Error())
+		})
+	}
+}
+
+// TestRun_bumpOfASnapshotSegmentWithoutAVersionKey: relays that follow the metadata version of such a segment pull
+// again when it grows, so bump raises it (and creates the record when there is none), prints the note and exits 0.
+func TestRun_bumpOfASnapshotSegmentWithoutAVersionKey(t *testing.T) {
+	t.Parallel()
+
+	const note = "note: the SDK metadata version was raised; relays that follow it pull again within their " +
+		"refresh interval\n"
+
+	tests := []struct {
+		name        string
+		wantOut     string
+		wantVersion string
+		steps       []step
+	}{
+		{
+			name:        "a record is counted up",
+			steps:       []step{{stdin: "a\n", args: cmdArgs(cmdImport, segNover, flagFrom, "-", flagDiff)}},
+			wantOut:     "segment: nover\nmeta version: 2\n" + note,
+			wantVersion: "2",
+		},
+		{
+			name:        "no record yet is created",
+			wantOut:     "segment: nover\nmeta version: 1\n" + note,
+			wantVersion: "1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem, fake := segmentstest.NewMemory(), admintest.New()
+			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+
+			for _, one := range tt.steps {
+				require.NoError(t, runOn(t, connect, one.stdin, one.args...).err)
+			}
+
+			got := runOn(t, connect, "", cmdArgs(cmdBump, segNover)...)
+			require.NoError(t, got.err)
+			assert.Equal(t, tt.wantOut, got.stdout)
+			assert.Equal(t, tt.wantVersion, mem.Hash("semaphore:segment:{nover}:meta")["version"])
 		})
 	}
 }

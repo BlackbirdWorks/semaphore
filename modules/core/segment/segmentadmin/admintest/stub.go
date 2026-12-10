@@ -653,6 +653,8 @@ func (s *Stub) eval(args []string) string {
 		reply = s.evalClaim(keys, argv)
 	case strings.HasPrefix(args[1], "-- apply"):
 		reply = s.evalApply(keys, argv)
+	case strings.HasPrefix(args[1], "-- set pending"):
+		reply = s.evalSetPending(keys, argv)
 	case strings.HasPrefix(args[1], "-- clear pending"):
 		reply = s.evalClearPending(keys, argv)
 	case strings.HasPrefix(args[1], "-- meta"):
@@ -770,6 +772,18 @@ func (s *Stub) hset(args []string) string {
 	s.hashes[args[1]][args[2]] = args[3]
 
 	return integer(1 - btoi(had))
+}
+
+// evalSetPending sets the pending field of a hash and answers with the id that it replaced.
+func (s *Stub) evalSetPending(keys, argv []string) string {
+	if s.hashes[keys[0]] == nil {
+		s.hashes[keys[0]] = map[string]string{}
+	}
+
+	previous := s.hashes[keys[0]]["pending"]
+	s.hashes[keys[0]]["pending"] = argv[0]
+
+	return bulk(previous)
 }
 
 // evalClearPending removes the pending field of a hash when it holds the id.

@@ -162,10 +162,11 @@ type Writer interface {
 	// new version.
 	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
 	// SetPending records, durably in the store, that a change under way is not yet announced: the id replaces any
-	// earlier one and the version is not touched. A writer sets it before the first write of a changing call, and a
-	// successful announcement clears it (see [MetaWrite.ClearPending]), so a writer that dies in between leaves the mark
-	// for the next call to find.
-	SetPending(ctx context.Context, key, id string) error
+	// earlier one and the version is not touched. The call returns the id that it replaced (empty when there was none),
+	// read and replaced in one step, so that a mark that another writer sets meanwhile is never replaced unseen. A
+	// writer sets it before the first write of a changing call, and a successful announcement clears it (see
+	// [MetaWrite.ClearPending]), so a writer that dies in between leaves the mark for the next call to find.
+	SetPending(ctx context.Context, key, id string) (previous string, err error)
 	// ClearPending removes the pending mark if, and only if, it holds the id.
 	ClearPending(ctx context.Context, key, id string) error
 }
