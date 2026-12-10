@@ -51,6 +51,9 @@ type SyncOptions struct {
 	Log *slog.Logger
 	// Wait pauses between rounds. Nil means a timer; a test injects one that returns at once.
 	Wait func(ctx context.Context, delay time.Duration) error
+	// Apply, when set, takes the place of [Import] for a changed source: it makes the segment the ids of src and
+	// records the fingerprint with it, and its report and error are the round's. Nil runs [Import] with Import.
+	Apply func(ctx context.Context, src Source, fingerprint string) (*Report, error)
 	// Reader sets how the objects are read.
 	Reader ReaderOptions
 	// Import sets how the import of a changed source runs. Its Fingerprint is set by the round.
@@ -129,7 +132,12 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 	importOpts := opts.Import
 	importOpts.Fingerprint = fingerprint
 
-	rep, err := Import(ctx, store, target, stream, importOpts)
+	var rep *Report
+	if opts.Apply != nil {
+		rep, err = opts.Apply(ctx, stream, fingerprint)
+	} else {
+		rep, err = Import(ctx, store, target, stream, importOpts)
+	}
 
 	switch {
 	case errors.Is(err, ErrImportRunning):

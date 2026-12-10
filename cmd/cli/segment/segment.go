@@ -15,6 +15,14 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+const (
+	verbAdd    = "add"
+	verbRemove = "remove"
+	verbImport = "import"
 )
 
 // ErrNoInput is the failure of add or remove without an id and without --from.
@@ -24,12 +32,17 @@ var ErrNoInput = errors.New("give at least one id, or --from <file|->")
 func HelpVars() kong.Vars {
 	return kong.Vars{
 		"helpSegment": "Load and edit the members of a dynamic segment in its Valkey or Redis store",
-		"helpSegImport": "Replace the members of a segment from a file, standard input or S3, with an atomic swap " +
-			"(a temporary key, then RENAME)",
-		"helpSegAdd":    "Add ids to the segment and bump its version key",
-		"helpSegRemove": "Remove ids from the segment and bump its version key",
-		"helpSegBump":   "Bump the version key of the segment only, so that the relays read it again",
-		"helpSegStat":   "Show whether the segment exists, how many members it has, its version and its ttl",
+		"helpSegImport": "Make the members of a segment the ids of a file, standard input or S3. A set layout segment is " +
+			"replaced with an atomic swap (a temporary key, then RENAME); with --diff, and for the keys layout, only the " +
+			"difference is written",
+		"helpSegAdd":    "Add ids to the segment; a snapshot segment announces the change, a lookup segment does not",
+		"helpSegRemove": "Remove ids from the segment; a snapshot segment announces the change, a lookup segment does not",
+		"helpSegBump": "Announce the segment again (write its version key, also for a lookup segment) and count its " +
+			"metadata up",
+		"helpSegStat": "Show whether the segment exists, how many members it has, its version, its ttl and the " +
+			"metadata of the writer",
+		"helpSegDiff": "Write only the difference between the store and the input: the planned counts are the " +
+			"added, removed and unchanged ids. The store decides in place or swap; a lookup segment is always in place",
 		"helpSegFrom": "File of ids, - for standard input, or s3://bucket/key " +
 			"(s3://bucket/prefix/ for every object under it)",
 		"helpSegConfig":  "Bootstrap file with the connections (or SEMAPHORE_CONFIG)",
@@ -42,9 +55,10 @@ func HelpVars() kong.Vars {
 		"helpSegMaxLine": "Longest line; a longer one is rejected",
 		"helpSegTTL":     "Life of the temporary key, refreshed by each batch",
 		"helpSegEmpty":   "Accept an input with no id: the segment is emptied",
-		"helpSegDry":     "Read and validate the input, write nothing",
-		"helpSegIDs":     "Ids to add or remove",
-		"helpSegScan":    "Most keys that a keys layout segment is counted to",
+		"helpSegDry": "Read and validate the input, write nothing; with --diff or a keys layout segment, print the " +
+			"planned counts",
+		"helpSegIDs":  "Ids to add or remove",
+		"helpSegScan": "Most keys that a keys layout segment is counted to",
 		"helpSegSrc": "Name of the s3 connection of the bootstrap file that holds the source (needed when it has " +
 			"more than one)",
 		"helpSegMaxObj":   "Most objects of an s3 prefix; more is an error, never a partial read",
@@ -76,8 +90,10 @@ type Common struct {
 // session is a resolved segment and its connected store.
 type session struct {
 	store  segmentadmin.Store
+	seg    store.Store
 	res    *resolved
 	target *segmentadmin.Target
+	com    *Common
 	log    *slog.Logger
 	out    io.Writer
 }
@@ -93,14 +109,14 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 		logger = slogkit.NewTextLogger(streams.Stderr, slog.LevelDebug)
 	}
 
-	store, err := deps.Connect(ctx, res.conn, res.secrets)
+	backend, err := deps.Connect(ctx, res.conn, res.secrets)
 	if err != nil {
 		return nil, fmt.Errorf("connection %q: %w", res.connName, err)
 	}
 
-	err = store.Ping(ctx)
+	err = backend.Admin.Ping(ctx)
 	if err != nil {
-		store.Close()
+		backend.Admin.Close()
 
 		return nil, fmt.Errorf("connection %q: %w", res.connName, err)
 	}
@@ -108,7 +124,15 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 	logger.LogAttrs(ctx, slog.LevelDebug, "segment resolved", slog.String("segment", com.Segment),
 		slog.String("connection", res.connName), slog.String("layout", string(res.target.Layout)))
 
-	return &session{store: store, res: res, target: res.target, log: logger, out: streams.Stdout}, nil
+	return &session{
+		store:  backend.Admin,
+		seg:    backend.Segments,
+		res:    res,
+		target: res.target,
+		com:    com,
+		log:    logger,
+		out:    streams.Stdout,
+	}, nil
 }
 
 // inputSource is the ids of one command: a file, standard input or the arguments.
@@ -162,15 +186,19 @@ func wrapErr(err error) error {
 	case errors.Is(err, segmentadmin.ErrEmptyInput), errors.Is(err, segmentadmin.ErrKeysLayout),
 		errors.Is(err, segmentadmin.ErrBadOptions), errors.Is(err, segmentadmin.ErrKeyOverlap),
 		errors.Is(err, segmentadmin.ErrObjectURL), errors.Is(err, segmentadmin.ErrTooManyObjects),
-		errors.Is(err, ErrSourceConnection), errors.Is(err, ErrNoSegmentsFile):
+		errors.Is(err, ErrSourceConnection), errors.Is(err, ErrNoSegmentsFile),
+		errors.Is(err, segments.ErrBadDefinition), errors.Is(err, segments.ErrUnknownSegment):
 		code = helper.ExitInvalid
 	case errors.Is(err, segmentadmin.ErrImportRunning), errors.Is(err, segmentadmin.ErrLockLost),
 		errors.Is(err, segmentadmin.ErrTempGone), errors.Is(err, segmentadmin.ErrIncomplete),
-		errors.Is(err, segmentadmin.ErrSourceChanged), errors.Is(err, segmentadmin.ErrObjectChanged):
+		errors.Is(err, segmentadmin.ErrSourceChanged), errors.Is(err, segmentadmin.ErrObjectChanged),
+		errors.Is(err, segments.ErrWriterRunning), errors.Is(err, segments.ErrLockLost),
+		errors.Is(err, segments.ErrLockNotReleased):
 		code = helper.ExitConflict
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown
-	case errors.Is(err, segmentadmin.ErrStore):
+	case errors.Is(err, segmentadmin.ErrStore), errors.Is(err, segments.ErrNotAnnounced),
+		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrPartial):
 		code = helper.ExitTransport
 	default:
 		return err
@@ -179,43 +207,28 @@ func wrapErr(err error) error {
 	return fmt.Errorf("%w", helper.WithExitCode(err, code))
 }
 
-// report prints the counts of an operation.
-func (s *session) report(ctx context.Context, name, verb string, rep *segmentadmin.Report) error {
+// report prints the counts of a swap import.
+func (s *session) report(ctx context.Context, name string, rep *segmentadmin.Report) error {
 	var lines strings.Builder
 
-	fmt.Fprintf(&lines, "segment: %s\noperation: %s\nread: %d\naccepted: %d\n", name, verb, rep.Read, rep.Accepted)
+	fmt.Fprintf(&lines, "segment: %s\noperation: import\nread: %d\naccepted: %d\n", name, rep.Read, rep.Accepted)
 
 	switch {
 	case rep.DryRun:
 		_, _ = lines.WriteString("dry run: nothing written\n")
-	case verb == "remove":
-		fmt.Fprintf(&lines, "removed: %d\n", rep.Removed)
 	default:
 		fmt.Fprintf(&lines, "added: %d\n", rep.Added)
 
-		if verb == "import" {
-			if rep.DuplicatesUnknown {
-				_, _ = lines.WriteString("duplicates: unknown (a batch was sent again after a lost reply)\n")
-			} else {
-				fmt.Fprintf(&lines, "duplicates: %d\n", rep.Duplicates)
-			}
-
-			fmt.Fprintf(&lines, "swapped: %t\n", rep.Swapped)
+		if rep.DuplicatesUnknown {
+			_, _ = lines.WriteString("duplicates: unknown (a batch was sent again after a lost reply)\n")
+		} else {
+			fmt.Fprintf(&lines, "duplicates: %d\n", rep.Duplicates)
 		}
+
+		fmt.Fprintf(&lines, "swapped: %t\n", rep.Swapped)
 	}
 
-	rej := &rep.Rejected
-	for _, one := range []struct {
-		reason segmentadmin.Reason
-		count  int64
-	}{
-		{segmentadmin.ReasonEmpty, rej.Empty}, {segmentadmin.ReasonTooLong, rej.TooLong},
-		{segmentadmin.ReasonInvalid, rej.Invalid}, {segmentadmin.ReasonColumn, rej.Column},
-	} {
-		if one.count > 0 {
-			fmt.Fprintf(&lines, "rejected %s: %d\n", one.reason, one.count)
-		}
-	}
+	_, _ = lines.WriteString(rejectedLines(&rep.Rejected))
 
 	if rep.Version != "" {
 		fmt.Fprintf(&lines, "version: %s\n", rep.Version)
@@ -235,16 +248,91 @@ func (s *session) report(ctx context.Context, name, verb string, rep *segmentadm
 		_, _ = lines.WriteString("note: the temporary key was not removed, it expires\n")
 	}
 
-	_, err := io.WriteString(s.out, lines.String())
+	return s.write(ctx, "import", lines.String(), rep.Read, rep.Accepted, rep.Added)
+}
 
-	s.log.LogAttrs(ctx, slog.LevelDebug, "done", slog.String("operation", verb), slog.Int64("read", rep.Read),
-		slog.Int64("accepted", rep.Accepted), slog.Int64("added", rep.Added))
+// reportWrite prints the counts of a change through the writer: an import with --diff (verb import), an add or a
+// remove.
+func (s *session) reportWrite(ctx context.Context, name, verb string, rep *segments.Report) error {
+	var lines strings.Builder
+
+	fmt.Fprintf(&lines, "segment: %s\noperation: %s\nread: %d\naccepted: %d\n", name, verb, rep.Read, rep.Accepted)
+
+	switch verb {
+	case verbAdd:
+		fmt.Fprintf(&lines, "added: %d\nunchanged: %d\n", rep.Added, rep.Unchanged)
+	case verbRemove:
+		fmt.Fprintf(&lines, "removed: %d\nunchanged: %d\n", rep.Removed, rep.Unchanged)
+	default:
+		fmt.Fprintf(&lines, "added: %d\nremoved: %d\nunchanged: %d\nduplicates: %d\n", rep.Added, rep.Removed,
+			rep.Unchanged, rep.Duplicates)
+
+		if !rep.DryRun {
+			fmt.Fprintf(&lines, "swapped: %t\n", rep.Swapped)
+		}
+	}
+
+	if rep.DryRun {
+		_, _ = lines.WriteString("dry run: nothing written\n")
+	}
+
+	_, _ = lines.WriteString(rejectedLines(&rep.Rejected))
+
+	if rep.Version != "" {
+		fmt.Fprintf(&lines, "version: %s\n", rep.Version)
+	}
+
+	return s.write(ctx, verb, lines.String(), rep.Read, rep.Accepted, rep.Added)
+}
+
+// rejectedLines is one line for each reason of rejection that happened, never an id.
+func rejectedLines(rej *segmentadmin.Rejections) string {
+	var lines strings.Builder
+
+	for _, one := range []struct {
+		reason segmentadmin.Reason
+		count  int64
+	}{
+		{segmentadmin.ReasonEmpty, rej.Empty}, {segmentadmin.ReasonTooLong, rej.TooLong},
+		{segmentadmin.ReasonInvalid, rej.Invalid}, {segmentadmin.ReasonColumn, rej.Column},
+	} {
+		if one.count > 0 {
+			fmt.Fprintf(&lines, "rejected %s: %d\n", one.reason, one.count)
+		}
+	}
+
+	return lines.String()
+}
+
+func (s *session) write(ctx context.Context, verb, text string, read, accepted, added int64) error {
+	_, err := io.WriteString(s.out, text)
+
+	s.log.LogAttrs(ctx, slog.LevelDebug, "done", slog.String("operation", verb), slog.Int64("read", read),
+		slog.Int64("accepted", accepted), slog.Int64("added", added))
 
 	if err != nil {
 		return fmt.Errorf("write the result: %w", err)
 	}
 
 	return nil
+}
+
+// writer is the writer of the segments of the connection, with the settings of the relay for the segment.
+func (s *session) writer(batch int) (*segments.Writer, error) {
+	opts := []segments.Option{
+		segments.WithKeyPrefix(s.res.prefix), segments.WithNormalize(s.target.Normalize),
+		segments.WithMaxIDBytes(s.target.MaxIDBytes),
+	}
+	if batch != 0 { // zero is the default; a negative size is refused by the writer
+		opts = append(opts, segments.WithBatchSize(batch))
+	}
+
+	writer, err := segments.NewFromDocument(s.seg, s.res.doc, s.res.connName, opts...)
+	if err != nil {
+		return nil, fmt.Errorf("writer: %w", err)
+	}
+
+	return writer, nil
 }
 
 // Run parses args against the segment command tree and runs the selected subcommand. It is for tests and embedders;

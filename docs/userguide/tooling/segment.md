@@ -11,16 +11,115 @@ are shown in [dynamic segments](../configure-flags/segments-dynamic.md). `vip-id
 semaphore-cli segment import --config relay.yaml --segments segments.yaml --segment vip --from vip-ids.txt
 ```
 
+Write only what differs, and see the plan first:
+
+```shell
+semaphore-cli segment import --config relay.yaml --segments segments.yaml --segment vip --from vip-ids.txt --diff --dry-run
+```
+
+```text
+segment: vip
+operation: import
+read: 3
+accepted: 3
+added: 2
+removed: 1
+unchanged: 1
+duplicates: 0
+dry run: nothing written
+```
+
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `import` | Replace all members from a file, standard input (`-`) or S3. The old members are replaced in one step |
-| `sync` | Keep the segment in step with an S3 object or prefix. It imports when the source changes |
-| `add <id>...` | Add ids and bump the version key (the key the relay watches for changes). Ids can also come from `--from` |
-| `remove <id>...` | Remove ids and bump the version key |
-| `stat` | Show whether the segment exists, its member count, version and time to live |
-| `bump` | Bump the version key only, so relays read the set again |
+| `import` | Make the members the ids of a file, standard input (`-`) or S3. See [Import](#import) |
+| `sync` | Keep the segment in step with an S3 object or prefix. It imports when the source changes. Takes `--diff` |
+| `add <id>...` | Add ids. Ids can also come from `--from` |
+| `remove <id>...` | Remove ids |
+| `stat` | Show whether the segment exists, its member count, version, time to live and the metadata |
+| `bump` | Announce the segment again: write its version key (relays read the set, or drop cached answers) and count the metadata up |
+
+`add`, `remove` and `bump` follow the mode of the segment, as the [Go package](../configure-flags/segments-sdk.md) does:
+
+- A `snapshot` segment with `version.key` is announced after the change: the version key gets a new value.
+- A `lookup` segment never gets a version key written by `add`, `remove` or `import`. Relays see the change when their
+  cache entry for the id expires (`lru.ttl`).
+- Each change records the metadata (see `stat` below).
+
+`bump` is an explicit action and has its own rules:
+
+- A `snapshot` or `lookup` segment with `version.key`: it writes the version key (a relay that watches it drops its
+  cached answers at once) and counts the metadata up.
+- A `lookup` segment without `version.key`: no relay watches a key for it. `bump` then only repairs the metadata, when
+  a change was left pending or no record exists. Otherwise it is refused: nothing to bump, cached answers expire by the
+  LRU TTL.
+- A `snapshot` segment without `version.key` is refused.
+
+## Import
+
+| Segment | Command | What it does |
+|---|---|---|
+| `set` layout | `import` | Replaces the whole set in one atomic step (a temporary key, then `RENAME`). The version key, when the definition has one, is written once |
+| `set` layout | `import --diff` | Reads the store, writes only the difference. `lookup`: in place. `snapshot`: in place, or the atomic swap when half or more of the ids change, then one announcement |
+| `keys` layout | `import` | Always the difference, in place (there is no set to swap) |
+
+- `--dry-run` with the difference (`--diff`, or a `keys` layout) prints the planned `added`, `removed`, `unchanged` and
+  `rejected` counts and writes nothing.
+- A difference import of the same input writes no members and announces nothing. It can still write the metadata
+  once, or send an announcement that an earlier call left pending.
+- The atomic swap of `import` without `--diff` records the metadata after the swap: the version counts up, the member
+  count is the true one and a pending mark is cleared. A difference import after it, with the same input, writes
+  nothing. The fingerprint of an S3 source is the last write of a swap round, after the metadata: a round whose record
+  failed leaves no fingerprint, so the same command again does the round.
+- `sync --diff` imports a changed S3 source with the difference. The fingerprint of the source is recorded after the
+  members are written.
+- The fingerprint is outside the lock of the members: run one importer for each segment (two importers of one segment at
+  the same time are refused by the lock for the members, but could leave the fingerprint of the other one).
+- A difference import reads the whole input before its first write. An input that reports a read error (a connection
+  that breaks, an S3 object that changes) changes no member and keeps the fingerprint. A file that is cut cleanly at a
+  line end looks like a short file: the tool cannot tell. The atomic swap writes a temporary key while it reads and
+  leaves the live members untouched until the end.
+
+## Stat
+
+`stat` also prints the metadata that the Go package, `import --diff`, `add`, `remove` and `bump` record, when there is
+any:
+
+```text
+meta version: 3
+meta updatedAt: 2026-12-10T12:00:00Z
+meta members: 120
+meta layout: set
+meta mode: snapshot
+```
+
+`meta pending: <id>` is shown when a change was begun and not announced yet. Without a recorded change there are no
+`meta` lines.
+
+## When a command fails
+
+The command prints what state the segment is in and what to run next (with the `--config` and `--segments` it was given),
+and exits with a non-zero code (`4` when the store failed, `3` for a lock).
+
+| Failure | State | Next |
+|---|---|---|
+| The change was applied in part | Some of the ids may be written | Run the same command again |
+| The version key was not written | The members were changed, relays were not told | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment` |
+| The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again: it records the change. Without the input, `semaphore-cli segment bump` |
+| The lock was not released | The members were changed | Nothing: the lock ends by its ttl (`stat` shows it) |
+
+## Writer user ACL
+
+The line that gives a Valkey or Redis user exactly what the commands send (placeholders; adapt the key patterns):
+
+```text
+ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hincrby +hgetall +sscan +smismember
+```
+
+- A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,
+  and removes the commands one at a time: each one makes a command fail. Redis Cluster and Sentinel are not tested.
+- `+cluster|...` and `+role` are for a cluster client, `+script|load` for the Valkey client only.
 
 ## Options
 
@@ -36,9 +135,10 @@ semaphore-cli segment import --config relay.yaml --segments segments.yaml --segm
 | `--max-objects` | int | `1000` | Most objects under an S3 prefix. More is an error |
 | `--batch-size` | int | `1000` | Ids in one write |
 | `--max-line-bytes` | int | `65536` | Longest line |
-| `--temp-ttl` | duration | `1h` | Life of the temporary key |
+| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap) |
 | `--allow-empty` | bool | `false` | Accept an input with no id. The segment is then emptied |
-| `--dry-run` | bool | `false` | `import`: read and check the input, write nothing |
+| `--diff` | bool | `false` | `import`, `sync`: write only the difference (always so for a `keys` layout) |
+| `--dry-run` | bool | `false` | `import`: read and check the input, write nothing. With the difference, print the planned counts |
 | `--interval` | duration | `1m` | `sync`: time between checks |
 | `--once` | bool | `false` | `sync`: check once and exit |
 | `--scan-limit` | int | `100000` | `stat`: most keys counted for a `keys` layout |
@@ -46,9 +146,11 @@ semaphore-cli segment import --config relay.yaml --segments segments.yaml --segm
 ## Limits
 
 - `import` refuses an input with no valid id unless you pass `--allow-empty`, so a bad file cannot wipe a segment.
-- `import` does not work with the `keys` layout. Use `add` and `remove`.
-- Only one import of a segment can run at a time. A second one fails.
-- Relays see a change within one `version.interval`.
+- Only one writer of a segment can run at a time (an import, `add`, `remove` or the Go package). A second one fails.
+- A `snapshot` segment is seen by relays within one `version.interval`. A `lookup` segment is seen when the relay's
+  cache entry for the id expires.
 - MongoDB segments are not written by this tool.
+- With a Redis connection the tool is verified against a single Redis node. Redis Cluster and Redis Sentinel are not
+  tested.
 
 Next: [dynamic segments](../configure-flags/segments-dynamic.md).

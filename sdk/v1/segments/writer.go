@@ -41,7 +41,7 @@ var (
 	// ErrMetaNotWritten is returned when the metadata was not written, before the members were changed or after: the
 	// same call again applies what is missing and records it; [Writer.Bump] records a change that was applied.
 	ErrMetaNotWritten = errors.New(
-		"the metadata was not written: repeat the call, or call Bump if the change was applied")
+		"the metadata was not written: repeat the call, or call Bump to record a change that was applied")
 	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
@@ -139,8 +139,18 @@ func WithWait(wait func(ctx context.Context, delay time.Duration) error) Option 
 type CallOption func(*callConfig)
 
 type callConfig struct {
-	allowEmpty bool
-	dryRun     bool
+	beforeWrite func(ctx context.Context) error
+	allowEmpty  bool
+	dryRun      bool
+}
+
+// WithBeforeWrite sets a step that [Writer.Set] and [Writer.SetFrom] run once, under the lock, after the whole input
+// was read and accepted and before the first write of the call (a dry run runs none). The step is how a caller keeps a
+// record of its own (the fingerprint of the source that the members came from) from outliving a change that is about to
+// be made, without touching it when the input cannot be read: an error of the step ends the call with nothing written.
+// [Writer.Add], [Writer.Remove] and their From forms ignore it.
+func WithBeforeWrite(step func(ctx context.Context) error) CallOption {
+	return func(c *callConfig) { c.beforeWrite = step }
 }
 
 // WithAllowEmpty lets an empty list empty the segment.

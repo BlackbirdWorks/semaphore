@@ -1,7 +1,10 @@
 package events_test
 
 import (
+	"net"
+	"net/http"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -189,6 +193,11 @@ func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
 	}
 }
 
+// refusingTransport fails every request with err and touches no network.
+type refusingTransport struct{ err error }
+
+func (r refusingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, r.err }
+
 // The identity follows the entry: another table is another exporter, and so is another connection (here another
 // region). The build count of the connection (a rotated credential or a changed endpoint makes the factory build it
 // again) is part of it, as for the other AWS kinds.
@@ -220,8 +229,17 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 	cfg, opts := parseDoc(t, dynamoConnections+
 		"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage}\n", dynamoEnv())
 
-	built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
-		Exporters(t.Context(), events.SpecsFrom(cfg))
+	// The endpoint is down by a transport that refuses at once, as a refused connection does: a real dial races the
+	// one second request timeout of the connection on a loaded machine, and the end of the context then wins.
+	// The error has the shape of a real refused dial: the operation, the address of the endpoint, ECONNREFUSED. The
+	// address is what the assertions below look for, so a mapping that leaked it would fail them.
+	refuse := refusingTransport{err: &net.OpError{
+		Op: "dial", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, Err: syscall.ECONNREFUSED,
+	}}
+	require.Contains(t, refuse.err.Error(), unreachableHost, "the refused dial names the endpoint")
+	fac := connectionFactory(t, cfg, opts, connection.WithRoundTripper(refuse))
+
+	built, err := events.Builder{Factory: fac, Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 	require.NoError(t, err, "an endpoint that is down does not stop the build")
 
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
