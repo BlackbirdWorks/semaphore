@@ -442,6 +442,7 @@ tasks:
           exit 0
         fi
         gitleaks dir . --config .gitleaks.toml --max-decode-depth 0 --no-banner --redact
+        bash .github/ci-scripts/secrets-selftest.sh "$(command -v gitleaks)" .gitleaks.toml
 
   lint:
     desc: Use golangci-lint and mulint on all the modules of the project

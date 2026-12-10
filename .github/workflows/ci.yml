@@ -696,6 +696,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP" gitleaks
       - name: Scan the tree
         run: '"$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --max-decode-depth 0 --no-banner --redact'
+      # Plants eleven shapes of secret in a generated directory and requires a finding for each, and none for the
+      # placeholder spellings, so a rule that stops matching cannot go unnoticed.
+      - name: Self-test of the rules
+        run: bash .github/ci-scripts/secrets-selftest.sh "$RUNNER_TEMP/gitleaks" .gitleaks.toml
 
   # Single required check for branch protection. `needs` lists every job above;
   # a job skipped by the path filter counts as success, a failed or cancelled
