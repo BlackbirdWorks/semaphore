@@ -312,6 +312,12 @@ func TestFake_scans(t *testing.T) {
 	fake.Fail("SCAN", 1)
 	require.ErrorIs(t, fake.EachKey(t.Context(), "p:", func([]string) error { return nil }), admintest.ErrInjected)
 
+	fake.Fail("HSET", 1)
+	require.ErrorIs(t, fake.SetPending(t.Context(), live, "x"), admintest.ErrInjected)
+
+	fake.Fail("UNPEND", 1)
+	require.ErrorIs(t, fake.ClearPending(t.Context(), live, "x"), admintest.ErrInjected)
+
 	fake.Fail("HGETALL", 1)
 
 	_, _, err = fake.Fields(t.Context(), live)

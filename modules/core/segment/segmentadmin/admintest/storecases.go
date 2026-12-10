@@ -829,6 +829,9 @@ func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmen
 func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	t.Helper()
 
+	require.ErrorIs(t, store.SetPending(ctx, pendingHash, "x"), segmentadmin.ErrStore)
+	require.ErrorIs(t, store.ClearPending(ctx, pendingHash, "x"), segmentadmin.ErrStore)
+
 	_, err := store.SRem(ctx, liveKey, []string{"a"})
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
