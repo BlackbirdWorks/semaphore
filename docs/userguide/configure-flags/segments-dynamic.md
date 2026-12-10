@@ -141,7 +141,7 @@ redis-cli SADD 'semaphore:segment:{beta}' alice carol
 redis-cli SET semaphore:member:trial:alice 1
 ```
 
-- With `type: valkey`, one evaluation costs one Valkey round trip, whatever the number of segments and of both layouts it names. The relay
+- With `type: valkey`, one evaluation costs one Valkey round trip for each connection it reaches (one, when its segments share a connection and a `missingKey`), whatever the number of segments and of both layouts it names. The relay
   sends the lookups together in one `MULTI`/`EXEC`. Answers that the cache holds are left out, and an evaluation whose
   answers are all cached sends nothing. The user of the connection needs `MULTI` and `EXEC` too, or set `atomic: false`
   on the Valkey connection to send the same commands in one batch without them.

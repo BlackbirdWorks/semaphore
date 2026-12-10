@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
 // BenchmarkEvaluationLookups is one evaluation of a flag that names ten lookup segments, sets and member keys mixed:
@@ -42,7 +43,13 @@ func BenchmarkEvaluationLookups(b *testing.B) {
 			}
 
 			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs})
-			res, err := resolver.New(prov, &resolver.Options{Default: resolver.SegmentOptions{NoCache: !cached}})
+			res, err := resolver.New(
+				prov,
+				&resolver.Options{
+					Now:     (&lruClock{now: clocktest.Instant()}).Now,
+					Default: resolver.SegmentOptions{NoCache: !cached},
+				},
+			)
 			require.NoError(b, err)
 
 			b.Cleanup(func() {

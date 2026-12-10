@@ -142,6 +142,13 @@ func (s *Stub) transaction(sess *session, name string, args []string) (string, b
 func (s *Stub) segmentReadLocked(name string, args []string) (string, bool) {
 	switch name {
 	case "SMISMEMBER":
+		_, isString := s.values[args[1]]
+		_, isZSet := s.zsets[args[1]]
+
+		if isString || isZSet {
+			return "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n", true
+		}
+
 		var out strings.Builder
 
 		_, _ = out.WriteString("*" + strconv.Itoa(len(args)-beforeMembers) + "\r\n")
