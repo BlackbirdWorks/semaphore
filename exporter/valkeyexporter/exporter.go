@@ -76,6 +76,11 @@ func (e *Exporter) Dropped() int64 { return e.engine().Dropped() }
 // asks the server again every ten minutes and turns false when the server accepts the marker.
 func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
 
+// RoundTrips is the number of calls that this exporter made to the server since it was built: the probe of the
+// transaction, the reads of delivery markers and one transaction for each flag set of a flush, so it does not grow with
+// the number of flags. A refused marker, a resend and the reads of markers add calls.
+func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
+
 // Remembered is the number of records that the exporter now remembers as written by a flush that failed.
 func (e *Exporter) Remembered() int { return e.engine().Remembered() }
 

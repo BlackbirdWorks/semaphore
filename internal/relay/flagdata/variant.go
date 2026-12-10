@@ -13,7 +13,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
@@ -54,17 +56,21 @@ type checked struct {
 	passed map[flagID]int
 	// tree is the tree that the validation read from a YAML flag file that passed, as the text gave it: the builder
 	// reads it and does not parse the file again. [checked.takeTree] hands it over once.
-	tree     *flagspec.FlagsTree
+	tree *flagspec.FlagsTree
+	// decoded holds the flags that the check decoded from tree, by key; they go with the tree to the builder, which
+	// does not decode them again. [checked.takeTree] hands them over once.
+	decoded  *flagruntime.DecodedFlags
 	flagKeys []string
 	flags    int
 }
 
-// takeTree gives the tree of the file, once: the check is kept for the content, the tree is not.
-func (c *checked) takeTree() *flagspec.FlagsTree {
-	tree := c.tree
-	c.tree = nil
+// takeTree gives the tree of the file and the flags that the check decoded from it, once: the check is kept for the
+// content, the tree and the decode are not.
+func (c *checked) takeTree() (*flagspec.FlagsTree, *flagruntime.DecodedFlags) {
+	tree, decoded := c.tree, c.decoded
+	c.tree, c.decoded = nil, nil
 
-	return tree
+	return tree, decoded
 }
 
 // shown is a text of a flag set file as an error may repeat it.
@@ -175,8 +181,15 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) (*check
 		fresh = append(fresh, entries[i])
 	}
 
+	var decoded map[string]dto.DTO
+
 	if len(fresh) > 0 {
-		steps, checked := checkFresh(tree, fresh)
+		var (
+			steps   []int
+			checked bool
+		)
+
+		steps, decoded, checked = checkFresh(tree, fresh)
 		if !checked {
 			return nil, tree
 		}
@@ -197,7 +210,9 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) (*check
 		names[i] = entries[i].Name
 	}
 
-	return &checked{flags: len(entries), flagKeys: names, passed: passed}, tree
+	return &checked{
+		flags: len(entries), flagKeys: names, passed: passed, decoded: flagruntime.NewDecodedFlags(decoded),
+	}, tree
 }
 
 // treeOf reads a YAML flag file that is not JSON text, or an explicit JSON flag file, into a tree: nil for any other
@@ -235,22 +250,23 @@ func jsonTreeOf(body []byte) *flagspec.FlagsTree {
 	return tree
 }
 
-// checkFresh runs the checks of the flags of a tree that were not checked before, and gives the steps of each. ok is
+// checkFresh runs the checks of the flags of a tree that were not checked before, and gives the steps of each and the
+// flags as the engine loader decoded them, for the builder of the generation (see [flagruntime.DecodedFlags]). ok is
 // false when any of them refuses: the answer, with its text, is the one of the readers of the whole file.
-func checkFresh(tree *flagspec.FlagsTree, fresh []flagspec.FlagEntry) ([]int, bool) {
+func checkFresh(tree *flagspec.FlagsTree, fresh []flagspec.FlagEntry) ([]int, map[string]dto.DTO, bool) {
 	// the decode of the flag check reads the nodes as the text is: the strict read rewrites time nodes, so it comes
 	// second
 	decoded, err := flagcheck.DecodeTree(tree, fresh)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 
 	_, steps, err := tree.ReadEntries(fresh)
 	if err != nil || decoded.Check() != nil {
-		return nil, false
+		return nil, nil, false
 	}
 
-	return steps, true
+	return steps, decoded.Flags(), true
 }
 
 // stepsMargin is added to the steps of the flags before they are held against the limit of the whole file: a file
@@ -596,7 +612,7 @@ func (c *Consumer) add(vari *variant, set *flagspec.FlagSet, item *flagsource.Fi
 	got := c.check(item, format, sum)
 
 	// the check is kept for the content; its tree goes with the object that this file becomes
-	tree := got.takeTree()
+	tree, decoded := got.takeTree()
 
 	into := &set.Sources
 	if item.Kind == flagsource.FileSegments {
@@ -610,7 +626,7 @@ func (c *Consumer) add(vari *variant, set *flagspec.FlagSet, item *flagsource.Fi
 
 	*into = append(*into, objName)
 
-	c.hold(objName, tree, len(item.Bytes))
+	c.hold(objName, tree, decoded, len(item.Bytes))
 
 	vari.objs = append(vari.objs, builtObj{
 		obj: flagspec.Object{

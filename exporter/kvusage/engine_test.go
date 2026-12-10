@@ -42,6 +42,7 @@ type fakeClient struct {
 	kv      map[string]string
 	execFn  func(ops []kvusage.Op) kvusage.TxResult
 	probeFn func() error
+	getFn   func(key string) (string, bool, error)
 	closes  int
 	mu      sync.Mutex
 }
@@ -71,6 +72,10 @@ func (c *fakeClient) Probe(context.Context) error {
 }
 
 func (c *fakeClient) Get(_ context.Context, key string) (string, bool, error) {
+	if c.getFn != nil {
+		return c.getFn(key)
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -106,6 +111,18 @@ func (c *fakeClient) apply(ops []kvusage.Op) {
 		case kvusage.OpExpireAt, kvusage.OpZAddGT, kvusage.OpPersist, kvusage.OpZRemRangeByScore:
 		}
 	}
+}
+
+func (c *fakeClient) kvValues() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	out := make([]string, 0, len(c.kv))
+	for _, value := range c.kv {
+		out = append(out, value)
+	}
+
+	return out
 }
 
 func (c *fakeClient) hash(key string) map[string]int64 {

@@ -374,3 +374,68 @@ func secondPassword() string {
 func thirdPassword() string {
 	return testsecret.Decode("cGFzcy1D")
 }
+
+// The client of a redis exporter never sends a transaction again: an unset maxRetries and -1 build a client with no
+// retries (a single server, sentinels and a cluster), and every other value is refused with its key. The client is the
+// one of the library, which the exporter accepts (no wrapper type).
+func TestBuilder_RedisExporter_NoRetries(t *testing.T) {
+	t.Parallel()
+
+	const sentinel = `sentinel: {masterName: m, addresses: ["127.0.0.1:2"]}`
+
+	tests := []struct {
+		name        string
+		conn        string
+		wantRefused bool
+		wantCluster bool
+	}{
+		{name: "unset", conn: `addresses: ["127.0.0.1:1"]`},
+		{name: "off", conn: `addresses: ["127.0.0.1:1"], maxRetries: -1`},
+		{name: "default of go-redis", conn: `addresses: ["127.0.0.1:1"], maxRetries: 0`, wantRefused: true},
+		{name: "retries", conn: `addresses: ["127.0.0.1:1"], maxRetries: 2`, wantRefused: true},
+		{name: "cluster unset", conn: `addresses: ["127.0.0.1:1"], cluster: true`, wantCluster: true},
+		{name: "cluster retries", conn: `addresses: ["127.0.0.1:1"], cluster: true, maxRetries: 3`, wantRefused: true},
+		{name: "sentinel unset", conn: sentinel},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, opts := parseDoc(t, "version: 2\nconnections:\n  store: {type: redis, "+tt.conn+"}\n"+
+				"exporters:\n  e: {kind: redis, connection: store, eventType: usage}\n", nil)
+
+			built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+			if tt.wantRefused {
+				require.ErrorIs(t, err, events.ErrInvalidSettings)
+				require.ErrorContains(t, err, "connection.maxRetries")
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, built, 1)
+
+			t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
+
+			exp, ok := built[0].Inner.Unseal().(*redisexporter.Exporter)
+			require.True(t, ok)
+
+			client, err := exp.Dial()
+			require.NoError(t, err)
+
+			t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+			switch typed := client.(type) {
+			case *redis.Client:
+				assert.False(t, tt.wantCluster)
+				assert.Equal(t, 0, typed.Options().MaxRetries)
+			case *redis.ClusterClient:
+				assert.True(t, tt.wantCluster)
+				assert.LessOrEqual(t, typed.Options().MaxRetries, 0)
+			default:
+				assert.Failf(t, "unsupported client", "%T", client)
+			}
+		})
+	}
+}

@@ -11,6 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 )
 
+// noRetries is the go-redis MaxRetries that turns the retries off.
+const noRetries = -1
+
 // redisExporter builds the exporter of the usage records of a redis connection. The client is made at the first
 // flush, not here: a store that is down when the relay starts or reloads does not stop it, and the flush retries.
 // The client is the one of the connection (redisdial), with its tracing hook (no statement is recorded, so no flag
@@ -26,6 +29,14 @@ func (b Builder) redisExporter(
 	conn, err := connectionOf(conns, exp.Connection, bootstrap.TypeRedis)
 	if err != nil {
 		return builtExporter{}, err
+	}
+
+	// the transaction of the exporter must never be sent again by the client: a lost answer is settled by the delivery
+	// marker of the exporter, and a resend after a read timeout would count twice. The exporter refuses a client that
+	// retries, so a connection that asks for retries is refused here, with its key.
+	if conn.Redis.MaxRetries != nil && *conn.Redis.MaxRetries != noRetries {
+		return builtExporter{}, settingsError("connection.maxRetries",
+			"must be -1 or unset for a redis usage exporter: a resent transaction counts twice")
 	}
 
 	err = redisdial.CheckClient(conn.Redis)
@@ -54,11 +65,12 @@ func (b Builder) redisExporter(
 		return builtExporter{}, err
 	}
 
-	redisConn, secrets, providers := conn.Redis, b.Secrets, b.tracing()
+	redisConn, secrets, providers := *conn.Redis, b.Secrets, b.tracing()
+	redisConn.MaxRetries = new(noRetries)
 
 	built := &redisexporter.Exporter{
 		Dial: func() (redis.UniversalClient, error) {
-			client, dialErr := redisdial.NewClient(redisConn, secrets, providers)
+			client, dialErr := redisdial.NewClient(&redisConn, secrets, providers)
 			if dialErr != nil {
 				return nil, fmt.Errorf("redis: %w", dialErr)
 			}
@@ -67,7 +79,8 @@ func (b Builder) redisExporter(
 				return cluster, nil
 			}
 
-			return client, nil
+			// the client of the library itself: the exporter accepts no wrapper type
+			return client.UniversalClient, nil
 		},
 		KeyPrefix:         cmp.Or(exp.KeyPrefix, redisexporter.DefaultKeyPrefix),
 		HourlyRetention:   ret.hourly,
