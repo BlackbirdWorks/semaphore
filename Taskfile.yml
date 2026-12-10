@@ -302,14 +302,15 @@ tasks:
         fi
 
   test-all:
-    desc: Run every test of every Go module through gotestsum (no Docker tag, no race detector); EXTRA flags go after --
+    desc: Run the tests of the root and of examples/full/client through gotestsum (no Docker tag; the provider tests need relays, see provider-tests); EXTRA flags go after --
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
       - |
         set -e
         command -v gotestsum >/dev/null || { echo "gotestsum is not installed: go install gotest.tools/gotestsum@latest"; exit 1; }
-        for module in {{.ALL_GO_MOD_DIRS}}; do
+        # the module of the provider tests is left out: its tests need the relays that `task provider-tests` starts
+        for module in ./ ./examples/full/client/; do
           echo "→ Testing $module"
           (cd "$module" && GOWORK="{{.GOWORK_VAL}}" gotestsum --format pkgname -- {{.CLI_ARGS}} ./...)
         done
