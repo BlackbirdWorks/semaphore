@@ -1,0 +1,64 @@
+//go:build bench
+
+package valkeysegment_test
+
+import (
+	"context"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+)
+
+// BenchmarkEvaluationLookups is one evaluation of a flag that names ten lookup segments, sets and member keys mixed:
+// cold (no cache, one round trip to the store) and warm (every answer cached, none). It reports; nothing is asserted.
+func BenchmarkEvaluationLookups(b *testing.B) {
+	for _, cached := range []bool{false, true} {
+		name := "cold"
+		if cached {
+			name = "warm"
+		}
+
+		b.Run(name, func(b *testing.B) {
+			srv := newStubServer(b)
+			segs := map[string]valkeysegment.SegmentOptions{}
+			lookups := make([]segment.Lookup, 10)
+
+			for i := range lookups {
+				seg := "seg" + strconv.Itoa(i)
+				lookups[i] = lk(seg, idAlice)
+
+				if i%2 == 0 {
+					segs[seg] = valkeysegment.SegmentOptions{Key: "s:{" + seg + "}"}
+					srv.setMembers("s:{"+seg+"}", idAlice)
+				} else {
+					segs[seg] = valkeysegment.SegmentOptions{Layout: valkeysegment.LayoutKeys, Key: "k:" + seg + ":"}
+					srv.setKey("k:" + seg + ":" + idAlice)
+				}
+			}
+
+			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs})
+			res, err := resolver.New(prov, &resolver.Options{Default: resolver.SegmentOptions{NoCache: !cached}})
+			require.NoError(b, err)
+
+			b.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
+				defer cancel()
+
+				_ = res.Shutdown(ctx)
+			})
+
+			require.NoError(b, res.Contains(context.Background(), lookups)) // warms the cache of the warm row
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				require.NoError(b, res.Contains(context.Background(), lookups))
+			}
+		})
+	}
+}
