@@ -11,7 +11,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -20,16 +19,17 @@ var ErrUnsupportedClient = errors.New("the client cannot be scanned")
 
 // Store is a [segmentadmin.Store] over go-redis: a single node or a cluster.
 type Store struct {
-	client redis.UniversalClient
-	stage  *redis.Script
-	commit *redis.Script
-	unlock *redis.Script
-	edit   *redis.Script
-	lock   *redis.Script
-	claim  *redis.Script
-	apply  *redis.Script
-	meta   *redis.Script
-	unpend *redis.Script
+	client  redis.UniversalClient
+	stage   *redis.Script
+	commit  *redis.Script
+	unlock  *redis.Script
+	edit    *redis.Script
+	lock    *redis.Script
+	claim   *redis.Script
+	apply   *redis.Script
+	meta    *redis.Script
+	unpend  *redis.Script
+	setpend *redis.Script
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -37,16 +37,17 @@ var _ segmentadmin.Store = (*Store)(nil)
 // New returns a [segmentadmin.Store] over a go-redis client. Close closes the client.
 func New(client redis.UniversalClient) *Store {
 	return &Store{
-		client: client,
-		stage:  redis.NewScript(segmentadmin.StageScript),
-		commit: redis.NewScript(segmentadmin.CommitScript),
-		unlock: redis.NewScript(segmentadmin.UnlockScript),
-		edit:   redis.NewScript(segmentadmin.EditScript),
-		lock:   redis.NewScript(segmentadmin.LockScript),
-		claim:  redis.NewScript(segmentadmin.ClaimScript),
-		apply:  redis.NewScript(segmentadmin.ApplyScript),
-		meta:   redis.NewScript(segmentadmin.MetaScript),
-		unpend: redis.NewScript(segmentadmin.ClearPendingScript),
+		client:  client,
+		stage:   redis.NewScript(segmentadmin.StageScript),
+		commit:  redis.NewScript(segmentadmin.CommitScript),
+		unlock:  redis.NewScript(segmentadmin.UnlockScript),
+		edit:    redis.NewScript(segmentadmin.EditScript),
+		lock:    redis.NewScript(segmentadmin.LockScript),
+		claim:   redis.NewScript(segmentadmin.ClaimScript),
+		apply:   redis.NewScript(segmentadmin.ApplyScript),
+		meta:    redis.NewScript(segmentadmin.MetaScript),
+		unpend:  redis.NewScript(segmentadmin.ClearPendingScript),
+		setpend: redis.NewScript(segmentadmin.SetPendingScript),
 	}
 }
 
@@ -498,13 +499,13 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 }
 
 // SetPending implements [segmentadmin.Store].
-func (s *Store) SetPending(ctx context.Context, key, id string) error {
-	err := s.client.HSet(ctx, key, redisproto.MetaFieldPending, id).Err()
+func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) {
+	previous, err := s.setpend.Run(ctx, s.client, []string{key}, id).Text()
 	if err != nil {
-		return storeErr("HSET", err)
+		return "", storeErr("EVAL", err)
 	}
 
-	return nil
+	return previous, nil
 }
 
 // ClearPending implements [segmentadmin.Store].

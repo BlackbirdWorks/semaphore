@@ -146,7 +146,7 @@ func TestRun_importSwap_unchanged(t *testing.T) {
 	t.Parallel()
 
 	fake := admintest.New()
-	_, err := fake.SAdd(t.Context(), snapKey, []string{"old", "keep"}, 0)
+	_, err := fake.SAdd(t.Context(), snapKey, []string{memberOld, "keep"}, 0)
 	require.NoError(t, err)
 
 	mem := segmentstest.NewMemory()
@@ -160,9 +160,12 @@ func TestRun_importSwap_unchanged(t *testing.T) {
 	assert.Equal(t, []string{"keep", "new"}, fake.Members(snapKey))
 	assert.Equal(
 		t,
-		[]string{"LOCK snap", "META " + snapMeta, "WRITEMETA " + snapMeta, "UNLOCK snap"},
+		[]string{
+			"SETPENDING " + snapMeta, "LOCK snap", "META " + snapMeta, "WRITEMETA " + snapMeta,
+			"UNLOCK snap",
+		},
 		mem.Calls(),
-		"the swap does not go through the writer for the members; it records the metadata and no version key",
+		"the swap does not go through the writer for the members; it marks, records the metadata and writes no version key",
 	)
 
 	signals := 0
@@ -219,7 +222,7 @@ func TestRun_stat(t *testing.T) {
 			}
 
 			if tt.pending != "" {
-				require.NoError(t, mem.SetPending(t.Context(), snapMeta, tt.pending))
+				mem.Mark(snapMeta, tt.pending)
 			}
 
 			got := runOn(t, connect, "", cmdArgs(cmdStat, segSnap)...)
@@ -514,4 +517,48 @@ func TestRun_diffRefusesANegativeBatchSize(t *testing.T) {
 	imp := runOn(t, connect, "a\n", cmdArgs(cmdImport, segFlags, flagFrom, "-", "--batch-size=-1")...)
 	require.ErrorIs(t, imp.err, segmentadmin.ErrBadOptions)
 	assert.Empty(t, mem.Members(refOfSegment(segFlags)))
+}
+
+// TestRun_importDiff_unchangedKeepsFingerprint: a difference import whose input equals the members writes no member
+// and leaves the fingerprint of the last S3 round as it was (a local file has none to write), so that the next sync
+// finds the source unchanged; an input that differs removes it, because it no longer describes the members.
+func TestRun_importDiff_unchangedKeepsFingerprint(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		stdin           string
+		wantFingerprint bool
+	}{
+		{name: "the same ids", stdin: idsAB, wantFingerprint: true},
+		{name: "the same ids in another order", stdin: "b\na\n", wantFingerprint: true},
+		{name: "another list", stdin: "a\nc\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
+			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+
+			client.put(keyList, idsAB)
+			require.NoError(t, runS3On(t, connect, client, syncArgs(segVIP, flagDiff)...).err)
+
+			before, found, err := fake.Value(t.Context(), sourceKey)
+			require.NoError(t, err)
+			require.True(t, found)
+
+			got := runOn(t, connect, tt.stdin, cmdArgs(cmdImport, segVIP, flagDiff, flagFrom, "-")...)
+			require.NoError(t, got.err)
+
+			after, found, err := fake.Value(t.Context(), sourceKey)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantFingerprint, found)
+
+			if tt.wantFingerprint {
+				assert.Equal(t, before, after)
+			}
+		})
+	}
 }

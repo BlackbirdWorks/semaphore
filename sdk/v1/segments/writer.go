@@ -42,6 +42,11 @@ var (
 	// same call again applies what is missing and records it; [Writer.Bump] records a change that was applied.
 	ErrMetaNotWritten = errors.New(
 		"the metadata was not written: repeat the call, or call Bump to record a change that was applied")
+	// ErrNotMarked is returned by [Writer.MarkPending] when the mark could not be set: nothing was written.
+	ErrNotMarked = errors.New("the pending mark was not set: nothing was written")
+	// ErrNoPendingMark is returned by [Writer.Record] and [Writer.Unmark] for the zero [PendingMark]: the mark must be
+	// the one that [Writer.MarkPending] returned.
+	ErrNoPendingMark = errors.New("no pending mark: pass the mark that MarkPending returned")
 	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
@@ -145,10 +150,11 @@ type callConfig struct {
 }
 
 // WithBeforeWrite sets a step that [Writer.Set] and [Writer.SetFrom] run once, under the lock, after the whole input
-// was read and accepted and before the first write of the call (a dry run runs none). The step is how a caller keeps a
-// record of its own (the fingerprint of the source that the members came from) from outliving a change that is about to
-// be made, without touching it when the input cannot be read: an error of the step ends the call with nothing written.
-// [Writer.Add], [Writer.Remove] and their From forms ignore it.
+// was read and accepted and before the first write of the call. A dry run runs none, and neither does a call whose
+// input equals the members: it writes none. The step is how a caller keeps a record of its own (the fingerprint of the
+// source that the members came from) from outliving a change that is about to be made, without touching it when the
+// input cannot be read: an error of the step ends the call with nothing written. [Writer.Add], [Writer.Remove] and
+// their From forms ignore it.
 func WithBeforeWrite(step func(ctx context.Context) error) CallOption {
 	return func(c *callConfig) { c.beforeWrite = step }
 }

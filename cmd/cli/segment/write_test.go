@@ -30,6 +30,8 @@ const (
 	segNover   = "nover"
 	snapKey    = "semaphore:segment:{snap}"
 	snapMeta   = "semaphore:segment:{snap}:meta"
+	noverKey   = "semaphore:segment:{nover}"
+	noverMeta  = "semaphore:segment:{nover}:meta"
 	snapVers   = "snap:version"
 	vipMeta    = "semaphore:segment:{vip}:meta"
 	flagsMeta  = "semaphore:segment:{flags}:meta"
@@ -45,6 +47,7 @@ const (
 	wantNotSwapped = "swapped: false"
 	wantRemoved1   = "removed: 1"
 	wantNotExists  = "exists: false"
+	wantMetaV2     = "meta version: 2"
 )
 
 // connectFunc gives a new connection to the store of a test. A command closes the one it was given, so each call is a
@@ -295,7 +298,17 @@ func writeEditCases() []writeCase {
 				{args: cmdArgs(cmdBump, segSnap)},
 			},
 			wantMembers: []string{"a"}, wantAnnounced: true, wantMetaKnown: true,
-			wantOut:  []string{wantVersionLine, "meta version: 2"},
+			wantOut:  []string{wantVersionLine, wantMetaV2},
+			wantMeta: store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeSnapshot, Members: 1, HasMembers: true},
+		},
+		{
+			name: "bump of a snapshot segment without a version key counts the metadata up", segment: segNover,
+			steps: []step{
+				{stdin: "a\n", args: cmdArgs(cmdImport, segNover, flagFrom, "-", flagDiff)},
+				{args: cmdArgs(cmdBump, segNover)},
+			},
+			wantMembers: []string{"a"}, wantMetaKnown: true,
+			wantOut:  []string{wantMetaV2, "metadata version was raised"},
 			wantMeta: store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeSnapshot, Members: 1, HasMembers: true},
 		},
 		{
@@ -306,7 +319,7 @@ func writeEditCases() []writeCase {
 				{args: cmdArgs(cmdBump, segVIP)},
 			},
 			wantMembers: []string{"a"}, wantAnnounced: true, wantMetaKnown: true,
-			wantOut:  []string{wantVersionLine, "meta version: 2"},
+			wantOut:  []string{wantVersionLine, wantMetaV2},
 			wantMeta: store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeLookup, Members: 1, HasMembers: true},
 		},
 		{
@@ -318,11 +331,6 @@ func writeEditCases() []writeCase {
 			wantErr: segment.ErrLookupBump, wantMembers: []string{"a"}, wantMetaKnown: true,
 			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, Members: 1, HasMembers: true},
 		},
-		{
-			name: "bump needs a version key", segment: segNover,
-			steps:   []step{{args: cmdArgs(cmdBump, segNover)}},
-			wantErr: segment.ErrNoVersionKey, wantMembers: []string{},
-		},
 	}
 }
 
@@ -332,6 +340,8 @@ func refOfSegment(name string) *store.Ref {
 		return &store.Ref{Name: name, Key: flagsKey, Layout: store.LayoutKeys}
 	case segSnap:
 		return &store.Ref{Name: name, Key: snapKey, Layout: store.LayoutSet}
+	case segNover:
+		return &store.Ref{Name: name, Key: noverKey, Layout: store.LayoutSet}
 	}
 
 	return &store.Ref{Name: name, Key: liveKey, Layout: store.LayoutSet}
@@ -343,6 +353,8 @@ func metaKeyOf(name string) string {
 		return flagsMeta
 	case segSnap:
 		return snapMeta
+	case segNover:
+		return noverMeta
 	}
 
 	return vipMeta

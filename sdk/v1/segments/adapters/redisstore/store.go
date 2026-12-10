@@ -382,13 +382,13 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite
 }
 
 // SetPending implements [store.Store].
-func (s *Store) SetPending(ctx context.Context, key, id string) error {
-	err := s.admin.SetPending(ctx, key, id)
+func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) {
+	previous, err := s.admin.SetPending(ctx, key, id)
 	if err != nil {
-		return fmt.Errorf("mark pending: %w", err)
+		return "", fmt.Errorf("mark pending: %w", err)
 	}
 
-	return nil
+	return previous, nil
 }
 
 // ClearPending implements [store.Store].

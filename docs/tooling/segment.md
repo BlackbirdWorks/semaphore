@@ -187,7 +187,7 @@ the version token, the ttl of the set when it has one, and the import lock with 
 semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment vip
 ```
 
-Writes a new version to the version key of the definition and counts the metadata up (three tries). Use it when an import or an edit reports that the version was not bumped. A definition without `version.key` is refused, except a lookup segment whose metadata needs repair (a pending mark or no record): then only the metadata is written. A lookup segment with a `version.key` is bumped: relays drop their cached answers at once.
+Writes a new version to the version key of the definition and counts the metadata up (three tries). Use it when an import or an edit reports that the version was not bumped. A snapshot segment without `version.key` is bumped through the metadata version, which relays that follow it read. A lookup segment without `version.key` has no key to write: it is refused, except when its metadata needs repair (a pending mark or no record), then only the metadata is written. A lookup segment with a `version.key` is bumped: relays drop their cached answers at once.
 
 ## Output and exit codes
 

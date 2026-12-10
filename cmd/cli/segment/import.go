@@ -92,10 +92,13 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 	return wrapErr(err)
 }
 
-// swap imports src by the atomic swap, then records the change in the metadata of the writer (the version counts up,
-// the members are the true count, the pending mark is cleared) through the code that the writer's own calls use, so
-// that stat and a later diff import never see a record that the swap made false. The swap has written the version key;
-// the record does not write it again. A dry run, a refused swap and a swap whose result is unknown record nothing.
+// swap imports src by the atomic swap, with a mark before it and a record after it. The mark of the change is set
+// before the swap (a process that dies anywhere after it leaves a mark that a repeat of the command, or a bump,
+// repairs), the swap runs, and the record (the version counts up, the members are the true count) clears that mark
+// through the code that the writer's own calls use, so that stat and a later diff import never see a record that the
+// swap made false. The swap has written the version key; the record does not write it again. A dry run sets no mark. A
+// swap that provably changed nothing (refused, or failed before the swap) takes its mark away again; one whose result
+// is unknown leaves it, and the next call announces.
 //
 // The fingerprint of the source is the last write of the round: the swap runs without it (and so removes the old one,
 // which no longer describes the set), and it is recorded once the metadata is. A failure on the way leaves no
@@ -106,21 +109,44 @@ func (s *session) swap(
 	swapOpts := *opts
 	swapOpts.Fingerprint = ""
 
-	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, swapOpts)
-	if err != nil {
-		return rep, fmt.Errorf("%w", err)
+	var (
+		writer *segments.Writer
+		mark   segments.PendingMark
+	)
+
+	if !opts.DryRun {
+		var err error
+
+		writer, err = s.writer(0)
+		if err != nil {
+			return nil, err
+		}
+
+		mark, err = writer.MarkPending(ctx, s.target.Name)
+		if err != nil {
+			// the members are not touched: nothing was written
+			return nil, &hinted{err: err, lines: []string{"next: run the same command again"}}
+		}
 	}
 
-	if rep == nil || rep.DryRun || !rep.Swapped {
+	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, swapOpts)
+	if rep == nil || !rep.Swapped {
+		if !errors.Is(err, segmentadmin.ErrSwapUnknown) && writer != nil {
+			_ = writer.Unmark(ctx, s.target.Name, mark) // the swap changed nothing: the mark would be false for ever
+		}
+
+		if err != nil {
+			return rep, fmt.Errorf("%w", err)
+		}
+
 		return rep, nil
 	}
 
-	writer, err := s.writer(0)
 	if err != nil {
-		return rep, err
+		return rep, fmt.Errorf("%w", err) // swapped, not finished: the mark stays for the next call
 	}
 
-	_, err = writer.Record(ctx, s.target.Name)
+	_, err = writer.Record(ctx, s.target.Name, mark)
 	if errors.Is(err, segments.ErrWriterRunning) {
 		err = &hinted{err: err, lines: []string{
 			"state: the members and the version key are written, the metadata record is not: another writer holds the lock",
@@ -129,7 +155,7 @@ func (s *session) swap(
 	}
 
 	if err != nil {
-		return rep, s.hint(err)
+		return rep, s.hint(ctx, err)
 	}
 
 	return rep, s.recordFingerprint(ctx, opts.Fingerprint)
@@ -172,7 +198,7 @@ func (cmd *ImportCmd) diffIn(ctx context.Context, sess *session, src segmentadmi
 		}
 	}
 
-	return wrapErr(sess.hint(err))
+	return wrapErr(sess.hint(ctx, err))
 }
 
 // diffOptions are the settings of a diff import.
@@ -184,8 +210,9 @@ type diffOptions struct {
 }
 
 // diff makes the segment the ids of src through the writer. The fingerprint of the members that were there is removed
-// under the lock once the whole input is read, before the first write (a dry run writes nothing, and an input that
-// cannot be read changes nothing, so both keep it), so that no change that is left half done, and no
+// under the lock once the whole input is read, before the first write, and only when a member is to be written (an
+// input equal to the members leaves it as it was; a dry run writes nothing, and an input that cannot be read changes
+// nothing, so both keep it), so that no change that is left half done, and no
 // import of another input, leaves a fingerprint that does not describe the members. A source that has a fingerprint
 // gets it recorded where a swap records it, once the members are written: a crash in between makes the next sync
 // write nothing and record it. Two importers of one segment at the same time are refused by the lock for the members,

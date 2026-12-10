@@ -179,3 +179,17 @@ func TestMemory_Replace_releaseFails(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "2", mem.Hash("m")["members"]) // counted at the write
 }
+
+// TestMemory_Mark: Mark sets the pending mark like another writer, and SetPending then reports it as the one it
+// replaced.
+func TestMemory_Mark(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.Mark("m", "theirs")
+	assert.Equal(t, "theirs", mem.Hash("m")["pending"])
+
+	previous, err := mem.SetPending(t.Context(), "m", "mine")
+	require.NoError(t, err)
+	assert.Equal(t, "theirs", previous)
+}

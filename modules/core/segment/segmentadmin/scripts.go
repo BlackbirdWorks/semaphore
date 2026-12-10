@@ -136,6 +136,15 @@ end
 return version
 `
 
+	// SetPendingScript: KEYS meta. ARGV id. Sets the pending field and returns the value that it replaced (empty when
+	// there was none), in one step: no other writer's mark can fall between the read and the write.
+	SetPendingScript = `-- set pending
+local old = redis.call('HGET', KEYS[1], 'pending')
+redis.call('HSET', KEYS[1], 'pending', ARGV[1])
+if old then return old end
+return ''
+`
+
 	// ClearPendingScript: KEYS meta. ARGV id. Removes the pending field when it holds the id.
 	ClearPendingScript = `-- clear pending
 if redis.call('HGET', KEYS[1], 'pending') == ARGV[1] then return redis.call('HDEL', KEYS[1], 'pending') end

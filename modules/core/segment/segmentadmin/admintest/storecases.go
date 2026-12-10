@@ -525,7 +525,8 @@ func caseHashKey(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 	_, err = store.SAdd(ctx, memberPrefix+"s", []string{"x"}, 0)
 	require.NoError(tb, err)
 
-	require.NoError(tb, store.SetPending(ctx, hashKey, "p"))
+	_, err = store.SetPending(ctx, hashKey, "p")
+	require.NoError(tb, err)
 
 	scan := func() string {
 		var found []string
@@ -753,7 +754,9 @@ func casePending(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 
 	const key = pendingHash
 
-	require.NoError(tb, store.SetPending(ctx, key, "one"))
+	previous, err := store.SetPending(ctx, key, "one")
+	require.NoError(tb, err)
+	require.Empty(tb, previous)
 
 	set := pendingOf(ctx, tb, store)
 
@@ -764,7 +767,7 @@ func casePending(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, ClearPending: "two",
 	}
 
-	_, err := store.WriteMeta(ctx, key, write)
+	_, err = store.WriteMeta(ctx, key, write)
 	require.NoError(tb, err)
 
 	wrong := pendingOf(ctx, tb, store)
@@ -775,7 +778,9 @@ func casePending(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 
 	right := pendingOf(ctx, tb, store)
 
-	require.NoError(tb, store.SetPending(ctx, key, "late"))
+	previous, err = store.SetPending(ctx, key, "late")
+	require.NoError(tb, err)
+	require.Empty(tb, previous)
 	require.NoError(tb, store.ClearPending(ctx, key, "late"))
 
 	return fmt.Sprintf("set=%s other=%s wrong=%s right=%s late=%s", set, other, wrong, right,
@@ -945,10 +950,11 @@ func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmen
 func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	t.Helper()
 
-	require.ErrorIs(t, store.SetPending(ctx, pendingHash, "x"), segmentadmin.ErrStore)
+	_, err := store.SetPending(ctx, pendingHash, "x")
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
 	require.ErrorIs(t, store.ClearPending(ctx, pendingHash, "x"), segmentadmin.ErrStore)
 
-	_, err := store.SRem(ctx, liveKey, []string{"a"})
+	_, err = store.SRem(ctx, liveKey, []string{"a"})
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
 	_, err = store.SetKeys(ctx, []string{memberPrefix + "a"})

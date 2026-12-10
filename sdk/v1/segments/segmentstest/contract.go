@@ -533,7 +533,9 @@ func runPending(ctx context.Context, t *testing.T, backend store.Store, key stri
 		return meta.Pending, found
 	}
 
-	require.NoError(t, backend.SetPending(ctx, key, "one"))
+	previous, err := backend.SetPending(ctx, key, "one")
+	require.NoError(t, err)
+	assert.Empty(t, previous, "no mark was there")
 
 	got, found := pendingOf()
 	assert.Equal(t, "one", got)
@@ -544,7 +546,9 @@ func runPending(ctx context.Context, t *testing.T, backend store.Store, key stri
 	got, _ = pendingOf()
 	assert.Equal(t, "one", got)
 
-	require.NoError(t, backend.SetPending(ctx, key, "two")) // a newer change replaces the mark
+	previous, err = backend.SetPending(ctx, key, "two") // a newer change replaces the mark
+	require.NoError(t, err)
+	assert.Equal(t, "one", previous, "the call returns the mark that it replaced, read in the step that writes")
 
 	write := &store.MetaWrite{
 		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: store.LayoutSet, Mode: modeLookup,
@@ -567,7 +571,9 @@ func runPending(ctx context.Context, t *testing.T, backend store.Store, key stri
 	got, _ = pendingOf()
 	assert.Empty(t, got)
 
-	require.NoError(t, backend.SetPending(ctx, key, "three"))
+	previous, err = backend.SetPending(ctx, key, "three")
+	require.NoError(t, err)
+	assert.Empty(t, previous, "the mark was cleared")
 	require.NoError(t, backend.ClearPending(ctx, key, "three"))
 
 	got, _ = pendingOf()

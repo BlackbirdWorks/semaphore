@@ -198,7 +198,8 @@ func wrapErr(err error) error {
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown
 	case errors.Is(err, segmentadmin.ErrStore), errors.Is(err, segments.ErrNotAnnounced),
-		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrPartial):
+		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrNotMarked),
+		errors.Is(err, segments.ErrPartial):
 		code = helper.ExitTransport
 	default:
 		return err
