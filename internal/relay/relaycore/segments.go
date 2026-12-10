@@ -28,9 +28,12 @@ type SegmentsStatus struct {
 // error.
 type SegmentSetHealth struct {
 	// Lookups is the state of each lookup segment of the set: its cache as it runs, its version and its breaker.
-	Lookups    map[string]SegmentLookupState `json:"lookups,omitempty"`
-	Healthy    int                           `json:"healthy"`
-	StoreError int                           `json:"storeError"`
+	Lookups map[string]SegmentLookupState `json:"lookups,omitempty"`
+	// Snapshots is the state of each snapshot segment of the set: where its version comes from and, for a segment that
+	// follows the metadata of the segment writer, what the relay saw of it.
+	Snapshots  map[string]segmentruntime.SnapshotStatus `json:"snapshots,omitempty"`
+	Healthy    int                                      `json:"healthy"`
+	StoreError int                                      `json:"storeError"`
 }
 
 // SegmentLookupState is the live state of the object of one lookup segment (its cache, version and breaker).
@@ -87,6 +90,7 @@ func (c *Core) segmentsStatus() SegmentsStatus {
 			Healthy:    healthy,
 			StoreError: failing,
 			Lookups:    lookupStates(set.Segments.View),
+			Snapshots:  set.Segments.View.SnapshotStatus(),
 		}
 	}
 

@@ -42,7 +42,10 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 )
 
 const (
@@ -672,12 +675,15 @@ const (
 	kindRedis     = "redis"
 	cmdExists     = "+exists"
 	cmdGet        = "+get"
+	cmdHmget      = "+hmget"
+	aclMember     = "alice"
 	cmdMulti      = "+multi"
 	cmdExec       = "+exec"
 	cmdSmismember = "+smismember"
 	cmdSscan      = "+sscan"
 	flagUnknown   = "f-unknown"
 	flagSnap      = "f-snap"
+	flagMeta      = "f-meta"
 	flagSet       = "f-set"
 	flagKeys      = "f-keys"
 )
@@ -703,6 +709,11 @@ f-snap:
   targeting:
     - {name: m, query: 'targetingKey in segment("asnap")', variation: on}
   defaultRule: {name: default, variation: off}
+f-meta:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: m, query: 'targetingKey in segment("ameta")', variation: on}
+  defaultRule: {name: default, variation: off}
 `
 
 // aclSegmentsYAML has one segment for each feature: a set that is asked (lookup), keys that are asked, a set whose
@@ -711,7 +722,8 @@ const aclSegmentsYAML = segHeaderYAML +
 	"  - name: aset\n    connection: acl\n    mode: lookup\n    key: aud\n" +
 	"  - name: akeys\n    connection: acl\n    mode: lookup\n    layout: keys\n    key: \"staff:\"\n" +
 	"  - name: aunknown\n    connection: acl\n    mode: lookup\n    key: aud\n    missingKey: unknown\n" +
-	"  - name: asnap\n    connection: acl\n    key: snap\n    version: {key: snap-version, interval: 100ms}\n"
+	"  - name: asnap\n    connection: acl\n    key: snap\n    version: {key: snap-version, interval: 100ms}\n" +
+	"  - name: ameta\n    connection: acl\n    key: meta-set\n"
 
 // aclCase is a kind of store, the commands of its documented read-only ACL line, and what each of them is needed for.
 type aclCase struct {
@@ -726,7 +738,7 @@ func aclCases() []aclCase {
 	return []aclCase{
 		{
 			kind: kindValkey,
-			line: []string{"+hello", cmdSmismember, cmdExists, cmdSscan, cmdGet, cmdMulti, cmdExec},
+			line: []string{"+hello", cmdSmismember, cmdExists, cmdSscan, cmdGet, cmdHmget, cmdMulti, cmdExec},
 			needed: map[string][]string{
 				// not needed: without HELLO the client opens the connection with AUTH (RESP2) and every feature works
 				"+hello":      {},
@@ -734,6 +746,9 @@ func aclCases() []aclCase {
 				cmdExists:     {flagKeys, flagUnknown},
 				cmdSscan:      {flagSnap},
 				cmdGet:        {flagSnap},
+				// not needed: without it the relay follows no SDK metadata, logs one warning, and every snapshot set is
+				// read as it was before the feature (checked in the test)
+				cmdHmget: {},
 				// not needed: without them the connection (atomic unset) sends the lookups without a transaction and
 				// logs one warning
 				cmdMulti: {},
@@ -797,7 +812,7 @@ func awaitFlag(t *testing.T, rig *v2, flag string, wantMember bool, msg string) 
 
 	// A member is certain whatever the existence check says (a SMISMEMBER hit is a member), so a store that refuses
 	// EXISTS still answers for alice: the denied case asks about a value that is in no set, which needs every command.
-	who := "alice"
+	who := aclMember
 	if !wantMember {
 		who = "mallory"
 	}
@@ -829,6 +844,7 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 			store := startValkey(t)
 			store.add(t, "aud", "alice")
 			store.add(t, "snap", "alice")
+			aclSeedMeta(t, store)
 
 			for _, key := range []string{"snap-version", "staff:alice"} {
 				require.NoError(
@@ -864,6 +880,10 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 					awaitFlag(t, rig, flag, true, flag+" works with the documented line")
 				}
 
+				if acl.kind == kindValkey {
+					awaitMetaSource(t, rig, segmentruntime.VersionFromSDK, "the line lets the relay follow the SDK")
+				}
+
 				rig.awaitReady(t)
 
 				assertRelayCannotWrite(t, store)
@@ -880,7 +900,34 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 	}
 }
 
-func aclAllFlags() []string { return []string{flagSet, flagKeys, flagUnknown, flagSnap} }
+func aclAllFlags() []string { return []string{flagSet, flagKeys, flagUnknown, flagSnap, flagMeta} }
+
+// aclSeedMeta writes the members of the segment that follows the SDK metadata through the real writer of the SDK, so
+// that the metadata is there.
+func aclSeedMeta(t *testing.T, store *valkeyStore) {
+	t.Helper()
+
+	backend, err := valkeystore.New(store.client)
+	require.NoError(t, err)
+
+	writer, err := segments.New(backend, []segments.Definition{
+		{Name: "ameta", Key: "meta-set", Mode: segments.ModeSnapshot},
+	})
+	require.NoError(t, err)
+
+	_, err = writer.Set(t.Context(), "ameta", []string{aclMember})
+	require.NoError(t, err)
+}
+
+// awaitMetaSource waits until the status says where the version of the segment ameta comes from.
+func awaitMetaSource(t *testing.T, rig *v2, want segmentruntime.VersionSource, msg string) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		got := rig.core.Status().Segments.Sets[setName].Snapshots["ameta"].VersionSource
+		assert.Equal(collect, want, got, msg)
+	}, eventually, poll, msg)
+}
 
 // logACLDenials logs what the store refused when the test failed.
 func logACLDenials(t *testing.T, store *valkeyStore) {
@@ -967,6 +1014,10 @@ func runWithoutCommand(t *testing.T, store *valkeyStore, acl *aclCase, removed s
 		for _, flag := range aclAllFlags() {
 			awaitFlag(t, rig, flag, true, flag+" works without "+removed)
 		}
+	}
+
+	if removed == cmdHmget {
+		awaitMetaSource(t, rig, "", "without +hmget the relay follows no SDK metadata")
 	}
 
 	rig.awaitReady(t)

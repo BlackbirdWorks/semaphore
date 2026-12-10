@@ -165,17 +165,17 @@ func TestRequireMode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := segment.RequireMode(segAlpha, tt.mode, "redis", tt.store)
+			err := segment.RequireMode(segAlpha, tt.mode, "redis", &tt.store)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
-				assert.True(t, segment.SupportsMode(tt.store, tt.mode))
+				assert.True(t, segment.SupportsMode(&tt.store, tt.mode))
 
 				return
 			}
 
 			require.ErrorIs(t, err, segment.ErrUnsupportedMode)
 			require.EqualError(t, err, tt.wantErr)
-			assert.False(t, segment.SupportsMode(tt.store, tt.mode))
+			assert.False(t, segment.SupportsMode(&tt.store, tt.mode))
 		})
 	}
 }
@@ -200,7 +200,7 @@ func TestRequireVersioner(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := segment.RequireVersioner(segAlpha, "file", tt.store)
+			err := segment.RequireVersioner(segAlpha, "file", &tt.store)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 
@@ -310,4 +310,28 @@ func TestDefinitionMissingKeyAndLayout(t *testing.T) {
 	keys := segment.Definition{Name: segAlpha, Dynamic: true, Layout: segment.LayoutKeys}
 	require.ErrorIs(t, keys.Validate(), segment.ErrKeysSnapshot)
 	assert.Equal(t, segment.MissingNotMember, segment.MissingKey("").Effective())
+}
+
+// A metadata has a version once the writer announced a change: the hash of a segment written for the first time
+// holds the pending mark only.
+func TestSDKMeta_HasVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		meta segment.SDKMeta
+		want bool
+	}{
+		{name: "nothing announced", meta: segment.SDKMeta{Pending: true}},
+		{name: "a version", meta: segment.SDKMeta{Version: 1}, want: true},
+		{name: "a time", meta: segment.SDKMeta{UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.meta.HasVersion())
+		})
+	}
 }

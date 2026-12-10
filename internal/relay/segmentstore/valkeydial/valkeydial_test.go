@@ -300,3 +300,36 @@ func TestConnectionsValkeyServesStub(t *testing.T) {
 	require.NoError(t, conns.Shutdown(t.Context()))
 	assert.Equal(t, "closed", dialtest.StateOf(conns, "store"))
 }
+
+// A binding of a Valkey connection reads the metadata of the segment writer for the definitions that ask for it, and
+// reads nothing when none does.
+func TestHandleBindsTheMetadataReader(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	plan := valkeydial.New().Plan(valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`),
+		segmentstore.Env{})
+
+	handle, err := plan.Dial(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, handle.Close()) })
+
+	binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+		{Name: segAudience, Key: segKey, Layout: segment.LayoutSet},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, binding.Meta)
+	require.NoError(t, binding.Meta.RefreshMeta(t.Context()), "no definition follows it: nothing is read")
+
+	_, found := binding.Meta.MetaOf(segAudience)
+	assert.False(t, found)
+
+	followed, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+		{Name: segAudience, Key: segKey, Layout: segment.LayoutSet, MetaVersion: true},
+	})
+	require.NoError(t, err)
+
+	version, err := followed.Versioner.Version(t.Context(), segAudience)
+	require.ErrorIs(t, err, segment.ErrNoVersion, "no metadata read yet")
+	assert.Empty(t, version)
+}

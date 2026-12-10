@@ -19,6 +19,9 @@ type SegmentCountsInfo struct {
 // rejected alone, the rest of its document is applied, and it answers as a segment without a provider. The reasons are
 // in the log, never in this answer.
 type DynamicStatesInfo struct {
+	// Snapshots is where the version of each served snapshot segment comes from, sorted by name; left out when the
+	// flag set has none.
+	Snapshots []SegmentVersionInfo `json:"snapshots,omitempty"`
 	// Valid is the number of dynamic segments that the connections can serve.
 	Valid int `json:"valid"`
 	// Rejected is the number of dynamic definitions that were rejected.

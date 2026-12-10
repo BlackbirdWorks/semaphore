@@ -208,8 +208,8 @@ func TestKind(t *testing.T) {
 
 	assert.Equal(t, "mongodb", kind.Type())
 	assert.True(t, caps.Serves())
-	assert.True(t, segment.SupportsMode(caps, segment.ModeSnapshot))
-	assert.False(t, segment.SupportsMode(caps, segment.ModeLookup), "the lookup mode is not served")
+	assert.True(t, segment.SupportsMode(&caps, segment.ModeSnapshot))
+	assert.False(t, segment.SupportsMode(&caps, segment.ModeLookup), "the lookup mode is not served")
 	assert.NotEqual(t, segment.Versioner(nil), caps.Versioner, "a segment with a version key needs a versioner")
 }
 

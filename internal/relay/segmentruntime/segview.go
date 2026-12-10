@@ -31,6 +31,9 @@ type BoundDefinition struct {
 	VersionKey string
 	// Layout is how the members are stored.
 	Layout segment.Layout
+	// MetaVersion is true for a snapshot segment whose definition declares no version: a store that reads the metadata
+	// of the segment writer (see [segment.MetaWatcher]) takes the version of the segment from it.
+	MetaVersion bool
 }
 
 // Binding is what a connection serves for a set of definitions: the same three behaviours that a kind states in
@@ -314,6 +317,19 @@ func versionOf(def *flagspec.SegmentDefinition) *flagspec.SegmentVersion {
 }
 
 func versionKey(def *flagspec.SegmentDefinition) string { return versionOf(def).Key }
+
+// followsMeta reports whether a definition takes its version from the metadata of the segment writer, on a store that
+// reads it: a snapshot segment that declares no version.
+func followsMeta(def *flagspec.SegmentDefinition) bool {
+	return isSnapshot(def) && !declaresVersion(def)
+}
+
+// declaresVersion reports whether the definition says where its version is: a key or a value.
+func declaresVersion(def *flagspec.SegmentDefinition) bool {
+	version := versionOf(def)
+
+	return version.Key != "" || version.Value != ""
+}
 
 // Serves reports whether the view answers the segment.
 func (v *View) Serves(name string) bool {
