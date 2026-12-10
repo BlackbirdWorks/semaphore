@@ -21,6 +21,9 @@ import (
 const (
 	wantTimeout = 7 * time.Second
 	plainURI    = "mongodb://127.0.0.1:27017"
+	// the two fake passwords of the login test are opaque strings, not words.
+	loginRight = "ZmluZQ=="
+	loginWrong = "YmFk"
 )
 
 func TestOptions(t *testing.T) {
@@ -228,6 +231,48 @@ func TestRequirePrimary(t *testing.T) {
 			default:
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+// Refused answers the same for one event, whichever error the driver reports first (the failed login or the pool that
+// it cleared): a login that the server rejects is a refusal, a login that ends with no answer is not.
+func TestRefused_RealDriverLogin(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		fault mongofake.Fault
+		want  bool
+	}{
+		{name: "the server rejects the login", want: true},
+		{name: "the server rejects the login and closes", fault: mongofake.FaultDropAfterAnswer, want: true},
+		{name: "the server closes with no answer", fault: mongofake.FaultDrop},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+			srv.Require("reader", loginRight)
+			srv.InjectOn("saslStart", tt.fault)
+
+			opts, err := mongoclient.Options(
+				"mongodb://reader:"+loginWrong+"@"+srv.Host()+"/?authMechanism=PLAIN&directConnection=true",
+				mongoclient.TLS{}, wantTimeout)
+			require.NoError(t, err)
+
+			opts.SetServerSelectionTimeout(2 * time.Second)
+
+			client, err := mongo.Connect(opts)
+			require.NoError(t, err)
+
+			t.Cleanup(func() { _ = client.Disconnect(context.Background()) })
+
+			err = client.Database("flags").Collection("c").FindOne(t.Context(), map[string]any{}).Err()
+			require.Error(t, err)
+			assert.Equal(t, tt.want, mongoclient.Refused(err), "%v", err)
 		})
 	}
 }

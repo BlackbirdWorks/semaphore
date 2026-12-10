@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
 const (
@@ -72,6 +73,8 @@ segments:
   - {name: vip, connection: fast, mode: lookup, version: {key: vip:version}}
   - {name: plain, connection: cache, mode: lookup}
   - {name: flags, connection: fast, mode: lookup, layout: keys, key: "f:"}
+  - {name: snap, connection: fast, version: {key: "snap:version"}}
+  - {name: nover, connection: fast}
   - {name: ghost, connection: nowhere, mode: lookup}
   - {name: odd, connection: store, mode: lookup}
   - {name: fixed, members: [a]}
@@ -101,9 +104,14 @@ func runCmd(t *testing.T, store *admintest.Fake, stdin string, files map[string]
 
 	var out, errOut bytes.Buffer
 
+	var backend *segment.Backend
+	if store != nil {
+		backend = &segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}
+	}
+
 	err := runWith(
 		t.Context(),
-		store,
+		connectTo(backend),
 		strings.NewReader(stdin),
 		files,
 		&helper.Streams{Stdout: &out, Stderr: &errOut},
@@ -113,8 +121,19 @@ func runCmd(t *testing.T, store *admintest.Fake, stdin string, files map[string]
 	return &outcome{stdout: out.String(), stderr: errOut.String(), err: err}
 }
 
+// connectTo is the connector of one backend: nil is a store that cannot be reached.
+func connectTo(backend *segment.Backend) segment.Connector {
+	return func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
+		if backend == nil {
+			return nil, errConnect
+		}
+
+		return backend, nil
+	}
+}
+
 func runWith(
-	ctx context.Context, store *admintest.Fake, stdin io.Reader, files map[string]string, streams *helper.Streams,
+	ctx context.Context, connect segment.Connector, stdin io.Reader, files map[string]string, streams *helper.Streams,
 	args []string,
 ) error {
 	deps := segment.Deps{
@@ -134,13 +153,7 @@ func runWith(
 
 			return nil, io.ErrUnexpectedEOF
 		},
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error) {
-			if store == nil {
-				return nil, errConnect
-			}
-
-			return store, nil
-		},
+		Connect: connect,
 	}
 
 	err := segment.Run(ctx, args, streams, &deps)
@@ -243,10 +256,6 @@ func runCases1() []runCase {
 			preload: []string{memberOld}, wantOut: []string{wantSwapped}, wantVersion: true,
 		},
 		{
-			name: "keys layout import is refused", args: append([]string{cmdImport, flagFrom, "-"}, common("flags")...),
-			stdin: "a\n", wantErr: segmentadmin.ErrKeysLayout, wantCode: helper.ExitInvalid,
-		},
-		{
 			name: "a store failure has the transport exit code", failOp: "SADD", failAll: true,
 			args: append([]string{cmdImport, flagFrom, "-"}, common(segVIP)...), stdin: "a\n",
 			wantErr: segmentadmin.ErrStore, wantCode: helper.ExitTransport,
@@ -255,27 +264,11 @@ func runCases1() []runCase {
 			name: "missing input file", args: append([]string{cmdImport, flagFrom, "nope.txt"}, common(segVIP)...),
 			wantErr: io.ErrUnexpectedEOF,
 		},
-		{
-			name: cmdAdd, args: append([]string{cmdAdd, "X", " y "}, common(segVIP)...), preload: []string{"a"},
-			wantOut: []string{wantAdded2, wantVersionLine}, wantMembers: []string{"a", "x", "y"}, wantVersion: true,
-		},
-		{
-			name:        "add from standard input",
-			args:        append([]string{cmdAdd, flagFrom, "-"}, common(segVIP)...),
-			stdin:       "q\n",
-			wantOut:     []string{wantAdded1},
-			wantMembers: []string{"q"},
-			wantVersion: true,
-		},
 	}
 }
 
 func runCases2() []runCase {
 	return []runCase{
-		{
-			name: cmdRemove, args: append([]string{cmdRemove, "A"}, common(segVIP)...), preload: []string{"a", "b"},
-			wantOut: []string{"removed: 1"}, wantMembers: []string{"b"}, wantVersion: true,
-		},
 		{
 			name: "a line bound under the minimum is invalid input",
 			args: append([]string{cmdImport, flagFrom, "-", "--max-line-bytes", "4"}, common(segVIP)...), stdin: "a\n",
@@ -285,13 +278,6 @@ func runCases2() []runCase {
 			name: "an import that finds the lock taken is a conflict", lockedBy: "other", preload: []string{memberOld},
 			args: append([]string{cmdImport, flagFrom, "-"}, common(segVIP)...), stdin: "a\n",
 			wantErr: segmentadmin.ErrImportRunning, wantCode: helper.ExitConflict, wantMembers: []string{memberOld},
-		},
-		{
-			name:        "an id with a line break is rejected, not split",
-			args:        append([]string{cmdAdd, "a\nb", "ok"}, common(segVIP)...),
-			wantOut:     []string{wantAdded1, "rejected invalid: 1"},
-			wantMembers: []string{"ok"},
-			wantVersion: true,
 		},
 		{
 			name: "no segments section: the relay defaults apply, a 513 byte id is rejected",
@@ -325,11 +311,6 @@ func runCases2() []runCase {
 			wantErr: segmentadmin.ErrSwapUnknown, wantCode: helper.ExitUnknown,
 		},
 		{
-			name: "an add while an import runs is a conflict", lockedBy: "other", preload: []string{memberOld},
-			args: append([]string{cmdAdd, "a"}, common(segVIP)...), wantErr: segmentadmin.ErrImportRunning,
-			wantCode: helper.ExitConflict, wantMembers: []string{memberOld},
-		},
-		{
 			name: "a segment whose key is one of the keys of an import of another is refused",
 			args: []string{
 				cmdImport,
@@ -346,21 +327,6 @@ func runCases2() []runCase {
 			wantErr:  segmentadmin.ErrKeyOverlap,
 			wantCode: helper.ExitInvalid,
 		},
-		{
-			name: cmdBump, args: append([]string{cmdBump}, common(segVIP)...), wantOut: []string{wantVersionLine},
-			wantVersion: true,
-		},
-		{
-			name: "bump needs a version key", args: append([]string{cmdBump}, common("plain")...),
-			wantErr: segment.ErrNoVersionKey,
-		},
-		{
-			name:    "bump that cannot write says so",
-			failOp:  opSET,
-			failAll: true,
-			args:    append([]string{cmdBump}, common(segVIP)...),
-			wantErr: segmentadmin.ErrNotBumped,
-		},
 	}
 }
 
@@ -376,7 +342,7 @@ func runCases3() []runCase {
 		},
 		{
 			name: "stat of a keys layout", args: append([]string{cmdStat, "--scan-limit", "5"}, common("flags")...),
-			wantOut: []string{"exists: false", "members: 0"},
+			wantOut: []string{wantNotExists, "members: 0"},
 		},
 		{
 			name: "stat failure", failOp: "PTTL", args: append([]string{cmdStat}, common(segVIP)...),
@@ -384,7 +350,7 @@ func runCases3() []runCase {
 		},
 		{
 			name: "default key of a connection with a prefix", args: append([]string{cmdStat}, common("plain")...),
-			wantOut: []string{"exists: false"},
+			wantOut: []string{wantNotExists},
 		},
 		{name: "unknown segment", args: append([]string{cmdStat}, common("none")...), wantErr: segment.ErrNoSegment},
 		{name: "static segment", args: append([]string{cmdStat}, common("fixed")...), wantErr: segment.ErrStatic},
@@ -543,13 +509,6 @@ func TestRun_noMemberIdInOutput(t *testing.T) {
 				[]string{cmdImport, flagFrom, "-", flagDebug, "--format", "csv", "--column", "2"},
 				common(segVIP)...),
 		},
-		{name: cmdAdd, args: append([]string{cmdAdd, canary, flagDebug}, common(segVIP)...)},
-		{
-			name:   "add with a failed bump",
-			failOp: "SET",
-			args:   append([]string{cmdAdd, canary, flagDebug}, common(segVIP)...),
-		},
-		{name: cmdRemove, args: append([]string{cmdRemove, canary, flagDebug}, common(segVIP)...)},
 		{name: cmdStat, args: append([]string{cmdStat, flagDebug}, common(segVIP)...)},
 	}
 
@@ -630,7 +589,7 @@ connections:
 			}
 
 			assert.NotNil(t, store)
-			store.Close()
+			store.Admin.Close()
 		})
 	}
 }
@@ -658,8 +617,8 @@ func TestRun_inputThatNeverEnds(t *testing.T) {
 	go func() {
 		var out, errOut bytes.Buffer
 
-		result <- runWith(ctx, store, input, files(), &helper.Streams{Stdout: &out, Stderr: &errOut},
-			append([]string{cmdImport, flagFrom, "-"}, common(segVIP)...))
+		result <- runWith(ctx, connectTo(&segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}), input, files(),
+			&helper.Streams{Stdout: &out, Stderr: &errOut}, append([]string{cmdImport, flagFrom, "-"}, common(segVIP)...))
 	}()
 
 	select {
@@ -689,7 +648,8 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 func TestRun_resultWriteError(t *testing.T) {
 	t.Parallel()
 
-	err := runWith(t.Context(), admintest.New(), strings.NewReader("a\n"), files(),
+	err := runWith(t.Context(), connectTo(&segment.Backend{Admin: admintest.New(), Segments: segmentstest.NewMemory()}),
+		strings.NewReader("a\n"), files(),
 		&helper.Streams{Stdout: failingWriter{}, Stderr: io.Discard},
 		append([]string{cmdImport, flagFrom, "-"}, common(segVIP)...))
 	require.ErrorIs(t, err, errWrite)

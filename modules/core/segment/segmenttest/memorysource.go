@@ -22,6 +22,8 @@ const (
 	OpMembers Op = "members"
 	// OpContains is [MemorySource.Contains].
 	OpContains Op = "contains"
+	// OpSize is [MemorySource.Size].
+	OpSize Op = "size"
 )
 
 // MemorySource is the in-memory reference implementation of every store interface of package segment: a
@@ -48,6 +50,7 @@ var (
 	_ segment.Provider       = (*MemorySource)(nil)
 	_ segment.SnapshotSource = (*MemorySource)(nil)
 	_ segment.Versioner      = (*MemorySource)(nil)
+	_ segment.Sizer          = (*MemorySource)(nil)
 	_ segment.Existencer     = (*MemorySource)(nil)
 	_ segment.ChangeNotifier = (*MemorySource)(nil)
 )
@@ -174,6 +177,24 @@ func (m *MemorySource) Version(ctx context.Context, name string) (string, error)
 	}
 
 	return segment.AbsentVersion, nil
+}
+
+// Size implements [segment.Sizer]: the number of members of a segment, 0 for a segment that it does not hold.
+func (m *MemorySource) Size(ctx context.Context, name string) (int, error) {
+	err := m.enter(ctx, OpSize)
+	if err != nil {
+		return 0, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	set, ok := m.sets[name]
+	if !ok {
+		return 0, nil
+	}
+
+	return set.Len(), nil
 }
 
 // Members implements [segment.SnapshotSource].

@@ -1,0 +1,70 @@
+package segments_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+const (
+	segVIP       = "vip"
+	segPlain     = "plain"
+	segCats      = "cats"
+	segNope      = "nope"
+	modeSnapshot = "snapshot"
+	layoutSet    = "set"
+	layoutKeys   = "keys"
+	containsVIP  = "CONTAINS vip"
+	applyCats    = "APPLY cats"
+	applyPlain   = "APPLY plain"
+	replaceVIP   = "REPLACE vip"
+	vipKey       = "semaphore:segment:{vip}"
+	vipVersion   = "semaphore:segment:vip:version"
+	vipMeta      = "semaphore:segment:{vip}:meta"
+	plainKey     = "semaphore:segment:{plain}"
+	plainVers    = "semaphore:segment:plain:version"
+	plainMeta    = "semaphore:segment:{plain}:meta"
+	catsKey      = "semaphore:segment:cats:"
+	catsMeta     = "semaphore:segment:{cats}:meta"
+	otherToken   = "other"
+	spacedA      = " A "
+	newlineID    = "a\nb"
+	tooLong      = "toolong"
+	applyVIP     = "APPLY vip"
+	announceVIP  = "ANNOUNCE " + vipVersion
+	metaVIP      = "WRITEMETA " + vipMeta
+)
+
+func definitions() []segments.Definition {
+	return []segments.Definition{
+		{Name: segVIP, Mode: segments.ModeSnapshot, VersionKey: vipVersion},
+		{Name: segPlain, Mode: segments.ModeLookup, VersionKey: plainVers},
+		{Name: segCats, Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+	}
+}
+
+func refOf(name string) *store.Ref {
+	switch name {
+	case segPlain:
+		return &store.Ref{Name: name, Key: plainKey, Layout: store.LayoutSet}
+	case segCats:
+		return &store.Ref{Name: name, Key: catsKey, Layout: store.LayoutKeys}
+	}
+
+	return &store.Ref{Name: name, Key: vipKey, Layout: store.LayoutSet}
+}
+
+func newWriter(t *testing.T, mem *segmentstest.Memory, opts ...segments.Option) *segments.Writer {
+	t.Helper()
+
+	opts = append([]segments.Option{segments.WithWait(instant)}, opts...)
+
+	writer, err := segments.New(mem, definitions(), opts...)
+	require.NoError(t, err)
+
+	return writer
+}

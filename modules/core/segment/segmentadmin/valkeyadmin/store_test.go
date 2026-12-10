@@ -1,6 +1,7 @@
 package valkeyadmin_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -64,3 +65,25 @@ func TestStore_serverDown(t *testing.T) {
 		admintest.RunServerDown(t, maker())
 	})
 }
+
+func TestStore_pageErrors(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+	store := maker()(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	_, err := store.SAdd(t.Context(), "k:{s}", []string{"a"}, 0)
+	require.NoError(t, err)
+
+	_, err = store.SetKeys(t.Context(), []string{"p:a"})
+	require.NoError(t, err)
+
+	stop := errStopScan
+
+	require.ErrorIs(t, store.EachMember(t.Context(), "k:{s}", func([]string) error { return stop }), stop)
+	require.ErrorIs(t, store.EachKey(t.Context(), "p:", func([]string) error { return stop }), stop)
+}
+
+// errStopScan is what a page callback returns to end a scan.
+var errStopScan = errors.New("stop")

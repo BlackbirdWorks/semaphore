@@ -20,6 +20,7 @@ import (
 
 const (
 	replyOK    = "+OK\r\n"
+	cmdMULTI   = "MULTI"
 	protoMax   = 1 << 20
 	maxEntered = 1024
 )
@@ -30,11 +31,13 @@ const (
 type stubServer struct {
 	ln       net.Listener
 	sets     map[string]map[string]bool
-	values   map[string]string   // string keys: the version keys
-	sorted   map[string][]string // the sorted members of a set, cached for SSCAN, dropped when the set is written
+	values   map[string]string            // string keys: the version keys
+	hashes   map[string]map[string]string // hash keys: the metadata of the segments
+	sorted   map[string][]string          // the sorted members of a set, cached for SSCAN, dropped when the set is written
 	keys     map[string]bool
 	counts   map[string]int
 	failSeg  map[string]bool
+	hmgetErr map[string]string // raw error reply of HMGET for the keys that contain the text
 	conns    map[net.Conn]struct{}
 	gate     chan struct{}
 	between  func(name string) // see OnCommand
@@ -43,6 +46,8 @@ type stubServer struct {
 	garbage  string   // the reply to SMISMEMBER and EXISTS when set: bytes written as they are
 	pong     string   // the reply to PING when set
 	noCmd    string   // the name of a command that the server refuses with an error reply
+	noRaw    string   // the error reply that noCmd gets, "unknown command" when empty
+	slots    string   // the reply to CLUSTER SLOTS when set: the stub is then a node of a cluster, see serveCluster
 	seq      []string // replies to the next data commands, in order, before anything else
 	wg       sync.WaitGroup
 	mu       sync.Mutex
@@ -125,12 +130,40 @@ func (s *stubServer) Heal() {
 	s.failSeg = map[string]bool{}
 }
 
+// failHMGet makes HMGET answer the raw error reply for the keys that contain the text, and works for the others.
+func (s *stubServer) failHMGet(text, raw string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.hmgetErr == nil {
+		s.hmgetErr = map[string]string{}
+	}
+
+	s.hmgetErr[text] = raw
+}
+
+// healHMGet removes the per-key HMGET errors.
+func (s *stubServer) healHMGet() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hmgetErr = nil
+}
+
 // refuse makes the server answer an error reply to the command.
 func (s *stubServer) refuse(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.noCmd = name
+	s.noCmd, s.noRaw = name, ""
+}
+
+// refuseWith makes the server answer raw (RESP bytes of an error) to the command.
+func (s *stubServer) refuseWith(name, raw string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.noCmd, s.noRaw = name, raw
 }
 
 // answer makes the server reply to SMISMEMBER and EXISTS with these bytes.
@@ -352,11 +385,30 @@ func (s *stubServer) handshake(name string, args []string) (string, bool) {
 		}
 
 		return replyOK, true
+	case "READONLY":
+		return replyOK, true
 	case "CLUSTER":
+		s.mu.Lock()
+		slots := s.slots
+		s.mu.Unlock()
+
+		if slots != "" {
+			return slots, true
+		}
+
 		return "-ERR This instance has cluster support disabled\r\n", true // a standalone store
 	}
 
 	return "", false
+}
+
+// refusal is the error reply of a command that the server refuses: raw, or an unknown command.
+func refusal(raw, name string) string {
+	if raw != "" {
+		return raw
+	}
+
+	return "-ERR unknown command '" + name + "'\r\n"
 }
 
 // handle returns the reply to a command and false when the connection must be dropped.
@@ -371,6 +423,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 	s.mu.Lock()
 	s.counts[strings.ToLower(name)]++
 	gate, entered, failed, garbage, noCmd, pong := s.gate, s.entered, s.failed, s.garbage, s.noCmd, s.pong
+	noRaw := s.noRaw
 	only, between := s.only, s.between
 	next := ""
 
@@ -396,7 +449,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 	}
 
 	if strings.EqualFold(noCmd, name) {
-		return "-ERR unknown command '" + name + "'\r\n", true
+		return refusal(noRaw, name), true
 	}
 
 	if inTx, done := s.transactionReply(block, name, args, garbage, only, between); done {
@@ -410,7 +463,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 		}
 
 		return "+PONG\r\n", true
-	case cmdSMISMEMBER, cmdEXISTS, "SSCAN", "GET":
+	case cmdSMISMEMBER, cmdEXISTS, "SSCAN", "GET", cmdSCARD, "HMGET":
 		data := s.readData(name, args, garbage, only)
 
 		if between != nil {
@@ -428,10 +481,12 @@ func (s *stubServer) transactionReply(
 	block *txState, name string, args []string, garbage, only string, between func(string),
 ) (string, bool) {
 	switch {
-	case name == "MULTI":
+	case name == cmdMULTI:
 		block.active, block.queued = true, nil
 
 		return replyOK, true
+	case name == cmdEXEC && !block.active:
+		return "-ERR EXEC without MULTI\r\n", true
 	case name == cmdEXEC:
 		queued := block.queued
 		block.active, block.queued = false, nil
@@ -469,7 +524,7 @@ func (s *stubServer) read(name string, args []string) string {
 	defer s.mu.Unlock()
 
 	if s.wrongType(args[0]) {
-		return "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+		return replyWrongType
 	}
 
 	set, isSet := s.sets[args[0]]
@@ -639,9 +694,25 @@ func (s *stubServer) readData(name string, args []string, garbage, only string) 
 		return s.get(args[1])
 	case name == "SSCAN":
 		return s.sscan(args[1:])
+	case name == cmdSCARD:
+		return s.scard(args[1])
+	case name == "HMGET":
+		return s.hmget(args[1:])
 	default:
 		return s.read(name, args[1:])
 	}
+}
+
+// scard answers SCARD: the number of members, 0 for a key that does not exist.
+func (s *stubServer) scard(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.wrongType(key) {
+		return replyWrongType
+	}
+
+	return ":" + strconv.Itoa(len(s.sets[key])) + "\r\n"
 }
 
 // removeSet deletes a set, as an expiry does.
@@ -677,6 +748,7 @@ func newStubServer(tb testing.TB) *stubServer {
 		ln:      ln,
 		sets:    map[string]map[string]bool{},
 		values:  map[string]string{},
+		hashes:  map[string]map[string]string{},
 		sorted:  map[string][]string{},
 		keys:    map[string]bool{},
 		counts:  map[string]int{},
@@ -691,4 +763,115 @@ func newStubServer(tb testing.TB) *stubServer {
 	tb.Cleanup(srv.stop)
 
 	return srv
+}
+
+// addMember adds one member to a set.
+func (s *stubServer) addMember(key, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.sets[key] == nil {
+		s.sets[key] = map[string]bool{}
+	}
+
+	s.sets[key][id] = true
+	delete(s.sorted, key)
+}
+
+// removeMember removes one member of a set; the set stays.
+func (s *stubServer) removeMember(key, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.sets[key], id)
+	delete(s.sorted, key)
+}
+
+// removeKey deletes a string key.
+func (s *stubServer) removeKey(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.keys, key)
+}
+
+// serveCluster makes the stubs one shard of a cluster: the first is the primary of every slot and the others are its
+// replicas. The reply of each to CLUSTER SLOTS names them all, so a valkey-go client that dials the primary opens a
+// cluster client with the replicas as read nodes.
+func serveCluster(tb testing.TB, primary *stubServer, replicas ...*stubServer) {
+	tb.Helper()
+
+	nodes := append([]*stubServer{primary}, replicas...)
+	parts := make([]string, 0, 1+len(nodes))
+	parts = append(parts, "*1\r\n*"+strconv.Itoa(2+len(nodes))+"\r\n:0\r\n:16383\r\n")
+
+	for _, node := range nodes {
+		host, port, err := net.SplitHostPort(node.addr())
+		require.NoError(tb, err)
+
+		parts = append(parts,
+			"*4\r\n$"+strconv.Itoa(len(host))+"\r\n"+host+"\r\n:"+port+"\r\n$2\r\nid\r\n*0\r\n")
+	}
+
+	reply := strings.Join(parts, "")
+
+	for _, node := range nodes {
+		node.mu.Lock()
+		node.slots = reply
+		node.mu.Unlock()
+	}
+}
+
+// hmget answers HMGET key field...: one bulk string for each field the hash has, nil for the others.
+func (s *stubServer) hmget(args []string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.wrongType(args[0]) {
+		return replyWrongType
+	}
+
+	for text, raw := range s.hmgetErr {
+		if strings.Contains(args[0], text) {
+			return raw
+		}
+	}
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(len(args)-1) + "\r\n")
+
+	for _, field := range args[1:] {
+		val, ok := s.hashes[args[0]][field]
+		if !ok {
+			_, _ = out.WriteString("$-1\r\n")
+
+			continue
+		}
+
+		_, _ = out.WriteString("$" + strconv.Itoa(len(val)) + "\r\n" + val + "\r\n")
+	}
+
+	return out.String()
+}
+
+// setHash replaces a hash with the given names and values.
+func (s *stubServer) setHash(key string, pairs ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	hash := map[string]string{}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		hash[pairs[i]] = pairs[i+1]
+	}
+
+	s.hashes[key] = hash
+}
+
+// removeHash deletes a hash.
+func (s *stubServer) removeHash(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.hashes, key)
 }

@@ -469,7 +469,7 @@ func (h *valkeyHandle) Bind(
 		segs[def.Name] = valkeysegment.SegmentOptions{
 			Layout:     valkeysegment.Layout(def.Layout),
 			Key:        def.Key,
-			VersionKey: def.VersionKey,
+			VersionKey: def.VersionKey, MetaVersion: def.MetaVersion,
 		}
 	}
 
@@ -481,7 +481,7 @@ func (h *valkeyHandle) Bind(
 		return nil, fmt.Errorf("valkey provider: %w", err)
 	}
 
-	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov}, nil
+	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov, Sizer: prov, Meta: prov}, nil
 }
 
 // Close implements [segmentstore.Handle].

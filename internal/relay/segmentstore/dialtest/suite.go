@@ -161,9 +161,9 @@ func Run(t *testing.T, suite Suite) {
 		caps := suite.Kind.Capabilities()
 
 		assert.True(t, caps.Serves())
-		assert.True(t, segment.SupportsMode(caps, segment.ModeLookup))
-		assert.True(t, segment.SupportsMode(caps, segment.ModeSnapshot))
-		assert.NoError(t, segment.RequireVersioner(segName, suite.Kind.Type(), caps))
+		assert.True(t, segment.SupportsMode(&caps, segment.ModeLookup))
+		assert.True(t, segment.SupportsMode(&caps, segment.ModeSnapshot))
+		assert.NoError(t, segment.RequireVersioner(segName, suite.Kind.Type(), &caps))
 	})
 
 	t.Run("Plan", func(t *testing.T) { runPlan(t, suite) })

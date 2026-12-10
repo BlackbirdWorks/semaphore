@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -25,6 +27,9 @@ type Store struct {
 	edit   *valkey.Lua
 	lock   *valkey.Lua
 	claim  *valkey.Lua
+	meta   *valkey.Lua
+	unpend *valkey.Lua
+	apply  *valkey.Lua
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -39,6 +44,9 @@ func New(client valkey.Client) *Store {
 		edit:   valkey.NewLuaScript(segmentadmin.EditScript),
 		lock:   valkey.NewLuaScript(segmentadmin.LockScript),
 		claim:  valkey.NewLuaScript(segmentadmin.ClaimScript),
+		meta:   valkey.NewLuaScript(segmentadmin.MetaScript),
+		unpend: valkey.NewLuaScript(segmentadmin.ClearPendingScript),
+		apply:  valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
 	}
 }
 
@@ -221,26 +229,57 @@ func isUnknownCommand(err error) bool {
 
 // Unlink implements [segmentadmin.Store].
 func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
+	removed, err := deleteKeys(ctx, s.client, keys, false)
+	if !isUnknownCommand(err) {
+		return removed, false, err
+	}
+
+	removed, err = deleteKeys(ctx, s.client, keys, true)
+
+	return removed, true, err
+}
+
+// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
+const unlinkBatch = 1000
+
+// deleteKeys removes the keys in one pipeline: on a single node many keys to a command, on a cluster one command for
+// each key (they lie in different slots), which the client sends to the nodes at once.
+func deleteKeys(ctx context.Context, client valkey.Client, keys []string, del bool) (int64, error) {
+	size := unlinkBatch
+	if client.Mode() == valkey.ClientModeCluster {
+		size = 1
+	}
+
+	cmds := make(valkey.Commands, 0, len(keys)/size+1)
+
+	for batch := range slices.Chunk(keys, size) {
+		if del {
+			cmds = append(cmds, client.B().Del().Key(batch...).Build())
+		} else {
+			cmds = append(cmds, client.B().Unlink().Key(batch...).Build())
+		}
+	}
+
 	var (
-		removed int64
-		fell    bool
+		removed  int64
+		firstErr error
 	)
 
-	for _, key := range keys {
-		count, err := s.client.Do(ctx, s.client.B().Unlink().Key(key).Build()).AsInt64()
-		if isUnknownCommand(err) {
-			fell = true
-			count, err = s.client.Do(ctx, s.client.B().Del().Key(key).Build()).AsInt64()
-		}
-
+	// every reply is read: the keys of a command that worked are gone even when another command failed
+	for _, res := range client.DoMulti(ctx, cmds...) {
+		count, err := res.AsInt64()
 		if err != nil {
-			return removed, fell, storeErr("UNLINK", err)
+			if firstErr == nil {
+				firstErr = storeErr("UNLINK", err)
+			}
+
+			continue
 		}
 
 		removed += count
 	}
 
-	return removed, fell, nil
+	return removed, firstErr
 }
 
 // SetValue implements [segmentadmin.Store].
@@ -291,41 +330,44 @@ func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, er
 
 // CountKeys implements [segmentadmin.Store].
 func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
-	nodes := []valkey.Client{s.client}
-
-	if s.client.Mode() == valkey.ClientModeCluster {
-		nodes = nodes[:0]
-
-		for _, node := range s.client.Nodes() {
-			role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
-			if err != nil {
-				return 0, false, storeErr("ROLE", err)
-			}
-
-			if name, _ := role[0].ToString(); name == "master" {
-				nodes = append(nodes, node)
-			}
-		}
-	}
-
 	counter := segmentadmin.NewKeyCounter(limit)
 
-	for _, node := range nodes {
-		err := scanNode(ctx, node, prefix, counter)
-		if err != nil {
-			return counter.Count(), counter.More(), err
+	err := s.EachKey(ctx, prefix, func(keys []string) error {
+		if counter.Add(keys) {
+			return errCounted
 		}
 
-		if counter.More() {
-			break
-		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errCounted) {
+		return counter.Count(), counter.More(), err
 	}
 
 	return counter.Count(), counter.More(), nil
 }
 
-// scanNode counts the keys of one node.
-func scanNode(ctx context.Context, node valkey.Client, prefix string, counter *segmentadmin.KeyCounter) error {
+// errCounted stops the scan of CountKeys when its counter is full.
+var errCounted = errors.New("counted")
+
+// EachKey implements [segmentadmin.Store].
+func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
+	nodes, err := s.masters(ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, node := range nodes {
+		err = scanNode(ctx, node, prefix, visit)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// scanNode reads the keys of one node.
+func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func(keys []string) error) error {
 	var cursor uint64
 
 	for {
@@ -342,8 +384,11 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, counter *s
 			return storeErr("SCAN", err)
 		}
 
-		if counter.Add(entry.Elements) {
-			return nil
+		if len(entry.Elements) > 0 { // a missing set has no page
+			err = visit(entry.Elements)
+			if err != nil {
+				return err
+			}
 		}
 
 		cursor = entry.Cursor
@@ -351,4 +396,152 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, counter *s
 			return nil
 		}
 	}
+}
+
+// EachMember implements [segmentadmin.Store].
+func (s *Store) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
+	var cursor uint64
+
+	for {
+		entry, err := s.client.Do(
+			ctx, s.client.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.ScanCount).Build(),
+		).AsScanEntry()
+		if err != nil {
+			return storeErr("SSCAN", err)
+		}
+
+		if len(entry.Elements) > 0 { // a missing set has no page
+			err = visit(entry.Elements)
+			if err != nil {
+				return err
+			}
+		}
+
+		cursor = entry.Cursor
+		if cursor == 0 {
+			return nil
+		}
+	}
+}
+
+// Fields implements [segmentadmin.Store].
+func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, bool, error) {
+	all, err := s.client.Do(ctx, s.client.B().Hgetall().Key(key).Build()).AsStrMap()
+	if err != nil {
+		return nil, false, storeErr("HGETALL", err)
+	}
+
+	out := make([]segmentadmin.Field, 0, len(all))
+	for name, value := range all {
+		out = append(out, segmentadmin.Field{Name: name, Value: value})
+	}
+
+	slices.SortFunc(out, func(a, b segmentadmin.Field) int { return strings.Compare(a.Name, b.Name) })
+
+	return out, len(out) > 0, nil
+}
+
+// ApplySet implements [segmentadmin.Store].
+func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
+	execs := make([]valkey.LuaExec, len(apply.Batches))
+	ttl := strconv.FormatInt(apply.TTL.Milliseconds(), 10)
+
+	for i, batch := range apply.Batches {
+		args := make([]string, 0, len(batch)+scriptArgs)
+		args = append(args, apply.Token, ttl, segmentadmin.ScriptVerb(apply.Remove))
+		args = append(args, batch...)
+		execs[i] = valkey.LuaExec{Keys: []string{apply.Lock, apply.Key}, Args: args}
+	}
+
+	var (
+		changed int64
+		held    = true
+	)
+
+	var firstErr error
+
+	for _, one := range s.apply.ExecMulti(ctx, s.client, execs...) {
+		count, err := one.AsInt64()
+
+		switch {
+		case err != nil:
+			if firstErr == nil {
+				firstErr = storeErr("EVALSHA", err)
+			}
+		case count < 0:
+			held = false
+		default:
+			changed += count
+		}
+	}
+
+	return changed, held, firstErr
+}
+
+// WriteMeta implements [segmentadmin.Store].
+func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+	args := []string{
+		meta.UpdatedAt,
+		meta.Layout,
+		meta.Mode,
+		strconv.FormatInt(meta.Members, 10),
+		segmentadmin.ScriptFlag(meta.HasMembers),
+		meta.ClearPending,
+	}
+
+	keys := []string{key}
+	if meta.CountKey != "" {
+		keys = append(keys, meta.CountKey)
+	}
+
+	version, err := s.meta.Exec(ctx, s.client, keys, args).AsInt64()
+	if err != nil {
+		return 0, storeErr("EVAL", err)
+	}
+
+	return version, nil
+}
+
+// SetPending implements [segmentadmin.Store].
+func (s *Store) SetPending(ctx context.Context, key, id string) error {
+	cmd := s.client.B().Hset().Key(key).FieldValue().FieldValue(redisproto.MetaFieldPending, id).Build()
+
+	err := s.client.Do(ctx, cmd).Error()
+	if err != nil {
+		return storeErr("HSET", err)
+	}
+
+	return nil
+}
+
+// ClearPending implements [segmentadmin.Store].
+func (s *Store) ClearPending(ctx context.Context, key, id string) error {
+	err := s.unpend.Exec(ctx, s.client, []string{key}, []string{id}).Error()
+	if err != nil {
+		return storeErr("EVAL", err)
+	}
+
+	return nil
+}
+
+// masters are the nodes that hold keys: the client itself, or every master of a cluster.
+func (s *Store) masters(ctx context.Context) ([]valkey.Client, error) {
+	if s.client.Mode() != valkey.ClientModeCluster {
+		return []valkey.Client{s.client}, nil
+	}
+
+	var nodes []valkey.Client
+
+	for _, node := range s.client.Nodes() {
+		role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
+		if err != nil {
+			return nil, storeErr("ROLE", err)
+		}
+
+		if name, _ := role[0].ToString(); name == "master" {
+			nodes = append(nodes, node)
+		}
+	}
+
+	return nodes, nil
 }

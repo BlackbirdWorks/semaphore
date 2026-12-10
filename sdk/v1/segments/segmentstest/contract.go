@@ -1,0 +1,646 @@
+package segmentstest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+const (
+	lockTTL       = time.Minute
+	tokenA        = "token-a"
+	tokenB        = "token-b"
+	manyIDs       = 2500
+	countCap      = 3
+	pageSize      = 500
+	listed        = 10
+	batchOf       = 2
+	metaAdd       = 3
+	metaFirst     = 4
+	allFive       = 5
+	replaceWrites = 3
+	modeLookup    = "lookup"
+	secondVersion = 2
+)
+
+// ExpireFunc ends the life of the lock of a segment in the store under test, as its ttl does when it has passed: the
+// contract cannot wait for a ttl. A store that runs on a server deletes the lock key.
+type ExpireFunc func(ctx context.Context, t *testing.T, ref *store.Ref)
+
+// harness is a store under test and the way to expire its locks.
+type harness struct {
+	store.Store
+
+	expire ExpireFunc
+}
+
+// errStop ends a scan in the contract.
+var errStop = errors.New("stop")
+
+// contractCase is one behaviour that every store has, for both layouts.
+type contractCase struct {
+	run  func(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref)
+	name string
+}
+
+// refOf names a segment of its own for a test, so that cases share one server: the key is made of the name of the test.
+func refOf(t *testing.T, layout store.Layout) *store.Ref {
+	t.Helper()
+
+	sum := fnv.New64a()
+	_, err := sum.Write([]byte(t.Name()))
+	require.NoError(t, err)
+
+	name := fmt.Sprintf("contract-%x", sum.Sum64())
+	ref := &store.Ref{Name: name, Layout: layout, Key: "contract:{" + name + "}"}
+
+	if layout == store.LayoutKeys {
+		ref.Key = "contract:" + name + ":"
+	}
+
+	return ref
+}
+
+func ids(count int) []string {
+	out := make([]string, count)
+	for i := range count {
+		out[i] = "id-" + strconv.Itoa(i)
+	}
+
+	return out
+}
+
+func scanned(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) []string {
+	t.Helper()
+
+	seen := map[string]struct{}{}
+
+	err := backend.Scan(ctx, ref, func(page []string) error {
+		for _, id := range page {
+			seen[id] = struct{}{}
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	out := make([]string, 0, len(seen))
+	for id := range seen {
+		out = append(out, id)
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+func lock(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
+	t.Helper()
+
+	held, err := backend.Lock(ctx, ref, tokenA, lockTTL)
+	require.NoError(t, err)
+	require.True(t, held)
+}
+
+func add(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref, members ...string) {
+	t.Helper()
+
+	lock(ctx, t, backend, ref)
+
+	changed, held, err := backend.Apply(ctx, ref, &store.Change{
+		Token: tokenA, Batches: [][]string{members}, TTL: lockTTL,
+	})
+	require.NoError(t, err)
+	require.True(t, held)
+	require.Equal(t, int64(len(members)), changed)
+}
+
+func cases() []contractCase {
+	return []contractCase{
+		{name: "the lock is idempotent by its token and released by its holder only", run: caseLock},
+		{name: "apply changes members only while the lock holds the token", run: caseApply},
+		{name: "scan gives every member by cursor", run: caseScan},
+		{name: "contains answers each id in order", run: caseContains},
+		{name: "replace swaps the whole list", run: caseReplace},
+		{name: "replace without a member is refused unless allowed", run: caseReplaceEmpty},
+		{name: "replace needs the lock of its token", run: caseReplaceLock},
+		{name: "an expired lock stops the writes and is free to take", run: caseExpiry},
+		{name: "a segment that does not exist is empty", run: caseMissing},
+		{name: "a prefix with pattern characters matches only itself", run: caseGlob},
+		{name: "count counts and stops at its limit", run: caseCount},
+		{name: "reserved keys are not members", run: caseReserved},
+	}
+}
+
+func caseLock(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	first, err := backend.Lock(ctx, ref, tokenA, lockTTL)
+	require.NoError(t, err)
+
+	again, err := backend.Lock(ctx, ref, tokenA, lockTTL)
+	require.NoError(t, err)
+
+	other, err := backend.Lock(ctx, ref, tokenB, lockTTL)
+	require.NoError(t, err)
+
+	assert.Equal(t, [3]bool{true, true, false}, [3]bool{first, again, other})
+
+	require.NoError(t, backend.Unlock(ctx, ref, tokenB)) // not the holder: nothing happens
+
+	stillOther, err := backend.Lock(ctx, ref, tokenB, lockTTL)
+	require.NoError(t, err)
+	assert.False(t, stillOther)
+
+	require.NoError(t, backend.Unlock(ctx, ref, tokenA))
+
+	freed, err := backend.Lock(ctx, ref, tokenB, lockTTL)
+	require.NoError(t, err)
+	assert.True(t, freed)
+	require.NoError(t, backend.Unlock(ctx, ref, tokenB))
+}
+
+func caseApply(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	lock(ctx, t, backend, ref)
+
+	change := &store.Change{Token: tokenA, Batches: [][]string{{"a", "b"}, {"b", "c"}}, TTL: lockTTL}
+
+	added, held, err := backend.Apply(ctx, ref, change)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(metaAdd), true}, [2]any{added, held})
+
+	change.Batches, change.Remove = [][]string{{"a", "zz"}}, true
+
+	removed, held, err := backend.Apply(ctx, ref, change)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(1), true}, [2]any{removed, held})
+	assert.Equal(t, []string{"b", "c"}, scanned(ctx, t, backend, ref))
+
+	change.Token, change.Batches, change.Remove = tokenB, [][]string{{"x"}}, false
+
+	foreign, ok, applyErr := backend.Apply(ctx, ref, change) // both layouts check the token
+	require.NoError(t, applyErr)
+	assert.Equal(t, [2]any{int64(0), false}, [2]any{foreign, ok})
+	assert.Equal(t, []string{"b", "c"}, scanned(ctx, t, backend, ref))
+
+	change.Remove = true
+	change.Batches = [][]string{{"b"}}
+
+	foreign, ok, applyErr = backend.Apply(ctx, ref, change)
+	require.NoError(t, applyErr)
+	assert.Equal(t, [2]any{int64(0), false}, [2]any{foreign, ok})
+	assert.Equal(t, []string{"b", "c"}, scanned(ctx, t, backend, ref))
+
+	require.NoError(t, backend.Unlock(ctx, ref, tokenA))
+}
+
+func caseScan(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	want := ids(manyIDs)
+
+	lock(ctx, t, backend, ref)
+
+	for batch := range slices.Chunk(want, pageSize) {
+		_, held, err := backend.Apply(ctx, ref, &store.Change{
+			Token: tokenA, Batches: [][]string{batch}, TTL: lockTTL,
+		})
+		require.NoError(t, err)
+		require.True(t, held)
+	}
+
+	slices.Sort(want)
+	assert.Equal(t, want, scanned(ctx, t, backend, ref))
+
+	stop := errStop
+	pages := 0
+
+	err := backend.Scan(ctx, ref, func([]string) error {
+		pages++
+
+		return stop
+	})
+	require.ErrorIs(t, err, stop)
+	assert.Equal(t, 1, pages)
+}
+
+func caseContains(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	add(ctx, t, backend, ref, "a", "c")
+
+	got, err := backend.Contains(ctx, ref, []string{"c", "b", "a", "c"})
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true, false, true, true}, got)
+
+	many := ids(manyIDs)
+	many[manyIDs-1] = "c"
+
+	got, err = backend.Contains(ctx, ref, many)
+	require.NoError(t, err)
+	assert.Len(t, got, manyIDs)
+	assert.True(t, got[manyIDs-1])
+	assert.False(t, got[0])
+}
+
+func replacement(token string, allowEmpty bool, members ...string) *store.Replacement {
+	return &store.Replacement{
+		IDs: slices.Values(members), Token: token, BatchSize: batchOf, TTL: lockTTL,
+		AllowEmpty: allowEmpty,
+	}
+}
+
+func caseReplace(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	add(ctx, t, backend, ref, "a", "b", "c")
+
+	if ref.Layout == store.LayoutKeys {
+		_, err := backend.Replace(ctx, ref, replacement(tokenA, false, "c", "d", "e"))
+		require.Error(t, err) // member keys have no atomic swap
+		assert.Equal(t, []string{"a", "b", "c"}, scanned(ctx, t, backend, ref))
+
+		return
+	}
+
+	writes, err := backend.Replace(ctx, ref, replacement(tokenA, false, "c", "d", "e"))
+	require.NoError(t, err)
+	assert.Equal(t, int64(replaceWrites), writes) // two staged batches of two, and the swap
+	assert.Equal(t, []string{"c", "d", "e"}, scanned(ctx, t, backend, ref))
+
+	// the swap gives the lock back
+	other, err := backend.Lock(ctx, ref, tokenB, lockTTL)
+	require.NoError(t, err)
+	assert.True(t, other)
+}
+
+func caseReplaceLock(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	if ref.Layout == store.LayoutKeys {
+		t.Skip("the keys layout has no swap")
+	}
+
+	add(ctx, t, backend, ref, "a", "b")
+
+	_, err := backend.Replace(ctx, ref, replacement(tokenB, false, "x")) // another writer's token
+	require.Error(t, err)
+	assert.Equal(t, []string{"a", "b"}, scanned(ctx, t, backend, ref))
+
+	backend.expire(ctx, t, ref)
+
+	other, err := backend.Lock(ctx, ref, tokenB, lockTTL) // another writer took the lock that had lived its ttl
+	require.NoError(t, err)
+	require.True(t, other)
+
+	_, err = backend.Replace(ctx, ref, replacement(tokenA, false, "x"))
+	require.Error(t, err)
+	assert.Equal(t, []string{"a", "b"}, scanned(ctx, t, backend, ref))
+
+	require.NoError(t, backend.Unlock(ctx, ref, tokenB))
+
+	_, err = backend.Replace(ctx, ref, replacement(tokenA, false, "x")) // a free lock is taken for the token
+	require.NoError(t, err)
+	assert.Equal(t, []string{"x"}, scanned(ctx, t, backend, ref))
+}
+
+func caseReplaceEmpty(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	if ref.Layout == store.LayoutKeys {
+		t.Skip("the keys layout has no swap")
+	}
+
+	add(ctx, t, backend, ref, "a")
+
+	_, err := backend.Replace(ctx, ref, replacement(tokenA, false))
+	require.Error(t, err)
+	assert.Equal(t, []string{"a"}, scanned(ctx, t, backend, ref))
+
+	_, err = backend.Replace(ctx, ref, replacement(tokenA, true))
+	require.NoError(t, err)
+	assert.Empty(t, scanned(ctx, t, backend, ref))
+}
+
+func caseExpiry(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	add(ctx, t, backend, ref, "a")
+
+	backend.expire(ctx, t, ref)
+
+	changed, held, err := backend.Apply(ctx, ref, &store.Change{
+		Token: tokenA, Batches: [][]string{{"b"}}, TTL: lockTTL,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(0), false}, [2]any{changed, held}) // nothing is written once the lock has expired
+	assert.Equal(t, []string{"a"}, scanned(ctx, t, backend, ref))
+
+	free, err := backend.Lock(ctx, ref, tokenB, lockTTL) // and another writer can take it
+	require.NoError(t, err)
+	assert.True(t, free)
+
+	changed, held, err = backend.Apply(ctx, ref, &store.Change{
+		Token: tokenA, Batches: [][]string{{"c"}}, TTL: lockTTL,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(0), false}, [2]any{changed, held}) // the old holder stays out
+	assert.Equal(t, []string{"a"}, scanned(ctx, t, backend, ref))
+}
+
+func caseMissing(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	pages := 0
+
+	require.NoError(t, backend.Scan(ctx, ref, func(ids []string) error {
+		pages += len(ids)
+
+		return nil
+	}))
+	assert.Zero(t, pages)
+
+	none, err := backend.Contains(ctx, ref, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []bool{}, none)
+
+	absent, err := backend.Contains(ctx, ref, []string{"a", "b"})
+	require.NoError(t, err)
+	assert.Equal(t, []bool{false, false}, absent)
+
+	_, ok, err := backend.Meta(ctx, ref.Key+"meta")
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
+// caseGlob keeps a prefix with the characters of a SCAN pattern from matching a neighbour.
+func caseGlob(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	odd := *ref
+	odd.Key = ref.Key + `a*b?c[d]e\f:`
+
+	decoy := *ref
+	decoy.Key = ref.Key + "aXXbYcdef:" // matches the odd prefix when it is read as a pattern
+
+	add(ctx, t, backend, &decoy, "decoy")
+	require.NoError(t, backend.Unlock(ctx, &decoy, tokenA))
+
+	add(ctx, t, backend, &odd, "mine")
+
+	assert.Equal(t, []string{"mine"}, scanned(ctx, t, backend, &odd))
+
+	got, err := backend.Contains(ctx, &odd, []string{"mine", "decoy"})
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true, false}, got)
+
+	count, more, err := backend.Count(ctx, &odd, listed)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(1), false}, [2]any{count, more})
+}
+
+func caseCount(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	none, more, err := backend.Count(ctx, ref, countCap)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(0), false}, [2]any{none, more})
+
+	add(ctx, t, backend, ref, "a", "b")
+
+	two, more, err := backend.Count(ctx, ref, listed)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(batchOf), false}, [2]any{two, more})
+
+	if ref.Layout == store.LayoutKeys {
+		lock(ctx, t, backend, ref)
+
+		_, _, err = backend.Apply(
+			ctx,
+			ref,
+			&store.Change{Token: tokenA, Batches: [][]string{{"c", "d", "e"}}, TTL: lockTTL},
+		)
+		require.NoError(t, err)
+
+		// a store may stop at the limit or count on: when it stops it says so and has counted at least the limit
+		capped, over, countErr := backend.Count(ctx, ref, countCap)
+		require.NoError(t, countErr)
+
+		if over {
+			assert.GreaterOrEqual(t, capped, int64(countCap))
+		} else {
+			assert.Equal(t, int64(allFive), capped)
+		}
+	}
+}
+
+func caseReserved(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	reserved := ref.Key + "version"
+	withReserved := *ref
+	metaKey := ref.Key + "meta"
+	withReserved.Reserved = []string{reserved, metaKey}
+
+	add(ctx, t, backend, &withReserved, "a")
+	require.NoError(t, backend.Announce(ctx, reserved, "v1"))
+
+	_, err := backend.WriteMeta(ctx, metaKey, &store.MetaWrite{
+		UpdatedAt: time.Unix(1, 0).UTC(), Layout: ref.Layout, Mode: modeLookup, Members: 1, HasMembers: true,
+	})
+	require.NoError(t, err)
+
+	// the control keys under the member prefix (version key, metadata hash) are no members for a count either
+	count, more, err := backend.Count(ctx, &withReserved, listed)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(1), false}, [2]any{count, more})
+
+	assert.Equal(t, []string{"a"}, scanned(ctx, t, backend, &withReserved))
+
+	got, err := backend.Contains(ctx, &withReserved, []string{"a", "version"})
+	require.NoError(t, err)
+
+	if ref.Layout == store.LayoutKeys { // a reserved key is not a member
+		assert.Equal(t, []bool{true, false}, got)
+	}
+
+	value, ok, err := backend.Value(ctx, reserved)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{"v1", true}, [2]any{value, ok})
+
+	_, ok, err = backend.Value(ctx, reserved+"-none")
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
+// RunContract runs the contract of a [store.Store] against the stores that newStore makes, for both layouts, as
+// parallel subtests. Several cases may share one server: each one has keys of its own. newStore returns the store and
+// the [ExpireFunc] of its server; the store is closed by the caller of newStore (a test cleanup).
+func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireFunc)) {
+	t.Helper()
+
+	for _, layout := range []store.Layout{store.LayoutSet, store.LayoutKeys} {
+		for _, tt := range cases() {
+			t.Run(string(layout)+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				backend, expire := newStore(t)
+
+				tt.run(t.Context(), t, &harness{Store: backend, expire: expire}, refOf(t, layout))
+			})
+		}
+	}
+
+	t.Run("the metadata counts its version and keeps the members", func(t *testing.T) {
+		t.Parallel()
+
+		backend, _ := newStore(t)
+
+		ref := refOf(t, store.LayoutSet)
+
+		runMeta(t.Context(), t, backend, ref.Key+":meta")
+		runMetaCount(t.Context(), t, backend, ref)
+	})
+
+	t.Run("the pending mark is kept until the write that saw it ends it", func(t *testing.T) {
+		t.Parallel()
+
+		backend, _ := newStore(t)
+
+		runPending(t.Context(), t, backend, refOf(t, store.LayoutSet).Key+":meta")
+	})
+}
+
+func runPending(ctx context.Context, t *testing.T, backend store.Store, key string) {
+	t.Helper()
+
+	pendingOf := func() (string, bool) {
+		meta, found, err := backend.Meta(ctx, key)
+		require.NoError(t, err)
+
+		return meta.Pending, found
+	}
+
+	require.NoError(t, backend.SetPending(ctx, key, "one"))
+
+	got, found := pendingOf()
+	assert.Equal(t, "one", got)
+	assert.False(t, found) // a mark alone is no record of a change
+
+	require.NoError(t, backend.ClearPending(ctx, key, "other"))
+
+	got, _ = pendingOf()
+	assert.Equal(t, "one", got)
+
+	require.NoError(t, backend.SetPending(ctx, key, "two")) // a newer change replaces the mark
+
+	write := &store.MetaWrite{
+		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: store.LayoutSet, Mode: modeLookup,
+		ClearPending: "one", // the write saw the older mark: the newer one stays
+	}
+
+	version, err := backend.WriteMeta(ctx, key, write)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), version)
+
+	got, found = pendingOf()
+	assert.Equal(t, "two", got)
+	assert.True(t, found)
+
+	write.ClearPending = "two"
+
+	_, err = backend.WriteMeta(ctx, key, write)
+	require.NoError(t, err)
+
+	got, _ = pendingOf()
+	assert.Empty(t, got)
+
+	require.NoError(t, backend.SetPending(ctx, key, "three"))
+	require.NoError(t, backend.ClearPending(ctx, key, "three"))
+
+	got, _ = pendingOf()
+	assert.Empty(t, got)
+}
+
+func runMeta(ctx context.Context, t *testing.T, backend store.Store, key string) {
+	t.Helper()
+
+	_, found, err := backend.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.False(t, found)
+
+	stamp := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+	write := &store.MetaWrite{
+		UpdatedAt:  stamp,
+		Layout:     store.LayoutSet,
+		Mode:       modeLookup,
+		Members:    metaFirst,
+		HasMembers: true,
+	}
+
+	one, err := backend.WriteMeta(ctx, key, write)
+	require.NoError(t, err)
+
+	write.Members = metaAdd
+
+	two, err := backend.WriteMeta(ctx, key, write)
+	require.NoError(t, err)
+
+	assert.Equal(t, []int64{1, 2}, []int64{one, two})
+
+	meta, found, err := backend.Meta(ctx, key)
+	require.NoError(t, err)
+	require.True(t, found)
+
+	assert.Equal(t, store.Meta{
+		UpdatedAt:  stamp,
+		Layout:     store.LayoutSet,
+		Mode:       modeLookup,
+		Version:    secondVersion,
+		Members:    metaAdd,
+		HasMembers: true,
+	}, meta)
+
+	write.HasMembers = false // a change that could not count forgets the old count
+
+	three, err := backend.WriteMeta(ctx, key, write)
+	require.NoError(t, err)
+
+	meta, _, err = backend.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, store.Meta{
+		UpdatedAt: stamp, Layout: store.LayoutSet, Mode: modeLookup, Version: three, HasMembers: false,
+	}, meta)
+}
+
+// runMetaCount pins that a record written with a set to count holds the count of the set at the write, whatever count
+// the caller knew.
+func runMetaCount(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
+	t.Helper()
+
+	key := ref.Key + ":meta:counted"
+
+	add(ctx, t, backend, ref, "a", "b", "c")
+
+	_, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
+		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: store.LayoutSet, Mode: modeLookup,
+		CountSet: ref, Members: metaFirst, HasMembers: false,
+	})
+	require.NoError(t, err)
+
+	meta, found, err := backend.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, [3]any{true, true, int64(metaAdd)}, [3]any{found, meta.HasMembers, meta.Members})
+}

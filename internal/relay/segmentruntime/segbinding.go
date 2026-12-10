@@ -39,41 +39,38 @@ type bindKey struct {
 // shared by every flag set and every generation that uses the object, built once and carried over by pointer while the
 // checksum of the object is. It holds no connection and no goroutine: dropping the last reference releases it.
 type segBinding struct {
-	// tracing are the providers of the spans of the background work of the binding; not enabled, there are none.
-	tracing   tracing.Providers
-	versioner segment.Versioner
-	res       *resolver.Resolver
-	// apply changes the carried resolver to the settings of this binding (the caches of the changed segments, the
-	// versions). It runs when the generation is committed: a generation that is built and not committed changes nothing
-	// of the resolver that the running one uses.
-	apply   func()
-	holders map[string]*snapshot.Holder
-	// ids is the identity of each definition that the binding serves, see [defIdentity]. The next generation of the
-	// object takes over what an unchanged identity built.
-	ids map[string]string
-	// refused holds, for a definition that this binding cannot serve, why; the others of the binding are served.
-	refused map[string]error
-	// lastClass is the class of the last failure of each holder that was reported, so a state is reported once. Only the
-	// loop that polls touches it.
-	lastClass map[string]snapshot.Class
-	// lastOK is, for each holder, the time (of the loop) of its last refresh that worked.
-	lastOK     map[string]time.Time
-	connection string
-	snapshots  []string
-	lookups    []string
-	next       atomic.Int64 // unix nanoseconds of the next poll
-	// lookupNext and snapNext are the next version read of the lookups and the next refresh of the snapshot sets.
-	lookupNext atomic.Int64
-	snapNext   atomic.Int64
-	// lookupInterval is the interval of the version reads of the lookups, snapInterval the one of the snapshot sets: each
-	// is its own budget, and the binding wakes at the shortest.
+	tracing        tracing.Providers
+	sizer          segment.Sizer
+	initer         segment.Initializer
+	versioner      segment.Versioner
+	meta           segment.MetaWatcher
+	sources        map[string]VersionSource
+	source         segment.SnapshotSource
+	apply          func()
+	lastClass      map[string]snapshot.Class
+	lastOK         map[string]time.Time
+	res            *resolver.Resolver
+	ids            map[string]string
+	holders        map[string]*snapshot.Holder
+	srcs           map[string]*switchSource
+	refused        map[string]error
+	holdErr        string
+	metaErr        string
+	connection     string
+	probeErr       string
+	holds          []string
+	lookups        []string
+	snapshots      []string
+	next           atomic.Int64
 	lookupInterval time.Duration
 	snapInterval   time.Duration
-	// pullTimeout is the deadline of the refresh of one holder.
-	pullTimeout time.Duration
-	mu          sync.Mutex // guards lastOK
-	armed       atomic.Bool
-	versioned   bool
+	pullTimeout    time.Duration
+	snapNext       atomic.Int64
+	lookupNext     atomic.Int64
+	mu             sync.Mutex
+	armed          atomic.Bool
+	probed         atomic.Bool
+	versioned      bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -97,6 +94,7 @@ type carry struct {
 
 type carriedHolder struct {
 	holder *snapshot.Holder
+	src    *switchSource
 	id     string
 }
 
@@ -160,7 +158,7 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 
 		for name, holder := range held.b.holders {
 			if id, ok := snapshots[name]; ok && id == held.b.ids[name] {
-				out.holders[name] = carriedHolder{holder: holder, id: id}
+				out.holders[name] = carriedHolder{holder: holder, src: held.b.srcs[name], id: id}
 			}
 		}
 
@@ -285,6 +283,7 @@ func (e *Env) bindObject(
 	out := &segBinding{
 		connection:  key.connection,
 		holders:     map[string]*snapshot.Holder{},
+		srcs:        map[string]*switchSource{},
 		ids:         map[string]string{},
 		refused:     map[string]error{},
 		lastOK:      map[string]time.Time{},
@@ -292,11 +291,12 @@ func (e *Env) bindObject(
 		tracing:     e.Tracing,
 	}
 	values := map[string]string{}
-	reuse := map[string]*snapshot.Holder{}
+	reuse := map[string]carriedHolder{}
 
 	for _, def := range defs {
 		bounds = append(bounds, BoundDefinition{
 			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), VersionKey: versionKey(def),
+			MetaVersion: followsMeta(def),
 		})
 
 		interval := pollInterval(def)
@@ -312,7 +312,7 @@ func (e *Env) bindObject(
 			out.snapInterval = minInterval(out.snapInterval, interval)
 
 			if old, ok := carried.holders[def.Name]; ok && old.id == id {
-				reuse[def.Name] = old.holder
+				reuse[def.Name] = old
 			}
 
 			continue
@@ -322,6 +322,14 @@ func (e *Env) bindObject(
 		opts.Identity = id
 		// a segment without a cache has no entries that a version could invalidate: its version key is not read
 		opts.Versioned = versionKey(def) != "" && !opts.NoCache
+		opts.Missing = key.missing
+
+		// a set layout that has a cache may be held whole once the store can count and list it; that is decided after
+		// the binding is known
+		if holdable(def, opts.NoCache) {
+			out.holds = append(out.holds, def.Name)
+		}
+
 		segs[def.Name] = opts
 		out.lookups = append(out.lookups, def.Name)
 
@@ -343,14 +351,66 @@ func (e *Env) bindObject(
 	slices.Sort(out.lookups)
 	slices.Sort(out.snapshots)
 
+	out.arm(segs, binding)
+	out.followMeta(defs, binding)
+
 	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key]})
 
 	return out, nil
 }
 
+// followMeta records where the version of each snapshot segment comes from. A definition that declares a key or a
+// value keeps it: the metadata of the segment writer is the version only of a snapshot segment that declares none, on
+// a store that reads it.
+func (b *segBinding) followMeta(defs []*flagspec.SegmentDefinition, binding *Binding) {
+	b.sources = map[string]VersionSource{}
+
+	for _, def := range defs {
+		if !isSnapshot(def) {
+			continue
+		}
+
+		switch {
+		case versionKey(def) != "":
+			b.sources[def.Name] = VersionFromKey
+		case versionOf(def).Value != "":
+			// a snapshot segment does not use a version value: it is pulled at every refresh, so it has no source
+		case binding.Meta != nil:
+			b.sources[def.Name] = VersionFromSDK
+			b.meta = binding.Meta
+		}
+	}
+}
+
+// holdable reports whether a lookup definition may hold its set whole: the set layout (the keys layout has no cheap
+// count), a cache, and the cache setting that turns it on.
+func holdable(def *flagspec.SegmentDefinition, noCache bool) bool {
+	layout := segment.Layout(def.Layout)
+
+	return (layout == "" || layout == segment.LayoutSet) && !noCache && !def.LRU.HoldOff()
+}
+
+// arm turns on the holding of the sets that may be held when the store can count and list them: the others are
+// looked up one id at a time.
+func (b *segBinding) arm(segs map[string]resolver.SegmentOptions, binding *Binding) {
+	if binding.Sizer == nil || binding.Source == nil {
+		b.holds = nil
+
+		return
+	}
+
+	b.sizer, b.source = binding.Sizer, binding.Source
+
+	for _, name := range b.holds {
+		opts := segs[name]
+		opts.Hold = true
+		segs[name] = opts
+	}
+}
+
 // buildCarry is what a binding takes over from the previous generation of its object.
 type buildCarry struct {
-	holders map[string]*snapshot.Holder
+	holders map[string]carriedHolder
 	lookup  carriedLookup
 }
 
@@ -366,19 +426,31 @@ func (b *segBinding) build(
 		b.openResolver(env, binding, key, segs, values)
 	}
 
+	if b.res != nil {
+		b.initer = binding.Provider.Capabilities().Initializer
+	}
+
 	b.lastClass = map[string]snapshot.Class{}
 	served := b.snapshots[:0:0]
 
 	for _, name := range b.snapshots {
 		if held, ok := take.holders[name]; ok {
-			b.holders[name] = held
-			b.lastClass[name] = held.Status().LastError
+			b.takeHolder(name, held, binding.Source)
 			served = append(served, name)
 
 			continue
 		}
 
-		holder, err := snapshot.New(name, binding.Source, snapshot.Options{Missing: key.missing})
+		var src segment.SnapshotSource
+
+		var swap *switchSource
+
+		if binding.Source != nil {
+			swap = newSwitchSource(binding.Source)
+			src = swap
+		}
+
+		holder, err := snapshot.New(name, src, snapshot.Options{Missing: key.missing})
 		if err != nil {
 			// a store that cannot list members refuses its snapshot definitions alone: its lookups keep working
 			b.refused[name] = fmt.Errorf(
@@ -392,10 +464,34 @@ func (b *segBinding) build(
 		}
 
 		b.holders[name] = holder
+		b.srcs[name] = swap
 		served = append(served, name)
 	}
 
 	b.snapshots = served
+}
+
+// takeHolder keeps the holder of the previous generation with the set and the token it holds. Its source is the one of
+// the new binding, switched when the generation is committed: the metadata that gives the version is read (refreshed)
+// by the provider of the binding that polls, never by the provider of a binding that is retired.
+func (b *segBinding) takeHolder(name string, held carriedHolder, source segment.SnapshotSource) {
+	b.holders[name] = held.holder
+	b.srcs[name] = held.src
+	b.lastClass[name] = held.holder.Status().LastError
+
+	if source == nil || held.src == nil {
+		return
+	}
+
+	prior := b.apply
+
+	b.apply = func() {
+		if prior != nil {
+			prior()
+		}
+
+		held.src.set(source)
+	}
 }
 
 // reuseResolver keeps the resolver of the previous generation and gives it the segments of this one: a segment whose
@@ -471,7 +567,49 @@ func minInterval(cur, other time.Duration) time.Duration {
 func (b *segBinding) interval() time.Duration { return minInterval(b.lookupInterval, b.snapInterval) }
 
 // polls reports whether the binding has anything to read off the request path.
-func (b *segBinding) polls() bool { return b.versioned || len(b.holders) > 0 }
+func (b *segBinding) polls() bool {
+	return b.versioned || len(b.holders) > 0 || b.needsProbe() || b.holdsSets()
+}
+
+// holdsSets reports whether the binding has a lookup segment that holds its set whole (the resolver reads them).
+func (b *segBinding) holdsSets() bool { return b.res != nil && len(b.holds) > 0 }
+
+// needsProbe reports whether the provider has an Init that has not worked yet.
+func (b *segBinding) needsProbe() bool { return b.initer != nil && !b.probed.Load() }
+
+// probe calls Init of the provider, off the request path and under a span of its own. A provider that checks its
+// permissions there (the Valkey one: MULTI and EXEC) turns a missing one into a warning, or into this failure when
+// the connection asks for it. It is tried again at each poll until it works.
+func (b *segBinding) probe(ctx context.Context, env *pollEnv) []error {
+	if !b.needsProbe() {
+		return nil
+	}
+
+	env.alive()
+
+	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, probeOperation)
+	pass := span.SpanContext()
+	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	err := b.initer.Init(call)
+
+	cancel()
+	b.endSpan(ctx, span, err)
+
+	if err == nil {
+		b.probed.Store(true)
+		b.probeErr = ""
+
+		return nil
+	}
+
+	if err.Error() == b.probeErr {
+		return nil
+	}
+
+	b.probeErr = err.Error()
+
+	return []error{&passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass}}
+}
 
 // loaded reports whether every holder has an answer: a set, or the word of the store that the segment is missing.
 func (b *segBinding) loaded() bool {
@@ -569,12 +707,13 @@ func (e *pollEnv) alive() {
 // a pull may take longer than the interval. The failures are the ones that are new: a holder that fails the same way
 // as at the last poll is not reported again. Only the end of ctx stops the poll before the last holder.
 func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []error {
-	var errs []error
+	errs := b.probe(ctx, env)
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
 		pass := span.SpanContext()
-		failures := b.refreshHolders(spanCtx, env)
+
+		failures := append(b.refreshMeta(spanCtx), b.refreshHolders(spanCtx, env)...)
 
 		b.endSpan(ctx, span, errors.Join(failures...))
 
@@ -608,10 +747,67 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		}
 	}
 
-	// wake at the earliest pending deadline of the lookups and of the snapshot sets, and sooner for a set not loaded yet
+	errs = append(errs, b.refreshHeld(ctx, now, env)...)
+
+	next := b.nextWake(now)
+	b.next.Store(next)
+
+	return errs
+}
+
+// refreshHeld reads the sets that the resolver holds whole when one is due, under a root span of its own. A failure is
+// reported once while it lasts: the sets are tried again at each due time.
+func (b *segBinding) refreshHeld(ctx context.Context, now time.Time, env *pollEnv) []error {
+	if !b.holdsSets() {
+		return nil
+	}
+
+	wait, due := b.res.HeldWait(now)
+	if !due || wait > 0 {
+		return nil
+	}
+
+	env.alive()
+
+	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, holdOperation)
+	pass := span.SpanContext()
+	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	err := b.res.RefreshHeld(call, now, b.sizer, b.source)
+
+	cancel()
+	b.endSpan(ctx, span, err)
+
+	if err == nil {
+		b.holdErr = ""
+
+		return nil
+	}
+
+	if err.Error() == b.holdErr {
+		return nil
+	}
+
+	b.holdErr = err.Error()
+
+	return []error{&passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass}}
+}
+
+// nextWake is the earliest pending deadline of the lookups and of the snapshot sets, and sooner for a set not loaded
+// yet or a provider that is not checked yet.
+func (b *segBinding) nextWake(now time.Time) int64 {
 	next := int64(math.MaxInt64)
 	if b.versioned && b.res != nil {
 		next = min(next, b.lookupNext.Load())
+	}
+
+	if b.needsProbe() {
+		next = min(next, now.Add(firstPollSpread).UnixNano())
+	}
+
+	if b.holdsSets() {
+		if wait, ok := b.res.HeldWait(now); ok {
+			next = min(next, now.Add(max(wait, 0)).UnixNano())
+		}
 	}
 
 	if len(b.holders) > 0 {
@@ -622,16 +818,16 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		}
 	}
 
-	b.next.Store(next)
-
-	return errs
+	return next
 }
 
 // The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets.
 // The requests to the store that they make are their children, so none is an orphan.
 const (
 	versionOperation  = "version check"
+	probeOperation    = "store check"
 	snapshotOperation = "snapshot refresh"
+	holdOperation     = "hold refresh"
 )
 
 // endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets
@@ -647,6 +843,33 @@ func (b *segBinding) endSpan(ctx context.Context, span tracing.Span, err error) 
 	}
 
 	span.End()
+}
+
+// refreshMeta reads the metadata of the segments that follow it, one round trip for the connection, before the holders
+// read their versions from it. A failure is reported once while it lasts; the holders go on with what was read before.
+func (b *segBinding) refreshMeta(ctx context.Context) []error {
+	if b.meta == nil {
+		return nil
+	}
+
+	call, cancel := context.WithTimeout(ctx, b.pullTimeout)
+	err := b.meta.RefreshMeta(call)
+
+	cancel()
+
+	if err == nil {
+		b.metaErr = ""
+
+		return nil
+	}
+
+	if err.Error() == b.metaErr {
+		return nil
+	}
+
+	b.metaErr = err.Error()
+
+	return []error{fmt.Errorf("connection %q: %w", b.connection, err)}
 }
 
 // refreshHolders refreshes every holder, each under a deadline of its own.

@@ -998,7 +998,7 @@ func TestStore(t *testing.T) {
 	store := redissegment.Capabilities()
 
 	assert.True(t, store.Serves())
-	assert.True(t, segment.SupportsMode(store, segment.ModeLookup))
-	assert.True(t, segment.SupportsMode(store, segment.ModeSnapshot))
-	assert.NoError(t, segment.RequireVersioner("alpha", "redis", store))
+	assert.True(t, segment.SupportsMode(&store, segment.ModeLookup))
+	assert.True(t, segment.SupportsMode(&store, segment.ModeSnapshot))
+	assert.NoError(t, segment.RequireVersioner("alpha", "redis", &store))
 }

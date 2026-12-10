@@ -1,0 +1,81 @@
+package valkeydial_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+)
+
+const cmdMulti = "MULTI"
+
+// A user without MULTI or EXEC: the check that the segment poll runs (Init of the provider) turns the transaction off
+// for a connection that did not set atomic, and the lookups answer; with atomic: true the check fails and names the
+// way out. The binding is the one the relay builds from the connection.
+func TestBindingChecksTheTransactionPermissions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		atomic          string
+		denied          string
+		wantInitErr     string
+		wantTransaction bool
+	}{
+		{name: "allowed, unset", wantTransaction: true},
+		{name: "MULTI denied, unset: plain lookups", denied: cmdMulti},
+		{name: "EXEC denied, unset: plain lookups", denied: "EXEC"},
+		{name: "MULTI denied, atomic false: plain lookups", atomic: ", atomic: false", denied: cmdMulti},
+		{
+			name: "MULTI denied, atomic true: the check fails", atomic: ", atomic: true", denied: cmdMulti,
+			wantInitErr: "set atomic to false", wantTransaction: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, map[string][]string{segKey: {memberAlice}}, nil)
+			if tt.denied != "" {
+				stub.FailCommand(tt.denied, stubNoPerm)
+			}
+
+			plan := valkeydial.New().Plan(
+				valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`+tt.atomic),
+				segmentstore.Env{},
+			)
+
+			handle, err := plan.Dial(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, handle.Close()) })
+
+			binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+				{Name: segAudience, Key: segKey, Layout: segment.LayoutSet},
+			})
+			require.NoError(t, err)
+
+			initErr := binding.Provider.Capabilities().Initializer.Init(t.Context())
+			if tt.wantInitErr != "" {
+				require.ErrorIs(t, initErr, valkeysegment.ErrInit)
+				assert.Contains(t, initErr.Error(), tt.wantInitErr)
+
+				return
+			}
+
+			require.NoError(t, initErr)
+
+			lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}, {Segment: segAudience, ID: "zed"}}
+			require.NoError(t, binding.Provider.Contains(t.Context(), lookups))
+			assert.Equal(t, []segment.State{segment.Member, segment.NotMember},
+				[]segment.State{lookups[0].State, lookups[1].State})
+		})
+	}
+}

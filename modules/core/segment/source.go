@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"time"
 )
 
 // ErrSegmentMissing is yielded by [SnapshotSource.Members] for a segment that does not exist in the store. A segment
@@ -65,16 +66,71 @@ type StoreCapabilities struct {
 	Source SnapshotSource
 	// Versioner is set for a kind that can tell versions (a segment with a version key needs one).
 	Versioner Versioner
+	// Sizer is set for a kind that can tell how many members a set segment has, which lets the resolver of a lookup
+	// segment hold a small set whole (it needs Source too, to read the members). A kind that has no cheap count leaves
+	// it nil and its segments are looked up one id at a time.
+	Sizer Sizer
+	// Meta is set for a kind that can read the metadata that a segment writer records next to a segment (see
+	// [MetaWatcher]); a snapshot segment whose definition declares no version then follows it.
+	Meta MetaWatcher
+}
+
+// SDKMeta is what the segment writer recorded about a segment after its last change, as the relay read it.
+type SDKMeta struct {
+	// UpdatedAt is the time of the last change, in UTC.
+	UpdatedAt time.Time
+	// Version grows by one for each change that the writer made.
+	Version int64
+	// Members is the number of members after the last change; it counts only when HasMembers is true.
+	Members int64
+	// HasMembers says that the writer counted the members.
+	HasMembers bool
+	// Pending is true while a change is begun and not yet announced: a writer is mid-change, or died before it
+	// announced. Nothing is done about it, the next call of the writer announces.
+	Pending bool
+	// Stale is true while the last read of the metadata failed: the other fields are then the last good read, not the
+	// state of the store.
+	Stale bool
+}
+
+// HasVersion reports whether the writer has announced a change: the hash of a segment that is being written for the
+// first time holds only the pending mark, and has no version yet.
+func (m SDKMeta) HasVersion() bool {
+	return m.Version != 0 || !m.UpdatedAt.IsZero()
+}
+
+// MetaWatcher reads the metadata of the segments that follow it, all in one round trip, and keeps what it read. A
+// snapshot segment that follows it takes the version of the metadata as its version token ([Versioner]), so the set is
+// pulled when the writer changed it and not on every refresh. A segment with no metadata (written by hand) has the
+// error [ErrNoVersion] as before. The calls are safe for concurrent use.
+type MetaWatcher interface {
+	// RefreshMeta reads the metadata of every segment that follows it, with one round trip. A metadata that cannot be
+	// decoded is read as absent and reported once, in the error, until it is readable again. A store that fails keeps
+	// what was read before for [MetaWatcher.MetaOf], but the version of every segment that follows it is an error
+	// until a refresh works: what was read before is never a fresh version.
+	RefreshMeta(ctx context.Context) error
+	// MetaOf returns the metadata that the last RefreshMeta read for the segment; false when there is none, or the
+	// segment does not follow it.
+	MetaOf(segment string) (SDKMeta, bool)
+}
+
+// Sizer tells the number of members of a set segment with one cheap read of the store. It is the size check of the
+// resolver that holds a small lookup set in memory: the check runs off the request path.
+type Sizer interface {
+	// Size returns the number of members of the segment, and 0 for a segment that does not exist (an empty set does
+	// not exist in the store). It returns an error for a store failure and for a key that holds another kind of value
+	// (see [IsStoreAnswered]). It must honour ctx and be safe for concurrent use.
+	Size(ctx context.Context, segment string) (int, error)
 }
 
 // Serves reports whether the kind serves any segment at all.
-func (s StoreCapabilities) Serves() bool {
+func (s *StoreCapabilities) Serves() bool {
 	return s.Provider != nil || s.Source != nil || s.Versioner != nil
 }
 
 // SupportsMode reports whether store can serve the mode: a [Provider] serves lookup, a [SnapshotSource] serves
 // snapshot. An empty mode is snapshot.
-func SupportsMode(store StoreCapabilities, mode Mode) bool {
+func SupportsMode(store *StoreCapabilities, mode Mode) bool {
 	switch mode.Effective() {
 	case ModeLookup:
 		return store.Provider != nil
@@ -87,7 +143,7 @@ func SupportsMode(store StoreCapabilities, mode Mode) bool {
 
 // RequireMode returns nil when store can serve the mode, else an error that wraps [ErrUnsupportedMode] and names the
 // segment, the mode and the kind of the store (for example "redis").
-func RequireMode(segmentName string, mode Mode, kind string, store StoreCapabilities) error {
+func RequireMode(segmentName string, mode Mode, kind string, store *StoreCapabilities) error {
 	if SupportsMode(store, mode) {
 		return nil
 	}
@@ -97,7 +153,7 @@ func RequireMode(segmentName string, mode Mode, kind string, store StoreCapabili
 
 // RequireVersioner returns nil when store can tell versions (a segment with a version key needs one), else an error
 // that wraps [ErrUnsupportedMode].
-func RequireVersioner(segmentName, kind string, store StoreCapabilities) error {
+func RequireVersioner(segmentName, kind string, store *StoreCapabilities) error {
 	if store.Versioner != nil {
 		return nil
 	}

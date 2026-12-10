@@ -59,6 +59,21 @@ func TestStub(t *testing.T) {
 
 				admintest.RunUnlinkRefused(t, tt.newStore)
 			})
+			t.Run("unlink partial", func(t *testing.T) {
+				t.Parallel()
+
+				admintest.RunUnlinkPartial(t, tt.newStore)
+			})
+			t.Run("apply partial", func(t *testing.T) {
+				t.Parallel()
+
+				admintest.RunApplyPartial(t, tt.newStore)
+			})
+			t.Run("unlink pipelined", func(t *testing.T) {
+				t.Parallel()
+
+				admintest.RunUnlinkPipelined(t, tt.newStore)
+			})
 			t.Run("server down", func(t *testing.T) {
 				t.Parallel()
 
@@ -66,4 +81,24 @@ func TestStub(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestStub_memberChecks(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+	client := redis.NewClient(&redis.Options{Addr: srv.Addr(), MaxRetries: -1})
+
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+
+	require.NoError(t, client.SAdd(t.Context(), "k:{s}", "a", "b").Err())
+	require.NoError(t, client.Set(t.Context(), "p:1", "1", 0).Err())
+
+	got, err := client.SMIsMember(t.Context(), "k:{s}", "a", "z", "b").Result()
+	require.NoError(t, err)
+	require.Equal(t, []bool{true, false, true}, got)
+
+	count, err := client.Exists(t.Context(), "p:1", "p:2", "k:{s}").Result()
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
 }

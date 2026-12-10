@@ -68,7 +68,15 @@ type SegmentOptions struct {
 	// version key when there is one. A user that may only run the lookup commands then fails at the start, with an
 	// error that names the command, not at the first pull.
 	Snapshot bool
+	// MetaVersion makes Version follow the metadata that the segment writer records (the hash at [MetaKey]): its
+	// version field is the version of the segment while the hash exists. It is set for a snapshot segment whose
+	// definition declares no version (VersionKey is empty then). The provider reads all such metadata in one round
+	// trip, see its RefreshMeta.
+	MetaVersion bool
 }
+
+// MetaVersionPrefix starts the version token that is made of the version of the metadata of a segment.
+const MetaVersionPrefix = "m:"
 
 // The bounds of the socket timeouts of the clients of the Redis-protocol providers. The bootstrap file checks its
 // settings against them, so they are here and not in a provider.

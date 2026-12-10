@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { withMermaid } from 'vitepress-plugin-mermaid';
 
@@ -48,6 +49,18 @@ export default withMermaid({
   srcDir: 'userguide',
   srcExclude: ['**/node_modules/**'],
   ignoreDeadLinks: [/^https?:\/\/localhost/],
+
+  // The old /relay-proxy/ address (the section had an index page) goes to the quick start.
+  buildEnd(siteConfig) {
+    const dir = path.join(siteConfig.outDir, 'relay-proxy');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, 'index.html'),
+      '<!doctype html><meta charset="utf-8"><title>Relay proxy</title>' +
+        '<meta http-equiv="refresh" content="0; url=./getting-started">' +
+        '<a href="./getting-started">Getting started</a>\n',
+    );
+  },
 
   rewrites: {
     ':dir(.*)/README.md': ':dir/index.md',
@@ -182,6 +195,7 @@ export default withMermaid({
           { text: 'Segments', link: '/configure-flags/segments' },
           { text: 'Static segments', link: '/configure-flags/segments-static' },
           { text: 'Dynamic segments', link: '/configure-flags/segments-dynamic' },
+          { text: 'Write segments from Go', link: '/configure-flags/segments-sdk' },
           { text: 'Custom bucketing', link: '/configure-flags/custom-bucketing' },
         ],
       },

@@ -49,6 +49,7 @@ func installOn(sst *segState, token string, gen *uint64) bool {
 	sst.epoch.Add(1)
 	sst.flights = make(map[string]*flight)
 	sst.notLoadedUntil = time.Time{}
+	sst.dropHeld() // a changed version means a changed set: it is read again at the next step
 
 	return true
 }

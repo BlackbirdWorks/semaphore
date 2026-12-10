@@ -461,7 +461,10 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 
 			srv := newStubServer(t)
 
-			prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: tt.segs})
+			prov, err := valkeysegment.Dial(
+				srv.clientOption(),
+				&valkeysegment.Options{Segments: tt.segs, Atomic: new(false)},
+			)
 			require.NoError(t, err)
 
 			t.Cleanup(func() {
@@ -544,7 +547,7 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 	}{
 		{
 			name:      "wrong type",
-			reply:     "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n",
+			reply:     replyWrongType,
 			wantClass: snapshot.ClassSet,
 		},
 		{name: "loading", reply: "-LOADING Valkey is loading the dataset in memory\r\n", wantClass: snapshot.ClassRead},
@@ -573,7 +576,7 @@ func TestStore(t *testing.T) {
 	store := valkeysegment.Capabilities()
 
 	assert.True(t, store.Serves())
-	assert.True(t, segment.SupportsMode(store, segment.ModeLookup))
-	assert.True(t, segment.SupportsMode(store, segment.ModeSnapshot))
-	assert.NoError(t, segment.RequireVersioner("alpha", "valkey", store))
+	assert.True(t, segment.SupportsMode(&store, segment.ModeLookup))
+	assert.True(t, segment.SupportsMode(&store, segment.ModeSnapshot))
+	assert.NoError(t, segment.RequireVersioner("alpha", "valkey", &store))
 }

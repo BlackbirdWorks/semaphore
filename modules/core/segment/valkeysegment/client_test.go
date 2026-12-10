@@ -28,10 +28,12 @@ import (
 )
 
 const (
-	cmdEXISTS     = "EXISTS"
-	cmdSMISMEMBER = "SMISMEMBER"
-	cmdEXEC       = "EXEC"
-	replyOneIn    = "*1\r\n:1\r\n"
+	cmdEXISTS      = "EXISTS"
+	cmdSMISMEMBER  = "SMISMEMBER"
+	cmdSCARD       = "SCARD"
+	cmdEXEC        = "EXEC"
+	replyOneIn     = "*1\r\n:1\r\n"
+	replyWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
 )
 
 func TestOptionsAtomic(t *testing.T) {
@@ -206,7 +208,7 @@ func (r *recorder) DoMulti(ctx context.Context, multi ...valkey.Completed) []val
 
 const txNames = "MULTI EXISTS SMISMEMBER EXEC"
 
-func TestNewSendsOneTransactionOnOneSlotPerSet(t *testing.T) {
+func TestNewSendsOneTransactionForEachSlot(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -224,14 +226,14 @@ func TestNewSendsOneTransactionOnOneSlotPerSet(t *testing.T) {
 			wantStates: []segment.State{segment.Member},
 		},
 		{
-			name:       "standalone, two sets and a key: one DoMulti, a block for each set",
+			name:       "standalone, two sets and a key: one DoMulti, one transaction for all",
 			mode:       valkey.ClientModeStandalone,
 			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk(segGhost, idAlice), lk(segFlags, idAlice)},
-			wantCalls:  []string{txNames + " " + txNames + " EXISTS"},
+			wantCalls:  []string{"MULTI EXISTS SMISMEMBER EXISTS SMISMEMBER EXISTS EXEC"},
 			wantStates: []segment.State{segment.Member, segment.Unknown, segment.Member},
 		},
 		{
-			name:       "cluster, two sets and a key: a DoMulti for each transaction and one for the rest",
+			name:       "cluster, two sets and a key: a transaction for each slot, the key plain",
 			mode:       valkey.ClientModeCluster,
 			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk(segGhost, idAlice), lk(segFlags, idAlice)},
 			wantCalls:  []string{"EXISTS", txNames, txNames},
@@ -264,10 +266,17 @@ func TestNewSendsOneTransactionOnOneSlotPerSet(t *testing.T) {
 			require.NoError(t, prov.Contains(context.Background(), tt.lookups))
 			assert.Equal(t, tt.wantStates, states(tt.lookups))
 
-			// EXISTS and SMISMEMBER of a transaction name one key: one slot
-			for i, call := range rec.names {
-				if strings.HasPrefix(call, "MULTI") {
-					assert.Equal(t, rec.slots[i][1], rec.slots[i][2], "EXISTS and SMISMEMBER hash to one slot")
+			// the commands of a transaction on a cluster name keys of one slot
+			if tt.mode == valkey.ClientModeCluster {
+				for i := range rec.names {
+					if !strings.HasPrefix(rec.names[i], "MULTI") {
+						continue // the plain commands of member keys
+					}
+
+					inner := rec.slots[i][1 : len(rec.slots[i])-1]
+					for _, slot := range inner {
+						assert.Equal(t, inner[0], slot, "the commands of a transaction hash to one slot")
+					}
 				}
 			}
 
@@ -333,6 +342,9 @@ type gateClient struct {
 	reached  chan struct{}
 	release  chan struct{}
 	inflight atomic.Int32
+	// held counts the calls that are held after their peak was recorded: a test that reads the peak waits on it and
+	// not on inflight, which a call raises before it records the peak.
+	held     atomic.Int32
 	peak     atomic.Int32
 	calls    atomic.Int32
 	once     sync.Once
@@ -351,6 +363,8 @@ func (g *gateClient) DoMulti(ctx context.Context, multi ...valkey.Completed) []v
 			break
 		}
 	}
+
+	g.held.Add(1)
 
 	if now >= valkeysegment.MaxClusterConcurrency {
 		g.once.Do(func() { close(g.reached) })
@@ -371,12 +385,15 @@ func TestMaxClusterConcurrency(t *testing.T) {
 	tests := []struct {
 		name      string
 		sets      int
+		keys      int
 		wantPeak  int32
 		wantCalls int32
 	}{
 		{name: "more sets than the bound", sets: 3 * valkeysegment.MaxClusterConcurrency,
 			wantPeak: valkeysegment.MaxClusterConcurrency, wantCalls: 3 * valkeysegment.MaxClusterConcurrency},
 		{name: "fewer sets than the bound", sets: 3, wantPeak: 3, wantCalls: 3},
+		{name: "member keys are one plain DoMulti beside the sets", sets: 3, keys: 40, wantPeak: 4, wantCalls: 4},
+		{name: "member keys alone are one DoMulti", keys: 1000, wantPeak: 1, wantCalls: 1},
 	}
 
 	for _, tt := range tests {
@@ -395,13 +412,19 @@ func TestMaxClusterConcurrency(t *testing.T) {
 			opts := atomicOptions(nil)
 			opts.Timeout = time.Minute
 			opts.Segments = map[string]valkeysegment.SegmentOptions{}
-			lookups := make([]segment.Lookup, tt.sets)
+			lookups := make([]segment.Lookup, tt.sets, tt.sets+tt.keys)
 
 			for i := range lookups {
 				name := "set" + strconv.Itoa(i)
 				opts.Segments[name] = valkeysegment.SegmentOptions{}
 				lookups[i] = lk(name, idAlice)
 			}
+
+			for i := range tt.keys {
+				lookups = append(lookups, lk(segFlags, "id"+strconv.Itoa(i)))
+			}
+
+			opts.Segments[segFlags] = valkeysegment.SegmentOptions{Layout: valkeysegment.LayoutKeys, Key: flagPrefix}
 
 			prov, err := valkeysegment.New(gate, opts)
 			require.NoError(t, err)
@@ -410,7 +433,7 @@ func TestMaxClusterConcurrency(t *testing.T) {
 
 			go func() { done <- prov.Contains(context.Background(), lookups) }()
 
-			if tt.sets >= valkeysegment.MaxClusterConcurrency {
+			if tt.sets+min(tt.keys, 1) >= valkeysegment.MaxClusterConcurrency {
 				select {
 				case <-gate.reached:
 				case <-time.After(closeBound):
@@ -419,7 +442,7 @@ func TestMaxClusterConcurrency(t *testing.T) {
 			} else {
 				require.Eventually(
 					t,
-					func() bool { return gate.inflight.Load() == int32(min(max(tt.sets, math.MinInt32), math.MaxInt32)) },
+					func() bool { return gate.held.Load() == tt.wantPeak },
 					closeBound,
 					time.Millisecond,
 					"every set is in flight at once",
@@ -439,7 +462,7 @@ func TestMaxClusterConcurrency(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantPeak, gate.peak.Load(), "peak concurrency")
-			assert.Equal(t, tt.wantCalls, gate.calls.Load(), "one DoMulti for each set")
+			assert.Equal(t, tt.wantCalls, gate.calls.Load(), "one DoMulti for each set, and one for the member keys")
 		})
 	}
 }

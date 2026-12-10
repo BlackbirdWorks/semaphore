@@ -1,0 +1,397 @@
+//go:build docker
+
+package segments_test
+
+import (
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+const (
+	nameGrace    = "grace"
+	relayTTL     = time.Minute
+	relayTimeout = 10 * time.Second
+	versionOf    = "semaphore:segment:vip:version"
+)
+
+// box holds a client, so that a helper returns a type and not an interface.
+type box struct{ valkey.Client }
+
+// valkeyOf starts a real Valkey and returns a client of it that the test closes.
+func valkeyOf(t *testing.T) *box {
+	t.Helper()
+
+	srv := segmenttest.StartServer(t, segmenttest.ValkeyImage)
+
+	client, err := valkey.NewClient(srv.ValkeyOption())
+	require.NoError(t, err)
+
+	t.Cleanup(client.Close)
+
+	require.Eventually(t, func() bool { return client.Do(t.Context(), client.B().Ping().Build()).Error() == nil },
+		30*time.Second, 100*time.Millisecond, "the server does not answer")
+
+	return &box{Client: client}
+}
+
+func startNode(tb testing.TB) *segmenttest.Server {
+	tb.Helper()
+
+	return segmenttest.StartServer(tb, segmenttest.ValkeyImage)
+}
+
+func TestDocker_contract(t *testing.T) {
+	t.Parallel()
+
+	for name, start := range map[string]func(testing.TB) *segmenttest.Server{
+		"a Valkey node":    startNode,
+		"a Valkey cluster": segmenttest.StartCluster,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			runContract(t, start)
+		})
+	}
+}
+
+func runContract(t *testing.T, start func(testing.TB) *segmenttest.Server) {
+	t.Helper()
+
+	srv := start(t)
+
+	client, err := valkey.NewClient(srv.ValkeyOption())
+	require.NoError(t, err)
+
+	t.Cleanup(client.Close)
+
+	segmentstest.RunContract(t, func(t *testing.T) (store.Store, segmentstest.ExpireFunc) {
+		t.Helper()
+
+		backend, newErr := valkeystore.New(client)
+		require.NoError(t, newErr)
+
+		return backend, func(ctx context.Context, t *testing.T, ref *store.Ref) {
+			t.Helper()
+
+			keys, keysErr := segmentadmin.ImportKeys(ref.Key, "")
+			require.NoError(t, keysErr)
+			require.NoError(t, client.Do(ctx, client.B().Del().Key(keys.Lock).Build()).Error())
+		}
+	})
+}
+
+// manualClock is the clock of the resolver of a test: it moves when the test says so.
+type manualClock struct{ nanos atomic.Int64 }
+
+func (c *manualClock) now() time.Time { return time.Unix(0, c.nanos.Load()) }
+
+func (c *manualClock) advance(d time.Duration) { c.nanos.Add(int64(d)) }
+
+// relayOf is what a relay does with the segments: the provider over the same Valkey, and a resolver with a cache that
+// lives relayTTL on a clock of the test.
+func relayOf(t *testing.T, client *box, clk *manualClock) (*valkeysegment.Provider, *resolver.Resolver) {
+	t.Helper()
+
+	prov, err := valkeysegment.New(client, &valkeysegment.Options{
+		Timeout: relayTimeout,
+		Segments: map[string]valkeysegment.SegmentOptions{
+			segVIP:  {Key: vipKey, VersionKey: versionOf, Snapshot: true},
+			segCats: {Key: catsKey, Layout: valkeysegment.LayoutKeys},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, prov.Init(t.Context()))
+
+	res, err := resolver.New(prov, &resolver.Options{
+		Now: clk.now,
+		Default: resolver.SegmentOptions{
+			Normalize: resolver.NormalizeTrimLower, TTL: relayTTL, NegativeTTL: relayTTL, NoBreaker: true,
+		},
+	})
+	require.NoError(t, err)
+
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), relayTimeout)
+		defer cancel()
+
+		_ = res.Shutdown(ctx)
+	})
+
+	return prov, res
+}
+
+func stateOf(t *testing.T, res *resolver.Resolver, id string) segment.State {
+	t.Helper()
+
+	lookups := []segment.Lookup{{Segment: segCats, ID: id}}
+	require.NoError(t, res.Contains(t.Context(), lookups))
+
+	return lookups[0].State
+}
+
+// env is a real Valkey with a writer and the view of a relay of the same segments.
+type env struct {
+	clock   *manualClock
+	backend *valkeystore.Store
+	writer  *segments.Writer
+	prov    *valkeysegment.Provider
+	relay   *resolver.Resolver
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+
+	client := valkeyOf(t)
+
+	backend, err := valkeystore.New(client)
+	require.NoError(t, err)
+
+	writer, err := segments.New(backend, definitions(), segments.WithNormalize(resolver.NormalizeTrimLower))
+	require.NoError(t, err)
+
+	clk := &manualClock{}
+	clk.nanos.Store(time.Now().UnixNano()) // only a starting point: the clock then moves by the test alone
+	prov, relay := relayOf(t, client, clk)
+
+	return &env{clock: clk, backend: backend, writer: writer, prov: prov, relay: relay}
+}
+
+func TestDocker_lookupChangeIsSeenAfterTheCacheTime(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+
+	rep, err := env.writer.Set(t.Context(), segCats, []string{"Ada", nameGrace})
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), rep.Added)
+	assert.Empty(t, rep.Version)
+
+	assert.Equal(t, segment.Member, stateOf(t, env.relay, " ADA "))
+	assert.Equal(t, segment.NotMember, stateOf(t, env.relay, "linus"))
+
+	_, err = env.writer.Set(t.Context(), segCats, []string{nameGrace, "linus"})
+	require.NoError(t, err)
+
+	// in place, nothing announced: the relay answers from its cache until the entry expires
+	assert.Equal(t, segment.Member, stateOf(t, env.relay, "ada"))
+	assert.Equal(t, segment.NotMember, stateOf(t, env.relay, "linus"))
+
+	env.clock.advance(relayTTL + time.Second)
+
+	assert.Equal(t, segment.NotMember, stateOf(t, env.relay, "ada"))
+	assert.Equal(t, segment.Member, stateOf(t, env.relay, "linus"))
+}
+
+func TestDocker_snapshotChangeIsAnnouncedOnce(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+
+	before, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+
+	rep, err := env.writer.Set(t.Context(), segVIP, []string{"a", "b", "c"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), rep.Added)
+	assert.NotEmpty(t, rep.Version)
+
+	after, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Contains(t, after, rep.Version)
+	assert.NotEqual(t, before, after)
+	assert.ElementsMatch(t, []string{"a", "b", "c"}, pulled(t, env.prov, segVIP))
+
+	same, err := env.writer.Set(t.Context(), segVIP, []string{"c", "b", "a"})
+	require.NoError(t, err)
+	assert.Zero(t, same.Writes)
+
+	unchanged, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Equal(t, after, unchanged, "the same list announces nothing")
+
+	_, err = env.writer.Set(t.Context(), segVIP, []string{"c", "d", "e", "f"})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"c", "d", "e", "f"}, pulled(t, env.prov, segVIP))
+}
+
+func TestDocker_readsMatchWhatTheRelayReads(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+
+	_, err := env.writer.Set(t.Context(), segCats, []string{nameGrace, "linus"})
+	require.NoError(t, err)
+
+	_, err = env.writer.Set(t.Context(), segVIP, []string{"c", "d", "e", "f"})
+	require.NoError(t, err)
+
+	got, err := env.writer.Contains(t.Context(), segCats, " GRACE ", "ada", "linus")
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true, false, true}, got)
+
+	var members []string
+
+	for id, memberErr := range env.writer.Members(t.Context(), segVIP) {
+		require.NoError(t, memberErr)
+
+		members = append(members, id)
+	}
+
+	assert.ElementsMatch(t, []string{"c", "d", "e", "f"}, members)
+
+	stat, err := env.writer.Stat(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), stat.Count)
+	require.NotNil(t, stat.Meta)
+	assert.Equal(
+		t,
+		[3]any{layoutSet, modeSnapshot, int64(4)},
+		[3]any{string(stat.Meta.Layout), stat.Meta.Mode, stat.Meta.Members},
+	)
+}
+
+func TestDocker_secondWriterIsRefused(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+	ref := refOf(segVIP)
+
+	held, err := env.backend.Lock(t.Context(), ref, "someone", time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, err = env.writer.Set(t.Context(), segVIP, []string{"z"})
+	require.ErrorIs(t, err, segments.ErrWriterRunning)
+	require.NoError(t, env.backend.Unlock(t.Context(), ref, "someone"))
+}
+
+func pulled(t *testing.T, prov *valkeysegment.Provider, name string) []string {
+	t.Helper()
+
+	var out []string
+
+	for id, err := range prov.Members(t.Context(), name) {
+		require.NoError(t, err)
+
+		out = append(out, id)
+	}
+
+	return out
+}
+
+func TestDocker_largeChangeSwaps(t *testing.T) {
+	t.Parallel()
+
+	client := valkeyOf(t)
+
+	backend, err := valkeystore.New(client)
+	require.NoError(t, err)
+
+	writer, err := segments.New(backend, definitions())
+	require.NoError(t, err)
+
+	first := make([]string, 0, 3000)
+	for i := range 3000 {
+		first = append(first, "m-"+string(rune('a'+i%26))+"-"+time.Duration(i).String())
+	}
+
+	rep, err := writer.Set(t.Context(), segVIP, first)
+	require.NoError(t, err)
+	assert.True(t, rep.Swapped, "the first load of a snapshot set is a swap")
+
+	second := append([]string{"new-1", "new-2"}, first[:1000]...)
+
+	rep, err = writer.Set(t.Context(), segVIP, second)
+	require.NoError(t, err)
+	assert.True(t, rep.Swapped)
+	assert.Equal(t, int64(2), rep.Added)
+	assert.Equal(t, int64(2000), rep.Removed)
+
+	stat, err := writer.Stat(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1002), stat.Count)
+	assert.Equal(t, int64(2), stat.Meta.Version)
+}
+
+var errDied = errors.New("the process died")
+
+// dyingStore applies what a writer sends, and then neither announces nor records: the process of the writer died.
+type dyingStore struct{ store.Store }
+
+func (dyingStore) Announce(context.Context, string, string) error { return errDied }
+
+func (dyingStore) WriteMeta(context.Context, string, *store.MetaWrite) (int64, error) {
+	return 0, errDied
+}
+
+// TestDocker_Set_diesBeforeSignal runs the sequence of a writer that dies after its writes against real Valkey: the
+// pending mark is in the store, so the same list from a new writer announces exactly once.
+func TestDocker_Set_diesBeforeSignal(t *testing.T) {
+	t.Parallel()
+
+	client := valkeyOf(t)
+
+	backend, err := valkeystore.New(client)
+	require.NoError(t, err)
+
+	defs := []segments.Definition{{Name: segVIP, Mode: segments.ModeSnapshot, VersionKey: versionOf}}
+	writerOf := func(back store.Store) *segments.Writer {
+		writer, newErr := segments.New(back, defs, segments.WithSwapShare(0), segments.WithWait(instant))
+		require.NoError(t, newErr)
+
+		return writer
+	}
+
+	ctx := t.Context()
+
+	rep, err := writerOf(backend).Set(ctx, segVIP, []string{"a", "b"})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), rep.MetaVersion)
+
+	_, err = writerOf(dyingStore{Store: backend}).Set(ctx, segVIP, []string{"a", "c"})
+	require.ErrorIs(t, err, errDied)
+
+	meta, _, err := backend.Meta(ctx, vipMeta)
+	require.NoError(t, err)
+	assert.NotEmpty(t, meta.Pending)
+
+	before, _, err := backend.Value(ctx, versionOf)
+	require.NoError(t, err)
+
+	next := writerOf(backend)
+
+	rep, err = next.Set(ctx, segVIP, []string{"c", "a"})
+	require.NoError(t, err)
+	assert.NotEmpty(t, rep.Version)
+	assert.Equal(t, int64(2), rep.MetaVersion)
+
+	after, _, err := backend.Value(ctx, versionOf)
+	require.NoError(t, err)
+	assert.NotEqual(t, before, after)
+
+	meta, _, err = backend.Meta(ctx, vipMeta)
+	require.NoError(t, err)
+	assert.Empty(t, meta.Pending)
+
+	again, err := next.Set(ctx, segVIP, []string{"a", "c"})
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{"", int64(0)}, [2]any{again.Version, again.MetaVersion})
+}

@@ -2,12 +2,15 @@ package segment
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
 // StatCmd shows a segment.
@@ -48,6 +51,11 @@ func (cmd *StatCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 		lines = append(lines, "ttl: "+stats.TTL.String())
 	}
 
+	lines, err = sess.metaLines(ctx, lines)
+	if err != nil {
+		return wrapErr(err)
+	}
+
 	_, err = fmt.Fprintln(sess.out, strings.Join(lines, "\n"))
 	if err != nil {
 		return fmt.Errorf("write the result: %w", err)
@@ -62,4 +70,32 @@ func orNone(val string, ok bool) string {
 	}
 
 	return val
+}
+
+// metaLines adds the metadata that the writer recorded (see segments.Meta), when there is any: the version, the time of
+// the last change in UTC, the members, the layout, the mode and the pending mark.
+func (s *session) metaLines(ctx context.Context, lines []string) ([]string, error) {
+	meta, found, err := segments.ReadMeta(ctx, s.seg, segments.MetaKey(s.res.prefix, s.target.Name))
+
+	switch {
+	case errors.Is(err, segments.ErrBadMeta):
+		return append(lines, "meta: unreadable"), nil
+	case err != nil:
+		return nil, fmt.Errorf("metadata: %w", err)
+	case found:
+		lines = append(lines, "meta version: "+strconv.FormatInt(meta.Version, 10),
+			"meta updatedAt: "+meta.UpdatedAt.UTC().Format(time.RFC3339))
+
+		if meta.HasMembers {
+			lines = append(lines, "meta members: "+strconv.FormatInt(meta.Members, 10))
+		}
+
+		lines = append(lines, "meta layout: "+string(meta.Layout), "meta mode: "+meta.Mode)
+	}
+
+	if meta.Pending != "" {
+		lines = append(lines, "meta pending: "+meta.Pending)
+	}
+
+	return lines, nil
 }
