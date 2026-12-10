@@ -58,14 +58,14 @@ func TestProvider_Contains(t *testing.T) {
 			wantTrips: 2, // the metadata of a segment that was never read is read first
 		},
 		{
-			name: "set layout reads the shard item of the id",
+			name: "set layout reads the one item of the segment",
 			opts: dynamosegment.Options{Segments: map[string]dynamosegment.SegmentOptions{
 				"gamma": {Layout: dynamosegment.LayoutSet},
 			}},
 			setup: func(f *fakeClient) {
-				f.meta("gamma", attrs{"gen": num(2), "shards": num(1)})
-				f.shard("gamma", 2, 0, "alice", "carol")
-				f.shard("gamma", 0, 0, "old")
+				f.meta("gamma", attrs{"gen": num(2)})
+				f.set("gamma", 2, "alice", "carol")
+				f.set("gamma", 0, "old")
 			},
 			lookups: []segment.Lookup{
 				{Segment: "gamma", ID: "carol"}, {Segment: "gamma", ID: "bob"}, {Segment: "gamma", ID: "old"},
@@ -82,7 +82,7 @@ func TestProvider_Contains(t *testing.T) {
 				f.meta("keys", nil)
 				f.meta("sets", nil)
 				f.member("keys", 0, "a")
-				f.shard("sets", 0, 0, "b")
+				f.set("sets", 0, "b")
 			},
 			lookups: []segment.Lookup{
 				{Segment: "keys", ID: "a"}, {Segment: "sets", ID: "b"}, {Segment: "sets", ID: "a"},
@@ -220,7 +220,7 @@ func TestProvider_Contains_RoundTrips(t *testing.T) {
 					fake.member(name, 0, "u1")
 				} else {
 					segs[name] = dynamosegment.SegmentOptions{Layout: dynamosegment.LayoutSet}
-					fake.shard(name, 0, 0, "u1")
+					fake.set(name, 0, "u1")
 				}
 			}
 
@@ -239,7 +239,7 @@ func TestProvider_Contains_RoundTrips(t *testing.T) {
 			assert.Equal(t, uint64(2), stats.Calls)
 			assert.Equal(t, uint64(2), stats.RoundTrips) // one for each evaluation
 			assert.Equal(t, uint64(2*2*count), stats.Answered)
-			assert.Equal(t, 1+2, len(fake.batches))                           // the Init read and the two evaluations
+			assert.Equal(t, 1+2, len(fake.batches)) // the Init read and the two evaluations
 		})
 	}
 }
@@ -483,5 +483,6 @@ func TestCapabilities(t *testing.T) {
 	assert.True(t, caps.Sizer != nil)
 	assert.True(t, caps.Meta != nil)
 	assert.True(t, caps.RefusesKey)
+	assert.True(t, caps.HoldsKeys)
 	assert.NoError(t, segment.RequireMode("a", segment.ModeLookup, "dynamodb", &caps))
 }

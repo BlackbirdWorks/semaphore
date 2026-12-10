@@ -1,6 +1,7 @@
 package dynamosegment
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 type segmentConfig struct {
 	versionKey  string
+	holdLimit   int
 	layout      Layout
 	metaVersion bool
 }
@@ -108,7 +110,10 @@ func New(client Client, opts *Options) (*Provider, error) {
 			layout = LayoutKeys
 		}
 
-		prov.segs[name] = &segmentConfig{layout: layout, versionKey: seg.VersionKey, metaVersion: seg.MetaVersion}
+		prov.segs[name] = &segmentConfig{
+			layout: layout, versionKey: seg.VersionKey, metaVersion: seg.MetaVersion,
+			holdLimit: cmp.Or(seg.HoldLimit, DefaultHoldLimit),
+		}
 	}
 
 	return prov, nil

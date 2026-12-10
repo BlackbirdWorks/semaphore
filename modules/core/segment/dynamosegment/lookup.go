@@ -53,7 +53,7 @@ func keyOfSlot(each *slot, entry *metaEntry) itemKey {
 	pk := dynamoproto.MemberPK(each.name, entry.meta.Gen)
 
 	if each.cfg.layout == LayoutSet {
-		return itemKey{pk: pk, sk: dynamoproto.ShardSK(dynamoproto.Shard(each.id, int(entry.meta.Shards)))}
+		return itemKey{pk: pk, sk: dynamoproto.SKSet}
 	}
 
 	return itemKey{pk: pk, sk: dynamoproto.SKMemberPrefix + each.id}

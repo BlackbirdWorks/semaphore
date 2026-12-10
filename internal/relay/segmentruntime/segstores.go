@@ -78,6 +78,11 @@ func CheckDynamic(doc *flagspec.SegmentsDocument, stores Stores) DynamicCheck {
 			if err != nil {
 				out.Reasons = append(out.Reasons, path+".mode: "+err.Error())
 			}
+
+			if facts.Capabilities.RefusesKey && def.Key != "" {
+				out.Reasons = append(out.Reasons, fmt.Sprintf(
+					"%s.key: a %q connection names the items by the segment name: remove key", path, facts.Kind))
+			}
 		}
 
 		if len(out.Reasons) > before {

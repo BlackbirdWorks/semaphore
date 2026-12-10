@@ -73,6 +73,9 @@ type StoreCapabilities struct {
 	// Meta is set for a kind that can read the metadata that a segment writer records next to a segment (see
 	// [MetaWatcher]); a snapshot segment whose definition declares no version then follows it.
 	Meta MetaWatcher
+	// HoldsKeys is true for a kind whose Sizer and Source also serve the keys layout (one item for each member), so that
+	// the resolver may hold a small keys segment whole. The others serve the set layout only.
+	HoldsKeys bool
 	// RefusesKey is true for a kind whose segments are named by the segment name: a definition of such a kind that
 	// gives a key is refused, because the key would be ignored.
 	RefusesKey bool

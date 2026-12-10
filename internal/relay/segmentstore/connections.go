@@ -171,6 +171,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 		var plan Plan
 
 		if k, ok := opts.Kinds[kind]; ok {
+			env.Connection = name
 			plan = k.Plan(&conn, env)
 		}
 

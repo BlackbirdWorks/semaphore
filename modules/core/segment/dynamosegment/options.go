@@ -47,21 +47,24 @@ const (
 	// DefaultMetaInterval is how old the held metadata of a segment may be before a call of Contains reads it again, when
 	// Options.MetaInterval is zero. It is the bound of the staleness after a switch of the generation.
 	DefaultMetaInterval = 5 * time.Second
+	// DefaultHoldLimit is the default of SegmentOptions.HoldLimit: the default maxEntries of the cache of a segment.
+	DefaultHoldLimit = 10_000
 	// MaxUnprocessedRounds is how many times in one call the keys that DynamoDB left unprocessed are asked again.
 	MaxUnprocessedRounds = 2
-	// MaxQueryPages bounds the pages of one snapshot pull: more is a protocol failure, not an end.
-	MaxQueryPages = 100_000
 )
 
 // SegmentOptions says where the members of one segment are.
 type SegmentOptions struct {
 	// Layout is [LayoutKeys] (default): one item per member, a lookup is a read by the full primary key; or [LayoutSet]:
-	// the ids are String Sets in shard items, a lookup reads the shard item of the id and tests the set. The snapshot
+	// the ids are one String Set in one item (at most 400 KB), a lookup reads the item and tests the set. The snapshot
 	// mode needs [LayoutSet].
 	Layout Layout
 	// VersionKey (optional) is the partition key of the item (sort key "meta") whose attribute version is the version of
 	// the segment: it wins over the metadata of the writer. A missing item is the fixed version [segment.AbsentVersion].
 	VersionKey string
+	// HoldLimit is the most members that the resolver holds whole for the segment (its maxEntries): the count of a keys
+	// segment with no count of the writer stops one past it. Zero means [DefaultHoldLimit].
+	HoldLimit int
 	// MetaVersion makes Version follow the metadata item of the writer: it is set for a snapshot segment whose
 	// definition declares no version.
 	MetaVersion bool

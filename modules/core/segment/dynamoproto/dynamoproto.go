@@ -3,7 +3,6 @@ package dynamoproto
 import (
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"strconv"
 	"strings"
 	"time"
@@ -28,12 +27,10 @@ const (
 	AttrMembers = "members"
 	// AttrMode is the mode the writer was told for the segment, "snapshot" or "lookup", a string.
 	AttrMode = "mode"
-	// AttrIDs is the String Set of the (normalised) member ids of a shard item of the set layout.
+	// AttrIDs is the String Set of the (normalised) member ids of the set item of the set layout.
 	AttrIDs = "ids"
 	// AttrLayout is the layout the writer was told for the segment, "keys" or "set", a string.
 	AttrLayout = "layout"
-	// AttrShards is the number of shard items of the set layout in the current generation, a number; absent means 1.
-	AttrShards = "shards"
 	// AttrFingerprint is reserved for the writer: the attribute of the item at [SKFingerprint].
 	AttrFingerprint = "fingerprint"
 	// AttrGen is the current generation, a number; absent means 0.
@@ -56,13 +53,12 @@ const (
 	// SKFingerprint is the sort key of the item that is reserved for the fingerprint of the writer (partition of the
 	// metadata item).
 	SKFingerprint = "fp"
-	// SKSetPrefix starts the sort key of a shard item of the set layout: "set#<shard>".
-	SKSetPrefix = "set#"
-	// TargetShardBytes is the size of the ids that a writer puts in one shard item: a lookup reads and bills the whole
-	// item. The limit of DynamoDB for an item is 400 KB.
-	TargetShardBytes = 32 << 10
-	// MaxShards is the most shard items of a segment in one generation.
-	MaxShards = 4096
+	// SKSet is the sort key of the item of the set layout: the one item that holds all the ids of a segment in a
+	// generation, as the String Set [AttrIDs].
+	SKSet = "set"
+	// MaxItemBytes is the limit of DynamoDB for the size of an item, 400 KB. A set segment is one item, so this is the
+	// limit of its members: about 400 KB divided by the average id length plus about 3 bytes of overhead each.
+	MaxItemBytes = 400 * 1024
 	// SKMemberPrefix starts the sort key of a member item.
 	SKMemberPrefix = "m#"
 	// VersionPrefix starts the version token of an explicit version item, see [ExplicitVersion].
@@ -98,6 +94,11 @@ var (
 	ErrIDTooLong = errors.New("dynamoproto: member id is too long")
 	// ErrBadName is the error for a segment name that makes no partition key.
 	ErrBadName = errors.New("dynamoproto: bad segment name")
+	// ErrSetTooLarge is the error that the writer returns, before it writes anything, for a set segment whose item
+	// would be larger than [MaxItemBytes] (judged by [SetItemBytes]), and when DynamoDB answers that the item size has
+	// exceeded the maximum. Nothing is half written. The reader has nothing special for it: a segment that large uses
+	// the keys layout.
+	ErrSetTooLarge = errors.New("dynamoproto: the set of the segment does not fit in one item")
 	// ErrBadMeta is the error for a metadata item that cannot be read: an attribute of the wrong kind or out of range.
 	ErrBadMeta = errors.New("dynamoproto: the segment metadata is malformed")
 )
@@ -163,20 +164,17 @@ func IDOf(sk string) (string, bool) {
 // GenerationTTL is the [AttrTTL] of an item of a generation that was replaced at now, in Unix seconds.
 func GenerationTTL(now time.Time) int64 { return now.Add(RetainGenerations).Unix() }
 
-// ShardSK is the sort key of the shard item with number shard.
-func ShardSK(shard int) string { return SKSetPrefix + strconv.Itoa(shard) }
+// SetItemBytes estimates the size of the item of a set segment that holds ids, with the rules of DynamoDB: the length
+// of each attribute name and of each value (a string set counts the bytes of its strings). The estimate of a writer
+// that compares it with [MaxItemBytes] must leave room for the attributes it adds to the item.
+func SetItemBytes(name string, gen int64, ids []string) int {
+	size := len(AttrPK) + len(MemberPK(name, gen)) + len(AttrSK) + len(SKSet) + len(AttrIDs)
 
-// Shard is the number of the shard item that holds id when the segment has shards shard items: the 32 bit FNV-1a hash
-// of the bytes of the id, modulo shards. A count below 1 is 1.
-func Shard(id string, shards int) int {
-	if shards <= 1 {
-		return 0
+	for _, id := range ids {
+		size += len(id)
 	}
 
-	hash := fnv.New32a()
-	_, _ = hash.Write([]byte(id))
-
-	return int(hash.Sum32() % uint32(min(shards, MaxShards)))
+	return size
 }
 
 // Raw is the attributes of an item as text, by kind: the strings, and the numbers in the form DynamoDB gives them.
@@ -201,8 +199,6 @@ type Meta struct {
 	Layout string
 	// Gen is the current generation.
 	Gen int64
-	// Shards is the number of shard items of the set layout; at least 1.
-	Shards int64
 	// Members is the number of members; it counts only when HasMembers is true.
 	Members int64
 	// HasMembers says that the item has a count.
@@ -259,12 +255,6 @@ func DecodeMeta(raw Raw) (Meta, error) {
 		meta.UpdatedAt = time.UnixMilli(updated).UTC()
 	}
 
-	shards, err := whole(raw, AttrShards)
-	if err != nil {
-		return Meta{}, err
-	}
-
-	meta.Shards = max(shards, 1)
 	meta.Mode, meta.Layout, meta.Pending = raw.S[AttrMode], raw.S[AttrLayout], raw.S[AttrPending]
 
 	return meta, nil

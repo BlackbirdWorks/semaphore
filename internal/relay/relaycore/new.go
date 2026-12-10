@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
@@ -199,7 +200,9 @@ func (c *Core) newEngine(
 
 	segmentKinds := deps.SegmentKinds
 	if segmentKinds == nil {
-		segmentKinds = []segmentstore.Kind{redisdial.New(), valkeydial.New(), mongodial.New()}
+		segmentKinds = []segmentstore.Kind{
+			redisdial.New(), valkeydial.New(), mongodial.New(), dynamodial.New(c.factory),
+		}
 	}
 
 	kinds, err := segmentstore.NewKinds(segmentKinds...)

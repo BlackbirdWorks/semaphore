@@ -49,20 +49,17 @@ func TestProvider_Members(t *testing.T) {
 		wantCls dynamosegment.Class
 	}{
 		{
-			name: "all shards of the current generation, paged", segment: "gamma", layout: dynamosegment.LayoutSet,
+			name: "the set item of the current generation", segment: "gamma", layout: dynamosegment.LayoutSet,
 			setup: func(f *fakeClient) {
-				f.pageSize = 1
-				f.meta("gamma", attrs{"gen": num(2), "shards": num(3)})
-				f.shard("gamma", 2, 0, "a", "b")
-				f.shard("gamma", 2, 1, "c")
-				f.shard("gamma", 2, 2, "d")
-				f.shard("gamma", 1, 0, "old")
+				f.meta("gamma", attrs{"gen": num(2)})
+				f.set("gamma", 2, "a", "b", "c")
+				f.set("gamma", 1, "old")
 			},
-			wantIDs: []string{"a", "b", "c", "d"},
+			wantIDs: []string{"a", "b", "c"},
 		},
 		{
 			name: "a hand made segment in generation 0", segment: "gamma", layout: dynamosegment.LayoutSet,
-			setup:   func(f *fakeClient) { f.shard("gamma", 0, 0, "x") },
+			setup:   func(f *fakeClient) { f.set("gamma", 0, "x") },
 			wantIDs: []string{"x"},
 		},
 		{
@@ -74,21 +71,28 @@ func TestProvider_Members(t *testing.T) {
 			setup: func(*fakeClient) {}, wantErr: segment.ErrSegmentMissing,
 		},
 		{
-			name: "the keys layout is refused", segment: "gamma", layout: dynamosegment.LayoutKeys,
-			setup: func(*fakeClient) {}, wantErr: dynamosegment.ErrSnapshotLayout,
+			name: "the keys layout: the member items, paged", segment: "gamma", layout: dynamosegment.LayoutKeys,
+			setup: func(f *fakeClient) {
+				f.pageSize = 2
+				f.meta("gamma", attrs{"gen": num(1)})
+				f.member("gamma", 1, "a")
+				f.member("gamma", 1, "b#c")
+				f.member("gamma", 1, "d")
+				f.member("gamma", 0, "old")
+			},
+			wantIDs: []string{"a", "b#c", "d"},
 		},
 		{
 			name: "a segment that is not configured", segment: "nope", layout: dynamosegment.LayoutSet,
 			setup: func(*fakeClient) {}, wantErr: segment.ErrSegmentMissing,
 		},
 		{
-			name: "a failed page fails the pull", segment: "gamma", layout: dynamosegment.LayoutSet,
+			name: "a failed query fails the pull", segment: "gamma", layout: dynamosegment.LayoutSet,
 			setup: func(f *fakeClient) {
-				f.pageSize, f.failQueryAt = 1, 2
-				f.shard("gamma", 0, 0, "a")
-				f.shard("gamma", 0, 1, "b")
+				f.failQueryAt = 1
+				f.set("gamma", 0, "a")
 			},
-			wantIDs: []string{"a"}, wantErr: dynamosegment.ErrUnavailable,
+			wantErr: dynamosegment.ErrUnavailable,
 		},
 		{
 			name: "a failed metadata read fails the pull", segment: "gamma", layout: dynamosegment.LayoutSet,
@@ -125,7 +129,7 @@ func TestProvider_Members_Stops(t *testing.T) {
 	t.Parallel()
 
 	fake := newFake()
-	fake.shard("gamma", 0, 0, "a", "b", "c")
+	fake.set("gamma", 0, "a", "b", "c")
 
 	prov, _ := newProvider(t, fake, &dynamosegment.Options{
 		Segments: map[string]dynamosegment.SegmentOptions{"gamma": {Layout: dynamosegment.LayoutSet}},
@@ -151,23 +155,47 @@ func TestProvider_Size(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		setup   func(f *fakeClient)
-		name    string
-		layout  dynamosegment.Layout
-		wantErr error
-		want    int
+		setup     func(f *fakeClient)
+		name      string
+		layout    dynamosegment.Layout
+		wantErr   error
+		holdLimit int
+		want      int
 	}{
 		{
 			name: "the count of the writer", layout: dynamosegment.LayoutSet,
 			setup: func(f *fakeClient) { f.meta("gamma", attrs{"members": num(42)}) }, want: 42,
 		},
 		{
-			name: "counted from the shards", layout: dynamosegment.LayoutSet,
-			setup: func(f *fakeClient) { f.shard("gamma", 0, 0, "a", "b", "c") }, want: 3,
+			name: "counted from the set item", layout: dynamosegment.LayoutSet,
+			setup: func(f *fakeClient) { f.set("gamma", 0, "a", "b", "c") }, want: 3,
 		},
 		{name: "missing is zero", layout: dynamosegment.LayoutSet, setup: func(*fakeClient) {}},
-		{name: "keys has no cheap count", layout: dynamosegment.LayoutKeys, setup: func(*fakeClient) {},
-			wantErr: dynamosegment.ErrSnapshotLayout},
+		{
+			name: "keys: the count of the writer", layout: dynamosegment.LayoutKeys,
+			setup: func(f *fakeClient) { f.meta("gamma", attrs{"members": num(7)}) }, want: 7,
+		},
+		{
+			name: "keys: counted with a Query, paged", layout: dynamosegment.LayoutKeys,
+			setup: func(f *fakeClient) {
+				f.pageSize = 2
+				f.member("gamma", 0, "a")
+				f.member("gamma", 0, "b")
+				f.member("gamma", 0, "c")
+			},
+			want: 3,
+		},
+		{
+			name: "keys: the count stops past the hold limit", layout: dynamosegment.LayoutKeys, holdLimit: 2,
+			setup: func(f *fakeClient) {
+				f.pageSize = 2
+				for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+					f.member("gamma", 0, id)
+				}
+			},
+			want: 4, // the pages of the Query hold the count past the limit, which is all that "too large" needs
+		},
+		{name: "keys: missing is zero", layout: dynamosegment.LayoutKeys, setup: func(*fakeClient) {}},
 		{
 			name: "a failure", layout: dynamosegment.LayoutSet,
 			setup:   func(f *fakeClient) { f.failBatch = errBoom },
@@ -183,7 +211,9 @@ func TestProvider_Size(t *testing.T) {
 			tt.setup(fake)
 
 			prov, _ := newProvider(t, fake, &dynamosegment.Options{
-				Segments: map[string]dynamosegment.SegmentOptions{"gamma": {Layout: tt.layout}},
+				Segments: map[string]dynamosegment.SegmentOptions{
+					"gamma": {Layout: tt.layout, HoldLimit: tt.holdLimit},
+				},
 			})
 
 			got, err := prov.Size(context.Background(), "gamma")

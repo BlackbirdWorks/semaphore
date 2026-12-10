@@ -27,7 +27,7 @@ var _ Client = (*dynamodb.Client)(nil)
 // itemKey is the primary key of an item.
 type itemKey struct{ pk, sk string }
 
-// item is what a read kept of an item: the ids of a shard item, the attributes of a metadata item.
+// item is what a read kept of an item: the ids of the set item, the attributes of a metadata item.
 type item struct {
 	ids []string
 	raw dynamoproto.Raw
@@ -36,11 +36,11 @@ type item struct {
 }
 
 // The expression names of the projection: every attribute that a reader needs, so that one projection serves the
-// member items (which hold only their key), the shard items and the metadata items of one BatchGetItem.
+// member items (which hold only their key), the set items and the metadata items of one BatchGetItem.
 var projected = []string{
 	dynamoproto.AttrPK, dynamoproto.AttrSK, dynamoproto.AttrIDs, dynamoproto.AttrGen, dynamoproto.AttrVersion,
 	dynamoproto.AttrUpdatedAt, dynamoproto.AttrMembers, dynamoproto.AttrMode, dynamoproto.AttrLayout,
-	dynamoproto.AttrShards, dynamoproto.AttrPending,
+	dynamoproto.AttrPending,
 }
 
 // projection returns the ProjectionExpression and its attribute names.

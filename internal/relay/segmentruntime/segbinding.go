@@ -39,26 +39,28 @@ type bindKey struct {
 // shared by every flag set and every generation that uses the object, built once and carried over by pointer while the
 // checksum of the object is. It holds no connection and no goroutine: dropping the last reference releases it.
 type segBinding struct {
-	tracing        tracing.Providers
-	sizer          segment.Sizer
-	initer         segment.Initializer
-	versioner      segment.Versioner
-	meta           segment.MetaWatcher
-	sources        map[string]VersionSource
-	source         segment.SnapshotSource
-	apply          func()
-	lastClass      map[string]snapshot.Class
-	lastOK         map[string]time.Time
-	res            *resolver.Resolver
-	ids            map[string]string
-	holders        map[string]*snapshot.Holder
-	srcs           map[string]*switchSource
-	refused        map[string]error
-	holdErr        string
-	metaErr        string
-	connection     string
-	probeErr       string
-	holds          []string
+	tracing    tracing.Providers
+	sizer      segment.Sizer
+	initer     segment.Initializer
+	versioner  segment.Versioner
+	meta       segment.MetaWatcher
+	sources    map[string]VersionSource
+	source     segment.SnapshotSource
+	apply      func()
+	lastClass  map[string]snapshot.Class
+	lastOK     map[string]time.Time
+	res        *resolver.Resolver
+	ids        map[string]string
+	holders    map[string]*snapshot.Holder
+	srcs       map[string]*switchSource
+	refused    map[string]error
+	holdErr    string
+	metaErr    string
+	connection string
+	probeErr   string
+	holds      []string
+	// keysHolds are the segments of holds that name the keys layout: a store holds them only when it states HoldsKeys.
+	keysHolds      []string
 	lookups        []string
 	snapshots      []string
 	next           atomic.Int64
@@ -295,7 +297,7 @@ func (e *Env) bindObject(
 
 	for _, def := range defs {
 		bounds = append(bounds, BoundDefinition{
-			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), VersionKey: versionKey(def),
+			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), Mode: segment.Mode(def.Mode).Effective(), VersionKey: versionKey(def),
 			MetaVersion: followsMeta(def),
 		})
 
@@ -319,6 +321,7 @@ func (e *Env) bindObject(
 		}
 
 		opts := e.tuning(def.LRU)
+		bounds[len(bounds)-1].HoldLimit = cmp.Or(opts.MaxEntries, resolver.DefaultMaxEntries)
 		opts.Identity = id
 		// a segment without a cache has no entries that a version could invalidate: its version key is not read
 		opts.Versioned = versionKey(def) != "" && !opts.NoCache
@@ -328,6 +331,10 @@ func (e *Env) bindObject(
 		// the binding is known
 		if holdable(def, opts.NoCache) {
 			out.holds = append(out.holds, def.Name)
+
+			if segment.Layout(def.Layout) == segment.LayoutKeys {
+				out.keysHolds = append(out.keysHolds, def.Name)
+			}
 		}
 
 		segs[def.Name] = opts
@@ -382,12 +389,10 @@ func (b *segBinding) followMeta(defs []*flagspec.SegmentDefinition, binding *Bin
 	}
 }
 
-// holdable reports whether a lookup definition may hold its set whole: the set layout (the keys layout has no cheap
-// count), a cache, and the cache setting that turns it on.
+// holdable reports whether a lookup definition may hold its set whole: it has a cache and the cache setting that turns
+// it on. Whether the store can count and list the layout is decided by the binding, see [segBinding.arm].
 func holdable(def *flagspec.SegmentDefinition, noCache bool) bool {
-	layout := segment.Layout(def.Layout)
-
-	return (layout == "" || layout == segment.LayoutSet) && !noCache && !def.LRU.HoldOff()
+	return !noCache && !def.LRU.HoldOff()
 }
 
 // arm turns on the holding of the sets that may be held when the store can count and list them: the others are
@@ -400,6 +405,10 @@ func (b *segBinding) arm(segs map[string]resolver.SegmentOptions, binding *Bindi
 	}
 
 	b.sizer, b.source = binding.Sizer, binding.Source
+
+	if !binding.HoldsKeys {
+		b.holds = slices.DeleteFunc(b.holds, func(name string) bool { return slices.Contains(b.keysHolds, name) })
+	}
 
 	for _, name := range b.holds {
 		opts := segs[name]

@@ -24,6 +24,8 @@ type Kind interface {
 
 // Env is what the process gives every kind to build its clients with.
 type Env struct {
+	// Connection is the name of the connection that the plan is for.
+	Connection string
 	// Tracing are the OpenTelemetry providers that the client is built with; the zero value is tracing off.
 	Tracing tracing.Providers
 	// Secrets reads the secrets and the files of the connection.

@@ -1,11 +1,11 @@
 package dynamosegment_test
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -63,9 +63,9 @@ func (f *fakeClient) member(segmentName string, gen int64, id string) {
 	f.put(dynamoproto.MemberPK(segmentName, gen), dynamoproto.SKMemberPrefix+id, nil)
 }
 
-// shard writes a shard item of the set layout.
-func (f *fakeClient) shard(segmentName string, gen int64, shard int, ids ...string) {
-	f.put(dynamoproto.MemberPK(segmentName, gen), dynamoproto.ShardSK(shard),
+// set writes the item of the set layout.
+func (f *fakeClient) set(segmentName string, gen int64, ids ...string) {
+	f.put(dynamoproto.MemberPK(segmentName, gen), dynamoproto.SKSet,
 		attrs{dynamoproto.AttrIDs: &types.AttributeValueMemberSS{Value: ids}})
 }
 
@@ -135,21 +135,26 @@ func (f *fakeClient) Query(
 	}
 
 	pk := in.ExpressionAttributeValues[":pk"].(*types.AttributeValueMemberS).Value
-	prefix := in.ExpressionAttributeValues[":prefix"].(*types.AttributeValueMemberS).Value
-
 	var keys [][2]string
 
-	for key := range f.table {
-		if key[0] == pk && len(key[1]) >= len(prefix) && key[1][:len(prefix)] == prefix {
-			keys = append(keys, key)
+	if want, ok := in.ExpressionAttributeValues[":sk"].(*types.AttributeValueMemberS); ok {
+		if _, found := f.table[[2]string{pk, want.Value}]; found {
+			keys = append(keys, [2]string{pk, want.Value})
 		}
+	} else {
+		prefix := in.ExpressionAttributeValues[":prefix"].(*types.AttributeValueMemberS).Value
+
+		for key := range f.table {
+			if key[0] == pk && strings.HasPrefix(key[1], prefix) {
+				keys = append(keys, key)
+			}
+		}
+
+		slices.SortFunc(keys, func(a, b [2]string) int { return strings.Compare(a[1], b[1]) })
 	}
 
-	slices.SortFunc(keys, func(a, b [2]string) int {
-		return cmp.Or(cmp.Compare(len(a[1]), len(b[1])), cmp.Compare(a[1], b[1]))
-	})
-
 	start := 0
+
 	if last := in.ExclusiveStartKey; last != nil {
 		sk := last[dynamoproto.AttrSK].(*types.AttributeValueMemberS).Value
 
@@ -165,10 +170,12 @@ func (f *fakeClient) Query(
 		end = min(end, start+f.pageSize)
 	}
 
-	out := &dynamodb.QueryOutput{}
+	out := &dynamodb.QueryOutput{Count: int32(end - start)}
 
-	for _, key := range keys[start:end] {
-		out.Items = append(out.Items, f.table[key])
+	if in.Select != types.SelectCount {
+		for _, key := range keys[start:end] {
+			out.Items = append(out.Items, f.table[key])
+		}
 	}
 
 	if end < len(keys) {

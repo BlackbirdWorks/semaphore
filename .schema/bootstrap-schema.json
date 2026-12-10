@@ -505,6 +505,9 @@
                 "table": {
                     "type": "string",
                     "default": "semaphore_flags"
+                },
+                "segmentsConsistentRead": {
+                    "type": "boolean"
                 }
             },
             "additionalProperties": false,
