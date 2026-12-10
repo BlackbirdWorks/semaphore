@@ -20,8 +20,8 @@ func TestResolver_Held_AgeOnTheAnswerPath(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		advance       time.Duration
 		wantStates    []segment.State
+		advance       time.Duration
 		wantContains  int
 		wantHeld      bool
 		wantHeldAfter bool
