@@ -596,8 +596,11 @@ func (r *run) markPending(ctx context.Context) error {
 		return nil
 	}
 
-	inherited, err := r.inheritMark(ctx)
-	if err != nil || inherited {
+	// An earlier mark is only noted (the call then announces even when it changes nothing): the call writes members, so
+	// it sets a mark of its own. Another writer that ends the earlier id (a swap that released the lock before it
+	// recorded) then cannot clear the mark of a change that this call has not announced.
+	_, err := r.inheritMark(ctx)
+	if err != nil {
 		return err
 	}
 
@@ -618,8 +621,9 @@ func (r *run) markPending(ctx context.Context) error {
 	return nil
 }
 
-// inheritMark takes over the pending mark that an earlier call left, when there is one: the call holds the lock, so no
-// running writer owns a mark that is there. The call keeps it and sends it, even when it changes nothing.
+// inheritMark notes the pending mark that an earlier call left, when there is one: the call holds the lock, so no
+// writer that still works owns a mark that is there. The call announces it, even when it changes nothing, and a call
+// that writes members replaces it with an id of its own (see [run.markPending]).
 func (r *run) inheritMark(ctx context.Context) (bool, error) {
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
 	if err != nil {

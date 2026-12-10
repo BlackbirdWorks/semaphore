@@ -495,3 +495,36 @@ func TestWriter_BumpRecord_lockHeld(t *testing.T) {
 		})
 	}
 }
+
+// TestWriter_Set_pendingMarkIsOwn: a swap releases the lock before it announces. A second writer that changes members
+// in that gap owns a mark that the first writer's announcement cannot clear: when its own announcement fails, the mark
+// stays, and a repeat of its call tells the relays.
+func TestWriter_Set_pendingMarkIsOwn(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	ref := refOf(segVIP)
+	mem.Seed(ref, "a", "b")
+
+	var inner error
+
+	mem.AfterCall("REPLACE", func() { // the swap is done and the lock is free: not yet recorded
+		mem.AfterCall("REPLACE", nil)
+		mem.FailFrom("ANNOUNCE", 1) // the store refuses every announcement of the second writer, retries included
+
+		_, inner = newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"c", "d", "e"})
+
+		mem.Heal("ANNOUNCE")
+	})
+
+	_, err := newWriter(t, mem).Set(t.Context(), segVIP, []string{"c", "d"})
+	require.NoError(t, err)
+	require.ErrorIs(t, inner, segments.ErrNotAnnounced)
+	assert.Equal(t, []string{"c", "d", "e"}, mem.Members(ref))
+	assert.Contains(t, mem.Hash(vipMeta), "pending", "the change of the second writer is not announced")
+
+	rep, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"c", "d", "e"})
+	require.NoError(t, err)
+	assert.NotEmpty(t, rep.Version, "the repeat announces the change that was left")
+	assert.NotContains(t, mem.Hash(vipMeta), "pending")
+}
