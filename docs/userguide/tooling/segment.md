@@ -75,7 +75,7 @@ dry run: nothing written
     announcement that an earlier call left is then sent too).
 - A difference import that changes a member removes the fingerprint before its first write and records the new one
   after the last (an S3 source), so a failed import is never skipped by a later `sync`.
-- An `import` without `--diff` of a `set` layout segment always signals: every run, also one with the same input, writes the version key and counts the metadata up. Use `import --diff` for a repeat that stays quiet. A `keys` layout segment always imports the difference, so a repeat with the same input writes and signals nothing.
+- An `import` without `--diff` of a `set` layout segment always signals: every run, also one with the same input, writes the version key and counts the metadata up. Use `import --diff` for a repeat that stays quiet. A `keys` layout segment always imports the difference, so a repeat with the same input changes no member, counts no metadata version and sends no signal (it writes only what the list above names).
 - The swap import sets its pending mark once it holds the lock of the segment, so a `bump` or another writer cannot end the mark of a swap that has not yet run. When the import changes nothing and the mark cannot be cleared, the error says that a mark is left and that the next call announces it.
 - The atomic swap of `import` without `--diff` records the metadata after the swap: the version counts up, the member
   count is the true one and a pending mark is cleared. A difference import after it, with the same input, writes

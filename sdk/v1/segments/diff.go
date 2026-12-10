@@ -672,8 +672,9 @@ func (r *run) seePending(ctx context.Context) {
 
 // settleRecord decides what a record ends. The mark of the call is cleared when it is still the one in the store. A
 // mark that is not the call's own (a change of another writer that was not announced) makes the call announce, and is
-// the one that it clears, by the id that it read: the announcement covers that change too. A mark that this call
-// replaced is announced for as well.
+// the one that it clears, by the id that it read: the announcement covers that change too. A mark that the call's
+// own mark replaced was set before the change that is recorded, so the one signal of that change covers it: with
+// [WithKeyWritten] the key is not written again.
 //
 // It returns true when there is nothing to record: the mark of the call is gone and no other is there. A read that
 // fails is an error and nothing is written: it does not say that the mark is gone, and a write on that guess would
@@ -693,7 +694,9 @@ func (r *run) settleRecord(ctx context.Context) (bool, error) {
 		r.pending = meta.Pending
 		r.record, r.keyDone = false, false
 	case r.replaced:
-		r.record, r.keyDone = false, false
+		// the older mark was set before the caller's own write, so that write (and its version key) covers that change
+		// too: only a mark that came after [Writer.MarkPending] may postdate the key
+		r.record = false
 	}
 
 	return false, nil
@@ -913,10 +916,11 @@ func WithKeyWritten() RecordOption { return func(r *run) { r.keyDone = true } }
 // comparison. Record sends the one signal that [Writer.Set] sends: it writes the version key of a snapshot segment that
 // declares one (a lookup segment never gets an automatic key write, [Writer.Bump] writes it), and the metadata
 // version is the signal of every segment. Pass [WithKeyWritten] when the change wrote the version key itself. When
-// the store holds a mark that is not this one (another writer's change that was not announced, or one that this mark
-// replaced) Record always announces, so that one signal covers every change that is not told yet, and ends that other
-// mark by the id that it read. A mark that another writer sets later is never cleared. A read of the metadata that
-// fails is an error and nothing is written. The lock rules are those of [Writer.Bump].
+// the store holds a mark that came after [Writer.MarkPending] (another writer's change that was not announced), Record
+// always announces, so that one signal covers every change that is not told yet, and ends that other mark by the id
+// that it read. A mark that [Writer.MarkPending] replaced was set before the change, so the signal of the change
+// covers it. A mark that another writer sets later is never cleared. A read of the metadata that fails is an error and
+// nothing is written. The lock rules are those of [Writer.Bump].
 //
 // The zero mark is refused with [ErrNoPendingMark]. A mark that is no longer in the store, with no other mark there,
 // has been ended already (by a record or a bump of this change, or by another writer that announced it): Record then

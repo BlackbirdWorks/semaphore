@@ -206,6 +206,7 @@ func TestWriter_Record(t *testing.T) {
 		name        string
 		segment     string
 		foreign     string
+		earlier     string
 		wantMembers string
 		keyWritten  bool
 		wantKey     bool
@@ -219,6 +220,14 @@ func TestWriter_Record(t *testing.T) {
 			name: "another writer's mark, key written by the change", segment: segVIP, foreign: "p1",
 			keyWritten: true, wantMembers: "2", wantKey: true,
 		},
+		{
+			name: "an older mark that the mark replaced, key written by the change", segment: segVIP, earlier: "old1",
+			keyWritten: true, wantMembers: "2",
+		},
+		{
+			name: "an older mark that the mark replaced, key not written by the change", segment: segVIP,
+			earlier: "old1", wantMembers: "2", wantKey: true,
+		},
 		{name: "another writer's mark, lookup segment", segment: segPlain, foreign: "p1", wantMembers: "2"},
 	}
 
@@ -230,6 +239,11 @@ func TestWriter_Record(t *testing.T) {
 			mem.Seed(refOf(tt.segment), "a", "b")
 
 			writer := newWriter(t, mem)
+
+			if tt.earlier != "" {
+				mem.Mark(metaKeyOf(tt.segment), tt.earlier)
+			}
+
 			mark, err := writer.MarkPending(t.Context(), tt.segment)
 			require.NoError(t, err)
 

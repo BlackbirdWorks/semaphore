@@ -2,6 +2,7 @@ package segment_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
@@ -105,4 +107,40 @@ func TestRun_swapImportUnmarkFails(t *testing.T) {
 	assert.Equal(t, helper.ExitInvalid, helper.ExitCodeOf(got.err))
 	assert.Equal(t, unmarkWant, got.err.Error())
 	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"])
+}
+
+// TestRun_swapImportRerunSignalsOnce: a swap whose record failed leaves its mark; the same command again replaces that
+// mark, and the version key of the rerun is written once, by the swap itself: the record does not write it again.
+func TestRun_swapImportRerunSignalsOnce(t *testing.T) {
+	t.Parallel()
+
+	admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+	client.put(keyList, "a\nb\n")
+	mem.Fail(opWriteMeta, 1)
+
+	failed := runShared(t, admin, mem, client, swapArgs()...)
+	require.ErrorIs(t, failed.err, segments.ErrMetaNotWritten)
+	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"], "the failed record leaves its mark")
+
+	swaps, announces := countOf(admin.Calls(), "SWAP"), countOf(mem.Calls(), "ANNOUNCE")
+
+	again := runShared(t, admin, mem, client, swapArgs()...)
+	require.NoError(t, again.err)
+
+	assert.Equal(t, 1, countOf(admin.Calls(), "SWAP")-swaps, "the swap writes the version key once")
+	assert.Equal(t, announces, countOf(mem.Calls(), "ANNOUNCE"), "the record writes no second key")
+	assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
+	assert.NotContains(t, mem.Hash(vipMeta), "pending")
+}
+
+func countOf(calls []string, prefix string) int {
+	n := 0
+
+	for _, call := range calls {
+		if strings.HasPrefix(call, prefix) {
+			n++
+		}
+	}
+
+	return n
 }
