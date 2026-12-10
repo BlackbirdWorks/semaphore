@@ -110,7 +110,7 @@ const (
 
 // repositoryBuilds are the builds that the scan covers. The first is type-checked in full; each other build is only
 // parsed, for the files that the earlier ones did not see: the files of another operating system, and those behind a
-// tag or its negation (the scan is described in "The rules" of docs/dev/architecture.md).
+// tag or its negation.
 func repositoryBuilds() []archtest.Build {
 	return []archtest.Build{
 		{Tags: []string{tagDocker, tagBench}},
