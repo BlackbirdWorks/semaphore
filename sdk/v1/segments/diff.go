@@ -1,0 +1,796 @@
+package segments
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+// Source gives the members of a call one at a time, and [io.EOF] at the end. [NewSource] makes one of a slice;
+// [segmentadmin.NewReader] reads lines or CSV from a file or a pipe.
+type Source = segmentadmin.Source
+
+// NewSource returns a [Source] of ids that are already separated.
+func NewSource(ids []string) *segmentadmin.SliceSource { return segmentadmin.NewSliceSource(ids) }
+
+// member states of the map that a diff builds.
+const (
+	stateStale uint8 = iota // in the store, not in the list: to remove
+	stateKept               // in the store and in the list
+	stateNew                // in the list, not in the store: to add
+)
+
+// run is the state of one call that writes.
+type run struct {
+	writer  *Writer
+	seg     *segment
+	rep     *Report
+	members map[string]uint8
+	planned map[string]struct{} // the ids of a dry run that were looked up
+	lockErr error               // the lock that a swap left, when it could not be released
+	token   string
+	pending string // the pending id that the signal of this call clears
+	chunk   []string
+	stale   int64
+	call    callConfig
+	locked  bool
+	unsure  bool // a call failed after it was sent: what it confirmed is not all it did
+	keep    bool // a mark that was set by a call that may still run is not this call's to clear
+	sent    bool
+	diffed  bool
+}
+
+// count is a number of members that may be unknown.
+type count struct {
+	n  int64
+	ok bool
+}
+
+func (w *Writer) begin(name string, calls []CallOption) (*run, error) {
+	seg, err := w.segment(name)
+	if err != nil {
+		return nil, err
+	}
+
+	r := &run{writer: w, seg: seg, rep: &Report{}, members: map[string]uint8{}, planned: map[string]struct{}{}}
+
+	for _, opt := range calls {
+		if opt != nil {
+			opt(&r.call)
+		}
+	}
+
+	r.rep.DryRun = r.call.dryRun
+
+	r.token, err = newToken(tokenBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	return r, nil
+}
+
+// Set makes the members of the segment exactly the given list: it reads what the store holds, compares, and sends
+// only what differs, under the lock of the segment. The same list again writes nothing and announces nothing.
+func (w *Writer) Set(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
+	return w.SetFrom(ctx, name, NewSource(members), opts...)
+}
+
+// SetFrom is [Writer.Set] for a source that streams the members.
+func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
+	r, err := w.begin(name, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	err = r.start(ctx)
+	if err != nil {
+		return r.rep, err
+	}
+
+	defer func() { _ = r.unlock(ctx) }() // also when the source panics: the lock does not stay until its ttl
+
+	err = r.diff(ctx, src)
+
+	return r.rep, errors.Join(err, r.lockErr)
+}
+
+// Add adds members to the segment and leaves the others as they are.
+func (w *Writer) Add(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
+	return w.change(ctx, name, members, false, opts)
+}
+
+// Remove takes members out of the segment and leaves the others as they are.
+func (w *Writer) Remove(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
+	return w.change(ctx, name, members, true, opts)
+}
+
+func (w *Writer) change(
+	ctx context.Context, name string, members []string, remove bool, opts []CallOption,
+) (*Report, error) {
+	r, err := w.begin(name, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	err = r.start(ctx)
+	if err != nil {
+		return r.rep, err
+	}
+
+	defer func() { _ = r.unlock(ctx) }()
+
+	err = r.applyAll(ctx, NewSource(members), remove)
+
+	return r.rep, err
+}
+
+// start takes the lock (not for a dry run: nothing is written).
+func (r *run) start(ctx context.Context) error {
+	if r.call.dryRun {
+		return nil
+	}
+
+	var held bool
+
+	err := r.writer.retry(ctx, func() error {
+		var lockErr error
+
+		held, lockErr = r.writer.store.Lock(ctx, &r.seg.ref, r.token, r.writer.cfg.lockTTL)
+		if lockErr != nil {
+			return fmt.Errorf("lock: %w", lockErr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		r.locked = true // it may have been taken: release it by token
+		_ = r.unlock(ctx)
+
+		return fmt.Errorf("take the lock: %w", err)
+	}
+
+	if !held {
+		return ErrWriterRunning
+	}
+
+	r.locked = true
+
+	return nil
+}
+
+// unlock releases the lock, on a context of its own: the one of the call may be the failure.
+func (r *run) unlock(ctx context.Context) error {
+	if !r.locked {
+		return nil
+	}
+
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+
+	r.locked = false
+
+	err := r.writer.store.Unlock(cctx, &r.seg.ref, r.token) // the ttl removes a lock that stays
+	if err != nil {
+		return fmt.Errorf("unlock: %w", err)
+	}
+
+	return nil
+}
+
+// accept normalises an id as the relay does before a lookup. An id with a control character is rejected, and so is
+// one that would be a key that the writer keeps next to the members of a keys layout segment (its lock, import,
+// metadata or version key): both count as invalid, and the id is never named.
+func (w *Writer) accept(seg *segment, rec *segmentadmin.Record) (string, segmentadmin.Reason) {
+	if rec.Reason != "" {
+		return "", rec.Reason
+	}
+
+	id, ok := resolver.NormalizeID(w.cfg.normalize, rec.ID)
+
+	switch {
+	case !ok:
+		return "", segmentadmin.ReasonInvalid
+	case id == "":
+		return "", segmentadmin.ReasonEmpty
+	case w.cfg.maxID > 0 && len(id) > w.cfg.maxID:
+		return "", segmentadmin.ReasonTooLong
+	case strings.ContainsFunc(id, unicode.IsControl), seg.reservedMember(id):
+		return "", segmentadmin.ReasonInvalid
+	}
+
+	return id, ""
+}
+
+func (r *run) diff(ctx context.Context, src Source) error {
+	err := r.readStore(ctx)
+	if err != nil {
+		return err
+	}
+
+	err = r.readInput(ctx, src)
+	if err != nil {
+		return err
+	}
+
+	if r.rep.Accepted == 0 && !r.call.allowEmpty {
+		return ErrEmptyInput
+	}
+
+	var stale, fresh int64
+
+	for _, state := range r.members {
+		switch state {
+		case stateStale:
+			stale++
+		case stateNew:
+			fresh++
+		}
+	}
+
+	r.rep.Unchanged = int64(len(r.members)) - stale - fresh
+	r.stale, r.diffed = stale, true
+
+	switch {
+	case r.call.dryRun:
+		r.rep.Added, r.rep.Removed = fresh, stale
+
+		return nil
+	case stale+fresh == 0:
+		return r.reconcile(ctx) // nothing to write; a signal that was lost earlier is sent now
+	case r.swapWanted(stale, fresh):
+		err = r.swap(ctx, stale, fresh)
+	default:
+		err = r.inPlace(ctx)
+	}
+
+	if err != nil {
+		return err
+	}
+
+	return r.complete(ctx)
+}
+
+// reconcile is the end of a call that found nothing to change. When an earlier call (of this writer or of one that
+// died) began a change and did not finish telling the relays (the pending mark of the metadata is set), or the
+// metadata does not say what the store holds (no record, another count: a swap whose reply was lost), it signals now,
+// so a change that happened is never left unannounced.
+func (r *run) reconcile(ctx context.Context) error {
+	meta, found, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+	}
+
+	if meta.Pending == "" && found && meta.HasMembers && meta.Members == r.rep.Unchanged {
+		return nil // nothing to do: no write, no signal
+	}
+
+	r.pending = meta.Pending
+
+	return r.signal(ctx)
+}
+
+// swapWanted tells whether the changed share is large enough for a whole replacement: a snapshot set only.
+func (r *run) swapWanted(stale, fresh int64) bool {
+	share := r.writer.cfg.swapShare
+
+	return share > 0 && r.seg.mode == ModeSnapshot && r.seg.ref.Layout == LayoutSet &&
+		float64(stale+fresh) >= share*float64(len(r.members))
+}
+
+// readStore puts every member of the store in the map, as one that the list has not named yet.
+func (r *run) readStore(ctx context.Context) error {
+	err := r.writer.store.Scan(ctx, &r.seg.ref, func(ids []string) error {
+		for _, id := range ids {
+			r.members[id] = stateStale
+		}
+
+		err := ctx.Err()
+		if err != nil {
+			return fmt.Errorf("stopped: %w", err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("read the segment: %w", err)
+	}
+
+	return nil
+}
+
+// readInput marks the members that the list names.
+func (r *run) readInput(ctx context.Context, src Source) error {
+	for {
+		err := ctx.Err()
+		if err != nil {
+			return fmt.Errorf("stopped: %w", err)
+		}
+
+		rec, err := src.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("read the input: %w", err)
+		}
+
+		r.rep.Read++
+
+		id, reason := r.writer.accept(r.seg, &rec)
+		if reason != "" {
+			r.rep.Rejected.Add(reason)
+
+			continue
+		}
+
+		r.rep.Accepted++
+
+		switch state, found := r.members[id]; {
+		case !found:
+			r.members[id] = stateNew
+		case state == stateStale:
+			r.members[id] = stateKept
+		default:
+			r.rep.Duplicates++
+		}
+	}
+}
+
+// inPlace sends the adds, then the removes.
+func (r *run) inPlace(ctx context.Context) error {
+	err := r.send(ctx, stateNew, false)
+	if err == nil {
+		err = r.send(ctx, stateStale, true)
+	}
+
+	if err != nil {
+		return r.partial(ctx, err)
+	}
+
+	return nil
+}
+
+// send sends the members in a state, a pipeline of batches at a time.
+func (r *run) send(ctx context.Context, state uint8, remove bool) error {
+	size := r.writer.cfg.batch * r.writer.cfg.pipeline
+	r.chunk = r.chunk[:0]
+
+	for id, got := range r.members {
+		if got != state {
+			continue
+		}
+
+		r.chunk = append(r.chunk, id)
+
+		if len(r.chunk) < size {
+			continue
+		}
+
+		err := r.apply(ctx, r.chunk, remove)
+		if err != nil {
+			return err
+		}
+
+		r.chunk = r.chunk[:0]
+	}
+
+	return r.apply(ctx, r.chunk, remove)
+}
+
+// apply sends ids as batches in one pipeline.
+func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("stopped: %w", err)
+	}
+
+	if r.call.dryRun {
+		return r.plan(ctx, ids, remove)
+	}
+
+	err = r.markPending(ctx)
+	if err != nil {
+		return err
+	}
+
+	r.sent = true // from here on, a lost reply may hide a batch that was applied
+
+	batches := slices.Collect(slices.Chunk(ids, r.writer.cfg.batch))
+	for i := range batches {
+		batches[i] = slices.Clone(batches[i]) // the pipeline of the adapter must not see the chunk change
+	}
+
+	changed, held, err := r.writer.store.Apply(ctx, &r.seg.ref, &store.Change{
+		Token: r.token, Batches: batches, TTL: r.writer.cfg.lockTTL, Remove: remove,
+	})
+	r.rep.Writes += int64(len(batches))
+
+	if remove {
+		r.rep.Removed += changed
+	} else {
+		r.rep.Added += changed
+	}
+
+	if err != nil {
+		return fmt.Errorf("write a batch: %w", err)
+	}
+
+	if !held {
+		return ErrLockLost
+	}
+
+	return nil
+}
+
+// plan is the apply of a dry run: it asks the store which of the ids are members, in one round trip (a read: no lock,
+// no write), and counts what the call would add or remove. An id counts once, however often the list names it.
+func (r *run) plan(ctx context.Context, ids []string, remove bool) error {
+	fresh := make([]string, 0, len(ids))
+
+	for _, id := range ids {
+		if _, again := r.planned[id]; !again {
+			r.planned[id] = struct{}{}
+			fresh = append(fresh, id)
+		}
+	}
+
+	if len(fresh) == 0 {
+		return nil
+	}
+
+	found, err := r.writer.store.Contains(ctx, &r.seg.ref, fresh)
+	if err != nil {
+		return fmt.Errorf("look up: %w", err)
+	}
+
+	if len(found) != len(fresh) {
+		return fmt.Errorf("%w: the store answered %d of %d ids", ErrBadReply, len(found), len(fresh))
+	}
+
+	for _, member := range found {
+		switch {
+		case remove && member:
+			r.rep.Removed++
+		case !remove && !member:
+			r.rep.Added++
+		}
+	}
+
+	return nil
+}
+
+// swap replaces the set with the ids of the map in one step.
+func (r *run) swap(ctx context.Context, stale, fresh int64) error {
+	ids := func(yield func(string) bool) {
+		for id, state := range r.members {
+			if state != stateStale && !yield(id) {
+				return
+			}
+		}
+	}
+
+	err := r.markPending(ctx)
+	if err != nil {
+		return err
+	}
+
+	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
+		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
+		AllowEmpty: r.call.allowEmpty,
+	})
+	r.rep.Writes = writes
+
+	if errors.Is(err, store.ErrNotReleased) { // the swap happened: the call goes on, with the lock still to release
+		r.lockErr = r.unlock(ctx)
+		if r.lockErr != nil {
+			r.lockErr = fmt.Errorf("%w: %w", ErrLockNotReleased, r.lockErr)
+		}
+
+		err = nil
+	}
+
+	if errors.Is(err, store.ErrMaybeChanged) {
+		r.sent = true // the swap may have happened: the relays are told as for a partial change
+
+		return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
+	}
+
+	if err != nil {
+		return fmt.Errorf("replace the members: %w", err)
+	}
+
+	r.rep.Swapped = true
+	r.rep.Added, r.rep.Removed = fresh, stale
+
+	return nil
+}
+
+// partial is the end of a call that stopped after a batch was sent: the relays are told and the metadata is written
+// with the counts of the store, on a context of its own.
+func (r *run) partial(ctx context.Context, err error) error {
+	if !r.sent {
+		return err
+	}
+
+	r.unsure = true // a reply may have been lost: the confirmed counts are not the members in the store
+
+	signalErr := r.signal(ctx)
+
+	return fmt.Errorf("%w: %d added and %d removed were confirmed: %w",
+		ErrPartial, r.rep.Added, r.rep.Removed, errors.Join(err, signalErr))
+}
+
+// complete announces a change that was applied and records it.
+func (r *run) complete(ctx context.Context) error {
+	if r.call.dryRun {
+		return nil
+	}
+
+	if r.rep.Added+r.rep.Removed == 0 {
+		r.dropPending(ctx) // nothing changed: the relay has nothing to learn
+
+		return nil
+	}
+
+	return r.signal(ctx)
+}
+
+// markPending records in the store, before the first write of the call, that a change is under way and not yet
+// announced. A writer that dies after its writes leaves the mark, and the next call of any writer signals.
+func (r *run) markPending(ctx context.Context) error {
+	if r.pending != "" || r.call.dryRun {
+		return nil
+	}
+
+	id, err := newToken(versionBytes)
+	if err != nil {
+		return err
+	}
+
+	err = r.writer.retry(ctx, func() error {
+		return r.writer.store.SetPending(ctx, r.seg.metaKey, id)
+	})
+	if err != nil {
+		return fmt.Errorf("%w: mark the change pending: %w", ErrMetaNotWritten, err)
+	}
+
+	r.pending = id
+
+	return nil
+}
+
+// dropPending removes the mark of a call that wrote nothing new. A failure leaves it: the next call signals once more,
+// which is harmless.
+func (r *run) dropPending(ctx context.Context) {
+	if r.pending == "" {
+		return
+	}
+
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+
+	_ = r.writer.store.ClearPending(fctx, r.seg.metaKey, r.pending)
+}
+
+// seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
+// one that it saw, so a newer one that a change sets meanwhile stays.
+func (r *run) seePending(ctx context.Context) {
+	if r.pending != "" || r.keep {
+		return
+	}
+
+	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err == nil {
+		r.pending = meta.Pending
+	}
+}
+
+// signal tells the relays (the version key of a snapshot segment) and records the change in the metadata, on a context
+// of its own. The metadata write clears the pending mark (when it is still the one of this call) only when the version
+// key was written: otherwise the mark stays in the store for the next call, of any writer, to find.
+func (r *run) signal(ctx context.Context) error {
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+
+	r.seePending(fctx)
+
+	announceErr := r.announce(fctx)
+
+	ends := r.pending
+	if announceErr != nil || r.keep {
+		ends = ""
+	}
+
+	metaErr := r.writeMeta(fctx, ends)
+
+	return errors.Join(announceErr, metaErr)
+}
+
+// announce writes a new value to the version key of a snapshot segment. The value is the time, a dot and 16 random
+// hex characters, so that two writes never leave the same value: a relay that compares it always sees a change.
+func (r *run) announce(ctx context.Context) error {
+	if r.seg.mode != ModeSnapshot || r.seg.versionKey == "" {
+		return nil
+	}
+
+	suffix, err := newToken(versionBytes)
+	if err != nil {
+		return err
+	}
+
+	version := stamp() + "." + suffix
+
+	err = r.writer.retry(ctx, func() error {
+		return r.writer.store.Announce(ctx, r.seg.versionKey, version)
+	})
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotAnnounced, err)
+	}
+
+	r.rep.Version = version
+
+	return nil
+}
+
+// known is the number of members that the call established: after a diff it is what the store held, less what was
+// removed, plus what was added; a call that did not read the store knows none.
+func (r *run) known() count {
+	if !r.diffed {
+		return count{}
+	}
+
+	return count{n: r.rep.Unchanged + r.stale - r.rep.Removed + r.rep.Added, ok: true}
+}
+
+// memberCount is the number of members after the call for the metadata: a keys layout segment is known from the diff
+// of a call that went through, or else counted up to a limit and left unknown above it (and after a call whose replies
+// were lost). A set is counted by the store in the step that writes the metadata when it can (see [Writer.writeMeta]).
+func (r *run) memberCount(ctx context.Context) (count, error) {
+	if r.seg.ref.Layout == LayoutKeys && r.diffed {
+		if r.unsure {
+			return count{}, nil // the confirmed changes may be less than the real ones: no count is better than a wrong one
+		}
+
+		return r.known(), nil
+	}
+
+	n, more, err := r.writer.store.Count(ctx, &r.seg.ref, statLimit)
+	if err != nil {
+		return count{}, fmt.Errorf("count the members: %w", err)
+	}
+
+	return count{n: n, ok: !more}, nil
+}
+
+// countAtWrite tells whether the store can count the members of the segment in the step that writes the metadata: a set
+// whose key is in the slot of the metadata key. Then the count is true at the moment of the write, whichever writer
+// wrote last. Other segments are counted by a command before the write.
+func (r *run) countAtWrite() bool {
+	return r.seg.ref.Layout == LayoutSet && segmentadmin.Slot(r.seg.ref.Key) == segmentadmin.Slot(r.seg.metaKey)
+}
+
+func (r *run) writeMeta(ctx context.Context, clearPending string) error {
+	write := &store.MetaWrite{
+		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode), ClearPending: clearPending,
+	}
+
+	if r.countAtWrite() {
+		write.CountSet = &r.seg.ref
+	} else {
+		members, err := r.memberCount(ctx)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+		}
+
+		write.Members, write.HasMembers = members.n, members.ok
+	}
+
+	version, err := r.writer.store.WriteMeta(ctx, r.seg.metaKey, write)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+	}
+
+	r.rep.MetaVersion = version
+
+	return nil
+}
+
+// applyAll reads the list and applies it in batches, without reading the store.
+func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
+	size := r.writer.cfg.batch * r.writer.cfg.pipeline
+
+	flush := func() error {
+		err := r.apply(ctx, r.chunk, remove)
+		r.chunk = r.chunk[:0]
+
+		return err
+	}
+
+	for {
+		err := ctx.Err()
+		if err != nil {
+			return r.partial(ctx, fmt.Errorf("stopped: %w", err))
+		}
+
+		rec, err := src.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			return r.partial(ctx, fmt.Errorf("read the input: %w", err))
+		}
+
+		r.rep.Read++
+
+		id, reason := r.writer.accept(r.seg, &rec)
+		if reason != "" {
+			r.rep.Rejected.Add(reason)
+
+			continue
+		}
+
+		r.rep.Accepted++
+		r.chunk = append(r.chunk, id)
+
+		if len(r.chunk) >= size {
+			err = flush()
+			if err != nil {
+				return r.partial(ctx, err)
+			}
+		}
+	}
+
+	err := flush()
+	if err != nil {
+		return r.partial(ctx, err)
+	}
+
+	r.rep.Unchanged = r.rep.Accepted - r.rep.Added - r.rep.Removed
+
+	return r.complete(ctx)
+}
+
+// Bump announces the segment again without a change of members: it writes a new value to the version key, when a
+// snapshot definition has one, and counts the metadata up. Use it after a call returned [ErrNotAnnounced], or
+// [ErrMetaNotWritten] for a change that was applied; a call that could not write its metadata first is repeated, not
+// bumped.
+//
+// A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
+// Bump clears a mark only while it holds the lock of the segment, which no running writer does; when another writer
+// holds the lock, Bump still announces and leaves the mark: that writer (or the next call after its lock ended)
+// signals and clears it.
+func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
+	r, err := w.begin(name, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	err = r.start(ctx)
+
+	switch {
+	case err == nil:
+		defer func() { _ = r.unlock(ctx) }()
+	case errors.Is(err, ErrWriterRunning):
+		r.keep = true
+	default:
+		return r.rep, err
+	}
+
+	return r.rep, r.signal(ctx)
+}

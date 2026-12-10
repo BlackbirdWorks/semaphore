@@ -97,6 +97,51 @@ end
 return changed
 `
 
+	// ApplyScript: KEYS lock, key. ARGV token, ttl in ms, "add" or "rem", members. Returns -1 when the lock does not
+	// hold the token, else the members that changed. It refreshes the lock.
+	ApplyScript = `-- apply
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
+local changed = 0
+local first = 4
+while first <= #ARGV do
+  local last = math.min(first + 999, #ARGV)
+  if ARGV[3] == 'add' then
+    changed = changed + redis.call('SADD', KEYS[2], unpack(ARGV, first, last))
+  else
+    changed = changed + redis.call('SREM', KEYS[2], unpack(ARGV, first, last))
+  end
+  first = last + 1
+end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
+return changed
+`
+
+	// MetaScript: KEYS meta, and optionally set (a set in the slot of the metadata). ARGV updatedAt, layout, mode,
+	// members, known ("1" when members is the count; else the field is removed), clear (a pending id, or empty). Grows
+	// the version by one, sets the fields, removes the pending field when it holds the clear id, and returns the
+	// version. With a set key the members are counted (SCARD) in the same step and the given count is not used.
+	MetaScript = `-- meta
+local version = redis.call('HINCRBY', KEYS[1], 'version', 1)
+redis.call('HSET', KEYS[1], 'updatedAt', ARGV[1], 'layout', ARGV[2], 'mode', ARGV[3])
+if KEYS[2] then
+  redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
+elseif ARGV[5] == '1' then
+  redis.call('HSET', KEYS[1], 'members', ARGV[4])
+else
+  redis.call('HDEL', KEYS[1], 'members')
+end
+if ARGV[6] ~= '' and redis.call('HGET', KEYS[1], 'pending') == ARGV[6] then
+  redis.call('HDEL', KEYS[1], 'pending')
+end
+return version
+`
+
+	// ClearPendingScript: KEYS meta. ARGV id. Removes the pending field when it holds the id.
+	ClearPendingScript = `-- clear pending
+if redis.call('HGET', KEYS[1], 'pending') == ARGV[1] then return redis.call('HDEL', KEYS[1], 'pending') end
+return 0
+`
+
 	// UnlockScript: KEYS lock, last, committed. ARGV token. Removes the lock and the last key when the lock is the
 	// run's, and the committed key when it is.
 	UnlockScript = `

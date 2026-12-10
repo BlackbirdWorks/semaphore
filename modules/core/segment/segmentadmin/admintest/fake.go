@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,18 +26,21 @@ var ErrCrossSlot = errors.New("CROSSSLOT keys in request don't hash to the same 
 
 // Fake is an in-memory store. It is safe for concurrent use. It records every call as "<OP> <key>" (never a member).
 type Fake struct {
-	sets     map[string]map[string]struct{}
-	strs     map[string]string
+	lost     map[string]int
+	lostAll  map[string]bool
+	hashes   map[string]map[string]string
 	ttls     map[string]time.Duration
 	failures map[string]int
 	failFrom map[string]int
-	lost     map[string]int
-	lostAll  map[string]bool
+	strs     map[string]string
 	seen     map[string]int
+	sets     map[string]map[string]struct{}
 	after    map[string]func()
 	calls    []string
+	pageSize int
 	mu       sync.Mutex
 	noUnlink bool
+	twice    bool
 }
 
 var _ segmentadmin.Store = (*Fake)(nil)
@@ -44,9 +48,16 @@ var _ segmentadmin.Store = (*Fake)(nil)
 // New returns an empty store.
 func New() *Fake {
 	return &Fake{
-		sets: map[string]map[string]struct{}{}, strs: map[string]string{}, ttls: map[string]time.Duration{},
-		failures: map[string]int{}, failFrom: map[string]int{}, lost: map[string]int{}, lostAll: map[string]bool{},
-		seen: map[string]int{}, after: map[string]func(){},
+		sets:     map[string]map[string]struct{}{},
+		strs:     map[string]string{},
+		hashes:   map[string]map[string]string{},
+		ttls:     map[string]time.Duration{},
+		failures: map[string]int{},
+		failFrom: map[string]int{},
+		lost:     map[string]int{},
+		lostAll:  map[string]bool{},
+		seen:     map[string]int{},
+		after:    map[string]func(){},
 	}
 }
 
@@ -79,6 +90,15 @@ func (f *Fake) LoseReply(op string, nth int, always bool) {
 // WithoutUnlink makes UNLINK an unknown command, as on a server that predates it.
 func (f *Fake) WithoutUnlink() { f.noUnlink = true }
 
+// WithPageSize makes the scans (SSCAN, SCAN) answer at most n items a page (the default is the count hint of the real
+// calls, so one page for a small set), and with twice every page is answered a second time, as a SCAN may do.
+func (f *Fake) WithPageSize(n int, twice bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.pageSize, f.twice = n, twice
+}
+
 // Calls returns the calls so far, in order.
 func (f *Fake) Calls() []string {
 	f.mu.Lock()
@@ -107,8 +127,12 @@ func (f *Fake) Keys() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	out := make([]string, 0, len(f.sets)+len(f.strs))
+	out := make([]string, 0, len(f.sets)+len(f.strs)+len(f.hashes))
 	for key := range f.sets {
+		out = append(out, key)
+	}
+
+	for key := range f.hashes {
 		out = append(out, key)
 	}
 
@@ -414,6 +438,7 @@ func (f *Fake) Delete(keys ...string) {
 	for _, key := range keys {
 		delete(f.sets, key)
 		delete(f.strs, key)
+		delete(f.hashes, key)
 		delete(f.ttls, key)
 	}
 }
@@ -439,16 +464,13 @@ func (f *Fake) Unlink(ctx context.Context, keys ...string) (int64, bool, error) 
 			return removed, false, err
 		}
 
-		if _, ok := f.sets[key]; ok {
-			removed++
-		}
-
-		if _, ok := f.strs[key]; ok {
+		if f.exists(key) {
 			removed++
 		}
 
 		delete(f.sets, key)
 		delete(f.strs, key)
+		delete(f.hashes, key)
 		delete(f.ttls, key)
 	}
 
@@ -508,10 +530,7 @@ func (f *Fake) KeyTTL(ctx context.Context, key string) (bool, time.Duration, err
 		return false, 0, err
 	}
 
-	_, set := f.sets[key]
-	_, str := f.strs[key]
-
-	return set || str, f.ttls[key], nil
+	return f.exists(key), f.ttls[key], nil
 }
 
 // CountKeys implements [segmentadmin.Store].
@@ -524,19 +543,280 @@ func (f *Fake) CountKeys(ctx context.Context, prefix string, limit int) (int, bo
 		return 0, false, err
 	}
 
-	count := 0
-
-	for key := range f.strs {
-		if strings.HasPrefix(key, prefix) {
-			count++
-		}
-	}
+	count := len(f.keysWith(prefix))
 
 	if count > limit {
 		return limit, true, nil
 	}
 
 	return count, false, nil
+}
+
+// EachMember implements [segmentadmin.Store].
+func (f *Fake) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
+	f.mu.Lock()
+
+	err := f.enter(ctx, "SSCAN", key)
+	if err != nil {
+		f.mu.Unlock()
+
+		return err
+	}
+
+	items := make([]string, 0, len(f.sets[key]))
+	for member := range f.sets[key] {
+		items = append(items, member)
+	}
+
+	pages := f.pages(items)
+
+	f.mu.Unlock()
+
+	return eachPage(pages, visit)
+}
+
+// EachKey implements [segmentadmin.Store]: the keys of every type that start with the prefix.
+func (f *Fake) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
+	f.mu.Lock()
+
+	err := f.enter(ctx, "SCAN", prefix)
+	if err != nil {
+		f.mu.Unlock()
+
+		return err
+	}
+
+	pages := f.pages(f.keysWith(prefix))
+
+	f.mu.Unlock()
+
+	return eachPage(pages, visit)
+}
+
+func eachPage(pages [][]string, visit func([]string) error) error {
+	for _, page := range pages {
+		err := visit(page)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Fields implements [segmentadmin.Store].
+func (f *Fake) Fields(ctx context.Context, key string) ([]segmentadmin.Field, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "HGETALL", key)
+	if err != nil {
+		return nil, false, err
+	}
+
+	out := make([]segmentadmin.Field, 0, len(f.hashes[key]))
+	for name, value := range f.hashes[key] {
+		out = append(out, segmentadmin.Field{Name: name, Value: value})
+	}
+
+	slices.SortFunc(out, func(a, b segmentadmin.Field) int { return strings.Compare(a.Name, b.Name) })
+
+	return out, len(out) > 0, nil
+}
+
+// ApplySet implements [segmentadmin.Store]: every batch is one step, and a lock that is not the token's ends it.
+func (f *Fake) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
+	defer f.runAfter("APPLY")
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var (
+		changed int64
+		held    = true
+	)
+
+	for _, batch := range apply.Batches {
+		err := f.enter(ctx, "APPLY", apply.Key)
+		if err != nil {
+			return changed, held, err
+		}
+
+		if f.strs[apply.Lock] != apply.Token {
+			held = false
+
+			continue
+		}
+
+		f.ttls[apply.Lock] = apply.TTL
+		set := f.sets[apply.Key]
+
+		for _, member := range batch {
+			_, present := set[member]
+
+			switch {
+			case apply.Remove && present:
+				delete(set, member)
+
+				changed++
+			case !apply.Remove && !present:
+				if set == nil {
+					set = map[string]struct{}{}
+					f.sets[apply.Key] = set
+				}
+
+				set[member] = struct{}{}
+
+				changed++
+			}
+		}
+
+		if len(set) == 0 {
+			delete(f.sets, apply.Key)
+		}
+
+		err = f.lose("APPLY")
+		if err != nil {
+			return changed, held, err
+		}
+	}
+
+	return changed, held, nil
+}
+
+// WriteMeta implements [segmentadmin.Store].
+func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "META", key)
+	if err != nil {
+		return 0, err
+	}
+
+	hash := f.hashes[key]
+	if hash == nil {
+		hash = map[string]string{}
+		f.hashes[key] = hash
+	}
+
+	version, _ := strconv.ParseInt(hash["version"], 10, 64)
+	version++
+	hash["version"] = strconv.FormatInt(version, 10)
+	hash["updatedAt"], hash["layout"], hash["mode"] = meta.UpdatedAt, meta.Layout, meta.Mode
+
+	switch {
+	case meta.CountKey != "":
+		hash["members"] = strconv.Itoa(len(f.sets[meta.CountKey]))
+	case meta.HasMembers:
+		hash["members"] = strconv.FormatInt(meta.Members, 10)
+	default:
+		delete(hash, "members")
+	}
+
+	if meta.ClearPending != "" && hash["pending"] == meta.ClearPending {
+		delete(hash, "pending")
+	}
+
+	return version, nil
+}
+
+// SetPending implements [segmentadmin.Store].
+func (f *Fake) SetPending(ctx context.Context, key, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "HSET", key)
+	if err != nil {
+		return err
+	}
+
+	if f.hashes[key] == nil {
+		f.hashes[key] = map[string]string{}
+	}
+
+	f.hashes[key]["pending"] = id
+
+	return nil
+}
+
+// ClearPending implements [segmentadmin.Store].
+func (f *Fake) ClearPending(ctx context.Context, key, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "UNPEND", key)
+	if err != nil {
+		return err
+	}
+
+	if f.hashes[key]["pending"] == id {
+		delete(f.hashes[key], "pending")
+	}
+
+	return nil
+}
+
+// exists tells whether a key of any type is there; the caller holds the lock.
+func (f *Fake) exists(key string) bool {
+	_, set := f.sets[key]
+	_, str := f.strs[key]
+	_, hash := f.hashes[key]
+
+	return set || str || hash
+}
+
+// keysWith lists the keys of every type that start with the prefix, each once, as a scan of a server does; the
+// caller holds the lock.
+func (f *Fake) keysWith(prefix string) []string {
+	seen := map[string]bool{}
+
+	for key := range f.strs {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	for key := range f.sets {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	for key := range f.hashes {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	var out []string
+
+	for key, match := range seen {
+		if match {
+			out = append(out, key)
+		}
+	}
+
+	return out
+}
+
+// pages cuts a sorted list into the pages that a scan answers.
+func (f *Fake) pages(items []string) [][]string {
+	slices.Sort(items)
+
+	size := f.pageSize
+	if size <= 0 {
+		size = segmentadmin.ScanCount
+	}
+
+	var out [][]string
+
+	for len(items) > 0 {
+		cut := min(size, len(items))
+		out = append(out, items[:cut:cut])
+
+		if f.twice {
+			out = append(out, items[:cut:cut])
+		}
+
+		items = items[cut:]
+	}
+
+	return out
 }
 
 // enter records a call and returns the injected failure or the end of the context. The caller holds the lock.

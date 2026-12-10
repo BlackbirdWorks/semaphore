@@ -2,7 +2,11 @@ package admintest
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,19 +18,33 @@ import (
 
 // The keys of the cases, as the tests of the import name them.
 const (
-	liveKey      = "semaphore:segment:{vip}"
-	versionKey   = "semaphore:segment:vip:version"
-	runToken     = "t1"
-	tmpKey       = liveKey + ":import:" + runToken + ":new"
-	oldKey       = liveKey + ":import:" + runToken + ":old"
-	lockKey      = liveKey + ":import:lock"
-	committedKey = liveKey + ":import:committed"
-	sourceKey    = liveKey + ":import:source"
-	lastKey      = liveKey + ":import:last"
-	memberPrefix = "semaphore:segment:members:"
-	memberJunk   = "junk"
-	countLimit   = 10
+	liveKey        = "semaphore:segment:{vip}"
+	versionKey     = "semaphore:segment:vip:version"
+	runToken       = "t1"
+	tmpKey         = liveKey + ":import:" + runToken + ":new"
+	oldKey         = liveKey + ":import:" + runToken + ":old"
+	lockKey        = liveKey + ":import:lock"
+	committedKey   = liveKey + ":import:committed"
+	sourceKey      = liveKey + ":import:source"
+	lastKey        = liveKey + ":import:last"
+	memberPrefix   = "semaphore:segment:members:"
+	memberJunk     = "junk"
+	countLimit     = 10
+	metaFirst      = 4
+	applyKept      = 5
+	applyRefused   = 3
+	unlinkKeys     = 2500
+	unlinkCommands = 3
+	unlinkBatch    = 1000
+	unlinkRefused  = 2
+	metaStamp      = "2026-12-09T10:00:00Z"
+	modeLookup     = "lookup"
+	layoutSet      = "set"
+	metaAdded      = 3
 )
+
+// errVisited is the error that a visitor returns to show that it was called.
+var errVisited = errors.New("visited")
 
 // CaseFunc is the body of a case: it does the work on a store and returns a text.
 type CaseFunc func(ctx context.Context, tb testing.TB, store segmentadmin.Store) string
@@ -92,7 +110,30 @@ func StoreCases() []StoreCase {
 		{Name: "unlink counts what existed", Want: "1 false", Run: caseUnlink},
 		{Name: "values", Want: "v true  false", Run: caseValues},
 		{Name: "member keys are created once and counted by prefix", Want: "2 1 2 false 1 true", Run: caseKeys},
+		{
+			Name: "a hash and a set are keys like the others for a scan, a ttl and an unlink",
+			Want: "keys=a,m,s ttl=true,0 removed=1 left=a,s gone=false", Run: caseHashKey,
+		},
 		{Name: "a missing key has no ttl", Want: "false 0", Run: caseMissing},
+		{
+			Name: "the members of a set are read by cursor", Want: "a,b,c,d,e missing=0", Run: caseEachMember,
+		},
+		{Name: "the keys under a prefix are read by cursor", Want: "a,b,c", Run: caseEachKey},
+		{
+			Name: "a run of batches is applied only while the lock holds the token",
+			Want: "added=3 held=true removed=1 held=true card=2 foreign=0 held=false", Run: caseApply,
+		},
+		{
+			Name: "the metadata counts its version and keeps the members",
+			Want: "1 2 3 members=3 then=false layout=set mode=lookup missing=false", Run: caseMeta,
+		},
+		{
+			Name: "the metadata counts a set at the write", Want: "members=3 known=true", Run: caseMetaCount,
+		},
+		{
+			Name: "the pending mark is cleared only by its own id",
+			Want: "set=one other=one wrong=one right=none late=none", Run: casePending,
+		},
 	}
 }
 
@@ -473,6 +514,82 @@ func caseKeys(ctx context.Context, tb testing.TB, store segmentadmin.Store) stri
 	return fmt.Sprintf("%d %d %d %t %d %t", first, again, count-1, more, limited, over)
 }
 
+func caseHashKey(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	hashKey := memberPrefix + "m"
+
+	_, err := store.SetKeys(ctx, []string{memberPrefix + "a"})
+	require.NoError(tb, err)
+
+	_, err = store.SAdd(ctx, memberPrefix+"s", []string{"x"}, 0)
+	require.NoError(tb, err)
+
+	require.NoError(tb, store.SetPending(ctx, hashKey, "p"))
+
+	scan := func() string {
+		var found []string
+
+		scanErr := store.EachKey(ctx, memberPrefix, func(keys []string) error {
+			for _, key := range keys {
+				found = append(found, strings.TrimPrefix(key, memberPrefix))
+			}
+
+			return nil
+		})
+		require.NoError(tb, scanErr)
+
+		slices.Sort(found)
+
+		return strings.Join(slices.Compact(found), ",")
+	}
+
+	before := scan()
+
+	exists, ttl, err := store.KeyTTL(ctx, hashKey)
+	require.NoError(tb, err)
+
+	removed, _, err := store.Unlink(ctx, hashKey)
+	require.NoError(tb, err)
+
+	_, found, err := store.Fields(ctx, hashKey)
+	require.NoError(tb, err)
+
+	left := scan()
+
+	_, _, err = store.Unlink(ctx, memberPrefix+"s") // the cases share a server: leave nothing behind
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("keys=%s ttl=%t,%d removed=%d left=%s gone=%t", before, exists, ttl, removed, left, found)
+}
+
+func caseMetaCount(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a", "b", "c"}, 0)
+	require.NoError(tb, err)
+
+	metaKey := liveKey + ":meta"
+
+	_, err = store.WriteMeta(ctx, metaKey, &segmentadmin.MetaWrite{
+		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, CountKey: liveKey, Members: metaFirst,
+	})
+	require.NoError(tb, err)
+
+	fields, ok, err := store.Fields(ctx, metaKey)
+	require.NoError(tb, err)
+
+	members := ""
+
+	for _, field := range fields {
+		if field.Name == "members" {
+			members = field.Value
+		}
+	}
+
+	return fmt.Sprintf("members=%s known=%t", members, ok)
+}
+
 func caseMissing(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
 	tb.Helper()
 
@@ -480,6 +597,189 @@ func caseMissing(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 	require.NoError(tb, err)
 
 	return fmt.Sprintf("%t %d", exists, ttl)
+}
+
+func caseEachMember(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a", "b", "c", "d", "e"}, 0)
+	require.NoError(tb, err)
+
+	seen := map[string]bool{}
+
+	err = store.EachMember(ctx, liveKey, func(members []string) error {
+		for _, member := range members {
+			seen[member] = true
+		}
+
+		return nil
+	})
+	require.NoError(tb, err)
+
+	calls := 0
+
+	err = store.EachMember(ctx, liveKey+":none", func([]string) error {
+		calls++
+
+		return errVisited // a missing set has no page: the visitor is never called, so this is never returned
+	})
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%s missing=%d", strings.Join(slices.Sorted(maps.Keys(seen)), ","), calls)
+}
+
+func caseEachKey(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SetKeys(ctx, []string{memberPrefix + "a", memberPrefix + "b", memberPrefix + "c", "other:x"})
+	require.NoError(tb, err)
+
+	seen := map[string]bool{}
+
+	err = store.EachKey(ctx, memberPrefix, func(keys []string) error {
+		for _, key := range keys {
+			seen[strings.TrimPrefix(key, memberPrefix)] = true
+		}
+
+		return nil
+	})
+	require.NoError(tb, err)
+
+	return strings.Join(slices.Sorted(maps.Keys(seen)), ",")
+}
+
+func caseApply(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	held, err := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+	require.True(tb, held)
+
+	apply := &segmentadmin.Apply{
+		Lock: lockKey, Token: runToken, Key: liveKey, Batches: [][]string{{"a", "b"}, {"b", "c"}}, TTL: time.Hour,
+	}
+
+	added, ok1, err := store.ApplySet(ctx, apply)
+	require.NoError(tb, err)
+
+	apply.Batches, apply.Remove = [][]string{{"a", "zz"}}, true
+
+	removed, ok2, err := store.ApplySet(ctx, apply)
+	require.NoError(tb, err)
+
+	card, err := store.SCard(ctx, liveKey)
+	require.NoError(tb, err)
+
+	apply.Token, apply.Batches, apply.Remove = "other", [][]string{{"b"}}, false
+
+	foreign, ok3, err := store.ApplySet(ctx, apply)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("added=%d held=%t removed=%d held=%t card=%d foreign=%d held=%t",
+		added, ok1, removed, ok2, card, foreign, ok3)
+}
+
+func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	const key = liveKey + ":meta"
+
+	write := &segmentadmin.MetaWrite{
+		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, Members: metaFirst, HasMembers: true,
+	}
+
+	one, err := store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	write.Members = metaAdded
+
+	two, err := store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	mid, _, err := store.Fields(ctx, key)
+	require.NoError(tb, err)
+
+	write.HasMembers = false
+
+	three, err := store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	fields, found, err := store.Fields(ctx, key)
+	require.NoError(tb, err)
+	require.True(tb, found)
+
+	got := map[string]string{}
+	for _, field := range fields {
+		got[field.Name] = field.Value
+	}
+
+	_, ok, err := store.Fields(ctx, key+":none")
+	require.NoError(tb, err)
+
+	atTwo := ""
+
+	for _, field := range mid {
+		if field.Name == "members" {
+			atTwo = field.Value
+		}
+	}
+
+	_, hasMembers := got["members"]
+
+	return fmt.Sprintf("%d %d %d members=%s then=%t layout=%s mode=%s missing=%t",
+		one, two, three, atTwo, hasMembers, got["layout"], got["mode"], ok)
+}
+
+// pendingHash is the metadata key of the pending case.
+const pendingHash = liveKey + ":pending"
+
+func pendingOf(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	fields, _, err := store.Fields(ctx, pendingHash)
+	require.NoError(tb, err)
+
+	for _, field := range fields {
+		if field.Name == "pending" {
+			return field.Value
+		}
+	}
+
+	return "none"
+}
+
+func casePending(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	const key = pendingHash
+
+	require.NoError(tb, store.SetPending(ctx, key, "one"))
+
+	set := pendingOf(ctx, tb, store)
+
+	require.NoError(tb, store.ClearPending(ctx, key, "other"))
+
+	other := pendingOf(ctx, tb, store)
+	write := &segmentadmin.MetaWrite{
+		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, ClearPending: "two",
+	}
+
+	_, err := store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	wrong := pendingOf(ctx, tb, store)
+	write.ClearPending = "one"
+
+	_, err = store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	right := pendingOf(ctx, tb, store)
+
+	require.NoError(tb, store.SetPending(ctx, key, "late"))
+	require.NoError(tb, store.ClearPending(ctx, key, "late"))
+
+	return fmt.Sprintf("set=%s other=%s wrong=%s right=%s late=%s", set, other, wrong, right,
+		pendingOf(ctx, tb, store))
 }
 
 // RunStoreCases runs every case of [StoreCases] as a parallel subtest on a store that newStore makes (it is closed
@@ -537,6 +837,76 @@ func RunUnlinkRefused(t *testing.T, newStore func(t *testing.T, addr string) seg
 	assert.False(t, fell, "an error of another kind is not the reply of an old server")
 }
 
+// RunApplyPartial checks that a batch of a pipeline that the server refuses is an [segmentadmin.ErrStore] and does not
+// hide what the other batches changed: the count is that of the batches that ran.
+func RunApplyPartial(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, false)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	held, err := store.Lock(t.Context(), lockKey, runToken, time.Hour) // the first EVAL
+	require.NoError(t, err)
+	require.True(t, held)
+
+	srv.RefuseEval(applyRefused)
+
+	changed, held, err := store.ApplySet(t.Context(), &segmentadmin.Apply{
+		Lock: lockKey, Token: runToken, Key: liveKey, TTL: time.Hour,
+		Batches: [][]string{{"a", "b"}, {"c"}, {"d", "e", "f"}},
+	})
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+	assert.Equal(t, [2]any{int64(applyKept), true}, [2]any{changed, held})
+}
+
+// RunUnlinkPartial checks that a pipeline of UNLINK commands of which one is refused still reports what the others
+// removed, with the error: the keys of the commands that worked are gone.
+func RunUnlinkPartial(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, false)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	keys := make([]string, unlinkKeys)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("%s%d", memberPrefix, i)
+	}
+
+	_, err := store.SetKeys(t.Context(), keys)
+	require.NoError(t, err)
+
+	srv.RefuseUnlinkAt(unlinkRefused)
+
+	removed, fell, err := store.Unlink(t.Context(), keys...)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+	assert.Equal(t, [2]any{int64(unlinkKeys - unlinkBatch), false}, [2]any{removed, fell})
+}
+
+// RunUnlinkPipelined checks that many keys go out in a few commands, not one for each key, on a client that is not a
+// cluster.
+func RunUnlinkPipelined(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, false)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	keys := make([]string, unlinkKeys)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("%s%d", memberPrefix, i)
+	}
+
+	_, err := store.SetKeys(t.Context(), keys)
+	require.NoError(t, err)
+
+	removed, fell, err := store.Unlink(t.Context(), keys...)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(unlinkKeys), false}, [2]any{removed, fell})
+	assert.Equal(t, unlinkCommands, srv.Commands("UNLINK"))
+}
+
 // RunServerDown checks that every command of a store, called with a canceled context, fails with
 // [segmentadmin.ErrStore], while the store works with a live one.
 func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
@@ -575,6 +945,9 @@ func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmen
 func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	t.Helper()
 
+	require.ErrorIs(t, store.SetPending(ctx, pendingHash, "x"), segmentadmin.ErrStore)
+	require.ErrorIs(t, store.ClearPending(ctx, pendingHash, "x"), segmentadmin.ErrStore)
+
 	_, err := store.SRem(ctx, liveKey, []string{"a"})
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
@@ -602,5 +975,21 @@ func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
 	_, _, err = store.EditSet(ctx, lockKey, liveKey, []string{"a"}, true)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	nothing := func([]string) error { return nil }
+
+	require.ErrorIs(t, store.EachMember(ctx, liveKey, nothing), segmentadmin.ErrStore)
+	require.ErrorIs(t, store.EachKey(ctx, memberPrefix, nothing), segmentadmin.ErrStore)
+
+	_, _, err = store.Fields(ctx, liveKey)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	apply := &segmentadmin.Apply{Lock: lockKey, Token: runToken, Key: liveKey, Batches: [][]string{{"a"}}}
+
+	_, _, err = store.ApplySet(ctx, apply)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, err = store.WriteMeta(ctx, liveKey+":meta", &segmentadmin.MetaWrite{})
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 }

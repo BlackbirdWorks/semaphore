@@ -1,9 +1,11 @@
 package redisadmin_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
@@ -58,3 +60,38 @@ func TestStore_serverDown(t *testing.T) {
 		admintest.RunServerDown(t, maker())
 	})
 }
+
+func TestStore_pageErrors(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+	store := maker()(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	_, err := store.SAdd(t.Context(), "k:{s}", []string{"a"}, 0)
+	require.NoError(t, err)
+
+	_, err = store.SetKeys(t.Context(), []string{"p:a"})
+	require.NoError(t, err)
+
+	stop := errStopScan
+
+	require.ErrorIs(t, store.EachMember(t.Context(), "k:{s}", func([]string) error { return stop }), stop)
+	require.ErrorIs(t, store.EachKey(t.Context(), "p:", func([]string) error { return stop }), stop)
+}
+
+func TestStore_unsupportedClient(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+	ring := redis.NewRing(&redis.RingOptions{Addrs: map[string]string{"one": srv.Addr()}})
+	store := redisadmin.New(ring)
+
+	t.Cleanup(store.Close)
+
+	err := store.EachKey(t.Context(), "p:", func([]string) error { return nil })
+	require.ErrorIs(t, err, redisadmin.ErrUnsupportedClient)
+}
+
+// errStopScan is what a page callback returns to end a scan.
+var errStopScan = errors.New("stop")
