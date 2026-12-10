@@ -206,7 +206,7 @@ func (r *recorder) DoMulti(ctx context.Context, multi ...valkey.Completed) []val
 
 const txNames = "MULTI EXISTS SMISMEMBER EXEC"
 
-func TestNewSendsOneTransactionOnOneSlotPerSet(t *testing.T) {
+func TestNewSendsOneTransactionForEachSlot(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -224,17 +224,17 @@ func TestNewSendsOneTransactionOnOneSlotPerSet(t *testing.T) {
 			wantStates: []segment.State{segment.Member},
 		},
 		{
-			name:       "standalone, two sets and a key: one DoMulti, a block for each set",
+			name:       "standalone, two sets and a key: one DoMulti, one transaction for all",
 			mode:       valkey.ClientModeStandalone,
 			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk(segGhost, idAlice), lk(segFlags, idAlice)},
-			wantCalls:  []string{txNames + " " + txNames + " EXISTS"},
+			wantCalls:  []string{"MULTI EXISTS SMISMEMBER EXISTS SMISMEMBER EXISTS EXEC"},
 			wantStates: []segment.State{segment.Member, segment.Unknown, segment.Member},
 		},
 		{
-			name:       "cluster, two sets and a key: a DoMulti for each transaction and one for the rest",
+			name:       "cluster, two sets and a key: one DoMulti and one transaction for each slot",
 			mode:       valkey.ClientModeCluster,
 			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk(segGhost, idAlice), lk(segFlags, idAlice)},
-			wantCalls:  []string{"EXISTS", txNames, txNames},
+			wantCalls:  []string{"MULTI EXISTS EXEC", txNames, txNames},
 			wantStates: []segment.State{segment.Member, segment.Unknown, segment.Member},
 		},
 		{
@@ -264,10 +264,13 @@ func TestNewSendsOneTransactionOnOneSlotPerSet(t *testing.T) {
 			require.NoError(t, prov.Contains(context.Background(), tt.lookups))
 			assert.Equal(t, tt.wantStates, states(tt.lookups))
 
-			// EXISTS and SMISMEMBER of a transaction name one key: one slot
-			for i, call := range rec.names {
-				if strings.HasPrefix(call, "MULTI") {
-					assert.Equal(t, rec.slots[i][1], rec.slots[i][2], "EXISTS and SMISMEMBER hash to one slot")
+			// the commands of a transaction on a cluster name keys of one slot
+			if tt.mode == valkey.ClientModeCluster {
+				for i := range rec.names {
+					inner := rec.slots[i][1 : len(rec.slots[i])-1]
+					for _, slot := range inner {
+						assert.Equal(t, inner[0], slot, "the commands of a transaction hash to one slot")
+					}
 				}
 			}
 

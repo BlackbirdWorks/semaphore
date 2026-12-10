@@ -53,8 +53,8 @@ const (
 	connWriteTimeoutFactor = 10
 )
 
-// MaxClusterConcurrency is the most DoMulti calls that one lookup call has in flight on a cluster client with the
-// atomic check: each set is a transaction in a DoMulti of its own.
+// MaxClusterConcurrency is the most DoMulti calls that one lookup call has in flight on a cluster client with
+// Options.Atomic: each hash slot is a transaction in a DoMulti of its own.
 const MaxClusterConcurrency = 16
 
 // DefaultConnWriteTimeout is the ConnWriteTimeout that [Dial] sets when the option is zero: ten call timeouts (zero
@@ -76,14 +76,16 @@ type Options struct {
 	// Observer (optional) receives one Observation per call, except for a call with no lookup and a call after
 	// Shutdown.
 	Observer Observer
-	// Atomic sets the atomic existence check. Unset (nil) means on, except for a client that [Dial] creates with
-	// replica reads (ClientOption.SendToReplicas or ReplicaOnly): then off, with one INFO line to Logger. On, with
-	// MissingUnknown, a set segment sends MULTI, EXISTS, SMISMEMBER and EXEC in one batch, so a set that is removed
-	// or expires during the call is missing for both commands. Off, it sends EXISTS and SMISMEMBER outside a
-	// transaction: fewer commands, and a set that disappears between them can answer not-a-member for a former
-	// member. It has no effect with MissingNotMember (no existence check is sent). A transaction goes to the primary,
-	// never to a replica: an explicit true with replica reads moves the set lookups there. [New] cannot see the
-	// replica reads of its client: it defaults to on.
+	// Atomic puts the commands of a call in one MULTI/EXEC. Unset (nil) means on, except for a client that [Dial]
+	// creates with replica reads (ClientOption.SendToReplicas or ReplicaOnly): then off, with one INFO line to
+	// Logger. On, all the lookups of a call (every set and keys segment) go to the store in one batch of MULTI, the
+	// commands and EXEC: one flush and one round trip, and the server runs the commands with nothing in between, so
+	// with MissingUnknown a set that is removed or expires during the call is missing for both its EXISTS and its
+	// SMISMEMBER. On a cluster client a transaction cannot span hash slots: the commands go in one transaction for
+	// each slot, at once, so the call is one round trip for each slot. Off, the commands go in one batch with no
+	// transaction: fewer commands, and with MissingUnknown a set that disappears between its two commands can answer
+	// not-a-member for a former member. A transaction goes to the primary, never to a replica: an explicit true with
+	// replica reads moves the lookups there. [New] cannot see the replica reads of its client: it defaults to on.
 	Atomic *bool
 	// Logger (optional) receives the INFO line of the replica default of Atomic. Nil discards.
 	Logger *slog.Logger
