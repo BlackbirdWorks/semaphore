@@ -117,6 +117,10 @@ func (s *Stub) transaction(sess *session, name string, args []string) (string, b
 
 			reply, handled := s.zsetLocked(queued, one)
 			if !handled {
+				reply, handled = s.segmentReadLocked(queued, one)
+			}
+
+			if !handled {
 				reply = "-ERR unknown command\r\n"
 			}
 
@@ -128,6 +132,31 @@ func (s *Stub) transaction(sess *session, name string, args []string) (string, b
 		sess.queue = append(sess.queue, args)
 
 		return "+QUEUED\r\n", true
+	}
+
+	return "", false
+}
+
+// segmentReadLocked answers the two commands that a segment lookup queues in its transaction: SMISMEMBER and EXISTS.
+// The caller holds the lock of the store.
+func (s *Stub) segmentReadLocked(name string, args []string) (string, bool) {
+	switch name {
+	case "SMISMEMBER":
+		var out strings.Builder
+
+		_, _ = out.WriteString("*" + strconv.Itoa(len(args)-beforeMembers) + "\r\n")
+
+		for _, member := range args[beforeMembers:] {
+			_, _ = out.WriteString(":" + strconv.Itoa(boolInt(s.sets[args[1]][member])) + "\r\n")
+		}
+
+		return out.String(), true
+	case "EXISTS":
+		_, isString := s.values[args[1]]
+		_, isSet := s.sets[args[1]]
+		_, isZSet := s.zsets[args[1]]
+
+		return ":" + strconv.Itoa(boolInt(isString || isSet || isZSet)) + "\r\n", true
 	}
 
 	return "", false

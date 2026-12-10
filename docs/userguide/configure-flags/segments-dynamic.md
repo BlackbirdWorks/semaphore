@@ -114,6 +114,43 @@ segments:
 | `shards` | integer | `16` | Number of locks. 1 or more |
 | `enabled` | bool | `true` | Only in a segment `lru`: `false` turns the cache off |
 
+## Sets and member keys together
+
+A `lookup` segment can be a set (`layout: set`) or one key for each member (`layout: keys`), and one flag can use both:
+
+```yaml
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: beta
+    connection: audiences
+    mode: lookup
+    layout: set
+    key: semaphore:segment:{beta}
+    lru: {ttl: 60s, negativeTtl: 10s}
+  - name: trial
+    connection: audiences
+    mode: lookup
+    layout: keys
+    key: "semaphore:member:trial:"
+    lru: {ttl: 60s, negativeTtl: 10s}
+```
+
+```shell
+redis-cli SADD 'semaphore:segment:{beta}' alice carol
+redis-cli SET semaphore:member:trial:alice 1
+```
+
+- With `type: valkey`, one evaluation costs one Valkey round trip, whatever the number of segments and of both layouts it names. The relay
+  sends the lookups together in one `MULTI`/`EXEC`. Answers that the cache holds are left out, and an evaluation whose
+  answers are all cached sends nothing. The user of the connection needs `MULTI` and `EXEC` too, or set `atomic: false`
+  on the Valkey connection to send the same commands in one batch without them.
+- A cached answer lives for the `lru` time: `ttl` for a member and `negativeTtl` for a non-member, for both layouts and
+  with no `version` key. After you change a member in place, the relay sees it at the latest after that time.
+- On Valkey Cluster a transaction cannot span hash slots, so the lookups go in one round trip for each slot. Put the
+  hash tag in the keys (`{beta}` above) to keep a segment in one slot. A `keys` segment with no tag in its `key` has a
+  slot for each member.
+
 ## Other settings
 
 Two keys go on the Redis or Valkey connection in the bootstrap file. One goes under `segments`:
@@ -142,6 +179,6 @@ Other connection keys are in [bootstrap config](../relay-proxy/bootstrap-config.
 
 - A definition whose connection is missing or cannot serve segments is rejected alone. The other segments and the flags
   still load. The segment answers "not a member".
-- The user needs read access only: `SMISMEMBER`/`SSCAN`/`GET` (Redis, Valkey) or `find` (MongoDB).
+- The user needs read access only: `SMISMEMBER`/`EXISTS`/`SSCAN`/`GET` and `MULTI`/`EXEC` (Redis, Valkey) or `find` (MongoDB).
 
 Next: [segment command](../tooling/segment.md) to load members.
