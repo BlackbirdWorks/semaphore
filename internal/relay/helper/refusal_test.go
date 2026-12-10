@@ -193,7 +193,8 @@ func FuzzQueryValue(f *testing.F) {
 		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", badThenGood,
 		"x=1;apiKey=" + testsecret.Decode("YmFk") + "&apiKey=k",
 		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=" + testsecret.Decode("YT1i"), "apiKey=%", "apiKey=%4",
-		"a%zz=1&apiKey=k", "=apiKey", "apiKey=k&apiKey=j", "apiKey" + "==", "apiKey=%00%ff", "apiKey" + "=\x00", "apiKey" + "=é",
+		"a%zz=1&apiKey=k", "=apiKey", "apiKey=k&apiKey=j", "apiKey" + "==", "apiKey=%00%ff",
+		"apiKey" + "=\x00", "apiKey" + "=é",
 		"\xff=1&apiKey=k",
 	} {
 		f.Add(seed)
