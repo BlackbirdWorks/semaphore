@@ -170,7 +170,12 @@ func TestWriter_Bump(t *testing.T) {
 			name: "a snapshot segment is announced and counted", segment: segVIP,
 			wantWrites: []string{announceVIP, metaVIP}, wantVersion: true,
 		},
-		{name: "a lookup segment is only counted", segment: segCats, wantWrites: []string{"WRITEMETA " + catsMeta}},
+		{name: "a lookup segment without a version key is only counted", segment: segCats,
+			wantWrites: []string{"WRITEMETA " + catsMeta}},
+		{
+			name: "a lookup segment with a version key is announced: bump is explicit", segment: segPlain,
+			wantWrites: []string{"ANNOUNCE " + plainVers, "WRITEMETA " + plainMeta}, wantVersion: true,
+		},
 		{
 			name: "a version key that fails", segment: segVIP, wantErr: segments.ErrNotAnnounced,
 			prepare:    func(mem *segmentstest.Memory) { mem.FailFrom("ANNOUNCE", 1) },

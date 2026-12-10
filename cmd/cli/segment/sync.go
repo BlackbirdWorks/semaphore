@@ -65,15 +65,28 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 		return wrapErr(err)
 	}
 
-	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys {
-		opts.Apply = cmd.applyDiff(sess)
-	}
+	opts.Apply = cmd.apply(sess)
 
 	if !cmd.Once {
 		return wrapErr(segmentadmin.Sync(ctx, sess.store, sess.target, source, opts))
 	}
 
 	return wrapErr(segmentadmin.SyncRound(ctx, sess.store, sess.target, source, opts).Err)
+}
+
+// apply is the import of a changed source: the diff or the swap, as an import decides.
+func (cmd *SyncCmd) apply(
+	sess *session,
+) func(ctx context.Context, src segmentadmin.Source, fingerprint string) (*segmentadmin.Report, error) {
+	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys {
+		return cmd.applyDiff(sess)
+	}
+
+	return func(ctx context.Context, src segmentadmin.Source, fingerprint string) (*segmentadmin.Report, error) {
+		return sess.swap(ctx, src, &segmentadmin.ImportOptions{
+			BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, AllowEmpty: cmd.AllowEmpty, Fingerprint: fingerprint,
+		})
+	}
 }
 
 // applyDiff is the import of a changed source that writes only the difference, for --diff and for the keys layout
@@ -90,6 +103,8 @@ func (cmd *SyncCmd) applyDiff(
 			// another run holds the lock: a skipped round
 			err = fmt.Errorf("%w: %w", segmentadmin.ErrImportRunning, err)
 		}
+
+		err = sess.hint(err)
 
 		if rep == nil {
 			return nil, err

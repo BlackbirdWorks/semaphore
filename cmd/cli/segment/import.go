@@ -77,7 +77,7 @@ func (cmd *ImportCmd) load(ctx context.Context, sess *session, src segmentadmin.
 
 // swapIn imports src. The fingerprint of a source that has one is recorded with the swap.
 func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmin.Source, fingerprint string) error {
-	rep, err := segmentadmin.Import(ctx, sess.store, sess.target, src, segmentadmin.ImportOptions{
+	rep, err := sess.swap(ctx, src, &segmentadmin.ImportOptions{
 		BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, AllowEmpty: cmd.AllowEmpty, DryRun: cmd.DryRun,
 		Fingerprint: fingerprint,
 	})
@@ -89,6 +89,32 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 	}
 
 	return wrapErr(err)
+}
+
+// swap imports src by the atomic swap, then records the change in the metadata of the writer (the version counts up,
+// the members are the true count, the pending mark is cleared) through the code that the writer's own calls use, so
+// that stat and a later diff import never see a record that the swap made false. The swap has written the version key;
+// the record does not write it again. A dry run, a refused swap and a swap whose result is unknown record nothing.
+func (s *session) swap(
+	ctx context.Context, src segmentadmin.Source, opts *segmentadmin.ImportOptions,
+) (*segmentadmin.Report, error) {
+	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, *opts)
+	if err != nil {
+		return rep, fmt.Errorf("%w", err)
+	}
+
+	if rep == nil || rep.DryRun || !rep.Swapped {
+		return rep, nil
+	}
+
+	writer, err := s.writer(0)
+	if err != nil {
+		return rep, err
+	}
+
+	_, err = writer.Record(ctx, s.target.Name)
+
+	return rep, s.hint(err)
 }
 
 // diffIn writes the difference between the store and src, as the writer decides.
@@ -103,7 +129,7 @@ func (cmd *ImportCmd) diffIn(ctx context.Context, sess *session, src segmentadmi
 		}
 	}
 
-	return wrapErr(err)
+	return wrapErr(sess.hint(err))
 }
 
 // diffOptions are the settings of a diff import.
@@ -115,11 +141,12 @@ type diffOptions struct {
 }
 
 // diff makes the segment the ids of src through the writer. The fingerprint of the members that were there is removed
-// before the first write (a dry run writes nothing, so it keeps it), so that no change that is left half done, and no
+// under the lock once the whole input is read, before the first write (a dry run writes nothing, and an input that
+// cannot be read changes nothing, so both keep it), so that no change that is left half done, and no
 // import of another input, leaves a fingerprint that does not describe the members. A source that has a fingerprint
 // gets it recorded where a swap records it, once the members are written: a crash in between makes the next sync
-// write nothing and record it. Two importers at the same time are not supported (see the user guide): the lock of the
-// writer covers the members and not this key.
+// write nothing and record it. Two importers of one segment at the same time are refused by the lock for the members,
+// but the lock does not cover this key: run one importer for each segment (the user guide says the same).
 func (s *session) diff(
 	ctx context.Context, opts *diffOptions, src segmentadmin.Source, fingerprint string,
 ) (*segments.Report, error) {
@@ -133,14 +160,18 @@ func (s *session) diff(
 		return nil, fmt.Errorf("fingerprint: %w", err)
 	}
 
-	if !opts.DryRun {
-		_, _, err = s.store.Unlink(ctx, keys.Source)
-		if err != nil {
-			return nil, fmt.Errorf("forget the fingerprint: %w", err)
-		}
-	}
-
 	var calls []segments.CallOption
+
+	// under the lock, once the whole input is read: an input that cannot be read leaves the fingerprint as it was
+	calls = append(calls, segments.WithBeforeWrite(func(ctx context.Context) error {
+		_, _, unlinkErr := s.store.Unlink(ctx, keys.Source)
+		if unlinkErr != nil {
+			return fmt.Errorf("forget the fingerprint: %w", unlinkErr)
+		}
+
+		return nil
+	}))
+
 	if opts.AllowEmpty {
 		calls = append(calls, segments.WithAllowEmpty())
 	}

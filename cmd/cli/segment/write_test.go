@@ -186,7 +186,7 @@ func writeImportCases() []writeCase {
 			name: "diff on a snapshot set with a large change swaps", segment: segSnap, versionKey: snapVers,
 			steps: []step{
 				{stdin: "a\n", args: cmdArgs(cmdImport, segSnap, flagFrom, "-", flagDiff)},
-				{stdin: "x\ny\n", args: cmdArgs(cmdImport, segSnap, flagFrom, "-", flagDiff)},
+				{stdin: idsXY, args: cmdArgs(cmdImport, segSnap, flagFrom, "-", flagDiff)},
 			},
 			wantMembers: []string{"x", "y"}, wantAnnounced: true, wantMetaKnown: true,
 			wantOut:  []string{wantAdded2, wantRemoved1, "swapped: true"},
@@ -299,9 +299,24 @@ func writeEditCases() []writeCase {
 			wantMeta: store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeSnapshot, Members: 1, HasMembers: true},
 		},
 		{
-			name: "bump of a lookup segment is refused", segment: segVIP, versionKey: versionKey,
-			steps:   []step{{args: cmdArgs(cmdBump, segVIP)}},
-			wantErr: segment.ErrLookupBump, wantMembers: []string{},
+			name: "bump of a lookup segment that declares a version key announces it", segment: segVIP,
+			versionKey: versionKey,
+			steps: []step{
+				{stdin: "a\n", args: cmdArgs(cmdImport, segVIP, flagFrom, "-", flagDiff)},
+				{args: cmdArgs(cmdBump, segVIP)},
+			},
+			wantMembers: []string{"a"}, wantAnnounced: true, wantMetaKnown: true,
+			wantOut:  []string{wantVersionLine, "meta version: 2"},
+			wantMeta: store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeLookup, Members: 1, HasMembers: true},
+		},
+		{
+			name: "bump of a lookup segment with no version key and complete metadata is refused", segment: segFlags,
+			steps: []step{
+				{stdin: "a\n", args: cmdArgs(cmdImport, segFlags, flagFrom, "-")},
+				{args: cmdArgs(cmdBump, segFlags)},
+			},
+			wantErr: segment.ErrLookupBump, wantMembers: []string{"a"}, wantMetaKnown: true,
+			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, Members: 1, HasMembers: true},
 		},
 		{
 			name: "bump needs a version key", segment: segNover,

@@ -63,6 +63,75 @@ func TestNew(t *testing.T) {
 	assert.Nil(t, backend)
 }
 
+// unreachable is an address that no test connects to: the clients are made and never used.
+const unreachable = "127.0.0.1:1"
+
+func TestNew_retries(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		client  redis.UniversalClient
+		wantErr error
+		name    string
+	}{
+		{name: "no retries", client: redis.NewClient(&redis.Options{Addr: unreachable, MaxRetries: -1})},
+		{
+			name: "the default retries", client: redis.NewClient(&redis.Options{Addr: unreachable}),
+			wantErr: redisstore.ErrRetries,
+		},
+		{
+			name:    "two retries",
+			client:  redis.NewClient(&redis.Options{Addr: unreachable, MaxRetries: 2}),
+			wantErr: redisstore.ErrRetries,
+		},
+		{
+			name:   "a cluster with the default (none)",
+			client: redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{unreachable}, MaxRetries: -1}),
+		},
+		{
+			name:    "a cluster with two retries",
+			client:  redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{unreachable}, MaxRetries: 2}),
+			wantErr: redisstore.ErrRetries,
+		},
+		{
+			name: "a sentinel client with the default retries",
+			client: redis.NewFailoverClient(&redis.FailoverOptions{
+				MasterName: "m", SentinelAddrs: []string{unreachable},
+			}),
+			wantErr: redisstore.ErrRetries,
+		},
+		{
+			name:   "another kind of client is taken on trust",
+			client: redis.NewRing(&redis.RingOptions{Addrs: map[string]string{"ring-a": unreachable}}),
+		},
+		{
+			name: "a sentinel client with no retries",
+			client: redis.NewFailoverClient(&redis.FailoverOptions{
+				MasterName: "m", SentinelAddrs: []string{unreachable}, MaxRetries: -1,
+			}),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			t.Cleanup(func() { _ = tt.client.Close() })
+
+			backend, err := redisstore.New(tt.client)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, backend)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.NotNil(t, backend)
+		})
+	}
+}
+
 func TestStore_stopped(t *testing.T) {
 	t.Parallel()
 

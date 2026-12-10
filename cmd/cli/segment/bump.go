@@ -4,23 +4,52 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
 var (
 	// ErrNoVersionKey is the failure of bump for a definition without a version key.
 	ErrNoVersionKey = errors.New("the definition has no version.key to bump")
-	// ErrLookupBump is the failure of bump for a lookup segment: a relay asks the store for each lookup, so a version
-	// key is never written for it, and its cache entries expire by themselves.
+	// ErrLookupBump is the failure of bump for a lookup segment that has no version.key and nothing to repair: no key is
+	// watched by a relay for it, and its metadata is complete, so there is nothing to write.
 	ErrLookupBump = errors.New(
-		"a lookup segment is never announced: relays see a change when their cache entries expire")
+		"nothing to bump: no relay watches a key of this lookup segment (it has no version.key) and its metadata is " +
+			"complete; cached answers expire by the LRU TTL")
 )
 
 // BumpCmd bumps the version key of a segment.
 type BumpCmd struct {
 	Common `embed:""`
+}
+
+// bumpAllowed decides whether bump has something to write. A segment with a version key is bumped, a lookup segment
+// too: bump is an explicit action of the operator, which the relay sees at once. A lookup segment with no version key
+// has no key that a relay watches: bump only repairs its metadata, when a pending mark or a missing record says so.
+func (s *session) bumpAllowed(ctx context.Context) error {
+	if s.target.VersionKey != "" {
+		return nil
+	}
+
+	if s.res.def.Mode != flagspec.SegmentModeLookup {
+		return fmt.Errorf("%w: %w", helper.ErrUsage, ErrNoVersionKey)
+	}
+
+	meta, found, err := segments.ReadMeta(ctx, s.seg, segments.MetaKey(s.res.prefix, s.target.Name))
+
+	switch {
+	case errors.Is(err, segments.ErrBadMeta):
+		return nil // an unreadable record is rewritten
+	case err != nil:
+		return wrapErr(fmt.Errorf("metadata: %w", err))
+	case !found, meta.Pending != "":
+		return nil
+	}
+
+	return fmt.Errorf("%w: %w", helper.ErrUsage, ErrLookupBump)
 }
 
 // Run bumps the version key.
@@ -31,11 +60,9 @@ func (cmd *BumpCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	}
 	defer sess.store.Close()
 
-	switch {
-	case sess.res.def.Mode == flagspec.SegmentModeLookup:
-		return fmt.Errorf("%w: %w", helper.ErrUsage, ErrLookupBump)
-	case sess.target.VersionKey == "":
-		return fmt.Errorf("%w: %w", helper.ErrUsage, ErrNoVersionKey)
+	err = sess.bumpAllowed(ctx)
+	if err != nil {
+		return err
 	}
 
 	writer, err := sess.writer(0)
@@ -45,11 +72,17 @@ func (cmd *BumpCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 
 	rep, err := writer.Bump(ctx, cmd.Segment)
 	if err != nil {
-		return wrapErr(err)
+		return wrapErr(sess.hint(err))
 	}
 
-	_, err = fmt.Fprintf(sess.out, "segment: %s\nversion: %s\nmeta version: %d\n", cmd.Segment, rep.Version,
-		rep.MetaVersion)
+	text := "segment: " + cmd.Segment + "\n"
+	if rep.Version != "" {
+		text += "version: " + rep.Version + "\n"
+	}
+
+	text += fmt.Sprintf("meta version: %d\n", rep.MetaVersion)
+
+	_, err = io.WriteString(sess.out, text)
 	if err != nil {
 		return fmt.Errorf("write the result: %w", err)
 	}

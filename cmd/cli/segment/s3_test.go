@@ -3,6 +3,7 @@ package segment_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"slices"
@@ -49,11 +50,14 @@ connections:
 type fakeS3 struct {
 	objs  map[string][]byte
 	gzip  map[string]bool
+	cut   map[string]bool // the body of the object is read up to its end, then the read fails
 	calls []string
 	mu    sync.Mutex
 }
 
-func newFakeS3() *fakeS3 { return &fakeS3{objs: map[string][]byte{}, gzip: map[string]bool{}} }
+func newFakeS3() *fakeS3 {
+	return &fakeS3{objs: map[string][]byte{}, gzip: map[string]bool{}, cut: map[string]bool{}}
+}
 
 func (f *fakeS3) HeadObject(
 	_ context.Context, input *s3.HeadObjectInput, _ ...func(*s3.Options),
@@ -90,7 +94,12 @@ func (f *fakeS3) GetObject(
 		return nil, &smithy.GenericAPIError{Code: "PreconditionFailed", Message: "changed"}
 	}
 
-	out := &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(data)), ContentLength: aws.Int64(int64(len(data)))}
+	var body io.Reader = bytes.NewReader(data)
+	if f.cut[*input.Key] {
+		body = io.MultiReader(body, cutReader{})
+	}
+
+	out := &s3.GetObjectOutput{Body: io.NopCloser(body), ContentLength: aws.Int64(int64(len(data)))}
 	if f.gzip[*input.Key] {
 		out.ContentEncoding = aws.String("gzip")
 	}
@@ -128,6 +137,14 @@ func (f *fakeS3) ListObjectsV2(
 
 	return out, nil
 }
+
+// errCut is the failure of a read that was cut.
+var errCut = errors.New("the read was cut")
+
+// cutReader fails every read with errCut: what follows the data of a body that breaks.
+type cutReader struct{}
+
+func (cutReader) Read([]byte) (int, error) { return 0, errCut }
 
 func etagPtr(data []byte) *string { return aws.String(`"` + string(data) + `"`) }
 

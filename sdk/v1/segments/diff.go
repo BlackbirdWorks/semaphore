@@ -36,15 +36,17 @@ type run struct {
 	rep     *Report
 	members map[string]uint8
 	planned map[string]struct{} // the ids of a dry run that were looked up
-	lockErr error               // the lock that a swap left, when it could not be released
+	call    callConfig
+	lockErr error // the lock that a swap left, when it could not be released
 	token   string
 	pending string // the pending id that the signal of this call clears
 	chunk   []string
 	stale   int64
-	call    callConfig
 	locked  bool
 	unsure  bool // a call failed after it was sent: what it confirmed is not all it did
 	keep    bool // a mark that was set by a call that may still run is not this call's to clear
+	force   bool // the call is an explicit announcement: the version key is written for a lookup segment too
+	record  bool // the call records a change that was made elsewhere: the version key is not written
 	sent    bool
 	diffed  bool
 }
@@ -236,16 +238,12 @@ func (r *run) diff(ctx context.Context, src Source) error {
 		return ErrEmptyInput
 	}
 
-	var stale, fresh int64
-
-	for _, state := range r.members {
-		switch state {
-		case stateStale:
-			stale++
-		case stateNew:
-			fresh++
-		}
+	err = r.beforeWrite(ctx)
+	if err != nil {
+		return err
 	}
+
+	stale, fresh := r.tally()
 
 	r.rep.Unchanged = int64(len(r.members)) - stale - fresh
 	r.stale, r.diffed = stale, true
@@ -268,6 +266,36 @@ func (r *run) diff(ctx context.Context, src Source) error {
 	}
 
 	return r.complete(ctx)
+}
+
+// beforeWrite runs the step of the caller, if any: after the whole input was read, before the first write.
+func (r *run) beforeWrite(ctx context.Context) error {
+	if r.call.beforeWrite == nil || r.call.dryRun {
+		return nil
+	}
+
+	err := r.call.beforeWrite(ctx)
+	if err != nil {
+		return fmt.Errorf("before the first write: %w", err)
+	}
+
+	return nil
+}
+
+// tally counts the members to remove and to add.
+func (r *run) tally() (int64, int64) {
+	var stale, fresh int64
+
+	for _, state := range r.members {
+		switch state {
+		case stateStale:
+			stale++
+		case stateNew:
+			fresh++
+		}
+	}
+
+	return stale, fresh
 }
 
 // reconcile is the end of a call that found nothing to change. When an earlier call (of this writer or of one that
@@ -634,7 +662,7 @@ func (r *run) signal(ctx context.Context) error {
 // announce writes a new value to the version key of a snapshot segment. The value is the time, a dot and 16 random
 // hex characters, so that two writes never leave the same value: a relay that compares it always sees a change.
 func (r *run) announce(ctx context.Context) error {
-	if r.seg.mode != ModeSnapshot || r.seg.versionKey == "" {
+	if r.record || r.seg.versionKey == "" || r.seg.mode != ModeSnapshot && !r.force {
 		return nil
 	}
 
@@ -776,9 +804,12 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 	return r.complete(ctx)
 }
 
-// Bump announces the segment again without a change of members: it writes a new value to the version key, when a
-// snapshot definition has one, and counts the metadata up. Use it after a call returned [ErrNotAnnounced], or
-// [ErrMetaNotWritten] for a change that was applied; a call that could not write its metadata first is repeated, not
+// Bump announces the segment again without a change of members: it writes a new value to the version key, when the
+// definition has one, and counts the metadata up. It is an explicit action: a lookup segment that declares a version
+// key gets the key too (a relay that watches it drops its cached answers), although a change through [Writer.Add],
+// [Writer.Remove] or [Writer.Set] never writes that key of a lookup segment. Use it after a call returned
+// [ErrNotAnnounced], or [ErrMetaNotWritten] for a change that was applied (the way to repair the metadata of a lookup
+// segment, whose repeated call has nothing to write); a call that could not write its metadata first is repeated, not
 // bumped.
 //
 // A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
@@ -786,10 +817,24 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 // holds the lock, Bump still announces and leaves the mark: that writer (or the next call after its lock ended)
 // signals and clears it.
 func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
+	return w.announceOnly(ctx, name, func(r *run) { r.force = true })
+}
+
+// Record writes the metadata of a segment whose members were changed by a swap import of the CLI (or any other code
+// that does not go through the writer): the version counts up, the member count is the true one and the pending mark
+// is cleared. It never writes the version key: that was written by the change itself. The lock rules are those of
+// [Writer.Bump].
+func (w *Writer) Record(ctx context.Context, name string) (*Report, error) {
+	return w.announceOnly(ctx, name, func(r *run) { r.record = true })
+}
+
+func (w *Writer) announceOnly(ctx context.Context, name string, mode func(*run)) (*Report, error) {
 	r, err := w.begin(name, nil)
 	if err != nil {
 		return nil, err
 	}
+
+	mode(r)
 
 	err = r.start(ctx)
 

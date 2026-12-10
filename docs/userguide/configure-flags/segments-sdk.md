@@ -64,9 +64,12 @@ store, err := redisstore.New(redis.NewClient(&redis.Options{Addr: "127.0.0.1:637
 ```
 
 Turn the retries of the go-redis client off (`MaxRetries: -1`), as above. The writer counts what each command changed,
-and a client that sends a command again after a lost reply would count it as zero. The writer retries the steps it
-knows are safe, and reports a change that may have been applied as `ErrPartial`. `semaphore-cli` does this for its Redis
-connections.
+and a client that sends a command again after a lost reply would count it as zero, so a change that was made would go
+unannounced. `redisstore.New` refuses a `*redis.Client` or `*redis.ClusterClient` that retries (`ErrRetries`); it cannot
+see the options of another kind of client, so there the setting is yours. The writer retries the steps it knows are safe,
+and reports a change that may have been applied as `ErrPartial`. `semaphore-cli` does this for its Redis connections.
+
+The Redis adapter is verified against a single Redis node. A Redis Cluster and a Redis Sentinel set are not tested.
 
 Use the same definitions as in your segments file. `segments.NewFromDocument(store, doc, "main")` reads a
 `*flagspec.SegmentsDocument` and takes the dynamic segments of the connection `main`, the one your `store` is a client
@@ -96,6 +99,8 @@ The mode of the segment decides, not the caller.
 - The same list again writes nothing and announces nothing.
 - A `lookup` change updates the members in place, never replaces the set whole and never writes the version key: the
   relay's cache entries simply expire. The metadata is still written (it is the writer's own record).
+- `Bump` is the one call that writes the version key of a `lookup` segment that declares `version.key`. It is an explicit
+  act: a relay watches that key and drops its cached answers when it changes.
 
 ## Keys
 
@@ -123,7 +128,8 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 |---|---|
 | `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
-| `Bump(ctx, name)` | Writes the version key (snapshot) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when your change was applied |
+| `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when your change was applied |
+| `Record(ctx, name)` | Counts the metadata up with the true member count and clears the pending mark, and writes no version key. For a change that was made by other code, such as the atomic swap of the CLI import |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
 | `Stat(ctx, name)` | Member count, version key value and the metadata |
@@ -155,9 +161,17 @@ metadata is in the slot of the default key of a set.
   - A `set` segment checks the lock with every batch. A `keys` segment checks it before every round trip of batches,
     so a lock lost in between is noticed by the next one.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
-- `segments.WithDryRun()` reports what would change and writes nothing.
-- After `ErrMetaNotWritten`, call the same `Set`, `Add` or `Remove` again: it applies what is missing and records
-  it. `Bump` only announces, it does not apply a list.
+- `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.
+- `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a source that fails)
+  changes nothing. `AddFrom` and `RemoveFrom` write as they read, one chunk at a time (`segments.WithBatchSize` times
+  `segments.WithPipeline` ids): a source that fails before the first chunk is full changes nothing, and a later failure
+  returns `ErrPartial` with what was applied.
+- `segments.WithBeforeWrite(step)` runs a step of yours once, under the lock, after the list was read and before the
+  first write (not for a dry run). The CLI uses it to forget the fingerprint of an S3 source only when a write is
+  about to happen.
+- After `ErrMetaNotWritten`, call the same `Set` again: it applies what is missing and records it. A repeated `Add` or
+  `Remove` finds nothing left to change and writes nothing, so call `Bump`: it records the change that was applied (on a
+  `lookup` segment without a version key it writes the metadata only). `Bump` does not apply a list.
 - A lock that stays after a swap that worked comes back as `ErrLockNotReleased` (the change was made and announced;
   the lock ends by its ttl).
 - `Bump` takes the lock of the segment. If a writer holds it, `Bump` still announces but leaves that writer's

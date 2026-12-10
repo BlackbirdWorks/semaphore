@@ -53,7 +53,7 @@ column of a CSV line (`--format csv --column n`; a quoted field cannot hold a li
   accepts it.
 - `--batch-size` (default 1000, at most 100000) is the ids of one `SADD`; `--temp-ttl` (default 1h) is the life of the
   temporary key.
-- The `keys` layout is refused (exit code 2): use `add` and `remove` for it.
+- The `keys` layout has no swap: its import writes only the difference between the store and the input, as `--diff` does.
 
 The import builds the new set under a temporary key and swaps it in with one server-side step. A second import of the
 segment fails at once (exit code 3) while one runs; the lock of a dead run expires by `--temp-ttl`. Until a relay sees
@@ -159,7 +159,8 @@ semaphore-cli segment remove --config relay.yaml --segments segments.yaml --segm
 ```
 
 Small edits of the live key (`SADD` and `SREM` for the `set` layout, `SET NX` and `UNLINK` of `<key><id>` for `keys`),
-then the version bump.
+then, for a snapshot segment, the version bump. A lookup segment is changed in place and its version key is not
+written: relays see the change when their cached answers expire.
 
 - The ids are normalised like an import.
 - An edit of a set is refused while an import of the segment holds the lock (exit 3). The check and the write are one
@@ -167,7 +168,7 @@ then the version bump.
   or after the import.
 - Without `--from`, the ids are the arguments. Each argument is one id (an id with a line break or another control
   character is rejected and counted, as in a file).
-- If a batch fails after it was sent, the command bumps the version and exits non-zero with
+- If a batch fails after it was sent, the command announces what was applied (a snapshot segment) and exits non-zero with
   `partially or possibly applied: N of M ids confirmed`. If the store is slow, run `semaphore-cli segment bump` once
   more.
 
@@ -186,7 +187,7 @@ the version token, the ttl of the set when it has one, and the import lock with 
 semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment vip
 ```
 
-Writes a new version to the version key of the definition and nothing else (three tries). Use it when an import or an edit reports that the version was not bumped. A definition without `version.key` is refused.
+Writes a new version to the version key of the definition and counts the metadata up (three tries). Use it when an import or an edit reports that the version was not bumped. A definition without `version.key` is refused, except a lookup segment whose metadata needs repair (a pending mark or no record): then only the metadata is written. A lookup segment with a `version.key` is bumped: relays drop their cached answers at once.
 
 ## Output and exit codes
 
@@ -194,7 +195,7 @@ Writes a new version to the version key of the definition and nothing else (thre
 - Exit codes:
   - `0` done.
   - `1` failure (also: the set was replaced and the version could not be bumped).
-  - `2` invalid input: empty input, the `keys` layout, bad options such as `--max-line-bytes` under 16, a prefix over
+  - `2` invalid input: empty input, bad options such as `--max-line-bytes` under 16, a prefix over
     `--max-objects`, a source URL or connection that cannot be resolved.
   - `3` conflict: another import holds the lock, the source changed while it was read, or the swap condition did not
     hold (nothing changed).
@@ -218,11 +219,16 @@ Key layouts (see [Redis](../configure-flags/segments-redis.md) and [Valkey](../c
 ACL of the relay (read only) and of the writer, side by side. The writer line lists every command the tool sends:
 
 ```text
-ACL SETUSER relay on >secret ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan
-ACL SETUSER segwriter on >secret ~semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del
+ACL SETUSER relay on >change-me ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan
+ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hincrby +hgetall +sscan +smismember
 ```
 
 - The ACL does not change for the S3 source and for sync. `+eval` and `+evalsha` run the scripts; the commands inside
-  them are checked against the user too. `+cluster|...` and `+role` are for a cluster client. `+del` is for a server
-  without `UNLINK`. Adapt the key patterns to your keys.
+  them are checked against the user too (`+script|load` is sent by the Valkey client only). `+cluster|...` and `+role`
+  are for a cluster client. Adapt the key patterns to your keys.
+- `+hset +hget +hdel +hincrby +hgetall` keep the metadata record and the pending mark of the writer; `+sscan` and
+  `+smismember` read the members for a diff import, a dry run, `add` and `remove`; `+del` releases a lock.
+- `~{semaphore:segment:*` covers the lock and import keys of a `keys` layout segment, which sit in a hash tag.
+- A test runs every path of the tool as a user made from this line, on a single Valkey and a single Redis node, and
+  removes the commands one at a time: each one fails a path. A cluster was tested for the older commands only.
 - Memory: during a rebuild the store holds the old set and the new set. Plan for about old plus new.

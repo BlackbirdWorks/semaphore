@@ -74,5 +74,5 @@ func edit(
 		}
 	}
 
-	return wrapErr(err)
+	return wrapErr(sess.hint(err))
 }

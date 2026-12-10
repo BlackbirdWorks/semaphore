@@ -38,14 +38,23 @@ dry run: nothing written
 | `add <id>...` | Add ids. Ids can also come from `--from` |
 | `remove <id>...` | Remove ids |
 | `stat` | Show whether the segment exists, its member count, version, time to live and the metadata |
-| `bump` | Announce a `snapshot` segment again, so relays read the set again |
+| `bump` | Announce the segment again: write its version key (relays read the set, or drop cached answers) and count the metadata up |
 
 `add`, `remove` and `bump` follow the mode of the segment, as the [Go package](../configure-flags/segments-sdk.md) does:
 
 - A `snapshot` segment with `version.key` is announced after the change: the version key gets a new value.
-- A `lookup` segment never gets a version key written. Relays see the change when their cache entry for the id
-  expires. `bump` refuses a `lookup` segment.
+- A `lookup` segment never gets a version key written by `add`, `remove` or `import`. Relays see the change when their
+  cache entry for the id expires (`lru.ttl`).
 - Each change records the metadata (see `stat` below).
+
+`bump` is an explicit action and has its own rules:
+
+- A `snapshot` or `lookup` segment with `version.key`: it writes the version key (a relay that watches it drops its
+  cached answers at once) and counts the metadata up.
+- A `lookup` segment without `version.key`: no relay watches a key for it. `bump` then only repairs the metadata, when
+  a change was left pending or no record exists. Otherwise it is refused: nothing to bump, cached answers expire by the
+  LRU TTL.
+- A `snapshot` segment without `version.key` is refused.
 
 ## Import
 
@@ -59,9 +68,15 @@ dry run: nothing written
   `rejected` counts and writes nothing.
 - A difference import of the same input writes no members and announces nothing. It can still write the metadata
   once, or send an announcement that an earlier call left pending.
-- The atomic swap of `import` without `--diff` does not write the metadata. Use `--diff` when `stat` should show it.
+- The atomic swap of `import` without `--diff` records the metadata after the swap: the version counts up, the member
+  count is the true one and a pending mark is cleared. A difference import after it, with the same input, writes
+  nothing.
 - `sync --diff` imports a changed S3 source with the difference. The fingerprint of the source is recorded after the
   members are written.
+- The fingerprint is outside the lock of the members: run one importer for each segment (two importers of one segment at
+  the same time are refused by the lock for the members, but could leave the fingerprint of the other one).
+- An input that fails half way (a file that is cut, an S3 object that changes) changes nothing: the whole input is read
+  before the first write, and the fingerprint stays as it was.
 
 ## Stat
 
@@ -78,6 +93,30 @@ meta mode: snapshot
 
 `meta pending: <id>` is shown when a change was begun and not announced yet. Without a recorded change there are no
 `meta` lines.
+
+## When a command fails
+
+The command prints what state the segment is in and what to run next, and exits with a non-zero code (`4` when the store
+failed, `3` for a lock).
+
+| Failure | State | Next |
+|---|---|---|
+| The change was applied in part | Some of the ids may be written | Run the same command again |
+| The version key was not written | The members were changed, relays were not told | `semaphore-cli segment bump --segment <name>` |
+| The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again; for `add` and `remove` that changed the members, `semaphore-cli segment bump --segment <name>` |
+| The lock was not released | The members were changed | Nothing: the lock ends by its ttl (`stat` shows it) |
+
+## Writer user ACL
+
+The line that gives a Valkey or Redis user exactly what the commands send (placeholders; adapt the key patterns):
+
+```text
+ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hincrby +hgetall +sscan +smismember
+```
+
+- A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,
+  and removes the commands one at a time: each one makes a command fail. Redis Cluster and Sentinel are not tested.
+- `+cluster|...` and `+role` are for a cluster client, `+script|load` for the Valkey client only.
 
 ## Options
 
@@ -108,5 +147,7 @@ meta mode: snapshot
 - A `snapshot` segment is seen by relays within one `version.interval`. A `lookup` segment is seen when the relay's
   cache entry for the id expires.
 - MongoDB segments are not written by this tool.
+- With a Redis connection the tool is verified against a single Redis node. Redis Cluster and Redis Sentinel are not
+  tested.
 
 Next: [dynamic segments](../configure-flags/segments-dynamic.md).

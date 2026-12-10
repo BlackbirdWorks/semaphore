@@ -158,7 +158,12 @@ func TestRun_importSwap_unchanged(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"keep", "new"}, fake.Members(snapKey))
-	assert.Empty(t, mem.Calls(), "the swap does not go through the writer")
+	assert.Equal(
+		t,
+		[]string{"LOCK snap", "META " + snapMeta, "WRITEMETA " + snapMeta, "UNLOCK snap"},
+		mem.Calls(),
+		"the swap does not go through the writer for the members; it records the metadata and no version key",
+	)
 
 	signals := 0
 
@@ -245,7 +250,7 @@ func TestRun_writeFailures(t *testing.T) {
 			wantErr: segments.ErrNotAnnounced, wantCode: helper.ExitTransport,
 		},
 		{
-			name: "a metadata record that cannot be written", op: "WRITEMETA", args: cmdArgs(cmdAdd, segFlags, "a"),
+			name: "a metadata record that cannot be written", op: opWriteMeta, args: cmdArgs(cmdAdd, segFlags, "a"),
 			wantErr: segments.ErrMetaNotWritten, wantCode: helper.ExitTransport,
 		},
 		{

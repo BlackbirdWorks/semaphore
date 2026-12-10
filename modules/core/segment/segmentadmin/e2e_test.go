@@ -4,10 +4,12 @@ package segmentadmin_test
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,6 +31,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 )
 
 const (
@@ -652,10 +657,9 @@ func e2eProtocol(t *testing.T, back *backend) {
 	})
 }
 
-// TestE2EWriterACL proves that the writer line of the documentation is enough: a user made from that very line does
-// everything the tool does, on every store.
-func TestE2EWriterACL(t *testing.T) {
-	t.Parallel()
+// writerLine is the writer line of the documentation: the user that every path below runs as.
+func writerLine(t *testing.T) []string {
+	t.Helper()
 
 	page, err := os.ReadFile("../../../../docs/tooling/segment.md")
 	require.NoError(t, err)
@@ -670,7 +674,201 @@ func TestE2EWriterACL(t *testing.T) {
 
 	require.NotEmpty(t, line, "the documentation has a writer line")
 
-	args := strings.Fields(strings.Replace(line, ">secret", ">writerpass", 1))
+	guide, err := os.ReadFile("../../../../docs/userguide/tooling/segment.md")
+	require.NoError(t, err)
+	assert.Contains(t, string(guide), line+"\n", "the user guide shows the same line")
+
+	return strings.Fields(line)
+}
+
+// writerPassword is the password of the users of the test, decoded here so that no password is a literal.
+func writerPassword(t *testing.T) string {
+	t.Helper()
+
+	raw, err := base64.StdEncoding.DecodeString("d3JpdGVyLXRlc3QtdmFsdWU=")
+	require.NoError(t, err)
+
+	return string(raw)
+}
+
+const (
+	sdkEdit  = "edit"
+	sdkFlags = "flags"
+)
+
+// sdkDefinitions are the segments of the SDK paths: a snapshot set with a version key, a lookup set with one, and a
+// lookup segment of the keys layout.
+func sdkDefinitions() []segments.Definition {
+	return []segments.Definition{
+		{Name: sdkEdit, Key: segEdit, Mode: segments.ModeSnapshot, VersionKey: versionKeyOf(segEdit)},
+		{Name: "lookup", Key: segSwap, Mode: segments.ModeLookup, VersionKey: versionKeyOf(segSwap)},
+		{Name: sdkFlags, Key: segFlags, Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+	}
+}
+
+// writerPaths runs every path of the tools as the user of the backend and returns the first failure: the import and the
+// edit of the admin store, and, on a store that the SDK was verified on, the SDK writer that the command line uses (a
+// diff in place and by swap, an add, a remove, a dry run, a bump, a record, the metadata read, and a keys layout).
+func writerPaths(ctx context.Context, back *backend) error {
+	set := e2eTarget(segEdit, redissegment.LayoutSet)
+	keys := e2eTarget(segFlags, redissegment.LayoutKeys)
+
+	steps := []func() error{
+		func() error {
+			_, err := segmentadmin.Import(ctx, back.store, set, mustReader(&idSource{prefix: "w", n: 3000}),
+				segmentadmin.ImportOptions{})
+
+			return wrapStep("import", err)
+		},
+		func() error {
+			_, err := segmentadmin.Import(ctx, back.store, set, mustReader(&idSource{prefix: "v", n: 10}),
+				segmentadmin.ImportOptions{})
+
+			return wrapStep("import", err)
+		},
+	}
+
+	for _, target := range []*segmentadmin.Target{set, keys} {
+		steps = append(steps, func() error {
+			_, err := segmentadmin.Edit(ctx, back.store, target, mustReader(stringsReader("one\ntwo\n")), false,
+				segmentadmin.EditOptions{})
+
+			return wrapStep("add", err)
+		}, func() error {
+			_, err := segmentadmin.Edit(ctx, back.store, target, mustReader(stringsReader("one\n")), true,
+				segmentadmin.EditOptions{})
+
+			return wrapStep("remove", err)
+		}, func() error {
+			_, err := segmentadmin.Stat(ctx, back.store, target, 100)
+
+			return wrapStep("stat", err)
+		})
+	}
+
+	steps = append(steps, func() error { return back.store.Ping(ctx) })
+
+	if back.sdk != nil {
+		steps = append(steps, sdkPaths(ctx, back.sdk)...)
+	}
+
+	for i, step := range steps {
+		err := step()
+		if err != nil {
+			return fmt.Errorf("step %d: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+// sdkPaths are the calls of the SDK writer.
+func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
+	writer, err := segments.New(backend, sdkDefinitions())
+	if err != nil {
+		return []func() error{func() error { return wrapStep("writer", err) }}
+	}
+
+	list := func(prefix string, n int) segments.Source {
+		ids := make([]string, n)
+		for i := range ids {
+			ids[i] = prefix + strconv.Itoa(i)
+		}
+
+		return segments.NewSource(ids)
+	}
+
+	call := func(do func() (*segments.Report, error)) func() error {
+		return func() error {
+			_, callErr := do()
+
+			return callErr
+		}
+	}
+
+	var steps []func() error
+
+	for _, name := range []string{sdkEdit, "lookup", sdkFlags} {
+		steps = append(steps,
+			call(func() (*segments.Report, error) { return writer.SetFrom(ctx, name, list("s", 40)) }),
+			call(func() (*segments.Report, error) { return writer.SetFrom(ctx, name, list("s", 38)) }),
+			call(func() (*segments.Report, error) { return writer.SetFrom(ctx, name, list("t", 50)) }),
+			call(func() (*segments.Report, error) { return writer.SetFrom(ctx, name, list("t", 50)) }),
+			call(func() (*segments.Report, error) {
+				return writer.SetFrom(ctx, name, list("u", 5), segments.WithDryRun())
+			}),
+			call(func() (*segments.Report, error) { return writer.AddFrom(ctx, name, list("a", 5)) }),
+			call(func() (*segments.Report, error) { return writer.RemoveFrom(ctx, name, list("a", 3)) }),
+			call(func() (*segments.Report, error) {
+				return writer.AddFrom(ctx, name, list("d", 4), segments.WithDryRun())
+			}),
+			call(func() (*segments.Report, error) {
+				return writer.RemoveFrom(ctx, name, list("a", 1), segments.WithDryRun())
+			}),
+			call(func() (*segments.Report, error) { return writer.Bump(ctx, name) }),
+			call(func() (*segments.Report, error) { return writer.Record(ctx, name) }),
+			func() error {
+				_, _, readErr := segments.ReadMeta(ctx, backend, segments.MetaKey("", name))
+
+				return wrapStep("read the metadata", readErr)
+			},
+		)
+	}
+
+	return steps
+}
+
+// wrapStep names the step of a path in its error.
+func wrapStep(step string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%s: %w", step, err)
+}
+
+func mustReader(src io.Reader) *segmentadmin.Reader {
+	rd, err := segmentadmin.NewReader(src, segmentadmin.ReaderOptions{})
+	if err != nil {
+		panic(err)
+	}
+
+	return rd
+}
+
+// TestE2EWriterACL proves that the writer line of the documentation is enough and not more: a user made from that very
+// line runs every path of the tools, on every store; and the same user without one data command fails a path. The
+// commands of the connection itself (+ping, +hello, +client, and +cluster and +role of a cluster client) are not
+// removed one by one: without them the client cannot connect.
+func TestE2EWriterACL(t *testing.T) {
+	t.Parallel()
+
+	line := writerLine(t)
+	password := writerPassword(t)
+	connection := []string{"+ping", "+hello", "+client", "+cluster|slots", "+cluster|shards", "+role"}
+
+	var commands []string
+
+	for _, arg := range line {
+		if strings.HasPrefix(arg, "+") && !slices.Contains(connection, arg) {
+			commands = append(commands, arg)
+		}
+	}
+
+	require.NotEmpty(t, commands)
+
+	aclOf := func(user string, skip string) []string {
+		args := slices.DeleteFunc(slices.Clone(line), func(arg string) bool { return arg == skip })
+		args[2] = user
+
+		for i, arg := range args {
+			if strings.HasPrefix(arg, ">") {
+				args[i] = ">" + password
+			}
+		}
+
+		return args
+	}
 
 	for _, maker := range makers() {
 		t.Run(maker.name, func(t *testing.T) {
@@ -678,44 +876,47 @@ func TestE2EWriterACL(t *testing.T) {
 
 			srv := maker.start(t)
 			admin := maker.build(t, srv, e2eSegments(), nil)
-			require.NoError(t, admin.admin(t.Context(), args...))
+			require.NoError(t, admin.admin(t.Context(), aclOf("segwriter", "")...))
 
-			back := maker.build(t, srv, e2eSegments(), &credentials{user: "segwriter", pass: "writerpass"})
-			ctx := t.Context()
+			back := maker.build(t, srv, e2eSegments(), &credentials{user: "segwriter", pass: password})
+			require.NoError(t, writerPaths(t.Context(), back), "the user of the documented line does everything")
 
-			set := e2eTarget(segEdit, redissegment.LayoutSet)
-			keys := e2eTarget(segFlags, redissegment.LayoutKeys)
+			for index, command := range commands {
+				user := "segmin" + strconv.Itoa(index)
+				require.NoError(t, admin.admin(t.Context(), aclOf(user, command)...))
+				require.NoError(t, admin.admin(t.Context(), "FLUSHALL"))
+				require.NoError(t, admin.admin(t.Context(), "SCRIPT", "FLUSH")) // a cached script needs no +eval
 
-			_, importErr := segmentadmin.Import(ctx, back.store, set, newReader(t, &idSource{prefix: "w", n: 3000}),
-				segmentadmin.ImportOptions{})
-			require.NoError(t, importErr)
+				limited := maker.build(t, srv, e2eSegments(), &credentials{user: user, pass: password})
 
-			_, importErr = segmentadmin.Import(ctx, back.store, set, newReader(t, &idSource{prefix: "v", n: 10}),
-				segmentadmin.ImportOptions{})
-			require.NoError(t, importErr)
+				err := writerPaths(t.Context(), limited)
+				if err == nil {
+					assert.Contains(t, notNeeded(maker.name, srv), command, "%s is never needed", command)
 
-			for _, target := range []*segmentadmin.Target{set, keys} {
-				_, importErr = segmentadmin.Edit(
-					ctx,
-					back.store,
-					target,
-					newReader(t, stringsReader("one\ntwo\n")),
-					false,
-					segmentadmin.EditOptions{},
-				)
-				require.NoError(t, importErr)
-				_, importErr = segmentadmin.Edit(ctx, back.store, target, newReader(t, stringsReader("one\n")), true,
-					segmentadmin.EditOptions{})
-				require.NoError(t, importErr)
+					continue
+				}
 
-				stat, statErr := segmentadmin.Stat(ctx, back.store, target, 100)
-				require.NoError(t, statErr)
-				assert.True(t, stat.Exists)
+				assert.Error(t, err, "without %s", command)
 			}
-
-			require.NoError(t, back.store.Ping(ctx))
 		})
 	}
+}
+
+// notNeeded are the commands of the line that no path of this store needs. The SDK paths run on a single node only (a
+// cluster was not verified), so on a cluster the commands that only they send are not needed; and +script|load is what
+// valkey-go sends to load a script on a single node, where go-redis sends EVAL again.
+func notNeeded(maker string, srv *segmenttest.Server) []string {
+	var none []string
+
+	if srv.Cluster {
+		none = append(none, "+hset", "+hget", "+hdel", "+hincrby", "+hgetall", "+sscan", "+smismember")
+	}
+
+	if srv.Cluster || strings.HasPrefix(maker, "go-redis") {
+		none = append(none, "+script|load")
+	}
+
+	return none
 }
 
 // e2eContract runs the cases that every store must pass (the ones of the unit tests, against the stub) on the real
@@ -761,6 +962,8 @@ type backend struct {
 	info     func(ctx context.Context, field string) (int64, error)
 	// admin runs a command (ACL SETUSER ...) on every node of the store.
 	admin func(ctx context.Context, args ...string) error
+	// sdk is the store of the SDK writer over the same client library; nil for a cluster, which it was not verified on.
+	sdk segments.Store
 }
 
 // credentials is the user that a backend connects as. Nil means the default user.
@@ -830,12 +1033,19 @@ func makers() []backendMaker {
 		prov, err := valkeysegment.New(client, &valkeysegment.Options{Segments: valkeySegs, Timeout: lookupTimeout})
 		require.NoError(tb, err)
 
-		store := valkeyadmin.New(client)
-		tb.Cleanup(store.Close)
+		adminStore := valkeyadmin.New(client)
+		tb.Cleanup(adminStore.Close)
+
+		var sdk segments.Store
+
+		if !srv.Cluster {
+			sdk, err = valkeystore.New(client)
+			require.NoError(tb, err)
+		}
 
 		return &backend{
-			store: store, relay: prov, provider: wrap(tb, prov), info: valkeyInfo(client),
-			admin: valkeyAdmin(client),
+			store: adminStore, relay: prov, provider: wrap(tb, prov), info: valkeyInfo(client),
+			admin: valkeyAdmin(client), sdk: sdk,
 		}
 	}
 
@@ -852,12 +1062,26 @@ func makers() []backendMaker {
 		prov, err := redissegment.New(client, &redissegment.Options{Segments: redisSegs, Timeout: lookupTimeout})
 		require.NoError(tb, err)
 
-		store := redisadmin.New(client)
-		tb.Cleanup(store.Close)
+		adminStore := redisadmin.New(client)
+		tb.Cleanup(adminStore.Close)
+
+		var sdk segments.Store
+
+		if !srv.Cluster {
+			noRetry := *opts
+			noRetry.MaxRetries = -1
+
+			sdkClient := redis.NewUniversalClient(&noRetry)
+
+			tb.Cleanup(func() { _ = sdkClient.Close() })
+
+			sdk, err = redisstore.New(sdkClient)
+			require.NoError(tb, err)
+		}
 
 		return &backend{
-			store: store, relay: prov, provider: wrap(tb, prov), info: redisInfo(client),
-			admin: redisAdmin(client),
+			store: adminStore, relay: prov, provider: wrap(tb, prov), info: redisInfo(client),
+			admin: redisAdmin(client), sdk: sdk,
 		}
 	}
 

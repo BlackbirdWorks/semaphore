@@ -37,7 +37,8 @@ func HelpVars() kong.Vars {
 			"difference is written",
 		"helpSegAdd":    "Add ids to the segment; a snapshot segment announces the change, a lookup segment does not",
 		"helpSegRemove": "Remove ids from the segment; a snapshot segment announces the change, a lookup segment does not",
-		"helpSegBump":   "Announce the segment again (the version key of a snapshot segment) and count its metadata up",
+		"helpSegBump": "Announce the segment again (write its version key, also for a lookup segment) and count its " +
+			"metadata up",
 		"helpSegStat": "Show whether the segment exists, how many members it has, its version, its ttl and the " +
 			"metadata of the writer",
 		"helpSegDiff": "Write only the difference between the store and the input: the planned counts are the " +

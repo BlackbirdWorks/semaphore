@@ -37,8 +37,8 @@ Commands:
     its ttl and the metadata of the writer
 
   segment bump --segment=STRING [flags]
-    Announce the segment again (the version key of a snapshot segment) and count
-    its metadata up
+    Announce the segment again (write its version key, also for a lookup
+    segment) and count its metadata up
 
   segment import --segment=STRING --from=STRING [flags]
     Make the members of a segment the ids of a file, standard input or S3.

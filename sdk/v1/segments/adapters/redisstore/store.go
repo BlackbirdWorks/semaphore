@@ -1,9 +1,16 @@
 // Package redisstore is the store adapter of the segment writer over a go-redis client that the caller owns: a single
 // node, a sentinel set or a cluster. The writer never closes the client.
 //
-// Give it a client with MaxRetries -1: the writer counts what each command changed, and a pipeline that the client
-// sends again after a lost reply is counted as zero. Give it a client that is instrumented (the redisotel package of
-// go-redis) and every command is a client span.
+// The client must have MaxRetries -1 (no retries): the writer counts what each command changed, and a pipeline that
+// the client sends again after a lost reply is counted as zero, so a change that was made goes unannounced. The adapter
+// does not own the client, but [New] refuses a *redis.Client (also one made by redis.NewFailoverClient) or a
+// *redis.ClusterClient that would resend; it cannot see the options of another kind of client (a ring, a wrapper) and
+// takes it on trust. Give it a client that is instrumented (the redisotel package of go-redis) and every command is a
+// client span.
+//
+// It was verified against a single Redis node (and a single Valkey node). A cluster and a sentinel set are not tested:
+// the key layout is built for a cluster (the lock, the set and the metadata of a segment share a slot), but no run has
+// proven it.
 package redisstore
 
 import (
@@ -26,6 +33,8 @@ import (
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("segments: nil redis client")
+	// ErrRetries is returned by [New] for a client that resends a failed command: set MaxRetries to -1.
+	ErrRetries = errors.New("segments: the redis client retries commands: set MaxRetries to -1")
 	// ErrUnsupported is returned for a call that the layout of the segment cannot do: a whole replacement of the keys
 	// layout.
 	ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
@@ -47,13 +56,29 @@ type Store struct {
 
 var _ store.Store = (*Store)(nil)
 
-// New returns a store over the client.
+// New returns a store over the client. A client that resends commands is refused with [ErrRetries].
 func New(client redis.UniversalClient) (*Store, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
 
+	if retries(client) {
+		return nil, ErrRetries
+	}
+
 	return &Store{client: client, admin: redisadmin.New(client)}, nil
+}
+
+// retries tells whether the client resends a command (go-redis turns MaxRetries -1 into 0 when it makes the client).
+func retries(client redis.UniversalClient) bool {
+	switch typed := client.(type) {
+	case *redis.Client:
+		return typed.Options().MaxRetries > 0
+	case *redis.ClusterClient:
+		return typed.Options().MaxRetries > 0
+	}
+
+	return false
 }
 
 func keysOf(ref *store.Ref, token string) (segmentadmin.RunKeys, error) {
