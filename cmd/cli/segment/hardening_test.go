@@ -314,8 +314,13 @@ func TestRun_lookupMetadataRecovery(t *testing.T) {
 func TestRun_swapRecordsTheMetadata(t *testing.T) {
 	t.Parallel()
 
-	srv := admintest.StartStub(t, false)
-	connect := valkeyConnector(t, srv.Addr())
+	assertSwapRecords(t, valkeyConnector(t, admintest.StartStub(t, false).Addr()))
+}
+
+// assertSwapRecords runs the rows of TestRun_swapRecordsTheMetadata against the store of a connector.
+	t.Helper()
+
+	t.Helper()
 	big := "a\nb\nc\nd\ne\n"
 
 	statOf := func() string {

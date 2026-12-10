@@ -53,3 +53,40 @@ func TestDocker_write(t *testing.T) {
 		}
 	})
 }
+
+// TestDocker_swapRecordsTheMetadata: the atomic swap records the metadata on a real Valkey and a real Redis, and the
+// identical diff import after it writes nothing.
+func TestDocker_swapRecordsTheMetadata(t *testing.T) {
+	t.Parallel()
+
+	t.Run("valkey", func(t *testing.T) {
+		t.Parallel()
+
+		srv := segmenttest.StartServer(t, segmenttest.ValkeyImage)
+
+		assertSwapRecords(t, func() *segment.Backend {
+			client, err := valkey.NewClient(srv.ValkeyOption())
+			require.NoError(t, err)
+
+			seg, err := valkeystore.New(client)
+			require.NoError(t, err)
+
+			return &segment.Backend{Admin: valkeyadmin.New(client), Segments: seg}
+		})
+	})
+
+	t.Run("redis", func(t *testing.T) {
+		t.Parallel()
+
+		srv := segmenttest.StartServer(t, segmenttest.RedisImage)
+
+		assertSwapRecords(t, func() *segment.Backend {
+			client := redis.NewUniversalClient(srv.RedisOptions())
+
+			seg, err := redisstore.New(client)
+			require.NoError(t, err)
+
+			return &segment.Backend{Admin: redisadmin.New(client), Segments: seg}
+		})
+	})
+}
