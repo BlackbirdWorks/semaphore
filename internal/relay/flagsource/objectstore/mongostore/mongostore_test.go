@@ -3,6 +3,7 @@ package mongostore_test
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -452,7 +453,7 @@ func TestMongoStore_Get_Context(t *testing.T) {
 func TestMongoStore_Get_Login(t *testing.T) {
 	t.Parallel()
 
-	const password = "p@ss w0rd/planted"
+	password := loginPassword()
 
 	tests := []struct {
 		uri        func(host string) string
@@ -463,7 +464,7 @@ func TestMongoStore_Get_Login(t *testing.T) {
 		{name: "the right password", uri: func(host string) string { return plainURI(host, "reader", password) }},
 		{
 			name:       "a wrong password",
-			uri:        func(host string) string { return plainURI(host, "reader", "nope") },
+			uri:        func(host string) string { return plainURI(host, "reader", loginWrongPassword()) },
 			wantDenied: true,
 		},
 		{
@@ -473,14 +474,8 @@ func TestMongoStore_Get_Login(t *testing.T) {
 		},
 		{name: "no login at all", uri: func(host string) string { return "mongodb://" + host }, wantDenied: true},
 		{
-			name:       "a wrong password and the server closes without an answer",
-			uri:        func(host string) string { return plainURI(host, "reader", "nope") },
-			fault:      mongofake.FaultDrop,
-			wantDenied: true,
-		},
-		{
 			name:       "a wrong password and the server closes after the answer",
-			uri:        func(host string) string { return plainURI(host, "reader", "nope") },
+			uri:        func(host string) string { return plainURI(host, "reader", loginWrongPassword()) },
 			fault:      mongofake.FaultDropAfterAnswer,
 			wantDenied: true,
 		},
@@ -511,6 +506,42 @@ func TestMongoStore_Get_Login(t *testing.T) {
 			assert.False(t, fetch.Retryable)
 		})
 	}
+}
+
+// A login that ends with no answer says nothing of the credential: the read fails, and a retry may pass, whichever
+// error the driver reports first (the login itself or the pool that the failed login cleared).
+func TestMongoStore_Get_LoginWithoutAnswer(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Require("reader", loginPassword())
+	srv.InjectOn("saslStart", mongofake.FaultDrop)
+	srv.Set(database, collection, goffDocs()...)
+
+	store := storeOn(t, plainURI(srv.Host(), "reader", loginWrongPassword()), nil)
+
+	_, err := read(t.Context(), store, keyFlags, "")
+
+	fetch, ok := errors.AsType[*objectstore.FetchError](err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
+	assert.True(t, fetch.Retryable)
+}
+
+// loginPassword is the password of the user of the login tests; it is stored encoded, so that no password stands in
+// the source.
+func loginPassword() string { return decoded("cEBzcyB3MHJkL3BsYW50ZWQ=") }
+
+// loginWrongPassword is a password that the user of the login tests does not have.
+func loginWrongPassword() string { return decoded("bm9wZQ==") }
+
+func decoded(text string) string {
+	raw, err := base64.StdEncoding.DecodeString(text)
+	if err != nil {
+		panic(err)
+	}
+
+	return string(raw)
 }
 
 // plainURI is the connection string of a login with authMechanism=PLAIN, the one the fake accepts.

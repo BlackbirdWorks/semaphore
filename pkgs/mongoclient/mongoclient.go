@@ -9,6 +9,9 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"os"
 	"strings"
 	"time"
 
@@ -133,8 +136,10 @@ const authFailureText = "unable to authenticate using mechanism"
 
 // Refused tells an error of authentication or authorisation: a retry does not pass it.
 func Refused(err error) bool {
-	if _, isAuth := errors.AsType[*auth.Error](err); isAuth {
-		return true
+	if authErr, isAuth := errors.AsType[*auth.Error](err); isAuth {
+		// a login that ended on the network (a connection that closed, a timer) tells nothing of the credential, the
+		// same as behind a cleared pool (see refusedBehindPool): one event, one answer
+		return !networkFault(authErr)
 	}
 
 	if refusedBehindPool(err) {
@@ -152,6 +157,17 @@ func Refused(err error) bool {
 	}
 
 	return false
+}
+
+// networkFault tells an error whose cause is a connection that closed, reset or timed out.
+func networkFault(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+
+	_, isNet := errors.AsType[net.Error](err)
+
+	return isNet
 }
 
 // retryablePoolError is the error of a connection pool that a retry can pass (the driver's RetryablePoolError, which
