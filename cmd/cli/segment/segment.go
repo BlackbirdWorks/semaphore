@@ -93,6 +93,7 @@ type session struct {
 	seg    store.Store
 	res    *resolved
 	target *segmentadmin.Target
+	com    *Common
 	log    *slog.Logger
 	out    io.Writer
 }
@@ -124,7 +125,13 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 		slog.String("connection", res.connName), slog.String("layout", string(res.target.Layout)))
 
 	return &session{
-		store: backend.Admin, seg: backend.Segments, res: res, target: res.target, log: logger, out: streams.Stdout,
+		store:  backend.Admin,
+		seg:    backend.Segments,
+		res:    res,
+		target: res.target,
+		com:    com,
+		log:    logger,
+		out:    streams.Stdout,
 	}, nil
 }
 

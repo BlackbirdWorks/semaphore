@@ -75,8 +75,10 @@ dry run: nothing written
   members are written.
 - The fingerprint is outside the lock of the members: run one importer for each segment (two importers of one segment at
   the same time are refused by the lock for the members, but could leave the fingerprint of the other one).
-- An input that fails half way (a file that is cut, an S3 object that changes) changes nothing: the whole input is read
-  before the first write, and the fingerprint stays as it was.
+- A difference import reads the whole input before its first write. An input that reports a read error (a connection
+  that breaks, an S3 object that changes) changes no member and keeps the fingerprint. A file that is cut cleanly at a
+  line end looks like a short file: the tool cannot tell. The atomic swap writes a temporary key while it reads and
+  leaves the live members untouched until the end.
 
 ## Stat
 
@@ -96,14 +98,14 @@ meta mode: snapshot
 
 ## When a command fails
 
-The command prints what state the segment is in and what to run next, and exits with a non-zero code (`4` when the store
-failed, `3` for a lock).
+The command prints what state the segment is in and what to run next (with the `--config` and `--segments` it was given),
+and exits with a non-zero code (`4` when the store failed, `3` for a lock).
 
 | Failure | State | Next |
 |---|---|---|
 | The change was applied in part | Some of the ids may be written | Run the same command again |
-| The version key was not written | The members were changed, relays were not told | `semaphore-cli segment bump --segment <name>` |
-| The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again; for `add` and `remove` that changed the members, `semaphore-cli segment bump --segment <name>` |
+| The version key was not written | The members were changed, relays were not told | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment` |
+| The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again: it records the change. Without the input, `semaphore-cli segment bump` |
 | The lock was not released | The members were changed | Nothing: the lock ends by its ttl (`stat` shows it) |
 
 ## Writer user ACL

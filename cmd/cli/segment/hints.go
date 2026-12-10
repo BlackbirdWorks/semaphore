@@ -18,6 +18,17 @@ func (h *hinted) Error() string { return h.err.Error() + "\n" + strings.Join(h.l
 
 func (h *hinted) Unwrap() error { return h.err }
 
+// command is a command of this tool for this segment, with the flags that this run was given (the segments file is
+// always one of them).
+func (s *session) command(verb string) string {
+	config := ""
+	if s.com.Config != "" {
+		config = " --config " + s.com.Config
+	}
+
+	return "semaphore-cli segment " + verb + config + " --segments " + s.com.Segments + " --segment " + s.target.Name
+}
+
 // hint adds to err the state and the next command of each failure of the writer that it holds (also when they are
 // joined): a change that was applied in part, a version key or a metadata record that was not written, a lock that was
 // not released. Any other error is returned as it is.
@@ -26,8 +37,8 @@ func (s *session) hint(err error) error {
 		return nil
 	}
 
-	bump := "semaphore-cli segment bump --segment " + s.target.Name
-	stat := "semaphore-cli segment stat --segment " + s.target.Name
+	bump := s.command("bump")
+	stat := s.command("stat")
 
 	var lines []string
 

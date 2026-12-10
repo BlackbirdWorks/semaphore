@@ -169,8 +169,8 @@ written: relays see the change when their cached answers expire.
 - Without `--from`, the ids are the arguments. Each argument is one id (an id with a line break or another control
   character is rejected and counted, as in a file).
 - If a batch fails after it was sent, the command announces what was applied (a snapshot segment) and exits non-zero with
-  `partially or possibly applied: N of M ids confirmed`. If the store is slow, run `semaphore-cli segment bump` once
-  more.
+  `partially or possibly applied: N added and M removed were confirmed`. Run the same command again with the same input:
+  it finishes the work. `bump` announces what was applied but does not apply ids that were never sent.
 
 ## Stat
 

@@ -277,7 +277,8 @@ func TestRun_bumpOfALookupSegmentWithoutAVersionKey(t *testing.T) {
 }
 
 // TestRun_lookupMetadataRecovery: an add to a lookup segment whose metadata could not be written leaves the members
-// changed and a pending mark. The same add again has nothing to write; bump repairs the record and clears the mark.
+// changed and a pending mark. The same add again has no member to write, but it takes over the mark, records the change
+// and clears it: nothing is left for bump to repair.
 func TestRun_lookupMetadataRecovery(t *testing.T) {
 	t.Parallel()
 
@@ -299,13 +300,13 @@ func TestRun_lookupMetadataRecovery(t *testing.T) {
 	require.NoError(t, again.err)
 	assert.Contains(t, again.stdout, "added: 0")
 
-	repaired := runOn(t, connect, "", cmdArgs(cmdBump, segFlags)...)
-	require.NoError(t, repaired.err)
-
 	hash := mem.Hash(flagsMeta)
 	assert.Equal(t, "1", hash["version"])
 	assert.Equal(t, "2", hash["members"])
 	assert.NotContains(t, hash, "pending")
+
+	refused := runOn(t, connect, "", cmdArgs(cmdBump, segFlags)...)
+	require.ErrorIs(t, refused.err, segment.ErrLookupBump)
 }
 
 // TestRun_swapRecordsTheMetadata: a swap import counts the record up with the true member count, so stat and a later
@@ -432,7 +433,7 @@ func TestRun_hints(t *testing.T) {
 					"call Bump: memory store: ANNOUNCE: injected failure",
 				"state: the members were changed, but the version key was not written: relays " +
 					"have not been told",
-				"next: semaphore-cli segment bump --segment snap",
+				"next: semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment snap",
 			},
 		},
 		{
@@ -445,7 +446,7 @@ func TestRun_hints(t *testing.T) {
 				"state: the metadata record of the segment is not up to date, and the members may " +
 					"be changed",
 				"next: run the same command again; if the members were changed, run: " +
-					"semaphore-cli segment bump --segment flags",
+					"semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment flags",
 			},
 		},
 		{
@@ -474,11 +475,11 @@ func TestRun_hints(t *testing.T) {
 				"state: the metadata record of the segment is not up to date, and the members may " +
 					"be changed",
 				"next: run the same command again; if the members were changed, run: " +
-					"semaphore-cli segment bump --segment snap",
+					"semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment snap",
 				"state: the members were changed, but the lock of the segment was not released: " +
 					"it ends by its ttl",
 				"next: nothing to repair; another writer is refused until the lock ends " +
-					"(semaphore-cli segment stat --segment snap shows it)",
+					"(semaphore-cli segment stat --config relay.yaml --segments segments.yaml --segment snap shows it)",
 			},
 		},
 	}

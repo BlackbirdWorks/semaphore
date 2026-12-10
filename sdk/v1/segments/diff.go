@@ -49,6 +49,8 @@ type run struct {
 	record  bool // the call records a change that was made elsewhere: the version key is not written
 	sent    bool
 	diffed  bool
+	// inherited: the pending mark was set by an earlier call that did not finish telling the relays; this call sends it
+	inherited bool
 }
 
 // count is a number of members that may be unknown.
@@ -579,7 +581,7 @@ func (r *run) complete(ctx context.Context) error {
 		return nil
 	}
 
-	if r.rep.Added+r.rep.Removed == 0 {
+	if r.rep.Added+r.rep.Removed == 0 && !r.inherited {
 		r.dropPending(ctx) // nothing changed: the relay has nothing to learn
 
 		return nil
@@ -592,6 +594,19 @@ func (r *run) complete(ctx context.Context) error {
 // announced. A writer that dies after its writes leaves the mark, and the next call of any writer signals.
 func (r *run) markPending(ctx context.Context) error {
 	if r.pending != "" || r.call.dryRun {
+		return nil
+	}
+
+	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err != nil {
+		return fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
+	}
+
+	// the call holds the lock, so no running writer owns a mark that is there: keep it, and send it even when this call
+	// changes nothing
+	if meta.Pending != "" {
+		r.pending, r.inherited = meta.Pending, true
+
 		return nil
 	}
 
@@ -808,9 +823,8 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 // definition has one, and counts the metadata up. It is an explicit action: a lookup segment that declares a version
 // key gets the key too (a relay that watches it drops its cached answers), although a change through [Writer.Add],
 // [Writer.Remove] or [Writer.Set] never writes that key of a lookup segment. Use it after a call returned
-// [ErrNotAnnounced], or [ErrMetaNotWritten] for a change that was applied (the way to repair the metadata of a lookup
-// segment, whose repeated call has nothing to write); a call that could not write its metadata first is repeated, not
-// bumped.
+// [ErrNotAnnounced], or [ErrMetaNotWritten] for a change that was applied when the list is no longer at hand; a call
+// that could not write its metadata is best repeated with the same list, which also takes over its pending mark.
 //
 // A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
 // Bump clears a mark only while it holds the lock of the segment, which no running writer does; when another writer

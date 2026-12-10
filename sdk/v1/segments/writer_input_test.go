@@ -295,3 +295,44 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 		})
 	}
 }
+
+// TestWriter_AddRemove_inheritedMark: a call that changes nothing still sends the signal that an earlier call left
+// pending (it began a change and did not tell the relays), and clears the mark; it never drops it unsent.
+func TestWriter_AddRemove_inheritedMark(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		remove       bool
+		wantAnnounce bool
+	}{
+		{name: "an add of a member that is there", wantAnnounce: true},
+		{name: "a remove of an id that is not there", remove: true, wantAnnounce: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(segVIP)
+			mem.Seed(ref, "a")
+			require.NoError(t, mem.SetPending(t.Context(), vipMeta, "old"))
+
+			var err error
+
+			id := "a"
+			if tt.remove {
+				id = "zz"
+				_, err = newWriter(t, mem).Remove(t.Context(), segVIP, []string{id})
+			} else {
+				_, err = newWriter(t, mem).Add(t.Context(), segVIP, []string{id})
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAnnounce, mem.Version(vipVersion) != "", "the earlier change is announced")
+			assert.NotContains(t, mem.Hash(vipMeta), "pending")
+			assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
+		})
+	}
+}
