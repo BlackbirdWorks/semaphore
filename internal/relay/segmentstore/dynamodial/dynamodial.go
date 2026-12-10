@@ -104,7 +104,6 @@ func (h *handle) Bind(
 	for i := range defs {
 		segs[defs[i].Name] = dynamosegment.SegmentOptions{
 			Layout: layoutOf(&defs[i]), VersionKey: defs[i].VersionKey, MetaVersion: defs[i].MetaVersion,
-			HoldLimit: defs[i].HoldLimit,
 		}
 	}
 

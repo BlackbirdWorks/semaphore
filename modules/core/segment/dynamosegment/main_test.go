@@ -1,7 +1,6 @@
 package dynamosegment_test
 
 import (
-	"os"
 	"testing"
 
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
@@ -10,5 +9,5 @@ import (
 func TestMain(m *testing.M) {
 	clocktest.Freeze()
 
-	os.Exit(m.Run())
+	m.Run()
 }

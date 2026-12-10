@@ -1,7 +1,6 @@
 package dynamosegment
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,34 +18,32 @@ import (
 type segmentConfig struct {
 	versionKey  string
 	layout      Layout
-	holdLimit   int
 	metaVersion bool
 }
 
 // Provider is a [segment.Provider] over a DynamoDB table. It is safe for concurrent use.
 type Provider struct {
-	client       Client
-	observer     Observer
-	cancels      map[uint64]context.CancelFunc
-	segs         map[string]*segmentConfig
-	failed       map[string]error
-	meta         map[string]metaEntry
-	names        map[string]string
-	table        string
-	projection   string
-	missing      MissingKey
-	inflight     ctxwait.Group
-	timeout      time.Duration
-	metaInterval time.Duration
-	maxID        int
-	callSeq      uint64
-	admitMu      sync.Mutex
-	metaMu       sync.Mutex
-	statusMu     sync.Mutex
-	closed       atomic.Bool
-	lastFail     Class
-	ready        bool
-	consistent   bool
+	client     Client
+	observer   Observer
+	cancels    map[uint64]context.CancelFunc
+	segs       map[string]*segmentConfig
+	failed     map[string]error
+	meta       map[string]metaEntry
+	names      map[string]string
+	table      string
+	projection string
+	missing    MissingKey
+	inflight   ctxwait.Group
+	timeout    time.Duration
+	maxID      int
+	callSeq    uint64
+	admitMu    sync.Mutex
+	metaMu     sync.Mutex
+	statusMu   sync.Mutex
+	closed     atomic.Bool
+	lastFail   Class
+	ready      bool
+	consistent bool
 }
 
 var (
@@ -72,26 +69,21 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	prov := &Provider{
-		client:       client,
-		table:        opts.Table,
-		consistent:   opts.ConsistentRead,
-		observer:     opts.Observer,
-		missing:      opts.MissingKey,
-		timeout:      opts.Timeout,
-		metaInterval: opts.MetaInterval,
-		maxID:        opts.MaxIDBytes,
-		segs:         make(map[string]*segmentConfig, len(opts.Segments)),
-		meta:         map[string]metaEntry{},
-		failed:       map[string]error{},
-		cancels:      map[uint64]context.CancelFunc{},
+		client:     client,
+		table:      opts.Table,
+		consistent: opts.ConsistentRead,
+		observer:   opts.Observer,
+		missing:    opts.MissingKey,
+		timeout:    opts.Timeout,
+		maxID:      opts.MaxIDBytes,
+		segs:       make(map[string]*segmentConfig, len(opts.Segments)),
+		meta:       map[string]metaEntry{},
+		failed:     map[string]error{},
+		cancels:    map[uint64]context.CancelFunc{},
 	}
 
 	if prov.timeout == 0 {
 		prov.timeout = DefaultTimeout
-	}
-
-	if prov.metaInterval == 0 {
-		prov.metaInterval = DefaultMetaInterval
 	}
 
 	if prov.maxID == 0 || prov.maxID > dynamoproto.MaxIDBytes {
@@ -110,10 +102,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 			layout = LayoutKeys
 		}
 
-		prov.segs[name] = &segmentConfig{
-			layout: layout, versionKey: seg.VersionKey, metaVersion: seg.MetaVersion,
-			holdLimit: cmp.Or(seg.HoldLimit, DefaultHoldLimit),
-		}
+		prov.segs[name] = &segmentConfig{layout: layout, versionKey: seg.VersionKey, metaVersion: seg.MetaVersion}
 	}
 
 	return prov, nil
@@ -191,8 +180,7 @@ func (p *Provider) Health() segment.Health {
 }
 
 // Init implements [segment.Initializer]: it reads the metadata items of every segment, one BatchGetItem, which checks
-// that the table can be read and gives the provider the generation of each segment before the first lookup. A table
-// that cannot be read fails the start of the check with the class of the failure.
+// that the table can be read. A table that cannot be read fails the check with the class of the failure.
 func (p *Provider) Init(ctx context.Context) error {
 	if !p.admit() {
 		return ErrClosed

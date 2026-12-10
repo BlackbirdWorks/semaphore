@@ -38,7 +38,7 @@ type item struct {
 // member items (which hold only their key), the set items and the metadata items of one BatchGetItem.
 func projectedAttrs() []string {
 	return []string{
-		dynamoproto.AttrPK, dynamoproto.AttrSK, dynamoproto.AttrIDs, dynamoproto.AttrGen, dynamoproto.AttrVersion,
+		dynamoproto.AttrPK, dynamoproto.AttrSK, dynamoproto.AttrIDs, dynamoproto.AttrVersion,
 		dynamoproto.AttrUpdatedAt, dynamoproto.AttrMembers, dynamoproto.AttrMode, dynamoproto.AttrLayout,
 		dynamoproto.AttrPending,
 	}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
@@ -13,15 +12,15 @@ import (
 
 // slot is one lookup that needs a read: the segment, the id, and the item that answers it.
 type slot struct {
-	cfg  *segmentConfig
-	name string
-	id   string
-	key  itemKey
-	idx  int
+	cfg *segmentConfig
+	key itemKey
+	id  string
+	idx int
 }
 
 // plan decides the lookups that need no read (an id that is no member, an id that is too long, a segment that is not
-// configured) and returns the others as slots.
+// configured) and returns the others as slots, each with the key of the item that answers it: the member item of the
+// id for the keys layout, the one item of the segment for the set layout.
 func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []slot {
 	slots := make([]slot, 0, len(lookups))
 
@@ -35,7 +34,8 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []slot {
 
 		switch {
 		case err == nil && len(lookups[i].ID) <= p.maxID:
-			slots = append(slots, slot{cfg: cfg, name: lookups[i].Segment, id: lookups[i].ID, idx: i})
+			slots = append(slots, slot{cfg: cfg, key: keyOfLookup(cfg, lookups[i].Segment, lookups[i].ID),
+				id: lookups[i].ID, idx: i})
 		case len(lookups[i].ID) > p.maxID:
 			obs.Oversized++
 		default:
@@ -48,34 +48,16 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []slot {
 	return slots
 }
 
-// keyOfSlot is the key of the item that answers the lookup, in the generation that the entry holds.
-func keyOfSlot(each *slot, entry *metaEntry) itemKey {
-	part := dynamoproto.MemberPK(each.name, entry.meta.Gen)
-
-	if each.cfg.layout == LayoutSet {
-		return itemKey{pk: part, sk: dynamoproto.SKSet}
+// keyOfLookup is the key of the item that answers a lookup: the id has passed [dynamoproto.CheckID].
+func keyOfLookup(cfg *segmentConfig, name, id string) itemKey {
+	if cfg.layout == LayoutSet {
+		return itemKey{pk: dynamoproto.MetaPK(name), sk: dynamoproto.SKSet}
 	}
 
-	return itemKey{pk: part, sk: dynamoproto.SKMemberPrefix + each.id}
+	return itemKey{pk: dynamoproto.MetaPK(name) + "#" + id, sk: dynamoproto.SKMember}
 }
 
-// namesOf returns the distinct segments of the slots, sorted.
-func namesOf(slots []slot) []string {
-	var names []string
-
-	for i := range slots {
-		if !slices.Contains(names, slots[i].name) {
-			names = append(names, slots[i].name)
-		}
-	}
-
-	slices.Sort(names)
-
-	return names
-}
-
-// lookup runs the call. A panic of the client is recovered by the goroutine that ran it, never here: nothing a failed
-// call left is kept.
+// lookup runs the call: one BatchGetItem for the distinct keys of all the lookups (more only above 100 distinct keys).
 func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Observation) error {
 	slots := p.plan(lookups, obs)
 	if len(slots) == 0 {
@@ -96,121 +78,33 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	classify := p.classifierFor(ctx, callCtx)
-	names := namesOf(slots)
-	failed := map[string]Class{}
-
-	// a segment whose generation was never read: one call for the metadata of those, then the lookups
-	cold := p.coldNames(names)
-	if len(cold) > 0 {
-		res, _ := p.readMeta(callCtx, classify, cold)
-		obs.RoundTrips += res.trips
-
-		for _, name := range cold {
-			if _, bad := res.failed[metaKeyOf(name)]; bad {
-				failed[name] = max(res.class, ClassUnavailable)
-			}
-		}
-	}
-
-	res, entries := p.readSlots(callCtx, classify, slots, names, failed)
-	obs.RoundTrips += res.trips
-
-	return p.answer(lookups, slots, &res, entries, failed, obs)
-}
-
-// coldNames returns the segments among names that no read of the metadata has completed for.
-func (p *Provider) coldNames(names []string) []string {
-	var cold []string
-
-	for _, name := range names {
-		entry := p.entryOf(name)
-		if !entry.read {
-			cold = append(cold, name)
-		}
-	}
-
-	return cold
-}
-
-// readSlots reads, in ONE BatchGetItem (more only above 100 distinct keys), the items of the slots and the metadata
-// items of the segments whose held metadata is older than the interval. It returns what was read and the entries that
-// the slots were planned with.
-func (p *Provider) readSlots(
-	call context.Context, classify classifier, slots []slot, names []string, failed map[string]Class,
-) (fetched, map[string]metaEntry) {
-	entries := make(map[string]metaEntry, len(names))
-	now := clock.Mono()
-
-	var (
-		piggy  []string
-		wanted = map[itemKey]struct{}{}
-	)
-
-	for _, name := range names {
-		entry := p.entryOf(name)
-		entries[name] = entry
-
-		if entry.read && entry.stale(now, p.metaInterval) {
-			piggy = append(piggy, name)
-			wanted[metaKeyOf(name)] = struct{}{}
-		}
-	}
-
+	distinct := make(map[itemKey]struct{}, len(slots))
 	for i := range slots {
-		if _, bad := failed[slots[i].name]; bad {
-			continue
-		}
-
-		entry := entries[slots[i].name]
-		slots[i].key = keyOfSlot(&slots[i], &entry)
-		wanted[slots[i].key] = struct{}{}
+		distinct[slots[i].key] = struct{}{}
 	}
 
-	keys := make([]itemKey, 0, len(wanted))
-	for key := range wanted {
+	keys := make([]itemKey, 0, len(distinct))
+	for key := range distinct {
 		keys = append(keys, key)
 	}
 
-	if len(keys) == 0 {
-		return fetched{}, entries
-	}
-
 	slices.SortFunc(keys, func(a, b itemKey) int {
-		if a.pk != b.pk {
-			return cmp.Compare(a.pk, b.pk)
-		}
-
-		return cmp.Compare(a.sk, b.sk)
+		return cmp.Or(cmp.Compare(a.pk, b.pk), cmp.Compare(a.sk, b.sk))
 	})
 
-	res := p.fetchKeys(call, classify, keys, p.consistent)
+	res := p.fetchKeys(callCtx, p.classifierFor(ctx, callCtx), keys, p.consistent)
+	obs.RoundTrips = res.trips
 
-	if len(piggy) > 0 {
-		p.applyMeta(piggy, &res)
-	}
-
-	return res, entries
+	return p.answer(lookups, slots, &res, obs)
 }
 
 // answer sets the state of each slot from what was read. The failure policy is not applied here: what could not be
 // answered stays Unknown.
-func (p *Provider) answer(
-	lookups []segment.Lookup, slots []slot, res *fetched, entries map[string]metaEntry, failed map[string]Class,
-	obs *Observation,
-) error {
-	class := res.class
+func (p *Provider) answer(lookups []segment.Lookup, slots []slot, res *fetched, obs *Observation) error {
 	unanswered := 0
 
 	for i := range slots {
 		each := &slots[i]
-
-		if cls, bad := failed[each.name]; bad {
-			unanswered++
-			class = max(class, cls)
-
-			continue
-		}
 
 		if _, lost := res.failed[each.key]; lost {
 			unanswered++
@@ -218,8 +112,13 @@ func (p *Provider) answer(
 			continue
 		}
 
-		planned := entries[each.name]
-		lookups[each.idx].State = p.stateOf(each, res, &planned)
+		state := p.stateOf(each, res)
+		lookups[each.idx].State = state
+
+		if state == segment.Unknown {
+			continue
+		}
+
 		obs.Answered++
 	}
 
@@ -229,22 +128,25 @@ func (p *Provider) answer(
 		return nil
 	}
 
-	obs.Failure = max(class, ClassUnavailable)
+	obs.Failure = max(res.class, ClassUnavailable)
 
 	return &LookupError{Class: obs.Failure, Failed: unanswered, Total: len(lookups)}
 }
 
-// stateOf is the answer for a lookup whose item was read (or found absent).
-func (p *Provider) stateOf(each *slot, res *fetched, planned *metaEntry) segment.State {
-	if held, ok := res.items[each.key]; ok {
-		if each.cfg.layout == LayoutKeys || slices.Contains(held.ids, each.id) {
-			return segment.Member
-		}
-	}
+// stateOf is the answer for a lookup whose item was read (or found absent). A member item of the keys layout is
+// there or not. The item of a set that is absent is a segment that does not exist (an empty set has no item): a
+// non-member or Unknown by the missing key setting, as for a set that does not exist in Valkey.
+func (p *Provider) stateOf(each *slot, res *fetched) segment.State {
+	held, found := res.items[each.key]
 
-	// not found: a segment with a metadata item exists, so it is not a member; a segment with none may not exist
-	managed := planned.found || p.entryOf(each.name).found
-	if managed || p.missing != MissingUnknown {
+	switch {
+	case each.cfg.layout == LayoutKeys && found:
+		return segment.Member
+	case each.cfg.layout == LayoutKeys:
+		return segment.NotMember
+	case found && slices.Contains(held.ids, each.id):
+		return segment.Member
+	case found, p.missing != MissingUnknown:
 		return segment.NotMember
 	}
 

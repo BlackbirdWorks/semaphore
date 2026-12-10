@@ -22,9 +22,6 @@ type SDKMetaStatus struct {
 	Members *int64 `json:"members,omitempty"`
 	// Version is the counter of the changes.
 	Version int64 `json:"version"`
-	// Generation is the generation of the members that a store with generations serves (DynamoDB); absent for 0 and for
-	// the other stores.
-	Generation int64 `json:"generation,omitempty"`
 	// Pending is true while the writer has begun a change that it has not announced.
 	Pending bool `json:"pending,omitempty"`
 	// Stale is true while the last read of the metadata failed: the fields are the last good read.
@@ -56,11 +53,10 @@ func (b *segBinding) snapshotStatus(name string) SnapshotStatus {
 	}
 
 	status := SDKMetaStatus{
-		UpdatedAt:  meta.UpdatedAt.UTC(),
-		Version:    meta.Version,
-		Generation: meta.Generation,
-		Pending:    meta.Pending,
-		Stale:      meta.Stale,
+		UpdatedAt: meta.UpdatedAt.UTC(),
+		Version:   meta.Version,
+		Pending:   meta.Pending,
+		Stale:     meta.Stale,
 	}
 	if meta.HasMembers {
 		status.Members = &meta.Members

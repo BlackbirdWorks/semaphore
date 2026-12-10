@@ -1,6 +1,7 @@
 package dynamoproto_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,23 +12,32 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 )
 
+const (
+	keyMembers = "members"
+	keyVersion = "version"
+)
+
 func TestKeys(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, "s1#beta", dynamoproto.MetaPK("beta"))
-	assert.Equal(t, "s1#beta#g0", dynamoproto.MemberPK("beta", 0))
-	assert.Equal(t, "s1#beta#g12", dynamoproto.MemberPK("beta", 12))
 
-	sk, err := dynamoproto.MemberSK("a#b#c")
+	partition, err := dynamoproto.MemberPK("beta", "a#b#c")
 	require.NoError(t, err)
-	assert.Equal(t, "m#a#b#c", sk)
+	assert.Equal(t, "s1#beta#a#b#c", partition)
 
-	id, ok := dynamoproto.IDOf(sk)
+	id, ok := dynamoproto.IDOf("beta", partition)
 	assert.True(t, ok)
 	assert.Equal(t, "a#b#c", id)
 
-	_, ok = dynamoproto.IDOf("meta")
+	_, ok = dynamoproto.IDOf("beta", "s1#beta")
 	assert.False(t, ok)
+
+	_, ok = dynamoproto.IDOf("alpha", partition)
+	assert.False(t, ok)
+
+	_, err = dynamoproto.MemberPK("beta", "")
+	require.ErrorIs(t, err, dynamoproto.ErrEmptyID)
 }
 
 func TestCheckID(t *testing.T) {
@@ -57,10 +67,10 @@ func TestCheckID(t *testing.T) {
 				return
 			}
 
-			assert.ErrorIs(t, err, tt.wantErr)
+			require.ErrorIs(t, err, tt.wantErr)
 
-			_, skErr := dynamoproto.MemberSK(tt.id)
-			assert.ErrorIs(t, skErr, tt.wantErr)
+			_, pkErr := dynamoproto.MemberPK("beta", tt.id)
+			assert.ErrorIs(t, pkErr, tt.wantErr)
 		})
 	}
 }
@@ -95,14 +105,6 @@ func TestCheckName(t *testing.T) {
 	}
 }
 
-func TestGenerationTTL(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-
-	assert.Equal(t, now.Add(24*time.Hour).Unix(), dynamoproto.GenerationTTL(now))
-}
-
 func TestDecodeMeta(t *testing.T) {
 	t.Parallel()
 
@@ -119,27 +121,27 @@ func TestDecodeMeta(t *testing.T) {
 		{
 			name: "full",
 			raw: dynamoproto.Raw{
-				N: map[string]string{"version": "7", "updatedAt": "1796119200000", "members": "42", "gen": "3"},
+				N: map[string]string{keyVersion: "7", "updatedAt": "1796119200000", keyMembers: strconv.Itoa(42)},
 				S: map[string]string{"mode": "snapshot", "pending": "c1"},
 			},
 			want: dynamoproto.Meta{
-				Version: 7, UpdatedAt: updated, Members: 42, HasMembers: true, Gen: 3, Mode: "snapshot", Pending: "c1",
+				Version: 7, UpdatedAt: updated, Members: 42, HasMembers: true, Mode: "snapshot", Pending: "c1",
 			},
 			wantToken: "m:7:2026-12-01T10:00:00Z",
 		},
-		{name: "version only", raw: dynamoproto.Raw{N: map[string]string{"version": "2"}},
+		{name: "version only", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "2"}},
 			want: dynamoproto.Meta{Version: 2}, wantToken: "m:2"},
-		{name: "empty count", raw: dynamoproto.Raw{N: map[string]string{"members": "0"}},
+		{name: "empty count", raw: dynamoproto.Raw{N: map[string]string{keyMembers: "0"}},
 			want: dynamoproto.Meta{HasMembers: true}},
 		{
 			name: "layout",
 			raw:  dynamoproto.Raw{S: map[string]string{"layout": "set"}},
 			want: dynamoproto.Meta{Layout: "set"},
 		},
-		{name: "version as string", raw: dynamoproto.Raw{S: map[string]string{"version": "7"}}, wantErr: true},
-		{name: "negative gen", raw: dynamoproto.Raw{N: map[string]string{"gen": "-1"}}, wantErr: true},
-		{name: "fraction", raw: dynamoproto.Raw{N: map[string]string{"version": "1.5"}}, wantErr: true},
-		{name: "members as string", raw: dynamoproto.Raw{S: map[string]string{"members": "4"}}, wantErr: true},
+		{name: "version as string", raw: dynamoproto.Raw{S: map[string]string{keyVersion: "7"}}, wantErr: true},
+		{name: "negative version", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "-1"}}, wantErr: true},
+		{name: "fraction", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "1.5"}}, wantErr: true},
+		{name: "members as string", raw: dynamoproto.Raw{S: map[string]string{keyMembers: "4"}}, wantErr: true},
 		{name: "time as string", raw: dynamoproto.Raw{S: map[string]string{"updatedAt": "x"}}, wantErr: true},
 	}
 
@@ -175,8 +177,8 @@ func TestExplicitVersion(t *testing.T) {
 		wantToken string
 		wantOK    bool
 	}{
-		{name: "number", raw: dynamoproto.Raw{N: map[string]string{"version": "9"}}, wantToken: "v:9", wantOK: true},
-		{name: "string", raw: dynamoproto.Raw{S: map[string]string{"version": "r2"}}, wantToken: "v:r2", wantOK: true},
+		{name: "number", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "9"}}, wantToken: "v:9", wantOK: true},
+		{name: "string", raw: dynamoproto.Raw{S: map[string]string{keyVersion: "r2"}}, wantToken: "v:r2", wantOK: true},
 		{name: "none", raw: dynamoproto.Raw{}},
 	}
 
@@ -194,8 +196,8 @@ func TestExplicitVersion(t *testing.T) {
 func TestSetItemBytes(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, len("pk")+len("s1#beta#g2")+len("sk")+len("set")+len("ids")+len("ab")+len("cde"),
-		dynamoproto.SetItemBytes("beta", 2, []string{"ab", "cde"}))
+	assert.Equal(t, len("pk")+len("s1#beta")+len("sk")+len("set")+len("ids")+len("ab")+len("cde"),
+		dynamoproto.SetItemBytes("beta", []string{"ab", "cde"}))
 	assert.Equal(t, 400*1024, dynamoproto.MaxItemBytes)
 	assert.Error(t, dynamoproto.ErrSetTooLarge)
 }

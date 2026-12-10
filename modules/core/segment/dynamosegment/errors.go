@@ -34,6 +34,9 @@ var (
 	ErrClosed = errors.New("dynamodb segment: closed")
 	// ErrNoVersionKey is returned by Version for a segment that has no version to follow.
 	ErrNoVersionKey = fmt.Errorf("%w: dynamodb segment: no version key and no metadata item", segment.ErrNoVersion)
+	// ErrSnapshotLayout is returned for the snapshot mode and the read of the members of the keys layout: its members
+	// are the partition keys of items, which are not listed from the relay.
+	ErrSnapshotLayout = errors.New("dynamodb segment: the snapshot mode needs the set layout")
 	// ErrBadMeta is the cause of a metadata item that cannot be read; it names the segment, never an item.
 	ErrBadMeta = errors.New("dynamodb segment: the segment metadata is malformed")
 )

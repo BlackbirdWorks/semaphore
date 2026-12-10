@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"math"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -24,8 +25,6 @@ func Capabilities() segment.StoreCapabilities {
 		Versioner: (*Provider)(nil),
 		Sizer:     (*Provider)(nil),
 		Meta:      (*Provider)(nil),
-		// the Sizer and the Source serve the keys layout too: a Query of the partition, bounded by the hold limit
-		HoldsKeys: true,
 		// the item of a segment is named by the segment, and the version of an explicit definition is an item of the table
 		RefusesKey: true,
 	}
@@ -93,38 +92,22 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 	return segment.AbsentVersion, nil
 }
 
-// generationOf returns the entry of a segment, reading its metadata first when no read completed.
-func (p *Provider) generationOf(ctx context.Context, name string) (metaEntry, error) {
-	entry := p.entryOf(name)
-	if entry.read {
-		return entry, nil
-	}
-
-	callCtx, cancel := p.callContext(ctx)
-	defer cancel()
-
-	res, _ := p.readMeta(callCtx, p.classifierFor(ctx, callCtx), []string{name})
-	p.record(res.class)
-
-	if _, failed := res.failed[metaKeyOf(name)]; failed {
-		return metaEntry{}, fmt.Errorf("dynamodb segment: metadata of %q: %w", name,
-			sentinelOf(max(res.class, ClassUnavailable), false))
-	}
-
-	return p.entryOf(name), nil
-}
-
-// Members implements [segment.SnapshotSource]. The set layout is a Query of the set item of the current generation (one
-// item, at most 400 KB) with a consistent read. The keys layout is a Query of the member items of the partition with
-// only the sort key, a page (1 MB) at a time, until the consumer stops: the resolver stops when the set is too large to
-// hold. A segment with no metadata item and no item is reported as [segment.ErrSegmentMissing]: an existing empty
-// segment (a metadata item) yields nothing. A page that fails ends the pull with an error that names the class only;
-// the holder keeps its last good set.
+// Members implements [segment.SnapshotSource] for the set layout: a Query of the one item of the segment, with a
+// consistent read. A set that has no item (an empty set has none) is reported as [segment.ErrSegmentMissing], whatever
+// the MissingKey of the provider: what a missing segment means for the snapshot is the policy of the holder. The keys
+// layout is refused with [ErrSnapshotLayout]: its members are the partition keys of items, which the relay does not
+// list. A call that fails ends the pull with an error that names the class only; the holder keeps its last good set.
 func (p *Provider) Members(ctx context.Context, name string) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		cfg, err := p.segmentConfigOf(name)
 		if err != nil {
 			yield("", err)
+
+			return
+		}
+
+		if cfg.layout != LayoutSet {
+			yield("", fmt.Errorf("%w: %q", ErrSnapshotLayout, name))
 
 			return
 		}
@@ -136,31 +119,16 @@ func (p *Provider) Members(ctx context.Context, name string) iter.Seq2[string, e
 		}
 		defer p.inflight.Done()
 
-		entry, err := p.generationOf(ctx, name)
-		if err != nil {
-			yield("", err)
-
-			return
-		}
-
-		var seen, ok bool
-		if cfg.layout == LayoutKeys {
-			seen, ok = p.queryKeys(ctx, name, entry.meta.Gen, yield)
-		} else {
-			seen, ok = p.queryItem(ctx, name, entry.meta.Gen, yield)
-		}
-
-		if ok && !seen && !entry.found {
+		found, ok := p.queryItem(ctx, name, yield)
+		if ok && !found {
 			yield("", fmt.Errorf("dynamodb segment: %q: %w", name, segment.ErrSegmentMissing))
 		}
 	}
 }
 
-// queryItem yields the ids of the set item of one generation. It reports whether the item exists, and false as the
-// second value when it stopped on an error or because the consumer stopped.
-func (p *Provider) queryItem(
-	ctx context.Context, name string, gen int64, yield func(string, error) bool,
-) (bool, bool) {
+// queryItem yields the ids of the set item of a segment. It reports whether the item exists, and false as the second
+// value when it stopped on an error or because the consumer stopped.
+func (p *Provider) queryItem(ctx context.Context, name string, yield func(string, error) bool) (bool, bool) {
 	input := &dynamodb.QueryInput{
 		TableName:              aws.String(p.table),
 		ConsistentRead:         aws.Bool(true),
@@ -170,14 +138,17 @@ func (p *Provider) queryItem(
 			"#pk": dynamoproto.AttrPK, "#sk": dynamoproto.AttrSK, "#ids": dynamoproto.AttrIDs,
 		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":pk": &types.AttributeValueMemberS{Value: dynamoproto.MemberPK(name, gen)},
+			":pk": &types.AttributeValueMemberS{Value: dynamoproto.MetaPK(name)},
 			":sk": &types.AttributeValueMemberS{Value: dynamoproto.SKSet},
 		},
 	}
 
-	out, err := p.queryPage(ctx, input)
+	callCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	out, err := p.client.Query(callCtx, input)
 	if err != nil {
-		yield("", err)
+		yield("", p.failure(ctx, callCtx, err))
 
 		return false, false
 	}
@@ -193,46 +164,26 @@ func (p *Provider) queryItem(
 	return len(out.Items) > 0, true
 }
 
-func (p *Provider) queryPage(ctx context.Context, input *dynamodb.QueryInput) (*dynamodb.QueryOutput, error) {
-	callCtx, cancel := p.callContext(ctx)
-	defer cancel()
-
-	out, err := p.client.Query(callCtx, input)
-	if err != nil {
-		return nil, p.failure(ctx, callCtx, err)
-	}
-
-	return out, nil
-}
-
-// Size implements [segment.Sizer], the size check of the resolver that holds a small lookup set whole. The count of the
-// writer in the metadata item answers it when there is one (it was read with the metadata of the connection). Without
-// it the set layout counts the ids of its one item (at most 400 KB), and the keys layout counts the member items with
-// a Query that selects only the count, a page (1 MB) at a time, stopped once the count is past the hold limit of the
-// segment ([SegmentOptions.HoldLimit]): a larger count is not exact, it only says "too large to hold". A segment with
-// no member is 0.
+// Size implements [segment.Sizer], the size check of the resolver that holds a small lookup set whole: the count of
+// the writer in the metadata item when there is one (read by the metadata watch), else the count of the ids of the one
+// item of the segment (0 for a segment with no item). The keys layout is never held, as on Valkey: its size is
+// reported as larger than any cache, which says "too large to hold" without a call.
 func (p *Provider) Size(ctx context.Context, name string) (int, error) {
 	cfg, err := p.segmentConfigOf(name)
 	if err != nil {
 		return 0, err
 	}
 
-	entry, err := p.generationOf(ctx, name)
-	if err != nil {
-		return 0, err
+	if cfg.layout != LayoutSet {
+		return math.MaxInt, nil
 	}
+
+	p.metaMu.Lock()
+	entry := p.meta[name]
+	p.metaMu.Unlock()
 
 	if entry.found && entry.meta.HasMembers {
 		return int(entry.meta.Members), nil
-	}
-
-	if !p.admit() {
-		return 0, ErrClosed
-	}
-	defer p.inflight.Done()
-
-	if cfg.layout == LayoutKeys {
-		return p.countKeys(ctx, name, entry.meta.Gen, cfg.holdLimit)
 	}
 
 	count := 0
@@ -250,82 +201,4 @@ func (p *Provider) Size(ctx context.Context, name string) (int, error) {
 	}
 
 	return count, nil
-}
-
-// keysQuery is the Query of the member items of one generation of a keys segment.
-func (p *Provider) keysQuery(name string, gen int64) *dynamodb.QueryInput {
-	return &dynamodb.QueryInput{
-		TableName:              aws.String(p.table),
-		ConsistentRead:         aws.Bool(p.consistent),
-		KeyConditionExpression: aws.String("#pk = :pk AND begins_with(#sk, :prefix)"),
-		ExpressionAttributeNames: map[string]string{
-			"#pk": dynamoproto.AttrPK, "#sk": dynamoproto.AttrSK,
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":pk":     &types.AttributeValueMemberS{Value: dynamoproto.MemberPK(name, gen)},
-			":prefix": &types.AttributeValueMemberS{Value: dynamoproto.SKMemberPrefix},
-		},
-	}
-}
-
-// countKeys counts the member items of a keys segment, a page at a time, and stops as soon as the count is above limit.
-func (p *Provider) countKeys(ctx context.Context, name string, gen int64, limit int) (int, error) {
-	input := p.keysQuery(name, gen)
-	input.Select = types.SelectCount
-	count := 0
-
-	for {
-		out, err := p.queryPage(ctx, input)
-		if err != nil {
-			return 0, err
-		}
-
-		count += int(out.Count)
-
-		if count > limit || len(out.LastEvaluatedKey) == 0 {
-			return count, nil
-		}
-
-		input.ExclusiveStartKey = out.LastEvaluatedKey
-	}
-}
-
-// queryKeys yields the ids of the member items of a keys segment: a Query of the partition with only the sort key,
-// a page at a time (1 MB), until the consumer stops (the resolver stops when the set is too large to hold). It reports
-// whether it saw an item, and false as the second value when it stopped on an error or because the consumer stopped.
-func (p *Provider) queryKeys(
-	ctx context.Context, name string, gen int64, yield func(string, error) bool,
-) (bool, bool) {
-	input := p.keysQuery(name, gen)
-	input.ProjectionExpression = aws.String("#sk")
-
-	seen := false
-
-	for {
-		out, err := p.queryPage(ctx, input)
-		if err != nil {
-			yield("", err)
-
-			return seen, false
-		}
-
-		for _, attrs := range out.Items {
-			sortKey, ok := attrs[dynamoproto.AttrSK].(*types.AttributeValueMemberS)
-			if !ok {
-				continue
-			}
-
-			seen = true
-
-			if id, isMember := dynamoproto.IDOf(sortKey.Value); isMember && !yield(id, nil) {
-				return seen, false
-			}
-		}
-
-		if len(out.LastEvaluatedKey) == 0 {
-			return seen, true
-		}
-
-		input.ExclusiveStartKey = out.LastEvaluatedKey
-	}
 }

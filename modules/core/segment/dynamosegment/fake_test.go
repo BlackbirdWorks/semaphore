@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -30,7 +28,6 @@ type fakeClient struct {
 	leave       []int
 	batches     []int
 	failQueryAt int
-	pageSize    int
 	queries     int
 	mu          sync.Mutex
 	sawTooBig   atomic.Bool
@@ -38,36 +35,18 @@ type fakeClient struct {
 
 func newFake() *fakeClient { return &fakeClient{table: map[[2]string]attrs{}} }
 
-func (f *fakeClient) put(pk, sk string, more attrs) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	item := attrs{
-		dynamoproto.AttrPK: &types.AttributeValueMemberS{Value: pk},
-		dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: sk},
+// text is the string of a string attribute value, empty for any other.
+func text(val types.AttributeValue) string {
+	if str, ok := val.(*types.AttributeValueMemberS); ok {
+		return str.Value
 	}
-	maps.Copy(item, more)
 
-	f.table[[2]string{pk, sk}] = item
+	return ""
 }
 
-// member writes a member item of the keys layout.
-func (f *fakeClient) member(segmentName string, gen int64, id string) {
-	f.put(dynamoproto.MemberPK(segmentName, gen), dynamoproto.SKMemberPrefix+id, nil)
+func num(n int) *types.AttributeValueMemberN {
+	return &types.AttributeValueMemberN{Value: strconv.Itoa(n)}
 }
-
-// set writes the item of the set layout.
-func (f *fakeClient) set(segmentName string, gen int64, ids ...string) {
-	f.put(dynamoproto.MemberPK(segmentName, gen), dynamoproto.SKSet,
-		attrs{dynamoproto.AttrIDs: &types.AttributeValueMemberSS{Value: ids}})
-}
-
-// meta writes the metadata item of a segment.
-func (f *fakeClient) meta(segmentName string, more attrs) {
-	f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKMeta, more)
-}
-
-func num(n int) types.AttributeValue { return &types.AttributeValueMemberN{Value: strconv.Itoa(n)} }
 
 func (f *fakeClient) BatchGetItem(
 	_ context.Context, in *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
@@ -105,8 +84,7 @@ func (f *fakeClient) BatchGetItem(
 			continue
 		}
 
-		pk, sk := key[dynamoproto.AttrPK].(*types.AttributeValueMemberS), key[dynamoproto.AttrSK].(*types.AttributeValueMemberS)
-		if item, ok := f.table[[2]string{pk.Value, sk.Value}]; ok {
+		if item, ok := f.table[[2]string{text(key[dynamoproto.AttrPK]), text(key[dynamoproto.AttrSK])}]; ok {
 			out.Responses[testTable] = append(out.Responses[testTable], item)
 		}
 	}
@@ -117,7 +95,7 @@ func (f *fakeClient) BatchGetItem(
 }
 
 func (f *fakeClient) Query(
-	_ context.Context, in *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
+	_ context.Context, input *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -127,56 +105,45 @@ func (f *fakeClient) Query(
 		return nil, &smithy.GenericAPIError{Code: "ProvisionedThroughputExceededException"}
 	}
 
-	pk := in.ExpressionAttributeValues[":pk"].(*types.AttributeValueMemberS).Value
+	partition := text(input.ExpressionAttributeValues[":pk"])
+	sortKey := text(input.ExpressionAttributeValues[":sk"])
 
-	var keys [][2]string
-
-	if want, ok := in.ExpressionAttributeValues[":sk"].(*types.AttributeValueMemberS); ok {
-		if _, found := f.table[[2]string{pk, want.Value}]; found {
-			keys = append(keys, [2]string{pk, want.Value})
-		}
-	} else {
-		prefix := in.ExpressionAttributeValues[":prefix"].(*types.AttributeValueMemberS).Value
-
-		for key := range f.table {
-			if key[0] == pk && strings.HasPrefix(key[1], prefix) {
-				keys = append(keys, key)
-			}
-		}
-
-		slices.SortFunc(keys, func(a, b [2]string) int { return strings.Compare(a[1], b[1]) })
-	}
-
-	start := 0
-
-	if last := in.ExclusiveStartKey; last != nil {
-		sk := last[dynamoproto.AttrSK].(*types.AttributeValueMemberS).Value
-
-		for i, key := range keys {
-			if key[1] == sk {
-				start = i + 1
-			}
-		}
-	}
-
-	end := len(keys)
-	if f.pageSize > 0 {
-		end = min(end, start+f.pageSize)
-	}
-
-	out := &dynamodb.QueryOutput{Count: int32(end - start)}
-
-	if in.Select != types.SelectCount {
-		for _, key := range keys[start:end] {
-			out.Items = append(out.Items, f.table[key])
-		}
-	}
-
-	if end < len(keys) {
-		out.LastEvaluatedKey = attrs{dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: keys[end-1][1]}}
+	out := &dynamodb.QueryOutput{}
+	if item, ok := f.table[[2]string{partition, sortKey}]; ok {
+		out.Items = append(out.Items, item)
+		out.Count = 1
 	}
 
 	return out, nil
 }
 
 var errBoom = errors.New("connection refused: endpoint https://dynamodb.example:443")
+
+func (f *fakeClient) put(partition, sortKey string, more attrs) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	item := attrs{
+		dynamoproto.AttrPK: &types.AttributeValueMemberS{Value: partition},
+		dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: sortKey},
+	}
+	maps.Copy(item, more)
+
+	f.table[[2]string{partition, sortKey}] = item
+}
+
+// member writes a member item of the keys layout: the id is in the partition key.
+func (f *fakeClient) member(segmentName, id string) {
+	f.put(dynamoproto.MetaPK(segmentName)+"#"+id, dynamoproto.SKMember, nil)
+}
+
+// set writes the item of the set layout.
+func (f *fakeClient) set(segmentName string, ids ...string) {
+	f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKSet,
+		attrs{dynamoproto.AttrIDs: &types.AttributeValueMemberSS{Value: ids}})
+}
+
+// meta writes the metadata item of a segment.
+func (f *fakeClient) meta(segmentName string, more attrs) {
+	f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKMeta, more)
+}
