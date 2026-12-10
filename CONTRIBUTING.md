@@ -32,6 +32,7 @@ disabled, so export `GOWORK=off` when you do not use a `go.work` file:
 export GOWORK=off
 task build            # builds the relay proxy, cli and jsonschema generator into out/bin/
 task test-unit        # unit tests of all modules, no Docker
+task test-all         # the tests without Docker of the root and of `examples/full/client` through gotestsum (the provider tests need relays: `task provider-tests`; extra go test flags: `task test-all -- -race`)
 task test-integration # docker-only tests without E2E in the name (testcontainers), needs Docker
 task test-e2e         # docker-only tests with E2E in the name (gopherstack and others), needs Docker
 # "docker-only" is what Go says: a test file that `go list` compiles with -tags=docker and not without it, whatever its build line
