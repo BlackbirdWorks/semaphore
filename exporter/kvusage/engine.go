@@ -20,8 +20,39 @@ import (
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
 const rounds = 2
 
+// clientConn is the client of the engine; every call that goes to the store is counted as one round trip.
 type clientConn struct {
 	Client
+
+	trips *atomic.Int64
+}
+
+func (c *clientConn) Probe(ctx context.Context) error {
+	c.trips.Add(1)
+
+	err := c.Client.Probe(ctx)
+	if err != nil {
+		return fmt.Errorf("probe: %w", err)
+	}
+
+	return nil
+}
+
+func (c *clientConn) Get(ctx context.Context, key string) (string, bool, error) {
+	c.trips.Add(1)
+
+	value, found, err := c.Client.Get(ctx, key)
+	if err != nil {
+		return "", false, fmt.Errorf("get: %w", err)
+	}
+
+	return value, found, nil
+}
+
+func (c *clientConn) Exec(ctx context.Context, ops []Op) TxResult {
+	c.trips.Add(1)
+
+	return c.Client.Exec(ctx, ops)
 }
 
 // Engine executes transactional KV usage flushes with partial-failure memory, bounded retry drops, and delivery
@@ -38,6 +69,7 @@ type Engine struct {
 	droppedCode   string
 	instance      string
 	dropped       atomic.Int64
+	roundTrips    atomic.Int64
 	remembered    atomic.Int64
 	mu            sync.Mutex
 	closed        bool
@@ -58,6 +90,11 @@ func New() *Engine {
 
 // Dropped returns the sum of increments lost for good due to permanent refusals or retry limits.
 func (e *Engine) Dropped() int64 { return e.dropped.Load() }
+
+// RoundTrips returns the number of calls that the engine made to the store since it was built: the probe of the
+// transaction, the reads of delivery markers and the transaction of each flag set (one pipeline, however many flags the
+// set holds). It does not grow with the number of flags of a flush.
+func (e *Engine) RoundTrips() int64 { return e.roundTrips.Load() }
 
 // MarkerRefused reports whether the store currently refuses delivery marker commands (SET/GET).
 func (e *Engine) MarkerRefused() bool { return e.markerRefused.Load() }
@@ -189,7 +226,7 @@ func (e *Engine) open(cfg *Config) (*clientConn, error) {
 		return nil, fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, err)
 	}
 
-	wrapped := &clientConn{Client: client}
+	wrapped := &clientConn{Client: client, trips: &e.roundTrips}
 	e.errPrefix = cfg.ErrorPrefix
 	e.client = wrapped
 

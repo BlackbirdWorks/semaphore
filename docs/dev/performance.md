@@ -236,8 +236,9 @@ What the validation does now:
   readers as before, so what they refuse and the text of the refusal are the same as before. The answer that is kept
   for a flag is a function of its key and its digest only, so it cannot leak from one content to another.
 - What is not shared: the strict read and the flag check decode into different types (the typed format and the engine
-  loader), so each decodes the flags that changed, from one tree. The builder reads the file again, with its own tree: the
-  file is parsed twice per change (the validation and the build), and the rest is taken over per flag.
+  loader), so each decodes the flags that changed, from one tree. The builder is handed that tree and the flags that the
+  check decoded with the engine loader, so it does not parse the file again and does not decode those flags again; it
+  decodes only a flag that the check did not (one that passed at an earlier read), and the rest is taken over per flag.
 
 Measured with test binaries built once (`-pgo=off`), pinned to two cores (`taskset -c 2,3`), ten alternating rounds,
 `benchstat`, the same benchmark files on both sides (`BenchmarkReloadChanged` in `internal/relay/corehttp`). The base
@@ -253,9 +254,9 @@ in the last column, from the bisect of the performance run of 2026-12-01 (the al
 | Reload, 10,000 flags, 1% changed | 1,640 ms, 4.096M | 242 ms, 1.387M | -85.3% | |
 | Reload, 10,000 flags, all changed | 1,750 ms, 4.902M | 464 ms, 3.238M | -73.5% | |
 
-A reload that changes little is two parses of the file (the validation and the build) and the per-flag work of
-what changed, so it stays about twice the figure of #262: sharing the tree of the validation with the builder would
-take it to that figure, and needs the builder to be handed a parsed tree (a wider trust than it has now).
+A reload that changes little is one parse of the file (the validation; the build is handed its tree and the flags the
+check decoded) and the per-flag work of what changed. The table above was measured before the hand-over of the decoded
+flags.
 
 ## Finding where a path allocates
 

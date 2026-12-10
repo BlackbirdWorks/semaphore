@@ -2,6 +2,7 @@ package flagruntime
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -31,7 +32,13 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 		return errResult
 	}
 
-	out := readTree(svc, resolved.tree, obj, prev, resolved.isJSON)
+	var handed map[string]dto.DTO
+	if resolved.taken {
+		// the decode belongs to the tree: whoever claimed the tree reads it, and it is gone after this build
+		handed = obj.Decoded.take()
+	}
+
+	out := readTree(svc, resolved.tree, obj, prev, resolved.isJSON, handed)
 	out.treeTaken = resolved.taken
 
 	if resolved.taken {
@@ -76,7 +83,9 @@ func jsonFormat(obj *Object) bool {
 }
 
 // readTree reads the flags of a tree of the bytes of obj, see [parseTree].
-func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState, isJSON bool) *parsedFlags {
+func readTree(
+	svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState, isJSON bool, handed map[string]dto.DTO,
+) *parsedFlags {
 	sum := obj.checksum()
 
 	entries, plain := tree.Entries()
@@ -88,7 +97,7 @@ func readTree(svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev 
 	held := heldSources(prev, obj.Format)
 	fresh := collectFreshEntries(entries, held)
 
-	raw, ok := decodeFreshEntries(tree, obj, fresh, isJSON)
+	raw, ok := decodeFreshEntries(tree, obj, fresh, isJSON, handed)
 	if !ok {
 		return fallbackWholeTree(svc, tree, obj, sum, isJSON)
 	}
@@ -135,10 +144,14 @@ func collectFreshEntries(entries []flagspec.FlagEntry, held heldFlags) []flagspe
 }
 
 func decodeFreshEntries(
-	tree *flagspec.FlagsTree, obj *Object, fresh []flagspec.FlagEntry, isJSON bool,
+	tree *flagspec.FlagsTree, obj *Object, fresh []flagspec.FlagEntry, isJSON bool, handed map[string]dto.DTO,
 ) (map[string]dto.DTO, bool) {
 	if len(fresh) == 0 {
 		return nil, true
+	}
+
+	if len(handed) > 0 && (!isJSON || tree.IsJSON()) {
+		return decodeMissingEntries(tree, fresh, handed)
 	}
 
 	var (
@@ -165,6 +178,40 @@ func decodeFreshEntries(
 	}
 
 	return raw, true
+}
+
+// decodeMissingEntries gives the decode of the fresh entries: the flags that the validation decoded from this tree as
+// they are, and the others decoded from the tree. A flag is decoded once whichever side it comes from.
+func decodeMissingEntries(
+	tree *flagspec.FlagsTree, fresh []flagspec.FlagEntry, handed map[string]dto.DTO,
+) (map[string]dto.DTO, bool) {
+	raw := make(map[string]dto.DTO, len(fresh))
+
+	var missing []flagspec.FlagEntry
+
+	for i := range fresh {
+		def, ok := handed[fresh[i].Name]
+		if !ok {
+			missing = append(missing, fresh[i])
+
+			continue
+		}
+
+		raw[fresh[i].Name] = def
+	}
+
+	if len(missing) == 0 {
+		return raw, true
+	}
+
+	rest, ok := decodeFreshEntries(tree, nil, missing, false, nil)
+	if !ok {
+		return nil, false
+	}
+
+	maps.Copy(raw, rest)
+
+	return raw, len(raw) == len(fresh)
 }
 
 func populateTreeFlags(

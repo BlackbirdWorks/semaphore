@@ -56,6 +56,9 @@
 // to [Exporter.Dropped] (the folded commands cannot be sent alone without risking the applied ones), and the flush
 // fails.
 //
+// A flush makes one call for the probe of the transaction and one for each flag set, whatever the number of flags in
+// it; [Exporter.RoundTrips] counts the calls (a flush of 10,000 flags of one set is two calls).
+//
 // The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend (the whole
 // batch) skips them ([Exporter.Remembered]). Every set is written in the flush that carries it and no set waits for
 // another. The memory is capped ([Exporter.MaxRemembered], default 65,536 records) with this rule:

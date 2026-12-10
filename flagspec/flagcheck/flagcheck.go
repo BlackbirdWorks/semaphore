@@ -131,6 +131,10 @@ func DecodeTree(tree *flagspec.FlagsTree, entries []flagspec.FlagEntry) (*Decode
 	return &Decoded{flags: flags}, nil
 }
 
+// Flags gives the decoded flags by key, for a reader that builds from them and does not decode the same nodes again.
+// The check reads them and does not change them: the caller owns them as it takes them.
+func (d *Decoded) Flags() map[string]dto.DTO { return d.flags }
+
 // Check validates every flag as [Check] does after its decode: nil, or an *Error.
 func (d *Decoded) Check() error { return problemsOf(d.flags) }
 

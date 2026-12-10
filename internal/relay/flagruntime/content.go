@@ -76,6 +76,9 @@ type Object struct {
 	// caller has none, and the builder parses Bytes. The first build that claims it with [flagspec.FlagsTree.Take] reads
 	// it and releases it; another build parses the bytes.
 	Tree *flagspec.FlagsTree
+	// Decoded holds the flags of Tree that the validation decoded already (see [DecodedFlags]); the build that claims
+	// Tree uses them and lets go of them, any other build ignores them. It is nil when the caller has none.
+	Decoded *DecodedFlags
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte
 	// Origin identifies where the object is read from (a hash of its place), zero when the source does not know. A
