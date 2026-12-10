@@ -19,7 +19,7 @@ Each flag shows at most 50 changes, with a final line counting omitted changes.
 ## Create a Slack webhook
 
 1. Create an incoming webhook in your Slack workspace (see the [Slack webhook documentation](https://api.slack.com/messaging/webhooks#getting_started)).
-2. Copy the webhook URL (for example, `https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX`).
+2. Copy the webhook URL (for example, `https://hooks.slack.com/services/<webhook-path>`).
 
 ## Configure the relay proxy
 
@@ -45,7 +45,7 @@ client, err := semaphore.New(&semaphore.Config{
     // ...
     Notifiers: []notifier.Notifier{
         &slacknotifier.Notifier{
-            SlackWebhookURL: "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
+            SlackWebhookURL: "https://hooks.slack.com/services/<webhook-path>",
         },
         // ...
     },

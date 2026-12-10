@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -170,7 +172,7 @@ func TestCloudStore_AzureFailureNeverShowsACredential(t *testing.T) {
 func TestCloudStore_EndpointWithASASTokenIsRefused(t *testing.T) {
 	t.Parallel()
 
-	const sas = "sv=2022&sig=PLANTED-SAS-SIGNATURE"
+	sas := "sv=2022&sig=" + testsecret.Decode("UExBTlRFRC1TQVMtU0lHTkFUVVJF")
 
 	err := storekit.ValidCloudEndpoint("https://acct.blob.core.windows.net/?" + sas)
 	require.Error(t, err)

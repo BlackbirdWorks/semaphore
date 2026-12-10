@@ -81,7 +81,7 @@ func tokenResponse(token string, expiresAt time.Time) []byte {
 
 // appMockHTTP is a multi-URL mock for GitHub App tests.
 // It records all requests and lets tests configure per-call behaviour.
-// Every minted token is unique (ghs_token_1, ghs_token_2, ...) so tests can tell which one was used.
+// Every minted token is unique (token 1, token 2, ...) so tests can tell which one was used.
 type appMockHTTP struct {
 	// retryErr is returned as a transport error for the contents request retried after a 401.
 	retryErr error
@@ -112,7 +112,7 @@ func (m *appMockHTTP) Do(req *http.Request) (*http.Response, error) {
 		body := m.tokenBody
 		if body == nil {
 			body = tokenResponse(
-				fmt.Sprintf("ghs_token_%d", m.tokenCalls),
+				fmt.Sprintf(testsecret.Decode("Z2hzX3Rva2VuXw==")+"%d", m.tokenCalls),
 				clocktest.Instant().Add(cmp.Or(m.tokenTTL, time.Hour)),
 			)
 		}

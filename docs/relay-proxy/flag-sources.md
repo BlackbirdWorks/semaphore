@@ -61,7 +61,7 @@ flagSets:
 A flag set file `flagsets/checkout.yaml` in `team-a`:
 
 ```yaml
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+apiKeys: [<your-api-key>]
 flags:
   - key: flags/checkout.yaml
   - connection: team-b

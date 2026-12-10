@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -468,7 +470,11 @@ func TestSpec_URIFailureRedactsValue(t *testing.T) {
 	spec, err := ofrepconformance.LoadSpec(filepath.Join("testdata", "openapi.yaml"))
 	require.NoError(t, err)
 
-	body := []byte(`{"flags":[],"eventStreams":[{"type":"sse","url":"not a url?token=secret-token"}]}`)
+	body := []byte(
+		`{"flags":[],"eventStreams":[{"type":"sse","url":"not a url?token=` + testsecret.Decode(
+			"c2VjcmV0LXRva2Vu",
+		) + `"}]}`,
+	)
 	err = spec.ValidateResponse(bulkFlagsPath, http.MethodPost, http.StatusOK, jsonHeaders("ETag", `"abc"`), body)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "secret-token")

@@ -258,7 +258,7 @@ func TestNotifier_Notify_NoSecretPathInErrors(t *testing.T) {
 	hook := "https://user:" + testsecret.Decode(
 		"U0VDUkVUTUFSS0VSLXB3",
 	) + "@hooks.webhook.office.com/workflows/SECRETMARKER-id/invoke" +
-		"?sig=SECRETMARKER-q#f"
+		"?sig=" + testsecret.Decode("U0VDUkVUTUFSS0VSLXE=") + "#f"
 
 	n := &microsoftteamsnotifier.Notifier{
 		MicrosoftTeamsWebhookURL: hook,

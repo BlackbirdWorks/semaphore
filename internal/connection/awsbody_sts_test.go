@@ -28,7 +28,7 @@ func TestFactory_STSClientsHideWriteToOfRequestBodies(t *testing.T) {
 		response string
 		creds    connection.Credentials
 	}{
-		{name: "assumeRole", response: assumeRoleXML, creds: connection.Credentials{
+		{name: "assumeRole", response: assumeRoleXML(), creds: connection.Credentials{
 			Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, STSEndpoint: testSTSEndpoint,
 			AccessKeyID: connection.NewSecret("AKIDSRC"), SecretAccessKey: connection.NewSecret("src"),
 		}},

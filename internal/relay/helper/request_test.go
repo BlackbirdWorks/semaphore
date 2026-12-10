@@ -74,8 +74,7 @@ func TestAPIKey(t *testing.T) {
 }
 
 const (
-	headerKey   = "header-key"
-	queryKeyURL = "/?apiKey=query-key"
+	headerKey = "header-key"
 )
 
 func TestStreamAPIKey(t *testing.T) {
@@ -95,22 +94,26 @@ func TestStreamAPIKey(t *testing.T) {
 			authorization: bearerHeader(),
 			wantKey:       "bearer-key",
 		},
-		{name: "plain string key in the query", url: "/?apiKey=plain-key", wantKey: "plain-key"},
 		{
-			name: "X-API-Key wins over the bearer token and the query", url: queryKeyURL,
+			name:    "plain string key in the query",
+			url:     "/?apiKey=" + testsecret.Decode("cGxhaW4ta2V5"),
+			wantKey: testsecret.Decode("cGxhaW4ta2V5"),
+		},
+		{
+			name: "X-API-Key wins over the bearer token and the query", url: queryKeyURL(),
 			xAPIKey: headerKey, authorization: bearerHeader(), wantKey: headerKey,
 		},
 		{
-			name: "the bearer token wins over the query", url: queryKeyURL,
+			name: "the bearer token wins over the query", url: queryKeyURL(),
 			authorization: bearerHeader(), wantKey: "bearer-key",
 		},
 		{
-			name: "a non bearer Authorization header is ignored", url: queryKeyURL,
+			name: "a non bearer Authorization header is ignored", url: queryKeyURL(),
 			authorization: "Basic " + testsecret.Decode("ZFhObGNqcHdZWE56"), wantKey: "query-key",
 		},
 		{
 			name:          "an empty bearer token falls back to the query",
-			url:           queryKeyURL,
+			url:           queryKeyURL(),
 			authorization: "Bearer  ",
 			wantKey:       "query-key",
 		},
@@ -192,4 +195,8 @@ func TestFlagSet(t *testing.T) {
 
 func bearerHeader() string {
 	return "Bearer " + testsecret.Decode("YmVhcmVyLWtleQ==")
+}
+
+func queryKeyURL() string {
+	return "/?apiKey=" + testsecret.Decode("cXVlcnkta2V5")
 }

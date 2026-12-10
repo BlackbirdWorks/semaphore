@@ -90,8 +90,10 @@ func TestOtelService_Describe(t *testing.T) {
 			wantReason: "OTEL_SDK_DISABLED=true",
 		},
 		{
-			name:        "on by the bootstrap file",
-			settings:    opentelemetry.Settings{OTLPEndpoint: "https://collector.example:4318/v1/traces?token=secret"},
+			name: "on by the bootstrap file",
+			settings: opentelemetry.Settings{
+				OTLPEndpoint: "https://collector.example:4318/v1/traces?token=" + testsecret.Decode("c2VjcmV0"),
+			},
 			wantEnabled: true,
 			wantTraces: map[string]any{
 				keyExporter:      exporterOTLP,
@@ -111,7 +113,7 @@ func TestOtelService_Describe(t *testing.T) {
 		{
 			name: "on by the exporter endpoint of the bootstrap file",
 			settings: opentelemetry.Settings{
-				ExporterOTLPEndpoint: "https://collector.example:4318/v1/traces?token=secret",
+				ExporterOTLPEndpoint: "https://collector.example:4318/v1/traces?token=" + testsecret.Decode("c2VjcmV0"),
 			},
 			wantEnabled: true,
 			wantTraces: map[string]any{

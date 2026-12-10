@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,7 +23,7 @@ var errTransportDown = errors.New("connection reset")
 func TestTransportFailure_NoURLSecrets(t *testing.T) {
 	t.Parallel()
 
-	const quoted = "https://u:p@h.example/x?sig=SECRETMARKER#f"
+	quoted := "https://u:p@h.example/x?sig=" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "#f"
 
 	tests := []struct {
 		err        error

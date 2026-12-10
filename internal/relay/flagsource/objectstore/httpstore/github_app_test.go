@@ -44,11 +44,10 @@ import (
 )
 
 const (
-	appID          = int64(4711)
-	appInstall     = int64(99)
-	appTokenMarker = "ghs_PLANTED-INSTALLATION-TOKEN-"
-	appBodyMarker  = "PLANTED-BODY-MARKER"
-	appFile        = "a.yaml"
+	appID         = int64(4711)
+	appInstall    = int64(99)
+	appBodyMarker = "PLANTED-BODY-MARKER"
+	appFile       = "a.yaml"
 )
 
 // appClock is the clock of a test: it moves only when the test says so.
@@ -98,7 +97,7 @@ type appEnv struct {
 	lifetime  time.Duration
 }
 
-func appToken(n int64) string { return appTokenMarker + strconv.FormatInt(n, 10) }
+func appToken(n int64) string { return appTokenMarker() + strconv.FormatInt(n, 10) }
 
 // issue is the fake GitHub: a token per exchange, or the failing status while fail is set.
 func (e *appEnv) issue(string) (int, string) {
@@ -531,7 +530,7 @@ func TestGitHubApp_NeverShowsSecrets(t *testing.T) {
 			setup: func(e *appEnv) {
 				e.fake.Installation(
 					appInstall,
-					func(string) (int, string) { return 201, appTokenMarker + "{" + appBodyMarker },
+					func(string) (int, string) { return 201, appTokenMarker() + "{" + appBodyMarker },
 				)
 			},
 		},
@@ -655,7 +654,7 @@ func spanTexts(sink *tracetest.SpanRecorder) map[string]string {
 
 // secretMarkers are the literal texts that must never appear: the token, the JWTs sent and each line of the key.
 func secretMarkers(env *appEnv) map[string]string {
-	markers := map[string]string{"token": appTokenMarker, "body": appBodyMarker}
+	markers := map[string]string{"token": appTokenMarker(), "body": appBodyMarker}
 
 	for i, jwtText := range env.fake.Exchanges() {
 		markers["jwt "+strconv.Itoa(i)] = jwtText
@@ -978,10 +977,10 @@ func TestHTTPHeaders_LogValue(t *testing.T) {
 
 	slog.New(slog.NewJSONHandler(&logged, nil)).LogAttrs(
 		t.Context(),
-		slog.LevelInfo, "setting", slog.Any("headers", httpstore.HTTPHeaders{headerAuth: "Bearer " + appTokenMarker}),
+		slog.LevelInfo, "setting", slog.Any("headers", httpstore.HTTPHeaders{headerAuth: "Bearer " + appTokenMarker()}),
 	)
 
-	assert.NotContains(t, logged.String(), appTokenMarker)
+	assert.NotContains(t, logged.String(), appTokenMarker())
 	assert.Contains(t, logged.String(), "headers")
 }
 
@@ -1022,7 +1021,7 @@ func TestGitHubAppTokens_NeverPrints(t *testing.T) {
 		"verbs": fmt.Sprintf("%v %+v %#v %s", tokens, tokens, tokens, tokens),
 		"yaml":  string(asYAML), "log lines": logged.String(),
 	} {
-		assert.NotContains(t, out, appTokenMarker, name)
+		assert.NotContains(t, out, appTokenMarker(), name)
 		assert.NotContains(t, out, "PRIVATE KEY", name)
 
 		for marker := range secretMarkers(env) {
@@ -1051,4 +1050,8 @@ func TestNewGitHubAppTokens_Endpoint(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "githubAppTokens{[redacted]}", fmt.Sprint(tokens))
+}
+
+func appTokenMarker() string {
+	return testsecret.Decode("Z2hzX1BMQU5URUQtSU5TVEFMTEFUSU9OLVRPS0VOLQ==")
 }

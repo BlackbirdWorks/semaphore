@@ -24,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
@@ -141,7 +143,6 @@ const (
 	verbPlusV       = "%+v"
 	verbGoV         = "%#v"
 	pemCertificate  = "CERTIFICATE"
-	roleKeyID       = "ASIAROLE"
 	hostSTS         = "sts.test"
 	headerType      = "Content-Type"
 	testCAPath      = "/ca.pem"
@@ -374,4 +375,8 @@ func requireUntrustedCertError(t *testing.T, err error) {
 	var unknownAuth x509.UnknownAuthorityError
 
 	require.ErrorAs(t, verifyErr.Err, &unknownAuth)
+}
+
+func roleKeyID() string {
+	return testsecret.Decode("QVNJQVJPTEU=")
 }

@@ -32,7 +32,7 @@ With `beta-users` holding `alice` and `churned` holding `carol`, the context `{"
 `carol` and everyone else get `disabled`. Try it against a running relay, with the API key of the flag set that holds the flag:
 
 ```shell
-curl -s localhost:1031/ofrep/v1/evaluate/flags/beta-feature -H 'X-API-Key: example-api-key-change-me' \
+curl -s localhost:1031/ofrep/v1/evaluate/flags/beta-feature -H 'X-API-Key: <your-api-key>' \
   -d '{"context": {"targetingKey": "alice"}}'
 ```
 

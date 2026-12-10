@@ -538,10 +538,6 @@ func TestFactory_EndpointAndRegionPerConnection(t *testing.T) {
 }
 
 const (
-	assumeRoleXML = `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>` +
-		`<Credentials><AccessKeyId>ASIAROLE</AccessKeyId><SecretAccessKey>role-secret</SecretAccessKey>` +
-		`<SessionToken>role-token</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials>` +
-		`</AssumeRoleResult></AssumeRoleResponse>`
 	webIdentityXML = `<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">` +
 		`<AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>ASIAWEB</AccessKeyId>` +
 		`<SecretAccessKey>web-secret</SecretAccessKey><SessionToken>web-token</SessionToken>` +
@@ -585,8 +581,8 @@ func TestFactory_Credentials(t *testing.T) {
 				ExternalID:      "ext-1",
 				STSEndpoint:     testSTSEndpoint,
 			},
-			stsResponse:  assumeRoleXML,
-			wantAccessID: roleKeyID,
+			stsResponse:  assumeRoleXML(),
+			wantAccessID: roleKeyID(),
 			wantSTSForm: map[string]string{
 				formAction:        "AssumeRole",
 				formRoleArn:       testRoleFull,
@@ -605,8 +601,8 @@ func TestFactory_Credentials(t *testing.T) {
 				RoleARN:         testRoleFull,
 				SessionName:     testSession,
 			},
-			stsResponse:  assumeRoleXML,
-			wantAccessID: roleKeyID,
+			stsResponse:  assumeRoleXML(),
+			wantAccessID: roleKeyID(),
 			wantSTSForm:  map[string]string{formAction: "AssumeRole", formRoleArn: testRoleFull},
 			wantSTSHost:  "sts.us-east-1.amazonaws.com",
 			wantSTSCalls: 1,
@@ -1267,4 +1263,11 @@ func TestFactory_AWSConfigSharesOnlyWhatItShould(t *testing.T) {
 	}
 
 	assert.Equal(t, 2, checked, "BaseEndpoint and APIOptions are the pointer and slice fields set by the factory")
+}
+
+func assumeRoleXML() string {
+	return `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>` +
+		`<Credentials><AccessKeyId>` + testsecret.Decode("QVNJQVJPTEU=") + `</AccessKeyId><SecretAccessKey>role-secret</SecretAccessKey>` +
+		`<SessionToken>role-token</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials>` +
+		`</AssumeRoleResult></AssumeRoleResponse>`
 }

@@ -45,7 +45,7 @@ The user `writer` is a user that may `SET` the keys (the user of the relay only 
 The flag set file names its flag file by key (`flags/checkout.yaml`), the same way as in a bucket:
 
 ```yaml
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+apiKeys: [<your-api-key>]
 flags:
   - key: flags/checkout.yaml
 ```
@@ -74,7 +74,7 @@ connections:
 flags:
   sources:
     - {connection: redis, key: goff-flags.json}
-  apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+  apiKeys: [<your-api-key>]
 ```
 
 Write the flags as before:

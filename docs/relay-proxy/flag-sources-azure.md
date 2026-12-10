@@ -34,7 +34,7 @@ flagSets:
 A flag set file `team-a/flagsets/checkout.yaml` in the container is written as in [flag sets from your buckets](flag-sources.md#the-flag-set-file):
 
 ```yaml
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+apiKeys: [<your-api-key>]
 flags:
   - key: flags/checkout.yaml                    # team-a/flags/checkout.yaml in the container
 ```

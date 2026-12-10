@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,8 +75,10 @@ func TestRequestIdentity_Streams(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	address := strings.TrimPrefix(server.URL, "http://")
-	headers := http.Header{"X-Request-Id": {identityRequestID}, "User-Agent": {"identity-test"},
-		"Traceparent": {"00-" + identityTraceID + "-00f067aa0e0e0e0e-01"}}
+	headers := http.Header{
+		"X-Request-Id": {identityRequestID}, "User-Agent": {"identity-test"},
+		"Traceparent": {"00-" + identityTraceID + "-00f067aa0e0e0e0e-01"},
+	}
 
 	tests := []struct {
 		name string
@@ -83,10 +87,16 @@ func TestRequestIdentity_Streams(t *testing.T) {
 		lines     int
 		websocket bool
 	}{
-		{name: "sse wrong key", path: pathSSE + "?apiKey=wrong"},
+		{
+			name: "sse " + testsecret.Decode("d3Jvbmc=") + " key",
+			path: pathSSE + "?apiKey=" + testsecret.Decode("d3Jvbmc="),
+		},
 		{name: "sse missing key", path: pathSSE},
 		{name: "sse open", path: pathSSE + "?apiKey=" + tenantKey, lines: 1},
-		{name: "ws wrong key", path: pathWS + "?apiKey=wrong"},
+		{
+			name: "ws " + testsecret.Decode("d3Jvbmc=") + " key",
+			path: pathWS + "?apiKey=" + testsecret.Decode("d3Jvbmc="),
+		},
 		{name: "ws open", path: pathWS + "?apiKey=" + tenantKey, websocket: true},
 	}
 

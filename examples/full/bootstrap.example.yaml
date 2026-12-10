@@ -11,7 +11,7 @@ connections:
 flags:
   sources:
     - {connection: files, key: flags.example.yaml}
-  apiKeys: [example-api-key-change-me]
+  apiKeys: [<your-api-key>]
 
 # How often the relay looks at the flag file again.
 flagSets:

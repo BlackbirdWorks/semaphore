@@ -243,7 +243,10 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 				headers:     map[string]string{"X-API-Key": testsecret.Decode("bXkta2V5")},
 			},
 			want: []model.OFREPEventStream{
-				{Type: sse, URL: "https://example.com/stream/v1/sse/flag/change?apiKey=my-key"},
+				{
+					Type: sse,
+					URL:  "https://example.com/stream/v1/sse/flag/change?apiKey=" + testsecret.Decode("bXkta2V5"),
+				},
 			},
 		},
 		{
@@ -253,7 +256,12 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 				headers:     map[string]string{"Authorization": "Bearer my key&x=1"},
 			},
 			want: []model.OFREPEventStream{
-				{Type: sse, URL: "https://example.com/stream/v1/sse/flag/change?apiKey=my+key%26x%3D1"},
+				{
+					Type: sse,
+					URL: "https://example.com/stream/v1/sse/flag/change?apiKey=" + testsecret.Decode(
+						"bXkra2V5JTI2eCUzRDE=",
+					),
+				},
 			},
 		},
 	}

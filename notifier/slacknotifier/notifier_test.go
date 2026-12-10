@@ -210,9 +210,8 @@ func TestNotifier_Notify(t *testing.T) {
 				errMsg: `error: (Slack Notifier) invalid SlackWebhookURL: parse "[REDACTED]"`,
 			},
 			args: notifyArgs{
-				url: "https://{}" + testsecret.Decode(
-					"aG9va3Muc2xhY2suY29tL3NlcnZpY2VzL1QwMDAwMDAwMC9CMDAwMDAwMDAvWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhY",
-				),
+				url: "https://{}hooks.slack.com/services/T00000000/B00000000/" +
+					testsecret.Decode("WFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhY"),
 				statusCode: http.StatusOK,
 				diff:       notifier.DiffCache{},
 			},

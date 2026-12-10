@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -66,7 +68,7 @@ func TestDynamoDB_Store(t *testing.T) {
 				Region: "us-east-1", Endpoint: srv.URL(), Retry: connection.Retry{MaxAttempts: 1},
 				Credentials: connection.Credentials{
 					Type:            connection.CredentialsStatic,
-					AccessKeyID:     connection.NewSecret("AKIATEST"),
+					AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJQVRFU1Q=")),
 					SecretAccessKey: connection.NewSecret("secret"),
 				},
 			}))

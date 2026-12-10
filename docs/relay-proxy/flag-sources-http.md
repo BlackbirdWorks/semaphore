@@ -34,7 +34,7 @@ A flag set file on the server is written as in [flag sets from your buckets](fla
 flag files are `key` entries, read from the same server:
 
 ```yaml
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+apiKeys: [<your-api-key>]
 flags:
   - key: flags/checkout.yaml                     # https://flags.example.com/semaphore/flags/checkout.yaml
 ```

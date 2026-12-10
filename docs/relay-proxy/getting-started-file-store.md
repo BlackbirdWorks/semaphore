@@ -135,14 +135,14 @@ flagSets:
     - {connection: files, prefix: flagsets/}
 YAML
 cat > store/flagsets/web.yaml <<'YAML'
-apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+apiKeys: [<your-api-key>]
 flags:
   - key: flags/checkout.yaml
 YAML
 kill -HUP "$(cat relay.pid)"
 for i in $(seq 30); do
   curl -s http://127.0.0.1:1041/ofrep/v1/evaluate/flags/new-checkout -X POST \
-    -H 'Content-Type: application/json' -H 'X-API-Key: 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10' \
+    -H 'Content-Type: application/json' -H 'X-API-Key: <your-api-key>' \
     -d '{"context": {"targetingKey": "user-123"}}' | grep -o '"value":[a-z]*' > value.txt || true
   grep -q value value.txt && break
   sleep 1
@@ -167,7 +167,7 @@ Delete the file. The flag set and its key are gone at the next look: the key ans
 rm store/flagsets/web.yaml
 for i in $(seq 30); do
   code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:1041/ofrep/v1/evaluate/flags/new-checkout -X POST \
-    -H 'Content-Type: application/json' -H 'X-API-Key: 8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10' \
+    -H 'Content-Type: application/json' -H 'X-API-Key: <your-api-key>' \
     -d '{"context": {"targetingKey": "user-123"}}')
   [ "$code" = 401 ] && break
   sleep 1

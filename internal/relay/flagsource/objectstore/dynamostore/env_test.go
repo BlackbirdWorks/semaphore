@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -444,9 +446,13 @@ func newBareEnv(t *testing.T) *deltaEnv {
 		srv: srv,
 		spy: spy,
 		client: dynamodb.New(dynamodb.Options{
-			Region:           testRegion,
-			BaseEndpoint:     aws.String(srv.URL()),
-			Credentials:      credentials.NewStaticCredentialsProvider("AKIATEST", "secret()", ""),
+			Region:       testRegion,
+			BaseEndpoint: aws.String(srv.URL()),
+			Credentials: credentials.NewStaticCredentialsProvider(
+				testsecret.Decode("QUtJQVRFU1Q="),
+				"secret()",
+				"",
+			),
 			HTTPClient:       &http.Client{Transport: spy},
 			RetryMaxAttempts: 1,
 		}),

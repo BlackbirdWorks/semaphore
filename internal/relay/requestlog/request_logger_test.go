@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/stretchr/testify/assert"
@@ -141,12 +143,12 @@ func TestRequestLoggerRedactsAPIKey(t *testing.T) {
 		},
 		{
 			name: "apiKey only",
-			uri:  "/stream/v1/sse/flag/change?apiKey=secret",
+			uri:  "/stream/v1/sse/flag/change?apiKey=" + testsecret.Decode("c2VjcmV0"),
 			want: "GET /stream/v1/sse/flag/change?apiKey=REDACTED",
 		},
 		{
 			name: "apiKey among other params",
-			uri:  "/stream/v1/ws/flag/change?a=1&apiKey=secret&b=2",
+			uri:  "/stream/v1/ws/flag/change?a=1&apiKey=" + testsecret.Decode("c2VjcmV0") + "&b=2",
 			want: "GET /stream/v1/ws/flag/change?a=1&apiKey=REDACTED&b=2",
 		},
 		{
@@ -156,7 +158,7 @@ func TestRequestLoggerRedactsAPIKey(t *testing.T) {
 		},
 		{
 			name: "percent-encoded apiKey name",
-			uri:  "/ws/v1/flag/change?api%4Bey=secret",
+			uri:  "/ws/v1/flag/change?api%4Bey=" + testsecret.Decode("c2VjcmV0"),
 			want: "GET /ws/v1/flag/change?api%4Bey=REDACTED",
 		},
 	}
@@ -207,7 +209,7 @@ func TestLog(t *testing.T) {
 		{
 			name: "client error redacts the apiKey",
 			rec: requestlog.Record{
-				Status: http.StatusBadRequest, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
+				Status: http.StatusBadRequest, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=" + testsecret.Decode("czNjcjN0") + "&a=b",
 			},
 			wantLevel: slog.LevelWarn, wantMessage: clientError,
 			wantContext: map[string]any{
@@ -224,7 +226,7 @@ func TestLog(t *testing.T) {
 		{
 			name: "a refused key is logged at the debug level, the apiKey redacted",
 			rec: requestlog.Record{
-				Status: http.StatusUnauthorized, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
+				Status: http.StatusUnauthorized, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=" + testsecret.Decode("czNjcjN0") + "&a=b",
 			},
 			wantLevel: slog.LevelDebug, wantMessage: clientError,
 			wantContext: map[string]any{
@@ -397,8 +399,10 @@ func TestRequestLoggerRequestID(t *testing.T) {
 	}{
 		{name: "from the request", requestHeader: fromRequest, wantRequestID: fromRequest},
 		{name: "from the response", responseHeader: fromResponse, wantRequestID: fromResponse},
-		{name: "the request wins", requestHeader: fromRequest, responseHeader: fromResponse,
-			wantRequestID: fromRequest},
+		{
+			name: "the request wins", requestHeader: fromRequest, responseHeader: fromResponse,
+			wantRequestID: fromRequest,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -458,12 +462,14 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			requestlog.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusUnauthorized)
 		}, wantStatus: http.StatusUnauthorized, wantLevel: slog.LevelDebug, wantMessage: clientError, wantErr: true},
-		{name: "server error", handler: func(w http.ResponseWriter, r *http.Request) {
-			requestlog.RecordError(r.Context(), errBoom)
-			w.WriteHeader(http.StatusInternalServerError)
-		},
+		{
+			name: "server error", handler: func(w http.ResponseWriter, r *http.Request) {
+				requestlog.RecordError(r.Context(), errBoom)
+				w.WriteHeader(http.StatusInternalServerError)
+			},
 			wantStatus: http.StatusInternalServerError, wantLevel: slog.LevelError,
-			wantMessage: "Server error", wantErr: true},
+			wantMessage: "Server error", wantErr: true,
+		},
 		{
 			name:        "no status is a 200",
 			handler:     func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) },

@@ -6,7 +6,7 @@ conditional endpoints, and the change stream. [What is not there yet](#what-is-n
 
 The exchanges below use the flag set `web` of [getting started with a file store](../relay-proxy/getting-started-file-store.md), with
 two flags: `checkout-banner` (static) and `holiday-promo` (with an `experimentation` window). The flag set serves the API
-key `example-key-web`, and the relay advertises its stream with `server.ofrepEventStream.baseUrl`. Header names are
+key `<web-api-key>`, and the relay advertises its stream with `server.ofrepEventStream.baseUrl`. Header names are
 case-insensitive: the relay writes `Etag`, an SDK must read it in any case.
 
 ## What the relay sends
@@ -43,7 +43,7 @@ Example. The static flag has the marker:
 ```http
 POST /ofrep/v1/evaluate/flags/checkout-banner HTTP/1.1
 Content-Type: application/json
-X-API-Key: example-key-web
+X-API-Key: <web-api-key>
 
 {"context":{"targetingKey":"user-123"}}
 ```
@@ -99,7 +99,7 @@ URL, the key of the request included (none when the request had none), and the `
 configured (left out when it is `0`):
 
 ```json
-"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1051/stream/v1/sse/flag/change?apiKey=example-key-web","inactivityDelaySec":120}]
+"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1051/stream/v1/sse/flag/change?apiKey=<web-api-key>","inactivityDelaySec":120}]
 ```
 
 Treat the URL as a secret (see [the change stream loop](ofrep.md#change-stream-loop)). On a change of the flag set the SSE
@@ -238,7 +238,7 @@ that point.
 ```http
 POST /ofrep/v1/evaluate/flags HTTP/1.1
 Content-Type: application/json
-X-API-Key: example-key-web
+X-API-Key: <web-api-key>
 
 {"context":{"targetingKey":"user-123"}}
 ```
@@ -248,7 +248,7 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 Etag: "293-5f7da2a4ee57439457bd9c365c048511fd4c8872"
 
-{"flags":[{"key":"checkout-banner","value":true,"reason":"STATIC","variant":"shown"},{"key":"holiday-promo","value":true,"reason":"STATIC","variant":"on"}],"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1051/stream/v1/sse/flag/change?apiKey=example-key-web","inactivityDelaySec":120}]}
+{"flags":[{"key":"checkout-banner","value":true,"reason":"STATIC","variant":"shown"},{"key":"holiday-promo","value":true,"reason":"STATIC","variant":"on"}],"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1051/stream/v1/sse/flag/change?apiKey=<web-api-key>","inactivityDelaySec":120}]}
 ```
 
 ### 2. Steady state
@@ -258,7 +258,7 @@ Serve from the cache. Poll with the stored tag when the schedule says so (see ab
 ```http
 POST /ofrep/v1/evaluate/flags HTTP/1.1
 Content-Type: application/json
-X-API-Key: example-key-web
+X-API-Key: <web-api-key>
 If-None-Match: "293-5f7da2a4ee57439457bd9c365c048511fd4c8872"
 
 {"context":{"targetingKey":"user-123"}}
@@ -284,7 +284,7 @@ two values of the event:
 ```http
 POST /ofrep/v1/evaluate/flags?flagConfigEtag=4d03adc000220cbd&flagConfigLastModified=1795939141 HTTP/1.1
 Content-Type: application/json
-X-API-Key: example-key-web
+X-API-Key: <web-api-key>
 If-None-Match: "293-5f7da2a4ee57439457bd9c365c048511fd4c8872"
 
 {"context":{"targetingKey":"user-123"}}
@@ -295,7 +295,7 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 Etag: "295-6171e3600b857f094bbac50f47b9abc103c9c4c6"
 
-{"flags":[{"key":"checkout-banner","value":false,"reason":"STATIC","variant":"hidden"},{"key":"holiday-promo","value":true,"reason":"STATIC","variant":"on"}],"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1051/stream/v1/sse/flag/change?apiKey=example-key-web","inactivityDelaySec":120}]}
+{"flags":[{"key":"checkout-banner","value":false,"reason":"STATIC","variant":"hidden"},{"key":"holiday-promo","value":true,"reason":"STATIC","variant":"on"}],"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1051/stream/v1/sse/flag/change?apiKey=<web-api-key>","inactivityDelaySec":120}]}
 ```
 
 Replace the cache and the tag. `304` is a normal answer to this request too: the change did not alter the result for this
@@ -345,7 +345,7 @@ the flag hashes, and `304` when none did.
 
 ```http
 GET /v1/flag/change HTTP/1.1
-X-API-Key: example-key-web
+X-API-Key: <web-api-key>
 ```
 
 ```http

@@ -31,7 +31,7 @@ metadata:
   namespace: flags
 data:
   flagset-checkout.yaml: |
-    apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+    apiKeys: [<your-api-key>]
     flags:
       - key: flags-checkout.yaml                # a data key of the same ConfigMap
   flags-checkout.yaml: |

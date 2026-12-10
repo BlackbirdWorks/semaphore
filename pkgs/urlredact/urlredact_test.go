@@ -51,7 +51,7 @@ func TestRedactURLError(t *testing.T) {
 	closed.Close()
 
 	req, reqErr := http.NewRequestWithContext(
-		t.Context(), http.MethodGet, closedURL+"/path?sig=SECRETMARKER", http.NoBody)
+		t.Context(), http.MethodGet, closedURL+"/path?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS"), http.NoBody)
 	require.NoError(t, reqErr)
 
 	resp, doErr := http.DefaultClient.Do(req)
@@ -102,14 +102,18 @@ func TestRedactURLError(t *testing.T) {
 			err: fmt.Errorf("calling: %w", fmt.Errorf(
 				"store failed for https://user:"+testsecret.Decode(
 					"U0VDUkVUTUFSS0VSLXB3",
-				)+"@h.example/p?sig=SECRETMARKER-abc#SECRETMARKER-f: %w",
+				)+"@h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VSLWFiYw==")+"#SECRETMARKER-f: %w",
 				errBoom,
 			)),
 		},
 		{
 			name:        "a URL at the end of a sentence keeps its punctuation",
 			wantMessage: "bad url https://h.example/p.",
-			err:         fmt.Errorf("%w url https://h.example/p?sig=SECRETMARKER%s", errBadURL, "."),
+			err: fmt.Errorf(
+				"%w url https://h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VSJXM="),
+				errBadURL,
+				".",
+			),
 		},
 		{
 			name:        "an apostrophe inside the URL does not end it",
@@ -306,7 +310,11 @@ func TestWithoutSecrets(t *testing.T) {
 		in   string
 		want string
 	}{
-		{name: "the query is dropped", in: "https://h.example/a/b?sig=SECRET", want: "https://h.example/a/b"},
+		{
+			name: "the query is dropped",
+			in:   "https://h.example/a/b?sig=" + testsecret.Decode("U0VDUkVU"),
+			want: "https://h.example/a/b",
+		},
 		{
 			name: "the user info is dropped",
 			in:   "https://u:" + testsecret.Decode("U0VDUkVU") + "@h.example/a",
@@ -361,7 +369,10 @@ func TestErrorText(t *testing.T) {
 		{name: "no URL", err: errBoom, want: "boom"},
 		{
 			name: "a URL in the text", want: "the store failed: https://h.example/x: boom",
-			err: fmt.Errorf("the store failed: https://u:p@h.example/x?sig=SECRETMARKER#f: %w", errBoom),
+			err: fmt.Errorf(
+				"the store failed: https://u:p@h.example/x?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS")+"#f: %w",
+				errBoom,
+			),
 		},
 	}
 

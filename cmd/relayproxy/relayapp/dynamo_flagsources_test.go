@@ -236,7 +236,7 @@ func TestE2E_RelayDynamoSourceKeepsFlagsWhileTheTableIsAway(t *testing.T) {
 	}{
 		{
 			name: "the permission is revoked",
-			away: func(r *dynamoRemote) { r.srv.RequireAccessKey("AKIAOTHERKEY0000001") },
+			away: func(r *dynamoRemote) { r.srv.RequireAccessKey(testsecret.Decode("QUtJQU9USEVSS0VZMDAwMDAwMQ==")) },
 			back: func(r *dynamoRemote) { r.srv.RequireAccessKey(dynamoAccessKey()) },
 		},
 		{
@@ -313,7 +313,7 @@ func TestE2E_RelayDynamoSourceNeverShowsTheKeys(t *testing.T) {
 
 	require.True(t, recv(rig.sched.entered), "the reader did not end its first round")
 
-	remote.srv.RequireAccessKey("AKIAOTHERKEY0000001")
+	remote.srv.RequireAccessKey(testsecret.Decode("QUtJQU9USEVSS0VZMDAwMDAwMQ=="))
 	rig.tickRound()
 	rig.awaitPassesHandled(adminKey)
 

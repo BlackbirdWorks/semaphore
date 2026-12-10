@@ -72,12 +72,12 @@ ffConfig := semaphore.Config{
         // ...
         Exporter: &webhookexporter.Exporter{
             EndpointURL: "https://webhook.url/",
-            Secret:      "secret-for-signing",
+            Secret:      "<signing-secret>",
             Meta: map[string]string{
                 "extraInfo": "info",
             },
             Headers: map[string][]string{
-                "Authorization": {"Bearer auth_token"},
+                "Authorization": {"Bearer <token>"},
             },
         },
     },

@@ -54,6 +54,10 @@ Optional: `pre-commit install` runs `gofumpt` and the import-order linter before
 Every change needs tests. The test style, the design, performance, compatibility and lint rules are in
 [AGENTS.md](AGENTS.md), the single place for them.
 
+## No secret-looking literals
+
+The tree holds no secret-looking literal, fake ones included: no password, API key, token, `scheme://user:password@host` URL, `Authorization` value, AWS key id or private key block. Tests keep such a value base64-encoded and decode it with `internal/testsecret` (`testsecret.Decode("...")`), so the same value still reaches the container or the config. Docs and examples use placeholders such as `<your-api-key>` and `user:<password>@host`. The `gitleaks` job in CI scans the whole tree with the rules of `.gitleaks.toml`; run `task secrets-check` before you push.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the [LICENSE](LICENSE) of the project.

@@ -75,6 +75,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - Panics: HTTP has the library recovery innermost (a handler panic is a 500, a log record, `semaphore_http_panics_recovered_total`) (no outer guard: it would add an allocation to every request, see Performance; a panic of a middleware is recovered per connection by `net/http` and logged through the server error log); background work goes through `pkgs/poller` (a panicking pass is logged and counts as failed) or `pkgs/panicguard` and catches, logs and continues; a goroutine that someone waits for turns a panic into its error result (the waiter is always released); there is no recover in `main`, start-up or shutdown.
 - Return errors, do not panic. Sentinel or typed errors, never ad-hoc `errors.New` at the call site (`err113`).
 - Ask before adding dependencies. Never commit secrets. Do not edit `vendor/` or `go.work` by hand.
+- No secret-looking literal anywhere in the tree, fake ones included: passwords, API keys, tokens, `scheme://user:password@host` URLs, `Authorization` values, AWS key ids, private key blocks. Tests keep such a value base64-encoded and decode it with `internal/testsecret` (`testsecret.Decode("...")`); docs and examples use placeholders such as `<your-api-key>` and `user:<password>@host`. The `gitleaks` job in CI scans the whole tree with `.gitleaks.toml`; run it locally with `task secrets-check`. An allowlist entry needs a comment that proves the value is not a secret.
 
 ## Performance
 

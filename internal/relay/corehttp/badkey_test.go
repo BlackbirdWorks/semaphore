@@ -531,7 +531,12 @@ func TestBadKey_KeepAliveWithoutBody(t *testing.T) {
 		head string
 	}{
 		{name: "GET", head: "GET /v1/flag/change HTTP/1.1\r\nHost: example\r\nX-Api-Key: wrong\r\n\r\n"},
-		{name: "stream GET", head: "GET /stream/v1/sse/flag/change?apiKey=wrong HTTP/1.1\r\nHost: example\r\n\r\n"},
+		{
+			name: "stream GET",
+			head: "GET /stream/v1/sse/flag/change?apiKey=" + testsecret.Decode(
+				"d3Jvbmc=",
+			) + " HTTP/1.1\r\nHost: example\r\n\r\n",
+		},
 		{name: "POST with an empty body", head: "POST /ofrep/v1/evaluate/flags HTTP/1.1\r\nHost: example\r\n" +
 			"X-Api-Key: wrong\r\nContent-Length: 0\r\n\r\n"},
 		{name: "huma POST with an empty body", head: "POST /v1/data/collector HTTP/1.1\r\nHost: example\r\n" +

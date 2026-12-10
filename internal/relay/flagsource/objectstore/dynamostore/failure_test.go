@@ -101,7 +101,7 @@ func TestStore_Get_Credentials(t *testing.T) {
 	assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
 	assert.False(t, fetch.Retryable)
 
-	for _, leak := range []string{"AKIAWRONGKEY000002", accessKey(), secretKey(), srv.URL()} {
+	for _, leak := range []string{testsecret.Decode("QUtJQVdST05HS0VZMDAwMDAy"), accessKey(), secretKey(), srv.URL()} {
 		assert.NotContains(t, err.Error(), leak)
 	}
 }

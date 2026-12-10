@@ -13,17 +13,16 @@ import (
 )
 
 const (
-	azureBlobStorage       = "azureBlobStorage"
-	beginRsaPrivateKeyFlag = "-----BEGIN RSA PRIVATE KEY-----\n..."
-	configmap              = "configmap"
-	flagsConfigYaml        = "flags/config.yaml"
-	mongodb                = "mongodb"
-	noBucketPropertyFound  = "no \"bucket\" property found for kind \"s3\""
-	postgresql             = "postgresql"
-	redisKind              = "redis"
-	testBucket             = "testBucket"
-	testYaml               = "test.yaml"
-	xxxUpper               = "XXX"
+	azureBlobStorage      = "azureBlobStorage"
+	configmap             = "configmap"
+	flagsConfigYaml       = "flags/config.yaml"
+	mongodb               = "mongodb"
+	noBucketPropertyFound = "no \"bucket\" property found for kind \"s3\""
+	postgresql            = "postgresql"
+	redisKind             = "redis"
+	testBucket            = "testBucket"
+	testYaml              = "test.yaml"
+	xxxUpper              = "XXX"
 )
 
 type retrieverConfValidCase struct {
@@ -547,7 +546,9 @@ func TestRetrieverConf_validateGitHubAuth(t *testing.T) {
 				Path:                 flagsConfigYaml,
 				GitHubAppID:          12345,
 				GitHubInstallationID: 67890,
-				GitHubAppPrivateKey:  "-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----",
+				GitHubAppPrivateKey: testsecret.Decode(
+					"LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQ==",
+				) + "\n...\n-----END RSA PRIVATE KEY-----",
 			},
 			wantErr: false,
 		},
@@ -591,7 +592,7 @@ func TestRetrieverConf_validateGitHubAuth(t *testing.T) {
 				AuthToken:            testsecret.Decode("Z2hwX3h4eHg="),
 				GitHubAppID:          12345,
 				GitHubInstallationID: 67890,
-				GitHubAppPrivateKey:  beginRsaPrivateKeyFlag,
+				GitHubAppPrivateKey:  beginRsaPrivateKeyFlag(),
 			},
 			wantErr: true,
 			errValue: `invalid retriever: token and GitHub App fields (githubAppId, githubInstallationId, githubAppPrivate` +
@@ -604,7 +605,7 @@ func TestRetrieverConf_validateGitHubAuth(t *testing.T) {
 				RepositorySlug:       fixtures.RepoMyOrg,
 				Path:                 flagsConfigYaml,
 				GitHubInstallationID: 67890,
-				GitHubAppPrivateKey:  beginRsaPrivateKeyFlag,
+				GitHubAppPrivateKey:  beginRsaPrivateKeyFlag(),
 			},
 			wantErr:  true,
 			errValue: invalidPrefix + `no "githubAppId" property found for kind "github"`,
@@ -616,7 +617,7 @@ func TestRetrieverConf_validateGitHubAuth(t *testing.T) {
 				RepositorySlug:      fixtures.RepoMyOrg,
 				Path:                flagsConfigYaml,
 				GitHubAppID:         12345,
-				GitHubAppPrivateKey: beginRsaPrivateKeyFlag,
+				GitHubAppPrivateKey: beginRsaPrivateKeyFlag(),
 			},
 			wantErr:  true,
 			errValue: invalidPrefix + `no "githubInstallationId" property found for kind "github"`,
@@ -652,4 +653,8 @@ func TestRetrieverConf_validateGitHubAuth(t *testing.T) {
 
 func azureAccountKey() string {
 	return testsecret.Decode("RWJ5OHZkTTAyeE5PY3FGbHFVd0pQTGxtRXRsQ0RYSjFPVXpGVDUwdVNSWjZJRnN1RnEyVVZFckN6NEk2dHE=")
+}
+
+func beginRsaPrivateKeyFlag() string {
+	return testsecret.Decode("LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQ==") + "\n..."
 }

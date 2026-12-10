@@ -203,7 +203,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 		name   string
 		query  string
 	}{
-		{name: "the key in the query", query: "?apiKey=key-a"},
+		{name: "the key in the query", query: "?apiKey=" + testsecret.Decode("a2V5LWE=")},
 		{name: "the key in X-API-Key: it is in no URL", header: http.Header{headerAPIKey(): {"key-a"}}},
 		{
 			name:   "the key as a bearer token: it is in no URL",

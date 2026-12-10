@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,7 +38,7 @@ connections:
 
 // dynamoEnv is the environment of the secrets of the connection.
 func dynamoEnv() map[string]string {
-	return map[string]string{"AK": "AKIAEXAMPLEKEY", "SK": "s3cret-dynamo-key-value"}
+	return map[string]string{"AK": testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "SK": "s3cret-dynamo-key-value"}
 }
 
 func TestBuilder_DynamoDBExporter(t *testing.T) {
@@ -159,20 +161,34 @@ func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
 		exp       bootstrap.Exporter
 		noFactory bool
 	}{
-		{name: "feature event type", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature })},
-		{name: "unknown connection", wantErr: events.ErrUnknownConnection,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "no-such-connection" })},
-		{name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "kvconn" })},
-		{name: "dynamodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) })},
-		{name: "a table name that is too short", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "ab" })},
-		{name: "a table name with a colon", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "a:b" })},
-		{name: "no connection factory", wantErr: events.ErrConnectionClient, noFactory: true,
-			exp: usageExp(func(*bootstrap.Exporter) {})},
+		{
+			name: "feature event type", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature }),
+		},
+		{
+			name: "unknown connection", wantErr: events.ErrUnknownConnection,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "no-such-connection" }),
+		},
+		{
+			name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "kvconn" }),
+		},
+		{
+			name: "dynamodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) }),
+		},
+		{
+			name: "a table name that is too short", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "ab" }),
+		},
+		{
+			name: "a table name with a colon", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "a:b" }),
+		},
+		{
+			name: "no connection factory", wantErr: events.ErrConnectionClient, noFactory: true,
+			exp: usageExp(func(*bootstrap.Exporter) {}),
+		},
 	}
 
 	for _, tt := range tests {
@@ -248,7 +264,7 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.ErrorIs(t, err, store.ErrUnavailable)
 
-	for _, secret := range []string{unreachableHost, "s3cret-dynamo-key-value", "AKIAEXAMPLEKEY", "semaphore_usage"} {
+	for _, secret := range []string{unreachableHost, "s3cret-dynamo-key-value", testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "semaphore_usage"} {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }

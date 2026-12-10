@@ -407,8 +407,8 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 			creds: connection.Credentials{
 				Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, STSEndpoint: testSTSEndpoint,
 			},
-			stsResponse:  assumeRoleXML,
-			wantKeyID:    roleKeyID,
+			stsResponse:  assumeRoleXML(),
+			wantKeyID:    roleKeyID(),
 			wantSTSSigns: keyChain,
 		},
 		{
@@ -725,7 +725,7 @@ func TestFactory_AssumeRoleHops(t *testing.T) {
 
 			sts := caSTS.startCounting(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(headerType, contentXML)
-				_, _ = io.WriteString(w, assumeRoleXML)
+				_, _ = io.WriteString(w, assumeRoleXML())
 			}))
 			s3srv := caS3.startCounting(t, okHandler())
 

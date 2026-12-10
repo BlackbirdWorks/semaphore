@@ -114,7 +114,7 @@ func TestReloadLoad_P99IsFlatDuringReloads(t *testing.T) {
 	assert.GreaterOrEqual(t, reloads, int(duration/reloadEvery)/2, "the reloads kept coming")
 	assert.Positive(t, report.Inside.Requests, "requests were due during reloads")
 
-	set, err := target.Relay().FlagSets.FlagSet(relay.APIKey)
+	set, err := target.Relay().FlagSets.FlagSet(relay.APIKey())
 	require.NoError(t, err)
 
 	got, err := set.RawVariation(t.Context(), markerFlag, ffcontext.NewEvaluationContext("check"), nil)

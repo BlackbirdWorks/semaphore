@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -62,7 +64,7 @@ func TestFetch(t *testing.T) {
 		},
 		{
 			name:    "error status names the URL without its secrets",
-			req:     shared.Request{URL: server.URL + "/missing?token=SECRETMARKER"},
+			req:     shared.Request{URL: server.URL + "/missing?token=" + testsecret.Decode("U0VDUkVUTUFSS0VS")},
 			wantErr: "request to " + server.URL + "/missing failed with code 404",
 		},
 		{

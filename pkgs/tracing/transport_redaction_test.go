@@ -88,17 +88,23 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 		wantHops  []string // the paths of the client spans
 	}{
 		{
-			name: "an S3 pre-signed URL", path: "/bucket/object?X-Amz-Signature=SECRET&X-Amz-Credential=SECRET" +
-				"&X-Amz-Security-Token=SECRET",
-			wantHops:  []string{"/bucket/object"},
-			wantQuery: "X-Amz-Signature=SECRET&X-Amz-Credential=SECRET&X-Amz-Security-Token=SECRET",
+			name: "an S3 pre-signed URL", path: "/bucket/object?X-Amz-Signature=" + testsecret.Decode("U0VDUkVU") + "&X-Amz-Credential=" + testsecret.Decode("U0VDUkVU") +
+				"&X-Amz-Security-Token=" + testsecret.Decode("U0VDUkVU"),
+			wantHops: []string{"/bucket/object"},
+			wantQuery: "X-Amz-Signature=" + testsecret.Decode(
+				"U0VDUkVU",
+			) + "&X-Amz-Credential=" + testsecret.Decode(
+				"U0VDUkVU",
+			) + "&X-Amz-Security-Token=" + testsecret.Decode(
+				"U0VDUkVU",
+			),
 		},
 		{
-			name: "an Azure SAS", path: "/container/blob?sv=2024&sig=SECRET", wantHops: []string{"/container/blob"},
-			wantQuery: "sv=2024&sig=SECRET",
+			name: "an Azure SAS", path: "/container/blob?sv=2024&sig=" + testsecret.Decode("U0VDUkVU"), wantHops: []string{"/container/blob"},
+			wantQuery: "sv=2024&sig=" + testsecret.Decode("U0VDUkVU"),
 		},
 		{
-			name: "a private token", path: "/api/v4/files?private_token=SECRET", wantHops: []string{"/api/v4/files"},
+			name: "a private token", path: "/api/v4/files?private_token=" + testsecret.Decode("U0VDUkVU"), wantHops: []string{"/api/v4/files"},
 			wantQuery: "private_token=SECRET",
 		},
 		{
@@ -106,8 +112,12 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 		},
 		{
 			name: "a redirect from a clean URL to a signed URL", path: cleanPath,
-			wantHops:  []string{cleanPath, "/bucket/object"},
-			wantQuery: "X-Amz-Signature=SECRET&X-Amz-Credential=SECRET",
+			wantHops: []string{cleanPath, "/bucket/object"},
+			wantQuery: "X-Amz-Signature=" + testsecret.Decode(
+				"U0VDUkVU",
+			) + "&X-Amz-Credential=" + testsecret.Decode(
+				"U0VDUkVU",
+			),
 		},
 	}
 

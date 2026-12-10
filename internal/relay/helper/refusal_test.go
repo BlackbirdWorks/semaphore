@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -32,12 +34,12 @@ func TestQueryValue(t *testing.T) {
 		{name: "plain string key", query: "apiKey=tenant-key", want: "tenant-key"},
 		{name: "UUID shaped key", query: "apiKey=" + uuid, want: uuid},
 		{name: "among other parameters", query: "a=1&apiKey=k&b=2", want: "k"},
-		{name: "the first one wins", query: "apiKey=first&apiKey=second", want: "first"},
+		{name: "the first one wins", query: "apiKey=first&apiKey=" + testsecret.Decode("c2Vjb25k"), want: "first"},
 		{name: "escaped value", query: "apiKey=a%20b%2Bc+d", want: "a b+c d"},
 		{name: "escaped name", query: "api%4Bey=k", want: "k"},
 		{name: "bad escape in another pair is skipped", query: "x=%zz&apiKey=k", want: "k"},
 		{name: "bad escape in the value is skipped", query: badThenGood, want: "k"},
-		{name: "semicolon pair is skipped", query: "x=1;apiKey=bad&apiKey=k", want: "k"},
+		{name: "semicolon pair is skipped", query: "x=1;apiKey=" + testsecret.Decode("YmFk") + "&apiKey=k", want: "k"},
 		{name: "other name", query: "apikey=k", want: ""},
 		{name: "empty value", query: "apiKey=", want: ""},
 		{name: "no value", query: "apiKey", want: ""},
@@ -181,7 +183,7 @@ func TestQueryValue_SameAsURLQuery(t *testing.T) {
 // repeated and empty parameters, pairs that do not parse.
 func FuzzQueryValue(f *testing.F) {
 	for _, seed := range []string{
-		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", badThenGood, "x=1;apiKey=bad&apiKey=k",
+		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", badThenGood, "x=1;apiKey=" + testsecret.Decode("YmFk") + "&apiKey=k",
 		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=a=b", "apiKey=%", "apiKey=%4", "a%zz=1&apiKey=k", "=apiKey",
 		"apiKey=k&apiKey=j", "apiKey==", "apiKey=%00%ff", "apiKey=\x00", "apiKey=é", "\xff=1&apiKey=k",
 	} {

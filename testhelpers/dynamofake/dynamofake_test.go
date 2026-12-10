@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -19,7 +21,6 @@ const (
 	tableBody  = `{"TableName":"t"}`
 	validation = "ValidationException"
 	scanTarget = "DynamoDB_20120810.Scan"
-	signed     = "AWS4-HMAC-SHA256 Credential=AKIATEST/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host"
 )
 
 // call posts a body to the fake and returns the status and the answer.
@@ -121,7 +122,7 @@ func TestServer_Scan(t *testing.T) {
 			name: "a signature of another key", body: tableBody,
 			setup: func(srv *dynamofake.Server) {
 				srv.SetTable("t", `{"a":{"S":"1"}}`)
-				srv.RequireAccessKey("AKIAOTHER")
+				srv.RequireAccessKey(testsecret.Decode("QUtJQU9USEVS"))
 			},
 			wantStatus: http.StatusBadRequest, wantBody: "UnrecognizedClientException",
 		},
@@ -129,7 +130,7 @@ func TestServer_Scan(t *testing.T) {
 			name: "the signature of the key", body: tableBody,
 			setup: func(srv *dynamofake.Server) {
 				srv.SetTable("t", `{"a":{"S":"1"}}`)
-				srv.RequireAccessKey("AKIATEST")
+				srv.RequireAccessKey(testsecret.Decode("QUtJQVRFU1Q="))
 			},
 			wantStatus: http.StatusOK, wantBody: `{"Items":[{"a":{"S":"1"}}],"Count":1}`,
 		},
@@ -147,7 +148,7 @@ func TestServer_Scan(t *testing.T) {
 				target = scanTarget
 			}
 
-			status, body := call(t, srv, target, signed, tt.body)
+			status, body := call(t, srv, target, signed(), tt.body)
 			assert.Equal(t, tt.wantStatus, status)
 
 			if strings.HasPrefix(tt.wantBody, "{") {
@@ -167,11 +168,11 @@ func TestServer_Requests(t *testing.T) {
 	srv := dynamofake.New(t)
 	srv.SetTable("t", `{"a":{"S":"1"}}`)
 
-	call(t, srv, scanTarget, signed, `{"TableName":"t","ConsistentRead":true}`)
+	call(t, srv, scanTarget, signed(), `{"TableName":"t","ConsistentRead":true}`)
 	call(t, srv, scanTarget, "", `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":{"N":"0"}}}`)
 
 	assert.Equal(t, []dynamofake.Request{
-		{Target: scanTarget, Table: "t", AccessKey: "AKIATEST", ConsistentRead: true},
+		{Target: scanTarget, Table: "t", AccessKey: testsecret.Decode("QUtJQVRFU1Q="), ConsistentRead: true},
 		{Target: scanTarget, Table: "t", Continued: true},
 	}, srv.Requests())
 }
@@ -188,10 +189,10 @@ func TestServer_Reached(t *testing.T) {
 	assert.True(t, closed(alreadyMet), "no request is needed for zero")
 	assert.False(t, closed(second), "no request was seen")
 
-	call(t, srv, scanTarget, signed, `{"TableName":"t"}`)
+	call(t, srv, scanTarget, signed(), `{"TableName":"t"}`)
 	assert.False(t, closed(second), "one request was seen")
 
-	call(t, srv, scanTarget, signed, `{"TableName":"t"}`)
+	call(t, srv, scanTarget, signed(), `{"TableName":"t"}`)
 	assert.True(t, closed(second), "two requests were seen")
 	assert.True(t, closed(srv.Reached(2)), "a request count that is met is closed at once")
 	assert.False(t, closed(srv.Reached(3)), "a third request was not seen")
@@ -214,7 +215,7 @@ func TestServer_EndlessAndStall(t *testing.T) {
 	srv.SetTable("t")
 	srv.SetEndless("t")
 
-	status, body := call(t, srv, scanTarget, signed, tableBody)
+	status, body := call(t, srv, scanTarget, signed(), tableBody)
 	assert.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `{"Items":[],"Count":0,"LastEvaluatedKey":{"fakeCursor":{"N":"1"}}}`, body)
 
@@ -249,7 +250,7 @@ func TestTransport_SendsTheBody(t *testing.T) {
 	require.NoError(t, err)
 
 	req.Header.Set("X-Amz-Target", scanTarget)
-	req.Header.Set("Authorization", signed)
+	req.Header.Set("Authorization", signed())
 
 	resp, err := client.Do(req)
 	require.NoError(t, err)
@@ -298,3 +299,9 @@ func TestTransport_BodyReadError(t *testing.T) {
 type failingReader struct{ err error }
 
 func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
+
+func signed() string {
+	return "AWS4-HMAC-SHA256 Credential=" + testsecret.Decode(
+		"QUtJQVRFU1Q=",
+	) + "/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host"
+}

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -52,7 +54,12 @@ func TestServer_PanicRecovery(t *testing.T) {
 			conf.settings.MonitoringPort = 1
 			srv := newTestServer(t, conf, &service.Services{MonitoringService: tt.monitoring, Metrics: metrics}, logger)
 
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath+"?token=SECRET-MARKER", nil)
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodGet,
+				healthPath+"?token="+testsecret.Decode("U0VDUkVULU1BUktFUg=="),
+				nil,
+			)
 			req.Header.Set("X-Api-Key", "KEY-MARKER")
 
 			rec := httptest.NewRecorder()

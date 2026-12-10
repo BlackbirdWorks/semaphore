@@ -432,6 +432,17 @@ tasks:
         vars:
           MODULE: '{{.MODULE}}'
 
+  secrets-check:
+    desc: Scan the whole tree for secret-looking literals (gitleaks, rules in .gitleaks.toml), as the CI job does
+    silent: true
+    cmds:
+      - |
+        if ! command -v gitleaks >/dev/null 2>&1; then
+          echo "secrets-check: gitleaks is not installed, skipping (CI runs it; install: https://github.com/gitleaks/gitleaks/releases)"
+          exit 0
+        fi
+        gitleaks dir . --config .gitleaks.toml --max-decode-depth 0 --no-banner --redact
+
   lint:
     desc: Use golangci-lint and mulint on all the modules of the project
     env:

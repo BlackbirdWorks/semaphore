@@ -274,5 +274,5 @@ func TestRuntime_UsageReader_FailedOpenIsVisible(t *testing.T) {
 }
 
 func openSecret() string {
-	return testsecret.Decode("czNjcmV0LXJlZGlzOi8vdXNlcjpodW50ZXIyQDEwLjEuMi4zOjYzNzkvcHJlZml4")
+	return "s3cret-redis://user:" + testsecret.Decode("aHVudGVyMg==") + "@10.1.2.3:6379/prefix"
 }

@@ -29,7 +29,7 @@ If you start the relay from another directory, for example the repository root w
 
 In a second shell. The client is a Go module of its own (`client/go.mod`) that imports the OpenFeature Go SDK and the
 OFREP provider, nothing of this repository. Flags: `-url` (default `http://127.0.0.1:1031`) and `-key` (default
-`example-api-key-change-me`). The program exits with a non-zero status when the relay is unreachable, refuses the key or
+`<your-api-key>`). The program exits with a non-zero status when the relay is unreachable, refuses the key or
 does not know a flag, and prints the SDK's message with one hint line.
 
 ```shell
@@ -51,7 +51,7 @@ The two users get two answers for `banner-text`: the rule `country eq "FR"` matc
 
 ```shell
 curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags/banner-text \
-  -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
+  -H 'X-API-Key: <your-api-key>' -H 'Content-Type: application/json' \
   -d '{"context":{"targetingKey":"user-2","country":"FR"}}'
 ```
 
@@ -63,7 +63,7 @@ All flags in one call:
 
 ```shell
 curl -s -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags \
-  -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
+  -H 'X-API-Key: <your-api-key>' -H 'Content-Type: application/json' \
   -d '{"context":{"targetingKey":"user-1","country":"US"}}'
 ```
 
@@ -81,6 +81,6 @@ in your module. Any OpenFeature SDK with an OFREP provider works the same way: s
 
 ## Change before real use
 
-- The API key `example-api-key-change-me` is a placeholder: set your own in `bootstrap.example.yaml` and in the client.
+- The API key `<your-api-key>` is a placeholder: set your own in `bootstrap.example.yaml` and in the client.
 - Both listen addresses are `127.0.0.1`, which accepts local connections only. In Docker or on a server, set the
   address that your clients reach for the main listener. Keep the ops listener private: do not expose it to the internet.

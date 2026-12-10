@@ -87,7 +87,7 @@ func TestCore_FlagsSection_DynamoDBFailureHoldsNothing(t *testing.T) {
 	assert.EqualValues(t, 1, got)
 
 	// the table is refused, the file changes: the change is served, the table keeps its last good flags
-	srv.RequireAccessKey("AKIAOTHER")
+	srv.RequireAccessKey(testsecret.Decode("QUtJQU9USEVS"))
 	put("flags/a.yaml", flagsYAML(2))
 	harness.poll(t)
 	harness.awaitGeneration(t, 2)

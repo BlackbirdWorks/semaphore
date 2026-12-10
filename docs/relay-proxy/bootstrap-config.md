@@ -90,7 +90,7 @@ The full list of keys with their reload is in the [schema reference](../referenc
 - Scalars keep their YAML type: a string setting must be a string (write `bucket: "123"`, not `bucket: 123`), an
   integer setting must be an integer (`3`, not `3.0`), and a boolean must be `true` or `false`.
 - URLs and addresses that are printed (`endpoint`, `queueUrl`, `tracing.otlpEndpoint`, Kafka addresses) must not
-  contain credentials (`http://user:pass@host`). Put them in a secret reference or a credentials setting.
+  contain credentials (`http://user:<password>@host`). Put them in a secret reference or a credentials setting.
 - Durations are strings: `60s`, `1m30s`. A bare number is rejected.
 - A key written for another kind of exporter, notifier or credentials is an error even with a zero value
   (`autoMigrate: false` on a `log` exporter).

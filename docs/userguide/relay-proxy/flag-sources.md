@@ -94,7 +94,7 @@ A flag set file turns flag files into a named flag set with its own API keys. Th
 set. It is YAML or JSON (flag files may also be TOML).
 
 ```yaml
-apiKeys: [example-api-key-change-me]
+apiKeys: [<your-api-key>]
 flags:
   - key: flags/checkout.yaml
   - connection: bucket

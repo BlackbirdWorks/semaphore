@@ -5,7 +5,7 @@
 # poll: no restart. In production the same files live in an S3 bucket (a connection of type s3).
 #
 # Run it from this directory:   semaphore --config bootstrap.yaml
-# Evaluate:  curl -H 'X-API-Key: example-api-key' -d '{"context":{"targetingKey":"u"}}' \
+# Evaluate:  curl -H 'X-API-Key: <your-api-key>' -d '{"context":{"targetingKey":"u"}}' \
 #              localhost:1031/ofrep/v1/evaluate/flags/<flag>
 version: 2
 

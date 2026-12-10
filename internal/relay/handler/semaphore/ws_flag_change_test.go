@@ -466,7 +466,12 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			testServer := httptest.NewServer(e)
 			defer testServer.Close()
 
-			url := "ws" + strings.TrimPrefix(testServer.URL, fixtures.KindHTTP) + "/ws?apiKey=key-a"
+			url := "ws" + strings.TrimPrefix(
+				testServer.URL,
+				fixtures.KindHTTP,
+			) + "/ws?apiKey=" + testsecret.Decode(
+				"a2V5LWE=",
+			)
 			wsConn, resp, err := websocket.DefaultDialer.DialContext(ctx, url, nil)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
@@ -563,7 +568,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 		{
 			name:       "handler: apiKey not associated to a flagset",
 			handler:    func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error { return c.Handler },
-			query:      "?apiKey=unknown",
+			query:      "?apiKey=" + testsecret.Decode("dW5rbm93bg=="),
 			wantStatus: http.StatusBadRequest,
 		},
 		{
@@ -578,7 +583,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 			handler: func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error {
 				return c.LegacyHandler
 			},
-			query:      "?apiKey=unknown",
+			query:      "?apiKey=" + testsecret.Decode("dW5rbm93bg=="),
 			wantStatus: http.StatusBadRequest,
 		},
 	}
@@ -645,7 +650,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 		return conn
 	}
 
-	anonymous, keyed := dial(""), dial("?apiKey=key-a")
+	anonymous, keyed := dial(""), dial("?apiKey="+testsecret.Decode("a2V5LWE="))
 
 	require.Eventually(t, func() bool { return websocketService.Connections() == 2 }, bound, time.Millisecond,
 		"both clients are registered")
@@ -701,7 +706,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 		{
 			name:       "the header beats the query",
 			header:     http.Header{headerAPIKey(): {knownKey}},
-			query:      "?apiKey=other-key",
+			query:      "?apiKey=" + testsecret.Decode("b3RoZXIta2V5"),
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{

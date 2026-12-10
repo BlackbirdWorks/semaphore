@@ -13,14 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 const (
-	ofrepAPIKey       = testsecret.Decode("YXV0aG9yaXplZF90b2tlbg==")
 	ofrepReadyTimeout = 20 * time.Second
 	ofrepReadyTick    = 50 * time.Millisecond
 	ofrepStopTimeout  = 10 * time.Second
@@ -43,7 +40,7 @@ func ofrepRelayBinary(t *testing.T) string {
 	return bin
 }
 
-// writeOFREPStore writes a file store: the flag file, and the flag set file that serves it to the key ofrepAPIKey.
+// writeOFREPStore writes a file store: the flag file, and the flag set file that serves it to the key ofrepAPIKey().
 func writeOFREPStore(t *testing.T, flagsYAML string) string {
 	t.Helper()
 
@@ -56,7 +53,7 @@ func writeOFREPStore(t *testing.T, flagsYAML string) string {
 
 	put("flags/integration.yaml", flagsYAML)
 	put("flagsets/integration.yaml",
-		"name: integration\napiKeys: ["+ofrepAPIKey+"]\nflags:\n  - {key: flags/integration.yaml}\n")
+		"name: integration\napiKeys: ["+ofrepAPIKey()+"]\nflags:\n  - {key: flags/integration.yaml}\n")
 
 	return dir
 }
@@ -224,4 +221,8 @@ func (l *ofrepLog) String() string {
 	defer l.mu.Unlock()
 
 	return l.text.String()
+}
+
+func ofrepAPIKey() string {
+	return decode("YXV0aG9yaXplZF90b2tlbg==")
 }

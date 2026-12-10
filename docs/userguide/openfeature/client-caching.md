@@ -10,7 +10,7 @@ on the next call. When the values for that context did not change, the relay ans
 
 ```shell
 curl -si -X POST http://127.0.0.1:1031/ofrep/v1/evaluate/flags \
-  -H 'X-API-Key: example-api-key-change-me' -H 'Content-Type: application/json' \
+  -H 'X-API-Key: <your-api-key>' -H 'Content-Type: application/json' \
   -H 'If-None-Match: "266-44a9224b2be19d48459c617726c385b89e97c0f9"' \
   -d '{"context":{"targetingKey":"user-123"}}'
 ```
@@ -34,11 +34,11 @@ when the flags of the flag set change. A WebSocket stream also exists.
 | WebSocket | `/stream/v1/ws/flag/change` |
 
 Send the API key in `X-API-Key` or as a bearer token. A browser `EventSource` cannot set headers, so it passes
-`?apiKey=example-api-key-change-me` in the URL. Every user of the page can see that URL and it is logged, so use a key meant for clients. One connection serves one flag set. This is what the stream sent after the flag file changed
+`?apiKey=<your-api-key>` in the URL. Every user of the page can see that URL and it is logged, so use a key meant for clients. One connection serves one flag set. This is what the stream sent after the flag file changed
 (`banner-text` went from variation `short` to `long`):
 
 ```shell
-curl -sN -H 'X-API-Key: example-api-key-change-me' http://127.0.0.1:1031/stream/v1/sse/flag/change
+curl -sN -H 'X-API-Key: <your-api-key>' http://127.0.0.1:1031/stream/v1/sse/flag/change
 ```
 
 ```text
