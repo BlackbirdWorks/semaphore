@@ -136,7 +136,8 @@ metadata is in the slot of the default key of a set.
 
 - A call that changes nothing does not touch it, unless the record is missing or says another count than the store
   holds (for example after a writer died): then the call records it and announces it once.
-- The relay does not read the metadata yet. Today it reacts to the version key.
+- The relay reads it for a `snapshot` segment with no `version` on a Valkey connection (see
+  [dynamic segments](segments-dynamic.md)). That path is tested on a single node, not on Valkey Cluster.
 
 ## Safety
 

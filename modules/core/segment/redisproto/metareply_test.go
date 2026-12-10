@@ -64,10 +64,11 @@ func TestDecodeMetaReply(t *testing.T) {
 			wantFound:   true,
 		},
 		{
-			name:    "a pending mark alone is a hash that cannot be read",
-			values:  []string{"", "", "", "", "", "c1"},
-			present: []bool{false, false, false, false, false, true},
-			wantBad: true,
+			name:        "a pending mark alone is a segment written for the first time",
+			values:      []string{"", "", "", "", "", "c1"},
+			present:     []bool{false, false, false, false, false, true},
+			wantPending: true,
+			wantFound:   true,
 		},
 		{
 			name:    "a version that is not an integer",

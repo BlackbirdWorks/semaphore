@@ -371,7 +371,7 @@ func (b *segBinding) followMeta(defs []*flagspec.SegmentDefinition, binding *Bin
 		case versionKey(def) != "":
 			b.sources[def.Name] = VersionFromKey
 		case versionOf(def).Value != "":
-			b.sources[def.Name] = VersionFromValue
+			// a snapshot segment does not use a version value: it is pulled at every refresh, so it has no source
 		case binding.Meta != nil:
 			b.sources[def.Name] = VersionFromSDK
 			b.meta = binding.Meta

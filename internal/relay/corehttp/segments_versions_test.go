@@ -53,6 +53,6 @@ func TestE2E_InfoShowsTheVersionSourceOfSnapshotSegments(t *testing.T) {
 	assert.Equal(t, []model.SegmentVersionInfo{
 		{Name: "snap-key", VersionSource: string(segmentruntime.VersionFromKey)},
 		{Name: "snap-none"},
-		{Name: "snap-value", VersionSource: string(segmentruntime.VersionFromValue)},
+		{Name: "snap-value"},
 	}, got)
 }

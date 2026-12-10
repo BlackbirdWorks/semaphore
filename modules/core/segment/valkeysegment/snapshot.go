@@ -105,7 +105,12 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 	}
 
 	if cfg.versionKey == "" {
-		if token, ok := p.metaVersion(name); ok {
+		token, ok, metaErr := p.metaVersion(name)
+		if metaErr != nil {
+			return "", metaErr // the read of the metadata failed in this pass: an outage, as a failed GET of a key
+		}
+
+		if ok {
 			return token, nil // the segment follows the metadata of its writer, which RefreshMeta read
 		}
 

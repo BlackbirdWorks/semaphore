@@ -18,8 +18,11 @@ import (
 )
 
 const (
-	metaSnap   = "meta-snap"
-	metaLookup = "meta-lookup"
+	metaKeyLine = "    version: {key: ver}\n"
+	modeSnap    = "snapshot"
+	metaSnap    = "meta-snap"
+	metaLookup  = "meta-lookup"
+	metaKeyed   = "meta-keyed"
 )
 
 var errMetaBad = errors.New("the segment metadata is malformed")
@@ -31,7 +34,9 @@ type metaSource struct {
 
 	stored     map[string]segment.SDKMeta
 	seen       map[string]segment.SDKMeta
+	keyed      map[string]string
 	refreshErr error
+	outage     bool
 	mu         sync.Mutex
 	refreshes  int
 }
@@ -39,9 +44,9 @@ type metaSource struct {
 func newMetaSource() *metaSource {
 	return &metaSource{
 		MemorySource: segmenttest.NewMemorySource(map[string][]string{
-			metaSnap: {memberAlice}, metaLookup: {memberAlice},
+			metaSnap: {memberAlice}, metaLookup: {memberAlice}, metaKeyed: {memberAlice},
 		}),
-		stored: map[string]segment.SDKMeta{}, seen: map[string]segment.SDKMeta{},
+		stored: map[string]segment.SDKMeta{}, seen: map[string]segment.SDKMeta{}, keyed: map[string]string{},
 	}
 }
 
@@ -50,6 +55,11 @@ func (m *metaSource) RefreshMeta(context.Context) error {
 	defer m.mu.Unlock()
 
 	m.refreshes++
+
+	if m.outage {
+		return fmt.Errorf("metadata: %w", errStoreDown) // what was read before stays for the status
+	}
+
 	m.seen = maps.Clone(m.stored)
 
 	return m.refreshErr
@@ -64,13 +74,43 @@ func (m *metaSource) MetaOf(name string) (segment.SDKMeta, bool) {
 	return meta, ok
 }
 
+// Version is the version key of a segment that declares one, and the metadata for the others; during an outage both
+// fail, as the Valkey provider does (a failed GET, a failed metadata read).
 func (m *metaSource) Version(_ context.Context, name string) (string, error) {
-	meta, ok := m.MetaOf(name)
-	if !ok {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.outage {
+		return "", fmt.Errorf("version of %q: %w", name, errStoreDown)
+	}
+
+	if token, ok := m.keyed[name]; ok {
+		return "v:" + token, nil
+	}
+
+	meta, ok := m.seen[name]
+	if !ok || !meta.HasVersion() {
 		return "", fmt.Errorf("%w: %q", segment.ErrNoVersion, name)
 	}
 
 	return fmt.Sprintf("m:%d", meta.Version), nil
+}
+
+// writeKeyed is the writer of a segment that declares a version key: the members and the key change.
+func (m *metaSource) writeKeyed(name, token string, ids ...string) {
+	m.Set(name, ids)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.keyed[name] = token
+}
+
+func (m *metaSource) setOutage(on bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.outage = on
 }
 
 // write is what the segment writer does: the members and the metadata change.
@@ -107,11 +147,19 @@ func (m *metaSource) refreshCount() int {
 	return m.refreshes
 }
 
-type metaBinder struct{ source *metaSource }
+type metaBinder struct {
+	source *metaSource
+	bound  []segmentruntime.BoundDefinition
+	mu     sync.Mutex
+}
 
 func (b *metaBinder) Bind(
-	_ string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	_ string, _ segment.MissingKey, defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
+	b.mu.Lock()
+	b.bound = append(b.bound, defs...)
+	b.mu.Unlock()
+
 	return &segmentruntime.Binding{
 		Provider: b.source, Versioner: b.source, Source: b.source, Meta: b.source,
 	}, nil
@@ -124,7 +172,13 @@ func snapDef(extra string) string {
 func metaView(t *testing.T, source *metaSource, doc string) *segmentruntime.View {
 	t.Helper()
 
-	builder := viewBuilderWith(t, lifeEnv(&metaBinder{source: source}))
+	return metaViewBound(t, &metaBinder{source: source}, doc)
+}
+
+func metaViewBound(t *testing.T, binder *metaBinder, doc string) *segmentruntime.View {
+	t.Helper()
+
+	builder := viewBuilderWith(t, lifeEnv(binder))
 
 	return buildAndCommit(t, builder, viewContent(t, segHeader+doc)).Runtime.FlagSets["a"].Segments.View
 }
@@ -200,7 +254,8 @@ func TestView_SnapshotFollowsTheMetadataVersion(t *testing.T) {
 }
 
 // What the relay saw of the writer is in the status: the version, the time (UTC), the count when there is one, and
-// the pending mark; a version that the definition declares wins and the metadata is not read for it.
+// the pending mark; a version that the definition declares wins and the metadata is not read for it. A version value
+// is not a source for a snapshot segment (it is pulled at every refresh), so it says none.
 func TestView_SnapshotStatus(t *testing.T) {
 	t.Parallel()
 
@@ -234,14 +289,22 @@ func TestView_SnapshotStatus(t *testing.T) {
 		},
 		{name: "no metadata", wantStatus: segmentruntime.SnapshotStatus{}, wantRefresh: 1},
 		{
-			name: "a declared key wins", extra: "    version: {key: ver}\n",
+			name: "a declared key wins", extra: metaKeyLine,
 			meta:       &segment.SDKMeta{Version: 4, UpdatedAt: updated},
 			wantStatus: segmentruntime.SnapshotStatus{VersionSource: segmentruntime.VersionFromKey},
 		},
 		{
 			name: "a declared value wins", extra: "    version: {value: v1}\n",
 			meta:       &segment.SDKMeta{Version: 4, UpdatedAt: updated},
-			wantStatus: segmentruntime.SnapshotStatus{VersionSource: segmentruntime.VersionFromValue},
+			wantStatus: segmentruntime.SnapshotStatus{},
+		},
+		{
+			name: "written for the first time: only the pending mark, pulled at every refresh",
+			meta: &segment.SDKMeta{Pending: true},
+			wantStatus: segmentruntime.SnapshotStatus{
+				SDK: segmentruntime.SDKMetaStatus{Pending: true},
+			},
+			wantRefresh: 1,
 		},
 	}
 
@@ -324,4 +387,179 @@ func TestView_LookupSegmentsDoNotFollowTheMetadata(t *testing.T) {
 
 	require.NoError(t, lookupOnly.RefreshVersions(t.Context(), start))
 	assert.Zero(t, only.refreshCount(), "no snapshot segment follows the metadata: nothing is read")
+}
+
+// During an outage of the store a segment that follows the metadata is told like one that declares a version key: its
+// version is an error, the held set keeps answering and says STALE, the failure is reported once; when the store is
+// back the set is pulled if the version moved meanwhile, and only then.
+func TestView_AnOutageOfTheMetadataIsAnOutageOfTheVersion(t *testing.T) {
+	t.Parallel()
+
+	start := time.Unix(1_000, 0)
+	source := newMetaSource()
+	keyed := "  - name: " + metaKeyed + "\n    connection: audiences\n    mode: snapshot\n    version: {key: ver}\n"
+
+	builder := viewBuilderWith(t, lifeEnv(&metaBinder{source: source}))
+	served := buildAndCommit(t, builder, viewContent(t, segHeader+snapDef("")+keyed)).Runtime.FlagSets["a"].Segments
+	view := served.View
+
+	type want struct {
+		state  segment.State
+		status segment.Status
+	}
+
+	steps := []struct {
+		act         func()
+		name        string
+		wantHealthy int
+		wantFailing int
+		wantPulls   int
+		want        want
+		wantErr     bool
+	}{
+		{
+			name: "loaded", wantPulls: 2, wantHealthy: 2,
+			act:  func() { source.write(metaSnap, 1, memberAlice); source.writeKeyed(metaKeyed, "1", memberAlice) },
+			want: want{state: segment.Member, status: segment.StatusHealthy},
+		},
+		{
+			name: "the store fails: reported, stale, the set is kept", wantPulls: 2, wantFailing: 2, wantErr: true,
+			act:  func() { source.setOutage(true) },
+			want: want{state: segment.Member, status: segment.StatusStale},
+		},
+		{
+			name: "still down: stale, not reported again", wantPulls: 2, wantFailing: 2,
+			act:  func() {},
+			want: want{state: segment.Member, status: segment.StatusStale},
+		},
+		{
+			name: "back, the writer changed the set meanwhile: pulled", wantPulls: 4, wantHealthy: 2,
+			act: func() {
+				source.write(metaSnap, 2, memberBob)
+				source.writeKeyed(metaKeyed, "2", memberBob)
+				source.setOutage(false)
+			},
+			want: want{state: segment.NotMember, status: segment.StatusHealthy},
+		},
+		{
+			name: "down again", wantPulls: 4, wantFailing: 2, wantErr: true,
+			act:  func() { source.setOutage(true) },
+			want: want{state: segment.NotMember, status: segment.StatusStale},
+		},
+		{
+			name: "back, nothing changed: healthy, not pulled", wantPulls: 4, wantHealthy: 2,
+			act:  func() { source.setOutage(false) },
+			want: want{state: segment.NotMember, status: segment.StatusHealthy},
+		},
+	}
+
+	for i, step := range steps {
+		step.act()
+
+		err := view.RefreshVersions(t.Context(), start.Add(time.Duration(i)*5*time.Second))
+		if step.wantErr {
+			require.ErrorIs(t, err, errStoreDown, step.name)
+		} else {
+			require.NoError(t, err, step.name)
+		}
+
+		for _, name := range []string{metaSnap, metaKeyed} {
+			state, status, ok := served.Catalog.Answer(name, memberAlice)
+			assert.True(t, ok, step.name+": "+name)
+			assert.Equal(t, step.want, want{state: state, status: status}, step.name+": "+name)
+		}
+
+		healthy, failing := view.Health()
+		assert.Equal(t, step.wantHealthy, healthy, step.name+": healthy")
+		assert.Equal(t, step.wantFailing, failing, step.name+": failing")
+		assert.Equal(t, step.wantPulls, source.Calls(segmenttest.OpMembers), step.name+": pulls")
+	}
+}
+
+// Only a snapshot segment that declares no version is bound to follow the metadata: a lookup segment, a segment with
+// a version key or a version value are not, so the store reads no metadata for them.
+func TestView_OnlyASnapshotWithoutVersionIsBoundToFollowTheMetadata(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		extra string
+		mode  string
+		want  bool
+	}{
+		{name: "snapshot, no version", mode: modeSnap, want: true},
+		{name: "snapshot, version key", mode: modeSnap, extra: metaKeyLine},
+		{name: "snapshot, version value", mode: modeSnap, extra: "    version: {value: v1}\n"},
+		{name: "lookup, no version", mode: "lookup"},
+		{name: "lookup, version key", mode: "lookup", extra: metaKeyLine},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			binder := &metaBinder{source: newMetaSource()}
+			doc := "  - name: " + metaSnap + "\n    connection: audiences\n    mode: " + tt.mode + "\n" + tt.extra
+			_ = metaViewBound(t, binder, doc)
+
+			require.Len(t, binder.bound, 1)
+			assert.Equal(t, tt.want, binder.bound[0].MetaVersion)
+		})
+	}
+}
+
+// A hand edit of a segment that the SDK wrote is not pulled until the metadata version moves, which is what the
+// documented repair does: a bump after the hand edit makes the relay pull the edited members.
+func TestView_AHandEditIsPulledAfterABump(t *testing.T) {
+	t.Parallel()
+
+	start := time.Unix(1_000, 0)
+	source := newMetaSource()
+	builder := viewBuilderWith(t, lifeEnv(&metaBinder{source: source}))
+	served := buildAndCommit(t, builder, viewContent(t, segHeader+snapDef(""))).Runtime.FlagSets["a"].Segments
+	view := served.View
+
+	steps := []struct {
+		act       func()
+		name      string
+		wantPulls int
+		wantAlice segment.State
+	}{
+		{
+			name: "written by the SDK", act: func() { source.write(metaSnap, 1, memberAlice) },
+			wantPulls: 1, wantAlice: segment.Member,
+		},
+		{
+			name: "an operator removes a member by hand: not seen", act: func() { source.Set(metaSnap, nil) },
+			wantPulls: 1, wantAlice: segment.Member,
+		},
+		{
+			name: "a bump: the hand edit is pulled", act: func() {
+				source.setMeta(metaSnap, segment.SDKMeta{
+					Version: 2, UpdatedAt: time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC),
+				})
+			},
+			wantPulls: 2, wantAlice: segment.NotMember,
+		},
+	}
+
+	for i, step := range steps {
+		step.act()
+
+		require.NoError(t, view.RefreshVersions(t.Context(), start.Add(time.Duration(i)*5*time.Second)), step.name)
+		assert.Equal(t, step.wantPulls, source.Calls(segmenttest.OpMembers), step.name+": pulls")
+
+		state, _, ok := served.Catalog.Answer(metaSnap, memberAlice)
+		assert.True(t, ok, step.name)
+		assert.Equal(t, step.wantAlice, state, step.name)
+	}
+}
+
+// A view that does not exist reports no snapshot segment.
+func TestView_SnapshotStatusOfNoView(t *testing.T) {
+	t.Parallel()
+
+	var view *segmentruntime.View
+
+	assert.Nil(t, view.SnapshotStatus())
 }

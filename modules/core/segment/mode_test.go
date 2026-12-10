@@ -311,3 +311,27 @@ func TestDefinitionMissingKeyAndLayout(t *testing.T) {
 	require.ErrorIs(t, keys.Validate(), segment.ErrKeysSnapshot)
 	assert.Equal(t, segment.MissingNotMember, segment.MissingKey("").Effective())
 }
+
+// A metadata has a version once the writer announced a change: the hash of a segment written for the first time
+// holds the pending mark only.
+func TestSDKMeta_HasVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		meta segment.SDKMeta
+		want bool
+	}{
+		{name: "nothing announced", meta: segment.SDKMeta{Pending: true}},
+		{name: "a version", meta: segment.SDKMeta{Version: 1}, want: true},
+		{name: "a time", meta: segment.SDKMeta{UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.meta.HasVersion())
+		})
+	}
+}

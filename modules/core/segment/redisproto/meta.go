@@ -144,7 +144,8 @@ const metaPairWidth = 2
 
 // DecodeMetaReply reads the reply of HMGET of the fields of [MetaReadFields]: one value for each field, present
 // says which of them the hash has. A hash that has none of them is absent (found is false, no error); one that has
-// some and cannot be decoded is [ErrBadMeta].
+// some and cannot be decoded is [ErrBadMeta]. A hash with only the pending mark is found, with a zero Meta: a segment
+// that is written for the first time.
 func DecodeMetaReply(values []string, present []bool) (MetaReply, bool, error) {
 	fields := MetaReadFields()
 	if len(values) != len(fields) || len(present) != len(fields) {
@@ -168,8 +169,9 @@ func DecodeMetaReply(values []string, present []bool) (MetaReply, bool, error) {
 		pairs = append(pairs, name, values[i])
 	}
 
-	if len(pairs) == 0 && !pending {
-		return MetaReply{}, false, nil
+	if len(pairs) == 0 {
+		// a hash with only the pending mark is a segment that is written for the first time: nothing is announced yet
+		return MetaReply{Pending: pending}, pending, nil
 	}
 
 	meta, err := DecodeMeta(pairs)

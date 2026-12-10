@@ -2,13 +2,14 @@ package model
 
 import "time"
 
-// SegmentVersionInfo is where the version of one snapshot segment comes from: the version key or the version value of
-// its definition, or the metadata that the segment writer (the SDK) records when the definition declares none. A
-// segment with no version is read in full at every refresh and has no source.
+// SegmentVersionInfo is where the version of one snapshot segment comes from: the version key of its definition, or the
+// metadata that the segment writer (the SDK) records when the definition declares none. A segment that nothing versions
+// (including one that declares only a version value, which a snapshot segment does not use) is read in full at every
+// refresh and has no source.
 type SegmentVersionInfo struct {
 	// Name is the name of the segment.
 	Name string `json:"name"`
-	// VersionSource is "key", "value" or "sdk".
+	// VersionSource is "key" or "sdk".
 	VersionSource string `json:"versionSource,omitempty"`
 	// SDK is the metadata as the relay last read it; left out when the segment has none.
 	SDK SegmentSDKMetaInfo `json:"sdk,omitzero"`
@@ -16,8 +17,8 @@ type SegmentVersionInfo struct {
 
 // SegmentSDKMetaInfo is the metadata of the segment writer as the relay last read it. It holds no member and no key.
 type SegmentSDKMetaInfo struct {
-	// UpdatedAt is the time of the last change, in UTC.
-	UpdatedAt time.Time `json:"updatedAt"`
+	// UpdatedAt is the time of the last change, in UTC; left out while the segment is written for the first time.
+	UpdatedAt time.Time `json:"updatedAt,omitzero"`
 	// Members is the number of members after the last change; left out when the writer did not count them.
 	Members *int64 `json:"members,omitempty"`
 	// Version is the counter of the changes of the writer.

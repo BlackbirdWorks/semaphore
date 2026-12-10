@@ -93,11 +93,25 @@ redis-cli SET semaphore:segment:beta:version "$(date +%s)"
   whole set at every refresh.
 - On a `valkey` connection, a `snapshot` segment that declares no `version` follows the metadata that the
   [segments SDK](segments-sdk.md) writes. The relay reads it every `5s`, in one round trip for all such segments of a
-  connection, and pulls the set again only when the SDK changed it. A set written by hand has no metadata and is
-  pulled at every refresh, as before. A `version.key` or `version.value` in the definition wins.
+  segments file on one connection (the flag sets that share a segments file share the read; each other segments file
+  that uses the connection costs one more), and pulls the set again only when the SDK changed it. A set written by
+  hand has no metadata and is pulled at every refresh, as before. A `version.key` in the definition wins and the
+  metadata is not read. A snapshot segment does not use `version.value`: with only that, it is pulled at every refresh.
+  - A segment that is written through the SDK is changed through the SDK (or `semaphore-cli segment`). The relay
+    pulls it only when the metadata version moved, so a hand edit (`SADD`, `SREM`) of such a segment is not seen until
+    the next SDK write. After a hand edit run `semaphore-cli segment bump`. To manage a segment by hand, do not write
+    it with the SDK, or delete its metadata key, `<keyPrefix>{<name>}:meta` (`semaphore:segment:{vip}:meta` for
+    the segment `vip` with the default prefix).
+  - The relay takes the version and the time of the change as the token, so a segment that is deleted and imported
+    again, even with the same counter, is pulled. It is tested against a single Valkey node, not against Valkey
+    Cluster.
+  - If the store fails while the relay reads the metadata, the segment counts as failed in that poll, like a failed
+    read of a `version.key`: it answers `STALE` and the relay reports it, until a poll works.
   - The user of the connection needs `+hmget` too. Without it the relay logs one warning and follows no metadata.
-  - `/info` shows it for each flag set under `config.flagSets[].segments.dynamicStates.snapshots`: `versionSource` (`sdk`, `key` or
-    `value`), and for `sdk` the `version`, `updatedAt` (UTC), `members` and `pending` that the relay read.
+  - `/info` shows it for each flag set under `config.flagSets[].segments.dynamicStates.snapshots`: `versionSource`
+    (`sdk` or `key`; left out when nothing versions the segment and it is pulled at every refresh), and for `sdk` the
+    `version`, `updatedAt` (UTC), `members` and `pending` that the relay read. A segment that the SDK writes for the
+    first time shows `pending` and no version until the first change is announced.
   - A `lookup` segment does not follow it: its cache entries expire, and an SDK change drops nothing.
 - To replace a segment, build the new set under another key and rename it over the old one. Do not delete it and add
   members again. Redis and Valkey remove an empty set, so an emptied segment looks missing.

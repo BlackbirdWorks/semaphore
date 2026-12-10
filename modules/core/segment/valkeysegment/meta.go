@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/valkey-io/valkey-go"
 
@@ -22,6 +23,9 @@ var _ segment.MetaWatcher = (*Provider)(nil)
 type metaState struct {
 	seen map[string]segment.SDKMeta
 	bad  map[string]bool
+	// failed holds the error of the metadata read of this pass for each segment whose read failed (not absent, not
+	// denied): the version of such a segment is that error, whatever was read before.
+	failed map[string]error
 }
 
 // metaKeyOf is the key of the metadata of a segment that follows it, and empty for one that does not: a version key of
@@ -59,21 +63,55 @@ func (p *Provider) MetaOf(name string) (segment.SDKMeta, bool) {
 	return meta, ok
 }
 
-// metaVersion is the version token of a segment that follows the metadata, and false when it has no metadata.
-func (p *Provider) metaVersion(name string) (string, bool) {
-	meta, ok := p.MetaOf(name)
-	if !ok {
-		return "", false
+// metaVersion is the version token of a segment that follows the metadata: false when it has no announced metadata,
+// and the error of the read when the read of this pass failed (what was read before is never a fresh token). The token
+// is the version and the time of the change as one opaque string, so a hash that is deleted and written again with the
+// same counter is still a change; a metadata with no time is the version alone.
+func (p *Provider) metaVersion(name string) (string, bool, error) {
+	p.metaMu.Lock()
+	defer p.metaMu.Unlock()
+
+	failure := p.meta.failed[name]
+	if failure != nil {
+		return "", false, failure
 	}
 
-	return redisproto.MetaVersionPrefix + strconv.FormatInt(meta.Version, 10), true
+	meta, ok := p.meta.seen[name]
+	if !ok || !meta.HasVersion() {
+		return "", false, nil
+	}
+
+	token := redisproto.MetaVersionPrefix + strconv.FormatInt(meta.Version, 10)
+	if !meta.UpdatedAt.IsZero() {
+		token += ":" + meta.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	}
+
+	return token, true, nil
+}
+
+// failMeta marks the read of every segment that follows the metadata as failed for this pass, keeping what was read,
+// and returns err.
+func (p *Provider) failMeta(err error) error {
+	p.metaMu.Lock()
+	defer p.metaMu.Unlock()
+
+	failed := make(map[string]error, len(p.metaSegs))
+	for _, name := range p.metaSegs {
+		failed[name] = err
+	}
+
+	p.meta.failed = failed
+
+	return err
 }
 
 // RefreshMeta implements [segment.MetaWatcher]: one HMGET for each segment that follows the metadata, all in one
 // DoMulti (a cluster client sends each to its node). A segment with no metadata is absent, a hash that cannot be
 // decoded is read as absent and reported once with [redisproto.ErrBadMeta] (the error names the segment, never the
 // key or a value). A user that is denied HMGET turns the following off for this provider, with one warning. A failure
-// of the store keeps what was read before and is returned.
+// of the store is returned and keeps what was read before for [Provider.MetaOf], but the version of the segments whose
+// read failed is that error until a pass works: the holder then reports an outage as it does for a failed GET of a
+// version key.
 func (p *Provider) RefreshMeta(ctx context.Context) error {
 	if len(p.metaSegs) == 0 || p.metaOff.Load() {
 		return nil
@@ -86,7 +124,7 @@ func (p *Provider) RefreshMeta(ctx context.Context) error {
 
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
-		return fmt.Errorf("valkey segment: metadata: %w", ctxErr)
+		return p.failMeta(fmt.Errorf("valkey segment: metadata: %w", ctxErr))
 	}
 
 	builder := p.client.B()
@@ -103,7 +141,7 @@ func (p *Provider) RefreshMeta(ctx context.Context) error {
 	if len(results) != len(cmds) {
 		p.record(ClassProtocol)
 
-		return fmt.Errorf("%w: %d replies for %d commands", ErrProtocol, len(results), len(cmds))
+		return p.failMeta(fmt.Errorf("%w: %d replies for %d commands", ErrProtocol, len(results), len(cmds)))
 	}
 
 	return p.applyMeta(ctx, callCtx, results)
@@ -113,6 +151,7 @@ func (p *Provider) RefreshMeta(ctx context.Context) error {
 func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.ValkeyResult) error {
 	seen := make(map[string]segment.SDKMeta, len(results))
 	bad := map[string]bool{}
+	failed := map[string]error{}
 
 	var errs []error
 
@@ -136,11 +175,13 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 
 			return nil
 		default:
-			// the store failed for this one: what was read before stays, and the failure is the answer
+			// the store failed for this one: what was read before stays for the status, and the failure is the version
 			res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
 			p.record(res.classify(replyErr))
 
-			errs = append(errs, fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr))
+			failure := fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr)
+			errs = append(errs, failure)
+			failed[name] = failure
 			p.keepMeta(name, seen, bad)
 		}
 	}
@@ -149,7 +190,7 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 		p.record(ClassNone)
 	}
 
-	errs = append(errs, p.storeMeta(seen, bad)...)
+	errs = append(errs, p.storeMeta(seen, bad, failed)...)
 
 	return errors.Join(errs...)
 }
@@ -169,7 +210,7 @@ func (p *Provider) keepMeta(name string, seen map[string]segment.SDKMeta, bad ma
 }
 
 // storeMeta swaps the new state in and returns an error for each segment whose metadata just became unreadable.
-func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]bool) []error {
+func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]bool, failed map[string]error) []error {
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 
@@ -182,7 +223,7 @@ func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]boo
 		}
 	}
 
-	p.meta = metaState{seen: seen, bad: bad}
+	p.meta = metaState{seen: seen, bad: bad, failed: failed}
 
 	return errs
 }

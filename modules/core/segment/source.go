@@ -90,14 +90,21 @@ type SDKMeta struct {
 	Pending bool
 }
 
+// HasVersion reports whether the writer has announced a change: the hash of a segment that is being written for the
+// first time holds only the pending mark, and has no version yet.
+func (m SDKMeta) HasVersion() bool {
+	return m.Version != 0 || !m.UpdatedAt.IsZero()
+}
+
 // MetaWatcher reads the metadata of the segments that follow it, all in one round trip, and keeps what it read. A
 // snapshot segment that follows it takes the version of the metadata as its version token ([Versioner]), so the set is
 // pulled when the writer changed it and not on every refresh. A segment with no metadata (written by hand) has the
 // error [ErrNoVersion] as before. The calls are safe for concurrent use.
 type MetaWatcher interface {
 	// RefreshMeta reads the metadata of every segment that follows it, with one round trip. A metadata that cannot be
-	// decoded is read as absent and reported once, in the error, until it is readable again; a store that fails keeps
-	// what was read before.
+	// decoded is read as absent and reported once, in the error, until it is readable again. A store that fails keeps
+	// what was read before for [MetaWatcher.MetaOf], but the version of every segment that follows it is an error
+	// until a refresh works: what was read before is never a fresh version.
 	RefreshMeta(ctx context.Context) error
 	// MetaOf returns the metadata that the last RefreshMeta read for the segment; false when there is none, or the
 	// segment does not follow it.

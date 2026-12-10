@@ -67,8 +67,9 @@ func loggedContext(t *testing.T) (context.Context, *bytes.Buffer) {
 	return logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil))), &logs
 }
 
-// The version of a segment that follows the metadata is the version of the metadata once RefreshMeta read it: it
-// moves with the writer, a version that goes back is another token, and a segment with no metadata has no version.
+// The version of a segment that follows the metadata is the version and the time of the metadata once RefreshMeta read
+// them: it moves with the writer, a version that goes back is another token, the same counter at another time (the
+// hash was deleted and written again) is another token, and a segment with no metadata has no version.
 func TestProvider_RefreshMeta_Version(t *testing.T) {
 	t.Parallel()
 
@@ -84,14 +85,14 @@ func TestProvider_RefreshMeta_Version(t *testing.T) {
 	}{
 		{name: "before any read", act: func() { writeMeta(srv, snapAlpha, 3) }},
 		{
-			name: "read", act: func() {}, wantVersion: "m:3", wantFound: true,
+			name: "read", act: func() {}, wantVersion: "m:3:2026-12-01T10:00:00Z", wantFound: true,
 			wantMeta: segment.SDKMeta{Version: 3, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
 		},
 		{
 			name: "the writer changed it, with a count and a mark", act: func() {
 				writeMeta(srv, snapAlpha, 4, "members", "12", "pending", "chg-1")
 			},
-			wantVersion: "m:4", wantFound: true,
+			wantVersion: "m:4:2026-12-01T10:00:00Z", wantFound: true,
 			wantMeta: segment.SDKMeta{
 				Version: 4, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Members: 12, HasMembers: true,
 				Pending: true,
@@ -99,8 +100,20 @@ func TestProvider_RefreshMeta_Version(t *testing.T) {
 		},
 		{
 			name: "a version that goes back is another token", act: func() { writeMeta(srv, snapAlpha, 2) },
-			wantVersion: "m:2", wantFound: true,
+			wantVersion: "m:2:2026-12-01T10:00:00Z", wantFound: true,
 			wantMeta: segment.SDKMeta{Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+		},
+		{
+			name: "the same pair read again is the same token", act: func() { writeMeta(srv, snapAlpha, 2) },
+			wantVersion: "m:2:2026-12-01T10:00:00Z", wantFound: true,
+			wantMeta: segment.SDKMeta{Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+		},
+		{
+			name: "the same version at another time is another token", act: func() {
+				writeMeta(srv, snapAlpha, 2, "updatedAt", "2026-12-01T10:00:07.5Z")
+			},
+			wantVersion: "m:2:2026-12-01T10:00:07.5Z", wantFound: true,
+			wantMeta: segment.SDKMeta{Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 7, 500000000, time.UTC)},
 		},
 		{name: "the metadata is gone", act: func() { srv.removeHash(metaKeyOf(snapAlpha)) }},
 	}
@@ -162,7 +175,7 @@ func TestProvider_RefreshMeta_OneRoundTrip(t *testing.T) {
 			for i, name := range tt.names {
 				version, err := prov.Version(t.Context(), name)
 				require.NoError(t, err)
-				assert.Equal(t, "m:"+strconv.Itoa(i+1), version, name)
+				assert.Equal(t, "m:"+strconv.Itoa(i+1)+":"+metaUpdated, version, name)
 			}
 		})
 	}
@@ -219,7 +232,7 @@ func TestProvider_RefreshMeta_BadMetadata(t *testing.T) {
 
 			version, err := prov.Version(t.Context(), snapAlpha)
 			require.NoError(t, err)
-			assert.Equal(t, "m:1", version)
+			assert.Equal(t, "m:1:"+metaUpdated, version)
 
 			tt.write(srv)
 			require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta)
@@ -344,8 +357,9 @@ func TestProvider_Init_ProbesTheMetadataRead(t *testing.T) {
 	}
 }
 
-// A store that fails keeps what was read before and the error is returned; a segment with a wrong reply shape is a
-// protocol error.
+// A store that fails is an error of the version, as a failed GET of a version key is: what was read before stays for
+// MetaOf (the status) but is never a fresh token, so the holder cannot conclude that the set is up to date. A pass
+// that works ends it. A segment with a wrong reply shape is a protocol error.
 func TestProvider_RefreshMeta_StoreFailure(t *testing.T) {
 	t.Parallel()
 
@@ -360,8 +374,13 @@ func TestProvider_RefreshMeta_StoreFailure(t *testing.T) {
 	require.Error(t, prov.RefreshMeta(t.Context()))
 
 	version, err := prov.Version(t.Context(), snapAlpha)
-	require.NoError(t, err)
-	assert.Equal(t, "m:3", version, "what was read before stays")
+	require.Error(t, err, "the failed read is the version")
+	require.NotErrorIs(t, err, segment.ErrNoVersion)
+	assert.Empty(t, version, "what was read before is not a fresh token")
+
+	meta, found := prov.MetaOf(snapAlpha)
+	assert.True(t, found, "what was read before stays for the status")
+	assert.Equal(t, int64(3), meta.Version)
 
 	srv.Heal()
 	writeMeta(srv, snapAlpha, 4)
@@ -369,7 +388,21 @@ func TestProvider_RefreshMeta_StoreFailure(t *testing.T) {
 
 	version, err = prov.Version(t.Context(), snapAlpha)
 	require.NoError(t, err)
-	assert.Equal(t, "m:4", version)
+	assert.Equal(t, "m:4:"+metaUpdated, version)
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, prov.RefreshMeta(canceled), context.Canceled)
+
+	_, err = prov.Version(t.Context(), snapAlpha)
+	require.ErrorIs(t, err, context.Canceled, "a pass that did not run is not a fresh token either")
+
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+
+	version, err = prov.Version(t.Context(), snapAlpha)
+	require.NoError(t, err)
+	assert.Equal(t, "m:4:"+metaUpdated, version)
 
 	srv.answerOnly(nameHMGet, "$3\r\nfoo\r\n")
 	require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta, "a reply that is not a list")
@@ -422,4 +455,31 @@ func TestProvider_RefreshMeta_BadMetadataSurvivesAFailure(t *testing.T) {
 
 	srv.answerOnly(nameHMGet, "*6\r\n:1\r\n:1\r\n:1\r\n:1\r\n:1\r\n:1\r\n")
 	require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta)
+}
+
+// A segment that the SDK writes for the first time has only the pending mark in its hash: that is not malformed and
+// reports nothing, the segment has no version yet (pulled at every refresh), and the status shows the mark. The first
+// announced change gives it a version.
+func TestProvider_RefreshMeta_FirstWriteIsPending(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+	prov := metaProvider(t, srv, snapAlpha)
+
+	srv.setHash(metaKeyOf(snapAlpha), "pending", "chg-1")
+	require.NoError(t, prov.RefreshMeta(t.Context()), "not reported")
+
+	_, err := prov.Version(t.Context(), snapAlpha)
+	require.ErrorIs(t, err, segment.ErrNoVersion)
+
+	meta, found := prov.MetaOf(snapAlpha)
+	assert.True(t, found)
+	assert.Equal(t, segment.SDKMeta{Pending: true}, meta)
+
+	writeMeta(srv, snapAlpha, 1)
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+
+	version, err := prov.Version(t.Context(), snapAlpha)
+	require.NoError(t, err)
+	assert.Equal(t, "m:1:"+metaUpdated, version)
 }
