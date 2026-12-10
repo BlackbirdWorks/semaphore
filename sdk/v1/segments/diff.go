@@ -659,13 +659,19 @@ func (r *run) dropPending(ctx context.Context) {
 
 // seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
 // one that it saw, so a newer one that a change sets meanwhile stays. A read that fails is an error and nothing is
-// written: it does not say that there is no mark, and a signal that went on would leave an older mark behind.
+// written: it does not say that there is no mark, and a signal that went on would leave an older mark behind. A record
+// that cannot be decoded ([ErrBadMeta]) is the exception: the store answered, the record is what the signal rewrites,
+// and no mark can be read from it, so none is cleared (a mark stays for the next call to announce).
 func (r *run) seePending(ctx context.Context) error {
 	if r.pending != "" {
 		return nil
 	}
 
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if errors.Is(err, ErrBadMeta) {
+		return nil
+	}
+
 	if err != nil {
 		return fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
 	}

@@ -807,3 +807,26 @@ func TestWriter_noChange(t *testing.T) {
 
 	segmenttest.RunNoChange(t, func(*testing.T) store.Store { return segmentstest.NewMemory() })
 }
+
+// badMetaStore is a store whose metadata record cannot be decoded.
+type badMetaStore struct{ *segmentstest.Memory }
+
+func (badMetaStore) Meta(context.Context, string) (store.Meta, bool, error) {
+	return store.Meta{}, false, segments.ErrBadMeta
+}
+
+// TestWriter_Bump_repairsUndecodableMeta: a record that cannot be decoded is what bump rewrites, so the read error is
+// not a stop (it is for a store that fails).
+func TestWriter_Bump_repairsUndecodableMeta(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	writer, err := segments.New(badMetaStore{Memory: mem}, definitions(), segments.WithWait(instant))
+	require.NoError(t, err)
+
+	rep, err := writer.Bump(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.NotEmpty(t, rep.Version)
+	assert.Equal(t, int64(1), rep.MetaVersion)
+	assert.Equal(t, 1, countCalls(mem, 0, metaVIP))
+}
