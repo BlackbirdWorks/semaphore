@@ -286,8 +286,10 @@ segments:
 - **Read-only ACL.** The relay only reads. The user cannot write.
   - The lines below are tested against a real store (`TestE2E_ReadOnlyACLIsSufficientAndMinimal`): with the line the
     relay serves the set and the `keys` layout, both modes and the existence check.
-  - Without any one command (`hello` excepted, see below) the feature that needs it answers `STORE_ERROR` for a value
-    that is in no set, and the relay stays ready.
+  - Without any one command (`hello` and `hmget` excepted, see below) the feature that needs it answers `STORE_ERROR`
+    for a value that is in no set, and the relay stays ready.
+  - Without `hmget` the relay does not answer `STORE_ERROR`: it logs one warning, stops following the SDK metadata of the
+    segments, and loads the members of a `snapshot` segment with no `version` at every refresh.
   - A value that is in the set is a member whatever the existence check says (`SMISMEMBER` answered).
 
   `valkey` (replace `<password>`; the relay reads it from a `fromEnv` or `fromFile` reference):
@@ -308,6 +310,7 @@ segments:
   | `smismember` | the `set` layout (every lookup of a set) |
   | `exists` | the `keys` layout, and `missingKey: unknown` |
   | `sscan`, `get` | the `snapshot` mode: the members, and the version key |
+  | `hmget` | `valkey` only: the SDK metadata that a `snapshot` segment with no `version` follows. Without it the segment is loaded at every refresh (one warning) |
   | `multi`, `exec` | the existence check of `missingKey: unknown` is one transaction (`atomic`, on by default, `redis` and `valkey`) |
 
   Narrow `~*` to your key patterns (for example `~segments:*`) when the store is shared. A `redis` connection with `script: true` needs `+evalsha +eval` (or `+evalsha_ro +eval_ro`) instead of `+multi +exec`, see [the Redis page](segments-redis.md).

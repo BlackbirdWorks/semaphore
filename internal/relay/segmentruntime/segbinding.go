@@ -52,6 +52,7 @@ type segBinding struct {
 	res            *resolver.Resolver
 	ids            map[string]string
 	holders        map[string]*snapshot.Holder
+	srcs           map[string]*switchSource
 	refused        map[string]error
 	holdErr        string
 	metaErr        string
@@ -93,6 +94,7 @@ type carry struct {
 
 type carriedHolder struct {
 	holder *snapshot.Holder
+	src    *switchSource
 	id     string
 }
 
@@ -156,7 +158,7 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 
 		for name, holder := range held.b.holders {
 			if id, ok := snapshots[name]; ok && id == held.b.ids[name] {
-				out.holders[name] = carriedHolder{holder: holder, id: id}
+				out.holders[name] = carriedHolder{holder: holder, src: held.b.srcs[name], id: id}
 			}
 		}
 
@@ -281,6 +283,7 @@ func (e *Env) bindObject(
 	out := &segBinding{
 		connection:  key.connection,
 		holders:     map[string]*snapshot.Holder{},
+		srcs:        map[string]*switchSource{},
 		ids:         map[string]string{},
 		refused:     map[string]error{},
 		lastOK:      map[string]time.Time{},
@@ -288,7 +291,7 @@ func (e *Env) bindObject(
 		tracing:     e.Tracing,
 	}
 	values := map[string]string{}
-	reuse := map[string]*snapshot.Holder{}
+	reuse := map[string]carriedHolder{}
 
 	for _, def := range defs {
 		bounds = append(bounds, BoundDefinition{
@@ -309,7 +312,7 @@ func (e *Env) bindObject(
 			out.snapInterval = minInterval(out.snapInterval, interval)
 
 			if old, ok := carried.holders[def.Name]; ok && old.id == id {
-				reuse[def.Name] = old.holder
+				reuse[def.Name] = old
 			}
 
 			continue
@@ -407,7 +410,7 @@ func (b *segBinding) arm(segs map[string]resolver.SegmentOptions, binding *Bindi
 
 // buildCarry is what a binding takes over from the previous generation of its object.
 type buildCarry struct {
-	holders map[string]*snapshot.Holder
+	holders map[string]carriedHolder
 	lookup  carriedLookup
 }
 
@@ -432,14 +435,22 @@ func (b *segBinding) build(
 
 	for _, name := range b.snapshots {
 		if held, ok := take.holders[name]; ok {
-			b.holders[name] = held
-			b.lastClass[name] = held.Status().LastError
+			b.takeHolder(name, held, binding.Source)
 			served = append(served, name)
 
 			continue
 		}
 
-		holder, err := snapshot.New(name, binding.Source, snapshot.Options{Missing: key.missing})
+		var src segment.SnapshotSource
+
+		var swap *switchSource
+
+		if binding.Source != nil {
+			swap = newSwitchSource(binding.Source)
+			src = swap
+		}
+
+		holder, err := snapshot.New(name, src, snapshot.Options{Missing: key.missing})
 		if err != nil {
 			// a store that cannot list members refuses its snapshot definitions alone: its lookups keep working
 			b.refused[name] = fmt.Errorf(
@@ -453,10 +464,34 @@ func (b *segBinding) build(
 		}
 
 		b.holders[name] = holder
+		b.srcs[name] = swap
 		served = append(served, name)
 	}
 
 	b.snapshots = served
+}
+
+// takeHolder keeps the holder of the previous generation with the set and the token it holds. Its source is the one of
+// the new binding, switched when the generation is committed: the metadata that gives the version is read (refreshed)
+// by the provider of the binding that polls, never by the provider of a binding that is retired.
+func (b *segBinding) takeHolder(name string, held carriedHolder, source segment.SnapshotSource) {
+	b.holders[name] = held.holder
+	b.srcs[name] = held.src
+	b.lastClass[name] = held.holder.Status().LastError
+
+	if source == nil || held.src == nil {
+		return
+	}
+
+	prior := b.apply
+
+	b.apply = func() {
+		if prior != nil {
+			prior()
+		}
+
+		held.src.set(source)
+	}
 }
 
 // reuseResolver keeps the resolver of the previous generation and gives it the segments of this one: a segment whose

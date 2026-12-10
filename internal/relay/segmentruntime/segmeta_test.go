@@ -148,10 +148,22 @@ func (m *metaSource) refreshCount() int {
 	return m.refreshes
 }
 
+// fork is another provider on the same store: it has the same members and metadata, and its own read of the metadata.
+func (m *metaSource) fork() *metaSource {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return &metaSource{
+		MemorySource: m.MemorySource, stored: m.stored, seen: map[string]segment.SDKMeta{}, keyed: m.keyed,
+	}
+}
+
 type metaBinder struct {
 	source *metaSource
 	bound  []segmentruntime.BoundDefinition
 	mu     sync.Mutex
+	// forks gives each binding a provider of its own, as the Valkey connection does.
+	forks bool
 }
 
 func (b *metaBinder) Bind(
@@ -161,8 +173,13 @@ func (b *metaBinder) Bind(
 	b.bound = append(b.bound, defs...)
 	b.mu.Unlock()
 
+	source := b.source
+	if b.forks {
+		source = b.source.fork()
+	}
+
 	return &segmentruntime.Binding{
-		Provider: b.source, Versioner: b.source, Source: b.source, Meta: b.source,
+		Provider: source, Versioner: source, Source: source, Meta: source,
 	}, nil
 }
 
@@ -571,4 +588,99 @@ func TestView_SnapshotStatusOfNoView(t *testing.T) {
 	var view *segmentruntime.View
 
 	assert.Nil(t, view.SnapshotStatus())
+}
+
+// A reload that changes another segment of the object hands the unchanged snapshot to the new binding, whose provider
+// reads the metadata from then on: the carried holder follows that provider, so a change of the writer after the reload
+// is pulled (it is never read from the provider of the retired binding, whose metadata nobody refreshes).
+func TestView_ACarriedSnapshotFollowsTheMetadataOfTheNewBinding(t *testing.T) {
+	t.Parallel()
+
+	start := time.Unix(1_000, 0)
+	source := newMetaSource()
+	builder := viewBuilderWith(t, lifeEnv(&metaBinder{source: source, forks: true}))
+
+	keyed := func(key string) string {
+		return "  - name: " + metaKeyed + "\n    connection: audiences\n    mode: snapshot\n    version: {key: " + key + "}\n"
+	}
+
+	first := buildAndCommit(t, builder, viewContent(t, segHeader+snapDef("")+keyed("ver"))).
+		Runtime.FlagSets["a"].Segments.View
+
+	source.write(metaSnap, 1, memberAlice)
+	source.writeKeyed(metaKeyed, "1", memberAlice)
+	require.NoError(t, first.RefreshVersions(t.Context(), start))
+	require.Equal(t, 2, source.Calls(segmenttest.OpMembers), "both pulled once")
+
+	second := buildAndCommit(t, builder, revision(viewContent(t, segHeader+snapDef("")+keyed("other")), 2)).
+		Runtime.FlagSets["a"].Segments.View
+
+	steps := []struct {
+		act       func()
+		name      string
+		wantPulls int
+	}{
+		{name: "after the reload: the new key is pulled, the carried set is not", act: func() {}, wantPulls: 3},
+		{name: "nothing changed", act: func() {}, wantPulls: 3},
+		{
+			name: "the writer changed the carried segment", act: func() { source.write(metaSnap, 2, memberBob) },
+			wantPulls: 4,
+		},
+		{name: "and then quiet", act: func() {}, wantPulls: 4},
+	}
+
+	for i, step := range steps {
+		step.act()
+
+		require.NoError(t, second.RefreshVersions(t.Context(), start.Add(time.Duration(i+1)*5*time.Second)), step.name)
+		assert.Equal(t, step.wantPulls, source.Calls(segmenttest.OpMembers), step.name)
+	}
+
+	assert.Equal(t, int64(2), second.SnapshotStatus()[metaSnap].SDK.Version, "the status is the new provider's")
+}
+
+// The metadata is read once for each pass of the binding, however many segments follow it, and the binding wakes at the
+// shortest interval of its snapshot segments: alone the metadata is read every 5s (the default), and beside a keyed
+// snapshot with a 1s interval it is read every second.
+func TestView_TheMetadataReadFollowsTheIntervalOfTheBinding(t *testing.T) {
+	t.Parallel()
+
+	second := func(name string) string {
+		return "  - name: " + name + "\n    connection: audiences\n    mode: snapshot\n"
+	}
+
+	tests := []struct {
+		name      string
+		doc       string
+		wantReads int // metadata reads in 6 seconds, one pass offered each second
+	}{
+		{name: "alone: the default interval", doc: snapDef(""), wantReads: 2},
+		{
+			name:      "two segments that follow it: still one read for each pass",
+			doc:       snapDef("") + second(metaLookup),
+			wantReads: 2,
+		},
+		{
+			name: "beside a keyed snapshot of 1s: its interval",
+			doc: snapDef("") + second(metaKeyed) +
+				"    version: {key: ver, interval: 1s}\n",
+			wantReads: 6,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			start := time.Unix(1_000, 0)
+			source := newMetaSource()
+			view := metaView(t, source, tt.doc)
+
+			for i := range 6 {
+				require.NoError(t, view.RefreshVersions(t.Context(), start.Add(time.Duration(i)*time.Second)))
+			}
+
+			assert.Equal(t, tt.wantReads, source.refreshCount())
+		})
+	}
 }

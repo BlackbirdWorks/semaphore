@@ -6,11 +6,13 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
@@ -672,4 +674,103 @@ func TestProvider_RefreshMeta_HolderGoesStaleInAnOutage(t *testing.T) {
 		assert.Equal(t, step.wantClass, holder.Status().LastError, step.name)
 		assert.Equal(t, step.wantPulls, holder.Status().Pulls, step.name)
 	}
+}
+
+// lateClient lets the first DoMulti read from the server and then holds its reply until the test lets it go: the
+// reply is late for the caller, as when a goroutine is descheduled between the read and the write of the state.
+type lateClient struct {
+	valkey.Client
+
+	got     chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+	// short drops the replies of the held call: the caller sees a reply that does not fit its commands.
+	short bool
+}
+
+func (c *lateClient) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
+	results := c.Client.DoMulti(ctx, multi...)
+
+	if c.calls.Add(1) == 1 {
+		close(c.got)
+		<-c.release
+
+		if c.short {
+			return nil
+		}
+	}
+
+	return results
+}
+
+// A read that worked and whose reply is late must not bring the metadata back after another call was denied HMGET:
+// the denial turns the following off for good, and the version of the segment is "no metadata" (pulled at every
+// refresh) whatever the late reply says. The relay refreshes the metadata of a provider from one pass at a time: this
+// is the guard of the state itself.
+func TestProvider_RefreshMeta_ALateReplyDoesNotUndoADenial(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		short   bool
+	}{
+		{name: "the late read worked", short: false, wantErr: nil},
+		{name: "the late read failed", short: true, wantErr: valkeysegment.ErrProtocol},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			lateReplyAfterDenial(t, tt.short, tt.wantErr)
+		})
+	}
+}
+
+func lateReplyAfterDenial(t *testing.T, short bool, wantErr error) {
+	t.Helper()
+
+	srv := newStubServer(t)
+	writeMeta(srv, snapAlpha, 3)
+
+	client, err := valkey.NewClient(*srv.clientOption())
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	late := &lateClient{Client: client, got: make(chan struct{}), release: make(chan struct{}), short: short}
+	prov, err := valkeysegment.New(late, &valkeysegment.Options{
+		Segments: map[string]valkeysegment.SegmentOptions{
+			snapAlpha: {Key: "seg:{alpha}", MetaVersion: true, Snapshot: true},
+		},
+		KeyPrefix: metaPrefix, Timeout: callTimeout,
+	})
+	require.NoError(t, err)
+
+	ctx, logs := loggedContext(t)
+	done := make(chan error, 1)
+
+	go func() { done <- prov.RefreshMeta(ctx) }()
+
+	<-late.got // the first read has its reply and is held
+
+	srv.refuse(nameHMGet)
+	require.NoError(t, prov.RefreshMeta(ctx), "the denied read")
+
+	close(late.release)
+
+	lateErr := <-done
+
+	if wantErr == nil {
+		require.NoError(t, lateErr, "the late read")
+	} else {
+		require.ErrorIs(t, lateErr, wantErr, "the late read")
+	}
+
+	_, err = prov.Version(ctx, snapAlpha)
+	require.ErrorIs(t, err, segment.ErrNoVersion)
+
+	_, found := prov.MetaOf(snapAlpha)
+	assert.False(t, found, "no metadata is kept after the denial")
+	assert.Equal(t, 1, strings.Count(logs.String(), "+hmget"), "one warning")
 }

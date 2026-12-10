@@ -170,8 +170,11 @@ func TestE2E_SnapshotMetadataOutageIsStale(t *testing.T) {
 	rig.publish(t)
 	rig.poll(t)
 
-	stale := func() bool {
-		return rig.core.Status().Segments.Sets[setName].Snapshots[sdkSegment].SDK.Stale
+	// the entry must be there: a missing entry reads as not stale and would pass the recovered phase for nothing
+	staleIs := func(want bool) bool {
+		entry, ok := rig.core.Status().Segments.Sets[setName].Snapshots[sdkSegment]
+
+		return ok && entry.SDK.Stale == want
 	}
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -180,11 +183,12 @@ func TestE2E_SnapshotMetadataOutageIsStale(t *testing.T) {
 			assert.True(collect, isMember(got), "%+v", got)
 		}
 	}, sdkMetaWait, poll, "loaded")
-	assert.False(t, stale())
+	assert.True(t, staleIs(false))
 
 	proxy.setDown(true)
 
-	require.Eventually(t, stale, sdkMetaWait, poll, "the status says that the metadata is the last good read")
+	require.Eventually(t, func() bool { return staleIs(true) }, sdkMetaWait, poll,
+		"the status says that the metadata is the last good read")
 
 	snapshots := rig.core.Status().Segments.Sets[setName].Snapshots[sdkSegment]
 	assert.Equal(t, segmentruntime.VersionFromSDK, snapshots.VersionSource)
@@ -205,20 +209,23 @@ func TestE2E_SnapshotMetadataOutageIsStale(t *testing.T) {
 		}
 	}
 
-	require.NotEmpty(t, shown)
+	var found, infoStale bool
 
 	for i := range shown {
 		if shown[i].Name == sdkSegment {
-			assert.True(t, shown[i].SDK.Stale, "/info says it too")
+			found, infoStale = true, shown[i].SDK.Stale
 		}
 	}
+
+	require.True(t, found, "/info lists the segment during the outage")
+	assert.True(t, infoStale, "/info says it too")
 
 	_, err = writer.Set(t.Context(), sdkSegment, []string{sdkAda, sdkMember})
 	require.NoError(t, err)
 
 	proxy.setDown(false)
 
-	require.Eventually(t, func() bool { return !stale() }, sdkMetaWait, poll, "a poll that works ends it")
+	require.Eventually(t, func() bool { return staleIs(false) }, sdkMetaWait, poll, "a poll that works ends it")
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		got, evalErr := tryEval(rig, "f-vip", sdkMember)

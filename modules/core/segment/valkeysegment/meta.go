@@ -97,6 +97,10 @@ func (p *Provider) failMeta(err error) error {
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 
+	if p.metaOff.Load() {
+		return err // a denied provider keeps no state: a read that was in flight when the denial came is dropped
+	}
+
 	failed := make(map[string]error, len(p.metaSegs))
 	for _, name := range p.metaSegs {
 		failed[name] = err
@@ -216,6 +220,10 @@ func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]boo
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 
+	if p.metaOff.Load() {
+		return nil // the denial came while this read was in flight: nothing of it is kept
+	}
+
 	var errs []error
 
 	for _, name := range slices.Sorted(maps.Keys(bad)) {
@@ -278,6 +286,7 @@ func (p *Provider) disableMeta(ctx context.Context) {
 		return
 	}
 
+	// the flag is set before the lock is taken: a write under the lock either sees it and is dropped, or is cleared here
 	p.metaMu.Lock()
 	p.meta = metaState{}
 	p.metaMu.Unlock()

@@ -92,8 +92,9 @@ redis-cli SET semaphore:segment:beta:version "$(date +%s)"
 - A `snapshot` segment reads the version and pulls the set again only when it changed. With no version it pulls the
   whole set at every refresh.
 - On a `valkey` connection, a `snapshot` segment that declares no `version` follows the metadata that the
-  [segments SDK](segments-sdk.md) writes. The relay reads it every `5s` (a fixed interval: `version.interval` applies to a declared `version.key` only, and the
-  metadata read has no setting of its own), in one round trip for all such segments of a
+  [segments SDK](segments-sdk.md) writes. The relay reads it every `5s` by default (the metadata read has no setting of its own: `version.interval` applies to a
+  declared `version.key` only; the read runs at the shortest interval of the snapshot segments of the same segments file
+  on the connection, so a keyed snapshot with `version.interval: 1s` makes it run every second too), in one round trip for all such segments of a
   segments file on one connection (the flag sets that share a segments file share the read; each other segments file
   that uses the connection costs one more), and pulls the set again only when the SDK changed it. A set written by
   hand has no metadata and is pulled at every refresh, as before. A `version.key` in the definition wins and the
