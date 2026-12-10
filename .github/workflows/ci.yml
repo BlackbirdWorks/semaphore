@@ -125,7 +125,8 @@ jobs:
       - uses: $/.github/actions/setup-go
       - run: task build-relayproxy-fips
 
-  # One Go module: the root module, which includes modules/core and rules.
+  # Three Go modules are linted (ALL_GO_MOD_DIRS in Taskfile.yml: the root module with modules/core, go-integration-tests
+  # and examples/full/client); tools/lint pins the golangci-lint version.
   lint:
     name: lint
     needs: [changes]

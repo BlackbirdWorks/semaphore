@@ -128,6 +128,12 @@ func TestParseErrors(t *testing.T) {
 			wantErr: bootstrap.ErrDuplicateName, wantPath: "connections.a", wantLine: 4,
 		},
 		{
+			name: "duplicate notifier name",
+			doc: "version: 2\nnotifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: U}}\n" +
+				"  n: {kind: webhook, endpointUrl: {fromEnv: V}}\n",
+			wantErr: bootstrap.ErrDuplicateName, wantPath: "notifiers.n", wantLine: 4,
+		},
+		{
 			name: "duplicate listener name",
 			doc: "version: 2\nserver:\n  listeners:\n" +
 				"    - {name: api, address: \":1\"}\n    - {name: api, address: \":2\"}\n",

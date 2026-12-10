@@ -301,6 +301,20 @@ tasks:
           run_cmd
         fi
 
+  test-all:
+    desc: Run the tests of the root and of examples/full/client through gotestsum (no Docker tag; the provider tests need relays, see provider-tests); EXTRA flags go after --
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
+    cmds:
+      - |
+        set -e
+        command -v gotestsum >/dev/null || { echo "gotestsum is not installed: go install gotest.tools/gotestsum@latest"; exit 1; }
+        # the module of the provider tests is left out: its tests need the relays that `task provider-tests` starts
+        for module in ./ ./examples/full/client/; do
+          echo "→ Testing $module"
+          (cd "$module" && GOWORK="{{.GOWORK_VAL}}" gotestsum --format pkgname -- {{.CLI_ARGS}} ./...)
+        done
+
   test-shards-check:
     desc: Fail if the CI test groups do not cover every package
     cmds:
