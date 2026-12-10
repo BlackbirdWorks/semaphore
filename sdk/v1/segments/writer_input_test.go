@@ -232,7 +232,8 @@ func TestWriter_Record(t *testing.T) {
 }
 
 // TestWriter_Set_beforeWrite: the step runs once, after the input was read, and before the first write; not for a dry
-// run, not for an input equal to the members, not for an input that cannot be read, and its error ends the call with nothing written.
+// run, not for an input equal to the members, not for an input that cannot be read, and its error ends the call with
+// nothing written.
 func TestWriter_Set_beforeWrite(t *testing.T) {
 	t.Parallel()
 

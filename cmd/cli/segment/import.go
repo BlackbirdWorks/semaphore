@@ -189,9 +189,9 @@ type diffOptions struct {
 }
 
 // diff makes the segment the ids of src through the writer. The fingerprint of the members that were there is removed
-// under the lock once the whole input is read, before the first write, and only when a member is to be written (an input
-// equal to the members leaves it as it was; a dry run writes nothing, and an input that
-// cannot be read changes nothing, so both keep it), so that no change that is left half done, and no
+// under the lock once the whole input is read, before the first write, and only when a member is to be written (an
+// input equal to the members leaves it as it was; a dry run writes nothing, and an input that cannot be read changes
+// nothing, so both keep it), so that no change that is left half done, and no
 // import of another input, leaves a fingerprint that does not describe the members. A source that has a fingerprint
 // gets it recorded where a swap records it, once the members are written: a crash in between makes the next sync
 // write nothing and record it. Two importers of one segment at the same time are refused by the lock for the members,

@@ -1,10 +1,10 @@
 package segment_test
 
 import (
-	"strconv"
 	"bytes"
 	"context"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -230,11 +230,29 @@ func TestRun_swapRecordFailureHint(t *testing.T) {
 		withRecord    bool
 		wantMetaAfter int64
 	}{
-		{name: "lookup, version key, record present", segment: segVIP, withRecord: true, wantBump: true, wantMetaAfter: 2},
+		{
+			name:          "lookup, version key, record present",
+			segment:       segVIP,
+			withRecord:    true,
+			wantBump:      true,
+			wantMetaAfter: 2,
+		},
 		{name: "lookup, version key, no record", segment: segVIP, wantBump: true, wantMetaAfter: 1},
-		{name: "lookup, no version key, record present", segment: "bare", withRecord: true, wantBump: true, wantMetaAfter: 2},
+		{
+			name:          "lookup, no version key, record present",
+			segment:       "bare",
+			withRecord:    true,
+			wantBump:      true,
+			wantMetaAfter: 2,
+		},
 		{name: "lookup, no version key, no record", segment: "bare", wantBump: true, wantMetaAfter: 1},
-		{name: "snapshot, version key, record present", segment: segSnap, withRecord: true, wantBump: true, wantMetaAfter: 2},
+		{
+			name:          "snapshot, version key, record present",
+			segment:       segSnap,
+			withRecord:    true,
+			wantBump:      true,
+			wantMetaAfter: 2,
+		},
 		{name: "snapshot, version key, no record", segment: segSnap, wantBump: true, wantMetaAfter: 1},
 		{name: "snapshot, no version key, record present", segment: segNover, withRecord: true, wantMetaAfter: 2},
 		{name: "snapshot, no version key, no record", segment: segNover, wantMetaAfter: 1},

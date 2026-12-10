@@ -145,10 +145,11 @@ type callConfig struct {
 }
 
 // WithBeforeWrite sets a step that [Writer.Set] and [Writer.SetFrom] run once, under the lock, after the whole input
-// was read and accepted and before the first write of the call (a dry run runs none, and neither does a call whose input equals the members: it writes none). The step is how a caller keeps a
-// record of its own (the fingerprint of the source that the members came from) from outliving a change that is about to
-// be made, without touching it when the input cannot be read: an error of the step ends the call with nothing written.
-// [Writer.Add], [Writer.Remove] and their From forms ignore it.
+// was read and accepted and before the first write of the call. A dry run runs none, and neither does a call whose
+// input equals the members: it writes none. The step is how a caller keeps a record of its own (the fingerprint of the
+// source that the members came from) from outliving a change that is about to be made, without touching it when the
+// input cannot be read: an error of the step ends the call with nothing written. [Writer.Add], [Writer.Remove] and
+// their From forms ignore it.
 func WithBeforeWrite(step func(ctx context.Context) error) CallOption {
 	return func(c *callConfig) { c.beforeWrite = step }
 }

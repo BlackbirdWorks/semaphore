@@ -545,7 +545,9 @@ func TestWriter_MarkPending(t *testing.T) {
 		{name: "no mark yet", segment: segVIP, wantAny: true},
 		{
 			name: "a mark that is there stays", segment: segVIP, wantPending: "old", wantAny: true,
-			setup: func(mem *segmentstest.Memory) { require.NoError(t, mem.SetPending(context.Background(), vipMeta, "old")) },
+			setup: func(mem *segmentstest.Memory) {
+				require.NoError(t, mem.SetPending(context.Background(), vipMeta, "old"))
+			},
 		},
 		{
 			name: "the read fails", segment: segVIP, wantErr: segments.ErrMetaNotWritten,
