@@ -267,3 +267,56 @@ func TestWriter_AddRemove_dryRun(t *testing.T) {
 		})
 	}
 }
+
+func TestWriter_AddFromRemoveFrom(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		seed        []string
+		input       []string
+		wantMembers []string
+		want        segments.Report
+		remove      bool
+	}{
+		{
+			name: "add from a stream", seed: []string{"a"}, input: []string{"a", "b"}, wantMembers: []string{"a", "b"},
+			want: segments.Report{Read: 2, Accepted: 2, Added: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+		},
+		{
+			name: "remove from a stream", seed: []string{"a", "b"}, input: []string{"b"}, remove: true,
+			wantMembers: []string{"a"},
+			want:        segments.Report{Read: 1, Accepted: 1, Removed: 1, Writes: 1, MetaVersion: 1},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(segPlain)
+			mem.Seed(ref, tt.seed...)
+
+			writer := newWriter(t, mem)
+
+			var (
+				rep *segments.Report
+				err error
+			)
+
+			if tt.remove {
+				rep, err = writer.RemoveFrom(t.Context(), segPlain, segments.NewSource(tt.input))
+			} else {
+				rep, err = writer.AddFrom(t.Context(), segPlain, segments.NewSource(tt.input))
+			}
+
+			require.NoError(t, err)
+
+			rep.Version = ""
+
+			assert.Equal(t, tt.want, *rep)
+			assert.Equal(t, tt.wantMembers, mem.Members(ref))
+		})
+	}
+}

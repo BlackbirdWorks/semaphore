@@ -1,0 +1,486 @@
+// Package redisstore is the store adapter of the segment writer over a go-redis client that the caller owns: a single
+// node, a sentinel set or a cluster. The writer never closes the client. Give it a client that is instrumented (the
+// redisotel package of go-redis) and every command is a client span.
+package redisstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"iter"
+	"slices"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+var (
+	// ErrNilClient is returned by [New] for a nil client.
+	ErrNilClient = errors.New("segments: nil redis client")
+	// ErrUnsupported is returned for a call that the layout of the segment cannot do: a whole replacement of the keys
+	// layout.
+	ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
+	// ErrReply is returned for an answer that is not the one of the command.
+	ErrReply = errors.New("segments: unexpected reply")
+)
+
+// pairWidth is the items of a name and a value.
+const pairWidth = 2
+
+// lookupBatch is how many ids one lookup command carries.
+const lookupBatch = 1000
+
+// Store is a [store.Store] over a go-redis client.
+type Store struct {
+	client redis.UniversalClient
+	admin  *redisadmin.Store
+}
+
+var _ store.Store = (*Store)(nil)
+
+// New returns a store over the client.
+func New(client redis.UniversalClient) (*Store, error) {
+	if client == nil {
+		return nil, ErrNilClient
+	}
+
+	return &Store{client: client, admin: redisadmin.New(client)}, nil
+}
+
+func keysOf(ref *store.Ref, token string) (segmentadmin.RunKeys, error) {
+	keys, err := segmentadmin.ImportKeys(ref.Key, token)
+	if err != nil {
+		return keys, fmt.Errorf("keys of the segment: %w", err)
+	}
+
+	return keys, nil
+}
+
+// Lock implements [store.Store].
+func (s *Store) Lock(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) (bool, error) {
+	keys, err := keysOf(ref, token)
+	if err != nil {
+		return false, err
+	}
+
+	held, err := s.admin.Lock(ctx, keys.Lock, token, ttl)
+	if err != nil {
+		return false, fmt.Errorf("lock: %w", err)
+	}
+
+	return held, nil
+}
+
+// Unlock implements [store.Store].
+func (s *Store) Unlock(ctx context.Context, ref *store.Ref, token string) error {
+	keys, err := keysOf(ref, token)
+	if err != nil {
+		return err
+	}
+
+	err = s.admin.Unlock(ctx, keys.Lock, keys.Last, keys.Committed, token)
+	if err != nil {
+		return fmt.Errorf("unlock: %w", err)
+	}
+
+	return nil
+}
+
+// Scan implements [store.Store]: SSCAN of the set, or SCAN of the member keys on every master.
+func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string) error) error {
+	if ref.Layout != store.LayoutKeys {
+		err := s.admin.EachMember(ctx, ref.Key, page)
+		if err != nil {
+			return fmt.Errorf("scan the set: %w", err)
+		}
+
+		return nil
+	}
+
+	keys, err := keysOf(ref, "")
+	if err != nil {
+		return err
+	}
+
+	err = s.admin.EachKey(ctx, ref.Key, func(found []string) error {
+		return page(memberIDs(ref, &keys, found))
+	})
+	if err != nil {
+		return fmt.Errorf("scan the member keys: %w", err)
+	}
+
+	return nil
+}
+
+// memberIDs gives the ids of the member keys among keys found under the prefix: the control keys of the segment (the
+// lock, the import keys, the metadata, the version key) and the prefix itself are not members.
+func memberIDs(ref *store.Ref, keys *segmentadmin.RunKeys, found []string) []string {
+	ids := make([]string, 0, len(found))
+
+	for _, key := range found {
+		if len(key) == len(ref.Key) || key == keys.Lock || slices.Contains(ref.Reserved, key) {
+			continue
+		}
+
+		ids = append(ids, key[len(ref.Key):])
+	}
+
+	return ids
+}
+
+// Contains implements [store.Store]: SMISMEMBER for a set, EXISTS for each member key, in one pipeline. A reserved key
+// is never a member.
+func (s *Store) Contains(ctx context.Context, ref *store.Ref, ids []string) ([]bool, error) {
+	if len(ids) == 0 {
+		return []bool{}, nil
+	}
+
+	keys := ref.Layout == store.LayoutKeys
+	pipe := s.client.Pipeline()
+
+	var (
+		sets   []*redis.BoolSliceCmd
+		exists []*redis.IntCmd
+	)
+
+	for batch := range slices.Chunk(ids, lookupBatch) {
+		if !keys {
+			members := make([]any, len(batch))
+			for i, id := range batch {
+				members[i] = id
+			}
+
+			sets = append(sets, pipe.SMIsMember(ctx, ref.Key, members...))
+
+			continue
+		}
+
+		for _, id := range batch {
+			exists = append(exists, pipe.Exists(ctx, ref.Key+id))
+		}
+	}
+
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		return nil, storeErr("LOOKUP", err)
+	}
+
+	out, err := answers(sets, exists, len(ids))
+	if err != nil {
+		return nil, err
+	}
+
+	if keys {
+		for i, id := range ids {
+			if slices.Contains(ref.Reserved, ref.Key+id) {
+				out[i] = false
+			}
+		}
+	}
+
+	return out, nil
+}
+
+// answers reads the replies of a lookup: one integer for each EXISTS, or a list of flags for each SMISMEMBER.
+func answers(sets []*redis.BoolSliceCmd, exists []*redis.IntCmd, want int) ([]bool, error) {
+	out := make([]bool, 0, want)
+
+	for _, cmd := range exists {
+		n, err := cmd.Result()
+		if err != nil {
+			return nil, storeErr("EXISTS", err)
+		}
+
+		out = append(out, n > 0)
+	}
+
+	for _, cmd := range sets {
+		flags, err := cmd.Result()
+		if err != nil {
+			return nil, storeErr("SMISMEMBER", err)
+		}
+
+		out = append(out, flags...)
+	}
+
+	if len(out) != want {
+		return nil, fmt.Errorf("%w: %d answers for %d ids", ErrReply, len(out), want)
+	}
+
+	return out, nil
+}
+
+// storeErr marks an error of a command, as the admin store does: the command and the cause, never a key or an id.
+func storeErr(op string, err error) error {
+	return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, op, err)
+}
+
+// Apply implements [store.Store].
+func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	if ref.Layout == store.LayoutKeys {
+		return s.applyKeys(ctx, ref, change)
+	}
+
+	keys, err := keysOf(ref, change.Token)
+	if err != nil {
+		return 0, false, err
+	}
+
+	changed, held, err := s.admin.ApplySet(ctx, &segmentadmin.Apply{
+		Lock: keys.Lock, Token: change.Token, Key: ref.Key, Batches: change.Batches, TTL: change.TTL,
+		Remove: change.Remove,
+	})
+	if err != nil {
+		return changed, held, fmt.Errorf("apply: %w", err)
+	}
+
+	return changed, held, nil
+}
+
+// Replace implements [store.Store]: the staged import with the atomic swap of segmentadmin, under the lock that the
+// token holds. The version key is not touched: the writer announces.
+func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
+	if ref.Layout == store.LayoutKeys {
+		return 0, ErrUnsupported
+	}
+
+	next, stop := iter.Pull(rep.IDs)
+	defer stop()
+
+	target := &segmentadmin.Target{Name: ref.Name, Key: ref.Key, Layout: redisproto.LayoutSet}
+
+	report, err := segmentadmin.Import(ctx, s.admin, target, &pulled{next: next}, segmentadmin.ImportOptions{
+		Token: rep.Token, BatchSize: rep.BatchSize, TempTTL: rep.TTL, AllowEmpty: rep.AllowEmpty,
+	})
+
+	var writes int64
+	if report != nil {
+		writes = report.Batches
+		if report.Swapped {
+			writes++
+		}
+	}
+
+	if errors.Is(err, segmentadmin.ErrSwapUnknown) || errors.Is(err, segmentadmin.ErrSwapped) ||
+		errors.Is(err, segmentadmin.ErrNotBumped) {
+		return writes, fmt.Errorf("swap: %w: %w", store.ErrMaybeChanged, err)
+	}
+
+	if err != nil {
+		return writes, fmt.Errorf("swap: %w", err)
+	}
+
+	if report != nil && report.CleanupFailed {
+		return writes, fmt.Errorf("swap: %w", store.ErrNotReleased)
+	}
+
+	return writes, nil
+}
+
+// pulled is a [segmentadmin.Source] over a pull iterator of ids.
+type pulled struct {
+	next func() (string, bool)
+	line int
+}
+
+// Next implements [segmentadmin.Source].
+func (p *pulled) Next() (segmentadmin.Record, error) {
+	id, ok := p.next()
+	if !ok {
+		return segmentadmin.Record{Line: p.line}, io.EOF
+	}
+
+	p.line++
+
+	return segmentadmin.Record{ID: id, Line: p.line}, nil
+}
+
+// Count implements [store.Store].
+func (s *Store) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
+	if ref.Layout == store.LayoutKeys {
+		return s.countKeys(ctx, ref, limit)
+	}
+
+	card, err := s.admin.SCard(ctx, ref.Key)
+	if err != nil {
+		return 0, false, fmt.Errorf("count: %w", err)
+	}
+
+	return card, false, nil
+}
+
+// Announce implements [store.Store].
+func (s *Store) Announce(ctx context.Context, key, value string) error {
+	err := s.admin.SetValue(ctx, key, value)
+	if err != nil {
+		return fmt.Errorf("announce: %w", err)
+	}
+
+	return nil
+}
+
+// Value implements [store.Store].
+func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
+	value, ok, err := s.admin.Value(ctx, key)
+	if err != nil {
+		return "", false, fmt.Errorf("value: %w", err)
+	}
+
+	return value, ok, nil
+}
+
+// WriteMeta implements [store.Store].
+func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
+	write := &segmentadmin.MetaWrite{
+		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: meta.Mode,
+		Members: meta.Members, HasMembers: meta.HasMembers, ClearPending: meta.ClearPending,
+	}
+	if meta.CountSet != nil {
+		write.CountKey = meta.CountSet.Key
+	}
+
+	version, err := s.admin.WriteMeta(ctx, key, write)
+	if err != nil {
+		return 0, fmt.Errorf("write the metadata: %w", err)
+	}
+
+	return version, nil
+}
+
+// SetPending implements [store.Store].
+func (s *Store) SetPending(ctx context.Context, key, id string) error {
+	err := s.admin.SetPending(ctx, key, id)
+	if err != nil {
+		return fmt.Errorf("mark pending: %w", err)
+	}
+
+	return nil
+}
+
+// ClearPending implements [store.Store].
+func (s *Store) ClearPending(ctx context.Context, key, id string) error {
+	err := s.admin.ClearPending(ctx, key, id)
+	if err != nil {
+		return fmt.Errorf("clear pending: %w", err)
+	}
+
+	return nil
+}
+
+// Meta implements [store.Store].
+func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) {
+	fields, ok, err := s.admin.Fields(ctx, key)
+	if err != nil {
+		return store.Meta{}, false, fmt.Errorf("read the metadata: %w", err)
+	}
+
+	if !ok {
+		return store.Meta{}, false, nil
+	}
+
+	pairs := make([]string, 0, len(fields)*pairWidth)
+
+	var pending string
+
+	for _, field := range fields {
+		if field.Name == redisproto.MetaFieldPending {
+			pending = field.Value
+
+			continue
+		}
+
+		pairs = append(pairs, field.Name, field.Value)
+	}
+
+	if len(pairs) == 0 { // only a pending mark: no change was recorded yet
+		return store.Meta{Pending: pending}, false, nil
+	}
+
+	decoded, err := redisproto.DecodeMeta(pairs)
+	if err != nil {
+		return store.Meta{}, true, fmt.Errorf("read the metadata: %w", err)
+	}
+
+	return store.Meta{
+		UpdatedAt: decoded.UpdatedAt, Layout: store.Layout(decoded.Layout), Mode: decoded.Mode,
+		Version: decoded.Version, Members: decoded.Members, HasMembers: decoded.HasMembers,
+		Pending: pending,
+	}, true, nil
+}
+
+// countKeys counts the member keys with SCAN, up to limit, leaving the control keys out before they count toward the
+// limit, as a scan does.
+func (s *Store) countKeys(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
+	keys, err := keysOf(ref, "")
+	if err != nil {
+		return 0, false, err
+	}
+
+	counter := segmentadmin.NewKeyCounter(limit)
+
+	err = s.admin.EachKey(ctx, ref.Key, func(found []string) error {
+		if counter.Add(memberIDs(ref, &keys, found)) {
+			return errCounted
+		}
+
+		return nil
+	})
+	if err != nil && !errors.Is(err, errCounted) {
+		return int64(counter.Count()), counter.More(), fmt.Errorf("count: %w", err)
+	}
+
+	return int64(counter.Count()), counter.More(), nil
+}
+
+// errCounted stops the scan of countKeys when its counter is full.
+var errCounted = errors.New("counted")
+
+// applyKeys checks the lock with its own command and then writes the member keys in one pipeline (the keys are in other
+// slots than the lock, so no step covers both: see [store.Writer]).
+func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	lock, err := keysOf(ref, change.Token)
+	if err != nil {
+		return 0, false, err
+	}
+
+	_, held, err := s.admin.ApplySet(ctx, &segmentadmin.Apply{
+		Lock: lock.Lock, Token: change.Token, Key: lock.Lock, Batches: [][]string{{}}, TTL: change.TTL,
+	})
+	if err != nil {
+		return 0, held, fmt.Errorf("check the lock: %w", err)
+	}
+
+	if !held {
+		return 0, false, nil
+	}
+
+	var keys []string
+
+	for _, batch := range change.Batches {
+		for _, id := range batch {
+			keys = append(keys, ref.Key+id)
+		}
+	}
+
+	if change.Remove {
+		removed, _, unlinkErr := s.admin.Unlink(ctx, keys...)
+		if unlinkErr != nil {
+			return removed, true, fmt.Errorf("remove the member keys: %w", unlinkErr)
+		}
+
+		return removed, true, nil
+	}
+
+	created, err := s.admin.SetKeys(ctx, keys)
+	if err != nil {
+		return created, true, fmt.Errorf("create the member keys: %w", err)
+	}
+
+	return created, true, nil
+}

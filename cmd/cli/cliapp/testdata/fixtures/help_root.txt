@@ -25,21 +25,26 @@ Commands:
     applied, secrets redacted
 
   segment add --segment=STRING [<id> ...] [flags]
-    Add ids to the segment and bump its version key
+    Add ids to the segment; a snapshot segment announces the change, a lookup
+    segment does not
 
   segment remove --segment=STRING [<id> ...] [flags]
-    Remove ids from the segment and bump its version key
+    Remove ids from the segment; a snapshot segment announces the change,
+    a lookup segment does not
 
   segment stat --segment=STRING [flags]
-    Show whether the segment exists, how many members it has, its version and
-    its ttl
+    Show whether the segment exists, how many members it has, its version,
+    its ttl and the metadata of the writer
 
   segment bump --segment=STRING [flags]
-    Bump the version key of the segment only, so that the relays read it again
+    Announce the segment again (the version key of a snapshot segment) and count
+    its metadata up
 
   segment import --segment=STRING --from=STRING [flags]
-    Replace the members of a segment from a file, standard input or S3, with an
-    atomic swap (a temporary key, then RENAME)
+    Make the members of a segment the ids of a file, standard input or S3.
+    A set layout segment is replaced with an atomic swap (a temporary key,
+    then RENAME); with --diff, and for the keys layout, only the difference is
+    written
 
   segment sync --segment=STRING --from=STRING [flags]
     Keep the segment in step with an s3 object or prefix: import it when its

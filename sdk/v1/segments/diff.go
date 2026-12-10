@@ -106,16 +106,26 @@ func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...C
 
 // Add adds members to the segment and leaves the others as they are.
 func (w *Writer) Add(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
-	return w.change(ctx, name, members, false, opts)
+	return w.change(ctx, name, NewSource(members), false, opts)
+}
+
+// AddFrom is [Writer.Add] for a source that streams the members.
+func (w *Writer) AddFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
+	return w.change(ctx, name, src, false, opts)
 }
 
 // Remove takes members out of the segment and leaves the others as they are.
 func (w *Writer) Remove(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
-	return w.change(ctx, name, members, true, opts)
+	return w.change(ctx, name, NewSource(members), true, opts)
+}
+
+// RemoveFrom is [Writer.Remove] for a source that streams the members.
+func (w *Writer) RemoveFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
+	return w.change(ctx, name, src, true, opts)
 }
 
 func (w *Writer) change(
-	ctx context.Context, name string, members []string, remove bool, opts []CallOption,
+	ctx context.Context, name string, src Source, remove bool, opts []CallOption,
 ) (*Report, error) {
 	r, err := w.begin(name, opts)
 	if err != nil {
@@ -129,7 +139,7 @@ func (w *Writer) change(
 
 	defer func() { _ = r.unlock(ctx) }()
 
-	err = r.applyAll(ctx, NewSource(members), remove)
+	err = r.applyAll(ctx, src, remove)
 
 	return r.rep, err
 }

@@ -1,6 +1,6 @@
 # Write segments from Go
 
-The Go package `sdk/v1/segments` writes the members of a [dynamic segment](segments-dynamic.md) to Valkey. You give
+The Go package `sdk/v1/segments` writes the members of a [dynamic segment](segments-dynamic.md) to Valkey or Redis. You give
 it the name of a segment and the members it must have. It reads what the store holds, compares, and sends only the
 difference. It also reads: membership of ids, a cursor over the members, and the segment metadata.
 
@@ -57,6 +57,12 @@ func main() {
 }
 ```
 
+For Redis, give the writer a go-redis client and the Redis adapter. The rest is the same:
+
+```go
+store, err := redisstore.New(redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379"})) // github.com/redis/go-redis/v9
+```
+
 Use the same definitions as in your segments file. `segments.NewFromDocument(store, doc, "main")` reads a
 `*flagspec.SegmentsDocument` and takes the dynamic segments of the connection `main`, the one your `store` is a client
 of. Segments of other connections are not known to this writer (`ErrUnknownSegment`): make one writer for each
@@ -111,7 +117,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | Call | What it does |
 |---|---|
 | `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
-| `Add`, `Remove` | Change only the ids you give, in place |
+| `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (snapshot) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when your change was applied |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
@@ -170,8 +176,8 @@ Commands go out in batches of 1000 ids (`segments.WithBatchSize`), 16 batches in
 
 ## Tracing
 
-The adapter uses the client you give it. Instrument that client (for example with `valkeyotel`) and every command is a
-client span.
+The adapter uses the client you give it. Instrument that client (`valkeyotel` for Valkey, `redisotel` for Redis) and
+every command is a client span.
 
 ## What was checked
 
@@ -179,6 +185,9 @@ client span.
   resolver and provider reading what the writer wrote. A lookup change is seen after its cache time; a snapshot change
   is seen at the version key.
 - Against an in-memory store and a stub server that speaks the Valkey protocol: failure cases such as a lost lock and a cancelled context.
-- Redis is not covered yet.
+- Against a real Redis node (container tests): the same store contract, through go-redis. A Redis cluster and a
+  Redis sentinel set are not tested.
+- The `semaphore-cli segment` commands: against a real Valkey and a real Redis node for the keys layout import, the
+  diff on both layouts, the dry run, `add`, `remove` and `bump`; an S3 source only against a fake bucket.
 
 Next: [dynamic segments](segments-dynamic.md), [segment CLI](../tooling/segment.md).

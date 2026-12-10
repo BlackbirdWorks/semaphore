@@ -6,10 +6,12 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
-// ImportCmd replaces the members of a segment.
+// ImportCmd makes the members of a segment the ids of the input.
 type ImportCmd struct {
 	Common `embed:""`
 
@@ -23,6 +25,7 @@ type ImportCmd struct {
 	TempTTL          time.Duration `default:"1h"           help:"${helpSegTTL}"     name:"temp-ttl"`
 	AllowEmpty       bool          `help:"${helpSegEmpty}" name:"allow-empty"`
 	DryRun           bool          `help:"${helpSegDry}"   name:"dry-run"`
+	Diff             bool          `help:"${helpSegDiff}"  name:"diff"`
 }
 
 // Run imports the ids. A file or standard input is opened before the store is, so that a bad input fails first; an
@@ -45,7 +48,7 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 		}
 		defer stream.Close()
 
-		return cmd.swapIn(ctx, sess, stream, stream.Fingerprint())
+		return cmd.load(ctx, sess, stream, stream.Fingerprint())
 	}
 
 	src, closeSrc, err := input(ctx, cmd.From, nil, deps, opts)
@@ -60,7 +63,16 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 	}
 	defer sess.store.Close()
 
-	return cmd.swapIn(ctx, sess, src, "")
+	return cmd.load(ctx, sess, src, "")
+}
+
+// load imports src. The keys layout has no swap, so it is always the diff.
+func (cmd *ImportCmd) load(ctx context.Context, sess *session, src segmentadmin.Source, fingerprint string) error {
+	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys {
+		return cmd.diffIn(ctx, sess, src, fingerprint)
+	}
+
+	return cmd.swapIn(ctx, sess, src, fingerprint)
 }
 
 // swapIn imports src. The fingerprint of a source that has one is recorded with the swap.
@@ -70,13 +82,77 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 		Fingerprint: fingerprint,
 	})
 	if rep != nil {
-		reportErr := sess.report(ctx, cmd.Segment, "import", rep)
+		reportErr := sess.report(ctx, cmd.Segment, rep)
 		if err == nil {
 			err = reportErr
 		}
 	}
 
 	return wrapErr(err)
+}
+
+// diffIn writes the difference between the store and src, as the writer decides.
+func (cmd *ImportCmd) diffIn(ctx context.Context, sess *session, src segmentadmin.Source, fingerprint string) error {
+	rep, err := sess.diff(ctx, &diffOptions{
+		Segment: cmd.Segment, Batch: cmd.BatchSize, AllowEmpty: cmd.AllowEmpty, DryRun: cmd.DryRun,
+	}, src, fingerprint)
+	if rep != nil {
+		reportErr := sess.reportWrite(ctx, cmd.Segment, verbImport, rep)
+		if err == nil {
+			err = reportErr
+		}
+	}
+
+	return wrapErr(err)
+}
+
+// diffOptions are the settings of a diff import.
+type diffOptions struct {
+	Segment    string
+	Batch      int
+	AllowEmpty bool
+	DryRun     bool
+}
+
+// diff makes the segment the ids of src through the writer. A source that has a fingerprint gets it recorded where a
+// swap records it, once the members are written: a crash in between makes the next sync write nothing and record it.
+func (s *session) diff(
+	ctx context.Context, opts *diffOptions, src segmentadmin.Source, fingerprint string,
+) (*segments.Report, error) {
+	writer, err := s.writer(opts.Batch)
+	if err != nil {
+		return nil, err
+	}
+
+	var calls []segments.CallOption
+	if opts.AllowEmpty {
+		calls = append(calls, segments.WithAllowEmpty())
+	}
+
+	if opts.DryRun {
+		calls = append(calls, segments.WithDryRun())
+	}
+
+	rep, err := writer.SetFrom(ctx, opts.Segment, src, calls...)
+	if err != nil {
+		return rep, fmt.Errorf("set the members: %w", err)
+	}
+
+	if opts.DryRun || fingerprint == "" {
+		return rep, nil
+	}
+
+	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
+	if err != nil {
+		return rep, fmt.Errorf("fingerprint: %w", err)
+	}
+
+	err = s.store.SetValue(ctx, keys.Source, fingerprint)
+	if err != nil {
+		return rep, fmt.Errorf("record the fingerprint: %w", err)
+	}
+
+	return rep, nil
 }
 
 func (cmd *ImportCmd) openObjects(

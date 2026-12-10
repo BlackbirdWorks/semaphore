@@ -17,13 +17,26 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 // writeTimeout is the write timeout of the valkey-go connection: a batch is bigger than a lookup.
 const writeTimeout = 30 * time.Second
 
+// Backend is a connected store, seen two ways: the commands of the admin port (the atomic swap import, the lock and
+// fingerprint keys, stat) and the port of the segment writer SDK (the diff, add, remove, bump and the metadata). Both
+// act on the one client, which Admin closes.
+type Backend struct {
+	// Admin is the admin port. Closing it closes the client.
+	Admin segmentadmin.Store
+	// Segments is the port of the segment writer SDK. It never closes the client.
+	Segments store.Store
+}
+
 // Connector connects to the store of a connection of the bootstrap file.
-type Connector func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error)
+type Connector func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*Backend, error)
 
 // Deps are the parts of the outside world that the commands use.
 type Deps struct {
@@ -54,7 +67,7 @@ func DefaultDeps() Deps {
 
 // connector connects with the client library of the type of the connection.
 func connector() Connector {
-	return func(_ context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions) (segmentadmin.Store, error) {
+	return func(_ context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions) (*Backend, error) {
 		switch {
 		case conn.Valkey != nil:
 			opt, _, err := valkeydial.ClientOption(conn.Valkey, secrets)
@@ -69,14 +82,30 @@ func connector() Connector {
 				return nil, fmt.Errorf("valkey: %w", segmentadmin.ErrStore) // the error holds an address
 			}
 
-			return valkeyadmin.New(client), nil
+			seg, err := valkeystore.New(client)
+			if err != nil {
+				client.Close()
+
+				return nil, fmt.Errorf("valkey: %w", err)
+			}
+
+			return &Backend{Admin: valkeyadmin.New(client), Segments: seg}, nil
 		case conn.Redis != nil:
 			opts, err := redisdial.Options(conn.Redis, secrets)
 			if err != nil {
 				return nil, fmt.Errorf("redis: %w", err)
 			}
 
-			return redisadmin.New(redis.NewUniversalClient(opts)), nil
+			client := redis.NewUniversalClient(opts)
+
+			seg, err := redisstore.New(client)
+			if err != nil {
+				_ = client.Close()
+
+				return nil, fmt.Errorf("redis: %w", err)
+			}
+
+			return &Backend{Admin: redisadmin.New(client), Segments: seg}, nil
 		}
 
 		return nil, ErrNotStore

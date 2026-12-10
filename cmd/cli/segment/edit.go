@@ -5,6 +5,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
 // AddCmd adds ids.
@@ -33,6 +34,7 @@ func (cmd *RemoveCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 	return edit(ctx, &cmd.Common, parent.Debug, streams, deps, cmd.From, cmd.IDs, true)
 }
 
+// edit changes the members through the writer, so that the metadata and the pending mark agree with an import.
 func edit(
 	ctx context.Context, com *Common, debug bool, streams *helper.Streams, deps *Deps, from string, ids []string,
 	remove bool,
@@ -49,15 +51,24 @@ func edit(
 	}
 	defer sess.store.Close()
 
-	rep, err := segmentadmin.Edit(ctx, sess.store, sess.target, src, remove, segmentadmin.EditOptions{})
+	writer, err := sess.writer(0)
+	if err != nil {
+		return wrapErr(err)
+	}
 
-	verb := "add"
+	var rep *segments.Report
+
+	verb := verbAdd
+
 	if remove {
-		verb = "remove"
+		verb = verbRemove
+		rep, err = writer.RemoveFrom(ctx, com.Segment, src)
+	} else {
+		rep, err = writer.AddFrom(ctx, com.Segment, src)
 	}
 
 	if rep != nil {
-		reportErr := sess.report(ctx, com.Segment, verb, rep)
+		reportErr := sess.reportWrite(ctx, com.Segment, verb, rep)
 		if err == nil {
 			err = reportErr
 		}

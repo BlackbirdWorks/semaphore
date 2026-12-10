@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
 const (
@@ -162,8 +163,8 @@ func runS3(
 
 			return nil, io.ErrUnexpectedEOF
 		},
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error) {
-			return store, nil
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
+			return &segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}, nil
 		},
 		NewS3: func(context.Context, *connection.S3Spec, string) (segment.S3Client, error) { return client, nil },
 	}
@@ -194,8 +195,8 @@ func runS3Real(t *testing.T, store *admintest.Fake, all map[string]string, args 
 
 			return nil, io.ErrUnexpectedEOF
 		},
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error) {
-			return store, nil
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
+			return &segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}, nil
 		},
 	}
 
@@ -390,8 +391,8 @@ func TestRun_syncLoopStopsWithTheContext(t *testing.T) {
 	deps := segment.Deps{
 		LookupEnv: func(string) (string, bool) { return "", false },
 		ReadFile:  func(name string) ([]byte, error) { return []byte(s3Files()[name]), nil },
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error) {
-			return store, nil
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
+			return &segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}, nil
 		},
 		NewS3: func(context.Context, *connection.S3Spec, string) (segment.S3Client, error) { return client, nil },
 	}

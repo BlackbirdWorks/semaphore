@@ -2,13 +2,16 @@ package segment
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
 // SyncCmd keeps the segment in step with an s3 object or prefix.
@@ -25,6 +28,7 @@ type SyncCmd struct {
 	TempTTL          time.Duration `default:"1h"           help:"${helpSegTTL}"      name:"temp-ttl"`
 	Interval         time.Duration `default:"1m"           help:"${helpSegInterval}" name:"interval"`
 	AllowEmpty       bool          `help:"${helpSegEmpty}" name:"allow-empty"`
+	Diff             bool          `help:"${helpSegDiff}"  name:"diff"`
 	Once             bool          `help:"${helpSegOnce}"  name:"once"`
 }
 
@@ -61,9 +65,39 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 		return wrapErr(err)
 	}
 
+	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys {
+		opts.Apply = cmd.applyDiff(sess)
+	}
+
 	if !cmd.Once {
 		return wrapErr(segmentadmin.Sync(ctx, sess.store, sess.target, source, opts))
 	}
 
 	return wrapErr(segmentadmin.SyncRound(ctx, sess.store, sess.target, source, opts).Err)
+}
+
+// applyDiff is the import of a changed source that writes only the difference, for --diff and for the keys layout
+// (which has no swap). The segmentadmin report of the round holds the counts of the writer.
+func (cmd *SyncCmd) applyDiff(
+	sess *session,
+) func(ctx context.Context, src segmentadmin.Source, fingerprint string) (*segmentadmin.Report, error) {
+	return func(ctx context.Context, src segmentadmin.Source, fingerprint string) (*segmentadmin.Report, error) {
+		rep, err := sess.diff(ctx, &diffOptions{
+			Segment: cmd.Segment, Batch: cmd.BatchSize, AllowEmpty: cmd.AllowEmpty,
+		}, src, fingerprint)
+
+		if errors.Is(err, segments.ErrWriterRunning) {
+			// another run holds the lock: a skipped round
+			err = fmt.Errorf("%w: %w", segmentadmin.ErrImportRunning, err)
+		}
+
+		if rep == nil {
+			return nil, err
+		}
+
+		return &segmentadmin.Report{
+			Version: rep.Version, Rejected: rep.Rejected, Read: rep.Read, Accepted: rep.Accepted, Added: rep.Added,
+			Removed: rep.Removed, Duplicates: rep.Duplicates, Swapped: rep.Swapped,
+		}, err
+	}
 }
