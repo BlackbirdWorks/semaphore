@@ -120,7 +120,12 @@ func (s *session) swap(
 		return rep, err
 	}
 
-	_, err = writer.Record(ctx, s.target.Name)
+	// a mark before the record: when the record fails, bump (or the same command again) can repair what is left
+	err = writer.MarkPending(ctx, s.target.Name)
+	if err == nil {
+		_, err = writer.Record(ctx, s.target.Name)
+	}
+
 	if errors.Is(err, segments.ErrWriterRunning) {
 		err = &hinted{err: err, lines: []string{
 			"state: the members and the version key are written, the metadata record is not: another writer holds the lock",
@@ -129,7 +134,7 @@ func (s *session) swap(
 	}
 
 	if err != nil {
-		return rep, s.hint(err)
+		return rep, s.hint(ctx, err)
 	}
 
 	return rep, s.recordFingerprint(ctx, opts.Fingerprint)
@@ -172,7 +177,7 @@ func (cmd *ImportCmd) diffIn(ctx context.Context, sess *session, src segmentadmi
 		}
 	}
 
-	return wrapErr(sess.hint(err))
+	return wrapErr(sess.hint(ctx, err))
 }
 
 // diffOptions are the settings of a diff import.

@@ -72,7 +72,7 @@ func (cmd *BumpCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 
 	rep, err := writer.Bump(ctx, cmd.Segment)
 	if err != nil {
-		return wrapErr(sess.hint(err))
+		return wrapErr(sess.hint(ctx, err))
 	}
 
 	text := "segment: " + cmd.Segment + "\n"

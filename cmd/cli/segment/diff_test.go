@@ -160,9 +160,12 @@ func TestRun_importSwap_unchanged(t *testing.T) {
 	assert.Equal(t, []string{"keep", "new"}, fake.Members(snapKey))
 	assert.Equal(
 		t,
-		[]string{"LOCK snap", "META " + snapMeta, "WRITEMETA " + snapMeta, "UNLOCK snap"},
+		[]string{
+			"META " + snapMeta, "SETPENDING " + snapMeta, "LOCK snap", "META " + snapMeta, "WRITEMETA " + snapMeta,
+			"UNLOCK snap",
+		},
 		mem.Calls(),
-		"the swap does not go through the writer for the members; it records the metadata and no version key",
+		"the swap does not go through the writer for the members; it marks, records the metadata and writes no version key",
 	)
 
 	signals := 0

@@ -860,6 +860,38 @@ func (w *Writer) Record(ctx context.Context, name string) (*Report, error) {
 	return w.announceOnly(ctx, name, func(r *run) { r.record = true })
 }
 
+// MarkPending sets a pending mark on a segment whose members were just changed by code that does not go through the
+// writer (a swap import of the CLI), before that code calls [Writer.Record]: when the record then fails, the mark is
+// what lets a repeat of the call, or a bump, repair the metadata. A mark that is already there is left as it is. It
+// takes no lock: the lock belongs to the call that changes members.
+func (w *Writer) MarkPending(ctx context.Context, name string) error {
+	r, err := w.begin(name, nil)
+	if err != nil {
+		return err
+	}
+
+	meta, _, err := w.store.Meta(ctx, r.seg.metaKey)
+	if err != nil {
+		return fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
+	}
+
+	if meta.Pending != "" {
+		return nil
+	}
+
+	id, err := newToken(versionBytes)
+	if err != nil {
+		return err
+	}
+
+	err = w.retry(ctx, func() error { return w.store.SetPending(ctx, r.seg.metaKey, id) })
+	if err != nil {
+		return fmt.Errorf("%w: mark the change pending: %w", ErrMetaNotWritten, err)
+	}
+
+	return nil
+}
+
 func (w *Writer) announceOnly(ctx context.Context, name string, mode func(*run)) (*Report, error) {
 	r, err := w.begin(name, nil)
 	if err != nil {

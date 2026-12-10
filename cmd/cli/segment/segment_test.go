@@ -75,6 +75,7 @@ segments:
   - {name: flags, connection: fast, mode: lookup, layout: keys, key: "f:"}
   - {name: snap, connection: fast, version: {key: "snap:version"}}
   - {name: nover, connection: fast}
+  - {name: bare, connection: fast, mode: lookup}
   - {name: ghost, connection: nowhere, mode: lookup}
   - {name: odd, connection: store, mode: lookup}
   - {name: fixed, members: [a]}
