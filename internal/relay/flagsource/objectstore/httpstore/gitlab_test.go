@@ -98,7 +98,7 @@ func TestGitLabConfig_StoreConfig(t *testing.T) {
 			name: "a token that cannot be sent",
 			cfg: httpstore.GitLabConfig{
 				RepositorySlug: glSlug,
-				Token:          storekit.NewSecret(testsecret.Decode("YVxyXG5YLUV2aWw6IA==") + glPlanted),
+				Token:          storekit.NewSecret(testsecret.Decode("YQ0KWC1FdmlsOiA=") + glPlanted),
 			},
 			wantErr: storekit.ErrHTTPHeader,
 		},

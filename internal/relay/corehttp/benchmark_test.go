@@ -147,7 +147,7 @@ func refusalCases() []refusalCase {
 		{
 			name:   "authz-binary",
 			header: authzHeader,
-			value:  "Bearer " + testsecret.Decode("XHgwMFx4MDFceGZlXHhmZlx4ODBiaW5hcnk="),
+			value:  "Bearer " + testsecret.Decode("AAH+/4BiaW5hcnk="),
 			want:   http.StatusUnauthorized,
 		},
 		{name: "wrong-key-body-1m", key: "wrong-key-0000", bodyBytes: benchBigBody, want: http.StatusUnauthorized},

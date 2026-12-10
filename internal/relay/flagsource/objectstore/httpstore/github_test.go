@@ -100,7 +100,7 @@ func TestGitHubConfig_StoreConfig(t *testing.T) {
 			name: "a token that cannot be sent",
 			cfg: httpstore.GitHubConfig{
 				RepositorySlug: ghSlug,
-				Token:          storekit.NewSecret(testsecret.Decode("YVxyXG5YLUV2aWw6IA==") + ghPlanted),
+				Token:          storekit.NewSecret(testsecret.Decode("YQ0KWC1FdmlsOiA=") + ghPlanted),
 			},
 			wantErr: storekit.ErrHTTPHeader,
 		},

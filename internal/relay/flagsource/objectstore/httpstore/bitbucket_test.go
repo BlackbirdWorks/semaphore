@@ -89,7 +89,7 @@ func TestBitbucketConfig_StoreConfig(t *testing.T) {
 			name: "bitbucket: a token that cannot be sent",
 			cfg: httpstore.BitbucketConfig{
 				RepositorySlug: bbSlug,
-				Token:          storekit.NewSecret(testsecret.Decode("YVxyXG5YLUV2aWw6IA==") + bbPlanted),
+				Token:          storekit.NewSecret(testsecret.Decode("YQ0KWC1FdmlsOiA=") + bbPlanted),
 			},
 			wantErr: storekit.ErrHTTPHeader,
 		},
