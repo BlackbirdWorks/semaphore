@@ -174,7 +174,7 @@ func (s *session) swap(
 
 	recorded, err := writer.Record(ctx, s.target.Name, mark, segments.WithKeyWritten())
 	if err != nil {
-		return rep, s.hint(ctx, s.recordHint(err))
+		return rep, s.recordFailure(ctx, err)
 	}
 
 	// version zero: the mark was ended by another writer, who has recorded since, so the set is not this run's alone
@@ -186,6 +186,17 @@ func (s *session) swap(
 // mark (version zero) or this record ended an unannounced change of another writer (adopted): the set may then hold
 // more than the source.
 func exclusive(rep *segments.Report) bool { return rep.MetaVersion != 0 && !rep.Adopted }
+
+// recordFailure is the error of a record that failed after a swap that is done. A failure that recordHint names is
+// returned as it is: the generic hint would add "run the same command again", which swaps once more.
+func (s *session) recordFailure(ctx context.Context, err error) error {
+	advised := s.recordHint(err)
+	if _, own := errors.AsType[*hinted](advised); own {
+		return advised
+	}
+
+	return s.hint(ctx, advised)
+}
 
 // recordHint adds the state and the next step to the failure of the record that follows a swap that is done: the
 // members and the version key are written.

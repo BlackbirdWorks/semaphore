@@ -146,6 +146,8 @@ func TestRun_swapImportRecordUnreadable(t *testing.T) {
 	assert.Contains(t, got.err.Error(),
 		"state: the members and the version key are written, the metadata record is not: it could not be read")
 	assert.Contains(t, got.err.Error(), "next: run: semaphore-cli segment bump")
+	assert.NotContains(t, got.err.Error(), "run the same command again", "the swap is done: a repeat would swap again")
+	assert.NotContains(t, got.err.Error(), "this call wrote nothing after the failed read")
 	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"])
 }
 

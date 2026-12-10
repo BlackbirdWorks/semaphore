@@ -747,8 +747,9 @@ func aclCases() []aclCase {
 				cmdExists:     {flagKeys, flagUnknown},
 				cmdSscan:      {flagSnap},
 				cmdGet:        {flagSnap},
-				// not needed: without it the relay cannot count a set to hold it (the `lru` hold), logs the failure once and
-				// looks ids up one at a time: every answer is the same
+				// not needed: without it the relay cannot count a set to hold it (the `lru` hold), logs the failure (again
+				// when the errors of two held segments alternate) and looks ids up one at a time: every answer is the
+				// same
 				cmdScard: {},
 				// not needed: without it the relay follows no SDK metadata, logs one warning, and every snapshot set is
 				// read as it was before the feature (checked in the test)
