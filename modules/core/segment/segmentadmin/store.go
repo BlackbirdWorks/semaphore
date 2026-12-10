@@ -88,6 +88,28 @@ type Mutator interface {
 	Unlink(ctx context.Context, keys ...string) (removed int64, fellBack bool, err error)
 	// SetValue sets a string key.
 	SetValue(ctx context.Context, key, value string) error
+	// WriteMeta records a change in the metadata hash of a segment, in one step on the server: the version grows by
+	// one and the other fields are set (see [MetaWrite]). It returns the new version.
+	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
+}
+
+// MetaWrite is what [Mutator.WriteMeta] records. The version is not given: the server counts it.
+type MetaWrite struct {
+	// UpdatedAt is the time of the change, RFC 3339 in UTC.
+	UpdatedAt string
+	// Layout is "set" or "keys".
+	Layout string
+	// Mode is "snapshot" or "lookup".
+	Mode string
+	// Members is the number of members, or, when Relative is true, the change of that number (it never goes below zero).
+	Members int64
+	// Relative says that Members is a change, not the count.
+	Relative bool
+}
+
+// Field is one name and value of a hash.
+type Field struct {
+	Name, Value string
 }
 
 // Inspector is the commands that read a segment.
@@ -100,6 +122,14 @@ type Inspector interface {
 	KeyTTL(ctx context.Context, key string) (exists bool, ttl time.Duration, err error)
 	// CountKeys counts the keys that start with prefix, with SCAN, and stops at limit: more is true when it did.
 	CountKeys(ctx context.Context, prefix string, limit int) (count int, more bool, err error)
+	// EachMember reads the members of a set with SSCAN, page by page, and hands each page to fn. A member may come
+	// more than once. fn returning an error stops the scan with that error. A missing key has no page.
+	EachMember(ctx context.Context, key string, fn func(members []string) error) error
+	// EachKey reads the keys that start with prefix with SCAN (on every master of a cluster), page by page, and hands
+	// each page to fn. A key may come more than once. fn returning an error stops the scan with that error.
+	EachKey(ctx context.Context, prefix string, fn func(keys []string) error) error
+	// Fields reads a hash; ok is false when it does not exist.
+	Fields(ctx context.Context, key string) (fields []Field, ok bool, err error)
 }
 
 // CommitResult is what the conditional swap did.
@@ -153,6 +183,20 @@ type Commit struct {
 	Empty bool
 }
 
+// Apply is a run of batches that one writer sends to the live set of a segment while it holds the lock.
+type Apply struct {
+	// Lock is the lock key and Token the token that it must hold: otherwise nothing is written.
+	Lock, Token string
+	// Key is the key of the set.
+	Key string
+	// Batches are the members, one command each; the commands are sent in one pipeline.
+	Batches [][]string
+	// TTL is the new expiry of the lock, set by every batch.
+	TTL time.Duration
+	// Remove removes the members instead of adding them.
+	Remove bool
+}
+
 // Locker is the commands of the lock and of the conditional swap of an import.
 type Locker interface {
 	// Lock takes the lock key with the token for ttl and tells whether it is the run's: it is idempotent by the token,
@@ -177,6 +221,11 @@ type Locker interface {
 		members []string,
 		remove bool,
 	) (changed int64, locked bool, err error)
+	// ApplySet adds the batches to the live set (or removes them), each in one step on the server, if, and only if, the
+	// lock holds the token; held is false when it does not, and nothing was written by the batch that found out. The
+	// batches go out in one pipeline, so a lock that is lost in the middle ends every later batch the same way.
+	// changed counts the members that were new (or removed).
+	ApplySet(ctx context.Context, apply *Apply) (changed int64, held bool, err error)
 	// Commit swaps in one step on the server: if the lock holds the token, the temporary key exists and has Want
 	// members, the live key moves to Old (with its expiry), the temporary key becomes the live key and loses its
 	// expiry. Otherwise nothing changes. The fingerprint is recorded in the same step. fellBack is true when the

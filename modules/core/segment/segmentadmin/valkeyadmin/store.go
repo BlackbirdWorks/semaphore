@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ type Store struct {
 	edit   *valkey.Lua
 	lock   *valkey.Lua
 	claim  *valkey.Lua
+	meta   *valkey.Lua
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -39,6 +41,7 @@ func New(client valkey.Client) *Store {
 		edit:   valkey.NewLuaScript(segmentadmin.EditScript),
 		lock:   valkey.NewLuaScript(segmentadmin.LockScript),
 		claim:  valkey.NewLuaScript(segmentadmin.ClaimScript),
+		meta:   valkey.NewLuaScript(segmentadmin.MetaScript),
 	}
 }
 
@@ -289,43 +292,68 @@ func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, er
 	return exists, ttl, nil
 }
 
-// CountKeys implements [segmentadmin.Store].
-func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
-	nodes := []valkey.Client{s.client}
+// masters are the nodes that hold keys: the client itself, or every master of a cluster.
+func (s *Store) masters(ctx context.Context) ([]valkey.Client, error) {
+	if s.client.Mode() != valkey.ClientModeCluster {
+		return []valkey.Client{s.client}, nil
+	}
 
-	if s.client.Mode() == valkey.ClientModeCluster {
-		nodes = nodes[:0]
+	var nodes []valkey.Client
 
-		for _, node := range s.client.Nodes() {
-			role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
-			if err != nil {
-				return 0, false, storeErr("ROLE", err)
-			}
+	for _, node := range s.client.Nodes() {
+		role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
+		if err != nil {
+			return nil, storeErr("ROLE", err)
+		}
 
-			if name, _ := role[0].ToString(); name == "master" {
-				nodes = append(nodes, node)
-			}
+		if name, _ := role[0].ToString(); name == "master" {
+			nodes = append(nodes, node)
 		}
 	}
 
+	return nodes, nil
+}
+
+// CountKeys implements [segmentadmin.Store].
+func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
 	counter := segmentadmin.NewKeyCounter(limit)
 
-	for _, node := range nodes {
-		err := scanNode(ctx, node, prefix, counter)
-		if err != nil {
-			return counter.Count(), counter.More(), err
+	err := s.EachKey(ctx, prefix, func(keys []string) error {
+		if counter.Add(keys) {
+			return errCounted
 		}
 
-		if counter.More() {
-			break
-		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errCounted) {
+		return counter.Count(), counter.More(), err
 	}
 
 	return counter.Count(), counter.More(), nil
 }
 
-// scanNode counts the keys of one node.
-func scanNode(ctx context.Context, node valkey.Client, prefix string, counter *segmentadmin.KeyCounter) error {
+// errCounted stops the scan of CountKeys when its counter is full.
+var errCounted = errors.New("counted")
+
+// EachKey implements [segmentadmin.Store].
+func (s *Store) EachKey(ctx context.Context, prefix string, fn func(keys []string) error) error {
+	nodes, err := s.masters(ctx)
+	if err != nil {
+		return err
+	}
+
+	for _, node := range nodes {
+		err = scanNode(ctx, node, prefix, fn)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// scanNode reads the keys of one node.
+func scanNode(ctx context.Context, node valkey.Client, prefix string, fn func(keys []string) error) error {
 	var cursor uint64
 
 	for {
@@ -342,8 +370,9 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, counter *s
 			return storeErr("SCAN", err)
 		}
 
-		if counter.Add(entry.Elements) {
-			return nil
+		err = fn(entry.Elements)
+		if err != nil {
+			return err
 		}
 
 		cursor = entry.Cursor
@@ -351,4 +380,95 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, counter *s
 			return nil
 		}
 	}
+}
+
+// EachMember implements [segmentadmin.Store].
+func (s *Store) EachMember(ctx context.Context, key string, fn func(members []string) error) error {
+	var cursor uint64
+
+	for {
+		entry, err := s.client.Do(
+			ctx, s.client.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.ScanCount).Build(),
+		).AsScanEntry()
+		if err != nil {
+			return storeErr("SSCAN", err)
+		}
+
+		err = fn(entry.Elements)
+		if err != nil {
+			return err
+		}
+
+		cursor = entry.Cursor
+		if cursor == 0 {
+			return nil
+		}
+	}
+}
+
+// Fields implements [segmentadmin.Store].
+func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, bool, error) {
+	all, err := s.client.Do(ctx, s.client.B().Hgetall().Key(key).Build()).AsStrMap()
+	if err != nil {
+		return nil, false, storeErr("HGETALL", err)
+	}
+
+	out := make([]segmentadmin.Field, 0, len(all))
+	for name, value := range all {
+		out = append(out, segmentadmin.Field{Name: name, Value: value})
+	}
+
+	slices.SortFunc(out, func(a, b segmentadmin.Field) int { return strings.Compare(a.Name, b.Name) })
+
+	return out, len(out) > 0, nil
+}
+
+// ApplySet implements [segmentadmin.Store].
+func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
+	cmds := make(valkey.Commands, len(apply.Batches))
+	ttl := strconv.FormatInt(apply.TTL.Milliseconds(), 10)
+
+	for i, batch := range apply.Batches {
+		args := make([]string, 0, len(batch)+scriptArgs)
+		args = append(args, apply.Token, ttl, segmentadmin.ScriptVerb(apply.Remove))
+		args = append(args, batch...)
+		cmds[i] = s.client.B().Eval().Script(segmentadmin.ApplyScript).Numkeys(2).Key(apply.Lock, apply.Key).Arg(args...).
+			Build()
+	}
+
+	var (
+		changed int64
+		held    = true
+	)
+
+	for _, one := range s.client.DoMulti(ctx, cmds...) {
+		count, err := one.AsInt64()
+		if err != nil {
+			return changed, held, storeErr("EVAL", err)
+		}
+
+		if count < 0 {
+			held = false
+
+			continue
+		}
+
+		changed += count
+	}
+
+	return changed, held, nil
+}
+
+// WriteMeta implements [segmentadmin.Store].
+func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+	args := []string{
+		meta.UpdatedAt, meta.Layout, meta.Mode, strconv.FormatInt(meta.Members, 10), segmentadmin.ScriptFlag(meta.Relative),
+	}
+
+	version, err := s.meta.Exec(ctx, s.client, []string{key}, args).AsInt64()
+	if err != nil {
+		return 0, storeErr("EVAL", err)
+	}
+
+	return version, nil
 }

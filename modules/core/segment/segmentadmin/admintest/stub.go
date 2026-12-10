@@ -38,6 +38,7 @@ type Stub struct {
 	writeCounts  map[string]int
 	sets         map[string]map[string]bool
 	strs         map[string]string
+	hashes       map[string]map[string]string
 	ttl          map[string]string
 	conns        map[net.Conn]struct{}
 	accepting    sync.WaitGroup
@@ -59,7 +60,7 @@ func StartStub(t *testing.T, noUnlink bool) *Stub {
 	require.NoError(t, err)
 
 	srv := &Stub{
-		ln: lis, sets: map[string]map[string]bool{}, strs: map[string]string{}, ttl: map[string]string{},
+		ln: lis, sets: map[string]map[string]bool{}, strs: map[string]string{}, hashes: map[string]map[string]string{}, ttl: map[string]string{},
 		conns: map[net.Conn]struct{}{}, noUnlink: noUnlink, writeCounts: map[string]int{},
 	}
 
@@ -268,6 +269,10 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.pttl(args[1])
 	case "SCAN":
 		return s.scan(args)
+	case "SSCAN":
+		return s.sscan(args[1])
+	case "HGETALL":
+		return s.hgetall(args[1])
 	}
 
 	return s.runDelete(name, args)
@@ -324,8 +329,49 @@ func unknownCommand(name string, args []string) string {
 func (s *Stub) exists(key string) bool {
 	_, set := s.sets[key]
 	_, str := s.strs[key]
+	_, hash := s.hashes[key]
 
-	return set || str
+	return set || str || hash
+}
+
+// sscan answers every member in one page.
+func (s *Stub) sscan(key string) string {
+	members := make([]string, 0, len(s.sets[key]))
+	for member := range s.sets[key] {
+		members = append(members, member)
+	}
+
+	slices.Sort(members)
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*2\r\n" + bulk("0") + "*" + strconv.Itoa(len(members)) + "\r\n")
+
+	for _, member := range members {
+		_, _ = out.WriteString(bulk(member))
+	}
+
+	return out.String()
+}
+
+// hgetall answers a hash as a RESP3 map.
+func (s *Stub) hgetall(key string) string {
+	names := make([]string, 0, len(s.hashes[key]))
+	for name := range s.hashes[key] {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("%" + strconv.Itoa(len(names)) + "\r\n")
+
+	for _, name := range names {
+		_, _ = out.WriteString(bulk(name) + bulk(s.hashes[key][name]))
+	}
+
+	return out.String()
 }
 
 func (s *Stub) sadd(args []string, remove bool) string {
@@ -399,6 +445,7 @@ func (s *Stub) del(key string) string {
 
 	delete(s.sets, key)
 	delete(s.strs, key)
+	delete(s.hashes, key)
 	delete(s.ttl, key)
 
 	return integer(existed)
@@ -461,6 +508,10 @@ func (s *Stub) eval(args []string) string {
 		reply = s.evalLock(keys, argv)
 	case strings.HasPrefix(args[1], "-- claim"):
 		reply = s.evalClaim(keys, argv)
+	case strings.HasPrefix(args[1], "-- apply"):
+		reply = s.evalApply(keys, argv)
+	case strings.HasPrefix(args[1], "-- meta"):
+		reply = s.evalMeta(keys, argv)
 	case strings.Contains(args[1], opSREM):
 		reply = s.evalEdit(keys, argv)
 	case strings.Contains(args[1], "UNLINK"):
@@ -493,6 +544,44 @@ func (s *Stub) evalLock(keys, argv []string) string {
 	}
 
 	return integer(0)
+}
+
+func (s *Stub) evalApply(keys, argv []string) string {
+	if s.strs[keys[0]] != argv[0] {
+		return integer(-1)
+	}
+
+	verb := opSADD
+	if argv[2] == "rem" {
+		verb = opSREM
+	}
+
+	s.ttl[keys[0]] = argv[1]
+
+	return s.sadd(append([]string{verb, keys[1]}, argv[3:]...), verb == opSREM)
+}
+
+func (s *Stub) evalMeta(keys, argv []string) string {
+	hash := s.hashes[keys[0]]
+	if hash == nil {
+		hash = map[string]string{}
+		s.hashes[keys[0]] = hash
+	}
+
+	version, _ := strconv.Atoi(hash["version"])
+	version++
+	hash["version"] = strconv.Itoa(version)
+	hash["updatedAt"], hash["layout"], hash["mode"] = argv[0], argv[1], argv[2]
+
+	members, _ := strconv.Atoi(argv[3])
+	if argv[4] == "1" {
+		old, _ := strconv.Atoi(hash["members"])
+		members = max(old+members, 0)
+	}
+
+	hash["members"] = strconv.Itoa(members)
+
+	return integer(version)
 }
 
 func (s *Stub) evalClaim(keys, argv []string) string {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,7 @@ var ErrCrossSlot = errors.New("CROSSSLOT keys in request don't hash to the same 
 type Fake struct {
 	sets     map[string]map[string]struct{}
 	strs     map[string]string
+	hashes   map[string]map[string]string
 	ttls     map[string]time.Duration
 	failures map[string]int
 	failFrom map[string]int
@@ -37,6 +39,8 @@ type Fake struct {
 	calls    []string
 	mu       sync.Mutex
 	noUnlink bool
+	pageSize int
+	twice    bool
 }
 
 var _ segmentadmin.Store = (*Fake)(nil)
@@ -44,7 +48,7 @@ var _ segmentadmin.Store = (*Fake)(nil)
 // New returns an empty store.
 func New() *Fake {
 	return &Fake{
-		sets: map[string]map[string]struct{}{}, strs: map[string]string{}, ttls: map[string]time.Duration{},
+		sets: map[string]map[string]struct{}{}, strs: map[string]string{}, hashes: map[string]map[string]string{}, ttls: map[string]time.Duration{},
 		failures: map[string]int{}, failFrom: map[string]int{}, lost: map[string]int{}, lostAll: map[string]bool{},
 		seen: map[string]int{}, after: map[string]func(){},
 	}
@@ -79,6 +83,15 @@ func (f *Fake) LoseReply(op string, nth int, always bool) {
 // WithoutUnlink makes UNLINK an unknown command, as on a server that predates it.
 func (f *Fake) WithoutUnlink() { f.noUnlink = true }
 
+// WithPageSize makes the scans (SSCAN, SCAN) answer at most n items a page (the default is the count hint of the real
+// calls, so one page for a small set), and with twice every page is answered a second time, as a SCAN may do.
+func (f *Fake) WithPageSize(n int, twice bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.pageSize, f.twice = n, twice
+}
+
 // Calls returns the calls so far, in order.
 func (f *Fake) Calls() []string {
 	f.mu.Lock()
@@ -107,8 +120,12 @@ func (f *Fake) Keys() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	out := make([]string, 0, len(f.sets)+len(f.strs))
+	out := make([]string, 0, len(f.sets)+len(f.strs)+len(f.hashes))
 	for key := range f.sets {
+		out = append(out, key)
+	}
+
+	for key := range f.hashes {
 		out = append(out, key)
 	}
 
@@ -414,6 +431,7 @@ func (f *Fake) Delete(keys ...string) {
 	for _, key := range keys {
 		delete(f.sets, key)
 		delete(f.strs, key)
+		delete(f.hashes, key)
 		delete(f.ttls, key)
 	}
 }
@@ -537,6 +555,203 @@ func (f *Fake) CountKeys(ctx context.Context, prefix string, limit int) (int, bo
 	}
 
 	return count, false, nil
+}
+
+// pages cuts a sorted list into the pages that a scan answers.
+func (f *Fake) pages(items []string) [][]string {
+	slices.Sort(items)
+
+	size := f.pageSize
+	if size <= 0 {
+		size = segmentadmin.ScanCount
+	}
+
+	var out [][]string
+
+	for len(items) > 0 {
+		n := min(size, len(items))
+		out = append(out, items[:n:n])
+
+		if f.twice {
+			out = append(out, items[:n:n])
+		}
+
+		items = items[n:]
+	}
+
+	return out
+}
+
+// EachMember implements [segmentadmin.Store].
+func (f *Fake) EachMember(ctx context.Context, key string, fn func(members []string) error) error {
+	f.mu.Lock()
+
+	err := f.enter(ctx, "SSCAN", key)
+	if err != nil {
+		f.mu.Unlock()
+
+		return err
+	}
+
+	items := make([]string, 0, len(f.sets[key]))
+	for member := range f.sets[key] {
+		items = append(items, member)
+	}
+
+	pages := f.pages(items)
+
+	f.mu.Unlock()
+
+	return eachPage(pages, fn)
+}
+
+// EachKey implements [segmentadmin.Store]: the string keys that start with the prefix.
+func (f *Fake) EachKey(ctx context.Context, prefix string, fn func(keys []string) error) error {
+	f.mu.Lock()
+
+	err := f.enter(ctx, "SCAN", prefix)
+	if err != nil {
+		f.mu.Unlock()
+
+		return err
+	}
+
+	var items []string
+
+	for key := range f.strs {
+		if strings.HasPrefix(key, prefix) {
+			items = append(items, key)
+		}
+	}
+
+	pages := f.pages(items)
+
+	f.mu.Unlock()
+
+	return eachPage(pages, fn)
+}
+
+func eachPage(pages [][]string, fn func([]string) error) error {
+	for _, page := range pages {
+		err := fn(page)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Fields implements [segmentadmin.Store].
+func (f *Fake) Fields(ctx context.Context, key string) ([]segmentadmin.Field, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "HGETALL", key)
+	if err != nil {
+		return nil, false, err
+	}
+
+	out := make([]segmentadmin.Field, 0, len(f.hashes[key]))
+	for name, value := range f.hashes[key] {
+		out = append(out, segmentadmin.Field{Name: name, Value: value})
+	}
+
+	slices.SortFunc(out, func(a, b segmentadmin.Field) int { return strings.Compare(a.Name, b.Name) })
+
+	return out, len(out) > 0, nil
+}
+
+// ApplySet implements [segmentadmin.Store]: every batch is one step, and a lock that is not the token's ends it.
+func (f *Fake) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
+	defer f.runAfter("APPLY")
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var (
+		changed int64
+		held    = true
+	)
+
+	for _, batch := range apply.Batches {
+		err := f.enter(ctx, "APPLY", apply.Key)
+		if err != nil {
+			return changed, held, err
+		}
+
+		if f.strs[apply.Lock] != apply.Token {
+			held = false
+
+			continue
+		}
+
+		f.ttls[apply.Lock] = apply.TTL
+		set := f.sets[apply.Key]
+
+		for _, member := range batch {
+			_, present := set[member]
+
+			switch {
+			case apply.Remove && present:
+				delete(set, member)
+
+				changed++
+			case !apply.Remove && !present:
+				if set == nil {
+					set = map[string]struct{}{}
+					f.sets[apply.Key] = set
+				}
+
+				set[member] = struct{}{}
+
+				changed++
+			}
+		}
+
+		if len(set) == 0 {
+			delete(f.sets, apply.Key)
+		}
+
+		err = f.lose("APPLY")
+		if err != nil {
+			return changed, held, err
+		}
+	}
+
+	return changed, held, nil
+}
+
+// WriteMeta implements [segmentadmin.Store].
+func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "META", key)
+	if err != nil {
+		return 0, err
+	}
+
+	hash := f.hashes[key]
+	if hash == nil {
+		hash = map[string]string{}
+		f.hashes[key] = hash
+	}
+
+	version, _ := strconv.ParseInt(hash["version"], 10, 64)
+	version++
+	hash["version"] = strconv.FormatInt(version, 10)
+	hash["updatedAt"], hash["layout"], hash["mode"] = meta.UpdatedAt, meta.Layout, meta.Mode
+
+	members := meta.Members
+	if meta.Relative {
+		old, _ := strconv.ParseInt(hash["members"], 10, 64)
+		members = max(old+meta.Members, 0)
+	}
+
+	hash["members"] = strconv.FormatInt(members, 10)
+
+	return version, nil
 }
 
 // enter records a call and returns the injected failure or the end of the context. The caller holds the lock.

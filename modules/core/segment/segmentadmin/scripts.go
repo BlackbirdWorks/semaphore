@@ -97,6 +97,38 @@ end
 return changed
 `
 
+	// ApplyScript: KEYS lock, key. ARGV token, ttl in ms, "add" or "rem", members. Returns -1 when the lock does not
+	// hold the token, else the members that changed. It refreshes the lock.
+	ApplyScript = `-- apply
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
+local changed = 0
+local first = 4
+while first <= #ARGV do
+  local last = math.min(first + 999, #ARGV)
+  if ARGV[3] == 'add' then
+    changed = changed + redis.call('SADD', KEYS[2], unpack(ARGV, first, last))
+  else
+    changed = changed + redis.call('SREM', KEYS[2], unpack(ARGV, first, last))
+  end
+  first = last + 1
+end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
+return changed
+`
+
+	// MetaScript: KEYS meta. ARGV updatedAt, layout, mode, members, relative ("1" when members is a change). Grows
+	// the version by one, sets the fields and returns the version.
+	MetaScript = `-- meta
+local version = redis.call('HINCRBY', KEYS[1], 'version', 1)
+redis.call('HSET', KEYS[1], 'updatedAt', ARGV[1], 'layout', ARGV[2], 'mode', ARGV[3])
+if ARGV[5] == '1' then
+  if redis.call('HINCRBY', KEYS[1], 'members', ARGV[4]) < 0 then redis.call('HSET', KEYS[1], 'members', 0) end
+else
+  redis.call('HSET', KEYS[1], 'members', ARGV[4])
+end
+return version
+`
+
 	// UnlockScript: KEYS lock, last, committed. ARGV token. Removes the lock and the last key when the lock is the
 	// run's, and the committed key when it is.
 	UnlockScript = `

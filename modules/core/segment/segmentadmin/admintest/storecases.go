@@ -3,6 +3,9 @@ package admintest
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,6 +96,18 @@ func StoreCases() []StoreCase {
 		{Name: "values", Want: "v true  false", Run: caseValues},
 		{Name: "member keys are created once and counted by prefix", Want: "2 1 2 false 1 true", Run: caseKeys},
 		{Name: "a missing key has no ttl", Want: "false 0", Run: caseMissing},
+		{
+			Name: "the members of a set are read by cursor", Want: "a,b,c,d,e missing=0", Run: caseEachMember,
+		},
+		{Name: "the keys under a prefix are read by cursor", Want: "a,b,c", Run: caseEachKey},
+		{
+			Name: "a run of batches is applied only while the lock holds the token",
+			Want: "added=3 held=true removed=1 held=true card=2 foreign=0 held=false", Run: caseApply,
+		},
+		{
+			Name: "the metadata counts its version and keeps the members",
+			Want: "1 2 3 members=5 layout=set mode=lookup missing=false", Run: caseMeta,
+		},
 	}
 }
 
@@ -482,6 +497,124 @@ func caseMissing(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 	return fmt.Sprintf("%t %d", exists, ttl)
 }
 
+func caseEachMember(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a", "b", "c", "d", "e"}, 0)
+	require.NoError(tb, err)
+
+	seen := map[string]bool{}
+
+	err = store.EachMember(ctx, liveKey, func(members []string) error {
+		for _, member := range members {
+			seen[member] = true
+		}
+
+		return nil
+	})
+	require.NoError(tb, err)
+
+	none := 0
+
+	err = store.EachMember(ctx, liveKey+":none", func(members []string) error {
+		none += len(members)
+
+		return nil
+	})
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%s missing=%d", strings.Join(slices.Sorted(maps.Keys(seen)), ","), none)
+}
+
+func caseEachKey(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SetKeys(ctx, []string{memberPrefix + "a", memberPrefix + "b", memberPrefix + "c", "other:x"})
+	require.NoError(tb, err)
+
+	seen := map[string]bool{}
+
+	err = store.EachKey(ctx, memberPrefix, func(keys []string) error {
+		for _, key := range keys {
+			seen[strings.TrimPrefix(key, memberPrefix)] = true
+		}
+
+		return nil
+	})
+	require.NoError(tb, err)
+
+	return strings.Join(slices.Sorted(maps.Keys(seen)), ",")
+}
+
+func caseApply(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	held, err := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+	require.True(tb, held)
+
+	apply := &segmentadmin.Apply{
+		Lock: lockKey, Token: runToken, Key: liveKey, Batches: [][]string{{"a", "b"}, {"b", "c"}}, TTL: time.Hour,
+	}
+
+	added, ok1, err := store.ApplySet(ctx, apply)
+	require.NoError(tb, err)
+
+	apply.Batches, apply.Remove = [][]string{{"a", "zz"}}, true
+
+	removed, ok2, err := store.ApplySet(ctx, apply)
+	require.NoError(tb, err)
+
+	card, err := store.SCard(ctx, liveKey)
+	require.NoError(tb, err)
+
+	apply.Token, apply.Batches, apply.Remove = "other", [][]string{{"b"}}, false
+
+	foreign, ok3, err := store.ApplySet(ctx, apply)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("added=%d held=%t removed=%d held=%t card=%d foreign=%d held=%t",
+		added, ok1, removed, ok2, card, foreign, ok3)
+}
+
+func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	const key = liveKey + ":meta"
+
+	write := &segmentadmin.MetaWrite{
+		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", Members: 4,
+	}
+
+	one, err := store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	write.Members, write.Relative = 3, true
+
+	two, err := store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	write.Members = -2
+
+	three, err := store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	fields, found, err := store.Fields(ctx, key)
+	require.NoError(tb, err)
+	require.True(tb, found)
+
+	got := map[string]string{}
+	for _, field := range fields {
+		got[field.Name] = field.Value
+	}
+
+	_, ok, err := store.Fields(ctx, key+":none")
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %d %d members=%s layout=%s mode=%s missing=%t",
+		one, two, three, got["members"], got["layout"], got["mode"], ok)
+}
+
 // RunStoreCases runs every case of [StoreCases] as a parallel subtest on a store that newStore makes (it is closed
 // when the subtest ends).
 func RunStoreCases(t *testing.T, newStore func(t *testing.T) segmentadmin.Store) {
@@ -602,5 +735,21 @@ func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
 	_, _, err = store.EditSet(ctx, lockKey, liveKey, []string{"a"}, true)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	nothing := func([]string) error { return nil }
+
+	require.ErrorIs(t, store.EachMember(ctx, liveKey, nothing), segmentadmin.ErrStore)
+	require.ErrorIs(t, store.EachKey(ctx, memberPrefix, nothing), segmentadmin.ErrStore)
+
+	_, _, err = store.Fields(ctx, liveKey)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	apply := &segmentadmin.Apply{Lock: lockKey, Token: runToken, Key: liveKey, Batches: [][]string{{"a"}}}
+
+	_, _, err = store.ApplySet(ctx, apply)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, err = store.WriteMeta(ctx, liveKey+":meta", &segmentadmin.MetaWrite{})
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 }

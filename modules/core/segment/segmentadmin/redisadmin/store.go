@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +26,8 @@ type Store struct {
 	edit   *redis.Script
 	lock   *redis.Script
 	claim  *redis.Script
+	apply  *redis.Script
+	meta   *redis.Script
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -38,6 +42,8 @@ func New(client redis.UniversalClient) *Store {
 		edit:   redis.NewScript(segmentadmin.EditScript),
 		lock:   redis.NewScript(segmentadmin.LockScript),
 		claim:  redis.NewScript(segmentadmin.ClaimScript),
+		apply:  redis.NewScript(segmentadmin.ApplyScript),
+		meta:   redis.NewScript(segmentadmin.MetaScript),
 	}
 }
 
@@ -285,57 +291,161 @@ func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, er
 
 // CountKeys implements [segmentadmin.Store].
 func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
-	var (
-		mu      sync.Mutex
-		counter = segmentadmin.NewKeyCounter(limit)
-	)
+	counter := segmentadmin.NewKeyCounter(limit)
 
-	count := func(ctx context.Context, node *redis.Client) error {
-		return scanRedis(ctx, node, prefix, counter, &mu)
+	err := s.EachKey(ctx, prefix, func(keys []string) error {
+		if counter.Add(keys) {
+			return errCounted
+		}
+
+		return nil
+	})
+	if err != nil && !errors.Is(err, errCounted) {
+		return counter.Count(), counter.More(), err
+	}
+
+	return counter.Count(), counter.More(), nil
+}
+
+// errCounted stops the scan of CountKeys when its counter is full.
+var errCounted = errors.New("counted")
+
+// EachKey implements [segmentadmin.Store].
+func (s *Store) EachKey(ctx context.Context, prefix string, fn func(keys []string) error) error {
+	var mu sync.Mutex
+
+	each := func(ctx context.Context, node *redis.Client) error {
+		return scanRedis(ctx, node, prefix, func(keys []string) error {
+			mu.Lock()
+			defer mu.Unlock()
+
+			return fn(keys)
+		})
 	}
 
 	var err error
 
 	switch client := s.client.(type) {
 	case *redis.ClusterClient:
-		err = client.ForEachMaster(ctx, count)
+		err = client.ForEachMaster(ctx, each)
 	case *redis.Client:
-		err = count(ctx, client)
+		err = each(ctx, client)
 	default:
 		err = fmt.Errorf("%w: %T", ErrUnsupportedClient, s.client)
 	}
 
-	if err != nil {
-		return counter.Count(), counter.More(), storeErr("SCAN", err)
-	}
-
-	return counter.Count(), counter.More(), nil
+	return err
 }
 
-// scanRedis counts the keys of one node.
-func scanRedis(
-	ctx context.Context,
-	node *redis.Client,
-	prefix string,
-	counter *segmentadmin.KeyCounter,
-	mu *sync.Mutex,
-) error {
+// scanRedis reads the keys of one node.
+func scanRedis(ctx context.Context, node *redis.Client, prefix string, fn func(keys []string) error) error {
 	var cursor uint64
 
 	for {
 		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.ScanCount).Result()
 		if err != nil {
-			return fmt.Errorf("scan: %w", err)
+			return storeErr("SCAN", err)
 		}
 
-		mu.Lock()
-		full := counter.Add(keys)
-		mu.Unlock()
+		err = fn(keys)
+		if err != nil {
+			return err
+		}
 
-		if full || next == 0 {
+		if next == 0 {
 			return nil
 		}
 
 		cursor = next
 	}
+}
+
+// EachMember implements [segmentadmin.Store].
+func (s *Store) EachMember(ctx context.Context, key string, fn func(members []string) error) error {
+	var cursor uint64
+
+	for {
+		members, next, err := s.client.SScan(ctx, key, cursor, "", segmentadmin.ScanCount).Result()
+		if err != nil {
+			return storeErr("SSCAN", err)
+		}
+
+		err = fn(members)
+		if err != nil {
+			return err
+		}
+
+		if next == 0 {
+			return nil
+		}
+
+		cursor = next
+	}
+}
+
+// Fields implements [segmentadmin.Store].
+func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, bool, error) {
+	all, err := s.client.HGetAll(ctx, key).Result()
+	if err != nil {
+		return nil, false, storeErr("HGETALL", err)
+	}
+
+	out := make([]segmentadmin.Field, 0, len(all))
+	for name, value := range all {
+		out = append(out, segmentadmin.Field{Name: name, Value: value})
+	}
+
+	slices.SortFunc(out, func(a, b segmentadmin.Field) int { return strings.Compare(a.Name, b.Name) })
+
+	return out, len(out) > 0, nil
+}
+
+// ApplySet implements [segmentadmin.Store].
+func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
+	pipe := s.client.Pipeline()
+	cmds := make([]*redis.Cmd, len(apply.Batches))
+	keys := []string{apply.Lock, apply.Key}
+
+	for i, batch := range apply.Batches {
+		args := append([]any{apply.Token, apply.TTL.Milliseconds(), segmentadmin.ScriptVerb(apply.Remove)}, toAny(batch)...)
+		cmds[i] = s.apply.Eval(ctx, pipe, keys, args...)
+	}
+
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		return 0, true, storeErr("EVAL", err)
+	}
+
+	var (
+		changed int64
+		held    = true
+	)
+
+	for _, cmd := range cmds {
+		count, valErr := cmd.Int64()
+		if valErr != nil {
+			return changed, held, storeErr("EVAL", valErr)
+		}
+
+		if count < 0 {
+			held = false
+
+			continue
+		}
+
+		changed += count
+	}
+
+	return changed, held, nil
+}
+
+// WriteMeta implements [segmentadmin.Store].
+func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+	version, err := s.meta.Run(ctx, s.client, []string{key}, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
+		segmentadmin.ScriptFlag(meta.Relative)).Int64()
+	if err != nil {
+		return 0, storeErr("EVAL", err)
+	}
+
+	return version, nil
 }
