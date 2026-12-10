@@ -45,7 +45,9 @@ type run struct {
 	locked  bool
 	unsure  bool // a call failed after it was sent: what it confirmed is not all it did
 	force   bool // the call is an explicit announcement: the version key is written for a lookup segment too
-	record  bool // the call records a change that was made elsewhere: the version key is not written
+	record  bool // the call records a change that was made elsewhere: it ends its own mark only
+	// keyDone: the change that the call records wrote the version key itself, so the call does not write it again
+	keyDone bool
 	sent    bool
 	diffed  bool
 	// replaced: the mark of a [PendingMark] replaced a mark that another call had left: this call announces too
@@ -673,27 +675,28 @@ func (r *run) seePending(ctx context.Context) {
 // the one that it clears, by the id that it read: the announcement covers that change too. A mark that this call
 // replaced is announced for as well.
 //
-// It returns true when there is nothing to record: the mark of the call is gone and no other is there.
-func (r *run) settleRecord(ctx context.Context) bool {
+// It returns true when there is nothing to record: the mark of the call is gone and no other is there. A read that
+// fails is an error and nothing is written: it does not say that the mark is gone, and a write on that guess would
+// count the metadata up and announce a second time.
+func (r *run) settleRecord(ctx context.Context) (bool, error) {
 	own := r.pending
 
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
-	if err == nil && meta.Pending == "" {
-		return true
+	if err != nil {
+		return false, fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
 	}
 
-	if err == nil && meta.Pending != own {
+	switch {
+	case meta.Pending == "":
+		return true, nil
+	case meta.Pending != own:
 		r.pending = meta.Pending
-		r.record = false
-
-		return false
+		r.record, r.keyDone = false, false
+	case r.replaced:
+		r.record, r.keyDone = false, false
 	}
 
-	if r.replaced {
-		r.record = false
-	}
-
-	return false
+	return false, nil
 }
 
 // signal tells the relays (the version key of a snapshot segment) and records the change in the metadata, on a context
@@ -704,8 +707,9 @@ func (r *run) signal(ctx context.Context) error {
 	defer cancel()
 
 	if r.record {
-		if r.settleRecord(fctx) {
-			return nil
+		done, err := r.settleRecord(fctx)
+		if err != nil || done {
+			return err
 		}
 	} else {
 		r.seePending(fctx)
@@ -726,7 +730,7 @@ func (r *run) signal(ctx context.Context) error {
 // announce writes a new value to the version key of a snapshot segment. The value is the time, a dot and 16 random
 // hex characters, so that two writes never leave the same value: a relay that compares it always sees a change.
 func (r *run) announce(ctx context.Context) error {
-	if r.record || r.seg.versionKey == "" || r.seg.mode != ModeSnapshot && !r.force {
+	if r.keyDone || r.seg.versionKey == "" || r.seg.mode != ModeSnapshot && !r.force {
 		return nil
 	}
 
@@ -896,24 +900,41 @@ type PendingMark struct {
 	replaced bool
 }
 
-// Record writes the metadata of a segment whose members were changed by a swap import of the CLI (or any other code
-// that does not go through the writer): the version counts up, the member count is the true one and the mark is
+// RecordOption changes one call of [Writer.Record].
+type RecordOption func(*run)
+
+// WithKeyWritten tells [Writer.Record] that the change itself wrote the version key (the atomic swap of the CLI import
+// does), so that Record does not write it a second time: one change, one signal.
+func WithKeyWritten() RecordOption { return func(r *run) { r.keyDone = true } }
+
+// Record writes the metadata of a segment whose members were changed by code that does not go through the writer (a
+// swap import of the CLI, your own bulk load): the version counts up, the member count is the true one and the mark is
 // cleared. The mark is the one that [Writer.MarkPending] returned for this change: only that id is cleared, by
-// comparison. Record does not write the version key, which the change itself wrote, unless the store holds a mark
-// that is not this one (another writer's change that was not announced, or one that this mark replaced): then
-// Record announces too, so that one signal covers every change that is not told yet, and ends that other mark by
-// the id that it read. A mark that another writer sets later is never cleared. The lock rules are those of
-// [Writer.Bump].
+// comparison. Record sends the one signal that [Writer.Set] sends: it writes the version key of a snapshot segment that
+// declares one (a lookup segment never gets an automatic key write, [Writer.Bump] writes it), and the metadata
+// version is the signal of every segment. Pass [WithKeyWritten] when the change wrote the version key itself. When
+// the store holds a mark that is not this one (another writer's change that was not announced, or one that this mark
+// replaced) Record always announces, so that one signal covers every change that is not told yet, and ends that other
+// mark by the id that it read. A mark that another writer sets later is never cleared. A read of the metadata that
+// fails is an error and nothing is written. The lock rules are those of [Writer.Bump].
 //
 // The zero mark is refused with [ErrNoPendingMark]. A mark that is no longer in the store, with no other mark there,
 // has been ended already (by a record or a bump of this change, or by another writer that announced it): Record then
 // writes nothing and returns nil, so calling it twice with one mark counts the metadata up once.
-func (w *Writer) Record(ctx context.Context, name string, mark PendingMark) (*Report, error) {
+func (w *Writer) Record(
+	ctx context.Context, name string, mark PendingMark, opts ...RecordOption,
+) (*Report, error) {
 	if mark.id == "" {
 		return nil, ErrNoPendingMark
 	}
 
 	return w.announceOnly(ctx, name, func(r *run) {
+		for _, opt := range opts {
+			if opt != nil {
+				opt(r)
+			}
+		}
+
 		r.record = true
 		r.pending, r.replaced = mark.id, mark.replaced
 	})

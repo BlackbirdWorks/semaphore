@@ -2,6 +2,7 @@ package segmentadmin_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -809,6 +810,82 @@ func TestImport_lostReply(t *testing.T) {
 			member, _, err := store.Value(t.Context(), versionKey)
 			require.NoError(t, err)
 			assert.NotEmpty(t, member)
+		})
+	}
+}
+
+var errAfterLock = errors.New("the step of the caller failed")
+
+// TestImport_afterLock: the step of the caller runs once, with the lock held, before the input is read; an error of it
+// ends the run with nothing changed, as it is; a dry run and a run that is refused the lock never run it.
+func TestImport_afterLock(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		stepErr      error
+		opts         segmentadmin.ImportOptions
+		lockedBy     string
+		wantErr      error
+		wantRuns     int
+		wantSwapped  bool
+		wantHeldInIt []bool
+		wantMembers  []string
+	}{
+		{
+			name: "the lock is held when the step runs", wantRuns: 1, wantSwapped: true,
+			wantHeldInIt: []bool{true}, wantMembers: []string{"a"},
+		},
+		{
+			name: "an error of the step ends the run before any write", stepErr: errAfterLock, wantErr: errAfterLock,
+			wantRuns: 1, wantHeldInIt: []bool{true},
+		},
+		{name: "a dry run runs no step", opts: segmentadmin.ImportOptions{DryRun: true}},
+		{
+			name: "another run holds the lock", lockedBy: otherToken, wantErr: segmentadmin.ErrImportRunning,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := admintest.New()
+			if tt.lockedBy != "" {
+				store.Put(lockKey, tt.lockedBy)
+			}
+
+			var (
+				runs int
+				held []bool
+			)
+
+			tt.opts.Token, tt.opts.Wait = runToken, instant
+			tt.opts.AfterLock = func(context.Context) error {
+				runs++
+
+				holder, found, valueErr := store.Value(t.Context(), lockKey)
+				assert.NoError(t, valueErr)
+
+				held = append(held, found && holder == runToken)
+
+				return tt.stepErr
+			}
+
+			reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
+			require.NoError(t, err)
+
+			rep, err := segmentadmin.Import(t.Context(), store, vipTarget(), reader, tt.opts)
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+
+			assert.Equal(t, tt.wantRuns, runs)
+			assert.Equal(t, tt.wantHeldInIt, held)
+			assert.Equal(t, tt.wantSwapped, rep.Swapped)
+			assert.Equal(t, tt.wantMembers, nonNil(store.Members(liveKey)))
 		})
 	}
 }

@@ -247,6 +247,8 @@ func (f *Fake) SetKeys(ctx context.Context, keys []string) (int64, error) {
 
 // Lock implements [segmentadmin.Store]: idempotent by the token, as the script is.
 func (f *Fake) Lock(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
+	defer f.runAfter("LOCK")
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -291,7 +293,7 @@ func (f *Fake) Claim(ctx context.Context, lock, last, stale, tmp, token string) 
 	return true, nil
 }
 
-// AfterCall runs fn once the call of an operation ("SWAP", "EDIT") has been applied and answered, without the lock of
+// AfterCall runs fn once the call of an operation ("LOCK", "SWAP", "EDIT") has been applied and answered, without the lock of
 // the fake held: it may use the fake, or cancel a context.
 func (f *Fake) AfterCall(op string, fn func()) {
 	f.mu.Lock()

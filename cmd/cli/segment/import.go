@@ -92,13 +92,17 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 	return wrapErr(err)
 }
 
-// swap imports src by the atomic swap, with a mark before it and a record after it. The mark of the change is set
-// before the swap (a process that dies anywhere after it leaves a mark that a repeat of the command, or a bump,
-// repairs), the swap runs, and the record (the version counts up, the members are the true count) clears that mark
-// through the code that the writer's own calls use, so that stat and a later diff import never see a record that the
-// swap made false. The swap has written the version key; the record does not write it again. A dry run sets no mark. A
-// swap that provably changed nothing (refused, or failed before the swap) takes its mark away again; one whose result
-// is unknown leaves it, and the next call announces.
+// swap imports src by the atomic swap, with a mark before it and a record after it. The import holds the lock of the
+// segment (the lock of the writer is the same key, so no other writer works meanwhile) when the mark is set: the order
+// is lock, mark, swap, release, record. A mark that is set before the lock could be ended by a bump of another process
+// that comes in before the lock is taken, and the swap would then run with no mark of its own. The mark is set through
+// the writer's own call, which takes no lock, so the two locks are never held in opposite orders: the import lock is
+// released before the record takes the writer lock. A process that dies anywhere after the mark leaves a mark that a
+// repeat of the command, or a bump, repairs; the record (the version counts up, the members are the true count)
+// clears that mark through the code that the writer's own calls use, so that stat and a later diff import never see a
+// record that the swap made false. The swap has written the version key; the record does not write it again. A dry run
+// sets no mark. A swap that provably changed nothing (refused, or failed before the swap) takes its mark away again,
+// and says so when that fails; one whose result is unknown leaves it, and the next call announces.
 //
 // The fingerprint of the source is the last write of the round: the swap runs without it (and so removes the old one,
 // which no longer describes the set), and it is recorded once the metadata is. A failure on the way leaves no
@@ -110,8 +114,10 @@ func (s *session) swap(
 	swapOpts.Fingerprint = ""
 
 	var (
-		writer *segments.Writer
-		mark   segments.PendingMark
+		writer  *segments.Writer
+		mark    segments.PendingMark
+		marked  bool
+		markErr error
 	)
 
 	if !opts.DryRun {
@@ -122,17 +128,31 @@ func (s *session) swap(
 			return nil, err
 		}
 
-		mark, err = writer.MarkPending(ctx, s.target.Name)
-		if err != nil {
-			// the members are not touched: nothing was written
-			return nil, &hinted{err: err, lines: []string{"next: run the same command again"}}
+		swapOpts.AfterLock = func(ctx context.Context) error {
+			var setErr error
+
+			mark, setErr = writer.MarkPending(ctx, s.target.Name)
+			if setErr != nil {
+				markErr = setErr
+
+				return fmt.Errorf("%w", setErr)
+			}
+
+			marked = true
+
+			return nil
 		}
 	}
 
 	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, swapOpts)
+	if markErr != nil {
+		// the members are not touched: nothing was written
+		return rep, &hinted{err: markErr, lines: []string{"next: run the same command again"}}
+	}
+
 	if rep == nil || !rep.Swapped {
-		if !errors.Is(err, segmentadmin.ErrSwapUnknown) && writer != nil {
-			_ = writer.Unmark(ctx, s.target.Name, mark) // the swap changed nothing: the mark would be false for ever
+		if marked && !errors.Is(err, segmentadmin.ErrSwapUnknown) {
+			err = s.unmark(ctx, writer, mark, err) // the swap changed nothing: the mark would be false for ever
 		}
 
 		if err != nil {
@@ -146,7 +166,7 @@ func (s *session) swap(
 		return rep, fmt.Errorf("%w", err) // swapped, not finished: the mark stays for the next call
 	}
 
-	_, err = writer.Record(ctx, s.target.Name, mark)
+	_, err = writer.Record(ctx, s.target.Name, mark, segments.WithKeyWritten())
 	if errors.Is(err, segments.ErrWriterRunning) {
 		err = &hinted{err: err, lines: []string{
 			"state: the members and the version key are written, the metadata record is not: another writer holds the lock",
@@ -159,6 +179,26 @@ func (s *session) swap(
 	}
 
 	return rep, s.recordFingerprint(ctx, opts.Fingerprint)
+}
+
+// unmark takes the mark of an import that changed nothing away. The error of the import stays the main error; a
+// cleanup that failed is added to it with the state and the next step, and is the error itself when the import had none.
+func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segments.PendingMark, main error) error {
+	err := writer.Unmark(ctx, s.target.Name, mark)
+	if err == nil {
+		return main
+	}
+
+	lines := []string{
+		"state: a pending mark is left on the segment, because clearing it failed: the next call announces it",
+		"next: run the same command again, it announces the mark",
+	}
+
+	if main == nil {
+		main = err
+	}
+
+	return &hinted{err: main, lines: lines}
 }
 
 // recordFingerprint stores the fingerprint of the source next to the live set, where the next sync round reads it.

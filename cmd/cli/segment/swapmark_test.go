@@ -1,0 +1,105 @@
+package segment_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+)
+
+const (
+	importLockKey = liveKey + ":import:lock"
+	opLock        = "LOCK"
+	opSetPending  = "SETPENDING"
+	opClearMark   = "CLEARPENDING"
+)
+
+func swapArgs(extra ...string) []string {
+	return append(append([]string{cmdImport, flagFrom, urlIDs}, extra...), s3Common(fileS3)...)
+}
+
+// TestRun_swapImportMarksUnderItsLock: the swap import sets its pending mark while it holds the lock of the segment,
+// and a bump of another process that comes in before the lock is taken does not end the record of the swap.
+func TestRun_swapImportMarksUnderItsLock(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		wantVersion string
+		wantPending string
+		interleave  bool
+	}{
+		{name: "no other process", wantVersion: "1", wantPending: ""},
+		{name: "a bump comes in before the lock is taken", interleave: true, wantVersion: "2", wantPending: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+			client.put(keyList, "a\nb\n")
+
+			if tt.interleave {
+				done := false
+
+				admin.AfterCall(opLock, func() {
+					if done {
+						return
+					}
+
+					done = true
+
+					bump := runShared(t, admin, mem, client, append([]string{cmdBump}, s3Common(fileS3)...)...)
+					assert.NoError(t, bump.err)
+				})
+			}
+
+			got := runShared(t, admin, mem, client, swapArgs()...)
+			require.NoError(t, got.err)
+
+			meta := mem.Hash(vipMeta)
+			assert.Equal(t, tt.wantVersion, meta["version"])
+			assert.Equal(t, tt.wantPending, meta["pending"])
+		})
+	}
+}
+
+// TestRun_swapImportMarkIsSetWhileLocked: when the mark is written the import lock is already held.
+func TestRun_swapImportMarkIsSetWhileLocked(t *testing.T) {
+	t.Parallel()
+
+	admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+	client.put(keyList, "a\nb\n")
+
+	var held []bool
+
+	mem.AfterCall(opSetPending, func() { held = append(held, slices.Contains(admin.Keys(), importLockKey)) })
+
+	got := runShared(t, admin, mem, client, swapArgs()...)
+	require.NoError(t, got.err)
+	assert.Equal(t, []bool{true}, held)
+}
+
+// TestRun_swapImportUnmarkFails: an import that changed nothing and could not take its mark away says so; its own
+// error stays the main one and keeps its exit code.
+func TestRun_swapImportUnmarkFails(t *testing.T) {
+	t.Parallel()
+
+	admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+	client.put(keyList, "")
+	mem.Fail(opClearMark, 1)
+
+	got := runShared(t, admin, mem, client, swapArgs()...)
+	require.Error(t, got.err)
+	assert.Equal(t, helper.ExitInvalid, helper.ExitCodeOf(got.err))
+	assert.Equal(t, "segment: the input holds no valid id: an empty import would wipe the segment (use --allow-empty)\n"+
+		"state: a pending mark is left on the segment, because clearing it failed: the next call announces it\n"+
+		"next: run the same command again, it announces the mark", got.err.Error())
+	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"])
+}

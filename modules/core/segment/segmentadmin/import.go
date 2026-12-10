@@ -78,6 +78,11 @@ type ImportOptions struct {
 	AllowEmpty bool
 	// DryRun reads and validates the input and writes nothing.
 	DryRun bool
+	// AfterLock runs once, when the run holds the lock and before it reads the input or writes a member. A
+	// caller that records a change of its own (a pending mark) sets it here, so that no other writer, which the same
+	// lock keeps out, can end the record before the swap has happened. An error ends the run with nothing changed and
+	// is returned as it is. A dry run takes no lock and runs none. Nil runs nothing.
+	AfterLock func(ctx context.Context) error
 }
 
 // Report is what an import did. It holds counts only, never an id.
@@ -256,6 +261,13 @@ func (run *importRun) claim(ctx context.Context) error {
 
 	if !owned {
 		return run.fail(ctx, ErrLockLost)
+	}
+
+	if run.opts.AfterLock != nil {
+		err = run.opts.AfterLock(ctx)
+		if err != nil {
+			return run.fail(ctx, err)
+		}
 	}
 
 	return nil
