@@ -133,24 +133,37 @@ type ofrepErrorFields struct {
 
 // MarshalWireLine encodes the single-flag relay response into a newline-terminated JSON buffer matching [jsonkit.Wire].
 func (r *OFREPEvaluateRelayResponse) MarshalWireLine() ([]byte, error) {
-	return MarshalRelayWireLine(r.Key, r.Value, r.Reason, r.Variant, r.Metadata)
-}
-
-// MarshalRelayWireLine is [OFREPEvaluateRelayResponse.MarshalWireLine] for an answer whose parts are not in a response
-// value. Its metadata is a parameter of its own, so that the caller's metadata does not escape to the heap with the
-// value of the answer (the escape analysis does not tell the fields of a struct apart).
-func MarshalRelayWireLine(
-	key string, value any, reason, variant string, metadata *RelayMetadata,
-) ([]byte, error) {
-	var relay *RelayMetadata
-	if metadata != nil && !metadata.Empty() {
-		relay = metadata
+	line := RelayLine{Key: r.Key, Value: r.Value, Reason: r.Reason, Variant: r.Variant}
+	if r.Metadata != nil {
+		line.Metadata = *r.Metadata
 	}
 
-	size := estimateOFREPItemBytes(key, value, reason, variant, 0, relay, ofrepErrorFields{}) + 1
+	return line.MarshalWireLine()
+}
+
+// RelayLine is [OFREPEvaluateRelayResponse] with its metadata held by value: nothing in it points to a block of its
+// own, so a caller can keep the whole answer on its stack (a pointer to the metadata would make the metadata escape
+// with the value of the answer, the escape analysis does not tell the fields of a struct apart).
+type RelayLine struct {
+	Value    any
+	Key      string
+	Reason   string
+	Variant  string
+	Metadata RelayMetadata
+}
+
+// MarshalWireLine encodes the answer, with its metadata when it is not empty, into a newline-terminated JSON buffer
+// matching [jsonkit.Wire].
+func (l *RelayLine) MarshalWireLine() ([]byte, error) {
+	var relay *RelayMetadata
+	if !l.Metadata.Empty() {
+		relay = &l.Metadata
+	}
+
+	size := estimateOFREPItemBytes(l.Key, l.Value, l.Reason, l.Variant, 0, relay, ofrepErrorFields{}) + 1
 	dst := make([]byte, 0, size)
 
-	dst, err := appendOFREPItem(dst, key, value, reason, variant, nil, relay, ofrepErrorFields{})
+	dst, err := appendOFREPItem(dst, l.Key, l.Value, l.Reason, l.Variant, nil, relay, ofrepErrorFields{})
 	if err != nil {
 		return nil, fmt.Errorf("encoding an evaluation result: %w", err)
 	}

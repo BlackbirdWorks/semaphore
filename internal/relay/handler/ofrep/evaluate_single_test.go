@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -29,21 +30,23 @@ import (
 func TestEvaluate_SingleAnswersCountUsageOnce(t *testing.T) {
 	t.Parallel()
 
-	for _, in := range goldenRequests() {
-		t.Run(in.name, func(t *testing.T) {
+	for _, request := range goldenRequests() {
+		t.Run(request.name, func(t *testing.T) {
 			t.Parallel()
 
 			usage := &usageRecorder{}
 			set := &usageMetadataFlagSet{
-				metadataFlagSet: &metadataFlagSet{result: coremodel.RawVarResult{
-					VariationType: "on", Reason: flagdef.ReasonStatic, Value: true, Cacheable: true,
-				}},
+				metadataFlagSet: &metadataFlagSet{
+					result: goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+						r.VariationType, r.Value, r.Cacheable = "on", true, true
+					}),
+				},
 				usage: usage,
 			}
 			resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}}}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
-			out := goldenSend(t, &ctrl, &in)
+			out := goldenSend(t, &ctrl, &request)
 
 			assert.Contains(t, out, "status: 200\n")
 			assert.Equal(t, []string{goldenFlagKey}, usage.all())
@@ -74,7 +77,6 @@ func TestEvaluate_SingleAnswerIsOneGenerationWhileReloading(t *testing.T) {
 	const (
 		readers  = 4
 		requests = 300
-		keyTeam  = "team"
 	)
 
 	tests := []struct {
@@ -84,21 +86,20 @@ func TestEvaluate_SingleAnswerIsOneGenerationWhileReloading(t *testing.T) {
 	}{
 		{
 			name:     "metadata of the flag",
-			metaPath: keyTeam,
+			metaPath: metaTeam,
 			build: func(gen string) coremodel.RawVarResult {
-				return coremodel.RawVarResult{
-					Reason: flagdef.ReasonStatic, Value: gen, Cacheable: true, Metadata: map[string]any{keyTeam: gen},
-				}
+				return goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+					r.Value, r.Cacheable, r.Metadata = gen, true, map[string]any{metaTeam: gen}
+				})
 			},
 		},
 		{
 			name:     "typed metadata of the relay",
 			metaPath: keyRuleName,
 			build: func(gen string) coremodel.RawVarResult {
-				return coremodel.RawVarResult{
-					Reason: flagdef.ReasonStatic, Value: gen, Cacheable: true,
-					Metadata: map[string]any{keyRuleName: gen},
-				}
+				return goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+					r.Value, r.Cacheable, r.Metadata = gen, true, map[string]any{keyRuleName: gen}
+				})
 			},
 		},
 	}
@@ -114,57 +115,81 @@ func TestEvaluate_SingleAnswerIsOneGenerationWhileReloading(t *testing.T) {
 			resolver := &mock.Resolver{Set: set, Default: true}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
-			var (
-				done  atomic.Bool
-				swaps atomic.Int64
-				wg    sync.WaitGroup
-				group sync.WaitGroup
-			)
+			swaps := runReloadingReaders(t, set, &ctrl, readers, requests, tt.build, tt.metaPath)
 
-			wg.Go(func() {
-				for gen := 1; ; gen++ {
-					next := tt.build("gen-" + strconv.Itoa(gen))
-					set.current.Store(&next)
-					swaps.Add(1)
-
-					if done.Load() {
-						return
-					}
-				}
-			})
-
-			for range readers {
-				group.Go(func() {
-					for range requests {
-						req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
-							"/ofrep/v1/evaluate/flags/f", strings.NewReader(goldenBody))
-						req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-						req.SetPathValue("flagKey", "f")
-
-						rec := httptest.NewRecorder()
-						if !assert.NoError(t, ctrl.Evaluate(rec, req)) {
-							return
-						}
-
-						var body struct {
-							Metadata map[string]any `json:"metadata"`
-							Value    string         `json:"value"`
-						}
-
-						if !assert.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body)) {
-							return
-						}
-
-						assert.Equal(t, body.Value, body.Metadata[tt.metaPath], "the value and the metadata of one generation")
-					}
-				})
-			}
-
-			group.Wait()
-			done.Store(true)
-			wg.Wait()
-
-			require.Positive(t, swaps.Load(), "the writer swapped at least once")
+			require.Positive(t, swaps, "the writer swapped at least once")
 		})
 	}
+}
+
+// assertOneGeneration sends one request and checks that the value and the metadata of its answer are the same
+// generation. It reports false when the request failed, so that the caller stops.
+func assertOneGeneration(t *testing.T, ctrl *ofrep.EvaluateCtrl, metaKey string) bool {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
+		strings.NewReader(goldenBody))
+	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	req.SetPathValue("flagKey", "f")
+
+	rec := httptest.NewRecorder()
+	if !assert.NoError(t, ctrl.Evaluate(rec, req)) {
+		return false
+	}
+
+	var body struct {
+		Metadata map[string]any `json:"metadata"`
+		Value    string         `json:"value"`
+	}
+
+	if !assert.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient())) {
+		return false
+	}
+
+	return assert.Equal(t, body.Value, body.Metadata[metaKey], "the value and the metadata of one generation")
+}
+
+// runReloadingReaders sends the requests from the readers while a writer swaps the result of the flag set without a
+// pause, and returns how many times the writer swapped. The writer swaps at least once, and stops when the readers
+// are done.
+func runReloadingReaders(
+	t *testing.T, set *swapFlagSet, ctrl *ofrep.EvaluateCtrl, readers, requests int,
+	build func(gen string) coremodel.RawVarResult, metaKey string,
+) int64 {
+	t.Helper()
+
+	var (
+		done  atomic.Bool
+		swaps atomic.Int64
+		wg    sync.WaitGroup
+		group sync.WaitGroup
+	)
+
+	wg.Go(func() {
+		for gen := 1; ; gen++ {
+			next := build("gen-" + strconv.Itoa(gen))
+			set.current.Store(&next)
+			swaps.Add(1)
+
+			if done.Load() {
+				return
+			}
+		}
+	})
+
+	for range readers {
+		group.Go(func() {
+			for range requests {
+				if !assertOneGeneration(t, ctrl, metaKey) {
+					return
+				}
+			}
+		})
+	}
+
+	group.Wait()
+	done.Store(true)
+	wg.Wait()
+
+	return swaps.Load()
 }

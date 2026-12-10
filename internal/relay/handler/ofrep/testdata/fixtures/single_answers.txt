@@ -61,22 +61,22 @@ body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":
 ## success/boolean/own-metadata/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/boolean/own-metadata/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/boolean/own-metadata/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/boolean/own-metadata/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/boolean/own-metadata-cacheable/keyed
 status: 200
@@ -181,22 +181,22 @@ body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"varian
 ## success/string/own-metadata/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/string/own-metadata/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/string/own-metadata/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/string/own-metadata/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/string/own-metadata-cacheable/keyed
 status: 200
@@ -301,22 +301,22 @@ body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"
 ## success/int/own-metadata/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/int/own-metadata/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/int/own-metadata/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/int/own-metadata/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/int/own-metadata-cacheable/keyed
 status: 200
@@ -361,122 +361,122 @@ body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"
 ## success/float/no-metadata/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\"}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\"}\n"
 
 ## success/float/no-metadata/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\"}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\"}\n"
 
 ## success/float/no-metadata/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\"}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\"}\n"
 
 ## success/float/no-metadata/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\"}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\"}\n"
 
 ## success/float/cacheable/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
 
 ## success/float/cacheable/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
 
 ## success/float/cacheable/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
 
 ## success/float/cacheable/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
 
 ## success/float/rule-name/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
 
 ## success/float/rule-name/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
 
 ## success/float/rule-name/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
 
 ## success/float/rule-name/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
 
 ## success/float/own-metadata/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/float/own-metadata/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/float/own-metadata/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/float/own-metadata/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/float/own-metadata-cacheable/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
 
 ## success/float/own-metadata-cacheable/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
 
 ## success/float/own-metadata-cacheable/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
 
 ## success/float/own-metadata-cacheable/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
 
 ## success/float/stale-segment/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
 
 ## success/float/stale-segment/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
 
 ## success/float/stale-segment/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
 
 ## success/float/stale-segment/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"ratio\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
 
 ## success/object/no-metadata/keyed
 status: 200
@@ -541,22 +541,22 @@ body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGE
 ## success/object/own-metadata/keyed
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/object/own-metadata/public
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/object/own-metadata/public-unknown-length
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/object/own-metadata/escaped-context
 status: 200
 header Content-Type: application/json
-body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"level\":2,\"team\":\"core\"}}\n"
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
 
 ## success/object/own-metadata-cacheable/keyed
 status: 200

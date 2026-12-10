@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -33,6 +34,23 @@ const (
 	goldenFlagKey = "f"
 )
 
+// goldenError is an error of the lookup of a flag set.
+type goldenError string
+
+func (e goldenError) Error() string { return string(e) }
+
+// goldenResult is a result of the engine with every field set: the reason, then what the caller changes.
+func goldenResult(reason string, change func(*coremodel.RawVarResult)) coremodel.RawVarResult {
+	result := coremodel.RawVarResult{
+		TrackEvents: false, VariationType: "", Failed: false, Version: "", Reason: reason, ErrorCode: "",
+		ErrorDetails: "", Value: nil, Cacheable: false, Metadata: nil, SegmentStatus: segment.StatusNone,
+		MetadataOwned: false,
+	}
+	change(&result)
+
+	return result
+}
+
 // goldenAnswer is what the stub flag set answers.
 type goldenAnswer struct {
 	result coremodel.RawVarResult
@@ -48,7 +66,7 @@ func goldenValues() []goldenAnswer {
 		{"boolean", true, "on"},
 		{"string", "blue", "color"},
 		{"int", 42, "answer"},
-		{"float", 1.5, "ratio"},
+		{"float", 1.5, "rate"},
 		{"object", map[string]any{"a": 1, "b": []any{"x", "y"}}, "obj"},
 	}
 
@@ -61,21 +79,21 @@ func goldenValues() []goldenAnswer {
 		{name: "no-metadata"},
 		{name: "cacheable", cacheable: true},
 		{name: "rule-name", metadata: map[string]any{"evaluatedRuleName": "vip"}, cacheable: true},
-		{name: "own-metadata", metadata: map[string]any{"team": "core", "level": 2}},
-		{name: "own-metadata-cacheable", metadata: map[string]any{"team": "core"}, cacheable: true},
+		{name: "own-metadata", metadata: map[string]any{metaTeam: metaCore, "rank": 2}},
+		{name: "own-metadata-cacheable", metadata: map[string]any{metaTeam: metaCore}, cacheable: true},
 		{name: "stale-segment", status: segment.StatusStale, cacheable: true},
 	}
 
-	var out []goldenAnswer
+	out := make([]goldenAnswer, 0, len(kinds)*len(metadatas))
 
 	for _, kind := range kinds {
 		for _, meta := range metadatas {
 			out = append(out, goldenAnswer{
 				name: "success/" + kind.name + "/" + meta.name,
-				result: coremodel.RawVarResult{
-					VariationType: kind.variant, Reason: flagdef.ReasonTargetingMatch, Value: kind.value,
-					Cacheable: meta.cacheable, Metadata: meta.metadata, SegmentStatus: meta.status,
-				},
+				result: goldenResult(flagdef.ReasonTargetingMatch, func(r *coremodel.RawVarResult) {
+					r.VariationType, r.Value = kind.variant, kind.value
+					r.Cacheable, r.Metadata, r.SegmentStatus = meta.cacheable, meta.metadata, meta.status
+				}),
 			})
 		}
 	}
@@ -94,15 +112,20 @@ func goldenErrors() []goldenAnswer {
 		{"general", flagdef.ErrorCodeGeneral},
 	}
 
-	out := []goldenAnswer{{
-		name:   "success/disabled-flag",
-		result: coremodel.RawVarResult{VariationType: "off", Reason: flagdef.ReasonDisabled, Value: false},
-	}}
+	out := make([]goldenAnswer, 0, 1+len(errs))
+	out = append(out, goldenAnswer{
+		name: "success/disabled-flag",
+		result: goldenResult(flagdef.ReasonDisabled, func(r *coremodel.RawVarResult) {
+			r.VariationType, r.Value = "off", false
+		}),
+	})
 
 	for _, e := range errs {
 		out = append(out, goldenAnswer{
-			name:   "error/" + e.name,
-			result: coremodel.RawVarResult{Reason: flagdef.ReasonError, ErrorCode: e.code, Failed: true},
+			name: "error/" + e.name,
+			result: goldenResult(flagdef.ReasonError, func(r *coremodel.RawVarResult) {
+				r.ErrorCode, r.Failed = e.code, true
+			}),
 		})
 	}
 
@@ -121,7 +144,7 @@ type goldenRequest struct {
 func goldenRequests() []goldenRequest {
 	return []goldenRequest{
 		{name: "keyed", body: goldenBody, contentType: protocol.MIMEApplicationJSON, headers: map[string]string{
-			"X-API-Key": goldenKey,
+			helper.XAPIKeyHeader: goldenKey,
 		}, length: -2},
 		{name: "public", body: goldenBody, contentType: protocol.MIMEApplicationJSON, length: -2},
 		{name: "public-unknown-length", body: goldenBody, contentType: protocol.MIMEApplicationJSON, length: -1},
@@ -147,25 +170,25 @@ func goldenRefusals() []goldenRequest {
 
 // goldenSend sends the request to the controller and returns what a client sees: the status, the headers (names and
 // values as they are set), the body and the error that the handler returns to the middleware.
-func goldenSend(t *testing.T, ctrl *ofrep.EvaluateCtrl, in *goldenRequest) string {
+func goldenSend(t *testing.T, ctrl *ofrep.EvaluateCtrl, request *goldenRequest) string {
 	t.Helper()
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/"+goldenFlagKey,
-		strings.NewReader(in.body))
-	req.Header.Set(protocol.HeaderContentType, in.contentType)
+		strings.NewReader(request.body))
+	req.Header.Set(protocol.HeaderContentType, request.contentType)
 
 	switch {
-	case in.length >= -1:
-		req.ContentLength = in.length
+	case request.length >= -1:
+		req.ContentLength = request.length
 	default:
-		req.ContentLength = int64(len(in.body))
+		req.ContentLength = int64(len(request.body))
 	}
 
-	for name, value := range in.headers {
+	for name, value := range request.headers {
 		req.Header.Set(name, value)
 	}
 
-	if !in.noKey {
+	if !request.noKey {
 		req.SetPathValue("flagKey", goldenFlagKey)
 	}
 
@@ -218,36 +241,36 @@ func TestEvaluate_SingleAnswersGolden(t *testing.T) {
 		}
 		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
-		for _, in := range goldenRequests() {
-			fmt.Fprintf(&out, "## %s/%s\n%s\n", answer.name, in.name, goldenSend(t, &ctrl, &in))
+		for _, request := range goldenRequests() {
+			fmt.Fprintf(&out, "## %s/%s\n%s\n", answer.name, request.name, goldenSend(t, &ctrl, &request))
 		}
 	}
 
-	ok := &metadataFlagSet{result: coremodel.RawVarResult{
-		VariationType: "on", Reason: flagdef.ReasonStatic, Value: true, Cacheable: true,
-	}}
+	ok := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+		r.VariationType, r.Value, r.Cacheable = "on", true, true
+	})}
 	resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: ok}}}
 	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
-	for _, in := range goldenRefusals() {
-		fmt.Fprintf(&out, "## refusal/%s\n%s\n", in.name, goldenSend(t, &ctrl, &in))
+	for _, request := range goldenRefusals() {
+		fmt.Fprintf(&out, "## refusal/%s\n%s\n", request.name, goldenSend(t, &ctrl, &request))
 	}
 
 	unauthorised := goldenRequest{
 		name: "unauthorised", body: goldenBody, contentType: protocol.MIMEApplicationJSON, length: -2,
-		headers: map[string]string{"X-API-Key": "unknown"},
+		headers: map[string]string{helper.XAPIKeyHeader: unknownAPIKey},
 	}
-	notLoaded := errors.New("the flag set is not loaded yet")
-	unknownKey := errors.New("no flag set for the API key")
+	notLoaded := goldenError("the flag set is not loaded yet")
+	unknownKey := goldenError("no flag set for the API key")
 	refused := map[string]*mock.Resolver{
-		"unauthorised":       {Keyed: map[string]mock.KeyedAnswer{"unknown": {Err: unknownKey}}},
-		"flag-set-not-ready": {Keyed: map[string]mock.KeyedAnswer{"unknown": {Err: notLoaded}}},
-		"admin-key":          {Keyed: map[string]mock.KeyedAnswer{"unknown": {Err: service.ErrAdminKey}}},
+		"unauthorised":       {Keyed: map[string]mock.KeyedAnswer{unknownAPIKey: {Err: unknownKey}}},
+		"flag-set-not-ready": {Keyed: map[string]mock.KeyedAnswer{unknownAPIKey: {Err: notLoaded}}},
+		"admin-key":          {Keyed: map[string]mock.KeyedAnswer{unknownAPIKey: {Err: service.ErrAdminKey}}},
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(refused)) {
-		ctrl := ofrep.NewOFREPEvaluate(refused[name], &metric.Metrics{}, ofrep.EventStream{})
-		fmt.Fprintf(&out, "## refusal/%s\n%s\n", name, goldenSend(t, &ctrl, &unauthorised))
+		refusing := ofrep.NewOFREPEvaluate(refused[name], &metric.Metrics{}, ofrep.EventStream{})
+		fmt.Fprintf(&out, "## refusal/%s\n%s\n", name, goldenSend(t, &refusing, &unauthorised))
 	}
 
 	require.NotEmpty(t, out.String())

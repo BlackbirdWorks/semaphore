@@ -460,7 +460,7 @@ func metadataWriteAllowList() []readAllAllowed {
 		},
 		{
 			File:   "internal/relay/model/ofrep_success_response.go",
-			Count:  5,
+			Count:  3,
 			Reason: reasonReads + " (writeResult, estimateOFREPItemBytes, appendOFREPItem)",
 		},
 		{File: "modules/core/flagdef/internal_flag_copy.go", Count: 1, Reason: reasonCopies + " (copyMetadata)"},

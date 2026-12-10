@@ -275,7 +275,11 @@ func (h *EvaluateCtrl) writeSingle(
 	if typed {
 		h.metrics.IncTypedMetadataAnswer()
 
-		body, err := model.MarshalRelayWireLine(flagKey, value, reason, flagValue.VariationType, &relay)
+		line := model.RelayLine{
+			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: relay,
+		}
+
+		body, err := line.MarshalWireLine()
 		if err != nil {
 			return fmt.Errorf("writing the OFREP response: %w", err)
 		}
