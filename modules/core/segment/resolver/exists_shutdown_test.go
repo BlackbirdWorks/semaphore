@@ -22,9 +22,15 @@ import (
 // so no timer decides the outcome. It is also an exact value to assert on.
 func farDeadline() time.Time { return time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC) }
 
-// bubbleStart is the instant at which the clock of a [synctest] bubble starts, the one that the resolver's
-// clock also reports in the test of the shutdown grace.
+// bubbleStart is the instant at which the clock of a [synctest] bubble starts: the context of the store's Shutdown
+// runs on it, so its deadline is that instant plus the time that the resolver leaves to the store.
 func bubbleStart() time.Time { return time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) }
+
+// resolverNow is the instant that the clock of the resolver reports in the test of the shutdown grace: a large, odd
+// offset (26 h 17 min 3 s) from the clock of the bubble. The resolver counts the grace from its own clock at the
+// first call and at the store's start (the same instant: the grace is left whole), while a clock read from
+// [time.Now] in either place would be off by the offset and move the deadline by it.
+func resolverNow() time.Time { return time.Date(2000, 1, 2, 2, 17, 3, 0, time.UTC) }
 
 // storeCall is what the store's Shutdown saw of its context.
 type storeCall struct {
@@ -125,8 +131,8 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 		{
 			name:          "a caller without a deadline",
 			callerContext: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
-			// the caller has no deadline: the store's deadline is the grace after the call, which the clock of the
-			// resolver and of the bubble put at an exact instant
+			// the caller has no deadline: the store's deadline is the grace after the call, counted on the clock of
+			// the resolver and run on the clock of the bubble
 			wantErr:      context.DeadlineExceeded,
 			wantDeadline: bubbleStart().Add(grace),
 		},
@@ -159,7 +165,7 @@ func runShutdownGraceRow(
 
 	res, err := resolver.New(store, &resolver.Options{
 		ShutdownGrace: grace,
-		Now:           bubbleStart,
+		Now:           resolverNow,
 	})
 	require.NoError(t, err)
 

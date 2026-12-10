@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-func TestFromFlagEvaluation(t *testing.T) {
+func TestFromFlagEvaluationAt(t *testing.T) {
 	t.Parallel()
 
 	evaluatedAt := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)

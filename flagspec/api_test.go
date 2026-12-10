@@ -205,8 +205,18 @@ func TestStructTagSnapshot(t *testing.T) {
 		names = append(names, typ.Name())
 	}
 
-	// a new type of the wire (a struct with a json or yaml tag) cannot be forgotten: the package is read for them
-	assert.ElementsMatch(t, taggedStructs(t), names, "every exported struct with a json or yaml tag is pinned here")
+	// a new exported struct cannot be forgotten: it is pinned here, or named in notConfiguration with its reason
+	files := productionFiles(t)
+	declared := make([]string, 0, len(files))
+
+	for _, file := range files {
+		declared = append(declared, exportedStructs(t, file, nil)...)
+	}
+
+	assert.Empty(t, unlisted(declared, names, notConfiguration()),
+		"every exported struct is pinned here or named in notConfiguration")
+	assert.Empty(t, unlisted(notConfiguration(), nil, declared),
+		"notConfiguration names a struct that does not exist any more")
 
 	var out strings.Builder
 
@@ -220,37 +230,63 @@ func TestStructTagSnapshot(t *testing.T) {
 	fixture.Assert(t, fixturesFS, "tags.txt", out.String())
 }
 
-// taggedStructs returns the names of the exported struct types of the production files of the package that have a
-// field with a json or yaml tag: the types that a flag file, a segment file or a manifest is decoded from.
-func taggedStructs(t *testing.T) []string {
+const decodeError = "DecodeError"
+
+// notConfiguration are the exported structs of the package that no file is decoded from: the errors and the results
+// of the checks. Every other exported struct is a type of the wire (yaml decodes a field with no tag by its lowercased
+// name, so a struct with no tags or one that only embeds a tagged struct is a contract too) and is pinned in
+// TestStructTagSnapshot.
+func notConfiguration() []string {
+	return []string{
+		decodeError, "UnsupportedVersionError", "KindError", // the errors of decoding
+		"FieldError", "ValidationError", "LRUProblem", // the errors of validation
+		"FlagsTree", "FlagEntry", "FlagCheck", // the result of the check of a tree of flag files
+		"DecodeInfo", // what a decode reports besides the document
+	}
+}
+
+// productionFiles returns the Go files of the package that are not tests.
+func productionFiles(t *testing.T) []string {
 	t.Helper()
 
-	fset := token.NewFileSet()
 	entries, err := os.ReadDir(".")
+	require.NoError(t, err)
+
+	var files []string
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() && strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+			files = append(files, name)
+		}
+	}
+
+	return files
+}
+
+// exportedStructs returns the names of the exported struct types of one source, tags or not.
+func exportedStructs(t *testing.T, path string, src any) []string {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, 0)
 	require.NoError(t, err)
 
 	var names []string
 
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+	for _, decl := range file.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok {
 			continue
 		}
 
-		file, parseErr := parser.ParseFile(fset, name, nil, 0)
-		require.NoError(t, parseErr)
-
-		for _, decl := range file.Decls {
-			gen, ok := decl.(*ast.GenDecl)
-			if !ok {
+		for _, spec := range gen.Specs {
+			typeSpec, isType := spec.(*ast.TypeSpec)
+			if !isType || !typeSpec.Name.IsExported() {
 				continue
 			}
 
-			for _, spec := range gen.Specs {
-				if typeSpec, isType := spec.(*ast.TypeSpec); isType && typeSpec.Name.IsExported() &&
-					hasWireTag(typeSpec.Type) {
-					names = append(names, typeSpec.Name.Name)
-				}
+			if _, isStruct := typeSpec.Type.(*ast.StructType); isStruct {
+				names = append(names, typeSpec.Name.Name)
 			}
 		}
 	}
@@ -258,25 +294,68 @@ func taggedStructs(t *testing.T) []string {
 	return names
 }
 
-// hasWireTag reports whether expr is a struct with a field that has a json or yaml tag.
-func hasWireTag(expr ast.Expr) bool {
-	structType, ok := expr.(*ast.StructType)
-	if !ok {
-		return false
-	}
+// unlisted returns the names of declared that are in neither list.
+func unlisted(declared, pinned, exempt []string) []string {
+	var out []string
 
-	for _, field := range structType.Fields.List {
-		if field.Tag == nil {
-			continue
-		}
-
-		tag, err := strconv.Unquote(field.Tag.Value)
-		if err == nil && (reflect.StructTag(tag).Get("json") != "" || reflect.StructTag(tag).Get("yaml") != "") {
-			return true
+	for _, name := range declared {
+		if !slices.Contains(pinned, name) && !slices.Contains(exempt, name) {
+			out = append(out, name)
 		}
 	}
 
-	return false
+	return out
+}
+
+// TestExportedStructsAreAllFound is the self-test of the completeness rule of TestStructTagSnapshot: every form of
+// exported struct is declared by the reader, and a declared one that is pinned or exempt is let through.
+func TestExportedStructsAreAllFound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		src          string
+		pinned       []string
+		wantDeclared []string
+		wantUnlisted []string
+	}{
+		{
+			name: "a struct with tags", src: "package p\ntype A struct { X int `yaml:\"x\"` }",
+			wantDeclared: []string{"A"}, wantUnlisted: []string{"A"},
+		},
+		{
+			name: "a struct with no tags", src: "package p\ntype B struct { X int }",
+			wantDeclared: []string{"B"}, wantUnlisted: []string{"B"},
+		},
+		{
+			name: "a struct that only embeds a tagged struct", src: "package p\ntype C struct { A }",
+			wantDeclared: []string{"C"}, wantUnlisted: []string{"C"},
+		},
+		{
+			name: "a struct in a group of declarations", src: "package p\ntype (\nD struct{}\nE struct{ X int }\n)",
+			wantDeclared: []string{"D", "E"}, wantUnlisted: []string{"D", "E"},
+		},
+		{
+			name: "a pinned struct", src: "package p\ntype A struct{}", pinned: []string{"A"},
+			wantDeclared: []string{"A"},
+		},
+		{
+			name: "a struct of the exempt list", src: "package p\ntype " + decodeError + " struct{}",
+			wantDeclared: []string{decodeError},
+		},
+		{name: "an unexported struct", src: "package p\ntype a struct{ X int }"},
+		{name: "a type that is no struct", src: "package p\ntype N int\ntype I interface{}\ntype M map[string]int"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			declared := exportedStructs(t, "p.go", tt.src)
+			assert.Equal(t, tt.wantDeclared, declared)
+			assert.Equal(t, tt.wantUnlisted, unlisted(declared, tt.pinned, []string{decodeError}))
+		})
+	}
 }
 
 // TestDependencyClosure asserts that the production files import only the standard library and yaml.v3.

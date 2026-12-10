@@ -376,11 +376,6 @@ func (d *kinesisDrain) finish(t *testing.T) []string {
 	return out
 }
 
-// emulatorAttempts is the number of attempts of a request of the test to the emulator, the first one included. The
-// default of the SDK is 3. TODO: remove the raise (the default is enough) when BlackbirdWorks/gopherstack issue 2567
-// is fixed.
-const emulatorAttempts = 10
-
 // kinesisSink is the Kinesis exporter on a stream of the emulator, read by a drain that starts with the sink.
 func kinesisSink(t *testing.T) *eventSink {
 	t.Helper()
@@ -389,8 +384,7 @@ func kinesisSink(t *testing.T) *eventSink {
 	transport := &http.Transport{}
 	cfg := srv.MustAwsConfig(t)
 	cfg.HTTPClient = &http.Client{Transport: transport}
-	// the GetRecords of the emulator now and then ends with an unexpected EOF under load, and the SDK retries it
-	client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) { o.RetryMaxAttempts = emulatorAttempts })
+	client := kinesis.NewFromConfig(cfg)
 	stream := gopherstack.UniqueName(t, "fleet")
 
 	_, err := client.CreateStream(t.Context(), &kinesis.CreateStreamInput{
