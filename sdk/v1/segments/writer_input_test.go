@@ -1,0 +1,385 @@
+package segments_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+)
+
+// breaking gives its ids and then fails: a file that is cut, a connection that drops.
+type breaking struct {
+	ids []string
+}
+
+func (b *breaking) Next() (segmentadmin.Record, error) {
+	if len(b.ids) == 0 {
+		return segmentadmin.Record{}, errSource
+	}
+
+	id := b.ids[0]
+	b.ids = b.ids[1:]
+
+	return segmentadmin.Record{ID: id}, nil
+}
+
+var (
+	_       segments.Source = (*breaking)(nil)
+	errStep                 = errors.New("step failed")
+)
+
+// writeCalls are the calls of the store that change members, metadata or the version key (the lock is not one).
+func writeCalls(mem *segmentstest.Memory) []string {
+	writeOps := []string{"APPLY ", "REPLACE ", "ANNOUNCE ", "WRITEMETA ", "SETPENDING ", "CLEARPENDING "}
+
+	var got []string
+
+	for _, call := range mem.Calls() {
+		for _, op := range writeOps {
+			if strings.HasPrefix(call, op) {
+				got = append(got, call)
+			}
+		}
+	}
+
+	return got
+}
+
+// TestWriter_midInputFailure: a source that gives some ids and then fails changes nothing in a seeded segment (no
+// add, no remove, no metadata, no mark, no signal), whatever the layout and the mode, and the error is the source's.
+// The input is read whole before the first write by Set, and a change by Add or Remove writes nothing until a chunk
+// (batch size times pipeline) is full.
+func TestWriter_midInputFailure(t *testing.T) {
+	t.Parallel()
+
+	const (
+		set    = "set"
+		add    = "add"
+		remove = "remove"
+	)
+
+	tests := []struct {
+		name        string
+		segment     string
+		call        string
+		seed        []string
+		input       []string
+		wantMembers []string
+	}{
+		{
+			name:    "set on a snapshot set",
+			segment: segVIP,
+			call:    set,
+			seed:    []string{"a", "b", "c"},
+			input:   []string{"a", "x"},
+		},
+		{
+			name:    "set on a lookup set",
+			segment: segPlain,
+			call:    set,
+			seed:    []string{"a", "b", "c"},
+			input:   []string{"a", "x"},
+		},
+		{
+			name:    "set on a keys layout",
+			segment: segCats,
+			call:    set,
+			seed:    []string{"a", "b", "c"},
+			input:   []string{"a", "x"},
+		},
+		{name: "add on a snapshot set", segment: segVIP, call: add, seed: []string{"a"}, input: []string{"x", "y"}},
+		{name: "add on a keys layout", segment: segCats, call: add, seed: []string{"a"}, input: []string{"x", "y"}},
+		{
+			name:    "remove on a snapshot set",
+			segment: segVIP,
+			call:    remove,
+			seed:    []string{"a", "b"},
+			input:   []string{"a", "b"},
+		},
+		{
+			name:    "remove on a lookup set",
+			segment: segPlain,
+			call:    remove,
+			seed:    []string{"a", "b"},
+			input:   []string{"a", "b"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(tt.segment)
+			mem.Seed(ref, tt.seed...)
+
+			writer := newWriter(t, mem)
+			src := &breaking{ids: tt.input}
+
+			var err error
+
+			switch tt.call {
+			case set:
+				_, err = writer.SetFrom(t.Context(), tt.segment, src)
+			case add:
+				_, err = writer.AddFrom(t.Context(), tt.segment, src)
+			default:
+				_, err = writer.RemoveFrom(t.Context(), tt.segment, src)
+			}
+
+			require.ErrorIs(t, err, errSource)
+			require.NotErrorIs(t, err, segments.ErrPartial)
+			assert.Equal(t, tt.seed, mem.Members(ref), "the members are as they were")
+			assert.Empty(t, mem.Hash(metaKeyOf(tt.segment)), "no metadata, no pending mark")
+			assert.Empty(t, mem.Version(versionKeyOf(tt.segment)), "no signal")
+			assert.False(t, mem.Held(ref), "the lock is released")
+
+			assert.Empty(t, writeCalls(mem), "no write call")
+		})
+	}
+}
+
+func metaKeyOf(name string) string {
+	switch name {
+	case segPlain:
+		return plainMeta
+	case segCats:
+		return catsMeta
+	}
+
+	return vipMeta
+}
+
+func versionKeyOf(name string) string {
+	if name == segPlain {
+		return plainVers
+	}
+
+	return vipVersion
+}
+
+// TestWriter_AddFrom_midInputFailureAfterAChunk: ids that an earlier chunk of an add sent stay applied, and the
+// error says so (ErrPartial) with the confirmed count, and the metadata and the signal follow, so no change is left
+// unannounced.
+func TestWriter_AddFrom_midInputFailureAfterAChunk(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	ref := refOf(segVIP)
+	mem.Seed(ref, "a")
+
+	writer := newWriter(t, mem, segments.WithBatchSize(1), segments.WithPipeline(1))
+
+	rep, err := writer.AddFrom(t.Context(), segVIP, &breaking{ids: []string{"x", "y"}})
+
+	require.ErrorIs(t, err, segments.ErrPartial)
+	require.ErrorIs(t, err, errSource)
+	assert.Equal(t, int64(2), rep.Added)
+	assert.Equal(t, []string{"a", "x", "y"}, mem.Members(ref))
+	assert.NotEmpty(t, mem.Version(vipVersion), "what was applied is announced")
+	assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
+	assert.NotContains(t, mem.Hash(vipMeta), "pending")
+}
+
+// TestWriter_Record: the metadata of a change made by another tool is written, the version key is not.
+func TestWriter_Record(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		segment     string
+		wantMembers string
+		wantVersion bool
+	}{
+		{name: "a snapshot segment", segment: segVIP, wantMembers: "2"},
+		{name: "a lookup segment with a version key", segment: segPlain, wantMembers: "2"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(refOf(tt.segment), "a", "b")
+			require.NoError(t, mem.SetPending(t.Context(), metaKeyOf(tt.segment), "p1"))
+
+			rep, err := newWriter(t, mem).Record(t.Context(), tt.segment)
+			require.NoError(t, err)
+
+			assert.Equal(t, int64(1), rep.MetaVersion)
+			assert.Empty(t, rep.Version)
+			assert.Empty(t, mem.Version(versionKeyOf(tt.segment)), "the version key is not written")
+
+			hash := mem.Hash(metaKeyOf(tt.segment))
+			assert.Equal(t, tt.wantMembers, hash["members"])
+			assert.NotContains(t, hash, "pending")
+		})
+	}
+
+	t.Run("unknown", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := newWriter(t, segmentstest.NewMemory()).Record(t.Context(), segNope)
+		require.ErrorIs(t, err, segments.ErrUnknownSegment)
+	})
+}
+
+// TestWriter_Set_beforeWrite: the step runs once, after the input was read, and before the first write; not for a dry
+// run, not for an input that cannot be read, and its error ends the call with nothing written.
+func TestWriter_Set_beforeWrite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		src         segments.Source
+		stepErr     error
+		wantErr     error
+		name        string
+		options     []segments.CallOption
+		wantMembers []string
+		wantRuns    int
+	}{
+		{
+			name: "once before the writes", src: segments.NewSource([]string{"a", "x"}), wantRuns: 1,
+			wantMembers: []string{"a", "x"},
+		},
+		{
+			name: "not for a dry run", src: segments.NewSource([]string{"a", "x"}),
+			options: []segments.CallOption{segments.WithDryRun()}, wantMembers: []string{"a", "b"},
+		},
+		{
+			name: "not for an input that breaks", src: &breaking{ids: []string{"a"}}, wantErr: errSource,
+			wantMembers: []string{"a", "b"},
+		},
+		{
+			name: "a failing step writes nothing", src: segments.NewSource([]string{"a", "x"}), stepErr: errStep,
+			wantErr: errStep, wantRuns: 1, wantMembers: []string{"a", "b"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(segPlain)
+			mem.Seed(ref, "a", "b")
+
+			runs, seen := 0, []string(nil)
+			step := segments.WithBeforeWrite(func(context.Context) error {
+				runs++
+				seen = mem.Members(ref)
+
+				return tt.stepErr
+			})
+
+			_, err := newWriter(t, mem).SetFrom(t.Context(), segPlain, tt.src, append(tt.options, step)...)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantRuns, runs)
+			assert.Equal(t, tt.wantMembers, mem.Members(ref))
+
+			if runs > 0 {
+				assert.Equal(t, []string{"a", "b"}, seen, "the step runs before the first write")
+			}
+		})
+	}
+}
+
+// TestWriter_AddRemove_inheritedMark: a call that changes nothing still sends the signal that an earlier call left
+// pending (it began a change and did not tell the relays), and clears the mark; it never drops it unsent.
+func TestWriter_AddRemove_inheritedMark(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		remove       bool
+		wantAnnounce bool
+	}{
+		{name: "an add of a member that is there", wantAnnounce: true},
+		{name: "a remove of an id that is not there", remove: true, wantAnnounce: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(segVIP)
+			mem.Seed(ref, "a")
+			require.NoError(t, mem.SetPending(t.Context(), vipMeta, "old"))
+
+			var err error
+
+			id := "a"
+			if tt.remove {
+				id = "zz"
+				_, err = newWriter(t, mem).Remove(t.Context(), segVIP, []string{id})
+			} else {
+				_, err = newWriter(t, mem).Add(t.Context(), segVIP, []string{id})
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAnnounce, mem.Version(vipVersion) != "", "the earlier change is announced")
+			assert.NotContains(t, mem.Hash(vipMeta), "pending")
+			assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
+		})
+	}
+}
+
+// TestWriter_AddRemove_inheritedMarkNoIds: a call that accepts no id (an empty list, or only ids that are refused)
+// still sends the signal that an earlier call left pending, and clears the mark; the call reports its rejections.
+func TestWriter_AddRemove_inheritedMarkNoIds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		ids         []string
+		remove      bool
+		wantInvalid int64
+	}{
+		{name: "an add of an empty list"},
+		{name: "an add of ids that are all refused", ids: []string{newlineID}, wantInvalid: 1},
+		{name: "a remove of an empty list", remove: true},
+		{name: "a remove of ids that are all refused", ids: []string{newlineID}, remove: true, wantInvalid: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(refOf(segVIP), "a")
+			require.NoError(t, mem.SetPending(t.Context(), vipMeta, "old"))
+
+			var (
+				rep *segments.Report
+				err error
+			)
+
+			if tt.remove {
+				rep, err = newWriter(t, mem).Remove(t.Context(), segVIP, tt.ids)
+			} else {
+				rep, err = newWriter(t, mem).Add(t.Context(), segVIP, tt.ids)
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantInvalid, rep.Rejected.Invalid)
+			assert.NotEmpty(t, rep.Version, "the earlier change is announced")
+			assert.NotEmpty(t, mem.Version(vipVersion))
+			assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
+			assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])
+			assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+		})
+	}
+}

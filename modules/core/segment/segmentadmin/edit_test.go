@@ -3,6 +3,7 @@ package segmentadmin_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -821,6 +822,63 @@ func TestImport_retryPauses(t *testing.T) {
 			}
 
 			assert.Equal(t, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, delays)
+		})
+	}
+}
+
+var errApply = errors.New("apply failed")
+
+// TestSyncRound_apply: a round with an Apply takes the place of the import for a changed source, and its report and
+// error are the round's.
+func TestSyncRound_apply(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr     error
+		name        string
+		applyErr    error
+		wantOutcome segmentadmin.Outcome
+		wantAdded   int64
+	}{
+		{name: "an applied source is a changed round", wantOutcome: segmentadmin.OutcomeChanged, wantAdded: 7},
+		{
+			name: "another run holding the lock is a skipped round", applyErr: segmentadmin.ErrImportRunning,
+			wantOutcome: segmentadmin.OutcomeSkipped, wantAdded: 7,
+		},
+		{
+			name: "a failure is a failed round", applyErr: errApply, wantOutcome: segmentadmin.OutcomeFailed,
+			wantErr: errApply, wantAdded: 7,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, objs := admintest.New(), admintest.NewObjects(1)
+			objs.Put(keyA, []byte("a1\n"), false)
+
+			var fingerprint string
+
+			opts := &segmentadmin.SyncOptions{
+				Apply: func(_ context.Context, src segmentadmin.Source, fp string) (*segmentadmin.Report, error) {
+					fingerprint = fp
+
+					rec, err := src.Next()
+					require.NoError(t, err)
+					assert.Equal(t, "a1", rec.ID)
+
+					return &segmentadmin.Report{Added: 7}, tt.applyErr
+				},
+			}
+
+			round := segmentadmin.SyncRound(t.Context(), store, vipTarget(), syncSource(objs), opts)
+
+			assert.Equal(t, tt.wantOutcome, round.Outcome)
+			assert.Equal(t, tt.wantAdded, round.Report.Added)
+			assert.NotEmpty(t, fingerprint)
+			require.ErrorIs(t, round.Err, tt.wantErr)
+			assert.Empty(t, store.Members(liveKey), "the import did not run")
 		})
 	}
 }

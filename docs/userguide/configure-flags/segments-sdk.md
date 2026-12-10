@@ -1,6 +1,6 @@
 # Write segments from Go
 
-The Go package `sdk/v1/segments` writes the members of a [dynamic segment](segments-dynamic.md) to Valkey. You give
+The Go package `sdk/v1/segments` writes the members of a [dynamic segment](segments-dynamic.md) to Valkey or Redis. You give
 it the name of a segment and the members it must have. It reads what the store holds, compares, and sends only the
 difference. It also reads: membership of ids, a cursor over the members, and the segment metadata.
 
@@ -57,6 +57,20 @@ func main() {
 }
 ```
 
+For Redis, give the writer a go-redis client and the Redis adapter. The rest is the same:
+
+```go
+store, err := redisstore.New(redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379", MaxRetries: -1})) // go-redis v9
+```
+
+Turn the retries of the go-redis client off (`MaxRetries: -1`), as above. The writer counts what each command changed,
+and a client that sends a command again after a lost reply would count it as zero, so a change that was made would go
+unannounced. `redisstore.New` refuses a `*redis.Client` or `*redis.ClusterClient` that retries (`ErrRetries`); it cannot
+see the options of another kind of client, so there the setting is yours. The writer retries the steps it knows are safe,
+and reports a change that may have been applied as `ErrPartial`. `semaphore-cli` does this for its Redis connections.
+
+The Redis adapter is verified against a single Redis node. A Redis Cluster and a Redis Sentinel set are not tested.
+
 Use the same definitions as in your segments file. `segments.NewFromDocument(store, doc, "main")` reads a
 `*flagspec.SegmentsDocument` and takes the dynamic segments of the connection `main`, the one your `store` is a client
 of. Segments of other connections are not known to this writer (`ErrUnknownSegment`): make one writer for each
@@ -85,6 +99,8 @@ The mode of the segment decides, not the caller.
 - The same list again writes nothing and announces nothing.
 - A `lookup` change updates the members in place, never replaces the set whole and never writes the version key: the
   relay's cache entries simply expire. The metadata is still written (it is the writer's own record).
+- `Bump` is the one call that writes the version key of a `lookup` segment that declares `version.key`. It is an explicit
+  act: a relay watches that key and drops its cached answers when it changes.
 
 ## Keys
 
@@ -111,8 +127,9 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | Call | What it does |
 |---|---|
 | `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
-| `Add`, `Remove` | Change only the ids you give, in place |
-| `Bump(ctx, name)` | Writes the version key (snapshot) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when your change was applied |
+| `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
+| `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
+| `Record(ctx, name)` | Counts the metadata up with the true member count and clears the pending mark, and writes no version key. For a change that was made by other code, such as the atomic swap of the CLI import |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
 | `Stat(ctx, name)` | Member count, version key value and the metadata |
@@ -144,13 +161,22 @@ metadata is in the slot of the default key of a set.
   - A `set` segment checks the lock with every batch. A `keys` segment checks it before every round trip of batches,
     so a lock lost in between is noticed by the next one.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
-- `segments.WithDryRun()` reports what would change and writes nothing.
-- After `ErrMetaNotWritten`, call the same `Set`, `Add` or `Remove` again: it applies what is missing and records
-  it. `Bump` only announces, it does not apply a list.
+- `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.
+- `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a source that fails)
+  changes nothing. `AddFrom` and `RemoveFrom` write as they read, one chunk at a time (`segments.WithBatchSize` times
+  `segments.WithPipeline` ids): a source that fails before the first chunk is full changes nothing, and a later failure
+  returns `ErrPartial` with what was applied.
+- `segments.WithBeforeWrite(step)` is for `Set` and `SetFrom` only (`Add`, `Remove` and their `From` forms ignore it).
+  It runs a step of yours once, under the lock, after the list was read and before the first write (not for a dry run). The CLI uses it to forget the fingerprint of an S3 source only when a write is
+  about to happen.
+- After `ErrMetaNotWritten`, call the same `Set`, `Add` or `Remove` again: it applies what is missing, takes over the
+  pending mark that the failed call left, records the change and announces it, even when it finds no member to write.
+  `Bump` records a change without the list (on a `lookup` segment without a version key it writes the metadata only).
+  `Bump` does not apply a list.
 - A lock that stays after a swap that worked comes back as `ErrLockNotReleased` (the change was made and announced;
   the lock ends by its ttl).
-- `Bump` takes the lock of the segment. If a writer holds it, `Bump` still announces but leaves that writer's
-  pending mark (below) alone.
+- `Bump` and `Record` take the lock of the segment like every write. If another writer holds it, they write nothing and
+  return `ErrWriterRunning`; call again when that writer has ended.
 - A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
   It then tries to tell the relays (version key of a snapshot segment) and to write the metadata. Those two steps can
   fail too: the error then also matches `ErrNotAnnounced` (the relays were not told) or `ErrMetaNotWritten`. Check
@@ -170,8 +196,8 @@ Commands go out in batches of 1000 ids (`segments.WithBatchSize`), 16 batches in
 
 ## Tracing
 
-The adapter uses the client you give it. Instrument that client (for example with `valkeyotel`) and every command is a
-client span.
+The adapter uses the client you give it. Instrument that client (`valkeyotel` for Valkey, `redisotel` for Redis) and
+every command is a client span.
 
 ## What was checked
 
@@ -179,6 +205,9 @@ client span.
   resolver and provider reading what the writer wrote. A lookup change is seen after its cache time; a snapshot change
   is seen at the version key.
 - Against an in-memory store and a stub server that speaks the Valkey protocol: failure cases such as a lost lock and a cancelled context.
-- Redis is not covered yet.
+- Against a real Redis node (container tests): the same store contract, through go-redis. A Redis cluster and a
+  Redis sentinel set are not tested.
+- The `semaphore-cli segment` commands: against a real Valkey and a real Redis node for the keys layout import, the
+  diff on both layouts, the dry run, `add`, `remove` and `bump`; an S3 source only against a fake bucket.
 
 Next: [dynamic segments](segments-dynamic.md), [segment CLI](../tooling/segment.md).

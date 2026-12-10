@@ -47,8 +47,9 @@ type Definition struct {
 	// Key is the key of the set (layout set) or the prefix of the member keys (layout keys). Empty means the default
 	// key that the relay uses ([redisproto.DefaultKey] with the prefix of [WithKeyPrefix]).
 	Key string
-	// VersionKey is the version key that the relays of a snapshot segment poll. Empty means none: the metadata is
-	// the only signal (see the user guide).
+	// VersionKey is the version key that the relays poll. Empty means none: the metadata is the only signal (see the
+	// user guide). A change of a snapshot segment writes it; a change of a lookup segment never does (its members change
+	// in place and cached answers expire), only [Writer.Bump] writes it for a lookup segment.
 	VersionKey string
 	// Mode is ModeSnapshot (the default) or ModeLookup.
 	Mode Mode

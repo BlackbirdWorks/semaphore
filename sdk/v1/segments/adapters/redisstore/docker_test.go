@@ -1,0 +1,51 @@
+//go:build docker
+
+package redisstore_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+// TestDocker_contract runs the store contract against a real Redis node and a real Valkey node through go-redis.
+func TestDocker_contract(t *testing.T) {
+	t.Parallel()
+
+	for name, image := range map[string]string{
+		"a Redis node":  segmenttest.RedisImage,
+		"a Valkey node": segmenttest.ValkeyImage,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := segmenttest.StartServer(t, image)
+			client := redis.NewUniversalClient(srv.RedisOptions())
+
+			t.Cleanup(func() { _ = client.Close() })
+
+			segmentstest.RunContract(t, func(t *testing.T) (store.Store, segmentstest.ExpireFunc) {
+				t.Helper()
+
+				backend, err := redisstore.New(client)
+				require.NoError(t, err)
+
+				return backend, func(ctx context.Context, t *testing.T, ref *store.Ref) {
+					t.Helper()
+
+					keys, keysErr := segmentadmin.ImportKeys(ref.Key, "")
+					require.NoError(t, keysErr)
+					require.NoError(t, client.Del(ctx, keys.Lock).Err())
+				}
+			})
+		})
+	}
+}

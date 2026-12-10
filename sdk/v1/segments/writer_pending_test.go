@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -80,10 +81,10 @@ func TestWriter_Set_diesBeforeSignal(t *testing.T) {
 	assert.Equal(t, 1, countCalls(mem, before, announceVIP))
 }
 
-// TestWriter_Bump_keepsMarkOfRunningWriter pins the lock rule of Bump: it runs between the pending mark of a Set and
-// its first batch, announces, and must not clear the mark of that running Set: when the Set then dies, the next call
-// still finds the mark and announces.
-func TestWriter_Bump_keepsMarkOfRunningWriter(t *testing.T) {
+// TestWriter_Bump_refusedWhileAWriterRuns pins the lock rule of Bump: it runs between the pending mark of a Set and
+// its first batch, is refused with ErrWriterRunning and writes nothing, so it cannot clear the mark of that running
+// Set: when the Set then dies, the next call still finds the mark and announces.
+func TestWriter_Bump_refusedWhileAWriterRuns(t *testing.T) {
 	t.Parallel()
 
 	mem := segmentstest.NewMemory()
@@ -113,8 +114,9 @@ func TestWriter_Bump_keepsMarkOfRunningWriter(t *testing.T) {
 
 	_, err := setter.Set(t.Context(), segVIP, []string{"a", "c"})
 	require.ErrorIs(t, err, segments.ErrPartial)
-	require.NoError(t, bumpErr)
-	assert.NotEmpty(t, bumped.Version)
+	require.ErrorIs(t, bumpErr, segments.ErrWriterRunning)
+	assert.Empty(t, bumped.Version)
+	assert.Zero(t, bumped.MetaVersion)
 	assert.NotEmpty(t, markDuring, "the Bump left the mark of the running Set")
 	assert.Equal(t, markDuring, mem.Hash(vipMeta)[pendingKey])
 
@@ -449,4 +451,47 @@ func TestWriter_Set_keysLostReply(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, mem.Members(ref)) // the change was made, its reply was lost
 	assert.Equal(t, int64(1), rep.MetaVersion)
 	assert.NotContains(t, mem.Hash(catsMeta), "members")
+}
+
+// TestWriter_BumpRecord_lockHeld: Bump and Record take the lock of the segment like every write. While another writer
+// holds it they fail with ErrWriterRunning and write nothing: no version key, no metadata, the mark stays.
+func TestWriter_BumpRecord_lockHeld(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		call func(*segments.Writer, context.Context) (*segments.Report, error)
+		name string
+	}{
+		{name: "bump", call: func(w *segments.Writer, ctx context.Context) (*segments.Report, error) {
+			return w.Bump(ctx, segVIP)
+		}},
+		{name: "record", call: func(w *segments.Writer, ctx context.Context) (*segments.Report, error) {
+			return w.Record(ctx, segVIP)
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(refOf(segVIP), "a", "b")
+			require.NoError(t, mem.SetPending(t.Context(), vipMeta, "mark"))
+
+			held, err := mem.Lock(t.Context(), refOf(segVIP), otherToken, time.Hour)
+			require.NoError(t, err)
+			require.True(t, held)
+
+			before := len(mem.Calls())
+
+			rep, err := tt.call(newWriter(t, mem), t.Context())
+			require.ErrorIs(t, err, segments.ErrWriterRunning)
+			assert.Empty(t, rep.Version)
+			assert.Zero(t, rep.MetaVersion)
+			assert.Zero(t, countCalls(mem, before, announceVIP))
+			assert.Zero(t, countCalls(mem, before, metaVIP))
+			assert.Equal(t, map[string]string{pendingKey: "mark"}, mem.Hash(vipMeta))
+			assert.Empty(t, mem.Version(vipVersion))
+		})
+	}
 }

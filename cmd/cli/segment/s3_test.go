@@ -3,6 +3,7 @@ package segment_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"slices"
@@ -24,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
 const (
@@ -48,11 +50,14 @@ connections:
 type fakeS3 struct {
 	objs  map[string][]byte
 	gzip  map[string]bool
+	cut   map[string]bool // the body of the object is read up to its end, then the read fails
 	calls []string
 	mu    sync.Mutex
 }
 
-func newFakeS3() *fakeS3 { return &fakeS3{objs: map[string][]byte{}, gzip: map[string]bool{}} }
+func newFakeS3() *fakeS3 {
+	return &fakeS3{objs: map[string][]byte{}, gzip: map[string]bool{}, cut: map[string]bool{}}
+}
 
 func (f *fakeS3) HeadObject(
 	_ context.Context, input *s3.HeadObjectInput, _ ...func(*s3.Options),
@@ -89,7 +94,12 @@ func (f *fakeS3) GetObject(
 		return nil, &smithy.GenericAPIError{Code: "PreconditionFailed", Message: "changed"}
 	}
 
-	out := &s3.GetObjectOutput{Body: io.NopCloser(bytes.NewReader(data)), ContentLength: aws.Int64(int64(len(data)))}
+	var body io.Reader = bytes.NewReader(data)
+	if f.cut[*input.Key] {
+		body = io.MultiReader(body, cutReader{})
+	}
+
+	out := &s3.GetObjectOutput{Body: io.NopCloser(body), ContentLength: aws.Int64(int64(len(data)))}
 	if f.gzip[*input.Key] {
 		out.ContentEncoding = aws.String("gzip")
 	}
@@ -128,6 +138,14 @@ func (f *fakeS3) ListObjectsV2(
 	return out, nil
 }
 
+// errCut is the failure of a read that was cut.
+var errCut = errors.New("the read was cut")
+
+// cutReader fails every read with errCut: what follows the data of a body that breaks.
+type cutReader struct{}
+
+func (cutReader) Read([]byte) (int, error) { return 0, errCut }
+
 func etagPtr(data []byte) *string { return aws.String(`"` + string(data) + `"`) }
 
 func (f *fakeS3) put(key, data string) {
@@ -162,8 +180,8 @@ func runS3(
 
 			return nil, io.ErrUnexpectedEOF
 		},
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error) {
-			return store, nil
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
+			return &segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}, nil
 		},
 		NewS3: func(context.Context, *connection.S3Spec, string) (segment.S3Client, error) { return client, nil },
 	}
@@ -194,8 +212,8 @@ func runS3Real(t *testing.T, store *admintest.Fake, all map[string]string, args 
 
 			return nil, io.ErrUnexpectedEOF
 		},
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error) {
-			return store, nil
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
+			return &segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}, nil
 		},
 	}
 
@@ -390,8 +408,8 @@ func TestRun_syncLoopStopsWithTheContext(t *testing.T) {
 	deps := segment.Deps{
 		LookupEnv: func(string) (string, bool) { return "", false },
 		ReadFile:  func(name string) ([]byte, error) { return []byte(s3Files()[name]), nil },
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (segmentadmin.Store, error) {
-			return store, nil
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
+			return &segment.Backend{Admin: store, Segments: segmentstest.NewMemory()}, nil
 		},
 		NewS3: func(context.Context, *connection.S3Spec, string) (segment.S3Client, error) { return client, nil },
 	}

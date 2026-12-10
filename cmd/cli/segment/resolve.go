@@ -27,10 +27,13 @@ var (
 
 // resolved is everything that the definition and the bootstrap file say about a segment.
 type resolved struct {
+	doc      *flagspec.SegmentsDocument
+	def      *flagspec.SegmentDefinition
 	cfg      *bootstrap.Config
 	conn     *bootstrap.Connection
 	target   *segmentadmin.Target
 	connName string
+	prefix   string
 	secrets  bootstrap.LoadOptions
 }
 
@@ -79,7 +82,10 @@ func resolve(_ context.Context, com *Common, deps *Deps) (*resolved, error) {
 		return nil, fmt.Errorf("%s: %w", found.label, err)
 	}
 
-	return &resolved{cfg: cfg, conn: &conn, target: target, connName: def.Connection, secrets: secrets}, nil
+	return &resolved{
+		doc: found.doc, def: def, cfg: cfg, conn: &conn, target: target, connName: def.Connection, prefix: prefix,
+		secrets: secrets,
+	}, nil
 }
 
 // loadDocuments reads the file that --segments names.

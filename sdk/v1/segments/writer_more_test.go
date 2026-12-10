@@ -170,7 +170,12 @@ func TestWriter_Bump(t *testing.T) {
 			name: "a snapshot segment is announced and counted", segment: segVIP,
 			wantWrites: []string{announceVIP, metaVIP}, wantVersion: true,
 		},
-		{name: "a lookup segment is only counted", segment: segCats, wantWrites: []string{"WRITEMETA " + catsMeta}},
+		{name: "a lookup segment without a version key is only counted", segment: segCats,
+			wantWrites: []string{"WRITEMETA " + catsMeta}},
+		{
+			name: "a lookup segment with a version key is announced: bump is explicit", segment: segPlain,
+			wantWrites: []string{"ANNOUNCE " + plainVers, "WRITEMETA " + plainMeta}, wantVersion: true,
+		},
 		{
 			name: "a version key that fails", segment: segVIP, wantErr: segments.ErrNotAnnounced,
 			prepare:    func(mem *segmentstest.Memory) { mem.FailFrom("ANNOUNCE", 1) },
@@ -264,6 +269,59 @@ func TestWriter_AddRemove_dryRun(t *testing.T) {
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, tt.wantMembers, mem.Members(ref))
 			assert.Zero(t, countCalls(mem, 0, "APPLY "+tt.segment)+countCalls(mem, 0, "LOCK "+tt.segment))
+		})
+	}
+}
+
+func TestWriter_AddFromRemoveFrom(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		seed        []string
+		input       []string
+		wantMembers []string
+		want        segments.Report
+		remove      bool
+	}{
+		{
+			name: "add from a stream", seed: []string{"a"}, input: []string{"a", "b"}, wantMembers: []string{"a", "b"},
+			want: segments.Report{Read: 2, Accepted: 2, Added: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+		},
+		{
+			name: "remove from a stream", seed: []string{"a", "b"}, input: []string{"b"}, remove: true,
+			wantMembers: []string{"a"},
+			want:        segments.Report{Read: 1, Accepted: 1, Removed: 1, Writes: 1, MetaVersion: 1},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(segPlain)
+			mem.Seed(ref, tt.seed...)
+
+			writer := newWriter(t, mem)
+
+			var (
+				rep *segments.Report
+				err error
+			)
+
+			if tt.remove {
+				rep, err = writer.RemoveFrom(t.Context(), segPlain, segments.NewSource(tt.input))
+			} else {
+				rep, err = writer.AddFrom(t.Context(), segPlain, segments.NewSource(tt.input))
+			}
+
+			require.NoError(t, err)
+
+			rep.Version = ""
+
+			assert.Equal(t, tt.want, *rep)
+			assert.Equal(t, tt.wantMembers, mem.Members(ref))
 		})
 	}
 }
