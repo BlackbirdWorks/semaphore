@@ -146,7 +146,7 @@ func TestRun_importSwap_unchanged(t *testing.T) {
 	t.Parallel()
 
 	fake := admintest.New()
-	_, err := fake.SAdd(t.Context(), snapKey, []string{"old", "keep"}, 0)
+	_, err := fake.SAdd(t.Context(), snapKey, []string{memberOld, "keep"}, 0)
 	require.NoError(t, err)
 
 	mem := segmentstest.NewMemory()

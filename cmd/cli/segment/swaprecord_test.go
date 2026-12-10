@@ -2,6 +2,7 @@ package segment_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"strconv"
@@ -16,10 +17,13 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
+
+const segBare = "bare"
 
 // runShared runs a command against the given stores (the same state for every call).
 func runShared(
@@ -240,12 +244,12 @@ func TestRun_swapRecordFailureHint(t *testing.T) {
 		{name: "lookup, version key, no record", segment: segVIP, wantBump: true, wantMetaAfter: 1},
 		{
 			name:          "lookup, no version key, record present",
-			segment:       "bare",
+			segment:       segBare,
 			withRecord:    true,
 			wantBump:      true,
 			wantMetaAfter: 2,
 		},
-		{name: "lookup, no version key, no record", segment: "bare", wantBump: true, wantMetaAfter: 1},
+		{name: "lookup, no version key, no record", segment: segBare, wantBump: true, wantMetaAfter: 1},
 		{
 			name:          "snapshot, version key, record present",
 			segment:       segSnap,
@@ -304,6 +308,145 @@ func TestRun_swapRecordFailureHint(t *testing.T) {
 			hash := mem.Hash(metaKey)
 			assert.NotContains(t, hash, "pending")
 			assert.Equal(t, strconv.FormatInt(tt.wantMetaAfter, 10), hash["version"])
+		})
+	}
+}
+
+// TestRun_swapMark: the mark of a swap import is set before the swap, so a process that dies at any point after it
+// leaves a mark that a repeat repairs; a swap that provably changed nothing takes its mark away; a mark that cannot be
+// set stops the command before anything is written.
+func TestRun_swapMark(t *testing.T) {
+	t.Parallel()
+
+	const (
+		deadID     = "dead-writer-mark"
+		markFailed = "run: segment: the pending mark was not set: nothing was written: memory store: " +
+			"SETPENDING: injected failure"
+	)
+
+	tests := []struct {
+		wantErr     error
+		prepare     func(*admintest.Fake, *segmentstest.Memory)
+		name        string
+		segment     string
+		stdin       string
+		wantText    string
+		wantMeta    string
+		wantMembers []string
+		wantCode    int
+		wantHas     bool
+	}{
+		{
+			name:    "the mark cannot be set: nothing is written",
+			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) { mem.FailFrom("SETPENDING", 1) },
+			stdin:   "a\nb\n", wantErr: segments.ErrNotMarked, wantCode: helper.ExitTransport,
+			wantText:    markFailed,
+			wantMembers: []string{memberOld},
+		},
+		{
+			name:    "an empty input is refused: no mark is left",
+			stdin:   "\n",
+			wantErr: segmentadmin.ErrEmptyInput, wantCode: helper.ExitInvalid, wantMembers: []string{memberOld},
+		},
+		{
+			name:    "the lock is held: no mark is left",
+			prepare: func(admin *admintest.Fake, _ *segmentstest.Memory) { admin.Put(liveKey+":import:lock", "other") },
+			stdin:   "a\n", wantErr: segmentadmin.ErrImportRunning, wantCode: helper.ExitConflict,
+			wantMembers: []string{memberOld},
+		},
+		{
+			name:    "no answer from the swap: the mark stays",
+			prepare: func(admin *admintest.Fake, _ *segmentstest.Memory) { admin.LoseReply("SWAP", 1, true) },
+			stdin:   "a\n", wantErr: segmentadmin.ErrSwapUnknown, wantCode: helper.ExitUnknown,
+			wantMembers: []string{"a"}, wantHas: true,
+		},
+		{
+			name:    "the record fails after the swap: the mark stays",
+			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) { mem.FailFrom(opWriteMeta, 1) },
+			stdin:   "a\n", wantErr: segments.ErrMetaNotWritten, wantCode: helper.ExitTransport,
+			wantMembers: []string{"a"}, wantHas: true,
+		},
+		{
+			name: "lookup without a version key, the mark cannot be set", segment: segBare,
+			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) { mem.FailFrom("SETPENDING", 1) },
+			stdin:   "a\n", wantErr: segments.ErrNotMarked, wantCode: helper.ExitTransport,
+			wantText:    markFailed,
+			wantMembers: []string{memberOld},
+		},
+		{
+			name: "snapshot without a version key, the mark cannot be set", segment: segNover,
+			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) { mem.FailFrom("SETPENDING", 1) },
+			stdin:   "a\n", wantErr: segments.ErrNotMarked, wantCode: helper.ExitTransport,
+			wantText:    markFailed,
+			wantMembers: []string{memberOld},
+		},
+		{
+			name: "snapshot without a version key, the record fails: bump repairs", segment: segNover,
+			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) { mem.FailFrom(opWriteMeta, 1) },
+			stdin:   "a\n", wantErr: segments.ErrMetaNotWritten, wantCode: helper.ExitTransport,
+			wantMembers: []string{"a"}, wantHas: true,
+		},
+		{
+			name:    "the swap is applied and the version key fails: the mark stays",
+			prepare: func(admin *admintest.Fake, _ *segmentstest.Memory) { admin.FailFrom(opSET, 1) },
+			stdin:   "a\n", wantErr: segmentadmin.ErrSwapped, wantCode: helper.ExitTransport,
+			wantMembers: []string{"a"}, wantHas: true,
+		},
+		{
+			name: "a mark of a dead writer: the swap announces and clears it",
+			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) {
+				require.NoError(t, mem.SetPending(t.Context(), vipMeta, deadID))
+			},
+			stdin: "a\n", wantMembers: []string{"a"}, wantMeta: "1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			seg := cmp.Or(tt.segment, segVIP)
+			liveKey := "semaphore:segment:{" + seg + "}"
+			metaKey := liveKey + ":meta"
+
+			admin, mem := admintest.New(), segmentstest.NewMemory()
+			_, err := admin.SAdd(t.Context(), liveKey, []string{memberOld}, 0)
+			require.NoError(t, err)
+
+			if tt.prepare != nil {
+				tt.prepare(admin, mem)
+			}
+
+			connect := func() *segment.Backend { return &segment.Backend{Admin: admin, Segments: mem} }
+			imp := cmdArgs(cmdImport, seg, flagFrom, "-")
+
+			got := runOn(t, connect, tt.stdin, imp...)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, got.err, tt.wantErr)
+				assert.Equal(t, tt.wantCode, helper.ExitCodeOf(got.err))
+			} else {
+				require.NoError(t, got.err)
+			}
+
+			if tt.wantText != "" {
+				assert.Equal(t, tt.wantText, got.err.Error())
+			}
+
+			assert.Equal(t, tt.wantMembers, admin.Members(liveKey))
+
+			_, has := mem.Hash(metaKey)["pending"]
+			assert.Equal(t, tt.wantHas, has)
+			assert.Equal(t, tt.wantMeta, mem.Hash(metaKey)["version"])
+
+			if !tt.wantHas {
+				return
+			}
+
+			// the repeat (the same command, or bump) repairs the state and leaves it clean
+			mem.Heal(opWriteMeta)
+
+			require.NoError(t, runOn(t, connect, "", cmdArgs(cmdBump, seg)...).err)
+			assert.NotContains(t, mem.Hash(metaKey), "pending")
 		})
 	}
 }

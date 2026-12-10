@@ -466,7 +466,7 @@ func TestWriter_BumpRecord_lockHeld(t *testing.T) {
 			return w.Bump(ctx, segVIP)
 		}},
 		{name: "record", call: func(w *segments.Writer, ctx context.Context) (*segments.Report, error) {
-			return w.Record(ctx, segVIP)
+			return w.Record(ctx, segVIP, segments.PendingMark{})
 		}},
 	}
 
@@ -529,32 +529,32 @@ func TestWriter_Set_pendingMarkIsOwn(t *testing.T) {
 	assert.NotContains(t, mem.Hash(vipMeta), "pending")
 }
 
-// TestWriter_MarkPending: the mark is set when there is none, left as it is when there is one, and every failure is
-// reported without a member id.
+// TestWriter_MarkPending: the call sets a fresh mark of its own whatever was there, reports every failure without a
+// member id, and writes nothing when it fails.
 func TestWriter_MarkPending(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantErr     error
-		setup       func(*segmentstest.Memory)
-		name        string
-		segment     string
-		wantPending string
-		wantAny     bool
+		wantErr error
+		setup   func(*segmentstest.Memory)
+		name    string
+		segment string
+		wantOld string
+		wantAny bool
 	}{
 		{name: "no mark yet", segment: segVIP, wantAny: true},
 		{
-			name: "a mark that is there stays", segment: segVIP, wantPending: "old", wantAny: true,
+			name: "a mark that is there is replaced", segment: segVIP, wantOld: "old", wantAny: true,
 			setup: func(mem *segmentstest.Memory) {
 				require.NoError(t, mem.SetPending(context.Background(), vipMeta, "old"))
 			},
 		},
 		{
-			name: "the read fails", segment: segVIP, wantErr: segments.ErrMetaNotWritten,
+			name: "the read fails", segment: segVIP, wantErr: segments.ErrNotMarked,
 			setup: func(mem *segmentstest.Memory) { mem.FailFrom("META", 1) },
 		},
 		{
-			name: "the write fails", segment: segVIP, wantErr: segments.ErrMetaNotWritten,
+			name: "the write fails", segment: segVIP, wantErr: segments.ErrNotMarked,
 			setup: func(mem *segmentstest.Memory) { mem.FailFrom("SETPENDING", 1) },
 		},
 		{name: "unknown segment", segment: segNope, wantErr: segments.ErrUnknownSegment},
@@ -569,7 +569,7 @@ func TestWriter_MarkPending(t *testing.T) {
 				tt.setup(mem)
 			}
 
-			err := newWriter(t, mem).MarkPending(t.Context(), tt.segment)
+			_, err := newWriter(t, mem).MarkPending(t.Context(), tt.segment)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {
@@ -578,14 +578,135 @@ func TestWriter_MarkPending(t *testing.T) {
 
 			pending, has := mem.Hash(vipMeta)["pending"]
 			assert.Equal(t, tt.wantAny, has)
-
-			if tt.wantPending != "" {
-				assert.Equal(t, tt.wantPending, pending)
-			}
-
+			assert.NotEqual(t, "old", pending, "the mark is the call's own")
 			assert.NotContains(t, mem.Hash(vipMeta), "version", "the version is not touched")
 		})
 	}
+}
+
+// TestWriter_Record_foreignMarkInTheGap: writer B swaps and releases the lock before it announces. In that gap a
+// record of another change (its own mark replaced the one of B) announces for both and clears only its own id; B's
+// announcement then fails. The change of B is told by that record: the version key holds a value, and no mark is left
+// that nobody can end.
+func TestWriter_Record_foreignMarkInTheGap(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	ref := refOf(segVIP)
+	mem.Seed(ref, "a", "b")
+
+	var (
+		inner    error
+		innerRep *segments.Report
+	)
+
+	mem.AfterCall("REPLACE", func() { // the swap of B is done and the lock is free: B has not announced
+		mem.AfterCall("REPLACE", nil)
+
+		other := newWriter(t, mem)
+
+		mark, err := other.MarkPending(t.Context(), segVIP) // replaces the mark of B
+		if err != nil {
+			inner = err
+
+			return
+		}
+
+		innerRep, inner = other.Record(t.Context(), segVIP, mark)
+
+		mem.FailFrom("ANNOUNCE", 1) // now the announcement of B fails
+	})
+
+	_, err := newWriter(t, mem).Set(t.Context(), segVIP, []string{"c", "d"})
+	require.ErrorIs(t, err, segments.ErrNotAnnounced)
+	require.NoError(t, inner)
+	require.NotNil(t, innerRep)
+	assert.NotEmpty(t, innerRep.Version, "the record found a mark that was not its own: it announced")
+	assert.NotEmpty(t, mem.Version(vipVersion), "the change of B is told")
+	assert.NotContains(t, mem.Hash(vipMeta), "pending", "no mark is left that no call can end")
+}
+
+// TestWriter_Record_laterMarkStays: a mark that another writer sets after the record read the store is never cleared
+// by the record: the clear compares ids.
+func TestWriter_Record_laterMarkStays(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.Seed(refOf(segVIP), "a", "b")
+
+	writer := newWriter(t, mem)
+	mark, err := writer.MarkPending(t.Context(), segVIP)
+	require.NoError(t, err)
+
+	mem.AfterCall("META", func() { // the record has read its mark: another writer marks a new change
+		mem.AfterCall("META", nil)
+		require.NoError(t, mem.SetPending(t.Context(), vipMeta, "later"))
+	})
+
+	rep, err := writer.Record(t.Context(), segVIP, mark)
+	require.NoError(t, err)
+	assert.Empty(t, rep.Version, "the mark that the record read was its own")
+	assert.Equal(t, "later", mem.Hash(vipMeta)[pendingKey])
+}
+
+// TestWriter_Unmark: only the id of the mark is cleared, and a mark that replaced another one stays.
+func TestWriter_Unmark(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		old         string
+		takeOver    string
+		wantPending bool
+	}{
+		{name: "own mark is cleared"},
+		{name: "a mark that replaced another stays", old: "old", wantPending: true},
+		{name: "another writer's later mark stays", takeOver: "later", wantPending: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			if tt.old != "" {
+				require.NoError(t, mem.SetPending(t.Context(), vipMeta, tt.old))
+			}
+
+			writer := newWriter(t, mem)
+			mark, err := writer.MarkPending(t.Context(), segVIP)
+			require.NoError(t, err)
+
+			if tt.takeOver != "" {
+				require.NoError(t, mem.SetPending(t.Context(), vipMeta, tt.takeOver))
+			}
+
+			require.NoError(t, writer.Unmark(t.Context(), segVIP, mark))
+
+			_, has := mem.Hash(vipMeta)["pending"]
+			assert.Equal(t, tt.wantPending, has)
+		})
+	}
+
+	t.Run("the clear fails", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		writer := newWriter(t, mem)
+		mark, err := writer.MarkPending(t.Context(), segVIP)
+		require.NoError(t, err)
+
+		mem.FailFrom("CLEARPENDING", 1)
+		require.ErrorIs(t, writer.Unmark(t.Context(), segVIP, mark), segments.ErrMetaNotWritten)
+	})
+
+	t.Run("zero mark and unknown segment", func(t *testing.T) {
+		t.Parallel()
+
+		writer := newWriter(t, segmentstest.NewMemory())
+		require.NoError(t, writer.Unmark(t.Context(), segVIP, segments.PendingMark{}))
+		require.ErrorIs(t, writer.Unmark(t.Context(), segNope, segments.PendingMark{}), segments.ErrUnknownSegment)
+	})
 }
 
 // TestWriter_Add_pendingMarkUnreadable: a changing call that cannot read the earlier mark writes no member.

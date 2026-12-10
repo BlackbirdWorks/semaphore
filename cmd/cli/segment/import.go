@@ -92,10 +92,13 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 	return wrapErr(err)
 }
 
-// swap imports src by the atomic swap, then records the change in the metadata of the writer (the version counts up,
-// the members are the true count, the pending mark is cleared) through the code that the writer's own calls use, so
-// that stat and a later diff import never see a record that the swap made false. The swap has written the version key;
-// the record does not write it again. A dry run, a refused swap and a swap whose result is unknown record nothing.
+// swap imports src by the atomic swap, with a mark before it and a record after it. The mark of the change is set
+// before the swap (a process that dies anywhere after it leaves a mark that a repeat of the command, or a bump,
+// repairs), the swap runs, and the record (the version counts up, the members are the true count) clears that mark
+// through the code that the writer's own calls use, so that stat and a later diff import never see a record that the
+// swap made false. The swap has written the version key; the record does not write it again. A dry run sets no mark. A
+// swap that provably changed nothing (refused, or failed before the swap) takes its mark away again; one whose result
+// is unknown leaves it, and the next call announces.
 //
 // The fingerprint of the source is the last write of the round: the swap runs without it (and so removes the old one,
 // which no longer describes the set), and it is recorded once the metadata is. A failure on the way leaves no
@@ -106,26 +109,43 @@ func (s *session) swap(
 	swapOpts := *opts
 	swapOpts.Fingerprint = ""
 
-	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, swapOpts)
-	if err != nil {
-		return rep, fmt.Errorf("%w", err)
+	var (
+		writer *segments.Writer
+		mark   segments.PendingMark
+	)
+
+	if !opts.DryRun {
+		var err error
+
+		writer, err = s.writer(0)
+		if err != nil {
+			return nil, err
+		}
+
+		mark, err = writer.MarkPending(ctx, s.target.Name)
+		if err != nil {
+			return nil, fmt.Errorf("%w", err) // the members are not touched
+		}
 	}
 
-	if rep == nil || rep.DryRun || !rep.Swapped {
+	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, swapOpts)
+	if rep == nil || !rep.Swapped {
+		if !errors.Is(err, segmentadmin.ErrSwapUnknown) && writer != nil {
+			_ = writer.Unmark(ctx, s.target.Name, mark) // the swap changed nothing: the mark would be false for ever
+		}
+
+		if err != nil {
+			return rep, fmt.Errorf("%w", err)
+		}
+
 		return rep, nil
 	}
 
-	writer, err := s.writer(0)
 	if err != nil {
-		return rep, err
+		return rep, fmt.Errorf("%w", err) // swapped, not finished: the mark stays for the next call
 	}
 
-	// a mark before the record: when the record fails, bump (or the same command again) can repair what is left
-	err = writer.MarkPending(ctx, s.target.Name)
-	if err == nil {
-		_, err = writer.Record(ctx, s.target.Name)
-	}
-
+	_, err = writer.Record(ctx, s.target.Name, mark)
 	if errors.Is(err, segments.ErrWriterRunning) {
 		err = &hinted{err: err, lines: []string{
 			"state: the members and the version key are written, the metadata record is not: another writer holds the lock",

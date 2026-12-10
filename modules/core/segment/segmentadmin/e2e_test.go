@@ -806,7 +806,7 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 				return writer.RemoveFrom(ctx, name, list("a", 1), segments.WithDryRun())
 			}),
 			call(func() (*segments.Report, error) { return writer.Bump(ctx, name) }),
-			call(func() (*segments.Report, error) { return writer.Record(ctx, name) }),
+			call(func() (*segments.Report, error) { return writer.Record(ctx, name, segments.PendingMark{}) }),
 			func() error {
 				_, _, readErr := segments.ReadMeta(ctx, backend, segments.MetaKey("", name))
 

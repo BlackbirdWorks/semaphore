@@ -42,6 +42,8 @@ var (
 	// same call again applies what is missing and records it; [Writer.Bump] records a change that was applied.
 	ErrMetaNotWritten = errors.New(
 		"the metadata was not written: repeat the call, or call Bump to record a change that was applied")
+	// ErrNotMarked is returned by [Writer.MarkPending] when the mark could not be set: nothing was written.
+	ErrNotMarked = errors.New("the pending mark was not set: nothing was written")
 	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.

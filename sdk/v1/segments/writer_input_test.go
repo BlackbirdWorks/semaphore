@@ -188,18 +188,26 @@ func TestWriter_AddFrom_midInputFailureAfterAChunk(t *testing.T) {
 	assert.NotContains(t, mem.Hash(vipMeta), "pending")
 }
 
-// TestWriter_Record: the metadata of a change made by another tool is written, the version key is not.
+// TestWriter_Record: the metadata of a change made by another tool is written and the version key is not, when the
+// mark of the call is the one in the store. A mark that is not the call's own (no mark, or another writer's) makes
+// the call announce, and it ends that mark by its id.
 func TestWriter_Record(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name        string
 		segment     string
+		foreign     string
 		wantMembers string
 		wantVersion bool
 	}{
 		{name: "a snapshot segment", segment: segVIP, wantMembers: "2"},
 		{name: "a lookup segment with a version key", segment: segPlain, wantMembers: "2"},
+		{name: "another writer's mark", segment: segVIP, foreign: "p1", wantMembers: "2", wantVersion: true},
+		{
+			name: "another writer's mark, lookup segment", segment: segPlain, foreign: "p1", wantMembers: "2",
+			wantVersion: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -208,14 +216,21 @@ func TestWriter_Record(t *testing.T) {
 
 			mem := segmentstest.NewMemory()
 			mem.Seed(refOf(tt.segment), "a", "b")
-			require.NoError(t, mem.SetPending(t.Context(), metaKeyOf(tt.segment), "p1"))
 
-			rep, err := newWriter(t, mem).Record(t.Context(), tt.segment)
+			writer := newWriter(t, mem)
+			mark, err := writer.MarkPending(t.Context(), tt.segment)
+			require.NoError(t, err)
+
+			if tt.foreign != "" {
+				require.NoError(t, mem.SetPending(t.Context(), metaKeyOf(tt.segment), tt.foreign))
+			}
+
+			rep, err := writer.Record(t.Context(), tt.segment, mark)
 			require.NoError(t, err)
 
 			assert.Equal(t, int64(1), rep.MetaVersion)
-			assert.Empty(t, rep.Version)
-			assert.Empty(t, mem.Version(versionKeyOf(tt.segment)), "the version key is not written")
+			assert.Equal(t, tt.wantVersion, rep.Version != "")
+			assert.Equal(t, tt.wantVersion, mem.Version(versionKeyOf(tt.segment)) != "")
 
 			hash := mem.Hash(metaKeyOf(tt.segment))
 			assert.Equal(t, tt.wantMembers, hash["members"])
@@ -223,10 +238,23 @@ func TestWriter_Record(t *testing.T) {
 		})
 	}
 
+	t.Run("no mark of its own", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), "a", "b")
+		require.NoError(t, mem.SetPending(t.Context(), vipMeta, "p1"))
+
+		rep, err := newWriter(t, mem).Record(t.Context(), segVIP, segments.PendingMark{})
+		require.NoError(t, err)
+		assert.NotEmpty(t, rep.Version, "a mark that the call did not set is announced")
+		assert.NotContains(t, mem.Hash(vipMeta), "pending")
+	})
+
 	t.Run("unknown", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := newWriter(t, segmentstest.NewMemory()).Record(t.Context(), segNope)
+		_, err := newWriter(t, segmentstest.NewMemory()).Record(t.Context(), segNope, segments.PendingMark{})
 		require.ErrorIs(t, err, segments.ErrUnknownSegment)
 	})
 }
