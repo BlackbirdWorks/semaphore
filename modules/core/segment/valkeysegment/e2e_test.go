@@ -782,7 +782,7 @@ func TestE2EAtomicExistence(t *testing.T) {
 				Atomic:     new(!tt.disable),
 				Segments: map[string]valkeysegment.SegmentOptions{
 					segBeta:  {Key: keyBeta},
-					segGhost: {Key: "seg:{ghost}"},
+					segGhost: {Key: keyGhost},
 				},
 			})
 			require.NoError(t, prov.Init(context.Background()))

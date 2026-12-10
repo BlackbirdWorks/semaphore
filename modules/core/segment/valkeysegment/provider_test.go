@@ -25,6 +25,7 @@ const (
 	replyOne        = ":1\r\n"
 	segBeta         = "beta"
 	segGhost        = "ghost"
+	keyGhost        = "seg:{ghost}"
 	segFlags        = "flags"
 	keyBeta         = "seg:{beta}"
 	flagPrefix      = "flag:"
@@ -73,7 +74,7 @@ func atomicOptions(counters *valkeysegment.Counters) *valkeysegment.Options {
 		Timeout:    callTimeout,
 		Segments: map[string]valkeysegment.SegmentOptions{
 			segBeta:  {Key: keyBeta},
-			segGhost: {Key: "seg:{ghost}"},
+			segGhost: {Key: keyGhost},
 			segFlags: {Layout: valkeysegment.LayoutKeys, Key: flagPrefix},
 		},
 	}

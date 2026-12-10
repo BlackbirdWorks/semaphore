@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -821,7 +823,10 @@ type group struct {
 	tx  bool
 }
 
-// groupsOf splits the commands into the DoMulti calls of do.
+// groupsOf splits the commands into the DoMulti calls of do. A group with a transaction goes to the primary as a
+// whole, also with replica reads: valkey-go (v1.0.80, cluster.go _pickMulti) sends a batch with MULTI, which has no
+// key slot, to one node and leaves the replica choice to the batches without it.
+// TestTransactionGoesToThePrimaryAsAWhole fails if an upgrade changes that.
 func (p *Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
 	if !p.tx.Load() {
 		return []group{{idx: allOf(len(cmds))}}
@@ -903,6 +908,13 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 		}
 	}
 
+	// a user without MULTI: the commands ran at once and EXEC says nothing of it, so the denial is read at its own reply
+	if isDenied(results[0].Error()) {
+		p.fillAll(out, idx, results[0].Error())
+
+		return
+	}
+
 	exec, err := results[len(results)-1].ToMessage()
 	if err != nil {
 		p.fillAll(out, idx, err) // the transport, or EXECABORT: nothing of the transaction ran
@@ -920,6 +932,45 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 	for n, i := range idx {
 		out[i] = reply{msg: items[n], err: items[n].Error()}
 	}
+}
+
+// isDenied tells whether err is the reply of a store that refuses a command to this user: a permission error (NOPERM)
+// or a command that the server does not know. No other error says anything of the permissions of the user.
+func isDenied(err error) bool {
+	reply, ok := valkey.IsValkeyErr(err)
+	if !ok {
+		return false
+	}
+
+	// valkey-go gives the text of an ERR reply without the ERR code
+	msg := strings.TrimPrefix(reply.Error(), "ERR ")
+
+	return strings.HasPrefix(msg, "NOPERM") || strings.HasPrefix(msg, "unknown command") ||
+		strings.HasPrefix(msg, "unknown subcommand")
+}
+
+// deniedIn tells whether a reply is a refusal of a command, see [isDenied].
+func deniedIn(replies []reply) bool {
+	for i := range replies {
+		if isDenied(replies[i].err) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// disableTx turns the transaction off for the provider and logs one warning for the provider, the first time. The
+// warning has no key, id or secret.
+func (p *Provider) disableTx(ctx context.Context) {
+	if !p.tx.CompareAndSwap(true, false) {
+		return
+	}
+
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+		"valkey segments: the user has no MULTI or EXEC permission (+multi +exec), so the segment lookups run "+
+			"without a transaction: the existence of a set and the membership of an id are not read at one instant; "+
+			"grant the permissions or set atomic to false")
 }
 
 // txOverhead is the commands of a transaction that are not the commands of the lookups: MULTI and EXEC.
@@ -1035,7 +1086,20 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
+	wasTx := p.tx.Load()
 	replies, trips := p.do(callCtx, cmds, p.loneOf(steps))
+
+	// a user that may not run MULTI or EXEC, when Atomic was not set: the call runs again without a transaction, so
+	// that no evaluation fails for it (a command is sent once: the commands are built again)
+	if wasTx && !p.txExplicit && deniedIn(replies) {
+		p.disableTx(ctx)
+
+		var again int
+
+		replies, again = p.do(callCtx, p.commands(lookups, steps), p.loneOf(steps))
+		trips += again
+	}
+
 	obs.RoundTrips = trips
 
 	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}

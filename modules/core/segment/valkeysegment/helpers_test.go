@@ -44,6 +44,7 @@ type stubServer struct {
 	garbage  string   // the reply to SMISMEMBER and EXISTS when set: bytes written as they are
 	pong     string   // the reply to PING when set
 	noCmd    string   // the name of a command that the server refuses with an error reply
+	noRaw    string   // the error reply that noCmd gets, "unknown command" when empty
 	slots    string   // the reply to CLUSTER SLOTS when set: the stub is then a node of a cluster, see serveCluster
 	seq      []string // replies to the next data commands, in order, before anything else
 	wg       sync.WaitGroup
@@ -132,7 +133,15 @@ func (s *stubServer) refuse(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.noCmd = name
+	s.noCmd, s.noRaw = name, ""
+}
+
+// refuseWith makes the server answer raw (RESP bytes of an error) to the command.
+func (s *stubServer) refuseWith(name, raw string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.noCmd, s.noRaw = name, raw
 }
 
 // answer makes the server reply to SMISMEMBER and EXISTS with these bytes.
@@ -371,6 +380,15 @@ func (s *stubServer) handshake(name string, args []string) (string, bool) {
 	return "", false
 }
 
+// refusal is the error reply of a command that the server refuses: raw, or an unknown command.
+func refusal(raw, name string) string {
+	if raw != "" {
+		return raw
+	}
+
+	return "-ERR unknown command '" + name + "'\r\n"
+}
+
 // handle returns the reply to a command and false when the connection must be dropped.
 func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (string, bool) {
 	name := strings.ToUpper(args[0])
@@ -383,6 +401,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 	s.mu.Lock()
 	s.counts[strings.ToLower(name)]++
 	gate, entered, failed, garbage, noCmd, pong := s.gate, s.entered, s.failed, s.garbage, s.noCmd, s.pong
+	noRaw := s.noRaw
 	only, between := s.only, s.between
 	next := ""
 
@@ -408,7 +427,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 	}
 
 	if strings.EqualFold(noCmd, name) {
-		return "-ERR unknown command '" + name + "'\r\n", true
+		return refusal(noRaw, name), true
 	}
 
 	if inTx, done := s.transactionReply(block, name, args, garbage, only, between); done {

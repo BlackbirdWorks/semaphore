@@ -141,13 +141,15 @@ redis-cli SADD 'semaphore:segment:{beta}' alice carol
 redis-cli SET semaphore:member:trial:alice 1
 ```
 
-- With `type: valkey`, one evaluation sends all its lookups for a connection together, in one round trip, whatever the
+- With `type: valkey`, on a single node, one evaluation sends all its lookups for a connection together, in one round trip, whatever the
   number of segments and of both layouts it names. The relay sends them in one `MULTI`/`EXEC`. Answers that the
   cache holds are left out, and an evaluation whose answers are all cached sends nothing.
-- The user of the connection needs the `MULTI` and `EXEC` permissions (`+multi +exec`). When it has not, and `atomic` is
-  not set, `Init` logs one warning and the relay sends the same commands in one batch without a transaction: the
-  existence of a set and the membership of an id are then not read at the same instant. With `atomic: true` the start check
-  (`Init`) fails and names the missing permission; with `atomic: false` the relay never sends `MULTI`.
+- The user of the connection needs the `MULTI` and `EXEC` permissions (`+multi +exec`). When it has not and `atomic` is
+  not set, the relay logs one warning and sends the same commands in one batch without a transaction: the existence of
+  a set and the membership of an id are then not read at the same instant. The relay checks this in the background
+  after it first uses the connection; a lookup that meets the missing permission before is sent again without the
+  transaction. With `atomic: true` the check fails and names the missing permission, and the lookups fail; with
+  `atomic: false` the relay never sends `MULTI`.
 - A cached answer lives for the `lru` time: `ttl` for a member and `negativeTtl` for a non-member, for both layouts and
   with no `version` key. After you change a member in place, the relay sees it at the latest after that time.
 - On Valkey Cluster a transaction cannot span hash slots, so each set goes in a transaction for its slot, and the sets

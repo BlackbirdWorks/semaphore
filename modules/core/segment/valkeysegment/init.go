@@ -3,13 +3,11 @@ package valkeysegment
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // Init checks that the store answers (a PING under the timeout of the provider) and that it has the commands that
@@ -18,7 +16,9 @@ import (
 // restricted server is found at the start and not at the first request. When the calls run in a transaction (see
 // Options.Atomic) it also sends the same commands in MULTI ... EXEC: if the store denies the transaction commands,
 // Init fails when Atomic is true in the options, and otherwise turns the transaction off for this provider and logs
-// one warning (see Status). A provider needs no Init to work.
+// one warning (see Status); a provider never turns it back on. Only a permission reply (NOPERM) or an unknown command
+// counts as a denial: any other error of the probe fails Init and leaves the mode as it is. A provider needs no Init
+// to work: a call that meets the denial first turns the transaction off and runs again without it.
 func (p *Provider) Init(ctx context.Context) (err error) {
 	if !p.admit() {
 		return ErrClosed
@@ -158,16 +158,14 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 	denied := false
 
 	for i := range replies {
-		if replies[i].err == nil {
-			continue
+		switch {
+		case replies[i].err == nil:
+		case isDenied(replies[i].err):
+			denied = true
+		default:
+			// LOADING, TRYAGAIN, a timeout: nothing says the user lacks a permission, so the mode stays
+			return p.initFailed(ctx, res.classify(replies[i].err), "")
 		}
-
-		class := res.classify(replies[i].err)
-		if class != ClassServer {
-			return p.initFailed(ctx, class, "")
-		}
-
-		denied = true
 	}
 
 	if !denied {
@@ -181,11 +179,7 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 			"(grant +multi +exec to the user, or set atomic to false): %w", ErrInit, ErrServer)
 	}
 
-	p.tx.Store(false)
-	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
-		"valkey segments: the user has no MULTI or EXEC permission (+multi +exec), so the segment lookups run "+
-			"without a transaction: the existence of a set and the membership of an id are not read at one instant; "+
-			"grant the permissions or set atomic to false")
+	p.disableTx(ctx)
 
 	return nil
 }
