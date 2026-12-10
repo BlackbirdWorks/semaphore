@@ -413,6 +413,56 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 	}
 }
 
+// A call with set segments and keys segments is one write of the client, one MULTI and one EXEC on the real store,
+// for either missing key policy.
+func TestE2EMixedLayoutsAreOneTransaction(t *testing.T) {
+	t.Parallel()
+
+	for _, missing := range []valkeysegment.MissingKey{valkeysegment.MissingNotMember, valkeysegment.MissingUnknown} {
+		t.Run(string(missing), func(t *testing.T) {
+			t.Parallel()
+
+			srv := startServerImage(t, valkeyImage)
+			opt := srv.option(plainDial)
+			client := seed(t, opt)
+
+			load(t, client, keyBeta, idAlice)
+			load(t, client, "seg:{two}", idCarol)
+			loadKey(t, client, flagPrefix+idAlice)
+
+			prov := e2eProvider(t, opt, &valkeysegment.Options{
+				MissingKey: missing, Timeout: e2eTimeout,
+				Segments: map[string]valkeysegment.SegmentOptions{
+					segBeta: {Key: keyBeta}, "two": {Key: "seg:{two}"},
+					segFlags: {Layout: valkeysegment.LayoutKeys, Key: flagPrefix},
+				},
+			})
+
+			require.NoError(t, prov.Init(context.Background()))
+
+			writes, multis, execs := srv.writes.Load(), calls(t, client, "multi"), calls(t, client, "exec")
+			lookups := []segment.Lookup{
+				lk(
+					segBeta,
+					idAlice,
+				),
+				lk("two", idAlice),
+				lk(segFlags, idAlice),
+				lk(segFlags, "zed"),
+				lk(segBeta, "zed"),
+			}
+
+			require.NoError(t, prov.Contains(context.Background(), lookups))
+			assert.Equal(t, []segment.State{
+				segment.Member, segment.NotMember, segment.Member, segment.NotMember, segment.NotMember,
+			}, states(lookups))
+			assert.Equal(t, int64(1), srv.writes.Load()-writes, "one write of the client")
+			assert.Equal(t, 1, calls(t, client, "multi")-multis, "one MULTI")
+			assert.Equal(t, 1, calls(t, client, "exec")-execs, "one EXEC")
+		})
+	}
+}
+
 func TestE2ECluster(t *testing.T) {
 	t.Parallel()
 
@@ -703,7 +753,7 @@ func TestE2EAtomicExistence(t *testing.T) {
 		disable    bool
 	}{
 		{
-			name: "valkey atomic", image: valkeyImage, wantMulti: 2,
+			name: "valkey atomic", image: valkeyImage, wantMulti: 1,
 			wantStates: []segment.State{segment.Member, segment.NotMember, segment.Unknown},
 		},
 		{
@@ -711,7 +761,7 @@ func TestE2EAtomicExistence(t *testing.T) {
 			wantStates: []segment.State{segment.Member, segment.NotMember, segment.Unknown},
 		},
 		{
-			name: "redis atomic", image: redisImage, wantMulti: 2,
+			name: "redis atomic", image: redisImage, wantMulti: 1,
 			wantStates: []segment.State{segment.Member, segment.NotMember, segment.Unknown},
 		},
 	}
@@ -732,7 +782,7 @@ func TestE2EAtomicExistence(t *testing.T) {
 				Atomic:     new(!tt.disable),
 				Segments: map[string]valkeysegment.SegmentOptions{
 					segBeta:  {Key: keyBeta},
-					segGhost: {Key: "seg:{ghost}"},
+					segGhost: {Key: keyGhost},
 				},
 			})
 			require.NoError(t, prov.Init(context.Background()))
@@ -746,7 +796,7 @@ func TestE2EAtomicExistence(t *testing.T) {
 
 			require.NoError(t, prov.Contains(context.Background(), lookups))
 			assert.Equal(t, tt.wantStates, states(lookups))
-			assert.Equal(t, tt.wantMulti, calls(t, client, "multi")-before["multi"], "one MULTI for each set")
+			assert.Equal(t, tt.wantMulti, calls(t, client, "multi")-before["multi"], "one MULTI for the whole call")
 			assert.Equal(t, tt.wantMulti, calls(t, client, "exec")-before["exec"], "EXEC")
 			assert.Equal(t, 2, calls(t, client, "exists")-before["exists"], "one EXISTS for each set")
 			assert.Equal(t, 2, calls(t, client, "smismember")-before["smismember"], "one SMISMEMBER for each set")

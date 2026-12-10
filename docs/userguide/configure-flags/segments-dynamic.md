@@ -114,6 +114,50 @@ segments:
 | `shards` | integer | `16` | Number of locks. 1 or more |
 | `enabled` | bool | `true` | Only in a segment `lru`: `false` turns the cache off |
 
+## Sets and member keys together
+
+A `lookup` segment can be a set (`layout: set`) or one key for each member (`layout: keys`), and one flag can use both:
+
+```yaml
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: beta
+    connection: audiences
+    mode: lookup
+    layout: set
+    key: semaphore:segment:{beta}
+    lru: {ttl: 60s, negativeTtl: 10s}
+  - name: trial
+    connection: audiences
+    mode: lookup
+    layout: keys
+    key: "semaphore:member:trial:"
+    lru: {ttl: 60s, negativeTtl: 10s}
+```
+
+```shell
+redis-cli SADD 'semaphore:segment:{beta}' alice carol
+redis-cli SET semaphore:member:trial:alice 1
+```
+
+- With `type: valkey`, on a single node, one evaluation sends all its lookups for a connection together, in one round trip, whatever the
+  number of segments and of both layouts it names. The relay sends them in one `MULTI`/`EXEC`. Answers that the
+  cache holds are left out, and an evaluation whose answers are all cached sends nothing.
+- The user of the connection needs the `MULTI` and `EXEC` permissions (`+multi +exec`). When it has not and `atomic` is
+  not set, the relay logs one warning and sends the same commands in one batch without a transaction: the existence of
+  a set and the membership of an id are then not read at the same instant. The relay checks this in the background
+  after it first uses the connection; a lookup that meets the missing permission before is sent again without the
+  transaction. With `atomic: true` the check fails and names the missing permission, and the lookups fail; with
+  `atomic: false` the relay never sends `MULTI`.
+- A cached answer lives for the `lru` time: `ttl` for a member and `negativeTtl` for a non-member, for both layouts and
+  with no `version` key. After you change a member in place, the relay sees it at the latest after that time.
+- On Valkey Cluster a transaction cannot span hash slots, so each set goes in a transaction for its slot, and the sets
+  of different slots go out at the same time, at most 16 at a time. The ids of a `keys` segment are not in a
+  transaction: they go in one batch that the client splits by node. Put the hash tag in the keys (`{beta}` above) to
+  keep a set in one slot. A call is a transaction on the primary also when the client reads from replicas and
+  `atomic: true`; only the calls without a transaction read from replicas.
+
 ## Other settings
 
 Two keys go on the Redis or Valkey connection in the bootstrap file. One goes under `segments`:
@@ -142,6 +186,6 @@ Other connection keys are in [bootstrap config](../relay-proxy/bootstrap-config.
 
 - A definition whose connection is missing or cannot serve segments is rejected alone. The other segments and the flags
   still load. The segment answers "not a member".
-- The user needs read access only: `SMISMEMBER`/`SSCAN`/`GET` (Redis, Valkey) or `find` (MongoDB).
+- The user needs read access only: `SMISMEMBER`/`EXISTS`/`SSCAN`/`GET` and `MULTI`/`EXEC` (Redis, Valkey; with `atomic: false` no `MULTI`/`EXEC`) or `find` (MongoDB).
 
 Next: [segment command](../tooling/segment.md) to load members.

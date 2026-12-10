@@ -39,41 +39,30 @@ type bindKey struct {
 // shared by every flag set and every generation that uses the object, built once and carried over by pointer while the
 // checksum of the object is. It holds no connection and no goroutine: dropping the last reference releases it.
 type segBinding struct {
-	// tracing are the providers of the spans of the background work of the binding; not enabled, there are none.
-	tracing   tracing.Providers
-	versioner segment.Versioner
-	res       *resolver.Resolver
-	// apply changes the carried resolver to the settings of this binding (the caches of the changed segments, the
-	// versions). It runs when the generation is committed: a generation that is built and not committed changes nothing
-	// of the resolver that the running one uses.
-	apply   func()
-	holders map[string]*snapshot.Holder
-	// ids is the identity of each definition that the binding serves, see [defIdentity]. The next generation of the
-	// object takes over what an unchanged identity built.
-	ids map[string]string
-	// refused holds, for a definition that this binding cannot serve, why; the others of the binding are served.
-	refused map[string]error
-	// lastClass is the class of the last failure of each holder that was reported, so a state is reported once. Only the
-	// loop that polls touches it.
-	lastClass map[string]snapshot.Class
-	// lastOK is, for each holder, the time (of the loop) of its last refresh that worked.
-	lastOK     map[string]time.Time
-	connection string
-	snapshots  []string
-	lookups    []string
-	next       atomic.Int64 // unix nanoseconds of the next poll
-	// lookupNext and snapNext are the next version read of the lookups and the next refresh of the snapshot sets.
-	lookupNext atomic.Int64
-	snapNext   atomic.Int64
-	// lookupInterval is the interval of the version reads of the lookups, snapInterval the one of the snapshot sets: each
-	// is its own budget, and the binding wakes at the shortest.
+	tracing        tracing.Providers
+	initer         segment.Initializer
+	versioner      segment.Versioner
+	refused        map[string]error
+	holders        map[string]*snapshot.Holder
+	ids            map[string]string
+	apply          func()
+	lastClass      map[string]snapshot.Class
+	lastOK         map[string]time.Time
+	res            *resolver.Resolver
+	connection     string
+	probeErr       string
+	snapshots      []string
+	lookups        []string
+	next           atomic.Int64
 	lookupInterval time.Duration
 	snapInterval   time.Duration
-	// pullTimeout is the deadline of the refresh of one holder.
-	pullTimeout time.Duration
-	mu          sync.Mutex // guards lastOK
-	armed       atomic.Bool
-	versioned   bool
+	pullTimeout    time.Duration
+	snapNext       atomic.Int64
+	lookupNext     atomic.Int64
+	mu             sync.Mutex
+	armed          atomic.Bool
+	probed         atomic.Bool
+	versioned      bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -366,6 +355,10 @@ func (b *segBinding) build(
 		b.openResolver(env, binding, key, segs, values)
 	}
 
+	if b.res != nil {
+		b.initer = binding.Provider.Capabilities().Initializer
+	}
+
 	b.lastClass = map[string]snapshot.Class{}
 	served := b.snapshots[:0:0]
 
@@ -471,7 +464,44 @@ func minInterval(cur, other time.Duration) time.Duration {
 func (b *segBinding) interval() time.Duration { return minInterval(b.lookupInterval, b.snapInterval) }
 
 // polls reports whether the binding has anything to read off the request path.
-func (b *segBinding) polls() bool { return b.versioned || len(b.holders) > 0 }
+func (b *segBinding) polls() bool { return b.versioned || len(b.holders) > 0 || b.needsProbe() }
+
+// needsProbe reports whether the provider has an Init that has not worked yet.
+func (b *segBinding) needsProbe() bool { return b.initer != nil && !b.probed.Load() }
+
+// probe calls Init of the provider, off the request path and under a span of its own. A provider that checks its
+// permissions there (the Valkey one: MULTI and EXEC) turns a missing one into a warning, or into this failure when
+// the connection asks for it. It is tried again at each poll until it works.
+func (b *segBinding) probe(ctx context.Context, env *pollEnv) []error {
+	if !b.needsProbe() {
+		return nil
+	}
+
+	env.alive()
+
+	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, probeOperation)
+	pass := span.SpanContext()
+	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	err := b.initer.Init(call)
+
+	cancel()
+	b.endSpan(ctx, span, err)
+
+	if err == nil {
+		b.probed.Store(true)
+		b.probeErr = ""
+
+		return nil
+	}
+
+	if err.Error() == b.probeErr {
+		return nil
+	}
+
+	b.probeErr = err.Error()
+
+	return []error{&passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass}}
+}
 
 // loaded reports whether every holder has an answer: a set, or the word of the store that the segment is missing.
 func (b *segBinding) loaded() bool {
@@ -569,7 +599,7 @@ func (e *pollEnv) alive() {
 // a pull may take longer than the interval. The failures are the ones that are new: a holder that fails the same way
 // as at the last poll is not reported again. Only the end of ctx stops the poll before the last holder.
 func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []error {
-	var errs []error
+	errs := b.probe(ctx, env)
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
@@ -608,10 +638,22 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		}
 	}
 
-	// wake at the earliest pending deadline of the lookups and of the snapshot sets, and sooner for a set not loaded yet
+	next := b.nextWake(now)
+	b.next.Store(next)
+
+	return errs
+}
+
+// nextWake is the earliest pending deadline of the lookups and of the snapshot sets, and sooner for a set not loaded
+// yet or a provider that is not checked yet.
+func (b *segBinding) nextWake(now time.Time) int64 {
 	next := int64(math.MaxInt64)
 	if b.versioned && b.res != nil {
 		next = min(next, b.lookupNext.Load())
+	}
+
+	if b.needsProbe() {
+		next = min(next, now.Add(firstPollSpread).UnixNano())
 	}
 
 	if len(b.holders) > 0 {
@@ -622,15 +664,14 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		}
 	}
 
-	b.next.Store(next)
-
-	return errs
+	return next
 }
 
 // The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets.
 // The requests to the store that they make are their children, so none is an orphan.
 const (
 	versionOperation  = "version check"
+	probeOperation    = "store check"
 	snapshotOperation = "snapshot refresh"
 )
 

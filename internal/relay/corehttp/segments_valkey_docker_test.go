@@ -734,8 +734,10 @@ func aclCases() []aclCase {
 				cmdExists:     {flagKeys, flagUnknown},
 				cmdSscan:      {flagSnap},
 				cmdGet:        {flagSnap},
-				cmdMulti:      {flagUnknown},
-				cmdExec:       {flagUnknown},
+				// not needed: without them the connection (atomic unset) sends the lookups without a transaction and
+				// logs one warning
+				cmdMulti: {},
+				cmdExec:  {},
 			},
 		},
 		{

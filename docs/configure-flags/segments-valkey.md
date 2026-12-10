@@ -62,15 +62,20 @@ Connection settings are keys of the [bootstrap file](../relay-proxy/bootstrap-co
 | `blockingPipeline` | `0` (never), or a number of commands | From this many commands in one call the call goes to a dedicated connection |
 | `retry` | `false`, `true` | `true` lets the client send a failed read again, so a lookup may be sent twice |
 | `timeouts.io` | ten `lookupTimeout`s, at least `1s`; `1s` to `1m` | Read and write timeout of a connection |
-| `atomic` | `true`, `false` | The existence check of `missingKey: unknown`, see [Atomic existence check](#atomic-existence-check) |
+| `atomic` | `true`, `false` | The transaction of the lookups and the existence check of `missingKey: unknown`, see [Atomic existence check](#atomic-existence-check) |
 
 ## Atomic existence check
 
-- With `missingKey: unknown` a set segment is checked in one transaction (`MULTI`, `EXISTS`, `SMISMEMBER`, `EXEC`), so a
-  set that is removed or expires during the call is "missing" for both answers.
-- `atomic: false` sends the commands without a transaction: a set that disappears between the two commands answers
-  non-member for a former member, and the answer may be cached.
-- With `missingKey: notMember` (the default) no existence check is sent.
+- All the lookups of a call go to the store in one `MULTI`/`EXEC`. With `missingKey: unknown` a set segment is checked in
+  the same transaction (`MULTI`, `EXISTS`, `SMISMEMBER`, `EXEC`), so a set that is removed or expires during the call is
+  "missing" for both answers. With `missingKey: notMember` (the default) no existence check is sent, but the lookups
+  still go in the transaction.
+- The user needs the `MULTI` and `EXEC` permissions (`+multi +exec`). A connection that does not set `atomic` and whose
+  user lacks them sends the same commands without a transaction and logs one warning; the existence and the membership
+  of a set are then not read at the same instant. With `atomic: true` the check of the connection fails and names the
+  missing permission.
+- `atomic: false` sends the commands without a transaction and needs no `MULTI`/`EXEC`: a set that disappears between
+  the two commands answers non-member for a former member, and the answer may be cached.
 - The `redis` type has the same check and a Lua script form (`script: true`); the `valkey` type sends no script.
 
 ## Limits

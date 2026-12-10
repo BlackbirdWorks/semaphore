@@ -13,7 +13,12 @@ import (
 // Init checks that the store answers (a PING under the timeout of the provider) and that it has the commands that
 // the layouts need: SMISMEMBER for a set segment, EXISTS for the others, on the keys of the configured namespaces
 // (at most MaxInitProbes of them). It fails with ErrInit, naming the command that is missing, so an old or
-// restricted server is found at the start and not at the first request. A provider needs no Init to work.
+// restricted server is found at the start and not at the first request. When the calls run in a transaction (see
+// Options.Atomic) it also sends the same commands in MULTI ... EXEC: if the store denies the transaction commands,
+// Init fails when Atomic is true in the options, and otherwise turns the transaction off for this provider and logs
+// one warning (see Status); a provider never turns it back on. Only a permission reply (NOPERM) or an unknown command
+// counts as a denial: any other error of the probe fails Init and leaves the mode as it is. A provider needs no Init
+// to work: a call that meets the denial first turns the transaction off and runs again without it.
 func (p *Provider) Init(ctx context.Context) (err error) {
 	if !p.admit() {
 		return ErrClosed
@@ -36,7 +41,12 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	builder := p.client.B()
 	pingCmd := builder.Ping().Build()
-	cmds, names := p.probeCommands(&builder)
+	probes := p.probeCommands(&builder)
+	cmds := make([]valkey.Completed, len(probes))
+
+	for i := range probes {
+		cmds[i] = probes[i].cmd
+	}
 
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
@@ -65,10 +75,15 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		}
 
 		for i := range results {
-			replyErr := probeReply(results[i], names[i])
+			replyErr := probeReply(results[i], probes[i].name)
 			if replyErr != nil {
-				return p.initFailed(ctx, res.classify(replyErr), names[i])
+				return p.initFailed(ctx, res.classify(replyErr), probes[i].name)
 			}
+		}
+
+		txErr := p.probeTransaction(ctx, callCtx, &res)
+		if txErr != nil {
+			return txErr
 		}
 	}
 
@@ -100,41 +115,106 @@ func probeReply(res valkey.ValkeyResult, name string) error {
 	return err
 }
 
-// probeCommands returns the commands that Init probes and the name that an error gives for each.
-func (p *Provider) probeCommands(builder *valkey.Builder) ([]valkey.Completed, []string) {
+// probe is one command of Init, the name that an error gives for it, and how the lookups use it.
+type probe struct {
+	name string
+	cmd  valkey.Completed
+	// lone is true for a command that a call sends outside a transaction on a cluster, see [Provider.do].
+	lone bool
+	// snapshot is true for a snapshot read: it never runs in a transaction.
+	snapshot bool
+}
+
+// probeTransaction sends the commands of the lookups of the probes (not the snapshot reads) in the transaction of a
+// call, when the calls run in one. A server error there, after the same commands passed alone, means that the user
+// has no MULTI or EXEC. With Atomic set in the options Init fails; otherwise the provider turns the transaction off
+// and logs one warning, so that no call fails for it later.
+func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) error {
+	if !p.tx.Load() {
+		return nil
+	}
+
 	var (
-		cmds  []valkey.Completed
-		names []string
+		cmds []valkey.Completed
+		lone []bool
 	)
+
+	// a built command is sent once: the transaction gets commands of its own
+	builder := p.client.B()
+	probes := p.probeCommands(&builder)
+
+	for i := range probes {
+		if !probes[i].snapshot {
+			cmds = append(cmds, probes[i].cmd)
+			lone = append(lone, probes[i].lone)
+		}
+	}
+
+	if len(cmds) == 0 {
+		return nil
+	}
+
+	replies, _ := p.do(callCtx, cmds, lone)
+	denied := false
+
+	for i := range replies {
+		switch {
+		case replies[i].err == nil:
+		case isDenied(replies[i].err):
+			denied = true
+		default:
+			// LOADING, TRYAGAIN, a timeout: nothing says the user lacks a permission, so the mode stays
+			return p.initFailed(ctx, res.classify(replies[i].err), "")
+		}
+	}
+
+	if !denied {
+		return nil
+	}
+
+	if p.txExplicit {
+		p.record(ClassServer)
+
+		return fmt.Errorf("%w: the transaction commands MULTI and EXEC are not available "+
+			"(grant +multi +exec to the user, or set atomic to false): %w", ErrInit, ErrServer)
+	}
+
+	p.disableTx(ctx)
+
+	return nil
+}
+
+// probeCommands returns the commands that Init probes.
+func (p *Provider) probeCommands(builder *valkey.Builder) []probe {
+	var probes []probe
 
 	sets, keys, snaps := p.probePlan()
 
 	for _, key := range sets {
-		cmds = append(cmds, builder.Smismember().Key(key).Member(redisproto.ProbeID).Build())
-		names = append(names, "SMISMEMBER")
+		probes = append(probes, probe{
+			name: "SMISMEMBER", cmd: builder.Smismember().Key(key).Member(redisproto.ProbeID).Build(),
+			lone: p.missing != MissingUnknown,
+		})
 
 		if p.missing == MissingUnknown {
-			cmds = append(cmds, builder.Exists().Key(key).Build())
-			names = append(names, "EXISTS")
+			probes = append(probes, probe{name: "EXISTS", cmd: builder.Exists().Key(key).Build()})
 		}
 	}
 
 	for _, key := range keys {
-		cmds = append(cmds, builder.Exists().Key(key).Build())
-		names = append(names, "EXISTS")
+		probes = append(probes, probe{name: "EXISTS", cmd: builder.Exists().Key(key).Build(), lone: true})
 	}
 
-	for _, probe := range snaps {
-		if probe.Name == redisproto.CommandSScan {
-			cmds = append(cmds, builder.Sscan().Key(probe.Key).Cursor(0).Count(1).Build())
-		} else {
-			cmds = append(cmds, builder.Get().Key(probe.Key).Build())
+	for _, snap := range snaps {
+		cmd := builder.Get().Key(snap.Key).Build()
+		if snap.Name == redisproto.CommandSScan {
+			cmd = builder.Sscan().Key(snap.Key).Cursor(0).Count(1).Build()
 		}
 
-		names = append(names, probe.Name)
+		probes = append(probes, probe{name: snap.Name, cmd: cmd, snapshot: true})
 	}
 
-	return cmds, names
+	return probes
 }
 
 // initFailed records the class and returns the error of Init for it. A server error names the command.

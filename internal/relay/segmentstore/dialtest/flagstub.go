@@ -504,7 +504,7 @@ func (s *Stub) serveCommand(name string, args []string) (string, bool) {
 		return s.strlen(args), true
 	case cmdGetRange:
 		return s.getrange(args), true
-	case "EXISTS":
+	case cmdExists:
 		return s.exists(args), true
 	}
 

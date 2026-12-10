@@ -20,6 +20,7 @@ import (
 
 const (
 	replyOK    = "+OK\r\n"
+	cmdMULTI   = "MULTI"
 	protoMax   = 1 << 20
 	maxEntered = 1024
 )
@@ -43,6 +44,8 @@ type stubServer struct {
 	garbage  string   // the reply to SMISMEMBER and EXISTS when set: bytes written as they are
 	pong     string   // the reply to PING when set
 	noCmd    string   // the name of a command that the server refuses with an error reply
+	noRaw    string   // the error reply that noCmd gets, "unknown command" when empty
+	slots    string   // the reply to CLUSTER SLOTS when set: the stub is then a node of a cluster, see serveCluster
 	seq      []string // replies to the next data commands, in order, before anything else
 	wg       sync.WaitGroup
 	mu       sync.Mutex
@@ -130,7 +133,15 @@ func (s *stubServer) refuse(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.noCmd = name
+	s.noCmd, s.noRaw = name, ""
+}
+
+// refuseWith makes the server answer raw (RESP bytes of an error) to the command.
+func (s *stubServer) refuseWith(name, raw string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.noCmd, s.noRaw = name, raw
 }
 
 // answer makes the server reply to SMISMEMBER and EXISTS with these bytes.
@@ -352,11 +363,30 @@ func (s *stubServer) handshake(name string, args []string) (string, bool) {
 		}
 
 		return replyOK, true
+	case "READONLY":
+		return replyOK, true
 	case "CLUSTER":
+		s.mu.Lock()
+		slots := s.slots
+		s.mu.Unlock()
+
+		if slots != "" {
+			return slots, true
+		}
+
 		return "-ERR This instance has cluster support disabled\r\n", true // a standalone store
 	}
 
 	return "", false
+}
+
+// refusal is the error reply of a command that the server refuses: raw, or an unknown command.
+func refusal(raw, name string) string {
+	if raw != "" {
+		return raw
+	}
+
+	return "-ERR unknown command '" + name + "'\r\n"
 }
 
 // handle returns the reply to a command and false when the connection must be dropped.
@@ -371,6 +401,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 	s.mu.Lock()
 	s.counts[strings.ToLower(name)]++
 	gate, entered, failed, garbage, noCmd, pong := s.gate, s.entered, s.failed, s.garbage, s.noCmd, s.pong
+	noRaw := s.noRaw
 	only, between := s.only, s.between
 	next := ""
 
@@ -396,7 +427,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 	}
 
 	if strings.EqualFold(noCmd, name) {
-		return "-ERR unknown command '" + name + "'\r\n", true
+		return refusal(noRaw, name), true
 	}
 
 	if inTx, done := s.transactionReply(block, name, args, garbage, only, between); done {
@@ -428,10 +459,12 @@ func (s *stubServer) transactionReply(
 	block *txState, name string, args []string, garbage, only string, between func(string),
 ) (string, bool) {
 	switch {
-	case name == "MULTI":
+	case name == cmdMULTI:
 		block.active, block.queued = true, nil
 
 		return replyOK, true
+	case name == cmdEXEC && !block.active:
+		return "-ERR EXEC without MULTI\r\n", true
 	case name == cmdEXEC:
 		queued := block.queued
 		block.active, block.queued = false, nil
@@ -691,4 +724,61 @@ func newStubServer(tb testing.TB) *stubServer {
 	tb.Cleanup(srv.stop)
 
 	return srv
+}
+
+// addMember adds one member to a set.
+func (s *stubServer) addMember(key, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.sets[key] == nil {
+		s.sets[key] = map[string]bool{}
+	}
+
+	s.sets[key][id] = true
+	delete(s.sorted, key)
+}
+
+// removeMember removes one member of a set; the set stays.
+func (s *stubServer) removeMember(key, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.sets[key], id)
+	delete(s.sorted, key)
+}
+
+// removeKey deletes a string key.
+func (s *stubServer) removeKey(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.keys, key)
+}
+
+// serveCluster makes the stubs one shard of a cluster: the first is the primary of every slot and the others are its
+// replicas. The reply of each to CLUSTER SLOTS names them all, so a valkey-go client that dials the primary opens a
+// cluster client with the replicas as read nodes.
+func serveCluster(tb testing.TB, primary *stubServer, replicas ...*stubServer) {
+	tb.Helper()
+
+	nodes := append([]*stubServer{primary}, replicas...)
+	parts := make([]string, 0, 1+len(nodes))
+	parts = append(parts, "*1\r\n*"+strconv.Itoa(2+len(nodes))+"\r\n:0\r\n:16383\r\n")
+
+	for _, node := range nodes {
+		host, port, err := net.SplitHostPort(node.addr())
+		require.NoError(tb, err)
+
+		parts = append(parts,
+			"*4\r\n$"+strconv.Itoa(len(host))+"\r\n"+host+"\r\n:"+port+"\r\n$2\r\nid\r\n*0\r\n")
+	}
+
+	reply := strings.Join(parts, "")
+
+	for _, node := range nodes {
+		node.mu.Lock()
+		node.slots = reply
+		node.mu.Unlock()
+	}
 }

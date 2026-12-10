@@ -461,7 +461,10 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 
 			srv := newStubServer(t)
 
-			prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: tt.segs})
+			prov, err := valkeysegment.Dial(
+				srv.clientOption(),
+				&valkeysegment.Options{Segments: tt.segs, Atomic: new(false)},
+			)
 			require.NoError(t, err)
 
 			t.Cleanup(func() {

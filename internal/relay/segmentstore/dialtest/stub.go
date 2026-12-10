@@ -27,9 +27,10 @@ const (
 
 // The commands that the stub takes by name in more than one place.
 const (
-	cmdGet   = "GET"
-	cmdHello = "HELLO"
-	cmdAuth  = "AUTH"
+	cmdGet    = "GET"
+	cmdExists = "EXISTS"
+	cmdHello  = "HELLO"
+	cmdAuth   = "AUTH"
 )
 
 var errProtocol = errors.New("not a command")
