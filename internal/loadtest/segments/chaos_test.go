@@ -43,7 +43,10 @@ const (
     - {name: snap, query: 'targetingKey in segment("snap")', variation: on}
   defaultRule: {name: default, variation: off}
 `
-	chaosSegments = "  - {name: aud, connection: audiences, mode: lookup, key: aud, " +
+	// chaosSegments: the lookup segment is not held whole (lru.hold: false), because the rows measure the cache of
+	// lookups through an outage: a held set answers for the TTL after its last good read, also for an id that was never
+	// asked.
+	chaosSegments = "  - {name: aud, connection: audiences, mode: lookup, key: aud, lru: {hold: false}, " +
 		"version: {key: aud-version, interval: 100ms}}\n" +
 		"  - {name: snap, connection: audiences, mode: snapshot, key: snap, " +
 		"version: {key: snap-version, interval: 100ms}}\n"

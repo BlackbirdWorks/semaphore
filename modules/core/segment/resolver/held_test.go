@@ -384,8 +384,9 @@ func TestResolver_RefreshHeld_Failures(t *testing.T) {
 	}
 }
 
-// A held set that cannot be read again is dropped: it is no longer known to be as fresh as the cache would keep it.
-func TestResolver_RefreshHeld_FailedRecheckDropsTheSet(t *testing.T) {
+// A held set that cannot be read again keeps answering for the TTL, as cached answers do while the store is down, and
+// is dropped after it.
+func TestResolver_RefreshHeld_FailedRecheck(t *testing.T) {
 	t.Parallel()
 
 	store := newHeldStore("a")
@@ -396,11 +397,18 @@ func TestResolver_RefreshHeld_FailedRecheckDropsTheSet(t *testing.T) {
 	require.True(t, res.Status().Segments[heldSeg].Held)
 
 	store.with(func(h *heldStore) { h.sizeErr = errHeldStore })
-	clk.Advance(heldNegTTL)
+	store.replace("b") // the store has moved on, but it cannot be read
 
+	clk.Advance(heldNegTTL)
 	require.ErrorIs(t, res.RefreshHeld(t.Context(), clk.Now(), store, store), errHeldStore)
-	assert.False(t, res.Status().Segments[heldSeg].Held)
+	assert.True(t, res.Status().Segments[heldSeg].Held, "served through the outage")
 	assert.Equal(t, []segment.State{segment.Member}, askHeld(t, res, "a"))
+	assert.Zero(t, store.counts()[0])
+
+	clk.Advance(heldTTL)
+	require.ErrorIs(t, res.RefreshHeld(t.Context(), clk.Now(), store, store), errHeldStore)
+	assert.False(t, res.Status().Segments[heldSeg].Held, "older than the TTL")
+	assert.Equal(t, []segment.State{segment.NotMember}, askHeld(t, res, "a"))
 	assert.Equal(t, 1, store.counts()[0])
 }
 
