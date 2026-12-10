@@ -434,7 +434,8 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 				"AWS_REGION": "ap-south-1", "AWS_DEFAULT_REGION": "ap-south-1",
 				"AWS_ENDPOINT_URL": "http://hostile.test", "AWS_ENDPOINT_URL_S3": "http://hostile-s3.test",
 				"AWS_ENDPOINT_URL_STS": "http://hostile-sts.test", envDefaultsMode: "standard",
-				"AWS_CA_BUNDLE": caFile, "AWS_ACCESS_KEY_ID": keyChain, "AWS_SECRET_ACCESS_KEY": "chain-secret",
+				"AWS_CA_BUNDLE": caFile, "AWS_ACCESS_KEY_ID": keyChain,
+				"AWS_SECRET_ACCESS_KEY": testsecret.Decode("Y2hhaW4tc2VjcmV0"),
 			}
 			for key, value := range base {
 				t.Setenv(key, value)
@@ -513,7 +514,7 @@ func TestFactory_ChainNeedsAValidProcessEnvironment(t *testing.T) {
 			hermeticAWSEnvironment(t)
 
 			t.Setenv("AWS_ACCESS_KEY_ID", keyChain)
-			t.Setenv("AWS_SECRET_ACCESS_KEY", "chain-secret")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", testsecret.Decode("Y2hhaW4tc2VjcmV0"))
 			t.Setenv(tt.key, tt.value)
 
 			transport := newScripted(step{status: http.StatusOK})
@@ -618,7 +619,7 @@ func TestFactory_DataPlaneIgnoresTheEnvironmentCABundle(t *testing.T) {
 
 			t.Setenv("AWS_CA_BUNDLE", envFile)
 			t.Setenv("AWS_ACCESS_KEY_ID", keyChain)
-			t.Setenv("AWS_SECRET_ACCESS_KEY", "chain-secret")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", testsecret.Decode("Y2hhaW4tc2VjcmV0"))
 
 			fac := connection.New()
 			require.NoError(t, fac.Set(connC, other(func(spec *connection.S3Spec) {

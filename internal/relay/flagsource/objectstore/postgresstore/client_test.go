@@ -241,7 +241,7 @@ func TestPostgresStore_New_ClientSection(t *testing.T) {
 
 	store, err := postgresstore.New(t.Context(), &postgresstore.Config{
 		URI: storekit.NewSecret(
-			testsecret.Decode("cG9zdGdyZXM6Ly91Og==") + testsecret.Decode("aHVudGVyMg==") + "@127.0.0.1:5432/flags",
+			"postgres://u:" + testsecret.Decode("aHVudGVyMg==") + "@127.0.0.1:5432/flags",
 		),
 		Client: map[string]any{keyMaxConns: 100},
 	})

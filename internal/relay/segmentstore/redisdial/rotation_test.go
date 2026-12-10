@@ -255,7 +255,7 @@ func newPassword() string {
 }
 
 func secretFile() string {
-	return testsecret.Decode("L3J1bi9zZWNyZXRzL3JlZGlzLXBhc3N3b3Jk")
+	return "/run/secrets/redis-password"
 }
 
 func passwordFromFile() string {

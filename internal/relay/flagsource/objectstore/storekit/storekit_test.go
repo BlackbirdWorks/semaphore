@@ -410,7 +410,7 @@ func TestHTTPRedirectPolicy(t *testing.T) {
 		{
 			name:   "an address with credentials",
 			first:  urlA,
-			target: "https://u" + testsecret.Decode("OnBA") + "a.example/y",
+			target: "https://u:" + testsecret.Decode("cA==") + "@a.example/y",
 			limit:  3,
 		},
 		{name: "no redirect allowed", first: urlA, target: urlB, limit: 0},

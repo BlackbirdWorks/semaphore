@@ -79,7 +79,7 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 		},
 		{
 			name:       "postgresql",
-			uri:        "postgres://u" + testsecret.Decode("OnBA") + "127.0.0.1:1/db",
+			uri:        "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db",
 			sources:    inFlags,
 			connection: "{type: postgresql, uri: {fromEnv: STORE_URI}}",
 		},

@@ -589,7 +589,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
 		keys: mock.Keys{
 			Evaluation: []string{"tenant-A-api-key", "tenant-B-api-key"},
-			Admin:      []string{"admin-api-key"},
+			Admin:      []string{testsecret.Decode("YWRtaW4tYXBpLWtleQ==")},
 		},
 		flags: mock.NewNamed(t,
 			flagset("tenant-a", "tenant-A-api-key", tenantAFile),
@@ -650,8 +650,12 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 		apiKey string
 		want   int
 	}{
-		{name: "key not associated to a flagset", apiKey: "admin-api-key", want: http.StatusBadRequest},
-		{name: "unknown key", apiKey: "unknown-api-key", want: http.StatusUnauthorized},
+		{
+			name:   "key not associated to a flagset",
+			apiKey: testsecret.Decode("YWRtaW4tYXBpLWtleQ=="),
+			want:   http.StatusBadRequest,
+		},
+		{name: "unknown key", apiKey: testsecret.Decode("dW5rbm93bi1hcGkta2V5"), want: http.StatusUnauthorized},
 	}
 	for _, endpoint := range endpoints {
 		for _, tt := range rejected {

@@ -295,7 +295,8 @@ func TestConfigMapStore_Kubeconfig_ExecPlugin(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "credential.sh")
 	require.NoError(t, os.WriteFile(script, []byte(`#!/bin/sh
-echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","status":{"token":"from-the-plugin"}}'
+echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential",`+
+		`"status":{"token":"`+testsecret.Decode("ZnJvbS10aGUtcGx1Z2lu")+`"}}'
 `), 0o700))
 
 	text := "apiVersion: v1\nkind: Config\ncurrent-context: ctx\nclusters:\n" + clusterOf(

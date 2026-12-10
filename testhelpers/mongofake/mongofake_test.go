@@ -235,16 +235,20 @@ func TestMongoFakeServer_Login(t *testing.T) {
 	}{
 		{
 			name: "the right password",
-			uri:  func(h string) string { return "mongodb://u" + testsecret.Decode("OnBA") + h + "/?authMechanism=PLAIN" },
+			uri: func(h string) string {
+				return "mongodb://u:" + testsecret.Decode("cA==") + "@" + h + "/?authMechanism=PLAIN"
+			},
 		},
 		{
-			name:    "a wrong password",
-			uri:     func(h string) string { return "mongodb://u" + testsecret.Decode("OnhA") + h + "/?authMechanism=PLAIN" },
+			name: "a wrong password",
+			uri: func(h string) string {
+				return "mongodb://u:" + testsecret.Decode("eA==") + "@" + h + "/?authMechanism=PLAIN"
+			},
 			wantErr: true,
 		},
 		{
 			name:    "another mechanism",
-			uri:     func(h string) string { return "mongodb://u" + testsecret.Decode("OnBA") + h },
+			uri:     func(h string) string { return "mongodb://u:" + testsecret.Decode("cA==") + "@" + h },
 			wantErr: true,
 		},
 		{name: "no login", uri: func(h string) string { return "mongodb://" + h }, wantErr: true},

@@ -137,7 +137,7 @@ func TestBitbucketConnection_DumpsShowReferencesOnly(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := bootstrap.Parse(
-		[]byte(bbDocHead+bbSlug+"    bitbucketToken: "+canaryToken+"\n"), nil, options(nil, nil, true),
+		[]byte(bbDocHead+bbSlug+"    bitbucketToken: "+canaryToken()+"\n"), nil, options(nil, nil, true),
 	)
 	require.NoError(t, err)
 

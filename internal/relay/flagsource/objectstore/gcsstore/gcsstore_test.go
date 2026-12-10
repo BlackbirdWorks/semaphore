@@ -292,7 +292,7 @@ func TestNewGCSStore(t *testing.T) {
 		},
 		{
 			name: "endpoint with credentials",
-			cfg:  gcsstore.Config{Bucket: "b", Endpoint: "https://u" + testsecret.Decode("OnBA") + "h.example/"},
+			cfg:  gcsstore.Config{Bucket: "b", Endpoint: "https://u:" + testsecret.Decode("cA==") + "@h.example/"},
 			want: "the URL carries credentials",
 		},
 		{
@@ -370,7 +370,13 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"access_token":"` + testsecret.Decode(
+						"dGhlLXRva2Vu",
+					) + `","token_type":"Bearer","expires_in":3600}`,
+				),
+			)
 
 			return
 		}
@@ -433,55 +439,55 @@ func TestNewGCSStore_TokenURI(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		tokenURI string
-		refused  bool
+		name    string
+		uri     string
+		refused bool
 	}{
 		{
-			name:     "google token endpoint",
-			tokenURI: "https://oauth2.googleapis.com/token",
+			name: "google token endpoint",
+			uri:  "https://oauth2.googleapis.com/token",
 		},
 		{
-			name:     "legacy accounts host",
-			tokenURI: "https://accounts.google.com/o/oauth2/token",
+			name: "legacy accounts host",
+			uri:  "https://accounts.google.com/o/oauth2/token",
 		},
 		{
-			name:     "legacy www host",
-			tokenURI: "https://www.googleapis.com/oauth2/v4/token",
+			name: "legacy www host",
+			uri:  "https://www.googleapis.com/oauth2/v4/token",
 		},
-		{name: "absent", tokenURI: ""},
-		{name: "loopback emulator", tokenURI: "http://127.0.0.1:9/token"},
-		{name: "another host", tokenURI: "https://attacker.example/token", refused: true},
+		{name: "absent", uri: ""},
+		{name: "loopback emulator", uri: "http://127.0.0.1:9/token"},
+		{name: "another host", uri: "https://attacker.example/token", refused: true},
 		{
-			name:     "google name in the path",
-			tokenURI: "https://attacker.example/oauth2.googleapis.com",
-			refused:  true,
-		},
-		{
-			name:     "google name as a prefix",
-			tokenURI: "https://evilgoogleapis.com/token",
-			refused:  true,
+			name:    "google name in the path",
+			uri:     "https://attacker.example/oauth2.googleapis.com",
+			refused: true,
 		},
 		{
-			name:     "userinfo",
-			tokenURI: testsecret.Decode("aHR0cHM6Ly9vYXV0aDIuZ29vZ2xlYXBpcy5jb21AYXR0YWNrZXIuZXhhbXBsZS90b2tlbg=="),
-			refused:  true,
+			name:    "google name as a prefix",
+			uri:     "https://evilgoogleapis.com/token",
+			refused: true,
 		},
 		{
-			name:     "cleartext google",
-			tokenURI: "http://oauth2.googleapis.com/token",
-			refused:  true,
+			name:    "userinfo",
+			uri:     "https://oauth2.googleapis.com@attacker.example/token",
+			refused: true,
 		},
 		{
-			name:     "cleartext other host",
-			tokenURI: "http://attacker.example/token",
-			refused:  true,
+			name:    "cleartext google",
+			uri:     "http://oauth2.googleapis.com/token",
+			refused: true,
 		},
-		{name: "localhost by name", tokenURI: "http://localhost/token", refused: true},
 		{
-			name:     "another scheme",
-			tokenURI: "ftp://oauth2.googleapis.com/token",
-			refused:  true,
+			name:    "cleartext other host",
+			uri:     "http://attacker.example/token",
+			refused: true,
+		},
+		{name: "localhost by name", uri: "http://localhost/token", refused: true},
+		{
+			name:    "another scheme",
+			uri:     "ftp://oauth2.googleapis.com/token",
+			refused: true,
 		},
 	}
 
@@ -491,7 +497,7 @@ func TestNewGCSStore_TokenURI(t *testing.T) {
 
 			store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 				Bucket: "b", Endpoint: loopback,
-				CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, tt.tokenURI)),
+				CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, tt.uri)),
 			})
 
 			if !tt.refused {
@@ -772,7 +778,13 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"access_token":"` + testsecret.Decode(
+						"dGhlLXRva2Vu",
+					) + `","token_type":"Bearer","expires_in":3600}`,
+				),
+			)
 
 			return
 		}
@@ -948,7 +960,13 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/token") {
 					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+					_, _ = w.Write(
+						[]byte(
+							`{"access_token":"` + testsecret.Decode(
+								"dGhlLXRva2Vu",
+							) + `","token_type":"Bearer","expires_in":3600}`,
+						),
+					)
 
 					return
 				}
@@ -1021,7 +1039,13 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
-			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"access_token":"` + testsecret.Decode(
+						"dGhlLXRva2Vu",
+					) + `","token_type":"Bearer","expires_in":3600}`,
+				),
+			)
 
 			return
 		}

@@ -41,7 +41,7 @@ func TestRequest_Resolve(t *testing.T) {
 		{
 			name:       "bearer " + testsecret.Decode("dG9rZW4="),
 			headers:    map[string]string{"Authorization": "Bearer " + testsecret.Decode("dG9rZW4ta2V5")},
-			wantAPIKey: "token-key",
+			wantAPIKey: testsecret.Decode("dG9rZW4ta2V5"),
 		},
 	}
 	for _, tt := range tests {

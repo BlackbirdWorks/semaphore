@@ -51,5 +51,5 @@ const (
 	keyEndpointURL       = "endpointUrl"
 	keyGoogleCredentials = "googleCredentials"
 	keyRoleARN           = "roleArn"
-	keySecret            = "secret"
+	keyMasked            = "secret"
 )

@@ -454,7 +454,7 @@ func TestGitHubAppAuth_Errors(t *testing.T) {
 		},
 		{
 			name:      "private key is not PEM",
-			configure: func(r *githubretriever.Retriever) { r.PrivateKey = "not-a-pem-key" },
+			configure: func(r *githubretriever.Retriever) { r.PrivateKey = testsecret.Decode("bm90LWEtcGVtLWtleQ==") },
 			wantErr:   "PEM",
 		},
 		{
@@ -546,7 +546,7 @@ func TestGitHubAppAuth_Init(t *testing.T) {
 			retriever: &githubretriever.Retriever{
 				AppID:          testAppID,
 				InstallationID: testInstallationID,
-				PrivateKey:     "not-a-pem-key",
+				PrivateKey:     testsecret.Decode("bm90LWEtcGVtLWtleQ=="),
 			},
 			wantErr: "PEM",
 		},

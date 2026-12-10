@@ -29,12 +29,12 @@ func TestGitHub_Store(t *testing.T) {
 
 	fake := githubfake.New("/api/v3", "acme/flags", "release")
 	fake.Put("sets/a.yaml", []byte("name: a\n"))
-	fake.RequireToken(canaryToken)
+	fake.RequireToken(canaryToken())
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 
-	opts := options(envMap{envToken: canaryToken}, fileMap{caPath: pemText})
+	opts := options(envMap{envToken: canaryToken()}, fileMap{caPath: pemText})
 	doc := ghDocHead + "    branch: release\n    endpoint: " + srv.URL + "/api/v3\n" +
 		"    githubToken: {fromEnv: TOKEN}\n    tls: {caBundleFile: /etc/ca.pem, minVersion: \"1.3\"}\n" +
 		"    timeouts: {connect: 2s, responseHeader: 5s, request: 9s}\n"
@@ -78,19 +78,19 @@ func TestGitHub_StoreFailures(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "githubToken",
 		},
 		{
-			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken}, fileMap{}),
+			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken()}, fileMap{}),
 			wantContain: caBundleKey,
 		},
 		{
-			name: "an empty bundle", opts: options(envMap{envToken: canaryToken}, fileMap{caPath: ""}),
+			name: "an empty bundle", opts: options(envMap{envToken: canaryToken()}, fileMap{caPath: ""}),
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken}.lookup},
+			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken()}.lookup},
 			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
 		},
 		{
-			name: "a slug the store refuses", opts: options(envMap{envToken: canaryToken}, fileMap{caPath: pemText}),
+			name: "a slug the store refuses", opts: options(envMap{envToken: canaryToken()}, fileMap{caPath: pemText}),
 			mod:         func(c *bootstrap.GitHubConnection) { c.RepositorySlug = "acme" },
 			wantContain: "github store",
 		},

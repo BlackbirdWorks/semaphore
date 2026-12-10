@@ -969,5 +969,5 @@ func envSecret() string {
 }
 
 func secretValue() string {
-	return testsecret.Decode("c2lnbmluZw==")
+	return "signing"
 }

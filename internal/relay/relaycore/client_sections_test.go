@@ -112,5 +112,5 @@ func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *test
 }
 
 func pgURI() string {
-	return "postgres://u" + testsecret.Decode("OnBA") + "127.0.0.1:1/db"
+	return "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db"
 }

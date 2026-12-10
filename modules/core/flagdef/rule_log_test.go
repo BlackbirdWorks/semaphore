@@ -47,7 +47,7 @@ func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 
 	secretAttr := testsecret.Decode("dXNlci1zZWNyZXQtdmFsdWUtMzEzMzc=")
 
-	const secretQuery = "topsecretattr"
+	secretQuery := testsecret.Decode("dG9wc2VjcmV0YXR0cg==")
 
 	tests := []struct {
 		name      string

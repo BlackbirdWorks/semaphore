@@ -101,7 +101,7 @@ func TestParseErrorsValidationGaps(t *testing.T) {
 		{
 			name: "userinfo in the queue URL of an exporter",
 			doc: "version: 2\nconnections:\n  q: {type: sqs}\nexporters:\n  e:\n    kind: sqs\n    connection: q\n" +
-				"    queueUrl: \"https://u" + testsecret.Decode("OnBA") + "sqs.example/q\"\n",
+				"    queueUrl: \"https://u:" + testsecret.Decode("cA==") + "@sqs.example/q\"\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.queueUrl", wantLine: 8,
 		},
 		{

@@ -41,7 +41,7 @@ func exporterKind(kind string) (exporterSpec, bool) {
 	case ExporterFile:
 		return exporterSpec{allowed: append([]string{"outputDir"}, formats[:4]...)}, true
 	case ExporterWebhook:
-		return exporterSpec{allowed: []string{keyEndpointURL, keySecret, "headers"}}, true
+		return exporterSpec{allowed: []string{keyEndpointURL, keyMasked, "headers"}}, true
 	case ExporterLog:
 		return exporterSpec{allowed: []string{"logFormat"}}, true
 	case ExporterS3:
@@ -383,7 +383,7 @@ func notifierKeys(kind string) ([]string, []string, bool) {
 	case NotifierSlack, NotifierMicrosoftTeams, NotifierDiscord:
 		return []string{keyWebhookURL}, []string{keyWebhookURL}, true
 	case NotifierWebhook:
-		return []string{keyEndpointURL, keySecret, "headers"}, []string{keyEndpointURL}, true
+		return []string{keyEndpointURL, keyMasked, "headers"}, []string{keyEndpointURL}, true
 	}
 
 	return nil, nil, false

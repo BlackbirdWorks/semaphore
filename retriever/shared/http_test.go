@@ -57,7 +57,7 @@ func TestCallHTTPAPI_ErrorsDoNotLeakURL(t *testing.T) {
 		},
 		{
 			name:    "unparsable url (invalid escape)",
-			url:     "https://u" + testsecret.Decode("OnBA") + "h/%zzSECRETMARKER",
+			url:     "https://u:" + testsecret.Decode("cA==") + "@h/%zzSECRETMARKER",
 			method:  http.MethodGet,
 			wantErr: buildingTheHTTPAPI,
 		},

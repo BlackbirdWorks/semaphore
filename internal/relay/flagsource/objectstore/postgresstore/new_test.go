@@ -167,7 +167,7 @@ func TestPostgresStore_Format(t *testing.T) {
 
 	store, err := postgresstore.New(t.Context(), &postgresstore.Config{
 		URI: storekit.NewSecret(
-			testsecret.Decode("cG9zdGdyZXM6Ly91c2VyOg==") + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1:1/db",
+			"postgres://user:" + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1:1/db",
 		),
 	})
 	require.NoError(t, err)

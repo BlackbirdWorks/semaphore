@@ -469,7 +469,7 @@ func TestNewQuerier(t *testing.T) {
 	// a pool opens no connection until it is used; nothing listens on port 1, so the first use is refused
 	pool, err := pgxpool.New(
 		t.Context(),
-		"postgres://u"+testsecret.Decode("OnBA")+"127.0.0.1:1/conn?connect_timeout=2&sslmode=disable",
+		"postgres://u:"+testsecret.Decode("cA==")+"@127.0.0.1:1/conn?connect_timeout=2&sslmode=disable",
 	)
 	require.NoError(t, err)
 

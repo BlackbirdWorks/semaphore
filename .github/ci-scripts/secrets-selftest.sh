@@ -23,6 +23,8 @@ word="hunter""two"     # a made-up password of letters only
 dotted="hunter.""Two"  # lower case, a dot, an upper case letter
 uuid="0b3c1a52-9f1e-""4d5a-8f0e-2a6d7c1b9e44"
 host="db.example.""com"
+long="aB3dE5gH7jK9mN1pQ3sT5vX7zA9cD1fG3hJ5kL7"      # 40 mixed characters, in pieces
+letters24="abcdefghijklmnopqrstuvwx"
 dollar='$'
 
 pos="$work/pos"
@@ -85,6 +87,16 @@ put "$pos" 42-name-value-pair/.github/workflows/w.yml "      - name: x" "       
 put "$pos" 41-query-strong/a5.md "curl https://h.example/p?si""g=${word}"
 put "$pos" 36-github-token/b1.txt "tok: gh""p_abcdefghijklmnop"
 put "$pos" 37-requirepass-line/c1.conf "require""pass ${dotted}"
+# Marker spellings that only look like the allowed markers: the allowlist takes whole, exact values.
+put "$pos" 43-marker-prefix-xxx/a6.yaml "pass""word: XXX_${pw}${pw}${pw}${pw}"
+put "$pos" 44-marker-lower-string/a7.yaml "pass""word: string"
+put "$pos" 45-marker-case-changeme/a8.yaml "pass""word: Change-Me"
+put "$pos" 46-marker-lower-xxx/a9.yaml "pass""word: xxx_abcdef"
+# Token- and key-named values that only look like a URL, a path or a word.
+put "$pos" 47-url-secret-path/b2.yaml "api""Key: https://hooks.example/services/T0/B0/${long}"
+put "$pos" 48-path-secret/b3.go "package x" "const api""Token = ${q}/${long}${q}"
+put "$pos" 49-letters-run/b4.yaml "to""ken: ${letters24}"
+put "$pos" 50-hyphen-passphrase/b5.go "package x" "const api""Token = ${q}correct-horse-battery${q}"
 
 # Placeholder, empty, call, environment, field-access and name-only forms: none of these may be found.
 put "$neg" n01.md "postgres://user:<pass""word>@${host}/app" "redis://:\${REDIS_PASS""WORD}@${host}:6379" \
@@ -108,7 +120,9 @@ put "$neg" n03.go "package x" \
 	"func f() { pass""word := cfg.Pass""word; token, err := next(); _, _ = pass""word, token }" \
 	"var j = Config{Sec""ret: os.Getenv(${q}X${q})}" \
 	"const token""URL = ${q}https://example.com/token${q}" \
-	"const secret""Name = ${q}my-tls-secret${q}" \
+	"const secret""Name = ${q}secret${q}" \
+	"const token""Path = ${q}/v1/token${q}" \
+	"const token""Host = ${q}https://example.com/a/b${q}" \
 	"const token""Type = ${q}Bearer${q}" \
 	"const keyToken""File = ${q}tokenFile${q}" \
 	"const glToken""Header = ${q}PRIVATE-TOKEN${q}" \
@@ -159,6 +173,26 @@ else
 	echo "FAIL placeholder and innocent forms: $m finding(s), the rules flag them:" >&2
 	jq -r '.[] | "  " + .File + ":" + (.StartLine|tostring) + " " + .RuleID' "$negreport" >&2
 	fail=1
+fi
+
+# go.sum is skipped by gitleaks for every rule; the shape check must accept hash lines and refuse any other line.
+gosum="$(dirname "${BASH_SOURCE[0]}")/gosum-shape.sh"
+mkdir -p "$work/gosum-ok" "$work/gosum-bad"
+printf '%s\n' "golang.org/x/text v0.3.0 h1:g61tztE5qeGQ89tm6NTjjM9VPIm088od1l6aSorWRWg=" \
+	"golang.org/x/text v0.3.0/go.mod h1:NqM8EUOU14njkJ3fqMW+pc6Ldnwhi/IjpwHt7yyuwOQ=" >"$work/gosum-ok/go.sum"
+printf '%s\n' "golang.org/x/text v0.3.0 h1:g61tztE5qeGQ89tm6NTjjM9VPIm088od1l6aSorWRWg=" \
+	"pass""word = ${q}${pw}${pw}${q}" >"$work/gosum-bad/go.sum"
+if bash "$gosum" "$work/gosum-ok" >/dev/null 2>&1; then
+	echo "ok   go.sum shape check: hash lines accepted"
+else
+	echo "FAIL go.sum shape check: refuses real go.sum lines" >&2
+	fail=1
+fi
+if bash "$gosum" "$work/gosum-bad" >/dev/null 2>&1; then
+	echo "FAIL go.sum shape check: accepts a line that is not a hash line" >&2
+	fail=1
+else
+	echo "ok   go.sum shape check: refuses a line that is not a hash line"
 fi
 
 exit "$fail"

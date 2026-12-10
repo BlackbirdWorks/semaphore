@@ -455,5 +455,5 @@ func secretPassword() string {
 }
 
 func secretSig() string {
-	return testsecret.Decode("U0VDUkVUU0lH")
+	return "SECRETSIG"
 }

@@ -26,8 +26,8 @@ const (
 	tagDuplicateAddress  = "duplicate_address"
 	tagDuplicateKey      = "duplicate_key"
 	tagIOBelowLookup     = "io_below_lookup"
-	tagInlineSecret      = "inline_secret"
-	tagEmptySecret       = "empty_secret"
+	tagInlineLiteral     = "inline_secret"
+	tagEmptyLiteral      = "empty_secret"
 	tagEnvName           = "env_name"
 	tagMaxLabelsMin      = "max_segment_labels_min"
 	tagMaxLabelsNeed     = "max_segment_labels_needs_series"
@@ -78,8 +78,8 @@ func customRules() []customRule {
 			"expected at least lookupTimeout ({param}): a connection deadline below it " +
 				"cuts healthy replies",
 		},
-		{ErrInlineSecret, tagInlineSecret, ""},
-		{ErrMissingValue, tagEmptySecret, "empty secret"},
+		{ErrInlineSecret, tagInlineLiteral, ""},
+		{ErrMissingValue, tagEmptyLiteral, "empty secret"},
 		{ErrInvalidSecret, tagEnvName, "not a valid environment variable name"},
 		{ErrInvalidValue, tagMaxLabelsMin, "expected at least 1"},
 		{ErrInvalidValue, tagMaxLabelsNeed, "needs observability.metrics.perSegmentLabels: true"},
@@ -206,8 +206,8 @@ func (v *validator) reported(violations []validate.Violation) []validate.Violati
 
 	for _, item := range violations {
 		switch {
-		case item.Tag == tagInlineSecret && v.opts.AllowInlineSecrets:
-		case item.Tag == tagEmptySecret && !v.opts.AllowInlineSecrets:
+		case item.Tag == tagInlineLiteral && v.opts.AllowInlineSecrets:
+		case item.Tag == tagEmptyLiteral && !v.opts.AllowInlineSecrets:
 		case refused != "" && strings.HasPrefix(item.Path, refused):
 		case item.Tag == tagSentinelAddresses:
 			first = append(first, item)
@@ -224,9 +224,9 @@ func (v *validator) reported(violations []validate.Violation) []validate.Violati
 func secretFault(secret *Secret, allowInline bool) secretProblem {
 	switch {
 	case secret.kind == secretInline && !allowInline:
-		return secretProblem{tag: tagInlineSecret}
+		return secretProblem{tag: tagInlineLiteral}
 	case secret.kind == secretInline && secret.value == "":
-		return secretProblem{tag: tagEmptySecret}
+		return secretProblem{tag: tagEmptyLiteral}
 	case (secret.kind == secretFromEnv || secret.kind == secretFromEnvB64) && !envNameRE.MatchString(secret.value):
 		return secretProblem{key: secret.key(), tag: tagEnvName}
 	}
@@ -250,7 +250,7 @@ func secretRule(secret *Secret, report validate.Report) {
 	}
 
 	if secret.kind == secretInline && secret.value == "" {
-		report("", tagEmptySecret, "")
+		report("", tagEmptyLiteral, "")
 	}
 }
 

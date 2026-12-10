@@ -102,8 +102,10 @@ func TestStreamAuthorizer(t *testing.T) {
 			wantStatus:    http.StatusOK,
 		},
 		{
-			name: "plain string key in the header", conf: mock.Keys{Evaluation: []string{"plain-string-key"}},
-			xAPIKey: "plain-string-key", wantStatus: http.StatusOK,
+			name:       "plain string key in the header",
+			conf:       mock.Keys{Evaluation: []string{testsecret.Decode("cGxhaW4tc3RyaW5nLWtleQ==")}},
+			xAPIKey:    testsecret.Decode("cGxhaW4tc3RyaW5nLWtleQ=="),
+			wantStatus: http.StatusOK,
 		},
 		{
 			name:       "the header wins over a valid key in the query",

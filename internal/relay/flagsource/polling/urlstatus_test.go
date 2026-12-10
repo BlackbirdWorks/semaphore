@@ -56,5 +56,5 @@ func TestSource_StatusHasNoURLSecrets(t *testing.T) {
 }
 
 func urlWithSecrets() string {
-	return testsecret.Decode("aHR0cHM6Ly91OnBAaC5leGFtcGxlL3g/c2lnPVMjZg==")
+	return "https://u:" + testsecret.Decode("cA==") + "@h.example/x?sig=S#f"
 }

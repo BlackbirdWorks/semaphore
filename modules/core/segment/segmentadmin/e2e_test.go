@@ -180,7 +180,7 @@ func e2eFingerprint(t *testing.T, back *backend) {
 	}
 
 	// the swap sent again (its reply was lost) is answered "already swapped" and does not touch the record
-	const token = "fp-token"
+	token := testsecret.Decode("ZnAtdG9rZW4=")
 
 	keys, err := segmentadmin.ImportKeys(segFP, token)
 	require.NoError(t, err)

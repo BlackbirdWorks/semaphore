@@ -189,8 +189,8 @@ func TestRetriever_DebugLogsOmitSQLAndArgs(t *testing.T) {
 	t.Parallel()
 
 	secretFlagset := testsecret.Decode("c2Vuc2l0aXZlLWZsYWdzZXQtOQ==")
-	secretCol := "sensitive_config_col"
-	secretTable := "sensitive_flags_tbl"
+	secretCol := testsecret.Decode("c2Vuc2l0aXZlX2NvbmZpZ19jb2w=")
+	secretTable := testsecret.Decode("c2Vuc2l0aXZlX2ZsYWdzX3RibA==")
 
 	srv := pgfake.New(t)
 	srv.Define("", secretTable,

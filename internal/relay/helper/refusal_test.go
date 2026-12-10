@@ -32,8 +32,8 @@ func TestQueryValue(t *testing.T) {
 	}{
 		{
 			name:  "plain string key",
-			query: "apiKey=tenant-key",
-			want:  "tenant-key",
+			query: "apiKey=" + testsecret.Decode("dGVuYW50LWtleQ=="),
+			want:  testsecret.Decode("dGVuYW50LWtleQ=="),
 		},
 		{name: "UUID shaped key", query: "apiKey=" + uuid, want: uuid},
 		{name: "among other parameters", query: "a=1&apiKey=k&b=2", want: "k"},

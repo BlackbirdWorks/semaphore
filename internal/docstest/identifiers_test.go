@@ -17,7 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const repoRoot = "../.."
@@ -207,20 +206,20 @@ func TestIdentifierConventions(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		token string
-		want  bool
+		word string
+		want bool
 	}{
-		{token: testsecret.Decode("Y2hlY2tzdW0tbWlzbWF0Y2g="), want: true},
-		{token: testsecret.Decode("c2VtYXBob3JlLWNsaQ=="), want: true},
-		{token: testsecret.Decode("UGxhaW4="), want: false},
-		{token: "two words", want: false},
+		{word: "checksum-mismatch", want: true},
+		{word: "semaphore-cli", want: true},
+		{word: "Plain", want: false},
+		{word: "two words", want: false},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.token, func(t *testing.T) {
+		t.Run(tt.word, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, closedCode.MatchString(tt.token))
+			assert.Equal(t, tt.want, closedCode.MatchString(tt.word))
 		})
 	}
 }

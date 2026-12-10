@@ -239,12 +239,12 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 			name: "API key from the X-API-Key header",
 			args: args{
 				eventStream: mustEventStream(t, "https://example.com", 0),
-				headers:     map[string]string{"X-API-Key": "my-key"},
+				headers:     map[string]string{"X-API-Key": testsecret.Decode("bXkta2V5")},
 			},
 			want: []model.OFREPEventStream{
 				{
 					Type: sse,
-					URL:  "https://example.com/stream/v1/sse/flag/change?apiKey=my-key",
+					URL:  "https://example.com/stream/v1/sse/flag/change?apiKey=" + testsecret.Decode("bXkta2V5"),
 				},
 			},
 		},

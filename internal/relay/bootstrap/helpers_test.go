@@ -155,9 +155,9 @@ func tcSecret() string {
 }
 
 func tcSecretaccesskey() string {
-	return testsecret.Decode("c2VjcmV0QWNjZXNzS2V5")
+	return "secretAccessKey"
 }
 
 func tcSessiontoken() string {
-	return testsecret.Decode("c2Vzc2lvblRva2Vu")
+	return "sessionToken"
 }

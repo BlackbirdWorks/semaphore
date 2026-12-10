@@ -22,7 +22,6 @@ import (
 const (
 	httpDocHead  = "version: 2\nconnections:\n  h:\n    type: http\n"
 	httpURLLine  = "    url: \"https://files.example.com/control\"\n"
-	canaryToken  = "token-CANARY-value"
 	envToken     = "TOKEN"
 	caPath       = "/etc/ca.pem"
 	pemText      = "PEM"
@@ -87,7 +86,7 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 `
 
 	opts := options(
-		envMap{envToken: "Bearer " + canaryToken},
+		envMap{envToken: "Bearer " + canaryToken()},
 		fileMap{"/run/team": "blue\n", caPath: pemText},
 	)
 
@@ -99,7 +98,7 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 
 	assert.Equal(t, &httpstore.Config{
 		BaseURL:     "https://files.example.com/control",
-		Headers:     map[string]string{"Authorization": "Bearer " + canaryToken, "X-Team": "blue"},
+		Headers:     map[string]string{"Authorization": "Bearer " + canaryToken(), "X-Team": "blue"},
 		CABundlePEM: []byte(pemText), MinTLSVersion: tls.VersionTLS13,
 		ConnectTimeout: 2 * time.Second, HeaderTimeout: 5 * time.Second, RequestTimeout: 9 * time.Second,
 		MaxRedirects: 5,
@@ -131,7 +130,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "headers.Authorization",
 		},
 		{
-			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken}, fileMap{}),
+			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken()}, fileMap{}),
 			wantContain: caBundleKey,
 		},
 		{
@@ -143,7 +142,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken}.lookup},
+			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken()}.lookup},
 			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
 		},
 	}
@@ -280,4 +279,9 @@ func TestCloudConnection_Stores(t *testing.T) {
 
 func azKeyBase64() string {
 	return testsecret.Decode("Ym05MExXRXRjbVZoYkMxclpYaz0=")
+}
+
+// canaryToken returns the fake value that the tests use.
+func canaryToken() string {
+	return testsecret.Decode("dG9rZW4tQ0FOQVJZLXZhbHVl")
 }

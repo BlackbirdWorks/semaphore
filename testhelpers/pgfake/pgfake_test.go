@@ -279,7 +279,7 @@ func TestServer_TLS(t *testing.T) {
 	_, err = connect(
 		t.Context(),
 		t,
-		"postgres://u"+testsecret.Decode("OnBA")+srv.Host()+"/flags?sslmode=disable",
+		"postgres://u:"+testsecret.Decode("cA==")+"@"+srv.Host()+"/flags?sslmode=disable",
 		pgx.QueryExecModeExec,
 	)
 	require.Error(t, err)

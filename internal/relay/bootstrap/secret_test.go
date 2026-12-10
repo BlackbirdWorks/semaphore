@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -34,7 +35,7 @@ func TestSecretResolve(t *testing.T) {
 	t.Parallel()
 
 	env := envMap{
-		"TOKEN": "from-env",
+		"TOKEN": testsecret.Decode("ZnJvbS1lbnY="),
 	}
 	files := fileMap{"/run/token": "from-file\n"}
 
@@ -48,7 +49,12 @@ func TestSecretResolve(t *testing.T) {
 		opts       bootstrap.LoadOptions
 		wantInline bool
 	}{
-		{name: "env", doc: "{fromEnv: TOKEN}", opts: options(env, files, false), want: "from-env"},
+		{
+			name: "env",
+			doc:  "{fromEnv: TOKEN}",
+			opts: options(env, files, false),
+			want: testsecret.Decode("ZnJvbS1lbnY="),
+		},
 		{name: "file", doc: "{fromFile: /run/token}", opts: options(env, files, false), want: "from-file"},
 		{name: "inline", doc: "plain", opts: options(env, files, false), want: "plain", wantInline: true},
 		{

@@ -253,7 +253,7 @@ func TestNew_Rules(t *testing.T) {
 		{tag: tagEndpoint, value: "u@collector:4317", wantDetail: "credentials in the address are not allowed"},
 		{tag: tagEndpoint, value: "ftp://collector", wantDetail: "expected an http or https URL"},
 		{
-			tag: tagEndpoint, value: "https://u" + testsecret.Decode("OnBA") + "collector",
+			tag: tagEndpoint, value: "https://u:" + testsecret.Decode("cA==") + "@collector",
 			wantDetail: "credentials in the URL are not allowed, use a secret reference",
 		},
 		{tag: "excludes=@", value: "h:1", wantPass: true},

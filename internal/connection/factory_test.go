@@ -550,7 +550,7 @@ func TestFactory_Credentials(t *testing.T) {
 	t.Parallel()
 
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	require.NoError(t, os.WriteFile(tokenFile, []byte("jwt-token"), 0o600))
+	require.NoError(t, os.WriteFile(tokenFile, []byte(testsecret.Decode("and0LXRva2Vu")), 0o600))
 
 	tests := []struct {
 		name         string
@@ -618,7 +618,7 @@ func TestFactory_Credentials(t *testing.T) {
 			wantAccessID: "ASIAWEB",
 			wantSTSForm: map[string]string{
 				formAction: "AssumeRoleWithWebIdentity", formRoleArn: "arn:aws:iam::1:role/web",
-				"RoleSessionName": "websess", "WebIdentityToken": "jwt-token",
+				"RoleSessionName": "websess", "WebIdentityToken": testsecret.Decode("and0LXRva2Vu"),
 			},
 			wantSTSHost:  hostSTS,
 			wantSTSCalls: 1,

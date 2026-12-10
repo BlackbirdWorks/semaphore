@@ -215,17 +215,12 @@ keywords = ["newsecret("]
 
 # Allowlists look at VALUES only, never at the name of a variable.
 [[allowlists]]
-description = "values that are markers or enum words, not secrets"
+description = "values that are markers, not secrets"
 regexTarget = "secret"
+# Whole values only, case-sensitive, exactly the spellings the tree uses (no `(?i)`): `[REDACTED]` and `[redacted]` are the
+# markers the product prints in place of a redacted value, `change-me` is the documented placeholder password of the examples.
 regexes = [
-  # The marker the product prints in place of a redacted value.
-  '''(?i)^\[?redacted\]?$''',
-  # Documented placeholder spelling XXX_NAME (a name to replace, not a value).
-  '''^XXX_[A-Z0-9_]+$''',
-  # The documented placeholder password of the examples.
-  '''^change-me$''',
-  # A kong metavariable in generated help text (`--auth-token=STRING`).
-  '''^STRING$''',
+  '''^(?:\[REDACTED\]|\[redacted\]|change-me)$''',
 ]
 
 # YAML booleans and GitHub Actions permission levels (`id-token: write`) as whole values.
@@ -235,8 +230,10 @@ targetRules = ["generic-unquoted-strong", "generic-unquoted-strong-go", "generic
 regexTarget = "secret"
 regexes = ['''^(read|write|none|true|false|null)$''']
 
-# A name, a URL without credentials or a path is not the shape of a secret. Applies to the GENERIC rules only
-# (names like `token`, `apiKey`, `tokenURL`, `secretName`); under a password name every literal counts.
+# A placeholder or a plain word is not the shape of a secret. Applies to the GENERIC rules only (names like `token`, `apiKey`,
+# `tokenURL`, `secretName`); under a password name every literal counts. Placeholders (`<x>`, `${X}`) never reach this list: the
+# rules do not capture them. A hyphenated multi-word value, a long run of letters, a path with a long segment and a URL with a
+# query or fragment are all treated as secrets.
 [[allowlists]]
 description = "values without the shape of a secret, for token- and key-named rules"
 targetRules = [
@@ -245,22 +242,28 @@ targetRules = [
 ]
 regexTarget = "secret"
 regexes = [
-  # One word, or words joined by - or _ (a header or field name, a bare word), up to 24 characters, with an optional short extension.
-  '''^[A-Za-z][A-Za-z_-]{0,23}(?:\.[a-z]{1,4})?$''',
+  # One lower-case word of at most 12 letters, optionally with a short file extension (`tls.key`), or one capitalised or upper-case
+  # word of at most 12 letters (`Bearer`, or a marker such as `REDACTED`).
+  '''^[a-z]{1,12}(?:\.[a-z]{1,4})?$''',
+  '''^[A-Z][a-z]{0,11}$''',
+  '''^[A-Z]{1,12}$''',
+  # Names of fields, headers and environment variables, by their spelling: camelCase or PascalCase (`accessKeyId`, `ApiKeyAuth`),
+  # UPPER_SNAKE (`GH_TOKEN`), Title-Case or UPPER words joined by hyphens, at most four words (`X-Api-Key`, `PRIVATE-TOKEN`).
+  # Lower-case hyphenated words (`correct-horse-battery`, `valid-api-key`) are not names and count as secrets.
+  '''^[A-Za-z][a-z]*(?:[A-Z][a-z]*){1,4}$''',
+  '''^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+){1,4}$''',
+  '''^[A-Z][A-Za-z]{0,9}(?:-[A-Z][A-Za-z]{0,9}){1,3}$''',
+  # An absolute path whose segments are at most 20 characters long.
+  '''^(?:/[A-Za-z0-9_.{}-]{0,20})+/?$''',
   # Fewer than three letters or digits (a probe such as `apiKey==` or `apiKey=a`, not a credential).
   '''^[^A-Za-z0-9]*[A-Za-z0-9]{0,2}[^A-Za-z0-9]*$''',
-  # A URL without user info.
-  '''^[A-Za-z][A-Za-z0-9+.-]*://[^\s@]*$''',
-  # An absolute path or URL path.
-  '''^/[A-Za-z0-9_./{}-]*$''',
+  # An http(s) URL without user info, query or fragment whose path segments are at most 20 characters long.
+  '''^https?://[^\s@/?#]*(?:/[^\s@/?#]{0,20})*/?$''',
 ]
 
-[[allowlists]]
-description = "Go module checksums"
-paths = [
-  # Hashes of Go modules, not credentials.
-  '''(^|/)go\.sum$''',
-]
+# go.mod and go.sum are skipped by path, for every rule, by the built-in allowlist this config inherits through `useDefault`; that
+# cannot be narrowed here. .github/ci-scripts/gosum-shape.sh (CI job "gitleaks", `task secrets-check`) therefore requires every
+# go.sum line to have the shape `<module> <version> h1:<hash>`, so nothing else can hide in those files.
 
 # Evaluation-context identifiers: a user id or targeting key, not a credential. The default generic-api-key rule matches
 # them because of the word "key" in the field name. Exactly these two names; any other name holding a UUID is caught.
@@ -284,12 +287,12 @@ regexes = [
 ]
 
 # Public conformance values of the cross-language OpenFeature provider suites (Go, .NET, Java, JavaScript, Python
-# harnesses and the shared store files all name the same two). They protect nothing: the relay of the suite is local.
+# harnesses and the shared store files all name the same values, plus the Go-only `invalid_token` of the separate go-integration-tests module, which cannot use internal/testsecret). They protect nothing: the relay of the suite is local.
 # Follow-up: inject them from the environment in every harness.
 [[allowlists]]
 description = "shared public test values of the provider conformance suites"
 targetRules = ["generic-quoted-generic", "generic-unquoted-generic", "generic-api-key"]
 regexTarget = "secret"
 regexes = [
-  '''^(?:authorized_token|invalid[_-]api[_-]key)$''',
+  '''^(?:authorized_token|invalid[_-]api[_-]key|invalid_token)$''',
 ]
