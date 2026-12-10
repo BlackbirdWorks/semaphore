@@ -116,13 +116,16 @@ redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return changed
 `
 
-	// MetaScript: KEYS meta. ARGV updatedAt, layout, mode, members, known ("1" when members is the count; else the
-	// field is removed), clear (a pending id, or empty). Grows the version by one, sets the fields, removes the pending
-	// field when it holds the clear id, and returns the version.
+	// MetaScript: KEYS meta, and optionally set (a set in the slot of the metadata). ARGV updatedAt, layout, mode, members,
+	// known ("1" when members is the count; else the field is removed), clear (a pending id, or empty). Grows the
+	// version by one, sets the fields, removes the pending field when it holds the clear id, and returns the version.
+	// With a set key the members are counted (SCARD) in the same step and the given count is not used.
 	MetaScript = `-- meta
 local version = redis.call('HINCRBY', KEYS[1], 'version', 1)
 redis.call('HSET', KEYS[1], 'updatedAt', ARGV[1], 'layout', ARGV[2], 'mode', ARGV[3])
-if ARGV[5] == '1' then
+if KEYS[2] then
+  redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
+elseif ARGV[5] == '1' then
   redis.call('HSET', KEYS[1], 'members', ARGV[4])
 else
   redis.call('HDEL', KEYS[1], 'members')

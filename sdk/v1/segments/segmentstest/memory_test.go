@@ -154,3 +154,24 @@ func wrapped(call string, err error) error {
 
 	return fmt.Errorf("%s: %w", call, err)
 }
+
+func TestMemory_Replace_releaseFails(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	mem := segmentstest.NewMemory()
+	ref := &store.Ref{Name: "vip", Key: "k", Layout: store.LayoutSet}
+
+	mem.Fail("RELEASE", 1)
+
+	_, err := mem.Replace(ctx, ref, &store.Replacement{
+		IDs: slices.Values([]string{"a", "b"}), Token: "t", BatchSize: 10,
+	})
+	require.ErrorIs(t, err, store.ErrNotReleased)
+	assert.Equal(t, []string{"a", "b"}, mem.Members(ref)) // the swap happened
+	assert.True(t, mem.Held(ref))                         // and the lock stayed
+
+	_, err = mem.WriteMeta(ctx, "m", &store.MetaWrite{UpdatedAt: time.Unix(0, 0), Layout: store.LayoutSet, CountSet: ref})
+	require.NoError(t, err)
+	assert.Equal(t, "2", mem.Hash("m")["members"]) // counted at the write
+}

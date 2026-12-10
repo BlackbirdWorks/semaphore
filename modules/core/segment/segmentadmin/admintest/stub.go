@@ -51,6 +51,8 @@ type Stub struct {
 	wg           sync.WaitGroup
 	dropAt       int
 	refuseAt     int
+	refuseNth    int
+	unlinks      int
 	evals        int
 	mu           sync.Mutex
 	dropped      bool
@@ -107,6 +109,14 @@ func (s *Stub) RefuseUnlink() {
 	defer s.mu.Unlock()
 
 	s.refuseUnlink = true
+}
+
+// RefuseUnlinkAt makes the server answer the nth UNLINK with an error of its own and run the others.
+func (s *Stub) RefuseUnlinkAt(nth int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.refuseNth = nth
 }
 
 // Addr is the address that a client connects to.
@@ -344,7 +354,13 @@ func (s *Stub) runKey(name string, args []string) string {
 }
 
 func (s *Stub) runDelete(name string, args []string) string {
+	if name == opUnlink {
+		s.unlinks++
+	}
+
 	switch {
+	case name == opUnlink && s.refuseNth > 0 && s.unlinks == s.refuseNth:
+		return "-OOM command not allowed when used memory > 'maxmemory'\r\n"
 	case name == opUnlink && s.refuseUnlink:
 		return "-OOM command not allowed when used memory > 'maxmemory'\r\n"
 	case name == opUnlink && s.noUnlink:
@@ -577,15 +593,33 @@ func (s *Stub) scan(args []string) string {
 		}
 	}
 
-	var keys []string
+	seen := map[string]bool{}
 
-	for key := range s.strs {
-		if ok, _ := path.Match(pattern, key); ok { // the same wildcards and escapes as a server's MATCH
-			keys = append(keys, key)
-		}
+	for _, group := range []func(func(string)){
+		func(add func(string)) {
+			for key := range s.strs {
+				add(key)
+			}
+		},
+		func(add func(string)) {
+			for key := range s.sets {
+				add(key)
+			}
+		},
+		func(add func(string)) {
+			for key := range s.hashes {
+				add(key)
+			}
+		},
+	} {
+		group(func(key string) {
+			if ok, _ := path.Match(pattern, key); ok { // the same wildcards and escapes as a server's MATCH
+				seen[key] = true
+			}
+		})
 	}
 
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(seen)) // a scan covers keys of every type
 
 	out := "*2\r\n" + bulk("0") + "*" + strconv.Itoa(len(keys)) + "\r\n"
 
@@ -710,9 +744,12 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	hash["version"] = strconv.Itoa(version)
 	hash["updatedAt"], hash["layout"], hash["mode"] = argv[0], argv[1], argv[2]
 
-	if argv[4] == "1" {
+	switch {
+	case len(keys) > 1:
+		hash["members"] = strconv.Itoa(len(s.sets[keys[1]]))
+	case argv[4] == "1":
 		hash["members"] = argv[3]
-	} else {
+	default:
 		delete(hash, "members")
 	}
 

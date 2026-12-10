@@ -37,10 +37,14 @@ type run struct {
 	token   string
 	pending string // the pending id that the signal of this call clears
 	members map[string]uint8
+	planned map[string]struct{} // the ids of a dry run that were looked up
 	chunk   []string
 	stale   int64
 	call    callConfig
+	lockErr error // the lock that a swap left, when it could not be released
 	locked  bool
+	unsure  bool // a call failed after it was sent: what it confirmed is not all it did
+	keep    bool // a mark that was set by a call that may still run is not this call's to clear
 	sent    bool
 	diffed  bool
 }
@@ -57,7 +61,7 @@ func (w *Writer) begin(name string, calls []CallOption) (*run, error) {
 		return nil, err
 	}
 
-	r := &run{writer: w, seg: seg, rep: &Report{}, members: map[string]uint8{}}
+	r := &run{writer: w, seg: seg, rep: &Report{}, members: map[string]uint8{}, planned: map[string]struct{}{}}
 
 	for _, opt := range calls {
 		if opt != nil {
@@ -93,11 +97,11 @@ func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...C
 		return r.rep, err
 	}
 
+	defer func() { _ = r.unlock(ctx) }() // also when the source panics: the lock does not stay until its ttl
+
 	err = r.diff(ctx, src)
 
-	r.unlock(ctx)
-
-	return r.rep, err
+	return r.rep, errors.Join(err, r.lockErr)
 }
 
 // Add adds members to the segment and leaves the others as they are.
@@ -123,9 +127,9 @@ func (w *Writer) change(
 		return r.rep, err
 	}
 
-	err = r.applyAll(ctx, NewSource(members), remove)
+	defer func() { _ = r.unlock(ctx) }()
 
-	r.unlock(ctx)
+	err = r.applyAll(ctx, NewSource(members), remove)
 
 	return r.rep, err
 }
@@ -150,7 +154,7 @@ func (r *run) start(ctx context.Context) error {
 	})
 	if err != nil {
 		r.locked = true // it may have been taken: release it by token
-		r.unlock(ctx)
+		_ = r.unlock(ctx)
 
 		return fmt.Errorf("take the lock: %w", err)
 	}
@@ -165,17 +169,22 @@ func (r *run) start(ctx context.Context) error {
 }
 
 // unlock releases the lock, on a context of its own: the one of the call may be the failure.
-func (r *run) unlock(ctx context.Context) {
+func (r *run) unlock(ctx context.Context) error {
 	if !r.locked {
-		return
+		return nil
 	}
 
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
-	_ = r.writer.store.Unlock(cctx, &r.seg.ref, r.token) // the ttl removes a lock that stays
-
 	r.locked = false
+
+	err := r.writer.store.Unlock(cctx, &r.seg.ref, r.token) // the ttl removes a lock that stays
+	if err != nil {
+		return fmt.Errorf("unlock: %w", err)
+	}
+
+	return nil
 }
 
 // accept normalises an id as the relay does before a lookup. An id with a control character is rejected, and so is
@@ -391,7 +400,7 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 	}
 
 	if r.call.dryRun {
-		return nil
+		return r.plan(ctx, ids, remove)
 	}
 
 	err = r.markPending(ctx)
@@ -428,6 +437,43 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 	return nil
 }
 
+// plan is the apply of a dry run: it asks the store which of the ids are members, in one round trip (a read, no lock, no
+// write), and counts what the call would add or remove. An id counts once, however often the list names it.
+func (r *run) plan(ctx context.Context, ids []string, remove bool) error {
+	fresh := make([]string, 0, len(ids))
+
+	for _, id := range ids {
+		if _, again := r.planned[id]; !again {
+			r.planned[id] = struct{}{}
+			fresh = append(fresh, id)
+		}
+	}
+
+	if len(fresh) == 0 {
+		return nil
+	}
+
+	found, err := r.writer.store.Contains(ctx, &r.seg.ref, fresh)
+	if err != nil {
+		return fmt.Errorf("look up: %w", err)
+	}
+
+	if len(found) != len(fresh) {
+		return fmt.Errorf("%w: the store answered %d of %d ids", ErrBadReply, len(found), len(fresh))
+	}
+
+	for _, member := range found {
+		switch {
+		case remove && member:
+			r.rep.Removed++
+		case !remove && !member:
+			r.rep.Added++
+		}
+	}
+
+	return nil
+}
+
 // swap replaces the set with the ids of the map in one step.
 func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 	ids := func(yield func(string) bool) {
@@ -448,6 +494,15 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 		AllowEmpty: r.call.allowEmpty,
 	})
 	r.rep.Writes = writes
+
+	if errors.Is(err, store.ErrNotReleased) { // the swap happened: the call goes on, with the lock still to release
+		r.lockErr = r.unlock(ctx)
+		if r.lockErr != nil {
+			r.lockErr = fmt.Errorf("%w: %w", ErrLockNotReleased, r.lockErr)
+		}
+
+		err = nil
+	}
 
 	if errors.Is(err, store.ErrMaybeChanged) {
 		r.sent = true // the swap may have happened: the relays are told as for a partial change
@@ -471,6 +526,8 @@ func (r *run) partial(ctx context.Context, err error) error {
 	if !r.sent {
 		return err
 	}
+
+	r.unsure = true // a reply may have been lost: the confirmed counts are not the members in the store
 
 	signalErr := r.signal(ctx)
 
@@ -533,7 +590,7 @@ func (r *run) dropPending(ctx context.Context) {
 // seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
 // one that it saw, so a newer one that a change sets meanwhile stays.
 func (r *run) seePending(ctx context.Context) {
-	if r.pending != "" {
+	if r.pending != "" || r.keep {
 		return
 	}
 
@@ -555,7 +612,7 @@ func (r *run) signal(ctx context.Context) error {
 	announceErr := r.announce(fctx)
 
 	ends := r.pending
-	if announceErr != nil {
+	if announceErr != nil || r.keep {
 		ends = ""
 	}
 
@@ -600,10 +657,15 @@ func (r *run) known() count {
 	return count{n: r.rep.Unchanged + r.stale - r.rep.Removed + r.rep.Added, ok: true}
 }
 
-// memberCount is the number of members after the call for the metadata: a set is counted by the store (SCARD), a keys
-// layout segment is known from the diff, or else counted up to a limit and left unknown above it.
+// memberCount is the number of members after the call for the metadata: a keys layout segment is known from the diff
+// of a call that went through, or else counted up to a limit and left unknown above it (and after a call whose replies
+// were lost). A set is counted by the store in the step that writes the metadata when it can (see [Writer.writeMeta]).
 func (r *run) memberCount(ctx context.Context) (count, error) {
 	if r.seg.ref.Layout == LayoutKeys && r.diffed {
+		if r.unsure {
+			return count{}, nil // the confirmed changes may be less than the real ones: no count is better than a wrong one
+		}
+
 		return r.known(), nil
 	}
 
@@ -615,16 +677,30 @@ func (r *run) memberCount(ctx context.Context) (count, error) {
 	return count{n: n, ok: !more}, nil
 }
 
+// countAtWrite tells whether the store can count the members of the segment in the step that writes the metadata: a set
+// whose key is in the slot of the metadata key. Then the count is true at the moment of the write, whichever writer
+// wrote last. Other segments are counted by a command before the write.
+func (r *run) countAtWrite() bool {
+	return r.seg.ref.Layout == LayoutSet && segmentadmin.Slot(r.seg.ref.Key) == segmentadmin.Slot(r.seg.metaKey)
+}
+
 func (r *run) writeMeta(ctx context.Context, clearPending string) error {
-	members, err := r.memberCount(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+	write := &store.MetaWrite{
+		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode), ClearPending: clearPending,
 	}
 
-	version, err := r.writer.store.WriteMeta(ctx, r.seg.metaKey, &store.MetaWrite{
-		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode),
-		Members: members.n, HasMembers: members.ok, ClearPending: clearPending,
-	})
+	if r.countAtWrite() {
+		write.CountSet = &r.seg.ref
+	} else {
+		members, err := r.memberCount(ctx)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+		}
+
+		write.Members, write.HasMembers = members.n, members.ok
+	}
+
+	version, err := r.writer.store.WriteMeta(ctx, r.seg.metaKey, write)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
@@ -691,12 +767,29 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 }
 
 // Bump announces the segment again without a change of members: it writes a new value to the version key, when a
-// snapshot definition has one, and counts the metadata up. Use it when a call returned [ErrNotAnnounced] or
-// [ErrMetaNotWritten].
+// snapshot definition has one, and counts the metadata up. Use it after a call returned [ErrNotAnnounced], or
+// [ErrMetaNotWritten] for a change that was applied; a call that could not write its metadata first is repeated, not
+// bumped.
+//
+// A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
+// Bump clears a mark only while it holds the lock of the segment, which no running writer does; when another writer
+// holds the lock, Bump still announces, leaves the mark, and that writer (or the next call after its lock ended) signals
+// and clears it.
 func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 	r, err := w.begin(name, nil)
 	if err != nil {
 		return nil, err
+	}
+
+	err = r.start(ctx)
+
+	switch {
+	case err == nil:
+		defer func() { _ = r.unlock(ctx) }()
+	case errors.Is(err, ErrWriterRunning):
+		r.keep = true
+	default:
+		return r.rep, err
 	}
 
 	return r.rep, r.signal(ctx)

@@ -44,7 +44,22 @@ func TestWriter_Contains(t *testing.T) {
 			want: []bool{true, false, false, false, false}, wantLookup: []string{containsVIP},
 		},
 		{name: "no id asks nothing", segment: segVIP, want: []bool{}},
-		{name: "only ids that cannot be members asks nothing", segment: segVIP, ids: []string{""}, want: []bool{false}},
+		{
+			name: "only ids that cannot be members asks nothing", segment: segVIP, ids: []string{"\xff", "toolong"},
+			opts: []segments.Option{segments.WithNormalize(resolver.NormalizeTrimLower), segments.WithMaxIDBytes(4)},
+			want: []bool{false, false},
+		},
+		{
+			name: "an id that the relay looks up is found even when a write would reject it", segment: segVIP,
+			seed: []string{"a\nb", ""}, ids: []string{"a\nb", "", " A\nB "}, want: []bool{true, true, true},
+			opts:       []segments.Option{segments.WithNormalize(resolver.NormalizeTrimLower)},
+			wantLookup: []string{containsVIP},
+		},
+		{
+			name: "member keys: an id with a newline is looked up, the bare prefix is not", segment: segCats,
+			seed: []string{"a\nb"}, ids: []string{"a\nb", ""}, want: []bool{true, false},
+			wantLookup: []string{"CONTAINS cats"},
+		},
 		{
 			name: "a store that fails", segment: segVIP, ids: []string{"a"}, wantErr: segmentstest.ErrInjected,
 			prepare: func(mem *segmentstest.Memory) { mem.Fail("CONTAINS", 1) }, wantLookup: []string{containsVIP},

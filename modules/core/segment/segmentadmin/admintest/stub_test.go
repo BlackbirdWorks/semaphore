@@ -59,6 +59,11 @@ func TestStub(t *testing.T) {
 
 				admintest.RunUnlinkRefused(t, tt.newStore)
 			})
+			t.Run("unlink partial", func(t *testing.T) {
+				t.Parallel()
+
+				admintest.RunUnlinkPartial(t, tt.newStore)
+			})
 			t.Run("apply partial", func(t *testing.T) {
 				t.Parallel()
 

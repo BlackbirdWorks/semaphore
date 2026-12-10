@@ -2,6 +2,7 @@ package segments_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -79,9 +80,10 @@ func TestWriter_Set_diesBeforeSignal(t *testing.T) {
 	assert.Equal(t, 1, countCalls(mem, before, announceVIP))
 }
 
-// TestWriter_Bump_keepsNewerPending pins that a signal clears only the mark that it saw: a change that marks the
-// segment while a Bump is between its read and its write keeps its mark, and the next call announces it.
-func TestWriter_Bump_keepsNewerPending(t *testing.T) {
+// TestWriter_Bump_keepsMarkOfRunningWriter pins the lock rule of Bump: it runs between the pending mark of a Set and its
+// first batch, announces, and must not clear the mark of that running Set: when the Set then dies, the next call still
+// finds the mark and announces.
+func TestWriter_Bump_keepsMarkOfRunningWriter(t *testing.T) {
 	t.Parallel()
 
 	mem := segmentstest.NewMemory()
@@ -89,38 +91,66 @@ func TestWriter_Bump_keepsNewerPending(t *testing.T) {
 	mem.Seed(ref, "a", "b")
 	seedMeta(t, mem, 2)
 
-	first := newWriter(t, mem, segments.WithSwapShare(0))
-	second := newWriter(t, mem, segments.WithSwapShare(0))
+	setter := newWriter(t, mem, segments.WithSwapShare(0))
+	bumper := newWriter(t, mem, segments.WithSwapShare(0))
+
+	var (
+		bumped     *segments.Report
+		bumpErr    error
+		markDuring string
+	)
+
+	mem.AfterCall("SETPENDING", func() { // the Set has marked the change and not yet written a batch
+		mem.AfterCall("SETPENDING", nil)
+
+		bumped, bumpErr = bumper.Bump(context.Background(), segVIP)
+		markDuring = mem.Hash(vipMeta)[pendingKey]
+
+		mem.FailFrom("APPLY", 1) // now the Set dies: its batch, its announcement and its record all fail
+		mem.FailFrom("ANNOUNCE", 1)
+		mem.FailFrom("WRITEMETA", 1)
+	})
+
+	_, err := setter.Set(t.Context(), segVIP, []string{"a", "c"})
+	require.ErrorIs(t, err, segments.ErrPartial)
+	require.NoError(t, bumpErr)
+	assert.NotEmpty(t, bumped.Version)
+	assert.NotEmpty(t, markDuring, "the Bump left the mark of the running Set")
+	assert.Equal(t, markDuring, mem.Hash(vipMeta)[pendingKey])
+
+	mem.Heal("APPLY")
+	mem.Heal("ANNOUNCE")
+	mem.Heal("WRITEMETA")
+
+	// a change that never reached the relays after the Bump: the next call finds the mark and announces
+	rep, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"a", "c"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "c"}, mem.Members(ref))
+	assert.NotEmpty(t, rep.Version)
+	assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
+}
+
+// TestWriter_Bump_recoversOlderMark pins that a Bump that finds the segment free clears the mark that a writer that died
+// left, and releases its lock.
+func TestWriter_Bump_recoversOlderMark(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	ref := refOf(segVIP)
+	mem.Seed(ref, "a", "b")
+	seedMeta(t, mem, 2)
 
 	mem.Fail("WRITEMETA", 1)
 
-	_, err := first.Set(t.Context(), segVIP, []string{"a", "c"})
+	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"a", "c"})
 	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+	require.NotEmpty(t, mem.Hash(vipMeta)[pendingKey])
 
-	older := mem.Hash(vipMeta)[pendingKey]
-	require.NotEmpty(t, older)
-
-	var concurrent error
-
-	mem.AfterCall("META", func() { // the Bump has read the older mark: a change marks the segment and fails to signal
-		mem.AfterCall("META", nil)
-		mem.Fail("WRITEMETA", 1)
-
-		_, concurrent = second.Set(context.Background(), segVIP, []string{"a", "d"})
-	})
-
-	_, err = first.Bump(t.Context(), segVIP)
-	require.NoError(t, err)
-	require.ErrorIs(t, concurrent, segments.ErrMetaNotWritten)
-
-	newer := mem.Hash(vipMeta)[pendingKey]
-	assert.NotEmpty(t, newer)
-	assert.NotEqual(t, older, newer)
-
-	rep, err := first.Set(t.Context(), segVIP, []string{"d", "a"})
+	rep, err := newWriter(t, mem).Bump(t.Context(), segVIP)
 	require.NoError(t, err)
 	assert.NotEmpty(t, rep.Version)
 	assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
+	assert.False(t, mem.Held(ref))
 }
 
 func TestWriter_Add_nothingNewDropsMark(t *testing.T) {
@@ -307,4 +337,116 @@ func TestWriter_reservedMembers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWriter_Set_swapCountIsTrueAtWrite pins that the count that a swap records is the one of the store at the moment
+// of the write: a second writer that adds a member after the swap, before the first records, is not overwritten with a
+// stale count.
+func TestWriter_Set_swapCountIsTrueAtWrite(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	ref := refOf(segVIP)
+	mem.Seed(ref, "a", "b")
+	seedMeta(t, mem, 2)
+
+	first := newWriter(t, mem)
+	second := newWriter(t, mem)
+
+	var addErr error
+
+	hook := func() { // the first writer has swapped and released the lock: the second adds a member
+		mem.AfterCall("REPLACE", nil)
+		mem.AfterCall("COUNT", nil)
+
+		_, addErr = second.Add(context.Background(), segVIP, []string{"e"})
+	}
+
+	mem.AfterCall("REPLACE", hook)
+	mem.AfterCall("COUNT", hook) // a writer that counts by a command of its own is stale from here
+
+	rep, err := first.Set(t.Context(), segVIP, []string{"c", "d"})
+	require.NoError(t, err)
+	require.NoError(t, addErr)
+	assert.True(t, rep.Swapped)
+	assert.Equal(t, []string{"c", "d", "e"}, mem.Members(ref))
+	assert.Equal(t, "3", mem.Hash(vipMeta)["members"])
+}
+
+// TestWriter_Set_swapReleaseFails pins that a swap that happened and whose lock could not be released is reported, and that
+// a release that works on the second try is not.
+func TestWriter_Set_swapReleaseFails(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		unlockFails bool
+		wantErr     bool
+		wantHeld    bool
+	}{
+		{name: "the second release fails too", unlockFails: true, wantErr: true, wantHeld: true},
+		{name: "the second release works"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(segVIP)
+			mem.Seed(ref, "a", "b")
+			mem.Fail("RELEASE", 1)
+
+			if tt.unlockFails {
+				mem.FailFrom("UNLOCK", 1)
+			}
+
+			rep, err := newWriter(t, mem).Set(t.Context(), segVIP, []string{"c", "d"})
+			assert.Equal(t, tt.wantErr, errors.Is(err, segments.ErrLockNotReleased))
+
+			if !tt.wantErr {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, []string{"c", "d"}, mem.Members(ref))
+			assert.True(t, rep.Swapped)
+			assert.NotEmpty(t, rep.Version) // the relays were told
+			assert.Equal(t, tt.wantHeld, mem.Held(ref))
+		})
+	}
+}
+
+// TestWriter_Set_panickingSource pins that the lock is released when the source of the members panics.
+func TestWriter_Set_panickingSource(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	ref := refOf(segVIP)
+	writer := newWriter(t, mem)
+
+	require.PanicsWithValue(t, "source failed", func() {
+		_, _ = writer.SetFrom(t.Context(), segVIP, panicSource{})
+	})
+	assert.False(t, mem.Held(ref))
+}
+
+type panicSource struct{}
+
+func (panicSource) Next() (segments.Record, error) { panic("source failed") }
+
+// TestWriter_Set_keysLostReply pins that after a keys layout update whose reply was lost the metadata keeps no count: the
+// confirmed changes are not the members that the store holds.
+func TestWriter_Set_keysLostReply(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	ref := refOf(segCats)
+	mem.Seed(ref, "a")
+	mem.LoseReply("APPLY", 1)
+
+	rep, err := newWriter(t, mem).Set(t.Context(), segCats, []string{"a", "b"})
+	require.ErrorIs(t, err, segments.ErrPartial)
+	assert.Equal(t, []string{"a", "b"}, mem.Members(ref)) // the change was made, its reply was lost
+	assert.Equal(t, int64(1), rep.MetaVersion)
+	assert.NotContains(t, mem.Hash(catsMeta), "members")
 }

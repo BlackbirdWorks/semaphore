@@ -23,21 +23,24 @@ var (
 	// ErrWriterRunning is returned when another writer of the segment holds its lock. A lock that a dead writer left
 	// expires by itself.
 	ErrWriterRunning = errors.New("another writer of this segment is running (a dead writer's lock expires by its ttl)")
+	// ErrLockNotReleased is returned, with the result of the call, when the members were changed by a swap and the lock
+	// of the segment could not be released afterwards: it ends by its ttl, and a writer is refused until then.
+	ErrLockNotReleased = errors.New("the members were changed, but the lock of the segment was not released")
 	// ErrLockLost is returned when the lock of the writer was taken by another while it wrote: the rest was not written.
 	ErrLockLost = errors.New("the lock of the segment is held by another writer: the rest was not written")
 	// ErrEmptyInput is returned for a list without a valid member, unless [WithAllowEmpty] is given: applying it
 	// would empty the segment.
 	ErrEmptyInput = segmentadmin.ErrEmptyInput
 	// ErrPartial is returned when a change was applied only in part (the connection broke, the context ended). The
-	// relays were told (a snapshot segment with a version key) and the metadata was written with the real count, and
-	// the same call again finishes the work.
+	// call then tries to tell the relays (a snapshot segment with a version key) and to write the metadata; when a step
+	// fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes the work.
 	ErrPartial = segmentadmin.ErrPartial
 	// ErrNotAnnounced is returned when the members were changed and the version key could not be written: call
 	// [Writer.Bump].
 	ErrNotAnnounced = errors.New("the members were changed, but the version key was not written: call Bump")
-	// ErrMetaNotWritten is returned when the members were changed and the metadata was not written: call
-	// [Writer.Bump].
-	ErrMetaNotWritten = errors.New("the members were changed, but the metadata was not written: call Bump")
+	// ErrMetaNotWritten is returned when the metadata was not written, before the members were changed or after: the
+	// same call again applies what is missing and records it; [Writer.Bump] records a change that was applied.
+	ErrMetaNotWritten = errors.New("the metadata was not written: repeat the call, or call Bump if the change was applied")
 	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
@@ -250,9 +253,13 @@ func (cfg *config) check() error {
 	return nil
 }
 
-// NewFromDocument returns a writer of the dynamic segments of a segments document (see [DefinitionsOf]).
-func NewFromDocument(backend Store, doc *flagspec.SegmentsDocument, opts ...Option) (*Writer, error) {
-	defs, err := DefinitionsOf(doc)
+// NewFromDocument returns a writer of the dynamic segments of a segments document that are on a connection (see
+// [DefinitionsOf]): connection is the name of the connection that the store belongs to. A call for a segment of another
+// connection is [ErrUnknownSegment]. The connection may be empty when the document uses only one.
+func NewFromDocument(
+	backend Store, doc *flagspec.SegmentsDocument, connection string, opts ...Option,
+) (*Writer, error) {
+	defs, err := DefinitionsOf(doc, connection)
 	if err != nil {
 		return nil, err
 	}

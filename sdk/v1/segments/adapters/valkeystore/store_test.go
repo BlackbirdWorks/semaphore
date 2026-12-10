@@ -195,6 +195,10 @@ func TestStore_pipelines(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{int64(members), true}, [2]any{changed, held})
 
+	counted, more, err := backend.Count(ctx, ref, 100)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(100), true}, [2]any{counted, more}) // the count stops at its limit
+
 	changed, held, err = backend.Apply(ctx, ref, &store.Change{
 		Token: "t", Batches: slices.Collect(slices.Chunk(ids, 1000)), TTL: time.Minute, Remove: true,
 	})
@@ -205,4 +209,76 @@ func TestStore_pipelines(t *testing.T) {
 	// (the lock), and then by its digest (EVALSHA)
 	assert.Equal(t, 3, srv.Commands("UNLINK"))
 	assert.Equal(t, 1, srv.Commands("EVAL"))
+}
+
+// releaseEval is the number of the script run that releases the lock of a swap in the stub.
+const releaseEval = 6
+
+func TestStore_Replace_releaseFails(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+
+	backend, err := valkeystore.New(clientOf(t, srv.Addr()))
+	require.NoError(t, err)
+
+	ref := &store.Ref{Name: "n", Key: "k:{n}", Layout: store.LayoutSet}
+
+	held, err := backend.Lock(t.Context(), ref, "t", time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	// the stub counts every script run: the sixth since the lock is the release of the lock at the end of the swap
+	srv.RefuseEval(releaseEval)
+
+	writes, err := backend.Replace(t.Context(), ref, &store.Replacement{
+		IDs: slices.Values([]string{"a", "b"}), Token: "t", BatchSize: 10, TTL: time.Minute,
+	})
+	require.ErrorIs(t, err, store.ErrNotReleased)
+	assert.Positive(t, writes)
+
+	members := 0
+
+	require.NoError(t, backend.Scan(t.Context(), ref, func(ids []string) error {
+		members += len(ids)
+
+		return nil
+	}))
+	assert.Equal(t, 2, members) // the swap happened
+}
+
+// TestStore_unshareableKey pins that a key whose hash tag a lock key cannot share is refused by every call that needs
+// the lock or the import keys, before any command.
+func TestStore_unshareableKey(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+
+	backend, err := valkeystore.New(clientOf(t, srv.Addr()))
+	require.NoError(t, err)
+
+	ctx := t.Context()
+	change := &store.Change{Token: "t", Batches: [][]string{{"a"}}, TTL: time.Minute}
+	nothing := func([]string) error { return nil }
+
+	for _, layout := range []store.Layout{store.LayoutSet, store.LayoutKeys} {
+		ref := &store.Ref{Name: "n", Key: "x{}y", Layout: layout}
+
+		_, err = backend.Lock(ctx, ref, "t", time.Minute)
+		require.ErrorIs(t, err, segmentadmin.ErrNoSlotTag)
+		require.ErrorIs(t, backend.Unlock(ctx, ref, "t"), segmentadmin.ErrNoSlotTag)
+
+		_, _, err = backend.Apply(ctx, ref, change)
+		require.ErrorIs(t, err, segmentadmin.ErrNoSlotTag)
+
+		_, _, err = backend.Count(ctx, ref, 1)
+		if layout == store.LayoutKeys {
+			require.ErrorIs(t, err, segmentadmin.ErrNoSlotTag)
+			require.ErrorIs(t, backend.Scan(ctx, ref, nothing), segmentadmin.ErrNoSlotTag)
+		} else {
+			require.NoError(t, err)
+		}
+	}
+
+	assert.Zero(t, srv.Commands("EVAL")+srv.Commands("SCAN"))
 }

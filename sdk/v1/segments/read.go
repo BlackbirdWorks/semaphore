@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
 // errStopped ends a scan whose reader stopped.
@@ -29,9 +31,9 @@ type Stats struct {
 const statLimit = 100_000
 
 // Contains tells for each id whether it is a member of the segment, in one round trip to the store, for both layouts.
-// The ids are normalised as the relay does before a lookup, with the same function: an id that the relay would
-// reject (not valid UTF-8 under a normalising segment, too long, with a control character) is not a member. The
-// answers are in the order of the ids.
+// The ids are normalised as the relay does before a lookup, with the same function, and an id that the relay would not
+// look up (not valid UTF-8 under a normalising segment, too long) is not a member. Rules that only refuse a write
+// (a control character) do not apply: a member that exists is found. The answers are in the order of the ids.
 func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bool, error) {
 	seg, err := w.segment(name)
 	if err != nil {
@@ -43,8 +45,8 @@ func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bo
 	slot := make([]int, 0, len(ids))
 
 	for i, id := range ids {
-		key, reason := w.accept(seg, &Record{ID: id})
-		if reason != "" {
+		key, ok := w.lookupKey(seg, id)
+		if !ok {
 			continue
 		}
 
@@ -70,6 +72,23 @@ func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bo
 	}
 
 	return out, nil
+}
+
+// lookupKey is the id that the relay would ask the store for, and whether it asks: the same normalisation, the same
+// bound on the length, and no lookup of the bare prefix of a keys layout segment. It does not apply the rules that
+// refuse an id on a write (a control character, say), so a member that exists is found. The keys that the writer keeps
+// next to the members of a keys layout segment are never members.
+func (w *Writer) lookupKey(seg *segment, id string) (string, bool) {
+	key, ok := resolver.NormalizeID(w.cfg.normalize, id)
+
+	switch {
+	case !ok, w.cfg.maxID > 0 && len(key) > w.cfg.maxID:
+		return "", false
+	case key == "" && seg.ref.Layout == LayoutKeys, seg.reservedMember(key):
+		return "", false
+	}
+
+	return key, true
 }
 
 // Members iterates over the member ids of the segment with a cursor (SSCAN for a set, SCAN for member keys: never

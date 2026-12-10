@@ -59,7 +59,8 @@ func NewMemory() *Memory {
 }
 
 // Fail makes the nth next call of an operation ("LOCK", "SCAN", "APPLY", "REPLACE", "ANNOUNCE", "WRITEMETA" ...) fail
-// with [ErrInjected]; n is 1 for the next call.
+// with [ErrInjected]; n is 1 for the next call. The operation "RELEASE" fails the release of the lock at the end of a
+// REPLACE that swapped, with an error that wraps [store.ErrNotReleased].
 func (m *Memory) Fail(op string, nth int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -401,6 +402,16 @@ func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replace
 
 	writes := int64((len(next)+rep.BatchSize-1)/rep.BatchSize) + 1
 
+	if left := m.failures["RELEASE"]; left > 0 { // the swap happened and the release of the lock failed
+		m.failures["RELEASE"] = left - 1
+
+		if left == 1 {
+			m.locks[ref.Key] = rep.Token
+
+			return writes, fmt.Errorf("memory store: RELEASE: %w: %w", store.ErrNotReleased, ErrInjected)
+		}
+	}
+
 	return writes, m.takeLost("REPLACE")
 }
 
@@ -467,7 +478,10 @@ func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrit
 	rec.UpdatedAt, rec.Layout, rec.Mode = meta.UpdatedAt.UTC(), meta.Layout, meta.Mode
 	rec.Members, rec.HasMembers = 0, meta.HasMembers
 
-	if meta.HasMembers {
+	switch {
+	case meta.CountSet != nil: // counted at the write, as the server does in its script
+		rec.Members, rec.HasMembers = int64(len(m.members[meta.CountSet.Key])), true
+	case meta.HasMembers:
 		rec.Members = meta.Members
 	}
 
@@ -482,6 +496,8 @@ func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrit
 
 // SetPending implements [store.Store].
 func (m *Memory) SetPending(ctx context.Context, key, id string) error {
+	defer m.runAfter("SETPENDING")
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

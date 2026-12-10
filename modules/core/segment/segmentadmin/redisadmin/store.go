@@ -251,18 +251,26 @@ func deleteKeys(ctx context.Context, client redis.UniversalClient, keys []string
 
 	_, _ = pipe.Exec(ctx) // each command has its own result
 
-	var removed int64
+	var (
+		removed  int64
+		firstErr error
+	)
 
+	// every reply is read: the keys of a command that worked are gone even when another command failed
 	for _, cmd := range cmds {
 		count, err := cmd.Result()
 		if err != nil {
-			return removed, storeErr("UNLINK", err)
+			if firstErr == nil {
+				firstErr = storeErr("UNLINK", err)
+			}
+
+			continue
 		}
 
 		removed += count
 	}
 
-	return removed, nil
+	return removed, firstErr
 }
 
 // SetValue implements [segmentadmin.Store].
@@ -399,9 +407,11 @@ func (s *Store) EachMember(ctx context.Context, key string, visit func(members [
 			return storeErr("SSCAN", err)
 		}
 
-		err = visit(members)
-		if err != nil {
-			return err
+		if len(members) > 0 { // a missing set has no page
+			err = visit(members)
+			if err != nil {
+				return err
+			}
 		}
 
 		if next == 0 {
@@ -473,7 +483,12 @@ const applyScriptText = segmentadmin.ApplyScript
 
 // WriteMeta implements [segmentadmin.Store].
 func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
-	version, err := s.meta.Run(ctx, s.client, []string{key}, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
+	keys := []string{key}
+	if meta.CountKey != "" {
+		keys = append(keys, meta.CountKey)
+	}
+
+	version, err := s.meta.Run(ctx, s.client, keys, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
 		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending).Int64()
 	if err != nil {
 		return 0, storeErr("EVAL", err)

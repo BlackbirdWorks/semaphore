@@ -451,10 +451,21 @@ func caseReserved(ctx context.Context, t *testing.T, backend *harness, ref *stor
 
 	reserved := ref.Key + "version"
 	withReserved := *ref
-	withReserved.Reserved = []string{reserved}
+	metaKey := ref.Key + "meta"
+	withReserved.Reserved = []string{reserved, metaKey}
 
 	add(ctx, t, backend, &withReserved, "a")
 	require.NoError(t, backend.Announce(ctx, reserved, "v1"))
+
+	_, err := backend.WriteMeta(ctx, metaKey, &store.MetaWrite{
+		UpdatedAt: time.Unix(1, 0).UTC(), Layout: ref.Layout, Mode: modeLookup, Members: 1, HasMembers: true,
+	})
+	require.NoError(t, err)
+
+	// the control keys under the member prefix (version key, metadata hash) are no members for a count either
+	count, more, err := backend.Count(ctx, &withReserved, listed)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(1), false}, [2]any{count, more})
 
 	assert.Equal(t, []string{"a"}, scanned(ctx, t, backend, &withReserved))
 
@@ -497,7 +508,10 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 		backend, _ := newStore(t)
 
-		runMeta(t.Context(), t, backend, refOf(t, store.LayoutSet).Key+":meta")
+		ref := refOf(t, store.LayoutSet)
+
+		runMeta(t.Context(), t, backend, ref.Key+":meta")
+		runMetaCount(t.Context(), t, backend, ref)
 	})
 
 	t.Run("the pending mark is kept until the write that saw it ends it", func(t *testing.T) {
@@ -609,4 +623,24 @@ func runMeta(ctx context.Context, t *testing.T, backend store.Store, key string)
 	assert.Equal(t, store.Meta{
 		UpdatedAt: stamp, Layout: store.LayoutSet, Mode: modeLookup, Version: three, HasMembers: false,
 	}, meta)
+}
+
+// runMetaCount pins that a record written with a set to count holds the count of the set at the write, whatever count
+// the caller knew.
+func runMetaCount(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
+	t.Helper()
+
+	key := ref.Key + ":meta:counted"
+
+	add(ctx, t, backend, ref, "a", "b", "c")
+
+	_, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
+		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: store.LayoutSet, Mode: modeLookup,
+		CountSet: ref, Members: metaFirst, HasMembers: false,
+	})
+	require.NoError(t, err)
+
+	meta, found, err := backend.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, [3]any{true, true, int64(metaAdd)}, [3]any{found, meta.HasMembers, meta.Members})
 }

@@ -109,6 +109,9 @@ type MetaWrite struct {
 	// ClearPending is the pending id that the write ends: the field is removed in the same step when it still holds
 	// this id (a newer one stays). Empty removes nothing.
 	ClearPending string
+	// CountKey is a set whose members the server counts in the same step as the write, for the count: Members and
+	// HasMembers are then not used. The set must lie in the slot of the metadata key. Empty counts nothing.
+	CountKey string
 	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
 	// HasMembers says that Members is known. When it is false the field is removed from the hash: a stale count is

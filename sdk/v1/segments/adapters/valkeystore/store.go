@@ -108,26 +108,30 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 		return err
 	}
 
-	skip := append([]string{keys.Lock}, ref.Reserved...)
-
 	err = s.admin.EachKey(ctx, ref.Key, func(found []string) error {
-		ids := make([]string, 0, len(found))
-
-		for _, key := range found {
-			if len(key) == len(ref.Key) || slices.Contains(skip, key) {
-				continue
-			}
-
-			ids = append(ids, key[len(ref.Key):])
-		}
-
-		return page(ids)
+		return page(memberIDs(ref, &keys, found))
 	})
 	if err != nil {
 		return fmt.Errorf("scan the member keys: %w", err)
 	}
 
 	return nil
+}
+
+// memberIDs gives the ids of the member keys among keys found under the prefix: the control keys of the segment (the
+// lock, the import keys, the metadata, the version key) and the prefix itself are not members.
+func memberIDs(ref *store.Ref, keys *segmentadmin.RunKeys, found []string) []string {
+	ids := make([]string, 0, len(found))
+
+	for _, key := range found {
+		if len(key) == len(ref.Key) || key == keys.Lock || slices.Contains(ref.Reserved, key) {
+			continue
+		}
+
+		ids = append(ids, key[len(ref.Key):])
+	}
+
+	return ids
 }
 
 // Contains implements [store.Store]: SMISMEMBER for a set, EXISTS for each member key, in one pipeline. A reserved key
@@ -262,6 +266,10 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 		return writes, fmt.Errorf("swap: %w", err)
 	}
 
+	if report != nil && report.CleanupFailed {
+		return writes, fmt.Errorf("swap: %w", store.ErrNotReleased)
+	}
+
 	return writes, nil
 }
 
@@ -286,12 +294,7 @@ func (p *pulled) Next() (segmentadmin.Record, error) {
 // Count implements [store.Store].
 func (s *Store) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
 	if ref.Layout == store.LayoutKeys {
-		count, more, err := s.admin.CountKeys(ctx, ref.Key, limit)
-		if err != nil {
-			return int64(count), more, fmt.Errorf("count: %w", err)
-		}
-
-		return int64(count), more, nil
+		return s.countKeys(ctx, ref, limit)
 	}
 
 	card, err := s.admin.SCard(ctx, ref.Key)
@@ -301,6 +304,33 @@ func (s *Store) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bo
 
 	return card, false, nil
 }
+
+// countKeys counts the member keys with SCAN, up to limit, leaving the control keys out before they count toward the
+// limit, as a scan does.
+func (s *Store) countKeys(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
+	keys, err := keysOf(ref, "")
+	if err != nil {
+		return 0, false, err
+	}
+
+	counter := segmentadmin.NewKeyCounter(limit)
+
+	err = s.admin.EachKey(ctx, ref.Key, func(found []string) error {
+		if counter.Add(memberIDs(ref, &keys, found)) {
+			return errCounted
+		}
+
+		return nil
+	})
+	if err != nil && !errors.Is(err, errCounted) {
+		return int64(counter.Count()), counter.More(), fmt.Errorf("count: %w", err)
+	}
+
+	return int64(counter.Count()), counter.More(), nil
+}
+
+// errCounted stops the scan of countKeys when its counter is full.
+var errCounted = errors.New("counted")
 
 // Announce implements [store.Store].
 func (s *Store) Announce(ctx context.Context, key, value string) error {
@@ -324,10 +354,15 @@ func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 
 // WriteMeta implements [store.Store].
 func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
-	version, err := s.admin.WriteMeta(ctx, key, &segmentadmin.MetaWrite{
+	write := &segmentadmin.MetaWrite{
 		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: meta.Mode,
 		Members: meta.Members, HasMembers: meta.HasMembers, ClearPending: meta.ClearPending,
-	})
+	}
+	if meta.CountSet != nil {
+		write.CountKey = meta.CountSet.Key
+	}
+
+	version, err := s.admin.WriteMeta(ctx, key, write)
 	if err != nil {
 		return 0, fmt.Errorf("write the metadata: %w", err)
 	}

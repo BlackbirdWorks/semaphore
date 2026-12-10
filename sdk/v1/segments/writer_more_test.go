@@ -208,3 +208,62 @@ func TestWriter_Bump(t *testing.T) {
 		})
 	}
 }
+
+// TestWriter_AddRemove_dryRun pins that a dry run of Add and Remove reports the planned changes from read-only lookups
+// and writes nothing.
+func TestWriter_AddRemove_dryRun(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		segment     string
+		seed        []string
+		input       []string
+		wantMembers []string
+		want        segments.Report
+		remove      bool
+	}{
+		{
+			name: "add reports the new ids once and the known ones as unchanged", segment: segVIP,
+			seed: []string{"a"}, input: []string{"a", "b", "b", "c"}, wantMembers: []string{"a"},
+			want: segments.Report{Read: 4, Accepted: 4, Added: 2, Unchanged: 2, DryRun: true},
+		},
+		{
+			name: "remove reports the stored ids once", segment: segVIP,
+			seed: []string{"a", "b"}, input: []string{"a", "a", "z"}, wantMembers: []string{"a", "b"},
+			remove: true, want: segments.Report{Read: 3, Accepted: 3, Removed: 1, Unchanged: 2, DryRun: true},
+		},
+		{
+			name: "add to a keys layout segment", segment: segCats,
+			seed: []string{"a"}, input: []string{"a", "b"}, wantMembers: []string{"a"},
+			want: segments.Report{Read: 2, Accepted: 2, Added: 1, Unchanged: 1, DryRun: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(tt.segment)
+			mem.Seed(ref, tt.seed...)
+
+			var (
+				rep *segments.Report
+				err error
+			)
+
+			writer := newWriter(t, mem)
+			if tt.remove {
+				rep, err = writer.Remove(t.Context(), tt.segment, tt.input, segments.WithDryRun())
+			} else {
+				rep, err = writer.Add(t.Context(), tt.segment, tt.input, segments.WithDryRun())
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, *rep)
+			assert.Equal(t, tt.wantMembers, mem.Members(ref))
+			assert.Zero(t, countCalls(mem, 0, "APPLY "+tt.segment)+countCalls(mem, 0, "LOCK "+tt.segment))
+		})
+	}
+}

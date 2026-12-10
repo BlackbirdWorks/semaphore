@@ -121,7 +121,7 @@ func TestNewFromDocument(t *testing.T) {
 		{Name: segCats, Connection: "main", Mode: "lookup", Layout: "keys", Key: "my:cats:"},
 	}}
 
-	defs, err := segments.DefinitionsOf(doc)
+	defs, err := segments.DefinitionsOf(doc, "")
 	require.NoError(t, err)
 	assert.Equal(t, []segments.Definition{
 		{Name: segVIP, VersionKey: "my:version"},
@@ -130,7 +130,7 @@ func TestNewFromDocument(t *testing.T) {
 
 	mem := segmentstest.NewMemory()
 
-	writer, err := segments.NewFromDocument(mem, doc, segments.WithWait(instant))
+	writer, err := segments.NewFromDocument(mem, doc, "main", segments.WithWait(instant))
 	require.NoError(t, err)
 
 	rep, err := writer.Set(t.Context(), segVIP, []string{"a"})
@@ -144,8 +144,64 @@ func TestNewFromDocument(t *testing.T) {
 	_, err = segments.NewFromDocument(
 		mem,
 		&flagspec.SegmentsDocument{Segments: []flagspec.SegmentDefinition{{Name: "Bad"}}},
+		"",
 	)
 	require.Error(t, err)
+}
+
+func TestDefinitionsOf_connections(t *testing.T) {
+	t.Parallel()
+
+	doc := &flagspec.SegmentsDocument{Segments: []flagspec.SegmentDefinition{
+		{Name: "east-one", Connection: "east"},
+		{Name: "west-one", Connection: "west"},
+		{Name: "west-two", Connection: "west", Mode: "lookup"},
+		{Name: "static-one", Members: flagspec.MemberList{"a"}},
+	}}
+
+	tests := []struct {
+		name       string
+		connection string
+		wantNames  []string
+		wantErr    string
+	}{
+		{name: "the segments of the east store", connection: "east", wantNames: []string{"east-one"}},
+		{name: "the segments of the west store", connection: "west", wantNames: []string{"west-one", "west-two"}},
+		{name: "a connection without segments", connection: "north"},
+		{
+			name:    "no connection for a document with two",
+			wantErr: "the segments document has segments on the connections east, west: name the connection",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			defs, err := segments.DefinitionsOf(doc, tt.connection)
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, segments.ErrBadDefinition)
+				assert.Contains(t, err.Error(), tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			var names []string
+			for i := range defs {
+				names = append(names, defs[i].Name)
+			}
+
+			assert.Equal(t, tt.wantNames, names)
+		})
+	}
+
+	writer, err := segments.NewFromDocument(segmentstest.NewMemory(), doc, "east", segments.WithWait(instant))
+	require.NoError(t, err)
+
+	_, err = writer.Set(t.Context(), "west-one", []string{"a"})
+	require.ErrorIs(t, err, segments.ErrUnknownSegment)
 }
 
 func TestMetaKey(t *testing.T) {

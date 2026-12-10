@@ -3,6 +3,9 @@ package segments
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
@@ -94,19 +97,35 @@ func validName(name string) bool {
 	return true
 }
 
-// DefinitionsOf reads the dynamic segments of a segments document of the relay (a segment with a connection); the
-// static ones have no store and are skipped. The document is validated first.
-func DefinitionsOf(doc *flagspec.SegmentsDocument) ([]Definition, error) {
+// DefinitionsOf reads the dynamic segments of a segments document of the relay that live on a connection: a segment with
+// a connection; the static ones have no store and are skipped. A document may define segments on several connections,
+// each with its own store, so the connection of the store that the writer will use is given and only its segments are
+// kept. An empty connection is accepted for a document whose dynamic segments are all on one connection; when they are
+// on several, the error names them. The document is validated first.
+func DefinitionsOf(doc *flagspec.SegmentsDocument, connection string) ([]Definition, error) {
 	err := flagspec.ValidateSegments(doc)
 	if err != nil {
 		return nil, fmt.Errorf("segments document: %w", err)
+	}
+
+	names := map[string]struct{}{}
+
+	for i := range doc.Segments {
+		if conn := doc.Segments[i].Connection; conn != "" {
+			names[conn] = struct{}{}
+		}
+	}
+
+	if connection == "" && len(names) > 1 {
+		return nil, fmt.Errorf("%w: the segments document has segments on the connections %s: name the connection of "+
+			"the store", ErrBadDefinition, strings.Join(slices.Sorted(maps.Keys(names)), ", "))
 	}
 
 	var out []Definition
 
 	for i := range doc.Segments {
 		seg := &doc.Segments[i]
-		if seg.Connection == "" {
+		if seg.Connection == "" || connection != "" && seg.Connection != connection {
 			continue
 		}
 

@@ -464,16 +464,13 @@ func (f *Fake) Unlink(ctx context.Context, keys ...string) (int64, bool, error) 
 			return removed, false, err
 		}
 
-		if _, ok := f.sets[key]; ok {
-			removed++
-		}
-
-		if _, ok := f.strs[key]; ok {
+		if f.exists(key) {
 			removed++
 		}
 
 		delete(f.sets, key)
 		delete(f.strs, key)
+		delete(f.hashes, key)
 		delete(f.ttls, key)
 	}
 
@@ -533,10 +530,44 @@ func (f *Fake) KeyTTL(ctx context.Context, key string) (bool, time.Duration, err
 		return false, 0, err
 	}
 
+	return f.exists(key), f.ttls[key], nil
+}
+
+// exists tells whether a key of any type is there; the caller holds the lock.
+func (f *Fake) exists(key string) bool {
 	_, set := f.sets[key]
 	_, str := f.strs[key]
+	_, hash := f.hashes[key]
 
-	return set || str, f.ttls[key], nil
+	return set || str || hash
+}
+
+// keysWith lists the keys of every type that start with the prefix, each once, as a scan of a server does; the
+// caller holds the lock.
+func (f *Fake) keysWith(prefix string) []string {
+	seen := map[string]bool{}
+
+	for key := range f.strs {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	for key := range f.sets {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	for key := range f.hashes {
+		seen[key] = strings.HasPrefix(key, prefix) || seen[key]
+	}
+
+	var out []string
+
+	for key, match := range seen {
+		if match {
+			out = append(out, key)
+		}
+	}
+
+	return out
 }
 
 // CountKeys implements [segmentadmin.Store].
@@ -549,13 +580,7 @@ func (f *Fake) CountKeys(ctx context.Context, prefix string, limit int) (int, bo
 		return 0, false, err
 	}
 
-	count := 0
-
-	for key := range f.strs {
-		if strings.HasPrefix(key, prefix) {
-			count++
-		}
-	}
+	count := len(f.keysWith(prefix))
 
 	if count > limit {
 		return limit, true, nil
@@ -587,7 +612,7 @@ func (f *Fake) EachMember(ctx context.Context, key string, visit func(members []
 	return eachPage(pages, visit)
 }
 
-// EachKey implements [segmentadmin.Store]: the string keys that start with the prefix.
+// EachKey implements [segmentadmin.Store]: the keys of every type that start with the prefix.
 func (f *Fake) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
 	f.mu.Lock()
 
@@ -598,15 +623,7 @@ func (f *Fake) EachKey(ctx context.Context, prefix string, visit func(keys []str
 		return err
 	}
 
-	var items []string
-
-	for key := range f.strs {
-		if strings.HasPrefix(key, prefix) {
-			items = append(items, key)
-		}
-	}
-
-	pages := f.pages(items)
+	pages := f.pages(f.keysWith(prefix))
 
 	f.mu.Unlock()
 
@@ -725,9 +742,12 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 	hash["version"] = strconv.FormatInt(version, 10)
 	hash["updatedAt"], hash["layout"], hash["mode"] = meta.UpdatedAt, meta.Layout, meta.Mode
 
-	if meta.HasMembers {
+	switch {
+	case meta.CountKey != "":
+		hash["members"] = strconv.Itoa(len(f.sets[meta.CountKey]))
+	case meta.HasMembers:
 		hash["members"] = strconv.FormatInt(meta.Members, 10)
-	} else {
+	default:
 		delete(hash, "members")
 	}
 

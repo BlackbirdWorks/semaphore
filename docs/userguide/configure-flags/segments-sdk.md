@@ -57,8 +57,11 @@ func main() {
 }
 ```
 
-Use the same definitions as in your segments file. `segments.NewFromDocument(store, doc)` reads a
-`*flagspec.SegmentsDocument` and takes its dynamic segments. If the relay's connection has a `keyPrefix`, pass
+Use the same definitions as in your segments file. `segments.NewFromDocument(store, doc, "main")` reads a
+`*flagspec.SegmentsDocument` and takes the dynamic segments of the connection `main`, the one your `store` is a client
+of. Segments of other connections are not known to this writer (`ErrUnknownSegment`): make one writer for each
+connection. The name may be empty when the document uses one connection only; with several, the error names them.
+If the relay's connection has a `keyPrefix`, pass
 `segments.WithKeyPrefix`; if its resolver normalizes ids, pass `segments.WithNormalize` and `segments.WithMaxIDBytes`
 with the same values, because the relay looks an id up as it normalizes it.
 
@@ -71,10 +74,12 @@ The mode of the segment decides, not the caller.
 | `lookup` | Changes the members in place. Writes no version key | When its cache entry for the id expires (`lru.ttl` of the segment; at once when its cache is off) |
 | `snapshot` | Changes the members, then writes the version key once | At its next version poll, when it pulls the whole segment again |
 
-- A `snapshot` segment needs `version.key` in its definition to react at once. Without it, `Set` still writes the
-  members and the metadata below, but a relay today only polls a version key.
-- A `snapshot` set that changes a lot is replaced in one atomic step, so no relay reads a half-written set. A small
-  change goes in place. The first load of an empty `snapshot` set counts as a large change.
+- A `snapshot` segment with `version.key` in its definition is pulled by the relay when the value changes. Without it,
+  the relay pulls the whole segment at every scheduled refresh and sees the change then.
+- A `snapshot` set that changes a lot is replaced in one atomic step in the store, so the store never holds a
+  half-written set. A small change goes in place. The first load of an empty `snapshot` set counts as a large change.
+  - A relay pulls a large set in pages. If a swap happens while it is between pages, it can read old and new members
+    together. It reads the new set whole at its next pull, which the version key starts.
 - The share that counts as large is the ids to add and to remove, of all ids in the store and in your list: half or
   more. Change it with `segments.WithSwapShare` (`0` never replaces whole).
 - The same list again writes nothing and announces nothing.
@@ -107,7 +112,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 |---|---|
 | `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
 | `Add`, `Remove` | Change only the ids you give, in place |
-| `Bump(ctx, name)` | Writes the version key (snapshot) and counts the metadata, without a change. Use it after `ErrNotAnnounced` or `ErrMetaNotWritten` |
+| `Bump(ctx, name)` | Writes the version key (snapshot) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when your change was applied |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
 | `Stat(ctx, name)` | Member count, version key value and the metadata |
@@ -140,9 +145,16 @@ metadata is in the slot of the default key of a set.
     so a lock lost in between is noticed by the next one.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing.
+- After `ErrMetaNotWritten`, call the same `Set`, `Add` or `Remove` again: it applies what is missing and records
+  it. `Bump` only announces, it does not apply a list.
+- A lock that stays after a swap that worked comes back as `ErrLockNotReleased` (the change was made and announced;
+  the lock ends by its ttl).
+- `Bump` takes the lock of the segment. If a writer holds it, `Bump` still announces but leaves that writer's
+  pending mark (below) alone.
 - A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
-  The relays are still told (version key of a snapshot segment) and the metadata is written with the real count. Call
-  again with the same list to finish.
+  It then tries to tell the relays (version key of a snapshot segment) and to write the metadata. Those two steps can
+  fail too: the error then also matches `ErrNotAnnounced` (the relays were not told) or `ErrMetaNotWritten`. Check
+  each with `errors.Is`. Call again with the same list to finish.
 - Before its first write, a changing call marks the segment as pending in the metadata hash (field `pending`). The
   successful announcement removes the mark. If the signal could not be written, or the process died after its writes,
   the next call of any writer sends it, even when that call finds nothing to change.
