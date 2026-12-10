@@ -165,17 +165,17 @@ func TestRequireMode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := segment.RequireMode(segAlpha, tt.mode, "redis", tt.store)
+			err := segment.RequireMode(segAlpha, tt.mode, "redis", &tt.store)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
-				assert.True(t, segment.SupportsMode(tt.store, tt.mode))
+				assert.True(t, segment.SupportsMode(&tt.store, tt.mode))
 
 				return
 			}
 
 			require.ErrorIs(t, err, segment.ErrUnsupportedMode)
 			require.EqualError(t, err, tt.wantErr)
-			assert.False(t, segment.SupportsMode(tt.store, tt.mode))
+			assert.False(t, segment.SupportsMode(&tt.store, tt.mode))
 		})
 	}
 }
@@ -200,7 +200,7 @@ func TestRequireVersioner(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := segment.RequireVersioner(segAlpha, "file", tt.store)
+			err := segment.RequireVersioner(segAlpha, "file", &tt.store)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 

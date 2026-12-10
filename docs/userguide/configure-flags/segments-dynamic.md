@@ -91,6 +91,14 @@ redis-cli SET semaphore:segment:beta:version "$(date +%s)"
 
 - A `snapshot` segment reads the version and pulls the set again only when it changed. With no version it pulls the
   whole set at every refresh.
+- On a `valkey` connection, a `snapshot` segment that declares no `version` follows the metadata that the
+  [segments SDK](segments-sdk.md) writes. The relay reads it every `5s`, in one round trip for all such segments of a
+  connection, and pulls the set again only when the SDK changed it. A set written by hand has no metadata and is
+  pulled at every refresh, as before. A `version.key` or `version.value` in the definition wins.
+  - The user of the connection needs `+hmget` too. Without it the relay logs one warning and follows no metadata.
+  - `/info` shows it for each flag set under `config.flagSets[].segments.dynamicStates.snapshots`: `versionSource` (`sdk`, `key` or
+    `value`), and for `sdk` the `version`, `updatedAt` (UTC), `members` and `pending` that the relay read.
+  - A `lookup` segment does not follow it: its cache entries expire, and an SDK change drops nothing.
 - To replace a segment, build the new set under another key and rename it over the old one. Do not delete it and add
   members again. Redis and Valkey remove an empty set, so an emptied segment looks missing.
 - `semaphore-cli segment import` writes a set for you, see [segment](../tooling/segment.md).

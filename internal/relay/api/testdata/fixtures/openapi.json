@@ -273,6 +273,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentVersionInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "storeError": {
             "format": "int64",
             "type": "integer"
@@ -1699,6 +1708,31 @@
         ],
         "type": "object"
       },
+      "SegmentSDKMetaInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updatedAt",
+          "version"
+        ],
+        "type": "object"
+      },
       "SegmentSnapshotInfo": {
         "additionalProperties": false,
         "properties": {
@@ -1753,6 +1787,24 @@
           "name",
           "kind",
           "state"
+        ],
+        "type": "object"
+      },
+      "SegmentVersionInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sdk": {
+            "$ref": "#/components/schemas/SegmentSDKMetaInfo"
+          },
+          "versionSource": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },

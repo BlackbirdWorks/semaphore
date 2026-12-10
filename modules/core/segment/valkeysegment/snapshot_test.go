@@ -576,7 +576,7 @@ func TestStore(t *testing.T) {
 	store := valkeysegment.Capabilities()
 
 	assert.True(t, store.Serves())
-	assert.True(t, segment.SupportsMode(store, segment.ModeLookup))
-	assert.True(t, segment.SupportsMode(store, segment.ModeSnapshot))
-	assert.NoError(t, segment.RequireVersioner("alpha", "valkey", store))
+	assert.True(t, segment.SupportsMode(&store, segment.ModeLookup))
+	assert.True(t, segment.SupportsMode(&store, segment.ModeSnapshot))
+	assert.NoError(t, segment.RequireVersioner("alpha", "valkey", &store))
 }

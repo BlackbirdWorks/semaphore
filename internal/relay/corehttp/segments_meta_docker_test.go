@@ -1,0 +1,140 @@
+//go:build docker
+
+package corehttp_test
+
+import (
+	jsonv2 "encoding/json/v2"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
+)
+
+const (
+	sdkSegment = "vip"
+	sdkMember  = "grace"
+
+	sdkMetaFlagsYAML = `
+f-vip:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: m, query: 'targetingKey in segment("vip")', variation: on}
+  defaultRule: {name: default, variation: off}
+f-hand:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: m, query: 'targetingKey in segment("hand")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+	// Two snapshot segments with no version: vip is written by the SDK, hand by hand.
+	sdkMetaSegmentsYAML = segHeaderYAML +
+		"  - name: vip\n    connection: audiences\n    mode: snapshot\n" +
+		"  - name: hand\n    connection: audiences\n    mode: snapshot\n    key: hand-set\n"
+
+	// The default version interval is 5s: a change is seen within it, and the first read within a second of the start.
+	sdkMetaWait = 40 * time.Second
+)
+
+// A snapshot segment that declares no version follows what the SDK writer records: after a Set of the real writer,
+// the relay serves the new members within the version interval with no other signal, and says in its status that the
+// version comes from the SDK. A segment that nobody wrote through the SDK still follows its set as before.
+func TestE2E_SnapshotFollowsTheSDKMetadata(t *testing.T) {
+	t.Parallel()
+
+	store := startValkey(t)
+
+	backend, err := valkeystore.New(store.client)
+	require.NoError(t, err)
+
+	writer, err := segments.New(backend, []segments.Definition{{Name: sdkSegment, Mode: segments.ModeSnapshot}})
+	require.NoError(t, err)
+
+	_, err = writer.Set(t.Context(), sdkSegment, []string{"ada"})
+	require.NoError(t, err)
+
+	store.add(t, "hand-set", "hal")
+
+	rig := newV2With(t, &v2Options{
+		connections: "  audiences: {type: valkey, addresses: [\"" + store.address + "\"], forceSingleClient: true, " +
+			"lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n",
+		extra: resolverSection, cold: true,
+	})
+	rig.flags[dynFlagsObject] = []byte(sdkMetaFlagsYAML)
+	rig.segments = map[string][]byte{segObjectName: []byte(sdkMetaSegmentsYAML)}
+	rig.sets = valkeyRigSets()
+
+	rig.publish(t)
+	rig.poll(t)
+
+	await := func(flag, key string, want bool, msg string) {
+		t.Helper()
+
+		require.EventuallyWithT(t, func(collect *assert.CollectT) {
+			got, evalErr := tryEval(rig, flag, key)
+			if !assert.NoError(collect, evalErr, msg) {
+				return
+			}
+
+			assert.Equal(collect, want, isMember(got), "%s: %+v", msg, got)
+		}, sdkMetaWait, poll, msg)
+	}
+
+	await("f-vip", "ada", true, "the member that the SDK wrote")
+	await("f-vip", sdkMember, false, "not yet a member")
+
+	_, err = writer.Set(t.Context(), sdkSegment, []string{"ada", sdkMember})
+	require.NoError(t, err)
+
+	await("f-vip", sdkMember, true, "the next Set is served within the version interval, with no version key")
+
+	_, err = writer.Set(t.Context(), sdkSegment, []string{sdkMember})
+	require.NoError(t, err)
+
+	await("f-vip", "ada", false, "a member that the writer removed is gone")
+
+	status := rig.core.Status().Segments.Sets[setName].Snapshots
+	assert.Equal(t, segmentruntime.VersionFromSDK, status[sdkSegment].VersionSource)
+	assert.Equal(t, int64(3), status[sdkSegment].SDK.Version, "one version for each changing call")
+	require.NotNil(t, status[sdkSegment].SDK.Members)
+	assert.Equal(t, int64(1), *status[sdkSegment].SDK.Members)
+	assert.Equal(t, time.UTC, status[sdkSegment].SDK.UpdatedAt.Location())
+
+	// the ops port says the same
+	code, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
+	require.Equal(t, http.StatusOK, code)
+
+	var info model.InfoResponse
+	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NotNil(t, info.Config)
+
+	var shown []model.SegmentVersionInfo
+
+	for i := range info.Config.FlagSets {
+		if info.Config.FlagSets[i].Name == setName {
+			shown = info.Config.FlagSets[i].Segments.DynamicStates.Snapshots
+		}
+	}
+
+	require.Len(t, shown, 2)
+	assert.Equal(t, "hand", shown[0].Name)
+	assert.Empty(t, shown[0].VersionSource)
+	assert.Equal(t, sdkSegment, shown[1].Name)
+	assert.Equal(t, "sdk", shown[1].VersionSource)
+	assert.Equal(t, int64(3), shown[1].SDK.Version)
+
+	// written by hand: no metadata, the set is pulled at every refresh as before
+	await("f-hand", "hal", true, "a member of the hand written set")
+	store.add(t, "hand-set", "hana")
+	await("f-hand", "hana", true, "a hand written set is still read at every refresh")
+
+	assert.Empty(t, status["hand"].VersionSource)
+	assert.Zero(t, status["hand"].SDK)
+}

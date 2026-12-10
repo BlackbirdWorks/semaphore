@@ -293,7 +293,7 @@ segments:
   `valkey` (replace `<password>`; the relay reads it from a `fromEnv` or `fromFile` reference):
 
   ```
-  ACL SETUSER relay on ><password> ~* -@all +hello +smismember +exists +sscan +get +multi +exec
+  ACL SETUSER relay on ><password> ~* -@all +hello +smismember +exists +sscan +get +hmget +multi +exec
   ```
 
   `redis`:

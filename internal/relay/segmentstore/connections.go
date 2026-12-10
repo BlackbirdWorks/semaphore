@@ -225,6 +225,10 @@ func (c *Connections) Bind(
 		binding.Sizer = lazy // only a kind that can count a set: the others are looked up one id at a time
 	}
 
+	if c.StoreTable[connection].Capabilities.Meta != nil {
+		binding.Meta = lazy // only a kind that reads the metadata of the segment writer
+	}
+
 	return binding, nil
 }
 
@@ -340,6 +344,7 @@ var (
 	_ segment.SnapshotSource = (*lazyBinding)(nil)
 	_ segment.Versioner      = (*lazyBinding)(nil)
 	_ segment.Sizer          = (*lazyBinding)(nil)
+	_ segment.MetaWatcher    = (*lazyBinding)(nil)
 )
 
 // Contains implements [segment.Provider].
@@ -374,6 +379,36 @@ func (l *lazyBinding) Version(ctx context.Context, name string) (string, error) 
 	}
 
 	return version, nil
+}
+
+// RefreshMeta implements [segment.MetaWatcher]: a connection that is not connected returns an error, one whose store
+// reads no metadata does nothing.
+func (l *lazyBinding) RefreshMeta(ctx context.Context) error {
+	b, err := l.get(ctx)
+	if err != nil {
+		return err
+	}
+
+	if b.Meta == nil {
+		return nil
+	}
+
+	err = b.Meta.RefreshMeta(ctx)
+	if err != nil {
+		return fmt.Errorf("the segment metadata: %w", err)
+	}
+
+	return nil
+}
+
+// MetaOf implements [segment.MetaWatcher].
+func (l *lazyBinding) MetaOf(name string) (segment.SDKMeta, bool) {
+	b := l.inner.Load()
+	if b == nil || b.Meta == nil {
+		return segment.SDKMeta{}, false
+	}
+
+	return b.Meta.MetaOf(name)
 }
 
 // Size implements [segment.Sizer]: a connection that is not connected, or whose store has no count, returns an error.

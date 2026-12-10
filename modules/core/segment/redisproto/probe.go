@@ -17,6 +17,8 @@ const ProbeID = "init-probe"
 const (
 	CommandGet   = "GET"
 	CommandSScan = "SSCAN"
+	// CommandHMGet reads fields of the metadata hash of a segment.
+	CommandHMGet = "HMGET"
 )
 
 // ProbeKeys returns the keys that Init probes. A namespace is the key of a set up to its hash tag, or the prefix of

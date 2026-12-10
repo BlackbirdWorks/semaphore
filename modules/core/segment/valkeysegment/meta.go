@@ -1,0 +1,275 @@
+package valkeysegment
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"strconv"
+
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+)
+
+var _ segment.MetaWatcher = (*Provider)(nil)
+
+// metaState is what the provider read of the metadata of the segments that follow it.
+type metaState struct {
+	seen map[string]segment.SDKMeta
+	bad  map[string]bool
+}
+
+// metaKeyOf is the key of the metadata of a segment that follows it, and empty for one that does not: a version key of
+// the definition wins.
+func metaKeyOf(prefix, name string, opt *SegmentOptions) string {
+	if !opt.MetaVersion || opt.VersionKey != "" {
+		return ""
+	}
+
+	return redisproto.MetaKey(prefix, name)
+}
+
+// metaNames returns the names of the segments that follow the SDK metadata, sorted.
+func metaNames(segs map[string]*segmentConfig) []string {
+	var names []string
+
+	for name, cfg := range segs {
+		if cfg.metaKey != "" {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
+}
+
+// MetaOf implements [segment.MetaWatcher]: the metadata that the last RefreshMeta read for the segment.
+func (p *Provider) MetaOf(name string) (segment.SDKMeta, bool) {
+	p.metaMu.Lock()
+	defer p.metaMu.Unlock()
+
+	meta, ok := p.meta.seen[name]
+
+	return meta, ok
+}
+
+// metaVersion is the version token of a segment that follows the metadata, and false when it has no metadata.
+func (p *Provider) metaVersion(name string) (string, bool) {
+	meta, ok := p.MetaOf(name)
+	if !ok {
+		return "", false
+	}
+
+	return redisproto.MetaVersionPrefix + strconv.FormatInt(meta.Version, 10), true
+}
+
+// RefreshMeta implements [segment.MetaWatcher]: one HMGET for each segment that follows the metadata, all in one
+// DoMulti (a cluster client sends each to its node). A segment with no metadata is absent, a hash that cannot be
+// decoded is read as absent and reported once with [redisproto.ErrBadMeta] (the error names the segment, never the
+// key or a value). A user that is denied HMGET turns the following off for this provider, with one warning. A failure
+// of the store keeps what was read before and is returned.
+func (p *Provider) RefreshMeta(ctx context.Context) error {
+	if len(p.metaSegs) == 0 || p.metaOff.Load() {
+		return nil
+	}
+
+	if !p.admit() {
+		return ErrClosed
+	}
+	defer p.inflight.Done()
+
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
+		return fmt.Errorf("valkey segment: metadata: %w", ctxErr)
+	}
+
+	builder := p.client.B()
+	cmds := make([]valkey.Completed, 0, len(p.metaSegs))
+
+	for _, name := range p.metaSegs {
+		cmds = append(cmds, builder.Hmget().Key(p.segs[name].metaKey).Field(redisproto.MetaReadFields()...).Build())
+	}
+
+	callCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	results := p.client.DoMulti(callCtx, cmds...)
+	if len(results) != len(cmds) {
+		p.record(ClassProtocol)
+
+		return fmt.Errorf("%w: %d replies for %d commands", ErrProtocol, len(results), len(cmds))
+	}
+
+	return p.applyMeta(ctx, callCtx, results)
+}
+
+// applyMeta reads the replies of RefreshMeta into the state.
+func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.ValkeyResult) error {
+	seen := make(map[string]segment.SDKMeta, len(results))
+	bad := map[string]bool{}
+
+	var errs []error
+
+	for i, name := range p.metaSegs {
+		replyErr := results[i].Error()
+
+		switch {
+		case replyErr == nil:
+			meta, found, err := decodeMeta(&results[i])
+
+			switch {
+			case err != nil:
+				bad[name] = true
+			case found:
+				seen[name] = meta
+			}
+		case isWrongType(replyErr):
+			bad[name] = true // the key holds another kind of value
+		case isDenied(replyErr):
+			p.disableMeta(ctx)
+
+			return nil
+		default:
+			// the store failed for this one: what was read before stays, and the failure is the answer
+			res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+			p.record(res.classify(replyErr))
+
+			errs = append(errs, fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr))
+			p.keepMeta(name, seen, bad)
+		}
+	}
+
+	if len(errs) == 0 {
+		p.record(ClassNone)
+	}
+
+	errs = append(errs, p.storeMeta(seen, bad)...)
+
+	return errors.Join(errs...)
+}
+
+// keepMeta carries what was read before for a segment whose read failed into the new state.
+func (p *Provider) keepMeta(name string, seen map[string]segment.SDKMeta, bad map[string]bool) {
+	p.metaMu.Lock()
+	defer p.metaMu.Unlock()
+
+	if meta, ok := p.meta.seen[name]; ok {
+		seen[name] = meta
+	}
+
+	if p.meta.bad[name] {
+		bad[name] = true
+	}
+}
+
+// storeMeta swaps the new state in and returns an error for each segment whose metadata just became unreadable.
+func (p *Provider) storeMeta(seen map[string]segment.SDKMeta, bad map[string]bool) []error {
+	p.metaMu.Lock()
+	defer p.metaMu.Unlock()
+
+	var errs []error
+
+	for _, name := range slices.Sorted(maps.Keys(bad)) {
+		if !p.meta.bad[name] {
+			errs = append(errs, fmt.Errorf("%w: segment %q: read as a segment with no metadata",
+				redisproto.ErrBadMeta, name))
+		}
+	}
+
+	p.meta = metaState{seen: seen, bad: bad}
+
+	return errs
+}
+
+// decodeMeta decodes one HMGET reply that is not an error. A reply that is not the list of fields, or a hash that
+// cannot be decoded, is [redisproto.ErrBadMeta].
+func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
+	msgs, err := res.ToArray()
+	if err != nil {
+		return segment.SDKMeta{}, false, fmt.Errorf("%w: not a list", redisproto.ErrBadMeta)
+	}
+
+	values := make([]string, len(msgs))
+	present := make([]bool, len(msgs))
+
+	for i := range msgs {
+		text, textErr := msgs[i].ToString()
+
+		switch {
+		case textErr == nil:
+			values[i], present[i] = text, true
+		case valkey.IsValkeyNil(textErr):
+		default:
+			return segment.SDKMeta{}, false, fmt.Errorf("%w: field %d", redisproto.ErrBadMeta, i)
+		}
+	}
+
+	reply, found, err := redisproto.DecodeMetaReply(values, present)
+	if err != nil {
+		return segment.SDKMeta{}, false, fmt.Errorf("decode the metadata: %w", err)
+	}
+
+	if !found {
+		return segment.SDKMeta{}, false, nil
+	}
+
+	meta := reply.Meta
+
+	return segment.SDKMeta{
+		UpdatedAt: meta.UpdatedAt, Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
+		Pending: reply.Pending,
+	}, true, nil
+}
+
+// disableMeta turns the following of the metadata off for this provider, with one warning: the user has no HMGET
+// permission, and the segments are followed as they were before the feature (a set with no version is read in full at
+// every refresh). A provider never turns it back on.
+func (p *Provider) disableMeta(ctx context.Context) {
+	if !p.metaOff.CompareAndSwap(false, true) {
+		return
+	}
+
+	p.metaMu.Lock()
+	p.meta = metaState{}
+	p.metaMu.Unlock()
+
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+		"valkey segments: the user has no HMGET permission (+hmget), so the relay does not follow the metadata of "+
+			"the segment writer: a snapshot segment with no version is read in full at every refresh; grant the "+
+			"permission to follow it")
+}
+
+// probeMeta sends the metadata read of the first segment that follows it, the way RefreshMeta sends it: a denial turns
+// the following off with one warning and Init goes on; any other failure fails Init.
+func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
+	if len(p.metaSegs) == 0 || p.metaOff.Load() {
+		return nil
+	}
+
+	builder := p.client.B()
+	cmd := builder.Hmget().Key(p.segs[p.metaSegs[0]].metaKey).Field(redisproto.MetaFieldVersion).Build()
+
+	replies := p.client.DoMulti(callCtx, cmd)
+	if len(replies) != 1 {
+		return p.initFailed(ctx, ClassProtocol, "")
+	}
+
+	err := replies[0].Error()
+
+	switch {
+	case err == nil, isWrongType(err):
+		return nil // a key of another kind is read as absent by RefreshMeta
+	case isDenied(err):
+		p.disableMeta(ctx)
+
+		return nil
+	}
+
+	return p.initFailed(ctx, res.classify(err), redisproto.CommandHMGet)
+}

@@ -1,0 +1,425 @@
+package valkeysegment_test
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+)
+
+const (
+	metaPrefix  = "p:"
+	nameHMGet   = "HMGET"
+	metaUpdated = "2026-12-01T10:00:00Z"
+	// metaBasePairs are the items of the fields that every metadata has.
+	metaBasePairs = 8
+)
+
+func metaKeyOf(name string) string { return redisproto.MetaKey(metaPrefix, name) }
+
+// writeMeta stores the metadata that the SDK writes after a change.
+func writeMeta(srv *stubServer, name string, version int, extra ...string) {
+	pairs := make([]string, 0, len(extra)+metaBasePairs)
+	pairs = append(pairs, "version", strconv.Itoa(version), "updatedAt", metaUpdated, "layout", "set", "mode",
+		"snapshot")
+
+	srv.setHash(metaKeyOf(name), append(pairs, extra...)...)
+}
+
+// metaProvider is a provider with the segments alpha ... (one for each name) that follow the metadata.
+func metaProvider(tb testing.TB, srv *stubServer, names ...string) *valkeysegment.Provider {
+	tb.Helper()
+
+	segs := map[string]valkeysegment.SegmentOptions{}
+	for _, name := range names {
+		segs[name] = valkeysegment.SegmentOptions{Key: "seg:{" + name + "}", MetaVersion: true, Snapshot: true}
+	}
+
+	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix})
+	require.NoError(tb, err)
+
+	tb.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
+		defer cancel()
+
+		_ = prov.Shutdown(ctx)
+	})
+
+	return prov
+}
+
+func loggedContext(t *testing.T) (context.Context, *bytes.Buffer) {
+	t.Helper()
+
+	var logs bytes.Buffer
+
+	return logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil))), &logs
+}
+
+// The version of a segment that follows the metadata is the version of the metadata once RefreshMeta read it: it
+// moves with the writer, a version that goes back is another token, and a segment with no metadata has no version.
+func TestProvider_RefreshMeta_Version(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+	prov := metaProvider(t, srv, snapAlpha)
+
+	steps := []struct {
+		act         func()
+		name        string
+		wantVersion string
+		wantMeta    segment.SDKMeta
+		wantFound   bool
+	}{
+		{name: "before any read", act: func() { writeMeta(srv, snapAlpha, 3) }},
+		{
+			name: "read", act: func() {}, wantVersion: "m:3", wantFound: true,
+			wantMeta: segment.SDKMeta{Version: 3, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+		},
+		{
+			name: "the writer changed it, with a count and a mark", act: func() {
+				writeMeta(srv, snapAlpha, 4, "members", "12", "pending", "chg-1")
+			},
+			wantVersion: "m:4", wantFound: true,
+			wantMeta: segment.SDKMeta{
+				Version: 4, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), Members: 12, HasMembers: true,
+				Pending: true,
+			},
+		},
+		{
+			name: "a version that goes back is another token", act: func() { writeMeta(srv, snapAlpha, 2) },
+			wantVersion: "m:2", wantFound: true,
+			wantMeta: segment.SDKMeta{Version: 2, UpdatedAt: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)},
+		},
+		{name: "the metadata is gone", act: func() { srv.removeHash(metaKeyOf(snapAlpha)) }},
+	}
+
+	for _, step := range steps {
+		step.act()
+
+		if step.name != "before any read" {
+			require.NoError(t, prov.RefreshMeta(t.Context()), step.name)
+		}
+
+		meta, found := prov.MetaOf(snapAlpha)
+		assert.Equal(t, step.wantFound, found, step.name)
+		assert.Equal(t, step.wantMeta, meta, step.name)
+
+		version, err := prov.Version(t.Context(), snapAlpha)
+		if step.wantVersion == "" {
+			require.ErrorIs(t, err, segment.ErrNoVersion, step.name)
+			assert.Empty(t, version, step.name)
+
+			continue
+		}
+
+		require.NoError(t, err, step.name)
+		assert.Equal(t, step.wantVersion, version, step.name)
+	}
+}
+
+// All the segments that follow the metadata are read in one round trip, whatever their number.
+func TestProvider_RefreshMeta_OneRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		names []string
+	}{
+		{name: "one segment", names: []string{"a"}},
+		{name: "six segments", names: []string{"a", "b", "c", "d", "e", "f"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+			prov := metaProvider(t, srv, tt.names...)
+
+			for i, name := range tt.names {
+				writeMeta(srv, name, i+1)
+			}
+
+			writes := srv.writes.Load()
+
+			require.NoError(t, prov.RefreshMeta(t.Context()))
+
+			assert.Equal(t, int64(1), srv.writes.Load()-writes, "one write of the client")
+			assert.Equal(t, len(tt.names), srv.count("hmget"), "one HMGET for each segment")
+
+			for i, name := range tt.names {
+				version, err := prov.Version(t.Context(), name)
+				require.NoError(t, err)
+				assert.Equal(t, "m:"+strconv.Itoa(i+1), version, name)
+			}
+		})
+	}
+}
+
+// A metadata that cannot be read is read as none and reported once, without a key or a value in the text.
+func TestProvider_RefreshMeta_BadMetadata(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		write func(srv *stubServer)
+		name  string
+	}{
+		{
+			name: "a version that is not an integer",
+			write: func(srv *stubServer) {
+				srv.setHash(metaKeyOf(snapAlpha), "version", "secret-not-a-number", "updatedAt", metaUpdated,
+					"layout", "set", "mode", "snapshot")
+			},
+		},
+		{
+			name:  "a hash with the version only",
+			write: func(srv *stubServer) { srv.setHash(metaKeyOf(snapAlpha), "version", "3") },
+		},
+		{name: "a key of another type", write: func(srv *stubServer) { srv.FailSegment(snapAlpha) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+			prov := metaProvider(t, srv, snapAlpha)
+
+			tt.write(srv)
+
+			err := prov.RefreshMeta(t.Context())
+			require.ErrorIs(t, err, redisproto.ErrBadMeta)
+			assert.NotContains(t, err.Error(), metaPrefix, "no key in the text")
+			assert.NotContains(t, err.Error(), "secret", "no value in the text")
+
+			require.NoError(t, prov.RefreshMeta(t.Context()), "reported once")
+
+			_, found := prov.MetaOf(snapAlpha)
+			assert.False(t, found)
+
+			_, err = prov.Version(t.Context(), snapAlpha)
+			require.ErrorIs(t, err, segment.ErrNoVersion)
+
+			// readable again, and bad again: reported again
+			writeMeta(srv, snapAlpha, 1)
+			srv.Heal()
+			require.NoError(t, prov.RefreshMeta(t.Context()))
+
+			version, err := prov.Version(t.Context(), snapAlpha)
+			require.NoError(t, err)
+			assert.Equal(t, "m:1", version)
+
+			tt.write(srv)
+			require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta)
+		})
+	}
+}
+
+// A definition that declares a version key keeps it: the metadata is not read and not used for it, and a segment of
+// another kind (a lookup segment, with no MetaVersion) is left out.
+func TestProvider_RefreshMeta_DeclaredVersionWins(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+	srv.values[snapVerKey] = "declared"
+	writeMeta(srv, snapAlpha, 9)
+	writeMeta(srv, "lookup", 9)
+
+	segs := map[string]valkeysegment.SegmentOptions{
+		snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, MetaVersion: true},
+		"lookup":  {Key: "seg:{lookup}"},
+	}
+
+	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
+
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+	require.NoError(t, prov.Init(t.Context()))
+
+	version, err := prov.Version(t.Context(), snapAlpha)
+	require.NoError(t, err)
+	assert.Equal(t, "v:declared", version)
+	assert.Zero(t, srv.count("hmget"), "no segment follows the metadata: nothing is read, Init probes nothing")
+
+	_, found := prov.MetaOf(snapAlpha)
+	assert.False(t, found)
+}
+
+// A user that is denied HMGET keeps the segments as they were before the feature, with one warning that names the
+// permission: found by Init, or by the first read when Init did not run.
+func TestProvider_RefreshMeta_Denied(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		init     bool
+		wantHmgs int
+	}{
+		{name: "found by Init", init: true, wantHmgs: 1},
+		{name: "found by the first read (one batch of two)", init: false, wantHmgs: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+			srv.refuse(nameHMGet)
+			writeMeta(srv, snapAlpha, 3)
+
+			prov := metaProvider(t, srv, snapAlpha, "beta")
+			ctx, logs := loggedContext(t)
+
+			if tt.init {
+				require.NoError(t, prov.Init(ctx))
+			}
+
+			for range 3 {
+				require.NoError(t, prov.RefreshMeta(ctx))
+			}
+
+			require.NoError(t, prov.Init(ctx), "Init again")
+
+			assert.Equal(t, 1, strings.Count(logs.String(), "+hmget"), "one warning that names the permission")
+			assert.Equal(t, tt.wantHmgs, srv.count("hmget"), "no read after the denial")
+
+			_, err := prov.Version(ctx, snapAlpha)
+			require.ErrorIs(t, err, segment.ErrNoVersion)
+
+			_, found := prov.MetaOf(snapAlpha)
+			assert.False(t, found)
+		})
+	}
+}
+
+// Init probes the read of the metadata once, and fails for a failure that is not a denial.
+func TestProvider_Init_ProbesTheMetadataRead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		refuseRaw string
+		wantErr   bool
+		wantHmgs  int
+	}{
+		{name: "allowed", wantHmgs: 1},
+		{name: "another failure", refuseRaw: "-LOADING the dataset is loading\r\n", wantErr: true, wantHmgs: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+			if tt.refuseRaw != "" {
+				srv.refuseWith(nameHMGet, tt.refuseRaw)
+			}
+
+			prov := metaProvider(t, srv, snapAlpha, "beta")
+
+			err := prov.Init(t.Context())
+
+			if tt.wantErr {
+				require.ErrorIs(t, err, valkeysegment.ErrInit)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantHmgs, srv.count("hmget"), "one probe for all the segments")
+		})
+	}
+}
+
+// A store that fails keeps what was read before and the error is returned; a segment with a wrong reply shape is a
+// protocol error.
+func TestProvider_RefreshMeta_StoreFailure(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+	prov := metaProvider(t, srv, snapAlpha)
+	writeMeta(srv, snapAlpha, 3)
+
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+
+	srv.Fail()
+
+	require.Error(t, prov.RefreshMeta(t.Context()))
+
+	version, err := prov.Version(t.Context(), snapAlpha)
+	require.NoError(t, err)
+	assert.Equal(t, "m:3", version, "what was read before stays")
+
+	srv.Heal()
+	writeMeta(srv, snapAlpha, 4)
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+
+	version, err = prov.Version(t.Context(), snapAlpha)
+	require.NoError(t, err)
+	assert.Equal(t, "m:4", version)
+
+	srv.answerOnly(nameHMGet, "$3\r\nfoo\r\n")
+	require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta, "a reply that is not a list")
+}
+
+// A provider with no segment that follows the metadata, and one that is closed, read nothing.
+func TestProvider_RefreshMeta_NothingToRead(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+
+	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
+		Segments: map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+	assert.Zero(t, srv.count("hmget"))
+	require.NoError(t, prov.Shutdown(t.Context()))
+
+	closed := metaProvider(t, newStubServer(t), snapAlpha)
+	require.NoError(t, closed.Shutdown(t.Context()))
+	require.ErrorIs(t, closed.RefreshMeta(t.Context()), valkeysegment.ErrClosed)
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	live := metaProvider(t, newStubServer(t), snapAlpha)
+	require.ErrorIs(t, live.RefreshMeta(canceled), context.Canceled)
+}
+
+// A failure of the store does not make a segment with an unreadable metadata readable: it is not reported again when
+// the store is back. A field that is not a string is an unreadable metadata too.
+func TestProvider_RefreshMeta_BadMetadataSurvivesAFailure(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+	prov := metaProvider(t, srv, snapAlpha)
+
+	srv.setHash(metaKeyOf(snapAlpha), "version", "x")
+	require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta)
+
+	srv.Fail()
+	require.Error(t, prov.RefreshMeta(t.Context()))
+	srv.Heal()
+	require.NoError(t, prov.RefreshMeta(t.Context()), "still the same unreadable metadata: reported once")
+
+	writeMeta(srv, snapAlpha, 1)
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+
+	srv.answerOnly(nameHMGet, "*6\r\n:1\r\n:1\r\n:1\r\n:1\r\n:1\r\n:1\r\n")
+	require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta)
+}

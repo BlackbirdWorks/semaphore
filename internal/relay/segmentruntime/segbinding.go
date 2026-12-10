@@ -43,6 +43,8 @@ type segBinding struct {
 	sizer          segment.Sizer
 	initer         segment.Initializer
 	versioner      segment.Versioner
+	meta           segment.MetaWatcher
+	sources        map[string]VersionSource
 	source         segment.SnapshotSource
 	apply          func()
 	lastClass      map[string]snapshot.Class
@@ -52,6 +54,7 @@ type segBinding struct {
 	holders        map[string]*snapshot.Holder
 	refused        map[string]error
 	holdErr        string
+	metaErr        string
 	connection     string
 	probeErr       string
 	holds          []string
@@ -290,6 +293,7 @@ func (e *Env) bindObject(
 	for _, def := range defs {
 		bounds = append(bounds, BoundDefinition{
 			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), VersionKey: versionKey(def),
+			MetaVersion: followsMeta(def),
 		})
 
 		interval := pollInterval(def)
@@ -345,10 +349,34 @@ func (e *Env) bindObject(
 	slices.Sort(out.snapshots)
 
 	out.arm(segs, binding)
+	out.followMeta(defs, binding)
 
 	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key]})
 
 	return out, nil
+}
+
+// followMeta records where the version of each snapshot segment comes from. A definition that declares a key or a
+// value keeps it: the metadata of the segment writer is the version only of a snapshot segment that declares none, on
+// a store that reads it.
+func (b *segBinding) followMeta(defs []*flagspec.SegmentDefinition, binding *Binding) {
+	b.sources = map[string]VersionSource{}
+
+	for _, def := range defs {
+		if !isSnapshot(def) {
+			continue
+		}
+
+		switch {
+		case versionKey(def) != "":
+			b.sources[def.Name] = VersionFromKey
+		case versionOf(def).Value != "":
+			b.sources[def.Name] = VersionFromValue
+		case binding.Meta != nil:
+			b.sources[def.Name] = VersionFromSDK
+			b.meta = binding.Meta
+		}
+	}
 }
 
 // holdable reports whether a lookup definition may hold its set whole: the set layout (the keys layout has no cheap
@@ -649,7 +677,8 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
 		pass := span.SpanContext()
-		failures := b.refreshHolders(spanCtx, env)
+
+		failures := append(b.refreshMeta(spanCtx), b.refreshHolders(spanCtx, env)...)
 
 		b.endSpan(ctx, span, errors.Join(failures...))
 
@@ -779,6 +808,33 @@ func (b *segBinding) endSpan(ctx context.Context, span tracing.Span, err error) 
 	}
 
 	span.End()
+}
+
+// refreshMeta reads the metadata of the segments that follow it, one round trip for the connection, before the holders
+// read their versions from it. A failure is reported once while it lasts; the holders go on with what was read before.
+func (b *segBinding) refreshMeta(ctx context.Context) []error {
+	if b.meta == nil {
+		return nil
+	}
+
+	call, cancel := context.WithTimeout(ctx, b.pullTimeout)
+	err := b.meta.RefreshMeta(call)
+
+	cancel()
+
+	if err == nil {
+		b.metaErr = ""
+
+		return nil
+	}
+
+	if err.Error() == b.metaErr {
+		return nil
+	}
+
+	b.metaErr = err.Error()
+
+	return []error{fmt.Errorf("connection %q: %w", b.connection, err)}
 }
 
 // refreshHolders refreshes every holder, each under a deadline of its own.

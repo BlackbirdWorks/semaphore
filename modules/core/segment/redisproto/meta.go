@@ -122,3 +122,60 @@ func btoi(on bool) int {
 
 	return 0
 }
+
+// MetaReadFields are the fields that a reader asks of the metadata hash, in the order of the reply that
+// [DecodeMetaReply] reads: the five that [DecodeMeta] needs and [MetaFieldPending].
+func MetaReadFields() []string {
+	return []string{
+		MetaFieldVersion, MetaFieldUpdatedAt, MetaFieldMembers, MetaFieldLayout, MetaFieldMode, MetaFieldPending,
+	}
+}
+
+// MetaReply is a metadata hash that [DecodeMetaReply] read.
+type MetaReply struct {
+	// Meta is what the SDK records after a change.
+	Meta Meta
+	// Pending is true when the hash has the pending field: a change that is begun and not yet announced.
+	Pending bool
+}
+
+// metaPairWidth is the items of a name and its value in the list that [DecodeMeta] reads.
+const metaPairWidth = 2
+
+// DecodeMetaReply reads the reply of HMGET of the fields of [MetaReadFields]: one value for each field, present
+// says which of them the hash has. A hash that has none of them is absent (found is false, no error); one that has
+// some and cannot be decoded is [ErrBadMeta].
+func DecodeMetaReply(values []string, present []bool) (MetaReply, bool, error) {
+	fields := MetaReadFields()
+	if len(values) != len(fields) || len(present) != len(fields) {
+		return MetaReply{}, false, fmt.Errorf("%w: %d values", ErrBadMeta, len(values))
+	}
+
+	pairs := make([]string, 0, metaPairWidth*len(fields))
+	pending := false
+
+	for i, name := range fields {
+		if !present[i] {
+			continue
+		}
+
+		if name == MetaFieldPending {
+			pending = true
+
+			continue
+		}
+
+		pairs = append(pairs, name, values[i])
+	}
+
+	if len(pairs) == 0 && !pending {
+		return MetaReply{}, false, nil
+	}
+
+	meta, err := DecodeMeta(pairs)
+	if err != nil {
+		return MetaReply{}, false, err
+	}
+
+	return MetaReply{Meta: meta, Pending: pending}, true, nil
+}

@@ -38,7 +38,8 @@ func isSnapshotCommand(cmd valkey.Completed) bool { return isSnapshotWords(cmd.C
 // isSnapshotWords is isSnapshotCommand on the words of a command.
 func isSnapshotWords(words []string) bool {
 	return len(words) > 0 &&
-		(words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet || words[0] == commandSCard)
+		(words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet || words[0] == commandSCard ||
+			words[0] == redisproto.CommandHMGet)
 }
 
 // run sends one command under the timeout of the provider (a pinned read does not matter here: the client never sends
@@ -104,6 +105,10 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 	}
 
 	if cfg.versionKey == "" {
+		if token, ok := p.metaVersion(name); ok {
+			return token, nil // the segment follows the metadata of its writer, which RefreshMeta read
+		}
+
 		return "", fmt.Errorf("%w: %q", ErrNoVersionKey, name)
 	}
 
@@ -299,5 +304,6 @@ func Capabilities() segment.StoreCapabilities {
 		Source:    (*Provider)(nil),
 		Versioner: (*Provider)(nil),
 		Sizer:     (*Provider)(nil),
+		Meta:      (*Provider)(nil),
 	}
 }
