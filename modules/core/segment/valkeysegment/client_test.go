@@ -344,8 +344,8 @@ type gateClient struct {
 	inflight atomic.Int32
 	// held counts the calls that are held after their peak was recorded: a test that reads the peak waits on it and
 	// not on inflight, which a call raises before it records the peak.
-	held atomic.Int32
-	peak atomic.Int32
+	held     atomic.Int32
+	peak     atomic.Int32
 	calls    atomic.Int32
 	once     sync.Once
 	openOnce sync.Once
