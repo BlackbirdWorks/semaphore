@@ -54,7 +54,8 @@ const (
 )
 
 // MaxClusterConcurrency is the most DoMulti calls that one lookup call has in flight on a cluster client with
-// Options.Atomic: each hash slot is a transaction in a DoMulti of its own.
+// Options.Atomic: each hash slot of the sets is a transaction in a DoMulti of its own, and the member keys of the
+// keys layout are one more DoMulti. A call that reaches more slots goes out in waves of this size.
 const MaxClusterConcurrency = 16
 
 // DefaultConnWriteTimeout is the ConnWriteTimeout that [Dial] sets when the option is zero: ten call timeouts (zero
@@ -81,11 +82,16 @@ type Options struct {
 	// Logger. On, all the lookups of a call (every set and keys segment) go to the store in one batch of MULTI, the
 	// commands and EXEC: one flush and one round trip, and the server runs the commands with nothing in between, so
 	// with MissingUnknown a set that is removed or expires during the call is missing for both its EXISTS and its
-	// SMISMEMBER. On a cluster client a transaction cannot span hash slots: the commands go in one transaction for
-	// each slot, at once, so the call is one round trip for each slot. Off, the commands go in one batch with no
-	// transaction: fewer commands, and with MissingUnknown a set that disappears between its two commands can answer
-	// not-a-member for a former member. A transaction goes to the primary, never to a replica: an explicit true with
-	// replica reads moves the lookups there. [New] cannot see the replica reads of its client: it defaults to on.
+	// SMISMEMBER. The user needs the MULTI and EXEC permissions: when it has not, Init fails if Atomic is true here,
+	// and if Atomic is unset it turns the transaction off for the provider and logs one warning (see Status). On a
+	// cluster client a transaction cannot span hash slots: the sets go in one transaction for each slot, at once
+	// (see MaxClusterConcurrency), and the member keys of the keys layout, each atomic alone, go in one plain
+	// DoMulti that valkey-go splits by node, so a call is one round trip for each slot of a set plus one. Off, the
+	// commands go in one batch with no transaction: fewer commands, and with MissingUnknown a set that disappears
+	// between its two commands can answer not-a-member for a former member. A call that runs as a transaction goes
+	// to the primary as a whole, also with replica reads and an explicit true: valkey-go sends a batch with MULTI to
+	// one node, the primary, and only the calls without a transaction read from replicas. [New] cannot see the
+	// replica reads of its client: it defaults to on.
 	Atomic *bool
 	// Logger (optional) receives the INFO line of the replica default of Atomic. Nil discards.
 	Logger *slog.Logger

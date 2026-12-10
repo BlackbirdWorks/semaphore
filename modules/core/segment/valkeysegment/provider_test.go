@@ -805,7 +805,9 @@ func TestInitCapsTheProbes(t *testing.T) {
 	prov := newProvider(
 		t,
 		srv,
-		&valkeysegment.Options{Segments: segs, Timeout: callTimeout, MissingKey: valkeysegment.MissingNotMember},
+		&valkeysegment.Options{
+			Segments: segs, Timeout: callTimeout, MissingKey: valkeysegment.MissingNotMember, Atomic: new(false),
+		},
 	)
 
 	require.NoError(t, prov.Init(context.Background()))

@@ -60,7 +60,10 @@ type Provider struct {
 	ready     atomic.Bool
 	closed    atomic.Bool
 	cluster   bool // the client is a cluster: a transaction is one slot, so one DoMulti for each slot, see do
-	atomic    bool // the commands of a call run in MULTI/EXEC (for each slot of a cluster), see Options.Atomic
+	// tx is true while the commands of a call run in MULTI/EXEC (for each slot of a cluster), see Options.Atomic.
+	// Init turns it off when the store denies the transaction commands and Atomic was not set.
+	tx         atomic.Bool
+	txExplicit bool // Atomic was set in the options: Init fails instead of turning tx off
 }
 
 var (
@@ -96,8 +99,10 @@ func New(client Client, opts *Options) (*Provider, error) {
 		timeout:  opts.Timeout,
 		missing:  opts.MissingKey,
 		maxID:    opts.MaxIDBytes,
-		atomic:   opts.Atomic == nil || *opts.Atomic,
 	}
+
+	prov.tx.Store(opts.Atomic == nil || *opts.Atomic)
+	prov.txExplicit = opts.Atomic != nil
 
 	if prov.maxID == 0 {
 		prov.maxID = DefaultMaxIDBytes
@@ -596,6 +601,9 @@ type Status struct {
 	Ready bool
 	// Closed is true after Shutdown.
 	Closed bool
+	// Transaction is true while the commands of a call run in MULTI/EXEC (Options.Atomic). Init turns it off, with
+	// one warning, when Atomic was not set and the store denies MULTI or EXEC.
+	Transaction bool
 }
 
 // Status returns a snapshot of the health of the provider.
@@ -604,6 +612,7 @@ func (p *Provider) Status() Status {
 		LastFailure: Class(p.lastFail.Load()), //nolint:gosec // G115: only record stores a Class
 		Ready:       p.ready.Load(),
 		Closed:      p.closed.Load(),
+		Transaction: p.tx.Load(),
 	}
 }
 
@@ -627,7 +636,7 @@ func (p *Provider) Health() segment.Health {
 // AtomicExistence implements [segment.AtomicExistencer]: true when missingKey is unknown and the check is on
 // (Options.Atomic), so the EXISTS and the SMISMEMBER of a set are one MULTI/EXEC. With missingKey notMember no
 // existence check is sent and it is false.
-func (p *Provider) AtomicExistence() bool { return p.atomic && p.missing == MissingUnknown }
+func (p *Provider) AtomicExistence() bool { return p.tx.Load() && p.missing == MissingUnknown }
 
 // Shutdown marks the provider closed, so no new call starts, waits for the calls in flight until ctx ends, and then
 // closes the client when the provider owns it (see Dial). The close runs in the background: Shutdown returns the error
@@ -740,6 +749,16 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 	return withKeys
 }
 
+// loneOf marks the steps whose command needs no transaction, see [Provider.do].
+func (p *Provider) loneOf(steps []step) []bool {
+	lone := make([]bool, len(steps))
+	for i, each := range steps {
+		lone[i] = each.kind == kindKey || (each.kind == kindMembers && p.missing != MissingUnknown)
+	}
+
+	return lone
+}
+
 // commands builds the command of each step.
 func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Completed {
 	builder := p.client.B()
@@ -759,22 +778,17 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 	return cmds
 }
 
-// do sends the commands of the steps and returns the reply of each step and the number of round trips (one for each
-// DoMulti). With Options.Atomic off it is one DoMulti of the commands. With it on (the default) the commands go in
-// MULTI ... EXEC, in one DoMulti: one flush and one round trip, and the server runs them with nothing in between. On
-// a cluster client the commands go in a transaction for each slot, because MULTI cannot span slots, and valkey-go
-// panics when one DoMulti mixes a transaction with commands of other slots: each slot is a DoMulti of its own, run
-// at once (see MaxClusterConcurrency).
-func (p *Provider) do(ctx context.Context, cmds []valkey.Completed) ([]reply, int) {
-	if !p.atomic {
-		return p.plain(ctx, cmds), 1
-	}
-
-	groups := [][]int{allOf(len(cmds))}
-	if p.cluster {
-		groups = bySlot(cmds)
-	}
-
+// do sends the commands and returns the reply of each and the number of round trips (one for each DoMulti). lone[i]
+// is true for a command that needs no transaction because it is atomic by itself and no other command of the call
+// must see the same instant: the EXISTS of one member key, and the SMISMEMBER of a set when no EXISTS of its key is
+// sent. With Options.Atomic off the commands go in one DoMulti. With it on (the default) they go in MULTI ... EXEC in
+// one DoMulti: one flush and one round trip, and the server runs them with nothing in between. A cluster client
+// cannot do that: MULTI cannot span slots, and valkey-go panics when one DoMulti mixes a transaction with commands of
+// other slots. There the commands of the lone kind go in one plain DoMulti (valkey-go sends it to each node as it
+// did before the transaction), and the other commands go in a transaction for each slot, a DoMulti each. The groups
+// run at once, at most MaxClusterConcurrency at a time.
+func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool) ([]reply, int) {
+	groups := p.groupsOf(cmds, lone)
 	out := make([]reply, len(cmds))
 	panics := make([]any, len(groups))
 
@@ -783,7 +797,11 @@ func (p *Provider) do(ctx context.Context, cmds []valkey.Completed) ([]reply, in
 	forEachBounded(MaxClusterConcurrency, len(groups), func(grp int) {
 		defer func() { panics[grp] = recover() }()
 
-		p.transaction(ctx, cmds, groups[grp], out)
+		if groups[grp].tx {
+			p.transaction(ctx, cmds, groups[grp].idx, out)
+		} else {
+			p.plain(ctx, cmds, groups[grp].idx, out)
+		}
 	})
 
 	for _, caught := range panics {
@@ -795,16 +813,62 @@ func (p *Provider) do(ctx context.Context, cmds []valkey.Completed) ([]reply, in
 	return out, len(groups)
 }
 
-// plain sends the commands in one DoMulti, with no transaction.
-func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed) []reply {
-	results := p.client.DoMulti(ctx, cmds...)
-	out := make([]reply, len(results))
+// group is the commands of one DoMulti, by index, and whether they run in a transaction.
+type group struct {
+	idx []int
+	tx  bool
+}
 
-	for i := range results {
-		out[i] = replyOf(results[i])
+// groupsOf splits the commands into the DoMulti calls of do.
+func (p *Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
+	if !p.tx.Load() {
+		return []group{{idx: allOf(len(cmds))}}
 	}
 
-	return out
+	if !p.cluster {
+		return []group{{idx: allOf(len(cmds)), tx: true}}
+	}
+
+	var plain, inTx []int
+
+	for i := range cmds {
+		if lone[i] {
+			plain = append(plain, i)
+		} else {
+			inTx = append(inTx, i)
+		}
+	}
+
+	var groups []group
+
+	for _, idx := range bySlot(cmds, inTx) {
+		groups = append(groups, group{idx: idx, tx: true})
+	}
+
+	if len(plain) > 0 {
+		groups = append(groups, group{idx: plain})
+	}
+
+	return groups
+}
+
+// plain sends the commands at idx in one DoMulti, with no transaction, and sets their replies in out.
+func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) {
+	batch := make([]valkey.Completed, len(idx))
+	for n, i := range idx {
+		batch[n] = cmds[i]
+	}
+
+	results := p.client.DoMulti(ctx, batch...)
+	if len(results) != len(batch) {
+		p.fillAll(out, idx, ErrProtocol)
+
+		return
+	}
+
+	for n, i := range idx {
+		out[i] = replyOf(results[n])
+	}
 }
 
 // transaction sends the commands at idx as MULTI, the commands, EXEC, in one DoMulti, and sets their replies in out.
@@ -876,14 +940,14 @@ func allOf(n int) []int {
 	return idx
 }
 
-// bySlot groups the indexes of the commands by the hash slot of their key, in the order of the first command of each
-// slot. The commands of a slot keep their order.
-func bySlot(cmds []valkey.Completed) [][]int {
+// bySlot groups the indexes idx of the commands by the hash slot of their key, in the order of the first command of
+// each slot. The commands of a slot keep their order.
+func bySlot(cmds []valkey.Completed, idx []int) [][]int {
 	var groups [][]int
 
 	slotAt := map[uint16]int{}
 
-	for i := range cmds {
+	for _, i := range idx {
 		slot := cmds[i].Slot()
 
 		pos, ok := slotAt[slot]
@@ -969,7 +1033,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	replies, trips := p.do(callCtx, cmds)
+	replies, trips := p.do(callCtx, cmds, p.loneOf(steps))
 	obs.RoundTrips = trips
 
 	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}

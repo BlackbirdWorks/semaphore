@@ -49,6 +49,7 @@ type stubServer struct {
 	writes   atomic.Int64 // writes of the client side connections, see clientOption
 	pageSize int          // the most members of an SSCAN page, zero means the COUNT of the command
 	allow    int          // data commands still answered before the connection is cut, when cutting
+	slots    string // the reply to CLUSTER SLOTS when set: the stub is then a node of a cluster, see serveCluster
 	stopOnce sync.Once
 	failed   bool
 	cutting  bool // see CutAfter
@@ -352,7 +353,17 @@ func (s *stubServer) handshake(name string, args []string) (string, bool) {
 		}
 
 		return replyOK, true
+	case "READONLY":
+		return replyOK, true
 	case "CLUSTER":
+		s.mu.Lock()
+		slots := s.slots
+		s.mu.Unlock()
+
+		if slots != "" {
+			return slots, true
+		}
+
 		return "-ERR This instance has cluster support disabled\r\n", true // a standalone store
 	}
 
@@ -432,6 +443,8 @@ func (s *stubServer) transactionReply(
 		block.active, block.queued = true, nil
 
 		return replyOK, true
+	case name == cmdEXEC && !block.active:
+		return "-ERR EXEC without MULTI\r\n", true
 	case name == cmdEXEC:
 		queued := block.queued
 		block.active, block.queued = false, nil
@@ -721,4 +734,29 @@ func (s *stubServer) removeKey(key string) {
 	defer s.mu.Unlock()
 
 	delete(s.keys, key)
+}
+
+// serveCluster makes the stubs one shard of a cluster: the first is the primary of every slot and the others are its
+// replicas. The reply of each to CLUSTER SLOTS names them all, so a valkey-go client that dials the primary opens a
+// cluster client with the replicas as read nodes.
+func serveCluster(tb testing.TB, primary *stubServer, replicas ...*stubServer) {
+	tb.Helper()
+
+	var reply strings.Builder
+
+	reply.WriteString("*1\r\n*" + strconv.Itoa(2+1+len(replicas)) + "\r\n:0\r\n:16383\r\n")
+
+	for _, node := range append([]*stubServer{primary}, replicas...) {
+		host, port, err := net.SplitHostPort(node.addr())
+		require.NoError(tb, err)
+
+		reply.WriteString("*4\r\n$" + strconv.Itoa(len(host)) + "\r\n" + host + "\r\n:" + port +
+			"\r\n$2\r\nid\r\n*0\r\n")
+	}
+
+	for _, node := range append([]*stubServer{primary}, replicas...) {
+		node.mu.Lock()
+		node.slots = reply.String()
+		node.mu.Unlock()
+	}
 }

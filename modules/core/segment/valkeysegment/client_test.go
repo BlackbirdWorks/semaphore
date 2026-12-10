@@ -231,10 +231,10 @@ func TestNewSendsOneTransactionForEachSlot(t *testing.T) {
 			wantStates: []segment.State{segment.Member, segment.Unknown, segment.Member},
 		},
 		{
-			name:       "cluster, two sets and a key: one DoMulti and one transaction for each slot",
+			name:       "cluster, two sets and a key: a transaction for each slot, the key plain",
 			mode:       valkey.ClientModeCluster,
 			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk(segGhost, idAlice), lk(segFlags, idAlice)},
-			wantCalls:  []string{"MULTI EXISTS EXEC", txNames, txNames},
+			wantCalls:  []string{"EXISTS", txNames, txNames},
 			wantStates: []segment.State{segment.Member, segment.Unknown, segment.Member},
 		},
 		{
@@ -267,6 +267,10 @@ func TestNewSendsOneTransactionForEachSlot(t *testing.T) {
 			// the commands of a transaction on a cluster name keys of one slot
 			if tt.mode == valkey.ClientModeCluster {
 				for i := range rec.names {
+					if !strings.HasPrefix(rec.names[i], "MULTI") {
+						continue // the plain commands of member keys
+					}
+
 					inner := rec.slots[i][1 : len(rec.slots[i])-1]
 					for _, slot := range inner {
 						assert.Equal(t, inner[0], slot, "the commands of a transaction hash to one slot")
@@ -374,12 +378,15 @@ func TestMaxClusterConcurrency(t *testing.T) {
 	tests := []struct {
 		name      string
 		sets      int
+		keys      int
 		wantPeak  int32
 		wantCalls int32
 	}{
 		{name: "more sets than the bound", sets: 3 * valkeysegment.MaxClusterConcurrency,
 			wantPeak: valkeysegment.MaxClusterConcurrency, wantCalls: 3 * valkeysegment.MaxClusterConcurrency},
 		{name: "fewer sets than the bound", sets: 3, wantPeak: 3, wantCalls: 3},
+		{name: "member keys are one plain DoMulti beside the sets", sets: 3, keys: 40, wantPeak: 4, wantCalls: 4},
+		{name: "member keys alone are one DoMulti", keys: 1000, wantPeak: 1, wantCalls: 1},
 	}
 
 	for _, tt := range tests {
@@ -398,13 +405,19 @@ func TestMaxClusterConcurrency(t *testing.T) {
 			opts := atomicOptions(nil)
 			opts.Timeout = time.Minute
 			opts.Segments = map[string]valkeysegment.SegmentOptions{}
-			lookups := make([]segment.Lookup, tt.sets)
+			lookups := make([]segment.Lookup, tt.sets, tt.sets+tt.keys)
 
 			for i := range lookups {
 				name := "set" + strconv.Itoa(i)
 				opts.Segments[name] = valkeysegment.SegmentOptions{}
 				lookups[i] = lk(name, idAlice)
 			}
+
+			for i := range tt.keys {
+				lookups = append(lookups, lk(segFlags, "id"+strconv.Itoa(i)))
+			}
+
+			opts.Segments[segFlags] = valkeysegment.SegmentOptions{Layout: valkeysegment.LayoutKeys, Key: flagPrefix}
 
 			prov, err := valkeysegment.New(gate, opts)
 			require.NoError(t, err)
@@ -413,7 +426,7 @@ func TestMaxClusterConcurrency(t *testing.T) {
 
 			go func() { done <- prov.Contains(context.Background(), lookups) }()
 
-			if tt.sets >= valkeysegment.MaxClusterConcurrency {
+			if tt.sets+min(tt.keys, 1) >= valkeysegment.MaxClusterConcurrency {
 				select {
 				case <-gate.reached:
 				case <-time.After(closeBound):
@@ -422,7 +435,7 @@ func TestMaxClusterConcurrency(t *testing.T) {
 			} else {
 				require.Eventually(
 					t,
-					func() bool { return gate.inflight.Load() == int32(min(max(tt.sets, math.MinInt32), math.MaxInt32)) },
+					func() bool { return gate.inflight.Load() == tt.wantPeak },
 					closeBound,
 					time.Millisecond,
 					"every set is in flight at once",
@@ -442,7 +455,7 @@ func TestMaxClusterConcurrency(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantPeak, gate.peak.Load(), "peak concurrency")
-			assert.Equal(t, tt.wantCalls, gate.calls.Load(), "one DoMulti for each set")
+			assert.Equal(t, tt.wantCalls, gate.calls.Load(), "one DoMulti for each set, and one for the member keys")
 		})
 	}
 }
