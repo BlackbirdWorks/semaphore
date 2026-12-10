@@ -114,6 +114,10 @@ func StoreCases() []StoreCase {
 			Name: "the metadata counts its version and keeps the members",
 			Want: "1 2 3 members=3 then=false layout=set mode=lookup missing=false", Run: caseMeta,
 		},
+		{
+			Name: "the pending mark is cleared only by its own id",
+			Want: "set=one other=one wrong=one right=none late=none", Run: casePending,
+		},
 	}
 }
 
@@ -632,6 +636,58 @@ func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) stri
 
 	return fmt.Sprintf("%d %d %d members=%s then=%t layout=%s mode=%s missing=%t",
 		one, two, three, atTwo, hasMembers, got["layout"], got["mode"], ok)
+}
+
+// pendingHash is the metadata key of the pending case.
+const pendingHash = liveKey + ":pending"
+
+func pendingOf(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	fields, _, err := store.Fields(ctx, pendingHash)
+	require.NoError(tb, err)
+
+	for _, field := range fields {
+		if field.Name == "pending" {
+			return field.Value
+		}
+	}
+
+	return "none"
+}
+
+func casePending(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	const key = pendingHash
+
+	require.NoError(tb, store.SetPending(ctx, key, "one"))
+
+	set := pendingOf(ctx, tb, store)
+
+	require.NoError(tb, store.ClearPending(ctx, key, "other"))
+
+	other := pendingOf(ctx, tb, store)
+	write := &segmentadmin.MetaWrite{
+		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", ClearPending: "two",
+	}
+
+	_, err := store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	wrong := pendingOf(ctx, tb, store)
+	write.ClearPending = "one"
+
+	_, err = store.WriteMeta(ctx, key, write)
+	require.NoError(tb, err)
+
+	right := pendingOf(ctx, tb, store)
+
+	require.NoError(tb, store.SetPending(ctx, key, "late"))
+	require.NoError(tb, store.ClearPending(ctx, key, "late"))
+
+	return fmt.Sprintf("set=%s other=%s wrong=%s right=%s late=%s", set, other, wrong, right,
+		pendingOf(ctx, tb, store))
 }
 
 // RunStoreCases runs every case of [StoreCases] as a parallel subtest on a store that newStore makes (it is closed

@@ -95,6 +95,11 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 - The `keys` layout is for `lookup` segments only; a definition with `layout: keys` and `snapshot` is refused.
 - The lock and the metadata are never members. A custom `key` in the definition changes the member keys only: the
   metadata keeps `{<name>}`, so on a cluster it is then in another slot than the set.
+- In a `keys` segment, an id that would be the key of the lock, of the metadata or of the version key (for example
+  `:import:lock` under some prefixes) is rejected like an invalid id: it is counted in the report and never written.
+- `New` refuses definitions whose keys meet: the member key (or prefix), version key, lock or metadata key of one
+  segment may not equal, or lie under the prefix of, a key of another (or of the same) segment. The error names the
+  two segments and the kind of key.
 
 ## Calls
 
@@ -138,8 +143,9 @@ metadata is in the slot of the default key of a set.
 - A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
   The relays are still told (version key of a snapshot segment) and the metadata is written with the real count. Call
   again with the same list to finish.
-- If the signal itself could not be written, the same writer sends it with the next call, even when that call finds
-  nothing to change.
+- Before its first write, a changing call marks the segment as pending in the metadata hash (field `pending`). The
+  successful announcement removes the mark. If the signal could not be written, or the process died after its writes,
+  the next call of any writer sends it, even when that call finds nothing to change.
 - Reports, errors and logs hold counts only, never an id.
 
 ## Memory

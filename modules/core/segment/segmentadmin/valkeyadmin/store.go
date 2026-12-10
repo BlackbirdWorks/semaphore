@@ -11,6 +11,7 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -27,6 +28,7 @@ type Store struct {
 	lock   *valkey.Lua
 	claim  *valkey.Lua
 	meta   *valkey.Lua
+	unpend *valkey.Lua
 	apply  *valkey.Lua
 }
 
@@ -43,6 +45,7 @@ func New(client valkey.Client) *Store {
 		lock:   valkey.NewLuaScript(segmentadmin.LockScript),
 		claim:  valkey.NewLuaScript(segmentadmin.ClaimScript),
 		meta:   valkey.NewLuaScript(segmentadmin.MetaScript),
+		unpend: valkey.NewLuaScript(segmentadmin.ClearPendingScript),
 		apply:  valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
 	}
 }
@@ -471,6 +474,7 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 		meta.Mode,
 		strconv.FormatInt(meta.Members, 10),
 		segmentadmin.ScriptFlag(meta.HasMembers),
+		meta.ClearPending,
 	}
 
 	version, err := s.meta.Exec(ctx, s.client, []string{key}, args).AsInt64()
@@ -479,6 +483,28 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 	}
 
 	return version, nil
+}
+
+// SetPending implements [segmentadmin.Store].
+func (s *Store) SetPending(ctx context.Context, key, id string) error {
+	cmd := s.client.B().Hset().Key(key).FieldValue().FieldValue(redisproto.MetaFieldPending, id).Build()
+
+	err := s.client.Do(ctx, cmd).Error()
+	if err != nil {
+		return storeErr("HSET", err)
+	}
+
+	return nil
+}
+
+// ClearPending implements [segmentadmin.Store].
+func (s *Store) ClearPending(ctx context.Context, key, id string) error {
+	err := s.unpend.Exec(ctx, s.client, []string{key}, []string{id}).Error()
+	if err != nil {
+		return storeErr("EVAL", err)
+	}
+
+	return nil
 }
 
 // masters are the nodes that hold keys: the client itself, or every master of a cluster.

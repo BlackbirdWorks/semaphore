@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -150,7 +150,19 @@ type segment struct {
 	metaKey    string
 	versionKey string
 	mode       Mode
+	runKeys    segmentadmin.RunKeys
+	used       []usedKey
 	ref        store.Ref
+}
+
+// kindImport names the import keys of a segment in an error.
+const kindImport = "import key"
+
+// usedKey is a key that a segment uses, with what it is for.
+type usedKey struct {
+	kind   string
+	key    string
+	prefix bool
 }
 
 // Writer reads and writes the members of the segments it was made with. It is safe for concurrent use: two writes to
@@ -158,9 +170,7 @@ type segment struct {
 type Writer struct {
 	store    Store
 	segments map[string]*segment
-	dirty    map[string]bool
 	cfg      config
-	mu       sync.Mutex
 }
 
 // New returns a writer of the segments, over a store adapter.
@@ -185,7 +195,6 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 		store:    backend,
 		cfg:      cfg,
 		segments: make(map[string]*segment, len(defs)),
-		dirty:    map[string]bool{},
 	}
 
 	for i := range defs {
@@ -274,25 +283,52 @@ func (w *Writer) segmentOf(def *Definition) (*segment, error) {
 		return nil, fmt.Errorf("%w: %s: %w", ErrBadDefinition, def.Name, err)
 	}
 
-	reserved := []string{metaKey, keys.Lock}
+	reserved := []string{metaKey, keys.Lock, keys.Last, keys.Committed, keys.Source}
 	if def.VersionKey != "" {
 		reserved = append(reserved, def.VersionKey)
 	}
 
+	memberKind := "member key"
+	if layout == LayoutKeys {
+		memberKind = "member key prefix"
+	}
+
+	used := []usedKey{
+		{kind: memberKind, key: key, prefix: layout == LayoutKeys},
+		{kind: "lock key", key: keys.Lock}, {kind: kindImport, key: keys.Last},
+		{kind: kindImport, key: keys.Committed}, {kind: kindImport, key: keys.Source},
+		{kind: "metadata key", key: metaKey},
+	}
+	if def.VersionKey != "" {
+		used = append(used, usedKey{kind: "version key", key: def.VersionKey})
+	}
+
 	return &segment{
 		ref:     store.Ref{Name: def.Name, Key: key, Layout: layout, Reserved: reserved},
-		metaKey: metaKey, versionKey: def.VersionKey, mode: mode,
+		metaKey: metaKey, versionKey: def.VersionKey, mode: mode, runKeys: keys, used: used,
 	}, nil
 }
 
-// checkOverlap refuses a segment whose key is, or lies under, the key of another (or the key of its metadata or
-// version).
+// checkOverlap refuses a segment that uses a key that another segment uses (or the same segment twice): its member key
+// or prefix, its lock, import, metadata or version key. A key under the member key prefix of a keys layout segment
+// counts as used by that prefix, but the control keys of the segment itself may lie under its own prefix: they are
+// reserved. The error names the two segments and the kinds of key, never a member.
 func (w *Writer) checkOverlap(seg *segment) error {
+	for i, one := range seg.used {
+		for _, two := range seg.used[i+1:] {
+			if one.key == two.key {
+				return overlap(seg, &one, seg, &two)
+			}
+		}
+	}
+
 	for _, other := range w.segments {
-		for _, pair := range [2][2]*segment{{seg, other}, {other, seg}} {
-			if pair[0].ref.Key == pair[1].ref.Key ||
-				pair[0].ref.Layout == LayoutKeys && claims(pair[0].ref.Key, pair[1]) {
-				return fmt.Errorf("%w: the segments %s and %s", ErrKeyOverlap, seg.ref.Name, other.ref.Name)
+		for _, one := range seg.used {
+			for _, two := range other.used {
+				if one.key == two.key || one.prefix && strings.HasPrefix(two.key, one.key) ||
+					two.prefix && strings.HasPrefix(one.key, two.key) {
+					return overlap(seg, &one, other, &two)
+				}
 			}
 		}
 	}
@@ -300,15 +336,21 @@ func (w *Writer) checkOverlap(seg *segment) error {
 	return nil
 }
 
-// claims tells whether a prefix covers a key of the segment.
-func claims(prefix string, seg *segment) bool {
-	for _, key := range []string{seg.ref.Key, seg.metaKey, seg.versionKey} {
-		if key != "" && strings.HasPrefix(key, prefix) {
-			return true
-		}
+func overlap(first *segment, one *usedKey, second *segment, two *usedKey) error {
+	return fmt.Errorf("%w: the %s of segment %s meets the %s of segment %s",
+		ErrKeyOverlap, one.kind, first.ref.Name, two.kind, second.ref.Name)
+}
+
+// reservedMember tells whether a member of a keys layout segment would be one of the keys that the writer keeps next
+// to the members (the lock, the import keys, the metadata, the version key).
+func (seg *segment) reservedMember(id string) bool {
+	if seg.ref.Layout != LayoutKeys {
+		return false
 	}
 
-	return false
+	key := seg.ref.Key + id
+
+	return slices.Contains(seg.ref.Reserved, key) || seg.runKeys.Owns(key)
 }
 
 func (w *Writer) segment(name string) (*segment, error) {
@@ -352,22 +394,3 @@ func (w *Writer) retry(ctx context.Context, step func() error) error {
 
 // stamp is the time of a change, for the version key.
 func stamp() string { return clock.Now().UTC().Format(time.RFC3339Nano) }
-
-// setDirty remembers that a segment was changed and the relays could not be told (or forgets it).
-func (w *Writer) setDirty(name string, dirty bool) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	if dirty {
-		w.dirty[name] = true
-	} else {
-		delete(w.dirty, name)
-	}
-}
-
-func (w *Writer) isDirty(name string) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	return w.dirty[name]
-}

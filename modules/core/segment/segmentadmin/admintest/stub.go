@@ -299,6 +299,8 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.set(args)
 	case "RENAME":
 		return s.rename(args[1], args[2])
+	case "HSET":
+		return s.hset(args)
 	case opGET, "PEXPIRE", "PERSIST":
 		return s.runKey(name, args)
 	case "SCRIPT", "EVALSHA":
@@ -617,6 +619,8 @@ func (s *Stub) eval(args []string) string {
 		reply = s.evalClaim(keys, argv)
 	case strings.HasPrefix(args[1], "-- apply"):
 		reply = s.evalApply(keys, argv)
+	case strings.HasPrefix(args[1], "-- clear pending"):
+		reply = s.evalClearPending(keys, argv)
 	case strings.HasPrefix(args[1], "-- meta"):
 		reply = s.evalMeta(keys, argv)
 	case strings.Contains(args[1], opSREM):
@@ -712,7 +716,34 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 		delete(hash, "members")
 	}
 
+	if len(argv) > 5 && argv[5] != "" && hash["pending"] == argv[5] {
+		delete(hash, "pending")
+	}
+
 	return integer(version)
+}
+
+// hset sets one field of a hash: HSET key field value.
+func (s *Stub) hset(args []string) string {
+	if s.hashes[args[1]] == nil {
+		s.hashes[args[1]] = map[string]string{}
+	}
+
+	_, had := s.hashes[args[1]][args[2]]
+	s.hashes[args[1]][args[2]] = args[3]
+
+	return integer(1 - btoi(had))
+}
+
+// evalClearPending removes the pending field of a hash when it holds the id.
+func (s *Stub) evalClearPending(keys, argv []string) string {
+	if s.hashes[keys[0]]["pending"] != argv[0] {
+		return integer(0)
+	}
+
+	delete(s.hashes[keys[0]], "pending")
+
+	return integer(1)
 }
 
 func (s *Stub) evalClaim(keys, argv []string) string {

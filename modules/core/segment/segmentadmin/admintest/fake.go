@@ -731,7 +731,47 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 		delete(hash, "members")
 	}
 
+	if meta.ClearPending != "" && hash["pending"] == meta.ClearPending {
+		delete(hash, "pending")
+	}
+
 	return version, nil
+}
+
+// SetPending implements [segmentadmin.Store].
+func (f *Fake) SetPending(ctx context.Context, key, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "HSET", key)
+	if err != nil {
+		return err
+	}
+
+	if f.hashes[key] == nil {
+		f.hashes[key] = map[string]string{}
+	}
+
+	f.hashes[key]["pending"] = id
+
+	return nil
+}
+
+// ClearPending implements [segmentadmin.Store].
+func (f *Fake) ClearPending(ctx context.Context, key, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "UNPEND", key)
+	if err != nil {
+		return err
+	}
+
+	if f.hashes[key]["pending"] == id {
+		delete(f.hashes[key], "pending")
+	}
+
+	return nil
 }
 
 // pages cuts a sorted list into the pages that a scan answers.

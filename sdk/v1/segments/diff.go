@@ -35,6 +35,7 @@ type run struct {
 	seg     *segment
 	rep     *Report
 	token   string
+	pending string // the pending id that the signal of this call clears
 	members map[string]uint8
 	chunk   []string
 	stale   int64
@@ -177,8 +178,10 @@ func (r *run) unlock(ctx context.Context) {
 	r.locked = false
 }
 
-// accept normalises an id as the relay does before a lookup. An id with a control character is rejected.
-func (w *Writer) accept(rec *segmentadmin.Record) (string, segmentadmin.Reason) {
+// accept normalises an id as the relay does before a lookup. An id with a control character is rejected, and so is
+// one that would be a key that the writer keeps next to the members of a keys layout segment (its lock, import,
+// metadata or version key): both count as invalid, and the id is never named.
+func (w *Writer) accept(seg *segment, rec *segmentadmin.Record) (string, segmentadmin.Reason) {
 	if rec.Reason != "" {
 		return "", rec.Reason
 	}
@@ -192,7 +195,7 @@ func (w *Writer) accept(rec *segmentadmin.Record) (string, segmentadmin.Reason) 
 		return "", segmentadmin.ReasonEmpty
 	case w.cfg.maxID > 0 && len(id) > w.cfg.maxID:
 		return "", segmentadmin.ReasonTooLong
-	case strings.ContainsFunc(id, unicode.IsControl):
+	case strings.ContainsFunc(id, unicode.IsControl), seg.reservedMember(id):
 		return "", segmentadmin.ReasonInvalid
 	}
 
@@ -248,18 +251,21 @@ func (r *run) diff(ctx context.Context, src Source) error {
 	return r.complete(ctx)
 }
 
-// reconcile is the end of a call that found nothing to change. When an earlier call of this writer could not tell the
-// relays of a change, or the metadata does not say what the store holds (no record, another count: a swap whose reply
-// was lost, a writer that died), it signals now, so a change that happened is never left unannounced.
+// reconcile is the end of a call that found nothing to change. When an earlier call (of this writer or of one that
+// died) began a change and did not finish telling the relays (the pending mark of the metadata is set), or the
+// metadata does not say what the store holds (no record, another count: a swap whose reply was lost), it signals now,
+// so a change that happened is never left unannounced.
 func (r *run) reconcile(ctx context.Context) error {
 	meta, found, err := r.writer.store.Meta(ctx, r.seg.metaKey)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
 
-	if !r.writer.isDirty(r.seg.ref.Name) && found && meta.HasMembers && meta.Members == r.rep.Unchanged {
+	if meta.Pending == "" && found && meta.HasMembers && meta.Members == r.rep.Unchanged {
 		return nil // nothing to do: no write, no signal
 	}
+
+	r.pending = meta.Pending
 
 	return r.signal(ctx)
 }
@@ -312,7 +318,7 @@ func (r *run) readInput(ctx context.Context, src Source) error {
 
 		r.rep.Read++
 
-		id, reason := r.writer.accept(&rec)
+		id, reason := r.writer.accept(r.seg, &rec)
 		if reason != "" {
 			r.rep.Rejected.Add(reason)
 
@@ -388,6 +394,11 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 		return nil
 	}
 
+	err = r.markPending(ctx)
+	if err != nil {
+		return err
+	}
+
 	r.sent = true // from here on, a lost reply may hide a batch that was applied
 
 	batches := slices.Collect(slices.Chunk(ids, r.writer.cfg.batch))
@@ -427,6 +438,11 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 		}
 	}
 
+	err := r.markPending(ctx)
+	if err != nil {
+		return err
+	}
+
 	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
 		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
 		AllowEmpty: r.call.allowEmpty,
@@ -464,27 +480,88 @@ func (r *run) partial(ctx context.Context, err error) error {
 
 // complete announces a change that was applied and records it.
 func (r *run) complete(ctx context.Context) error {
-	if r.call.dryRun || r.rep.Added+r.rep.Removed == 0 {
-		return nil // nothing changed: the relay has nothing to learn
+	if r.call.dryRun {
+		return nil
+	}
+
+	if r.rep.Added+r.rep.Removed == 0 {
+		r.dropPending(ctx) // nothing changed: the relay has nothing to learn
+
+		return nil
 	}
 
 	return r.signal(ctx)
 }
 
+// markPending records in the store, before the first write of the call, that a change is under way and not yet
+// announced. A writer that dies after its writes leaves the mark, and the next call of any writer signals.
+func (r *run) markPending(ctx context.Context) error {
+	if r.pending != "" || r.call.dryRun {
+		return nil
+	}
+
+	id, err := newToken(versionBytes)
+	if err != nil {
+		return err
+	}
+
+	err = r.writer.retry(ctx, func() error {
+		return r.writer.store.SetPending(ctx, r.seg.metaKey, id)
+	})
+	if err != nil {
+		return fmt.Errorf("%w: mark the change pending: %w", ErrMetaNotWritten, err)
+	}
+
+	r.pending = id
+
+	return nil
+}
+
+// dropPending removes the mark of a call that wrote nothing new. A failure leaves it: the next call signals once more,
+// which is harmless.
+func (r *run) dropPending(ctx context.Context) {
+	if r.pending == "" {
+		return
+	}
+
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+
+	_ = r.writer.store.ClearPending(fctx, r.seg.metaKey, r.pending)
+}
+
+// seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
+// one that it saw, so a newer one that a change sets meanwhile stays.
+func (r *run) seePending(ctx context.Context) {
+	if r.pending != "" {
+		return
+	}
+
+	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err == nil {
+		r.pending = meta.Pending
+	}
+}
+
 // signal tells the relays (the version key of a snapshot segment) and records the change in the metadata, on a context
-// of its own. When it fails the writer remembers that the segment is not announced: the next call that finds nothing to
-// change signals then.
+// of its own. The metadata write clears the pending mark (when it is still the one of this call) only when the version
+// key was written: otherwise the mark stays in the store for the next call, of any writer, to find.
 func (r *run) signal(ctx context.Context) error {
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
+	r.seePending(fctx)
+
 	announceErr := r.announce(fctx)
-	metaErr := r.writeMeta(fctx)
-	err := errors.Join(announceErr, metaErr)
 
-	r.writer.setDirty(r.seg.ref.Name, err != nil)
+	ends := r.pending
+	if announceErr != nil {
+		ends = ""
+	}
 
-	return err
+	metaErr := r.writeMeta(fctx, ends)
+
+	return errors.Join(announceErr, metaErr)
 }
 
 // announce writes a new value to the version key of a snapshot segment. The value is the time, a dot and 16 random
@@ -538,7 +615,7 @@ func (r *run) memberCount(ctx context.Context) (count, error) {
 	return count{n: n, ok: !more}, nil
 }
 
-func (r *run) writeMeta(ctx context.Context) error {
+func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	members, err := r.memberCount(ctx)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
@@ -546,7 +623,7 @@ func (r *run) writeMeta(ctx context.Context) error {
 
 	version, err := r.writer.store.WriteMeta(ctx, r.seg.metaKey, &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode),
-		Members: members.n, HasMembers: members.ok,
+		Members: members.n, HasMembers: members.ok, ClearPending: clearPending,
 	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
@@ -585,7 +662,7 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 
 		r.rep.Read++
 
-		id, reason := r.writer.accept(&rec)
+		id, reason := r.writer.accept(r.seg, &rec)
 		if reason != "" {
 			r.rep.Rejected.Add(reason)
 

@@ -43,7 +43,7 @@ func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bo
 	slot := make([]int, 0, len(ids))
 
 	for i, id := range ids {
-		key, reason := w.accept(&Record{ID: id})
+		key, reason := w.accept(seg, &Record{ID: id})
 		if reason != "" {
 			continue
 		}

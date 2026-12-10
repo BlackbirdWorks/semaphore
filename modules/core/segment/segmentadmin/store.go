@@ -91,6 +91,11 @@ type Mutator interface {
 	// WriteMeta records a change in the metadata hash of a segment, in one step on the server: the version grows by
 	// one and the other fields are set (see [MetaWrite]). It returns the new version.
 	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
+	// SetPending records in the metadata hash that a change is under way (field "pending", the id of the change),
+	// without touching the version.
+	SetPending(ctx context.Context, key, id string) error
+	// ClearPending removes the pending field if, and only if, it holds the id.
+	ClearPending(ctx context.Context, key, id string) error
 }
 
 // MetaWrite is what [Mutator.WriteMeta] records. The version is not given: the server counts it.
@@ -101,6 +106,9 @@ type MetaWrite struct {
 	Layout string
 	// Mode is "snapshot" or "lookup".
 	Mode string
+	// ClearPending is the pending id that the write ends: the field is removed in the same step when it still holds
+	// this id (a newer one stays). Empty removes nothing.
+	ClearPending string
 	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
 	// HasMembers says that Members is known. When it is false the field is removed from the hash: a stale count is

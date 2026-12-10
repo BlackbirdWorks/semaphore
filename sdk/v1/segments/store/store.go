@@ -35,7 +35,8 @@ type Ref struct {
 	// Layout is how the members are stored.
 	Layout Layout
 	// Reserved are keys under the prefix of a keys layout segment that are not members (the metadata key, the version
-	// key and the lock key). A scan and a lookup leave them out. The writer never puts an empty entry in it.
+	// key, the lock key and the other import keys). A scan and a lookup leave them out. The writer never puts an empty
+	// entry in it.
 	Reserved []string
 }
 
@@ -73,6 +74,9 @@ type MetaWrite struct {
 	Layout Layout
 	// Mode is "snapshot" or "lookup".
 	Mode string
+	// ClearPending is the pending id (see [Writer.SetPending]) that this write ends: the store removes the pending mark
+	// in the same step when it still holds this id, and leaves a newer one. Empty removes nothing.
+	ClearPending string
 	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
 	// HasMembers says that Members is known. When it is false the store forgets the old count: a stale count is worse
@@ -88,6 +92,8 @@ type Meta struct {
 	Layout Layout
 	// Mode is "snapshot" or "lookup".
 	Mode string
+	// Pending is the id of a change that was begun and not yet announced (see [Writer.SetPending]); empty when none.
+	Pending string
 	// Version grows by one for each recorded change.
 	Version int64
 	// Members is the number of members after the last change; it counts only when HasMembers is true.
@@ -118,7 +124,8 @@ type Reader interface {
 	Count(ctx context.Context, ref *Ref, limit int) (count int64, more bool, err error)
 	// Value reads the version key; ok is false when it does not exist.
 	Value(ctx context.Context, key string) (value string, ok bool, err error)
-	// Meta reads the record of a change at key; ok is false when none was written.
+	// Meta reads the record of a change at key; ok is false when no change was recorded by [Writer.WriteMeta]. A pending
+	// mark that was set before the first record is still returned in meta.Pending, with ok false.
 	Meta(ctx context.Context, key string) (meta Meta, ok bool, err error)
 }
 
@@ -142,6 +149,13 @@ type Writer interface {
 	// WriteMeta records a change in one step: the version grows by one and the other fields are set. It returns the
 	// new version.
 	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
+	// SetPending records, durably in the store, that a change under way is not yet announced: the id replaces any
+	// earlier one and the version is not touched. A writer sets it before the first write of a changing call, and a
+	// successful announcement clears it (see [MetaWrite.ClearPending]), so a writer that dies in between leaves the mark
+	// for the next call to find.
+	SetPending(ctx context.Context, key, id string) error
+	// ClearPending removes the pending mark if, and only if, it holds the id.
+	ClearPending(ctx context.Context, key, id string) error
 }
 
 // Store is what a store of segment members offers to the writer. Every method takes the context of the call. An error

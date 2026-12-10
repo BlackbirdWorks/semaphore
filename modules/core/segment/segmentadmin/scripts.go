@@ -117,7 +117,8 @@ return changed
 `
 
 	// MetaScript: KEYS meta. ARGV updatedAt, layout, mode, members, known ("1" when members is the count; else the
-	// field is removed). Grows the version by one, sets the fields and returns the version.
+	// field is removed), clear (a pending id, or empty). Grows the version by one, sets the fields, removes the pending
+	// field when it holds the clear id, and returns the version.
 	MetaScript = `-- meta
 local version = redis.call('HINCRBY', KEYS[1], 'version', 1)
 redis.call('HSET', KEYS[1], 'updatedAt', ARGV[1], 'layout', ARGV[2], 'mode', ARGV[3])
@@ -126,7 +127,16 @@ if ARGV[5] == '1' then
 else
   redis.call('HDEL', KEYS[1], 'members')
 end
+if ARGV[6] ~= '' and redis.call('HGET', KEYS[1], 'pending') == ARGV[6] then
+  redis.call('HDEL', KEYS[1], 'pending')
+end
 return version
+`
+
+	// ClearPendingScript: KEYS meta. ARGV id. Removes the pending field when it holds the id.
+	ClearPendingScript = `-- clear pending
+if redis.call('HGET', KEYS[1], 'pending') == ARGV[1] then return redis.call('HDEL', KEYS[1], 'pending') end
+return 0
 `
 
 	// UnlockScript: KEYS lock, last, committed. ARGV token. Removes the lock and the last key when the lock is the

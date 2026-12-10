@@ -326,13 +326,33 @@ func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
 	version, err := s.admin.WriteMeta(ctx, key, &segmentadmin.MetaWrite{
 		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: meta.Mode,
-		Members: meta.Members, HasMembers: meta.HasMembers,
+		Members: meta.Members, HasMembers: meta.HasMembers, ClearPending: meta.ClearPending,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("write the metadata: %w", err)
 	}
 
 	return version, nil
+}
+
+// SetPending implements [store.Store].
+func (s *Store) SetPending(ctx context.Context, key, id string) error {
+	err := s.admin.SetPending(ctx, key, id)
+	if err != nil {
+		return fmt.Errorf("mark pending: %w", err)
+	}
+
+	return nil
+}
+
+// ClearPending implements [store.Store].
+func (s *Store) ClearPending(ctx context.Context, key, id string) error {
+	err := s.admin.ClearPending(ctx, key, id)
+	if err != nil {
+		return fmt.Errorf("clear pending: %w", err)
+	}
+
+	return nil
 }
 
 // Meta implements [store.Store].
@@ -347,8 +367,21 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 	}
 
 	pairs := make([]string, 0, len(fields)*pairWidth)
+
+	var pending string
+
 	for _, field := range fields {
+		if field.Name == redisproto.MetaFieldPending {
+			pending = field.Value
+
+			continue
+		}
+
 		pairs = append(pairs, field.Name, field.Value)
+	}
+
+	if len(pairs) == 0 { // only a pending mark: no change was recorded yet
+		return store.Meta{Pending: pending}, false, nil
 	}
 
 	decoded, err := redisproto.DecodeMeta(pairs)
@@ -359,6 +392,7 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 	return store.Meta{
 		UpdatedAt: decoded.UpdatedAt, Layout: store.Layout(decoded.Layout), Mode: decoded.Mode,
 		Version: decoded.Version, Members: decoded.Members, HasMembers: decoded.HasMembers,
+		Pending: pending,
 	}, true, nil
 }
 

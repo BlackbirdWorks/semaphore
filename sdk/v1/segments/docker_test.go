@@ -4,6 +4,7 @@ package segments_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -328,4 +329,69 @@ func TestDocker_largeChangeSwaps(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1002), stat.Count)
 	assert.Equal(t, int64(2), stat.Meta.Version)
+}
+
+var errDied = errors.New("the process died")
+
+// dyingStore applies what a writer sends, and then neither announces nor records: the process of the writer died.
+type dyingStore struct{ store.Store }
+
+func (dyingStore) Announce(context.Context, string, string) error { return errDied }
+
+func (dyingStore) WriteMeta(context.Context, string, *store.MetaWrite) (int64, error) {
+	return 0, errDied
+}
+
+// TestDocker_Set_diesBeforeSignal runs the sequence of a writer that dies after its writes against real Valkey: the
+// pending mark is in the store, so the same list from a new writer announces exactly once.
+func TestDocker_Set_diesBeforeSignal(t *testing.T) {
+	t.Parallel()
+
+	client := valkeyOf(t)
+
+	backend, err := valkeystore.New(client)
+	require.NoError(t, err)
+
+	defs := []segments.Definition{{Name: segVIP, Mode: segments.ModeSnapshot, VersionKey: versionOf}}
+	writerOf := func(back store.Store) *segments.Writer {
+		writer, newErr := segments.New(back, defs, segments.WithSwapShare(0), segments.WithWait(instant))
+		require.NoError(t, newErr)
+
+		return writer
+	}
+
+	ctx := t.Context()
+
+	rep, err := writerOf(backend).Set(ctx, segVIP, []string{"a", "b"})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), rep.MetaVersion)
+
+	_, err = writerOf(dyingStore{Store: backend}).Set(ctx, segVIP, []string{"a", "c"})
+	require.ErrorIs(t, err, errDied)
+
+	meta, _, err := backend.Meta(ctx, vipMeta)
+	require.NoError(t, err)
+	assert.NotEmpty(t, meta.Pending)
+
+	before, _, err := backend.Value(ctx, versionOf)
+	require.NoError(t, err)
+
+	next := writerOf(backend)
+
+	rep, err = next.Set(ctx, segVIP, []string{"c", "a"})
+	require.NoError(t, err)
+	assert.NotEmpty(t, rep.Version)
+	assert.Equal(t, int64(2), rep.MetaVersion)
+
+	after, _, err := backend.Value(ctx, versionOf)
+	require.NoError(t, err)
+	assert.NotEqual(t, before, after)
+
+	meta, _, err = backend.Meta(ctx, vipMeta)
+	require.NoError(t, err)
+	assert.Empty(t, meta.Pending)
+
+	again, err := next.Set(ctx, segVIP, []string{"a", "c"})
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{"", int64(0)}, [2]any{again.Version, again.MetaVersion})
 }

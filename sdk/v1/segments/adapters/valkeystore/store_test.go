@@ -120,6 +120,23 @@ func TestStore_stopped(t *testing.T) {
 
 	_, _, err = backend.Meta(ctx, "m")
 	require.ErrorIs(t, err, context.Canceled)
+
+	require.ErrorIs(t, backend.SetPending(ctx, "m", "x"), context.Canceled)
+	require.ErrorIs(t, backend.ClearPending(ctx, "m", "x"), context.Canceled)
+}
+
+func TestStore_Meta_pendingOnly(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+	srv.SeedHash("m", map[string]string{"pending": "one"})
+
+	backend, err := valkeystore.New(clientOf(t, srv.Addr()))
+	require.NoError(t, err)
+
+	meta, found, err := backend.Meta(t.Context(), "m")
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{store.Meta{Pending: "one"}, false}, [2]any{meta, found})
 }
 
 func TestStore_Replace_keys(t *testing.T) {

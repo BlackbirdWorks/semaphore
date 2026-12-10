@@ -126,7 +126,7 @@ func TestWriter_Set_versions(t *testing.T) {
 
 		assert.Equal(t, step.wantMeta, rep.MetaVersion, step.name)
 		assert.Equal(t, step.wantKey, rep.Version != "", step.name)
-		assert.Equal(t, step.wantVersion, mem.Hash(vipMeta)["version"], step.name)
+		assert.Equal(t, step.wantVersion, mem.Hash(vipMeta)[versionID], step.name)
 	}
 }
 
@@ -188,7 +188,7 @@ func TestWriter_Set_lostSignal(t *testing.T) {
 	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Empty(t, rep.Version)
 	assert.Equal(t, []string{"a", "x", "y", "z"}, mem.Members(ref)) // the swap did happen
-	assert.Equal(t, "1", mem.Hash(vipMeta)["version"])              // and nothing told the relays
+	assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])              // and nothing told the relays
 
 	mem.Heal("ANNOUNCE")
 	mem.Heal("WRITEMETA")
@@ -251,7 +251,7 @@ func TestWriter_Add_unknownCount(t *testing.T) {
 	require.NoError(t, err)
 
 	hash := mem.Hash(catsMeta)
-	assert.Equal(t, "1", hash["version"])
+	assert.Equal(t, "1", hash[versionID])
 	assert.NotContains(t, hash, "members")
 }
 

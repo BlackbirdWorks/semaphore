@@ -11,6 +11,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -28,6 +29,7 @@ type Store struct {
 	claim  *redis.Script
 	apply  *redis.Script
 	meta   *redis.Script
+	unpend *redis.Script
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -44,6 +46,7 @@ func New(client redis.UniversalClient) *Store {
 		claim:  redis.NewScript(segmentadmin.ClaimScript),
 		apply:  redis.NewScript(segmentadmin.ApplyScript),
 		meta:   redis.NewScript(segmentadmin.MetaScript),
+		unpend: redis.NewScript(segmentadmin.ClearPendingScript),
 	}
 }
 
@@ -471,12 +474,32 @@ const applyScriptText = segmentadmin.ApplyScript
 // WriteMeta implements [segmentadmin.Store].
 func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
 	version, err := s.meta.Run(ctx, s.client, []string{key}, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
-		segmentadmin.ScriptFlag(meta.HasMembers)).Int64()
+		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending).Int64()
 	if err != nil {
 		return 0, storeErr("EVAL", err)
 	}
 
 	return version, nil
+}
+
+// SetPending implements [segmentadmin.Store].
+func (s *Store) SetPending(ctx context.Context, key, id string) error {
+	err := s.client.HSet(ctx, key, redisproto.MetaFieldPending, id).Err()
+	if err != nil {
+		return storeErr("HSET", err)
+	}
+
+	return nil
+}
+
+// ClearPending implements [segmentadmin.Store].
+func (s *Store) ClearPending(ctx context.Context, key, id string) error {
+	err := s.unpend.Run(ctx, s.client, []string{key}, id).Err()
+	if err != nil {
+		return storeErr("EVAL", err)
+	}
+
+	return nil
 }
 
 // applyPipe sends the pending batches in one pipeline and adds up what each one changed, also of the batches that

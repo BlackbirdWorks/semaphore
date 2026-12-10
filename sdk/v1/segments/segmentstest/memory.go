@@ -174,18 +174,21 @@ func (m *Memory) Hash(key string) map[string]string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	meta, ok := m.metas[key]
-	if !ok {
-		return map[string]string{}
-	}
+	meta := m.metas[key]
+	out := map[string]string{}
 
-	out := map[string]string{
-		"version": strconv.FormatInt(meta.Version, 10), "updatedAt": meta.UpdatedAt.Format(time.RFC3339Nano),
-		"layout": string(meta.Layout), "mode": meta.Mode,
+	if meta.Version > 0 {
+		out["version"] = strconv.FormatInt(meta.Version, 10)
+		out["updatedAt"] = meta.UpdatedAt.Format(time.RFC3339Nano)
+		out["layout"], out["mode"] = string(meta.Layout), meta.Mode
 	}
 
 	if meta.HasMembers {
 		out["members"] = strconv.FormatInt(meta.Members, 10)
+	}
+
+	if meta.Pending != "" {
+		out["pending"] = meta.Pending
 	}
 
 	return out
@@ -468,13 +471,55 @@ func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrit
 		rec.Members = meta.Members
 	}
 
+	if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
+		rec.Pending = ""
+	}
+
 	m.metas[key] = rec
 
 	return rec.Version, nil
 }
 
+// SetPending implements [store.Store].
+func (m *Memory) SetPending(ctx context.Context, key, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "SETPENDING", key)
+	if err != nil {
+		return err
+	}
+
+	rec := m.metas[key]
+	rec.Pending = id
+	m.metas[key] = rec
+
+	return nil
+}
+
+// ClearPending implements [store.Store].
+func (m *Memory) ClearPending(ctx context.Context, key, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "CLEARPENDING", key)
+	if err != nil {
+		return err
+	}
+
+	rec := m.metas[key]
+	if rec.Pending == id {
+		rec.Pending = ""
+		m.metas[key] = rec
+	}
+
+	return nil
+}
+
 // Meta implements [store.Store].
 func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error) {
+	defer m.runAfter("META")
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -483,9 +528,9 @@ func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error)
 		return store.Meta{}, false, err
 	}
 
-	meta, ok := m.metas[key]
+	meta := m.metas[key]
 
-	return meta, ok, nil
+	return meta, meta.Version > 0, nil
 }
 
 // takeLost tells whether the call that just took effect has lost its reply. The caller holds the lock.

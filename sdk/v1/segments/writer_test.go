@@ -34,11 +34,12 @@ type setCase struct {
 	seedMeta      bool
 	wantAnnounced bool
 	wantLocked    bool
+	wantPending   bool // the store keeps the pending mark: the relays were not told
 }
 
 func metaOf(members, layout, mode string) map[string]string {
 	return map[string]string{
-		"version": "1", "members": members, "layout": layout, "mode": mode,
+		versionID: "1", "members": members, "layout": layout, "mode": mode,
 		"updatedAt": clock.Now().UTC().Format(time.RFC3339Nano),
 	}
 }
@@ -88,7 +89,7 @@ func setCases1() []setCase {
 			},
 			wantWrites: []string{announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: map[string]string{
-				"version": "2", "members": "2", "layout": layoutSet, "mode": modeSnapshot,
+				versionID: "2", "members": "2", "layout": layoutSet, "mode": modeSnapshot,
 				"updatedAt": clock.Now().UTC().Format(time.RFC3339Nano),
 			},
 			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaVersion: 2},
@@ -319,8 +320,8 @@ func setCases3() []setCase {
 			prepare:     func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.FailFrom("ANNOUNCE", 1) },
 			wantErr:     segments.ErrNotAnnounced,
 			wantMembers: []string{"a"}, wantWrites: []string{applyVIP, announceVIP, announceVIP, announceVIP, metaVIP},
-			wantMeta: metaOf("1", layoutSet, "snapshot"),
-			want:     segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1, MetaVersion: 1},
+			wantMeta: metaOf("1", layoutSet, "snapshot"), wantPending: true,
+			want: segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
 			name: "metadata that cannot be written is told", segment: segVIP, input: []string{"a"}, opts: inPlace(),
@@ -410,7 +411,12 @@ func TestWriter_Set(t *testing.T) {
 
 			if tt.wantMeta != nil {
 				metaKey := map[string]string{segVIP: vipMeta, segPlain: plainMeta, segCats: catsMeta}[tt.segment]
-				assert.Equal(t, tt.wantMeta, mem.Hash(metaKey))
+				hash := mem.Hash(metaKey)
+				_, pending := hash["pending"]
+				delete(hash, "pending")
+
+				assert.Equal(t, tt.wantMeta, hash)
+				assert.Equal(t, tt.wantPending, pending)
 			}
 		})
 	}
@@ -452,7 +458,7 @@ func TestWriter_Set_twice(t *testing.T) {
 	assert.Equal(t, segments.Report{Read: 2, Accepted: 2, Unchanged: 2}, *second)
 	assert.Empty(t, writesSince(mem, calls))
 	assert.Equal(t, version, mem.Version(vipVersion))
-	assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
+	assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])
 }
 
 func TestWriter_Set_unknown(t *testing.T) {

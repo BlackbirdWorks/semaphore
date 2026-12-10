@@ -20,6 +20,9 @@ const (
 	MetaFieldLayout = "layout"
 	// MetaFieldMode is the mode of the segment, "snapshot" or "lookup".
 	MetaFieldMode = "mode"
+	// MetaFieldPending is the id of a change that the SDK has begun and not yet announced; it is removed when the
+	// announcement is done. A reader ignores it.
+	MetaFieldPending = "pending"
 )
 
 // ErrBadMeta is returned for a metadata hash that cannot be read: a missing or malformed field.

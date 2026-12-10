@@ -499,6 +499,65 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 		runMeta(t.Context(), t, backend, refOf(t, store.LayoutSet).Key+":meta")
 	})
+
+	t.Run("the pending mark is kept until the write that saw it ends it", func(t *testing.T) {
+		t.Parallel()
+
+		backend, _ := newStore(t)
+
+		runPending(t.Context(), t, backend, refOf(t, store.LayoutSet).Key+":meta")
+	})
+}
+
+func runPending(ctx context.Context, t *testing.T, backend store.Store, key string) {
+	t.Helper()
+
+	pendingOf := func() (string, bool) {
+		meta, found, err := backend.Meta(ctx, key)
+		require.NoError(t, err)
+
+		return meta.Pending, found
+	}
+
+	require.NoError(t, backend.SetPending(ctx, key, "one"))
+
+	got, found := pendingOf()
+	assert.Equal(t, "one", got)
+	assert.False(t, found) // a mark alone is no record of a change
+
+	require.NoError(t, backend.ClearPending(ctx, key, "other"))
+
+	got, _ = pendingOf()
+	assert.Equal(t, "one", got)
+
+	require.NoError(t, backend.SetPending(ctx, key, "two")) // a newer change replaces the mark
+
+	write := &store.MetaWrite{
+		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: store.LayoutSet, Mode: modeLookup,
+		ClearPending: "one", // the write saw the older mark: the newer one stays
+	}
+
+	version, err := backend.WriteMeta(ctx, key, write)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), version)
+
+	got, found = pendingOf()
+	assert.Equal(t, "two", got)
+	assert.True(t, found)
+
+	write.ClearPending = "two"
+
+	_, err = backend.WriteMeta(ctx, key, write)
+	require.NoError(t, err)
+
+	got, _ = pendingOf()
+	assert.Empty(t, got)
+
+	require.NoError(t, backend.SetPending(ctx, key, "three"))
+	require.NoError(t, backend.ClearPending(ctx, key, "three"))
+
+	got, _ = pendingOf()
+	assert.Empty(t, got)
 }
 
 func runMeta(ctx context.Context, t *testing.T, backend store.Store, key string) {
