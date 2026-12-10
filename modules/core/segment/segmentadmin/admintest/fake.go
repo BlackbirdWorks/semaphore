@@ -497,41 +497,12 @@ func (f *Fake) SetValue(ctx context.Context, key, value string) error {
 
 // LinkMeta makes the store read the metadata hash of a segment from elsewhere (the in-memory store of the segment
 // writer keeps the metadata in a double of its own, where a real server has one keyspace): read returns the fields of
-// the hash at the key, none for a key that does not exist. [Fake.SetValueAtVersion] then compares with that hash.
+// the hash at the key, none for a key that does not exist. [Fake.Fields] then reads that hash.
 func (f *Fake) LinkMeta(read func(key string) map[string]string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.metaOf = read
-}
-
-// SetValueAtVersion implements [segmentadmin.Store]. A call is recorded as "SET <key>", so that a failure injected
-// for SET reaches it.
-func (f *Fake) SetValueAtVersion(ctx context.Context, metaKey, key, value string, version int64) (bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	err := f.enter(ctx, "SET", key)
-	if err != nil {
-		return false, err
-	}
-
-	hash := f.hashes[metaKey]
-	if f.metaOf != nil {
-		hash = f.metaOf(metaKey)
-	}
-
-	if len(hash) == 0 {
-		if version != 0 {
-			return false, nil
-		}
-	} else if version == 0 || hash["version"] != strconv.FormatInt(version, 10) {
-		return false, nil
-	}
-
-	f.strs[key] = value
-
-	return true, nil
 }
 
 // Value implements [segmentadmin.Store].
@@ -656,8 +627,13 @@ func (f *Fake) Fields(ctx context.Context, key string) ([]segmentadmin.Field, bo
 		return nil, false, err
 	}
 
-	out := make([]segmentadmin.Field, 0, len(f.hashes[key]))
-	for name, value := range f.hashes[key] {
+	hash := f.hashes[key]
+	if f.metaOf != nil {
+		hash = f.metaOf(key)
+	}
+
+	out := make([]segmentadmin.Field, 0, len(hash))
+	for name, value := range hash {
 		out = append(out, segmentadmin.Field{Name: name, Value: value})
 	}
 
@@ -742,8 +718,7 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 		f.hashes[key] = hash
 	}
 
-	version, _ := strconv.ParseInt(hash["version"], 10, 64)
-	version++
+	version := nextVersion(hash["version"])
 	hash["version"] = strconv.FormatInt(version, 10)
 	hash["updatedAt"], hash["layout"], hash["mode"] = meta.UpdatedAt, meta.Layout, meta.Mode
 
@@ -960,4 +935,29 @@ func (f *Fake) runAfter(op string) {
 	if fn != nil {
 		fn()
 	}
+}
+
+// maxVersionDigits is the longest stored version that counts as a version: a longer number is not exact in the Lua
+// double of [segmentadmin.MetaScript].
+const maxVersionDigits = 15
+
+// nextVersion is the version that follows a stored one, as [segmentadmin.MetaScript] counts it: a value that is not a
+// plain non-negative integer of at most 15 digits (a damaged record) counts as zero.
+func nextVersion(raw string) int64 {
+	if raw == "" || len(raw) > maxVersionDigits {
+		return 1
+	}
+
+	for _, r := range raw {
+		if r < '0' || r > '9' {
+			return 1
+		}
+	}
+
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 1
+	}
+
+	return n + 1
 }

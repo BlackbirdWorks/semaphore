@@ -169,6 +169,17 @@ func runS3(
 ) *outcome {
 	t.Helper()
 
+	return runS3Mem(t, store, segmentstest.NewMemory(), client, all, args...)
+}
+
+// runS3Mem is runS3 with the writer double of the caller, so that the metadata of the segment lives from one run to the
+// next (as it does on a server): a fingerprint counts only for the version that the metadata has.
+func runS3Mem(
+	t *testing.T, store *admintest.Fake, mem *segmentstest.Memory, client segment.S3Client, all map[string]string,
+	args ...string,
+) *outcome {
+	t.Helper()
+
 	var out, errOut bytes.Buffer
 
 	deps := segment.Deps{
@@ -181,7 +192,7 @@ func runS3(
 			return nil, io.ErrUnexpectedEOF
 		},
 		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (*segment.Backend, error) {
-			return backendOf(store, segmentstest.NewMemory()), nil
+			return backendOf(store, mem), nil
 		},
 		NewS3: func(context.Context, *connection.S3Spec, string) (segment.S3Client, error) { return client, nil },
 	}
@@ -359,26 +370,27 @@ func TestRun_s3Source(t *testing.T) {
 func TestRun_syncOnce(t *testing.T) {
 	t.Parallel()
 
-	store, client := admintest.New(), newFakeS3()
+	store, client, mem := admintest.New(), newFakeS3(), segmentstest.NewMemory()
 	client.put(keyList, "a\nb\n")
 
 	args := append([]string{cmdSync, flagFrom, urlIDs, flagOnce}, s3Common(fileS3)...)
 
-	first := runS3(t, store, client, s3Files(), args...)
+	first := runS3Mem(t, store, mem, client, s3Files(), args...)
 	require.NoError(t, first.err)
 	assert.Contains(t, first.stderr, "outcome=changed")
 	assert.Equal(t, []string{"a", "b"}, store.Members(liveKey))
 
 	before := len(store.Calls())
-	second := runS3(t, store, client, s3Files(), args...)
+	second := runS3Mem(t, store, mem, client, s3Files(), args...)
 
 	require.NoError(t, second.err)
 	assert.Contains(t, second.stderr, "outcome=unchanged")
-	assert.Equal(t, []string{"PING ", "GET " + sourceKey}, store.Calls()[before:], "the second run writes nothing")
+	assert.Equal(t, []string{"PING ", "GET " + sourceKey, "HGETALL " + vipMeta}, store.Calls()[before:],
+		"the second run writes nothing")
 
 	client.put(keyList, "a\nz\n")
 
-	third := runS3(t, store, client, s3Files(), args...)
+	third := runS3Mem(t, store, mem, client, s3Files(), args...)
 	require.NoError(t, third.err)
 	assert.Contains(t, third.stderr, "outcome=changed")
 	assert.Equal(t, []string{"a", "z"}, store.Members(liveKey))
@@ -387,7 +399,7 @@ func TestRun_syncOnce(t *testing.T) {
 	delete(client.objs, keyList)
 	client.mu.Unlock()
 
-	failed := runS3(t, store, client, s3Files(), args...)
+	failed := runS3Mem(t, store, mem, client, s3Files(), args...)
 	require.ErrorIs(t, failed.err, segmentadmin.ErrObjectMissing)
 	assert.Equal(t, helper.ExitFailure, helper.ExitCodeOf(failed.err))
 	assert.Contains(t, failed.stderr, "outcome=failed")

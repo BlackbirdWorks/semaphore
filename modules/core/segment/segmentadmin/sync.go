@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -118,7 +119,14 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
 
-	if stored == fingerprint {
+	// The stamp is read before the import: a change after it moves the version, so the record that follows is stale
+	// and the next round does its work again.
+	stamp, trusted, err := currentStamp(ctx, store, target, fingerprint)
+	if err != nil {
+		return Round{Outcome: OutcomeFailed, Err: err}
+	}
+
+	if trusted && stored == stamp {
 		return Round{Outcome: OutcomeUnchanged}
 	}
 
@@ -130,7 +138,7 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 	defer stream.Close()
 
 	importOpts := opts.Import
-	importOpts.Fingerprint = fingerprint
+	importOpts.Fingerprint = stamp
 
 	var rep *Report
 	if opts.Apply != nil {
@@ -247,4 +255,50 @@ func logRound(ctx context.Context, round *Round, took time.Duration) {
 	}
 
 	logctx.From(ctx).LogAttrs(ctx, level, "segment sync round", attrs...)
+}
+
+// FingerprintStamp is the value that is stored for the fingerprint of a source: the fingerprint with the version that
+// the metadata of the segment has once the members are the source's. A fingerprint is valid only for that version: any
+// later change by any writer moves the version, so a stamp that was written late, or that another writer's change
+// left behind, never matches.
+func FingerprintStamp(version int64, fingerprint string) string {
+	return strconv.FormatInt(version, 10) + "|" + fingerprint
+}
+
+// currentStamp is the stamp that a stored fingerprint of the source must equal for the round to skip its work. It is
+// not trusted (trusted is false) while the metadata holds a pending mark: a writer began a change that it has not
+// announced, or died in it, and the members may be half changed whatever the version says.
+func currentStamp(
+	ctx context.Context, store Store, target *Target, fingerprint string,
+) (string, bool, error) {
+	if target.MetaKey == "" {
+		return FingerprintStamp(0, fingerprint), true, nil
+	}
+
+	fields, found, err := store.Fields(ctx, target.MetaKey)
+	if errors.Is(err, ErrWrongType) {
+		return "", false, nil // not a hash: the import that follows reports it, with its own text
+	}
+
+	if err != nil {
+		return "", false, fmt.Errorf("read the metadata: %w", err)
+	}
+
+	version := "0"
+	pending := false
+
+	if found {
+		version = ""
+
+		for _, field := range fields {
+			switch field.Name {
+			case "version":
+				version = field.Value
+			case "pending":
+				pending = field.Value != ""
+			}
+		}
+	}
+
+	return version + "|" + fingerprint, !pending && version != "", nil
 }

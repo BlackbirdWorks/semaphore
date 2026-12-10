@@ -445,7 +445,7 @@ func TestSyncRound(t *testing.T) {
 					return ctx
 				}
 
-				store.Put(sourceKey, fp)
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(0, fp))
 
 				return ctx
 			},

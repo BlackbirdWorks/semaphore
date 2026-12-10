@@ -208,6 +208,16 @@ func (seg *segment) unreadable(what string, err error) error {
 	return fmt.Errorf("%w: %s: %w", ErrMetaUnreadable, what, err)
 }
 
+// markFailure is the cause of a pending mark that could not be set: [ErrMetaKeyType] when the key holds a value that is
+// not a hash, else the error itself with what failed.
+func (seg *segment) markFailure(err error) error {
+	if errors.Is(err, segmentadmin.ErrWrongType) {
+		return seg.unreadable("set the pending mark", err)
+	}
+
+	return err
+}
+
 // kindImport names the import keys of a segment in an error.
 const kindImport = "import key"
 

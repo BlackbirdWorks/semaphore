@@ -24,6 +24,7 @@ import (
 const (
 	idsXY       = "x\ny\n"
 	opWriteMeta = "WRITEMETA"
+	opApply     = "APPLY"
 )
 
 // cutInput is the ids that a stream gives before it fails.
@@ -450,7 +451,7 @@ func TestRun_hints(t *testing.T) {
 			},
 		},
 		{
-			name: "a change that was applied in part", inject: map[string]int{"APPLY": 1},
+			name: "a change that was applied in part", inject: map[string]int{opApply: 1},
 			args:     cmdArgs(cmdAdd, segFlags, "a"),
 			wantCode: helper.ExitTransport,
 			wantLines: []string{

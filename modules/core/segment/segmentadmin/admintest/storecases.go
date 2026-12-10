@@ -134,58 +134,7 @@ func StoreCases() []StoreCase {
 			Name: "the pending mark is cleared only by its own id",
 			Want: "set=one other=one wrong=one right=none late=none", Run: casePending,
 		},
-		{
-			Name: "a value is set at a version of the metadata only",
-			Want: "absent0=true absent1=false zero=false next=false one=true pendingOnly0=false pendingOnly1=false value=z",
-			Run:  caseSource,
-		},
 	}
-}
-
-func caseSource(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
-	tb.Helper()
-
-	const (
-		meta    = liveKey + ":src-meta"
-		target  = liveKey + ":src-target"
-		pending = liveKey + ":src-pending"
-	)
-
-	_, _, err := store.Unlink(ctx, meta, target, pending) // a run of the contract on a shared server starts clean
-	require.NoError(tb, err)
-
-	tb.Cleanup(func() { _, _, _ = store.Unlink(context.WithoutCancel(ctx), meta, target, pending) })
-
-	set := func(metaKey string, version int64, value string) bool {
-		wrote, setErr := store.SetValueAtVersion(ctx, metaKey, target, value, version)
-		require.NoError(tb, setErr)
-
-		return wrote
-	}
-
-	absent0 := set(meta, 0, "x") // no metadata key: only version zero matches
-	absent1 := set(meta, 1, "y")
-
-	_, err = store.WriteMeta(ctx, meta, &segmentadmin.MetaWrite{
-		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, Members: metaFirst, HasMembers: true,
-	})
-	require.NoError(tb, err)
-
-	zero := set(meta, 0, "y")         // a hash that exists never matches zero
-	next := set(meta, metaAdded, "y") // a version that was never recorded
-	one := set(meta, 1, "z")
-
-	_, err = store.SetPending(ctx, pending, "id")
-	require.NoError(tb, err)
-
-	pendingOnly0 := set(pending, 0, "y") // a hash with only a mark is a change under way, not a missing record
-	pendingOnly1 := set(pending, 1, "y")
-
-	value, _, err := store.Value(ctx, target)
-	require.NoError(tb, err)
-
-	return fmt.Sprintf("absent0=%t absent1=%t zero=%t next=%t one=%t pendingOnly0=%t pendingOnly1=%t value=%s",
-		absent0, absent1, zero, next, one, pendingOnly0, pendingOnly1, value)
 }
 
 func casePing(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
@@ -993,9 +942,6 @@ func RunWrongType(t *testing.T, newStore func(t *testing.T, addr string) segment
 	_, err = store.SetPending(t.Context(), key, "id")
 	require.ErrorIs(t, err, segmentadmin.ErrWrongType)
 
-	_, err = store.SetValueAtVersion(t.Context(), key, target, "x", 1)
-	require.ErrorIs(t, err, segmentadmin.ErrWrongType)
-
 	value, found, err := store.Value(t.Context(), key)
 	require.NoError(t, err)
 	require.True(t, found)
@@ -1044,10 +990,7 @@ func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmen
 func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	t.Helper()
 
-	_, err := store.SetValueAtVersion(ctx, pendingHash, lockKey, "x", 1)
-	require.ErrorIs(t, err, segmentadmin.ErrStore)
-
-	_, err = store.SetPending(ctx, pendingHash, "x")
+	_, err := store.SetPending(ctx, pendingHash, "x")
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 	require.ErrorIs(t, store.ClearPending(ctx, pendingHash, "x"), segmentadmin.ErrStore)
 

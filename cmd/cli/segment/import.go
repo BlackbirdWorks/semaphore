@@ -146,8 +146,13 @@ func (s *session) swap(
 	}
 
 	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, swapOpts)
+
 	if markErr != nil {
 		// the members are not touched: nothing was written
+		if errors.Is(markErr, segments.ErrMetaKeyType) {
+			return rep, s.hint(ctx, markErr) // a repeat cannot cure it: the hint says to remove the key by hand
+		}
+
 		return rep, &hinted{err: markErr, lines: []string{nextAgain}}
 	}
 
@@ -173,7 +178,7 @@ func (s *session) swap(
 	}
 
 	// version zero: the mark was ended by another writer, who has recorded since, so the set is not this run's alone
-	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaVersion,
+	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaVersion, recorded.MetaVersion != 0,
 		"it replaces the members once more and signals the relays once more")
 }
 
@@ -233,14 +238,17 @@ func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segm
 	return &hinted{err: main, lines: lines}
 }
 
-// recordFingerprint stores the fingerprint of the source next to the live set, where the next sync round reads it, in
-// one conditional step of the store: it is written only when the version of the metadata is still the one that this
-// run saw (the one its own record produced, or the one it read under its lock when it wrote nothing; zero means the
-// metadata does not exist). A change by another writer since describes the members, not this run, so a late fingerprint
-// would be false: the store refuses it, the import itself is done, and the run says so on stderr and exits 0, because
-// the only cost of the missing fingerprint is that the next round does its work again. A store that fails is an error;
-// again says what the same command does then.
-func (s *session) recordFingerprint(ctx context.Context, fingerprint string, version int64, again string) error {
+// recordFingerprint stores the fingerprint of the source next to the live set, where the next sync round reads it. The
+// value is the fingerprint with the version of the metadata that this run's own record produced (the one it read under
+// its lock when it wrote nothing; zero means the metadata does not exist), see [segmentadmin.FingerprintStamp]. The
+// round skips its work only when the metadata still has that version and holds no pending mark, so a change by any
+// other writer, finished or not, makes the stamp stale: a late write never claims input for members that another
+// writer set, whatever its order with that writer, and no fence is needed on the write. A swap whose record is not
+// this run's alone (version zero) records nothing, and says so on stderr and exits 0: the only cost is that the next
+// round does its work again. A store that fails is an error; again says what the same command does then.
+func (s *session) recordFingerprint(
+	ctx context.Context, fingerprint string, version int64, known bool, again string,
+) error {
 	if fingerprint == "" {
 		return nil
 	}
@@ -250,9 +258,11 @@ func (s *session) recordFingerprint(ctx context.Context, fingerprint string, ver
 		return fmt.Errorf("fingerprint key: %w", err)
 	}
 
-	metaKey := segments.MetaKey(s.res.prefix, s.target.Name)
+	if !known {
+		return s.warnUnrecorded()
+	}
 
-	written, err := s.store.SetValueAtVersion(ctx, metaKey, keys.Source, fingerprint, version)
+	err = s.store.SetValue(ctx, keys.Source, segmentadmin.FingerprintStamp(version, fingerprint))
 	if err != nil {
 		lines := []string{
 			"state: the members, the version key and the metadata are written, the fingerprint of the source is not",
@@ -262,13 +272,16 @@ func (s *session) recordFingerprint(ctx context.Context, fingerprint string, ver
 		return &hinted{err: fmt.Errorf("record the fingerprint: %w", err), lines: lines}
 	}
 
-	if !written {
-		_, _ = io.WriteString(s.warn,
-			"warning: the import is done (the members, the metadata and the signal are written), "+
-				"but the fingerprint of the source was not recorded: the segment changed after the import\n"+
-				"state: no fingerprint of this source is stored\n"+
-				"next: nothing to repair; the next sync of this source does its work again\n")
-	}
+	return nil
+}
+
+// warnUnrecorded says that the import is done and its fingerprint is not recorded.
+func (s *session) warnUnrecorded() error {
+	_, _ = io.WriteString(s.warn,
+		"warning: the import is done (the members, the metadata and the signal are written), "+
+			"but the fingerprint of the source was not recorded: the segment changed after the import\n"+
+			"state: no fingerprint of this source is stored\n"+
+			"next: nothing to repair; the next sync of this source does its work again\n")
 
 	return nil
 }
@@ -353,7 +366,7 @@ func (s *session) diff(
 		version = rep.ObservedVersion
 	}
 
-	return rep, s.recordFingerprint(ctx, fingerprint, version, "it writes nothing and records the fingerprint")
+	return rep, s.recordFingerprint(ctx, fingerprint, version, true, "it writes nothing and records the fingerprint")
 }
 
 func (cmd *ImportCmd) openObjects(

@@ -29,7 +29,6 @@ type Store struct {
 	meta    *valkey.Lua
 	unpend  *valkey.Lua
 	setpend *valkey.Lua
-	source  *valkey.Lua
 	apply   *valkey.Lua
 }
 
@@ -48,7 +47,6 @@ func New(client valkey.Client) *Store {
 		meta:    valkey.NewLuaScript(segmentadmin.MetaScript),
 		unpend:  valkey.NewLuaScript(segmentadmin.ClearPendingScript),
 		setpend: valkey.NewLuaScript(segmentadmin.SetPendingScript),
-		source:  valkey.NewLuaScript(segmentadmin.SourceScript),
 		apply:   valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
 	}
 }
@@ -507,17 +505,6 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 	}
 
 	return version, nil
-}
-
-// SetValueAtVersion implements [segmentadmin.Store].
-func (s *Store) SetValueAtVersion(ctx context.Context, metaKey, key, value string, version int64) (bool, error) {
-	wrote, err := s.source.Exec(ctx, s.client, []string{metaKey, key},
-		[]string{value, strconv.FormatInt(version, 10)}).AsInt64()
-	if err != nil {
-		return false, storeErr("EVAL", err)
-	}
-
-	return wrote == 1, nil
 }
 
 // SetPending implements [segmentadmin.Store].

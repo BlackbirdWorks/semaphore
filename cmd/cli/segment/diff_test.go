@@ -293,7 +293,7 @@ func TestRun_noMemberIdInOutput_writer(t *testing.T) {
 		{name: "import diff", args: cmdArgs(cmdImport, segFlags, flagFrom, "-", flagDebug)},
 		{
 			name: "import diff with a failing write",
-			op:   "APPLY",
+			op:   opApply,
 			args: cmdArgs(cmdImport, segFlags, flagFrom, "-", flagDebug),
 		},
 		{name: "import dry run", args: cmdArgs(cmdImport, segSnap, flagFrom, "-", flagDiff, flagDry, flagDebug)},
@@ -488,12 +488,12 @@ func TestRun_importDiff_forgetsTheFingerprint(t *testing.T) {
 	assert.Contains(t, again.stderr, "outcome=changed")
 	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
 
-	mem.FailFrom("APPLY", 1)
+	mem.FailFrom(opApply, 1)
 
 	failed := runOn(t, connect, "q\n", cmdArgs(cmdImport, segVIP, flagFrom, "-", flagDiff)...)
 	require.Error(t, failed.err)
 
-	mem.Heal("APPLY")
+	mem.Heal(opApply)
 
 	repaired := runS3On(t, connect, client, args...)
 	require.NoError(t, repaired.err)

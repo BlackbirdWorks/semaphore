@@ -28,7 +28,7 @@ const segBare = "bare"
 
 // backendOf is the backend of the two doubles. On a server the metadata of the segment and the fingerprint of its
 // source are keys of one keyspace; here the metadata lives in the double of the writer, so the admin double is told
-// where to read it, and its conditional write compares with the version that the writer recorded.
+// where to read it (the version and the pending mark that a fingerprint is checked against).
 func backendOf(admin *admintest.Fake, mem *segmentstest.Memory) *segment.Backend {
 	admin.LinkMeta(mem.Hash)
 
@@ -461,20 +461,18 @@ func TestRun_swapMark(t *testing.T) {
 	}
 }
 
-// TestRun_syncFingerprintFenced: another writer that changes the segment after the import recorded its change and
-// before the fingerprint is written leaves the fingerprint unwritten (it would describe members that are no longer
-// there): the import is done, so the command exits 0 and says on stderr that the fingerprint was not recorded, and the
-// same command does the round again.
-func TestRun_syncFingerprintFenced(t *testing.T) {
+// TestRun_syncFingerprintStale: another writer that changes the segment after the import recorded its change and
+// before the fingerprint is written leaves a fingerprint that is stamped with an older version: the import is done, the
+// command exits 0, and the same command does the round again instead of skipping it.
+func TestRun_syncFingerprintStale(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		wantVersion string
-		extra       []string
+		name  string
+		extra []string
 	}{
-		{name: "swap", wantVersion: "2"},
-		{name: "diff", extra: []string{"--diff"}, wantVersion: "2"},
+		{name: "swap"},
+		{name: "diff", extra: []string{"--diff"}},
 	}
 
 	for _, tt := range tests {
@@ -502,14 +500,11 @@ func TestRun_syncFingerprintFenced(t *testing.T) {
 
 			got := runShared(t, admin, mem, client, append(args, s3Common(fileS3)...)...)
 			require.NoError(t, got.err)
-			assert.Contains(t, got.stderr, "warning: the import is done")
-			assert.Contains(t, got.stderr, "state: no fingerprint of this source is stored")
-			assert.Contains(t, got.stderr, "next: nothing to repair")
-			assert.Equal(t, tt.wantVersion, mem.Hash(vipMeta)["version"])
+			assert.Equal(t, "2", mem.Hash(vipMeta)["version"])
 
-			_, found, err := admin.Value(t.Context(), sourceKey)
-			require.NoError(t, err)
-			assert.False(t, found, "the fingerprint of the superseded run is not written")
+			again := runShared(t, admin, mem, client, append(args, s3Common(fileS3)...)...)
+			require.NoError(t, again.err)
+			assert.Contains(t, again.stderr, "outcome=changed", "the stale fingerprint does not skip the round")
 		})
 	}
 }
@@ -517,7 +512,8 @@ func TestRun_syncFingerprintFenced(t *testing.T) {
 // TestRun_syncNoChangeDiffFingerprintFenced: a diff that found nothing to change still records the fingerprint of its
 // source, and records it only for the state that it looked at. A full import of another source that runs between the
 // look and the write changes the segment, so the late fingerprint would claim input X for the members of input Y and a
-// later sync of X would be skipped for ever: the write is refused, and the next sync of X does its work.
+// later sync of X would be skipped for ever: the stamp holds the older version, so it counts for nothing, and the
+// next sync of X does its work.
 func TestRun_syncNoChangeDiffFingerprintFenced(t *testing.T) {
 	t.Parallel()
 

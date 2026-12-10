@@ -30,7 +30,6 @@ type Store struct {
 	meta    *redis.Script
 	unpend  *redis.Script
 	setpend *redis.Script
-	source  *redis.Script
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -49,7 +48,6 @@ func New(client redis.UniversalClient) *Store {
 		meta:    redis.NewScript(segmentadmin.MetaScript),
 		unpend:  redis.NewScript(segmentadmin.ClearPendingScript),
 		setpend: redis.NewScript(segmentadmin.SetPendingScript),
-		source:  redis.NewScript(segmentadmin.SourceScript),
 	}
 }
 
@@ -502,16 +500,6 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 	}
 
 	return version, nil
-}
-
-// SetValueAtVersion implements [segmentadmin.Store].
-func (s *Store) SetValueAtVersion(ctx context.Context, metaKey, key, value string, version int64) (bool, error) {
-	wrote, err := s.source.Run(ctx, s.client, []string{metaKey, key}, value, version).Int64()
-	if err != nil {
-		return false, storeErr("EVAL", err)
-	}
-
-	return wrote == 1, nil
 }
 
 // SetPending implements [segmentadmin.Store].

@@ -109,6 +109,8 @@ type Raw interface {
 	Get(ctx context.Context, key string) (value string, found bool, err error)
 	// Del removes a key.
 	Del(ctx context.Context, key string) error
+	// PTTL reads the remaining life of a key in milliseconds: -2 for a key that does not exist, -1 for one without expiry.
+	PTTL(ctx context.Context, key string) (int64, error)
 }
 
 // RunDamagedMeta pins what the writer does with a metadata record that was damaged on a real (or emulated) server: a
@@ -123,6 +125,17 @@ func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 
 		runBadVersion(t, newStore)
 	})
+
+	for _, long := range []string{"9007199254740993", "99999999999999999999"} {
+		t.Run(
+			"a version of more than 15 digits ("+long+") is damaged: one bump restarts the count",
+			func(t *testing.T) {
+				t.Parallel()
+
+				runLongVersion(t, newStore, long)
+			},
+		)
+	}
 
 	t.Run("a key of another type is refused with nothing written", func(t *testing.T) {
 		t.Parallel()
@@ -176,6 +189,28 @@ func runBadVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 
 	_, err = writer.Add(ctx, ref.Name, []string{"b"})
 	require.NoError(t, err)
+}
+
+// runLongVersion: a stored version above 2^53 is not exact in the Lua double of the server script, so it counts as
+// damaged: the next write restarts the count at one and the report holds that version, not a rounded or negative one.
+func runLongVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw), long string) {
+	t.Helper()
+
+	backend, raw := newStore(t)
+	writer, ref := damagedWriter(t, backend)
+	ctx := t.Context()
+
+	_, err := writer.Add(ctx, ref.Name, []string{"a"})
+	require.NoError(t, err)
+	require.NoError(t, raw.HSet(ctx, segments.MetaKey("", ref.Name), "version", long))
+
+	_, err = writer.Bump(ctx, ref.Name)
+	require.NoError(t, err)
+
+	stat, err := writer.Stat(ctx, ref.Name)
+	require.NoError(t, err)
+	require.NotNil(t, stat.Meta)
+	assert.Equal(t, int64(1), stat.Meta.Version, "the long version counts as zero")
 }
 
 func runWrongType(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {

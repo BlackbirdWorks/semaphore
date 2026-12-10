@@ -639,7 +639,7 @@ func (r *run) markPending(ctx context.Context) error {
 
 	replaced, err := r.writer.setPending(ctx, r.seg.metaKey, id)
 	if err != nil {
-		return fmt.Errorf("%w: mark the change pending: %w", ErrNotMarked, err)
+		return fmt.Errorf("%w: mark the change pending: %w", ErrNotMarked, r.seg.markFailure(err))
 	}
 
 	// the store reports what the write replaced, in the same step: a mark that came after the read above is noted too
@@ -1000,7 +1000,7 @@ func (w *Writer) MarkPending(ctx context.Context, name string) (PendingMark, err
 
 	replaced, err := w.setPending(ctx, r.seg.metaKey, id)
 	if err != nil {
-		return PendingMark{}, fmt.Errorf("%w: %w", ErrNotMarked, err)
+		return PendingMark{}, fmt.Errorf("%w: %w", ErrNotMarked, r.seg.markFailure(err))
 	}
 
 	return PendingMark{id: id, replaced: replaced}, nil

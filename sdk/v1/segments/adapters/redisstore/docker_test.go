@@ -84,6 +84,16 @@ func TestDocker_writerSuites(t *testing.T) {
 
 				return backend, segmenttest.NewRedisRaw(client)
 			})
+
+			// the lock always expires, on the clock of a real server (one row waits about a second)
+			segmenttest.RunLockExpiry(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+				t.Helper()
+
+				backend, err := redisstore.New(client)
+				require.NoError(t, err)
+
+				return backend, segmenttest.NewRedisRaw(client)
+			}, true)
 		})
 	}
 }

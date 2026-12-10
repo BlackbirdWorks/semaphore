@@ -71,6 +71,20 @@ func (r *RedisRaw) Del(ctx context.Context, key string) error {
 	return wrapRaw(r.client.Del(ctx, key).Err())
 }
 
+// PTTL reads the remaining life of a key in milliseconds: -2 for a key that does not exist, -1 for one without expiry.
+func (r *ValkeyRaw) PTTL(ctx context.Context, key string) (int64, error) {
+	millis, err := r.client.Do(ctx, r.client.B().Pttl().Key(key).Build()).AsInt64()
+
+	return millis, wrapRaw(err)
+}
+
+// PTTL reads the remaining life of a key in milliseconds: -2 for a key that does not exist, -1 for one without expiry.
+func (r *RedisRaw) PTTL(ctx context.Context, key string) (int64, error) {
+	reply, err := r.client.Do(ctx, "PTTL", key).Int64()
+
+	return reply, wrapRaw(err)
+}
+
 func wrapRaw(err error) error {
 	if err != nil {
 		return fmt.Errorf("raw: %w", err)

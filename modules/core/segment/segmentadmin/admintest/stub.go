@@ -756,12 +756,7 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 		s.hashes[keys[0]] = hash
 	}
 
-	version, err := strconv.Atoi(hash["version"]) // a version that is not a number counts as zero, as in the script
-	if err != nil || version < 0 {
-		version = 0
-	}
-
-	version++
+	version := int(nextVersion(hash["version"])) // a damaged version counts as zero, as in the script
 	hash["version"] = strconv.Itoa(version)
 	hash["updatedAt"], hash["layout"], hash["mode"] = argv[0], argv[1], argv[2]
 
@@ -788,32 +783,9 @@ func (s *Stub) evalRecord(script string, keys, argv []string) string {
 		return s.evalSetPending(keys, argv)
 	case strings.HasPrefix(script, "-- clear pending"):
 		return s.evalClearPending(keys, argv)
-	case strings.HasPrefix(script, "-- source"):
-		return s.evalSource(keys, argv)
 	}
 
 	return s.evalMeta(keys, argv)
-}
-
-// evalSource sets a string key when the metadata hash has the given version ([segmentadmin.SourceScript]).
-func (s *Stub) evalSource(keys, argv []string) string {
-	if s.isString(keys[0]) {
-		return errWrongType
-	}
-
-	hash := s.hashes[keys[0]]
-	found := len(hash) > 0 // a server removes a hash that has no field left
-
-	switch {
-	case !found && argv[1] != "0":
-		return integer(0)
-	case found && (argv[1] == "0" || hash["version"] != argv[1]):
-		return integer(0)
-	}
-
-	s.strs[keys[1]] = argv[0]
-
-	return integer(1)
 }
 
 // hset sets one field of a hash: HSET key field value.

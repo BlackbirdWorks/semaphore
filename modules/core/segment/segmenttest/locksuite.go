@@ -1,0 +1,263 @@
+package segmenttest
+
+import (
+	"context"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+// lockTTL is the life of the lock of a writer in the rows of [RunLockExpiry].
+const (
+	lockTTL = 90 * time.Second
+	// shortTTL is the life of a lock that a row takes by hand, shorter than the configured one so that a renewal shows.
+	shortTTL = 10 * time.Second
+	// expiryBound is how long the row of the dropped lock waits for the server's clock; poll is the pause between asks.
+	expiryBound = 10 * time.Second
+	poll        = 100 * time.Millisecond
+)
+
+// lockWriter is a writer of one segment under a key of its own, and the key of its lock.
+func lockWriter(
+	t *testing.T, backend store.Store, ttl time.Duration, mode segments.Mode, layout store.Layout,
+) (*segments.Writer, *store.Ref, string) {
+	t.Helper()
+
+	ref := refOf(t, layout)
+	ref.Key = "lock:{" + ref.Name + "}"
+
+	if layout == store.LayoutKeys {
+		ref.Key = "lock:{" + ref.Name + "}:"
+	}
+
+	keys, err := segmentadmin.ImportKeys(ref.Key, "")
+	require.NoError(t, err)
+
+	versionKey := ""
+	if mode == segments.ModeSnapshot {
+		versionKey = "lock:" + ref.Name + ":version"
+	}
+
+	writer, err := segments.New(backend, []segments.Definition{{
+		Name: ref.Name, Key: ref.Key, Mode: mode, Layout: layout, VersionKey: versionKey,
+	}}, segments.WithLockTTL(ttl))
+	require.NoError(t, err)
+
+	return writer, ref, keys.Lock
+}
+
+// RunLockExpiry pins, on a real server (realTime) or an emulated one, that the lock of a writer always expires: it is
+// taken with an expiry in the step that takes it and renewed by every batch, a call that holds it shows a life above
+// zero and not above the configured ttl, a writer that takes it and is dropped without releasing it blocks the next
+// writer at once with [segments.ErrWriterRunning] (no wait) and no longer once the ttl has passed, and a ttl of zero or
+// below is refused. The row of the dropped lock waits for the server's own clock for about a second: it is the one
+// row that runs in real time.
+func RunLockExpiry(t *testing.T, newStore func(t *testing.T) (store.Store, Raw), realTime bool) {
+	t.Helper()
+
+	t.Run("a call that changes holds a lock with a life", func(t *testing.T) {
+		t.Parallel()
+
+		runLockInCall(t, newStore)
+	})
+
+	t.Run("a batch renews the life of the lock", func(t *testing.T) {
+		t.Parallel()
+
+		runLockRenewed(t, newStore)
+	})
+
+	t.Run("a lock that is dropped blocks the next writer at once and ends by its ttl", func(t *testing.T) {
+		t.Parallel()
+
+		runLockDropped(t, newStore, realTime)
+	})
+
+	t.Run("a ttl of zero or below is refused", func(t *testing.T) {
+		t.Parallel()
+
+		backend, _ := newStore(t)
+
+		for _, ttl := range []time.Duration{0, -time.Second, time.Millisecond} {
+			_, err := segments.New(backend, []segments.Definition{{Name: "x"}}, segments.WithLockTTL(ttl))
+			require.ErrorIs(t, err, segments.ErrBadOptions, ttl.String())
+		}
+	})
+}
+
+// lifeOf asserts that the key has a life above zero and not above max.
+func lifeOf(ctx context.Context, tb testing.TB, raw Raw, key string, limit time.Duration, what string) {
+	tb.Helper()
+
+	millis, err := raw.PTTL(ctx, key)
+	require.NoError(tb, err)
+	assert.Positive(tb, millis, what+": the key exists and expires")
+	assert.LessOrEqual(tb, millis, limit.Milliseconds(), what+": no longer than the ttl")
+}
+
+// lifeSource gives the ids that it holds and, when the call first reads it (under the lock), checks the life of the
+// lock key.
+type lifeSource struct {
+	check func()
+	ids   []string
+	done  bool
+}
+
+func (s *lifeSource) Next() (segmentadmin.Record, error) {
+	if !s.done {
+		s.done = true
+
+		s.check()
+	}
+
+	if len(s.ids) == 0 {
+		return segmentadmin.Record{}, io.EOF
+	}
+
+	id := s.ids[0]
+	s.ids = s.ids[1:]
+
+	return segmentadmin.Record{ID: id}, nil
+}
+
+func runLockInCall(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+
+	tests := []struct {
+		name   string
+		mode   segments.Mode
+		layout store.Layout
+		seed   []string
+		set    []string // the members that Set makes; empty means Add or Remove of "a"
+		remove bool
+	}{
+		{name: "add", mode: segments.ModeSnapshot, layout: store.LayoutSet},
+		{name: "remove", mode: segments.ModeSnapshot, layout: store.LayoutSet, seed: []string{"a"}, remove: true},
+		{name: "add, keys layout", mode: segments.ModeLookup, layout: store.LayoutKeys},
+		{
+			name:   "remove, keys layout",
+			mode:   segments.ModeLookup,
+			layout: store.LayoutKeys,
+			seed:   []string{"a"},
+			remove: true,
+		},
+		{
+			name: "set in place", mode: segments.ModeSnapshot, layout: store.LayoutSet,
+			seed: []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"},
+			set:  []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "k"},
+		},
+		{
+			name: "set by the swap", mode: segments.ModeSnapshot, layout: store.LayoutSet,
+			seed: []string{"a", "b"}, set: []string{"c", "d"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backend, raw := newStore(t)
+			writer, ref, lockKey := lockWriter(t, backend, lockTTL, tt.mode, tt.layout)
+			ctx := t.Context()
+
+			if len(tt.seed) > 0 {
+				_, err := writer.Add(ctx, ref.Name, tt.seed)
+				require.NoError(t, err)
+			}
+
+			checked := false
+			check := func() {
+				checked = true
+
+				lifeOf(ctx, t, raw, lockKey, lockTTL, tt.name)
+			}
+
+			var err error
+
+			switch {
+			case len(tt.set) > 0:
+				_, err = writer.Set(ctx, ref.Name, tt.set, segments.WithBeforeWrite(func(context.Context) error {
+					check()
+
+					return nil
+				}))
+			case tt.remove:
+				_, err = writer.RemoveFrom(ctx, ref.Name, &lifeSource{ids: []string{"a"}, check: check})
+			default:
+				_, err = writer.AddFrom(ctx, ref.Name, &lifeSource{ids: []string{"a"}, check: check})
+			}
+
+			require.NoError(t, err)
+			assert.True(t, checked, "the call read its input or reached its first write under the lock")
+		})
+	}
+}
+
+func runLockRenewed(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+
+	backend, raw := newStore(t)
+	_, ref, lockKey := lockWriter(t, backend, lockTTL, segments.ModeSnapshot, store.LayoutSet)
+	ctx := t.Context()
+
+	owner := ref.Name + "-owner"
+
+	held, err := backend.Lock(ctx, ref, owner, shortTTL)
+	require.NoError(t, err)
+	require.True(t, held)
+	lifeOf(ctx, t, raw, lockKey, shortTTL, "taken")
+
+	_, held, err = backend.Apply(ctx, ref, &store.Change{Token: owner, Batches: [][]string{{"a"}}, TTL: lockTTL})
+	require.NoError(t, err)
+	require.True(t, held)
+
+	millis, err := raw.PTTL(ctx, lockKey)
+	require.NoError(t, err)
+	assert.Greater(t, millis, shortTTL.Milliseconds(), "the batch renewed the life to the configured ttl")
+	assert.LessOrEqual(t, millis, lockTTL.Milliseconds())
+
+	require.NoError(t, backend.Unlock(ctx, ref, owner))
+}
+
+func runLockDropped(t *testing.T, newStore func(t *testing.T) (store.Store, Raw), realTime bool) {
+	t.Helper()
+
+	backend, raw := newStore(t)
+	writer, ref, lockKey := lockWriter(t, backend, time.Second, segments.ModeSnapshot, store.LayoutSet)
+	ctx := t.Context()
+
+	held, err := backend.Lock(ctx, ref, ref.Name+"-dropped", time.Second) // taken, never released: the writer is gone
+	require.NoError(t, err)
+	require.True(t, held)
+	lifeOf(ctx, t, raw, lockKey, time.Second, "dropped")
+
+	_, err = writer.Add(ctx, ref.Name, []string{"a"})
+	require.ErrorIs(t, err, segments.ErrWriterRunning, "refused at once, not waited for")
+
+	if !realTime {
+		return // the emulated server has no clock that moves: only a real one ends a lock by its ttl
+	}
+
+	// real time, on the clock of the server: the lock must end by itself within a bound of a few ttls
+	deadline := time.Now().Add(expiryBound)
+
+	for {
+		_, err = writer.Add(ctx, ref.Name, []string{"a"})
+		if err == nil || time.Now().After(deadline) {
+			break
+		}
+
+		require.ErrorIs(t, err, segments.ErrWriterRunning)
+		require.NoError(t, ctxwait.Sleep(ctx, poll))
+	}
+
+	require.NoError(t, err, "the dropped lock ended by its ttl")
+}

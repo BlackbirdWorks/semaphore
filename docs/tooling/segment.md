@@ -93,7 +93,9 @@ semaphore-cli segment sync --config relay.yaml --segment vip --from s3://ids-buc
 Keeps the segment in step with an object or a prefix: it checks the source and runs an import when the source is not the one that the live set came from.
 
 - A fingerprint (SHA-256 over key, ETag and size of each object) of the source is stored with the set. A round compares
-  it with the source: equal is `unchanged` with no write, different or none is imported.
+  it with the source: equal is `unchanged` with no write, different or none is imported. The stored value carries the version of the metadata
+  at the end of the import (`<version>|<fingerprint>`): it counts only while that version is the current one and no pending mark
+  is set, so a change by any other writer, finished or dead half way, makes the next round import again.
 - An import without a source fingerprint (a file, standard input) removes the record, so the next sync imports again.
 - Another import holds the lock: `skipped`, logged as a warning, and the next round tries again. `segment stat` shows the
   lock and its ttl.
@@ -220,7 +222,7 @@ Key layouts (see [Redis](../configure-flags/segments-redis.md) and [Valkey](../c
 ACL of the relay (read only) and of the writer, side by side. The writer line lists every command the tool sends:
 
 ```text
-ACL SETUSER relay on >change-me ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan
+ACL SETUSER relay on >change-me ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan +scard +hmget +multi +exec
 ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
 ```
 
