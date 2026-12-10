@@ -704,7 +704,7 @@ func TestWriter_Record_laterMarkStays(t *testing.T) {
 		mem.Mark(vipMeta, "later")
 	})
 
-	rep, err := writer.Record(t.Context(), segVIP, mark)
+	rep, err := writer.Record(t.Context(), segVIP, mark, segments.WithKeyWritten())
 	require.NoError(t, err)
 	assert.Empty(t, rep.Version, "the mark that the record read was its own")
 	assert.Equal(t, "later", mem.Hash(vipMeta)[pendingKey])

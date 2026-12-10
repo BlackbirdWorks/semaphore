@@ -15,6 +15,8 @@ const (
 	segPlain     = "plain"
 	segCats      = "cats"
 	segNope      = "nope"
+	segBare      = "bare"
+	segFree      = "free"
 	modeSnapshot = "snapshot"
 	layoutSet    = "set"
 	layoutKeys   = "keys"
@@ -44,6 +46,8 @@ func definitions() []segments.Definition {
 		{Name: segVIP, Mode: segments.ModeSnapshot, VersionKey: vipVersion},
 		{Name: segPlain, Mode: segments.ModeLookup, VersionKey: plainVers},
 		{Name: segCats, Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+		{Name: segBare, Mode: segments.ModeSnapshot},
+		{Name: segFree, Mode: segments.ModeLookup},
 	}
 }
 
@@ -53,6 +57,8 @@ func refOf(name string) *store.Ref {
 		return &store.Ref{Name: name, Key: plainKey, Layout: store.LayoutSet}
 	case segCats:
 		return &store.Ref{Name: name, Key: catsKey, Layout: store.LayoutKeys}
+	case segBare, segFree:
+		return &store.Ref{Name: name, Key: "semaphore:segment:{" + name + "}", Layout: store.LayoutSet}
 	}
 
 	return &store.Ref{Name: name, Key: vipKey, Layout: store.LayoutSet}

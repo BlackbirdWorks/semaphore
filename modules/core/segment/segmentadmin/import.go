@@ -63,6 +63,11 @@ type ImportOptions struct {
 	// Wait pauses between the tries of a step that may have lost its reply. Nil means a timer. A test injects one that
 	// returns at once.
 	Wait func(ctx context.Context, delay time.Duration) error
+	// AfterLock runs once, when the run holds the lock and before it reads the input or writes a member. A
+	// caller that records a change of its own (a pending mark) sets it here, so that no other writer, which the same
+	// lock keeps out, can end the record before the swap has happened. An error ends the run with nothing changed and
+	// is returned as it is. A dry run takes no lock and runs none. Nil runs nothing.
+	AfterLock func(ctx context.Context) error
 	// Token identifies the run in the lock and in the name of its temporary key. Empty means a random token.
 	Token string
 	// Fingerprint identifies the input (see [ObjectSource.Fingerprint]). The swap records it in the key
@@ -256,6 +261,13 @@ func (run *importRun) claim(ctx context.Context) error {
 
 	if !owned {
 		return run.fail(ctx, ErrLockLost)
+	}
+
+	if run.opts.AfterLock != nil {
+		err = run.opts.AfterLock(ctx)
+		if err != nil {
+			return run.fail(ctx, err)
+		}
 	}
 
 	return nil
