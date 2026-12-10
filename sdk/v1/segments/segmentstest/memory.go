@@ -96,19 +96,6 @@ func (m *Memory) Calls() []string {
 	return slices.Clone(m.calls)
 }
 
-// Writes returns the calls that change a segment or announce a change, in order.
-func (m *Memory) Writes() []string {
-	return slices.DeleteFunc(m.Calls(), func(call string) bool {
-		for _, op := range []string{"APPLY ", "REPLACE ", "ANNOUNCE ", "WRITEMETA "} {
-			if len(call) >= len(op) && call[:len(op)] == op {
-				return false
-			}
-		}
-
-		return true
-	})
-}
-
 // Members returns the sorted members of a segment.
 func (m *Memory) Members(ref *store.Ref) []string {
 	m.mu.Lock()

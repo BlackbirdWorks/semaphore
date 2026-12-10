@@ -2,6 +2,8 @@ package segments_test
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -301,17 +303,11 @@ func nonNil(in []string) []string {
 
 // writesSince are the calls that write, after the first n calls.
 func writesSince(mem *segmentstest.Memory, n int) []string {
-	var out []string
-
-	for _, call := range mem.Calls()[n:] {
-		for _, op := range []string{"APPLY ", "REPLACE ", "ANNOUNCE ", "WRITEMETA "} {
-			if len(call) > len(op) && call[:len(op)] == op {
-				out = append(out, call)
-			}
-		}
-	}
-
-	return out
+	return slices.DeleteFunc(mem.Calls()[n:], func(call string) bool {
+		return !slices.ContainsFunc([]string{"APPLY ", "REPLACE ", "ANNOUNCE ", "WRITEMETA "}, func(op string) bool {
+			return strings.HasPrefix(call, op)
+		})
+	})
 }
 
 func TestWriter_Set_twice(t *testing.T) {
