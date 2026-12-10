@@ -632,13 +632,16 @@ func TestInfo_EarlierSourceWinsAClaim(t *testing.T) {
 
 			if !tt.plantFirst {
 				plant(rig)
-
-				ctx, cancel := context.WithTimeout(t.Context(), waitBound)
-				defer cancel()
-
-				_, err := rig.core.Refresh(ctx)
-				require.NoError(t, err)
 			}
+
+			// Each flag set is served as soon as its own source has loaded, so the first generation of a start may
+			// hold the earlier source alone and the file of the later source is judged by the pass that reads it. A
+			// refresh returns when every source was read and its end is handled: /info then shows the verdict.
+			ctx, cancel := context.WithTimeout(t.Context(), waitBound)
+			defer cancel()
+
+			_, err := rig.core.Refresh(ctx)
+			require.NoError(t, err)
 
 			status, _, _ := do(t, http.MethodPost, rig.url+pathOFREPOne+"bool-flag", userCtx, keyHeader(tenantKey))
 			assert.Equal(t, http.StatusOK, status, "the key still answers the flag set of the earlier source")

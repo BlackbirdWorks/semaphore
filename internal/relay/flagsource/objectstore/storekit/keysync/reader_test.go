@@ -375,3 +375,58 @@ func TestReader_Backstop(t *testing.T) {
 		})
 	}
 }
+
+// A flag that lived and died between the two reads of the set leaves the set as it was but shows as a key with no
+// member in the keys read: that read is read again, and only a key with no member that is still there at the last
+// attempt is recorded as the offset of the count.
+func TestReader_FlagThatLivedAndDiedBetweenTheReads(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// goneAfter is the scan from which the key with no member is no more in the store; 0 keeps it.
+		goneAfter       int
+		wantOffset      int
+		wantUnreconcile bool
+		wantProbes      int
+	}{
+		{name: "gone at the second read", goneAfter: 2, wantProbes: 4},
+		{name: "gone at the third read", goneAfter: 3, wantProbes: 6},
+		{name: "still there at the last read", wantOffset: -1, wantUnreconcile: true, wantProbes: 6},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newFake()
+			reader, err := keysync.NewReader("test", src, deltaset.Config{})
+			require.NoError(t, err)
+
+			scans := 0
+			src.onScan = func(held *fakeSource) {
+				scans++
+
+				if tt.goneAfter != 0 && scans >= tt.goneAfter {
+					delete(held.values, "p:ghost")
+
+					return
+				}
+
+				held.values["p:ghost"] = `{"v":9}`
+			}
+
+			got, err := get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+
+			stats := reader.Stats()[0].Stats
+			assert.Equal(t, tt.wantOffset, stats.CountOffset)
+			assert.Equal(t, tt.wantUnreconcile, stats.Unreconciled)
+			assert.Equal(t, tt.wantProbes, src.probes)
+
+			if tt.goneAfter != 0 {
+				assert.JSONEq(t, bodyAB, string(got.Bytes))
+			}
+		})
+	}
+}
