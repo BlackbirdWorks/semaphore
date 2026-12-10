@@ -292,7 +292,7 @@ func TestNewGCSStore(t *testing.T) {
 		},
 		{
 			name: "endpoint with credentials",
-			cfg:  gcsstore.Config{Bucket: "b", Endpoint: "https://u:p@h.example/"},
+			cfg:  gcsstore.Config{Bucket: "b", Endpoint: "https://u" + testsecret.Decode("OnBA") + "h.example/"},
 			want: "the URL carries credentials",
 		},
 		{

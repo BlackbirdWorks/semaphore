@@ -256,12 +256,12 @@ func TestRedactURLError_UnparsableURLs(t *testing.T) {
 		},
 		{
 			name:        "invalid escape in path",
-			raw:         "https://u:p@h/%zzSECRETMARKER",
+			raw:         "https://u" + testsecret.Decode("OnBA") + "h/%zzSECRETMARKER",
 			wantMessage: parseREDACTEDInvalidURL,
 		},
 		{
 			name:        "invalid escape in user info",
-			raw:         "https://u%zzSECRETMARKER:p@h",
+			raw:         "https://u%zzSECRETMARKER" + testsecret.Decode("OnBA") + "h",
 			wantMessage: parseREDACTEDInvalidURL,
 		},
 		{name: "control character", raw: "https://h/\x7fSECRETMARKER", wantMessage: parseREDACTEDInvalidURL},
@@ -365,7 +365,7 @@ func TestErrorText(t *testing.T) {
 			name: "a URL in the text", want: "the store failed: https://h.example/x: boom",
 			err: fmt.Errorf(
 				"the store failed: %s: %w",
-				"https://u:p@h.example/x?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS")+"#f",
+				"https://u"+testsecret.Decode("OnBA")+"h.example/x?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS")+"#f",
 				errBoom,
 			),
 		},

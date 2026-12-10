@@ -12,8 +12,8 @@ useDefault = true
 # Password inside a URL: scheme://user:password@host
 [[rules]]
 id = "generic-url-password"
-description = "Password literal in a connection URL"
-regex = '''(?i)[a-z][a-z0-9+.-]*://[^\s/:@"'`<>${}*]*:([^\s/@"'`<>${}*\\%]+)@'''
+description = "Password literal in a connection URL (the secret is `:password@`, so one-character passwords count)"
+regex = '''(?i)[a-z][a-z0-9+.-]*://[^\s/:@"'`<>${}*]*(:[^\s/@"'`<>${}*\\%]+@)'''
 secretGroup = 1
 keywords = ["://"]
 

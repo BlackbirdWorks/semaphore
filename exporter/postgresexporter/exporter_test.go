@@ -467,7 +467,10 @@ func TestNewQuerier(t *testing.T) {
 	t.Parallel()
 
 	// a pool opens no connection until it is used; nothing listens on port 1, so the first use is refused
-	pool, err := pgxpool.New(t.Context(), "postgres://u:p@127.0.0.1:1/conn?connect_timeout=2&sslmode=disable")
+	pool, err := pgxpool.New(
+		t.Context(),
+		"postgres://u"+testsecret.Decode("OnBA")+"127.0.0.1:1/conn?connect_timeout=2&sslmode=disable",
+	)
 	require.NoError(t, err)
 
 	exp := &postgresexporter.Exporter{

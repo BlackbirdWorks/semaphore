@@ -22,7 +22,11 @@ var errTransportDown = errors.New("connection reset")
 func TestTransportFailure_NoURLSecrets(t *testing.T) {
 	t.Parallel()
 
-	quoted := "https://u:p@h.example/x?sig=" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "#f"
+	quoted := "https://u" + testsecret.Decode(
+		"OnBA",
+	) + "h.example/x?sig=" + testsecret.Decode(
+		"U0VDUkVUTUFSS0VS",
+	) + "#f"
 
 	tests := []struct {
 		err        error
