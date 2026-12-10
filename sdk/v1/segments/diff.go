@@ -239,12 +239,12 @@ func (r *run) diff(ctx context.Context, src Source) error {
 		return ErrEmptyInput
 	}
 
-	err = r.beforeWrite(ctx)
+	stale, fresh := r.tally()
+
+	err = r.beforeWrite(ctx, stale+fresh)
 	if err != nil {
 		return err
 	}
-
-	stale, fresh := r.tally()
 
 	r.rep.Unchanged = int64(len(r.members)) - stale - fresh
 	r.stale, r.diffed = stale, true
@@ -269,9 +269,10 @@ func (r *run) diff(ctx context.Context, src Source) error {
 	return r.complete(ctx)
 }
 
-// beforeWrite runs the step of the caller, if any: after the whole input was read, before the first write.
-func (r *run) beforeWrite(ctx context.Context) error {
-	if r.call.beforeWrite == nil || r.call.dryRun {
+// beforeWrite runs the step of the caller, if any: after the whole input was read, before the first write, and only
+// when the call has a member to write (an input equal to the members changes nothing that the step would guard).
+func (r *run) beforeWrite(ctx context.Context, changes int64) error {
+	if r.call.beforeWrite == nil || r.call.dryRun || changes == 0 {
 		return nil
 	}
 

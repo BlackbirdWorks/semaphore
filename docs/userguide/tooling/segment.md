@@ -66,8 +66,13 @@ dry run: nothing written
 
 - `--dry-run` with the difference (`--diff`, or a `keys` layout) prints the planned `added`, `removed`, `unchanged` and
   `rejected` counts and writes nothing.
-- A difference import of the same input writes no members and announces nothing. It can still write the metadata
-  once, or send an announcement that an earlier call left pending.
+- A difference import of the same input writes no member and sends no announcement. It writes only these keys:
+  - the lock of the segment, taken and released;
+  - for an S3 source, its current fingerprint (a local file has none, and the fingerprint that was there stays);
+  - the metadata record, once, only when it is missing, does not match the members, or a pending mark is left (the
+    announcement that an earlier call left is then sent too).
+- A difference import that changes a member removes the fingerprint before its first write and records the new one
+  after the last (an S3 source), so a failed import is never skipped by a later `sync`.
 - The atomic swap of `import` without `--diff` records the metadata after the swap: the version counts up, the member
   count is the true one and a pending mark is cleared. A difference import after it, with the same input, writes
   nothing. The fingerprint of an S3 source is the last write of a swap round, after the metadata: a round whose record

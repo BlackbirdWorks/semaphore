@@ -232,7 +232,7 @@ func TestWriter_Record(t *testing.T) {
 }
 
 // TestWriter_Set_beforeWrite: the step runs once, after the input was read, and before the first write; not for a dry
-// run, not for an input that cannot be read, and its error ends the call with nothing written.
+// run, not for an input equal to the members, not for an input that cannot be read, and its error ends the call with nothing written.
 func TestWriter_Set_beforeWrite(t *testing.T) {
 	t.Parallel()
 
@@ -252,6 +252,10 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 		{
 			name: "not for a dry run", src: segments.NewSource([]string{"a", "x"}),
 			options: []segments.CallOption{segments.WithDryRun()}, wantMembers: []string{"a", "b"},
+		},
+		{
+			name: "not for an input equal to the members", src: segments.NewSource([]string{"b", "a"}),
+			wantMembers: []string{"a", "b"},
 		},
 		{
 			name: "not for an input that breaks", src: &breaking{ids: []string{"a"}}, wantErr: errSource,
