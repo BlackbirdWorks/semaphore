@@ -164,6 +164,9 @@ type metaBinder struct {
 	mu     sync.Mutex
 	// forks gives each binding a provider of its own, as the Valkey connection does.
 	forks bool
+	// bareAfterFirst gives the bindings after the first one no source of members (a store that cannot list them).
+	bareAfterFirst bool
+	binds          int
 }
 
 func (b *metaBinder) Bind(
@@ -176,6 +179,15 @@ func (b *metaBinder) Bind(
 	source := b.source
 	if b.forks {
 		source = b.source.fork()
+	}
+
+	b.mu.Lock()
+	b.binds++
+	bare := b.bareAfterFirst && b.binds > 1
+	b.mu.Unlock()
+
+	if bare {
+		return &segmentruntime.Binding{Provider: source, Versioner: source}, nil
 	}
 
 	return &segmentruntime.Binding{
@@ -683,4 +695,26 @@ func TestView_TheMetadataReadFollowsTheIntervalOfTheBinding(t *testing.T) {
 			assert.Equal(t, tt.wantReads, source.refreshCount())
 		})
 	}
+}
+
+// A reload whose binding has no source of members keeps the carried snapshot as it is: it still answers from the set it
+// holds, and the switch of its source is left out.
+func TestView_ACarriedSnapshotSurvivesABindingWithoutASource(t *testing.T) {
+	t.Parallel()
+
+	start := time.Unix(1_000, 0)
+	source := newMetaSource()
+	builder := viewBuilderWith(t, lifeEnv(&metaBinder{source: source, bareAfterFirst: true}))
+
+	first := buildAndCommit(t, builder, viewContent(t, segHeader+snapDef(""))).Runtime.FlagSets["a"].Segments.View
+
+	source.write(metaSnap, 1, memberAlice)
+	require.NoError(t, first.RefreshVersions(t.Context(), start))
+
+	second := buildAndCommit(t, builder, revision(viewContent(t, segHeader+snapDef("")+
+		"  - name: "+metaLookup+"\n    connection: audiences\n    mode: snapshot\n    version: {key: ver}\n"), 2)).
+		Runtime.FlagSets["a"].Segments.View
+
+	require.NoError(t, second.RefreshVersions(t.Context(), start.Add(5*time.Second)))
+	assert.Equal(t, 1, source.Calls(segmenttest.OpMembers), "the carried set is held and its source is the one it had")
 }
