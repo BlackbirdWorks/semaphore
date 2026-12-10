@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -174,7 +176,6 @@ const (
 
 	aclScan     = "+scan"
 	aclReaderPW = ">readerpw"
-	aclPassword = "readerpw"
 	aclReader   = "reader"
 )
 
@@ -336,7 +337,7 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 
 		// the flag file of the layout of GO Feature Flag is read with the same user
 		goff := storeOn(t, address, func(o *redis.UniversalOptions) {
-			o.Username, o.Password, o.DisableIdentity = aclReader, aclPassword, false
+			o.Username, o.Password, o.DisableIdentity = aclReader, aclPassword(), false
 		},
 			func(cfg *redisstore.Config) {
 				cfg.FlagFiles = []redisstore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}}
@@ -489,4 +490,8 @@ return 1`)
 		assert.Equal(t, 1, stats[0].Stats.CountMismatches)
 		assert.True(t, stats[0].Stats.StoreNowSupplied)
 	})
+}
+
+func aclPassword() string {
+	return testsecret.Decode("cmVhZGVycHc=")
 }

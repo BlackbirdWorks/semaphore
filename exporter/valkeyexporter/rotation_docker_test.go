@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -21,11 +23,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-const (
-	oldPassword = "rotation-old-A"
-	newPassword = "rotation-new-B"
-)
-
 // TestExporter_Export_RotatedPassword: the password of the server changes while the file still holds the old one. The
 // flush fails and nothing is dropped; when the file is updated the next flush delivers the counts once.
 func TestExporter_Export_RotatedPassword(t *testing.T) {
@@ -33,7 +30,7 @@ func TestExporter_Export_RotatedPassword(t *testing.T) {
 
 	request := testcontainers.ContainerRequest{
 		Image:        segmenttest.ValkeyImage,
-		Cmd:          []string{"valkey-server", "--requirepass", oldPassword},
+		Cmd:          []string{"valkey-server", "--requirepass", oldPassword()},
 		ExposedPorts: []string{"6379/tcp"},
 		WaitingFor:   wait.ForLog("Ready to accept connections"),
 	}
@@ -48,7 +45,7 @@ func TestExporter_Export_RotatedPassword(t *testing.T) {
 	require.NoError(t, err)
 
 	file := filepath.Join(t.TempDir(), "valkey-password")
-	require.NoError(t, os.WriteFile(file, []byte(oldPassword+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(file, []byte(oldPassword()+"\n"), 0o600))
 
 	fromFile := func(valkey.AuthCredentialsContext) (valkey.AuthCredentials, error) {
 		data, readErr := os.ReadFile(file)
@@ -86,11 +83,11 @@ func TestExporter_Export_RotatedPassword(t *testing.T) {
 		return client
 	}
 
-	old := admin(oldPassword)
+	old := admin(oldPassword())
 	require.NoError(t, old.Do(t.Context(), old.B().ConfigSet().ParameterValue().
-		ParameterValue("requirepass", newPassword).Build()).Error())
+		ParameterValue("requirepass", newPassword()).Build()).Error())
 
-	fresh := admin(newPassword)
+	fresh := admin(newPassword())
 	require.NoError(t, fresh.Do(t.Context(), fresh.B().Arbitrary("CLIENT", "KILL", "TYPE", "normal").Build()).Error())
 
 	events := []exporter.ExportableEvent{usage("s", "a", 3, used)}
@@ -98,11 +95,19 @@ func TestExporter_Export_RotatedPassword(t *testing.T) {
 	require.Error(t, exp.Export(t.Context(), events), "the file still holds the old password")
 	assert.Zero(t, exp.Dropped(), "the counts stay with the event store")
 
-	require.NoError(t, os.WriteFile(file, []byte(newPassword+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(file, []byte(newPassword()+"\n"), 0o600))
 	require.NoError(t, exp.Export(t.Context(), events), "the new password is read at the new connection")
 
 	counts, err := fresh.Do(t.Context(), fresh.B().Hgetall().Key(hourKey("p", "s", hourOf(used))).Build()).AsStrMap()
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"a": "8"}, counts, "5 before the rotation and 3 once after it")
 	assert.Zero(t, exp.Dropped())
+}
+
+func oldPassword() string {
+	return testsecret.Decode("cm90YXRpb24tb2xkLUE=")
+}
+
+func newPassword() string {
+	return testsecret.Decode("cm90YXRpb24tbmV3LUI=")
 }

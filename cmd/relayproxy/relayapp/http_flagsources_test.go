@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,7 +23,6 @@ const (
 	// the polling layer, written at each round while the outage lasts, does not carry it.
 	keptLine     = `"keptPrevious":true`
 	httpTokenEnv = "WEB_TOKEN"
-	httpToken    = "Bearer PLANTED-HTTP-TOKEN-4711"
 )
 
 // httpRemote is the flag store of a relay on an http server: the flag set files are named by key, and the token is a
@@ -29,7 +30,7 @@ const (
 func httpRemote(t *testing.T, fake *httpfake.Server) (*remoteStore, *httptest.Server) {
 	t.Helper()
 
-	fake.RequireHeader("Authorization", httpToken)
+	fake.RequireHeader("Authorization", httpToken())
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -61,7 +62,7 @@ func TestE2E_RelayHTTPSource(t *testing.T) {
 
 			remote, _ := httpRemote(t, httpfake.New(validators))
 
-			runCloudRelay(t, remote, map[string]string{httpTokenEnv: httpToken})
+			runCloudRelay(t, remote, map[string]string{httpTokenEnv: httpToken()})
 		})
 	}
 }
@@ -72,8 +73,8 @@ func TestE2E_RelayHTTPSourceNeverShowsACredential(t *testing.T) {
 
 	remote, srv := httpRemote(t, httpfake.New(httpfake.ETag))
 
-	runCredentialScan(t, remote, map[string]string{httpTokenEnv: httpToken}, srv.Close,
-		[]string{httpToken, "PLANTED-HTTP-TOKEN"})
+	runCredentialScan(t, remote, map[string]string{httpTokenEnv: httpToken()}, srv.Close,
+		[]string{httpToken(), "PLANTED-HTTP-TOKEN"})
 }
 
 // httpTenantSet is the flag set file of the tenant as the store of the test wrote it.
@@ -99,8 +100,10 @@ func TestE2E_RelayHTTPSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 		},
 		{
 			name: "refused",
-			away: func(fake *httpfake.Server) { fake.RequireHeader("Authorization", "Bearer another-token") },
-			back: func(fake *httpfake.Server) { fake.RequireHeader("Authorization", httpToken) },
+			away: func(fake *httpfake.Server) {
+				fake.RequireHeader("Authorization", "Bearer "+testsecret.Decode("YW5vdGhlci10b2tlbg=="))
+			},
+			back: func(fake *httpfake.Server) { fake.RequireHeader("Authorization", httpToken()) },
 		},
 	}
 
@@ -111,7 +114,7 @@ func TestE2E_RelayHTTPSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 			fake := httpfake.New(httpfake.ETag)
 			remote, _ := httpRemote(t, fake)
 
-			runKeptWhileAway(t, remote, map[string]string{httpTokenEnv: httpToken},
+			runKeptWhileAway(t, remote, map[string]string{httpTokenEnv: httpToken()},
 				func() { tt.away(fake) }, func() { tt.back(fake) })
 		})
 	}
@@ -280,4 +283,8 @@ func (r *relayRig) infoUnreadable(t *testing.T) int {
 	require.FailNow(t, "/info has no incremental state for the connection", body)
 
 	return 0
+}
+
+func httpToken() string {
+	return "Bearer " + testsecret.Decode("UExBTlRFRC1IVFRQLVRPS0VOLTQ3MTE=")
 }

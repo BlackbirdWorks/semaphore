@@ -372,7 +372,7 @@ func readStatus(ctx context.Context, url string) (int, error) {
 		return 0, fmt.Errorf("building the read: %w", err)
 	}
 
-	req.Header.Set(xAPIKey, adminKey)
+	req.Header.Set(xAPIKey(), adminKey)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

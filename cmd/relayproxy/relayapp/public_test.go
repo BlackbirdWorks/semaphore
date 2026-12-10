@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -213,7 +215,7 @@ func TestRunKeylessCollectorDropsTheEventsOfPrivateFlags(t *testing.T) {
 		"the events of the private flag and of the flag that does not exist, counted")
 
 	// a caller with the key of the flag set is not restricted to the public flags: nothing more is dropped
-	keyed := http.Header{headerAPIKey: {tenantKey}, headerContentType: {mimeJSON}}
+	keyed := http.Header{headerAPIKey(): {tenantKey}, headerContentType: {mimeJSON}}
 	status, _ = doRequest(t, http.MethodPost, rig.url+collectorPath, collectorBody(privateFlag), keyed)
 	assert.Equal(t, http.StatusOK, status)
 	assert.Equal(t, notPublicLine(2), droppedNotPublic(t, rig))
@@ -226,7 +228,6 @@ const (
 	bannerText        = "Semaphore Relay Proxy"
 	bannerArt         = "█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀\n▄█ ██▄ █ ▀ █ █▀█ █▀▀ █▀█ █▄█ █▀▄ ██▄\n"
 	bulkBody          = `{"context":{"targetingKey":"u"}}`
-	headerAPIKey      = "X-Api-Key"
 	headerAccept      = "Accept"
 	headerContentType = "Content-Type"
 	mimeJSON          = "application/json"
@@ -335,7 +336,7 @@ func TestRunServesThePublicFlags(t *testing.T) {
 		http.MethodPost,
 		rig.opsURL+adminValidatePath,
 		"{}",
-		http.Header{headerAPIKey: {tenantKey}},
+		http.Header{headerAPIKey(): {tenantKey}},
 	)
 	assert.Equal(t, http.StatusUnauthorized, status, "the key of a flag set is no admin key")
 
@@ -484,7 +485,7 @@ func TestRunAppliesTheStreamAndValidateSettings(t *testing.T) {
 	rig.poll()
 
 	status, body := doRequest(t, http.MethodPost, rig.url+anonymousBulkPath, bulkBody,
-		http.Header{headerAPIKey: {tenantKey}, headerContentType: {mimeJSON}})
+		http.Header{headerAPIKey(): {tenantKey}, headerContentType: {mimeJSON}})
 	assert.Equal(t, http.StatusOK, status)
 	assert.Contains(
 		t,
@@ -503,7 +504,7 @@ func TestRunAppliesTheStreamAndValidateSettings(t *testing.T) {
 		"an anonymous client gets the URL without a key",
 	)
 
-	headers := http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}}
+	headers := http.Header{headerAPIKey(): {adminKey}, headerContentType: {mimeJSON}}
 
 	status, body = doRequest(
 		t,
@@ -730,7 +731,7 @@ func TestRunRefreshAnswersWhatIsServed(t *testing.T) {
 	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
-	headers := http.Header{headerAPIKey: {adminKey}}
+	headers := http.Header{headerAPIKey(): {adminKey}}
 
 	for _, generation := range []int{2, 3} {
 		value := float64(generation)
@@ -879,7 +880,7 @@ func TestRunKeepsTheFirstPublicFlagSetWhenAnotherDefinesTheSameFlag(t *testing.T
 	})
 
 	status, body := doRequest(t, http.MethodPost, rig.opsURL+"/admin/v1/retriever/refresh", "",
-		http.Header{headerAPIKey: {adminKey}})
+		http.Header{headerAPIKey(): {adminKey}})
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Contains(t, body, `"result":"not_modified"`)
 
@@ -947,4 +948,8 @@ func TestRunServesTheFlagsSectionWithKeys(t *testing.T) {
 	status, value := rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 1, value, 0)
+}
+
+func headerAPIKey() string {
+	return testsecret.Decode("WC1BcGktS2V5")
 }

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -362,7 +364,7 @@ func TestExporter_Export_Environment(t *testing.T) {
 		{
 			name: "the default chain is loaded again at the next call after a failure", noConfig: true,
 			env: map[string]string{
-				"AWS_REGION": chainRegion, "AWS_ACCESS_KEY_ID": chainKeyID, "AWS_SECRET_ACCESS_KEY": "secret",
+				"AWS_REGION": chainRegion, "AWS_ACCESS_KEY_ID": chainKeyID, "AWS_SECRET_ACCESS_KEY": testsecret.Decode("c2VjcmV0"),
 				"AWS_ENDPOINT_URL": "{url}", envProfile: "profile-that-does-not-exist",
 			},
 			thenEnv: map[string]string{envProfile: ""}, wantErr: "impossible to init S3 exporter",

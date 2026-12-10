@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -67,7 +69,7 @@ func TestMongoDB_StoreFailures(t *testing.T) {
 		{name: "the URI is not in the environment", env: envMap{}, wantContain: "uri"},
 		{name: "the URI is empty", env: envMap{mongoURIEnv: "  "}, wantContain: "uri"},
 		{
-			name: "a URI the driver cannot parse", env: envMap{mongoURIEnv: "http://u:CANARY@h"},
+			name: "a URI the driver cannot parse", env: envMap{mongoURIEnv: "http://u:" + testsecret.Decode("Q0FOQVJZ") + "@h"},
 			wantErr: mongostore.ErrURI, wantContain: "mongodb store",
 		},
 		{

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -238,7 +240,7 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 			name: "API key from the X-API-Key header",
 			args: args{
 				eventStream: mustEventStream(t, "https://example.com", 0),
-				headers:     map[string]string{"X-API-Key": "my-key"},
+				headers:     map[string]string{"X-API-Key": testsecret.Decode("bXkta2V5")},
 			},
 			want: []model.OFREPEventStream{
 				{Type: sse, URL: "https://example.com/stream/v1/sse/flag/change?apiKey=my-key"},
@@ -921,20 +923,30 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 		contentLength   int64
 		wantStatus      int
 	}{
-		{name: "single, known length over the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
+		{
+			name: "single, known length over the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
 			body: strings.NewReader(big), contentLength: int64(len(big)),
-			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
-		{name: "single, unknown length over the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
+			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText,
+		},
+		{
+			name: "single, unknown length over the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
 			body: unknownLengthReader{strings.NewReader(big)}, contentLength: -1,
-			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
-		{name: "single, unknown length under the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
-			body: unknownLengthReader{strings.NewReader(small)}, contentLength: -1, wantStatus: http.StatusOK},
-		{name: "bulk, known length over the limit", path: ofrepBulkPath,
+			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText,
+		},
+		{
+			name: "single, unknown length under the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
+			body: unknownLengthReader{strings.NewReader(small)}, contentLength: -1, wantStatus: http.StatusOK,
+		},
+		{
+			name: "bulk, known length over the limit", path: ofrepBulkPath,
 			body: strings.NewReader(big), contentLength: int64(len(big)),
-			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
-		{name: "bulk, unknown length over the limit", path: ofrepBulkPath,
+			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText,
+		},
+		{
+			name: "bulk, unknown length over the limit", path: ofrepBulkPath,
 			body: unknownLengthReader{strings.NewReader(big)}, contentLength: -1,
-			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
+			wantStatus: http.StatusBadRequest, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText,
+		},
 	}
 
 	for _, tt := range tests {
@@ -977,16 +989,24 @@ func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 		apiKey     string
 		wantStatus int
 	}{
-		{name: "single, admin key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: adminAPIKey,
-			wantStatus: http.StatusForbidden},
-		{name: "bulk, admin key", path: ofrepBulkPath, apiKey: adminAPIKey, wantStatus: http.StatusForbidden},
-		{name: "single, unknown key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: unknownAPIKey,
-			wantStatus: http.StatusBadRequest},
-		{name: "bulk, unknown key", path: ofrepBulkPath, apiKey: unknownAPIKey, wantStatus: http.StatusBadRequest},
-		{name: "single, no key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: "",
-			wantStatus: http.StatusBadRequest},
-		{name: "single, flag set key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: setKey,
-			wantStatus: http.StatusOK},
+		{
+			name: "single, admin key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: adminAPIKey(),
+			wantStatus: http.StatusForbidden,
+		},
+		{name: "bulk, admin key", path: ofrepBulkPath, apiKey: adminAPIKey(), wantStatus: http.StatusForbidden},
+		{
+			name: "single, unknown key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: unknownAPIKey(),
+			wantStatus: http.StatusBadRequest,
+		},
+		{name: "bulk, unknown key", path: ofrepBulkPath, apiKey: unknownAPIKey(), wantStatus: http.StatusBadRequest},
+		{
+			name: "single, no key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: "",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "single, flag set key", path: ofrepEvaluatePrefix + targetingKeyRule, apiKey: setKey,
+			wantStatus: http.StatusOK,
+		},
 		{name: "bulk, flag set key", path: ofrepBulkPath, apiKey: setKey, wantStatus: http.StatusOK},
 	}
 
@@ -996,7 +1016,7 @@ func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 
 			manager := mock.NewNamed(t, mock.Named{
 				Name: "set", APIKeys: []string{setKey}, Config: mock.FileConfig(configFlagsLocation),
-			}).WithAdminKeys(adminAPIKey)
+			}).WithAdminKeys(adminAPIKey())
 
 			defer manager.Close()
 
@@ -1231,10 +1251,14 @@ func TestEncodedValues(t *testing.T) {
 		bulk       bool
 	}{
 		{name: "single takes the stored bytes", flag: arrayFlag, wantBody: `"value":` + splicedValue},
-		{name: "single of a flag with none stored encodes the value", flag: numberFlag, wantBody: `"value":`,
-			wantAbsent: splicedValue},
-		{name: "bulk takes the stored bytes of the flag that has them", bulk: true,
-			wantBody: `{"key":"array-flag","value":` + splicedValue},
+		{
+			name: "single of a flag with none stored encodes the value", flag: numberFlag, wantBody: `"value":`,
+			wantAbsent: splicedValue,
+		},
+		{
+			name: "bulk takes the stored bytes of the flag that has them", bulk: true,
+			wantBody: `{"key":"array-flag","value":` + splicedValue,
+		},
 	}
 
 	for _, tt := range tests {

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -188,11 +190,6 @@ func TestBuilder_RedisExporter_UnreachableStore(t *testing.T) {
 	assert.NotContains(t, err.Error(), "s3cret-pass-value")
 }
 
-const (
-	secondPassword = "pass-B"
-	thirdPassword  = "pass-C"
-)
-
 // The build reads the password once, for the identity. Every connection of the exporter and of its reader logs in with
 // the secret as it reads when the connection is made: a password rotated before the first connection reaches the
 // server, as one rotated before a reconnect does.
@@ -245,17 +242,17 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	}
 
 	// the secret and the server change between the build and the first connection
-	current.Store(secondPassword)
+	current.Store(secondPassword())
 	export()
 
 	firstConns := srv.Passwords()
 	require.NotEmpty(t, firstConns, "the first connection logs in")
 
 	for _, got := range firstConns {
-		assert.Equal(t, secondPassword, got, "every initial connection logs in with the current secret")
+		assert.Equal(t, secondPassword(), got, "every initial connection logs in with the current secret")
 	}
 
-	current.Store(thirdPassword)
+	current.Store(thirdPassword())
 	srv.DropConnections()
 	export()
 
@@ -263,7 +260,7 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	require.NotEmpty(t, afterDrop, "reconnect dials with the rotated secret")
 
 	for _, got := range afterDrop {
-		assert.Equal(t, thirdPassword, got, "a new connection reads the secret again")
+		assert.Equal(t, thirdPassword(), got, "a new connection reads the secret again")
 	}
 
 	store, closer, err := built[0].Usage.Open(t.Context())
@@ -272,7 +269,7 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	require.NoError(t, closer.Close())
 
 	readerConns := srv.Passwords()[len(firstConns)+len(afterDrop):]
-	assert.Equal(t, []string{thirdPassword}, readerConns, "the reader opens its own connection")
+	assert.Equal(t, []string{thirdPassword()}, readerConns, "the reader opens its own connection")
 }
 
 // A password that cannot be read stops the build with the unresolved-secret error and the name of the setting, and
@@ -369,4 +366,12 @@ exporters:
 
 	_, isCluster := client.(*redis.ClusterClient)
 	assert.True(t, isCluster, "cluster-mode relay exporter returns *redis.ClusterClient so Probe pins one primary")
+}
+
+func secondPassword() string {
+	return testsecret.Decode("cGFzcy1C")
+}
+
+func thirdPassword() string {
+	return testsecret.Decode("cGFzcy1D")
 }

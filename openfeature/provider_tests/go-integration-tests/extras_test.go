@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	gofeatureflag "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag/pkg"
 	of "github.com/open-feature/go-sdk/openfeature"
 	"github.com/stretchr/testify/assert"
@@ -154,7 +156,7 @@ func newExtrasProvider(t *testing.T, env extrasEnv, evalType gofeatureflag.Evalu
 
 	provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
 		Endpoint:                     env.url,
-		APIKey:                       "extras-" + env.set,
+		APIKey:                       testsecret.Decode("ZXh0cmFzLQ==") + env.set,
 		EvaluationType:               evalType,
 		FlagChangePollingInterval:    extrasChangeEach,
 		DataCollectorCollectInterval: extrasFlushEvery,

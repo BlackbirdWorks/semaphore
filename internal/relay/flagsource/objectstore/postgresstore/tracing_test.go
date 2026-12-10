@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -89,10 +91,8 @@ func assertNoSpanText(t *testing.T, exporter *tracetest.InMemoryExporter, forbid
 func TestPostgresStore_Tracing(t *testing.T) {
 	t.Parallel()
 
-	const (
-		secretMarker = "planted-flag-content-9c1d"
-		password     = "planted-password-5b2e"
-	)
+	secretMarker := "planted-flag-content-9c1d"
+	password := testsecret.Decode("cGxhbnRlZC1wYXNzd29yZC01YjJl")
 
 	tests := []struct {
 		name       string
@@ -228,7 +228,7 @@ func TestPostgresStore_Tracing_ConnectionFailure(t *testing.T) {
 	exporter, providers, provider := recorded()
 
 	srv := pgfake.New(t)
-	uri := strings.Replace(srv.URI(plantedUser, plantedPassword), srv.Host(), cutoff.Address(t), 1)
+	uri := strings.Replace(srv.URI(plantedUser, plantedPassword()), srv.Host(), cutoff.Address(t), 1)
 
 	store := storeOn(t, uri, func(cfg *postgresstore.Config) { cfg.Tracing = providers })
 
@@ -243,7 +243,7 @@ func TestPostgresStore_Tracing_ConnectionFailure(t *testing.T) {
 	for _, span := range spansOf(exporter) {
 		text := everyText(span)
 
-		for _, forbidden := range []string{plantedPassword, plantedUser, "failed to connect", "refused"} {
+		for _, forbidden := range []string{plantedPassword(), plantedUser, "failed to connect", "refused"} {
 			assert.NotContains(t, text, forbidden, "span %q", span.Name)
 		}
 

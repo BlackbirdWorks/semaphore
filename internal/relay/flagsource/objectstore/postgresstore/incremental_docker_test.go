@@ -60,7 +60,7 @@ BEGIN NEW.updated_at := clock_timestamp(); RETURN NEW; END $$`,
 func incrementalStore(t *testing.T, server *realPostgres, clk *deltaEnv) *postgresstore.Store {
 	t.Helper()
 
-	return storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+	return storeOn(t, userURI(server.host, rootUser, rootPassword()), func(cfg *postgresstore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: clk.now, Overlap: time.Millisecond}
 	})
 }
@@ -131,7 +131,7 @@ func scenarioIncrementalOldTable(t *testing.T, server *realPostgres, _ string) {
 
 	logger, logs := capturedLogger()
 	clk := &deltaEnv{}
-	store := storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+	store := storeOn(t, userURI(server.host, rootUser, rootPassword()), func(cfg *postgresstore.Config) {
 		cfg.Logger = logger
 		cfg.Timing = deltaset.Config{Elapsed: clk.now}
 	})
@@ -282,7 +282,7 @@ func stampedTable(t *testing.T, server *realPostgres, name string) (*postgressto
 
 	logger, logs := capturedLogger()
 	clk := &deltaEnv{}
-	store := storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+	store := storeOn(t, userURI(server.host, rootUser, rootPassword()), func(cfg *postgresstore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: clk.now, Overlap: time.Millisecond}
 		cfg.Logger = logger
 	})
@@ -317,24 +317,32 @@ func scenarioTriggerChanges(t *testing.T, server *realPostgres, _ string) {
 		spoil   string
 		restore string
 	}{
-		{"inc_replica", `ALTER TABLE inc_replica ENABLE REPLICA TRIGGER inc_replica_touch`,
-			`ALTER TABLE inc_replica ENABLE TRIGGER inc_replica_touch`},
-		{"inc_dropped", `DROP TRIGGER inc_dropped_touch ON inc_dropped`,
+		{
+			"inc_replica", `ALTER TABLE inc_replica ENABLE REPLICA TRIGGER inc_replica_touch`,
+			`ALTER TABLE inc_replica ENABLE TRIGGER inc_replica_touch`,
+		},
+		{
+			"inc_dropped", `DROP TRIGGER inc_dropped_touch ON inc_dropped`,
 			`CREATE TRIGGER inc_dropped_touch BEFORE INSERT OR UPDATE ON inc_dropped FOR EACH ROW ` +
-				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_dropped()`},
-		{"inc_columns", `DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
-			`BEFORE INSERT OR UPDATE OF config ON inc_columns FOR EACH ROW ` +
-			`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`,
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_dropped()`,
+		},
+		{
+			"inc_columns", `DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
+				`BEFORE INSERT OR UPDATE OF config ON inc_columns FOR EACH ROW ` +
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`,
 			`DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
 				`BEFORE INSERT OR UPDATE ON inc_columns FOR EACH ROW ` +
-				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`},
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`,
+		},
 		// a WHEN condition is not accepted: the probe asks for tgqual IS NULL
-		{"inc_when", `DROP TRIGGER inc_when_touch ON inc_when; CREATE TRIGGER inc_when_touch ` +
-			`BEFORE INSERT OR UPDATE ON inc_when FOR EACH ROW WHEN (NEW.config IS NOT NULL) ` +
-			`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`,
+		{
+			"inc_when", `DROP TRIGGER inc_when_touch ON inc_when; CREATE TRIGGER inc_when_touch ` +
+				`BEFORE INSERT OR UPDATE ON inc_when FOR EACH ROW WHEN (NEW.config IS NOT NULL) ` +
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`,
 			`DROP TRIGGER inc_when_touch ON inc_when; CREATE TRIGGER inc_when_touch ` +
 				`BEFORE INSERT OR UPDATE ON inc_when FOR EACH ROW ` +
-				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`},
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`,
+		},
 	}
 
 	for _, tcase := range tests {
@@ -537,7 +545,7 @@ func scenarioRowAtTheBound(t *testing.T, server *realPostgres, _ string) {
 		`ALTER TABLE `+name+` ENABLE TRIGGER USER`)
 
 	clk := &deltaEnv{}
-	store := storeOn(t, userURI(server.host, rootUser, rootPassword), func(cfg *postgresstore.Config) {
+	store := storeOn(t, userURI(server.host, rootUser, rootPassword()), func(cfg *postgresstore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: clk.now}
 	})
 	key := name + "/one.json"

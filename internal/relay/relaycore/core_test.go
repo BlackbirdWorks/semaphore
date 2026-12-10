@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,9 +37,8 @@ import (
 )
 
 const (
-	deadURL      = "http://127.0.0.1:1"
-	canaryKey    = "AKIA-CANARY-ACCESS-KEY"
-	canarySecret = "CANARY-SECRET-VALUE"
+	deadURL   = "http://127.0.0.1:1"
+	canaryKey = "AKIA-CANARY-ACCESS-KEY"
 )
 
 // hookServer is the endpoint of the webhook notifier: every call is signalled on the channel.
@@ -734,7 +735,7 @@ func TestNewWithFlagSetsSettingsLeftOut(t *testing.T) {
 func TestNewWithAnEventAccelerator(t *testing.T) {
 	t.Parallel()
 
-	env := map[string]string{"AK": canaryKey, "SK": canarySecret, hookEnv: deadURL}
+	env := map[string]string{"AK": canaryKey, "SK": canarySecret(), hookEnv: deadURL}
 	opts := secretOptions(env)
 	doc := "version: 2\nconnections:\n  s3c:\n    type: s3\n    region: us-east-1\n    bucket: b\n" +
 		"    credentials:\n      type: static\n      accessKeyId: {fromEnv: AK}\n      secretAccessKey: {fromEnv: SK}\n" +
@@ -934,7 +935,7 @@ func TestNewErrors(t *testing.T) {
 		"    credentials:\n" +
 		"      type: static\n      accessKeyId: {fromEnv: AK}\n      secretAccessKey: {fromEnv: SK}\n"
 
-	env := map[string]string{"AK": canaryKey, "SK": canarySecret}
+	env := map[string]string{"AK": canaryKey, "SK": canarySecret()}
 	hook := map[string]string{hookEnv: deadURL}
 	dir := t.TempDir()
 
@@ -1071,7 +1072,7 @@ func TestNewErrors(t *testing.T) {
 			}
 
 			assert.NotContains(t, err.Error(), canaryKey)
-			assert.NotContains(t, err.Error(), canarySecret)
+			assert.NotContains(t, err.Error(), canarySecret())
 		})
 	}
 }
@@ -1190,4 +1191,8 @@ func TestCore_Usage(t *testing.T) {
 	require.NotNil(t, harness.core.Usage())
 	assert.False(t, harness.core.Usage().Enabled())
 	assert.Zero(t, harness.core.Status().Events.Usage)
+}
+
+func canarySecret() string {
+	return testsecret.Decode("Q0FOQVJZLVNFQ1JFVC1WQUxVRQ==")
 }

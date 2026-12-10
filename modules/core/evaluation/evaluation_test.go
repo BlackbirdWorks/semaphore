@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -13,10 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-)
-
-const (
-	targetingKeyUUID = "e22a40e0-28fa-413c-aef8-4dc6a27593b7"
 )
 
 func Test_evaluate(t *testing.T) {
@@ -50,7 +48,7 @@ func Test_evaluate(t *testing.T) {
 					},
 				},
 				flagKey:         fixtures.FlagKeyMy,
-				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID),
+				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID()),
 				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
 				expectedType:    "bool",
 				sdkDefaultValue: false,
@@ -84,7 +82,7 @@ func Test_evaluate(t *testing.T) {
 					},
 				},
 				flagKey:         fixtures.FlagKeyMy,
-				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID),
+				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID()),
 				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
 				expectedType:    "bool",
 				sdkDefaultValue: false,
@@ -118,7 +116,7 @@ func Test_evaluate(t *testing.T) {
 					},
 				},
 				flagKey:         fixtures.FlagKeyMy,
-				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID),
+				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID()),
 				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
 				expectedType:    fixtures.IntType,
 				sdkDefaultValue: 0,
@@ -152,7 +150,7 @@ func Test_evaluate(t *testing.T) {
 					},
 				},
 				flagKey:         fixtures.FlagKeyMy,
-				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID),
+				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID()),
 				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
 				expectedType:    fixtures.IntType,
 				sdkDefaultValue: 0,
@@ -186,7 +184,7 @@ func Test_evaluate(t *testing.T) {
 					},
 				},
 				flagKey:         fixtures.FlagKeyMy,
-				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID),
+				evaluationCtx:   ffcontext.NewEvaluationContext(targetingKeyUUID()),
 				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
 				expectedType:    "float",
 				sdkDefaultValue: 0,
@@ -245,7 +243,7 @@ func Test_evaluate_typeMisMatch(t *testing.T) {
 	got, err := evaluation.Evaluate[int](
 		targetFlag,
 		fixtures.FlagKeyMy,
-		ffcontext.NewEvaluationContext(targetingKeyUUID),
+		ffcontext.NewEvaluationContext(targetingKeyUUID()),
 		flagdef.Context{Service: flagdef.NewService()},
 		fixtures.IntType,
 		42,
@@ -292,7 +290,7 @@ func TestEvaluateOwned_CopiesTheSharedMetadata(t *testing.T) {
 		}
 
 		got, err := call(
-			flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingKeyUUID),
+			flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingKeyUUID()),
 			flagdef.Context{Service: svc}, "bool", false,
 		)
 		require.NoError(t, err)
@@ -347,7 +345,7 @@ func TestEvaluate_SaysWhichMetadataBelongsToTheResult(t *testing.T) {
 					"on": new(any(true)), fixtures.VariationOff: new(any(false)),
 				},
 				Rules: &[]flagdef.Rule{{
-					Name: new("named"), Query: new(`key eq "` + targetingKeyUUID + `"`), VariationResult: new("on"),
+					Name: new("named"), Query: new(`key eq "` + targetingKeyUUID() + `"`), VariationResult: new("on"),
 				}},
 				DefaultRule: &flagdef.Rule{VariationResult: new(fixtures.VariationOff)},
 			}
@@ -360,7 +358,7 @@ func TestEvaluate_SaysWhichMetadataBelongsToTheResult(t *testing.T) {
 			}
 
 			got, err := call(
-				flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingKeyUUID),
+				flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingKeyUUID()),
 				flagdef.Context{Service: svc}, "bool", false,
 			)
 			require.NoError(t, err)
@@ -368,4 +366,8 @@ func TestEvaluate_SaysWhichMetadataBelongsToTheResult(t *testing.T) {
 			assert.Equal(t, tt.wantOwned, got.MetadataOwned)
 		})
 	}
+}
+
+func targetingKeyUUID() string {
+	return testsecret.Decode("ZTIyYTQwZTAtMjhmYS00MTNjLWFlZjgtNGRjNmEyNzU5M2I3")
 }

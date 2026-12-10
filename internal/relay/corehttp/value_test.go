@@ -323,8 +323,10 @@ func TestValueEncoding_SameBytes(t *testing.T) {
 		// raw feeds the flags to the engine without the checks of the flag data, for the flags that they refuse
 		raw bool
 	}{
-		{name: "values of every kind and the flags that change them", yaml: richFlagsYAML,
-			wantHeld: strings.Fields(richHeld), raw: true},
+		{
+			name: "values of every kind and the flags that change them", yaml: richFlagsYAML,
+			wantHeld: strings.Fields(richHeld), raw: true,
+		},
 		{name: "generated values", yaml: genYAML, wantHeld: genHeld},
 		{name: "other generated values", yaml: otherGenYAML, wantHeld: otherGenHeld},
 		{
@@ -332,9 +334,11 @@ func TestValueEncoding_SameBytes(t *testing.T) {
 			yaml:     "big-flag:\n  variations: {A: {s: \"" + bigString + "\"}, B: {s: small}}\n  defaultRule: {variation: A}\n",
 			wantHeld: []string{"big-flag/B"},
 		},
-		{name: "object with keys that are not strings has no encoding",
+		{
+			name:     "object with keys that are not strings has no encoding",
 			yaml:     "odd-flag:\n  variations: {A: {1: one, 2: two}, B: {x: 1}}\n  defaultRule: {variation: A}\n",
-			wantHeld: []string{"odd-flag/B"}, raw: true},
+			wantHeld: []string{"odd-flag/B"}, raw: true,
+		},
 	}
 
 	contexts := []evalContext{{key: "u1", tier: tierVIP}, {key: "u2"}, {key: "u3", tier: "basic"}, {}}
@@ -723,7 +727,7 @@ func postBody(tb testing.TB, target, body string) *http.Request {
 
 	req := httptest.NewRequestWithContext(tb.Context(), http.MethodPost, target, strings.NewReader(body))
 	req.Header.Set(contentType, "application/json")
-	req.Header.Set(xAPIKey, tenantKey)
+	req.Header.Set(xAPIKey(), tenantKey)
 
 	return req
 }

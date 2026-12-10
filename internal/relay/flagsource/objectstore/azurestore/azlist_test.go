@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -142,7 +144,7 @@ func TestAzureStore_List(t *testing.T) {
 		},
 		{
 			name: "a token that comes back is a failed listing", status: http.StatusOK,
-			req:     objectstore.ListRequest{Prefix: listPrefix, Token: "next"},
+			req:     objectstore.ListRequest{Prefix: listPrefix, Token: testsecret.Decode("bmV4dA==")},
 			body:    strings.Replace(listXML, "%s", "sets/x.yaml", 1),
 			wantErr: storekit.ErrListLoop,
 		},

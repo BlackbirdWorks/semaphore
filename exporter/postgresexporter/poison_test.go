@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -282,10 +284,9 @@ func TestExporter_Export_DeleteAtShutdown(t *testing.T) {
 func TestExporter_Export_DialErrorIsReduced(t *testing.T) {
 	t.Parallel()
 
-	const (
-		host     = "db.marker-host.invalid"
-		password = "marker-password-9"
-	)
+	const host = "db.marker-host.invalid"
+
+	password := testsecret.Decode("bWFya2VyLXBhc3N3b3JkLTk=")
 
 	var dials atomic.Int32
 

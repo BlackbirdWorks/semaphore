@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -77,8 +79,10 @@ func loggedRecords() []struct {
 			slog.String("s", "quote\" back\\ nl\n tab\t unicode é 日本"), slog.String("empty", ""),
 			slog.String("space", "a b"), slog.String("eq", "a=b"),
 		}},
-		{msg: "with attrs", level: slog.LevelInfo, with: []slog.Attr{slog.String("flagset", "fs1")},
-			attrs: []slog.Attr{slog.Int("n", 1)}},
+		{
+			msg: "with attrs", level: slog.LevelInfo, with: []slog.Attr{slog.String("flagset", "fs1")},
+			attrs: []slog.Attr{slog.Int("n", 1)},
+		},
 		{msg: fixtures.LogKeyRequest, level: slog.LevelInfo, attrs: []slog.Attr{
 			slog.String("remote_ip", "10.0.0.1"),
 			slog.String("latency", "1.5ms"),
@@ -353,8 +357,10 @@ func TestUpdate(t *testing.T) {
 			name: "unknown format keeps the logger", format: "xml", level: fixtures.LogLevelDebug,
 			wantErr: slogkit.ErrUnknownFormat, wantOut: `"level":"info"`,
 		},
-		{name: "unknown level keeps the logger", format: logfmt, level: "x", wantErr: slogkit.ErrUnrecognizedLevel,
-			wantOut: `"level":"info"`},
+		{
+			name: "unknown level keeps the logger", format: logfmt, level: "x", wantErr: slogkit.ErrUnrecognizedLevel,
+			wantOut: `"level":"info"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -447,15 +453,21 @@ func TestValueKinds(t *testing.T) {
 		{name: "nan", attr: slog.Float64("k", nan()), wantJSON: `"k":"NaN"`, wantLogf: `k=NaN`},
 		{name: "inf", attr: slog.Float64("k", inf(1)), wantJSON: `"k":"+Inf"`, wantLogf: `k=+Inf`},
 		{name: "-inf", attr: slog.Float64("k", inf(-1)), wantJSON: `"k":"-Inf"`, wantLogf: `k=-Inf`},
-		{name: "control char", attr: slog.String("k", "a\x01b\r"), wantJSON: `"k":"a\u0001b\r"`,
-			wantLogf: `k="a\u0001b\r"`},
+		{
+			name: "control char", attr: slog.String("k", "a\x01b\r"), wantJSON: `"k":"a\u0001b\r"`,
+			wantLogf: `k="a\u0001b\r"`,
+		},
 		{name: "invalid utf8", attr: slog.String("k", "a\xffb"), wantJSON: `"k":"a�b"`, wantLogf: `k="a�b"`},
 		{name: "nil any", attr: slog.Any("k", nil), wantJSON: `"k":null`, wantLogf: `k=null`},
-		{name: "unsupported any", attr: slog.Any("k", make(chan int)), wantJSON: `"k":"unsupported value type"`,
-			wantLogf: `k="unsupported value type"`},
+		{
+			name: "unsupported any", attr: slog.Any("k", make(chan int)), wantJSON: `"k":"unsupported value type"`,
+			wantLogf: `k="unsupported value type"`,
+		},
 		{name: "empty list", attr: slog.Any("k", []string{}), wantJSON: `"k":[]`, wantLogf: `k=`},
-		{name: "secret", attr: slog.Any("k", slogkit.Secret("hunter2")), wantJSON: `"k":"[REDACTED]"`,
-			wantLogf: `k=[REDACTED]`},
+		{
+			name: "secret", attr: slog.Any("k", slogkit.Secret("hunter2")), wantJSON: `"k":"[REDACTED]"`,
+			wantLogf: `k=[REDACTED]`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -558,10 +570,10 @@ func inf(sign int) float64 { return math.Inf(sign) }
 func TestLogger_URLs(t *testing.T) {
 	t.Parallel()
 
-	const (
-		raw   = "https://user:SECRETMARKER@host.example/p/a?sig=SECRETMARKER#SECRETMARKER"
-		clean = "https://host.example/p/a"
-	)
+	const clean = "https://host.example/p/a"
+
+	marker := testsecret.Decode("U0VDUkVUTUFSS0VS")
+	raw := "https://user:" + marker + "@host.example/p/a?sig=" + marker + "#" + marker
 
 	parsed, err := url.Parse(raw)
 	require.NoError(t, err)

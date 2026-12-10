@@ -213,7 +213,7 @@ func (r *sequenceRun) call(t *testing.T, stp *step) *request {
 
 	headers := map[string]string{}
 	if stp.Key != "" {
-		headers[headerXAPIKey] = stp.Key
+		headers[headerXAPIKey()] = stp.Key
 	}
 
 	if stp.IfNoneMatch != "" {

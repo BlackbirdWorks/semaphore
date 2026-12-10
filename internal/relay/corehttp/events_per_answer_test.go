@@ -68,7 +68,7 @@ func TestEventsPerAnswer_OneEventEachSameAsMain(t *testing.T) {
 	send := func(target, body string) {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, target, strings.NewReader(body))
 		req.Header.Set(contentType, "application/json")
-		req.Header.Set(xAPIKey, tenantKey)
+		req.Header.Set(xAPIKey(), tenantKey)
 
 		rec := httptest.NewRecorder()
 		rig.handler.ServeHTTP(rec, req)

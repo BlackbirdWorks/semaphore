@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
@@ -36,7 +38,12 @@ func opsMongoUsageRig(tb testing.TB, uri string) *v2 {
 func TestUsageOps_MongoDown(t *testing.T) {
 	t.Parallel()
 
-	rig := opsMongoUsageRig(t, "mongodb://mg-user7:mg-secret7@mg-host7.invalid:27017/?serverSelectionTimeoutMS=300")
+	rig := opsMongoUsageRig(
+		t,
+		"mongodb://mg-user7:"+testsecret.Decode(
+			"bWctc2VjcmV0Nw==",
+		)+"@mg-host7.invalid:27017/?serverSelectionTimeoutMS=300",
+	)
 
 	status, body := opsGet(t, rig.opsURL, opsUsageLast, adminKey)
 	assert.Equal(t, http.StatusServiceUnavailable, status, body)

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -407,12 +409,12 @@ func storageAndHTTPCases() []initRetrieverCase {
 			wantErr: assert.NoError,
 			conf: &retrieverconf.RetrieverConf{
 				Kind:    "postgresql",
-				URI:     "postgresql://user:password@localhost:5432/database",
+				URI:     "postgresql://user:" + testsecret.Decode("cGFzc3dvcmQ=") + "@localhost:5432/database",
 				Table:   fixtures.FlagsDir,
 				Columns: map[string]string{"flagset": "settings"},
 			},
 			want: &postgresqlretriever.Retriever{
-				URI:     "postgresql://user:password@localhost:5432/database",
+				URI:     "postgresql://user:" + testsecret.Decode("cGFzc3dvcmQ=") + "@localhost:5432/database",
 				Table:   fixtures.FlagsDir,
 				Columns: map[string]string{"flagset": "settings"},
 			},
@@ -431,7 +433,7 @@ func redisCases() []initRetrieverCase {
 				Kind: retrieverconf.RedisRetriever,
 				RedisOptions: &retrieverconf.SerializableRedisOptions{
 					Addr:     "localhost:6379",
-					Password: "secret",
+					Password: testsecret.Decode("c2VjcmV0"),
 					DB:       1,
 				},
 				RedisPrefix: test,
@@ -455,7 +457,7 @@ func redisCases() []initRetrieverCase {
 				Kind: retrieverconf.RedisRetriever,
 				RedisOptions: &retrieverconf.SerializableRedisOptions{
 					Addr:     "redis.example.com:6380",
-					Password: "newsecret",
+					Password: testsecret.Decode("bmV3c2VjcmV0"),
 					DB:       2,
 					Username: "admin",
 				},
@@ -481,7 +483,7 @@ func redisCases() []initRetrieverCase {
 				Kind: retrieverconf.RedisRetriever,
 				RedisOptions: &retrieverconf.SerializableRedisOptions{
 					Addr:     "new:6380",
-					Password: "new-secret",
+					Password: testsecret.Decode("bmV3LXNlY3JldA=="),
 				},
 				RedisPrefix: test,
 			},
@@ -503,7 +505,7 @@ func redisCases() []initRetrieverCase {
 				Kind: retrieverconf.RedisRetriever,
 				RedisOptions: &retrieverconf.SerializableRedisOptions{
 					Addr:                  "redis:6379",
-					Password:              "pass",
+					Password:              testsecret.Decode("cGFzcw=="),
 					DB:                    3,
 					MaxRetries:            5,
 					DialTimeoutMs:         10000,

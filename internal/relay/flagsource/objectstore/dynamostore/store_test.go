@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,7 +27,6 @@ import (
 const (
 	updBase  = int64(1_767_225_000_000) // ten minutes before the date of the fake
 	updLater = updBase + 5*60_000
-	secret   = "planted-flag-text-4711"
 )
 
 func at(ms int64) string { return strconv.FormatInt(ms, 10) }
@@ -362,12 +363,18 @@ func TestStore_Get_Faults(t *testing.T) {
 		wantThrottled bool
 		wantRetryable bool
 	}{
-		{name: "full read throttled", kind: callFull, status: http.StatusBadRequest, code: codeThrottle,
-			wantReason: objectstore.ReasonError, wantThrottled: true, wantRetryable: true},
-		{name: "full read server error", kind: callFull, status: http.StatusInternalServerError, code: codeInternal,
-			wantReason: objectstore.ReasonError, wantRetryable: true},
-		{name: "index query throttled", kind: callIndex, status: http.StatusBadRequest, code: codeThrottle,
-			wantReason: objectstore.ReasonError, wantThrottled: true, wantRetryable: true},
+		{
+			name: "full read throttled", kind: callFull, status: http.StatusBadRequest, code: codeThrottle,
+			wantReason: objectstore.ReasonError, wantThrottled: true, wantRetryable: true,
+		},
+		{
+			name: "full read server error", kind: callFull, status: http.StatusInternalServerError, code: codeInternal,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
+		},
+		{
+			name: "index query throttled", kind: callIndex, status: http.StatusBadRequest, code: codeThrottle,
+			wantReason: objectstore.ReasonError, wantThrottled: true, wantRetryable: true,
+		},
 		{
 			name:          "index query server error",
 			kind:          callIndex,
@@ -376,12 +383,18 @@ func TestStore_Get_Faults(t *testing.T) {
 			wantReason:    objectstore.ReasonError,
 			wantRetryable: true,
 		},
-		{name: "batch throttled", kind: callBatch, status: http.StatusBadRequest, code: codeThrottle,
-			wantReason: objectstore.ReasonError, wantThrottled: true, wantRetryable: true},
-		{name: "batch server error", kind: callBatch, status: http.StatusInternalServerError, code: codeInternal,
-			wantReason: objectstore.ReasonError, wantRetryable: true},
-		{name: "batch access refused", kind: callBatch, status: http.StatusBadRequest, code: codeDenied,
-			wantReason: objectstore.ReasonDenied},
+		{
+			name: "batch throttled", kind: callBatch, status: http.StatusBadRequest, code: codeThrottle,
+			wantReason: objectstore.ReasonError, wantThrottled: true, wantRetryable: true,
+		},
+		{
+			name: "batch server error", kind: callBatch, status: http.StatusInternalServerError, code: codeInternal,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
+		},
+		{
+			name: "batch access refused", kind: callBatch, status: http.StatusBadRequest, code: codeDenied,
+			wantReason: objectstore.ReasonDenied,
+		},
 	}
 
 	for _, tt := range tests {
@@ -539,7 +552,7 @@ func TestStore_Get_Logs(t *testing.T) {
 			name: "an item without update time is warned about once",
 			setup: func(t *testing.T, env *deltaEnv) {
 				t.Helper()
-				env.put(t, flagItem(deltaFileKey, "x", secret, "", 0))
+				env.put(t, flagItem(deltaFileKey, "x", secret(), "", 0))
 			},
 			wantLines: map[string]int{"without an update time": 1},
 		},
@@ -547,7 +560,7 @@ func TestStore_Get_Logs(t *testing.T) {
 			name: "an item in the future of the store clock is warned about once",
 			setup: func(t *testing.T, env *deltaEnv) {
 				t.Helper()
-				env.put(t, flagItem(deltaFileKey, "x", secret, at(updBase+365*24*60*60_000), 0))
+				env.put(t, flagItem(deltaFileKey, "x", secret(), at(updBase+365*24*60*60_000), 0))
 			},
 			wantLines: map[string]int{"in the future": 1},
 		},
@@ -557,7 +570,7 @@ func TestStore_Get_Logs(t *testing.T) {
 				t.Helper()
 				env.put(t, `{"pk":{"S":"v1#flags"},"sk":{"S":"flag#bin"},"upd":{"N":"`+at(updBase)+`"},`+
 					`"def":{"M":{"blob":{"B":"AAEC"}}}}`)
-				env.put(t, flagItem(deltaFileKey, "", secret, at(updBase), 0))
+				env.put(t, flagItem(deltaFileKey, "", secret(), at(updBase), 0))
 			},
 			wantLines: map[string]int{"are left out": 1},
 		},
@@ -593,7 +606,7 @@ func TestStore_Get_Logs(t *testing.T) {
 				assert.Equal(t, want, strings.Count(out.String(), text), text)
 			}
 
-			assert.NotContains(t, out.String(), secret)
+			assert.NotContains(t, out.String(), secret())
 			assert.NotContains(t, out.String(), "a-def")
 			assert.NotContains(t, out.String(), "AKIA")
 			assert.Equal(t, strings.Count(out.String(), "\n"), strings.Count(out.String(), `"component":"dynamostore"`))
@@ -662,10 +675,14 @@ func TestStore_Get_Request(t *testing.T) {
 		wantFlags  int
 	}{
 		{name: "the file", key: deltaKey, limit: bodyLimit, wantFlags: 3},
-		{name: "no file suffix", key: deltaFileKey, limit: bodyLimit, wantErr: dynamostore.ErrFileRefused,
-			wantReason: objectstore.ReasonDenied},
-		{name: "no file name", key: ".json", limit: bodyLimit, wantErr: dynamostore.ErrFileRefused,
-			wantReason: objectstore.ReasonDenied},
+		{
+			name: "no file suffix", key: deltaFileKey, limit: bodyLimit, wantErr: dynamostore.ErrFileRefused,
+			wantReason: objectstore.ReasonDenied,
+		},
+		{
+			name: "no file name", key: ".json", limit: bodyLimit, wantErr: dynamostore.ErrFileRefused,
+			wantReason: objectstore.ReasonDenied,
+		},
 		{name: "a version", key: deltaKey, version: "v1", limit: bodyLimit, wantErr: objectstore.ErrNotFound},
 		{name: "over the limit", key: deltaKey, limit: 5, wantErr: objectstore.ErrTooLarge},
 		{name: "a file that is not there is empty", key: "other.json", limit: bodyLimit},
@@ -731,8 +748,10 @@ func TestNew(t *testing.T) {
 			dynamostore.WithTable("t_1"), dynamostore.WithRequestTimeout(time.Second),
 			dynamostore.WithRequestTimeout(0), dynamostore.WithBackoff(nil), dynamostore.WithTable(""),
 		}},
-		{name: "a table DynamoDB refuses", opts: []dynamostore.Option{dynamostore.WithTable("a b")},
-			wantErr: dynamostore.ErrTableRefused},
+		{
+			name: "a table DynamoDB refuses", opts: []dynamostore.Option{dynamostore.WithTable("a b")},
+			wantErr: dynamostore.ErrTableRefused,
+		},
 		{
 			name:    "a negative overlap",
 			opts:    []dynamostore.Option{dynamostore.WithTiming(deltaset.Config{Overlap: -1})},
@@ -894,4 +913,8 @@ func TestStore_Get_EmptyLastPage(t *testing.T) {
 			assert.Equal(t, 1, stats[0].Stats.DeltaPasses)
 		})
 	}
+}
+
+func secret() string {
+	return testsecret.Decode("cGxhbnRlZC1mbGFnLXRleHQtNDcxMQ==")
 }

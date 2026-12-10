@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -90,7 +92,7 @@ func TestApplyClient(t *testing.T) {
 		},
 		{
 			name:    "unknown auth",
-			raw:     map[string]any{"auth": map[string]any{"password": "secret"}},
+			raw:     map[string]any{"auth": map[string]any{"password": testsecret.Decode("c2VjcmV0")}},
 			wantErr: wantUnknownKey,
 		},
 		{name: "unknown tls", raw: map[string]any{"tlsConfig": map[string]any{}}, wantErr: wantUnknownKey},

@@ -226,8 +226,8 @@ func newCLIRig(t *testing.T) *cliRig {
 	rig := valkeyRig(t, store.address)
 
 	root := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "key"), []byte(gopherstack.AccessKey), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "secret"), []byte(gopherstack.SecretKey), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "key"), []byte(gopherstack.AccessKey()), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "secret"), []byte(gopherstack.SecretKey()), 0o600))
 
 	source := "  sources:\n    type: s3\n    region: " + gopherstack.Region + "\n    endpoint: " + srv.Endpoint +
 		"\n    bucket: " + bucket + "\n    pathStyle: true\n    credentials:\n      type: static\n" +

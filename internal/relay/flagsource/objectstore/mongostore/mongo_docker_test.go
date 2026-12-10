@@ -247,12 +247,12 @@ func scenarioWrongLogin(t *testing.T, server *realMongo, _ string) {
 	server.insert(t, "login", goffDocument("a"))
 
 	for name, uri := range map[string]string{
-		"wrong password": userURI(server.host, "reader", "wrong-"+rootPassword, database),
-		"unknown user":   userURI(server.host, "nobody-"+rootPassword, "x", database),
+		"wrong password": userURI(server.host, "reader", "wrong-"+rootPassword(), database),
+		"unknown user":   userURI(server.host, "nobody-"+rootPassword(), "x", database),
 	} {
 		_, err := read(t.Context(), storeOn(t, uri, nil), "login.json", "")
 		assertDenied(t, err)
-		assert.NotContains(t, err.Error(), rootPassword, name)
+		assert.NotContains(t, err.Error(), rootPassword(), name)
 		assert.NotContains(t, err.Error(), server.host, name)
 	}
 }

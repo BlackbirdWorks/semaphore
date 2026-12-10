@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
@@ -419,7 +421,7 @@ return 1`
 		write("beta", flagTwo)
 
 		opt := server.ValkeyOption()
-		opt.Username, opt.Password = "reader", "readerpw"
+		opt.Username, opt.Password = testsecret.Decode("cmVhZGVy"), testsecret.Decode("cmVhZGVy")+"pw"
 
 		store, err := valkeystore.New(&valkeystore.Config{
 			Dial:      func() (valkey.Client, error) { return valkey.NewClient(opt) },

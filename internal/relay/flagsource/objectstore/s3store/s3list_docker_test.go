@@ -51,8 +51,8 @@ func TestS3Store_List(t *testing.T) {
 	require.NoError(t, fac.Set(connControl, &connection.S3Spec{
 		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey()),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey()),
 		},
 	}))
 
@@ -96,8 +96,8 @@ func TestS3Store_Head(t *testing.T) {
 	require.NoError(t, fac.Set(connControl, &connection.S3Spec{
 		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey()),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey()),
 		},
 	}))
 
@@ -131,8 +131,8 @@ func TestS3Store_List_Delimiter(t *testing.T) {
 	require.NoError(t, fac.Set(connControl, &connection.S3Spec{
 		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey()),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey()),
 		},
 	}))
 
@@ -179,8 +179,8 @@ func TestS3Store_MissingBucket(t *testing.T) {
 	require.NoError(t, fac.Set(connControl, &connection.S3Spec{
 		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: "no-such-bucket", PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey()),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey()),
 		},
 	}))
 
@@ -407,8 +407,8 @@ func s3Fixture(t *testing.T) storetest.Fixture {
 	require.NoError(t, fac.Set(connControl, &connection.S3Spec{
 		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey()),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey()),
 		},
 		// one attempt: a fault answers every attempt, and the SDK would wait between them
 		Retry: connection.Retry{MaxAttempts: 1, MaxBackoff: time.Millisecond},

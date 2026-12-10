@@ -8,6 +8,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -73,7 +75,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 	}{
 		{
 			name:   "valid manifest for flagset1",
-			apiKey: "flagset1-api-key",
+			apiKey: testsecret.Decode("ZmxhZ3NldDEtYXBpLWtleQ=="),
 			want: want{
 				httpCode: http.StatusOK,
 				bodyFile: manifestSuccessResponse,
@@ -81,7 +83,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 		},
 		{
 			name:   "valid manifest for flagset2",
-			apiKey: "flagset2-api-key",
+			apiKey: testsecret.Decode("ZmxhZ3NldDItYXBpLWtleQ=="),
 			want: want{
 				httpCode: http.StatusOK,
 				bodyFile: manifestSuccessResponseV2,
@@ -89,7 +91,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 		},
 		{
 			name:   "API key not linked to a flagset",
-			apiKey: "invalid-api-key",
+			apiKey: testsecret.Decode("aW52YWxpZC1hcGkta2V5"),
 			want: want{
 				handlerErr:       true,
 				errorCode:        http.StatusBadRequest,

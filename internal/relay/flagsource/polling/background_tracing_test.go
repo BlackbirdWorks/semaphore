@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
@@ -249,7 +251,7 @@ func TestSource_Poll_TracingStatus(t *testing.T) {
 func TestSource_Poll_TracingPlaceHasNoQuery(t *testing.T) {
 	t.Parallel()
 
-	const secret = "SECRETSIG"
+	secret := testsecret.Decode("U0VDUkVUU0lH")
 
 	src, _, sink := tracedSourceWith(t, nil, func(cfg *polling.Config) {
 		cfg.Sources = []polling.SourceSpec{{Connection: connSrc, Prefix: "sets?X-Signature=" + secret + "#frag/"}}

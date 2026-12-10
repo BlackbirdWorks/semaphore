@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -202,10 +204,10 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 		query  string
 	}{
 		{name: "the key in the query", query: "?apiKey=key-a"},
-		{name: "the key in X-API-Key: it is in no URL", header: http.Header{headerAPIKey: {"key-a"}}},
+		{name: "the key in X-API-Key: it is in no URL", header: http.Header{headerAPIKey(): {"key-a"}}},
 		{
 			name:   "the key as a bearer token: it is in no URL",
-			header: http.Header{headerAuthorization: {"Bearer key-a"}},
+			header: http.Header{headerAuthorization: {"Bearer " + testsecret.Decode("a2V5LWE=")}},
 		},
 	}
 
@@ -326,7 +328,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 		},
 		{
 			name:   "FlagSetName error returns 400",
-			apiKey: "unknown-key",
+			apiKey: testsecret.Decode("dW5rbm93bi1rZXk="),
 			flagsetMgr: &mockFlagsetManagerSSE{
 				isDefault: false,
 				err:       errUnknownAPIKey,

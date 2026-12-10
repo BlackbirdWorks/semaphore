@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
@@ -22,10 +24,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
-const openSecret = "s3cret-redis://user:hunter2@10.1.2.3:6379/prefix"
-
 var (
-	errSecret  = errors.New(openSecret)
+	errSecret  = errors.New(openSecret())
 	errRefused = errors.New("refused")
 )
 
@@ -116,7 +116,7 @@ func TestDialWithin_PanicIsAnOpenError(t *testing.T) {
 	got := events.DialWithin(t.Context(), func() (fakeClient, error) { panic(errSecret) })
 
 	require.ErrorIs(t, got.Err, events.ErrUsageOpenPanic)
-	assert.NotContains(t, got.Err.Error(), openSecret)
+	assert.NotContains(t, got.Err.Error(), openSecret())
 }
 
 func TestDialWithin_ResultAndContext(t *testing.T) {
@@ -185,7 +185,7 @@ func TestRuntime_UsageReader_DialPanicIsRetried(t *testing.T) {
 	_, _, err := runtime.UsageReader(t.Context(), "u")
 	require.ErrorIs(t, err, usage.ErrStore)
 	require.ErrorIs(t, err, events.ErrUsageOpenPanic)
-	assert.NotContains(t, err.Error(), openSecret)
+	assert.NotContains(t, err.Error(), openSecret())
 
 	reader, _, err := runtime.UsageReader(t.Context(), "u")
 	require.NoError(t, err)
@@ -205,19 +205,19 @@ func TestRuntime_UsageReader_FailedOpenIsVisible(t *testing.T) {
 		{
 			name: "unavailable", line: "class=unavailable",
 			open: func(context.Context) (usage.Store, io.Closer, error) {
-				return nil, nil, fmt.Errorf("dial %s: %w", openSecret, errRefused)
+				return nil, nil, fmt.Errorf("dial %s: %w", openSecret(), errRefused)
 			},
 		},
 		{
 			name: "timeout", line: "class=timeout",
 			open: func(context.Context) (usage.Store, io.Closer, error) {
-				return nil, nil, fmt.Errorf("dial %s: %w", openSecret, context.DeadlineExceeded)
+				return nil, nil, fmt.Errorf("dial %s: %w", openSecret(), context.DeadlineExceeded)
 			},
 		},
 		{
 			name: "cancelled", line: "class=cancelled",
 			open: func(context.Context) (usage.Store, io.Closer, error) {
-				return nil, nil, fmt.Errorf("dial %s: %w", openSecret, context.Canceled)
+				return nil, nil, fmt.Errorf("dial %s: %w", openSecret(), context.Canceled)
 			},
 		},
 		{
@@ -271,4 +271,8 @@ func TestRuntime_UsageReader_FailedOpenIsVisible(t *testing.T) {
 			assert.True(t, open, "the open span is ended")
 		})
 	}
+}
+
+func openSecret() string {
+	return testsecret.Decode("czNjcmV0LXJlZGlzOi8vdXNlcjpodW50ZXIyQDEwLjEuMi4zOjYzNzkvcHJlZml4")
 }

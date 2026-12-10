@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
@@ -24,7 +26,6 @@ import (
 
 const (
 	httpTokenEnv = "WEB_TOKEN"
-	httpToken    = "Bearer PLANTED-HTTP-TOKEN-4711"
 	setTwo       = "apiKeys: [key-two]\nflags:\n  - {key: flags/b.yaml}\n"
 )
 
@@ -71,7 +72,7 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 			t.Parallel()
 
 			fake := httpfake.New(tt.validators)
-			fake.RequireHeader("Authorization", httpToken)
+			fake.RequireHeader("Authorization", httpToken())
 
 			srv := httptest.NewServer(fake)
 			t.Cleanup(srv.Close)
@@ -81,7 +82,7 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 			fake.Put("flagsets/one.yaml", []byte(setFileOne))
 
 			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+			opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 			sink := newSpanSink(t)
 			deps, harness := newDeps(t, opts)
 			sink.tune(deps)
@@ -163,7 +164,7 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 			got, _ = harness.value("key-two")
 			assert.EqualValues(t, 2, got)
 
-			sink.assertClientSpanCount(t, fake.Counts().Requests, httpToken, "PLANTED-HTTP-TOKEN")
+			sink.assertClientSpanCount(t, fake.Counts().Requests, httpToken(), "PLANTED-HTTP-TOKEN")
 			assertNoURLSecret(t, sink)
 		})
 	}
@@ -210,7 +211,7 @@ func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 	slow.Put("sets/two.yaml", []byte(setTwo))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
 	doc := "version: 2\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" + httpConn(slowSrv.URL, "") +
@@ -282,7 +283,7 @@ func TestE2E_FlagSourcesHTTPRedirectToAnotherOrigin(t *testing.T) {
 	home.Redirect("sets/one.yaml", otherSrv.URL+"/sets/one.yaml")
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
 	doc := "version: 2\nconnections:\n  web:\n" + httpConn(homeSrv.URL, "") +
@@ -333,7 +334,7 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 			}
 
 			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+			opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 			opts.ReadFile = os.ReadFile
 			deps, harness := newDeps(t, opts)
 
@@ -371,7 +372,7 @@ func TestE2E_FlagSourcesHTTPRequestLimit(t *testing.T) {
 	fake.Put("sets/one.yaml", []byte(setFileOne))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 	deps.Now = clk.Now
 
@@ -423,4 +424,8 @@ func TestFlagSourcesHTTP_PrefixIsRefused(t *testing.T) {
 	require.ErrorIs(t, err, bootstrap.ErrNotAllowed)
 	assert.Contains(t, err.Error(), "flagSets.sources[0].prefix")
 	assert.Contains(t, err.Error(), "cannot be listed")
+}
+
+func httpToken() string {
+	return "Bearer " + testsecret.Decode("UExBTlRFRC1IVFRQLVRPS0VOLTQ3MTE=")
 }

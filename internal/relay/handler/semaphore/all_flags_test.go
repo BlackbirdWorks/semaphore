@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -282,7 +284,7 @@ func Test_all_flag_Handler_FlagsetMode(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags", bodyReq)
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-			req.Header.Set("Authorization", "Bearer test-api-key")
+			req.Header.Set("Authorization", "Bearer "+testsecret.Decode("dGVzdC1hcGkta2V5"))
 			handlerErr := ctrl.Handler(rec, req)
 
 			if tt.want.handlerErr {

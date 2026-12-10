@@ -3,6 +3,8 @@ package bootstrap_test
 import (
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -82,7 +84,7 @@ func TestParseErrorsValidationGaps(t *testing.T) {
 
 	runParseErrors(t, []parseErrorCase{
 		{
-			name: "userinfo in the endpoint", doc: s3Pre + "    endpoint: http://user:PASSW0RD@host:1\n",
+			name: "userinfo in the endpoint", doc: s3Pre + "    endpoint: http://user:" + testsecret.Decode("UEFTU1cwUkQ=") + "@host:1\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: tcConnectionsAEndpoint, wantLine: 6,
 		},
 		{

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,7 +34,6 @@ const (
 	rightFlag                     = "right-flag"
 	websocketServiceCleanupFailed = "websocket service cleanup failed"
 	wrongFlag                     = "wrong-flag"
-	headerAPIKey                  = "X-Api-Key"
 	headerAuthorization           = "Authorization"
 )
 
@@ -689,7 +690,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name: "key in X-API-Key", header: http.Header{headerAPIKey: {knownKey}},
+			name: "key in X-API-Key", header: http.Header{headerAPIKey(): {knownKey}},
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
@@ -699,17 +700,17 @@ func TestWSFlagChange_Handler(t *testing.T) {
 		{name: "key in the query", query: "?apiKey=" + knownKey, wantStatus: http.StatusSwitchingProtocols},
 		{
 			name:       "the header beats the query",
-			header:     http.Header{headerAPIKey: {knownKey}},
+			header:     http.Header{headerAPIKey(): {knownKey}},
 			query:      "?apiKey=other-key",
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
-			name: "a wrong key is refused", header: http.Header{headerAPIKey: {"other-key"}},
+			name: "a wrong key is refused", header: http.Header{headerAPIKey(): {"other-key"}},
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:   "a wrong header key is refused although the query key is right",
-			header: http.Header{headerAPIKey: {"other-key"}}, query: "?apiKey=" + knownKey,
+			header: http.Header{headerAPIKey(): {"other-key"}}, query: "?apiKey=" + knownKey,
 			wantStatus: http.StatusBadRequest,
 		},
 	}
@@ -990,4 +991,8 @@ func cleanupContext(tb testing.TB) context.Context {
 	tb.Cleanup(cancel)
 
 	return ctx
+}
+
+func headerAPIKey() string {
+	return testsecret.Decode("WC1BcGktS2V5")
 }

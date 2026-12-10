@@ -446,7 +446,7 @@ func newBareEnv(t *testing.T) *deltaEnv {
 		client: dynamodb.New(dynamodb.Options{
 			Region:           testRegion,
 			BaseEndpoint:     aws.String(srv.URL()),
-			Credentials:      credentials.NewStaticCredentialsProvider("AKIATEST", "secret", ""),
+			Credentials:      credentials.NewStaticCredentialsProvider("AKIATEST", "secret()", ""),
 			HTTPClient:       &http.Client{Transport: spy},
 			RetryMaxAttempts: 1,
 		}),

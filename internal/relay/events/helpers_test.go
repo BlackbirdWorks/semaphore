@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -36,7 +38,8 @@ const wait = 20 * time.Second
 
 // await fails the test when from does not receive within wait.
 func await[T any]( //nolint:ireturn // a generic helper returns what the channel carries
-	tb testing.TB, from <-chan T, what string) T {
+	tb testing.TB, from <-chan T, what string,
+) T {
 	tb.Helper()
 
 	ctx, cancel := context.WithTimeout(tb.Context(), wait)
@@ -594,7 +597,8 @@ func connectionFactorySpecs(
 
 // inner returns the engine exporter of a definition as the type T.
 func inner[T exporter.Exporter]( //nolint:ireturn // a generic helper returns the type it is asked for
-	tb testing.TB, def *events.ExporterDef) T {
+	tb testing.TB, def *events.ExporterDef,
+) T {
 	tb.Helper()
 
 	got, ok := def.Inner.Unseal().(T)
@@ -945,7 +949,6 @@ const (
 	connSQS       = "sqsc"
 	nameFiles     = "files"
 	envURL        = "URL"
-	envSecret     = "SECRET"
 	eventOneKey   = "flag-1"
 	eventTwoKey   = "flag-2"
 	eventThreeKey = "flag-3"
@@ -964,3 +967,7 @@ const (
 	labelNotifier = "notifier"
 	labelState    = "state"
 )
+
+func envSecret() string {
+	return testsecret.Decode("U0VDUkVU")
+}

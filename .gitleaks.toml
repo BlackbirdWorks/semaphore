@@ -1,0 +1,78 @@
+# Secret scan for the whole tree (CI job "gitleaks", `task secrets-check`).
+# Rule: no secret-looking literal anywhere, fake ones included. Tests decode
+# values from base64 through internal/testsecret; docs use placeholders.
+title = "semaphore secret scan"
+
+[extend]
+useDefault = true
+
+# Password inside a URL: scheme://user:password@host
+[[rules]]
+id = "generic-url-password"
+description = "Password literal in a connection URL"
+regex = '''(?i)[a-z][a-z0-9+.-]*://[^\s/:@"'`<>${}*]+:([^\s/@"'`<>${}*\\]+)@[^\s"'`]+'''
+secretGroup = 1
+keywords = ["://"]
+
+# password/secret/token/api key assigned a quoted literal (any file type).
+[[rules]]
+id = "generic-quoted-assignment"
+description = "Secret-named key assigned a quoted literal"
+regex = '''(?i)["']?[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|apikey|private[_-]?key|access[_-]?key)["']?\s*(?::=|[:=]|=>)\s*[ru]?["'`]([^"'`<>${}()+\s\\]{3,})["'`]'''
+secretGroup = 1
+keywords = ["password", "passwd", "secret", "token", "apikey", "api_key", "api-key", "private_key", "private-key", "access_key", "access-key"]
+
+# Unquoted YAML/TOML/env/Markdown assignment: password: literal
+[[rules]]
+id = "generic-unquoted-assignment"
+description = "Secret-named key assigned an unquoted literal"
+path = '''(?i)\.(ya?ml|toml|env[^/]*|sh|md|txt|conf|ini)$|(^|/)\.env'''
+regex = '''(?im)^\s*(?:export\s+)?[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key)\s*[:=]\s*([A-Za-z0-9][^\s"'`<>${}#]{2,})\s*$'''
+secretGroup = 1
+keywords = ["password", "passwd", "secret", "token", "apikey", "api_key", "api-key", "access_key", "access-key"]
+
+# Authorization header with a literal credential
+[[rules]]
+id = "generic-auth-header"
+description = "Authorization header with a literal Bearer/Basic credential"
+regex = '''(?i)authorization["']?\s*[:,=]?\s*["']?(?:bearer|basic|token)\s+([A-Za-z0-9._~+/=-]{8,})'''
+secretGroup = 1
+keywords = ["authorization"]
+
+# Quoted "Bearer <literal>" (Go and JSON strings, docs snippets).
+[[rules]]
+id = "generic-bearer-literal"
+description = "Quoted Bearer credential literal"
+regex = '''(?i)["'`]bearer\s+([^"'`\s<>${}%=]{4,})["'`]'''
+secretGroup = 1
+keywords = ["bearer"]
+
+# Allowlist: only provable non-secrets. Never a blanket path for tests or docs.
+[[allowlists]]
+description = "values that are markers or enum words, not secrets"
+regexTarget = "secret"
+regexes = [
+  # The marker the product prints in place of a redacted value.
+  '''^\[?REDACTED\]?$''',
+  # Documented placeholder spelling XXX_NAME (a name to replace, not a value).
+  '''^XXX_[A-Z0-9_]+$''',
+  # GitHub Actions permission levels (`id-token: write`), not tokens.
+  '''^(read|write|none)$''',
+]
+
+[[allowlists]]
+description = "Go module checksums"
+paths = [
+  # Hashes of Go modules, not credentials.
+  '''(^|/)go\.sum$''',
+]
+
+# Evaluation-context identifiers in request fixtures: a user id or targeting key, not a credential. The default
+# generic-api-key rule matches them because of the word "key" in the field name.
+[[allowlists]]
+description = "UUID targeting keys and user keys in request fixtures"
+targetRules = ["generic-api-key"]
+regexTarget = "line"
+regexes = [
+  '''(?i)"(?:targetingKey|userKey|key)"\s*:\s*"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"''',
+]

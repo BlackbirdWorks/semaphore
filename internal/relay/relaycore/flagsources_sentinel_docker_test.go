@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -47,8 +49,8 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			login := ""
 
 			if tt.secured {
-				opts.DataPassword = "data-pw"
-				opts.SentinelUser, opts.SentinelPassword = "sentinel-user", "sentinel-pw"
+				opts.DataPassword = testsecret.Decode("ZGF0YS1wdw==")
+				opts.SentinelUser, opts.SentinelPassword = testsecret.Decode("c2VudGluZWwtdXNlcg=="), "sentinel-pw"
 				env["DATA_PW"], env["SENTINEL_PW"] = opts.DataPassword, opts.SentinelPassword
 				login = "    password: {fromEnv: DATA_PW}\n"
 			}

@@ -60,7 +60,7 @@ func TestE2E_RelayStartServesTheSourceThatAnswers(t *testing.T) {
 		remote: remote, extra: "evaluation: {environment: test}\n",
 		lookupEnv: func(name string) (string, bool) {
 			if name == httpTokenEnv {
-				return httpToken, true
+				return httpToken(), true
 			}
 
 			return "", false

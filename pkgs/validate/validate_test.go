@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -47,9 +49,9 @@ type document struct {
 
 	Timeouts *timeouts       `validate:"omitempty"                        yaml:"timeouts"`
 	Groups   map[string]node `validate:"dive"                             yaml:"groups"`
-	Secret   string          `yaml:"secret"`
-	Plain    string          `yaml:"-"`
-	Label    string          `json:"label"                                validate:"max=3"`
+	Secret   string          `                                            yaml:"secret"`
+	Plain    string          `                                            yaml:"-"`
+	Label    string          `validate:"max=3"                                            json:"label"`
 	Nodes    []node          `validate:"dive"                             yaml:"nodes"`
 	Hosts    []string        `validate:"dive,excludes=@,nospace,hostport" yaml:"hosts"`
 	Level    int             `validate:"min=1"                            yaml:"level"`
@@ -190,7 +192,7 @@ func TestValidator_Validate_Paths(t *testing.T) {
 func TestValidator_Validate_Detail(t *testing.T) {
 	t.Parallel()
 
-	const secret = "hunter2-do-not-print"
+	secret := testsecret.Decode("aHVudGVyMi1kby1ub3QtcHJpbnQ=")
 
 	tests := []struct {
 		name       string

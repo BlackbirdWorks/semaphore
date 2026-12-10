@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -329,7 +331,7 @@ func TestExporter_Export(t *testing.T) {
 				EndpointURL: httpValidComWebhook,
 				statusCode:  200,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
-				Headers:     map[string][]string{"Authorization": {"Bearer auth_token"}},
+				Headers:     map[string][]string{"Authorization": {"Bearer " + testsecret.Decode("YXV0aF90b2tlbg==")}},
 			},
 			args: webhookExportArgs{
 				logger: logger,
@@ -366,8 +368,9 @@ func TestExporter_Export(t *testing.T) {
 				bodyFilePath: "./testdata/valid_without_signature.json",
 				signHeader:   "",
 				headers: map[string][]string{
-					"Authorization": {"Bearer auth_token"},
-					"Content-Type":  {"application/json"}},
+					"Authorization": {"Bearer " + testsecret.Decode("YXV0aF90b2tlbg==")},
+					"Content-Type":  {"application/json"},
+				},
 			},
 			wantErr: false,
 		},

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1026,7 +1028,7 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 
 					select {
 					case <-timer.C:
-						return "Bearer token", nil
+						return "Bearer " + testsecret.Decode("dG9rZW4="), nil
 					case <-ctx.Done():
 						return "", ctx.Err()
 					}

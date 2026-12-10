@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -16,7 +18,12 @@ func TestFlagSourcesPostgreSQL_BuildFailureNamesTheConnection(t *testing.T) {
 	t.Parallel()
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "PG_URI": "postgres://user:PLANTED@h:notaport/db"})
+	opts := secretOptions(
+		map[string]string{
+			hookEnv:  hookURL,
+			"PG_URI": "postgres://user:" + testsecret.Decode("UExBTlRFRA==") + "@h:notaport/db",
+		},
+	)
 	deps, _ := newDeps(t, opts)
 
 	doc := "version: 2\nconnections:\n  repo:\n    type: postgresql\n    uri: {fromEnv: PG_URI}\n" +

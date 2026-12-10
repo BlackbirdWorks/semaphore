@@ -3,6 +3,8 @@ package postgresqlretriever_test
 import (
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -31,7 +33,7 @@ func TestPoolRegistry_GetPoolFailure(t *testing.T) {
 		},
 		{
 			name: "unreachable database",
-			uri:  "postgres://user:pw@127.0.0.1:1/db?connect_timeout=1&sslmode=disable",
+			uri:  "postgres://user:" + testsecret.Decode("cHc=") + "@127.0.0.1:1/db?connect_timeout=1&sslmode=disable",
 			wantErr: "failed to connect to `user=user database=db`: 127.0.0.1:1 (127.0.0.1): dial error: dial tcp 127.0.0." +
 				"1:1: connect: connection refused",
 		},

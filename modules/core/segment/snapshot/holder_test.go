@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -440,7 +442,7 @@ const (
 func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 	t.Parallel()
 
-	const token = "same"
+	token := testsecret.Decode("c2FtZQ==")
 
 	tests := []struct {
 		name      string

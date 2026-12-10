@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/fsouza/fake-gcs-server/fakestorage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -241,7 +243,6 @@ func TestGCSStore_Get(t *testing.T) {
 }
 
 const (
-	cloudSecret   = "S3CR3T-VALUE-0123456789"
 	msgNoBucket   = "the bucket or container is required"
 	msgBadPrefix  = "the prefix is not a clean relative path"
 	msgBadTimeout = "the request timeout is out of bounds"
@@ -316,7 +317,7 @@ func TestNewGCSStore(t *testing.T) {
 		{
 			name: "credentials that are no key file",
 			cfg: gcsstore.Config{
-				Bucket: "b", Endpoint: loopback, CredentialsJSON: storekit.NewSecret(cloudSecret),
+				Bucket: "b", Endpoint: loopback, CredentialsJSON: storekit.NewSecret(cloudSecret()),
 			},
 			want: "the credentials are not a service account key file",
 		},
@@ -336,7 +337,7 @@ func TestNewGCSStore(t *testing.T) {
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.want)
-			assert.NotContains(t, err.Error(), cloudSecret)
+			assert.NotContains(t, err.Error(), cloudSecret())
 		})
 	}
 }
@@ -370,7 +371,13 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"access_token":"` + testsecret.Decode(
+						"dGhlLXRva2Vu",
+					) + `","token_type":"Bearer","expires_in":3600}`,
+				),
+			)
 
 			return
 		}
@@ -393,7 +400,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, objectstore.Object{ETag: "3", Marker: "3", Bytes: []byte("ok")}, obj)
-	assert.Equal(t, "Bearer the-token", <-auth)
+	assert.Equal(t, "Bearer "+testsecret.Decode("dGhlLXRva2Vu"), <-auth)
 }
 
 func TestConformance_GCSStore(t *testing.T) {
@@ -481,10 +488,12 @@ func TestNewGCSStore_KeyErrorsQuoteNothing(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]string{
-		"malformed json":       `{"type": "service_account", "private_key": "CANARY-KEY",`,
+		"malformed json": `{"type": "service_account", "private_key": "` + testsecret.Decode(
+			"Q0FOQVJZLUtFWQ==",
+		) + `",`,
 		"not json":             "CANARY-KEY",
 		"empty object":         `{}`,
-		"type as a number":     `{"type": 1, "private_key": "CANARY-KEY"}`,
+		"type as a number":     `{"type": 1, "private_key": "` + testsecret.Decode("Q0FOQVJZLUtFWQ==") + `"}`,
 		"token uri not google": `{"type":"service_account","token_uri":"https://attacker.example/CANARY-KEY"}`,
 	}
 
@@ -508,7 +517,7 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 	t.Parallel()
 
 	doc, err := jsonv2.Marshal(map[string]string{
-		keyType: serviceAccountType, "client_email": "a@b.example", "private_key": "CANARY-KEY",
+		keyType: serviceAccountType, "client_email": "a@b.example", "private_key": testsecret.Decode("Q0FOQVJZLUtFWQ=="),
 	}, jsonkit.Wire())
 	require.NoError(t, err)
 
@@ -739,12 +748,18 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"access_token":"` + testsecret.Decode(
+						"dGhlLXRva2Vu",
+					) + `","token_type":"Bearer","expires_in":3600}`,
+				),
+			)
 
 			return
 		}
 
-		if r.Header.Get("Authorization") != "Bearer the-token" {
+		if r.Header.Get("Authorization") != "Bearer "+testsecret.Decode("dGhlLXRva2Vu") {
 			w.WriteHeader(http.StatusForbidden)
 
 			return
@@ -915,7 +930,13 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/token") {
 					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+					_, _ = w.Write(
+						[]byte(
+							`{"access_token":"` + testsecret.Decode(
+								"dGhlLXRva2Vu",
+							) + `","token_type":"Bearer","expires_in":3600}`,
+						),
+					)
 
 					return
 				}
@@ -988,7 +1009,13 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
-			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"access_token":"` + testsecret.Decode(
+						"dGhlLXRva2Vu",
+					) + `","token_type":"Bearer","expires_in":3600}`,
+				),
+			)
 
 			return
 		}
@@ -1101,8 +1128,14 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 	t.Parallel()
 
 	kinds := map[string]string{
-		"authorized user": `{"type":"authorized_user","client_id":"CANARY","client_secret":"CANARY",` +
-			`"refresh_token":"CANARY"}`,
+		"authorized user": `{"type":"authorized_user","client_id":"` + testsecret.Decode(
+			"Q0FOQVJZ",
+		) + `","client_secret":"` + testsecret.Decode(
+			"Q0FOQVJZ",
+		) + `",` +
+			`"refresh_token":"` + testsecret.Decode(
+			"Q0FOQVJZ",
+		) + `"}`,
 		"external account": `{"type":"external_account","audience":"CANARY","subject_token_type":"x",` +
 			`"token_url":"http://127.0.0.1:1/t","credential_source":{"file":"/etc/passwd"}}`,
 	}
@@ -1119,4 +1152,8 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 			assert.NotContains(t, err.Error(), "CANARY")
 		})
 	}
+}
+
+func cloudSecret() string {
+	return testsecret.Decode("UzNDUjNULVZBTFVFLTAxMjM0NTY3ODk=")
 }

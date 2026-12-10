@@ -3,6 +3,8 @@ package storekit_test
 import (
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -54,8 +56,10 @@ func TestKeyFlagFiles(t *testing.T) {
 		fail  bool
 	}{
 		{name: "none", want: map[string]string{}},
-		{name: "two", files: []storekit.KeyFlagFile{{Key: jsonA, Prefix: "a:"}, {Key: "b/c.JSON"}},
-			want: map[string]string{jsonA: "a:", "b/c.JSON": ""}},
+		{
+			name: "two", files: []storekit.KeyFlagFile{{Key: jsonA, Prefix: "a:"}, {Key: "b/c.JSON"}},
+			want: map[string]string{jsonA: "a:", "b/c.JSON": ""},
+		},
 		{name: "not json", files: []storekit.KeyFlagFile{{Key: "a.yaml"}}, fail: true},
 		{name: "not clean", files: []storekit.KeyFlagFile{{Key: "/a.json"}}, fail: true},
 		{name: "twice", files: []storekit.KeyFlagFile{{Key: jsonA}, {Key: jsonA}}, fail: true},
@@ -148,7 +152,7 @@ func TestListNames_ListPage(t *testing.T) {
 	assert.Equal(t, names[2:], page)
 	assert.Empty(t, next)
 
-	page, _ = storekit.ListPage(names, &objectstore.ListRequest{Token: "sets/zz"})
+	page, _ = storekit.ListPage(names, &objectstore.ListRequest{Token: testsecret.Decode("c2V0cy96eg==")})
 	assert.Empty(t, page)
 }
 

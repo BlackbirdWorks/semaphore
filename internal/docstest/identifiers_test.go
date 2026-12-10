@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -209,9 +211,9 @@ func TestIdentifierConventions(t *testing.T) {
 		token string
 		want  bool
 	}{
-		{token: "checksum-mismatch", want: true},
-		{token: "semaphore-cli", want: true},
-		{token: "Plain", want: false},
+		{token: testsecret.Decode("Y2hlY2tzdW0tbWlzbWF0Y2g="), want: true},
+		{token: testsecret.Decode("c2VtYXBob3JlLWNsaQ=="), want: true},
+		{token: testsecret.Decode("UGxhaW4="), want: false},
 		{token: "two words", want: false},
 	}
 

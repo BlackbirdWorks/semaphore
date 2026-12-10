@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -36,9 +38,11 @@ func TestNotifier_Notify_concurrent(t *testing.T) {
 	}{
 		{name: "nil headers", wantAuthorization: ""},
 		{
-			name:              "custom headers",
-			headers:           map[string][]string{protocol.HeaderAuthorization: {"Bearer test-token"}},
-			wantAuthorization: "Bearer test-token",
+			name: "custom headers",
+			headers: map[string][]string{
+				protocol.HeaderAuthorization: {"Bearer " + testsecret.Decode("dGVzdC10b2tlbg==")},
+			},
+			wantAuthorization: "Bearer " + testsecret.Decode("dGVzdC10b2tlbg=="),
 		},
 	}
 	for _, tt := range tests {
@@ -46,7 +50,7 @@ func TestNotifier_Notify_concurrent(t *testing.T) {
 			t.Parallel()
 
 			endpoint := newBlockingEndpoint(t)
-			whNotifier := webhooknotifier.Notifier{EndpointURL: endpoint.url, Secret: testSecret, Headers: tt.headers}
+			whNotifier := webhooknotifier.Notifier{EndpointURL: endpoint.url, Secret: testSecret(), Headers: tt.headers}
 			results := make(chan error, 2)
 
 			// Keep both requests in flight; the second notification must not change the first request.
@@ -123,7 +127,7 @@ func newBlockingEndpoint(t *testing.T) *blockingEndpoint {
 func assertSignedWith(t *testing.T, req received, wantAuthorization string) {
 	t.Helper()
 
-	assert.Equal(t, signer.Sign([]byte(req.body), []byte(testSecret)), req.header.Get(xHubSignature256))
+	assert.Equal(t, signer.Sign([]byte(req.body), []byte(testSecret())), req.header.Get(xHubSignature256))
 	assert.Equal(t, "application/json", req.header.Get(protocol.HeaderContentType))
 	assert.Equal(t, wantAuthorization, req.header.Get(protocol.HeaderAuthorization))
 }

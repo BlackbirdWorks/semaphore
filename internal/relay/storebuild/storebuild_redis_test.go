@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
@@ -16,12 +18,11 @@ import (
 )
 
 const (
-	redisSetKey   = "sets/a.yaml"
-	redisPassword = "PLANTED-REDIS-PASSWORD-5521"
-	redisUser     = "planted-reader-9930"
-	redisContent  = "PLANTED-FLAG-CONTENT-4417"
-	redisEnv      = "REDIS_PASSWORD"
-	goffFile      = "goff.json"
+	redisSetKey  = "sets/a.yaml"
+	redisUser    = "planted-reader-9930"
+	redisContent = "PLANTED-FLAG-CONTENT-4417"
+	redisEnv     = "REDIS_PASSWORD"
+	goffFile     = "goff.json"
 )
 
 func redisDoc(address, extra string) string {
@@ -67,7 +68,7 @@ func TestRedis_StoreFailures(t *testing.T) {
 			require.Error(t, err)
 			assert.Nil(t, store)
 			assert.Contains(t, err.Error(), tt.wantContain)
-			assert.NotContains(t, err.Error(), redisPassword)
+			assert.NotContains(t, err.Error(), redisPassword())
 		})
 	}
 
@@ -92,11 +93,11 @@ func TestRedis_Tracing(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	stub.RequireAuth(redisUser, redisPassword)
+	stub.RequireAuth(redisUser, redisPassword())
 	stub.Put(redisSetKey, "name: "+redisContent+"\n")
 	stub.Put("goff:"+redisContent, `{"variations":{"v":"`+redisContent+`"}}`)
 
-	opts := options(envMap{redisEnv: redisPassword}, nil)
+	opts := options(envMap{redisEnv: redisPassword()}, nil)
 
 	cfg, err := bootstrap.Parse(
 		[]byte(redisDoc(stub.Address(), "    flagFiles: [{key: goff.json, prefix: \"goff:\"}]\n")),
@@ -124,7 +125,7 @@ func TestRedis_Tracing(t *testing.T) {
 	parent.End()
 	require.NoError(t, store.Close(context.Background()))
 
-	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), redisPassword, redisUser, redisContent, redisSetKey)
+	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), redisPassword(), redisUser, redisContent, redisSetKey)
 
 	spans := map[string]int{}
 
@@ -142,4 +143,8 @@ func TestRedis_Tracing(t *testing.T) {
 		"redis.pipeline multi zcard zrangebyscore time exec": 1,
 	}
 	assert.Equal(t, want, spans, "one client span for each command and each pipeline")
+}
+
+func redisPassword() string {
+	return testsecret.Decode("UExBTlRFRC1SRURJUy1QQVNTV09SRC01NTIx")
 }

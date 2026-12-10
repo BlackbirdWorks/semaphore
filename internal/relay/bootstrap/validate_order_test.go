@@ -3,6 +3,8 @@ package bootstrap_test
 import (
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -71,9 +73,9 @@ func TestParse_InlineSecretFollowsTheOptions(t *testing.T) {
 		secret      string
 		allowInline bool
 	}{
-		{name: "refused", secret: "hunter2", wantErr: bootstrap.ErrInlineSecret},
+		{name: "refused", secret: testsecret.Decode("aHVudGVyMg=="), wantErr: bootstrap.ErrInlineSecret},
 		{name: "refused, empty or not", secret: `""`, wantErr: bootstrap.ErrInlineSecret},
-		{name: "allowed", secret: "hunter2", allowInline: true},
+		{name: "allowed", secret: testsecret.Decode("aHVudGVyMg=="), allowInline: true},
 		{name: "allowed but empty", secret: `""`, allowInline: true, wantErr: bootstrap.ErrMissingValue},
 	}
 

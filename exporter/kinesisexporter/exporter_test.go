@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/stretchr/testify/assert"
@@ -632,7 +634,7 @@ func TestExporter_Export_Environment(t *testing.T) {
 		{
 			name: "the chain is loaded again at the next call after a failure", noConfig: true,
 			env: map[string]string{
-				"AWS_REGION": "from-the-chain", "AWS_ACCESS_KEY_ID": "AKIDCHAIN", "AWS_SECRET_ACCESS_KEY": "secret",
+				"AWS_REGION": "from-the-chain", "AWS_ACCESS_KEY_ID": "AKIDCHAIN", "AWS_SECRET_ACCESS_KEY": testsecret.Decode("c2VjcmV0"),
 				"AWS_ENDPOINT_URL": "{url}", profileVar: envProfile,
 			},
 			thenEnv: map[string]string{profileVar: ""}, wantErr: "impossible to init Kinesis exporter",

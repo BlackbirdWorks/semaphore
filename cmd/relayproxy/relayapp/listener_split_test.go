@@ -39,7 +39,7 @@ func TestE2E_ListenerSplit(t *testing.T) {
 			base:   rig.url,
 			path:   evalPath,
 			headers: http.Header{
-				headerAPIKey:      {tenantKey},
+				headerAPIKey():    {tenantKey},
 				headerContentType: {mimeJSON},
 			},
 			body:       bulkBody,
@@ -55,7 +55,7 @@ func TestE2E_ListenerSplit(t *testing.T) {
 		},
 		{
 			name: "admin refresh on the ops port", method: http.MethodPost, base: rig.opsURL, path: refreshPath,
-			headers: http.Header{headerAPIKey: {adminKey}}, wantStatus: http.StatusOK,
+			headers: http.Header{headerAPIKey(): {adminKey}}, wantStatus: http.StatusOK,
 		},
 		{
 			name: "readyz is on the main port too", method: http.MethodGet, base: rig.url, path: readyPath,
@@ -67,7 +67,7 @@ func TestE2E_ListenerSplit(t *testing.T) {
 		},
 		{
 			name: "admin refresh is not on the main port", method: http.MethodPost, base: rig.url, path: refreshPath,
-			headers: http.Header{headerAPIKey: {adminKey}}, wantStatus: http.StatusNotFound,
+			headers: http.Header{headerAPIKey(): {adminKey}}, wantStatus: http.StatusNotFound,
 		},
 		{
 			name:   "an evaluation is not on the ops port",
@@ -75,7 +75,7 @@ func TestE2E_ListenerSplit(t *testing.T) {
 			base:   rig.opsURL,
 			path:   evalPath,
 			headers: http.Header{
-				headerAPIKey:      {tenantKey},
+				headerAPIKey():    {tenantKey},
 				headerContentType: {mimeJSON},
 			},
 			body:       bulkBody,

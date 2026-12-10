@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -189,7 +191,7 @@ type request struct {
 	ifNoneMatch string
 }
 
-func baseRequest() request { return request{body: vipBody, apiKey: "key-1"} }
+func baseRequest() request { return request{body: vipBody, apiKey: testsecret.Decode("a2V5LTE=")} }
 
 // with returns a copy of the request that the edits changed.
 func (r request) with(edits ...func(*request)) request {
@@ -291,10 +293,14 @@ func TestEvaluateCtrl_BulkEvaluate(t *testing.T) {
 		{name: "another tag", form: other, wantStatus: ok, wantEvaluations: 1},
 		{name: "no tag", wantStatus: ok, wantEvaluations: 1},
 		{name: "ordered flag set", cfg: relayConfig{ordered: true}, form: strong, wantStatus: notModified},
-		{name: "flag set that is not pre-taggable", cfg: relayConfig{notTaggable: true}, form: strong,
-			wantStatus: notModified, wantEvaluations: 1},
-		{name: "flag set without identity", cfg: relayConfig{noIdentity: true}, form: strong,
-			wantStatus: notModified, wantEvaluations: 1},
+		{
+			name: "flag set that is not pre-taggable", cfg: relayConfig{notTaggable: true}, form: strong,
+			wantStatus: notModified, wantEvaluations: 1,
+		},
+		{
+			name: "flag set without identity", cfg: relayConfig{noIdentity: true}, form: strong,
+			wantStatus: notModified, wantEvaluations: 1,
+		},
 		{name: "no memo", cfg: relayConfig{memo: -1}, form: strong, wantStatus: notModified, wantEvaluations: 1},
 	}
 
@@ -377,16 +383,24 @@ func TestEvaluateCtrl_BulkEvaluate_Key(t *testing.T) {
 		wantHit  bool
 	}{
 		{name: "same request", answered: baseRequest(), asked: baseRequest(), wantHit: true},
-		{name: "order of the keys",
+		{
+			name:     "order of the keys",
 			answered: baseRequest().with(withBody(`{"context":{"a":1,"b":"x","targetingKey":"u"}}`)),
-			asked:    baseRequest().with(withBody(`{"context":{"targetingKey":"u","b":"x","a":1}}`)), wantHit: true},
-		{name: "order of the keys of a nested object",
+			asked:    baseRequest().with(withBody(`{"context":{"targetingKey":"u","b":"x","a":1}}`)), wantHit: true,
+		},
+		{
+			name:     "order of the keys of a nested object",
 			answered: baseRequest().with(withBody(`{"context":{"o":{"a":1,"b":[{"c":1,"d":2}]}}}`)),
-			asked:    baseRequest().with(withBody(`{"context":{"o":{"b":[{"d":2,"c":1}],"a":1}}}`)), wantHit: true},
-		{name: "number written as a float", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":1.0}}`)), wantHit: true},
-		{name: "number written with an exponent", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":1e0}}`)), wantHit: true},
+			asked:    baseRequest().with(withBody(`{"context":{"o":{"b":[{"d":2,"c":1}],"a":1}}}`)), wantHit: true,
+		},
+		{
+			name: "number written as a float", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":1.0}}`)), wantHit: true,
+		},
+		{
+			name: "number written with an exponent", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":1e0}}`)), wantHit: true,
+		},
 		{
 			name:     "white space",
 			answered: baseRequest(),
@@ -399,75 +413,131 @@ func TestEvaluateCtrl_BulkEvaluate_Key(t *testing.T) {
 			asked:    baseRequest().with(withAPIKey("key-2")),
 			wantHit:  true,
 		},
-		{name: "API key with the same event stream key", cfg: relayConfig{stream: true}, answered: baseRequest(),
-			asked: baseRequest(), wantHit: true},
+		{
+			name: "API key with the same event stream key", cfg: relayConfig{stream: true}, answered: baseRequest(),
+			asked: baseRequest(), wantHit: true,
+		},
 
-		{name: "context value", answered: baseRequest(),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","tier":"gold"}}`))},
-		{name: "targeting key", answered: baseRequest(),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-2","tier":"vip"}}`))},
-		{name: "extra attribute", answered: baseRequest(),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","tier":"vip","x":1}}`))},
-		{name: "renamed attribute", answered: baseRequest(),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","level":"vip"}}`))},
-		{name: "values swapped between keys", answered: baseRequest().with(withBody(`{"context":{"a":"x","b":"y"}}`)),
-			asked: baseRequest().with(withBody(`{"context":{"a":"y","b":"x"}}`))},
-		{name: "number", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":2}}`))},
-		{name: "fraction", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":1.5}}`))},
-		{name: "number as a string", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":"1"}}`))},
-		{name: "number as a boolean", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":true}}`))},
-		{name: "number as null", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":null}}`))},
-		{name: "number as a list", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":[1]}}`))},
-		{name: "number as an object", answered: baseRequest().with(withBody(sizeBody)),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":{"n":1}}}`))},
-		{name: "false and null", answered: baseRequest().with(withBody(`{"context":{"b":false}}`)),
-			asked: baseRequest().with(withBody(`{"context":{"b":null}}`))},
-		{name: "order of a list", answered: baseRequest().with(withBody(`{"context":{"l":[1,2]}}`)),
-			asked: baseRequest().with(withBody(`{"context":{"l":[2,1]}}`))},
-		{name: "nested value", answered: baseRequest().with(withBody(`{"context":{"o":{"a":{"b":1}}}}`)),
-			asked: baseRequest().with(withBody(`{"context":{"o":{"a":{"b":2}}}}`))},
+		{
+			name: "context value", answered: baseRequest(),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","tier":"gold"}}`)),
+		},
+		{
+			name: "targeting key", answered: baseRequest(),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-2","tier":"vip"}}`)),
+		},
+		{
+			name: "extra attribute", answered: baseRequest(),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","tier":"vip","x":1}}`)),
+		},
+		{
+			name: "renamed attribute", answered: baseRequest(),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","level":"vip"}}`)),
+		},
+		{
+			name: "values swapped between keys", answered: baseRequest().with(withBody(`{"context":{"a":"x","b":"y"}}`)),
+			asked: baseRequest().with(withBody(`{"context":{"a":"y","b":"x"}}`)),
+		},
+		{
+			name: "number", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":2}}`)),
+		},
+		{
+			name: "fraction", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":1.5}}`)),
+		},
+		{
+			name: "number as a string", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":"1"}}`)),
+		},
+		{
+			name: "number as a boolean", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":true}}`)),
+		},
+		{
+			name: "number as null", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":null}}`)),
+		},
+		{
+			name: "number as a list", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":[1]}}`)),
+		},
+		{
+			name: "number as an object", answered: baseRequest().with(withBody(sizeBody)),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","n":{"n":1}}}`)),
+		},
+		{
+			name: "false and null", answered: baseRequest().with(withBody(`{"context":{"b":false}}`)),
+			asked: baseRequest().with(withBody(`{"context":{"b":null}}`)),
+		},
+		{
+			name: "order of a list", answered: baseRequest().with(withBody(`{"context":{"l":[1,2]}}`)),
+			asked: baseRequest().with(withBody(`{"context":{"l":[2,1]}}`)),
+		},
+		{
+			name: "nested value", answered: baseRequest().with(withBody(`{"context":{"o":{"a":{"b":1}}}}`)),
+			asked: baseRequest().with(withBody(`{"context":{"o":{"a":{"b":2}}}}`)),
+		},
 		{
 			name:     "string split between two values",
 			answered: baseRequest().with(withBody(`{"context":{"l":["ab","c"]}}`)),
 			asked:    baseRequest().with(withBody(`{"context":{"l":["a","bc"]}}`)),
 		},
-		{name: "long string", answered: baseRequest().with(withBody(`{"context":{"s":"0123456789abcdef0123"}}`)),
-			asked: baseRequest().with(withBody(`{"context":{"s":"0123456789abcdef0124"}}`))},
-		{name: "flag list against none", answered: baseRequest().with(withBody(listOf(`["a"]`))),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"u"}}`))},
-		{name: "flag list other flag", answered: baseRequest().with(withBody(listOf(`["a"]`))),
-			asked: baseRequest().with(withBody(listOf(`["b"]`)))},
-		{name: "flag list one more flag", answered: baseRequest().with(withBody(listOf(`["a"]`))),
-			asked: baseRequest().with(withBody(listOf(`["a","b"]`)))},
-		{name: "flag list of the legacy key", answered: baseRequest().with(withBody(listOf(`["a"]`))),
-			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"u","gofeatureflag":{"flagList":["a"]}}}`))},
+		{
+			name: "long string", answered: baseRequest().with(withBody(`{"context":{"s":"0123456789abcdef0123"}}`)),
+			asked: baseRequest().with(withBody(`{"context":{"s":"0123456789abcdef0124"}}`)),
+		},
+		{
+			name: "flag list against none", answered: baseRequest().with(withBody(listOf(`["a"]`))),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"u"}}`)),
+		},
+		{
+			name: "flag list other flag", answered: baseRequest().with(withBody(listOf(`["a"]`))),
+			asked: baseRequest().with(withBody(listOf(`["b"]`))),
+		},
+		{
+			name: "flag list one more flag", answered: baseRequest().with(withBody(listOf(`["a"]`))),
+			asked: baseRequest().with(withBody(listOf(`["a","b"]`))),
+		},
+		{
+			name: "flag list of the legacy key", answered: baseRequest().with(withBody(listOf(`["a"]`))),
+			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"u","gofeatureflag":{"flagList":["a"]}}}`)),
+		},
 
-		{name: "flag set name", answered: baseRequest(),
-			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Name = "other" }))},
-		{name: "flag set state", answered: baseRequest(),
-			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.State = "pending" }))},
-		{name: "flag set content", answered: baseRequest(),
-			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Content++ }))},
-		{name: "flag set enrichment", answered: baseRequest(),
-			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Enrichment++ }))},
-		{name: "flag set size", answered: baseRequest(),
-			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Flags++ }))},
+		{
+			name: "flag set name", answered: baseRequest(),
+			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Name = "other" })),
+		},
+		{
+			name: "flag set state", answered: baseRequest(),
+			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.State = "pending" })),
+		},
+		{
+			name: "flag set content", answered: baseRequest(),
+			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Content++ })),
+		},
+		{
+			name: "flag set enrichment", answered: baseRequest(),
+			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Enrichment++ })),
+		},
+		{
+			name: "flag set size", answered: baseRequest(),
+			asked: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Flags++ })),
+		},
 		{
 			name:     "name and state are two strings",
 			answered: baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Name, i.State = "ab", "c" })),
 			asked:    baseRequest().with(withIdentity(func(i *service.EvaluationIdentity) { i.Name, i.State = "a", "bc" })),
 		},
 
-		{name: "API key with an event stream", cfg: relayConfig{stream: true}, answered: baseRequest(),
-			asked: baseRequest().with(withAPIKey("key-2"))},
-		{name: "no API key with an event stream", cfg: relayConfig{stream: true}, answered: baseRequest(),
-			asked: baseRequest().with(withAPIKey(""))},
+		{
+			name: "API key with an event stream", cfg: relayConfig{stream: true}, answered: baseRequest(),
+			asked: baseRequest().with(withAPIKey("key-2")),
+		},
+		{
+			name: "no API key with an event stream", cfg: relayConfig{stream: true}, answered: baseRequest(),
+			asked: baseRequest().with(withAPIKey("")),
+		},
 	}
 
 	for _, tt := range tests {
@@ -617,15 +687,19 @@ func TestEvaluateCtrl_BulkEvaluate_Order(t *testing.T) {
 			"test-flag-rule-apply-false",
 			"test-flag-rule-not-apply",
 		}},
-		{name: "list out of order", body: listBody(`["number-flag","array-flag","disable-flag"]`),
-			wantKeys: []string{bulkArrayFlag, bulkDisabledFlag, numberFlag}},
+		{
+			name: "list out of order", body: listBody(`["number-flag","array-flag","disable-flag"]`),
+			wantKeys: []string{bulkArrayFlag, bulkDisabledFlag, numberFlag},
+		},
 		{
 			name:     "list with a duplicate and an unknown flag",
 			body:     listBody(`["number-flag","no-such","array-flag","number-flag"]`),
 			wantKeys: []string{bulkArrayFlag, numberFlag},
 		},
-		{name: "list in order", body: listBody(`["array-flag","number-flag"]`),
-			wantKeys: []string{bulkArrayFlag, numberFlag}},
+		{
+			name: "list in order", body: listBody(`["array-flag","number-flag"]`),
+			wantKeys: []string{bulkArrayFlag, numberFlag},
+		},
 		{name: "list of unknown flags", body: listBody(`["no-such"]`), wantKeys: []string{}},
 	}
 
@@ -771,10 +845,14 @@ func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
 	}{
 		{name: "no parameter", wantValue: valueOld},
 		{name: "the configuration that is served", query: "?flagConfigEtag=" + servedETag, wantValue: valueOld},
-		{name: "a configuration the replica has not loaded", query: "?flagConfigEtag=" + loadedETag,
-			wantValue: valueFresh, wantRefresh: 1},
-		{name: "a date after the build", query: "?flagConfigLastModified=2000", wantValue: valueFresh,
-			wantRefresh: 1},
+		{
+			name: "a configuration the replica has not loaded", query: "?flagConfigEtag=" + loadedETag,
+			wantValue: valueFresh, wantRefresh: 1,
+		},
+		{
+			name: "a date after the build", query: "?flagConfigLastModified=2000", wantValue: valueFresh,
+			wantRefresh: 1,
+		},
 		{name: "a date before the build", query: "?flagConfigLastModified=5", wantValue: valueOld},
 		{name: "a value that is not a date", query: "?flagConfigLastModified=soon", wantValue: valueOld},
 	}

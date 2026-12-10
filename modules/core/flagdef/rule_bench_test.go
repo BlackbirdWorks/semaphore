@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -218,7 +220,7 @@ func BenchmarkRuleEvaluate_NikunjySimpleParallel(b *testing.B) {
 func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 	svc := flagdef.NewService()
 
-	const key = "3f1c1a52-8a5e-4c1e-9d0a-2b7f6c2e9a10"
+	key := testsecret.Decode("M2YxYzFhNTItOGE1ZS00YzFlLTlkMGEtMmI3ZjZjMmU5YTEw")
 
 	tests := []struct {
 		percentages map[string]float64

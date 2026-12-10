@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -100,7 +102,6 @@ func TestCloudStore_ListAmbientVariablesAreInert(t *testing.T) {
 }
 
 // Plants of the redaction test: a service account key file with a distinctive token.
-const plantedToken = "PLANTED-ACCESS-TOKEN-9876543210"
 
 func plantedServiceAccount(t *testing.T, tokenURL string) (string, string) {
 	t.Helper()
@@ -126,7 +127,7 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 	t.Parallel()
 
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":3600}`, plantedToken)
+		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":3600}`, plantedToken())
 	}))
 	t.Cleanup(token.Close)
 
@@ -135,7 +136,7 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 	var signed atomic.Bool
 
 	store := gcsListerOn(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		signed.Store(strings.Contains(r.Header.Get("Authorization"), plantedToken))
+		signed.Store(strings.Contains(r.Header.Get("Authorization"), plantedToken()))
 
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusForbidden)
@@ -148,8 +149,12 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 	assert.True(t, signed.Load(), "the request carried the token the test looks for")
 
 	for _, out := range []string{err.Error(), fmt.Sprintf("%+v", err), fmt.Sprintf("%#v", err)} {
-		for _, secret := range []string{plantedToken, privateBody, "PRIVATE KEY", "Bearer "} {
+		for _, secret := range []string{plantedToken(), privateBody, "PRIVATE KEY", "Bearer "} {
 			assert.NotContains(t, out, secret)
 		}
 	}
+}
+
+func plantedToken() string {
+	return testsecret.Decode("UExBTlRFRC1BQ0NFU1MtVE9LRU4tOTg3NjU0MzIxMA==")
 }

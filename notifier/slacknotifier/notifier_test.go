@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -208,7 +210,9 @@ func TestNotifier_Notify(t *testing.T) {
 				errMsg: `error: (Slack Notifier) invalid SlackWebhookURL: parse "[REDACTED]"`,
 			},
 			args: notifyArgs{
-				url:        "https://{}hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
+				url: "https://{}" + testsecret.Decode(
+					"aG9va3Muc2xhY2suY29tL3NlcnZpY2VzL1QwMDAwMDAwMC9CMDAwMDAwMDAvWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhY",
+				),
 				statusCode: http.StatusOK,
 				diff:       notifier.DiffCache{},
 			},

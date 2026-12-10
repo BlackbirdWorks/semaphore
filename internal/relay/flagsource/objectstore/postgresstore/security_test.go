@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,8 +19,7 @@ import (
 
 // The password of the tests is planted in the URI: no output of the store may hold it, nor the user.
 const (
-	plantedPassword = "planted-Pa55/word-3d9f"
-	plantedUser     = "planted-user-8a1c"
+	plantedUser = "planted-user-8a1c"
 )
 
 // TestPostgresStore_Security reads the real output of the store (errors, logs, spans and every verb of the store and of
@@ -46,10 +47,10 @@ func TestPostgresStore_Security(t *testing.T) {
 			exporter, providers, _ := recorded()
 
 			srv := pgfake.New(t)
-			srv.Require(plantedUser, plantedPassword)
+			srv.Require(plantedUser, plantedPassword())
 			srv.Set("", table, pgfake.JSON(flagA, "{}"), pgfake.JSON("broken", "[]"))
 
-			password := plantedPassword
+			password := plantedPassword()
 			if tcase.login != "" {
 				password = tcase.login
 			}
@@ -82,13 +83,13 @@ func TestPostgresStore_Security(t *testing.T) {
 
 			text := out.String()
 
-			for _, planted := range []string{plantedPassword, plantedUser, "Pa55", srv.Host(), "password authentication"} {
+			for _, planted := range []string{plantedPassword(), plantedUser, "Pa55", srv.Host(), "password authentication"} {
 				assert.NotContains(t, text, planted)
 			}
 
 			// a span names the server it talked to: that is the one thing of the address that it carries
 			for _, span := range spansOf(exporter) {
-				for _, planted := range []string{plantedPassword, plantedUser, "Pa55", "password authentication"} {
+				for _, planted := range []string{plantedPassword(), plantedUser, "Pa55", "password authentication"} {
 					assert.NotContains(t, everyText(span), planted)
 				}
 			}
@@ -99,10 +100,10 @@ func TestPostgresStore_Security(t *testing.T) {
 		t.Parallel()
 
 		_, err := postgresstore.New(t.Context(), &postgresstore.Config{
-			URI: storekit.NewSecret("postgres://" + plantedUser + ":" + plantedPassword + "@h:1/db?sslmode=bogus"),
+			URI: storekit.NewSecret("postgres://" + plantedUser + ":" + plantedPassword() + "@h:1/db?sslmode=bogus"),
 		})
 		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword)
+		assert.NotContains(t, err.Error(), plantedPassword())
 		assert.NotContains(t, err.Error(), plantedUser)
 	})
 
@@ -111,12 +112,16 @@ func TestPostgresStore_Security(t *testing.T) {
 
 		srv := pgfake.New(t)
 		host := cutoff.Address(t)
-		uri := strings.Replace(srv.URI(plantedUser, plantedPassword), srv.Host(), host, 1)
+		uri := strings.Replace(srv.URI(plantedUser, plantedPassword()), srv.Host(), host, 1)
 
 		_, err := read(t.Context(), storeOn(t, uri, nil), keyFlags, "")
 		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword)
+		assert.NotContains(t, err.Error(), plantedPassword())
 		assert.NotContains(t, err.Error(), plantedUser)
 		assert.NotContains(t, err.Error(), host)
 	})
+}
+
+func plantedPassword() string {
+	return testsecret.Decode("cGxhbnRlZC1QYTU1L3dvcmQtM2Q5Zg==")
 }

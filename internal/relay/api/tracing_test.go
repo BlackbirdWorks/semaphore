@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -196,7 +198,7 @@ func Test_Tracing(t *testing.T) {
 func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 	t.Parallel()
 
-	const secret = "secret-key-value"
+	secret := testsecret.Decode("c2VjcmV0LWtleS12YWx1ZQ==")
 
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))

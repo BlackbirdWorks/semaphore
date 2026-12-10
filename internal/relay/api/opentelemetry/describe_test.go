@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -129,7 +131,9 @@ func TestOtelService_Describe(t *testing.T) {
 		},
 		{
 			name: "on by the environment", env: map[string]string{
-				envEndpoint: "http://user:pass@env-collector:4317/path?q=secret", envProtocol: protoGRPC,
+				envEndpoint: "http://user:" + testsecret.Decode(
+					"cGFzcw==",
+				) + "@env-collector:4317/path?q=secret", envProtocol: protoGRPC,
 				envSampler: ratioSampler, envSamplerArg: "0.5", envService: fromEnv,
 			},
 			wantEnabled: true,

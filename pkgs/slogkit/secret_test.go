@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -17,20 +19,18 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-const secretValue = "SECRETMARKER-hunter2"
-
 // settings is a configuration-like struct holding secrets, as the relay proxy configuration does.
 type settings struct {
-	Name    string         `json:"name"   yaml:"name"`
-	APIKey  slogkit.Secret `json:"apiKey" yaml:"apiKey"`
+	Name    string         `json:"name"    yaml:"name"`
+	APIKey  slogkit.Secret `json:"apiKey"  yaml:"apiKey"`
 	Backend struct {
 		URI slogkit.Secret `json:"uri" yaml:"uri"`
 	} `json:"backend" yaml:"backend"`
 }
 
 func newSettings() settings {
-	s := settings{Name: "visible-name", APIKey: secretValue}
-	s.Backend.URI = "mongodb://user:" + secretValue + "@host/db"
+	s := settings{Name: "visible-name", APIKey: slogkit.Secret(secretValue())}
+	s.Backend.URI = slogkit.Secret("mongodb://user:" + secretValue() + "@host/db")
 
 	return s
 }
@@ -89,9 +89,9 @@ func TestSecretInTheLogs(t *testing.T) {
 			// the three ways a secret reaches the logs: a secret attribute, a secret field of a struct, an
 			// error built from a secret.
 			logger.Slog.Debug("config",
-				slogkit.SecretAttr("token", secretValue),
+				slogkit.SecretAttr("token", secretValue()),
 				slog.Any("settings", newSettings()),
-				slog.Any("secret", slogkit.Secret(secretValue)),
+				slog.Any("secret", slogkit.Secret(secretValue())),
 			)
 
 			assert.NotContains(t, out.String(), "SECRETMARKER")
@@ -99,4 +99,8 @@ func TestSecretInTheLogs(t *testing.T) {
 			assert.Contains(t, out.String(), "visible-name")
 		})
 	}
+}
+
+func secretValue() string {
+	return testsecret.Decode("U0VDUkVUTUFSS0VSLWh1bnRlcjI=")
 }

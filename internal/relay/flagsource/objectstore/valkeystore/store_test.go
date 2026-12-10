@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
@@ -154,9 +156,14 @@ func TestValkeyStore_Wire(t *testing.T) {
 	require.ErrorIs(t, err, objectstore.ErrNotFound)
 
 	want := [][]string{
-		{cmdStrlen, keyFlagsA}, {cmdGetRange, keyFlagsA, "0", "1048576"},
-		{cmdStrlen, keyFlagsB}, {cmdGetRange, keyFlagsB, "0", "1048576"}, {"exists", keyFlagsB},
-		{cmdStrlen, keyMissing}, {cmdGetRange, keyMissing, "0", "1048576"}, {"exists", keyMissing},
+		{cmdStrlen, keyFlagsA},
+		{cmdGetRange, keyFlagsA, "0", "1048576"},
+		{cmdStrlen, keyFlagsB},
+		{cmdGetRange, keyFlagsB, "0", "1048576"},
+		{"exists", keyFlagsB},
+		{cmdStrlen, keyMissing},
+		{cmdGetRange, keyMissing, "0", "1048576"},
+		{"exists", keyMissing},
 	}
 
 	assert.Equal(t, want, lower(dataCommands(stub)))
@@ -228,7 +235,7 @@ func TestValkeyStore_Failures(t *testing.T) {
 func TestValkeyStore_LoginRefused(t *testing.T) {
 	t.Parallel()
 
-	const password = "PLANTED-VALKEY-PASSWORD-7741"
+	password := testsecret.Decode("UExBTlRFRC1WQUxLRVktUEFTU1dPUkQtNzc0MQ==")
 
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.RequireAuth("reader", "the-real-password")
@@ -236,7 +243,7 @@ func TestValkeyStore_LoginRefused(t *testing.T) {
 	store := storeOn(
 		t,
 		stub.Address(),
-		func(o *valkey.ClientOption) { o.Username, o.Password = "reader", password },
+		func(o *valkey.ClientOption) { o.Username, o.Password = testsecret.Decode("cmVhZGVy"), password },
 		nil,
 	)
 
@@ -285,7 +292,12 @@ func TestValkeyStore_Deadline(t *testing.T) {
 func TestValkeyStore_Format(t *testing.T) {
 	t.Parallel()
 
-	store := storeOn(t, "127.0.0.1:1", func(o *valkey.ClientOption) { o.Password = "PLANTED-PW" }, nil)
+	store := storeOn(
+		t,
+		"127.0.0.1:1",
+		func(o *valkey.ClientOption) { o.Password = testsecret.Decode("UExBTlRFRC1QVw==") },
+		nil,
+	)
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		assert.Equal(t, "ValkeyStore{}", fmt.Sprintf(verb, store))

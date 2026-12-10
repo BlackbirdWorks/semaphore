@@ -6,6 +6,8 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	gofeatureflag "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag/pkg"
 	of "github.com/open-feature/go-sdk/openfeature"
 	"github.com/stretchr/testify/assert"
@@ -26,7 +28,7 @@ const (
 	flagNotExists                   = "does_not_exists"
 	errFlagNotExists                = "flag for key 'does_not_exists' does not exist"
 	relayProxyURL                   = "http://localhost:1031/"
-	relayProxyAPIKey                = "authorized_token"
+	relayProxyAPIKey                = testsecret.Decode("YXV0aG9yaXplZF90b2tlbg==")
 	flagsetDefault                  = "default"
 	testNameStringTypeMismatch      = "should error if we expect a string and got another type"
 	flagBooleanSemverTargetingMatch = "boolean_semver_targeting_match"
@@ -614,7 +616,7 @@ func TestProvider_apikey_relay_proxy(t *testing.T) {
 		{
 			name: "should resolve a valid flag with an apiKey",
 			args: args{
-				apiKey: "authorized_token",
+				apiKey: testsecret.Decode("YXV0aG9yaXplZF90b2tlbg=="),
 			},
 			want: of.BooleanEvaluationDetails{
 				Value: true,
@@ -638,7 +640,7 @@ func TestProvider_apikey_relay_proxy(t *testing.T) {
 		{
 			name: "should resolve a default value with an invalid apiKey",
 			args: args{
-				apiKey: "invalid_token",
+				apiKey: testsecret.Decode("aW52YWxpZF90b2tlbg=="),
 			},
 			want: of.BooleanEvaluationDetails{
 				Value: false,

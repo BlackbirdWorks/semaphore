@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -140,8 +142,13 @@ func TestRequestFlagSetName(t *testing.T) {
 			wantName:   tenant,
 			wantLogged: []any{tenant},
 		},
-		{name: "a key without flag set is an error", apiKey: "other", wantErr: true},
-		{name: "a key without flag set is not authenticated", apiKey: "other", authenticate: true, wantErr: true},
+		{name: "a key without flag set is an error", apiKey: testsecret.Decode("b3RoZXI="), wantErr: true},
+		{
+			name:         "a key without flag set is not authenticated",
+			apiKey:       testsecret.Decode("b3RoZXI="),
+			authenticate: true,
+			wantErr:      true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

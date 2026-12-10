@@ -24,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -945,7 +947,7 @@ func TestStore_Authorize(t *testing.T) {
 				return "", errPlanned
 			}
 
-			return "Bearer planned", nil
+			return "Bearer " + testsecret.Decode("cGxhbm5lZA=="), nil
 		},
 	})
 	require.NoError(t, err)
@@ -954,7 +956,7 @@ func TestStore_Authorize(t *testing.T) {
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "a", Limit: httpLimit})
 	require.NoError(t, err)
-	assert.Equal(t, "Bearer planned", log.all()[0].header.Get(headerAuth))
+	assert.Equal(t, "Bearer "+testsecret.Decode("cGxhbm5lZA=="), log.all()[0].header.Get(headerAuth))
 
 	fail.Store(true)
 

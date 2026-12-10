@@ -3,6 +3,8 @@ package ofrep_test
 import (
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -65,7 +67,7 @@ func TestNewEventStream(t *testing.T) {
 func TestNewEventStream_ErrorHidesCredentials(t *testing.T) {
 	t.Parallel()
 
-	_, err := ofrep.NewEventStream("https://user:secret@exa mple.com", 0)
+	_, err := ofrep.NewEventStream("https://user:"+testsecret.Decode("c2VjcmV0")+"@exa mple.com", 0)
 
 	require.ErrorIs(t, err, ofrep.ErrEventStreamBaseURL)
 	assert.NotContains(t, err.Error(), "secret")

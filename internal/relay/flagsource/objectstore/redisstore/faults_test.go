@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -352,10 +354,8 @@ func TestRedisStore_Cluster_SlotsNotCovered(t *testing.T) {
 func TestRedisStore_NoCredentialInOutput(t *testing.T) {
 	t.Parallel()
 
-	const (
-		password = "PLANTED-REDIS-PASSWORD-7731"
-		user     = "planted-user-4412"
-	)
+	password := testsecret.Decode("UExBTlRFRC1SRURJUy1QQVNTV09SRC03NzMx")
+	user := "planted-user-4412"
 
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.RequireAuth("other", "other-password")

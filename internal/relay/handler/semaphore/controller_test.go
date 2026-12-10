@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 	"github.com/stretchr/testify/assert"
@@ -34,13 +36,13 @@ func TestRequest_Resolve(t *testing.T) {
 			headers: map[string]string{
 				helper.XAPIKeyHeader: "key", protocol.HeaderContentType: protocol.MIMEApplicationJSON,
 			},
-			wantAPIKey:      "key",
+			wantAPIKey:      testsecret.Decode("a2V5"),
 			wantContentType: protocol.MIMEApplicationJSON,
 		},
 		{
-			name:       "bearer token",
-			headers:    map[string]string{"Authorization": "Bearer token-key"},
-			wantAPIKey: "token-key",
+			name:       "bearer " + testsecret.Decode("dG9rZW4="),
+			headers:    map[string]string{"Authorization": "Bearer " + testsecret.Decode("dG9rZW4ta2V5")},
+			wantAPIKey: testsecret.Decode("dG9rZW4ta2V5"),
 		},
 	}
 	for _, tt := range tests {

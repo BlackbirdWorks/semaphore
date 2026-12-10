@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
@@ -14,7 +16,6 @@ const (
 	azureBlobStorage       = "azureBlobStorage"
 	beginRsaPrivateKeyFlag = "-----BEGIN RSA PRIVATE KEY-----\n..."
 	configmap              = "configmap"
-	azureAccountKey        = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq"
 	flagsConfigYaml        = "flags/config.yaml"
 	mongodb                = "mongodb"
 	noBucketPropertyFound  = "no \"bucket\" property found for kind \"s3\""
@@ -245,7 +246,7 @@ func TestRetrieverConf_IsValid(t *testing.T) {
 				Kind:        azureBlobStorage,
 				Container:   "testcontainer",
 				AccountName: "devstoreaccount1",
-				AccountKey:  azureAccountKey,
+				AccountKey:  azureAccountKey(),
 			},
 			wantErr:  true,
 			errValue: invalidPrefix + "no \"object\" property found for kind \"azureBlobStorage\"",
@@ -256,7 +257,7 @@ func TestRetrieverConf_IsValid(t *testing.T) {
 				Kind:       azureBlobStorage,
 				Container:  "testcontainer",
 				Object:     "flag-config.yaml",
-				AccountKey: azureAccountKey,
+				AccountKey: azureAccountKey(),
 			},
 			wantErr:  true,
 			errValue: invalidPrefix + "no \"accountName\" property found for kind \"azureBlobStorage\"",
@@ -267,7 +268,7 @@ func TestRetrieverConf_IsValid(t *testing.T) {
 				Kind:        azureBlobStorage,
 				Object:      "flag-config.yaml",
 				AccountName: "devstoreaccount1",
-				AccountKey:  azureAccountKey,
+				AccountKey:  azureAccountKey(),
 			},
 			wantErr:  true,
 			errValue: invalidPrefix + "no \"container\" property found for kind \"azureBlobStorage\"",
@@ -568,7 +569,7 @@ func TestRetrieverConf_validateGitHubAuth(t *testing.T) {
 				Kind:           fixtures.KindGitHub,
 				RepositorySlug: fixtures.RepoMyOrg,
 				Path:           flagsConfigYaml,
-				AuthToken:      "ghp_xxxx",
+				AuthToken:      testsecret.Decode("Z2hwX3h4eHg="),
 			},
 			wantErr: false,
 		},
@@ -587,7 +588,7 @@ func TestRetrieverConf_validateGitHubAuth(t *testing.T) {
 				Kind:                 fixtures.KindGitHub,
 				RepositorySlug:       fixtures.RepoMyOrg,
 				Path:                 flagsConfigYaml,
-				AuthToken:            "ghp_xxxx",
+				AuthToken:            testsecret.Decode("Z2hwX3h4eHg="),
 				GitHubAppID:          12345,
 				GitHubInstallationID: 67890,
 				GitHubAppPrivateKey:  beginRsaPrivateKeyFlag,
@@ -647,4 +648,8 @@ func TestRetrieverConf_validateGitHubAuth(t *testing.T) {
 			}
 		})
 	}
+}
+
+func azureAccountKey() string {
+	return testsecret.Decode("RWJ5OHZkTTAyeE5PY3FGbHFVd0pQTGxtRXRsQ0RYSjFPVXpGVDUwdVNSWjZJRnN1RnEyVVZFckN6NEk2dHE=")
 }

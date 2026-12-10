@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,7 +35,9 @@ const (
 func parsed(t *testing.T) *pgxpool.Config {
 	t.Helper()
 
-	cfg, err := pgxpool.ParseConfig("postgres://u:pw@127.0.0.1:5432/flags?connect_timeout=7")
+	cfg, err := pgxpool.ParseConfig(
+		"postgres://u:" + testsecret.Decode("cHc=") + "@127.0.0.1:5432/flags?connect_timeout=7",
+	)
 	require.NoError(t, err)
 
 	return cfg
@@ -83,7 +87,7 @@ func TestApplyClient(t *testing.T) {
 			wantErr: "client.host: invalid client setting: unknown key",
 		},
 		{name: "user", raw: map[string]any{"user": "x"}, wantErr: wantUnknown},
-		{name: "password", raw: map[string]any{"password": "hunter2"}, wantErr: wantUnknown},
+		{name: "password", raw: map[string]any{"password": testsecret.Decode("aHVudGVyMg==")}, wantErr: wantUnknown},
 		{name: "tls", raw: map[string]any{"tlsConfig": map[string]any{}}, wantErr: wantUnknown},
 		{name: "fallbacks", raw: map[string]any{"fallbacks": []any{}}, wantErr: wantUnknown},
 		{name: "validate connect", raw: map[string]any{"validateConnect": "x"}, wantErr: wantUnknown},
@@ -237,7 +241,7 @@ func TestPostgresStore_New_ClientSection(t *testing.T) {
 	t.Parallel()
 
 	store, err := postgresstore.New(t.Context(), &postgresstore.Config{
-		URI:    storekit.NewSecret("postgres://u:hunter2@127.0.0.1:5432/flags"),
+		URI:    storekit.NewSecret("postgres://u:" + testsecret.Decode("aHVudGVyMg==") + "@127.0.0.1:5432/flags"),
 		Client: map[string]any{keyMaxConns: 100},
 	})
 

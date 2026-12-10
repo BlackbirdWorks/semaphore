@@ -117,7 +117,7 @@ func callSpans(t *testing.T, exporter *tracetest.InMemoryExporter) []string {
 	for i := range spans {
 		text := everyText(&spans[i])
 
-		for _, secret := range []string{marker, accessKey, secretKey, deltaKey, deltaTable, "v1#flags", "arn:"} {
+		for _, secret := range []string{marker, accessKey(), secretKey(), deltaKey, deltaTable, "v1#flags", "arn:"} {
 			assert.NotContains(t, text, secret)
 		}
 

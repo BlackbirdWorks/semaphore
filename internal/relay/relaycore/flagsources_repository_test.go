@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
@@ -56,7 +58,7 @@ func repositoryKinds() []repositoryKind {
 		{
 			name:     "bitbucket",
 			tokenEnv: "BB_TOKEN",
-			token:    "PLANTED-BITBUCKET-TOKEN-4711",
+			token:    testsecret.Decode("UExBTlRFRC1CSVRCVUNLRVQtVE9LRU4tNDcxMQ=="),
 			newFake: func(branch string) repositoryFake {
 				return bitbucketfake.New("/bb", "acme/flags", branch, httpfake.ETag)
 			},
@@ -72,7 +74,7 @@ func repositoryKinds() []repositoryKind {
 		{
 			name:     "gitlab",
 			tokenEnv: "GL_TOKEN",
-			token:    "PLANTED-GITLAB-TOKEN-4711",
+			token:    testsecret.Decode("UExBTlRFRC1HSVRMQUItVE9LRU4tNDcxMQ=="),
 			newFake: func(branch string) repositoryFake {
 				return gitlabfake.New("/gitlab", "acme/team/flags", branch, httpfake.ETag)
 			},

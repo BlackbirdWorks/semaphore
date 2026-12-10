@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -13,7 +15,6 @@ import (
 )
 
 const (
-	dynamoAccessKey = "AKIAPLANTED"
 	dynamoSecretKey = "planted-secret"
 	dynamoTable     = "semaphore_flags"
 	sevenDefinition = `{"variations":{"M":{"v":{"N":"7"}}},"defaultRule":{"M":{"variation":{"S":"v"}}}}`
@@ -29,7 +30,7 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", flagName, sevenDefinition, 1000))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey(), "SK": dynamoSecretKey})
 	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() +
 		"\n    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
 		"flags:\n  sources:\n    - {connection: ddb, key: flagtable.json}\n" +
@@ -44,7 +45,7 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 
 	requests := srv.Requests()
 	require.NotEmpty(t, requests)
-	assert.Equal(t, dynamoAccessKey, requests[0].AccessKey)
+	assert.Equal(t, dynamoAccessKey(), requests[0].AccessKey)
 	assert.Equal(t, dynamoTable, requests[0].Table)
 
 	// the status shows how the file was read
@@ -64,14 +65,14 @@ func TestCore_FlagsSection_DynamoDBFailureHoldsNothing(t *testing.T) {
 	srv := dynamofake.New(t)
 	srv.CreateFlagTable(dynamoTable)
 	require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", "other", sevenDefinition, 1000))
-	srv.RequireAccessKey(dynamoAccessKey)
+	srv.RequireAccessKey(dynamoAccessKey())
 
 	dir := t.TempDir()
 	put := filePut(t, dir)
 	put("flags/a.yaml", flagsYAML(1))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey(), "SK": dynamoSecretKey})
 	doc := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n  ddb:\n    type: dynamodb\n" +
 		"    region: us-east-1\n    endpoint: " + srv.URL() + "\n    retry: {maxAttempts: 1}\n" +
 		"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
@@ -99,7 +100,7 @@ func TestCore_FlagsSection_DynamoDBFailureHoldsNothing(t *testing.T) {
 	assert.EqualValues(t, 7, other)
 
 	// the table is readable again: nothing changes
-	srv.RequireAccessKey(dynamoAccessKey)
+	srv.RequireAccessKey(dynamoAccessKey())
 	harness.poll(t)
 
 	got, _ = harness.value("")
@@ -117,7 +118,7 @@ func TestCore_FlagsSection_DynamoDBRequestTimeout(t *testing.T) {
 	srv.StallFrom(1)
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey(), "SK": dynamoSecretKey})
 	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() +
 		"\n    timeouts: {request: 200ms}\n    retry: {maxAttempts: 1}\n" +
 		"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
@@ -144,7 +145,7 @@ func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
 	var logs syncBuffer
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey(), "SK": dynamoSecretKey})
 	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() +
 		"\n    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
 		"flags:\n  sources:\n    - {connection: ddb, key: flagtable.json}\n" +
@@ -174,7 +175,7 @@ func TestCore_Reload_DynamoDBRetainsTheFilesOfTheFile(t *testing.T) {
 	require.NoError(t, srv.PutFlag(dynamoTable, retainFileB, "other", sevenDefinition, 1000))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey(), "SK": dynamoSecretKey})
 	doc := func(sources string) string {
 		return "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() +
 			"\n    retry: {maxAttempts: 1}\n" +
@@ -218,4 +219,8 @@ func TestCore_Reload_DynamoDBRetainsTheFilesOfTheFile(t *testing.T) {
 	harness.awaitGeneration(t, 3)
 
 	assert.Equal(t, map[string]int{retainFileA: 1, retainFileB: 1}, files())
+}
+
+func dynamoAccessKey() string {
+	return testsecret.Decode("QUtJQVBMQU5URUQ=")
 }

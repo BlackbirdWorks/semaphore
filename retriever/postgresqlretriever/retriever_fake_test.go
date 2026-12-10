@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,16 +20,15 @@ import (
 )
 
 const (
-	fakeUser     = "reader"
-	fakePassword = "reader-pw"
-	fakeTable    = "flags"
-	colName      = "name"
-	colFlagset   = "flagset"
+	fakeUser   = "reader"
+	fakeTable  = "flags"
+	colName    = "name"
+	colFlagset = "flagset"
 )
 
 // uriOf is the address of the fake: the pool runs each statement in one round trip, which is all the fake speaks.
 func uriOf(srv *pgfake.Server) string {
-	return srv.URI(fakeUser, fakePassword) + "&default_query_exec_mode=exec"
+	return srv.URI(fakeUser, fakePassword()) + "&default_query_exec_mode=exec"
 }
 
 func TestRetriever_Retrieve_Fake(t *testing.T) {
@@ -241,4 +242,8 @@ func TestRetriever_DebugLogsOmitSQLAndArgs(t *testing.T) {
 	}
 
 	assert.True(t, queryLogged)
+}
+
+func fakePassword() string {
+	return testsecret.Decode("cmVhZGVyLXB3")
 }

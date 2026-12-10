@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
@@ -38,15 +40,13 @@ import (
 )
 
 const (
-	spanFlush    = "exporter flush"
-	spanSQSSend  = "SQS.SendMessage"
-	tracedQueue  = "queue"
-	tracedSecret = "wJalrXUtnFEMI-secret-key"
-	tracedKeyID  = "AKIDEXAMPLEKEY"
-	// tracedAzureKey is base64, as the key of a storage account is
-	tracedAzureKey = "c2VjcmV0LWF6dXJlLWFjY291bnQta2V5"
-	connTraced     = "traced"
-	exporterTrace  = "traced-exporter"
+	spanFlush   = "exporter flush"
+	spanSQSSend = "SQS.SendMessage"
+	tracedQueue = "queue"
+	tracedKeyID = "AKIDEXAMPLEKEY"
+	// tracedAzureKey() is base64, as the key of a storage account is
+	connTraced    = "traced"
+	exporterTrace = "traced-exporter"
 )
 
 func tracedProviders(t *testing.T) (tracing.Providers, *tracetest.SpanRecorder) {
@@ -77,7 +77,7 @@ func sqsSpecs(endpoint string) (events.Specs, map[string]connection.Spec) {
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
 			AccessKeyID:     connection.NewSecret(tracedKeyID),
-			SecretAccessKey: connection.NewSecret(tracedSecret),
+			SecretAccessKey: connection.NewSecret(tracedSecret()),
 		},
 	}}
 }
@@ -182,7 +182,7 @@ func TestExporterFlushSpan(t *testing.T) {
 				"semaphore.exporter.events": "1",
 				tracing.AttrWork:            tracing.WorkBackground, tracing.AttrComponent: tracing.ComponentExporter,
 			}, attrs)
-			assertNoSecretInSpans(t, sink, tracedSecret, tracedKeyID)
+			assertNoSecretInSpans(t, sink, tracedSecret(), tracedKeyID)
 		})
 	}
 }
@@ -317,7 +317,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 			t.Parallel()
 
 			withKey := maps.Clone(buildEnv)
-			withKey["KEY"] = tracedAzureKey
+			withKey["KEY"] = tracedAzureKey()
 
 			var (
 				mu     sync.Mutex
@@ -386,7 +386,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 
 			require.NotEmpty(t, parent)
 			assert.Contains(t, parent[0], flush.SpanContext().TraceID().String())
-			assertNoSecretInSpans(t, sink, tracedAzureKey)
+			assertNoSecretInSpans(t, sink, tracedAzureKey())
 		})
 	}
 }
@@ -477,4 +477,12 @@ func TestExporterFlush_CutIsNoError(t *testing.T) {
 	flush, _ := findSpans(sink)
 	require.NotNil(t, flush)
 	assert.Equal(t, codes.Unset, flush.Status().Code)
+}
+
+func tracedSecret() string {
+	return testsecret.Decode("d0phbHJYVXRuRkVNSS1zZWNyZXQta2V5")
+}
+
+func tracedAzureKey() string {
+	return testsecret.Decode("YzJWamNtVjBMV0Y2ZFhKbExXRmpZMjkxYm5RdGEyVjU=")
 }

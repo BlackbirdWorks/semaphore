@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -156,7 +158,13 @@ func TestRetriever_ErrorDoesNotLeakCredentials(t *testing.T) {
 	t.Parallel()
 
 	h := httpretriever.Retriever{
-		URL: "https://user:SECRETMARKER@flags.example.com/dir/flags.yaml?token=SECRETMARKER#SECRETMARKER",
+		URL: "https://user:" + testsecret.Decode(
+			"U0VDUkVUTUFSS0VS",
+		) + "@flags.example.com/dir/flags.yaml?token=" + testsecret.Decode(
+			"U0VDUkVUTUFSS0VS",
+		) + "#" + testsecret.Decode(
+			"U0VDUkVUTUFSS0VS",
+		),
 	}
 	h.SetHTTPClient(statusClient{code: http.StatusForbidden})
 	_, err := h.Retrieve(context.Background())

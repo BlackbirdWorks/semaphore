@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
@@ -16,12 +18,10 @@ import (
 
 // The names and secrets of the tests.
 const (
-	connName  = "flags-db"
-	table     = "flags"
-	keyFlags  = "flags.json"
-	limit     = 1 << 20
-	accessKey = "AKIAPLANTEDKEY0001"
-	secretKey = "planted-secret-key-7f3a"
+	connName = "flags-db"
+	table    = "flags"
+	keyFlags = "flags.json"
+	limit    = 1 << 20
 )
 
 // settings adjusts the spec of a connection.
@@ -37,7 +37,7 @@ func factoryOn(t *testing.T, endpoint string, set settings, opts ...connection.O
 
 	key := set.accessKey
 	if key == "" {
-		key = accessKey
+		key = accessKey()
 	}
 
 	name := set.connectName
@@ -54,7 +54,7 @@ func factoryOn(t *testing.T, endpoint string, set settings, opts ...connection.O
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
 			AccessKeyID:     connection.NewSecret(key),
-			SecretAccessKey: connection.NewSecret(secretKey),
+			SecretAccessKey: connection.NewSecret(secretKey()),
 		},
 	}))
 
@@ -112,4 +112,12 @@ func (l *lockedBuffer) String() string {
 	defer l.mu.Unlock()
 
 	return l.buf.String()
+}
+
+func accessKey() string {
+	return testsecret.Decode("QUtJQVBMQU5URURLRVkwMDAx")
+}
+
+func secretKey() string {
+	return testsecret.Decode("cGxhbnRlZC1zZWNyZXQta2V5LTdmM2E=")
 }

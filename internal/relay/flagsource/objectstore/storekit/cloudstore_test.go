@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -31,7 +33,6 @@ import (
 )
 
 const (
-	cloudSecret   = "S3CR3T-VALUE-0123456789"
 	msgNoBucket   = "the bucket or container is required"
 	msgBadPrefix  = "the prefix is not a clean relative path"
 	msgBadTimeout = "the request timeout is out of bounds"
@@ -41,7 +42,7 @@ const (
 func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	t.Parallel()
 
-	secret := storekit.NewSecret(cloudSecret)
+	secret := storekit.NewSecret(cloudSecret())
 	gcsCfg := gcsstore.Config{Bucket: "b", CredentialsJSON: secret}
 	azCfg := azurestore.Config{AccountName: "a", Container: "c", AccountKey: secret}
 
@@ -87,7 +88,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 				fmt.Sprintf("%v", value), fmt.Sprintf("%+v", value), fmt.Sprintf("%#v", value), fmt.Sprintf("%s", value),
 				string(asJSON), string(asYAML), logged.String(),
 			} {
-				assert.NotContains(t, out, cloudSecret)
+				assert.NotContains(t, out, cloudSecret())
 			}
 		})
 	}
@@ -415,4 +416,8 @@ func nanoseconds() interface{ jsonv2.Options } {
 
 		return nil
 	}))
+}
+
+func cloudSecret() string {
+	return testsecret.Decode("UzNDUjNULVZBTFVFLTAxMjM0NTY3ODk=")
 }

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,11 +23,9 @@ import (
 func TestEngine_ReloadLog(t *testing.T) {
 	t.Parallel()
 
-	const (
-		secret     = "LOG-SECRET-KEY"
-		gen1       = "generation=1"
-		outApplied = "outcome=applied"
-	)
+	secret := testsecret.Decode("TE9HLVNFQ1JFVC1LRVk=")
+	gen1 := "generation=1"
+	outApplied := "outcome=applied"
 
 	withKey := func(t *testing.T, value int, keys ...string) objs {
 		t.Helper()

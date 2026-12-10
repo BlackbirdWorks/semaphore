@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -76,7 +78,7 @@ func TestPostgreSQL_StoreFailures(t *testing.T) {
 		{name: "the URI is not in the environment", env: envMap{}, wantContain: pgURIField},
 		{name: "the URI is empty", env: envMap{pgURIEnv: "  "}, wantContain: pgURIField},
 		{
-			name: "a URI the driver cannot parse", env: envMap{pgURIEnv: "postgres://u:CANARY@h:notaport/db"},
+			name: "a URI the driver cannot parse", env: envMap{pgURIEnv: "postgres://u:" + testsecret.Decode("Q0FOQVJZ") + "@h:notaport/db"},
 			wantErr: postgresstore.ErrURI, wantContain: "postgresql store",
 		},
 		{

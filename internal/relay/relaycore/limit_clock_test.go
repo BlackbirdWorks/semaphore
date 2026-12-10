@@ -29,7 +29,7 @@ func TestCore_DefaultClockRequestLimitFollowsElapsedTime(t *testing.T) {
 		fake.Put("sets/one.yaml", []byte(setFileOne))
 
 		hookURL, _ := hookServer(t)
-		opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
+		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 		deps, harness := newDeps(t, opts)
 
 		limit := "    maxRequestsPerSecond: " + strconv.Itoa(2) + "\n"

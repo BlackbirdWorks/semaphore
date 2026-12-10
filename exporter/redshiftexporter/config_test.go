@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -32,7 +34,7 @@ func TestExporter_Export_DefaultConfig(t *testing.T) {
 	chain := func(endpoint string) map[string]string {
 		return map[string]string{
 			"AWS_ENDPOINT_URL": endpoint, "AWS_REGION": "us-west-2", "AWS_ACCESS_KEY_ID": "AKIDENV",
-			"AWS_SECRET_ACCESS_KEY": "secret", "AWS_PROFILE": "",
+			"AWS_SECRET_ACCESS_KEY": testsecret.Decode("c2VjcmV0"), "AWS_PROFILE": "",
 		}
 	}
 

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
@@ -62,7 +64,7 @@ func TestExporter_Export_RealServerOldACL(t *testing.T) {
 			acl(tt.acl)
 
 			option := srv.ValkeyOption()
-			option.Username, option.Password = "tester", "pw"
+			option.Username, option.Password = testsecret.Decode("dGVzdGVy"), "pw"
 
 			arm := &atomic.Bool{}
 			arm.Store(tt.lose)

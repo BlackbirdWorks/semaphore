@@ -67,7 +67,7 @@ connections:
   ev: {type: s3, region: %s, bucket: %s, endpoint: "%s", pathStyle: true,
        credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}}
 `, gopherstack.Region, bucket, srv.Endpoint)+doc,
-		map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
+		map[string]string{"AK": gopherstack.AccessKey(), "SK": gopherstack.SecretKey()})
 
 	transport := &countingTransport{next: testclient.New(t).Transport}
 	fac := connectionFactory(t, cfg, opts, connection.WithRoundTripper(transport))

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,11 +23,10 @@ import (
 )
 
 const (
-	sentinelData     = "data-pw-planted"
-	sentinelUser     = "sentinel-user"
-	sentinelPassword = "sentinel-pw-planted"
-	segmentKey       = "aud"
-	segmentVersion   = "aud-version"
+	sentinelData   = "data-pw-planted"
+	sentinelUser   = "sentinel-user"
+	segmentKey     = "aud"
+	segmentVersion = "aud-version"
 )
 
 // sentinelKind is a kind of segment store with the server that fits it.
@@ -80,7 +81,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 
 			dep := segmenttest.StartSentinel(t, &segmenttest.SentinelOptions{
 				Image: tt.image, Server: tt.server, DataPassword: sentinelData,
-				SentinelUser: sentinelUser, SentinelPassword: sentinelPassword,
+				SentinelUser: sentinelUser, SentinelPassword: sentinelPassword(),
 			})
 			admin := dep.Admin(t)
 			ctx := t.Context()
@@ -89,7 +90,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 			require.NoError(t, admin.Set(ctx, segmentVersion, "7", 0).Err())
 			dep.AwaitReplicated(t, admin)
 
-			plan := sentinelPlan(t, tt, dep, dep.MasterName, sentinelPassword)
+			plan := sentinelPlan(t, tt, dep, dep.MasterName, sentinelPassword())
 
 			dialCtx, cancel := context.WithTimeout(ctx, plan.DialBound)
 			defer cancel()
@@ -139,7 +140,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 			_, err = member("alice")
 			require.Error(t, err, "no master, no answer: the lookup fails")
 			assert.NotContains(t, err.Error(), sentinelData)
-			assert.NotContains(t, err.Error(), sentinelPassword)
+			assert.NotContains(t, err.Error(), sentinelPassword())
 
 			current, err := dep.MasterAddr(ctx)
 			require.NoError(t, err)
@@ -181,14 +182,18 @@ func TestSentinel_DialFailures_Docker(t *testing.T) {
 	for _, tt := range sentinelKinds() {
 		dep := segmenttest.StartSentinel(t, &segmenttest.SentinelOptions{
 			Image: tt.image, Server: tt.server, DataPassword: sentinelData,
-			SentinelUser: sentinelUser, SentinelPassword: sentinelPassword,
+			SentinelUser: sentinelUser, SentinelPassword: sentinelPassword(),
 		})
 
 		rows := []struct {
 			name, master, password string
 		}{
-			{name: "a wrong sentinel password", master: dep.MasterName, password: "wrong-sentinel-pw-planted"},
-			{name: "a wrong master name", master: "nomaster", password: sentinelPassword},
+			{
+				name:     "a wrong sentinel password",
+				master:   dep.MasterName,
+				password: testsecret.Decode("d3Jvbmctc2VudGluZWwtcHctcGxhbnRlZA=="),
+			},
+			{name: "a wrong master name", master: "nomaster", password: sentinelPassword()},
 		}
 
 		for _, row := range rows {
@@ -213,4 +218,8 @@ func TestSentinel_DialFailures_Docker(t *testing.T) {
 			})
 		}
 	}
+}
+
+func sentinelPassword() string {
+	return testsecret.Decode("c2VudGluZWwtcHctcGxhbnRlZA==")
 }

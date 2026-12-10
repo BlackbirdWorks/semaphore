@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -89,7 +91,7 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		},
 		{
 			name: "a URL in the path of another URL loses its user info and its query",
-			text: `fetch https://proxy/https://u:SECRET4@h/p?x=SECRET5 end`,
+			text: `fetch https://proxy/https://u:` + testsecret.Decode("U0VDUkVUNA==") + `@h/p?x=SECRET5 end`,
 			want: `fetch https://proxy/https://h/p end`, wantHostOnly: fetchProxyEnd,
 		},
 		{
@@ -114,7 +116,9 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		},
 		{
 			name: "a URL with user info in the path, host-only",
-			text: `fetch https://proxy/hooks/ABC/https://u:SECRET8@o/DEF?k=SECRET9 end`,
+			text: `fetch https://proxy/hooks/ABC/https://u:` + testsecret.Decode(
+				"U0VDUkVUOA==",
+			) + `@o/DEF?k=SECRET9 end`,
 			want: fetchNestedPath, wantHostOnly: fetchProxyEnd,
 		},
 		{
@@ -155,12 +159,20 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 	// fragment, each with an apostrophe too, a URL as the value of a query and a URL in a path segment
 	// (verbs: [1] the scheme, [2] the secret of the piece)
 	shapes := []string{
-		"%[1]s://h.example/p?q=%[2]s", "%[1]s://u:%[2]s@h.example/p", "%[1]s://h.example/p#%[2]s",
+		"%[1]s://h.example/p?q=" + testsecret.Decode(
+			"JVsyXXM=",
+		), "%[1]s://u:" + testsecret.Decode("JVsyXXM=") + "@h.example/p", "%[1]s://h.example/p#" + testsecret.Decode("JVsyXXM="),
 		"%[1]s://h.example/p?q=a'%[2]s", "%[1]s://u'x:%[2]s@h.example/p", "%[1]s://h.example/p#a'%[2]s",
 		"%[1]s://h.example/p?next=https://o.example/q?k=%[2]s", "%[1]s://h.example/p?next=https://o.example/%[2]s",
 		"%[1]s://h.example/p?next=https://%[2]s.example/x", "%[1]s://h.example/p#next=https://o.example/%[2]s",
 		"%[1]s://h.example/p?a=https://o.example/x?b=https://%[2]s.example/%[2]s",
-		"%[1]s://h.example/p?next=wss://u:%[2]s@%[2]s.example/%[2]s",
+		"%[1]s://h.example/p?next=wss://u:" + testsecret.Decode(
+			"JVsyXXM=",
+		) + "@" + testsecret.Decode(
+			"JVsyXXM=",
+		) + ".example/" + testsecret.Decode(
+			"JVsyXXM=",
+		),
 		"%[1]s://h.example/redirect/https://o.example/x?k=%[2]s", "%[1]s://h.example/p?q=%[2]s'",
 		"%[1]s://h.example:443/p?q='%[2]s",
 	}
@@ -168,7 +180,17 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 	// with it, and only the host of the outermost URL may stay
 	pathShapes := []string{
 		"%[1]s://h.example/hooks/https://%[2]s.example/%[2]s", "%[1]s://h.example/hooks/%[2]s/https://o.example/%[2]s",
-		"%[1]s://h.example/hooks/https://u:%[2]s@%[2]s.example/%[2]s?k=%[2]s#%[2]s",
+		"%[1]s://h.example/hooks/https://u:" + testsecret.Decode(
+			"JVsyXXM=",
+		) + "@" + testsecret.Decode(
+			"JVsyXXM=",
+		) + ".example/" + testsecret.Decode(
+			"JVsyXXM=",
+		) + "?k=" + testsecret.Decode(
+			"JVsyXXM=",
+		) + "#" + testsecret.Decode(
+			"JVsyXXM=",
+		),
 		"%[1]s://h.example/%[2]s/wss://%[2]s.example:443/%[2]s'x",
 	}
 	rng := rand.New(rand.NewPCG(7, 11))

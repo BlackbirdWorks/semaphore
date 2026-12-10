@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -38,10 +40,14 @@ func TestOptions(t *testing.T) {
 		wantTLSUsed bool
 	}{
 		{name: "plain", uri: plainURI},
-		{name: "a URI that asks for TLS", uri: "mongodb://127.0.0.1:27017/?tls=true", wantTLSUsed: true,
-			wantMinTLS: tls.VersionTLS12},
-		{name: "the lowest version is raised", uri: "mongodb://127.0.0.1:27017/?tls=true", wantTLSUsed: true,
-			setting: mongoclient.TLS{MinVersion: tls.VersionTLS13}, wantMinTLS: tls.VersionTLS13},
+		{
+			name: "a URI that asks for TLS", uri: "mongodb://127.0.0.1:27017/?tls=true", wantTLSUsed: true,
+			wantMinTLS: tls.VersionTLS12,
+		},
+		{
+			name: "the lowest version is raised", uri: "mongodb://127.0.0.1:27017/?tls=true", wantTLSUsed: true,
+			setting: mongoclient.TLS{MinVersion: tls.VersionTLS13}, wantMinTLS: tls.VersionTLS13,
+		},
 		{name: "the primary", uri: "mongodb://127.0.0.1:27017/?readPreference=primary"},
 		{
 			name:    "a secondary",
@@ -53,11 +59,15 @@ func TestOptions(t *testing.T) {
 			uri:     "mongodb://127.0.0.1:27017/?readPreference=nearest",
 			wantErr: mongoclient.ErrReadPreference,
 		},
-		{name: "a preferred secondary", uri: "mongodb://127.0.0.1:27017/?readPreference=secondaryPreferred",
-			wantErr: mongoclient.ErrReadPreference},
+		{
+			name: "a preferred secondary", uri: "mongodb://127.0.0.1:27017/?readPreference=secondaryPreferred",
+			wantErr: mongoclient.ErrReadPreference,
+		},
 		{name: "a bad scheme", uri: "http://host", wantErr: mongoclient.ErrURI},
-		{name: "a CA bundle without a certificate", uri: plainURI,
-			setting: mongoclient.TLS{CABundlePEM: []byte("nothing")}, wantErr: mongoclient.ErrTLS},
+		{
+			name: "a CA bundle without a certificate", uri: plainURI,
+			setting: mongoclient.TLS{CABundlePEM: []byte("nothing")}, wantErr: mongoclient.ErrTLS,
+		},
 	}
 
 	for _, tt := range tests {
@@ -318,7 +328,9 @@ func TestInsecureTLS(t *testing.T) {
 func TestInsecureTLS_Refused(t *testing.T) {
 	t.Parallel()
 
-	const uri = "mongodb://planted-user:planted-secret@127.0.0.1:27017/?tls=true&tlsInsecure=%zz"
+	uri := "mongodb://planted-user:" + testsecret.Decode(
+		"cGxhbnRlZC1zZWNyZXQ=",
+	) + "@127.0.0.1:27017/?tls=true&tlsInsecure=%zz"
 
 	opts, err := mongoclient.Options(uri, mongoclient.TLS{}, wantTimeout)
 	require.ErrorIs(t, err, mongoclient.ErrURI)

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -86,7 +88,7 @@ func TestNewConfigMapStore(t *testing.T) {
 		},
 		{
 			name: "an endpoint with credentials", mod: func(c *configmapstore.Config) {
-				c.Endpoint = "https://user:pass@kube.example.com"
+				c.Endpoint = "https://user:" + testsecret.Decode("cGFzcw==") + "@kube.example.com"
 			},
 			wantErr: objectstore.ErrInvalidConfig,
 		},

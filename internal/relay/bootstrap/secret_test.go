@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -34,7 +36,7 @@ func TestSecretResolve(t *testing.T) {
 	t.Parallel()
 
 	env := envMap{
-		"TOKEN": "from-env",
+		"TOKEN": testsecret.Decode("ZnJvbS1lbnY="),
 	}
 	files := fileMap{"/run/token": "from-file\n"}
 
@@ -251,7 +253,7 @@ func TestResolvedSecretNeverPrints(t *testing.T) {
 
 	var logs bytes.Buffer
 
-	slog.New(slog.NewJSONHandler(&logs, nil)).Info("resolved", slog.Any(tcSecret, r))
+	slog.New(slog.NewJSONHandler(&logs, nil)).Info("resolved", slog.Any(tcSecret(), r))
 
 	tests := []struct {
 		name string

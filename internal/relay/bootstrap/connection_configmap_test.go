@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -111,8 +113,10 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathEndpoint,
 		},
 		{
-			name:    "kubernetesConfigMap: an endpoint with a token in its user-info",
-			doc:     cmDocHead + cmNames + "    endpoint: https://u:CANARY@kube.example.com\n",
+			name: "kubernetesConfigMap: an endpoint with a token in its user-info",
+			doc: cmDocHead + cmNames + "    endpoint: https://u:" + testsecret.Decode(
+				"Q0FOQVJZ",
+			) + "@kube.example.com\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathEndpoint,
 		},
 		{

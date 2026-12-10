@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -215,7 +217,12 @@ func TestRedisStore_Format(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	store := storeOn(t, stub.Address(), func(o *redis.UniversalOptions) { o.Password = "PLANTED-PW" }, nil)
+	store := storeOn(
+		t,
+		stub.Address(),
+		func(o *redis.UniversalOptions) { o.Password = testsecret.Decode("UExBTlRFRC1QVw==") },
+		nil,
+	)
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		text := fmt.Sprintf(verb, store)

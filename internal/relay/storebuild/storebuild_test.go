@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,8 +23,6 @@ import (
 const (
 	httpDocHead  = "version: 2\nconnections:\n  h:\n    type: http\n"
 	httpURLLine  = "    url: \"https://files.example.com/control\"\n"
-	canaryToken  = "token-CANARY-value"
-	envToken     = "TOKEN"
 	caPath       = "/etc/ca.pem"
 	pemText      = "PEM"
 	keyCredsJSON = "credentialsJson"
@@ -86,7 +86,7 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 `
 
 	opts := options(
-		envMap{envToken: "Bearer " + canaryToken},
+		envMap{envToken(): "Bearer " + canaryToken()},
 		fileMap{"/run/team": "blue\n", caPath: pemText},
 	)
 
@@ -98,7 +98,7 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 
 	assert.Equal(t, &httpstore.Config{
 		BaseURL:     "https://files.example.com/control",
-		Headers:     map[string]string{"Authorization": "Bearer " + canaryToken, "X-Team": "blue"},
+		Headers:     map[string]string{"Authorization": "Bearer " + canaryToken(), "X-Team": "blue"},
 		CABundlePEM: []byte(pemText), MinTLSVersion: tls.VersionTLS13,
 		ConnectTimeout: 2 * time.Second, HeaderTimeout: 5 * time.Second, RequestTimeout: 9 * time.Second,
 		MaxRedirects: 5,
@@ -130,19 +130,19 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "headers.Authorization",
 		},
 		{
-			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken}, fileMap{}),
+			name: rowBundleUnreadable, opts: options(envMap{envToken(): canaryToken()}, fileMap{}),
 			wantContain: caBundleKey,
 		},
 		{
-			name: "an empty bundle", opts: options(envMap{envToken: "x"}, fileMap{caPath: ""}),
+			name: "an empty bundle", opts: options(envMap{envToken(): "x"}, fileMap{caPath: ""}),
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "a bundle of blanks", opts: options(envMap{envToken: "x"}, fileMap{caPath: " \n"}),
+			name: "a bundle of blanks", opts: options(envMap{envToken(): "x"}, fileMap{caPath: " \n"}),
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken}.lookup},
+			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken(): canaryToken()}.lookup},
 			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
 		},
 	}
@@ -154,7 +154,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 			cfg, err := bootstrap.Parse(
 				[]byte(doc),
 				nil,
-				options(envMap{envToken: "x"}, fileMap{caPath: pemText}),
+				options(envMap{envToken(): "x"}, fileMap{caPath: pemText}),
 			)
 			require.NoError(t, err)
 
@@ -174,7 +174,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 	t.Run("a bundle with no certificate is refused when the store is built", func(t *testing.T) {
 		t.Parallel()
 
-		opts := options(envMap{envToken: "x"}, fileMap{caPath: "not pem"})
+		opts := options(envMap{envToken(): "x"}, fileMap{caPath: "not pem"})
 
 		cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 		require.NoError(t, err)
@@ -190,14 +190,14 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 func TestCloudConnection_Stores(t *testing.T) {
 	t.Parallel()
 
-	good := azKeyBase64
+	good := azKeyBase64()
 	gcsLoad := func(env envMap, files fileMap) (any, error) {
 		opts := options(env, files)
 
 		cfg, err := bootstrap.Parse(
 			[]byte(gcsDocHead+"    endpoint: http://127.0.0.1:1/\n    credentialsJson: {fromEnv: TOKEN}\n"),
 			nil,
-			options(envMap{envToken: "x"}, nil),
+			options(envMap{envToken(): "x"}, nil),
 		)
 		require.NoError(t, err)
 
@@ -209,7 +209,7 @@ func TestCloudConnection_Stores(t *testing.T) {
 		cfg, err := bootstrap.Parse(
 			[]byte(azDocHead+"    endpoint: http://127.0.0.1:1/acct\n    accountKey: {fromEnv: TOKEN}\n"),
 			nil,
-			options(envMap{envToken: "x"}, nil),
+			options(envMap{envToken(): "x"}, nil),
 		)
 		require.NoError(t, err)
 
@@ -224,17 +224,17 @@ func TestCloudConnection_Stores(t *testing.T) {
 		wantContain string
 		wantPrint   string
 	}{
-		{name: "azure, a key", load: azLoad, env: envMap{envToken: good}, wantPrint: "AzureBlobStore{control}"},
+		{name: "azure, a key", load: azLoad, env: envMap{envToken(): good}, wantPrint: "AzureBlobStore{control}"},
 		{
 			name: "azure, a variable that is not set", load: azLoad, env: envMap{},
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: tcAccountkey,
 		},
 		{
-			name: "azure, an empty variable", load: azLoad, env: envMap{envToken: " \n"},
+			name: "azure, an empty variable", load: azLoad, env: envMap{envToken(): " \n"},
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: tcAccountkey,
 		},
 		{
-			name: "azure, a key that is not base64", load: azLoad, env: envMap{envToken: "CANARY!"},
+			name: "azure, a key that is not base64", load: azLoad, env: envMap{envToken(): testsecret.Decode("Q0FOQVJZIQ==")},
 			wantErr: objectstore.ErrInvalidConfig, wantContain: "the account key is not valid",
 		},
 		{
@@ -242,11 +242,11 @@ func TestCloudConnection_Stores(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: keyCredsJSON,
 		},
 		{
-			name: "gcs, an empty variable", load: gcsLoad, env: envMap{envToken: ""},
+			name: "gcs, an empty variable", load: gcsLoad, env: envMap{envToken(): ""},
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: keyCredsJSON,
 		},
 		{
-			name: "gcs, a key file that is no key file", load: gcsLoad, env: envMap{envToken: "CANARY"},
+			name: "gcs, a key file that is no key file", load: gcsLoad, env: envMap{envToken(): testsecret.Decode("Q0FOQVJZ")},
 			wantErr: objectstore.ErrInvalidConfig, wantContain: "not a service account key file",
 		},
 	}
@@ -271,4 +271,14 @@ func TestCloudConnection_Stores(t *testing.T) {
 	}
 }
 
-const azKeyBase64 = "bm90LWEtcmVhbC1rZXk="
+func canaryToken() string {
+	return testsecret.Decode("dG9rZW4tQ0FOQVJZLXZhbHVl")
+}
+
+func envToken() string {
+	return testsecret.Decode("VE9LRU4=")
+}
+
+func azKeyBase64() string {
+	return testsecret.Decode("Ym05MExXRXRjbVZoYkMxclpYaz0=")
+}

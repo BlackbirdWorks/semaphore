@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -58,7 +60,7 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 
 	hook := webhooknotifier.Notifier{
 		EndpointURL: sink.URL,
-		Secret:      "s3cret",
+		Secret:      testsecret.Decode("czNjcmV0"),
 		Meta:        map[string]string{"hostname": "h<1>", "a": "b"},
 	}
 

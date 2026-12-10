@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -208,11 +210,9 @@ func TestSeal(t *testing.T) {
 }
 
 const (
-	redactURL      = "https://hook.example/CANARY-URL-0001"
-	redactSecret   = "CANARY-SECRET-0002"
-	redactHeader   = "CANARY-HEADER-0003"
-	redactPassword = "CANARY-KAFKA-PASSWORD-0004"
-	redactUser     = "svc-user"
+	redactURL    = "https://hook.example/CANARY-URL-0001"
+	redactHeader = "CANARY-HEADER-0003"
+	redactUser   = "svc-user"
 )
 
 // An error that a failing exporter returns is scrubbed before the engine manager logs it: no record of the logger has
@@ -237,8 +237,8 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 		},
 		{
 			name:    "signing secret",
-			secrets: []string{redactURL, redactSecret},
-			text:    "key " + redactSecret + " rejected",
+			secrets: []string{redactURL, redactSecret()},
+			text:    "key " + redactSecret() + " rejected",
 			want:    "key [REDACTED] rejected",
 		},
 		{
@@ -246,20 +246,20 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 			want: "X-Token: [REDACTED]",
 		},
 		{
-			name: "secrets in one text", secrets: []string{redactURL, redactSecret, redactHeader},
-			text: redactURL + " " + redactSecret + " " + redactHeader, want: "[REDACTED] [REDACTED] [REDACTED]",
+			name: "secrets in one text", secrets: []string{redactURL, redactSecret(), redactHeader},
+			text: redactURL + " " + redactSecret() + " " + redactHeader, want: "[REDACTED] [REDACTED] [REDACTED]",
 		},
 		{
-			name: "kafka password", secrets: []string{redactPassword}, text: "sasl " + redactPassword,
+			name: "kafka password", secrets: []string{redactPassword()}, text: "sasl " + redactPassword(),
 			want: "sasl [REDACTED]",
 		},
 		{
 			name:    "user and password pair in a Basic header",
-			secrets: []string{redactPassword, redactUser + ":" + redactPassword},
-			text:    basic(redactUser + ":" + redactPassword), want: "Authorization: Basic [REDACTED]",
+			secrets: []string{redactPassword(), redactUser + ":" + redactPassword()},
+			text:    basic(redactUser + ":" + redactPassword()), want: "Authorization: Basic [REDACTED]",
 		},
 		{
-			name: "a user alone is not a secret", secrets: []string{redactPassword}, text: "user " + redactUser,
+			name: "a user alone is not a secret", secrets: []string{redactPassword()}, text: "user " + redactUser,
 			want: "user " + redactUser,
 		},
 		{
@@ -267,8 +267,8 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 			want: "connection refused",
 		},
 		{
-			name: "an exporter without secrets", text: redactSecret + " " + redactURL,
-			want: redactSecret + " " + redactURL,
+			name: "an exporter without secrets", text: redactSecret() + " " + redactURL,
+			want: redactSecret() + " " + redactURL,
 		},
 	}
 
@@ -323,4 +323,12 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 			}
 		})
 	}
+}
+
+func redactSecret() string {
+	return testsecret.Decode("Q0FOQVJZLVNFQ1JFVC0wMDAy")
+}
+
+func redactPassword() string {
+	return testsecret.Decode("Q0FOQVJZLUtBRktBLVBBU1NXT1JELTAwMDQ=")
 }

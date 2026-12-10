@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
@@ -432,7 +434,7 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 				"AWS_REGION": "ap-south-1", "AWS_DEFAULT_REGION": "ap-south-1",
 				"AWS_ENDPOINT_URL": "http://hostile.test", "AWS_ENDPOINT_URL_S3": "http://hostile-s3.test",
 				"AWS_ENDPOINT_URL_STS": "http://hostile-sts.test", envDefaultsMode: "standard",
-				"AWS_CA_BUNDLE": caFile, "AWS_ACCESS_KEY_ID": keyChain, "AWS_SECRET_ACCESS_KEY": "chain-secret",
+				"AWS_CA_BUNDLE": caFile, "AWS_ACCESS_KEY_ID": keyChain, "AWS_SECRET_ACCESS_KEY": testsecret.Decode("Y2hhaW4tc2VjcmV0"),
 			}
 			for key, value := range base {
 				t.Setenv(key, value)

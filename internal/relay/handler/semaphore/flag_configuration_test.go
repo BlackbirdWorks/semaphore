@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,9 +32,7 @@ import (
 
 const (
 	configurationFlagsYaml    = "/configuration_flags.yaml"
-	flagset1ApiKey            = "flagset1-api-key"
 	impossibleToCreateFlagset = "impossible to create flagset manager"
-	invalidAPIKey             = "invalid-api-key"
 	requestsEmptyJSON         = "requests/empty.json"
 	requestsFilterFlagsJSON   = "requests/filter-flags.json"
 	requestsInvalidJSONJSON   = "requests/invalid-json.json"
@@ -140,7 +140,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 		{
 			name:        "Test with empty body for flagset1",
 			requestBody: mockConfigFlagsLocation + requestsEmptyJSON,
-			apiKey:      flagset1ApiKey,
+			apiKey:      flagset1ApiKey(),
 			want: want{
 				statusCode:   http.StatusOK,
 				bodyLocation: mockConfigFlagsLocation + "responses/empty.json",
@@ -149,7 +149,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 		{
 			name:        "Test with empty body for flagset2",
 			requestBody: mockConfigFlagsLocation + requestsEmptyJSON,
-			apiKey:      "flagset2-api-key",
+			apiKey:      testsecret.Decode("ZmxhZ3NldDItYXBpLWtleQ=="),
 			want: want{
 				statusCode:   http.StatusOK,
 				bodyLocation: mockConfigFlagsLocation + "responses/empty2.json",
@@ -158,7 +158,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 		{
 			name:        "Filter flags for flagset1",
 			requestBody: mockConfigFlagsLocation + requestsFilterFlagsJSON,
-			apiKey:      flagset1ApiKey,
+			apiKey:      flagset1ApiKey(),
 			want: want{
 				statusCode:   http.StatusOK,
 				bodyLocation: mockConfigFlagsLocation + "responses/filter-flags.json",
@@ -167,7 +167,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 		{
 			name:        "Invalid JSON",
 			requestBody: mockConfigFlagsLocation + requestsInvalidJSONJSON,
-			apiKey:      flagset1ApiKey,
+			apiKey:      flagset1ApiKey(),
 			want: want{
 				statusCode: http.StatusBadRequest,
 			},
@@ -175,7 +175,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 		{
 			name:        "API key not linked to a flagset",
 			requestBody: mockConfigFlagsLocation + requestsEmptyJSON,
-			apiKey:      invalidAPIKey,
+			apiKey:      invalidAPIKey(),
 			want: want{
 				statusCode: http.StatusBadRequest,
 			},
@@ -191,7 +191,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 				t,
 				mock.Named{
 					Name:    "flagset1",
-					APIKeys: []string{flagset1ApiKey},
+					APIKeys: []string{flagset1ApiKey()},
 					Config:  mock.LogExporter(mock.FileConfig(configFlagsLocation)),
 				},
 				mock.Named{
@@ -213,7 +213,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 				RawBody: requestBody,
 			})
 
-			if tt.want.statusCode == http.StatusBadRequest && tt.apiKey == invalidAPIKey {
+			if tt.want.statusCode == http.StatusBadRequest && tt.apiKey == invalidAPIKey() {
 				require.Error(t, err, "handler should return an error for invalid API key")
 
 				he := &helper.HTTPError{}
@@ -252,7 +252,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 		t,
 		mock.Named{
 			Name:    "flagset1",
-			APIKeys: []string{flagset1ApiKey},
+			APIKeys: []string{flagset1ApiKey()},
 			Config:  mock.FileConfig(testdataDir + configurationFlagsYaml),
 		},
 	)
@@ -268,21 +268,21 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 			name:           "successful request",
 			flagsetManager: flagsetManager,
 			requestBody:    mockConfigFlagsLocation + requestsFilterFlagsJSON,
-			apiKey:         flagset1ApiKey,
+			apiKey:         flagset1ApiKey(),
 			wantStatusCode: http.StatusOK,
 		},
 		{
 			name:           "invalid request body",
 			flagsetManager: flagsetManager,
 			requestBody:    mockConfigFlagsLocation + requestsInvalidJSONJSON,
-			apiKey:         flagset1ApiKey,
+			apiKey:         flagset1ApiKey(),
 			wantStatusCode: http.StatusBadRequest,
 		},
 		{
 			name:           "API key not linked to a flagset",
 			flagsetManager: flagsetManager,
 			requestBody:    mockConfigFlagsLocation + requestsEmptyJSON,
-			apiKey:         invalidAPIKey,
+			apiKey:         invalidAPIKey(),
 			wantStatusCode: http.StatusBadRequest,
 		},
 		{
@@ -697,4 +697,12 @@ func statusOf(metadata map[string]any) string {
 	status, _ := metadata[statusKey].(string)
 
 	return status
+}
+
+func flagset1ApiKey() string {
+	return testsecret.Decode("ZmxhZ3NldDEtYXBpLWtleQ==")
+}
+
+func invalidAPIKey() string {
+	return testsecret.Decode("aW52YWxpZC1hcGkta2V5")
 }

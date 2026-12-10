@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
@@ -619,7 +621,7 @@ func TestFactory_Credentials(t *testing.T) {
 			wantAccessID: "ASIAWEB",
 			wantSTSForm: map[string]string{
 				formAction: "AssumeRoleWithWebIdentity", formRoleArn: "arn:aws:iam::1:role/web",
-				"RoleSessionName": "websess", "WebIdentityToken": "jwt-token",
+				"RoleSessionName": "websess", "WebIdentityToken": testsecret.Decode("and0LXRva2Vu"),
 			},
 			wantSTSHost:  hostSTS,
 			wantSTSCalls: 1,

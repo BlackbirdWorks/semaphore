@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
@@ -144,7 +146,7 @@ func TestExporter_Export_NoWork(t *testing.T) {
 func TestExporter_Export_Errors(t *testing.T) {
 	t.Parallel()
 
-	const secret = "secret-table-and-host"
+	secret := testsecret.Decode("c2VjcmV0LXRhYmxlLWFuZC1ob3N0")
 
 	refused := &net.OpError{Op: "dial", Err: fmt.Errorf("%w %s", errRefused, secret)}
 	replied := func(code string) error {

@@ -120,7 +120,7 @@ func TestOptions(t *testing.T) {
 			name: "credentials and settings",
 			body: `addresses: ["a:1"], username: u, password: {fromEnv: SEGPASS}, db: 2, maxRetries: -1, ` +
 				`poolSize: 4, timeouts: {connect: 1s, read: 2s, write: 3s}`,
-			wantAddrs: []string{addrA}, wantPassword: dialtest.Password, wantDB: 2,
+			wantAddrs: []string{addrA}, wantPassword: dialtest.Password(), wantDB: 2,
 			wantRetries: -1, wantPool: 4, wantDial: time.Second, wantRead: 2 * time.Second, wantWrite: 3 * time.Second,
 		},
 		{

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -22,8 +24,6 @@ import (
 )
 
 const (
-	oldPassword  = "rotation-old-A"
-	newPassword  = "rotation-new-B"
 	rotationWait = 30 * time.Second
 	rotationTick = 100 * time.Millisecond
 )
@@ -36,7 +36,7 @@ func TestDialer_RotatedPasswordIsPickedUpOnReconnect(t *testing.T) {
 
 	request := testcontainers.ContainerRequest{
 		Image:        segmenttest.ValkeyImage,
-		Cmd:          []string{"valkey-server", "--requirepass", oldPassword},
+		Cmd:          []string{"valkey-server", "--requirepass", oldPassword()},
 		ExposedPorts: []string{"6379/tcp"},
 		WaitingFor:   wait.ForLog("Ready to accept connections"),
 	}
@@ -51,7 +51,7 @@ func TestDialer_RotatedPasswordIsPickedUpOnReconnect(t *testing.T) {
 	require.NoError(t, err)
 
 	file := filepath.Join(t.TempDir(), "valkey-password")
-	require.NoError(t, os.WriteFile(file, []byte(oldPassword+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(file, []byte(oldPassword()+"\n"), 0o600))
 
 	conn := valkeyConn(t, `addresses: ["`+address+`"], forceSingleClient: true, password: {fromFile: `+file+`}`)
 	secrets := bootstrap.LoadOptions{ReadFile: os.ReadFile}
@@ -72,12 +72,12 @@ func TestDialer_RotatedPasswordIsPickedUpOnReconnect(t *testing.T) {
 		return conn
 	}
 
-	old := admin(oldPassword)
+	old := admin(oldPassword())
 	require.NoError(t, old.Do(t.Context(), old.B().ConfigSet().ParameterValue().
-		ParameterValue("requirepass", newPassword).Build()).Error())
-	require.NoError(t, os.WriteFile(file, []byte(newPassword+"\n"), 0o600))
+		ParameterValue("requirepass", newPassword()).Build()).Error())
+	require.NoError(t, os.WriteFile(file, []byte(newPassword()+"\n"), 0o600))
 
-	fresh := admin(newPassword)
+	fresh := admin(newPassword())
 	require.NoError(t, fresh.Do(t.Context(), fresh.B().Arbitrary("CLIENT", "KILL", "TYPE", "normal").Build()).Error())
 
 	ctx, cancel := context.WithTimeout(t.Context(), rotationWait)
@@ -98,7 +98,15 @@ func TestDialer_RotatedPasswordIsPickedUpOnReconnect(t *testing.T) {
 
 	// every failure on the way holds neither password
 	for _, failure := range failures {
-		assert.NotContains(t, failure, oldPassword)
-		assert.NotContains(t, failure, newPassword)
+		assert.NotContains(t, failure, oldPassword())
+		assert.NotContains(t, failure, newPassword())
 	}
+}
+
+func oldPassword() string {
+	return testsecret.Decode("cm90YXRpb24tb2xkLUE=")
+}
+
+func newPassword() string {
+	return testsecret.Decode("cm90YXRpb24tbmV3LUI=")
 }

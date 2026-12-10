@@ -85,11 +85,11 @@ func TestRedisLike_Store(t *testing.T) {
 			t.Parallel()
 
 			stub, caPEM := dialtest.StartTLSStub(t, nil, nil)
-			stub.RequireAuth(redisUser, redisPassword)
+			stub.RequireAuth(redisUser, redisPassword())
 			stub.Put(redisSetKey, "name: a\n")
 			stub.Put("goff:alpha", `{"variations":{"v":1}}`)
 
-			opts := options(envMap{redisEnv: redisPassword}, fileMap{caPath: string(caPEM)})
+			opts := options(envMap{redisEnv: redisPassword()}, fileMap{caPath: string(caPEM)})
 
 			cfg, err := bootstrap.Parse([]byte(kind.doc(stub.Address(),
 				"    tls: {enable: true, caBundleFile: /etc/ca.pem}\n    maxRequestsPerSecond: 5\n"+
@@ -123,10 +123,10 @@ func TestRedisLike_OneConnectionForSegmentsAndFlags(t *testing.T) {
 			t.Parallel()
 
 			stub := dialtest.StartStub(t, nil, nil)
-			stub.RequireAuth(redisUser, redisPassword)
+			stub.RequireAuth(redisUser, redisPassword())
 			stub.Put(redisSetKey, "name: a\n")
 
-			opts := options(envMap{redisEnv: redisPassword}, nil)
+			opts := options(envMap{redisEnv: redisPassword()}, nil)
 
 			cfg, err := bootstrap.Parse([]byte(kind.doc(stub.Address(), kind.oneConnectionExtra)), nil, opts)
 			require.NoError(t, err)

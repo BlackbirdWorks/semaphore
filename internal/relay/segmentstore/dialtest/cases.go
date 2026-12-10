@@ -211,7 +211,7 @@ func runTraced(t *testing.T, suite Suite) {
 
 	require.NoError(t, got.handle.Close())
 
-	AssertClientSpans(t, sink, parent.SpanContext(), Password, memberAlice)
+	AssertClientSpans(t, sink, parent.SpanContext(), Password(), memberAlice)
 }
 
 // AssertClientSpans checks the spans that the sink recorded: the spans that are children of parent exist, are client

@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	promdto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,7 +43,6 @@ const (
 	bearerAdminKey                    = "Bearer " + adminKey
 	opsValidateURL                    = "http://ops/admin/v1/flags/validate"
 	contextTargetingKeyUserOne        = `{"context":{"targetingKey":"user-1"}}`
-	bearerTest                        = "Bearer test"
 	contextTargetingKeySomeKey        = `{ "context":{"targetingKey":"some-key"}}`
 	contextTargetingKeySomeKeyCompact = `{"context":{"targetingKey":"some-key"}}`
 	httpLocalhostD                    = "http://localhost:%d"
@@ -336,7 +337,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 		baseURL+fixtures.OFREPEvaluateFlagsPath,
 		strings.NewReader(contextTargetingKeySomeKey))
 	require.NoError(t, err)
-	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
+	req.Header.Add(protocol.HeaderAuthorization, bearerTest())
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	response, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
@@ -349,7 +350,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 		baseURL+"/ofrep/v1/evaluate/flags/some-key",
 		strings.NewReader(contextTargetingKeySomeKey))
 	require.NoError(t, err)
-	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
+	req.Header.Add(protocol.HeaderAuthorization, bearerTest())
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	response, err = testclient.New(t).Do(req)
 	require.NoError(t, err)
@@ -362,7 +363,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 		baseURL+ofrepEvaluateTestFlag,
 		strings.NewReader(contextTargetingKeySomeKey))
 	require.NoError(t, err)
-	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
+	req.Header.Add(protocol.HeaderAuthorization, bearerTest())
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	response, err = testclient.New(t).Do(req)
 	require.NoError(t, err)
@@ -893,7 +894,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 		"http://unix/ofrep/v1/evaluate/flags",
 		strings.NewReader(contextTargetingKeySomeKey))
 	require.NoError(t, err)
-	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
+	req.Header.Add(protocol.HeaderAuthorization, bearerTest())
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	response, err := client.Do(req)
 	require.NoError(t, err)
@@ -907,7 +908,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 		"http://unix/ofrep/v1/evaluate/flags/some-key",
 		strings.NewReader(contextTargetingKeySomeKey))
 	require.NoError(t, err)
-	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
+	req.Header.Add(protocol.HeaderAuthorization, bearerTest())
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	response, err = client.Do(req)
 	require.NoError(t, err)
@@ -921,7 +922,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 		httpUnixOfrepV,
 		strings.NewReader(contextTargetingKeySomeKey))
 	require.NoError(t, err)
-	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
+	req.Header.Add(protocol.HeaderAuthorization, bearerTest())
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	response, err = client.Do(req)
 	require.NoError(t, err)
@@ -1003,7 +1004,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			endpoint:      httpUnixOfrepV,
 			method:        http.MethodPost,
 			body:          contextTargetingKeySomeKeyCompact,
-			authHeader:    "Bearer test-key",
+			authHeader:    "Bearer " + testsecret.Decode("dGVzdC1rZXk="),
 			want:          http.StatusOK,
 		},
 		{
@@ -1494,4 +1495,8 @@ func shortSocketDir(tb testing.TB) string {
 	tb.Cleanup(func() { _ = os.RemoveAll(dir) })
 
 	return dir
+}
+
+func bearerTest() string {
+	return "Bearer " + testsecret.Decode("dGVzdA==")
 }

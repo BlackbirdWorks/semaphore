@@ -48,7 +48,7 @@ connections:
 `
 
 var buildEnv = map[string]string{ //nolint:gochecknoglobals // a read-only fixture shared by the tests
-	"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret: secretValue,
+	"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret(): secretValue,
 	"HDR": headerValue, "CREDS": `{"type":"service_account"}`, "KEY": "azure-key",
 }
 

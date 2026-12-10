@@ -11,6 +11,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -551,7 +553,7 @@ func TestBuilderStateStaysBoundedUnderCreateAndWithdrawCycles(t *testing.T) {
 func TestBuilder_QueryOverALimit(t *testing.T) {
 	t.Parallel()
 
-	const secret = "Qy7WvMk3"
+	secret := testsecret.Decode("UXk3V3ZNazM=")
 
 	good := "good:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n" +
 		"bad:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n" +

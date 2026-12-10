@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,7 +24,6 @@ const (
 	relayPublic         = "public"
 	relayAdmin          = "admin"
 	relayStream         = "stream"
-	adminToken          = "admin_token"
 	streamBaseURL       = "https://flags.example.test"
 	streamInactivitySec = 90
 )
@@ -56,7 +57,7 @@ func (hns *harness) relayURL(name string) string {
 	}
 }
 
-func keyHeader() map[string]string { return map[string]string{headerXAPIKey: validToken} }
+func keyHeader() map[string]string { return map[string]string{headerXAPIKey(): validToken()} }
 
 func oversizedBody() string {
 	return `{"context":{"targetingKey":"user-1","padding":"` + strings.Repeat("a", oversizedBytes) + `"}}`
@@ -66,69 +67,119 @@ func wireCases() []wireCase {
 	single := singleFlagPrefix + flagBoolMatch
 
 	return []wireCase{
-		{name: "single: charset parameter on the content type", method: http.MethodPost, path: single,
+		{
+			name: "single: charset parameter on the content type", method: http.MethodPost, path: single,
 			body: userOneCtxJSON, contentType: "application/json; charset=utf-8", headers: keyHeader(),
-			wantStatus: http.StatusOK, wantKey: flagBoolMatch},
-		{name: "single: text/plain content type", method: http.MethodPost, path: single, body: userOneCtxJSON,
+			wantStatus: http.StatusOK, wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: text/plain content type", method: http.MethodPost, path: single, body: userOneCtxJSON,
 			contentType: contentTypePlain, headers: keyHeader(),
-			wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext, wantKey: flagBoolMatch},
-		{name: "single: unknown top level field is ignored", method: http.MethodPost, path: single,
+			wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext, wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: unknown top level field is ignored", method: http.MethodPost, path: single,
 			body: `{"context":{"targetingKey":"u"},"extra":{"a":1}}`, headers: keyHeader(),
-			wantStatus: http.StatusOK, wantKey: flagBoolMatch},
-		{name: "single: unknown context attributes of every JSON type", method: http.MethodPost, path: single,
+			wantStatus: http.StatusOK, wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: unknown context attributes of every JSON type", method: http.MethodPost, path: single,
 			body:    `{"context":{"targetingKey":"u","a":1,"b":[1,"x"],"c":{"d":null},"e":true,"f":null}}`,
-			headers: keyHeader(), wantStatus: http.StatusOK, wantKey: flagBoolMatch},
-		{name: "single: empty body", method: http.MethodPost, path: single, headers: keyHeader(),
-			wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext, wantKey: flagBoolMatch},
-		{name: "single: null context", method: http.MethodPost, path: single, body: `{"context":null}`,
+			headers: keyHeader(), wantStatus: http.StatusOK, wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: empty body", method: http.MethodPost, path: single, headers: keyHeader(),
+			wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext, wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: null context", method: http.MethodPost, path: single, body: `{"context":null}`,
 			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
-			wantKey: flagBoolMatch},
-		{name: "single: context is a string", method: http.MethodPost, path: single, body: `{"context":"x"}`,
+			wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: context is a string", method: http.MethodPost, path: single, body: `{"context":"x"}`,
 			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
-			wantKey: flagBoolMatch},
-		{name: "single: context is an array", method: http.MethodPost, path: single, body: `{"context":[]}`,
+			wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: context is an array", method: http.MethodPost, path: single, body: `{"context":[]}`,
 			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
-			wantKey: flagBoolMatch},
-		{name: "single: oversized body", method: http.MethodPost, path: single, body: oversizedBody(),
+			wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: oversized body", method: http.MethodPost, path: single, body: oversizedBody(),
 			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
-			wantKey: flagBoolMatch},
-		{name: "single: key that needs URL escaping", method: http.MethodPost,
+			wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: key that needs URL escaping", method: http.MethodPost,
 			path: singleFlagPrefix + "no%20such%2Fflag%3F", body: userOneCtxJSON, headers: keyHeader(),
-			wantStatus: http.StatusNotFound, wantErrorCode: "FLAG_NOT_FOUND", wantKey: "no such/flag?"},
-		{name: "single: GET is not allowed", method: http.MethodGet, path: single, headers: keyHeader(),
-			wantStatus: http.StatusNotFound},
-		{name: "single: PUT is not allowed", method: http.MethodPut, path: single, body: userOneCtxJSON,
-			headers: keyHeader(), wantStatus: http.StatusNotFound},
-		{name: "single: DELETE is not allowed", method: http.MethodDelete, path: single, headers: keyHeader(),
-			wantStatus: http.StatusNotFound},
-		{name: "single: bearer scheme is case insensitive", method: http.MethodPost, path: single, relay: relayAuth,
-			body: userOneCtxJSON, headers: map[string]string{headerAuth: "bearer " + validToken},
-			wantStatus: http.StatusOK, wantKey: flagBoolMatch},
-		{name: "single: public flag set without a key", method: http.MethodPost, path: single, relay: relayPublic,
-			body: userOneCtxJSON, wantStatus: http.StatusOK, wantKey: flagBoolMatch},
-		{name: "single: key in the Authorization header without the Bearer scheme", method: http.MethodPost,
-			path: single, relay: relayAuth, body: userOneCtxJSON, headers: map[string]string{headerAuth: validToken},
-			wantStatus: http.StatusUnauthorized},
-		{name: "single: admin key", method: http.MethodPost, path: single, relay: relayAdmin, body: userOneCtxJSON,
-			headers: map[string]string{headerXAPIKey: adminToken}, wantStatus: http.StatusForbidden},
-		{name: "bulk: admin key", method: http.MethodPost, path: bulkFlagsPath, relay: relayAdmin, body: userOneCtxJSON,
-			headers: map[string]string{headerXAPIKey: adminToken}, wantStatus: http.StatusForbidden},
-		{name: "bulk: charset parameter on the content type", method: http.MethodPost, path: bulkFlagsPath,
+			wantStatus: http.StatusNotFound, wantErrorCode: "FLAG_NOT_FOUND", wantKey: "no such/flag?",
+		},
+		{
+			name: "single: GET is not allowed", method: http.MethodGet, path: single, headers: keyHeader(),
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name: "single: PUT is not allowed", method: http.MethodPut, path: single, body: userOneCtxJSON,
+			headers: keyHeader(), wantStatus: http.StatusNotFound,
+		},
+		{
+			name: "single: DELETE is not allowed", method: http.MethodDelete, path: single, headers: keyHeader(),
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name: "single: bearer scheme is case insensitive", method: http.MethodPost, path: single, relay: relayAuth,
+			body: userOneCtxJSON, headers: map[string]string{headerAuth: "bearer " + validToken()},
+			wantStatus: http.StatusOK, wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: public flag set without a key", method: http.MethodPost, path: single, relay: relayPublic,
+			body: userOneCtxJSON, wantStatus: http.StatusOK, wantKey: flagBoolMatch,
+		},
+		{
+			name: "single: key in the Authorization header without the Bearer scheme", method: http.MethodPost,
+			path: single, relay: relayAuth, body: userOneCtxJSON, headers: map[string]string{headerAuth: validToken()},
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name: "single: admin key", method: http.MethodPost, path: single, relay: relayAdmin, body: userOneCtxJSON,
+			headers: map[string]string{headerXAPIKey(): adminToken()}, wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "bulk: admin key", method: http.MethodPost, path: bulkFlagsPath, relay: relayAdmin, body: userOneCtxJSON,
+			headers: map[string]string{headerXAPIKey(): adminToken()}, wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "bulk: charset parameter on the content type", method: http.MethodPost, path: bulkFlagsPath,
 			body: userOneCtxJSON, contentType: "application/json; charset=utf-8", headers: keyHeader(),
-			wantStatus: http.StatusOK},
-		{name: "bulk: text/plain content type", method: http.MethodPost, path: bulkFlagsPath, body: userOneCtxJSON,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "bulk: text/plain content type", method: http.MethodPost, path: bulkFlagsPath, body: userOneCtxJSON,
 			contentType: contentTypePlain, headers: keyHeader(),
-			wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext},
-		{name: "bulk: empty body", method: http.MethodPost, path: bulkFlagsPath, headers: keyHeader(),
-			wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext},
-		{name: "bulk: null context", method: http.MethodPost, path: bulkFlagsPath, body: `{"context":null}`,
-			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext},
-		{name: "bulk: context is a string", method: http.MethodPost, path: bulkFlagsPath, body: `{"context":"x"}`,
-			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext},
-		{name: "bulk: oversized body", method: http.MethodPost, path: bulkFlagsPath, body: oversizedBody(),
-			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext},
-		{name: "bulk: unknown top level field is ignored", method: http.MethodPost, path: bulkFlagsPath,
-			body: `{"context":{"targetingKey":"u"},"extra":1}`, headers: keyHeader(), wantStatus: http.StatusOK},
+			wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
+		},
+		{
+			name: "bulk: empty body", method: http.MethodPost, path: bulkFlagsPath, headers: keyHeader(),
+			wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
+		},
+		{
+			name: "bulk: null context", method: http.MethodPost, path: bulkFlagsPath, body: `{"context":null}`,
+			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
+		},
+		{
+			name: "bulk: context is a string", method: http.MethodPost, path: bulkFlagsPath, body: `{"context":"x"}`,
+			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
+		},
+		{
+			name: "bulk: oversized body", method: http.MethodPost, path: bulkFlagsPath, body: oversizedBody(),
+			headers: keyHeader(), wantStatus: http.StatusBadRequest, wantErrorCode: errCodeInvalidContext,
+		},
+		{
+			name: "bulk: unknown top level field is ignored", method: http.MethodPost, path: bulkFlagsPath,
+			body: `{"context":{"targetingKey":"u"},"extra":1}`, headers: keyHeader(), wantStatus: http.StatusOK,
+		},
 		{
 			name:    "bulk: unknown flag in the flag list",
 			method:  http.MethodPost,
@@ -139,14 +190,20 @@ func wireCases() []wireCase {
 			wantStatus:   http.StatusOK,
 			wantItemKeys: []string{flagBoolMatch},
 		},
-		{name: "bulk: no flag evaluated still answers a flags array", method: http.MethodPost, path: bulkFlagsPath,
+		{
+			name: "bulk: no flag evaluated still answers a flags array", method: http.MethodPost, path: bulkFlagsPath,
 			headers:    keyHeader(),
 			body:       `{"context":{"targetingKey":"u","gofeatureflag":{"flagList":["no_such_flag"]}}}`,
-			wantStatus: http.StatusOK, wantItemKeys: []string{}},
-		{name: "bulk: GET is not allowed", method: http.MethodGet, path: bulkFlagsPath, headers: keyHeader(),
-			wantStatus: http.StatusNotFound},
-		{name: "bulk: public flag set without a key", method: http.MethodPost, path: bulkFlagsPath, relay: relayPublic,
-			body: userOneCtxJSON, wantStatus: http.StatusOK},
+			wantStatus: http.StatusOK, wantItemKeys: []string{},
+		},
+		{
+			name: "bulk: GET is not allowed", method: http.MethodGet, path: bulkFlagsPath, headers: keyHeader(),
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name: "bulk: public flag set without a key", method: http.MethodPost, path: bulkFlagsPath, relay: relayPublic,
+			body: userOneCtxJSON, wantStatus: http.StatusOK,
+		},
 		{
 			name:       "bulk: change notification query parameters, epoch seconds",
 			method:     http.MethodPost,
@@ -155,9 +212,11 @@ func wireCases() []wireCase {
 			headers:    keyHeader(),
 			wantStatus: http.StatusOK,
 		},
-		{name: "bulk: change notification query parameters, ISO date", method: http.MethodPost,
+		{
+			name: "bulk: change notification query parameters, ISO date", method: http.MethodPost,
 			path: bulkFlagsPath + "?flagConfigLastModified=2026-02-20T21%3A28%3A18Z", body: userOneCtxJSON,
-			headers: keyHeader(), wantStatus: http.StatusOK},
+			headers: keyHeader(), wantStatus: http.StatusOK,
+		},
 	}
 }
 
@@ -241,8 +300,10 @@ func conformanceBulkETag(t *testing.T, hns *harness) {
 		{name: "strong tag", ifNoneMatch: etag, wantStatus: http.StatusNotModified},
 		{name: "weak form of the tag", ifNoneMatch: "W/" + etag, wantStatus: http.StatusNotModified},
 		{name: "list with the tag last", ifNoneMatch: `"a", ` + etag, wantStatus: http.StatusNotModified},
-		{name: "list with the tag in the middle, no spaces", ifNoneMatch: `"a",` + etag + `,"b"`,
-			wantStatus: http.StatusNotModified},
+		{
+			name: "list with the tag in the middle, no spaces", ifNoneMatch: `"a",` + etag + `,"b"`,
+			wantStatus: http.StatusNotModified,
+		},
 		{name: "list with the weak tag", ifNoneMatch: `"a" , W/` + etag, wantStatus: http.StatusNotModified},
 		{name: "star", ifNoneMatch: "*", wantStatus: http.StatusNotModified},
 		{name: "list without the tag", ifNoneMatch: `"a", "b"`, wantStatus: http.StatusOK},
@@ -274,7 +335,7 @@ func conformanceBulkETag(t *testing.T, hns *harness) {
 				send = hns.postRaw
 			}
 
-			res := send(t, bulkURL, map[string]string{headerXAPIKey: validToken, headerIfNoneMatch: tt.ifNoneMatch},
+			res := send(t, bulkURL, map[string]string{headerXAPIKey(): validToken(), headerIfNoneMatch: tt.ifNoneMatch},
 				userOneCtxJSON)
 			res.wantStatus(t, tt.wantStatus)
 			res.wantETag(t, etag)
@@ -309,7 +370,7 @@ func conformanceEventStreams(t *testing.T, hns *harness) {
 
 	assert.Equal(t, "sse", payload.EventStreams[0].Type)
 	assert.Equal(t, streamInactivitySec, payload.EventStreams[0].InactivityDelaySec)
-	assert.Equal(t, streamBaseURL+"/stream/v1/sse/flag/change?apiKey="+validToken, payload.EventStreams[0].URL)
+	assert.Equal(t, streamBaseURL+"/stream/v1/sse/flag/change?apiKey="+validToken(), payload.EventStreams[0].URL)
 	res.wantValidBody(t)
 
 	plain := hns.send(t, &request{
@@ -322,4 +383,8 @@ func conformanceEventStreams(t *testing.T, hns *harness) {
 		"eventStreams",
 		"a relay that is not configured for it advertises no stream",
 	)
+}
+
+func adminToken() string {
+	return testsecret.Decode("YWRtaW5fdG9rZW4=")
 }

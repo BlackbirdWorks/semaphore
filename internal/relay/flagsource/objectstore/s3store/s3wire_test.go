@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -374,7 +376,11 @@ func TestS3Store_List_LoopGuards(t *testing.T) {
 		step  httpStep
 	}{
 		{name: "truncated without a token", step: truncated("")},
-		{name: "truncated with the token of the request", token: "same", step: truncated("same")},
+		{
+			name:  "truncated with the token of the request",
+			token: testsecret.Decode("c2FtZQ=="),
+			step:  truncated(testsecret.Decode("c2FtZQ==")),
+		},
 	}
 
 	for _, tt := range tests {
@@ -789,12 +795,18 @@ func TestS3Store_RequestBudget(t *testing.T) {
 		changedKeyIndex int
 	}{
 		{name: "0 keys: an unchanged pass is 1 list, 0 gets", keys: 0, wantUnchanged: 1, wantOneChange: 1},
-		{name: "1000 keys: an unchanged pass is 1 list, 0 gets", keys: 1000, wantUnchanged: 1, wantOneChange: 1,
-			changedKeyIndex: 999},
-		{name: "1001 keys: an unchanged pass is 2 lists, 0 gets", keys: 1001, wantUnchanged: 2, wantOneChange: 2,
-			changedKeyIndex: 1000},
-		{name: "2500 keys: an unchanged pass is 3 lists, 0 gets", keys: 2500, wantUnchanged: 3, wantOneChange: 3,
-			changedKeyIndex: 1500},
+		{
+			name: "1000 keys: an unchanged pass is 1 list, 0 gets", keys: 1000, wantUnchanged: 1, wantOneChange: 1,
+			changedKeyIndex: 999,
+		},
+		{
+			name: "1001 keys: an unchanged pass is 2 lists, 0 gets", keys: 1001, wantUnchanged: 2, wantOneChange: 2,
+			changedKeyIndex: 1000,
+		},
+		{
+			name: "2500 keys: an unchanged pass is 3 lists, 0 gets", keys: 2500, wantUnchanged: 3, wantOneChange: 3,
+			changedKeyIndex: 1500,
+		},
 	}
 
 	for _, tt := range tests {

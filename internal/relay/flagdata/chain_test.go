@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -180,7 +182,7 @@ func (c *chain) pass(t *testing.T) error {
 func TestChain_NoSecretIsShown(t *testing.T) {
 	t.Parallel()
 
-	const secret = "hunter2-SECRET-VALUE"
+	secret := testsecret.Decode("aHVudGVyMi1TRUNSRVQtVkFMVUU=")
 
 	store := newChainStore(map[string]string{
 		"flagsets/one.yaml":   "apiKeys: [k]\nflags:\n  - {key: private/other.yaml}\n",

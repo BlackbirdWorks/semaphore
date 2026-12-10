@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -28,11 +30,9 @@ import (
 var errBoom = errors.New("boom")
 
 const (
-	secretPassword = "hunter2"
-	secretSig      = "SECRETSIG"
-	secretToken    = "AKIATOKEN"
-	bagKey         = "tenant"
-	bagVal         = "acme"
+	secretSig = "SECRETSIG"
+	bagKey    = "tenant"
+	bagVal    = "acme"
 )
 
 // recordingTransport is a transport that records the requests it receives and answers with the configured status.
@@ -93,7 +93,7 @@ func TestProviders_Transport(t *testing.T) {
 		},
 		{
 			name:   "the user info is not recorded",
-			rawURL: "https://user:" + secretPassword + "@example.test/hook/token",
+			rawURL: "https://user:" + secretPassword() + "@example.test/hook/token",
 			base: &recordingTransport{
 				status: 500,
 			},
@@ -166,7 +166,7 @@ func TestProviders_Transport(t *testing.T) {
 
 			// neither the credentials of the user info nor the query of the URL are ever recorded
 			for _, text := range allText(span) {
-				assert.NotContains(t, text, secretPassword)
+				assert.NotContains(t, text, secretPassword())
 				assert.NotContains(t, text, secretSig)
 			}
 		})
@@ -450,4 +450,12 @@ func TestSpan_Methods(t *testing.T) {
 		assert.Equal(t, "failed", ended[0].Status().Description)
 		assert.Equal(t, []attribute.KeyValue{attribute.String("k", "v")}, ended[0].Attributes())
 	})
+}
+
+func secretPassword() string {
+	return testsecret.Decode("aHVudGVyMg==")
+}
+
+func secretToken() string {
+	return testsecret.Decode("QUtJQVRPS0VO")
 }

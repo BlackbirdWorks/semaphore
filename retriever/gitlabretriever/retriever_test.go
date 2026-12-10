@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -36,6 +38,7 @@ func sampleText() string {
     variation: false_var
 `
 }
+
 func Test_gitlab_Retrieve(t *testing.T) {
 	t.Parallel()
 
@@ -291,7 +294,11 @@ func Test_gitlab_RetrieveInvalidBaseURLDoesNotLeak(t *testing.T) {
 	t.Parallel()
 
 	h := gitlabretriever.Retriever{
-		BaseURL:        "https://user:SECRETMARKER@gitlab.example.com:bad/?token=SECRETMARKER",
+		BaseURL: "https://user:" + testsecret.Decode(
+			"U0VDUkVUTUFSS0VS",
+		) + "@gitlab.example.com:bad/?token=" + testsecret.Decode(
+			"U0VDUkVUTUFSS0VS",
+		),
 		FilePath:       flagsYaml,
 		RepositorySlug: "team/config",
 	}

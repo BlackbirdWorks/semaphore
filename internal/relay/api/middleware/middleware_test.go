@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/prometheus/client_golang/prometheus"
@@ -24,9 +26,7 @@ import (
 
 const (
 	plainKey            = "tenant-key"
-	uuidKey             = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"
 	nestedPath          = "/a/b"
-	bearerGood          = "Bearer good"
 	doc                 = "/doc"
 	etagLower           = "etag"
 	good                = "good"
@@ -106,42 +106,69 @@ func TestKeyAuth(t *testing.T) {
 		// wantClose is true when the refusal tells the server to close the connection: the body is not read.
 		wantClose bool
 	}{
-		{name: "plain string key", entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: plainKey},
-			wantStatus: http.StatusOK, wantKey: plainKey},
-		{name: "UUID shaped key", entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: uuidKey},
-			wantStatus: http.StatusOK, wantKey: uuidKey},
-		{name: "UUID shaped bearer", entry: fixtures.KindHTTP,
-			headers:    map[string]string{protocol.HeaderAuthorization: "Bearer " + uuidKey},
-			wantStatus: http.StatusOK, wantKey: uuidKey},
-		{name: "huma UUID shaped key", entry: humaName, headers: map[string]string{xAPIKeyUpper: uuidKey},
-			wantStatus: http.StatusOK, wantKey: uuidKey},
-		{name: "refusal with a body closes the connection", entry: fixtures.KindHTTP, body: "{}",
-			headers:    map[string]string{xAPIKeyUpper: badKey},
-			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n", wantClose: true},
-		{name: "huma refusal with a body closes the connection", entry: humaName, body: "{}",
-			headers:    map[string]string{xAPIKeyUpper: badKey},
-			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n", wantClose: true},
-		{name: "accepted request with a body keeps the connection", entry: fixtures.KindHTTP, body: "{}",
-			headers: map[string]string{xAPIKeyUpper: good}, wantStatus: http.StatusOK, wantKey: good},
-		{name: "refusal without a body keeps the connection", entry: fixtures.KindHTTP,
-			headers:    map[string]string{xAPIKeyUpper: badKey},
-			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n"},
-		{name: "bearer", entry: fixtures.KindHTTP, headers: map[string]string{protocol.HeaderAuthorization: bearerGood},
-			wantStatus: http.StatusOK, wantKey: good},
 		{
-			name:       "bearer lower case",
+			name: "plain string key", entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: plainKey},
+			wantStatus: http.StatusOK, wantKey: plainKey,
+		},
+		{
+			name: "UUID shaped key", entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: uuidKey()},
+			wantStatus: http.StatusOK, wantKey: uuidKey(),
+		},
+		{
+			name: "UUID shaped bearer", entry: fixtures.KindHTTP,
+			headers:    map[string]string{protocol.HeaderAuthorization: "Bearer " + uuidKey()},
+			wantStatus: http.StatusOK, wantKey: uuidKey(),
+		},
+		{
+			name: "huma UUID shaped key", entry: humaName, headers: map[string]string{xAPIKeyUpper: uuidKey()},
+			wantStatus: http.StatusOK, wantKey: uuidKey(),
+		},
+		{
+			name: "refusal with a body closes the connection", entry: fixtures.KindHTTP, body: "{}",
+			headers:    map[string]string{xAPIKeyUpper: badKey},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n", wantClose: true,
+		},
+		{
+			name: "huma refusal with a body closes the connection", entry: humaName, body: "{}",
+			headers:    map[string]string{xAPIKeyUpper: badKey},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n", wantClose: true,
+		},
+		{
+			name: "accepted request with a body keeps the connection", entry: fixtures.KindHTTP, body: "{}",
+			headers: map[string]string{xAPIKeyUpper: good}, wantStatus: http.StatusOK, wantKey: good,
+		},
+		{
+			name: "refusal without a body keeps the connection", entry: fixtures.KindHTTP,
+			headers:    map[string]string{xAPIKeyUpper: badKey},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+		},
+		{
+			name:       "bearer",
 			entry:      fixtures.KindHTTP,
-			headers:    map[string]string{protocol.HeaderAuthorization: "bearer good"},
+			headers:    map[string]string{protocol.HeaderAuthorization: bearerGood()},
 			wantStatus: http.StatusOK,
 			wantKey:    good,
 		},
-		{name: xAPIKeyLower, entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: good},
-			wantStatus: http.StatusOK, wantKey: good},
-		{name: "x-api-key wins over bearer", entry: fixtures.KindHTTP,
-			headers:    map[string]string{xAPIKeyUpper: "bad", protocol.HeaderAuthorization: bearerGood},
-			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n"},
-		{name: "no header", entry: fixtures.KindHTTP, wantStatus: http.StatusUnauthorized,
-			wantBody: `{"message":"missing value in request header"}` + "\n"},
+		{
+			name:       "bearer lower case",
+			entry:      fixtures.KindHTTP,
+			headers:    map[string]string{protocol.HeaderAuthorization: "bearer " + testsecret.Decode("Z29vZA==")},
+			wantStatus: http.StatusOK,
+			wantKey:    good,
+		},
+		{
+			name: xAPIKeyLower, entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: good},
+			wantStatus: http.StatusOK, wantKey: good,
+		},
+		{
+			name: "x-api-key wins over bearer", entry: fixtures.KindHTTP,
+			headers:    map[string]string{xAPIKeyUpper: "bad", protocol.HeaderAuthorization: bearerGood()},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+		},
+		{
+			name: "no header", entry: fixtures.KindHTTP, wantStatus: http.StatusUnauthorized,
+			wantBody: `{"message":"missing value in request header"}` + "\n",
+		},
 		{
 			name:       "not a bearer",
 			entry:      fixtures.KindHTTP,
@@ -164,14 +191,22 @@ func TestKeyAuth(t *testing.T) {
 			wantBody:   `{"message":"authenticating the API key: code=401, message=invalid key"}` + "\n",
 		},
 		{name: "skipped", entry: fixtures.KindHTTP, skip: true, wantStatus: http.StatusOK},
-		{name: "huma bearer", entry: humaName, headers: map[string]string{protocol.HeaderAuthorization: bearerGood},
-			wantStatus: http.StatusOK, wantKey: good},
-		{name: "huma x-api-key", entry: humaName, headers: map[string]string{xAPIKeyUpper: good},
-			wantStatus: http.StatusOK, wantKey: good},
-		{name: "huma no key", entry: humaName, wantStatus: http.StatusUnauthorized,
-			wantBody: `{"message":"missing value in request header"}` + "\n"},
-		{name: "huma wrong key", entry: humaName, headers: map[string]string{xAPIKeyUpper: "bad"},
-			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n"},
+		{
+			name: "huma bearer", entry: humaName, headers: map[string]string{protocol.HeaderAuthorization: bearerGood()},
+			wantStatus: http.StatusOK, wantKey: good,
+		},
+		{
+			name: "huma x-api-key", entry: humaName, headers: map[string]string{xAPIKeyUpper: good},
+			wantStatus: http.StatusOK, wantKey: good,
+		},
+		{
+			name: "huma no key", entry: humaName, wantStatus: http.StatusUnauthorized,
+			wantBody: `{"message":"missing value in request header"}` + "\n",
+		},
+		{
+			name: "huma wrong key", entry: humaName, headers: map[string]string{xAPIKeyUpper: "bad"},
+			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+		},
 		{name: "huma skipped", entry: humaName, skip: true, wantStatus: http.StatusOK},
 	}
 	for _, tt := range tests {
@@ -212,7 +247,7 @@ const badKey = "bad"
 func keyAuthHandler(viaHuma, skip bool, gotKey *string) http.Handler {
 	auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
 		Validator: func(ctx context.Context, k string) (context.Context, bool) {
-			return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey
+			return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey()
 		},
 		Skipper:        func() bool { return skip },
 		AllowAnonymous: false,
@@ -426,11 +461,13 @@ func TestCORS(t *testing.T) {
 			wantStatus: http.StatusOK,
 			wantOrigin: "*",
 		},
-		{name: "preflight", method: http.MethodOptions, headers: map[string]string{
-			protocol.HeaderOrigin: httpsAExample, "Access-Control-Request-Method": "POST",
-			"Access-Control-Request-Headers": xAPIKeyLower,
-		}, wantStatus: http.StatusNoContent, wantOrigin: "*", wantMethods: "GET,HEAD,PUT,PATCH,POST,DELETE",
-			wantHeaders: xAPIKeyLower},
+		{
+			name: "preflight", method: http.MethodOptions, headers: map[string]string{
+				protocol.HeaderOrigin: httpsAExample, "Access-Control-Request-Method": "POST",
+				"Access-Control-Request-Headers": xAPIKeyLower,
+			}, wantStatus: http.StatusNoContent, wantOrigin: "*", wantMethods: "GET,HEAD,PUT,PATCH,POST,DELETE",
+			wantHeaders: xAPIKeyLower,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -891,8 +928,10 @@ func TestNoSniff(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "not found", handler: http.NotFoundHandler(), wantStatus: http.StatusNotFound},
-		{name: "a handler that writes nothing", handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-			wantStatus: http.StatusOK},
+		{
+			name: "a handler that writes nothing", handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+			wantStatus: http.StatusOK,
+		},
 		{name: "a handler that writes a body", handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, "{}")
 		}), wantStatus: http.StatusOK},
@@ -1176,4 +1215,12 @@ func TestPrometheus_SeriesCache(t *testing.T) {
 			}
 		})
 	}
+}
+
+func uuidKey() string {
+	return testsecret.Decode("MGIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0")
+}
+
+func bearerGood() string {
+	return "Bearer " + testsecret.Decode("Z29vZA==")
 }

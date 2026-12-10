@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -96,7 +98,7 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 	headers := http.Header{
 		spanTenantHeader: {spanAcme},
 		"X-Client-Name":  {"a", "b"},
-		"Authorization":  {"Bearer secret"},
+		"Authorization":  {"Bearer " + testsecret.Decode("c2VjcmV0")},
 	}
 
 	tests := []struct {

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -154,8 +156,10 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "server.ofrepEventStream.baseUrl (line 7): invalid value: expected an http or https URL",
 		},
 		{
-			name:    "a stream URL with credentials",
-			doc:     settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"https://user:pw@flags.example.com\"}\n",
+			name: "a stream URL with credentials",
+			doc: settingsBase + "server:\n  ofrepEventStream: {baseUrl: \"https://user:" + testsecret.Decode(
+				"cHc=",
+			) + "@flags.example.com\"}\n",
 			wantErr: "credentials in the URL are not allowed, use a secret reference",
 		},
 		{

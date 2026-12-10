@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -235,7 +237,11 @@ func TestANewerVersionSetDuringARefreshWins(t *testing.T) {
 	t.Parallel()
 
 	res := versioned(t, segmenttest.NewMemorySource(nil), segAlphaName)
-	slow := &slowVersioner{started: make(chan struct{}), release: make(chan struct{}), token: "stale"}
+	slow := &slowVersioner{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		token:   testsecret.Decode("c3RhbGU="),
+	}
 
 	var (
 		wait sync.WaitGroup
@@ -320,7 +326,7 @@ func TestRefreshVersionsDropsATokenReadForAReplacedObject(t *testing.T) {
 	res := newResolver(t, segmenttest.NewMemorySource(nil), &resolver.Options{
 		Segments: map[string]resolver.SegmentOptions{segAlphaName: {Versioned: true, Identity: "old"}},
 	})
-	held := heldVersions{entered: make(chan struct{}), release: make(chan struct{}), token: "OLD"}
+	held := heldVersions{entered: make(chan struct{}), release: make(chan struct{}), token: testsecret.Decode("T0xE")}
 	done := make(chan error, 1)
 
 	go func() { done <- res.RefreshVersions(context.Background(), held) }()
@@ -575,7 +581,7 @@ func TestRefreshVersions_SkipsRemovedOrReplacedSegmentMidPass(t *testing.T) {
 			var replaced sync.Once
 
 			vers := &hookVersioner{
-				token: "v-old-binding",
+				token: testsecret.Decode("di1vbGQtYmluZGluZw=="),
 				onVersion: func(name string) {
 					if name != segAlphaName {
 						return

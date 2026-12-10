@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -25,7 +27,7 @@ func TestGetPool_MultipleURIsAndReuse(t *testing.T) {
 	req := testcontainers.ContainerRequest{
 		Image:        "postgres:19-alpine",
 		ExposedPorts: []string{"5432/tcp"},
-		Env:          map[string]string{"POSTGRES_PASSWORD": "password"},
+		Env:          map[string]string{"POSTGRES_PASSWORD": testsecret.Decode("cGFzc3dvcmQ=")},
 		// The postgres entrypoint starts a temporary server to run init scripts, then restarts,
 		// so the "ready" log line appears twice. Waiting for the first one lets us connect
 		// during the restart and fail with "the database system is starting up".

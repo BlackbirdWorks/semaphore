@@ -13,12 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 const (
-	ofrepAPIKey       = "authorized_token"
+	ofrepAPIKey       = testsecret.Decode("YXV0aG9yaXplZF90b2tlbg==")
 	ofrepReadyTimeout = 20 * time.Second
 	ofrepReadyTick    = 50 * time.Millisecond
 	ofrepStopTimeout  = 10 * time.Second

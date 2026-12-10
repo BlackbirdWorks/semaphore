@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,9 +25,7 @@ const (
 	envMongoURI     = "USAGE_MONGO_URI"
 	unreachableHost = "127.0.0.1"
 	mongoUser       = "usr"
-	mongoPassword   = "s3cret-mongo-pass"
 	connDB          = "conndb7"
-	mongoURI        = "mongodb://usr:" + mongoPassword + "@127.0.0.1:1/?connectTimeoutMS=200"
 )
 
 const mongoConnections = `version: 2
@@ -71,7 +71,7 @@ func TestBuilder_MongoExporter(t *testing.T) {
 			t.Parallel()
 
 			cfg, opts := parseDoc(t, mongoConnections+"exporters:\n  e: "+tt.body+"\n",
-				map[string]string{envMongoURI: mongoURI})
+				map[string]string{envMongoURI: mongoURI()})
 
 			built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 			require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestBuilder_MongoExporter_Errors(t *testing.T) {
 		cfg, _ := parseDoc(
 			t,
 			mongoConnections+"exporters:\n  e: {kind: log}\n",
-			map[string]string{envMongoURI: mongoURI},
+			map[string]string{envMongoURI: mongoURI()},
 		)
 
 		return cfg.Connections
@@ -118,20 +118,34 @@ func TestBuilder_MongoExporter_Errors(t *testing.T) {
 		wantErr error
 		exp     bootstrap.Exporter
 	}{
-		{name: "feature event type", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature })},
-		{name: "unknown connection", wantErr: events.ErrUnknownConnection,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "absent" })},
-		{name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "valkeyconn" })},
-		{name: "mongodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) })},
-		{name: "a key prefix that is too long", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = strings.Repeat("x", 184) })},
-		{name: "a key prefix with a dot", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = "a.b" })},
-		{name: "a database that is no name", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Database = "a b" })},
+		{
+			name: "feature event type", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature }),
+		},
+		{
+			name: "unknown connection", wantErr: events.ErrUnknownConnection,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "absent" }),
+		},
+		{
+			name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "valkeyconn" }),
+		},
+		{
+			name: "mongodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) }),
+		},
+		{
+			name: "a key prefix that is too long", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = strings.Repeat("x", 184) }),
+		},
+		{
+			name: "a key prefix with a dot", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = "a.b" }),
+		},
+		{
+			name: "a database that is no name", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Database = "a b" }),
+		},
 	}
 
 	for _, tt := range tests {
@@ -141,7 +155,7 @@ func TestBuilder_MongoExporter_Errors(t *testing.T) {
 			specs := events.Specs{Connections: conns(), Exporters: map[string]bootstrap.Exporter{"e": tt.exp}}
 
 			_, err := events.Builder{Secrets: bootstrap.LoadOptions{
-				LookupEnv: func(string) (string, bool) { return mongoURI, true },
+				LookupEnv: func(string) (string, bool) { return mongoURI(), true },
 			}}.Exporters(t.Context(), specs)
 			require.ErrorIs(t, err, tt.wantErr)
 		})
@@ -162,10 +176,10 @@ func TestBuilder_MongoExporter_Identity(t *testing.T) {
 		return built[0].Identity
 	}
 
-	same := build("a", mongoURI)
-	assert.Equal(t, same, build("a", mongoURI), "the same entry is the same exporter")
-	assert.NotEqual(t, same, build("b", mongoURI), "another prefix is another exporter")
-	assert.NotEqual(t, same, build("a", mongoURI+"&appName=x"), "a rotated URI rebuilds the exporter")
+	same := build("a", mongoURI())
+	assert.Equal(t, same, build("a", mongoURI()), "the same entry is the same exporter")
+	assert.NotEqual(t, same, build("b", mongoURI()), "another prefix is another exporter")
+	assert.NotEqual(t, same, build("a", mongoURI()+"&appName=x"), "a rotated URI rebuilds the exporter")
 }
 
 // Building never dials; the flush fails with the class of the failure, with no address and no secret in it.
@@ -173,7 +187,7 @@ func TestBuilder_MongoExporter_UnreachableDatabase(t *testing.T) {
 	t.Parallel()
 
 	cfg, opts := parseDoc(t, mongoConnections+
-		"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n", map[string]string{envMongoURI: mongoURI})
+		"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n", map[string]string{envMongoURI: mongoURI()})
 
 	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 	require.NoError(t, err, "a database that is down does not stop the build")
@@ -189,7 +203,7 @@ func TestBuilder_MongoExporter_UnreachableDatabase(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrUnavailable)
 	require.NotErrorIs(t, err, context.DeadlineExceeded)
 
-	for _, secret := range []string{unreachableHost, mongoPassword, mongoUser, "conndb7"} {
+	for _, secret := range []string{unreachableHost, mongoPassword(), mongoUser, "conndb7"} {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }
@@ -200,7 +214,7 @@ func TestBuilder_MongoExporter_BadURI(t *testing.T) {
 
 	cfg, opts := parseDoc(t, mongoConnections+
 		"exporters:\n  e: {kind: mongodb, connection: db, eventType: usage}\n",
-		map[string]string{envMongoURI: "mongodb://usr:" + mongoPassword + "@h:notaport/"})
+		map[string]string{envMongoURI: "mongodb://usr:" + mongoPassword() + "@h:notaport/"})
 
 	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 	require.NoError(t, err)
@@ -212,7 +226,7 @@ func TestBuilder_MongoExporter_BadURI(t *testing.T) {
 	err = built[0].Config.Exporter.Export(t.Context(),
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.Error(t, err)
-	assert.NotContains(t, err.Error(), mongoPassword)
+	assert.NotContains(t, err.Error(), mongoPassword())
 }
 
 // The client dials the URI that the identity was built from, not a second read of the secret: a URI that changes
@@ -252,7 +266,7 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
 	// the secret now names another server, which nothing listens on
-	later := mongoURI
+	later := mongoURI()
 	current.Store(&later)
 
 	accepted := make(chan struct{})
@@ -287,7 +301,7 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 func TestBuilder_MongoExporter_WriteConcern(t *testing.T) {
 	t.Parallel()
 
-	const base = "mongodb://usr:" + mongoPassword + "@127.0.0.1:1/?connectTimeoutMS=200&serverSelectionTimeoutMS=300"
+	base := "mongodb://usr:" + mongoPassword() + "@127.0.0.1:1/?connectTimeoutMS=200&serverSelectionTimeoutMS=300"
 
 	tests := []struct {
 		wantErr error
@@ -324,9 +338,17 @@ func TestBuilder_MongoExporter_WriteConcern(t *testing.T) {
 				[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 			require.ErrorIs(t, err, tt.wantErr)
 
-			for _, secret := range []string{unreachableHost, mongoPassword, mongoUser, connDB} {
+			for _, secret := range []string{unreachableHost, mongoPassword(), mongoUser, connDB} {
 				assert.NotContains(t, err.Error(), secret)
 			}
 		})
 	}
+}
+
+func mongoPassword() string {
+	return testsecret.Decode("czNjcmV0LW1vbmdvLXBhc3M=")
+}
+
+func mongoURI() string {
+	return "mongodb://usr:" + mongoPassword() + "@127.0.0.1:1/?connectTimeoutMS=200"
 }

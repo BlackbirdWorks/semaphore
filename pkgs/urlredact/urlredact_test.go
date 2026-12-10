@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -26,17 +28,23 @@ const (
 var (
 	errBoom                  = errors.New("boom")
 	errFailedToParseLocation = errors.New("failed to parse Location header")
-	errBadHTTPSUSECRETMARKER = errors.New("bad https://u:SECRETMARKER-p@h/p?t=SECRETMARKER-q here")
-	errRandomError           = errors.New("random error")
-	errApostrophe            = errors.New("fetch https://h.example/p?sig='SECRETMARKER-x failed")
-	errQuoted                = errors.New("fetch 'https://u:SECRETMARKER@h.example/p?q=1' failed")
-	errBadURL                = errors.New("bad")
+	errBadHTTPSUSECRETMARKER = errors.New(
+		"bad https://u:" + testsecret.Decode("U0VDUkVUTUFSS0VSLXA=") + "@h/p?t=SECRETMARKER-q here",
+	)
+	errRandomError = errors.New("random error")
+	errApostrophe  = errors.New("fetch https://h.example/p?sig='SECRETMARKER-x failed")
+	errQuoted      = errors.New(
+		"fetch 'https://u:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@h.example/p?q=1' failed",
+	)
+	errBadURL = errors.New("bad")
 )
 
 func TestRedactURLError(t *testing.T) {
 	t.Parallel()
 
-	const secretURL = "https://user:SECRETMARKER-pass@hooks.example.com/services/token?key=SECRETMARKER-q#SECRETMARKER-f"
+	secretURL := "https://user:" + testsecret.Decode(
+		"U0VDUkVUTUFSS0VSLXBhc3M=",
+	) + "@hooks.example.com/services/token?key=SECRETMARKER-q#SECRETMARKER-f"
 
 	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	closedURL := closed.URL
@@ -79,7 +87,7 @@ func TestRedactURLError(t *testing.T) {
 				Err: fmt.Errorf(
 					"%w %q: invalid character",
 					errFailedToParseLocation,
-					"https://u:SECRETMARKER-p@bad host/x",
+					"https://u:"+testsecret.Decode("U0VDUkVUTUFSS0VSLXA=")+"@bad host/x",
 				),
 			},
 		},
@@ -92,8 +100,11 @@ func TestRedactURLError(t *testing.T) {
 			name:        "a plain text error with a URL in a wrapped chain",
 			wantMessage: "calling: store failed for https://h.example/p: boom",
 			err: fmt.Errorf("calling: %w", fmt.Errorf(
-				"store failed for https://user:SECRETMARKER-pw@h.example/p?sig=SECRETMARKER-abc#SECRETMARKER-f: %w",
-				errBoom)),
+				"store failed for https://user:"+testsecret.Decode(
+					"U0VDUkVUTUFSS0VSLXB3",
+				)+"@h.example/p?sig=SECRETMARKER-abc#SECRETMARKER-f: %w",
+				errBoom,
+			)),
 		},
 		{
 			name:        "a URL at the end of a sentence keeps its punctuation",
@@ -192,8 +203,12 @@ func TestRedactURL(t *testing.T) {
 		wantHostOnly string
 	}{
 		{
-			name:         "userinfo, query and fragment dropped, the path kept",
-			raw:          "https://user:SECRETMARKER@flags.example.com/dir/b.yaml?token=SECRETMARKER#frag",
+			name: "userinfo, query and fragment dropped, the path kept",
+			raw: "https://user:" + testsecret.Decode(
+				"U0VDUkVUTUFSS0VS",
+			) + "@flags.example.com/dir/b.yaml?token=" + testsecret.Decode(
+				"U0VDUkVUTUFSS0VS",
+			) + "#frag",
 			want:         "https://flags.example.com/dir/b.yaml",
 			wantHostOnly: "https://flags.example.com",
 		},
@@ -202,7 +217,7 @@ func TestRedactURL(t *testing.T) {
 			want: "http://localhost:8080/flags", wantHostOnly: "http://localhost:8080",
 		},
 		{
-			name: "unparsable value replaced", raw: "http://us:SECRETMARKER@host:bad/x",
+			name: "unparsable value replaced", raw: "http://us:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@host:bad/x",
 			want: urlredact.RedactedURL, wantHostOnly: urlredact.RedactedURL,
 		},
 	}
@@ -292,7 +307,11 @@ func TestWithoutSecrets(t *testing.T) {
 		want string
 	}{
 		{name: "the query is dropped", in: "https://h.example/a/b?sig=SECRET", want: "https://h.example/a/b"},
-		{name: "the user info is dropped", in: "https://u:SECRET@h.example/a", want: plainURL},
+		{
+			name: "the user info is dropped",
+			in:   "https://u:" + testsecret.Decode("U0VDUkVU") + "@h.example/a",
+			want: plainURL,
+		},
 		{name: "the fragment is dropped", in: "https://h.example/a#SECRET", want: plainURL},
 		{name: "an empty query mark is dropped", in: "https://h.example/a?", want: plainURL},
 		{name: "the path is kept", in: "https://h.example/a%2Fb", want: "https://h.example/a%2Fb"},
@@ -316,7 +335,14 @@ func TestWithoutSecrets(t *testing.T) {
 func TestRedactURLError_KeepsTheChain(t *testing.T) {
 	t.Parallel()
 
-	chain := fmt.Errorf("calling https://u:SECRETMARKER@h.example/p?q=SECRETMARKER: %w", errBoom)
+	chain := fmt.Errorf(
+		"calling https://u:"+testsecret.Decode(
+			"U0VDUkVUTUFSS0VS",
+		)+"@h.example/p?q="+testsecret.Decode(
+			"U0VDUkVUTUFSS0VS",
+		)+": %w",
+		errBoom,
+	)
 	got := urlredact.RedactURLError(chain)
 
 	require.ErrorIs(t, got, errBoom)

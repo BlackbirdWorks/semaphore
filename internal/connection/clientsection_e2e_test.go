@@ -53,7 +53,7 @@ func TestE2E_ClientSection(t *testing.T) {
 
 			srv := gopherstack.Connect(t)
 			bucket := gopherstack.UniqueName(t, "client")
-			spec := s3Conn(srv.Endpoint, bucket, gopherstack.AccessKey)
+			spec := s3Conn(srv.Endpoint, bucket, gopherstack.AccessKey())
 			spec.Client = tt.client
 
 			fac := connection.New()

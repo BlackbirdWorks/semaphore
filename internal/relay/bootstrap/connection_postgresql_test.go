@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -46,7 +48,7 @@ func TestPostgreSQLConnection_Validation(t *testing.T) {
 		},
 		{
 			name:     "an inline URI is a secret in the file",
-			doc:      pgDocHead + "    uri: postgres://u:CANARY@h/db\n",
+			doc:      pgDocHead + "    uri: postgres://u:" + testsecret.Decode("Q0FOQVJZ") + "@h/db\n",
 			wantErr:  bootstrap.ErrInlineSecret,
 			wantPath: pgURIPath,
 		},

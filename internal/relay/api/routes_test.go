@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -651,8 +653,12 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 		apiKey string
 		want   int
 	}{
-		{name: "key not associated to a flagset", apiKey: "admin-api-key", want: http.StatusBadRequest},
-		{name: "unknown key", apiKey: "unknown-api-key", want: http.StatusUnauthorized},
+		{
+			name:   "key not associated to a flagset",
+			apiKey: testsecret.Decode("YWRtaW4tYXBpLWtleQ=="),
+			want:   http.StatusBadRequest,
+		},
+		{name: "unknown key", apiKey: testsecret.Decode("dW5rbm93bi1hcGkta2V5"), want: http.StatusUnauthorized},
 	}
 	for _, endpoint := range endpoints {
 		for _, tt := range rejected {

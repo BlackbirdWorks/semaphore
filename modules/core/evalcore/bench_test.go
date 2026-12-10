@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -15,7 +17,7 @@ func BenchmarkBuildHash(b *testing.B) {
 		key  string
 	}{
 		{name: "short key", key: "user-1"},
-		{name: "uuid key", key: "3f1c1a52-8a5e-4c1e-9d0a-2b7f6c2e9a10"},
+		{name: "uuid key", key: testsecret.Decode("M2YxYzFhNTItOGE1ZS00YzFlLTlkMGEtMmI3ZjZjMmU5YTEw")},
 	}
 	for _, tt := range tests {
 		b.Run(tt.name, func(b *testing.B) {

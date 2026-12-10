@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
@@ -237,7 +239,6 @@ func TestAzureBlobStore_NoAnswer(t *testing.T) {
 }
 
 const (
-	cloudSecret   = "S3CR3T-VALUE-0123456789"
 	msgNoBucket   = "the bucket or container is required"
 	msgBadPrefix  = "the prefix is not a clean relative path"
 	msgBadTimeout = "the request timeout is out of bounds"
@@ -289,7 +290,7 @@ func TestNewAzureBlobStore(t *testing.T) {
 		{
 			name: "an account key that is no base64",
 			change: func(c *azurestore.Config) {
-				c.AccountKey = storekit.NewSecret(cloudSecret + "!")
+				c.AccountKey = storekit.NewSecret(cloudSecret() + "!")
 			},
 			want: "the account key is not valid",
 		},
@@ -312,7 +313,7 @@ func TestNewAzureBlobStore(t *testing.T) {
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.want)
-			assert.NotContains(t, err.Error(), cloudSecret)
+			assert.NotContains(t, err.Error(), cloudSecret())
 		})
 	}
 }
@@ -322,12 +323,12 @@ func TestNewAzureBlobStore_AccountKey(t *testing.T) {
 	t.Parallel()
 
 	_, err := azurestore.New(&azurestore.Config{
-		AccountName: azAccount, Container: azContainer, AccountKey: storekit.NewSecret("not base64: " + cloudSecret),
+		AccountName: azAccount, Container: azContainer, AccountKey: storekit.NewSecret("not base64: " + cloudSecret()),
 	})
 
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 	require.ErrorContains(t, err, "the account key is not valid")
-	assert.NotContains(t, err.Error(), cloudSecret)
+	assert.NotContains(t, err.Error(), cloudSecret())
 }
 
 // TestNewAzureBlobStore_AmbientCredentials: with no key the store is built on the ambient credentials of the
@@ -630,4 +631,8 @@ func TestAzureBlobStore_ParallelGets(t *testing.T) {
 	wg.Wait()
 
 	assert.Empty(t, fail)
+}
+
+func cloudSecret() string {
+	return testsecret.Decode("UzNDUjNULVZBTFVFLTAxMjM0NTY3ODk=")
 }

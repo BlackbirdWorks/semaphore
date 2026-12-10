@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -94,14 +96,18 @@ func TestPostgresStore_New(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
 		},
 		{
-			name:    "a string that is no connection string",
-			cfg:     postgresstore.Config{URI: storekit.NewSecret("postgres://user:planted@host:notaport/db")},
+			name: "a string that is no connection string",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret("postgres://user:" + testsecret.Decode("cGxhbnRlZA==") + "@host:notaport/db"),
+			},
 			wantErr: postgresstore.ErrURI,
 		},
 		{
 			name: "an option the driver refuses",
 			cfg: postgresstore.Config{
-				URI: storekit.NewSecret("postgres://user:planted@127.0.0.1/db?sslmode=bogus"),
+				URI: storekit.NewSecret(
+					"postgres://user:" + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1/db?sslmode=bogus",
+				),
 			},
 			wantErr: postgresstore.ErrURI,
 		},
@@ -153,7 +159,7 @@ func TestPostgresStore_Format(t *testing.T) {
 	t.Parallel()
 
 	store, err := postgresstore.New(t.Context(), &postgresstore.Config{
-		URI: storekit.NewSecret("postgres://user:planted@127.0.0.1:1/db"),
+		URI: storekit.NewSecret("postgres://user:" + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1:1/db"),
 	})
 	require.NoError(t, err)
 

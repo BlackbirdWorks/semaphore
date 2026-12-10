@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -46,7 +48,7 @@ func TestAzureBlobStore_AnswerCannotSteerTheToken(t *testing.T) {
 		mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"the-token","expires_on":"` + farFuture + `","token_type":"Bearer"}`))
+		_, _ = w.Write([]byte(`{"access_token":"` + testsecret.Decode("dGhlLXRva2Vu") + `","expires_on":"` + farFuture + `","token_type":"Bearer"}`))
 	}))
 	t.Cleanup(identity.Close)
 

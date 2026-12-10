@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -142,7 +144,7 @@ func (h tripOnce) WithGroup(name string) slog.Handler {
 func TestEngine_PanicInTheCollisionLogLeavesTheRoundApplied(t *testing.T) {
 	t.Parallel()
 
-	const secret = "ADMIN-SECRET-9"
+	secret := testsecret.Decode("QURNSU4tU0VDUkVULTk=")
 
 	armed := &atomic.Bool{}
 	handler := newRecordingHandler()

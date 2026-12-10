@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -282,18 +284,16 @@ func TestCanaryThroughResolvedSecret(t *testing.T) {
 	}
 }
 
-const canaryStorePassword = "CANARY-store-password-3a7d"
-
 // The password of a segment store never reaches a print, an encoding, a format verb, a log line or an error: the file
 // holds a reference (fromEnv or fromFile), a resolved value is a secret that prints as redacted, and an inline value
 // is refused unless the development switch allows it, and then still prints as redacted.
 func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	t.Parallel()
 
-	const doc = "version: 2\nconnections:\n" +
+	doc := "version: 2\nconnections:\n" +
 		"  cp: {type: file, path: /x}\n" +
-		"  audiences: {type: valkey, addresses: [\"v:6379\"], username: relay, password: " + canaryStorePassword + "}\n" +
-		"  cache: {type: redis, addresses: [\"r:6379\"], password: " + canaryStorePassword + "}\n" +
+		"  audiences: {type: valkey, addresses: [\"v:6379\"], username: relay, password: " + canaryStorePassword() + "}\n" +
+		"  cache: {type: redis, addresses: [\"r:6379\"], password: " + canaryStorePassword() + "}\n" +
 		"flagSets:\n  sources: [{connection: cp}]\n"
 
 	_, strictErr := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
@@ -323,7 +323,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	refCfg, err := bootstrap.Parse(
 		[]byte(refDoc),
 		nil,
-		options(envMap{"STORE_PASSWORD": canaryStorePassword}, nil, false),
+		options(envMap{"STORE_PASSWORD": canaryStorePassword()}, nil, false),
 	)
 	require.NoError(t, err)
 
@@ -331,7 +331,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	require.NoError(t, refCfg.Print(&refPrinted))
 
 	secret, err := refCfg.Connections["audiences"].Valkey.Password.Resolve(options(
-		envMap{"STORE_PASSWORD": canaryStorePassword}, nil, false))
+		envMap{"STORE_PASSWORD": canaryStorePassword()}, nil, false))
 	require.NoError(t, err)
 
 	outputs := map[string]string{
@@ -351,10 +351,14 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.NotContains(t, out, canaryStorePassword)
+			assert.NotContains(t, out, canaryStorePassword())
 		})
 	}
 
 	assert.Contains(t, printed.String(), bootstrap.RedactedValue)
-	assert.Equal(t, canaryStorePassword, secret.Reveal(), "only Reveal gives the value, to the dialer")
+	assert.Equal(t, canaryStorePassword(), secret.Reveal(), "only Reveal gives the value, to the dialer")
+}
+
+func canaryStorePassword() string {
+	return testsecret.Decode("Q0FOQVJZLXN0b3JlLXBhc3N3b3JkLTNhN2Q=")
 }

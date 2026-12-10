@@ -188,5 +188,5 @@ func TestConnectionsRedisTracing(t *testing.T) {
 	stop()
 	require.NoError(t, conns.Shutdown(t.Context()))
 
-	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), dialtest.Password, tracedMember)
+	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), dialtest.Password(), tracedMember)
 }

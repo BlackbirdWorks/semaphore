@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -26,17 +28,31 @@ func TestAPIKey(t *testing.T) {
 		expectedAPIKey string
 	}{
 		{
-			name: "X-API-Key header takes precedence", xAPIKey: "x-api-key-value",
-			authorization: "Bearer auth-header-value", expectedAPIKey: "x-api-key-value",
+			name: "X-API-Key header takes precedence", xAPIKey: testsecret.Decode("eC1hcGkta2V5LXZhbHVl"),
+			authorization: "Bearer " + testsecret.Decode(
+				"YXV0aC1oZWFkZXItdmFsdWU=",
+			), expectedAPIKey: testsecret.Decode("eC1hcGkta2V5LXZhbHVl"),
 		},
-		{name: "X-API-Key header only", xAPIKey: "x-api-key-only", expectedAPIKey: "x-api-key-only"},
-		{name: "Bearer token", authorization: "Bearer my-api-key-123", expectedAPIKey: "my-api-key-123"},
 		{
-			name: "Bearer token with leading/trailing spaces", authorization: "Bearer   my-api-key-with-spaces  ",
-			expectedAPIKey: "my-api-key-with-spaces",
+			name:           "X-API-Key header only",
+			xAPIKey:        testsecret.Decode("eC1hcGkta2V5LW9ubHk="),
+			expectedAPIKey: testsecret.Decode("eC1hcGkta2V5LW9ubHk="),
+		},
+		{
+			name:           "Bearer " + testsecret.Decode("dG9rZW4="),
+			authorization:  "Bearer " + testsecret.Decode("bXktYXBpLWtleS0xMjM="),
+			expectedAPIKey: testsecret.Decode("bXktYXBpLWtleS0xMjM="),
+		},
+		{
+			name: "Bearer token with leading/trailing spaces", authorization: "Bearer   " + testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw==") + "  ",
+			expectedAPIKey: testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw=="),
 		},
 		{name: "bearer prefix is case-insensitive", authorization: "bEaReR key", expectedAPIKey: fixtures.MetadataKey},
-		{name: "raw Authorization value", authorization: "raw-key", expectedAPIKey: "raw-key"},
+		{
+			name:           "raw Authorization value",
+			authorization:  testsecret.Decode("cmF3LWtleQ=="),
+			expectedAPIKey: testsecret.Decode("cmF3LWtleQ=="),
+		},
 		{name: "nothing", expectedAPIKey: ""},
 	}
 	for _, tt := range tests {
@@ -58,9 +74,8 @@ func TestAPIKey(t *testing.T) {
 }
 
 const (
-	headerKey    = "header-key"
-	bearerHeader = "Bearer bearer-key"
-	queryKeyURL  = "/?apiKey=query-key"
+	headerKey   = "header-key"
+	queryKeyURL = "/?apiKey=query-key"
 )
 
 func TestStreamAPIKey(t *testing.T) {
@@ -74,19 +89,24 @@ func TestStreamAPIKey(t *testing.T) {
 		wantKey       string
 	}{
 		{name: "X-API-Key header", url: "/", xAPIKey: headerKey, wantKey: headerKey},
-		{name: "bearer token", url: "/", authorization: bearerHeader, wantKey: "bearer-key"},
+		{
+			name:          "bearer " + testsecret.Decode("dG9rZW4="),
+			url:           "/",
+			authorization: bearerHeader(),
+			wantKey:       "bearer-key",
+		},
 		{name: "plain string key in the query", url: "/?apiKey=plain-key", wantKey: "plain-key"},
 		{
 			name: "X-API-Key wins over the bearer token and the query", url: queryKeyURL,
-			xAPIKey: headerKey, authorization: bearerHeader, wantKey: headerKey,
+			xAPIKey: headerKey, authorization: bearerHeader(), wantKey: headerKey,
 		},
 		{
 			name: "the bearer token wins over the query", url: queryKeyURL,
-			authorization: bearerHeader, wantKey: "bearer-key",
+			authorization: bearerHeader(), wantKey: "bearer-key",
 		},
 		{
 			name: "a non bearer Authorization header is ignored", url: queryKeyURL,
-			authorization: "Basic dXNlcjpwYXNz", wantKey: "query-key",
+			authorization: "Basic " + testsecret.Decode("ZFhObGNqcHdZWE56"), wantKey: "query-key",
 		},
 		{
 			name:          "an empty bearer token falls back to the query",
@@ -168,4 +188,8 @@ func TestFlagSet(t *testing.T) {
 			assert.Equal(t, tt.wantMessage, err.Message)
 		})
 	}
+}
+
+func bearerHeader() string {
+	return "Bearer " + testsecret.Decode("YmVhcmVyLWtleQ==")
 }

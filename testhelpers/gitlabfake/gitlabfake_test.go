@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -19,7 +21,6 @@ import (
 const (
 	bodyOne = "one"
 	files   = "/gitlab/api/v4/projects/acme%2Fteam%2Fflags/repository/files/"
-	token   = "Private-Token"
 )
 
 func TestServer_ServeHTTP(t *testing.T) {
@@ -51,20 +52,20 @@ func TestServer_ServeHTTP(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 		},
 		{
-			name: "a private project without a token", path: files + "dir%2Fa%2Eyaml/raw?ref=main",
+			name: "a private project without a token()", path: files + "dir%2Fa%2Eyaml/raw?ref=main",
 			wantStatus: http.StatusNotFound, setup: func(s *gitlabfake.Server) { s.RequireToken("tok") },
 		},
 		{
-			name: "a wrong token", path: files + "dir%2Fa%2Eyaml/raw?ref=main", wantStatus: http.StatusUnauthorized,
-			setup: func(s *gitlabfake.Server) { s.RequireToken("tok") }, header: http.Header{token: {"other"}},
+			name: "a wrong token()", path: files + "dir%2Fa%2Eyaml/raw?ref=main", wantStatus: http.StatusUnauthorized,
+			setup: func(s *gitlabfake.Server) { s.RequireToken("tok") }, header: http.Header{token(): {"other"}},
 		},
 		{
-			name:       "the right token",
+			name:       "the right token()",
 			path:       files + "dir%2Fa%2Eyaml/raw?ref=main",
 			wantStatus: http.StatusOK,
 			wantBody:   bodyOne,
 			setup:      func(s *gitlabfake.Server) { s.RequireToken("tok") },
-			header:     http.Header{token: {"tok"}},
+			header:     http.Header{token(): {"tok"}},
 		},
 		{
 			name:       "no request left",
@@ -147,17 +148,21 @@ func TestServer_Requests(t *testing.T) {
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+uri, http.NoBody)
 	require.NoError(t, err)
 
-	req.Header.Set(token, "tok")
+	req.Header.Set(token(), "tok")
 
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 
 	assert.Equal(t, []gitlabfake.Request{
-		{Project: "acme/flags", File: "a b.yaml", Ref: "main", Token: "tok", URI: uri},
+		{Project: "acme/flags", File: "a b.yaml", Ref: "main", Token: testsecret.Decode("dG9r"), URI: uri},
 	}, fake.Requests())
 	assert.EqualValues(t, 1, fake.Counts().Bodies)
 
 	fake.Delete("a b.yaml")
 	fake.Redirect("c.yaml", "/x")
+}
+
+func token() string {
+	return testsecret.Decode("UHJpdmF0ZS1Ub2tlbg==")
 }

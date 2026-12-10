@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -117,8 +119,10 @@ func TestGitHubConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.gh.endpoint",
 		},
 		{
-			name:    "an endpoint with credentials",
-			doc:     ghDocHead + ghSlug + "    endpoint: https://u:CANARY@github.example.com\n",
+			name: "an endpoint with credentials",
+			doc: ghDocHead + ghSlug + "    endpoint: https://u:" + testsecret.Decode(
+				"Q0FOQVJZ",
+			) + "@github.example.com\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.gh.endpoint",
 		},
 		{
@@ -194,7 +198,7 @@ func TestGitHubConnection_Defaults(t *testing.T) {
 func TestGitHubConnection_DumpsShowReferencesOnly(t *testing.T) {
 	t.Parallel()
 
-	doc := ghDocHead + ghSlug + "    githubToken: " + canaryToken + "\n"
+	doc := ghDocHead + ghSlug + "    githubToken: " + canaryToken() + "\n"
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, true))
 	require.NoError(t, err)
