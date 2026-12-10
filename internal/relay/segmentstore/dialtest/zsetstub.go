@@ -151,7 +151,7 @@ func (s *Stub) segmentReadLocked(name string, args []string) (string, bool) {
 		}
 
 		return out.String(), true
-	case "EXISTS":
+	case cmdExists:
 		_, isString := s.values[args[1]]
 		_, isSet := s.sets[args[1]]
 		_, isZSet := s.zsets[args[1]]

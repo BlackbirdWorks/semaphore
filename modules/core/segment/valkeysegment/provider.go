@@ -881,15 +881,16 @@ func allOf(n int) []int {
 func bySlot(cmds []valkey.Completed) [][]int {
 	var groups [][]int
 
-	at := map[uint16]int{}
+	slotAt := map[uint16]int{}
 
 	for i := range cmds {
 		slot := cmds[i].Slot()
 
-		pos, ok := at[slot]
+		pos, ok := slotAt[slot]
 		if !ok {
 			pos = len(groups)
-			at[slot] = pos
+			slotAt[slot] = pos
+
 			groups = append(groups, nil)
 		}
 

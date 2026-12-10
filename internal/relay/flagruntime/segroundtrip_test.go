@@ -22,7 +22,7 @@ const segmentsFlag = "many-flag"
 func manySegments(n int) (string, string) {
 	var doc, rules strings.Builder
 
-	doc.WriteString(segHeader)
+	_, _ = doc.WriteString(segHeader)
 
 	for i := range n {
 		name := "seg" + strconv.Itoa(i)
@@ -32,8 +32,10 @@ func manySegments(n int) (string, string) {
 			layout = "keys"
 		}
 
-		doc.WriteString("  - name: " + name + "\n    connection: audiences\n    mode: lookup\n    layout: " + layout + "\n")
-		rules.WriteString("    - {name: r" + strconv.Itoa(i) + ", query: 'targetingKey in segment(\"" + name +
+		_, _ = doc.WriteString(
+			"  - name: " + name + "\n    connection: audiences\n    mode: lookup\n    layout: " + layout + "\n",
+		)
+		_, _ = rules.WriteString("    - {name: r" + strconv.Itoa(i) + ", query: 'targetingKey in segment(\"" + name +
 			"\")', variation: on}\n")
 	}
 
@@ -51,9 +53,9 @@ func TestOneEvaluationIsOneCallToTheStore(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		segments  int
 		wantCalls []int // the calls to the store after each evaluation, in total
 		targets   []string
+		segments  int
 	}{
 		{name: "one segment", segments: 1, targets: []string{memberAlice, memberAlice}, wantCalls: []int{1, 1}},
 		{name: "three segments", segments: 3, targets: []string{memberAlice, memberAlice}, wantCalls: []int{1, 1}},

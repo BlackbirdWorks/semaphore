@@ -137,14 +137,14 @@ func (r *lruRig) drop(suffix string, ids ...string) {
 	r.srv.removeSet(key)
 }
 
-func newLRURig(t *testing.T, lc layoutCase, missing valkeysegment.MissingKey) *lruRig {
+func newLRURig(t *testing.T, lcase layoutCase, missing valkeysegment.MissingKey) *lruRig {
 	t.Helper()
 
 	rig := &lruRig{
 		srv:      newStubServer(t),
 		clk:      &lruClock{now: clocktest.Instant()},
 		counters: &valkeysegment.Counters{},
-		lc:       lc,
+		lc:       lcase,
 	}
 
 	opts := &valkeysegment.Options{
@@ -152,8 +152,8 @@ func newLRURig(t *testing.T, lc layoutCase, missing valkeysegment.MissingKey) *l
 		Timeout:    callTimeout,
 		Observer:   rig.counters,
 		Segments: map[string]valkeysegment.SegmentOptions{
-			rig.seg(firstOfTwo): {Layout: lc.layout, Key: lc.key(rig.seg(firstOfTwo))},
-			rig.seg(second):     {Layout: lc.layout, Key: lc.key(rig.seg(second))},
+			rig.seg(firstOfTwo): {Layout: lcase.layout, Key: lcase.key(rig.seg(firstOfTwo))},
+			rig.seg(second):     {Layout: lcase.layout, Key: lcase.key(rig.seg(second))},
 		},
 	}
 
@@ -176,15 +176,14 @@ func newLRURig(t *testing.T, lc layoutCase, missing valkeysegment.MissingKey) *l
 
 // lruStep is one action and one lookup of a row.
 type lruStep struct {
-	op      string // opAdd, opRemove, opDrop, opFail, opHeal, opVersion or empty
-	seg     string // the suffix of the segment of the action and the lookup
-	id      string // the member of the action and of the lookup
-	token   string // the version of opVersion
-	advance time.Duration
-	// the lookup: empty id means no lookup
-	lookup      string
-	want        segment.State
+	op          string // opAdd, opRemove, opDrop, opFail, opHeal, opVersion or empty
+	seg         string // the suffix of the segment of the action and the lookup
+	id          string // the member of the action
+	token       string // the version of opVersion
+	lookup      string // the member to look up; empty means no lookup
+	advance     time.Duration
 	wantTrips   uint64 // the round trips of the lookup; skipped when skipTrips
+	want        segment.State
 	skipTrips   bool
 	wantFailure bool
 }
@@ -205,6 +204,36 @@ func (r *lruRig) act(step *lruStep) {
 		r.srv.Heal()
 	case opVersion:
 		r.res.SetVersion(r.seg(step.seg), step.token)
+	}
+}
+
+// run does the steps of a row: the action, then the lookup, and checks the answer and the round trips of each.
+func (r *lruRig) run(t *testing.T, steps []lruStep) {
+	t.Helper()
+
+	for i := range steps {
+		step := &steps[i]
+		r.act(step)
+
+		if step.lookup == "" {
+			continue
+		}
+
+		before := r.counters.Snapshot().RoundTrips
+		lookups := []segment.Lookup{{Segment: r.seg(step.seg), ID: step.lookup}}
+		err := r.res.Contains(context.Background(), lookups)
+
+		if step.wantFailure {
+			require.Error(t, err, "step %d", i)
+		} else {
+			require.NoError(t, err, "step %d", i)
+		}
+
+		assert.Equal(t, step.want, lookups[0].State, "step %d", i)
+
+		if !step.skipTrips {
+			assert.Equal(t, step.wantTrips, r.counters.Snapshot().RoundTrips-before, "round trips of step %d", i)
+		}
 	}
 }
 
@@ -274,7 +303,14 @@ func TestLookupLRUIsTheSameForBothLayouts(t *testing.T) {
 		{
 			name: "a failing store is unknown and never cached",
 			steps: []lruStep{
-				{op: opFail, lookup: idAlice, seg: firstOfTwo, want: segment.Unknown, wantFailure: true, skipTrips: true},
+				{
+					op:          opFail,
+					lookup:      idAlice,
+					seg:         firstOfTwo,
+					want:        segment.Unknown,
+					wantFailure: true,
+					skipTrips:   true,
+				},
 				{op: opHeal, lookup: idAlice, seg: firstOfTwo, want: segment.Member, wantTrips: 1},
 				{op: opFail, lookup: idAlice, seg: firstOfTwo, want: segment.Member},
 			},
@@ -282,38 +318,15 @@ func TestLookupLRUIsTheSameForBothLayouts(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		for _, lc := range layoutCases() {
-			t.Run(tt.name+"/"+lc.name, func(t *testing.T) {
+		for _, lcase := range layoutCases() {
+			t.Run(tt.name+"/"+lcase.name, func(t *testing.T) {
 				t.Parallel()
 
-				rig := newLRURig(t, lc, tt.missing)
+				rig := newLRURig(t, lcase, tt.missing)
 				rig.seed(firstOfTwo, idAlice, idCarol)
 				rig.seed(second, idCarol)
 
-				for i := range tt.steps {
-					step := &tt.steps[i]
-					rig.act(step)
-
-					if step.lookup == "" {
-						continue
-					}
-
-					before := rig.counters.Snapshot().RoundTrips
-					lookups := []segment.Lookup{{Segment: rig.seg(step.seg), ID: step.lookup}}
-					err := rig.res.Contains(context.Background(), lookups)
-
-					if step.wantFailure {
-						require.Error(t, err, "step %d", i)
-					} else {
-						require.NoError(t, err, "step %d", i)
-					}
-
-					assert.Equal(t, step.want, lookups[0].State, "step %d", i)
-
-					if !step.skipTrips {
-						assert.Equal(t, step.wantTrips, rig.counters.Snapshot().RoundTrips-before, "round trips of step %d", i)
-					}
-				}
+				rig.run(t, tt.steps)
 			})
 		}
 	}
@@ -343,14 +356,14 @@ func TestLookupLRUOfAMissingSegment(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		for _, lc := range layoutCases() {
-			t.Run(tt.name+"/"+lc.name, func(t *testing.T) {
+		for _, lcase := range layoutCases() {
+			t.Run(tt.name+"/"+lcase.name, func(t *testing.T) {
 				t.Parallel()
 
-				rig := newLRURig(t, lc, tt.missing)
+				rig := newLRURig(t, lcase, tt.missing)
 				want := tt.wantSet
 
-				if lc.layout == valkeysegment.LayoutKeys {
+				if lcase.layout == valkeysegment.LayoutKeys {
 					want = tt.wantKeys
 				}
 
@@ -387,11 +400,11 @@ func TestLookupFailureOutcomeIsTheSameForBothLayouts(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		for _, lc := range layoutCases() {
-			t.Run(tt.name+"/"+lc.name, func(t *testing.T) {
+		for _, lcase := range layoutCases() {
+			t.Run(tt.name+"/"+lcase.name, func(t *testing.T) {
 				t.Parallel()
 
-				rig := newLRURig(t, lc, valkeysegment.MissingNotMember)
+				rig := newLRURig(t, lcase, valkeysegment.MissingNotMember)
 				rig.seed(firstOfTwo, idAlice)
 				rig.srv.Fail()
 

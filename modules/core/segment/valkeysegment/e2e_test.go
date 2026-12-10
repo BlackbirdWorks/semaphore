@@ -442,7 +442,14 @@ func TestE2EMixedLayoutsAreOneTransaction(t *testing.T) {
 
 			writes, multis, execs := srv.writes.Load(), calls(t, client, "multi"), calls(t, client, "exec")
 			lookups := []segment.Lookup{
-				lk(segBeta, idAlice), lk("two", idAlice), lk(segFlags, idAlice), lk(segFlags, "zed"), lk(segBeta, "zed"),
+				lk(
+					segBeta,
+					idAlice,
+				),
+				lk("two", idAlice),
+				lk(segFlags, idAlice),
+				lk(segFlags, "zed"),
+				lk(segBeta, "zed"),
 			}
 
 			require.NoError(t, prov.Contains(context.Background(), lookups))
