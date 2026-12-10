@@ -1,8 +1,8 @@
 package redisproto_test
 
 import (
-	"time"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,6 +34,11 @@ func TestDefaultKey(t *testing.T) {
 	}
 }
 
+const (
+	fieldVersion = "version"
+	fieldOther   = "other"
+)
+
 func TestMetaKey(t *testing.T) {
 	t.Parallel()
 
@@ -59,8 +64,8 @@ func TestDecodeMeta(t *testing.T) {
 	t.Parallel()
 
 	good := []string{
-		"version", "7", "updatedAt", "2026-12-09T10:00:00+02:00", "members", "12", "layout", "set", "mode", "lookup",
-		"other", "ignored",
+		fieldVersion, "7", "updatedAt", "2026-12-09T10:00:00+02:00", "members", "12", "layout", "set", "mode", "lookup",
+		fieldOther, "ignored",
 	}
 
 	tests := []struct {
@@ -78,7 +83,7 @@ func TestDecodeMeta(t *testing.T) {
 		},
 		{name: "odd list", pairs: []string{"version"}, wantErr: true},
 		{name: "empty", pairs: nil, wantErr: true},
-		{name: "bad number", pairs: append([]string{"version", "x"}, good[2:]...), wantErr: true},
+		{name: "bad number", pairs: append([]string{fieldVersion, "x"}, good[2:]...), wantErr: true},
 		{name: "bad time", pairs: append([]string{"updatedAt", "x"}, good...), wantErr: true},
 		{name: "missing field", pairs: good[2:], wantErr: true},
 	}

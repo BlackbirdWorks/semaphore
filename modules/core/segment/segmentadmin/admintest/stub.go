@@ -60,8 +60,14 @@ func StartStub(t *testing.T, noUnlink bool) *Stub {
 	require.NoError(t, err)
 
 	srv := &Stub{
-		ln: lis, sets: map[string]map[string]bool{}, strs: map[string]string{}, hashes: map[string]map[string]string{}, ttl: map[string]string{},
-		conns: map[net.Conn]struct{}{}, noUnlink: noUnlink, writeCounts: map[string]int{},
+		ln:          lis,
+		sets:        map[string]map[string]bool{},
+		strs:        map[string]string{},
+		hashes:      map[string]map[string]string{},
+		ttl:         map[string]string{},
+		conns:       map[net.Conn]struct{}{},
+		noUnlink:    noUnlink,
+		writeCounts: map[string]int{},
 	}
 
 	srv.accepting.Add(1)
@@ -269,14 +275,8 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.pttl(args[1])
 	case "SCAN":
 		return s.scan(args)
-	case "SSCAN":
-		return s.sscan(args[1])
-	case "SMISMEMBER":
-		return s.smismember(args[1], args[2:])
-	case "EXISTS":
-		return s.existsCount(args[1:])
-	case "HGETALL":
-		return s.hgetall(args[1])
+	case "SSCAN", "SMISMEMBER", "EXISTS", "HGETALL":
+		return s.runRead(name, args)
 	}
 
 	return s.runDelete(name, args)
@@ -338,6 +338,20 @@ func (s *Stub) exists(key string) bool {
 	return set || str || hash
 }
 
+// runRead runs the commands that read a set, keys or a hash.
+func (s *Stub) runRead(name string, args []string) string {
+	switch name {
+	case "SSCAN":
+		return s.sscan(args[1], args[2])
+	case "SMISMEMBER":
+		return s.smismember(args[1], args[2:])
+	case "EXISTS":
+		return s.existsCount(args[1:])
+	}
+
+	return s.hgetall(args[1])
+}
+
 // smismember answers, for each member, whether it is in the set.
 func (s *Stub) smismember(key string, members []string) string {
 	var out strings.Builder
@@ -370,8 +384,11 @@ func btoi(on bool) int {
 	return 0
 }
 
-// sscan answers every member in one page.
-func (s *Stub) sscan(key string) string {
+// stubPage is how many members a page of SSCAN holds, so that a client has to follow the cursor.
+const stubPage = 2
+
+// sscan answers the members a page at a time, in order; the cursor is the index of the next member.
+func (s *Stub) sscan(key, cursor string) string {
 	members := make([]string, 0, len(s.sets[key]))
 	for member := range s.sets[key] {
 		members = append(members, member)
@@ -379,11 +396,20 @@ func (s *Stub) sscan(key string) string {
 
 	slices.Sort(members)
 
+	from, _ := strconv.Atoi(cursor)
+	from = min(from, len(members))
+	end := min(from+stubPage, len(members))
+	next := end
+
+	if end == len(members) {
+		next = 0
+	}
+
 	var out strings.Builder
 
-	_, _ = out.WriteString("*2\r\n" + bulk("0") + "*" + strconv.Itoa(len(members)) + "\r\n")
+	_, _ = out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(end-from) + "\r\n")
 
-	for _, member := range members {
+	for _, member := range members[from:end] {
 		_, _ = out.WriteString(bulk(member))
 	}
 

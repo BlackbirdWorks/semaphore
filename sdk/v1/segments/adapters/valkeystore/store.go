@@ -92,7 +92,12 @@ func (s *Store) Unlock(ctx context.Context, ref *store.Ref, token string) error 
 // Scan implements [store.Store]: SSCAN of the set, or SCAN of the member keys on every master.
 func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string) error) error {
 	if ref.Layout != store.LayoutKeys {
-		return s.admin.EachMember(ctx, ref.Key, page)
+		err := s.admin.EachMember(ctx, ref.Key, page)
+		if err != nil {
+			return fmt.Errorf("scan the set: %w", err)
+		}
+
+		return nil
 	}
 
 	keys, err := keysOf(ref, "")
@@ -102,7 +107,7 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 
 	skip := append([]string{keys.Lock}, ref.Reserved...)
 
-	return s.admin.EachKey(ctx, ref.Key, func(found []string) error {
+	err = s.admin.EachKey(ctx, ref.Key, func(found []string) error {
 		ids := make([]string, 0, len(found))
 
 		for _, key := range found {
@@ -115,6 +120,11 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 
 		return page(ids)
 	})
+	if err != nil {
+		return fmt.Errorf("scan the member keys: %w", err)
+	}
+
+	return nil
 }
 
 // Contains implements [store.Store]: SMISMEMBER for a set, EXISTS for each member key, in one pipeline.
@@ -184,32 +194,6 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 	}
 
 	return changed, held, nil
-}
-
-func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
-	var keys []string
-
-	for _, batch := range change.Batches {
-		for _, id := range batch {
-			keys = append(keys, ref.Key+id)
-		}
-	}
-
-	if change.Remove {
-		removed, _, err := s.admin.Unlink(ctx, keys...)
-		if err != nil {
-			return removed, true, fmt.Errorf("remove the member keys: %w", err)
-		}
-
-		return removed, true, nil
-	}
-
-	created, err := s.admin.SetKeys(ctx, keys)
-	if err != nil {
-		return created, true, fmt.Errorf("create the member keys: %w", err)
-	}
-
-	return created, true, nil
 }
 
 // Replace implements [store.Store]: the staged import with the atomic swap of segmentadmin, under the lock that the
@@ -318,3 +302,28 @@ func (s *Store) Meta(ctx context.Context, key string) ([]store.Field, bool, erro
 	return out, ok, nil
 }
 
+func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	var keys []string
+
+	for _, batch := range change.Batches {
+		for _, id := range batch {
+			keys = append(keys, ref.Key+id)
+		}
+	}
+
+	if change.Remove {
+		removed, _, err := s.admin.Unlink(ctx, keys...)
+		if err != nil {
+			return removed, true, fmt.Errorf("remove the member keys: %w", err)
+		}
+
+		return removed, true, nil
+	}
+
+	created, err := s.admin.SetKeys(ctx, keys)
+	if err != nil {
+		return created, true, fmt.Errorf("create the member keys: %w", err)
+	}
+
+	return created, true, nil
+}

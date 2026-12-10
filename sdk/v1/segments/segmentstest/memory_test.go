@@ -2,7 +2,7 @@ package segmentstest_test
 
 import (
 	"context"
-	"iter"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -34,8 +34,11 @@ func TestMemory_helpers(t *testing.T) {
 
 	_, err := mem.WriteMeta(ctx, "m", &store.MetaWrite{UpdatedAt: "t", Layout: "set", Mode: "lookup", Members: 2})
 	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"version": "1", "members": "2", "layout": "set", "mode": "lookup", "updatedAt": "t"},
-		mem.Hash("m"))
+	assert.Equal(
+		t,
+		map[string]string{"version": "1", "members": "2", "layout": "set", "mode": "lookup", "updatedAt": "t"},
+		mem.Hash("m"),
+	)
 
 	require.NoError(t, mem.Announce(ctx, "v", "x"))
 	assert.Equal(t, "x", mem.Version("v"))
@@ -51,7 +54,7 @@ func TestMemory_injection(t *testing.T) {
 		"LOCK": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, err := mem.Lock(ctx, ref, "t", time.Minute)
 
-			return err
+			return wrapped("lock", err)
 		},
 		"UNLOCK": func(ctx context.Context, mem *segmentstest.Memory) error { return mem.Unlock(ctx, ref, "t") },
 		"SCAN": func(ctx context.Context, mem *segmentstest.Memory) error {
@@ -60,45 +63,49 @@ func TestMemory_injection(t *testing.T) {
 		"CONTAINS": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, err := mem.Contains(ctx, ref, []string{"a"})
 
-			return err
+			return wrapped("contains", err)
 		},
 		"APPLY": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, _, err := mem.Apply(ctx, ref, &store.Change{Token: "t", Batches: [][]string{{"a"}}})
 
-			return err
+			return wrapped("apply", err)
 		},
 		"REPLACE": func(ctx context.Context, mem *segmentstest.Memory) error {
-			return mem.Replace(ctx, ref, &store.Replacement{IDs: iter.Seq[string](slices.Values([]string{"a"})), Token: "t"})
+			return mem.Replace(
+				ctx,
+				ref,
+				&store.Replacement{IDs: slices.Values([]string{"a"}), Token: "t"},
+			)
 		},
 		"COUNT": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, _, err := mem.Count(ctx, ref, 1)
 
-			return err
+			return wrapped("count", err)
 		},
 		"ANNOUNCE": func(ctx context.Context, mem *segmentstest.Memory) error { return mem.Announce(ctx, "v", "x") },
 		"VALUE": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, _, err := mem.Value(ctx, "v")
 
-			return err
+			return wrapped("value", err)
 		},
 		"WRITEMETA": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, err := mem.WriteMeta(ctx, "m", &store.MetaWrite{})
 
-			return err
+			return wrapped("writemeta", err)
 		},
 		"META": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, _, err := mem.Meta(ctx, "m")
 
-			return err
+			return wrapped("meta", err)
 		},
 	}
 
-	for op, call := range ops {
-		t.Run(op, func(t *testing.T) {
+	for opName, call := range ops {
+		t.Run(opName, func(t *testing.T) {
 			t.Parallel()
 
 			mem := segmentstest.NewMemory()
-			mem.Fail(op, 1)
+			mem.Fail(opName, 1)
 			require.ErrorIs(t, call(t.Context(), mem), segmentstest.ErrInjected)
 
 			stopped, cancel := context.WithCancel(t.Context())
@@ -107,19 +114,28 @@ func TestMemory_injection(t *testing.T) {
 			require.ErrorIs(t, call(stopped, segmentstest.NewMemory()), context.Canceled)
 
 			down := segmentstest.NewMemory()
-			down.FailFrom(op, 2)
+			down.FailFrom(opName, 2)
 			_ = call(t.Context(), down) // the first call works
 			require.ErrorIs(t, call(t.Context(), down), segmentstest.ErrInjected)
 
 			var after bool
 
 			hooked := segmentstest.NewMemory()
-			hooked.AfterCall(op, func() { after = true })
+			hooked.AfterCall(opName, func() { after = true })
 			_ = call(t.Context(), hooked)
 
-			if op == "LOCK" || op == "APPLY" || op == "REPLACE" {
+			if opName == "LOCK" || opName == "APPLY" || opName == "REPLACE" {
 				assert.True(t, after)
 			}
 		})
 	}
+}
+
+// wrapped names the call in an error, and keeps a missing one missing.
+func wrapped(call string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%s: %w", call, err)
 }

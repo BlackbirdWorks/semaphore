@@ -23,13 +23,17 @@ import (
 )
 
 const (
+	nameGrace    = "grace"
 	relayTTL     = time.Minute
 	relayTimeout = 10 * time.Second
 	versionOf    = "semaphore:segment:vip:version"
 )
 
+// box holds a client, so that a helper returns a type and not an interface.
+type box struct{ valkey.Client }
+
 // valkeyOf starts a real Valkey and returns a client of it that the test closes.
-func valkeyOf(t *testing.T) (valkey.Client, *segmenttest.Server) {
+func valkeyOf(t *testing.T) *box {
 	t.Helper()
 
 	srv := segmenttest.StartServer(t, segmenttest.ValkeyImage)
@@ -42,14 +46,20 @@ func valkeyOf(t *testing.T) (valkey.Client, *segmenttest.Server) {
 	require.Eventually(t, func() bool { return client.Do(t.Context(), client.B().Ping().Build()).Error() == nil },
 		30*time.Second, 100*time.Millisecond, "the server does not answer")
 
-	return client, srv
+	return &box{Client: client}
+}
+
+func startNode(tb testing.TB) *segmenttest.Server {
+	tb.Helper()
+
+	return segmenttest.StartServer(tb, segmenttest.ValkeyImage)
 }
 
 func TestDocker_contract(t *testing.T) {
 	t.Parallel()
 
 	for name, start := range map[string]func(testing.TB) *segmenttest.Server{
-		"a Valkey node": func(tb testing.TB) *segmenttest.Server { return segmenttest.StartServer(tb, segmenttest.ValkeyImage) },
+		"a Valkey node":    startNode,
 		"a Valkey cluster": segmenttest.StartCluster,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -73,10 +83,10 @@ func runContract(t *testing.T, start func(testing.TB) *segmenttest.Server) {
 	segmentstest.RunContract(t, func(t *testing.T) store.Store {
 		t.Helper()
 
-		st, err := valkeystore.New(client)
-		require.NoError(t, err)
+		backend, newErr := valkeystore.New(client)
+		require.NoError(t, newErr)
 
-		return st
+		return backend
 	})
 }
 
@@ -89,14 +99,14 @@ func (c *manualClock) advance(d time.Duration) { c.nanos.Add(int64(d)) }
 
 // relayOf is what a relay does with the segments: the provider over the same Valkey, and a resolver with a cache that
 // lives relayTTL on a clock of the test.
-func relayOf(t *testing.T, client valkey.Client, clk *manualClock) (*valkeysegment.Provider, *resolver.Resolver) {
+func relayOf(t *testing.T, client *box, clk *manualClock) (*valkeysegment.Provider, *resolver.Resolver) {
 	t.Helper()
 
 	prov, err := valkeysegment.New(client, &valkeysegment.Options{
 		Timeout: relayTimeout,
 		Segments: map[string]valkeysegment.SegmentOptions{
-			"vip":  {Key: vipKey, VersionKey: versionOf, Snapshot: true},
-			"cats": {Key: catsKey, Layout: valkeysegment.LayoutKeys},
+			segVIP:  {Key: vipKey, VersionKey: versionOf, Snapshot: true},
+			segCats: {Key: catsKey, Layout: valkeysegment.LayoutKeys},
 		},
 	})
 	require.NoError(t, err)
@@ -120,113 +130,149 @@ func relayOf(t *testing.T, client valkey.Client, clk *manualClock) (*valkeysegme
 	return prov, res
 }
 
-func stateOf(t *testing.T, res *resolver.Resolver, name, id string) segment.State {
+func stateOf(t *testing.T, res *resolver.Resolver, id string) segment.State {
 	t.Helper()
 
-	lookups := []segment.Lookup{{Segment: name, ID: id}}
+	lookups := []segment.Lookup{{Segment: segCats, ID: id}}
 	require.NoError(t, res.Contains(t.Context(), lookups))
 
 	return lookups[0].State
 }
 
-func TestDocker_writerAndRelay(t *testing.T) {
-	t.Parallel()
+// env is a real Valkey with a writer and the view of a relay of the same segments.
+type env struct {
+	clock   *manualClock
+	backend *valkeystore.Store
+	writer  *segments.Writer
+	prov    *valkeysegment.Provider
+	relay   *resolver.Resolver
+}
 
-	client, _ := valkeyOf(t)
+func newEnv(t *testing.T) *env {
+	t.Helper()
 
-	st, err := valkeystore.New(client)
+	client := valkeyOf(t)
+
+	backend, err := valkeystore.New(client)
 	require.NoError(t, err)
 
-	writer, err := segments.New(st, definitions(), segments.WithNormalize(resolver.NormalizeTrimLower))
+	writer, err := segments.New(backend, definitions(), segments.WithNormalize(resolver.NormalizeTrimLower))
 	require.NoError(t, err)
 
 	clk := &manualClock{}
 	clk.nanos.Store(time.Now().UnixNano()) // only a starting point: the clock then moves by the test alone
-	prov, res := relayOf(t, client, clk)
+	prov, relay := relayOf(t, client, clk)
 
-	t.Run("a lookup change is seen by a relay after its cache time", func(t *testing.T) {
-		rep, err := writer.Set(t.Context(), "cats", []string{"Ada", "grace"})
-		require.NoError(t, err)
-		assert.Equal(t, int64(2), rep.Added)
-		assert.Empty(t, rep.Version)
+	return &env{clock: clk, backend: backend, writer: writer, prov: prov, relay: relay}
+}
 
-		assert.Equal(t, segment.Member, stateOf(t, res, "cats", " ADA "))
-		assert.Equal(t, segment.NotMember, stateOf(t, res, "cats", "linus"))
+func TestDocker_lookupChangeIsSeenAfterTheCacheTime(t *testing.T) {
+	t.Parallel()
 
-		_, err = writer.Set(t.Context(), "cats", []string{"grace", "linus"})
-		require.NoError(t, err)
+	env := newEnv(t)
 
-		// in place, nothing announced: the relay answers from its cache until the entry expires
-		assert.Equal(t, segment.Member, stateOf(t, res, "cats", "ada"))
-		assert.Equal(t, segment.NotMember, stateOf(t, res, "cats", "linus"))
+	rep, err := env.writer.Set(t.Context(), segCats, []string{"Ada", nameGrace})
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), rep.Added)
+	assert.Empty(t, rep.Version)
 
-		clk.advance(relayTTL + time.Second)
+	assert.Equal(t, segment.Member, stateOf(t, env.relay, " ADA "))
+	assert.Equal(t, segment.NotMember, stateOf(t, env.relay, "linus"))
 
-		assert.Equal(t, segment.NotMember, stateOf(t, res, "cats", "ada"))
-		assert.Equal(t, segment.Member, stateOf(t, res, "cats", "linus"))
-	})
+	_, err = env.writer.Set(t.Context(), segCats, []string{nameGrace, "linus"})
+	require.NoError(t, err)
 
-	t.Run("a snapshot change is announced once and every relay pulls it", func(t *testing.T) {
-		before, err := prov.Version(t.Context(), "vip")
-		require.NoError(t, err)
+	// in place, nothing announced: the relay answers from its cache until the entry expires
+	assert.Equal(t, segment.Member, stateOf(t, env.relay, "ada"))
+	assert.Equal(t, segment.NotMember, stateOf(t, env.relay, "linus"))
 
-		rep, err := writer.Set(t.Context(), "vip", []string{"a", "b", "c"})
-		require.NoError(t, err)
-		assert.Equal(t, int64(3), rep.Added)
-		assert.NotEmpty(t, rep.Version)
+	env.clock.advance(relayTTL + time.Second)
 
-		after, err := prov.Version(t.Context(), "vip")
-		require.NoError(t, err)
-		assert.Contains(t, after, rep.Version)
-		assert.NotEqual(t, before, after)
-		assert.ElementsMatch(t, []string{"a", "b", "c"}, pulled(t, prov, "vip"))
+	assert.Equal(t, segment.NotMember, stateOf(t, env.relay, "ada"))
+	assert.Equal(t, segment.Member, stateOf(t, env.relay, "linus"))
+}
 
-		same, err := writer.Set(t.Context(), "vip", []string{"c", "b", "a"})
-		require.NoError(t, err)
-		assert.Zero(t, same.Writes)
+func TestDocker_snapshotChangeIsAnnouncedOnce(t *testing.T) {
+	t.Parallel()
 
-		unchanged, err := prov.Version(t.Context(), "vip")
-		require.NoError(t, err)
-		assert.Equal(t, after, unchanged, "the same list announces nothing")
+	env := newEnv(t)
 
-		_, err = writer.Set(t.Context(), "vip", []string{"c", "d", "e", "f"})
-		require.NoError(t, err)
-		assert.ElementsMatch(t, []string{"c", "d", "e", "f"}, pulled(t, prov, "vip"))
-	})
+	before, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
 
-	t.Run("the reads match what the relay reads", func(t *testing.T) {
-		got, err := writer.Contains(t.Context(), "cats", " GRACE ", "ada", "linus")
-		require.NoError(t, err)
-		assert.Equal(t, []bool{true, false, true}, got)
+	rep, err := env.writer.Set(t.Context(), segVIP, []string{"a", "b", "c"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), rep.Added)
+	assert.NotEmpty(t, rep.Version)
 
-		var members []string
+	after, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Contains(t, after, rep.Version)
+	assert.NotEqual(t, before, after)
+	assert.ElementsMatch(t, []string{"a", "b", "c"}, pulled(t, env.prov, segVIP))
 
-		for id, memberErr := range writer.Members(t.Context(), "vip") {
-			require.NoError(t, memberErr)
+	same, err := env.writer.Set(t.Context(), segVIP, []string{"c", "b", "a"})
+	require.NoError(t, err)
+	assert.Zero(t, same.Writes)
 
-			members = append(members, id)
-		}
+	unchanged, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Equal(t, after, unchanged, "the same list announces nothing")
 
-		assert.ElementsMatch(t, []string{"c", "d", "e", "f"}, members)
+	_, err = env.writer.Set(t.Context(), segVIP, []string{"c", "d", "e", "f"})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"c", "d", "e", "f"}, pulled(t, env.prov, segVIP))
+}
 
-		stat, err := writer.Stat(t.Context(), "vip")
-		require.NoError(t, err)
-		assert.Equal(t, int64(4), stat.Count)
-		require.NotNil(t, stat.Meta)
-		assert.Equal(t, [3]any{"set", "snapshot", int64(4)}, [3]any{stat.Meta.Layout, stat.Meta.Mode, stat.Meta.Members})
-	})
+func TestDocker_readsMatchWhatTheRelayReads(t *testing.T) {
+	t.Parallel()
 
-	t.Run("a second writer is refused while the first one runs", func(t *testing.T) {
-		ref := refOf("vip")
+	env := newEnv(t)
 
-		held, err := st.Lock(t.Context(), ref, "someone", time.Minute)
-		require.NoError(t, err)
-		require.True(t, held)
+	_, err := env.writer.Set(t.Context(), segCats, []string{nameGrace, "linus"})
+	require.NoError(t, err)
 
-		_, err = writer.Set(t.Context(), "vip", []string{"z"})
-		require.ErrorIs(t, err, segments.ErrWriterRunning)
-		require.NoError(t, st.Unlock(t.Context(), ref, "someone"))
-	})
+	_, err = env.writer.Set(t.Context(), segVIP, []string{"c", "d", "e", "f"})
+	require.NoError(t, err)
+
+	got, err := env.writer.Contains(t.Context(), segCats, " GRACE ", "ada", "linus")
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true, false, true}, got)
+
+	var members []string
+
+	for id, memberErr := range env.writer.Members(t.Context(), segVIP) {
+		require.NoError(t, memberErr)
+
+		members = append(members, id)
+	}
+
+	assert.ElementsMatch(t, []string{"c", "d", "e", "f"}, members)
+
+	stat, err := env.writer.Stat(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), stat.Count)
+	require.NotNil(t, stat.Meta)
+	assert.Equal(
+		t,
+		[3]any{layoutSet, modeSnapshot, int64(4)},
+		[3]any{stat.Meta.Layout, stat.Meta.Mode, stat.Meta.Members},
+	)
+}
+
+func TestDocker_secondWriterIsRefused(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+	ref := refOf(segVIP)
+
+	held, err := env.backend.Lock(t.Context(), ref, "someone", time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, err = env.writer.Set(t.Context(), segVIP, []string{"z"})
+	require.ErrorIs(t, err, segments.ErrWriterRunning)
+	require.NoError(t, env.backend.Unlock(t.Context(), ref, "someone"))
 }
 
 func pulled(t *testing.T, prov *valkeysegment.Provider, name string) []string {
@@ -246,12 +292,12 @@ func pulled(t *testing.T, prov *valkeysegment.Provider, name string) []string {
 func TestDocker_largeChangeSwaps(t *testing.T) {
 	t.Parallel()
 
-	client, _ := valkeyOf(t)
+	client := valkeyOf(t)
 
-	st, err := valkeystore.New(client)
+	backend, err := valkeystore.New(client)
 	require.NoError(t, err)
 
-	writer, err := segments.New(st, definitions())
+	writer, err := segments.New(backend, definitions())
 	require.NoError(t, err)
 
 	first := make([]string, 0, 3000)
@@ -259,19 +305,19 @@ func TestDocker_largeChangeSwaps(t *testing.T) {
 		first = append(first, "m-"+string(rune('a'+i%26))+"-"+time.Duration(i).String())
 	}
 
-	rep, err := writer.Set(t.Context(), "vip", first)
+	rep, err := writer.Set(t.Context(), segVIP, first)
 	require.NoError(t, err)
 	assert.True(t, rep.Swapped, "the first load of a snapshot set is a swap")
 
 	second := append([]string{"new-1", "new-2"}, first[:1000]...)
 
-	rep, err = writer.Set(t.Context(), "vip", second)
+	rep, err = writer.Set(t.Context(), segVIP, second)
 	require.NoError(t, err)
 	assert.True(t, rep.Swapped)
 	assert.Equal(t, int64(2), rep.Added)
 	assert.Equal(t, int64(2000), rep.Removed)
 
-	stat, err := writer.Stat(t.Context(), "vip")
+	stat, err := writer.Stat(t.Context(), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1002), stat.Count)
 	assert.Equal(t, int64(2), stat.Meta.Version)

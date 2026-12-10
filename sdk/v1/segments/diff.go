@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"iter"
 	"slices"
 	"strings"
 	"unicode"
@@ -20,7 +19,7 @@ import (
 type Source = segmentadmin.Source
 
 // NewSource returns a [Source] of ids that are already separated.
-func NewSource(ids []string) Source { return segmentadmin.NewSliceSource(ids) }
+func NewSource(ids []string) *segmentadmin.SliceSource { return segmentadmin.NewSliceSource(ids) }
 
 // member states of the map that a diff builds.
 const (
@@ -133,8 +132,11 @@ func (r *run) start(ctx context.Context) error {
 		var lockErr error
 
 		held, lockErr = r.writer.store.Lock(ctx, &r.seg.ref, r.token, r.writer.cfg.lockTTL)
+		if lockErr != nil {
+			return fmt.Errorf("lock: %w", lockErr)
+		}
 
-		return lockErr
+		return nil
 	})
 	if err != nil {
 		r.locked = true // it may have been taken: release it by token
@@ -400,7 +402,7 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 	}
 
 	err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
-		IDs: iter.Seq[string](ids), Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
+		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
 		AllowEmpty: r.call.allowEmpty,
 	})
 	if err != nil {
@@ -559,4 +561,3 @@ func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 
 	return r.rep, err
 }
-

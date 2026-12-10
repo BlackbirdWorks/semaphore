@@ -79,34 +79,49 @@ type Field struct {
 	Name, Value string
 }
 
-// Store is what a store of segment members offers to the writer. Every method takes the context of the call. An error
-// of an adapter names the command and never its arguments or a member id.
-type Store interface {
+// Locker is the lock that lets one writer of a segment at a time work.
+type Locker interface {
 	// Lock takes the lock of the segment for the token, for ttl, and tells whether it is the token's: a second call
 	// with the same token is answered true (a call whose reply was lost can be sent again), another token false.
 	Lock(ctx context.Context, ref *Ref, token string, ttl time.Duration) (held bool, err error)
 	// Unlock releases the lock if, and only if, it holds the token.
 	Unlock(ctx context.Context, ref *Ref, token string) error
+}
+
+// Reader is the reads of a segment.
+type Reader interface {
 	// Scan reads the member ids a page at a time, with a cursor (never the whole set in one reply), and hands each page
 	// to page. An id may come more than once. page returning an error stops the scan with that error.
 	Scan(ctx context.Context, ref *Ref, page func(ids []string) error) error
 	// Contains tells for each id whether it is a member, in one round trip.
 	Contains(ctx context.Context, ref *Ref, ids []string) ([]bool, error)
+	// Count counts the members. It may stop at limit (more is true when it did).
+	Count(ctx context.Context, ref *Ref, limit int) (count int64, more bool, err error)
+	// Value reads the version key; ok is false when it does not exist.
+	Value(ctx context.Context, key string) (value string, ok bool, err error)
+	// Meta reads the metadata hash; ok is false when it does not exist.
+	Meta(ctx context.Context, key string) (fields []Field, ok bool, err error)
+}
+
+// Writer is the changes of a segment. Apply and Replace need the lock with the token of the writer.
+type Writer interface {
 	// Apply adds the batches (or removes them) if, and only if, the lock holds the token; held is false when it does
 	// not, and nothing is written by the batch that found out. changed counts the ids that were new (or removed).
 	Apply(ctx context.Context, ref *Ref, change *Change) (changed int64, held bool, err error)
 	// Replace makes the members exactly the ids, so that a reader sees the old list or the new one and never a part.
 	// It needs the lock with the token; it leaves it held.
 	Replace(ctx context.Context, ref *Ref, rep *Replacement) error
-	// Count counts the members. It may stop at limit (more is true when it did).
-	Count(ctx context.Context, ref *Ref, limit int) (count int64, more bool, err error)
 	// Announce writes a value to the version key that the relays watch.
 	Announce(ctx context.Context, key, value string) error
-	// Value reads the version key; ok is false when it does not exist.
-	Value(ctx context.Context, key string) (value string, ok bool, err error)
 	// WriteMeta records a change in the metadata hash of a segment in one step: the version grows by one and the other
 	// fields are set. It returns the new version.
 	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
-	// Meta reads the metadata hash; ok is false when it does not exist.
-	Meta(ctx context.Context, key string) (fields []Field, ok bool, err error)
+}
+
+// Store is what a store of segment members offers to the writer. Every method takes the context of the call. An error
+// of an adapter names the command and never its arguments or a member id.
+type Store interface {
+	Locker
+	Reader
+	Writer
 }

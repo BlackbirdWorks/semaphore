@@ -2,6 +2,8 @@ package admintest_test
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,15 +15,18 @@ import (
 )
 
 const (
-	member1   = "k:1"
-	member2   = "k:2"
-	live      = "p:{s}"
-	tmp       = "p:{s}:import:t:new"
-	old       = "p:{s}:import:t:old"
-	lock      = "p:{s}:import:lock"
-	last      = "p:{s}:import:last"
-	committed = "p:{s}:import:committed"
-	token     = "t"
+	memberKey1 = "p:1"
+	memberKey2 = "p:2"
+	memberKey3 = "p:3"
+	member1    = "k:1"
+	member2    = "k:2"
+	live       = "p:{s}"
+	tmp        = "p:{s}:import:t:new"
+	old        = "p:{s}:import:t:old"
+	lock       = "p:{s}:import:lock"
+	last       = "p:{s}:import:last"
+	committed  = "p:{s}:import:committed"
+	token      = "t"
 )
 
 func commitOf(want int64) *segmentadmin.Commit {
@@ -242,3 +247,78 @@ func TestFake_failures(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, fell)
 }
+
+func TestFake_readAndWriteCases(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range admintest.StoreCases() {
+		if !slices.Contains(newCases(), tt.Name) {
+			continue
+		}
+
+		t.Run(tt.Name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.Want, tt.Run(t.Context(), t, admintest.New()))
+		})
+	}
+}
+
+// newCases are the cases of the commands that read members and write batches and metadata.
+func newCases() []string {
+	return []string{
+		"the members of a set are read by cursor",
+		"the keys under a prefix are read by cursor",
+		"a run of batches is applied only while the lock holds the token",
+		"the metadata counts its version and keeps the members",
+	}
+}
+
+func TestFake_scans(t *testing.T) {
+	t.Parallel()
+
+	fake := admintest.New()
+	fake.WithPageSize(2, true)
+
+	_, err := fake.SAdd(t.Context(), live, []string{"a", "b", "c"}, 0)
+	require.NoError(t, err)
+
+	_, err = fake.SetKeys(t.Context(), []string{memberKey1, memberKey2, memberKey3, "q:1"})
+	require.NoError(t, err)
+
+	var members, keys [][]string
+
+	require.NoError(t, fake.EachMember(t.Context(), live, func(page []string) error {
+		members = append(members, page)
+
+		return nil
+	}))
+	require.NoError(t, fake.EachKey(t.Context(), "p:", func(page []string) error {
+		keys = append(keys, page)
+
+		return nil
+	}))
+
+	assert.Equal(t, [][]string{{"a", "b"}, {"a", "b"}, {"c"}, {"c"}}, members)
+	assert.Equal(t, [][]string{{memberKey1, memberKey2}, {memberKey1, memberKey2}, {memberKey3}, {memberKey3}}, keys)
+
+	stop := errStopScan
+
+	require.ErrorIs(t, fake.EachMember(t.Context(), live, func([]string) error { return stop }), stop)
+
+	fake.Fail("SSCAN", 1)
+	require.ErrorIs(t, fake.EachMember(t.Context(), live, func([]string) error { return nil }), admintest.ErrInjected)
+
+	fake.Fail("SCAN", 1)
+	require.ErrorIs(t, fake.EachKey(t.Context(), "p:", func([]string) error { return nil }), admintest.ErrInjected)
+
+	fake.Fail("HGETALL", 1)
+
+	_, _, err = fake.Fields(t.Context(), live)
+	require.ErrorIs(t, err, admintest.ErrInjected)
+
+	assert.Equal(t, []string{memberKey1, memberKey2, memberKey3, live, "q:1"}, fake.Keys())
+}
+
+// errStopScan is what a page callback returns to end a scan.
+var errStopScan = errors.New("stop")

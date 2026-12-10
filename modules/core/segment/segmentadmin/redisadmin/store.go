@@ -311,7 +311,7 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 var errCounted = errors.New("counted")
 
 // EachKey implements [segmentadmin.Store].
-func (s *Store) EachKey(ctx context.Context, prefix string, fn func(keys []string) error) error {
+func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
 	var mu sync.Mutex
 
 	each := func(ctx context.Context, node *redis.Client) error {
@@ -319,7 +319,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, fn func(keys []strin
 			mu.Lock()
 			defer mu.Unlock()
 
-			return fn(keys)
+			return visit(keys)
 		})
 	}
 
@@ -338,7 +338,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, fn func(keys []strin
 }
 
 // scanRedis reads the keys of one node.
-func scanRedis(ctx context.Context, node *redis.Client, prefix string, fn func(keys []string) error) error {
+func scanRedis(ctx context.Context, node *redis.Client, prefix string, visit func(keys []string) error) error {
 	var cursor uint64
 
 	for {
@@ -347,7 +347,7 @@ func scanRedis(ctx context.Context, node *redis.Client, prefix string, fn func(k
 			return storeErr("SCAN", err)
 		}
 
-		err = fn(keys)
+		err = visit(keys)
 		if err != nil {
 			return err
 		}
@@ -361,7 +361,7 @@ func scanRedis(ctx context.Context, node *redis.Client, prefix string, fn func(k
 }
 
 // EachMember implements [segmentadmin.Store].
-func (s *Store) EachMember(ctx context.Context, key string, fn func(members []string) error) error {
+func (s *Store) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
 	var cursor uint64
 
 	for {
@@ -370,7 +370,7 @@ func (s *Store) EachMember(ctx context.Context, key string, fn func(members []st
 			return storeErr("SSCAN", err)
 		}
 
-		err = fn(members)
+		err = visit(members)
 		if err != nil {
 			return err
 		}
@@ -407,7 +407,9 @@ func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64,
 	keys := []string{apply.Lock, apply.Key}
 
 	for i, batch := range apply.Batches {
-		args := append([]any{apply.Token, apply.TTL.Milliseconds(), segmentadmin.ScriptVerb(apply.Remove)}, toAny(batch)...)
+		args := append(
+			[]any{apply.Token, apply.TTL.Milliseconds(), segmentadmin.ScriptVerb(apply.Remove)},
+			toAny(batch)...)
 		cmds[i] = s.apply.Eval(ctx, pipe, keys, args...)
 	}
 

@@ -29,27 +29,27 @@ func TestWriter_Contains(t *testing.T) {
 		wantLookup []string
 	}{
 		{
-			name: "one round trip, answers in the order of the ids", segment: "vip", seed: []string{"a", "c"},
-			ids: []string{"c", "b", "a"}, want: []bool{true, false, true}, wantLookup: []string{"CONTAINS vip"},
+			name: "one round trip, answers in the order of the ids", segment: segVIP, seed: []string{"a", "c"},
+			ids: []string{"c", "b", "a"}, want: []bool{true, false, true}, wantLookup: []string{containsVIP},
 		},
 		{
-			name: "member keys too", segment: "cats", seed: []string{"a"}, ids: []string{"a", "b"},
+			name: "member keys too", segment: segCats, seed: []string{"a"}, ids: []string{"a", "b"},
 			want: []bool{true, false}, wantLookup: []string{"CONTAINS cats"},
 		},
 		{
-			name: "ids are normalised as the relay does", segment: "vip", seed: []string{"a"},
-			ids:  []string{" A ", "toolong", "\xff", "", "a\nb"}, opts: []segments.Option{
+			name: "ids are normalised as the relay does", segment: segVIP, seed: []string{"a"},
+			ids: []string{" A ", "toolong", "\xff", "", "a\nb"}, opts: []segments.Option{
 				segments.WithNormalize(resolver.NormalizeTrimLower), segments.WithMaxIDBytes(4),
 			},
-			want: []bool{true, false, false, false, false}, wantLookup: []string{"CONTAINS vip"},
+			want: []bool{true, false, false, false, false}, wantLookup: []string{containsVIP},
 		},
-		{name: "no id asks nothing", segment: "vip", want: []bool{}},
-		{name: "only ids that cannot be members asks nothing", segment: "vip", ids: []string{""}, want: []bool{false}},
+		{name: "no id asks nothing", segment: segVIP, want: []bool{}},
+		{name: "only ids that cannot be members asks nothing", segment: segVIP, ids: []string{""}, want: []bool{false}},
 		{
-			name: "a store that fails", segment: "vip", ids: []string{"a"}, wantErr: segmentstest.ErrInjected,
-			prepare: func(mem *segmentstest.Memory) { mem.Fail("CONTAINS", 1) }, wantLookup: []string{"CONTAINS vip"},
+			name: "a store that fails", segment: segVIP, ids: []string{"a"}, wantErr: segmentstest.ErrInjected,
+			prepare: func(mem *segmentstest.Memory) { mem.Fail("CONTAINS", 1) }, wantLookup: []string{containsVIP},
 		},
-		{name: "an unknown segment", segment: "nope", ids: []string{"a"}, wantErr: segments.ErrUnknownSegment},
+		{name: "an unknown segment", segment: segNope, ids: []string{"a"}, wantErr: segments.ErrUnknownSegment},
 	}
 
 	for _, tt := range tests {
@@ -80,19 +80,25 @@ func TestWriter_Members(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr   error
 		name      string
 		segment   string
 		seed      []string
+		wantIDs   []string
 		stopAfter int
 		fail      bool
-		wantIDs   []string
-		wantErr   error
 	}{
-		{name: "a set", segment: "vip", seed: []string{"b", "a", "c"}, wantIDs: []string{"a", "b", "c"}},
-		{name: "member keys", segment: "cats", seed: []string{"b", "a"}, wantIDs: []string{"a", "b"}},
-		{name: "break stops the scan", segment: "vip", seed: []string{"a", "b", "c"}, stopAfter: 2, wantIDs: []string{"a", "b"}},
-		{name: "a failing scan ends with its error", segment: "vip", fail: true, wantErr: segmentstest.ErrInjected},
-		{name: "an unknown segment", segment: "nope", wantErr: segments.ErrUnknownSegment},
+		{name: "a set", segment: segVIP, seed: []string{"b", "a", "c"}, wantIDs: []string{"a", "b", "c"}},
+		{name: "member keys", segment: segCats, seed: []string{"b", "a"}, wantIDs: []string{"a", "b"}},
+		{
+			name:      "break stops the scan",
+			segment:   segVIP,
+			seed:      []string{"a", "b", "c"},
+			stopAfter: 2,
+			wantIDs:   []string{"a", "b"},
+		},
+		{name: "a failing scan ends with its error", segment: segVIP, fail: true, wantErr: segmentstest.ErrInjected},
+		{name: "an unknown segment", segment: segNope, wantErr: segments.ErrUnknownSegment},
 	}
 
 	for _, tt := range tests {
@@ -149,33 +155,41 @@ func TestWriter_Stat(t *testing.T) {
 		seed    []string
 		want    segments.Stats
 	}{
-		{name: "an empty segment", segment: "vip", want: segments.Stats{}},
+		{name: "an empty segment", segment: segVIP, want: segments.Stats{}},
 		{
-			name: "members, version and metadata", segment: "vip", seed: []string{"a", "b"},
+			name: "members, version and metadata", segment: segVIP, seed: []string{"a", "b"},
 			prepare: func(mem *segmentstest.Memory) {
 				_ = mem.Announce(context.Background(), vipVersion, "v1")
 				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
-					UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "snapshot", Members: 2,
+					UpdatedAt: "2026-12-09T10:00:00Z", Layout: layoutSet, Mode: modeSnapshot, Members: 2,
 				})
 			},
 			want: segments.Stats{
-				Count: 2, Version: "v1", HasVersion: true,
-				Meta: &segments.Meta{Version: 1, Members: 2, Layout: "set", Mode: "snapshot", UpdatedAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)},
+				Count:      2,
+				Version:    "v1",
+				HasVersion: true,
+				Meta: &segments.Meta{
+					Version:   1,
+					Members:   2,
+					Layout:    "set",
+					Mode:      "snapshot",
+					UpdatedAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+				},
 			},
 		},
 		{
-			name: "count fails", segment: "vip", wantErr: segmentstest.ErrInjected,
+			name: "count fails", segment: segVIP, wantErr: segmentstest.ErrInjected,
 			prepare: func(mem *segmentstest.Memory) { mem.Fail("COUNT", 1) },
 		},
 		{
-			name: "version fails", segment: "vip", wantErr: segmentstest.ErrInjected,
+			name: "version fails", segment: segVIP, wantErr: segmentstest.ErrInjected,
 			prepare: func(mem *segmentstest.Memory) { mem.Fail("VALUE", 1) },
 		},
 		{
-			name: "metadata fails", segment: "vip", wantErr: segmentstest.ErrInjected,
+			name: "metadata fails", segment: segVIP, wantErr: segmentstest.ErrInjected,
 			prepare: func(mem *segmentstest.Memory) { mem.Fail("META", 1) },
 		},
-		{name: "unknown", segment: "nope", wantErr: segments.ErrUnknownSegment},
+		{name: "unknown", segment: segNope, wantErr: segments.ErrUnknownSegment},
 	}
 
 	for _, tt := range tests {
@@ -216,7 +230,7 @@ func TestReadMeta(t *testing.T) {
 			name: "written", wantFound: true,
 			prepare: func(mem *segmentstest.Memory) {
 				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
-					UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "snapshot", Members: 7,
+					UpdatedAt: "2026-12-09T10:00:00Z", Layout: layoutSet, Mode: modeSnapshot, Members: 7,
 				})
 			},
 		},
@@ -228,7 +242,7 @@ func TestReadMeta(t *testing.T) {
 			name: "a time that is not RFC 3339", wantFound: true, wantErr: segments.ErrBadMeta,
 			prepare: func(mem *segmentstest.Memory) {
 				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
-					UpdatedAt: "yesterday", Layout: "set", Mode: "snapshot",
+					UpdatedAt: "yesterday", Layout: layoutSet, Mode: modeSnapshot,
 				})
 			},
 		},
@@ -243,7 +257,7 @@ func TestReadMeta(t *testing.T) {
 				tt.prepare(mem)
 			}
 
-			meta, found, err := segments.ReadMeta(t.Context(), mem, segments.MetaKey("", "vip"))
+			meta, found, err := segments.ReadMeta(t.Context(), mem, segments.MetaKey("", segVIP))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {

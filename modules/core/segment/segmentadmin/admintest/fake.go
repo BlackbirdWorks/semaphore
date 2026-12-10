@@ -26,20 +26,20 @@ var ErrCrossSlot = errors.New("CROSSSLOT keys in request don't hash to the same 
 
 // Fake is an in-memory store. It is safe for concurrent use. It records every call as "<OP> <key>" (never a member).
 type Fake struct {
-	sets     map[string]map[string]struct{}
-	strs     map[string]string
+	lost     map[string]int
+	lostAll  map[string]bool
 	hashes   map[string]map[string]string
 	ttls     map[string]time.Duration
 	failures map[string]int
 	failFrom map[string]int
-	lost     map[string]int
-	lostAll  map[string]bool
+	strs     map[string]string
 	seen     map[string]int
+	sets     map[string]map[string]struct{}
 	after    map[string]func()
 	calls    []string
+	pageSize int
 	mu       sync.Mutex
 	noUnlink bool
-	pageSize int
 	twice    bool
 }
 
@@ -48,9 +48,16 @@ var _ segmentadmin.Store = (*Fake)(nil)
 // New returns an empty store.
 func New() *Fake {
 	return &Fake{
-		sets: map[string]map[string]struct{}{}, strs: map[string]string{}, hashes: map[string]map[string]string{}, ttls: map[string]time.Duration{},
-		failures: map[string]int{}, failFrom: map[string]int{}, lost: map[string]int{}, lostAll: map[string]bool{},
-		seen: map[string]int{}, after: map[string]func(){},
+		sets:     map[string]map[string]struct{}{},
+		strs:     map[string]string{},
+		hashes:   map[string]map[string]string{},
+		ttls:     map[string]time.Duration{},
+		failures: map[string]int{},
+		failFrom: map[string]int{},
+		lost:     map[string]int{},
+		lostAll:  map[string]bool{},
+		seen:     map[string]int{},
+		after:    map[string]func(){},
 	}
 }
 
@@ -557,33 +564,8 @@ func (f *Fake) CountKeys(ctx context.Context, prefix string, limit int) (int, bo
 	return count, false, nil
 }
 
-// pages cuts a sorted list into the pages that a scan answers.
-func (f *Fake) pages(items []string) [][]string {
-	slices.Sort(items)
-
-	size := f.pageSize
-	if size <= 0 {
-		size = segmentadmin.ScanCount
-	}
-
-	var out [][]string
-
-	for len(items) > 0 {
-		n := min(size, len(items))
-		out = append(out, items[:n:n])
-
-		if f.twice {
-			out = append(out, items[:n:n])
-		}
-
-		items = items[n:]
-	}
-
-	return out
-}
-
 // EachMember implements [segmentadmin.Store].
-func (f *Fake) EachMember(ctx context.Context, key string, fn func(members []string) error) error {
+func (f *Fake) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
 	f.mu.Lock()
 
 	err := f.enter(ctx, "SSCAN", key)
@@ -602,11 +584,11 @@ func (f *Fake) EachMember(ctx context.Context, key string, fn func(members []str
 
 	f.mu.Unlock()
 
-	return eachPage(pages, fn)
+	return eachPage(pages, visit)
 }
 
 // EachKey implements [segmentadmin.Store]: the string keys that start with the prefix.
-func (f *Fake) EachKey(ctx context.Context, prefix string, fn func(keys []string) error) error {
+func (f *Fake) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
 	f.mu.Lock()
 
 	err := f.enter(ctx, "SCAN", prefix)
@@ -628,12 +610,12 @@ func (f *Fake) EachKey(ctx context.Context, prefix string, fn func(keys []string
 
 	f.mu.Unlock()
 
-	return eachPage(pages, fn)
+	return eachPage(pages, visit)
 }
 
-func eachPage(pages [][]string, fn func([]string) error) error {
+func eachPage(pages [][]string, visit func([]string) error) error {
 	for _, page := range pages {
-		err := fn(page)
+		err := visit(page)
 		if err != nil {
 			return err
 		}
@@ -752,6 +734,31 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 	hash["members"] = strconv.FormatInt(members, 10)
 
 	return version, nil
+}
+
+// pages cuts a sorted list into the pages that a scan answers.
+func (f *Fake) pages(items []string) [][]string {
+	slices.Sort(items)
+
+	size := f.pageSize
+	if size <= 0 {
+		size = segmentadmin.ScanCount
+	}
+
+	var out [][]string
+
+	for len(items) > 0 {
+		cut := min(size, len(items))
+		out = append(out, items[:cut:cut])
+
+		if f.twice {
+			out = append(out, items[:cut:cut])
+		}
+
+		items = items[cut:]
+	}
+
+	return out
 }
 
 // enter records a call and returns the injected failure or the end of the context. The caller holds the lock.

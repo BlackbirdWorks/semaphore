@@ -2,10 +2,9 @@ package valkeystore_test
 
 import (
 	"context"
-	"iter"
 	"slices"
-	"time"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,7 +16,10 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-func clientOf(t *testing.T, addr string) valkey.Client {
+// box holds a client, so that a helper returns a type and not an interface.
+type box struct{ valkey.Client }
+
+func clientOf(t *testing.T, addr string) *box {
 	t.Helper()
 
 	client, err := valkey.NewClient(valkey.ClientOption{
@@ -27,7 +29,7 @@ func clientOf(t *testing.T, addr string) valkey.Client {
 
 	t.Cleanup(client.Close)
 
-	return client
+	return &box{Client: client}
 }
 
 func TestStore_contract(t *testing.T) {
@@ -38,19 +40,19 @@ func TestStore_contract(t *testing.T) {
 	segmentstest.RunContract(t, func(t *testing.T) store.Store {
 		t.Helper()
 
-		st, err := valkeystore.New(clientOf(t, srv.Addr()))
+		backend, err := valkeystore.New(clientOf(t, srv.Addr()))
 		require.NoError(t, err)
 
-		return st
+		return backend
 	})
 }
 
 func TestNew(t *testing.T) {
 	t.Parallel()
 
-	st, err := valkeystore.New(nil)
+	backend, err := valkeystore.New(nil)
 	require.ErrorIs(t, err, valkeystore.ErrNilClient)
-	assert.Nil(t, st)
+	assert.Nil(t, backend)
 }
 
 func TestStore_stopped(t *testing.T) {
@@ -58,7 +60,7 @@ func TestStore_stopped(t *testing.T) {
 
 	srv := admintest.StartStub(t, false)
 
-	st, err := valkeystore.New(clientOf(t, srv.Addr()))
+	backend, err := valkeystore.New(clientOf(t, srv.Addr()))
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -70,49 +72,49 @@ func TestStore_stopped(t *testing.T) {
 	for _, layout := range []store.Layout{store.LayoutSet, store.LayoutKeys} {
 		ref := &store.Ref{Name: "n", Key: "k:{n}", Layout: layout}
 
-		_, err = st.Lock(ctx, ref, "t", time.Minute)
+		_, err = backend.Lock(ctx, ref, "t", time.Minute)
 		require.ErrorIs(t, err, context.Canceled)
-		require.ErrorIs(t, st.Unlock(ctx, ref, "t"), context.Canceled)
-		require.ErrorIs(t, st.Scan(ctx, ref, nothing), context.Canceled)
+		require.ErrorIs(t, backend.Unlock(ctx, ref, "t"), context.Canceled)
+		require.ErrorIs(t, backend.Scan(ctx, ref, nothing), context.Canceled)
 
-		_, err = st.Contains(ctx, ref, []string{"a"})
+		_, err = backend.Contains(ctx, ref, []string{"a"})
 		require.ErrorIs(t, err, context.Canceled)
 
-		_, _, err = st.Apply(ctx, ref, change)
+		_, _, err = backend.Apply(ctx, ref, change)
 		require.ErrorIs(t, err, context.Canceled)
 
 		change.Remove = true
-		_, _, err = st.Apply(ctx, ref, change)
+		_, _, err = backend.Apply(ctx, ref, change)
 		require.ErrorIs(t, err, context.Canceled)
 
 		change.Remove = false
 
-		_, _, err = st.Count(ctx, ref, 1)
+		_, _, err = backend.Count(ctx, ref, 1)
 		require.ErrorIs(t, err, context.Canceled)
 	}
 
 	set := &store.Ref{Name: "n", Key: "k:{n}", Layout: store.LayoutSet}
-	rep := &store.Replacement{IDs: iter.Seq[string](slices.Values([]string{"a"})), Token: "t"}
+	rep := &store.Replacement{IDs: slices.Values([]string{"a"}), Token: "t"}
 
-	require.ErrorIs(t, st.Replace(ctx, set, rep), context.Canceled)
-	require.ErrorIs(t, st.Announce(ctx, "v", "x"), context.Canceled)
+	require.ErrorIs(t, backend.Replace(ctx, set, rep), context.Canceled)
+	require.ErrorIs(t, backend.Announce(ctx, "v", "x"), context.Canceled)
 
-	_, _, err = st.Value(ctx, "v")
+	_, _, err = backend.Value(ctx, "v")
 	require.ErrorIs(t, err, context.Canceled)
 
-	_, err = st.WriteMeta(ctx, "m", &store.MetaWrite{})
+	_, err = backend.WriteMeta(ctx, "m", &store.MetaWrite{})
 	require.ErrorIs(t, err, context.Canceled)
 
-	_, _, err = st.Meta(ctx, "m")
+	_, _, err = backend.Meta(ctx, "m")
 	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestStore_Replace_keys(t *testing.T) {
 	t.Parallel()
 
-	st, err := valkeystore.New(clientOf(t, admintest.StartStub(t, false).Addr()))
+	backend, err := valkeystore.New(clientOf(t, admintest.StartStub(t, false).Addr()))
 	require.NoError(t, err)
 
-	err = st.Replace(t.Context(), &store.Ref{Name: "n", Key: "k:", Layout: store.LayoutKeys}, &store.Replacement{})
+	err = backend.Replace(t.Context(), &store.Ref{Name: "n", Key: "k:", Layout: store.LayoutKeys}, &store.Replacement{})
 	require.ErrorIs(t, err, valkeystore.ErrUnsupported)
 }

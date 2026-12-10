@@ -11,33 +11,44 @@ import (
 )
 
 const (
-	vipKey      = "semaphore:segment:{vip}"
-	vipVersion  = "semaphore:segment:vip:version"
-	vipMeta     = "semaphore:segment:{vip}:meta"
-	plainKey    = "semaphore:segment:{plain}"
-	plainVers   = "semaphore:segment:plain:version"
-	plainMeta   = "semaphore:segment:{plain}:meta"
-	catsKey     = "semaphore:segment:cats:"
-	catsMeta    = "semaphore:segment:{cats}:meta"
-	otherToken  = "other"
-	applyVIP    = "APPLY vip"
-	announceVIP = "ANNOUNCE " + vipVersion
-	metaVIP     = "WRITEMETA " + vipMeta
+	segVIP       = "vip"
+	segPlain     = "plain"
+	segCats      = "cats"
+	segNope      = "nope"
+	modeSnapshot = "snapshot"
+	layoutSet    = "set"
+	layoutKeys   = "keys"
+	containsVIP  = "CONTAINS vip"
+	applyCats    = "APPLY cats"
+	applyPlain   = "APPLY plain"
+	replaceVIP   = "REPLACE vip"
+	vipKey       = "semaphore:segment:{vip}"
+	vipVersion   = "semaphore:segment:vip:version"
+	vipMeta      = "semaphore:segment:{vip}:meta"
+	plainKey     = "semaphore:segment:{plain}"
+	plainVers    = "semaphore:segment:plain:version"
+	plainMeta    = "semaphore:segment:{plain}:meta"
+	catsKey      = "semaphore:segment:cats:"
+	catsMeta     = "semaphore:segment:{cats}:meta"
+	otherToken   = "other"
+	applyVIP     = "APPLY vip"
+	announceVIP  = "ANNOUNCE " + vipVersion
+	metaVIP      = "WRITEMETA " + vipMeta
 )
 
 func definitions() []segments.Definition {
 	return []segments.Definition{
-		{Name: "vip", Mode: segments.ModeSnapshot, VersionKey: vipVersion},
-		{Name: "plain", Mode: segments.ModeLookup, VersionKey: plainVers},
-		{Name: "cats", Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+		{Name: segVIP, Mode: segments.ModeSnapshot, VersionKey: vipVersion},
+		{Name: segPlain, Mode: segments.ModeLookup, VersionKey: plainVers},
+		{Name: segCats, Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
 	}
 }
 
 func refOf(name string) *store.Ref {
 	switch name {
-	case "plain":
+	case segPlain:
 		return &store.Ref{Name: name, Key: plainKey, Layout: store.LayoutSet}
-	case "cats":
+	case segCats:
 		return &store.Ref{Name: name, Key: catsKey, Layout: store.LayoutKeys}
 	}
 
@@ -54,4 +65,3 @@ func newWriter(t *testing.T, mem *segmentstest.Memory, opts ...segments.Option) 
 
 	return writer
 }
-

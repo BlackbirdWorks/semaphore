@@ -29,6 +29,9 @@ const (
 	memberPrefix = "semaphore:segment:members:"
 	memberJunk   = "junk"
 	countLimit   = 10
+	metaFirst    = 4
+	metaAdded    = 3
+	metaDropped  = -2
 )
 
 // CaseFunc is the body of a case: it does the work on a store and returns a text.
@@ -583,18 +586,18 @@ func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) stri
 	const key = liveKey + ":meta"
 
 	write := &segmentadmin.MetaWrite{
-		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", Members: 4,
+		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", Members: metaFirst,
 	}
 
 	one, err := store.WriteMeta(ctx, key, write)
 	require.NoError(tb, err)
 
-	write.Members, write.Relative = 3, true
+	write.Members, write.Relative = metaAdded, true
 
 	two, err := store.WriteMeta(ctx, key, write)
 	require.NoError(tb, err)
 
-	write.Members = -2
+	write.Members = metaDropped
 
 	three, err := store.WriteMeta(ctx, key, write)
 	require.NoError(tb, err)

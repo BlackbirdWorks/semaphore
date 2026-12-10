@@ -1,0 +1,143 @@
+# Write segments from Go
+
+The Go package `sdk/v1/segments` writes the members of a [dynamic segment](segments-dynamic.md) to Valkey. You give
+it the name of a segment and the members it must have. It reads what the store holds, compares, and sends only the
+difference. It also reads: membership of ids, a cursor over the members, and the segment metadata.
+
+Use it when your own service owns the member list. For files and S3 use the [CLI](../tooling/segment.md).
+
+## Example
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
+)
+
+func main() {
+	ctx := context.Background()
+
+	client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{"127.0.0.1:6379"}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer client.Close() // the writer never closes your client
+
+	store, err := valkeystore.New(client)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	writer, err := segments.New(store, []segments.Definition{
+		{Name: "beta-testers", Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+		{Name: "vip", Mode: segments.ModeSnapshot, VersionKey: "semaphore:segment:vip:version"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	report, err := writer.Set(ctx, "beta-testers", []string{"ada", "grace"})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	log.Printf("added %d, removed %d, unchanged %d", report.Added, report.Removed, report.Unchanged)
+
+	_, err = writer.Set(ctx, "vip", []string{"ada", "linus"})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+Use the same definitions as in your segments file. `segments.NewFromDocument(store, doc)` reads a
+`*flagspec.SegmentsDocument` and takes its dynamic segments. If the relay's connection has a `keyPrefix`, pass
+`segments.WithKeyPrefix`; if its resolver normalizes ids, pass `segments.WithNormalize` and `segments.WithMaxIDBytes`
+with the same values, because the relay looks an id up as it normalizes it.
+
+## What a change does
+
+The mode of the segment decides, not the caller.
+
+| Mode | What `Set` does | When a relay sees it |
+|---|---|---|
+| `lookup` | Changes the members in place. Writes no version key | When its cache entry for the id expires (`lru.ttl` of the segment; at once when its cache is off) |
+| `snapshot` | Changes the members, then writes the version key once | At its next version poll, when it pulls the whole segment again |
+
+- A `snapshot` segment needs `version.key` in its definition to react at once. Without it, `Set` still writes the
+  members and the metadata below, but a relay today only polls a version key.
+- A `snapshot` set that changes a lot is replaced in one atomic step, so no relay reads a half-written set. A small
+  change goes in place. The first load of an empty `snapshot` set counts as a large change.
+- The share that counts as large is the ids to add and to remove, of all ids in the store and in your list: half or
+  more. Change it with `segments.WithSwapShare` (`0` never replaces whole).
+- The same list again writes nothing and announces nothing.
+
+## Calls
+
+| Call | What it does |
+|---|---|
+| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
+| `Add`, `Remove` | Change only the ids you give, in place |
+| `Bump(ctx, name)` | Writes the version key (snapshot) and counts the metadata, without a change. Use it after `ErrNotAnnounced` or `ErrMetaNotWritten` |
+| `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
+| `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
+| `Stat(ctx, name)` | Member count, version key value and the metadata |
+
+`segments.ReadMeta(ctx, store, segments.MetaKey(prefix, name))` reads the metadata alone.
+
+## Metadata
+
+After each change that wrote members, the writer records it in a hash at `<keyPrefix>{<name>}:meta`
+(`semaphore:segment:{vip}:meta` with the default prefix). The segment name is the hash tag, so on a cluster the
+metadata is in the slot of the default key of a set.
+
+| Field | Meaning |
+|---|---|
+| `version` | A counter that grows by one for each change |
+| `updatedAt` | Time of the change, UTC, RFC 3339 |
+| `members` | Number of members after the change |
+| `layout` | `set` or `keys` |
+| `mode` | `snapshot` or `lookup` |
+
+- A call that changes nothing does not touch it.
+- The relay does not read the metadata yet. Today it reacts to the version key.
+
+## Safety
+
+- One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
+  uses, and it expires after one hour (`segments.WithLockTTL`) if a writer dies.
+- An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
+- `segments.WithDryRun()` reports what would change and writes nothing.
+- A call that stops half way (lost connection, cancelled context) returns `ErrPartial`. A snapshot segment is still
+  announced. Call again with the same list to finish.
+- Reports, errors and logs hold counts only, never an id.
+
+## Memory
+
+`Set` keeps every distinct id of the store and of your list once, in one map. Plan on the size of the ids plus a few
+dozen bytes for each. `Add` and `Remove` keep one batch of ids at a time.
+
+Commands go out in batches of 1000 ids (`segments.WithBatchSize`), 16 batches in one round trip
+(`segments.WithPipeline`).
+
+## Tracing
+
+The adapter uses the client you give it. Instrument that client (for example with `valkeyotel`) and every command is a
+client span.
+
+## What was checked
+
+- Against a real Valkey and a real Valkey cluster (container tests): the store contract for both layouts, and a relay
+  resolver and provider reading what the writer wrote. A lookup change is seen after its cache time; a snapshot change
+  is seen at the version key.
+- Against an in-memory store and a stub server that speaks the Valkey protocol: failure cases such as a lost lock and a cancelled context.
+- Redis is not covered yet.
+
+Next: [dynamic segments](segments-dynamic.md), [segment CLI](../tooling/segment.md).

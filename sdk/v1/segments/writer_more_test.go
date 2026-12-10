@@ -22,40 +22,44 @@ func TestWriter_AddRemove(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantMeta    map[string]string
 		name        string
 		segment     string
 		seed        []string
 		input       []string
-		remove      bool
 		wantMembers []string
 		wantWrites  []string
-		wantMeta    map[string]string
 		want        segments.Report
+		remove      bool
 	}{
 		{
-			name: "add counts the new members", segment: "vip", seed: []string{"a"}, input: []string{"a", "b", "c", ""},
-			wantMembers: []string{"a", "b", "c"}, wantWrites: []string{applyVIP, announceVIP, metaVIP},
-			wantMeta: metaOf("1", "2", "set", "snapshot"),
+			name:        "add counts the new members",
+			segment:     segVIP,
+			seed:        []string{"a"},
+			input:       []string{"a", "b", "c", ""},
+			wantMembers: []string{"a", "b", "c"},
+			wantWrites:  []string{applyVIP, announceVIP, metaVIP},
+			wantMeta:    metaOf("2", layoutSet, "snapshot"),
 			want: segments.Report{
 				Read: 4, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1,
 				Rejected: segmentadmin.Rejections{Empty: 1},
 			},
 		},
 		{
-			name: "add of members that are there changes nothing", segment: "vip", seed: []string{"a"},
+			name: "add of members that are there changes nothing", segment: segVIP, seed: []string{"a"},
 			input: []string{"a"}, wantMembers: []string{"a"}, wantWrites: []string{applyVIP},
 			want: segments.Report{Read: 1, Accepted: 1, Unchanged: 1, Writes: 1},
 		},
 		{
-			name: "remove counts the members that were there", segment: "vip", seed: []string{"a", "b"},
+			name: "remove counts the members that were there", segment: segVIP, seed: []string{"a", "b"},
 			input: []string{"b", "z"}, remove: true, wantMembers: []string{"a"},
-			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantMeta: metaOf("1", "-1", "set", "snapshot"),
+			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantMeta: metaOf("-1", layoutSet, "snapshot"),
 			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
-			name: "a lookup keys add is never announced", segment: "cats", input: []string{"a", "b"},
-			wantMembers: []string{"a", "b"}, wantWrites: []string{"APPLY cats", "WRITEMETA " + catsMeta},
-			wantMeta: metaOf("1", "2", "keys", "lookup"),
+			name: "a lookup keys add is never announced", segment: segCats, input: []string{"a", "b"},
+			wantMembers: []string{"a", "b"}, wantWrites: []string{applyCats, "WRITEMETA " + catsMeta},
+			wantMeta: metaOf("2", layoutKeys, "lookup"),
 			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 1, MetaVersion: 1},
 		},
 	}
@@ -96,7 +100,7 @@ func TestWriter_AddRemove(t *testing.T) {
 					want["members"] = "0" // the count never goes below zero
 				}
 
-				metaKey := map[string]string{"vip": vipMeta, "cats": catsMeta}[tt.segment]
+				metaKey := map[string]string{segVIP: vipMeta, segCats: catsMeta}[tt.segment]
 				assert.Equal(t, want, mem.Hash(metaKey))
 			}
 		})
@@ -107,12 +111,20 @@ func TestWriter_AddRemove_failures(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		prepare func(mem *segmentstest.Memory)
 		wantErr error
+		prepare func(mem *segmentstest.Memory)
+		name    string
 	}{
-		{name: "locked", prepare: func(mem *segmentstest.Memory) { mem.Hold(refOf("vip"), otherToken) }, wantErr: segments.ErrWriterRunning},
-		{name: "batch fails", prepare: func(mem *segmentstest.Memory) { mem.Fail("APPLY", 1) }, wantErr: segments.ErrPartial},
+		{
+			name:    "locked",
+			prepare: func(mem *segmentstest.Memory) { mem.Hold(refOf(segVIP), otherToken) },
+			wantErr: segments.ErrWriterRunning,
+		},
+		{
+			name:    "batch fails",
+			prepare: func(mem *segmentstest.Memory) { mem.Fail("APPLY", 1) },
+			wantErr: segments.ErrPartial,
+		},
 	}
 
 	for _, tt := range tests {
@@ -122,10 +134,10 @@ func TestWriter_AddRemove_failures(t *testing.T) {
 			mem := segmentstest.NewMemory()
 			tt.prepare(mem)
 
-			_, err := newWriter(t, mem).Add(t.Context(), "vip", []string{"a"})
+			_, err := newWriter(t, mem).Add(t.Context(), segVIP, []string{"a"})
 			require.ErrorIs(t, err, tt.wantErr)
 
-			_, err = newWriter(t, mem).Add(t.Context(), "nope", []string{"a"})
+			_, err = newWriter(t, mem).Add(t.Context(), segNope, []string{"a"})
 			require.ErrorIs(t, err, segments.ErrUnknownSegment)
 		})
 	}
@@ -137,15 +149,15 @@ func TestWriter_Add_batches(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	ids := []string{"a", "b", "c", "d", "e"}
 
-	rep, err := newWriter(t, mem, segments.WithBatchSize(2), segments.WithPipeline(2)).Add(t.Context(), "plain", ids)
+	rep, err := newWriter(t, mem, segments.WithBatchSize(2), segments.WithPipeline(2)).Add(t.Context(), segPlain, ids)
 	require.NoError(t, err)
 
 	// 5 ids, 2 to a command, 2 commands to a round trip: 2 and 2, then 1
 	assert.Equal(t, int64(5), rep.Added)
 	assert.Equal(t, int64(3), rep.Writes)
-	assert.Equal(t, []string{"APPLY plain", "APPLY plain", "APPLY plain", "WRITEMETA " + plainMeta},
+	assert.Equal(t, []string{applyPlain, applyPlain, applyPlain, "WRITEMETA " + plainMeta},
 		writesSince(mem, 0))
-	assert.Equal(t, ids, mem.Members(refOf("plain")))
+	assert.Equal(t, ids, mem.Members(refOf(segPlain)))
 }
 
 func TestWriter_Bump(t *testing.T) {
@@ -160,21 +172,21 @@ func TestWriter_Bump(t *testing.T) {
 		wantVersion bool
 	}{
 		{
-			name: "a snapshot segment is announced and counted", segment: "vip",
+			name: "a snapshot segment is announced and counted", segment: segVIP,
 			wantWrites: []string{announceVIP, metaVIP}, wantVersion: true,
 		},
-		{name: "a lookup segment is only counted", segment: "cats", wantWrites: []string{"WRITEMETA " + catsMeta}},
+		{name: "a lookup segment is only counted", segment: segCats, wantWrites: []string{"WRITEMETA " + catsMeta}},
 		{
-			name: "a version key that fails", segment: "vip", wantErr: segments.ErrNotAnnounced,
+			name: "a version key that fails", segment: segVIP, wantErr: segments.ErrNotAnnounced,
 			prepare:    func(mem *segmentstest.Memory) { mem.FailFrom("ANNOUNCE", 1) },
 			wantWrites: []string{announceVIP, announceVIP, announceVIP},
 		},
 		{
-			name: "metadata that fails", segment: "vip", wantErr: segments.ErrMetaNotWritten,
+			name: "metadata that fails", segment: segVIP, wantErr: segments.ErrMetaNotWritten,
 			prepare:    func(mem *segmentstest.Memory) { mem.Fail("WRITEMETA", 1) },
 			wantWrites: []string{announceVIP, metaVIP}, wantVersion: true,
 		},
-		{name: "unknown", segment: "nope", wantErr: segments.ErrUnknownSegment},
+		{name: "unknown", segment: segNope, wantErr: segments.ErrUnknownSegment},
 	}
 
 	for _, tt := range tests {

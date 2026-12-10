@@ -17,6 +17,9 @@ import (
 // scriptArgs is how many arguments the stage script takes before the members.
 const scriptArgs = 3
 
+// applyKeys is the keys of the apply script: the lock and the set.
+const applyKeys = 2
+
 // Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
 type Store struct {
 	client valkey.Client
@@ -292,28 +295,6 @@ func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, er
 	return exists, ttl, nil
 }
 
-// masters are the nodes that hold keys: the client itself, or every master of a cluster.
-func (s *Store) masters(ctx context.Context) ([]valkey.Client, error) {
-	if s.client.Mode() != valkey.ClientModeCluster {
-		return []valkey.Client{s.client}, nil
-	}
-
-	var nodes []valkey.Client
-
-	for _, node := range s.client.Nodes() {
-		role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
-		if err != nil {
-			return nil, storeErr("ROLE", err)
-		}
-
-		if name, _ := role[0].ToString(); name == "master" {
-			nodes = append(nodes, node)
-		}
-	}
-
-	return nodes, nil
-}
-
 // CountKeys implements [segmentadmin.Store].
 func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
 	counter := segmentadmin.NewKeyCounter(limit)
@@ -336,14 +317,14 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 var errCounted = errors.New("counted")
 
 // EachKey implements [segmentadmin.Store].
-func (s *Store) EachKey(ctx context.Context, prefix string, fn func(keys []string) error) error {
+func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
 	nodes, err := s.masters(ctx)
 	if err != nil {
 		return err
 	}
 
 	for _, node := range nodes {
-		err = scanNode(ctx, node, prefix, fn)
+		err = scanNode(ctx, node, prefix, visit)
 		if err != nil {
 			return err
 		}
@@ -353,7 +334,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, fn func(keys []strin
 }
 
 // scanNode reads the keys of one node.
-func scanNode(ctx context.Context, node valkey.Client, prefix string, fn func(keys []string) error) error {
+func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func(keys []string) error) error {
 	var cursor uint64
 
 	for {
@@ -370,7 +351,7 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, fn func(ke
 			return storeErr("SCAN", err)
 		}
 
-		err = fn(entry.Elements)
+		err = visit(entry.Elements)
 		if err != nil {
 			return err
 		}
@@ -383,7 +364,7 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, fn func(ke
 }
 
 // EachMember implements [segmentadmin.Store].
-func (s *Store) EachMember(ctx context.Context, key string, fn func(members []string) error) error {
+func (s *Store) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
 	var cursor uint64
 
 	for {
@@ -394,7 +375,7 @@ func (s *Store) EachMember(ctx context.Context, key string, fn func(members []st
 			return storeErr("SSCAN", err)
 		}
 
-		err = fn(entry.Elements)
+		err = visit(entry.Elements)
 		if err != nil {
 			return err
 		}
@@ -432,7 +413,12 @@ func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64,
 		args := make([]string, 0, len(batch)+scriptArgs)
 		args = append(args, apply.Token, ttl, segmentadmin.ScriptVerb(apply.Remove))
 		args = append(args, batch...)
-		cmds[i] = s.client.B().Eval().Script(segmentadmin.ApplyScript).Numkeys(2).Key(apply.Lock, apply.Key).Arg(args...).
+		cmds[i] = s.client.B().
+			Eval().
+			Script(segmentadmin.ApplyScript).
+			Numkeys(applyKeys).
+			Key(apply.Lock, apply.Key).
+			Arg(args...).
 			Build()
 	}
 
@@ -462,7 +448,11 @@ func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64,
 // WriteMeta implements [segmentadmin.Store].
 func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
 	args := []string{
-		meta.UpdatedAt, meta.Layout, meta.Mode, strconv.FormatInt(meta.Members, 10), segmentadmin.ScriptFlag(meta.Relative),
+		meta.UpdatedAt,
+		meta.Layout,
+		meta.Mode,
+		strconv.FormatInt(meta.Members, 10),
+		segmentadmin.ScriptFlag(meta.Relative),
 	}
 
 	version, err := s.meta.Exec(ctx, s.client, []string{key}, args).AsInt64()
@@ -471,4 +461,26 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 	}
 
 	return version, nil
+}
+
+// masters are the nodes that hold keys: the client itself, or every master of a cluster.
+func (s *Store) masters(ctx context.Context) ([]valkey.Client, error) {
+	if s.client.Mode() != valkey.ClientModeCluster {
+		return []valkey.Client{s.client}, nil
+	}
+
+	var nodes []valkey.Client
+
+	for _, node := range s.client.Nodes() {
+		role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
+		if err != nil {
+			return nil, storeErr("ROLE", err)
+		}
+
+		if name, _ := role[0].ToString(); name == "master" {
+			nodes = append(nodes, node)
+		}
+	}
+
+	return nodes, nil
 }

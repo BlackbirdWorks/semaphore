@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -104,17 +105,6 @@ func (m *Memory) Members(ref *store.Ref) []string {
 	return m.sorted(ref)
 }
 
-func (m *Memory) sorted(ref *store.Ref) []string {
-	out := make([]string, 0, len(m.members[ref.Key]))
-	for id := range m.members[ref.Key] {
-		out = append(out, id)
-	}
-
-	slices.Sort(out)
-
-	return out
-}
-
 // Seed puts members in a segment without a call.
 func (m *Memory) Seed(ref *store.Ref, ids ...string) {
 	m.mu.Lock()
@@ -157,61 +147,10 @@ func (m *Memory) Hash(key string) map[string]string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return maps(m.hashes[key])
-}
-
-func maps(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for name, value := range in {
-		out[name] = value
-	}
+	out := make(map[string]string, len(m.hashes[key]))
+	maps.Copy(out, m.hashes[key])
 
 	return out
-}
-
-func (m *Memory) set(ref *store.Ref) map[string]struct{} {
-	set := m.members[ref.Key]
-	if set == nil {
-		set = map[string]struct{}{}
-		m.members[ref.Key] = set
-	}
-
-	return set
-}
-
-// enter records a call and returns the injected failure or the end of the context. The caller holds the lock.
-func (m *Memory) enter(ctx context.Context, op, name string) error {
-	m.calls = append(m.calls, op+" "+name)
-
-	err := ctx.Err()
-	if err != nil {
-		return fmt.Errorf("memory store: %w", err)
-	}
-
-	m.seen[op]++
-
-	if from := m.failFrom[op]; from > 0 && m.seen[op] >= from {
-		return fmt.Errorf("memory store: %s: %w", op, ErrInjected)
-	}
-
-	if left := m.failures[op]; left > 0 {
-		m.failures[op] = left - 1
-		if left == 1 {
-			return fmt.Errorf("memory store: %s: %w", op, ErrInjected)
-		}
-	}
-
-	return nil
-}
-
-func (m *Memory) runAfter(op string) {
-	m.mu.Lock()
-	fn := m.after[op]
-	m.mu.Unlock()
-
-	if fn != nil {
-		fn()
-	}
 }
 
 // Lock implements [store.Store].
@@ -496,4 +435,60 @@ func (m *Memory) Meta(ctx context.Context, key string) ([]store.Field, bool, err
 	})
 
 	return out, len(out) > 0, nil
+}
+
+func (m *Memory) sorted(ref *store.Ref) []string {
+	out := make([]string, 0, len(m.members[ref.Key]))
+	for id := range m.members[ref.Key] {
+		out = append(out, id)
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+func (m *Memory) set(ref *store.Ref) map[string]struct{} {
+	set := m.members[ref.Key]
+	if set == nil {
+		set = map[string]struct{}{}
+		m.members[ref.Key] = set
+	}
+
+	return set
+}
+
+// enter records a call and returns the injected failure or the end of the context. The caller holds the lock.
+func (m *Memory) enter(ctx context.Context, opName, name string) error {
+	m.calls = append(m.calls, opName+" "+name)
+
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("memory store: %w", err)
+	}
+
+	m.seen[opName]++
+
+	if from := m.failFrom[opName]; from > 0 && m.seen[opName] >= from {
+		return fmt.Errorf("memory store: %s: %w", opName, ErrInjected)
+	}
+
+	if left := m.failures[opName]; left > 0 {
+		m.failures[opName] = left - 1
+		if left == 1 {
+			return fmt.Errorf("memory store: %s: %w", opName, ErrInjected)
+		}
+	}
+
+	return nil
+}
+
+func (m *Memory) runAfter(op string) {
+	m.mu.Lock()
+	fn := m.after[op]
+	m.mu.Unlock()
+
+	if fn != nil {
+		fn()
+	}
 }

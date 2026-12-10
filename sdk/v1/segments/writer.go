@@ -67,30 +67,18 @@ const (
 
 // Report is what a change did. It holds counts only, never a member.
 type Report struct {
-	// Rejected counts the members that are not an id, by reason.
-	Rejected segmentadmin.Rejections
-	// Version is the value written to the version key, empty when none was.
-	Version string
-	// Read is the members given.
-	Read int64
-	// Accepted is the members that are an id.
-	Accepted int64
-	// Added is the members that were new, and are now in the store.
-	Added int64
-	// Removed is the members that were taken out.
-	Removed int64
-	// Unchanged is the members that were in the store already (for an add), or that stay (for a set).
-	Unchanged int64
-	// Duplicates is the members given more than once.
-	Duplicates int64
-	// Writes is how many commands changed the members. It is zero when the store held what was asked.
-	Writes int64
-	// MetaVersion is the version of the metadata after the change, zero when it was not written (no change).
+	Version     string
+	Rejected    segmentadmin.Rejections
+	Read        int64
+	Accepted    int64
+	Added       int64
+	Removed     int64
+	Unchanged   int64
+	Duplicates  int64
+	Writes      int64
 	MetaVersion int64
-	// Swapped tells that the set was replaced whole.
-	Swapped bool
-	// DryRun tells that nothing was written: the counts are what would change.
-	DryRun bool
+	Swapped     bool
+	DryRun      bool
 }
 
 // config is what the options of [New] set.
@@ -157,10 +145,10 @@ func WithDryRun() CallOption { return func(c *callConfig) { c.dryRun = true } }
 
 // segment is a definition with what is derived from it.
 type segment struct {
-	ref        store.Ref
 	metaKey    string
 	versionKey string
 	mode       Mode
+	ref        store.Ref
 }
 
 // Writer reads and writes the members of the segments it was made with. It is safe for concurrent use: two writes to
@@ -172,7 +160,7 @@ type Writer struct {
 }
 
 // New returns a writer of the segments, over a store adapter.
-func New(st Store, defs []Definition, opts ...Option) (*Writer, error) {
+func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	cfg := config{
 		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline, lockTTL: DefaultLockTTL,
 		wait: ctxwait.Sleep,
@@ -189,7 +177,7 @@ func New(st Store, defs []Definition, opts ...Option) (*Writer, error) {
 		return nil, err
 	}
 
-	writer := &Writer{store: st, cfg: cfg, segments: make(map[string]*segment, len(defs))}
+	writer := &Writer{store: backend, cfg: cfg, segments: make(map[string]*segment, len(defs))}
 
 	for i := range defs {
 		def := defs[i]
@@ -240,13 +228,13 @@ func (cfg *config) check() error {
 }
 
 // NewFromDocument returns a writer of the dynamic segments of a segments document (see [DefinitionsOf]).
-func NewFromDocument(st Store, doc *flagspec.SegmentsDocument, opts ...Option) (*Writer, error) {
+func NewFromDocument(backend Store, doc *flagspec.SegmentsDocument, opts ...Option) (*Writer, error) {
 	defs, err := DefinitionsOf(doc)
 	if err != nil {
 		return nil, err
 	}
 
-	return New(st, defs, opts...)
+	return New(backend, defs, opts...)
 }
 
 func (w *Writer) segmentOf(def *Definition) *segment {
