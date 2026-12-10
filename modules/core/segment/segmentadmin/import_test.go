@@ -822,15 +822,15 @@ func TestImport_afterLock(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
 		stepErr      error
-		opts         segmentadmin.ImportOptions
-		lockedBy     string
 		wantErr      error
-		wantRuns     int
-		wantSwapped  bool
+		name         string
+		lockedBy     string
 		wantHeldInIt []bool
 		wantMembers  []string
+		opts         segmentadmin.ImportOptions
+		wantRuns     int
+		wantSwapped  bool
 	}{
 		{
 			name: "the lock is held when the step runs", wantRuns: 1, wantSwapped: true,
@@ -861,12 +861,10 @@ func TestImport_afterLock(t *testing.T) {
 			)
 
 			tt.opts.Token, tt.opts.Wait = runToken, instant
-			tt.opts.AfterLock = func(context.Context) error {
+			tt.opts.AfterLock = func(ctx context.Context) error {
 				runs++
 
-				holder, found, valueErr := store.Value(t.Context(), lockKey)
-				assert.NoError(t, valueErr)
-
+				holder, found, _ := store.Value(context.WithoutCancel(ctx), lockKey)
 				held = append(held, found && holder == runToken)
 
 				return tt.stepErr

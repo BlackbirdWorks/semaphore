@@ -182,7 +182,8 @@ func (s *session) swap(
 }
 
 // unmark takes the mark of an import that changed nothing away. The error of the import stays the main error; a
-// cleanup that failed is added to it with the state and the next step, and is the error itself when the import had none.
+// cleanup that failed is added to it with the state and the next step, and is the error itself when the import had
+// none.
 func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segments.PendingMark, main error) error {
 	err := writer.Unmark(ctx, s.target.Name, mark)
 	if err == nil {

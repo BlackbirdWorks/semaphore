@@ -19,6 +19,11 @@ const (
 	opClearMark   = "CLEARPENDING"
 )
 
+const unmarkWant = "segment: the input holds no valid id: an empty import would wipe the segment " +
+	"(use --allow-empty)\n" +
+	"state: a pending mark is left on the segment, because clearing it failed: the next call announces it\n" +
+	"next: run the same command again, it announces the mark"
+
 func swapArgs(extra ...string) []string {
 	return append(append([]string{cmdImport, flagFrom, urlIDs}, extra...), s3Common(fileS3)...)
 }
@@ -98,8 +103,6 @@ func TestRun_swapImportUnmarkFails(t *testing.T) {
 	got := runShared(t, admin, mem, client, swapArgs()...)
 	require.Error(t, got.err)
 	assert.Equal(t, helper.ExitInvalid, helper.ExitCodeOf(got.err))
-	assert.Equal(t, "segment: the input holds no valid id: an empty import would wipe the segment (use --allow-empty)\n"+
-		"state: a pending mark is left on the segment, because clearing it failed: the next call announces it\n"+
-		"next: run the same command again, it announces the mark", got.err.Error())
+	assert.Equal(t, unmarkWant, got.err.Error())
 	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"])
 }

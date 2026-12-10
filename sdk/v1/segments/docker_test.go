@@ -395,3 +395,49 @@ func TestDocker_Set_diesBeforeSignal(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{"", int64(0)}, [2]any{again.Version, again.MetaVersion})
 }
+
+// TestDocker_recordSendsTheSignalOfSet: on a real Valkey, Record of a snapshot segment with a version key writes it
+// once and counts the metadata up once; a second Record of the same mark writes nothing; with WithKeyWritten the key
+// stays as the change left it.
+func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
+	t.Parallel()
+
+	env := newEnv(t)
+
+	_, err := env.writer.Set(t.Context(), segVIP, []string{"a", "b"})
+	require.NoError(t, err)
+
+	before, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+
+	mark, err := env.writer.MarkPending(t.Context(), segVIP)
+	require.NoError(t, err)
+
+	rep, err := env.writer.Record(t.Context(), segVIP, mark)
+	require.NoError(t, err)
+	assert.NotEmpty(t, rep.Version)
+	assert.Equal(t, int64(2), rep.MetaVersion)
+
+	after, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.NotEqual(t, before, after, "the record announced the change")
+
+	again, err := env.writer.Record(t.Context(), segVIP, mark)
+	require.NoError(t, err)
+	assert.Zero(t, again.MetaVersion)
+
+	unchanged, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Equal(t, after, unchanged, "a second record of the mark writes nothing")
+
+	next, err := env.writer.MarkPending(t.Context(), segVIP)
+	require.NoError(t, err)
+
+	kept, err := env.writer.Record(t.Context(), segVIP, next, segments.WithKeyWritten())
+	require.NoError(t, err)
+	assert.Empty(t, kept.Version)
+
+	final, err := env.prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Equal(t, after, final, "the key written by the change itself is not written again")
+}

@@ -293,8 +293,8 @@ func (f *Fake) Claim(ctx context.Context, lock, last, stale, tmp, token string) 
 	return true, nil
 }
 
-// AfterCall runs fn once the call of an operation ("LOCK", "SWAP", "EDIT") has been applied and answered, without the lock of
-// the fake held: it may use the fake, or cancel a context.
+// AfterCall runs fn once the call of an operation ("LOCK", "SWAP", "EDIT") has been applied and answered, without the
+// lock of the fake held: it may use the fake, or cancel a context.
 func (f *Fake) AfterCall(op string, fn func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
