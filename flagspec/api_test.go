@@ -192,7 +192,21 @@ func TestStructTagSnapshot(t *testing.T) {
 		reflect.TypeFor[flagspec.ProgressiveRolloutStep](),
 		reflect.TypeFor[flagspec.ScheduledStep](),
 		reflect.TypeFor[flagspec.Experimentation](),
+		reflect.TypeFor[flagspec.SpanAttributes](),
+		reflect.TypeFor[flagspec.SegmentsDocument](),
+		reflect.TypeFor[flagspec.SegmentDefinition](),
+		reflect.TypeFor[flagspec.SegmentVersion](),
+		reflect.TypeFor[flagspec.LRUSettings](),
+		reflect.TypeFor[flagspec.SegmentLRU](),
 	}
+
+	names := make([]string, 0, len(types))
+	for _, typ := range types {
+		names = append(names, typ.Name())
+	}
+
+	// a new type of the wire (a struct with a json or yaml tag) cannot be forgotten: the package is read for them
+	assert.ElementsMatch(t, taggedStructs(t), names, "every exported struct with a json or yaml tag is pinned here")
 
 	var out strings.Builder
 
@@ -204,6 +218,65 @@ func TestStructTagSnapshot(t *testing.T) {
 	}
 
 	fixture.Assert(t, fixturesFS, "tags.txt", out.String())
+}
+
+// taggedStructs returns the names of the exported struct types of the production files of the package that have a
+// field with a json or yaml tag: the types that a flag file, a segment file or a manifest is decoded from.
+func taggedStructs(t *testing.T) []string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	entries, err := os.ReadDir(".")
+	require.NoError(t, err)
+
+	var names []string
+
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+
+		file, parseErr := parser.ParseFile(fset, name, nil, 0)
+		require.NoError(t, parseErr)
+
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+
+			for _, spec := range gen.Specs {
+				if typeSpec, isType := spec.(*ast.TypeSpec); isType && typeSpec.Name.IsExported() &&
+					hasWireTag(typeSpec.Type) {
+					names = append(names, typeSpec.Name.Name)
+				}
+			}
+		}
+	}
+
+	return names
+}
+
+// hasWireTag reports whether expr is a struct with a field that has a json or yaml tag.
+func hasWireTag(expr ast.Expr) bool {
+	structType, ok := expr.(*ast.StructType)
+	if !ok {
+		return false
+	}
+
+	for _, field := range structType.Fields.List {
+		if field.Tag == nil {
+			continue
+		}
+
+		tag, err := strconv.Unquote(field.Tag.Value)
+		if err == nil && (reflect.StructTag(tag).Get("json") != "" || reflect.StructTag(tag).Get("yaml") != "") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // TestDependencyClosure asserts that the production files import only the standard library and yaml.v3.

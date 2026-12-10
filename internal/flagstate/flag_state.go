@@ -4,7 +4,6 @@ import (
 	"maps"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -58,12 +57,6 @@ func CopyMetadata(metadata map[string]any, extra int) map[string]any {
 	maps.Copy(out, metadata)
 
 	return out
-}
-
-// FromFlagEvaluation builds the state of a flag evaluated now.
-func FromFlagEvaluation(key string, evaluationCtx ffcontext.Context,
-	flagCtx flagdef.Context, currentFlag flagdef.Flag) FlagState {
-	return FromFlagEvaluationAt(clock.Now(), key, evaluationCtx, flagCtx, currentFlag)
 }
 
 // FromFlagEvaluationAt builds the state of a flag evaluated at the given instant. Its metadata can be the map that the

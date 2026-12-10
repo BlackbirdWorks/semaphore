@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,10 @@ import (
 // farDeadline is a deadline that no run of the tests reaches: a caller's context ends only when the test cancels it,
 // so no timer decides the outcome. It is also an exact value to assert on.
 func farDeadline() time.Time { return time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC) }
+
+// bubbleStart is the instant at which the clock of a [synctest] bubble starts, the one that the resolver's
+// clock also reports in the test of the shutdown grace.
+func bubbleStart() time.Time { return time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) }
 
 // storeCall is what the store's Shutdown saw of its context.
 type storeCall struct {
@@ -95,11 +100,8 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 		wantErr error
 		// callerContext makes the context of the Shutdown call
 		callerContext func() (context.Context, context.CancelFunc)
-		wantDeadline  time.Time // zero: the deadline of the store's context is only asserted to exist
+		wantDeadline  time.Time
 		name          string
-		// graceFromCall: the caller has no deadline, so the store's deadline is the grace after the call: it lies
-		// between the grace after the instants read before and after the call
-		graceFromCall bool
 		// endCaller ends the context of the caller once the store has been reached
 		endCaller bool
 	}{
@@ -123,8 +125,10 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 		{
 			name:          "a caller without a deadline",
 			callerContext: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
-			wantErr:       context.DeadlineExceeded,
-			graceFromCall: true,
+			// the caller has no deadline: the store's deadline is the grace after the call, which the clock of the
+			// resolver and of the bubble put at an exact instant
+			wantErr:      context.DeadlineExceeded,
+			wantDeadline: bubbleStart().Add(grace),
 		},
 	}
 
@@ -132,70 +136,75 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := newStoppedByContext(t)
-
-			res, err := resolver.New(store, &resolver.Options{ShutdownGrace: grace})
-			require.NoError(t, err)
-
-			label := "shutdown-grace-" + t.Name() // unique: the goroutine of the store inherits it from this one
-
-			ctx, cancel := tt.callerContext()
-			defer cancel()
-
-			done := make(chan error, 1)
-
-			notBefore := time.Now()
-
-			go pprof.Do(ctx, pprof.Labels("test", label), func(ctx context.Context) {
-				done <- res.Shutdown(ctx)
+			// in a bubble the grace of the caller without a deadline runs on the fake clock: no real wait, and the
+			// deadline of the store's context is an exact instant
+			synctest.Test(t, func(t *testing.T) {
+				runShutdownGraceRow(t, tt.callerContext, tt.endCaller, tt.wantErr, tt.wantDeadline, grace)
 			})
-
-			// the store is reached whatever the context of the caller: its Shutdown must not be skipped
-			var call storeCall
-
-			receive(t, store.entered, &call, "the store's Shutdown was never called")
-
-			notAfter := time.Now()
-
-			assert.True(t, call.hasLimit, "the context of the store has a deadline")
-
-			if !tt.wantDeadline.IsZero() {
-				assert.Equal(t, tt.wantDeadline, call.deadline)
-			}
-
-			if tt.graceFromCall {
-				assert.False(
-					t, call.deadline.Before(notBefore.Add(grace)), "the grace counts from the call, not before",
-				)
-				assert.False(
-					t, call.deadline.After(notAfter.Add(grace)), "the grace counts from the call, not later",
-				)
-			}
-
-			if tt.endCaller {
-				cancel()
-			}
-
-			var shutdownErr error
-
-			receive(t, done, &shutdownErr, "Shutdown did not end: the store is not bounded")
-			require.ErrorIs(t, shutdownErr, tt.wantErr)
-
-			store.open()
-
-			var stopped struct{}
-
-			receive(t, store.stopped, &stopped, "the shutdown of the store never ended")
-
-			require.Eventually(t, func() bool {
-				var dump bytes.Buffer
-
-				_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
-
-				return !bytes.Contains(dump.Bytes(), []byte(label))
-			}, eventuallyWait, eventuallyTick, "no goroutine of the shutdown is left")
 		})
 	}
+}
+
+func runShutdownGraceRow(
+	t *testing.T,
+	callerContext func() (context.Context, context.CancelFunc),
+	endCaller bool,
+	wantErr error,
+	wantDeadline time.Time,
+	grace time.Duration,
+) {
+	t.Helper()
+
+	store := newStoppedByContext(t)
+
+	res, err := resolver.New(store, &resolver.Options{
+		ShutdownGrace: grace,
+		Now:           bubbleStart,
+	})
+	require.NoError(t, err)
+
+	label := "shutdown-grace-" + t.Name() // unique: the goroutine of the store inherits it from this one
+
+	ctx, cancel := callerContext()
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go pprof.Do(ctx, pprof.Labels("test", label), func(ctx context.Context) {
+		done <- res.Shutdown(ctx)
+	})
+
+	// the store is reached whatever the context of the caller: its Shutdown must not be skipped
+	var call storeCall
+
+	receive(t, store.entered, &call, "the store's Shutdown was never called")
+
+	assert.True(t, call.hasLimit, "the context of the store has a deadline")
+
+	assert.Equal(t, wantDeadline, call.deadline.UTC())
+
+	if endCaller {
+		cancel()
+	}
+
+	var shutdownErr error
+
+	receive(t, done, &shutdownErr, "Shutdown did not end: the store is not bounded")
+	require.ErrorIs(t, shutdownErr, wantErr)
+
+	store.open()
+
+	var stopped struct{}
+
+	receive(t, store.stopped, &stopped, "the shutdown of the store never ended")
+
+	require.Eventually(t, func() bool {
+		var dump bytes.Buffer
+
+		_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
+
+		return !bytes.Contains(dump.Bytes(), []byte(label))
+	}, eventuallyWait, eventuallyTick, "no goroutine of the shutdown is left")
 }
 
 func TestTheShutdownBoundOfTheStoreIsFixedByTheFirstCallWhoeverRunsIt(t *testing.T) {

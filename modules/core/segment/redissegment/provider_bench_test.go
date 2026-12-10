@@ -58,7 +58,11 @@ func (prov *benchPipe) Exec(context.Context) ([]redis.Cmder, error) {
 		return nil, errBenchEmptyPipeline
 	}
 
+	cmders := make([]redis.Cmder, 0, len(prov.cmds))
+
 	for _, cmd := range prov.cmds {
+		cmders = append(cmders, cmd)
+
 		if cmd.Args()[0] == cmdExists {
 			cmd.SetVal(int64(1))
 
@@ -73,7 +77,7 @@ func (prov *benchPipe) Exec(context.Context) ([]redis.Cmder, error) {
 		cmd.SetVal(replies)
 	}
 
-	return nil, nil
+	return cmders, nil
 }
 
 // BenchmarkContains measures the allocations of the provider with a client that answers at once. The pipeline of
