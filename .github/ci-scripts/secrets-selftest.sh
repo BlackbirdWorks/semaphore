@@ -81,6 +81,7 @@ put "$pos" 35-env-setter-generic/a1_test.go "package x" "func f(t T) { t.Setenv(
 put "$pos" 38-env-setter-strong/a2_test.go "package x" "func f(t T) { t.Setenv(${q}DB_PASS""WORD${q}, ${q}${word}${q}) }"
 put "$pos" 39-auth-header/a3.md "Authorization: Bear""er ${pw}${pw}"
 put "$pos" 40-aws-key-short/a4.txt "id: AK""IAXYZ1234"
+put "$pos" 42-name-value-pair/.github/workflows/w.yml "      - name: x" "        env:" "          - name: API_TO""KEN" "            value: ${pw}${pw}${pw}"
 put "$pos" 41-query-strong/a5.md "curl https://h.example/p?si""g=${word}"
 put "$pos" 36-github-token/b1.txt "tok: gh""p_abcdefghijklmnop"
 put "$pos" 37-requirepass-line/c1.conf "require""pass ${dotted}"
@@ -120,6 +121,7 @@ put "$neg" n03.go "package x" \
 put "$neg" n04.sh "export PG""PASSWORD=${dollar}PG_PASS" "redis-server --require""pass \${REDIS_PASS""WORD}" "curl -H 'Authorization: Bearer <to""ken>' ${host}"
 put "$neg" n05/.github/workflows/w.yml "permissions:" "  id-""token: write" "  contents: read" "jobs:" "  j:" "    env:" \
 	"      API_TO""KEN: \${{ secrets.API_TO""KEN }}" "      DB_PASS""WORD: \"\${{ secrets.DB_PASS""WORD }}\"" "      GOOS: linux"
+put "$neg" n07.yaml "env:" "  - name: API_TO""KEN" "    value: \${{ secrets.API_TO""KEN }}" "  - name: GOOS" "    value: linux" "  - name: DB_PASS""WORD" "    value: <pass""word>"
 put "$neg" n06.json "{${q}targetingKey${q}: ${q}${uuid}${q}, ${q}userKey${q}: ${q}${uuid}${q}}"
 
 report="$work/report.json"

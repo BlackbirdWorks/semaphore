@@ -73,6 +73,15 @@ regex = '''(?im)^\s*[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|apik
 secretGroup = 1
 keywords = ["password", "passwd", "secret", "token", "apikey", "api_key", "api-key", "private_key", "private-key", "access_key", "access-key", "credential"]
 
+# The `name: API_TOKEN` / `value: literal` pair of a workflow step, a Kubernetes container or a compose environment list.
+[[rules]]
+id = "generic-name-value-pair"
+description = "Secret-named name: entry followed by a literal value: entry"
+path = '''(?i)\.(ya?ml)$'''
+regex = '''(?im)^[ \t]*-?[ \t]*name:[ \t]*["']?[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key|credential)[a-z0-9_.-]*["']?[ \t]*\n[ \t]*value:[ \t]*["']?([A-Za-z0-9][^\s"'`<>${}#]*)'''
+secretGroup = 1
+keywords = ["name:"]
+
 # A UUID in a list of API keys: YAML block list, YAML or JSON flow list, Go []string. API keys of the product are plain UUID strings.
 [[rules]]
 id = "generic-uuid-key-list-block"
@@ -231,7 +240,7 @@ regexes = ['''^(read|write|none|true|false|null)$''']
 [[allowlists]]
 description = "values without the shape of a secret, for token- and key-named rules"
 targetRules = [
-  "generic-quoted-generic", "generic-unquoted-generic", "generic-unquoted-generic-go",
+  "generic-name-value-pair", "generic-quoted-generic", "generic-unquoted-generic", "generic-unquoted-generic-go",
   "generic-query-generic", "generic-inline-generic", "generic-env-setter-generic",
 ]
 regexTarget = "secret"
