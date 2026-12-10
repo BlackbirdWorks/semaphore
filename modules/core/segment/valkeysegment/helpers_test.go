@@ -37,6 +37,7 @@ type stubServer struct {
 	keys     map[string]bool
 	counts   map[string]int
 	failSeg  map[string]bool
+	hmgetErr map[string]string // raw error reply of HMGET for the keys that contain the text
 	conns    map[net.Conn]struct{}
 	gate     chan struct{}
 	between  func(name string) // see OnCommand
@@ -127,6 +128,26 @@ func (s *stubServer) Heal() {
 
 	s.failed = false
 	s.failSeg = map[string]bool{}
+}
+
+// failHMGet makes HMGET answer the raw error reply for the keys that contain the text, and works for the others.
+func (s *stubServer) failHMGet(text, raw string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.hmgetErr == nil {
+		s.hmgetErr = map[string]string{}
+	}
+
+	s.hmgetErr[text] = raw
+}
+
+// healHMGet removes the per-key HMGET errors.
+func (s *stubServer) healHMGet() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hmgetErr = nil
 }
 
 // refuse makes the server answer an error reply to the command.
@@ -808,6 +829,12 @@ func (s *stubServer) hmget(args []string) string {
 
 	if s.wrongType(args[0]) {
 		return replyWrongType
+	}
+
+	for text, raw := range s.hmgetErr {
+		if strings.Contains(args[0], text) {
+			return raw
+		}
 	}
 
 	var out strings.Builder

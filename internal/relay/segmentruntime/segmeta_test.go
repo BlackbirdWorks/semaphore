@@ -70,6 +70,7 @@ func (m *metaSource) MetaOf(name string) (segment.SDKMeta, bool) {
 	defer m.mu.Unlock()
 
 	meta, ok := m.seen[name]
+	meta.Stale = ok && m.outage
 
 	return meta, ok
 }
@@ -416,6 +417,7 @@ func TestView_AnOutageOfTheMetadataIsAnOutageOfTheVersion(t *testing.T) {
 		wantPulls   int
 		want        want
 		wantErr     bool
+		wantStale   bool
 	}{
 		{
 			name: "loaded", wantPulls: 2, wantHealthy: 2,
@@ -424,11 +426,12 @@ func TestView_AnOutageOfTheMetadataIsAnOutageOfTheVersion(t *testing.T) {
 		},
 		{
 			name: "the store fails: reported, stale, the set is kept", wantPulls: 2, wantFailing: 2, wantErr: true,
-			act:  func() { source.setOutage(true) },
-			want: want{state: segment.Member, status: segment.StatusStale},
+			wantStale: true,
+			act:       func() { source.setOutage(true) },
+			want:      want{state: segment.Member, status: segment.StatusStale},
 		},
 		{
-			name: "still down: stale, not reported again", wantPulls: 2, wantFailing: 2,
+			name: "still down: stale, not reported again", wantPulls: 2, wantFailing: 2, wantStale: true,
 			act:  func() {},
 			want: want{state: segment.Member, status: segment.StatusStale},
 		},
@@ -442,7 +445,7 @@ func TestView_AnOutageOfTheMetadataIsAnOutageOfTheVersion(t *testing.T) {
 			want: want{state: segment.NotMember, status: segment.StatusHealthy},
 		},
 		{
-			name: "down again", wantPulls: 4, wantFailing: 2, wantErr: true,
+			name: "down again", wantPulls: 4, wantFailing: 2, wantErr: true, wantStale: true,
 			act:  func() { source.setOutage(true) },
 			want: want{state: segment.NotMember, status: segment.StatusStale},
 		},
@@ -473,6 +476,12 @@ func TestView_AnOutageOfTheMetadataIsAnOutageOfTheVersion(t *testing.T) {
 		assert.Equal(t, step.wantHealthy, healthy, step.name+": healthy")
 		assert.Equal(t, step.wantFailing, failing, step.name+": failing")
 		assert.Equal(t, step.wantPulls, source.Calls(segmenttest.OpMembers), step.name+": pulls")
+		assert.Equal(
+			t,
+			step.wantStale,
+			view.SnapshotStatus()[metaSnap].SDK.Stale,
+			step.name+": status marks the last good read",
+		)
 	}
 }
 

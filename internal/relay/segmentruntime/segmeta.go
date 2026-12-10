@@ -24,6 +24,8 @@ type SDKMetaStatus struct {
 	Version int64 `json:"version"`
 	// Pending is true while the writer has begun a change that it has not announced.
 	Pending bool `json:"pending,omitempty"`
+	// Stale is true while the last read of the metadata failed: the fields are the last good read.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // SnapshotStatus is where the version of one snapshot segment comes from and what the relay saw of the writer.
@@ -50,7 +52,12 @@ func (b *segBinding) snapshotStatus(name string) SnapshotStatus {
 		return SnapshotStatus{}
 	}
 
-	status := SDKMetaStatus{UpdatedAt: meta.UpdatedAt.UTC(), Version: meta.Version, Pending: meta.Pending}
+	status := SDKMetaStatus{
+		UpdatedAt: meta.UpdatedAt.UTC(),
+		Version:   meta.Version,
+		Pending:   meta.Pending,
+		Stale:     meta.Stale,
+	}
 	if meta.HasMembers {
 		status.Members = &meta.Members
 	}

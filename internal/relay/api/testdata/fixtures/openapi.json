@@ -1718,6 +1718,9 @@
           "pending": {
             "type": "boolean"
           },
+          "stale": {
+            "type": "boolean"
+          },
           "updatedAt": {
             "format": "date-time",
             "type": "string"

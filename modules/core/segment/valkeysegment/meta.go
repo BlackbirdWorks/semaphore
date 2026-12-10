@@ -53,12 +53,14 @@ func metaNames(segs map[string]*segmentConfig) []string {
 	return names
 }
 
-// MetaOf implements [segment.MetaWatcher]: the metadata that the last RefreshMeta read for the segment.
+// MetaOf implements [segment.MetaWatcher]: the metadata that the last RefreshMeta read for the segment, marked Stale
+// while the read of the last pass failed.
 func (p *Provider) MetaOf(name string) (segment.SDKMeta, bool) {
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 
 	meta, ok := p.meta.seen[name]
+	meta.Stale = ok && p.meta.failed[name] != nil
 
 	return meta, ok
 }

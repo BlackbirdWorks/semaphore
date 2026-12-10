@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -381,6 +382,7 @@ func TestProvider_RefreshMeta_StoreFailure(t *testing.T) {
 	meta, found := prov.MetaOf(snapAlpha)
 	assert.True(t, found, "what was read before stays for the status")
 	assert.Equal(t, int64(3), meta.Version)
+	assert.True(t, meta.Stale, "and says that it is the last good read")
 
 	srv.Heal()
 	writeMeta(srv, snapAlpha, 4)
@@ -389,6 +391,9 @@ func TestProvider_RefreshMeta_StoreFailure(t *testing.T) {
 	version, err = prov.Version(t.Context(), snapAlpha)
 	require.NoError(t, err)
 	assert.Equal(t, "m:4:"+metaUpdated, version)
+
+	meta, _ = prov.MetaOf(snapAlpha)
+	assert.False(t, meta.Stale, "a pass that worked ends it")
 
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -482,4 +487,189 @@ func TestProvider_RefreshMeta_FirstWriteIsPending(t *testing.T) {
 	version, err := prov.Version(t.Context(), snapAlpha)
 	require.NoError(t, err)
 	assert.Equal(t, "m:1:"+metaUpdated, version)
+}
+
+// One segment whose metadata read fails does not touch the others of the same batch: by the class of the reply, a
+// failure of the store is an error of the version of that segment alone, a key of another type reads as no metadata
+// (reported once) and does not make an outage, and a denial of the command turns the following off for the whole
+// provider with one warning (the permission is the user's, not a key's). The others get their fresh tokens.
+func TestProvider_RefreshMeta_OneSegmentFailsAlone(t *testing.T) {
+	t.Parallel()
+
+	const (
+		other     = "beta"
+		freshA    = "m:2:" + metaUpdated
+		oldB      = "m:1:" + metaUpdated
+		storeFail = "-ERR the node of this key is not available\r\n"
+		denied    = "-NOPERM this user has no permissions to run the 'hmget' command\r\n"
+	)
+
+	tests := []struct {
+		wantAlphaErr error
+		name         string
+		raw          string
+		wantAlpha    string
+		wantWarnings int
+		wantRefresh  bool
+		wantBetaFail bool
+		wantBetaGone bool
+	}{
+		{
+			name: "a failure of the store for one key", raw: storeFail, wantAlpha: freshA, wantBetaFail: true,
+			wantRefresh: true,
+		},
+		{
+			name: "a key of another type in one segment", raw: replyWrongType, wantAlpha: freshA, wantBetaGone: true,
+			wantRefresh: true,
+		},
+		{
+			name: "a denial for one key is a denial of the command", raw: denied, wantAlphaErr: segment.ErrNoVersion,
+			wantBetaFail: true, wantWarnings: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newStubServer(t)
+			prov := metaProvider(t, srv, snapAlpha, other)
+			ctx, logs := loggedContext(t)
+
+			writeMeta(srv, snapAlpha, 1)
+			writeMeta(srv, other, 1)
+			require.NoError(t, prov.RefreshMeta(ctx))
+
+			version, err := prov.Version(ctx, other)
+			require.NoError(t, err)
+			require.Equal(t, oldB, version)
+
+			writeMeta(srv, snapAlpha, 2)
+			writeMeta(srv, other, 2)
+			srv.failHMGet("{"+other+"}", tt.raw)
+
+			err = prov.RefreshMeta(ctx)
+			if tt.wantRefresh {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantWarnings, strings.Count(logs.String(), "+hmget"), "warnings")
+
+			version, err = prov.Version(ctx, snapAlpha)
+			if tt.wantAlphaErr != nil {
+				require.ErrorIs(t, err, tt.wantAlphaErr, "alpha")
+			} else {
+				require.NoError(t, err, "alpha is not affected")
+				assert.Equal(t, tt.wantAlpha, version, "alpha has its fresh token")
+			}
+
+			version, err = prov.Version(ctx, other)
+
+			switch {
+			case tt.wantBetaGone:
+				require.ErrorIs(t, err, segment.ErrNoVersion, "beta reads as no metadata")
+			case tt.wantBetaFail:
+				require.Error(t, err, "beta")
+				assert.Empty(t, version, "beta")
+			}
+
+			if tt.wantWarnings > 0 {
+				return
+			}
+
+			// the next good pass clears it, and a key of another type is not reported again
+			srv.healHMGet()
+			srv.Heal()
+
+			if tt.wantBetaGone {
+				require.NoError(t, prov.RefreshMeta(ctx), "reported once")
+			} else {
+				require.NoError(t, prov.RefreshMeta(ctx))
+			}
+
+			version, err = prov.Version(ctx, other)
+			require.NoError(t, err)
+			assert.Equal(t, "m:2:"+metaUpdated, version, "beta is back")
+		})
+	}
+}
+
+// The real provider under the real holder: an outage of the store while the metadata is read is a failed version for
+// the holder (STALE, class version, nothing pulled), and when the store is back the set is pulled if the writer moved
+// the version meanwhile, and only then.
+func TestProvider_RefreshMeta_HolderGoesStaleInAnOutage(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+	prov := metaProvider(t, srv, snapAlpha)
+	key := "seg:{" + snapAlpha + "}"
+
+	holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
+	require.NoError(t, err)
+
+	srv.setMembers(key, "a")
+	writeMeta(srv, snapAlpha, 1)
+
+	steps := []struct {
+		act        func()
+		name       string
+		wantClass  snapshot.Class
+		wantPulls  uint64
+		wantState  segment.State
+		wantStatus segment.Status
+		wantFailed bool
+	}{
+		{
+			name: "loaded", act: func() {},
+			wantState: segment.Member, wantStatus: segment.StatusHealthy, wantPulls: 1,
+		},
+		{
+			name: "the store fails", act: srv.Fail, wantFailed: true,
+			wantState: segment.Member, wantStatus: segment.StatusStale, wantClass: snapshot.ClassVersion, wantPulls: 1,
+		},
+		{
+			name: "back, the writer changed the set meanwhile", act: func() {
+				srv.Heal()
+				srv.setMembers(key, "b")
+				writeMeta(srv, snapAlpha, 2)
+			},
+			wantState: segment.NotMember, wantStatus: segment.StatusHealthy, wantPulls: 2,
+		},
+		{
+			name:       "down again",
+			act:        srv.Fail,
+			wantFailed: true,
+			wantState:  segment.NotMember,
+			wantStatus: segment.StatusStale,
+			wantClass:  snapshot.ClassVersion,
+			wantPulls:  2,
+		},
+		{
+			name: "back, nothing changed", act: srv.Heal,
+			wantState: segment.NotMember, wantStatus: segment.StatusHealthy, wantPulls: 2,
+		},
+	}
+
+	for _, step := range steps {
+		step.act()
+
+		metaErr := prov.RefreshMeta(t.Context())
+		holderErr := holder.Refresh(t.Context())
+
+		if step.wantFailed {
+			require.Error(t, metaErr, step.name)
+			require.Error(t, holderErr, step.name)
+		} else {
+			require.NoError(t, metaErr, step.name)
+			require.NoError(t, holderErr, step.name)
+		}
+
+		_, status := holder.Answer("a")
+		assert.Equal(t, step.wantStatus, status, step.name)
+		assert.Equal(t, step.wantState, holder.Lookup("a"), step.name)
+		assert.Equal(t, step.wantClass, holder.Status().LastError, step.name)
+		assert.Equal(t, step.wantPulls, holder.Status().Pulls, step.name)
+	}
 }

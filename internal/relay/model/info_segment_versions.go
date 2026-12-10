@@ -25,4 +25,6 @@ type SegmentSDKMetaInfo struct {
 	Version int64 `json:"version"`
 	// Pending is true while the writer has begun a change that it has not announced.
 	Pending bool `json:"pending,omitempty"`
+	// Stale is true while the last read of the metadata failed: the fields are the last good read, not the store.
+	Stale bool `json:"stale,omitempty"`
 }

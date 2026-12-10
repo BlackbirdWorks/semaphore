@@ -88,6 +88,9 @@ type SDKMeta struct {
 	// Pending is true while a change is begun and not yet announced: a writer is mid-change, or died before it
 	// announced. Nothing is done about it, the next call of the writer announces.
 	Pending bool
+	// Stale is true while the last read of the metadata failed: the other fields are then the last good read, not the
+	// state of the store.
+	Stale bool
 }
 
 // HasVersion reports whether the writer has announced a change: the hash of a segment that is being written for the

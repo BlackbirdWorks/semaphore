@@ -89,7 +89,7 @@ The mode of the segment decides, not the caller.
 | `snapshot` | Changes the members, then writes the version key once | At its next version poll, when it pulls the whole segment again |
 
 - A `snapshot` segment with no `version` in its definition follows the metadata of the SDK on a `valkey` connection:
-  the relay reads it every `5s` and pulls the whole segment when the writer changed it. A `version.key` wins.
+  the relay reads it every `5s` (fixed; `version.interval` applies to a declared `version.key` only) and pulls the whole segment when the writer changed it. A `version.key` wins.
   Elsewhere, the relay pulls the whole segment at every scheduled refresh.
 - A `snapshot` set that changes a lot is replaced in one atomic step in the store, so the store never holds a
   half-written set. A small change goes in place. The first load of an empty `snapshot` set counts as a large change.

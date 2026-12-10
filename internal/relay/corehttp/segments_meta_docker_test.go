@@ -21,6 +21,7 @@ import (
 const (
 	sdkSegment = "vip"
 	sdkMember  = "grace"
+	sdkAda     = "ada"
 
 	sdkMetaFlagsYAML = `
 f-vip:
@@ -57,7 +58,7 @@ func TestE2E_SnapshotFollowsTheSDKMetadata(t *testing.T) {
 	writer, err := segments.New(backend, []segments.Definition{{Name: sdkSegment, Mode: segments.ModeSnapshot}})
 	require.NoError(t, err)
 
-	_, err = writer.Set(t.Context(), sdkSegment, []string{"ada"})
+	_, err = writer.Set(t.Context(), sdkSegment, []string{sdkAda})
 	require.NoError(t, err)
 
 	store.add(t, "hand-set", "hal")
@@ -87,10 +88,10 @@ func TestE2E_SnapshotFollowsTheSDKMetadata(t *testing.T) {
 		}, sdkMetaWait, poll, msg)
 	}
 
-	await("f-vip", "ada", true, "the member that the SDK wrote")
+	await("f-vip", sdkAda, true, "the member that the SDK wrote")
 	await("f-vip", sdkMember, false, "not yet a member")
 
-	_, err = writer.Set(t.Context(), sdkSegment, []string{"ada", sdkMember})
+	_, err = writer.Set(t.Context(), sdkSegment, []string{sdkAda, sdkMember})
 	require.NoError(t, err)
 
 	await("f-vip", sdkMember, true, "the next Set is served within the version interval, with no version key")
@@ -98,7 +99,7 @@ func TestE2E_SnapshotFollowsTheSDKMetadata(t *testing.T) {
 	_, err = writer.Set(t.Context(), sdkSegment, []string{sdkMember})
 	require.NoError(t, err)
 
-	await("f-vip", "ada", false, "a member that the writer removed is gone")
+	await("f-vip", sdkAda, false, "a member that the writer removed is gone")
 
 	status := rig.core.Status().Segments.Sets[setName].Snapshots
 	assert.Equal(t, segmentruntime.VersionFromSDK, status[sdkSegment].VersionSource)
@@ -137,4 +138,92 @@ func TestE2E_SnapshotFollowsTheSDKMetadata(t *testing.T) {
 
 	assert.Empty(t, status["hand"].VersionSource)
 	assert.Zero(t, status["hand"].SDK)
+}
+
+// A store that goes away while the relay follows the SDK metadata is an outage like any other: the segment keeps its
+// members, the status says that the metadata shown is the last good read (stale), and the relay and the answers are
+// healthy again when the store is back and the writer changed the set meanwhile.
+func TestE2E_SnapshotMetadataOutageIsStale(t *testing.T) {
+	t.Parallel()
+
+	store := startValkey(t)
+	proxy := newOutage(t, store.address)
+
+	backend, err := valkeystore.New(store.client)
+	require.NoError(t, err)
+
+	writer, err := segments.New(backend, []segments.Definition{{Name: sdkSegment, Mode: segments.ModeSnapshot}})
+	require.NoError(t, err)
+
+	_, err = writer.Set(t.Context(), sdkSegment, []string{sdkAda})
+	require.NoError(t, err)
+
+	rig := newV2With(t, &v2Options{
+		connections: "  audiences: {type: valkey, addresses: [\"" + proxy.address() + "\"], forceSingleClient: true, " +
+			"lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n",
+		extra: resolverSection, cold: true,
+	})
+	rig.flags[dynFlagsObject] = []byte(sdkMetaFlagsYAML)
+	rig.segments = map[string][]byte{segObjectName: []byte(sdkMetaSegmentsYAML)}
+	rig.sets = valkeyRigSets()
+
+	rig.publish(t)
+	rig.poll(t)
+
+	stale := func() bool {
+		return rig.core.Status().Segments.Sets[setName].Snapshots[sdkSegment].SDK.Stale
+	}
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		got, evalErr := tryEval(rig, "f-vip", sdkAda)
+		if assert.NoError(collect, evalErr) {
+			assert.True(collect, isMember(got), "%+v", got)
+		}
+	}, sdkMetaWait, poll, "loaded")
+	assert.False(t, stale())
+
+	proxy.setDown(true)
+
+	require.Eventually(t, stale, sdkMetaWait, poll, "the status says that the metadata is the last good read")
+
+	snapshots := rig.core.Status().Segments.Sets[setName].Snapshots[sdkSegment]
+	assert.Equal(t, segmentruntime.VersionFromSDK, snapshots.VersionSource)
+	assert.Equal(t, int64(1), snapshots.SDK.Version, "the last good read")
+
+	code, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
+	require.Equal(t, http.StatusOK, code)
+
+	var info model.InfoResponse
+	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NotNil(t, info.Config)
+
+	var shown []model.SegmentVersionInfo
+
+	for i := range info.Config.FlagSets {
+		if info.Config.FlagSets[i].Name == setName {
+			shown = info.Config.FlagSets[i].Segments.DynamicStates.Snapshots
+		}
+	}
+
+	require.NotEmpty(t, shown)
+
+	for i := range shown {
+		if shown[i].Name == sdkSegment {
+			assert.True(t, shown[i].SDK.Stale, "/info says it too")
+		}
+	}
+
+	_, err = writer.Set(t.Context(), sdkSegment, []string{sdkAda, sdkMember})
+	require.NoError(t, err)
+
+	proxy.setDown(false)
+
+	require.Eventually(t, func() bool { return !stale() }, sdkMetaWait, poll, "a poll that works ends it")
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		got, evalErr := tryEval(rig, "f-vip", sdkMember)
+		if assert.NoError(collect, evalErr) {
+			assert.True(collect, isMember(got), "%+v", got)
+		}
+	}, sdkMetaWait, poll, "the change made during the outage is pulled")
 }

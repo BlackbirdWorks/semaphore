@@ -57,7 +57,7 @@ func snapshotVersions(snapshots map[string]segmentruntime.SnapshotStatus) []mode
 			Name: name, VersionSource: string(status.VersionSource),
 			SDK: model.SegmentSDKMetaInfo{
 				UpdatedAt: status.SDK.UpdatedAt, Members: status.SDK.Members, Version: status.SDK.Version,
-				Pending: status.SDK.Pending,
+				Pending: status.SDK.Pending, Stale: status.SDK.Stale,
 			},
 		})
 	}
