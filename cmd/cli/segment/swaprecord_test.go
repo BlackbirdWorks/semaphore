@@ -320,8 +320,8 @@ func TestRun_swapMark(t *testing.T) {
 
 	const (
 		deadID     = "dead-writer-mark"
-		markFailed = "run: segment: the pending mark was not set: nothing was written: memory store: " +
-			"SETPENDING: injected failure"
+		markFailed = "run: segment: the pending mark was not set: nothing was written: set pending: memory store: " +
+			"SETPENDING: injected failure\nnext: run the same command again"
 	)
 
 	tests := []struct {
@@ -395,7 +395,7 @@ func TestRun_swapMark(t *testing.T) {
 		{
 			name: "a mark of a dead writer: the swap announces and clears it",
 			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) {
-				require.NoError(t, mem.SetPending(t.Context(), vipMeta, deadID))
+				mem.Mark(vipMeta, deadID)
 			},
 			stdin: "a\n", wantMembers: []string{"a"}, wantMeta: "1",
 		},

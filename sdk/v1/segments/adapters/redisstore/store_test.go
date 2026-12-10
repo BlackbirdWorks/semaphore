@@ -187,7 +187,8 @@ func TestStore_stopped(t *testing.T) {
 	_, _, err = backend.Meta(ctx, "m")
 	require.ErrorIs(t, err, context.Canceled)
 
-	require.ErrorIs(t, backend.SetPending(ctx, "m", "x"), context.Canceled)
+	_, err = backend.SetPending(ctx, "m", "x")
+	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorIs(t, backend.ClearPending(ctx, "m", "x"), context.Canceled)
 }
 

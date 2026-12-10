@@ -495,7 +495,7 @@ func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrit
 }
 
 // SetPending implements [store.Store].
-func (m *Memory) SetPending(ctx context.Context, key, id string) error {
+func (m *Memory) SetPending(ctx context.Context, key, id string) (string, error) {
 	defer m.runAfter("SETPENDING")
 
 	m.mu.Lock()
@@ -503,14 +503,26 @@ func (m *Memory) SetPending(ctx context.Context, key, id string) error {
 
 	err := m.enter(ctx, "SETPENDING", key)
 	if err != nil {
-		return err
+		return "", err
 	}
+
+	rec := m.metas[key]
+	previous := rec.Pending
+	rec.Pending = id
+	m.metas[key] = rec
+
+	return previous, nil
+}
+
+// Mark sets the pending mark of a metadata key as another writer would, without a context and without failure
+// injection: a test sets up state with it.
+func (m *Memory) Mark(key, id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	rec := m.metas[key]
 	rec.Pending = id
 	m.metas[key] = rec
-
-	return nil
 }
 
 // ClearPending implements [store.Store].

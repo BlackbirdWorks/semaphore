@@ -161,7 +161,7 @@ func TestRun_importSwap_unchanged(t *testing.T) {
 	assert.Equal(
 		t,
 		[]string{
-			"META " + snapMeta, "SETPENDING " + snapMeta, "LOCK snap", "META " + snapMeta, "WRITEMETA " + snapMeta,
+			"SETPENDING " + snapMeta, "LOCK snap", "META " + snapMeta, "WRITEMETA " + snapMeta,
 			"UNLOCK snap",
 		},
 		mem.Calls(),
@@ -222,7 +222,7 @@ func TestRun_stat(t *testing.T) {
 			}
 
 			if tt.pending != "" {
-				require.NoError(t, mem.SetPending(t.Context(), snapMeta, tt.pending))
+				mem.Mark(snapMeta, tt.pending)
 			}
 
 			got := runOn(t, connect, "", cmdArgs(cmdStat, segSnap)...)

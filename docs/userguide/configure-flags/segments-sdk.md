@@ -130,7 +130,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
 | `MarkPending(ctx, name)` | Sets a mark of your own, before you change members with code that does not go through the writer, and returns it. The mark is what lets a repeat or a `Bump` repair a change that was not recorded |
-| `Record(ctx, name, mark)` | Counts the metadata up with the true member count and clears your mark (only that id), and writes no version key. For a change that was made by other code, such as the atomic swap of the CLI import. When the store holds a mark that is not yours, it announces too |
+| `Record(ctx, name, mark)` | Counts the metadata up with the true member count and clears your mark (only that id), and writes no version key. For a change that was made by other code, such as the atomic swap of the CLI import. When the store holds a mark that is not yours, it announces too. The zero mark is refused (`ErrNoPendingMark`); a second call with the same mark writes nothing |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
 | `Stat(ctx, name)` | Member count, version key value and the metadata |
@@ -190,8 +190,16 @@ metadata is in the slot of the default key of a set.
 
   ```go
   mark, err := writer.MarkPending(ctx, "vip") // the mark is set before your write
+  if err != nil {
+      return err // nothing was written
+  }
+
   // ... your own write to the members ...
-  _, err = writer.Record(ctx, "vip", mark)    // counts the metadata and clears that mark
+
+  _, err = writer.Record(ctx, "vip", mark) // counts the metadata and clears that mark
+  if err != nil {
+      return err // the mark stays: call Bump, or the same code again
+  }
   ```
 
 - Reports, errors and logs hold counts only, never an id.

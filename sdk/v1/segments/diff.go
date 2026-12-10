@@ -612,13 +612,13 @@ func (r *run) markPending(ctx context.Context) error {
 		return err
 	}
 
-	err = r.writer.retry(ctx, func() error {
-		return r.writer.store.SetPending(ctx, r.seg.metaKey, id)
-	})
+	replaced, err := r.writer.setPending(ctx, r.seg.metaKey, id)
 	if err != nil {
 		return fmt.Errorf("%w: mark the change pending: %w", ErrMetaNotWritten, err)
 	}
 
+	// the store reports what the write replaced, in the same step: a mark that came after the read above is noted too
+	r.inherited = r.inherited || replaced
 	r.pending = id
 
 	return nil
@@ -672,20 +672,28 @@ func (r *run) seePending(ctx context.Context) {
 // mark that is not the call's own (a change of another writer that was not announced) makes the call announce, and is
 // the one that it clears, by the id that it read: the announcement covers that change too. A mark that this call
 // replaced is announced for as well.
-func (r *run) settleRecord(ctx context.Context) {
+//
+// It returns true when there is nothing to record: the mark of the call is gone and no other is there.
+func (r *run) settleRecord(ctx context.Context) bool {
 	own := r.pending
 
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
-	if err == nil && meta.Pending != "" && meta.Pending != own {
+	if err == nil && meta.Pending == "" {
+		return true
+	}
+
+	if err == nil && meta.Pending != own {
 		r.pending = meta.Pending
 		r.record = false
 
-		return
+		return false
 	}
 
 	if r.replaced {
 		r.record = false
 	}
+
+	return false
 }
 
 // signal tells the relays (the version key of a snapshot segment) and records the change in the metadata, on a context
@@ -696,7 +704,9 @@ func (r *run) signal(ctx context.Context) error {
 	defer cancel()
 
 	if r.record {
-		r.settleRecord(fctx)
+		if r.settleRecord(fctx) {
+			return nil
+		}
 	} else {
 		r.seePending(fctx)
 	}
@@ -880,7 +890,7 @@ func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 }
 
 // PendingMark is the pending mark that [Writer.MarkPending] set: the id of one change that is not yet announced.
-// The zero value is no mark. Only the call that holds it ends it ([Writer.Record], [Writer.Unmark]).
+// The zero value is no mark and is refused by [Writer.Record] and [Writer.Unmark]. Only the call that holds it ends it.
 type PendingMark struct {
 	id       string
 	replaced bool
@@ -894,7 +904,15 @@ type PendingMark struct {
 // Record announces too, so that one signal covers every change that is not told yet, and ends that other mark by
 // the id that it read. A mark that another writer sets later is never cleared. The lock rules are those of
 // [Writer.Bump].
+//
+// The zero mark is refused with [ErrNoPendingMark]. A mark that is no longer in the store, with no other mark there,
+// has been ended already (by a record or a bump of this change, or by another writer that announced it): Record then
+// writes nothing and returns nil, so calling it twice with one mark counts the metadata up once.
 func (w *Writer) Record(ctx context.Context, name string, mark PendingMark) (*Report, error) {
+	if mark.id == "" {
+		return nil, ErrNoPendingMark
+	}
+
 	return w.announceOnly(ctx, name, func(r *run) {
 		r.record = true
 		r.pending, r.replaced = mark.id, mark.replaced
@@ -913,22 +931,45 @@ func (w *Writer) MarkPending(ctx context.Context, name string) (PendingMark, err
 		return PendingMark{}, err
 	}
 
-	meta, _, err := w.store.Meta(ctx, r.seg.metaKey)
-	if err != nil {
-		return PendingMark{}, fmt.Errorf("%w: read the pending mark: %w", ErrNotMarked, err)
-	}
-
 	id, err := newToken(versionBytes)
 	if err != nil {
 		return PendingMark{}, err
 	}
 
-	err = w.retry(ctx, func() error { return w.store.SetPending(ctx, r.seg.metaKey, id) })
+	replaced, err := w.setPending(ctx, r.seg.metaKey, id)
 	if err != nil {
 		return PendingMark{}, fmt.Errorf("%w: %w", ErrNotMarked, err)
 	}
 
-	return PendingMark{id: id, replaced: meta.Pending != ""}, nil
+	return PendingMark{id: id, replaced: replaced}, nil
+}
+
+// setPending sets the mark and tells whether it replaced another one. The store returns the replaced id in the step
+// that writes, so no mark can fall between a read and the write. A write that was sent again after a lost reply may
+// have replaced a mark that its first send did not report: that counts as a replacement (one spare signal at most).
+func (w *Writer) setPending(ctx context.Context, key, id string) (bool, error) {
+	var (
+		previous string
+		sends    int
+	)
+
+	err := w.retry(ctx, func() error {
+		sends++
+
+		var setErr error
+
+		previous, setErr = w.store.SetPending(ctx, key, id)
+		if setErr != nil {
+			return fmt.Errorf("set pending: %w", setErr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+
+	return previous != "" && previous != id || previous == id && sends > 1, nil
 }
 
 // Unmark removes the mark of a change that provably did not happen. It clears the id of the mark by comparison, so a
@@ -940,7 +981,11 @@ func (w *Writer) Unmark(ctx context.Context, name string, mark PendingMark) erro
 		return err
 	}
 
-	if mark.id == "" || mark.replaced {
+	if mark.id == "" {
+		return ErrNoPendingMark
+	}
+
+	if mark.replaced {
 		return nil
 	}
 

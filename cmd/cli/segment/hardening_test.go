@@ -246,7 +246,7 @@ func TestRun_bumpOfALookupSegmentWithoutAVersionKey(t *testing.T) {
 			}
 
 			if tt.pending != "" {
-				require.NoError(t, mem.SetPending(t.Context(), flagsMeta, tt.pending))
+				mem.Mark(flagsMeta, tt.pending)
 			}
 
 			got := runOn(t, connect, "", cmdArgs(cmdBump, segFlags)...)

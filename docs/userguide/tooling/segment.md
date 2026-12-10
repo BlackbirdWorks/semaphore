@@ -75,6 +75,7 @@ dry run: nothing written
     announcement that an earlier call left is then sent too).
 - A difference import that changes a member removes the fingerprint before its first write and records the new one
   after the last (an S3 source), so a failed import is never skipped by a later `sync`.
+- An `import` without `--diff` always signals: every run, also one with the same input, writes the version key and counts the metadata up. Use `import --diff` for a repeat that stays quiet.
 - The atomic swap of `import` without `--diff` records the metadata after the swap: the version counts up, the member
   count is the true one and a pending mark is cleared. A difference import after it, with the same input, writes
   nothing. The fingerprint of an S3 source is the last write of a swap round, after the metadata: a round whose record
@@ -113,7 +114,7 @@ and exits with a non-zero code (`4` when the store failed, `3` for a lock).
 |---|---|---|
 | The change was applied in part | Some of the ids may be written | Run the same command again |
 | The version key was not written | The members were changed, relays were not told | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment` |
-| The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again: it records the change. The hint adds `semaphore-cli segment bump` only where `bump` runs (a swap import leaves a pending mark before it records, so `bump` can repair it) |
+| The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again: it records the change. The hint adds `semaphore-cli segment bump` only where `bump` runs (a swap import sets a pending mark before it swaps, so `bump` can repair it) |
 | The lock was not released | The members were changed | Nothing: the lock ends by its ttl (`stat` shows it) |
 
 ## Writer user ACL

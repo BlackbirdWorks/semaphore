@@ -222,7 +222,7 @@ func TestWriter_Record(t *testing.T) {
 			require.NoError(t, err)
 
 			if tt.foreign != "" {
-				require.NoError(t, mem.SetPending(t.Context(), metaKeyOf(tt.segment), tt.foreign))
+				mem.Mark(metaKeyOf(tt.segment), tt.foreign)
 			}
 
 			rep, err := writer.Record(t.Context(), tt.segment, mark)
@@ -238,23 +238,48 @@ func TestWriter_Record(t *testing.T) {
 		})
 	}
 
-	t.Run("no mark of its own", func(t *testing.T) {
+	t.Run("the zero mark is refused", func(t *testing.T) {
 		t.Parallel()
 
 		mem := segmentstest.NewMemory()
 		mem.Seed(refOf(segVIP), "a", "b")
-		require.NoError(t, mem.SetPending(t.Context(), vipMeta, "p1"))
+		mem.Mark(vipMeta, "p1")
 
-		rep, err := newWriter(t, mem).Record(t.Context(), segVIP, segments.PendingMark{})
+		_, err := newWriter(t, mem).Record(t.Context(), segVIP, segments.PendingMark{})
+		require.ErrorIs(t, err, segments.ErrNoPendingMark)
+		assert.Equal(t, map[string]string{"pending": "p1"}, mem.Hash(vipMeta), "nothing is written")
+	})
+
+	t.Run("a second record of one mark writes nothing", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), "a", "b")
+
+		writer := newWriter(t, mem)
+		mark, err := writer.MarkPending(t.Context(), segVIP)
 		require.NoError(t, err)
-		assert.NotEmpty(t, rep.Version, "a mark that the call did not set is announced")
-		assert.NotContains(t, mem.Hash(vipMeta), "pending")
+
+		_, err = writer.Record(t.Context(), segVIP, mark)
+		require.NoError(t, err)
+
+		before := len(mem.Calls())
+		rep, err := writer.Record(t.Context(), segVIP, mark)
+		require.NoError(t, err)
+		assert.Zero(t, rep.MetaVersion)
+		assert.Empty(t, rep.Version)
+		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
+		assert.Equal(t, "1", mem.Hash(vipMeta)["version"], "the metadata version counted up once")
 	})
 
 	t.Run("unknown", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := newWriter(t, segmentstest.NewMemory()).Record(t.Context(), segNope, segments.PendingMark{})
+		writer := newWriter(t, segmentstest.NewMemory())
+		mark, err := writer.MarkPending(t.Context(), segVIP)
+		require.NoError(t, err)
+
+		_, err = writer.Record(t.Context(), segNope, mark)
 		require.ErrorIs(t, err, segments.ErrUnknownSegment)
 	})
 }
@@ -350,7 +375,7 @@ func TestWriter_AddRemove_inheritedMark(t *testing.T) {
 			mem := segmentstest.NewMemory()
 			ref := refOf(segVIP)
 			mem.Seed(ref, "a")
-			require.NoError(t, mem.SetPending(t.Context(), vipMeta, "old"))
+			mem.Mark(vipMeta, "old")
 
 			var err error
 
@@ -393,7 +418,7 @@ func TestWriter_AddRemove_inheritedMarkNoIds(t *testing.T) {
 
 			mem := segmentstest.NewMemory()
 			mem.Seed(refOf(segVIP), "a")
-			require.NoError(t, mem.SetPending(t.Context(), vipMeta, "old"))
+			mem.Mark(vipMeta, "old")
 
 			var (
 				rep *segments.Report

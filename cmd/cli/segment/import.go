@@ -124,7 +124,8 @@ func (s *session) swap(
 
 		mark, err = writer.MarkPending(ctx, s.target.Name)
 		if err != nil {
-			return nil, fmt.Errorf("%w", err) // the members are not touched
+			// the members are not touched: nothing was written
+			return nil, &hinted{err: err, lines: []string{"next: run the same command again"}}
 		}
 	}
 
