@@ -94,6 +94,10 @@ type Report struct {
 	Accepted int64
 	// Added is the distinct ids written (zero for a dry run).
 	Added int64
+	// Unchanged is the ids that a diff found in the store already (and that an add found there).
+	Unchanged int64
+	// Writes is how many commands changed the members of the segment (a diff that has nothing to do sends none).
+	Writes int64
 	// Removed is the ids that a remove took out of the segment.
 	Removed int64
 	// Duplicates is the accepted ids that were already in the input (zero for a dry run, and not exact when
