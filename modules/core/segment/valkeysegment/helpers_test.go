@@ -502,7 +502,7 @@ func (s *stubServer) read(name string, args []string) string {
 	defer s.mu.Unlock()
 
 	if s.wrongType(args[0]) {
-		return "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+		return replyWrongType
 	}
 
 	set, isSet := s.sets[args[0]]
@@ -685,7 +685,7 @@ func (s *stubServer) scard(key string) string {
 	defer s.mu.Unlock()
 
 	if s.wrongType(key) {
-		return "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+		return replyWrongType
 	}
 
 	return ":" + strconv.Itoa(len(s.sets[key])) + "\r\n"

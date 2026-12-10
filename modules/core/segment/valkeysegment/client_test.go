@@ -28,11 +28,12 @@ import (
 )
 
 const (
-	cmdEXISTS     = "EXISTS"
-	cmdSMISMEMBER = "SMISMEMBER"
-	cmdSCARD      = "SCARD"
-	cmdEXEC       = "EXEC"
-	replyOneIn    = "*1\r\n:1\r\n"
+	cmdEXISTS      = "EXISTS"
+	cmdSMISMEMBER  = "SMISMEMBER"
+	cmdSCARD       = "SCARD"
+	cmdEXEC        = "EXEC"
+	replyOneIn     = "*1\r\n:1\r\n"
+	replyWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
 )
 
 func TestOptionsAtomic(t *testing.T) {

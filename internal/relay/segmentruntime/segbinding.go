@@ -40,29 +40,29 @@ type bindKey struct {
 // checksum of the object is. It holds no connection and no goroutine: dropping the last reference releases it.
 type segBinding struct {
 	tracing        tracing.Providers
+	sizer          segment.Sizer
 	initer         segment.Initializer
 	versioner      segment.Versioner
-	refused        map[string]error
-	holders        map[string]*snapshot.Holder
-	ids            map[string]string
+	source         segment.SnapshotSource
 	apply          func()
 	lastClass      map[string]snapshot.Class
 	lastOK         map[string]time.Time
 	res            *resolver.Resolver
+	ids            map[string]string
+	holders        map[string]*snapshot.Holder
+	refused        map[string]error
+	holdErr        string
 	connection     string
 	probeErr       string
-	snapshots      []string
-	lookups        []string
 	holds          []string
-	holdErr        string
+	lookups        []string
+	snapshots      []string
 	next           atomic.Int64
 	lookupInterval time.Duration
 	snapInterval   time.Duration
 	pullTimeout    time.Duration
 	snapNext       atomic.Int64
 	lookupNext     atomic.Int64
-	source         segment.SnapshotSource
-	sizer          segment.Sizer
 	mu             sync.Mutex
 	armed          atomic.Bool
 	probed         atomic.Bool

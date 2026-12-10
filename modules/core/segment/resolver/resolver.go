@@ -536,17 +536,22 @@ func (r *Resolver) Invalidate(name string) {
 
 // SegmentStatus is the state of one segment of the resolver.
 type SegmentStatus struct {
+	// HeldAt is when the held set was read, in UTC; the zero time when none is held.
+	HeldAt time.Time
 	// Version is the segment version that cached answers must match, empty when none was learned.
 	Version string
-	// TTL, NegativeTTL, MaxEntries and Shards are the settings of the cache that the segment runs with.
-	TTL         time.Duration
-	NegativeTTL time.Duration
-	MaxEntries  int
-	Shards      int
+	// MaxEntries and Shards are the settings of the cache that the segment runs with.
+	MaxEntries int
+	Shards     int
 	// Failures is the number of consecutive failed calls counted by a closed breaker.
 	Failures int
 	// Entries is the number of cached answers.
 	Entries int
+	// HeldMembers is the number of members of the held set, zero when none is held.
+	HeldMembers int
+	// TTL and NegativeTTL are the settings of the cache that the segment runs with.
+	TTL         time.Duration
+	NegativeTTL time.Duration
 	// Joined is the number of lookups that joined the call of another caller since the start.
 	Joined uint64
 	// NotLoaded is the number of lookups not asked because the segment was recently found not loaded.
@@ -558,10 +563,6 @@ type SegmentStatus struct {
 	// Held is true while the segment holds its whole set in memory and answers every lookup from it, with no call to
 	// the store. Entries is zero then.
 	Held bool
-	// HeldMembers is the number of members of the held set, zero when none is held.
-	HeldMembers int
-	// HeldAt is when the held set was read, in UTC; the zero time when none is held.
-	HeldAt time.Time
 }
 
 // Status is a snapshot of the resolver.
@@ -1397,27 +1398,13 @@ func (r *Resolver) prepare(
 			continue
 		}
 
-		if held := sst.held.Load(); held != nil {
-			lookups[i].State = segment.NotMember
-			if held.members.Contains(key) {
-				lookups[i].State = segment.Member
-			}
-
+		state, answered := sst.answer(key, now)
+		if answered {
+			lookups[i].State = state
 			obs.Hits++
 			acc.hits++
 
 			continue
-		}
-
-		if sst.cache != nil {
-			state, ok := sst.cache.Get(key, now)
-			if ok {
-				lookups[i].State = state
-				obs.Hits++
-				acc.hits++
-
-				continue
-			}
 		}
 
 		pend = append(pend, pending{sst: sst, key: key, idx: i})

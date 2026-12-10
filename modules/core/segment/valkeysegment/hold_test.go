@@ -93,15 +93,15 @@ func TestHeldSet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		members      []string
-		maxEntries   int
-		missing      valkeysegment.MissingKey
-		wantStates   []segment.State
-		wantTrips    int
-		wantScans    int
-		wantMembers  int
-		wantHeld     bool
+		name        string
+		missing     valkeysegment.MissingKey
+		members     []string
+		wantStates  []segment.State
+		maxEntries  int
+		wantTrips   int
+		wantScans   int
+		wantMembers int
+		wantHeld    bool
 	}{
 		{
 			name: "a small set is read and then answers with no round trip", members: []string{idAlice, idCarol},
@@ -120,7 +120,7 @@ func TestHeldSet(t *testing.T) {
 			name: "a missing set that means unknown is asked", maxEntries: 2,
 			missing:    valkeysegment.MissingUnknown,
 			wantStates: []segment.State{segment.Unknown, segment.Unknown},
-			wantTrips: 1,
+			wantTrips:  1,
 		},
 	}
 
@@ -175,10 +175,10 @@ func TestProvider_Size(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr  error
+		prepare  func(*stubServer)
 		name     string
 		segment  string
-		prepare  func(*stubServer)
-		wantErr  error
 		wantSize int
 	}{
 		{name: "a set", segment: holdSegName, wantSize: 2},

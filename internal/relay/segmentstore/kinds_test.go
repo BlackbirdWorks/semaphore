@@ -41,7 +41,7 @@ func (k fakeKind) Type() string { return k.typ }
 func (fakeKind) Capabilities() segment.StoreCapabilities {
 	source := (*segmenttest.MemorySource)(nil)
 
-	return segment.StoreCapabilities{Provider: source, Source: source, Versioner: source}
+	return segment.StoreCapabilities{Provider: source, Source: source, Versioner: source, Sizer: source}
 }
 
 func (fakeKind) Plan(conn *bootstrap.Connection, _ segmentstore.Env) segmentstore.Plan {

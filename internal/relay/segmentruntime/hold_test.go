@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+const holdMissing = "zed"
+
 var errHoldStore = errors.New("the store cannot count")
 
 // holdSource is a source with one segment of two members.
@@ -40,7 +42,12 @@ func TestView_HoldsASmallSet(t *testing.T) {
 	}{
 		{name: "the set layout is held", wantHeld: true, wantSizes: 1, wantMembers: 2},
 		{name: "the set layout, written out", extra: "    layout: set\n", wantHeld: true, wantSizes: 1, wantMembers: 2},
-		{name: "a set over the capacity is not held", extra: "    lru: {maxEntries: 1}\n", wantSizes: 1, wantContains: 1},
+		{
+			name:         "a set over the capacity is not held",
+			extra:        "    lru: {maxEntries: 1}\n",
+			wantSizes:    1,
+			wantContains: 1,
+		},
 		{name: "the keys layout is looked up", extra: "    layout: keys\n", wantContains: 1},
 		{name: "hold: false keeps the lookups", extra: "    lru: {hold: false}\n", wantContains: 1},
 		{name: "a segment without a cache is looked up", extra: "    lru: {enabled: false}\n", wantContains: 1},
@@ -58,7 +65,7 @@ func TestView_HoldsASmallSet(t *testing.T) {
 
 			require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0)))
 
-			lookups := []segment.Lookup{{Segment: segLRUA, ID: memberAlice}, {Segment: segLRUA, ID: "zed"}}
+			lookups := []segment.Lookup{{Segment: segLRUA, ID: memberAlice}, {Segment: segLRUA, ID: holdMissing}}
 			require.NoError(t, view.Contains(t.Context(), lookups))
 
 			assert.Equal(t, []segment.State{segment.Member, segment.NotMember},
@@ -87,7 +94,7 @@ func TestView_RefreshesAHeldSetEveryPeriod(t *testing.T) {
 	require.NoError(t, view.RefreshVersions(t.Context(), start))
 	assert.Equal(t, 1, source.Calls(segmenttest.OpMembers))
 
-	source.Set(segLRUA, []string{memberAlice, "zed"}) // the same size, another member
+	source.Set(segLRUA, []string{memberAlice, holdMissing}) // the same size, another member
 
 	require.NoError(t, view.RefreshVersions(t.Context(), start.Add(4*time.Second)))
 	assert.Equal(t, 1, source.Calls(segmenttest.OpSize), "not due")
@@ -96,7 +103,7 @@ func TestView_RefreshesAHeldSetEveryPeriod(t *testing.T) {
 	assert.Equal(t, 2, source.Calls(segmenttest.OpSize))
 	assert.Equal(t, 2, source.Calls(segmenttest.OpMembers))
 
-	lookups := []segment.Lookup{{Segment: segLRUA, ID: memberBob}, {Segment: segLRUA, ID: "zed"}}
+	lookups := []segment.Lookup{{Segment: segLRUA, ID: memberBob}, {Segment: segLRUA, ID: holdMissing}}
 	require.NoError(t, view.Contains(t.Context(), lookups))
 	assert.Equal(t, []segment.State{segment.NotMember, segment.Member},
 		[]segment.State{lookups[0].State, lookups[1].State})
@@ -116,7 +123,11 @@ func TestView_ReportsAHoldFailureOnce(t *testing.T) {
 	view := buildAndCommit(t, builder, viewContent(t, holdDoc(""))).Runtime.FlagSets["a"].Segments.View
 
 	require.ErrorIs(t, view.RefreshVersions(t.Context(), start), errHoldStore)
-	require.NoError(t, view.RefreshVersions(t.Context(), start.Add(5*time.Second)), "the same failure is not reported again")
+	require.NoError(
+		t,
+		view.RefreshVersions(t.Context(), start.Add(5*time.Second)),
+		"the same failure is not reported again",
+	)
 	assert.False(t, view.LookupStatus()[segLRUA].Held)
 
 	source.Fail(segmenttest.OpSize, nil)

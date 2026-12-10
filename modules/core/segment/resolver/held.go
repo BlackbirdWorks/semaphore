@@ -24,6 +24,23 @@ type heldSet struct {
 // was added within NegativeTTL).
 func (o *SegmentOptions) holdPeriod() time.Duration { return min(o.TTL, o.NegativeTTL) }
 
+// answer is what the segment knows of a normalised id without the store: the held set, else the cache.
+func (s *segState) answer(key string, now time.Time) (segment.State, bool) {
+	if held := s.held.Load(); held != nil {
+		if held.members.Contains(key) {
+			return segment.Member, true
+		}
+
+		return segment.NotMember, true
+	}
+
+	if s.cache == nil {
+		return segment.Unknown, false
+	}
+
+	return s.cache.Get(key, now)
+}
+
 // holds reports whether the segment may hold its set whole.
 func (s *segState) holds() bool { return s.opts.Hold && s.cache != nil }
 
@@ -34,11 +51,12 @@ func (s *segState) dropHeld() {
 	s.holdDue = time.Time{}
 }
 
-// HeldWait tells, at now, how long until the next segment that holds its set whole is due to be read (zero or less when it is
-// due now), and false when no segment holds its set. The caller that drives [Resolver.RefreshHeld] wakes then.
+// HeldWait tells, at now, how long until the next segment that holds its set whole is due to be read (zero or less
+// when it is due now), and false when no segment holds its set. The caller that drives [Resolver.RefreshHeld] wakes
+// then.
 func (r *Resolver) HeldWait(now time.Time) (time.Duration, bool) {
 	var (
-		wait time.Duration
+		wait  time.Duration
 		found bool
 	)
 
@@ -67,14 +85,15 @@ func (r *Resolver) HeldWait(now time.Time) (time.Duration, bool) {
 }
 
 // RefreshHeld is one step of the holder of small sets, driven by the caller off the request path (the resolver has no
-// timer) at the time now, which the due times are counted from: for each segment with [SegmentOptions.Hold] that is due, in name order, it asks sizer how many members the
-// set has and, when they fit in the cache of the segment ([SegmentOptions.MaxEntries]), reads them all with source and
-// holds them. A set that does not fit is not held (a set that grew past the capacity is dropped, so its lookups go to
-// the store one id at a time again). The set is read again every [SegmentOptions.TTL] or [SegmentOptions.NegativeTTL],
-// whichever is shorter, and after a change of the version; a held set is never partial: a read that fails midway is
-// discarded whole, the segment goes back to the store for its lookups, and the step reports the error and tries again
-// at the next due time. The cache of a segment that holds its set is emptied: the set and the cache never both hold a
-// copy.
+// timer) at the time now, which the due times are counted from. For each segment with [SegmentOptions.Hold] that is
+// due, in name order, it asks sizer how many members the set has and, when they fit in the cache of the segment
+// ([SegmentOptions.MaxEntries]), reads them all with source and holds them. A set that does not fit is not held (a set
+// that grew past the capacity is dropped, so its lookups go to the store one id at a time again).
+//
+// The set is read again every [SegmentOptions.TTL] or [SegmentOptions.NegativeTTL], whichever is shorter, and after a
+// change of the version. A held set is never partial: a read that fails midway is discarded whole, the segment goes
+// back to the store for its lookups, and the step reports the error and tries again at the next due time. The cache of
+// a segment that holds its set is emptied: the set and the cache never both hold a copy.
 //
 // It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a step in flight. The
 // errors of all segments are joined and the step goes on after one.

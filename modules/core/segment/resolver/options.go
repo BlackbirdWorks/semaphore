@@ -54,20 +54,23 @@ type SegmentOptions struct {
 	// Identity says what the segment is (its definition). A segment that is reconfigured with another Identity is a new
 	// object: an empty cache, a new breaker, no version. Empty is the same identity for every call.
 	Identity string
-	// TTL is how long a Member is cached. Zero means DefaultTTL.
-	TTL time.Duration
-	// NegativeTTL is how long a NotMember is cached. Zero means DefaultNegativeTTL.
-	NegativeTTL time.Duration
+	// Missing is what a set that does not exist in the store means, for a segment with Hold: a missing set is held as
+	// an empty one when it means NotMember, and not held when it means Unknown. Empty means MissingNotMember.
+	Missing segment.MissingKey
+	// BreakerFailures is the number of consecutive failed calls that open the breaker. Zero means
+	// DefaultBreakerFailures.
+	BreakerFailures int
 	// MaxEntries bounds the entries of the cache of the segment. Zero means DefaultMaxEntries.
 	MaxEntries int
 	// Shards is the number of locks of the cache. Zero means DefaultShards, 1 is one lock.
 	Shards int
-	// BreakerFailures is the number of consecutive failed calls that open the breaker. Zero means
-	// DefaultBreakerFailures.
-	BreakerFailures int
+	// NegativeTTL is how long a NotMember is cached. Zero means DefaultNegativeTTL.
+	NegativeTTL time.Duration
 	// BreakerCooldown is how long the breaker stays open before it lets one probe through. Zero means
 	// DefaultBreakerCooldown.
 	BreakerCooldown time.Duration
+	// TTL is how long a Member is cached. Zero means DefaultTTL.
+	TTL time.Duration
 	// NoCache turns the cache of the segment off.
 	NoCache bool
 	// NoBreaker turns the breaker of the segment off.
@@ -76,12 +79,9 @@ type SegmentOptions struct {
 	// version and only the time-to-live applies.
 	Versioned bool
 	// Hold lets the segment hold its whole set in memory when it fits in MaxEntries, see [Resolver.RefreshHeld]. It
-	// needs the cache: a segment with NoCache never holds. The set is looked up by the resolver only after a step of
+	// needs the cache: a segment with NoCache never holds. The resolver answers from the set only after a step of
 	// RefreshHeld has read it; until then the lookups go to the store.
 	Hold bool
-	// Missing is what a set that does not exist in the store means, for a segment with Hold: a missing set is held as
-	// an empty one when it means NotMember, and not held when it means Unknown. Empty means MissingNotMember.
-	Missing segment.MissingKey
 }
 
 func (o *SegmentOptions) validate(name string) error {

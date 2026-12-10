@@ -30,14 +30,15 @@ var (
 // commandSCard is the command of [Provider.Size]; it is not in package redisproto.
 const commandSCard = "SCARD"
 
-// isSnapshotCommand tells whether a command is one that only a snapshot read sends: SSCAN, SCARD and GET. [Dial] never lets
-// the client send them to a replica, because a scan cursor belongs to one node and a version must come from the node
-// that has the members.
+// isSnapshotCommand tells whether a command is one that only a snapshot read sends: SSCAN, SCARD and GET. [Dial] never
+// lets the client send them to a replica, because a scan cursor belongs to one node and a version must come from the
+// node that has the members.
 func isSnapshotCommand(cmd valkey.Completed) bool { return isSnapshotWords(cmd.Commands()) }
 
 // isSnapshotWords is isSnapshotCommand on the words of a command.
 func isSnapshotWords(words []string) bool {
-	return len(words) > 0 && (words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet || words[0] == commandSCard)
+	return len(words) > 0 &&
+		(words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet || words[0] == commandSCard)
 }
 
 // run sends one command under the timeout of the provider (a pinned read does not matter here: the client never sends

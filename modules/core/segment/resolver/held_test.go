@@ -54,31 +54,6 @@ func newHeldStore(ids ...string) *heldStore {
 	return store
 }
 
-func (h *heldStore) replace(ids ...string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.set = map[string]bool{}
-	for _, id := range ids {
-		h.set[id] = true
-	}
-}
-
-func (h *heldStore) with(update func(*heldStore)) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	update(h)
-}
-
-// counts returns the lookups, the sizes and the scans so far.
-func (h *heldStore) counts() [3]int {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	return [3]int{h.contains, h.sizes, h.scans}
-}
-
 func (h *heldStore) Contains(_ context.Context, lookups []segment.Lookup) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -115,7 +90,7 @@ func (h *heldStore) Size(_ context.Context, _ string) (int, error) {
 	return len(h.set), nil
 }
 
-func (h *heldStore) Version(_ context.Context, _ string) (string, error) { return "v", nil }
+func (*heldStore) Version(_ context.Context, _ string) (string, error) { return "v", nil }
 
 func (h *heldStore) Members(_ context.Context, _ string) iter.Seq2[string, error] {
 	h.mu.Lock()
@@ -149,6 +124,31 @@ func (h *heldStore) Members(_ context.Context, _ string) iter.Seq2[string, error
 			}
 		}
 	}
+}
+
+func (h *heldStore) replace(ids ...string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.set = map[string]bool{}
+	for _, id := range ids {
+		h.set[id] = true
+	}
+}
+
+func (h *heldStore) with(update func(*heldStore)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	update(h)
+}
+
+// counts returns the lookups, the sizes and the scans so far.
+func (h *heldStore) counts() [3]int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return [3]int{h.contains, h.sizes, h.scans}
 }
 
 // newHeldResolver is a resolver of one segment with the options of the test, on the clock of the test.
@@ -195,14 +195,14 @@ func TestResolver_RefreshHeld(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		mutate      func(*resolver.SegmentOptions)
 		name        string
 		members     []string
-		mutate      func(*resolver.SegmentOptions)
+		wantMembers int
+		wantCalls   int
 		absent      bool
 		unknown     bool
 		wantMiss    segment.State
-		wantMembers int
-		wantCalls   int
 		wantHeld    bool
 	}{
 		{
@@ -287,11 +287,11 @@ func TestResolver_RefreshHeld_Lifecycle(t *testing.T) {
 		name        string
 		replace     []string
 		advance     time.Duration
+		wantScans   int
+		wantMembers int
 		wantA       segment.State
 		wantB       segment.State
 		wantC       segment.State
-		wantScans   int
-		wantMembers int
 		wantHeld    bool
 	}{
 		{
@@ -344,9 +344,9 @@ func TestResolver_RefreshHeld_Failures(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		failure func(*heldStore)
 		wantErr error
+		failure func(*heldStore)
+		name    string
 	}{
 		{name: "the size check fails", failure: func(h *heldStore) { h.sizeErr = errHeldStore }, wantErr: errHeldStore},
 		{name: "the read fails midway", failure: func(h *heldStore) { h.failAfter = 1 }, wantErr: errHeldStore},
@@ -436,8 +436,8 @@ func TestResolver_RefreshHeld_ChangesOfTheVersionAndInvalidate(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		drop  func(*resolver.Resolver)
+		drop func(*resolver.Resolver)
+		name string
 	}{
 		{name: "a new version", drop: func(r *resolver.Resolver) { r.SetVersion(heldSeg, "v2") }},
 		{name: "an invalidation", drop: func(r *resolver.Resolver) { r.Invalidate(heldSeg) }},
@@ -549,3 +549,96 @@ type growingSizer struct {
 }
 
 func (g growingSizer) Size(context.Context, string) (int, error) { return g.size, nil }
+
+// A set that is deleted between the size check and the read is held as an empty one when a missing set means no
+// member, and is not held when it means Unknown.
+func TestResolver_RefreshHeld_DeletedWhileRead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		missing  segment.MissingKey
+		wantHeld bool
+	}{
+		{name: "a missing set means no member", missing: segment.MissingNotMember, wantHeld: true},
+		{name: "a missing set means unknown", missing: segment.MissingUnknown},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newHeldStore()
+			store.with(func(h *heldStore) { h.absent = true })
+
+			clk := newStepClock()
+			res := newHeldResolver(t, store, clk, func(o *resolver.SegmentOptions) { o.Missing = tt.missing })
+
+			// the size check said 2 a moment ago; the read finds nothing
+			require.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), growingSizer{heldStore: store, size: 2}, store))
+			assert.Equal(t, tt.wantHeld, res.Status().Segments[heldSeg].Held)
+		})
+	}
+}
+
+// An Invalidate that runs while the set is read wins: the set that was read is not installed, and the next step reads
+// again at once.
+func TestResolver_RefreshHeld_InvalidatedWhileRead(t *testing.T) {
+	t.Parallel()
+
+	store := newHeldStore("a", "b")
+	store.with(func(h *heldStore) {
+		h.gate, h.entered = make(chan struct{}), make(chan struct{}, 1)
+	})
+
+	clk := newStepClock()
+	res := newHeldResolver(t, store, clk, nil)
+	done := make(chan error, 1)
+
+	go func() { done <- res.RefreshHeld(context.Background(), clk.Now(), store, store) }()
+
+	<-store.entered
+	res.Invalidate(heldSeg)
+	close(store.gate)
+
+	require.NoError(t, <-done)
+	assert.False(t, res.Status().Segments[heldSeg].Held)
+
+	wait, due := res.HeldWait(clk.Now())
+	assert.True(t, due)
+	assert.Equal(t, time.Duration(0), wait, "due at once")
+}
+
+// The next due time is the earliest of the segments that hold their set.
+func TestResolver_HeldWait_EarliestOfTheSegments(t *testing.T) {
+	t.Parallel()
+
+	store := newHeldStore("a")
+	clk := newStepClock()
+
+	res, err := resolver.New(store, &resolver.Options{
+		Now: clk.Now,
+		Segments: map[string]resolver.SegmentOptions{
+			"slow": {Hold: true, NegativeTTL: time.Minute, TTL: time.Minute},
+			"fast": {Hold: true, NegativeTTL: 10 * time.Second, TTL: time.Minute},
+		},
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), store, store))
+
+	wait, due := res.HeldWait(clk.Now())
+	assert.True(t, due)
+	assert.Equal(t, 10*time.Second, wait)
+
+	// a reload that replaces a segment is skipped by the step that began before it
+	reconfigure, err := res.PrepareReconfigure(store, map[string]resolver.SegmentOptions{
+		"fast": {Hold: true, NegativeTTL: time.Second},
+	})
+	require.NoError(t, err)
+	reconfigure()
+
+	wait, due = res.HeldWait(clk.Now())
+	assert.True(t, due)
+	assert.Equal(t, time.Duration(0), wait, "the new object of the segment was never read")
+}
