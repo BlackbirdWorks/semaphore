@@ -417,3 +417,102 @@ func TestSet_Delta_HeldFutureVersionIsReplaced(t *testing.T) {
 		})
 	}
 }
+
+// TestSet_Full_Inconsistent: a full read whose keys disagree with its members records its offset (the deltas keep it)
+// but is no change of the offset that spaces the full reads out: a disagreement that comes and goes costs nothing,
+// and a real hard delete after it is acted on at once.
+func TestSet_Full_Inconsistent(t *testing.T) {
+	t.Parallel()
+
+	held := item("a", minute, 0, "a")
+
+	tests := []struct {
+		name         string
+		inconsistent map[int]bool
+		// reads are the counts of the full reads in turn; the ones in inconsistent disagree with their members.
+		reads []int
+		// wantOffset is the offset after the last read.
+		wantOffset       int
+		wantPersistent   int
+		wantSpaced       bool
+		wantUnreconciled bool
+		wantDeleteSeen   bool
+	}{
+		{
+			name:  "no disagreement: two changes in a row space the reads out",
+			reads: []int{1, 2, 1}, wantOffset: 0, wantPersistent: 2, wantSpaced: true,
+		},
+		{
+			name:  "a disagreement that comes and goes",
+			reads: []int{1, 2, 1}, inconsistent: map[int]bool{1: true},
+			wantOffset: 0, wantPersistent: 0, wantDeleteSeen: true,
+		},
+		{
+			name:  "a disagreement that stays keeps its offset",
+			reads: []int{1, 2, 2, 2}, inconsistent: map[int]bool{1: true, 2: true, 3: true},
+			wantOffset: 1, wantUnreconciled: true, wantDeleteSeen: true,
+		},
+		{
+			name:  "a change after a disagreement is a change",
+			reads: []int{1, 2, 3}, inconsistent: map[int]bool{1: true},
+			wantOffset: 2, wantPersistent: 1, wantUnreconciled: true, wantDeleteSeen: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set, _ := newSet(t, deltaset.CountMode)
+
+			for i, count := range tt.reads {
+				read := counted(count, held)
+				read.Inconsistent = tt.inconsistent[i]
+				set.Full(read)
+			}
+
+			st := set.Stats()
+			assert.Equal(t, tt.wantOffset, st.CountOffset)
+			assert.Equal(t, tt.wantPersistent, st.PersistentMismatches)
+			assert.Equal(t, tt.wantSpaced, st.Spaced)
+			assert.Equal(t, tt.wantUnreconciled, st.Unreconciled)
+
+			// a delta that shows a count other than the offset: a real delete, seen unless the reads are spaced out
+			res := set.Delta(counted(tt.wantOffset + 7))
+			assert.Equal(t, tt.wantDeleteSeen, res.Outcome == deltaset.NeedFull)
+		})
+	}
+}
+
+// TestSet_Full_Rereads counts the reads of a full read made again.
+func TestSet_Full_Rereads(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		attempts     []int
+		wantRereads  int
+		wantFullRead int
+	}{
+		{name: "an adapter that says nothing", attempts: []int{0, 0}, wantFullRead: 2},
+		{name: "one attempt each", attempts: []int{1, 1}, wantFullRead: 2},
+		{name: "reads again", attempts: []int{3, 1, 2}, wantRereads: 3, wantFullRead: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set, _ := newSet(t, deltaset.CountMode)
+
+			for _, attempts := range tt.attempts {
+				read := counted(1, item("a", minute, 0, "a"))
+				read.Attempts = attempts
+				set.Full(read)
+			}
+
+			assert.Equal(t, tt.wantRereads, set.Stats().FullRereads)
+			assert.Equal(t, tt.wantFullRead, set.Stats().FullPasses)
+		})
+	}
+}

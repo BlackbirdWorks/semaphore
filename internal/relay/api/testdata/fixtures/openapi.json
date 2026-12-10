@@ -871,6 +871,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "fullRereads": {
+            "format": "int64",
+            "type": "integer"
+          },
           "futureItems": {
             "format": "int64",
             "type": "integer"
@@ -913,6 +917,7 @@
           "lastFullReason",
           "fullReads",
           "deltaReads",
+          "fullRereads",
           "itemsApplied",
           "tombstonesApplied",
           "tombstonesHeld",

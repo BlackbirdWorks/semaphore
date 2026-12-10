@@ -4,6 +4,7 @@ package segments_test
 
 import (
 	"fmt"
+	"math"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -349,7 +350,8 @@ func TestChaos_AddedLatencyAndCut(t *testing.T) {
 
 	labels := map[string]string{"connection": connName}
 
-	mean := func(run func()) float64 {
+	// measure runs the lookups and returns the mean of the resolver calls they made and the sum of their durations.
+	measure := func(run func()) (float64, float64) {
 		beforeSum, beforeN := env.metric(t, "semaphore_segment_lookup_duration_seconds", labels)
 
 		run()
@@ -357,8 +359,11 @@ func TestChaos_AddedLatencyAndCut(t *testing.T) {
 		sum, calls := env.metric(t, "semaphore_segment_lookup_duration_seconds", labels)
 		require.Greater(t, calls, beforeN, "the run made resolver calls")
 
-		return (sum - beforeSum) / float64(calls-beforeN)
+		return (sum - beforeSum) / float64(calls-beforeN), sum - beforeSum
 	}
+
+	// shortest is the shortest time of a lookup that reached the store since it was last reset.
+	shortest := time.Duration(math.MaxInt64)
 
 	lookups := func(want func(answer) bool, msg string, count int) {
 		for range count {
@@ -366,6 +371,8 @@ func TestChaos_AddedLatencyAndCut(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, want(got), "%s: %+v", msg, got)
 			assert.LessOrEqual(t, took, evalBound, "%s", msg)
+
+			shortest = min(shortest, took)
 		}
 
 		got, err := env.eval(lookupFlag, "alice") // cached: the delay is not on its path
@@ -373,17 +380,25 @@ func TestChaos_AddedLatencyAndCut(t *testing.T) {
 		assert.True(t, isMember(got), msg)
 	}
 
-	baseline := mean(func() { lookups(notMember, rowHealthy, 10) })
+	baseline, _ := measure(func() { lookups(notMember, rowHealthy, 10) })
+	shortest = time.Duration(math.MaxInt64)
 
 	// 50 ms in each direction: a call is one write and one read, so it takes 100 ms more, below the 300 ms timeout
 	const delay = 50 * time.Millisecond
 
 	env.proxy.SetDelay(delay)
 
-	slow := mean(func() { lookups(notMember, rowHealthy+": slow below the timeout", 10) })
+	slow, slowSum := measure(func() { lookups(notMember, rowHealthy+": slow below the timeout", 10) })
 	t.Logf("resolver call: mean %.1f ms healthy, %.1f ms with %s added each way", baseline*1e3, slow*1e3, delay)
-	// the delay only adds time, so the lower bound cannot flake: 2 x 50 ms, less 20 percent
-	assert.GreaterOrEqual(t, slow-baseline, 0.08, "the duration histogram shifts by the added latency")
+	// The proxy holds each chunk for the delay from the instant it read it, on the clock that times the lookups, so
+	// a lookup that starts after SetDelay (a write and a read through the proxy) takes at least two delays. This is
+	// the exact claim; the difference of two means is not: the healthy mean carries the cold connection and the
+	// background calls, which straddle the change of the delay and then carry one delay or none. The calls of the
+	// ten lookups are in the histogram, so its sum grows by at least their share.
+	assert.GreaterOrEqual(t, shortest, 2*delay, "every lookup takes the added latency of both directions")
+	assert.GreaterOrEqual(
+		t, slowSum, 10*2*delay.Seconds(), "the duration histogram holds the added latency of the ten lookups",
+	)
 
 	// above the timeout: 400 ms in each direction
 	env.proxy.SetDelay(4 * delay * 2)

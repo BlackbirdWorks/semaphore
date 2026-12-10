@@ -64,8 +64,9 @@
 // read and is visible as [Stats].CountOffset. If the offset changes at every full read the full reads are spaced out
 // exponentially (up to 64 passes): while they are spaced out ([Transitions].SpacingStarted and SpacingEnded) a count
 // mismatch does not force a full read for up to 64 passes, the deltas are still applied, and a real hard delete can
-// be served for that long. A read without a count in count mode makes every later plan a full read ([ReasonNoCount],
-// [Stats].PassesWithoutCount) until a read with a count arrives.
+// be served for that long. A full read that is [Read.Inconsistent] is no change of the offset, so it never starts it.
+// A read without a count in count mode makes every later plan a full read ([ReasonNoCount], [Stats].PassesWithoutCount)
+// until a read with a count arrives.
 //
 // In [TombstoneMode] deletes arrive as tombstone items, which the set keeps only to refuse an older late item; a full
 // read every reconcile interval drops them and the keys a hard delete left behind. Both modes
