@@ -38,7 +38,7 @@ func TestQueryValue(t *testing.T) {
 		{name: "UUID shaped key", query: "apiKey=" + uuid, want: uuid},
 		{name: "among other parameters", query: "a=1&apiKey=k&b=2", want: "k"},
 		{
-			name:  "the " + testsecret.Decode("Zmlyc3Q=") + " one wins",
+			name:  "the first one wins",
 			query: "apiKey=" + testsecret.Decode("Zmlyc3Q=") + "&apiKey=" + testsecret.Decode("c2Vjb25k"),
 			want:  testsecret.Decode("Zmlyc3Q="),
 		},
@@ -192,8 +192,9 @@ func FuzzQueryValue(f *testing.F) {
 	for _, seed := range []string{
 		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", badThenGood,
 		"x=1;apiKey=" + testsecret.Decode("YmFk") + "&apiKey=k",
-		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=" + testsecret.Decode("YT1i"), "apiKey=%", "apiKey=%4", "a%zz=1&apiKey=k", "=apiKey",
-		"apiKey" + testsecret.Decode("PQ==") + "k&apiKey" + testsecret.Decode("PQ==") + "j", "apiKey" + testsecret.Decode("PQ==") + testsecret.Decode("PQ=="), "apiKey" + testsecret.Decode("PQ==") + "%00%ff", "apiKey" + testsecret.Decode("PQ==") + testsecret.Decode("XHgwMA=="), "apiKey" + testsecret.Decode("PQ==") + testsecret.Decode("w6k="), "\xff" + testsecret.Decode("PQ==") + "1&apiKey" + testsecret.Decode("PQ==") + "k",
+		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=" + testsecret.Decode("YT1i"), "apiKey=%", "apiKey=%4",
+		"a%zz=1&apiKey=k", "=apiKey", "apiKey=k&apiKey=j", "apiKey" + "==", "apiKey=%00%ff", "apiKey" + "=\x00", "apiKey" + "=é",
+		"\xff=1&apiKey=k",
 	} {
 		f.Add(seed)
 	}

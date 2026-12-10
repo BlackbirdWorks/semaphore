@@ -1173,7 +1173,8 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 			"Q0FOQVJZ",
 		) + `"}`,
 		"external account": `{"type":"external_account","audience":"CANARY","subject_token_type":"x",` +
-			`"token_url":"` + testsecret.Decode("aHR0cDovLzEyNy4wLjAuMToxL3Q=") + `","credential_source":{"file":"/etc/passwd"}}`,
+			`"token_url":"` + testsecret.Decode("aHR0cDovLzEyNy4wLjAuMToxL3Q=") +
+			`","credential_source":{"file":"/etc/passwd"}}`,
 	}
 
 	for name, doc := range kinds {
