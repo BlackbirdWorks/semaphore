@@ -54,7 +54,9 @@ dry run: nothing written
 - A `lookup` segment without `version.key`: no relay watches a key for it. `bump` then only repairs the metadata, when
   a change was left pending or no record exists. Otherwise it is refused: nothing to bump, cached answers expire by the
   LRU TTL.
-- A `snapshot` segment without `version.key` is refused.
+- A `snapshot` segment without `version.key`: it counts the SDK metadata version up (a new `updatedAt`) and prints a note.
+  Relays that follow the metadata version of such a segment pull its members again within their refresh interval. Use it
+  after a hand edit of the members (an `SADD` by an operator).
 
 ## Import
 
@@ -111,7 +113,7 @@ and exits with a non-zero code (`4` when the store failed, `3` for a lock).
 |---|---|---|
 | The change was applied in part | Some of the ids may be written | Run the same command again |
 | The version key was not written | The members were changed, relays were not told | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment` |
-| The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again: it records the change. The hint adds `semaphore-cli segment bump` only where `bump` runs (a swap import leaves a pending mark before it records, so `bump` can repair it; a snapshot segment without `version.key` has no `bump`) |
+| The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again: it records the change. The hint adds `semaphore-cli segment bump` only where `bump` runs (a swap import leaves a pending mark before it records, so `bump` can repair it) |
 | The lock was not released | The members were changed | Nothing: the lock ends by its ttl (`stat` shows it) |
 
 ## Writer user ACL

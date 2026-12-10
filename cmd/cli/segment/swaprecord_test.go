@@ -254,8 +254,14 @@ func TestRun_swapRecordFailureHint(t *testing.T) {
 			wantMetaAfter: 2,
 		},
 		{name: "snapshot, version key, no record", segment: segSnap, wantBump: true, wantMetaAfter: 1},
-		{name: "snapshot, no version key, record present", segment: segNover, withRecord: true, wantMetaAfter: 2},
-		{name: "snapshot, no version key, no record", segment: segNover, wantMetaAfter: 1},
+		{
+			name:          "snapshot, no version key, record present",
+			segment:       segNover,
+			withRecord:    true,
+			wantBump:      true,
+			wantMetaAfter: 2,
+		},
+		{name: "snapshot, no version key, no record", segment: segNover, wantBump: true, wantMetaAfter: 1},
 	}
 
 	for _, tt := range tests {
