@@ -528,3 +528,72 @@ func TestWriter_Set_pendingMarkIsOwn(t *testing.T) {
 	assert.NotEmpty(t, rep.Version, "the repeat announces the change that was left")
 	assert.NotContains(t, mem.Hash(vipMeta), "pending")
 }
+
+// TestWriter_MarkPending: the mark is set when there is none, left as it is when there is one, and every failure is
+// reported without a member id.
+func TestWriter_MarkPending(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr     error
+		setup       func(*segmentstest.Memory)
+		name        string
+		segment     string
+		wantPending string
+		wantAny     bool
+	}{
+		{name: "no mark yet", segment: segVIP, wantAny: true},
+		{
+			name: "a mark that is there stays", segment: segVIP, wantPending: "old", wantAny: true,
+			setup: func(mem *segmentstest.Memory) { require.NoError(t, mem.SetPending(context.Background(), vipMeta, "old")) },
+		},
+		{
+			name: "the read fails", segment: segVIP, wantErr: segments.ErrMetaNotWritten,
+			setup: func(mem *segmentstest.Memory) { mem.FailFrom("META", 1) },
+		},
+		{
+			name: "the write fails", segment: segVIP, wantErr: segments.ErrMetaNotWritten,
+			setup: func(mem *segmentstest.Memory) { mem.FailFrom("SETPENDING", 1) },
+		},
+		{name: "unknown segment", segment: segNope, wantErr: segments.ErrUnknownSegment},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			if tt.setup != nil {
+				tt.setup(mem)
+			}
+
+			err := newWriter(t, mem).MarkPending(t.Context(), tt.segment)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			pending, has := mem.Hash(vipMeta)["pending"]
+			assert.Equal(t, tt.wantAny, has)
+
+			if tt.wantPending != "" {
+				assert.Equal(t, tt.wantPending, pending)
+			}
+
+			assert.NotContains(t, mem.Hash(vipMeta), "version", "the version is not touched")
+		})
+	}
+}
+
+// TestWriter_Add_pendingMarkUnreadable: a changing call that cannot read the earlier mark writes no member.
+func TestWriter_Add_pendingMarkUnreadable(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.FailFrom("META", 1)
+
+	_, err := newWriter(t, mem).Add(t.Context(), segVIP, []string{"a"})
+	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+	assert.Empty(t, mem.Members(refOf(segVIP)))
+}
