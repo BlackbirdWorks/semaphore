@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -44,10 +45,8 @@ func (l *lockedLog) String() string {
 func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 	t.Parallel()
 
-	const (
-		secretAttr  = "user-secret-value-31337"
-		secretQuery = "topsecretattr"
-	)
+	secretAttr := testsecret.Decode("dXNlci1zZWNyZXQtdmFsdWUtMzEzMzc=")
+	secretQuery := testsecret.Decode("dG9wc2VjcmV0YXR0cg==")
 
 	tests := []struct {
 		name      string

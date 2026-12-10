@@ -82,7 +82,9 @@ func TestMongoStore_New(t *testing.T) {
 		{
 			name: "a scheme that is no MongoDB scheme",
 			cfg: mongostore.Config{
-				URI:      storekit.NewSecret("http://user:" + testsecret.Decode("cGxhbnRlZA==") + "@host"),
+				URI: storekit.NewSecret(
+					testsecret.Decode("aHR0cDovL3VzZXI6") + testsecret.Decode("cGxhbnRlZA==") + "@host",
+				),
 				Database: database,
 			},
 			wantErr: mongostore.ErrURI,

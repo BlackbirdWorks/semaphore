@@ -115,7 +115,7 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 			name:      "a private token",
 			path:      "/api/v4/files?private_token=" + testsecret.Decode("U0VDUkVU"),
 			wantHops:  []string{"/api/v4/files"},
-			wantQuery: "private_token=SECRET",
+			wantQuery: "private_token=" + testsecret.Decode("U0VDUkVU"),
 		},
 		{
 			name: "the user info", path: "/flags.yaml", userinfo: "user:SECRET", wantHops: []string{"/flags.yaml"},

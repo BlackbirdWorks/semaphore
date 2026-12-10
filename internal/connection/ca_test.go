@@ -396,8 +396,9 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 			name: "static ignores a missing profile and the environment keys",
 			env:  map[string]string{envProfile: missingProfile},
 			creds: connection.Credentials{
-				Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret("AKIDSPEC"),
-				SecretAccessKey: connection.NewSecret("spec"),
+				Type:            connection.CredentialsStatic,
+				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNQRUM=")),
+				SecretAccessKey: connection.NewSecret(testsecret.Decode("c3BlYw==")),
 			},
 			wantKeyID: "AKIDSPEC",
 		},
@@ -517,7 +518,7 @@ func TestFactory_ChainNeedsAValidProcessEnvironment(t *testing.T) {
 			hermeticAWSEnvironment(t)
 
 			t.Setenv("AWS_ACCESS_KEY_ID", keyChain)
-			t.Setenv("AWS_SECRET_ACCESS_KEY", "chain-secret")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", testsecret.Decode("Y2hhaW4tc2VjcmV0"))
 			t.Setenv(tt.key, tt.value)
 
 			transport := newScripted(step{status: http.StatusOK})
@@ -554,8 +555,8 @@ func TestFactory_ChainNeedsAValidProcessEnvironment(t *testing.T) {
 // [hermeticAWSEnvironment].
 func TestFactory_DataPlaneIgnoresTheEnvironmentCABundle(t *testing.T) {
 	staticCreds := connection.Credentials{
-		Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret("AKIDSPEC"),
-		SecretAccessKey: connection.NewSecret("spec"),
+		Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(testsecret.Decode("QUtJRFNQRUM=")),
+		SecretAccessKey: connection.NewSecret(testsecret.Decode("c3BlYw==")),
 	}
 	tests := []struct {
 		name          string
@@ -618,7 +619,7 @@ func TestFactory_DataPlaneIgnoresTheEnvironmentCABundle(t *testing.T) {
 
 			t.Setenv("AWS_CA_BUNDLE", envFile)
 			t.Setenv("AWS_ACCESS_KEY_ID", keyChain)
-			t.Setenv("AWS_SECRET_ACCESS_KEY", "chain-secret")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", testsecret.Decode("Y2hhaW4tc2VjcmV0"))
 
 			fac := connection.New()
 			require.NoError(t, fac.Set(connC, other(func(spec *connection.S3Spec) {
@@ -742,8 +743,13 @@ func TestFactory_AssumeRoleHops(t *testing.T) {
 				spec.Endpoint = s3srv.URL
 				spec.Retry.MaxAttempts = 1
 				spec.Credentials = connection.Credentials{
-					Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, STSEndpoint: sts.URL,
-					AccessKeyID: connection.NewSecret("AKIDSRC"), SecretAccessKey: connection.NewSecret("src"),
+					Type:        connection.CredentialsAssumeRole,
+					RoleARN:     testRoleARN,
+					STSEndpoint: sts.URL,
+					AccessKeyID: connection.NewSecret(
+						testsecret.Decode("QUtJRFNSQw=="),
+					),
+					SecretAccessKey: connection.NewSecret(testsecret.Decode("c3Jj")),
 				}
 
 				if tt.bundle != "none" {

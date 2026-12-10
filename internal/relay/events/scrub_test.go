@@ -23,8 +23,7 @@ import (
 )
 
 const (
-	secretEight = "abcdefgh"
-	redacted    = "[REDACTED]"
+	redacted = "[REDACTED]"
 )
 
 // jsonEscaped encodes a string as JSON, with or without the escaping of HTML characters, and returns it without its
@@ -127,7 +126,7 @@ func TestNewExporterDef(t *testing.T) {
 		},
 		{
 			name:    "the longer of two secrets that overlap is replaced whole",
-			secrets: []string{secretEight, "abcdefghi"},
+			secrets: []string{secretEight(), "abcdefghi"},
 			err: fmt.Errorf(
 				"post abcdefghi and abcdefgh: %w",
 				errRemote,
@@ -135,8 +134,8 @@ func TestNewExporterDef(t *testing.T) {
 			want: "post [REDACTED] and [REDACTED]: remote refused",
 		},
 		{
-			name: "a secret of exactly 8 characters in base64", secrets: []string{secretEight},
-			err:  fmt.Errorf("h %s: %w", b64(base64.StdEncoding, secretEight), errRemote),
+			name: "a secret of exactly 8 characters in base64", secrets: []string{secretEight()},
+			err:  fmt.Errorf("h %s: %w", b64(base64.StdEncoding, secretEight()), errRemote),
 			want: "h " + encoded,
 		},
 	}
@@ -330,4 +329,8 @@ func redactSecret() string {
 
 func redactPassword() string {
 	return testsecret.Decode("Q0FOQVJZLUtBRktBLVBBU1NXT1JELTAwMDQ=")
+}
+
+func secretEight() string {
+	return testsecret.Decode("YWJjZGVmZ2g=")
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/bitbucketfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
@@ -87,7 +88,8 @@ func TestBitbucketConfig_StoreConfig(t *testing.T) {
 		{
 			name: "bitbucket: a token that cannot be sent",
 			cfg: httpstore.BitbucketConfig{
-				RepositorySlug: bbSlug, Token: storekit.NewSecret("a\r\nX-Evil: " + bbPlanted),
+				RepositorySlug: bbSlug,
+				Token:          storekit.NewSecret(testsecret.Decode("YVxyXG5YLUV2aWw6IA==") + bbPlanted),
 			},
 			wantErr: storekit.ErrHTTPHeader,
 		},

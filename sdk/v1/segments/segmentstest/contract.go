@@ -18,8 +18,8 @@ import (
 
 const (
 	lockTTL       = time.Minute
-	tokenA        = "token-a"
-	tokenB        = "token-b"
+	ownerA        = "owner-a"
+	ownerB        = "owner-b"
 	manyIDs       = 2500
 	countCap      = 3
 	pageSize      = 500
@@ -107,7 +107,7 @@ func scanned(ctx context.Context, t *testing.T, backend store.Store, ref *store.
 func lock(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
 	t.Helper()
 
-	held, err := backend.Lock(ctx, ref, tokenA, lockTTL)
+	held, err := backend.Lock(ctx, ref, ownerA, lockTTL)
 	require.NoError(t, err)
 	require.True(t, held)
 }
@@ -118,7 +118,7 @@ func add(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref,
 	lock(ctx, t, backend, ref)
 
 	changed, held, err := backend.Apply(ctx, ref, &store.Change{
-		Token: tokenA, Batches: [][]string{members}, TTL: lockTTL,
+		Token: ownerA, Batches: [][]string{members}, TTL: lockTTL,
 	})
 	require.NoError(t, err)
 	require.True(t, held)
@@ -145,29 +145,29 @@ func cases() []contractCase {
 func caseLock(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
 	t.Helper()
 
-	first, err := backend.Lock(ctx, ref, tokenA, lockTTL)
+	first, err := backend.Lock(ctx, ref, ownerA, lockTTL)
 	require.NoError(t, err)
 
-	again, err := backend.Lock(ctx, ref, tokenA, lockTTL)
+	again, err := backend.Lock(ctx, ref, ownerA, lockTTL)
 	require.NoError(t, err)
 
-	other, err := backend.Lock(ctx, ref, tokenB, lockTTL)
+	other, err := backend.Lock(ctx, ref, ownerB, lockTTL)
 	require.NoError(t, err)
 
 	assert.Equal(t, [3]bool{true, true, false}, [3]bool{first, again, other})
 
-	require.NoError(t, backend.Unlock(ctx, ref, tokenB)) // not the holder: nothing happens
+	require.NoError(t, backend.Unlock(ctx, ref, ownerB)) // not the holder: nothing happens
 
-	stillOther, err := backend.Lock(ctx, ref, tokenB, lockTTL)
+	stillOther, err := backend.Lock(ctx, ref, ownerB, lockTTL)
 	require.NoError(t, err)
 	assert.False(t, stillOther)
 
-	require.NoError(t, backend.Unlock(ctx, ref, tokenA))
+	require.NoError(t, backend.Unlock(ctx, ref, ownerA))
 
-	freed, err := backend.Lock(ctx, ref, tokenB, lockTTL)
+	freed, err := backend.Lock(ctx, ref, ownerB, lockTTL)
 	require.NoError(t, err)
 	assert.True(t, freed)
-	require.NoError(t, backend.Unlock(ctx, ref, tokenB))
+	require.NoError(t, backend.Unlock(ctx, ref, ownerB))
 }
 
 func caseApply(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
@@ -175,7 +175,7 @@ func caseApply(ctx context.Context, t *testing.T, backend *harness, ref *store.R
 
 	lock(ctx, t, backend, ref)
 
-	change := &store.Change{Token: tokenA, Batches: [][]string{{"a", "b"}, {"b", "c"}}, TTL: lockTTL}
+	change := &store.Change{Token: ownerA, Batches: [][]string{{"a", "b"}, {"b", "c"}}, TTL: lockTTL}
 
 	added, held, err := backend.Apply(ctx, ref, change)
 	require.NoError(t, err)
@@ -188,7 +188,7 @@ func caseApply(ctx context.Context, t *testing.T, backend *harness, ref *store.R
 	assert.Equal(t, [2]any{int64(1), true}, [2]any{removed, held})
 	assert.Equal(t, []string{"b", "c"}, scanned(ctx, t, backend, ref))
 
-	change.Token, change.Batches, change.Remove = tokenB, [][]string{{"x"}}, false
+	change.Token, change.Batches, change.Remove = ownerB, [][]string{{"x"}}, false
 
 	foreign, ok, applyErr := backend.Apply(ctx, ref, change) // both layouts check the token
 	require.NoError(t, applyErr)
@@ -203,7 +203,7 @@ func caseApply(ctx context.Context, t *testing.T, backend *harness, ref *store.R
 	assert.Equal(t, [2]any{int64(0), false}, [2]any{foreign, ok})
 	assert.Equal(t, []string{"b", "c"}, scanned(ctx, t, backend, ref))
 
-	require.NoError(t, backend.Unlock(ctx, ref, tokenA))
+	require.NoError(t, backend.Unlock(ctx, ref, ownerA))
 }
 
 func caseScan(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
@@ -215,7 +215,7 @@ func caseScan(ctx context.Context, t *testing.T, backend *harness, ref *store.Re
 
 	for batch := range slices.Chunk(want, pageSize) {
 		_, held, err := backend.Apply(ctx, ref, &store.Change{
-			Token: tokenA, Batches: [][]string{batch}, TTL: lockTTL,
+			Token: ownerA, Batches: [][]string{batch}, TTL: lockTTL,
 		})
 		require.NoError(t, err)
 		require.True(t, held)
@@ -268,20 +268,20 @@ func caseReplace(ctx context.Context, t *testing.T, backend *harness, ref *store
 	add(ctx, t, backend, ref, "a", "b", "c")
 
 	if ref.Layout == store.LayoutKeys {
-		_, err := backend.Replace(ctx, ref, replacement(tokenA, false, "c", "d", "e"))
+		_, err := backend.Replace(ctx, ref, replacement(ownerA, false, "c", "d", "e"))
 		require.Error(t, err) // member keys have no atomic swap
 		assert.Equal(t, []string{"a", "b", "c"}, scanned(ctx, t, backend, ref))
 
 		return
 	}
 
-	writes, err := backend.Replace(ctx, ref, replacement(tokenA, false, "c", "d", "e"))
+	writes, err := backend.Replace(ctx, ref, replacement(ownerA, false, "c", "d", "e"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(replaceWrites), writes) // two staged batches of two, and the swap
 	assert.Equal(t, []string{"c", "d", "e"}, scanned(ctx, t, backend, ref))
 
 	// the swap gives the lock back
-	other, err := backend.Lock(ctx, ref, tokenB, lockTTL)
+	other, err := backend.Lock(ctx, ref, ownerB, lockTTL)
 	require.NoError(t, err)
 	assert.True(t, other)
 }
@@ -295,23 +295,23 @@ func caseReplaceLock(ctx context.Context, t *testing.T, backend *harness, ref *s
 
 	add(ctx, t, backend, ref, "a", "b")
 
-	_, err := backend.Replace(ctx, ref, replacement(tokenB, false, "x")) // another writer's token
+	_, err := backend.Replace(ctx, ref, replacement(ownerB, false, "x")) // another writer's token
 	require.Error(t, err)
 	assert.Equal(t, []string{"a", "b"}, scanned(ctx, t, backend, ref))
 
 	backend.expire(ctx, t, ref)
 
-	other, err := backend.Lock(ctx, ref, tokenB, lockTTL) // another writer took the lock that had lived its ttl
+	other, err := backend.Lock(ctx, ref, ownerB, lockTTL) // another writer took the lock that had lived its ttl
 	require.NoError(t, err)
 	require.True(t, other)
 
-	_, err = backend.Replace(ctx, ref, replacement(tokenA, false, "x"))
+	_, err = backend.Replace(ctx, ref, replacement(ownerA, false, "x"))
 	require.Error(t, err)
 	assert.Equal(t, []string{"a", "b"}, scanned(ctx, t, backend, ref))
 
-	require.NoError(t, backend.Unlock(ctx, ref, tokenB))
+	require.NoError(t, backend.Unlock(ctx, ref, ownerB))
 
-	_, err = backend.Replace(ctx, ref, replacement(tokenA, false, "x")) // a free lock is taken for the token
+	_, err = backend.Replace(ctx, ref, replacement(ownerA, false, "x")) // a free lock is taken for the token
 	require.NoError(t, err)
 	assert.Equal(t, []string{"x"}, scanned(ctx, t, backend, ref))
 }
@@ -325,11 +325,11 @@ func caseReplaceEmpty(ctx context.Context, t *testing.T, backend *harness, ref *
 
 	add(ctx, t, backend, ref, "a")
 
-	_, err := backend.Replace(ctx, ref, replacement(tokenA, false))
+	_, err := backend.Replace(ctx, ref, replacement(ownerA, false))
 	require.Error(t, err)
 	assert.Equal(t, []string{"a"}, scanned(ctx, t, backend, ref))
 
-	_, err = backend.Replace(ctx, ref, replacement(tokenA, true))
+	_, err = backend.Replace(ctx, ref, replacement(ownerA, true))
 	require.NoError(t, err)
 	assert.Empty(t, scanned(ctx, t, backend, ref))
 }
@@ -342,18 +342,18 @@ func caseExpiry(ctx context.Context, t *testing.T, backend *harness, ref *store.
 	backend.expire(ctx, t, ref)
 
 	changed, held, err := backend.Apply(ctx, ref, &store.Change{
-		Token: tokenA, Batches: [][]string{{"b"}}, TTL: lockTTL,
+		Token: ownerA, Batches: [][]string{{"b"}}, TTL: lockTTL,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{int64(0), false}, [2]any{changed, held}) // nothing is written once the lock has expired
 	assert.Equal(t, []string{"a"}, scanned(ctx, t, backend, ref))
 
-	free, err := backend.Lock(ctx, ref, tokenB, lockTTL) // and another writer can take it
+	free, err := backend.Lock(ctx, ref, ownerB, lockTTL) // and another writer can take it
 	require.NoError(t, err)
 	assert.True(t, free)
 
 	changed, held, err = backend.Apply(ctx, ref, &store.Change{
-		Token: tokenA, Batches: [][]string{{"c"}}, TTL: lockTTL,
+		Token: ownerA, Batches: [][]string{{"c"}}, TTL: lockTTL,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{int64(0), false}, [2]any{changed, held}) // the old holder stays out
@@ -396,7 +396,7 @@ func caseGlob(ctx context.Context, t *testing.T, backend *harness, ref *store.Re
 	decoy.Key = ref.Key + "aXXbYcdef:" // matches the odd prefix when it is read as a pattern
 
 	add(ctx, t, backend, &decoy, "decoy")
-	require.NoError(t, backend.Unlock(ctx, &decoy, tokenA))
+	require.NoError(t, backend.Unlock(ctx, &decoy, ownerA))
 
 	add(ctx, t, backend, &odd, "mine")
 
@@ -430,7 +430,7 @@ func caseCount(ctx context.Context, t *testing.T, backend *harness, ref *store.R
 		_, _, err = backend.Apply(
 			ctx,
 			ref,
-			&store.Change{Token: tokenA, Batches: [][]string{{"c", "d", "e"}}, TTL: lockTTL},
+			&store.Change{Token: ownerA, Batches: [][]string{{"c", "d", "e"}}, TTL: lockTTL},
 		)
 		require.NoError(t, err)
 

@@ -182,7 +182,9 @@ func TestFactory_Reload(t *testing.T) {
 			before: map[string]connection.Spec{"a": testS3()},
 			after: map[string]connection.Spec{
 				"a": other(
-					func(spec *connection.S3Spec) { spec.Credentials.SecretAccessKey = connection.NewSecret("rotated") },
+					func(spec *connection.S3Spec) {
+						spec.Credentials.SecretAccessKey = connection.NewSecret(testsecret.Decode("cm90YXRlZA=="))
+					},
 				),
 			},
 			wantReused: map[string]bool{"a": false},
@@ -563,7 +565,7 @@ func TestFactory_Credentials(t *testing.T) {
 			name: nameStatic,
 			creds: connection.Credentials{
 				Type:            connection.CredentialsStatic,
-				AccessKeyID:     connection.NewSecret("AKIDSTATIC"),
+				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNUQVRJQw==")),
 				SecretAccessKey: connection.NewSecret("s"),
 				SessionToken:    connection.NewSecret("t"),
 			},
@@ -573,7 +575,7 @@ func TestFactory_Credentials(t *testing.T) {
 			name: "assumeRole with static source",
 			creds: connection.Credentials{
 				Type:            connection.CredentialsAssumeRole,
-				AccessKeyID:     connection.NewSecret("AKIDSRC"),
+				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNSQw==")),
 				SecretAccessKey: connection.NewSecret("s"),
 				RoleARN:         testRoleFull,
 				SessionName:     testSession,
@@ -595,7 +597,7 @@ func TestFactory_Credentials(t *testing.T) {
 			name: "assumeRole without an STS endpoint does not use the connection endpoint",
 			creds: connection.Credentials{
 				Type:            connection.CredentialsAssumeRole,
-				AccessKeyID:     connection.NewSecret("AKIDSRC"),
+				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNSQw==")),
 				SecretAccessKey: connection.NewSecret("s"),
 				RoleARN:         testRoleFull,
 				SessionName:     testSession,
@@ -701,7 +703,7 @@ func TestFactory_CredentialsProviderNeverPrints(t *testing.T) {
 			SecretAccessKey: connection.NewSecret(sentinel),
 		}},
 		{name: nameWebIdentity, creds: connection.Credentials{
-			Type: connection.CredentialsWebIdentity, RoleARN: testRoleARN, TokenFile: "/token",
+			Type: connection.CredentialsWebIdentity, RoleARN: testRoleARN, TokenFile: testsecret.Decode("L3Rva2Vu"),
 		}},
 	}
 

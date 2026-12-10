@@ -23,11 +23,11 @@ until curl -sf http://127.0.0.1:9100/_gopherstack/health > /dev/null; do sleep 1
 curl -sf -X PUT http://127.0.0.1:9100/getting-started
 ```
 
-The emulator accepts any credentials. The next steps use `test` for both.
+The emulator accepts any credentials. The next steps use `local` for both, unless you have already set them.
 
 <!-- docs-test: run -->
 ```shell
-export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test
+export AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-local}" AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-local}"
 ```
 
 ## 2. Write the bootstrap file

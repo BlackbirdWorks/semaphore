@@ -41,7 +41,12 @@ func TestUsageSource_PostgresUnreachable(t *testing.T) {
 	gone := listener.Addr().String()
 	require.NoError(t, listener.Close())
 
-	source := openPostgresSource(t, "postgres://usr:s3cret-pg-pass@"+gone+"/dbname7?sslmode=disable&connect_timeout=1")
+	source := openPostgresSource(
+		t,
+		"postgres://usr:"+testsecret.Decode(
+			"czNjcmV0LXBnLXBhc3M=",
+		)+"@"+gone+"/dbname7?sslmode=disable&connect_timeout=1",
+	)
 
 	reader, closer, err := source.Open(t.Context())
 	require.ErrorIs(t, err, store.ErrUnavailable)

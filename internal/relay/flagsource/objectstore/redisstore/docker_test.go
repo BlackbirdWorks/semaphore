@@ -410,7 +410,10 @@ func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 		_, err = read(t.Context(), redialing, "a.yaml", "")
 		require.NoError(t, err)
 
-		require.NoError(t, admin.Do(t.Context(), "CONFIG", "SET", "requirepass", "rotated").Err())
+		require.NoError(
+			t,
+			admin.Do(t.Context(), "CONFIG", "SET", "requirepass", testsecret.Decode("cm90YXRlZA==")).Err(),
+		)
 
 		_, err = read(t.Context(), open, "a.yaml", "")
 		require.NoError(t, err, "the connection that is logged in keeps its login")

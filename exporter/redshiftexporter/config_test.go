@@ -32,8 +32,11 @@ func TestExporter_Export_DefaultConfig(t *testing.T) {
 	events := []exporter.ExportableEvent{newFeatureEvent(0)}
 	chain := func(endpoint string) map[string]string {
 		return map[string]string{
-			"AWS_ENDPOINT_URL": endpoint, "AWS_REGION": "us-west-2", "AWS_ACCESS_KEY_ID": "AKIDENV",
-			"AWS_SECRET_ACCESS_KEY": testsecret.Decode("c2VjcmV0"), "AWS_PROFILE": "",
+			"AWS_ENDPOINT_URL":      endpoint,
+			"AWS_REGION":            "us-west-2",
+			"AWS_ACCESS_KEY_ID":     testsecret.Decode("QUtJREVOVg=="),
+			"AWS_SECRET_ACCESS_KEY": testsecret.Decode("c2VjcmV0"),
+			"AWS_PROFILE":           "",
 		}
 	}
 

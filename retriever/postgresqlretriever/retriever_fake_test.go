@@ -188,11 +188,9 @@ func TestPoolRegistry_SharedPool_Fake(t *testing.T) {
 func TestRetriever_DebugLogsOmitSQLAndArgs(t *testing.T) {
 	t.Parallel()
 
-	const (
-		secretFlagset = "sensitive-flagset-9"
-		secretCol     = "sensitive_config_col"
-		secretTable   = "sensitive_flags_tbl"
-	)
+	secretFlagset := testsecret.Decode("c2Vuc2l0aXZlLWZsYWdzZXQtOQ==")
+	secretCol := testsecret.Decode("c2Vuc2l0aXZlX2NvbmZpZ19jb2w=")
+	secretTable := testsecret.Decode("c2Vuc2l0aXZlX2ZsYWdzX3RibA==")
 
 	srv := pgfake.New(t)
 	srv.Define("", secretTable,

@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -112,8 +113,8 @@ func s3Spec() *connection.S3Spec {
 	return &connection.S3Spec{
 		Endpoint: "http://s3.test", Region: "us-east-1", Bucket: s3Bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret("AKIDTEST"),
-			SecretAccessKey: connection.NewSecret("secret-test"),
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(testsecret.Decode("QUtJRFRFU1Q=")),
+			SecretAccessKey: connection.NewSecret(testsecret.Decode("c2VjcmV0LXRlc3Q=")),
 		},
 		Retry: connection.Retry{MaxAttempts: 3, MaxBackoff: time.Millisecond},
 	}

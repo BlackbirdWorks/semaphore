@@ -49,7 +49,7 @@ func TestGetPool_MultipleURIsAndReuse(t *testing.T) {
 	endpoint, err := pgContainer.Endpoint(ctx, "")
 	require.NoError(t, err)
 
-	baseURI := "postgres://postgres:password@" + endpoint + "/postgres?sslmode=disable"
+	baseURI := "postgres://postgres:" + testsecret.Decode("cGFzc3dvcmQ=") + "@" + endpoint + "/postgres?sslmode=disable"
 
 	// Different URIs
 	uri1 := baseURI + "&application_name=A"

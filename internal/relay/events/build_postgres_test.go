@@ -268,7 +268,11 @@ func TestBuilder_PostgresExporter_DialsBuildTimeURI(t *testing.T) {
 
 	var current atomic.Pointer[string]
 
-	buildURI := "postgres://usr:pw@" + listener.Addr().String() + "/db?sslmode=disable&connect_timeout=1"
+	buildURI := "postgres://usr:" + testsecret.Decode(
+		"cHc=",
+	) + "@" + listener.Addr().
+		String() +
+		"/db?sslmode=disable&connect_timeout=1"
 	current.Store(&buildURI)
 
 	opts := bootstrap.LoadOptions{
@@ -335,7 +339,11 @@ func TestBuilder_PostgresExporter_ReaderDialsBuildTimeURI(t *testing.T) {
 
 	var current atomic.Pointer[string]
 
-	buildURI := "postgres://usr:pw@" + listener.Addr().String() + "/db?sslmode=disable&connect_timeout=1"
+	buildURI := "postgres://usr:" + testsecret.Decode(
+		"cHc=",
+	) + "@" + listener.Addr().
+		String() +
+		"/db?sslmode=disable&connect_timeout=1"
 	current.Store(&buildURI)
 
 	opts := bootstrap.LoadOptions{

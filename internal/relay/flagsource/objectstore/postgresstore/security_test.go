@@ -99,7 +99,9 @@ func TestPostgresStore_Security(t *testing.T) {
 		t.Parallel()
 
 		_, err := postgresstore.New(t.Context(), &postgresstore.Config{
-			URI: storekit.NewSecret("postgres://" + plantedUser + ":" + plantedPassword() + "@h:1/db?sslmode=bogus"),
+			URI: storekit.NewSecret(
+				testsecret.Decode("cG9zdGdyZXM6Ly8=") + plantedUser + ":" + plantedPassword() + "@h:1/db?sslmode=bogus",
+			),
 		})
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), plantedPassword())

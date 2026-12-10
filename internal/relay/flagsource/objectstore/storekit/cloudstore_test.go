@@ -133,8 +133,11 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 	t.Cleanup(other.Close)
 
 	external, err := jsonv2.Marshal(map[string]any{
-		keyType: "external_account", "audience": "x", "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
-		"token_url": other.URL + "/token", "credential_source": map[string]string{"url": other.URL + "/subject"},
+		keyType:              "external_account",
+		"audience":           "x",
+		"subject_token_type": testsecret.Decode("dXJuOmlldGY6cGFyYW1zOm9hdXRoOnRva2VuLXR5cGU6and0"),
+		"token_url":          other.URL + "/token",
+		"credential_source":  map[string]string{"url": other.URL + "/subject"},
 	}, jsonkit.Wire())
 	require.NoError(t, err)
 

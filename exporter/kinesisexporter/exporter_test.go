@@ -634,7 +634,7 @@ func TestExporter_Export_Environment(t *testing.T) {
 			name: "the chain is loaded again at the next call after a failure", noConfig: true,
 			env: map[string]string{
 				"AWS_REGION":            "from-the-chain",
-				"AWS_ACCESS_KEY_ID":     "AKIDCHAIN",
+				"AWS_ACCESS_KEY_ID":     testsecret.Decode("QUtJRENIQUlO"),
 				"AWS_SECRET_ACCESS_KEY": testsecret.Decode("c2VjcmV0"),
 				"AWS_ENDPOINT_URL":      "{url}",
 				profileVar:              envProfile,

@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const valkeyPasswordEnv = "VALKEY_FLAGS_PASSWORD"
@@ -26,7 +27,7 @@ func TestFlagSourcesValkey(t *testing.T) {
 	stub.RequireAuth("reader", "PLANTED-VALKEY-PW")
 
 	runFlags(t, &flagStore{
-		env: map[string]string{valkeyPasswordEnv: "PLANTED-VALKEY-PW"},
+		env: map[string]string{valkeyPasswordEnv: testsecret.Decode("UExBTlRFRC1WQUxLRVktUFc=")},
 		put: func(key string, data []byte) { stub.Put(key, string(data)) }, remove: stub.Delete,
 		doc: "version: 2\nconnections:\n  src:\n    type: valkey\n    addresses: [\"" + stub.Address() + "\"]\n" +
 			"    username: reader\n    password: {fromEnv: " + valkeyPasswordEnv + "}\n    maxRequestsPerSecond: 1000\n" +

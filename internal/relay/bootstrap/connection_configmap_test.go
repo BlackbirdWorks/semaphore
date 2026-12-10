@@ -232,7 +232,7 @@ func TestKubernetesConfigMapConnection_Dumps(t *testing.T) {
 	asYAML, err := yaml.Marshal(cfg)
 	require.NoError(t, err)
 
-	assert.Contains(t, string(asJSON), `"tokenFile":"/run/token"`)
+	assert.Contains(t, string(asJSON), `"tokenFile":"`+testsecret.Decode("L3J1bi90b2tlbg==")+`"`)
 	assert.Contains(t, string(asYAML), "configMap: flag-sets")
 	assert.Equal(t, "Connection{kubernetesConfigMap}", fmt.Sprintf("%v", cfg.Connections["cm"]))
 }

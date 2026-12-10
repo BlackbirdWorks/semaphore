@@ -13,7 +13,7 @@ docker-compose up -d
 ```
 
 It will launch Prometheus on port 9090 and Grafana on port 3000.
-You can access Grafana at http://localhost:3000 with the default credentials `admin`/`grafana`.
+You can access Grafana at http://localhost:3000 as `admin`, with the password you export as `GRAFANA_ADMIN_PASSWORD` before `docker-compose up`.
 
 To stop the containers, run:
 

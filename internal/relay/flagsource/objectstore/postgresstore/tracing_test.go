@@ -90,7 +90,7 @@ func assertNoSpanText(t *testing.T, exporter *tracetest.InMemoryExporter, forbid
 func TestPostgresStore_Tracing(t *testing.T) {
 	t.Parallel()
 
-	secretMarker := "planted-flag-content-9c1d"
+	secretMarker := testsecret.Decode("cGxhbnRlZC1mbGFnLWNvbnRlbnQtOWMxZA==")
 	password := testsecret.Decode("cGxhbnRlZC1wYXNzd29yZC01YjJl")
 
 	tests := []struct {

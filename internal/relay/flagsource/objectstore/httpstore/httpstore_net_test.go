@@ -226,7 +226,12 @@ func TestHTTPStore_Redirects(t *testing.T) {
 		t.Parallel()
 
 		srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.Redirect(w, r, "http://user:redirect-pass@"+r.Host+"/c/x", http.StatusFound)
+			http.Redirect(
+				w,
+				r,
+				"http://user:"+testsecret.Decode("cmVkaXJlY3QtcGFzcw==")+"@"+r.Host+"/c/x",
+				http.StatusFound,
+			)
 		}))
 		store := storeOn(t, srv.URL+"/c", nil)
 

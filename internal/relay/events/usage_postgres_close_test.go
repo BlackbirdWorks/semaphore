@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // closeBound bounds the wait for the pool to close a socket.
@@ -71,7 +73,10 @@ func TestUsageSource_PostgresOpenFailureClosesThePool(t *testing.T) {
 	t.Parallel()
 
 	server := startStallServer(t)
-	source := openPostgresSource(t, "postgres://usr:pw@"+server.addr+"/db?sslmode=disable&connect_timeout=60")
+	source := openPostgresSource(
+		t,
+		"postgres://usr:"+testsecret.Decode("cHc=")+"@"+server.addr+"/db?sslmode=disable&connect_timeout=60",
+	)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

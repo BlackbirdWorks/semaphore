@@ -569,7 +569,7 @@ func TestEvaluateCtrl_BulkEvaluate_APIKeyOfTheStream(t *testing.T) {
 	subject := newRelay(t, relayConfig{stream: true})
 
 	issued := subject.send(t, baseRequest())
-	require.Contains(t, issued.body, "apiKey=key-1")
+	require.Contains(t, issued.body, "apiKey="+testsecret.Decode("a2V5LTE="))
 
 	got, evaluations := subject.evaluationsOf(
 		t,
@@ -577,7 +577,7 @@ func TestEvaluateCtrl_BulkEvaluate_APIKeyOfTheStream(t *testing.T) {
 	)
 	assert.Equal(t, http.StatusOK, got.status)
 	assert.Equal(t, int64(1), evaluations)
-	assert.Contains(t, got.body, "apiKey=key-2")
+	assert.Contains(t, got.body, "apiKey="+testsecret.Decode("a2V5LTI="))
 	assert.NotContains(t, got.body, "key-1")
 }
 

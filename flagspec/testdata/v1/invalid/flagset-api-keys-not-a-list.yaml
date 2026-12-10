@@ -4,4 +4,4 @@ flagSets:
   - name: checkout
     sources:
       - checkout-flags
-    apiKeys: sekret-1234
+    apiKeys: .5

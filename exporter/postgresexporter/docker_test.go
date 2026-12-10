@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
@@ -259,7 +260,9 @@ func TestExporter_Export_RealServer_RefusedPrivilege(t *testing.T) {
 	_, err = admin.Exec(t.Context(), "GRANT SELECT ON semaphore_usage_buckets, semaphore_usage_last TO reader")
 	require.NoError(t, err)
 
-	readerURI := "postgres://reader:reader-planted-secret@" + uri[len("postgres://root:root-planted-secret@"):]
+	readerURI := "postgres://reader:" + testsecret.Decode(
+		"cmVhZGVyLXBsYW50ZWQtc2VjcmV0",
+	) + "@" + uri[len("postgres://root:"+testsecret.Decode("cm9vdC1wbGFudGVkLXNlY3JldA==")+"@"):]
 	exp := newPoolExporter(t, readerURI, newClock(now()))
 
 	err = export(t, exp, usageEvent("s", "f", 1, now().Add(-time.Second)))

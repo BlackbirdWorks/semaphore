@@ -836,7 +836,7 @@ func sendWithKey(t *testing.T, method, target, body, key string, keyInQuery bool
 	t.Helper()
 
 	if keyInQuery {
-		target += apiKeyQuery + url.QueryEscape(key)
+		target += apiKeyQuery() + url.QueryEscape(key)
 	}
 
 	req, requestWithContextErr := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))

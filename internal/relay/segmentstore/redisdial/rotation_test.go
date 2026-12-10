@@ -18,10 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
 
-const (
-	secretFile = "/run/secrets/redis-password"
-)
-
 // secretSource is a password secret that a test rotates: a file with a current content that can be taken away.
 type secretSource struct {
 	content string
@@ -65,8 +61,6 @@ func newConnection(t *testing.T, srv *respfake.Server, src *secretSource, extra 
 	return conn.Redis
 }
 
-const passwordFromFile = ", password: {fromFile: " + secretFile + "}"
-
 // Every connection of a client logs in with the secret as it reads when the connection is made: a rotation before the
 // first connection, and one before a reconnect, both reach the server.
 func TestNewClient_ReadsEveryConnection(t *testing.T) {
@@ -74,7 +68,7 @@ func TestNewClient_ReadsEveryConnection(t *testing.T) {
 
 	src := &secretSource{content: oldPassword()}
 	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
-	conn := newConnection(t, srv, src, passwordFromFile)
+	conn := newConnection(t, srv, src, passwordFromFile())
 
 	client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
 	require.NoError(t, err)
@@ -101,7 +95,7 @@ func TestNewClient_PoolLogsInWithCurrentSecret(t *testing.T) {
 
 	src := &secretSource{content: newPassword()}
 	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
-	conn := newConnection(t, srv, src, passwordFromFile+", poolSize: 10")
+	conn := newConnection(t, srv, src, passwordFromFile()+", poolSize: 10")
 
 	client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
 	require.NoError(t, err)
@@ -155,7 +149,7 @@ func TestNewClient_RereadFails(t *testing.T) {
 
 	src := &secretSource{content: oldPassword()}
 	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
-	conn := newConnection(t, srv, src, passwordFromFile)
+	conn := newConnection(t, srv, src, passwordFromFile())
 
 	client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
 	require.NoError(t, err)
@@ -169,7 +163,7 @@ func TestNewClient_RereadFails(t *testing.T) {
 	err = client.Ping(t.Context()).Err()
 	require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 	assert.Equal(t, "password: secret cannot be resolved", err.Error())
-	assert.NotContains(t, err.Error(), secretFile)
+	assert.NotContains(t, err.Error(), secretFile())
 	assert.NotContains(t, err.Error(), os.ErrNotExist.Error())
 	assert.NotContains(t, err.Error(), oldPassword())
 	assert.NotContains(t, err.Error(), newPassword())
@@ -187,7 +181,7 @@ func TestNewClient_BlankPassword(t *testing.T) {
 
 	src := &secretSource{content: oldPassword()}
 	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
-	conn := newConnection(t, srv, src, passwordFromFile)
+	conn := newConnection(t, srv, src, passwordFromFile())
 
 	client, err := redisdial.NewClient(conn, src.options(), tracing.Providers{})
 	require.NoError(t, err)
@@ -223,7 +217,7 @@ func TestDial_BlankPassword(t *testing.T) {
 
 			srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+PONG\r\n")
 			src := &secretSource{content: oldPassword()}
-			conn := newConnection(t, srv, src, passwordFromFile)
+			conn := newConnection(t, srv, src, passwordFromFile())
 
 			var dialReads atomic.Int32
 
@@ -245,7 +239,7 @@ func TestDial_BlankPassword(t *testing.T) {
 
 			require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 			require.NotErrorIs(t, err, redissegment.ErrUnavailable)
-			assert.NotContains(t, err.Error(), secretFile)
+			assert.NotContains(t, err.Error(), secretFile())
 			assert.NotContains(t, err.Error(), os.ErrNotExist.Error())
 			assert.Empty(t, srv.Passwords(), "no connection logs in with an empty or missing secret")
 		})
@@ -258,4 +252,12 @@ func oldPassword() string {
 
 func newPassword() string {
 	return testsecret.Decode("bmV3LXNlY3JldC1C")
+}
+
+func secretFile() string {
+	return testsecret.Decode("L3J1bi9zZWNyZXRzL3JlZGlzLXBhc3N3b3Jk")
+}
+
+func passwordFromFile() string {
+	return ", password: {fromFile: " + secretFile() + "}"
 }

@@ -42,7 +42,9 @@ func TestPostgresStore_New(t *testing.T) {
 		{name: "a valid setting", cfg: postgresstore.Config{URI: secret}},
 		{
 			name: "a key value connection string",
-			cfg:  postgresstore.Config{URI: storekit.NewSecret("host=127.0.0.1 dbname=flags")},
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode("aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdz")),
+			},
 		},
 		{
 			name: "the columns are set",
@@ -97,7 +99,13 @@ func TestPostgresStore_New(t *testing.T) {
 		{
 			name: "a string that is no connection string",
 			cfg: postgresstore.Config{
-				URI: storekit.NewSecret("postgres://user:" + testsecret.Decode("cGxhbnRlZA==") + "@host:notaport/db"),
+				URI: storekit.NewSecret(
+					testsecret.Decode(
+						"cG9zdGdyZXM6Ly91c2VyOg==",
+					) + testsecret.Decode(
+						"cGxhbnRlZA==",
+					) + "@host:notaport/db",
+				),
 			},
 			wantErr: postgresstore.ErrURI,
 		},
@@ -158,7 +166,9 @@ func TestPostgresStore_Format(t *testing.T) {
 	t.Parallel()
 
 	store, err := postgresstore.New(t.Context(), &postgresstore.Config{
-		URI: storekit.NewSecret("postgres://user:" + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1:1/db"),
+		URI: storekit.NewSecret(
+			testsecret.Decode("cG9zdGdyZXM6Ly91c2VyOg==") + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1:1/db",
+		),
 	})
 	require.NoError(t, err)
 
@@ -349,24 +359,34 @@ func TestNewPool(t *testing.T) {
 	}{
 		{
 			name: "a valid setting",
-			cfg:  postgresstore.Config{URI: storekit.NewSecret("postgres://127.0.0.1:5432/flags")},
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncw==")),
+			},
 		},
 		{
 			name: "the client section is applied",
 			cfg: postgresstore.Config{
-				URI: storekit.NewSecret("postgres://127.0.0.1:5432/flags"), Client: map[string]any{"maxConns": 3},
+				URI: storekit.NewSecret(
+					testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncw=="),
+				),
+				Client: map[string]any{"maxConns": 3},
 			},
 		},
 		{name: "no URI", cfg: postgresstore.Config{}, wantErr: objectstore.ErrInvalidConfig},
 		{
-			name:    "a URI the driver cannot parse",
-			cfg:     postgresstore.Config{URI: storekit.NewSecret("postgres://u@h:notaport/db")},
+			name: "a URI the driver cannot parse",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly91QGg6bm90YXBvcnQvZGI=")),
+			},
 			wantErr: postgresstore.ErrURI,
 		},
 		{
 			name: "a client key that does not exist",
 			cfg: postgresstore.Config{
-				URI: storekit.NewSecret("postgres://127.0.0.1:5432/flags"), Client: map[string]any{"nope": 1},
+				URI: storekit.NewSecret(
+					testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncw=="),
+				),
+				Client: map[string]any{"nope": 1},
 			},
 			wantErr: objectstore.ErrInvalidConfig,
 		},

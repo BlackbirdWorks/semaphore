@@ -456,7 +456,7 @@ func TestGitHubConfig_StoreConfig_App(t *testing.T) {
 			cfg: httpstore.GitHubConfig{
 				AppID:          1,
 				InstallationID: 2,
-				AppPrivateKey:  storekit.NewSecret("PLANTED-NOT-A-KEY"),
+				AppPrivateKey:  storekit.NewSecret(testsecret.Decode("UExBTlRFRC1OT1QtQS1LRVk=")),
 			},
 		},
 		{

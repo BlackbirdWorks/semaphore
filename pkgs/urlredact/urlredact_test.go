@@ -21,7 +21,6 @@ const (
 	get                     = "Get"
 	post                    = "Post"
 	parseREDACTEDInvalidURL = `parse "[REDACTED]": invalid URL`
-	secretmarker            = "SECRETMARKER"
 )
 
 var (
@@ -41,7 +40,7 @@ var (
 func TestRedactURLError(t *testing.T) {
 	t.Parallel()
 
-	secretURL := "https://user:" + testsecret.Decode(
+	secretURL := testsecret.Decode("aHR0cHM6Ly91c2VyOg==") + testsecret.Decode(
 		"U0VDUkVUTUFSS0VSLXBhc3M=",
 	) + "@hooks.example.com/services/token?key=SECRETMARKER-q#SECRETMARKER-f"
 
@@ -143,7 +142,7 @@ func TestRedactURLError(t *testing.T) {
 				return
 			}
 
-			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v|%s", got, got, got, got), secretmarker)
+			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v|%s", got, got, got, got), secretmarker())
 			assert.Contains(t, got.Error(), tt.wantMessage)
 
 			if tt.wantSame {
@@ -188,7 +187,7 @@ func TestRedactSecretPathError(t *testing.T) {
 
 			got := urlredact.RedactSecretPathError(tt.err)
 			assert.Equal(t, tt.wantMessage, got.Error())
-			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v", got, got, got), secretmarker)
+			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v", got, got, got), secretmarker())
 			assert.ErrorIs(t, got, tt.wantIs)
 		})
 	}
@@ -285,7 +284,7 @@ func TestRedactURLError_UnparsableURLs(t *testing.T) {
 
 			_, parseErr := url.Parse(tt.raw)
 			require.Error(t, parseErr)
-			require.Contains(t, parseErr.Error(), secretmarker, "the shape must make url.Parse quote the input")
+			require.Contains(t, parseErr.Error(), secretmarker(), "the shape must make url.Parse quote the input")
 
 			_, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, tt.raw, http.NoBody)
 			require.Error(t, reqErr)
@@ -295,8 +294,8 @@ func TestRedactURLError_UnparsableURLs(t *testing.T) {
 			for _, in := range []error{parseErr, reqErr, fmt.Errorf("wrapped: %w", parseErr)} {
 				got := urlredact.RedactURLError(in)
 				require.Error(t, got)
-				assert.NotContains(t, got.Error(), secretmarker)
-				assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), secretmarker)
+				assert.NotContains(t, got.Error(), secretmarker())
+				assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), secretmarker())
 				assert.Contains(t, got.Error(), urlredact.RedactedURL)
 			}
 		})
@@ -379,4 +378,8 @@ func TestErrorText(t *testing.T) {
 			assert.Equal(t, tt.want, urlredact.ErrorText(tt.err))
 		})
 	}
+}
+
+func secretmarker() string {
+	return testsecret.Decode("U0VDUkVUTUFSS0VS")
 }

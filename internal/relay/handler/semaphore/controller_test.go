@@ -33,7 +33,10 @@ func TestRequest_Resolve(t *testing.T) {
 		{
 			name: "X-API-Key and content type",
 			headers: map[string]string{
-				helper.XAPIKeyHeader: "key", protocol.HeaderContentType: protocol.MIMEApplicationJSON,
+				helper.XAPIKeyHeader: testsecret.Decode(
+					"a2V5",
+				),
+				protocol.HeaderContentType: protocol.MIMEApplicationJSON,
 			},
 			wantAPIKey:      testsecret.Decode("a2V5"),
 			wantContentType: protocol.MIMEApplicationJSON,

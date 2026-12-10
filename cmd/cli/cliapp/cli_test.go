@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/cliapp"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -264,8 +265,8 @@ func runCLIClean(t *testing.T, extraEnv []string, args ...string) (string, strin
 		helperEnv+"=1",
 		"NO_COLOR=1",
 		"GOCOVERDIR="+t.TempDir(),
-		"AWS_ACCESS_KEY_ID=test",
-		"AWS_SECRET_ACCESS_KEY=test",
+		"AWS_ACCESS_KEY_ID="+testsecret.Decode("dGVzdA=="),
+		"AWS_SECRET_ACCESS_KEY="+testsecret.Decode("dGVzdA=="),
 		"AWS_EC2_METADATA_DISABLED=true",
 		"AWS_CONFIG_FILE="+os.DevNull,
 		"AWS_SHARED_CREDENTIALS_FILE="+os.DevNull,

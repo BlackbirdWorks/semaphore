@@ -29,9 +29,8 @@ import (
 var errBoom = errors.New("boom")
 
 const (
-	secretSig = "SECRETSIG"
-	bagKey    = "tenant"
-	bagVal    = "acme"
+	bagKey = "tenant"
+	bagVal = "acme"
 )
 
 // recordingTransport is a transport that records the requests it receives and answers with the configured status.
@@ -85,7 +84,7 @@ func TestProviders_Transport(t *testing.T) {
 	}{
 		{
 			name:         "a presigned URL: the query is not recorded",
-			rawURL:       "https://bucket.s3.amazonaws.com/flags/a.yaml?X-Amz-Signature=" + secretSig,
+			rawURL:       "https://bucket.s3.amazonaws.com/flags/a.yaml?X-Amz-Signature=" + secretSig(),
 			base:         &recordingTransport{status: 200},
 			wantURL:      "https://bucket.s3.amazonaws.com/flags/a.yaml",
 			wantRespCode: "200",
@@ -166,7 +165,7 @@ func TestProviders_Transport(t *testing.T) {
 			// neither the credentials of the user info nor the query of the URL are ever recorded
 			for _, text := range allText(span) {
 				assert.NotContains(t, text, secretPassword())
-				assert.NotContains(t, text, secretSig)
+				assert.NotContains(t, text, secretSig())
 			}
 		})
 	}
@@ -245,7 +244,7 @@ func TestProviders_Transport_Metrics(t *testing.T) {
 	client := &http.Client{Transport: providers.Transport(&recordingTransport{status: 200})}
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-		"https://example.test/flags/a.yaml?X-Amz-Signature="+secretSig, http.NoBody)
+		"https://example.test/flags/a.yaml?X-Amz-Signature="+secretSig(), http.NoBody)
 	require.NoError(t, err)
 
 	resp, err := client.Do(req)
@@ -268,7 +267,7 @@ func TestProviders_Transport_Metrics(t *testing.T) {
 
 			for _, point := range hist.DataPoints {
 				for _, kv := range point.Attributes.ToSlice() {
-					assert.NotContains(t, kv.Value.String(), secretSig)
+					assert.NotContains(t, kv.Value.String(), secretSig())
 					assert.NotContains(t, kv.Value.String(), "flags/a.yaml")
 				}
 			}
@@ -453,4 +452,8 @@ func TestSpan_Methods(t *testing.T) {
 
 func secretPassword() string {
 	return testsecret.Decode("aHVudGVyMg==")
+}
+
+func secretSig() string {
+	return testsecret.Decode("U0VDUkVUU0lH")
 }

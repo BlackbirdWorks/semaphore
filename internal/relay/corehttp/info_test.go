@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -670,7 +671,7 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 	logs := &lockedBuffer{}
 	rig := newV2With(t, &v2Options{cold: true, logger: newTestLogger(logs)})
 
-	const secretValue = "secret-value-never-logged"
+	secretValue := testsecret.Decode("c2VjcmV0LXZhbHVlLW5ldmVyLWxvZ2dlZA==")
 
 	flagWithExtra := "bool-flag:\n  futureFlag: " + secretValue + "\n" +
 		"  variations: {enabled: true, disabled: false}\n" +

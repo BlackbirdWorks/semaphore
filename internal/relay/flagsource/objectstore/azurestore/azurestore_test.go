@@ -322,7 +322,9 @@ func TestNewAzureBlobStore_AccountKey(t *testing.T) {
 	t.Parallel()
 
 	_, err := azurestore.New(&azurestore.Config{
-		AccountName: azAccount, Container: azContainer, AccountKey: storekit.NewSecret("not base64: " + cloudSecret()),
+		AccountName: azAccount,
+		Container:   azContainer,
+		AccountKey:  storekit.NewSecret(testsecret.Decode("bm90IGJhc2U2NDog") + cloudSecret()),
 	})
 
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)

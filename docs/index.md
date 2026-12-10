@@ -47,6 +47,8 @@ cd internal/relay/testdata/dockerhub-example   # a bootstrap file and a file sto
 ../../../../out/bin/semaphore --config bootstrap.yaml
 ```
 
+Note: in these pages `<your-api-key>` stands for your own API key. Choose a string for the `apiKeys` of your flag set and send that same string in requests.
+
 Evaluate a flag through OFREP from another terminal (the example flag set has the API key `<your-api-key>`):
 
 ```shell

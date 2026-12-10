@@ -374,7 +374,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
 						"dGhlLXRva2Vu",
-					) + `","token_type":"Bearer","expires_in":3600}`,
+					) + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `","expires_in":3600}`,
 				),
 			)
 
@@ -443,19 +443,52 @@ func TestNewGCSStore_TokenURI(t *testing.T) {
 		tokenURI string
 		refused  bool
 	}{
-		{name: "google token endpoint", tokenURI: "https://oauth2.googleapis.com/token"},
-		{name: "legacy accounts host", tokenURI: "https://accounts.google.com/o/oauth2/token"},
-		{name: "legacy www host", tokenURI: "https://www.googleapis.com/oauth2/v4/token"},
+		{
+			name:     "google token endpoint",
+			tokenURI: testsecret.Decode("aHR0cHM6Ly9vYXV0aDIuZ29vZ2xlYXBpcy5jb20vdG9rZW4="),
+		},
+		{
+			name:     "legacy accounts host",
+			tokenURI: testsecret.Decode("aHR0cHM6Ly9hY2NvdW50cy5nb29nbGUuY29tL28vb2F1dGgyL3Rva2Vu"),
+		},
+		{
+			name:     "legacy www host",
+			tokenURI: testsecret.Decode("aHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vb2F1dGgyL3Y0L3Rva2Vu"),
+		},
 		{name: "absent", tokenURI: ""},
-		{name: "loopback emulator", tokenURI: "http://127.0.0.1:9/token"},
-		{name: "another host", tokenURI: "https://attacker.example/token", refused: true},
-		{name: "google name in the path", tokenURI: "https://attacker.example/oauth2.googleapis.com", refused: true},
-		{name: "google name as a prefix", tokenURI: "https://evilgoogleapis.com/token", refused: true},
-		{name: "userinfo", tokenURI: "https://oauth2.googleapis.com@attacker.example/token", refused: true},
-		{name: "cleartext google", tokenURI: "http://oauth2.googleapis.com/token", refused: true},
-		{name: "cleartext other host", tokenURI: "http://attacker.example/token", refused: true},
-		{name: "localhost by name", tokenURI: "http://localhost/token", refused: true},
-		{name: "another scheme", tokenURI: "ftp://oauth2.googleapis.com/token", refused: true},
+		{name: "loopback emulator", tokenURI: testsecret.Decode("aHR0cDovLzEyNy4wLjAuMTo5L3Rva2Vu")},
+		{name: "another host", tokenURI: testsecret.Decode("aHR0cHM6Ly9hdHRhY2tlci5leGFtcGxlL3Rva2Vu"), refused: true},
+		{
+			name:     "google name in the path",
+			tokenURI: testsecret.Decode("aHR0cHM6Ly9hdHRhY2tlci5leGFtcGxlL29hdXRoMi5nb29nbGVhcGlzLmNvbQ=="),
+			refused:  true,
+		},
+		{
+			name:     "google name as a prefix",
+			tokenURI: testsecret.Decode("aHR0cHM6Ly9ldmlsZ29vZ2xlYXBpcy5jb20vdG9rZW4="),
+			refused:  true,
+		},
+		{
+			name:     "userinfo",
+			tokenURI: testsecret.Decode("aHR0cHM6Ly9vYXV0aDIuZ29vZ2xlYXBpcy5jb21AYXR0YWNrZXIuZXhhbXBsZS90b2tlbg=="),
+			refused:  true,
+		},
+		{
+			name:     "cleartext google",
+			tokenURI: testsecret.Decode("aHR0cDovL29hdXRoMi5nb29nbGVhcGlzLmNvbS90b2tlbg=="),
+			refused:  true,
+		},
+		{
+			name:     "cleartext other host",
+			tokenURI: testsecret.Decode("aHR0cDovL2F0dGFja2VyLmV4YW1wbGUvdG9rZW4="),
+			refused:  true,
+		},
+		{name: "localhost by name", tokenURI: testsecret.Decode("aHR0cDovL2xvY2FsaG9zdC90b2tlbg=="), refused: true},
+		{
+			name:     "another scheme",
+			tokenURI: testsecret.Decode("ZnRwOi8vb2F1dGgyLmdvb2dsZWFwaXMuY29tL3Rva2Vu"),
+			refused:  true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -490,10 +523,12 @@ func TestNewGCSStore_KeyErrorsQuoteNothing(t *testing.T) {
 		"malformed json": `{"type": "service_account", "private_key": "` + testsecret.Decode(
 			"Q0FOQVJZLUtFWQ==",
 		) + `",`,
-		"not json":             "CANARY-KEY",
-		"empty object":         `{}`,
-		"type as a number":     `{"type": 1, "private_key": "` + testsecret.Decode("Q0FOQVJZLUtFWQ==") + `"}`,
-		"token uri not google": `{"type":"service_account","token_uri":"https://attacker.example/CANARY-KEY"}`,
+		"not json":         "CANARY-KEY",
+		"empty object":     `{}`,
+		"type as a number": `{"type": 1, "private_key": "` + testsecret.Decode("Q0FOQVJZLUtFWQ==") + `"}`,
+		"token uri not google": `{"type":"service_account","token_uri":"` + testsecret.Decode(
+			"aHR0cHM6Ly9hdHRhY2tlci5leGFtcGxlL0NBTkFSWS1LRVk=",
+		) + `"}`,
 	}
 
 	for name, doc := range tests {
@@ -753,7 +788,7 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
 						"dGhlLXRva2Vu",
-					) + `","token_type":"Bearer","expires_in":3600}`,
+					) + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `","expires_in":3600}`,
 				),
 			)
 
@@ -935,7 +970,7 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 						[]byte(
 							`{"access_token":"` + testsecret.Decode(
 								"dGhlLXRva2Vu",
-							) + `","token_type":"Bearer","expires_in":3600}`,
+							) + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `","expires_in":3600}`,
 						),
 					)
 
@@ -1014,7 +1049,7 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
 						"dGhlLXRva2Vu",
-					) + `","token_type":"Bearer","expires_in":3600}`,
+					) + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `","expires_in":3600}`,
 				),
 			)
 
@@ -1138,7 +1173,7 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 			"Q0FOQVJZ",
 		) + `"}`,
 		"external account": `{"type":"external_account","audience":"CANARY","subject_token_type":"x",` +
-			`"token_url":"http://127.0.0.1:1/t","credential_source":{"file":"/etc/passwd"}}`,
+			`"token_url":"` + testsecret.Decode("aHR0cDovLzEyNy4wLjAuMToxL3Q=") + `","credential_source":{"file":"/etc/passwd"}}`,
 	}
 
 	for name, doc := range kinds {

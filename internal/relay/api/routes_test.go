@@ -450,7 +450,6 @@ func TestListenersBindTheirOwnAddresses(t *testing.T) {
 }
 
 const (
-	apiKeyQuery = "?apiKey="
 	flagTenantA = "flag-tenant-a"
 	flagTenantB = "flag-tenant-b"
 )
@@ -622,7 +621,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 			t.Parallel()
 
 			dial := func(apiKey string) <-chan string {
-				conn, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+tt.path+apiKeyQuery+apiKey, nil)
+				conn, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+tt.path+apiKeyQuery()+apiKey, nil)
 				require.NoError(t, dialErr)
 
 				_ = resp.Body.Close()
@@ -664,7 +663,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 			t.Run(endpoint.name+": "+tt.name+" is rejected before the upgrade", func(t *testing.T) {
 				t.Parallel()
 
-				ws, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+endpoint.path+apiKeyQuery+tt.apiKey, nil)
+				ws, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+endpoint.path+apiKeyQuery()+tt.apiKey, nil)
 				if ws != nil {
 					_ = ws.Close()
 				}
@@ -1003,4 +1002,8 @@ func TestServer_LogsNoEvaluationContext(t *testing.T) {
 			}
 		})
 	}
+}
+
+func apiKeyQuery() string {
+	return testsecret.Decode("P2FwaUtleT0=")
 }

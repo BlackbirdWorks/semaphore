@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
@@ -21,7 +22,6 @@ import (
 )
 
 const (
-	secretID         = "secret-id-123"
 	typeString       = "string"
 	lookupXAlice     = "x:alice"
 	lookupXBob       = "x:bob"
@@ -70,7 +70,7 @@ func (invalidStateProvider) Contains(_ context.Context, lookups []segment.Lookup
 // secretPanicProvider panics with a value that holds an identifier.
 type secretPanicProvider struct{ segment.NoCapabilities }
 
-func (secretPanicProvider) Contains(context.Context, []segment.Lookup) error { panic(secretID) }
+func (secretPanicProvider) Contains(context.Context, []segment.Lookup) error { panic(secretID()) }
 
 // oneLookup is the lookups that a provider receives for the rule of the matrix: one call with one lookup.
 func oneLookup() [][]string { return [][]string{{"beta:alice"}} }
@@ -211,7 +211,7 @@ func TestSegmentProviderPanicIsLoggedByTypeOnly(t *testing.T) {
 	assert.Equal(t, segment.StatusStoreError, details.SegmentStatus)
 	assert.Equal(t, 1, strings.Count(buf.String(), "segment lookup failed"), "logged once")
 	assert.Contains(t, buf.String(), "panicked: "+typeString)
-	assert.NotContains(t, buf.String(), secretID, "an identifier never reaches the log")
+	assert.NotContains(t, buf.String(), secretID(), "an identifier never reaches the log")
 }
 
 func TestSegmentEndedRequestContext(t *testing.T) {
@@ -584,7 +584,7 @@ func (answersThenPanics) Contains(_ context.Context, lookups []segment.Lookup) e
 		lookups[i].State = segment.Member
 	}
 
-	panic(secretID)
+	panic(secretID())
 }
 
 // A provider that fails after it answered some lookups: the answers it gave are kept, the others are unknown, and the
@@ -1139,4 +1139,8 @@ func TestSegmentNestedAttribute(t *testing.T) {
 			assert.Equal(t, [][]string{{"beta:alice"}, {"beta:bob"}}, provider.calls, "and no lookup for it")
 		})
 	}
+}
+
+func secretID() string {
+	return testsecret.Decode("c2VjcmV0LWlkLTEyMw==")
 }

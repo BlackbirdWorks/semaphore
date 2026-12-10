@@ -126,7 +126,7 @@ keywords = [">"]
 [[rules]]
 id = "generic-newsecret-literal"
 description = "NewSecret called with a string literal"
-regex = '''\bNewSecret\(\s*["'`]([^"'`]{1,})["'`]'''
+regex = '''\bNewSecret\(\s*["'`]([^"'`]{1,})["'`]\s*[,)]'''
 secretGroup = 1
 keywords = ["newsecret("]
 

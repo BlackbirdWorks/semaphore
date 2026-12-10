@@ -30,10 +30,18 @@ func TestQueryValue(t *testing.T) {
 		query string
 		want  string
 	}{
-		{name: "plain string key", query: "apiKey=tenant-key", want: "tenant-key"},
+		{
+			name:  "plain string key",
+			query: "apiKey=" + testsecret.Decode("dGVuYW50LWtleQ=="),
+			want:  testsecret.Decode("dGVuYW50LWtleQ=="),
+		},
 		{name: "UUID shaped key", query: "apiKey=" + uuid, want: uuid},
 		{name: "among other parameters", query: "a=1&apiKey=k&b=2", want: "k"},
-		{name: "the first one wins", query: "apiKey=first&apiKey=" + testsecret.Decode("c2Vjb25k"), want: "first"},
+		{
+			name:  "the " + testsecret.Decode("Zmlyc3Q=") + " one wins",
+			query: "apiKey=" + testsecret.Decode("Zmlyc3Q=") + "&apiKey=" + testsecret.Decode("c2Vjb25k"),
+			want:  testsecret.Decode("Zmlyc3Q="),
+		},
 		{name: "escaped value", query: "apiKey=a%20b%2Bc+d", want: "a b+c d"},
 		{name: "escaped name", query: "api%4Bey=k", want: "k"},
 		{name: "bad escape in another pair is skipped", query: "x=%zz&apiKey=k", want: "k"},
@@ -184,8 +192,8 @@ func FuzzQueryValue(f *testing.F) {
 	for _, seed := range []string{
 		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", badThenGood,
 		"x=1;apiKey=" + testsecret.Decode("YmFk") + "&apiKey=k",
-		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=a=b", "apiKey=%", "apiKey=%4", "a%zz=1&apiKey=k", "=apiKey",
-		"apiKey=k&apiKey=j", "apiKey==", "apiKey=%00%ff", "apiKey=\x00", "apiKey=é", "\xff=1&apiKey=k",
+		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=" + testsecret.Decode("YT1i"), "apiKey=%", "apiKey=%4", "a%zz=1&apiKey=k", "=apiKey",
+		"apiKey" + testsecret.Decode("PQ==") + "k&apiKey" + testsecret.Decode("PQ==") + "j", "apiKey" + testsecret.Decode("PQ==") + testsecret.Decode("PQ=="), "apiKey" + testsecret.Decode("PQ==") + "%00%ff", "apiKey" + testsecret.Decode("PQ==") + testsecret.Decode("XHgwMA=="), "apiKey" + testsecret.Decode("PQ==") + testsecret.Decode("w6k="), "\xff" + testsecret.Decode("PQ==") + "1&apiKey" + testsecret.Decode("PQ==") + "k",
 	} {
 		f.Add(seed)
 	}

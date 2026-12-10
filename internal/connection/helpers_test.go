@@ -195,8 +195,8 @@ func testS3() *connection.S3Spec {
 		Region:   "us-east-1",
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
-			AccessKeyID:     connection.NewSecret("AKIDTEST"),
-			SecretAccessKey: connection.NewSecret("secret-test"),
+			AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFRFU1Q=")),
+			SecretAccessKey: connection.NewSecret(testsecret.Decode("c2VjcmV0LXRlc3Q=")),
 		},
 		Retry:     connection.Retry{MaxAttempts: 3, MaxBackoff: time.Millisecond},
 		Bucket:    "bucket",

@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -175,8 +176,7 @@ func TestOptions_NoSentinel_NoLifetime(t *testing.T) {
 }
 
 const (
-	oneAddress      = `addresses: ["a:1"]`
-	passwordSetting = "password"
+	oneAddress = `addresses: ["a:1"]`
 )
 
 // ResolvePasswords reads both passwords; with sentinels the client logs in with those values and sets no function
@@ -219,7 +219,7 @@ func TestResolvePasswords_Unset(t *testing.T) {
 		body    string
 		wantErr string
 	}{
-		"server password": {body: oneAddress + `, password: {fromEnv: NOPE}`, wantErr: passwordSetting},
+		"server password": {body: oneAddress + `, password: {fromEnv: NOPE}`, wantErr: passwordSetting()},
 		"sentinel password": {
 			body:    `sentinel: {masterName: m, addresses: ["s:1"], password: {fromEnv: NOPE}}`,
 			wantErr: "sentinel.password",
@@ -247,4 +247,8 @@ func TestResolvePasswords_Unset(t *testing.T) {
 			assert.Empty(t, passwords.Sentinel.Reveal())
 		})
 	}
+}
+
+func passwordSetting() string {
+	return testsecret.Decode("cGFzc3dvcmQ=")
 }

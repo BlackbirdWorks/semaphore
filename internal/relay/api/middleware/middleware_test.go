@@ -36,8 +36,6 @@ const (
 	other               = "other"
 	subRequests         = "sub_requests_total"
 	tea                 = "tea"
-	xAPIKeyUpper        = "X-API-Key"
-	xAPIKeyLower        = "x-api-key"
 )
 
 // newOK returns a handler that answers a JSON document.
@@ -106,11 +104,11 @@ func TestKeyAuth(t *testing.T) {
 		wantClose bool
 	}{
 		{
-			name: "plain string key", entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: plainKey},
+			name: "plain string key", entry: fixtures.KindHTTP, headers: map[string]string{headerUpper: plainKey},
 			wantStatus: http.StatusOK, wantKey: plainKey,
 		},
 		{
-			name: "UUID shaped key", entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: uuidKey()},
+			name: "UUID shaped key", entry: fixtures.KindHTTP, headers: map[string]string{headerUpper: uuidKey()},
 			wantStatus: http.StatusOK, wantKey: uuidKey(),
 		},
 		{
@@ -119,26 +117,26 @@ func TestKeyAuth(t *testing.T) {
 			wantStatus: http.StatusOK, wantKey: uuidKey(),
 		},
 		{
-			name: "huma UUID shaped key", entry: humaName, headers: map[string]string{xAPIKeyUpper: uuidKey()},
+			name: "huma UUID shaped key", entry: humaName, headers: map[string]string{headerUpper: uuidKey()},
 			wantStatus: http.StatusOK, wantKey: uuidKey(),
 		},
 		{
 			name: "refusal with a body closes the connection", entry: fixtures.KindHTTP, body: "{}",
-			headers:    map[string]string{xAPIKeyUpper: badKey},
+			headers:    map[string]string{headerUpper: badKey},
 			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n", wantClose: true,
 		},
 		{
 			name: "huma refusal with a body closes the connection", entry: humaName, body: "{}",
-			headers:    map[string]string{xAPIKeyUpper: badKey},
+			headers:    map[string]string{headerUpper: badKey},
 			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n", wantClose: true,
 		},
 		{
 			name: "accepted request with a body keeps the connection", entry: fixtures.KindHTTP, body: "{}",
-			headers: map[string]string{xAPIKeyUpper: good}, wantStatus: http.StatusOK, wantKey: good,
+			headers: map[string]string{headerUpper: good}, wantStatus: http.StatusOK, wantKey: good,
 		},
 		{
 			name: "refusal without a body keeps the connection", entry: fixtures.KindHTTP,
-			headers:    map[string]string{xAPIKeyUpper: badKey},
+			headers:    map[string]string{headerUpper: badKey},
 			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
 		},
 		{
@@ -156,13 +154,18 @@ func TestKeyAuth(t *testing.T) {
 			wantKey:    good,
 		},
 		{
-			name: xAPIKeyLower, entry: fixtures.KindHTTP, headers: map[string]string{xAPIKeyUpper: good},
+			name: headerLower, entry: fixtures.KindHTTP, headers: map[string]string{headerUpper: good},
 			wantStatus: http.StatusOK, wantKey: good,
 		},
 		{
-			name: "x-api-key wins over bearer", entry: fixtures.KindHTTP,
-			headers:    map[string]string{xAPIKeyUpper: "bad", protocol.HeaderAuthorization: bearerGood()},
-			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+			name:  "x-api-key wins over bearer",
+			entry: fixtures.KindHTTP,
+			headers: map[string]string{
+				headerUpper:                  testsecret.Decode("YmFk"),
+				protocol.HeaderAuthorization: bearerGood(),
+			},
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   messageUnauthorized + "\n",
 		},
 		{
 			name: "no header", entry: fixtures.KindHTTP, wantStatus: http.StatusUnauthorized,
@@ -198,7 +201,7 @@ func TestKeyAuth(t *testing.T) {
 			wantKey:    good,
 		},
 		{
-			name: "huma x-api-key", entry: humaName, headers: map[string]string{xAPIKeyUpper: good},
+			name: "huma x-api-key", entry: humaName, headers: map[string]string{headerUpper: good},
 			wantStatus: http.StatusOK, wantKey: good,
 		},
 		{
@@ -206,7 +209,7 @@ func TestKeyAuth(t *testing.T) {
 			wantBody: `{"message":"missing value in request header"}` + "\n",
 		},
 		{
-			name: "huma wrong key", entry: humaName, headers: map[string]string{xAPIKeyUpper: "bad"},
+			name: "huma wrong key", entry: humaName, headers: map[string]string{headerUpper: testsecret.Decode("YmFk")},
 			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
 		},
 		{name: "huma skipped", entry: humaName, skip: true, wantStatus: http.StatusOK},
@@ -330,7 +333,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 		},
 		{
 			name: "a wrong key never falls back to anonymous", entry: fixtures.KindHTTP, allow: true, anonymousOK: true,
-			headers:    map[string]string{xAPIKeyUpper: badKey},
+			headers:    map[string]string{headerUpper: badKey},
 			wantStatus: http.StatusUnauthorized, wantValidated: []string{badKey}, wantBody: messageUnauthorized + "\n",
 		},
 		{
@@ -346,7 +349,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 		},
 		{
 			name: "a good key is validated as it is", entry: fixtures.KindHTTP, allow: true, anonymousOK: true,
-			headers:    map[string]string{xAPIKeyUpper: good},
+			headers:    map[string]string{headerUpper: good},
 			wantStatus: http.StatusOK, wantKey: good, wantValidated: []string{good},
 		},
 		{
@@ -355,7 +358,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 		},
 		{
 			name: "huma, a wrong key never falls back to anonymous", entry: humaName, allow: true, anonymousOK: true,
-			headers:    map[string]string{xAPIKeyUpper: badKey},
+			headers:    map[string]string{headerUpper: badKey},
 			wantStatus: http.StatusUnauthorized, wantValidated: []string{badKey}, wantBody: messageUnauthorized + "\n",
 		},
 	}
@@ -466,9 +469,9 @@ func TestCORS(t *testing.T) {
 		{
 			name: "preflight", method: http.MethodOptions, headers: map[string]string{
 				protocol.HeaderOrigin: httpsAExample, "Access-Control-Request-Method": "POST",
-				"Access-Control-Request-Headers": xAPIKeyLower,
+				"Access-Control-Request-Headers": headerLower,
 			}, wantStatus: http.StatusNoContent, wantOrigin: "*", wantMethods: "GET,HEAD,PUT,PATCH,POST,DELETE",
-			wantHeaders: xAPIKeyLower,
+			wantHeaders: headerLower,
 		},
 	}
 	for _, tt := range tests {
@@ -1227,3 +1230,8 @@ func uuidKey() string {
 func bearerGood() string {
 	return "Bearer " + testsecret.Decode("Z29vZA==")
 }
+
+const (
+	headerUpper = "X-API-Key"
+	headerLower = "x-api-key"
+)

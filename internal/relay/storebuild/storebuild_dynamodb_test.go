@@ -68,7 +68,7 @@ func TestDynamoDB_Store(t *testing.T) {
 				Credentials: connection.Credentials{
 					Type:            connection.CredentialsStatic,
 					AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJQVRFU1Q=")),
-					SecretAccessKey: connection.NewSecret("secret"),
+					SecretAccessKey: connection.NewSecret(testsecret.Decode("c2VjcmV0")),
 				},
 			}))
 

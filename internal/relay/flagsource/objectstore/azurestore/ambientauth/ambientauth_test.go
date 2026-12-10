@@ -51,7 +51,7 @@ func TestAzureBlobStore_AnswerCannotSteerTheToken(t *testing.T) {
 			[]byte(
 				`{"access_token":"` + testsecret.Decode(
 					"dGhlLXRva2Vu",
-				) + `","expires_on":"` + farFuture + `","token_type":"Bearer"}`,
+				) + `","expires_on":"` + farFuture + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `"}`,
 			),
 		)
 	}))

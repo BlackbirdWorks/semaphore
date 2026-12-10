@@ -44,7 +44,7 @@ path of the field), `ErrDecode` (syntax). The document is rejected whole.
 - `manifest-generation-fraction.yaml`, `manifest-generation-overflow.yaml`: an integer field with a fraction or an overflow.
 - `manifest-multiple-documents.yaml`: a second YAML document.
 - `manifest-duplicate-key.yaml`, `manifest-json-duplicate-key.json`, `manifest-non-string-key.yaml`: duplicate and non-string keys.
-- `flagset-api-keys-not-a-list.yaml`: `apiKeys` as a scalar (the error must not repeat the value).
+- `flagset-api-keys-not-a-list.yaml`: `apiKeys` as a scalar number (the error must not repeat the value).
 - `flags-nan-variation.yaml`: NaN.
 - `flags-zero-percentages.yaml`, `flags-mixed-variation-types.yaml`, `flags-null-variation.yaml`, `flags-progressive-without-dates.yaml`, `flags-missing-default-rule.yaml`: flags that the engine would drop.
 - `flags-bad-on-error.yaml`: an `onError` other than `skip` or `match`.

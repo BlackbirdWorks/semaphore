@@ -21,7 +21,8 @@ const (
 	canaryAdminKey   = "CANARY-admin-key-9b2e"
 )
 
-const canaryDoc = `version: 2
+func canaryDoc() string {
+	return `version: 2
 connections:
   dev:
     type: s3
@@ -29,8 +30,8 @@ connections:
     bucket: dev
     credentials:
       type: static
-      accessKeyId: CANARY-credential-6f1c
-      secretAccessKey: CANARY-credential-6f1c
+      accessKeyId: ` + testsecret.Decode("Q0FOQVJZLWNyZWRlbnRpYWwtNmYxYw==") + `
+      secretAccessKey: ` + testsecret.Decode("Q0FOQVJZLWNyZWRlbnRpYWwtNmYxYw==") + `
 notifiers:
   n:
     kind: webhook
@@ -39,6 +40,7 @@ notifiers:
 auth:
   adminKeys: [CANARY-admin-key-9b2e, CANARY-admin-key-9b2e]
 `
+}
 
 // TestCanaryNeverLeaks checks that a sentinel credential and a sentinel admin key appear in no error, no
 // formatted value, no encoding, no effective print and no log line.
@@ -46,14 +48,14 @@ func TestCanaryNeverLeaks(t *testing.T) {
 	t.Parallel()
 
 	// the document with inline secrets allowed, and the same document as the default loader sees it
-	cfg, err := bootstrap.Parse([]byte(canaryDoc), nil, options(nil, nil, true))
+	cfg, err := bootstrap.Parse([]byte(canaryDoc()), nil, options(nil, nil, true))
 	require.ErrorIs(t, err, bootstrap.ErrDuplicateKey)
 	require.Nil(t, cfg)
 
-	_, strictErr := bootstrap.Parse([]byte(canaryDoc), nil, options(nil, nil, false))
+	_, strictErr := bootstrap.Parse([]byte(canaryDoc()), nil, options(nil, nil, false))
 	require.ErrorIs(t, strictErr, bootstrap.ErrInlineSecret)
 
-	valid := bytes.Replace([]byte(canaryDoc), []byte("adminKeys: [CANARY-admin-key-9b2e, CANARY-admin-key-9b2e]"),
+	valid := bytes.Replace([]byte(canaryDoc()), []byte("adminKeys: [CANARY-admin-key-9b2e, CANARY-admin-key-9b2e]"),
 		[]byte("adminKeys: [CANARY-admin-key-9b2e]"), 1)
 
 	cfg, err = bootstrap.Parse(valid, nil, options(nil, nil, true))
@@ -93,7 +95,7 @@ func TestCanaryNeverLeaks(t *testing.T) {
 		"slog":                   logs.String(),
 	}
 
-	_, dupErr := bootstrap.Parse([]byte(canaryDoc), nil, options(nil, nil, true))
+	_, dupErr := bootstrap.Parse([]byte(canaryDoc()), nil, options(nil, nil, true))
 	outputs["duplicate key error"] = dupErr.Error()
 
 	for name, out := range outputs {

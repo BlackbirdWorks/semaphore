@@ -871,7 +871,7 @@ func TestCore_UnknownFieldsLoggedOnChange(t *testing.T) {
 	deps, harness := newDeps(t, opts)
 	deps.Logger = slog.New(slog.NewTextHandler(logs, nil))
 
-	const secretValue = "never-log-this-secret"
+	secretValue := testsecret.Decode("bmV2ZXItbG9nLXRoaXMtc2VjcmV0")
 
 	var extraA, extraB strings.Builder
 

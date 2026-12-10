@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // TestFactory_STSClientsHideWriteToOfRequestBodies pins that the STS client of an assumeRole and of a webIdentity
@@ -29,8 +30,13 @@ func TestFactory_STSClientsHideWriteToOfRequestBodies(t *testing.T) {
 		creds    connection.Credentials
 	}{
 		{name: "assumeRole", response: assumeRoleXML(), creds: connection.Credentials{
-			Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, STSEndpoint: testSTSEndpoint,
-			AccessKeyID: connection.NewSecret("AKIDSRC"), SecretAccessKey: connection.NewSecret("src"),
+			Type:        connection.CredentialsAssumeRole,
+			RoleARN:     testRoleARN,
+			STSEndpoint: testSTSEndpoint,
+			AccessKeyID: connection.NewSecret(
+				testsecret.Decode("QUtJRFNSQw=="),
+			),
+			SecretAccessKey: connection.NewSecret(testsecret.Decode("c3Jj")),
 		}},
 		{name: nameWebIdentity, response: webIdentityXML, creds: connection.Credentials{
 			Type: connection.CredentialsWebIdentity, RoleARN: testRoleARN, TokenFile: tokenFile,

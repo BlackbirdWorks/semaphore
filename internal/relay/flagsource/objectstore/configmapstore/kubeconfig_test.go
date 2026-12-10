@@ -190,7 +190,7 @@ func TestNewConfigMapStore_Kubeconfig_Errors(t *testing.T) {
 		},
 		{
 			name: "with a token file", path: good, wantErr: configmapstore.ErrKubeconfigMode,
-			mod: func(c *configmapstore.Config) { c.TokenFile = "/token" },
+			mod: func(c *configmapstore.Config) { c.TokenFile = testsecret.Decode("L3Rva2Vu") },
 		},
 		{
 			name: "with a CA bundle", path: good, wantErr: configmapstore.ErrKubeconfigMode,

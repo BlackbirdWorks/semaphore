@@ -756,7 +756,7 @@ func keyCases(t *testing.T, typ reflect.Type) []keyCase {
 		keyFormat: "csv", "queueUrl": "https://q.example/q", tcKafka: "{topic: t, addresses: [\"h:1\"]}",
 		tcMeta: "{a: b}", tcHeaders: "{A: {fromEnv: X}}", "maxEventInMemory": "5", "flushInterval": "10s",
 		keyAutoMigrate: "true", endpointURLKey: envRef, tcSecret(): envRef, webhookURLKey: envRef,
-		tcGooglecredentials: envRef, tcAccountkey: envRef, tcAccesskeyid: envRef,
+		tcGooglecredentials: envRef, tcAccountkey: envRef, tcKeyID: envRef,
 		tcSecretaccesskey(): envRef, tcSessiontoken(): envRef, tcExternalid: envRef,
 		tcTablename: "tbl", "maxBytes": "1MiB", "blockTimeout": "50ms", "drainTimeout": "5s",
 		"retry": "{maxAttempts: 2}", "overflowPolicy": "block",
@@ -813,7 +813,7 @@ func secretFields() []string {
 		webhookURLKey,
 		tcGooglecredentials,
 		tcAccountkey,
-		tcAccesskeyid,
+		tcKeyID,
 		tcSecretaccesskey(),
 		tcSessiontoken(),
 		tcExternalid,
@@ -1068,8 +1068,8 @@ func TestKeysOfEveryCredentialsType(t *testing.T) {
 		{bootstrap.CredentialsChain, "type: chain", "", nil, nil},
 		{
 			bootstrap.CredentialsStatic, "type: static", "accessKeyId: {fromEnv: A}, secretAccessKey: {fromEnv: B}",
-			[]string{tcAccesskeyid, tcSecretaccesskey()},
-			[]string{tcAccesskeyid, tcSecretaccesskey(), tcSessiontoken()},
+			[]string{tcKeyID, tcSecretaccesskey()},
+			[]string{tcKeyID, tcSecretaccesskey(), tcSessiontoken()},
 		},
 		{
 			bootstrap.CredentialsAssumeRole, "type: assumeRole", "roleArn: arn",

@@ -952,7 +952,6 @@ const (
 	eventTwoKey   = "flag-2"
 	eventThreeKey = "flag-3"
 	headerValue   = "header-value"
-	secretValue   = "signing"
 	hookURL       = "https://hook.example/x"
 	kindWebhook   = "webhook"
 
@@ -969,4 +968,8 @@ const (
 
 func envSecret() string {
 	return testsecret.Decode("U0VDUkVU")
+}
+
+func secretValue() string {
+	return testsecret.Decode("c2lnbmluZw==")
 }

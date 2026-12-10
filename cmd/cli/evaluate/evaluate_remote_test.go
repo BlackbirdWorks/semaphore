@@ -42,7 +42,7 @@ func TestCmdEvaluate_RemoteRetrievers(t *testing.T) {
 		{
 			name: "github repository", kind: githubKind,
 			extra: []string{
-				repositorySlugFlag, fixtures.RepoGoFeatureFlag, authTokenFlag, "XXX_GH_TOKEN", baseURLFlag, "/",
+				repositorySlugFlag, fixtures.RepoGoFeatureFlag, authTokenFlag(), "XXX_GH_TOKEN", baseURLFlag, "/",
 				pathFlag, fixtures.FlagConfigYAMLPath,
 			},
 			wantRequest: "GET /repos/" + fixtures.RepoGoFeatureFlag + "/contents/" + fixtures.FlagConfigYAMLPath +
@@ -51,7 +51,7 @@ func TestCmdEvaluate_RemoteRetrievers(t *testing.T) {
 		{
 			name: "gitlab repository", kind: "gitlab",
 			extra: []string{
-				repositorySlugFlag, fixtures.RepoGoFeatureFlag, authTokenFlag, "XXX", baseURLFlag, "/",
+				repositorySlugFlag, fixtures.RepoGoFeatureFlag, authTokenFlag(), "XXX", baseURLFlag, "/",
 				pathFlag, fixtures.FlagConfigYAMLPath,
 			},
 			wantRequest: "GET //api/v4/projects/thomaspoignant%2Fgo-feature-flag/repository/files/" +
@@ -60,7 +60,7 @@ func TestCmdEvaluate_RemoteRetrievers(t *testing.T) {
 		{
 			name: "bitbucket repository", kind: "bitbucket",
 			extra: []string{
-				repositorySlugFlag, fixtures.RepoGoFeatureFlag, authTokenFlag, "XXX", baseURLFlag, "/",
+				repositorySlugFlag, fixtures.RepoGoFeatureFlag, authTokenFlag(), "XXX", baseURLFlag, "/",
 				pathFlag, fixtures.FlagConfigYAMLPath,
 			},
 			wantRequest: "GET //2.0/repositories/thomaspoignant/go-feature-flag/src/main/testdata/flag-config.yaml",

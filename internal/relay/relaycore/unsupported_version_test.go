@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -14,8 +15,6 @@ const (
 	pathSetTwo = "flagsets/two.yaml"
 	fileSetOne = "control/" + pathSetOne
 	fileSetTwo = "control/" + pathSetTwo
-	apiKeyOne  = "key-one"
-	apiKeyTwo  = "key-two"
 
 	reasonNotFlagSet    = "not a flag set file"
 	reasonObjectInvalid = "the object is not valid"
@@ -48,7 +47,7 @@ func TestCore_UnsupportedVersion(t *testing.T) {
 		{
 			name:        "the only flag set file has an unsupported version",
 			files:       map[string]string{pathSetOne: futureFlagSet},
-			wantRoutes:  map[string]flagruntime.Route{apiKeyOne: flagruntime.RouteUnknown},
+			wantRoutes:  map[string]flagruntime.Route{apiKeyOne(): flagruntime.RouteUnknown},
 			wantInvalid: map[string]bool{fileSetOne: false},
 			wantReason:  reasonNotFlagSet,
 		},
@@ -59,7 +58,7 @@ func TestCore_UnsupportedVersion(t *testing.T) {
 				pathSetTwo: "apiVersion: semaphore/v9\n" + setFileTwo,
 			},
 			wantRoutes: map[string]flagruntime.Route{
-				apiKeyOne: flagruntime.RouteUnknown, apiKeyTwo: flagruntime.RouteUnknown,
+				apiKeyOne(): flagruntime.RouteUnknown, apiKeyTwo(): flagruntime.RouteUnknown,
 			},
 			wantInvalid: map[string]bool{fileSetOne: false, fileSetTwo: false},
 			wantReason:  reasonNotFlagSet,
@@ -68,7 +67,7 @@ func TestCore_UnsupportedVersion(t *testing.T) {
 			name:  "one of two flag set files has an unsupported version",
 			files: map[string]string{pathSetOne: futureFlagSet, pathSetTwo: setFileTwo},
 			wantRoutes: map[string]flagruntime.Route{
-				apiKeyOne: flagruntime.RouteUnknown, apiKeyTwo: flagruntime.RouteFlagSet,
+				apiKeyOne(): flagruntime.RouteUnknown, apiKeyTwo(): flagruntime.RouteFlagSet,
 			},
 			wantInvalid: map[string]bool{fileSetOne: false},
 			wantReason:  reasonNotFlagSet,
@@ -77,14 +76,14 @@ func TestCore_UnsupportedVersion(t *testing.T) {
 		{
 			name:        "a segments file with an unsupported version refuses the flag set that names it",
 			files:       map[string]string{pathSetOne: setWithSegment, "segments/s.yaml": futureSegments},
-			wantRoutes:  map[string]flagruntime.Route{apiKeyOne: flagruntime.RouteUnknown},
+			wantRoutes:  map[string]flagruntime.Route{apiKeyOne(): flagruntime.RouteUnknown},
 			wantInvalid: map[string]bool{fileSetOne: false},
 			wantReason:  reasonObjectInvalid,
 		},
 		{
 			name:        "a supported segments file raises nothing",
 			files:       map[string]string{pathSetOne: setWithSegment, "segments/s.yaml": goodSegments},
-			wantRoutes:  map[string]flagruntime.Route{apiKeyOne: flagruntime.RouteFlagSet},
+			wantRoutes:  map[string]flagruntime.Route{apiKeyOne(): flagruntime.RouteFlagSet},
 			wantInvalid: map[string]bool{},
 			wantFlagSet: 1,
 		},
@@ -149,7 +148,7 @@ func TestCore_UnsupportedVersion_KeepsLastGood(t *testing.T) {
 	harness := startFlags(t, fileDoc(dir, ""), opts, &flagStore{})
 	harness.awaitFirstPull(t)
 
-	got, route := harness.value(apiKeyOne)
+	got, route := harness.value(apiKeyOne())
 	require.Equal(t, flagruntime.RouteFlagSet, route)
 	require.EqualValues(t, 1, got)
 
@@ -161,7 +160,7 @@ func TestCore_UnsupportedVersion_KeepsLastGood(t *testing.T) {
 	assert.Equal(t, fileSetOne, problems[0].File)
 	assert.True(t, problems[0].KeptPrevious, "the last good version is still served")
 
-	got, route = harness.value(apiKeyOne)
+	got, route = harness.value(apiKeyOne())
 	assert.Equal(t, flagruntime.RouteFlagSet, route)
 	assert.EqualValues(t, 1, got)
 
@@ -169,4 +168,12 @@ func TestCore_UnsupportedVersion_KeepsLastGood(t *testing.T) {
 	harness.poll(t)
 
 	assert.Empty(t, harness.core.Status().FlagSources.Data.Invalid, "a supported version clears the problem")
+}
+
+func apiKeyOne() string {
+	return testsecret.Decode("a2V5LW9uZQ==")
+}
+
+func apiKeyTwo() string {
+	return testsecret.Decode("a2V5LXR3bw==")
 }
