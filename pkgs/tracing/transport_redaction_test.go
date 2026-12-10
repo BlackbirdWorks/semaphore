@@ -316,7 +316,7 @@ func TestProviders_Transport_CloseIdleConnections(t *testing.T) {
 	assert.NotPanics(t, plain.CloseIdleConnections)
 }
 
-// A client whose URL path is a secret() (WithSecretPath): the span has the scheme and the host and nothing else of the
+// A client whose URL path is a secret (WithSecretPath): the span has the scheme and the host and nothing else of the
 // URL, no header content, and the status of a failed call is reduced the same way. The request that is sent is intact.
 func TestProviders_Transport_SecretPath(t *testing.T) {
 	t.Parallel()
@@ -394,7 +394,7 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 	})
 }
 
-// The normal transport sends the trace context and the baggage of the request context; the secret()-path transport (a
+// The normal transport sends the trace context and the baggage of the request context; the secret-path transport (a
 // third party receives the request) sends none of them, and still records its span.
 func TestProviders_Transport_PropagationHeaders(t *testing.T) {
 	t.Parallel()
@@ -405,7 +405,7 @@ func TestProviders_Transport_PropagationHeaders(t *testing.T) {
 		wantHeaders bool
 	}{
 		{name: "the normal transport", wantHeaders: true},
-		{name: "the secret()-path transport", opts: []tracing.TransportOption{tracing.WithSecretPath()}},
+		{name: "the secret-path transport", opts: []tracing.TransportOption{tracing.WithSecretPath()}},
 	}
 
 	for _, tt := range tests {

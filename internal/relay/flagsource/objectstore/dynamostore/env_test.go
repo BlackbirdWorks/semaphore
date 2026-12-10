@@ -449,7 +449,7 @@ func newBareEnv(t *testing.T) *deltaEnv {
 			BaseEndpoint: aws.String(srv.URL()),
 			Credentials: credentials.NewStaticCredentialsProvider(
 				testsecret.Decode("QUtJQVRFU1Q="),
-				"secret()",
+				"secret",
 				"",
 			),
 			HTTPClient:       &http.Client{Transport: spy},

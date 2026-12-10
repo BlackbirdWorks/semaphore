@@ -51,15 +51,15 @@ func TestServer_ServeHTTP(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 		},
 		{
-			name: "a private project without a token()", path: files + "dir%2Fa%2Eyaml/raw?ref=main",
+			name: "a private project without a token", path: files + "dir%2Fa%2Eyaml/raw?ref=main",
 			wantStatus: http.StatusNotFound, setup: func(s *gitlabfake.Server) { s.RequireToken("tok") },
 		},
 		{
-			name: "a wrong token()", path: files + "dir%2Fa%2Eyaml/raw?ref=main", wantStatus: http.StatusUnauthorized,
+			name: "a wrong token", path: files + "dir%2Fa%2Eyaml/raw?ref=main", wantStatus: http.StatusUnauthorized,
 			setup: func(s *gitlabfake.Server) { s.RequireToken("tok") }, header: http.Header{token(): {"other"}},
 		},
 		{
-			name:       "the right token()",
+			name:       "the right token",
 			path:       files + "dir%2Fa%2Eyaml/raw?ref=main",
 			wantStatus: http.StatusOK,
 			wantBody:   bodyOne,

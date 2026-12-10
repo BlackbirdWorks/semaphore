@@ -310,7 +310,7 @@ func TestFlagSourcesGitHub_BuildFailureNamesTheConnection(t *testing.T) {
 	buildErr, ok := errors.AsType[*relaycore.BuildError](err)
 	require.True(t, ok)
 	assert.Equal(t, "connections.repo", buildErr.Path)
-	assert.Contains(t, err.Error(), "githubToken()")
+	assert.Contains(t, err.Error(), "githubToken")
 	assert.NotContains(t, err.Error(), githubToken())
 }
 

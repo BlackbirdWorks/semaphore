@@ -43,7 +43,7 @@ const (
 	spanSQSSend = "SQS.SendMessage"
 	tracedQueue = "queue"
 	tracedKeyID = "AKIDEXAMPLEKEY"
-	// tracedAzureKey() is base64, as the key of a storage account is
+	// tracedAzureKey is base64, as the key of a storage account is
 	connTraced    = "traced"
 	exporterTrace = "traced-exporter"
 )

@@ -30,7 +30,7 @@ keywords = ["password", "passwd", "secret", "token", "apikey", "api_key", "api-k
 id = "generic-unquoted-assignment"
 description = "Secret-named key assigned an unquoted literal"
 path = '''(?i)\.(ya?ml|toml|env[^/]*|sh|md|txt|conf|ini)$|(^|/)\.env'''
-regex = '''(?im)^\s*(?:export\s+)?[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key)\s*[:=]\s*([A-Za-z0-9][^\s"'`<>${}#]{2,})\s*$'''
+regex = '''(?im)^\s*(?:export\s+)?[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key)\s*[:=]\s*([A-Za-z0-9][^\s"'`<>${}#]*)\s*$'''
 secretGroup = 1
 keywords = ["password", "passwd", "secret", "token", "apikey", "api_key", "api-key", "access_key", "access-key"]
 
@@ -90,8 +90,8 @@ regexes = [
   '''^\[?REDACTED\]?$''',
   # Documented placeholder spelling XXX_NAME (a name to replace, not a value).
   '''^XXX_[A-Z0-9_]+$''',
-  # GitHub Actions permission levels (`id-token: write`), not tokens.
-  '''^(read|write|none)$''',
+  # GitHub Actions permission levels (`id-token: write`) and YAML booleans, not tokens.
+  '''^(read|write|none|true|false|null)$''',
 ]
 
 [[allowlists]]

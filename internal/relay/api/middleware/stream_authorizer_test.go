@@ -29,7 +29,7 @@ func (m *namedManager) FlagSetName(apiKey string) (string, error) {
 	return "", errNotFound
 }
 
-// queryValidKey() is the query of a request that carries the valid key.
+// queryValidKey is the query of a request that carries the valid key.
 
 func TestStreamAuthorizer(t *testing.T) {
 	t.Parallel()

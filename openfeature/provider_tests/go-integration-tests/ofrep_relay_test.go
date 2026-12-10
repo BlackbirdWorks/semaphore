@@ -40,7 +40,7 @@ func ofrepRelayBinary(t *testing.T) string {
 	return bin
 }
 
-// writeOFREPStore writes a file store: the flag file, and the flag set file that serves it to the key ofrepAPIKey().
+// writeOFREPStore writes a file store: the flag file, and the flag set file that serves it to the key ofrepAPIKey.
 func writeOFREPStore(t *testing.T, flagsYAML string) string {
 	t.Helper()
 
