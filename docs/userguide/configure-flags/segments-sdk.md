@@ -78,6 +78,23 @@ The mode of the segment decides, not the caller.
 - The share that counts as large is the ids to add and to remove, of all ids in the store and in your list: half or
   more. Change it with `segments.WithSwapShare` (`0` never replaces whole).
 - The same list again writes nothing and announces nothing.
+- A `lookup` change updates the members in place, never replaces the set whole and never writes the version key: the
+  relay's cache entries simply expire. The metadata is still written (it is the writer's own record).
+
+## Keys
+
+For a segment named `vip` with the default key prefix `semaphore:segment:`:
+
+| Key | Set layout | Keys layout (`cats`) |
+|---|---|---|
+| Members | `semaphore:segment:{vip}` (one set) | `semaphore:segment:cats:<id>` (one key per id) |
+| Lock | `semaphore:segment:{vip}:import:lock` | `{semaphore:segment:cats:}:import:lock` |
+| Metadata | `semaphore:segment:{vip}:meta` | `semaphore:segment:{cats}:meta` |
+| Version key | `version.key` of the definition, snapshot only | none |
+
+- The `keys` layout is for `lookup` segments only; a definition with `layout: keys` and `snapshot` is refused.
+- The lock and the metadata are never members. A custom `key` in the definition changes the member keys only: the
+  metadata keeps `{<name>}`, so on a cluster it is then in another slot than the set.
 
 ## Calls
 
@@ -102,21 +119,27 @@ metadata is in the slot of the default key of a set.
 |---|---|
 | `version` | A counter that grows by one for each change |
 | `updatedAt` | Time of the change, UTC, RFC 3339 |
-| `members` | Number of members after the change |
+| `members` | Number of members after the change. Left out when a `keys` segment of over 100,000 ids was changed by `Add` or `Remove`, because counting it would scan every key |
 | `layout` | `set` or `keys` |
 | `mode` | `snapshot` or `lookup` |
 
-- A call that changes nothing does not touch it.
+- A call that changes nothing does not touch it, unless the record is missing or says another count than the store
+  holds (for example after a writer died): then the call records it and announces it once.
 - The relay does not read the metadata yet. Today it reacts to the version key.
 
 ## Safety
 
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
   uses, and it expires after one hour (`segments.WithLockTTL`) if a writer dies.
+  - A `set` segment checks the lock with every batch. A `keys` segment checks it before every round trip of batches,
+    so a lock lost in between is noticed by the next one.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing.
-- A call that stops half way (lost connection, cancelled context) returns `ErrPartial`. A snapshot segment is still
-  announced. Call again with the same list to finish.
+- A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
+  The relays are still told (version key of a snapshot segment) and the metadata is written with the real count. Call
+  again with the same list to finish.
+- If the signal itself could not be written, the same writer sends it with the next call, even when that call finds
+  nothing to change.
 - Reports, errors and logs hold counts only, never an id.
 
 ## Memory

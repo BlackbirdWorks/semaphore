@@ -17,21 +17,24 @@ import (
 
 // The keys of the cases, as the tests of the import name them.
 const (
-	liveKey      = "semaphore:segment:{vip}"
-	versionKey   = "semaphore:segment:vip:version"
-	runToken     = "t1"
-	tmpKey       = liveKey + ":import:" + runToken + ":new"
-	oldKey       = liveKey + ":import:" + runToken + ":old"
-	lockKey      = liveKey + ":import:lock"
-	committedKey = liveKey + ":import:committed"
-	sourceKey    = liveKey + ":import:source"
-	lastKey      = liveKey + ":import:last"
-	memberPrefix = "semaphore:segment:members:"
-	memberJunk   = "junk"
-	countLimit   = 10
-	metaFirst    = 4
-	metaAdded    = 3
-	metaDropped  = -2
+	liveKey        = "semaphore:segment:{vip}"
+	versionKey     = "semaphore:segment:vip:version"
+	runToken       = "t1"
+	tmpKey         = liveKey + ":import:" + runToken + ":new"
+	oldKey         = liveKey + ":import:" + runToken + ":old"
+	lockKey        = liveKey + ":import:lock"
+	committedKey   = liveKey + ":import:committed"
+	sourceKey      = liveKey + ":import:source"
+	lastKey        = liveKey + ":import:last"
+	memberPrefix   = "semaphore:segment:members:"
+	memberJunk     = "junk"
+	countLimit     = 10
+	metaFirst      = 4
+	applyKept      = 5
+	applyRefused   = 3
+	unlinkKeys     = 2500
+	unlinkCommands = 3
+	metaAdded      = 3
 )
 
 // CaseFunc is the body of a case: it does the work on a store and returns a text.
@@ -109,7 +112,7 @@ func StoreCases() []StoreCase {
 		},
 		{
 			Name: "the metadata counts its version and keeps the members",
-			Want: "1 2 3 members=5 layout=set mode=lookup missing=false", Run: caseMeta,
+			Want: "1 2 3 members=3 then=false layout=set mode=lookup missing=false", Run: caseMeta,
 		},
 	}
 }
@@ -586,18 +589,21 @@ func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) stri
 	const key = liveKey + ":meta"
 
 	write := &segmentadmin.MetaWrite{
-		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", Members: metaFirst,
+		UpdatedAt: "2026-12-09T10:00:00Z", Layout: "set", Mode: "lookup", Members: metaFirst, HasMembers: true,
 	}
 
 	one, err := store.WriteMeta(ctx, key, write)
 	require.NoError(tb, err)
 
-	write.Members, write.Relative = metaAdded, true
+	write.Members = metaAdded
 
 	two, err := store.WriteMeta(ctx, key, write)
 	require.NoError(tb, err)
 
-	write.Members = metaDropped
+	mid, _, err := store.Fields(ctx, key)
+	require.NoError(tb, err)
+
+	write.HasMembers = false
 
 	three, err := store.WriteMeta(ctx, key, write)
 	require.NoError(tb, err)
@@ -614,8 +620,18 @@ func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) stri
 	_, ok, err := store.Fields(ctx, key+":none")
 	require.NoError(tb, err)
 
-	return fmt.Sprintf("%d %d %d members=%s layout=%s mode=%s missing=%t",
-		one, two, three, got["members"], got["layout"], got["mode"], ok)
+	atTwo := ""
+
+	for _, field := range mid {
+		if field.Name == "members" {
+			atTwo = field.Value
+		}
+	}
+
+	_, hasMembers := got["members"]
+
+	return fmt.Sprintf("%d %d %d members=%s then=%t layout=%s mode=%s missing=%t",
+		one, two, three, atTwo, hasMembers, got["layout"], got["mode"], ok)
 }
 
 // RunStoreCases runs every case of [StoreCases] as a parallel subtest on a store that newStore makes (it is closed
@@ -671,6 +687,52 @@ func RunUnlinkRefused(t *testing.T, newStore func(t *testing.T, addr string) seg
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 	assert.Zero(t, removed)
 	assert.False(t, fell, "an error of another kind is not the reply of an old server")
+}
+
+// RunApplyPartial checks that a batch of a pipeline that the server refuses is an [segmentadmin.ErrStore] and does not
+// hide what the other batches changed: the count is that of the batches that ran.
+func RunApplyPartial(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, false)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	held, err := store.Lock(t.Context(), lockKey, runToken, time.Hour) // the first EVAL
+	require.NoError(t, err)
+	require.True(t, held)
+
+	srv.RefuseEval(applyRefused)
+
+	changed, held, err := store.ApplySet(t.Context(), &segmentadmin.Apply{
+		Lock: lockKey, Token: runToken, Key: liveKey, TTL: time.Hour,
+		Batches: [][]string{{"a", "b"}, {"c"}, {"d", "e", "f"}},
+	})
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+	assert.Equal(t, [2]any{int64(applyKept), true}, [2]any{changed, held})
+}
+
+// RunUnlinkPipelined checks that many keys go out in a few commands, not one for each key, on a client that is not a
+// cluster.
+func RunUnlinkPipelined(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, false)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	keys := make([]string, unlinkKeys)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("%s%d", memberPrefix, i)
+	}
+
+	_, err := store.SetKeys(t.Context(), keys)
+	require.NoError(t, err)
+
+	removed, fell, err := store.Unlink(t.Context(), keys...)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(unlinkKeys), false}, [2]any{removed, fell})
+	assert.Equal(t, unlinkCommands, srv.Commands("UNLINK"))
 }
 
 // RunServerDown checks that every command of a store, called with a canceled context, fails with

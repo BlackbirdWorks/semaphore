@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 type setCase struct {
@@ -30,6 +31,7 @@ type setCase struct {
 	wantMembers   []string
 	wantWrites    []string
 	want          segments.Report
+	seedMeta      bool
 	wantAnnounced bool
 	wantLocked    bool
 }
@@ -53,8 +55,43 @@ func setCases1() []setCase {
 		},
 		{
 			name: "the same list writes nothing", segment: segVIP, seed: []string{"a", "b"}, input: []string{"b", "a"},
-			opts: inPlace(), wantMembers: []string{"a", "b"},
+			opts: inPlace(), wantMembers: []string{"a", "b"}, seedMeta: true,
 			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2},
+		},
+		{
+			name:        "the same list with no record of it is announced and recorded once",
+			segment:     segVIP,
+			seed:        []string{"a", "b"},
+			input:       []string{"b", "a"},
+			opts:        inPlace(),
+			wantMembers: []string{"a", "b"},
+			wantWrites: []string{
+				announceVIP,
+				metaVIP,
+			},
+			wantAnnounced: true,
+			wantMeta:      metaOf("2", layoutSet, "snapshot"),
+			want:          segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaVersion: 1},
+		},
+		{
+			name: "a record of another count is corrected and announced", segment: segVIP, seed: []string{"a", "b"},
+			input: []string{"b", "a"}, opts: inPlace(), wantMembers: []string{"a", "b"},
+			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
+				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
+					UpdatedAt: clock.Now().
+						UTC(),
+					Layout:     store.LayoutSet,
+					Mode:       modeSnapshot,
+					Members:    9,
+					HasMembers: true,
+				})
+			},
+			wantWrites: []string{announceVIP, metaVIP}, wantAnnounced: true,
+			wantMeta: map[string]string{
+				"version": "2", "members": "2", "layout": layoutSet, "mode": modeSnapshot,
+				"updatedAt": clock.Now().UTC().Format(time.RFC3339Nano),
+			},
+			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaVersion: 2},
 		},
 		{
 			name: "adds only", segment: segVIP, seed: []string{"a"}, input: []string{"a", "b", "c"}, opts: inPlace(),
@@ -173,13 +210,14 @@ func setCases2() []setCase {
 			name:    "ids are normalised as the relay does",
 			segment: segVIP,
 			seed:    []string{"a", "b"},
-			input:   []string{" A ", "B", "toolong", "\xff"},
+			input:   []string{spacedA, "B", "toolong", "\xff"},
 			opts: append(
 				inPlace(),
 				segments.WithNormalize(resolver.NormalizeTrimLower),
 				segments.WithMaxIDBytes(4),
 			),
 			wantMembers: []string{"a", "b"},
+			seedMeta:    true,
 			want: segments.Report{
 				Read: 4, Accepted: 2, Unchanged: 2, Rejected: segmentadmin.Rejections{TooLong: 1, Invalid: 1},
 			},
@@ -233,8 +271,9 @@ func setCases3() []setCase {
 				mem.AfterCall("APPLY", func() { mem.Hold(refOf(segVIP), otherToken) })
 			},
 			wantErr: segments.ErrLockLost, wantMembers: []string{"a", "b", "c"}, wantLocked: true,
-			wantWrites: []string{applyVIP, applyVIP, announceVIP}, wantAnnounced: true,
-			want: segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 2},
+			wantWrites: []string{applyVIP, applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
+			wantMeta: metaOf("3", layoutSet, "snapshot"),
+			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 2, MetaVersion: 1},
 		},
 		{
 			name:    "a stopped context leaves the lock released",
@@ -247,17 +286,19 @@ func setCases3() []setCase {
 			},
 			wantErr:       context.Canceled,
 			wantMembers:   []string{"a", "b"},
-			wantWrites:    []string{applyVIP, announceVIP},
+			wantWrites:    []string{applyVIP, announceVIP, metaVIP},
 			wantAnnounced: true,
-			want:          segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1},
+			wantMeta:      metaOf("2", layoutSet, "snapshot"),
+			want:          segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
-			name: "a failed batch is partial and announced", segment: segVIP, seed: []string{"a"}, input: []string{"b"},
-			opts:    inPlace(),
+			name: "a failed batch is partial, announced and recorded with the real count", segment: segVIP,
+			seed: []string{"a"}, input: []string{"b"}, opts: inPlace(),
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.Fail("APPLY", 1) },
 			wantErr: segments.ErrPartial, wantMembers: []string{"a"},
-			wantWrites: []string{applyVIP, announceVIP}, wantAnnounced: true,
-			want: segments.Report{Read: 1, Accepted: 1, Writes: 1},
+			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
+			wantMeta: metaOf("1", layoutSet, "snapshot"),
+			want:     segments.Report{Read: 1, Accepted: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
 			name:    "a failed swap leaves the set and the lock released",
@@ -289,6 +330,15 @@ func setCases3() []setCase {
 			want: segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1},
 		},
 		{
+			name: "a lock that another writer took before the swap leaves the set and tells nobody", segment: segVIP,
+			seed: []string{"a"}, input: []string{"b"}, wantMembers: []string{"a"}, wantLocked: true,
+			wantErr: segmentstest.ErrNoLock,
+			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
+				mem.AfterCall("LOCK", func() { mem.Hold(refOf(segVIP), otherToken) })
+			},
+			wantWrites: []string{replaceVIP}, want: segments.Report{Read: 1, Accepted: 1},
+		},
+		{
 			name: "the store cannot be read", segment: segVIP, input: []string{"a"},
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.Fail("SCAN", 1) },
 			wantErr: segmentstest.ErrInjected,
@@ -302,7 +352,7 @@ func setCases3() []setCase {
 }
 
 // setCasesTotal is the rows of the three tables.
-const setCasesTotal = 28
+const setCasesTotal = 31
 
 func TestWriter_Set(t *testing.T) {
 	t.Parallel()
@@ -323,6 +373,14 @@ func TestWriter_Set(t *testing.T) {
 
 			ref := refOf(tt.segment)
 			mem.Seed(ref, tt.seed...)
+
+			if tt.seedMeta {
+				_, err := mem.WriteMeta(ctx, vipMeta, &store.MetaWrite{
+					UpdatedAt: clock.Now().UTC(), Layout: store.LayoutSet, Mode: modeSnapshot,
+					Members: int64(len(tt.seed)), HasMembers: true,
+				})
+				require.NoError(t, err)
+			}
 
 			if tt.prepare != nil {
 				tt.prepare(mem, cancel)

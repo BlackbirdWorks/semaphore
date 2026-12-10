@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -80,13 +81,19 @@ func runContract(t *testing.T, start func(testing.TB) *segmenttest.Server) {
 
 	t.Cleanup(client.Close)
 
-	segmentstest.RunContract(t, func(t *testing.T) store.Store {
+	segmentstest.RunContract(t, func(t *testing.T) (store.Store, segmentstest.ExpireFunc) {
 		t.Helper()
 
 		backend, newErr := valkeystore.New(client)
 		require.NoError(t, newErr)
 
-		return backend
+		return backend, func(ctx context.Context, t *testing.T, ref *store.Ref) {
+			t.Helper()
+
+			keys, keysErr := segmentadmin.ImportKeys(ref.Key, "")
+			require.NoError(t, keysErr)
+			require.NoError(t, client.Do(ctx, client.B().Del().Key(keys.Lock).Build()).Error())
+		}
 	})
 }
 
@@ -256,7 +263,7 @@ func TestDocker_readsMatchWhatTheRelayReads(t *testing.T) {
 	assert.Equal(
 		t,
 		[3]any{layoutSet, modeSnapshot, int64(4)},
-		[3]any{stat.Meta.Layout, stat.Meta.Mode, stat.Meta.Members},
+		[3]any{string(stat.Meta.Layout), stat.Meta.Mode, stat.Meta.Members},
 	)
 }
 

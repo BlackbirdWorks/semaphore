@@ -13,15 +13,16 @@
 //   - [Writer] is the entry point: [Writer.Set], [Writer.Add], [Writer.Remove], [Writer.Bump] and [Writer.Stat].
 //   - [Definition] says how a segment is stored, as the segments file of the relay does ([NewFromDocument] reads the
 //     file itself).
-//   - The store is an adapter that wraps a client that you own: package adapters/valkeystore (valkey-go) or
-//     adapters/redisstore (go-redis). The writer never closes the client. Give it a client with the OpenTelemetry
-//     instrumentation of your choice and every command is a span.
+//   - The store is an adapter that wraps a client that you own: package adapters/valkeystore (valkey-go). The writer
+//     never closes the client. Give it a client with the OpenTelemetry instrumentation of your choice and every
+//     command is a span.
 //   - [ReadMeta] and [MetaKey] read the metadata that every change leaves (see [Meta]).
 //
 // # Mode decides what a change does
 //
-//   - lookup: the members are changed in place and nothing is announced. A relay asks the store for each lookup and
-//     keeps the answers in an LRU cache, so it sees a change when its entry expires.
+//   - lookup: the members are changed in place and the version key is never written, nor is the set replaced whole. A
+//     relay asks the store for each lookup and keeps the answers in an LRU cache, so it sees a change when its entry
+//     expires. The metadata (see [Meta]) is still written: it is the record of the writer.
 //   - snapshot: the members are written, then one signal tells every relay to pull again: the version key when the
 //     definition has one. A snapshot set whose changed share reaches [WithSwapShare] (half by default) is replaced
 //     with an atomic swap, so no reader ever sees a half-written set.

@@ -31,6 +31,7 @@ const (
 	catsKey      = "semaphore:segment:cats:"
 	catsMeta     = "semaphore:segment:{cats}:meta"
 	otherToken   = "other"
+	spacedA      = " A "
 	applyVIP     = "APPLY vip"
 	announceVIP  = "ANNOUNCE " + vipVersion
 	metaVIP      = "WRITEMETA " + vipMeta

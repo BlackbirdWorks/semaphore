@@ -30,6 +30,9 @@ var (
 	ErrReply = errors.New("segments: unexpected reply")
 )
 
+// pairWidth is the items of a name and a value.
+const pairWidth = 2
+
 // lookupBatch is how many ids one lookup command carries.
 const lookupBatch = 1000
 
@@ -127,29 +130,54 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 	return nil
 }
 
-// Contains implements [store.Store]: SMISMEMBER for a set, EXISTS for each member key, in one pipeline.
+// Contains implements [store.Store]: SMISMEMBER for a set, EXISTS for each member key, in one pipeline. A reserved key
+// is never a member.
 func (s *Store) Contains(ctx context.Context, ref *store.Ref, ids []string) ([]bool, error) {
+	if len(ids) == 0 {
+		return []bool{}, nil
+	}
+
+	keys := ref.Layout == store.LayoutKeys
+
 	var cmds valkey.Commands
 
 	for batch := range slices.Chunk(ids, lookupBatch) {
-		if ref.Layout == store.LayoutKeys {
-			for _, id := range batch {
-				cmds = append(cmds, s.client.B().Exists().Key(ref.Key+id).Build())
-			}
+		if !keys {
+			cmds = append(cmds, s.client.B().Smismember().Key(ref.Key).Member(batch...).Build())
 
 			continue
 		}
 
-		cmds = append(cmds, s.client.B().Smismember().Key(ref.Key).Member(batch...).Build())
+		for _, id := range batch {
+			cmds = append(cmds, s.client.B().Exists().Key(ref.Key+id).Build())
+		}
 	}
 
-	out := make([]bool, 0, len(ids))
+	out, err := answers(s.client.DoMulti(ctx, cmds...), keys, len(ids))
+	if err != nil {
+		return nil, err
+	}
 
-	for _, res := range s.client.DoMulti(ctx, cmds...) {
-		if ref.Layout == store.LayoutKeys {
+	if keys {
+		for i, id := range ids {
+			if slices.Contains(ref.Reserved, ref.Key+id) {
+				out[i] = false
+			}
+		}
+	}
+
+	return out, nil
+}
+
+// answers reads the replies of a lookup: one integer for each EXISTS, or a list of flags for each SMISMEMBER.
+func answers(replies []valkey.ValkeyResult, keys bool, want int) ([]bool, error) {
+	out := make([]bool, 0, want)
+
+	for _, res := range replies {
+		if keys {
 			n, err := res.AsInt64()
 			if err != nil {
-				return nil, fmt.Errorf("EXISTS: %w", err)
+				return nil, storeErr("EXISTS", err)
 			}
 
 			out = append(out, n > 0)
@@ -159,7 +187,7 @@ func (s *Store) Contains(ctx context.Context, ref *store.Ref, ids []string) ([]b
 
 		flags, err := res.AsIntSlice()
 		if err != nil {
-			return nil, fmt.Errorf("SMISMEMBER: %w", err)
+			return nil, storeErr("SMISMEMBER", err)
 		}
 
 		for _, flag := range flags {
@@ -167,11 +195,16 @@ func (s *Store) Contains(ctx context.Context, ref *store.Ref, ids []string) ([]b
 		}
 	}
 
-	if len(out) != len(ids) {
-		return nil, fmt.Errorf("%w: %d answers for %d ids", ErrReply, len(out), len(ids))
+	if len(out) != want {
+		return nil, fmt.Errorf("%w: %d answers for %d ids", ErrReply, len(out), want)
 	}
 
 	return out, nil
+}
+
+// storeErr marks an error of a command, as the admin store does: the command and the cause, never a key or an id.
+func storeErr(op string, err error) error {
+	return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, op, err)
 }
 
 // Apply implements [store.Store].
@@ -198,9 +231,9 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 
 // Replace implements [store.Store]: the staged import with the atomic swap of segmentadmin, under the lock that the
 // token holds. The version key is not touched: the writer announces.
-func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) error {
+func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
 	if ref.Layout == store.LayoutKeys {
-		return ErrUnsupported
+		return 0, ErrUnsupported
 	}
 
 	next, stop := iter.Pull(rep.IDs)
@@ -208,14 +241,28 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 
 	target := &segmentadmin.Target{Name: ref.Name, Key: ref.Key, Layout: redisproto.LayoutSet}
 
-	_, err := segmentadmin.Import(ctx, s.admin, target, &pulled{next: next}, segmentadmin.ImportOptions{
+	report, err := segmentadmin.Import(ctx, s.admin, target, &pulled{next: next}, segmentadmin.ImportOptions{
 		Token: rep.Token, BatchSize: rep.BatchSize, TempTTL: rep.TTL, AllowEmpty: rep.AllowEmpty,
 	})
-	if err != nil {
-		return fmt.Errorf("swap: %w", err)
+
+	var writes int64
+	if report != nil {
+		writes = report.Batches
+		if report.Swapped {
+			writes++
+		}
 	}
 
-	return nil
+	if errors.Is(err, segmentadmin.ErrSwapUnknown) || errors.Is(err, segmentadmin.ErrSwapped) ||
+		errors.Is(err, segmentadmin.ErrNotBumped) {
+		return writes, fmt.Errorf("swap: %w: %w", store.ErrMaybeChanged, err)
+	}
+
+	if err != nil {
+		return writes, fmt.Errorf("swap: %w", err)
+	}
+
+	return writes, nil
 }
 
 // pulled is a [segmentadmin.Source] over a pull iterator of ids.
@@ -278,7 +325,8 @@ func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 // WriteMeta implements [store.Store].
 func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
 	version, err := s.admin.WriteMeta(ctx, key, &segmentadmin.MetaWrite{
-		UpdatedAt: meta.UpdatedAt, Layout: meta.Layout, Mode: meta.Mode, Members: meta.Members, Relative: meta.Relative,
+		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: meta.Mode,
+		Members: meta.Members, HasMembers: meta.HasMembers,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("write the metadata: %w", err)
@@ -288,21 +336,51 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite
 }
 
 // Meta implements [store.Store].
-func (s *Store) Meta(ctx context.Context, key string) ([]store.Field, bool, error) {
+func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) {
 	fields, ok, err := s.admin.Fields(ctx, key)
 	if err != nil {
-		return nil, false, fmt.Errorf("read the metadata: %w", err)
+		return store.Meta{}, false, fmt.Errorf("read the metadata: %w", err)
 	}
 
-	out := make([]store.Field, len(fields))
-	for i, field := range fields {
-		out[i] = store.Field{Name: field.Name, Value: field.Value}
+	if !ok {
+		return store.Meta{}, false, nil
 	}
 
-	return out, ok, nil
+	pairs := make([]string, 0, len(fields)*pairWidth)
+	for _, field := range fields {
+		pairs = append(pairs, field.Name, field.Value)
+	}
+
+	decoded, err := redisproto.DecodeMeta(pairs)
+	if err != nil {
+		return store.Meta{}, true, fmt.Errorf("read the metadata: %w", err)
+	}
+
+	return store.Meta{
+		UpdatedAt: decoded.UpdatedAt, Layout: store.Layout(decoded.Layout), Mode: decoded.Mode,
+		Version: decoded.Version, Members: decoded.Members, HasMembers: decoded.HasMembers,
+	}, true, nil
 }
 
+// applyKeys checks the lock with its own command and then writes the member keys in one pipeline (the keys are in other
+// slots than the lock, so no step covers both: see [store.Writer]).
 func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	lock, err := keysOf(ref, change.Token)
+	if err != nil {
+		return 0, false, err
+	}
+
+	_, held, err := s.admin.ApplySet(ctx, &segmentadmin.Apply{
+		Lock: lock.Lock, Token: change.Token, Key: lock.Lock, Batches: [][]string{{}}, TTL: change.TTL,
+	})
+	if err != nil {
+		return 0, held, fmt.Errorf("check the lock: %w", err)
+	}
+
+	if !held {
+		return 0, false, nil
+	}
+
 	var keys []string
 
 	for _, batch := range change.Batches {
@@ -312,9 +390,9 @@ func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Cha
 	}
 
 	if change.Remove {
-		removed, _, err := s.admin.Unlink(ctx, keys...)
-		if err != nil {
-			return removed, true, fmt.Errorf("remove the member keys: %w", err)
+		removed, _, unlinkErr := s.admin.Unlink(ctx, keys...)
+		if unlinkErr != nil {
+			return removed, true, fmt.Errorf("remove the member keys: %w", unlinkErr)
 		}
 
 		return removed, true, nil

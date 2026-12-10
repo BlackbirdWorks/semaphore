@@ -21,7 +21,7 @@ func TestDefaultKey(t *testing.T) {
 	}{
 		{name: "set with the default prefix", layout: redisproto.LayoutSet, want: "semaphore:segment:{vip}"},
 		{name: "empty layout is a set", prefix: "p:", want: "p:{vip}"},
-		{name: "keys", prefix: "p:", layout: redisproto.LayoutKeys, want: "p:vip:"},
+		{name: layoutKeys, prefix: "p:", layout: redisproto.LayoutKeys, want: "p:vip:"},
 		{name: "keys with the default prefix", layout: redisproto.LayoutKeys, want: "semaphore:segment:vip:"},
 	}
 
@@ -37,6 +37,9 @@ func TestDefaultKey(t *testing.T) {
 const (
 	fieldVersion = "version"
 	fieldOther   = "other"
+	modeLookup   = "lookup"
+	layoutKeys   = "keys"
+	fieldUpdated = "updatedAt"
 )
 
 func TestMetaKey(t *testing.T) {
@@ -64,8 +67,18 @@ func TestDecodeMeta(t *testing.T) {
 	t.Parallel()
 
 	good := []string{
-		fieldVersion, "7", "updatedAt", "2026-12-09T10:00:00+02:00", "members", "12", "layout", "set", "mode", "lookup",
-		fieldOther, "ignored",
+		fieldVersion,
+		"7",
+		fieldUpdated,
+		"2026-12-09T10:00:00+02:00",
+		"members",
+		"12",
+		"layout",
+		"set",
+		"mode",
+		modeLookup,
+		fieldOther,
+		"ignored",
 	}
 
 	tests := []struct {
@@ -77,14 +90,33 @@ func TestDecodeMeta(t *testing.T) {
 		{
 			name: "complete, in UTC", pairs: good,
 			want: redisproto.Meta{
-				Version: 7, Members: 12, Layout: "set", Mode: "lookup",
+				Version: 7, Members: 12, HasMembers: true, Layout: "set", Mode: modeLookup,
 				UpdatedAt: time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC),
+			},
+		},
+		{
+			name: "without a count of members",
+			pairs: []string{
+				fieldVersion,
+				"7",
+				fieldUpdated,
+				"2026-12-09T10:00:00Z",
+				"layout",
+				layoutKeys,
+				"mode",
+				modeLookup,
+			},
+			want: redisproto.Meta{
+				Version:   7,
+				Layout:    layoutKeys,
+				Mode:      modeLookup,
+				UpdatedAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
 			},
 		},
 		{name: "odd list", pairs: []string{"version"}, wantErr: true},
 		{name: "empty", pairs: nil, wantErr: true},
 		{name: "bad number", pairs: append([]string{fieldVersion, "x"}, good[2:]...), wantErr: true},
-		{name: "bad time", pairs: append([]string{"updatedAt", "x"}, good...), wantErr: true},
+		{name: "bad time", pairs: append([]string{fieldUpdated, "x"}, good...), wantErr: true},
 		{name: "missing field", pairs: good[2:], wantErr: true},
 	}
 

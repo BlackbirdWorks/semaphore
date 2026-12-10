@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -28,7 +29,8 @@ var (
 	// would empty the segment.
 	ErrEmptyInput = segmentadmin.ErrEmptyInput
 	// ErrPartial is returned when a change was applied only in part (the connection broke, the context ended). The
-	// relays were told (a snapshot segment with a version key), and the same call again finishes the work.
+	// relays were told (a snapshot segment with a version key) and the metadata was written with the real count, and
+	// the same call again finishes the work.
 	ErrPartial = segmentadmin.ErrPartial
 	// ErrNotAnnounced is returned when the members were changed and the version key could not be written: call
 	// [Writer.Bump].
@@ -156,7 +158,9 @@ type segment struct {
 type Writer struct {
 	store    Store
 	segments map[string]*segment
+	dirty    map[string]bool
 	cfg      config
+	mu       sync.Mutex
 }
 
 // New returns a writer of the segments, over a store adapter.
@@ -177,7 +181,12 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 		return nil, err
 	}
 
-	writer := &Writer{store: backend, cfg: cfg, segments: make(map[string]*segment, len(defs))}
+	writer := &Writer{
+		store:    backend,
+		cfg:      cfg,
+		segments: make(map[string]*segment, len(defs)),
+		dirty:    map[string]bool{},
+	}
 
 	for i := range defs {
 		def := defs[i]
@@ -191,7 +200,12 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 			return nil, fmt.Errorf("%w: %s is defined twice", ErrBadDefinition, def.Name)
 		}
 
-		seg := writer.segmentOf(&def)
+		var seg *segment
+
+		seg, err = writer.segmentOf(&def)
+		if err != nil {
+			return nil, err
+		}
 
 		err = writer.checkOverlap(seg)
 		if err != nil {
@@ -237,7 +251,7 @@ func NewFromDocument(backend Store, doc *flagspec.SegmentsDocument, opts ...Opti
 	return New(backend, defs, opts...)
 }
 
-func (w *Writer) segmentOf(def *Definition) *segment {
+func (w *Writer) segmentOf(def *Definition) (*segment, error) {
 	layout := def.Layout
 	if layout == "" {
 		layout = LayoutSet
@@ -255,10 +269,20 @@ func (w *Writer) segmentOf(def *Definition) *segment {
 
 	metaKey := redisproto.MetaKey(w.cfg.prefix, def.Name)
 
-	return &segment{
-		ref:     store.Ref{Name: def.Name, Key: key, Layout: layout, Reserved: []string{metaKey, def.VersionKey}},
-		metaKey: metaKey, versionKey: def.VersionKey, mode: mode,
+	keys, err := segmentadmin.ImportKeys(key, "")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrBadDefinition, def.Name, err)
 	}
+
+	reserved := []string{metaKey, keys.Lock}
+	if def.VersionKey != "" {
+		reserved = append(reserved, def.VersionKey)
+	}
+
+	return &segment{
+		ref:     store.Ref{Name: def.Name, Key: key, Layout: layout, Reserved: reserved},
+		metaKey: metaKey, versionKey: def.VersionKey, mode: mode,
+	}, nil
 }
 
 // checkOverlap refuses a segment whose key is, or lies under, the key of another (or the key of its metadata or
@@ -326,5 +350,24 @@ func (w *Writer) retry(ctx context.Context, step func() error) error {
 	return err
 }
 
-// stamp is the time of a change, for the metadata.
+// stamp is the time of a change, for the version key.
 func stamp() string { return clock.Now().UTC().Format(time.RFC3339Nano) }
+
+// setDirty remembers that a segment was changed and the relays could not be told (or forgets it).
+func (w *Writer) setDirty(name string, dirty bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if dirty {
+		w.dirty[name] = true
+	} else {
+		delete(w.dirty, name)
+	}
+}
+
+func (w *Writer) isDirty(name string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return w.dirty[name]
+}

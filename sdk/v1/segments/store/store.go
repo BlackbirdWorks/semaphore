@@ -7,9 +7,14 @@ package store
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"time"
 )
+
+// ErrMaybeChanged is wrapped by an error of [Writer.Replace] that does not say whether the swap happened (the reply
+// was lost, or a step after the swap failed): the writer then tells the relays, as for a partial change.
+var ErrMaybeChanged = errors.New("the store may have changed")
 
 // Layout is how the members of a segment are stored.
 type Layout string
@@ -29,8 +34,8 @@ type Ref struct {
 	Key string
 	// Layout is how the members are stored.
 	Layout Layout
-	// Reserved are keys under the prefix of a keys layout segment that are not members (the metadata key, say). A scan
-	// leaves them out.
+	// Reserved are keys under the prefix of a keys layout segment that are not members (the metadata key, the version
+	// key and the lock key). A scan and a lookup leave them out. The writer never puts an empty entry in it.
 	Reserved []string
 }
 
@@ -62,27 +67,40 @@ type Replacement struct {
 
 // MetaWrite is what [Store.WriteMeta] records. The store counts the version.
 type MetaWrite struct {
-	// UpdatedAt is the time of the change, RFC 3339 in UTC.
-	UpdatedAt string
-	// Layout is "set" or "keys".
-	Layout string
+	// UpdatedAt is the time of the change, in UTC.
+	UpdatedAt time.Time
+	// Layout is how the members are stored.
+	Layout Layout
 	// Mode is "snapshot" or "lookup".
 	Mode string
-	// Members is the number of members, or, when Relative is true, the change of that number (it never goes below zero).
+	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
-	// Relative says that Members is a change, not the count.
-	Relative bool
+	// HasMembers says that Members is known. When it is false the store forgets the old count: a stale count is worse
+	// than none.
+	HasMembers bool
 }
 
-// Field is one name and value of the metadata hash.
-type Field struct {
-	Name, Value string
+// Meta is the record of a segment that the writer keeps in the store.
+type Meta struct {
+	// UpdatedAt is the time of the last change, in UTC.
+	UpdatedAt time.Time
+	// Layout is how the members are stored.
+	Layout Layout
+	// Mode is "snapshot" or "lookup".
+	Mode string
+	// Version grows by one for each recorded change.
+	Version int64
+	// Members is the number of members after the last change; it counts only when HasMembers is true.
+	Members int64
+	// HasMembers says that Members is known.
+	HasMembers bool
 }
 
 // Locker is the lock that lets one writer of a segment at a time work.
 type Locker interface {
 	// Lock takes the lock of the segment for the token, for ttl, and tells whether it is the token's: a second call
-	// with the same token is answered true (a call whose reply was lost can be sent again), another token false.
+	// with the same token is answered true (a call whose reply was lost can be sent again), another token false. A lock
+	// that has lived its ttl is free.
 	Lock(ctx context.Context, ref *Ref, token string, ttl time.Duration) (held bool, err error)
 	// Unlock releases the lock if, and only if, it holds the token.
 	Unlock(ctx context.Context, ref *Ref, token string) error
@@ -95,26 +113,34 @@ type Reader interface {
 	Scan(ctx context.Context, ref *Ref, page func(ids []string) error) error
 	// Contains tells for each id whether it is a member, in one round trip.
 	Contains(ctx context.Context, ref *Ref, ids []string) ([]bool, error)
-	// Count counts the members. It may stop at limit (more is true when it did).
+	// Count counts the members. It may stop at limit: more is true when it did, and count is then at least limit;
+	// otherwise count is exact. A missing segment has none.
 	Count(ctx context.Context, ref *Ref, limit int) (count int64, more bool, err error)
 	// Value reads the version key; ok is false when it does not exist.
 	Value(ctx context.Context, key string) (value string, ok bool, err error)
-	// Meta reads the metadata hash; ok is false when it does not exist.
-	Meta(ctx context.Context, key string) (fields []Field, ok bool, err error)
+	// Meta reads the record of a change at key; ok is false when none was written.
+	Meta(ctx context.Context, key string) (meta Meta, ok bool, err error)
 }
 
 // Writer is the changes of a segment. Apply and Replace need the lock with the token of the writer.
 type Writer interface {
 	// Apply adds the batches (or removes them) if, and only if, the lock holds the token; held is false when it does
-	// not, and nothing is written by the batch that found out. changed counts the ids that were new (or removed).
+	// not (it expired, or another writer took it), and nothing is written by the batch that found out. changed counts
+	// the ids that were new (or removed). The guarantee has two strengths. A set layout checks the lock in the same step
+	// as each batch. The keys layout cannot: its member keys lie in other cluster slots than the lock key, so no single
+	// step covers both. An adapter checks the lock, and refreshes its life, with its own command before the writes of
+	// each call (one pipeline of batches), which is not atomic with them: a lock lost after the check lets the writes of
+	// that call through, and the next call finds out.
 	Apply(ctx context.Context, ref *Ref, change *Change) (changed int64, held bool, err error)
 	// Replace makes the members exactly the ids, so that a reader sees the old list or the new one and never a part.
-	// It needs the lock with the token; it leaves it held.
-	Replace(ctx context.Context, ref *Ref, rep *Replacement) error
+	// It runs under the lock of the token: a lock that another token holds is an error and nothing changes; a free
+	// lock (the writer's has lived its ttl) is taken for the token, as Lock does. It releases the lock when it is done.
+	// A layout that cannot be swapped is an error. writes counts the commands it sent.
+	Replace(ctx context.Context, ref *Ref, rep *Replacement) (writes int64, err error)
 	// Announce writes a value to the version key that the relays watch.
 	Announce(ctx context.Context, key, value string) error
-	// WriteMeta records a change in the metadata hash of a segment in one step: the version grows by one and the other
-	// fields are set. It returns the new version.
+	// WriteMeta records a change in one step: the version grows by one and the other fields are set. It returns the
+	// new version.
 	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
 }
 

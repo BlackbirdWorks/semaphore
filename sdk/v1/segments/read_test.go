@@ -38,7 +38,7 @@ func TestWriter_Contains(t *testing.T) {
 		},
 		{
 			name: "ids are normalised as the relay does", segment: segVIP, seed: []string{"a"},
-			ids: []string{" A ", "toolong", "\xff", "", "a\nb"}, opts: []segments.Option{
+			ids: []string{spacedA, "toolong", "\xff", "", "a\nb"}, opts: []segments.Option{
 				segments.WithNormalize(resolver.NormalizeTrimLower), segments.WithMaxIDBytes(4),
 			},
 			want: []bool{true, false, false, false, false}, wantLookup: []string{containsVIP},
@@ -161,7 +161,20 @@ func TestWriter_Stat(t *testing.T) {
 			prepare: func(mem *segmentstest.Memory) {
 				_ = mem.Announce(context.Background(), vipVersion, "v1")
 				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
-					UpdatedAt: "2026-12-09T10:00:00Z", Layout: layoutSet, Mode: modeSnapshot, Members: 2,
+					UpdatedAt: time.Date(
+						2026,
+						12,
+						9,
+						10,
+						0,
+						0,
+						0,
+						time.UTC,
+					),
+					Layout:     layoutSet,
+					Mode:       modeSnapshot,
+					Members:    2,
+					HasMembers: true,
 				})
 			},
 			want: segments.Stats{
@@ -169,11 +182,12 @@ func TestWriter_Stat(t *testing.T) {
 				Version:    "v1",
 				HasVersion: true,
 				Meta: &segments.Meta{
-					Version:   1,
-					Members:   2,
-					Layout:    "set",
-					Mode:      "snapshot",
-					UpdatedAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+					Version:    1,
+					Members:    2,
+					HasMembers: true,
+					Layout:     "set",
+					Mode:       "snapshot",
+					UpdatedAt:  time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
 				},
 			},
 		},
@@ -230,21 +244,14 @@ func TestReadMeta(t *testing.T) {
 			name: "written", wantFound: true,
 			prepare: func(mem *segmentstest.Memory) {
 				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
-					UpdatedAt: "2026-12-09T10:00:00Z", Layout: layoutSet, Mode: modeSnapshot, Members: 7,
+					UpdatedAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), Layout: layoutSet, Mode: modeSnapshot,
+					Members: 7, HasMembers: true,
 				})
 			},
 		},
 		{
 			name: "a store that fails", wantErr: segmentstest.ErrInjected,
 			prepare: func(mem *segmentstest.Memory) { mem.Fail("META", 1) },
-		},
-		{
-			name: "a time that is not RFC 3339", wantFound: true, wantErr: segments.ErrBadMeta,
-			prepare: func(mem *segmentstest.Memory) {
-				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
-					UpdatedAt: "yesterday", Layout: layoutSet, Mode: modeSnapshot,
-				})
-			},
 		},
 	}
 

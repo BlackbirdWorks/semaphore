@@ -59,6 +59,16 @@ func TestStub(t *testing.T) {
 
 				admintest.RunUnlinkRefused(t, tt.newStore)
 			})
+			t.Run("apply partial", func(t *testing.T) {
+				t.Parallel()
+
+				admintest.RunApplyPartial(t, tt.newStore)
+			})
+			t.Run("unlink pipelined", func(t *testing.T) {
+				t.Parallel()
+
+				admintest.RunUnlinkPipelined(t, tt.newStore)
+			})
 			t.Run("server down", func(t *testing.T) {
 				t.Parallel()
 

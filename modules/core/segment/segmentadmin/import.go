@@ -92,6 +92,8 @@ type Report struct {
 	Applied int64
 	// Accepted is the lines that are an id.
 	Accepted int64
+	// Batches is the staging commands that ran (zero for a dry run).
+	Batches int64
 	// Added is the distinct ids written (zero for a dry run).
 	Added int64
 	// Removed is the ids that a remove took out of the segment.
@@ -393,6 +395,7 @@ func (run *importRun) flush(ctx context.Context) error {
 	}
 
 	run.staged = true
+	run.rep.Batches++
 	run.rep.Added += added
 	run.batch = run.batch[:0]
 

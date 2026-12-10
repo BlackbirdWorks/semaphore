@@ -17,9 +17,6 @@ import (
 // scriptArgs is how many arguments the stage script takes before the members.
 const scriptArgs = 3
 
-// applyKeys is the keys of the apply script: the lock and the set.
-const applyKeys = 2
-
 // Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
 type Store struct {
 	client valkey.Client
@@ -30,6 +27,7 @@ type Store struct {
 	lock   *valkey.Lua
 	claim  *valkey.Lua
 	meta   *valkey.Lua
+	apply  *valkey.Lua
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -45,6 +43,7 @@ func New(client valkey.Client) *Store {
 		lock:   valkey.NewLuaScript(segmentadmin.LockScript),
 		claim:  valkey.NewLuaScript(segmentadmin.ClaimScript),
 		meta:   valkey.NewLuaScript(segmentadmin.MetaScript),
+		apply:  valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
 	}
 }
 
@@ -227,26 +226,49 @@ func isUnknownCommand(err error) bool {
 
 // Unlink implements [segmentadmin.Store].
 func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
-	var (
-		removed int64
-		fell    bool
-	)
+	removed, err := deleteKeys(ctx, s.client, keys, false)
+	if !isUnknownCommand(err) {
+		return removed, false, err
+	}
 
-	for _, key := range keys {
-		count, err := s.client.Do(ctx, s.client.B().Unlink().Key(key).Build()).AsInt64()
-		if isUnknownCommand(err) {
-			fell = true
-			count, err = s.client.Do(ctx, s.client.B().Del().Key(key).Build()).AsInt64()
+	removed, err = deleteKeys(ctx, s.client, keys, true)
+
+	return removed, true, err
+}
+
+// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
+const unlinkBatch = 1000
+
+// deleteKeys removes the keys in one pipeline: on a single node many keys to a command, on a cluster one command for
+// each key (they lie in different slots), which the client sends to the nodes at once.
+func deleteKeys(ctx context.Context, client valkey.Client, keys []string, del bool) (int64, error) {
+	size := unlinkBatch
+	if client.Mode() == valkey.ClientModeCluster {
+		size = 1
+	}
+
+	cmds := make(valkey.Commands, 0, len(keys)/size+1)
+
+	for batch := range slices.Chunk(keys, size) {
+		if del {
+			cmds = append(cmds, client.B().Del().Key(batch...).Build())
+		} else {
+			cmds = append(cmds, client.B().Unlink().Key(batch...).Build())
 		}
+	}
 
+	var removed int64
+
+	for _, res := range client.DoMulti(ctx, cmds...) {
+		count, err := res.AsInt64()
 		if err != nil {
-			return removed, fell, storeErr("UNLINK", err)
+			return removed, storeErr("UNLINK", err)
 		}
 
 		removed += count
 	}
 
-	return removed, fell, nil
+	return removed, nil
 }
 
 // SetValue implements [segmentadmin.Store].
@@ -406,20 +428,14 @@ func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, b
 
 // ApplySet implements [segmentadmin.Store].
 func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
-	cmds := make(valkey.Commands, len(apply.Batches))
+	execs := make([]valkey.LuaExec, len(apply.Batches))
 	ttl := strconv.FormatInt(apply.TTL.Milliseconds(), 10)
 
 	for i, batch := range apply.Batches {
 		args := make([]string, 0, len(batch)+scriptArgs)
 		args = append(args, apply.Token, ttl, segmentadmin.ScriptVerb(apply.Remove))
 		args = append(args, batch...)
-		cmds[i] = s.client.B().
-			Eval().
-			Script(segmentadmin.ApplyScript).
-			Numkeys(applyKeys).
-			Key(apply.Lock, apply.Key).
-			Arg(args...).
-			Build()
+		execs[i] = valkey.LuaExec{Keys: []string{apply.Lock, apply.Key}, Args: args}
 	}
 
 	var (
@@ -427,22 +443,24 @@ func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64,
 		held    = true
 	)
 
-	for _, one := range s.client.DoMulti(ctx, cmds...) {
+	var firstErr error
+
+	for _, one := range s.apply.ExecMulti(ctx, s.client, execs...) {
 		count, err := one.AsInt64()
-		if err != nil {
-			return changed, held, storeErr("EVAL", err)
-		}
 
-		if count < 0 {
+		switch {
+		case err != nil:
+			if firstErr == nil {
+				firstErr = storeErr("EVALSHA", err)
+			}
+		case count < 0:
 			held = false
-
-			continue
+		default:
+			changed += count
 		}
-
-		changed += count
 	}
 
-	return changed, held, nil
+	return changed, held, firstErr
 }
 
 // WriteMeta implements [segmentadmin.Store].
@@ -452,7 +470,7 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 		meta.Layout,
 		meta.Mode,
 		strconv.FormatInt(meta.Members, 10),
-		segmentadmin.ScriptFlag(meta.Relative),
+		segmentadmin.ScriptFlag(meta.HasMembers),
 	}
 
 	version, err := s.meta.Exec(ctx, s.client, []string{key}, args).AsInt64()

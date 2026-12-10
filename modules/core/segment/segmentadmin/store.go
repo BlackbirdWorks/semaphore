@@ -101,10 +101,11 @@ type MetaWrite struct {
 	Layout string
 	// Mode is "snapshot" or "lookup".
 	Mode string
-	// Members is the number of members, or, when Relative is true, the change of that number (it never goes below zero).
+	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
-	// Relative says that Members is a change, not the count.
-	Relative bool
+	// HasMembers says that Members is known. When it is false the field is removed from the hash: a stale count is
+	// worse than none.
+	HasMembers bool
 }
 
 // Field is one name and value of a hash.

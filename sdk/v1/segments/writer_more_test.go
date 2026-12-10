@@ -39,7 +39,7 @@ func TestWriter_AddRemove(t *testing.T) {
 			input:       []string{"a", "b", "c", ""},
 			wantMembers: []string{"a", "b", "c"},
 			wantWrites:  []string{applyVIP, announceVIP, metaVIP},
-			wantMeta:    metaOf("2", layoutSet, "snapshot"),
+			wantMeta:    metaOf("3", layoutSet, "snapshot"),
 			want: segments.Report{
 				Read: 4, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1,
 				Rejected: segmentadmin.Rejections{Empty: 1},
@@ -53,7 +53,7 @@ func TestWriter_AddRemove(t *testing.T) {
 		{
 			name: "remove counts the members that were there", segment: segVIP, seed: []string{"a", "b"},
 			input: []string{"b", "z"}, remove: true, wantMembers: []string{"a"},
-			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantMeta: metaOf("-1", layoutSet, "snapshot"),
+			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantMeta: metaOf("1", layoutSet, "snapshot"),
 			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
@@ -95,13 +95,8 @@ func TestWriter_AddRemove(t *testing.T) {
 			assert.False(t, mem.Held(ref))
 
 			if tt.wantMeta != nil {
-				want := tt.wantMeta
-				if want["members"] == "-1" {
-					want["members"] = "0" // the count never goes below zero
-				}
-
 				metaKey := map[string]string{segVIP: vipMeta, segCats: catsMeta}[tt.segment]
-				assert.Equal(t, want, mem.Hash(metaKey))
+				assert.Equal(t, tt.wantMeta, mem.Hash(metaKey))
 			}
 		})
 	}
@@ -179,7 +174,7 @@ func TestWriter_Bump(t *testing.T) {
 		{
 			name: "a version key that fails", segment: segVIP, wantErr: segments.ErrNotAnnounced,
 			prepare:    func(mem *segmentstest.Memory) { mem.FailFrom("ANNOUNCE", 1) },
-			wantWrites: []string{announceVIP, announceVIP, announceVIP},
+			wantWrites: []string{announceVIP, announceVIP, announceVIP, metaVIP},
 		},
 		{
 			name: "metadata that fails", segment: segVIP, wantErr: segments.ErrMetaNotWritten,

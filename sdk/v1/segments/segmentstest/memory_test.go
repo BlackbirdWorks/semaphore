@@ -17,7 +17,11 @@ import (
 func TestMemory_contract(t *testing.T) {
 	t.Parallel()
 
-	segmentstest.RunContract(t, func(*testing.T) store.Store { return segmentstest.NewMemory() })
+	segmentstest.RunContract(t, func(*testing.T) (store.Store, segmentstest.ExpireFunc) {
+		mem := segmentstest.NewMemory()
+
+		return mem, func(_ context.Context, _ *testing.T, ref *store.Ref) { mem.Expire(ref) }
+	})
 }
 
 func TestMemory_helpers(t *testing.T) {
@@ -26,17 +30,26 @@ func TestMemory_helpers(t *testing.T) {
 	ctx := t.Context()
 	mem := segmentstest.NewMemory()
 	ref := &store.Ref{Name: "vip", Key: "k", Layout: store.LayoutSet}
+	stamp := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
 
 	mem.Seed(ref, "b", "a")
 	mem.Hold(ref, "someone")
 	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
 	assert.True(t, mem.Held(ref))
 
-	_, err := mem.WriteMeta(ctx, "m", &store.MetaWrite{UpdatedAt: "t", Layout: "set", Mode: "lookup", Members: 2})
+	_, err := mem.WriteMeta(ctx, "m", &store.MetaWrite{
+		UpdatedAt: stamp, Layout: store.LayoutSet, Mode: "lookup", Members: 2, HasMembers: true,
+	})
 	require.NoError(t, err)
 	assert.Equal(
 		t,
-		map[string]string{"version": "1", "members": "2", "layout": "set", "mode": "lookup", "updatedAt": "t"},
+		map[string]string{
+			"version":   "1",
+			"members":   "2",
+			"layout":    "set",
+			"mode":      "lookup",
+			"updatedAt": "2026-12-09T10:00:00Z",
+		},
 		mem.Hash("m"),
 	)
 
@@ -71,11 +84,13 @@ func TestMemory_injection(t *testing.T) {
 			return wrapped("apply", err)
 		},
 		"REPLACE": func(ctx context.Context, mem *segmentstest.Memory) error {
-			return mem.Replace(
+			_, err := mem.Replace(
 				ctx,
 				ref,
-				&store.Replacement{IDs: slices.Values([]string{"a"}), Token: "t"},
+				&store.Replacement{IDs: slices.Values([]string{"a"}), Token: "t", BatchSize: 1},
 			)
+
+			return wrapped("replace", err)
 		},
 		"COUNT": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, _, err := mem.Count(ctx, ref, 1)

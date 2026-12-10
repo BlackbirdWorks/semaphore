@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -33,12 +34,20 @@ type run struct {
 	writer  *Writer
 	seg     *segment
 	rep     *Report
-	members map[string]uint8
 	token   string
+	members map[string]uint8
 	chunk   []string
+	stale   int64
 	call    callConfig
 	locked  bool
 	sent    bool
+	diffed  bool
+}
+
+// count is a number of members that may be unknown.
+type count struct {
+	n  int64
+	ok bool
 }
 
 func (w *Writer) begin(name string, calls []CallOption) (*run, error) {
@@ -217,14 +226,15 @@ func (r *run) diff(ctx context.Context, src Source) error {
 	}
 
 	r.rep.Unchanged = int64(len(r.members)) - stale - fresh
+	r.stale, r.diffed = stale, true
 
 	switch {
-	case stale+fresh == 0:
-		return nil // nothing to do: no write, no signal
 	case r.call.dryRun:
 		r.rep.Added, r.rep.Removed = fresh, stale
 
 		return nil
+	case stale+fresh == 0:
+		return r.reconcile(ctx) // nothing to write; a signal that was lost earlier is sent now
 	case r.swapWanted(stale, fresh):
 		err = r.swap(ctx, stale, fresh)
 	default:
@@ -235,7 +245,23 @@ func (r *run) diff(ctx context.Context, src Source) error {
 		return err
 	}
 
-	return r.complete(ctx, &store.MetaWrite{Members: r.rep.Unchanged + r.rep.Added})
+	return r.complete(ctx)
+}
+
+// reconcile is the end of a call that found nothing to change. When an earlier call of this writer could not tell the
+// relays of a change, or the metadata does not say what the store holds (no record, another count: a swap whose reply
+// was lost, a writer that died), it signals now, so a change that happened is never left unannounced.
+func (r *run) reconcile(ctx context.Context) error {
+	meta, found, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+	}
+
+	if !r.writer.isDirty(r.seg.ref.Name) && found && meta.HasMembers && meta.Members == r.rep.Unchanged {
+		return nil // nothing to do: no write, no signal
+	}
+
+	return r.signal(ctx)
 }
 
 // swapWanted tells whether the changed share is large enough for a whole replacement: a snapshot set only.
@@ -401,49 +427,64 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 		}
 	}
 
-	err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
+	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
 		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
 		AllowEmpty: r.call.allowEmpty,
 	})
+	r.rep.Writes = writes
+
+	if errors.Is(err, store.ErrMaybeChanged) {
+		r.sent = true // the swap may have happened: the relays are told as for a partial change
+
+		return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
+	}
+
 	if err != nil {
 		return fmt.Errorf("replace the members: %w", err)
 	}
 
 	r.rep.Swapped = true
 	r.rep.Added, r.rep.Removed = fresh, stale
-	r.rep.Writes = (r.rep.Unchanged+fresh+int64(r.writer.cfg.batch)-1)/int64(r.writer.cfg.batch) + 1
 
 	return nil
 }
 
-// partial is the end of a call that stopped after a batch was sent: the relays are told, on a context of its own.
+// partial is the end of a call that stopped after a batch was sent: the relays are told and the metadata is written
+// with the counts of the store, on a context of its own.
 func (r *run) partial(ctx context.Context, err error) error {
 	if !r.sent {
 		return err
 	}
 
-	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
-	defer cancel()
-
-	announceErr := r.announce(fctx)
+	signalErr := r.signal(ctx)
 
 	return fmt.Errorf("%w: %d added and %d removed were confirmed: %w",
-		ErrPartial, r.rep.Added, r.rep.Removed, errors.Join(err, announceErr))
+		ErrPartial, r.rep.Added, r.rep.Removed, errors.Join(err, signalErr))
 }
 
-// complete announces a change that was applied and records it, on a context of its own.
-func (r *run) complete(ctx context.Context, meta *store.MetaWrite) error {
+// complete announces a change that was applied and records it.
+func (r *run) complete(ctx context.Context) error {
 	if r.call.dryRun || r.rep.Added+r.rep.Removed == 0 {
 		return nil // nothing changed: the relay has nothing to learn
 	}
 
+	return r.signal(ctx)
+}
+
+// signal tells the relays (the version key of a snapshot segment) and records the change in the metadata, on a context
+// of its own. When it fails the writer remembers that the segment is not announced: the next call that finds nothing to
+// change signals then.
+func (r *run) signal(ctx context.Context) error {
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
 	announceErr := r.announce(fctx)
-	metaErr := r.writeMeta(fctx, meta)
+	metaErr := r.writeMeta(fctx)
+	err := errors.Join(announceErr, metaErr)
 
-	return errors.Join(announceErr, metaErr)
+	r.writer.setDirty(r.seg.ref.Name, err != nil)
+
+	return err
 }
 
 // announce writes a new value to the version key of a snapshot segment. The value is the time, a dot and 16 random
@@ -472,11 +513,41 @@ func (r *run) announce(ctx context.Context) error {
 	return nil
 }
 
-func (r *run) writeMeta(ctx context.Context, meta *store.MetaWrite) error {
-	meta.UpdatedAt = stamp()
-	meta.Layout, meta.Mode = string(r.seg.ref.Layout), string(r.seg.mode)
+// known is the number of members that the call established: after a diff it is what the store held, less what was
+// removed, plus what was added; a call that did not read the store knows none.
+func (r *run) known() count {
+	if !r.diffed {
+		return count{}
+	}
 
-	version, err := r.writer.store.WriteMeta(ctx, r.seg.metaKey, meta)
+	return count{n: r.rep.Unchanged + r.stale - r.rep.Removed + r.rep.Added, ok: true}
+}
+
+// memberCount is the number of members after the call for the metadata: a set is counted by the store (SCARD), a keys
+// layout segment is known from the diff, or else counted up to a limit and left unknown above it.
+func (r *run) memberCount(ctx context.Context) (count, error) {
+	if r.seg.ref.Layout == LayoutKeys && r.diffed {
+		return r.known(), nil
+	}
+
+	n, more, err := r.writer.store.Count(ctx, &r.seg.ref, statLimit)
+	if err != nil {
+		return count{}, fmt.Errorf("count the members: %w", err)
+	}
+
+	return count{n: n, ok: !more}, nil
+}
+
+func (r *run) writeMeta(ctx context.Context) error {
+	members, err := r.memberCount(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+	}
+
+	version, err := r.writer.store.WriteMeta(ctx, r.seg.metaKey, &store.MetaWrite{
+		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode),
+		Members: members.n, HasMembers: members.ok,
+	})
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
@@ -537,10 +608,9 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 		return r.partial(ctx, err)
 	}
 
-	changed := r.rep.Added + r.rep.Removed
-	r.rep.Unchanged = r.rep.Accepted - changed
+	r.rep.Unchanged = r.rep.Accepted - r.rep.Added - r.rep.Removed
 
-	return r.complete(ctx, &store.MetaWrite{Members: r.rep.Added - r.rep.Removed, Relative: true})
+	return r.complete(ctx)
 }
 
 // Bump announces the segment again without a change of members: it writes a new value to the version key, when a
@@ -552,12 +622,5 @@ func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 		return nil, err
 	}
 
-	err = r.announce(ctx)
-	if err != nil {
-		return r.rep, err
-	}
-
-	err = r.writeMeta(ctx, &store.MetaWrite{Relative: true})
-
-	return r.rep, err
+	return r.rep, r.signal(ctx)
 }

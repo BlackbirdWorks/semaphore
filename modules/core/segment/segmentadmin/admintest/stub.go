@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"maps"
 	"net"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +31,8 @@ const (
 	opSET    = "SET"
 	opGET    = "GET"
 	opUnlink = "UNLINK"
+
+	scriptLoadArgs = 3
 )
 
 // Stub is a loopback server that speaks the RESP of the commands that the write side sends, over a small
@@ -39,11 +43,14 @@ type Stub struct {
 	sets         map[string]map[string]bool
 	strs         map[string]string
 	hashes       map[string]map[string]string
+	scripts      map[string]string
+	commands     map[string]int
 	ttl          map[string]string
 	conns        map[net.Conn]struct{}
 	accepting    sync.WaitGroup
 	wg           sync.WaitGroup
 	dropAt       int
+	refuseAt     int
 	evals        int
 	mu           sync.Mutex
 	dropped      bool
@@ -64,6 +71,8 @@ func StartStub(t *testing.T, noUnlink bool) *Stub {
 		sets:        map[string]map[string]bool{},
 		strs:        map[string]string{},
 		hashes:      map[string]map[string]string{},
+		scripts:     map[string]string{},
+		commands:    map[string]int{},
 		ttl:         map[string]string{},
 		conns:       map[net.Conn]struct{}{},
 		noUnlink:    noUnlink,
@@ -103,12 +112,37 @@ func (s *Stub) RefuseUnlink() {
 // Addr is the address that a client connects to.
 func (s *Stub) Addr() string { return s.ln.Addr().String() }
 
+// RefuseEval makes the server answer the nth EVAL with an error, without running it.
+func (s *Stub) RefuseEval(nth int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.refuseAt = nth
+}
+
 // DropReplyOfEval makes the server apply the nth EVAL and then close the connection without answering.
 func (s *Stub) DropReplyOfEval(nth int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.dropAt = nth
+}
+
+// SeedHash puts a hash in the keyspace, as a writer of another version or a person could.
+func (s *Stub) SeedHash(key string, fields map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hashes[key] = maps.Clone(fields)
+}
+
+// Commands is how many commands of a name the server has run (UNLINK, EVALSHA ...): a pipeline of many commands
+// counts them all, so a test can tell one command for many keys from one command for each key.
+func (s *Stub) Commands(name string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.commands[name]
 }
 
 // Writes is how many times SET wrote a key.
@@ -238,6 +272,8 @@ func (s *Stub) run(name string, args []string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.commands[name]++
+
 	switch name {
 	case "HELLO":
 		return "%1\r\n+server\r\n+valkey\r\n"
@@ -265,8 +301,8 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.rename(args[1], args[2])
 	case opGET, "PEXPIRE", "PERSIST":
 		return s.runKey(name, args)
-	case "EVALSHA":
-		return "-NOSCRIPT No matching script. Please use EVAL.\r\n"
+	case "SCRIPT", "EVALSHA":
+		return s.runScript(name, args)
 	case "EVAL":
 		return s.eval(args)
 	case "SCARD":
@@ -312,7 +348,17 @@ func (s *Stub) runDelete(name string, args []string) string {
 	case name == opUnlink && s.noUnlink:
 		return unknownCommand("UNLINK", args[1:])
 	case name == opUnlink, name == "DEL":
-		return s.del(args[1])
+		removed := 0
+
+		for _, key := range args[1:] {
+			if s.exists(key) {
+				removed++
+			}
+
+			s.del(key)
+		}
+
+		return integer(removed)
 	}
 
 	return "-ERR unknown command '" + name + "'\r\n"
@@ -499,18 +545,11 @@ func (s *Stub) rename(from, dest string) string {
 	return "-ERR no such key\r\n"
 }
 
-func (s *Stub) del(key string) string {
-	existed := 0
-	if s.exists(key) {
-		existed = 1
-	}
-
+func (s *Stub) del(key string) {
 	delete(s.sets, key)
 	delete(s.strs, key)
 	delete(s.hashes, key)
 	delete(s.ttl, key)
-
-	return integer(existed)
 }
 
 func (s *Stub) pttl(key string) string {
@@ -528,18 +567,18 @@ func (s *Stub) pttl(key string) string {
 
 // scan answers every matching key in one page: the pattern is a prefix, then *.
 func (s *Stub) scan(args []string) string {
-	prefix := ""
+	pattern := "*"
 
 	for i := 2; i+1 < len(args); i++ {
 		if strings.EqualFold(args[i], "MATCH") {
-			prefix = strings.TrimSuffix(args[i+1], "*")
+			pattern = args[i+1]
 		}
 	}
 
 	var keys []string
 
 	for key := range s.strs {
-		if strings.HasPrefix(key, prefix) {
+		if ok, _ := path.Match(pattern, key); ok { // the same wildcards and escapes as a server's MATCH
 			keys = append(keys, key)
 		}
 	}
@@ -560,6 +599,12 @@ func (s *Stub) scan(args []string) string {
 
 // eval runs, natively, the scripts of the write side: they are told apart by what they call.
 func (s *Stub) eval(args []string) string {
+	if s.refuseAt > 0 && s.evals+1 == s.refuseAt {
+		s.evals++
+
+		return "-ERR refused\r\n"
+	}
+
 	count, _ := strconv.Atoi(args[2])
 	keys, argv := args[3:3+count], args[3+count:]
 
@@ -623,6 +668,32 @@ func (s *Stub) evalApply(keys, argv []string) string {
 	return s.sadd(append([]string{verb, keys[1]}, argv[3:]...), verb == opSREM)
 }
 
+// runScript answers SCRIPT LOAD and EVALSHA: a script that was loaded runs as EVAL does.
+func (s *Stub) runScript(name string, args []string) string {
+	if name == "SCRIPT" {
+		return s.scriptLoad(args)
+	}
+
+	script, ok := s.scripts[args[1]]
+	if !ok {
+		return "-NOSCRIPT No matching script. Please use EVAL.\r\n"
+	}
+
+	return s.eval(append([]string{"EVAL", script}, args[2:]...))
+}
+
+// scriptLoad answers SCRIPT LOAD with an id that EVALSHA takes.
+func (s *Stub) scriptLoad(args []string) string {
+	if len(args) != scriptLoadArgs || !strings.EqualFold(args[1], "LOAD") {
+		return "-ERR unknown subcommand\r\n"
+	}
+
+	sha := "stub-script-" + strconv.Itoa(len(s.scripts)) // a client that asks for the id takes it from the reply
+	s.scripts[sha] = args[2]
+
+	return bulk(sha)
+}
+
 func (s *Stub) evalMeta(keys, argv []string) string {
 	hash := s.hashes[keys[0]]
 	if hash == nil {
@@ -635,13 +706,11 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	hash["version"] = strconv.Itoa(version)
 	hash["updatedAt"], hash["layout"], hash["mode"] = argv[0], argv[1], argv[2]
 
-	members, _ := strconv.Atoi(argv[3])
 	if argv[4] == "1" {
-		old, _ := strconv.Atoi(hash["members"])
-		members = max(old+members, 0)
+		hash["members"] = argv[3]
+	} else {
+		delete(hash, "members")
 	}
-
-	hash["members"] = strconv.Itoa(members)
 
 	return integer(version)
 }

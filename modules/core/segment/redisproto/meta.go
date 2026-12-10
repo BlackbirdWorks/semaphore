@@ -48,8 +48,11 @@ type Meta struct {
 	// Version grows by one for each change: a reader that sees a larger value than the one it holds knows the members
 	// changed.
 	Version int64
-	// Members is the number of members after the last change.
+	// Members is the number of members after the last change; it counts only when HasMembers is true.
 	Members int64
+	// HasMembers says that the hash has a count: a change that could not count the members (a huge keys layout
+	// segment) leaves the field out.
+	HasMembers bool
 }
 
 // DecodeMeta reads the reply of HGETALL of a metadata key as a flat list of names and values (the shape of a RESP2
@@ -75,6 +78,7 @@ func DecodeMeta(pairs []string) (Meta, error) {
 			meta.Version, err = strconv.ParseInt(value, 10, 64)
 		case MetaFieldMembers:
 			meta.Members, err = strconv.ParseInt(value, 10, 64)
+			meta.HasMembers = true
 		case MetaFieldUpdatedAt:
 			meta.UpdatedAt, err = time.Parse(time.RFC3339Nano, value)
 			meta.UpdatedAt = meta.UpdatedAt.UTC()
@@ -93,12 +97,25 @@ func DecodeMeta(pairs []string) (Meta, error) {
 		seen++
 	}
 
-	if seen != metaFields {
-		return Meta{}, fmt.Errorf("%w: %d of %d fields", ErrBadMeta, seen, metaFields)
+	if seen-btoi(meta.HasMembers) != requiredMetaFields {
+		return Meta{}, fmt.Errorf(
+			"%w: %d of %d required fields",
+			ErrBadMeta,
+			seen-btoi(meta.HasMembers),
+			requiredMetaFields,
+		)
 	}
 
 	return meta, nil
 }
 
-// metaFields is how many fields a complete metadata hash has.
-const metaFields = 5
+// requiredMetaFields is how many fields a metadata hash must have: all but the count of members.
+const requiredMetaFields = 4
+
+func btoi(on bool) int {
+	if on {
+		return 1
+	}
+
+	return 0
+}

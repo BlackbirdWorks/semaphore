@@ -725,13 +725,11 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 	hash["version"] = strconv.FormatInt(version, 10)
 	hash["updatedAt"], hash["layout"], hash["mode"] = meta.UpdatedAt, meta.Layout, meta.Mode
 
-	members := meta.Members
-	if meta.Relative {
-		old, _ := strconv.ParseInt(hash["members"], 10, 64)
-		members = max(old+meta.Members, 0)
+	if meta.HasMembers {
+		hash["members"] = strconv.FormatInt(meta.Members, 10)
+	} else {
+		delete(hash, "members")
 	}
-
-	hash["members"] = strconv.FormatInt(members, 10)
 
 	return version, nil
 }
