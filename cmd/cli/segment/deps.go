@@ -96,6 +96,9 @@ func connector() Connector {
 				return nil, fmt.Errorf("redis: %w", err)
 			}
 
+			// the writer counts what a command changed: a pipeline that the client sends again after a lost reply would
+			// answer zero for a change that was made. The admin store and the writer retry the steps they know are safe.
+			opts.MaxRetries = -1
 			client := redis.NewUniversalClient(opts)
 
 			seg, err := redisstore.New(client)

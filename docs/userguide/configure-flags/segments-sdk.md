@@ -60,8 +60,13 @@ func main() {
 For Redis, give the writer a go-redis client and the Redis adapter. The rest is the same:
 
 ```go
-store, err := redisstore.New(redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379"})) // github.com/redis/go-redis/v9
+store, err := redisstore.New(redis.NewClient(&redis.Options{Addr: "127.0.0.1:6379", MaxRetries: -1})) // go-redis v9
 ```
+
+Turn the retries of the go-redis client off (`MaxRetries: -1`), as above. The writer counts what each command changed,
+and a client that sends a command again after a lost reply would count it as zero. The writer retries the steps it
+knows are safe, and reports a change that may have been applied as `ErrPartial`. `semaphore-cli` does this for its Redis
+connections.
 
 Use the same definitions as in your segments file. `segments.NewFromDocument(store, doc, "main")` reads a
 `*flagspec.SegmentsDocument` and takes the dynamic segments of the connection `main`, the one your `store` is a client

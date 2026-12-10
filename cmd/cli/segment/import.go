@@ -114,14 +114,30 @@ type diffOptions struct {
 	DryRun     bool
 }
 
-// diff makes the segment the ids of src through the writer. A source that has a fingerprint gets it recorded where a
-// swap records it, once the members are written: a crash in between makes the next sync write nothing and record it.
+// diff makes the segment the ids of src through the writer. The fingerprint of the members that were there is removed
+// before the first write (a dry run writes nothing, so it keeps it), so that no change that is left half done, and no
+// import of another input, leaves a fingerprint that does not describe the members. A source that has a fingerprint
+// gets it recorded where a swap records it, once the members are written: a crash in between makes the next sync
+// write nothing and record it. Two importers at the same time are not supported (see the user guide): the lock of the
+// writer covers the members and not this key.
 func (s *session) diff(
 	ctx context.Context, opts *diffOptions, src segmentadmin.Source, fingerprint string,
 ) (*segments.Report, error) {
 	writer, err := s.writer(opts.Batch)
 	if err != nil {
 		return nil, err
+	}
+
+	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
+	if err != nil {
+		return nil, fmt.Errorf("fingerprint: %w", err)
+	}
+
+	if !opts.DryRun {
+		_, _, err = s.store.Unlink(ctx, keys.Source)
+		if err != nil {
+			return nil, fmt.Errorf("forget the fingerprint: %w", err)
+		}
 	}
 
 	var calls []segments.CallOption
@@ -140,11 +156,6 @@ func (s *session) diff(
 
 	if opts.DryRun || fingerprint == "" {
 		return rep, nil
-	}
-
-	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
-	if err != nil {
-		return rep, fmt.Errorf("fingerprint: %w", err)
 	}
 
 	err = s.store.SetValue(ctx, keys.Source, fingerprint)

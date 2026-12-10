@@ -1,6 +1,9 @@
 // Package redisstore is the store adapter of the segment writer over a go-redis client that the caller owns: a single
-// node, a sentinel set or a cluster. The writer never closes the client. Give it a client that is instrumented (the
-// redisotel package of go-redis) and every command is a client span.
+// node, a sentinel set or a cluster. The writer never closes the client.
+//
+// Give it a client with MaxRetries -1: the writer counts what each command changed, and a pipeline that the client
+// sends again after a lost reply is counted as zero. Give it a client that is instrumented (the redisotel package of
+// go-redis) and every command is a client span.
 package redisstore
 
 import (

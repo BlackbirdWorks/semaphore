@@ -315,7 +315,7 @@ func (s *session) writer(batch int) (*segments.Writer, error) {
 		segments.WithKeyPrefix(s.res.prefix), segments.WithNormalize(s.target.Normalize),
 		segments.WithMaxIDBytes(s.target.MaxIDBytes),
 	}
-	if batch > 0 {
+	if batch != 0 { // zero is the default; a negative size is refused by the writer
 		opts = append(opts, segments.WithBatchSize(batch))
 	}
 

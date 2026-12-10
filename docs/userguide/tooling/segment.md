@@ -57,7 +57,8 @@ dry run: nothing written
 
 - `--dry-run` with the difference (`--diff`, or a `keys` layout) prints the planned `added`, `removed`, `unchanged` and
   `rejected` counts and writes nothing.
-- The same input again writes nothing and announces nothing.
+- A difference import of the same input writes no members and announces nothing. It can still write the metadata
+  once, or send an announcement that an earlier call left pending.
 - The atomic swap of `import` without `--diff` does not write the metadata. Use `--diff` when `stat` should show it.
 - `sync --diff` imports a changed S3 source with the difference. The fingerprint of the source is recorded after the
   members are written.

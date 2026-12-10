@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -454,4 +455,58 @@ func TestRun_statKeysLayoutLimit(t *testing.T) {
 
 	require.NoError(t, got.err)
 	assert.Contains(t, got.stdout, "members: at least 2")
+}
+
+// TestRun_importDiff_forgetsTheFingerprint: members that another input changed are not described by the fingerprint of
+// the first source, so a sync of that source imports it again, and a failed change leaves no fingerprint either.
+func TestRun_importDiff_forgetsTheFingerprint(t *testing.T) {
+	t.Parallel()
+
+	mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
+	connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+	ref := refOfSegment(segVIP)
+
+	client.put(keyList, "a\nb\n")
+
+	args := syncArgs(segVIP, flagDiff)
+	require.NoError(t, runS3On(t, connect, client, args...).err)
+
+	local := runOn(t, connect, "x\n", cmdArgs(cmdImport, segVIP, flagFrom, "-", flagDiff)...)
+	require.NoError(t, local.err)
+	assert.Equal(t, []string{"x"}, mem.Members(ref))
+
+	again := runS3On(t, connect, client, args...)
+	require.NoError(t, again.err)
+	assert.Contains(t, again.stderr, "outcome=changed")
+	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
+
+	mem.FailFrom("APPLY", 1)
+
+	failed := runOn(t, connect, "q\n", cmdArgs(cmdImport, segVIP, flagFrom, "-", flagDiff)...)
+	require.Error(t, failed.err)
+
+	mem.Heal("APPLY")
+
+	repaired := runS3On(t, connect, client, args...)
+	require.NoError(t, repaired.err)
+	assert.Contains(t, repaired.stderr, "outcome=changed")
+	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
+}
+
+// TestRun_diffRefusesANegativeBatchSize: as the swap import does.
+func TestRun_diffRefusesANegativeBatchSize(t *testing.T) {
+	t.Parallel()
+
+	mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
+	connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+
+	client.put(keyList, "a\n")
+
+	sync := runS3On(t, connect, client, syncArgs(segVIP, flagDiff, "--batch-size=-1")...)
+	require.ErrorIs(t, sync.err, segmentadmin.ErrBadOptions)
+	assert.Equal(t, helper.ExitInvalid, helper.ExitCodeOf(sync.err))
+
+	imp := runOn(t, connect, "a\n", cmdArgs(cmdImport, segFlags, flagFrom, "-", "--batch-size=-1")...)
+	require.ErrorIs(t, imp.err, segmentadmin.ErrBadOptions)
+	assert.Empty(t, mem.Members(refOfSegment(segFlags)))
 }
