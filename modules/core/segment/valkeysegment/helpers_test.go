@@ -692,3 +692,33 @@ func newStubServer(tb testing.TB) *stubServer {
 
 	return srv
 }
+
+// addMember adds one member to a set.
+func (s *stubServer) addMember(key, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.sets[key] == nil {
+		s.sets[key] = map[string]bool{}
+	}
+
+	s.sets[key][id] = true
+	delete(s.sorted, key)
+}
+
+// removeMember removes one member of a set; the set stays.
+func (s *stubServer) removeMember(key, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.sets[key], id)
+	delete(s.sorted, key)
+}
+
+// removeKey deletes a string key.
+func (s *stubServer) removeKey(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.keys, key)
+}
